@@ -41,9 +41,14 @@ device at the same time.
   style". Data-oriented C, plain structs and functions, full-word names,
   one statement per line, comments say why. State grouped by lifetime
   (process / tab / page load / frame), one owner each — see NOTES.md.
-- **No git commits, no pushes, nothing published.** The owner has not
-  asked for a repo yet. Before replacing a working file wholesale, copy
-  the old one to `snapshots/`.
+- **Commit locally after every green step** (owner, 2026-10-18): the repo
+  is local only — never add a remote, never push, nothing published. Commit
+  when a component compiles and its tests pass, and at each milestone end.
+  Subject: `m<N>: <what landed>`; body: test counts and log paths; end with
+  the `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` line. A
+  post-commit hook appends each commit to `reports/feed.log`, which is how
+  the owner gets progress reports. Never commit a red tree. Before replacing
+  a working file wholesale, copy the old one to `snapshots/`.
 - **Usage guard:** run `claude-usage` at the start. If the weekly
   all-models figure is at or above 90%, record that in `PROGRESS.md`,
   stop, and mark the item blocked.

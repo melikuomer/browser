@@ -29,3 +29,7 @@ note "read inbox up to <time>" in PROGRESS.md.
   allocator hook or LD_PRELOAD shim on the host, and put the numbers in
   PROGRESS.md and NOTES.md next to the decision. Data-oriented structs,
   indices not pointers, no per-node allocation.
+- 2026-10-18 17:09 — The project is now a local git repo (no remote). Commit
+  after every green step and at the milestone end, per the new rule in
+  JOB-RULES.md ("Commit locally after every green step"). Commits are how
+  the owner gets progress reports.
