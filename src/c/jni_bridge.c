@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "dom.h"
+#include "error_log.h"
 #include "js_seam.h"
 #include "layout.h"
 
@@ -670,4 +671,73 @@ JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabSetCurrentScript(JN
     (void)env;
     (void)type;
     js_tab_set_current_script((JsTab *)(intptr_t)tab, ordinal);
+}
+
+// ---- error log (milestone 5.2) -------------------------------------------------------------
+
+static void error_log_add_java(JNIEnv *env, jint kind, jint tab, jbyteArray url, jbyteArray message, jbyteArray source)
+{
+    jbyteArray arrays[3] = {url, message, source};
+    jbyte *bytes[3] = {NULL, NULL, NULL};
+    jsize lengths[3] = {0, 0, 0};
+    for (int index = 0; index < 3; index++) {
+        if (!arrays[index])
+            continue;
+        lengths[index] = (*env)->GetArrayLength(env, arrays[index]);
+        bytes[index] = (*env)->GetByteArrayElements(env, arrays[index], NULL);
+        if (!bytes[index])
+            lengths[index] = 0;
+    }
+    error_log_add((ErrorKind)kind, (uint32_t)tab, (const char *)bytes[0], (size_t)lengths[0], (const char *)bytes[1], (size_t)lengths[1],
+                  (const char *)bytes[2], (size_t)lengths[2]);
+    for (int index = 0; index < 3; index++) {
+        if (bytes[index])
+            (*env)->ReleaseByteArrayElements(env, arrays[index], bytes[index], JNI_ABORT);
+    }
+}
+
+// Any thread (network threads log failures here). Strings as UTF-8 bytes.
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_errorLogAdd(JNIEnv *env, jclass type, jint kind, jint tab, jbyteArray url,
+                                                                     jbyteArray message, jbyteArray source)
+{
+    (void)type;
+    error_log_add_java(env, kind, tab, url, message, source);
+}
+
+// The ring as text (error_log_format), oldest first.
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_JsEngine_errorLogText(JNIEnv *env, jclass type)
+{
+    (void)type;
+    size_t needed = error_log_format(NULL, 0);
+    char *text = malloc(needed + 1);
+    if (!text)
+        return NULL;
+    size_t length = error_log_format(text, needed + 1);
+    jbyteArray output = new_byte_array(env, text, length < needed + 1 ? length : needed);
+    free(text);
+    return output;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_errorLogInstallCrashHandler(JNIEnv *env, jclass type, jbyteArray directory)
+{
+    (void)type;
+    jsize length = (*env)->GetArrayLength(env, directory);
+    char path[512];
+    if (length <= 0 || (size_t)length >= sizeof path)
+        return JNI_FALSE;
+    (*env)->GetByteArrayRegion(env, directory, 0, length, (jbyte *)path);
+    path[length] = 0;
+    return error_log_install_crash_handler(path) == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_errorLogWriteCrash(JNIEnv *env, jclass type, jbyteArray reason)
+{
+    (void)type;
+    jsize length = (*env)->GetArrayLength(env, reason);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, reason, NULL);
+    if (!bytes)
+        return JNI_FALSE;
+    int status = error_log_write_crash_file((const char *)bytes, (size_t)length);
+    (*env)->ReleaseByteArrayElements(env, reason, bytes, JNI_ABORT);
+    return status == 0 ? JNI_TRUE : JNI_FALSE;
 }

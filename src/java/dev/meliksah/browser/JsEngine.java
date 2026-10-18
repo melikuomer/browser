@@ -309,4 +309,38 @@ final class JsEngine {
         requests.wantsFrame = buffer.get() != 0;
         return requests;
     }
+
+    // ---- error log (milestone 5.2) ------------------------------------------------------
+
+    // ErrorKind in src/c/error_log.h.
+    static final int ERROR_NETWORK = 4;
+    static final int ERROR_HTTP_STATUS = 5;
+    static final int ERROR_JAVA_CRASH = 8;
+
+    private static native void errorLogAdd(int kind, int tab, byte[] url, byte[] message, byte[] source);
+    private static native byte[] errorLogText();
+    private static native boolean errorLogInstallCrashHandler(byte[] directory);
+    private static native boolean errorLogWriteCrash(byte[] reason);
+
+    // Any thread. Never allocates on the C side; the UTF-8 conversion here does.
+    static void logError(int kind, int tab, String url, String message, String source) {
+        errorLogAdd(kind, tab, utf8(url), utf8(message), utf8(source));
+    }
+
+    static String errorLog() {
+        byte[] raw = errorLogText();
+        return raw == null ? "" : new String(raw, StandardCharsets.UTF_8);
+    }
+
+    static boolean installCrashHandler(String directory) {
+        return errorLogInstallCrashHandler(utf8(directory));
+    }
+
+    static boolean writeCrashFile(String reason) {
+        return errorLogWriteCrash(utf8(reason));
+    }
+
+    private static byte[] utf8(String text) {
+        return text == null ? null : text.getBytes(StandardCharsets.UTF_8);
+    }
 }

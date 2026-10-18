@@ -171,6 +171,7 @@ public final class MainActivity extends Activity {
         }
         // A few KB, read once at startup on the UI thread; the host measurement for 10 tabs
         // x 20 entries is in NOTES.md.
+        installCrashHandlers();
         Session saved = Session.load(getFilesDir());
         if (saved != null && !saved.tabs.isEmpty()) {
             searchEngine = saved.searchEngine;
@@ -178,6 +179,7 @@ public final class MainActivity extends Activity {
         } else {
             openTab();
         }
+        offerCrashLog();
         if (Build.VERSION.SDK_INT >= 33) {
             // Apps targeting 36 get predictive back: onBackPressed is no longer called.
             backCallback = this::goBack;
@@ -401,6 +403,11 @@ public final class MainActivity extends Activity {
         runButton.setText("Run");
         runButton.setOnClickListener(view -> runConsoleLine());
         consoleRow.addView(runButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Button exportButton = new Button(this);
+        exportButton.setText("Log");
+        exportButton.setContentDescription("Export error log");
+        exportButton.setOnClickListener(view -> exportErrorLog(null));
+        consoleRow.addView(exportButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         consolePanel.addView(consoleRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(consolePanel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -1000,6 +1007,7 @@ public final class MainActivity extends Activity {
         }
         Session.Entry entry = tab.current();
         String target = entry.url;
+        recordNavigation(target);
         int scrollCssY = entry.scrollY;
         boolean storedFirst = kind == NAVIGATE_BACK || kind == NAVIGATE_FORWARD || kind == NAVIGATE_RESTORE;
         tab.title = entry.title;
@@ -1028,6 +1036,13 @@ public final class MainActivity extends Activity {
                 }
             }
             Page loaded = postBody != null ? Page.load(target, postBody) : Page.load(target);
+            // Error log entries from the shell carry the shell's tab number (C's own entries
+            // carry C's): both count tabs from 1 in creation order.
+            if (loaded.error != null) {
+                JsEngine.logError(JsEngine.ERROR_NETWORK, tab.id, target, loaded.error, null);
+            } else if (loaded.status >= 400) {
+                JsEngine.logError(JsEngine.ERROR_HTTP_STATUS, tab.id, loaded.finalUrl, "HTTP " + loaded.status, null);
+            }
             if (shownStored && (loaded.error != null || loaded.status >= 400)) {
                 // Keep the stored copy on screen and say why it is not fresh.
                 String reason = loaded.error != null ? loaded.error : "HTTP " + loaded.status;
@@ -1596,5 +1611,148 @@ public final class MainActivity extends Activity {
                 }
             });
         });
+    }
+
+    // ---- error log (milestone 5.2) --------------------------------------------------
+
+    // Process lifetime: the last pages visited, for the export (UI thread writes, the io
+    // thread reads a copy).
+    private static final java.util.ArrayDeque<String> recentNavigations = new java.util.ArrayDeque<>();
+    private static boolean crashHandlersInstalled;
+
+    private static void recordNavigation(String url) {
+        String stamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new Date());
+        synchronized (recentNavigations) {
+            recentNavigations.addLast(stamp + " " + url);
+            while (recentNavigations.size() > ErrorReport.NAVIGATIONS_KEPT) {
+                recentNavigations.removeFirst();
+            }
+        }
+    }
+
+    // Native crashes: C's signal handlers write files/crash-<time>-<signal>.log. Java
+    // crashes: this handler logs the stack and writes the same kind of file, then lets the
+    // platform's handler do what it always does. Once per process.
+    private void installCrashHandlers() {
+        if (crashHandlersInstalled) {
+            return;
+        }
+        crashHandlersInstalled = true;
+        JsEngine.installCrashHandler(getFilesDir().getAbsolutePath());
+        Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, failure) -> {
+            try {
+                java.io.StringWriter stack = new java.io.StringWriter();
+                failure.printStackTrace(new java.io.PrintWriter(stack));
+                JsEngine.logError(JsEngine.ERROR_JAVA_CRASH, 0, "", stack.toString(), "thread " + thread.getName());
+                JsEngine.writeCrashFile("java crash on thread " + thread.getName() + ": " + failure);
+            } catch (Throwable ignored) {
+                // Crashing inside the crash handler would hide the original crash.
+            }
+            if (previous != null) {
+                previous.uncaughtException(thread, failure);
+            }
+        });
+    }
+
+    // A crash file from an earlier run: offered once for export, then renamed to .seen.
+    private void offerCrashLog() {
+        File directory = getFilesDir();
+        ioThread.execute(() -> {
+            File[] crashes = directory.listFiles((parent, name) -> name.startsWith("crash-") && name.endsWith(".log"));
+            if (crashes == null || crashes.length == 0) {
+                return;
+            }
+            java.util.Arrays.sort(crashes, java.util.Comparator.comparing(File::getName));
+            File newest = crashes[crashes.length - 1];
+            for (File crash : crashes) {
+                if (crash != newest) {
+                    crash.renameTo(new File(directory, crash.getName() + ".seen"));
+                }
+            }
+            runOnUiThread(() -> new AlertDialog.Builder(this)
+                    .setMessage("The browser stopped unexpectedly last time. Export the crash log?")
+                    .setPositiveButton("Export", (dialog, which) -> exportErrorLog(newest))
+                    .setNegativeButton("Not now", (dialog, which) -> ioThread.execute(() ->
+                            newest.renameTo(new File(directory, newest.getName() + ".seen"))))
+                    .show());
+        });
+    }
+
+    // Writes the log (plus a crash file, if given) to cache/exports and opens the share sheet.
+    private void exportErrorLog(File crash) {
+        java.util.Map<String, String> info = new java.util.LinkedHashMap<>();
+        try {
+            android.content.pm.PackageInfo packageInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
+            info.put("app", packageInfo.versionName + " (versionCode " + packageInfo.versionCode + ")");
+        } catch (android.content.pm.PackageManager.NameNotFoundException impossible) {
+            info.put("app", "?");
+        }
+        info.put("android", Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
+        info.put("device", Build.MANUFACTURER + " " + Build.MODEL);
+        info.put("locale", Locale.getDefault().toLanguageTag());
+        String apkPath = getPackageCodePath();
+        File exports = new File(getCacheDir(), "exports");
+        File filesDirectory = getFilesDir();
+        List<String> navigations;
+        synchronized (recentNavigations) {
+            navigations = new ArrayList<>(recentNavigations);
+        }
+        ioThread.execute(() -> {
+            info.put("apk sha256", sha256(new File(apkPath)));
+            info.put("exported", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.ROOT).format(new Date()));
+            String crashText = null;
+            if (crash != null) {
+                try {
+                    crashText = new String(java.nio.file.Files.readAllBytes(crash.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+                } catch (IOException unreadable) {
+                    crashText = "(unreadable: " + unreadable.getMessage() + ")";
+                }
+            }
+            String text = ErrorReport.format(info, navigations, JsEngine.errorLog(), crash == null ? null : crash.getName(), crashText);
+            exports.mkdirs();
+            File[] old = exports.listFiles();
+            if (old != null) {
+                for (File file : old) {
+                    file.delete();
+                }
+            }
+            String name = "error-log-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date()) + ".txt";
+            try {
+                java.nio.file.Files.write(new File(exports, name).toPath(), text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IOException failure) {
+                runOnUiThread(() -> appendConsole(currentTab, "[error log not exported: " + failure.getMessage() + "]\n"));
+                return;
+            }
+            if (crash != null) {
+                crash.renameTo(new File(filesDirectory, crash.getName() + ".seen"));
+            }
+            runOnUiThread(() -> {
+                android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(android.content.Intent.EXTRA_STREAM, LogProvider.exportUri(name));
+                send.putExtra(android.content.Intent.EXTRA_SUBJECT, "Browser error log " + name);
+                send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(android.content.Intent.createChooser(send, "Export error log"));
+            });
+        });
+    }
+
+    private static String sha256(File file) {
+        try (java.io.InputStream input = new java.io.FileInputStream(file)) {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] chunk = new byte[65536];
+            int count;
+            while ((count = input.read(chunk)) > 0) {
+                digest.update(chunk, 0, count);
+            }
+            StringBuilder hex = new StringBuilder();
+            for (byte value : digest.digest()) {
+                hex.append(String.format("%02x", value & 0xFF));
+            }
+            return hex.toString();
+        } catch (IOException | java.security.NoSuchAlgorithmException failure) {
+            return "? (" + failure.getMessage() + ")";
+        }
     }
 }

@@ -438,3 +438,28 @@
   [logs/195602-download-page.log](logs/195602-download-page.log): embedded entry sha256 == APK == hash on the page. NOT published.
 - No device run (INBOX 08:09). Not verified on the phone: prelude loading from assets, navigation/history requests, rAF via Choreographer.
 - DONE m5.1. Next: m5.2 (error log, INBOX 19:05), then resume m6 (see "PARKED m6" above).
+
+## Milestone 5.2 (error log; INBOX 19:05, worker w-5c25b3)
+
+- Start 19:5x. Usage 88% weekly (< 90%). Design: src/c/error_log.{h,c}: one static 256 KB ring of 256 fixed 1 KB slots (no malloc ever;
+  a slot's sequence number is written last and is the commit marker, so a crash dump skips half-written slots); a mutex for the
+  writers (JS thread, network threads via JNI); the crash path only reads. Build flag BROWSER_ERROR_LOG_OFF turns every call into a
+  no-op for the A/B. Crash: sigaction SEGV/ABRT/BUS/FPE on an alternate stack, write(2)-only dump to files/crash-<time>.log, previous
+  handler restored and the signal re-raised (so Android's own crash report still happens). Java: default uncaught-exception handler
+  does the same through JNI. Export: console "Export log" button -> text file in cache/exports + share sheet via a hand-written
+  ContentProvider.
+- src/c/error_log.{h,c} (ring, formatter with its own ISO date code - gmtime_r is not async-signal-safe -, crash handler with
+  alternate stack, previous handler restored before re-raise). Hooks: js_report_exception (js-uncaught, source from the first stack
+  frame), console.error (magic on the console functions), missing-web-api, parse-limit at navigation (document->out_of_memory); Java:
+  network / http-status from navigate's network thread (shell tab number), java-crash from the default uncaught-exception handler.
+  JNI: errorLogAdd/Text/InstallCrashHandler/WriteCrash. Java: ErrorReport (export text, plain JDK), LogProvider (hand-written
+  ContentProvider, two directories, read only), MainActivity: crash handlers at start, crash-file offer on next start (then .seen),
+  console "Log" button -> cache/exports/error-log-<time>.txt -> share sheet, last 20 navigations.
+- tests/test_error_log.c 15 checks (wraparound 300 -> newest 256 in order, line format, UTF-8 boundary truncation + control chars,
+  2 threads x 200000 writes with a concurrent formatter: no torn lines, fork+SIGSEGV child writes crash-<t>-11.log and dies of the
+  re-raised signal (under ASan: ASan's handler is the previous one and exits instead - accepted there), Java crash file path, JS hooks).
+  First ASan run 13/2 [logs/200027-error-log-first.log] - both test expectations (ASan re-raise; "fine" matched "not defined"); then
+  15/0/0 [logs/200101-error-log.log]. PageTest +2 (export format).
+- [logs/200342-host-tests.log](logs/200342-host-tests.log) clang 22.1.8 (plain: exact SIGSEGV check): 20 suites 0 failed (error_log 15/0/0,
+  PageTest 53/0/0).
+- Next: A/B measurement (logging on vs -DBROWSER_ERROR_LOG_OFF), ASan + fuzz, m5.2 APK, download page.

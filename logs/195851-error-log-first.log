@@ -1,0 +1,2 @@
+/usr/bin/ld: cannot open output file out/host-sanitized/test_error_log: No such file or directory
+collect2: error: ld returned 1 exit status

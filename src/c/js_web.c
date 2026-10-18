@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "error_log.h"
 #include "js_page.h"
 #include "layout.h"
 
@@ -784,6 +785,7 @@ void js_web_note_missing_api(JsPage *page, JSValueConst exception)
             js_console_append(page->tab, "missing web API: ", 17);
             js_console_append(page->tab, message, length - suffix_length);
             js_console_append(page->tab, "\n", 1);
+            error_log_add(ERROR_MISSING_WEB_API, page->tab->id, page->url, page->url_length, message, length - suffix_length, NULL, 0);
         }
     }
     JS_FreeCString(context, name);

@@ -61,6 +61,7 @@ public final class PageTest {
 
         forms();
         console();
+        errorReport();
         System.out.println("passed " + passed + " failed " + failed + " skipped 0");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -116,5 +117,23 @@ public final class PageTest {
         tab.appendConsole("x");
         tab.appendConsole("x\n");
         same("console_partial_line_not_collapsed", tab.console.toString(), "xx\n");
+    }
+
+    // The exported error log's text (ErrorReport): header, navigations, ring, crash file.
+    private static void errorReport() {
+        java.util.Map<String, String> info = new java.util.LinkedHashMap<>();
+        info.put("app", "0.5.2-m5.2 (versionCode 7)");
+        info.put("apk sha256", "abc");
+        String text = ErrorReport.format(info, java.util.Arrays.asList("2026-10-18 20:00:00 https://a.test/"),
+                "2026-10-18T17:00:00.000Z +5 tab 1 js-uncaught https://a.test/ x.js:1:2 | TypeError: boom\n", "crash-1-11.log",
+                "native crash: signal 11\nline");
+        same("error_report_format", text, "dev.meliksah.browser error log\napp: 0.5.2-m5.2 (versionCode 7)\napk sha256: abc\n\n"
+                + "last navigations (oldest first, up to 20):\n  2026-10-18 20:00:00 https://a.test/\n\n"
+                + "errors (oldest first; time UTC, +ms since boot, tab, kind, page, source | message):\n"
+                + "2026-10-18T17:00:00.000Z +5 tab 1 js-uncaught https://a.test/ x.js:1:2 | TypeError: boom\n\n"
+                + "crash file crash-1-11.log:\nnative crash: signal 11\nline\n");
+        String empty = ErrorReport.format(new java.util.LinkedHashMap<>(), java.util.Collections.emptyList(), "", null, null);
+        same("error_report_empty", empty, "dev.meliksah.browser error log\n\nlast navigations (oldest first, up to 20):\n  (none)\n\n"
+                + "errors (oldest first; time UTC, +ms since boot, tab, kind, page, source | message):\n  (none)\n");
     }
 }

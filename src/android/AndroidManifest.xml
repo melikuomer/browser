@@ -15,6 +15,12 @@
         android:extractNativeLibs="false"
         android:enableOnBackInvokedCallback="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- Serves exported error logs to the share sheet (LogProvider.java). -->
+        <provider
+            android:name=".LogProvider"
+            android:authorities="dev.meliksah.browser.logs"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <!-- configChanges: tabs live in the Activity; recreating it on rotation would drop them. -->
         <activity
             android:name=".MainActivity"

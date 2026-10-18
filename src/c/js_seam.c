@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "error_log.h"
 #include "js_page.h"
 #include "quickjs.h"
 
@@ -247,7 +248,8 @@ static char *display_string(JSContext *context, Arena *arena, JSValueConst value
     return joined;
 }
 
-static JSValue console_log(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+// magic 1: console.error, which also goes to the error log.
+static JSValue console_log(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int magic)
 {
     (void)this_value;
     JsPage *page = JS_GetContextOpaque(context);
@@ -263,6 +265,9 @@ static JSValue console_log(JSContext *context, JSValueConst this_value, int argu
         char *text = display_string(context, page->document->arena, arguments[index], &length);
         if (text) {
             js_console_append(tab, text, length);
+            // The error log keeps the first argument: usually the message itself.
+            if (magic == 1 && index == 0)
+                error_log_add(ERROR_JS_CONSOLE_ERROR, tab->id, page->url, page->url_length, text, length, NULL, 0);
             arena_release(page->document->arena, text);
         } else {
             js_console_append(tab, "<unprintable>", 13);
@@ -280,6 +285,22 @@ void js_report_exception(JsPage *page, const char *prefix)
     js_console_append(page->tab, prefix, strlen(prefix));
     if (text) {
         js_console_append(page->tab, text, length);
+        // Error log: the first line is the message; "(file:line:column)" from the first
+        // stack line is the source when there is one.
+        size_t message_length = 0;
+        while (message_length < length && text[message_length] != '\n')
+            message_length++;
+        const char *source = NULL;
+        size_t source_length = 0;
+        const char *open = memchr(text + message_length, '(', length - message_length);
+        if (open) {
+            const char *close = memchr(open, ')', (size_t)(text + length - open));
+            if (close) {
+                source = open + 1;
+                source_length = (size_t)(close - open - 1);
+            }
+        }
+        error_log_add(ERROR_JS_UNCAUGHT, page->tab->id, page->url, page->url_length, text, message_length, source, source_length);
         arena_release(page->document->arena, text);
     } else {
         js_console_append(page->tab, "<unprintable>", 13);
@@ -351,7 +372,8 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url)
     JSValue console = JS_NewObject(page->context);
     static const char *const method_names[] = { "log", "info", "warn", "error", "debug" };
     for (size_t index = 0; index < sizeof method_names / sizeof method_names[0]; index++) {
-        JSValue function = JS_NewCFunction(page->context, console_log, method_names[index], 1);
+        int magic = strcmp(method_names[index], "error") == 0;
+        JSValue function = JS_NewCFunctionMagic(page->context, console_log, method_names[index], 1, JS_CFUNC_generic_magic, magic);
         JS_SetPropertyStr(page->context, console, method_names[index], function);
     }
     JS_SetPropertyStr(page->context, global, "console", console);
@@ -391,6 +413,8 @@ JsTab *js_tab_create(JsProcess *process)
     JsTab *tab = calloc(1, sizeof *tab);
     if (!tab)
         return NULL;
+    static uint32_t next_tab_id;
+    tab->id = __atomic_add_fetch(&next_tab_id, 1, __ATOMIC_RELAXED);
     tab->process = process;
     tab->page = page_create(tab, html_parse("", 0), NULL);
     if (!tab->page) {
@@ -425,6 +449,12 @@ int js_tab_navigate(JsTab *tab, Document *document, const char *url)
     tab->navigation_count++;
     if (!document)
         document = html_parse("", 0);
+    if (document && document->out_of_memory) {
+        // The page passed the DOM caps (node count or string bytes) while parsing: it shows
+        // truncated, and the error log should say why.
+        static const char message[] = "page truncated: DOM node or string limit reached while parsing";
+        error_log_add(ERROR_PARSE_LIMIT, tab->id, url, url ? strlen(url) : 0, message, sizeof message - 1, NULL, 0);
+    }
     tab->page = page_create(tab, document, url);
     if (tab->page)
         return 0;

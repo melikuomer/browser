@@ -202,8 +202,8 @@ int main(int argc, char **argv)
                (unsigned long long)setup.delta.realloc_calls, (unsigned long long)setup.delta.free_calls, (long long)setup.delta.live_bytes,
                setup.microseconds);
 
-    static const char *const pages[] = { "example.com.html", "demo.html" };
-    for (int page = 0; page < 2; page++) {
+    static const char *const pages[] = { "example.com.html", "demo.html", "google-home-tr.html" };
+    for (int page = 0; page < 3; page++) {
         size_t html_length;
         char *html = read_file(fixtures, pages[page], &html_length);
         if (!html) {

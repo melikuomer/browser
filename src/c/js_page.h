@@ -143,6 +143,7 @@ struct JsProcess {
 
 struct JsTab {
     JsProcess *process;
+    uint32_t id;  // error log entries name the tab by this (1, 2, ... per process)
     JsPage *page;
     char *console;
     size_t console_length;

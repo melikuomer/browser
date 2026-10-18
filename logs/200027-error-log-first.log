@@ -1,0 +1,33 @@
+PASS empty_ring
+PASS wraps_to_256
+PASS oldest_overwritten_order_kept
+PASS line_format
+PASS truncated_at_character_boundary
+PASS fields_capped
+PASS empty_fields_dash
+PASS concurrent_total_and_full_ring
+PASS concurrent_no_torn_entries_seen
+AddressSanitizer:DEADLYSIGNAL
+=================================================================
+==754004==ERROR: AddressSanitizer: SEGV on unknown address 0x03e8000b8154 (pc 0x6129a8b480e4 bp 0x0f18cb220000 sp 0x7ffdaef8a580 T0)
+==754004==The signal is caused by a WRITE memory access.
+    #0 0x6129a8b480e4 in test_crash_child tests/test_error_log.c:134
+    #1 0x6129a8b49725 in main tests/test_error_log.c:207
+    #2 0x78c65b035ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+    #3 0x78c65b035d64 in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x29d64) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+    #4 0x6129a8b479e0 in _start (/home/meliksah/projects/browser/out/host-sanitized/test_error_log+0x3549e0) (BuildId: f3c0bf0f50cc7d128a2b0e9e8d8a7ba468d345c7)
+
+AddressSanitizer can not provide additional info.
+SUMMARY: AddressSanitizer: SEGV tests/test_error_log.c:134 in test_crash_child
+==754004==ABORTING
+FAIL crash_reraised_same_signal: 
+PASS crash_file_written
+PASS java_crash_file_written
+PASS js_uncaught_logged_with_source
+FAIL console_error_logged_log_not: 2026-10-18T17:00:46.049Z +116681124 tab 1 js-uncaught https://site.test/page https://site.test/app.js:1:15 | TypeError: cannot read property 'x' of null
+2026-10-18T17:00:46.049Z +116681124 tab 1 js-console-error https://site.test/page - | boom
+2026-10-18T17:00:46.049Z +116681124 tab 1 js-uncaught https://site.test/page inline:1:1 | ReferenceError: SpeechSynthesisUtterance is not defined
+2026-10-18T17:00:46.049Z +116681124 tab 1 missing-web-api https://site.test/page - | SpeechSynthesisUtterance
+
+PASS missing_api_logged
+suite error_log: passed 13 failed 2 skipped 0

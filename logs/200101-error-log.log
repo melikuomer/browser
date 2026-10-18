@@ -1,0 +1,16 @@
+PASS empty_ring
+PASS wraps_to_256
+PASS oldest_overwritten_order_kept
+PASS line_format
+PASS truncated_at_character_boundary
+PASS fields_capped
+PASS empty_fields_dash
+PASS concurrent_total_and_full_ring
+PASS concurrent_no_torn_entries_seen
+PASS crash_reraised_to_previous_handler
+PASS crash_file_written
+PASS java_crash_file_written
+PASS js_uncaught_logged_with_source
+PASS console_error_logged_log_not
+PASS missing_api_logged
+suite error_log: passed 15 failed 0 skipped 0

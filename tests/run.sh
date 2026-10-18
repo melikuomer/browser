@@ -18,7 +18,7 @@ CC=${HOST_CC:-cc}
 FIXTURES=$ROOT/tests/fixtures
 CORE="$ROOT/src/c/arena.c $ROOT/src/c/html_tokenizer.c $ROOT/src/c/html_tree.c $ROOT/src/c/dom.c $ROOT/src/c/layout.c $ROOT/src/c/selector.c $ROOT/src/c/form.c $ROOT/src/c/image.c"
 # The JS side: the seam, the DOM bindings, and QuickJS itself.
-JS="$ROOT/src/c/js_seam.c $ROOT/src/c/js_dom.c $ROOT/src/c/js_web.c"
+JS="$ROOT/src/c/js_seam.c $ROOT/src/c/js_dom.c $ROOT/src/c/js_web.c $ROOT/src/c/error_log.c"
 WARNINGS="-Wall -Wextra -Werror"
 echo "(host cc: $($CC --version 2>&1 | head -1); sanitize: ${SANITIZE:-none})"
 # QuickJS objects only rebuild when the vendored sources are newer; they dominate build time.
@@ -28,7 +28,7 @@ for name in quickjs libregexp libunicode dtoa; do
     fi
 done
 QJS_OBJECTS="$BUILD/quickjs.o $BUILD/libregexp.o $BUILD/libunicode.o $BUILD/dtoa.o"
-JS_SUITES="js_seam js_dom js_lifetime js_timers js_events js_scripts js_forms images web_globals"
+JS_SUITES="js_seam js_dom js_lifetime js_timers js_events js_scripts js_forms images web_globals error_log"
 for suite in $JS_SUITES; do
     timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/tests" \
         "$ROOT/tests/test_$suite.c" $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_$suite"
@@ -72,7 +72,8 @@ mkdir -p "$BUILD/java"
 timeout 600 javac -encoding UTF-8 -d "$BUILD/java" "$ROOT/src/java/dev/meliksah/browser/Page.java" \
     "$ROOT/src/java/dev/meliksah/browser/PageScripts.java" "$ROOT/src/java/dev/meliksah/browser/JsEngine.java" \
     "$ROOT/src/java/dev/meliksah/browser/PageStore.java" "$ROOT/src/java/dev/meliksah/browser/Session.java" \
-    "$ROOT/src/java/dev/meliksah/browser/Tab.java" "$ROOT/src/java/dev/meliksah/browser/DisplayList.java" "$ROOT/tests/PageTest.java"
+    "$ROOT/src/java/dev/meliksah/browser/Tab.java" "$ROOT/src/java/dev/meliksah/browser/DisplayList.java" \
+    "$ROOT/src/java/dev/meliksah/browser/ErrorReport.java" "$ROOT/tests/PageTest.java"
 echo "== suite PageTest"
 timeout 120 java -cp "$BUILD/java" dev.meliksah.browser.PageTest || failed_suites=$((failed_suites + 1))
 # Session file and page store: plain JDK code, so it runs under SANITIZE too.
