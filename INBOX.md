@@ -268,3 +268,28 @@ note "read inbox up to <time>" in PROGRESS.md.
   instead of the padded page viewport. Check how fixed layers and the
   page canvas translate/clip against the inset on the host with a fixture
   that has a fixed top:0 header and a 24 dp simulated inset; red test first.
+- 2026-10-19 00:12 — Coordinator triage of the owner's latest phone console
+  (m7.1: browseraudit.com, dotnet tutorial, wikipedia.org portal, kagi,
+  geeksforgeeks, youtube). I fetched the failing scripts and read the code
+  at each error column; five missing DOM methods explain almost every
+  "not a function". Put these FIRST in m7.3 (#40), red test each:
+  (a) getElementsByTagName (document and Element; live HTMLCollection is
+      fine as a snapshot for now, say so) — dotnet theme-toggle.min.js 2:2877,
+      lite-yt-embed 1:2502, wikipedia index js 1:20366, 1:17926, 1:19240,
+      1:13743, and jQuery's ready path (jquery-custom.min.js 2:30920
+      `y.getElementsByTagName("body")`). Also getElementsByClassName.
+  (b) document.createDocumentFragment + DocumentFragment — jQuery's support
+      check at jquery-custom.min.js 4:3656 dies on it, so jQuery never
+      defines $/jQuery: that is the cause of every "$ is not defined" and
+      "Bootstrap's JavaScript requires jQuery" on browseraudit and dotnet.
+  (c) Element.prototype.matches and closest — wikipedia 1:674 polyfills
+      closest via `Element.prototype.matches.call` (matches is undefined);
+      kagi k_lan.js 1:8780, 79323, 79925 call `e.target.closest(...)`.
+      (Also check event.target is the element, never a Text node.)
+  (d) :has() in the selector engine — kagi k_lan.js 1:45803
+      `.dropdown:has(.dd-toggle:checked)`.
+  (e) document.createRange().createContextualFragment and
+      Element.replaceChildren — prism.min.js 1:3083 (syntax highlighting).
+  (f) crypto.getRandomValues and crypto.randomUUID — dotnet ocv-feedback.
+  Then the rest of #40 as written. Fetched copies of those scripts are
+  worth saving as fixtures (the worker can re-fetch).
