@@ -57,8 +57,8 @@ static void test_queries(void)
     check(evaluates_to(tab, "document.querySelector('blink')", "null"), "query_none", NULL);
     check(evaluates_to(tab, "document.getElementById('main').querySelectorAll('p').length", "2"), "element_query_scoped", NULL);
     check(evaluates_to(tab, "document.getElementById('side').querySelector('li')", "null"), "element_query_excludes_outside", NULL);
-    check(throws_with(tab, "document.querySelector('a:hover')", "SyntaxError"), "query_unsupported_throws", NULL);
-    check(evaluates_to(tab, "try { document.querySelector('p + p') } catch (e) { e.name }", "SyntaxError"), "query_error_name", NULL);
+    check(throws_with(tab, "document.querySelector('li::marker')", "SyntaxError"), "query_unsupported_throws", NULL);
+    check(evaluates_to(tab, "try { document.querySelector('a:unknown') } catch (e) { e.name }", "SyntaxError"), "query_error_name", NULL);
     js_tab_destroy(tab);
 }
 

@@ -501,3 +501,21 @@
   Download page notes-m5.2.html (covers m5.1 + m5.2), verified [logs/204544-download-page.log](logs/204544-download-page.log): embedded entry == APK == hash on page. NOT published.
 - Not verified on the phone: crash handlers on Android (debuggerd chaining), the share sheet through LogProvider, asset modules.
 - DONE m5.2. Per INBOX 20:20: m6 (#30) stays parked at its C side (1396b49 + later m6 commits); CSS (#37) next.
+
+## Milestone 7 (CSS; queue item #37, worker w-5c25b3)
+
+- 2026-10-18 20:4x start. Usage guard (now 95%, INBOX 20:27): weekly all-models 89%, proceed. Read INBOX.md up to 20:27.
+- Plan, one commit per phase: (1) CSS tokenizer + parser into page-arena sheets, tests + fuzz; (2) selector.c extensions; (3) cascade,
+  UA stylesheet, computed style struct per node, inheritance, var(), calc(); (4) layout on computed style (box model, inline-block,
+  positioning, flex, overflow clip) and new display-list ops; (5) Java drawing, host rasteriser + PNG screenshots, measurements,
+  m7 APK and download page.
+- Phase 2 first (the parser builds on it): src/c/selector.{h,c} rewritten (old copies in snapshots/m6pre/). One parser and one matcher
+  over plain uint32-indexed arrays (stack list for querySelector, arena arrays for stylesheets: selector_complex_matches). Added
+  + and ~ combinators, ^= $= *= ~= |= and the i flag, :first/last/only-child, :nth-child/:nth-last-child(an+b), :not(compound), :root,
+  :empty, :link/:visited/:any-link (= a[href]), :checked, :disabled, :enabled, :hover/:focus/:active/... parsed but never matching,
+  ::before/::after (also single-colon), specificity per complex selector. Matching is right to left with match / fails locally /
+  fails all siblings / fails completely, so descendant and sibling chains stay linear (test: 5000 siblings, "li ~ li ~ li ~ li.z").
+  test_selector 36/0/0 [logs/205102-selector.log] (old "rejected" cases that are now supported moved to "accepted"; my case
+  [ID=l1 i] expectation was wrong: HTML attribute names are case-insensitive). js_dom: two querySelector refusal tests now use
+  still-unsupported selectors (li::marker, a:unknown).
+- [logs/205153-host-tests.log](logs/205153-host-tests.log): 20 suites 0 failed.

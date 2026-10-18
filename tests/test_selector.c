@@ -41,8 +41,9 @@ static int parses(const char *selector)
 static void test_parse_errors(void)
 {
     static const char *const rejected[] = {
-        "", " ", ",", "a,", ",a", "a > ", "> a", "a >> b", "#", ".", "[", "[a", "[a=]", "[a~=b]", "[a^=b]", "a:hover",
-        "a + b", "a ~ b", "::before", "a!", "[a='b]", "[a=\"b\\\"c\"]", "*.", "a..b",
+        "", " ", ",", "a,", ",a", "a > ", "> a", "a >> b", "#", ".", "[", "[a", "[a=]", "[a%=b]", "a:unknown", "::marker",
+        "a::before b", "a::before.x", ":not(a b)", ":not(:not(a))", ":nth-child(x)", ":nth-child(2n+)", "a + ", "~ a",
+        "a!", "[a='b]", "[a=\"b\\\"c\"]", "*.", "a..b",
     };
     int all = 1;
     for (size_t index = 0; index < sizeof rejected / sizeof rejected[0]; index++) {
@@ -55,6 +56,9 @@ static void test_parse_errors(void)
     static const char *const accepted[] = {
         "div", "*", "#main", ".item", "[href]", "[data-role=aside]", "[data-role='aside']", "[data-role=\"aside\"]",
         "div p", "div > p", "ul>li", "  div   p  ", "h1, p", "li.item.done", "div#main.content", "*[id]", "a , b",
+        "[a~=b]", "[a^=b]", "[a$='b']", "[a*=b]", "[lang|=en]", "[a=b i]", "a:hover", "a + b", "a ~ b", "a+b~c>d e",
+        "::before", "p::after", "a:before", "li:first-child", "li:nth-child(2n+1)", "li:nth-child( -n + 3 )", "li:nth-child(odd)",
+        ":not(.x)", "div:not([hidden]):not(.a.b)", ":root", "input:checked", "button:disabled", "a:link", "a:visited", "p:empty",
     };
     all = 1;
     for (size_t index = 0; index < sizeof accepted / sizeof accepted[0]; index++) {
@@ -144,11 +148,60 @@ static void test_deep_tree(void)
     document_destroy(document);
 }
 
+// The milestone 7 additions against a small tree.
+static void test_extended(void)
+{
+    const char *html = "<ul id=list><li id=l1 class='a b'>1</li><li id=l2 lang=en-GB>2</li><li id=l3 data-x='prefix-mid-suffix'>3</li>"
+                       "<li id=l4></li><li id=l5><a id=link href=/x>x</a><a id=bare>y</a></li></ul>"
+                       "<p id=p1>a</p><span id=s1></span><p id=p2>b</p>"
+                       "<form><input id=c1 type=checkbox checked><input id=c2 type=checkbox><button id=b1 disabled>x</button></form>";
+    Document *document = html_parse(html, strlen(html));
+    static const struct {
+        const char *selector;
+        uint32_t count;
+    } cases[] = {
+        {"li:first-child", 1}, {"li:last-child", 1}, {"a:only-child", 0}, {"li:nth-child(odd)", 3}, {"li:nth-child(2n)", 2},
+        {"li:nth-child(-n+2)", 2}, {"li:nth-child(3)", 1}, {"li:nth-last-child(1)", 1}, {"li:not(.a)", 4}, {"li:not([lang]):not(#l3)", 3},
+        {":root", 1}, {"li:empty", 1}, {"a:link", 1}, {"a:visited", 1}, {"input:checked", 1}, {":disabled", 1}, {"input:enabled", 2},
+        {"[class~=b]", 1}, {"[lang|=en]", 1}, {"[data-x^=prefix]", 1}, {"[data-x$=suffix]", 1}, {"[data-x*=mid]", 1}, {"[data-x^='']", 0},
+        {"#l1 + li", 1}, {"#l1 ~ li", 4}, {"p + span", 1}, {"p ~ p", 1}, {"span + p", 1}, {"ul > li + li > a", 2}, {"li:hover", 0},
+        {"li::before", 0}, {"[ID=L1]", 0}, {"[ID=l1]", 1}, {"[id=L1 i]", 1},
+    };
+    int all = 1;
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        uint32_t got = count_matches(document, cases[index].selector);
+        if (got != cases[index].count) {
+            printf("  ('%s' matched %u, wanted %u)\n", cases[index].selector, got, cases[index].count);
+            all = 0;
+        }
+    }
+    check(all, "extended_selectors_match", NULL);
+    SelectorList list;
+    selector_parse("#a .b c, div::after, :not(#x)", 29, &list);
+    check(list.complexes[0].specificity == (1u << 20 | 1u << 10 | 1u) && list.complexes[1].pseudo_element == SELECTOR_PSEUDO_AFTER &&
+              list.complexes[1].specificity == 2 && list.complexes[2].specificity == 1u << 20,
+          "specificity", NULL);
+    // Sibling chains on a long list stay linear: 5000 siblings, "li ~ li ~ li ~ li.z".
+    char *long_html = malloc(5000 * 10 + 64);
+    size_t length = (size_t)sprintf(long_html, "<ul>");
+    for (int index = 0; index < 5000; index++)
+        length += (size_t)sprintf(long_html + length, "<li>x</li>");
+    Document *wide = html_parse(long_html, length);
+    clock_t start = clock();
+    uint32_t matched = count_matches(wide, "li ~ li ~ li ~ li.z");
+    double seconds = (double)(clock() - start) / CLOCKS_PER_SEC;
+    check(matched == 0 && seconds < 2.0, "sibling_chain_not_exponential", NULL);
+    free(long_html);
+    document_destroy(wide);
+    document_destroy(document);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
     test_parse_errors();
     test_matching();
     test_deep_tree();
+    test_extended();
     return check_summary("selector");
 }
