@@ -1,6 +1,7 @@
 // Images: stb_image decoding with a box-filter downsample, srcset choice, and the page's
 // image table (lazy requests, installs, the decoded-bytes cap). See image.h.
 #include "image.h"
+#include "style.h"
 
 #include <limits.h>
 #include <math.h>
@@ -416,6 +417,11 @@ static float dimension_attribute(const Document *document, uint32_t node, const 
     return (float)number;
 }
 
+// A replaced box's size (CSS 2 10.3.2 / 10.6.2, cut down): width and height from the
+// cascade, where the width/height attributes already are (presentational hints); an auto
+// side follows the aspect ratio, the natural one or else the attributes'; then max-width
+// and min-width. Percent heights are auto (no definite containing height here). Padding and
+// borders are not added: the box is the content box.
 int image_css_size(const Document *document, uint32_t node, float available_width, float *width, float *height)
 {
     const PageImage *image = image_for_node(document, node);
@@ -423,28 +429,59 @@ int image_css_size(const Document *document, uint32_t node, float available_widt
     float natural_height = image ? (float)image->natural_height : 0;
     float attribute_width = dimension_attribute(document, node, "width");
     float attribute_height = dimension_attribute(document, node, "height");
+    float ratio = 0;  // width / height
+    if (natural_width > 0 && natural_height > 0)
+        ratio = natural_width / natural_height;
+    else if (attribute_width > 0 && attribute_height > 0)
+        ratio = attribute_width / attribute_height;
+    const ComputedStyle *style = style_of(document, node);
+    float css_width = 0;
+    float css_height = 0;
+    if (style && style->width.kind == LENGTH_FIXED)
+        css_width = style->width.px + style->width.percent * available_width / 100;
+    if (style && style->height.kind == LENGTH_FIXED && style->height.percent == 0)
+        css_height = style->height.px;
+    if (!style) {
+        css_width = attribute_width;
+        css_height = attribute_height;
+    }
     float drawn_width;
     float drawn_height;
-    if (attribute_width > 0 && attribute_height > 0) {
-        drawn_width = attribute_width;
-        drawn_height = attribute_height;
-    } else if (attribute_width > 0 && natural_width > 0) {
-        drawn_width = attribute_width;
-        drawn_height = attribute_width * natural_height / natural_width;
-    } else if (attribute_height > 0 && natural_height > 0) {
-        drawn_height = attribute_height;
-        drawn_width = attribute_height * natural_width / natural_height;
+    if (css_width > 0 && css_height > 0) {
+        drawn_width = css_width;
+        drawn_height = css_height;
+    } else if (css_width > 0 && ratio > 0) {
+        drawn_width = css_width;
+        drawn_height = css_width / ratio;
+    } else if (css_height > 0 && ratio > 0) {
+        drawn_height = css_height;
+        drawn_width = css_height * ratio;
     } else if (natural_width > 0 && natural_height > 0) {
         drawn_width = natural_width;
         drawn_height = natural_height;
     } else {
-        return 0;
+        return 0;  // no size and no ratio yet: the alt box until the pixels say
     }
+    int height_explicit = css_height > 0;
+    float maximum = 0;
+    if (style && style->max_width.kind == LENGTH_FIXED)
+        maximum = style->max_width.px + style->max_width.percent * available_width / 100;
     // Narrower than the line, like max-width: 100%: a phone page should not scroll
     // sideways for one wide photo (a choice, not the CSS default).
-    if (available_width > 0 && drawn_width > available_width) {
-        drawn_height = drawn_height * available_width / drawn_width;
-        drawn_width = available_width;
+    if (available_width > 0 && (maximum <= 0 || maximum > available_width))
+        maximum = available_width;
+    if (maximum > 0 && drawn_width > maximum) {
+        if (!height_explicit)
+            drawn_height = drawn_height * maximum / drawn_width;
+        drawn_width = maximum;
+    }
+    if (style && style->min_width.kind == LENGTH_FIXED) {
+        float minimum = style->min_width.px + style->min_width.percent * available_width / 100;
+        if (drawn_width < minimum) {
+            if (!height_explicit && drawn_width > 0)
+                drawn_height = drawn_height * minimum / drawn_width;
+            drawn_width = minimum;
+        }
     }
     *width = drawn_width;
     *height = drawn_height;

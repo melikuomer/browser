@@ -719,3 +719,13 @@
   no-emulator rule). (23:00-2) Material outlined text field and (23:00-3) inline baseline alignment: not started.
   (23:05-1) 429 path: not re-checked. (23:05-2) the 400 on accounts.google.com: needs a live replay with the jar (not done).
   (23:05-5) facebook 4:5:1126: needs a saved m.facebook.com fixture (not done). SameSite on cross-site navigations: see above.
+
+## Milestone 6 resumed (queue item #30, worker w-4a4c62, after m7.1)
+
+- 00:0x. Rebased on the m7 CSS code: image_css_size (image.c) sizes <img> as a replaced box from the cascade (width/height,
+  attributes arriving as presentational hints; auto side from the natural ratio, else the attributes'; max-width/min-width;
+  percent heights auto; content box only), keeping the m6 judgment that an image never exceeds the line.
+  Red first [logs/000300-m6-css-sizing-red.log]: 4 failed. Two rounds of my own wrong expectations (IMAGE ops only appear once
+  pixels are installed; a height attribute is a height hint, so CSS width alone stretches - as browsers do)
+  [logs/000617-host-tests.log]. [logs/000650-host-tests.log]: 23 suites 0 failed 0 skipped (images 69/0/0).
+  object-fit: not done (needs the Java draw's source rect).

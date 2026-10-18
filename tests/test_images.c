@@ -246,6 +246,53 @@ static DecodedImage synthetic(uint32_t width, uint32_t height)
     return image;
 }
 
+// Images are replaced boxes sized by CSS (owner, after m7): width/height from the cascade
+// (attributes arrive there as presentational hints), the other side from the aspect ratio
+// (natural, else the attributes'), max-width clamps. Layout width 400, line 384; the
+// installed fixture is 40x30, so the natural ratio is 4:3.
+static int first_image_size(const char *html, float *width, float *height)
+{
+    Document *document = html_parse(html, strlen(html));
+    image_collect(document, 400);
+    *width = 0;
+    *height = 0;
+    ImageRequest requests[4];
+    uint32_t count = request(document, 0, 600, requests, 4);
+    size_t length;
+    uint8_t *png = load("quad.png", &length);  // natural 40x30
+    if (count) {
+        DecodedImage decoded;
+        image_decode(png, length, 0, 0, &decoded);
+        image_install(document, 0, &decoded);
+    }
+    free(png);
+    uint32_t items = image_items(document, width, height);
+    document_destroy(document);
+    return items > 0;
+}
+
+static void test_css_sizing(void)
+{
+    float width;
+    float height;
+    // The height attribute is a height: 200px hint, so a CSS width alone stretches the image,
+    // as in browsers; pages say height: auto to keep the ratio.
+    int ok = first_image_size("<img src=a.png width=400 height=200 style='width:120px'>", &width, &height);
+    check(ok && width == 120 && height == 200, "css_width_with_height_attribute_stretches", NULL);
+    ok = first_image_size("<img src=a.png width=400 height=200 style='width:120px; height:auto'>", &width, &height);
+    check(ok && width == 120 && height == 90, "css_width_height_auto_keeps_ratio", NULL);
+    ok = first_image_size("<style>img { width: 50%; height: auto }</style><img src=a.png width=400 height=200>", &width, &height);
+    check(ok && width == 192 && height == 144, "css_percent_width_of_the_line", NULL);
+    ok = first_image_size("<style>img { max-width: 100px; height: auto }</style><img src=a.png width=400 height=200>", &width, &height);
+    check(ok && width == 100 && height == 75, "css_max_width_clamps", NULL);
+    ok = first_image_size("<img src=a.png width=100 height=50 style='height:20px'>", &width, &height);
+    check(ok && width == 100 && height == 20, "css_both_sides_win", NULL);
+    ok = first_image_size("<img src=a.png style='width:80px'>", &width, &height);
+    check(ok && width == 80 && height == 60, "css_width_with_natural_ratio_only", NULL);
+    ok = first_image_size("<img src=a.png>", &width, &height);
+    check(ok && width == 40 && height == 30, "no_css_natural_size", NULL);
+}
+
 static void test_reservation(void)
 {
     const char *html = "<p>before</p><img src=a.png width=100 height=50><p>after</p><img src=b.png alt=logo><p>end</p>";
@@ -382,6 +429,7 @@ int main(int argc, char **argv)
     test_formats();
     test_srcset();
     test_reservation();
+    test_css_sizing();
     test_lazy_and_cap();
     test_cancellation();
     arena_destroy(frame);
