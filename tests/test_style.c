@@ -1,0 +1,219 @@
+// The cascade and computed styles: colors, lengths and calc(), media queries at a phone's
+// 412 px, specificity / order / !important / style attribute, inheritance, custom
+// properties with var() and fallbacks, the user-agent sheet's defaults, and ::before /
+// ::after content.
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "check.h"
+#include "style.h"
+
+static MediaEnvironment phone = {412, 780, 2.625f};
+
+static Document *page(const char *html)
+{
+    Document *document = html_parse(html, strlen(html));
+    style_compute(document, &phone);
+    return document;
+}
+
+static uint32_t by_id(Document *document, const char *id)
+{
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        size_t length;
+        const char *value = document_attribute(document, node, "id", &length);
+        if (value && length == strlen(id) && memcmp(value, id, length) == 0)
+            return node;
+    }
+    return NODE_NONE;
+}
+
+static const ComputedStyle *of(Document *document, const char *id)
+{
+    return style_of(document, by_id(document, id));
+}
+
+static int near(float actual, float expected)
+{
+    return fabsf(actual - expected) < 0.01f;
+}
+
+static void test_colors(void)
+{
+    static const struct {
+        const char *text;
+        uint32_t argb;
+    } cases[] = {
+        {"red", 0xFFFF0000}, {"#0f0", 0xFF00FF00}, {"#0000ff80", 0x800000FF}, {"#ABCDEF", 0xFFABCDEF}, {"rgb(1, 2, 3)", 0xFF010203},
+        {"rgba(255,0,0,0.5)", 0x80FF0000}, {"rgb(100% 0% 0% / 50%)", 0x80FF0000}, {"hsl(120, 100%, 50%)", 0xFF00FF00},
+        {"transparent", 0}, {"RebeccaPurple", 0xFF663399}, {" #fff ", 0xFFFFFFFF},
+    };
+    int all = 1;
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        uint32_t argb = 1;
+        if (!style_parse_color(cases[index].text, strlen(cases[index].text), &argb) || argb != cases[index].argb) {
+            printf("  (%s -> %08x, wanted %08x)\n", cases[index].text, argb, cases[index].argb);
+            all = 0;
+        }
+    }
+    check(all, "colors", NULL);
+    uint32_t ignored;
+    check(!style_parse_color("#12", 3, &ignored) && !style_parse_color("blurple", 7, &ignored) && !style_parse_color("rgb(1,2)", 8, &ignored),
+          "bad_colors_rejected", NULL);
+}
+
+static void test_media(void)
+{
+    static const struct {
+        const char *query;
+        int matches;
+    } cases[] = {
+        {"(max-width: 600px)", 1}, {"(min-width: 768px)", 0}, {"screen and (max-width: 991px)", 1}, {"print", 0}, {"not print", 1},
+        {"only screen and (min-width: 400px) and (max-width: 420px)", 1}, {"(orientation: portrait)", 1}, {"(prefers-color-scheme: dark)", 0},
+        {"(prefers-color-scheme: light)", 1}, {"(hover: none)", 1}, {"(hover: hover)", 0}, {"(pointer: coarse)", 1},
+        {"(min-resolution: 2dppx)", 1}, {"(min-resolution: 300dpi)", 0}, {"print, (max-width: 500px)", 1}, {"(max-width: 25em)", 0},
+        {"(max-width: 30em)", 1}, {"(unknown-feature: 1)", 0}, {"(-webkit-min-device-pixel-ratio: 2)", 1}, {"all", 1},
+    };
+    int all = 1;
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        if (style_media_matches(cases[index].query, strlen(cases[index].query), &phone) != cases[index].matches) {
+            printf("  (%s should %s)\n", cases[index].query, cases[index].matches ? "match" : "not match");
+            all = 0;
+        }
+    }
+    check(all, "media_queries_at_412px", NULL);
+}
+
+static void test_cascade(void)
+{
+    Document *document = page("<style>"
+                              "p { color: red } .x { color: green } #y { color: blue } p.x { color: purple }"
+                              "p { margin: 1px } p { margin: 2px }"
+                              ".imp { color: red !important } #imp { color: blue }"
+                              "@media (max-width: 600px) { .m { display: none } } @media (min-width: 900px) { .n { display: none } }"
+                              "</style>"
+                              "<p id=a>a</p><p id=b class=x>b</p><p id=y class=x>c</p><p id=imp class=imp style='color: lime'>d</p>"
+                              "<p id=inl style='color: #123456'>e</p><div id=m class=m>m</div><div id=n class=n>n</div>");
+    check(of(document, "a")->color == 0xFFFF0000, "type_selector", NULL);
+    check(of(document, "b")->color == 0xFF800080, "more_specific_wins", NULL);
+    check(of(document, "y")->color == 0xFF0000FF, "id_beats_classes", NULL);
+    check(near(of(document, "a")->margin[SIDE_TOP].px, 2), "later_rule_wins_at_equal_specificity", NULL);
+    check(of(document, "imp")->color == 0xFFFF0000, "important_beats_id_and_inline", NULL);
+    check(of(document, "inl")->color == 0xFF123456, "inline_beats_rules", NULL);
+    check(of(document, "m")->display == STYLE_DISPLAY_NONE && of(document, "n")->display == STYLE_DISPLAY_BLOCK, "media_rules", NULL);
+    document_destroy(document);
+}
+
+static void test_inheritance_units_calc(void)
+{
+    Document *document = page("<style>"
+                              "html { font-size: 20px } div { font-size: 2em; color: green; margin-left: 1rem; width: calc(100% - 2 * 10px) }"
+                              "span { font-size: 50%; padding: 1em 2em; height: 10vh; max-width: none; min-width: 3vw }"
+                              "b { font-weight: bolder; line-height: 1.5 } i { line-height: 20px } u { letter-spacing: 0.1em }"
+                              "</style>"
+                              "<div id=d><span id=s><b id=b>x</b><i id=i>y</i><u id=u>z</u></span></div>");
+    const ComputedStyle *div = of(document, "d");
+    const ComputedStyle *span = of(document, "s");
+    check(near(div->font_size, 40) && div->color == 0xFF008000, "em_against_parent_and_color_inherits", NULL);
+    check(near(div->margin[SIDE_LEFT].px, 20), "rem_against_root", NULL);
+    check(div->width.kind == LENGTH_FIXED && near(div->width.percent, 100) && near(div->width.px, -20), "calc_keeps_percent_and_px", NULL);
+    check(near(span->font_size, 20) && span->color == 0xFF008000, "percent_font_size_and_inherited_color", NULL);
+    check(near(span->padding[SIDE_TOP].px, 20) && near(span->padding[SIDE_RIGHT].px, 40) && near(span->padding[SIDE_LEFT].px, 40),
+          "padding_shorthand_em", NULL);
+    check(near(span->height.px, 78) && span->max_width.kind == LENGTH_NONE && near(span->min_width.px, 412 * 0.03f), "viewport_units", NULL);
+    check(of(document, "b")->font_weight == 700 && near(of(document, "b")->line_height, 30), "bolder_and_unitless_line_height", NULL);
+    check(near(of(document, "i")->line_height, 20) && near(of(document, "u")->letter_spacing, 2), "line_height_px_and_letter_spacing_em", NULL);
+    document_destroy(document);
+}
+
+static void test_custom_properties(void)
+{
+    Document *document = page("<style>"
+                              ":root { --main: #ff0000; --gap: 8px; --double: calc(var(--gap) * 2) }"
+                              ".card { --main: rgb(0, 0, 255); color: var(--main); margin: var(--gap) var(--double) }"
+                              ".fallback { color: var(--missing, green); padding: var(--missing) }"
+                              ".nested { color: var(--missing, var(--main)) } .cycle { --a: var(--b); --b: var(--a); color: var(--a, blue) }"
+                              "</style>"
+                              "<div id=root><div id=card class=card><p id=inner style='background-color: var(--main)'>x</p></div>"
+                              "<p id=fallback class=fallback>y</p><p id=nested class=nested>z</p><p id=cycle class=cycle>w</p></div>");
+    const ComputedStyle *card = of(document, "card");
+    check(card->color == 0xFF0000FF && near(card->margin[SIDE_TOP].px, 8) && near(card->margin[SIDE_RIGHT].px, 16), "var_and_calc_of_var", NULL);
+    check(of(document, "inner")->background_color == 0xFF0000FF, "custom_property_inherits", NULL);
+    check(of(document, "fallback")->color == 0xFF008000 && near(of(document, "fallback")->padding[SIDE_TOP].px, 0), "fallback_and_invalid_var",
+          NULL);
+    check(of(document, "nested")->color == 0xFFFF0000, "nested_fallback_var", NULL);
+    check(of(document, "cycle")->color == 0xFF0000FF || of(document, "cycle")->color == 0xFF000000, "cycle_does_not_hang", NULL);
+    document_destroy(document);
+}
+
+static void test_user_agent_and_pseudo(void)
+{
+    Document *document = page("<style>.q::before { content: \"\\201C\" } .q::after { content: '!' ' end'; color: red } "
+                              ".none::before { content: none }</style>"
+                              "<h1 id=h>t</h1><p id=p>p</p><a id=a href=/x>l</a><a id=plain>n</a><ul id=ul><li id=li>i</li></ul>"
+                              "<pre id=pre>c</pre><b id=b>b</b><p id=q class=q>q</p><p id=hidden hidden>h</p><p id=none class=none>n</p>");
+    check(near(of(document, "h")->font_size, 32) && of(document, "h")->font_weight == 700 && near(of(document, "h")->margin[SIDE_TOP].px, 32 * 0.67f),
+          "ua_h1", NULL);
+    check(near(of(document, "p")->margin[SIDE_TOP].px, 16) && of(document, "p")->display == STYLE_DISPLAY_BLOCK, "ua_paragraph", NULL);
+    check(of(document, "a")->color == 0xFF0000EE && (of(document, "a")->decoration & DECORATION_UNDERLINE) && of(document, "plain")->color == 0xFF000000,
+          "ua_link_only_with_href", NULL);
+    check(near(of(document, "ul")->padding[SIDE_LEFT].px, 40) && of(document, "li")->display == STYLE_DISPLAY_LIST_ITEM, "ua_lists", NULL);
+    check(of(document, "pre")->family == FAMILY_MONOSPACE && of(document, "pre")->white_space == WHITE_SPACE_PRE && near(of(document, "pre")->font_size, 13),
+          "ua_pre", NULL);
+    check(of(document, "hidden")->display == STYLE_DISPLAY_NONE && of(document, "b")->font_weight == 700, "ua_hidden_and_bold", NULL);
+    uint32_t q = by_id(document, "q");
+    const char *content;
+    size_t length;
+    const ComputedStyle *before = style_pseudo(document, q, 0, &content, &length);
+    check(before && length == 3 && memcmp(content, "\xE2\x80\x9C", 3) == 0, "before_content_escape", NULL);
+    const ComputedStyle *after = style_pseudo(document, q, 1, &content, &length);
+    check(after && length == 5 && memcmp(content, "! end", 5) == 0 && after->color == 0xFFFF0000, "after_content_and_style", NULL);
+    check(!style_pseudo(document, by_id(document, "none"), 0, &content, &length), "content_none_no_pseudo", NULL);
+    check(style_of(document, document->nodes[q].first_child) == of(document, "q"), "text_node_uses_parent_style", NULL);
+    char text[64];
+    style_value_text(of(document, "h"), CSS_FONT_SIZE, text, sizeof text);
+    check(strcmp(text, "32px") == 0, "computed_value_text", text);
+    document_destroy(document);
+}
+
+static void test_buckets_scale(void)
+{
+    // 2000 class rules, 500 elements: buckets keep it to the rules each element can match.
+    size_t capacity = 2000 * 40 + 500 * 40 + 64;
+    char *html = malloc(capacity);
+    size_t length = (size_t)sprintf(html, "<style>");
+    for (int index = 0; index < 2000; index++)
+        length += (size_t)sprintf(html + length, ".c%d{margin-top:%dpx}", index, index % 50);
+    length += (size_t)sprintf(html + length, "</style>");
+    for (int index = 0; index < 500; index++)
+        length += (size_t)sprintf(html + length, "<div class=c%d>x</div>", index * 4);
+    Document *document = html_parse(html, length);
+    style_compute(document, &phone);
+    uint32_t checked = 0;
+    int right = 1;
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        size_t class_length;
+        const char *name = document_attribute(document, node, "class", &class_length);
+        if (!name)
+            continue;
+        int number = atoi(name + 1);
+        right &= near(style_of(document, node)->margin[SIDE_TOP].px, (float)(number % 50));
+        checked++;
+    }
+    check(checked == 500 && right, "class_buckets_match", NULL);
+    free(html);
+    document_destroy(document);
+}
+
+int main(void)
+{
+    test_colors();
+    test_media();
+    test_cascade();
+    test_inheritance_units_calc();
+    test_custom_properties();
+    test_user_agent_and_pseudo();
+    test_buckets_scale();
+    return check_summary("style");
+}

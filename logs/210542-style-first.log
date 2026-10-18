@@ -1,0 +1,84 @@
+PASS colors
+PASS bad_colors_rejected
+PASS media_queries_at_412px
+PASS type_selector
+PASS more_specific_wins
+PASS id_beats_classes
+PASS later_rule_wins_at_equal_specificity
+PASS important_beats_id_and_inline
+PASS inline_beats_rules
+PASS media_rules
+PASS em_against_parent_and_color_inherits
+PASS rem_against_root
+PASS calc_keeps_percent_and_px
+PASS percent_font_size_and_inherited_color
+PASS padding_shorthand_em
+PASS viewport_units
+PASS bolder_and_unitless_line_height
+PASS line_height_px_and_letter_spacing_em
+PASS var_and_calc_of_var
+PASS custom_property_inherits
+PASS fallback_and_invalid_var
+PASS nested_fallback_var
+PASS cycle_does_not_hang
+PASS ua_h1
+PASS ua_paragraph
+PASS ua_link_only_with_href
+PASS ua_lists
+PASS ua_pre
+PASS ua_hidden_and_bold
+PASS before_content_escape
+PASS after_content_and_style
+PASS content_none_no_pseudo
+PASS text_node_uses_parent_style
+PASS computed_value_text
+=================================================================
+==776289==ERROR: AddressSanitizer: use-after-poison on address 0x7563cedd3840 at pc 0x5d76e33d93fe bp 0x7ffd472b02c0 sp 0x7ffd472b02b8
+READ of size 2 at 0x7563cedd3840 thread T0
+    #0 0x5d76e33d93fd in collect_customs src/c/style.c:1917
+    #1 0x5d76e33d93fd in compute_element src/c/style.c:2098
+    #2 0x5d76e33dfafb in style_compute src/c/style.c:2171
+    #3 0x5d76e33c625e in test_buckets_scale tests/test_style.c:192
+    #4 0x5d76e33c625e in main tests/test_style.c:217
+    #5 0x7563cf835ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+    #6 0x7563cf835d64 in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x29d64) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+    #7 0x5d76e33c34c0 in _start (/home/meliksah/projects/browser/out/host-sanitized/test_style+0xcd4c0) (BuildId: 6f53ead8f226e5a8b05128dc1155e27593eb6b04)
+
+0x7563cedd3840 is located 98368 bytes inside of 131104-byte region [0x7563cedbb800,0x7563ceddb820)
+allocated by thread T0 here:
+    #0 0x7563d02f4c57 in malloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:69
+    #1 0x5d76e33eaf7a in new_chunk src/c/arena.c:88
+
+SUMMARY: AddressSanitizer: use-after-poison src/c/style.c:1917 in collect_customs
+Shadow bytes around the buggy address:
+  0x7563cedd3580: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7563cedd3600: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7563cedd3680: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7563cedd3700: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  0x7563cedd3780: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+=>0x7563cedd3800: 00 00 00 00 f7 f7 f7 f7[f7]f7 f7 f7 f7 f7 f7 f7
+  0x7563cedd3880: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7563cedd3900: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7563cedd3980: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7563cedd3a00: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+  0x7563cedd3a80: f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7 f7
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==776289==ABORTING

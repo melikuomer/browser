@@ -536,3 +536,23 @@
   fuzz_css added to tests/fuzz.sh; css.c to run.sh/build.sh.
 - [logs/205822-host-tests.log](logs/205822-host-tests.log): 21 suites 0 failed (css 23/0/0).
 - Next: phase 3 (cascade + computed style).
+- Phase 3: src/c/style.{h,c} - UA stylesheet (HTML rendering defaults, replaces milestone 2's hard-coded block list / margins /
+  heading sizes / list indent / monospace for style purposes; layout.c still uses its own until phase 4), StyleSet per page (arena):
+  rule buckets by rightmost compound's id / first class / tag / universal (open addressing), media evaluated once per media entry per
+  environment, cascade order UA normal < author normal (specificity, order) < style attribute < author !important < style attribute
+  !important < UA !important, inheritance (color, font-*, line-height, text-align, white-space, letter-spacing, text-transform,
+  visibility, list-style; text-decoration carried down), custom properties as an inherited arena chain, var() with fallbacks
+  (depth-limited, cycles do not hang), calc() with + - * / on lengths (px + percent kept for layout), em/rem/%/vw/vh/vmin/vmax/pt/
+  in/cm/mm/ch, min()/max()/clamp() take their first argument (simplification), colors (#hex 3/4/6/8, rgb/rgba incl. space syntax,
+  hsl/hsla, 64 named, transparent, currentcolor), shorthands (margin/padding/inset/border*/background color/font/flex/flex-flow/gap/
+  overflow/list-style/text-decoration), display incl. two-value syntax (grid/table treated as block, said so in the code),
+  ::before/::after with string content (hex escapes decoded), getComputedStyle values (style_value_text), element.style.display =
+  'none' still wins.
+- tests/test_style.c 35 checks. First ASan run: use-after-poison in collect_customs [logs/210542-style-first.log] - a REAL bug:
+  per-node inline first/count arrays not zeroed on growth, so elements without a style attribute read a garbage declaration range;
+  fixed. 35/0/0 [logs/210615-style.log]. Mutation (style attribute normal pass dropped) fails 2 [logs/*-style-mutation.log].
+- [logs/210659-host-tests.log](logs/210659-host-tests.log): 22 suites 0 failed (style 35/0/0, css 23/0/0).
+- NOT done yet (resume here): subtree-only restyle (style_compute recomputes the whole tree when anything is stale; DOM mutations
+  must call style_invalidate - not wired yet), getComputedStyle in the prelude still uses layout_display_name (wire to
+  style_value_text), <link rel=stylesheet> fetching + page store, layout on computed style (phase 4), new display-list ops,
+  Java drawing, host rasteriser + screenshots, measurements, m7 APK.

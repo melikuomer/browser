@@ -1,0 +1,2301 @@
+// The cascade and computed styles. See style.h.
+//
+// Per element: candidate rules come from buckets keyed by the rightmost compound (its id,
+// else its first class, else its tag, else "universal"), each candidate's selector and
+// media are checked, the matches are applied in cascade order onto a copy of the parent's
+// inherited values, and var() is substituted from the custom-property chain on the way.
+// Values are parsed from declaration text when applied: a page's thousands of rules are
+// parsed once into text slices, and only the winners are ever read as numbers.
+#include "style.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "layout.h"
+
+// ---- the user-agent sheet ----------------------------------------------------------------
+//
+// HTML's rendering section, cut to what layout draws. It replaces the defaults milestone 2
+// hard-coded in layout.c (block list, heading sizes, margins, list indent, monospace).
+
+static const char user_agent_sheet[] =
+    "html, address, blockquote, body, center, dialog, div, figure, figcaption, footer, form, header, hr, legend, listing, main, p,"
+    " plaintext, pre, search, xmp, article, aside, h1, h2, h3, h4, h5, h6, hgroup, nav, section, details, summary, dl, dt, dd,"
+    " ol, ul, menu, dir, fieldset, table, caption, thead, tbody, tfoot, tr, optgroup { display: block }\n"
+    "head, script, style, template, title, meta, link, base, noscript, noembed, noframes, param, source, track, area, rp,"
+    " datalist, iframe, object, embed, video, audio, canvas, svg, dialog:not([open]), option, col, colgroup { display: none }\n"
+    "[hidden] { display: none }\n"
+    "li { display: list-item }\n"
+    "td, th { display: table-cell; padding: 1px }\n"
+    "tr { display: table-row }\n"
+    "input, button, select, textarea, img { display: inline-block }\n"
+    "body { margin: 8px }\n"
+    "p, dl, multicol, blockquote, figure, pre, listing, xmp, plaintext { margin-top: 1em; margin-bottom: 1em }\n"
+    "blockquote, figure { margin-left: 40px; margin-right: 40px }\n"
+    "dd { margin-left: 40px }\n"
+    "h1 { font-size: 2em; margin-top: 0.67em; margin-bottom: 0.67em; font-weight: bold }\n"
+    "h2 { font-size: 1.5em; margin-top: 0.83em; margin-bottom: 0.83em; font-weight: bold }\n"
+    "h3 { font-size: 1.17em; margin-top: 1em; margin-bottom: 1em; font-weight: bold }\n"
+    "h4 { font-size: 1em; margin-top: 1.33em; margin-bottom: 1.33em; font-weight: bold }\n"
+    "h5 { font-size: 0.83em; margin-top: 1.67em; margin-bottom: 1.67em; font-weight: bold }\n"
+    "h6 { font-size: 0.67em; margin-top: 2.33em; margin-bottom: 2.33em; font-weight: bold }\n"
+    "ul, ol, menu, dir { margin-top: 1em; margin-bottom: 1em; padding-left: 40px }\n"
+    "ul ul, ol ul, ul ol, ol ol, menu ul, ul menu { margin-top: 0; margin-bottom: 0 }\n"
+    "ol { list-style-type: decimal }\n"
+    "ul ul, ol ul { list-style-type: circle }\n"
+    "ul ul ul, ul ol ul, ol ul ul, ol ol ul { list-style-type: square }\n"
+    "hr { margin-top: 0.5em; margin-bottom: 0.5em; border: 1px solid #888 }\n"
+    "b, strong, th, dt, summary, legend { font-weight: bold }\n"
+    "i, em, cite, var, dfn, address { font-style: italic }\n"
+    "u, ins { text-decoration: underline }\n"
+    "s, strike, del { text-decoration: line-through }\n"
+    "small, sub, sup { font-size: 0.83em }\n"
+    "big { font-size: 1.2em }\n"
+    "code, kbd, samp, tt, pre, listing, xmp, plaintext { font-family: monospace; font-size: 0.8125em }\n"
+    "pre code, pre kbd, pre samp, pre tt { font-size: 1em }\n"
+    "pre, listing, xmp, plaintext { white-space: pre }\n"
+    "a:link { color: #0000ee; text-decoration: underline }\n"
+    "center { text-align: center }\n"
+    "fieldset { margin-left: 2px; margin-right: 2px; padding: 0.35em 0.75em 0.625em; border: 2px solid #c0c0c0 }\n"
+    "table { border-spacing: 2px }\n";
+
+static Arena *user_agent_arena;
+static CssStyle user_agent;
+static int user_agent_ready;
+
+const CssStyle *style_user_agent(void)
+{
+    if (!user_agent_ready) {
+        // Process lifetime: built once, never freed (it is the same for every page).
+        user_agent_arena = arena_create(64 * 1024);
+        css_style_init(&user_agent, user_agent_arena);
+        css_parse_sheet(&user_agent, user_agent_sheet, sizeof user_agent_sheet - 1, CSS_ORIGIN_USER_AGENT);
+        user_agent_ready = 1;
+    }
+    return &user_agent;
+}
+
+// ---- the page's style set ------------------------------------------------------------------
+
+// A rule reference: which sheet set (0 user agent, 1 page) and which rule.
+typedef struct RuleReference {
+    uint8_t sheet;
+    uint32_t rule;
+} RuleReference;
+
+typedef struct Bucket {
+    const char *key;
+    uint32_t key_length;
+    uint32_t first;  // into StyleSet.bucket_rules
+    uint32_t count;
+} Bucket;
+
+// A custom property in an element's inherited chain (page arena, shared by descendants).
+typedef struct CustomProperty {
+    const char *name;
+    uint32_t name_length;
+    const char *value;
+    uint32_t value_length;
+    struct CustomProperty *next;
+} CustomProperty;
+
+typedef struct PseudoStyle {
+    uint32_t element;
+    uint8_t after;
+    const char *content;
+    uint32_t content_length;
+    ComputedStyle style;
+} PseudoStyle;
+
+struct StyleSet {
+    Document *document;
+    CssStyle sheets;
+    int collected;        // <style> elements parsed
+    int buckets_stale;    // sheets changed since the buckets were built
+    int styles_stale;
+    MediaEnvironment environment;
+    // Buckets (open addressing, power-of-two sizes) by id, class, tag; plus universal rules.
+    Bucket *buckets[3];
+    uint32_t bucket_capacity[3];
+    RuleReference *bucket_rules;
+    uint32_t bucket_rule_count;
+    RuleReference *universal;
+    uint32_t universal_count;
+    uint8_t *media_results[2];  // per CssMedia index of each sheet set: matches
+    ComputedStyle *styles;      // per node
+    uint32_t style_capacity;
+    CustomProperty **customs;   // per node: the chain in effect
+    // Style attributes, parsed once per attribute value.
+    const char **inline_source;
+    uint32_t *inline_first;
+    uint32_t *inline_count;
+    PseudoStyle *pseudos;
+    uint32_t pseudo_count;
+    uint32_t pseudo_capacity;
+};
+
+static Arena *arena_of(StyleSet *set)
+{
+    return set->document->arena;
+}
+
+StyleSet *style_set(Document *document)
+{
+    if (document->style)
+        return document->style;
+    StyleSet *set = arena_alloc(document->arena, sizeof *set);
+    if (!set)
+        return NULL;
+    memset(set, 0, sizeof *set);
+    set->document = document;
+    css_style_init(&set->sheets, document->arena);
+    set->buckets_stale = 1;
+    set->styles_stale = 1;
+    document->style = set;
+    return set;
+}
+
+CssStyle *style_sheets(StyleSet *set)
+{
+    return &set->sheets;
+}
+
+int style_add_sheet(Document *document, const char *text, size_t length)
+{
+    StyleSet *set = style_set(document);
+    if (!set)
+        return -1;
+    set->buckets_stale = 1;
+    set->styles_stale = 1;
+    return css_parse_sheet(&set->sheets, text, length, CSS_ORIGIN_AUTHOR);
+}
+
+void style_collect_inline_sheets(Document *document)
+{
+    StyleSet *set = style_set(document);
+    if (!set || set->collected)
+        return;
+    set->collected = 1;
+    for (uint32_t node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, DOCUMENT_NODE_INDEX); node != NODE_NONE;
+         node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, node)) {
+        if (document->nodes[node].kind != NODE_ELEMENT || document->nodes[node].tag != TAG_STYLE)
+            continue;
+        size_t length;
+        char *text = document_text_content(document, node, &length);
+        if (!text)
+            continue;
+        style_add_sheet(document, text, length);
+        document_release(document, text);
+    }
+}
+
+void style_invalidate(Document *document)
+{
+    if (document->style)
+        document->style->styles_stale = 1;
+}
+
+// ---- small parsing helpers -------------------------------------------------------------------
+
+static char lower(char character)
+{
+    return character >= 'A' && character <= 'Z' ? (char)(character + 32) : character;
+}
+
+static int is_space(char character)
+{
+    return character == ' ' || character == '\t' || character == '\n' || character == '\r' || character == '\f';
+}
+
+static int keyword(const char *text, size_t length, const char *word)
+{
+    size_t word_length = strlen(word);
+    if (length != word_length)
+        return 0;
+    for (size_t index = 0; index < length; index++) {
+        if (lower(text[index]) != word[index])
+            return 0;
+    }
+    return 1;
+}
+
+// Splits text into whitespace-separated tokens (parentheses kept together). Returns count.
+static int split_tokens(const char *text, size_t length, const char **starts, size_t *lengths, int capacity)
+{
+    int count = 0;
+    size_t position = 0;
+    while (position < length && count < capacity) {
+        while (position < length && (is_space(text[position]) || text[position] == ','))
+            position++;
+        if (position >= length)
+            break;
+        size_t start = position;
+        int depth = 0;
+        char quote = 0;
+        while (position < length) {
+            char character = text[position];
+            if (quote) {
+                if (character == quote)
+                    quote = 0;
+            } else if (character == '"' || character == '\'') {
+                quote = character;
+            } else if (character == '(') {
+                depth++;
+            } else if (character == ')') {
+                depth--;
+            } else if (depth <= 0 && (is_space(character) || character == ',')) {
+                break;
+            }
+            position++;
+        }
+        starts[count] = text + start;
+        lengths[count] = position - start;
+        count++;
+    }
+    return count;
+}
+
+// ---- colors ------------------------------------------------------------------------------
+
+static const struct {
+    const char *name;
+    uint32_t rgb;
+} named_colors[] = {
+    {"black", 0x000000}, {"white", 0xffffff}, {"red", 0xff0000}, {"green", 0x008000}, {"blue", 0x0000ff}, {"yellow", 0xffff00},
+    {"gray", 0x808080}, {"grey", 0x808080}, {"silver", 0xc0c0c0}, {"maroon", 0x800000}, {"purple", 0x800080}, {"fuchsia", 0xff00ff},
+    {"magenta", 0xff00ff}, {"lime", 0x00ff00}, {"olive", 0x808000}, {"navy", 0x000080}, {"teal", 0x008080}, {"aqua", 0x00ffff},
+    {"cyan", 0x00ffff}, {"orange", 0xffa500}, {"pink", 0xffc0cb}, {"brown", 0xa52a2a}, {"gold", 0xffd700}, {"indigo", 0x4b0082},
+    {"violet", 0xee82ee}, {"lightgray", 0xd3d3d3}, {"lightgrey", 0xd3d3d3}, {"darkgray", 0xa9a9a9}, {"darkgrey", 0xa9a9a9},
+    {"dimgray", 0x696969}, {"gainsboro", 0xdcdcdc}, {"whitesmoke", 0xf5f5f5}, {"darkblue", 0x00008b}, {"darkred", 0x8b0000},
+    {"darkgreen", 0x006400}, {"lightblue", 0xadd8e6}, {"skyblue", 0x87ceeb}, {"steelblue", 0x4682b4}, {"royalblue", 0x4169e1},
+    {"dodgerblue", 0x1e90ff}, {"crimson", 0xdc143c}, {"tomato", 0xff6347}, {"coral", 0xff7f50}, {"salmon", 0xfa8072},
+    {"beige", 0xf5f5dc}, {"ivory", 0xfffff0}, {"khaki", 0xf0e68c}, {"lavender", 0xe6e6fa}, {"linen", 0xfaf0e6},
+    {"aliceblue", 0xf0f8ff}, {"ghostwhite", 0xf8f8ff}, {"slategray", 0x708090}, {"darkslategray", 0x2f4f4f}, {"tan", 0xd2b48c},
+    {"orangered", 0xff4500}, {"seagreen", 0x2e8b57}, {"forestgreen", 0x228b22}, {"limegreen", 0x32cd32}, {"turquoise", 0x40e0d0},
+    {"chocolate", 0xd2691e}, {"firebrick", 0xb22222}, {"midnightblue", 0x191970}, {"rebeccapurple", 0x663399},
+};
+
+static float parse_number_prefix(const char *text, size_t length, size_t *used)
+{
+    char buffer[48];
+    size_t copy = length < sizeof buffer - 1 ? length : sizeof buffer - 1;
+    memcpy(buffer, text, copy);
+    buffer[copy] = 0;
+    char *end;
+    float value = strtof(buffer, &end);
+    *used = (size_t)(end - buffer);
+    return value;
+}
+
+static int clamp_byte(float value)
+{
+    return value < 0 ? 0 : value > 255 ? 255 : (int)(value + 0.5f);
+}
+
+// The numbers inside rgb()/hsl(): commas, spaces and "/" all separate; % kept per item.
+static int function_arguments(const char *text, size_t length, float *values, int *percent, int capacity)
+{
+    int count = 0;
+    size_t position = 0;
+    while (position < length && count < capacity) {
+        while (position < length && (is_space(text[position]) || text[position] == ',' || text[position] == '/'))
+            position++;
+        if (position >= length)
+            break;
+        size_t used;
+        float value = parse_number_prefix(text + position, length - position, &used);
+        if (used == 0) {
+            if (keyword(text + position, length - position < 4 ? length - position : 4, "none")) {
+                values[count] = 0;
+                percent[count++] = 0;
+                position += 4;
+                continue;
+            }
+            return -1;
+        }
+        position += used;
+        percent[count] = position < length && text[position] == '%';
+        if (percent[count])
+            position++;
+        while (position < length && !is_space(text[position]) && text[position] != ',' && text[position] != '/')
+            position++;  // units like "deg"
+        values[count++] = value;
+    }
+    return count;
+}
+
+static float hue_to_rgb(float p, float q, float t)
+{
+    if (t < 0)
+        t += 1;
+    if (t > 1)
+        t -= 1;
+    if (t < 1.0f / 6)
+        return p + (q - p) * 6 * t;
+    if (t < 0.5f)
+        return q;
+    if (t < 2.0f / 3)
+        return p + (q - p) * (2.0f / 3 - t) * 6;
+    return p;
+}
+
+int style_parse_color(const char *text, size_t length, uint32_t *argb)
+{
+    while (length && is_space(text[0])) {
+        text++;
+        length--;
+    }
+    while (length && is_space(text[length - 1]))
+        length--;
+    if (length == 0)
+        return 0;
+    if (text[0] == '#') {
+        uint32_t digits[8];
+        size_t count = length - 1;
+        if (count != 3 && count != 4 && count != 6 && count != 8)
+            return 0;
+        for (size_t index = 0; index < count; index++) {
+            char character = lower(text[index + 1]);
+            if (character >= '0' && character <= '9')
+                digits[index] = (uint32_t)(character - '0');
+            else if (character >= 'a' && character <= 'f')
+                digits[index] = (uint32_t)(character - 'a' + 10);
+            else
+                return 0;
+        }
+        uint32_t red, green, blue, alpha = 255;
+        if (count <= 4) {
+            red = digits[0] * 17;
+            green = digits[1] * 17;
+            blue = digits[2] * 17;
+            if (count == 4)
+                alpha = digits[3] * 17;
+        } else {
+            red = digits[0] * 16 + digits[1];
+            green = digits[2] * 16 + digits[3];
+            blue = digits[4] * 16 + digits[5];
+            if (count == 8)
+                alpha = digits[6] * 16 + digits[7];
+        }
+        *argb = alpha << 24 | red << 16 | green << 8 | blue;
+        return 1;
+    }
+    size_t open = 0;
+    while (open < length && text[open] != '(')
+        open++;
+    if (open < length && text[length - 1] == ')') {
+        float values[4];
+        int percent[4];
+        int count = function_arguments(text + open + 1, length - open - 2, values, percent, 4);
+        if (count < 3)
+            return 0;
+        float alpha = count == 4 ? (percent[3] ? values[3] / 100 : values[3]) : 1;
+        if (keyword(text, open, "rgb") || keyword(text, open, "rgba")) {
+            int channels[3];
+            for (int index = 0; index < 3; index++)
+                channels[index] = clamp_byte(percent[index] ? values[index] * 2.55f : values[index]);
+            *argb = (uint32_t)clamp_byte(alpha * 255) << 24 | (uint32_t)channels[0] << 16 | (uint32_t)channels[1] << 8 | (uint32_t)channels[2];
+            return 1;
+        }
+        if (keyword(text, open, "hsl") || keyword(text, open, "hsla")) {
+            float hue = fmodf(values[0], 360) / 360;
+            if (hue < 0)
+                hue += 1;
+            float saturation = values[1] / 100;
+            float lightness = values[2] / 100;
+            float q = lightness < 0.5f ? lightness * (1 + saturation) : lightness + saturation - lightness * saturation;
+            float p = 2 * lightness - q;
+            *argb = (uint32_t)clamp_byte(alpha * 255) << 24 | (uint32_t)clamp_byte(hue_to_rgb(p, q, hue + 1.0f / 3) * 255) << 16 |
+                    (uint32_t)clamp_byte(hue_to_rgb(p, q, hue) * 255) << 8 | (uint32_t)clamp_byte(hue_to_rgb(p, q, hue - 1.0f / 3) * 255);
+            return 1;
+        }
+        return 0;
+    }
+    if (keyword(text, length, "transparent")) {
+        *argb = 0;
+        return 1;
+    }
+    for (size_t index = 0; index < sizeof named_colors / sizeof named_colors[0]; index++) {
+        if (keyword(text, length, named_colors[index].name)) {
+            *argb = 0xFF000000u | named_colors[index].rgb;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// ---- lengths and calc() ----------------------------------------------------------------------
+
+// What relative units resolve against for one element.
+typedef struct UnitContext {
+    float font_size;       // em
+    float root_font_size;  // rem
+    float viewport_width;
+    float viewport_height;
+} UnitContext;
+
+typedef struct CalcParser {
+    const char *text;
+    size_t length;
+    size_t position;
+    const UnitContext *units;
+    int failed;
+} CalcParser;
+
+// A calc value: px + percent, or a bare number (unitless) when number is set.
+typedef struct CalcValue {
+    float px;
+    float percent;
+    int number;  // unitless (only valid as a multiplier/divisor)
+} CalcValue;
+
+static void calc_skip(CalcParser *parser)
+{
+    while (parser->position < parser->length && is_space(parser->text[parser->position]))
+        parser->position++;
+}
+
+static CalcValue calc_sum(CalcParser *parser);
+
+static CalcValue unit_value(float number, const char *unit, size_t unit_length, const UnitContext *units, int *ok)
+{
+    CalcValue value = {0, 0, 0};
+    *ok = 1;
+    if (unit_length == 0) {
+        value.px = number;
+        value.number = 1;
+    } else if (keyword(unit, unit_length, "px")) {
+        value.px = number;
+    } else if (unit_length == 1 && unit[0] == '%') {
+        value.percent = number;
+    } else if (keyword(unit, unit_length, "em")) {
+        value.px = number * units->font_size;
+    } else if (keyword(unit, unit_length, "rem")) {
+        value.px = number * units->root_font_size;
+    } else if (keyword(unit, unit_length, "vw")) {
+        value.px = number * units->viewport_width / 100;
+    } else if (keyword(unit, unit_length, "vh") || keyword(unit, unit_length, "dvh") || keyword(unit, unit_length, "svh") ||
+               keyword(unit, unit_length, "lvh")) {
+        value.px = number * units->viewport_height / 100;
+    } else if (keyword(unit, unit_length, "vmin")) {
+        value.px = number * fminf(units->viewport_width, units->viewport_height) / 100;
+    } else if (keyword(unit, unit_length, "vmax")) {
+        value.px = number * fmaxf(units->viewport_width, units->viewport_height) / 100;
+    } else if (keyword(unit, unit_length, "pt")) {
+        value.px = number * 4.0f / 3;
+    } else if (keyword(unit, unit_length, "pc")) {
+        value.px = number * 16;
+    } else if (keyword(unit, unit_length, "in")) {
+        value.px = number * 96;
+    } else if (keyword(unit, unit_length, "cm")) {
+        value.px = number * 96 / 2.54f;
+    } else if (keyword(unit, unit_length, "mm")) {
+        value.px = number * 96 / 25.4f;
+    } else if (keyword(unit, unit_length, "ch") || keyword(unit, unit_length, "ex")) {
+        value.px = number * units->font_size * 0.5f;
+    } else {
+        *ok = 0;
+    }
+    return value;
+}
+
+static CalcValue calc_primary(CalcParser *parser)
+{
+    calc_skip(parser);
+    CalcValue zero = {0, 0, 0};
+    if (parser->position >= parser->length) {
+        parser->failed = 1;
+        return zero;
+    }
+    const char *text = parser->text + parser->position;
+    size_t remaining = parser->length - parser->position;
+    if (text[0] == '(') {
+        parser->position++;
+        CalcValue inner = calc_sum(parser);
+        calc_skip(parser);
+        if (parser->position >= parser->length || parser->text[parser->position] != ')')
+            parser->failed = 1;
+        parser->position++;
+        return inner;
+    }
+    if (remaining > 5 && keyword(text, 5, "calc(")) {
+        parser->position += 4;
+        return calc_primary(parser);
+    }
+    size_t used;
+    float number = parse_number_prefix(text, remaining, &used);
+    if (used == 0) {
+        parser->failed = 1;
+        return zero;
+    }
+    size_t unit_start = used;
+    size_t unit_end = unit_start;
+    while (unit_end < remaining && ((text[unit_end] >= 'a' && text[unit_end] <= 'z') || (text[unit_end] >= 'A' && text[unit_end] <= 'Z') ||
+                                    text[unit_end] == '%'))
+        unit_end++;
+    int ok;
+    CalcValue value = unit_value(number, text + unit_start, unit_end - unit_start, parser->units, &ok);
+    if (!ok)
+        parser->failed = 1;
+    parser->position += unit_end;
+    return value;
+}
+
+static CalcValue calc_product(CalcParser *parser)
+{
+    CalcValue left = calc_primary(parser);
+    for (;;) {
+        calc_skip(parser);
+        if (parser->position >= parser->length)
+            return left;
+        char operator = parser->text[parser->position];
+        if (operator != '*' && operator != '/')
+            return left;
+        parser->position++;
+        CalcValue right = calc_primary(parser);
+        if (operator == '*') {
+            if (right.number) {
+                left.px *= right.px;
+                left.percent *= right.px;
+            } else if (left.number) {
+                float factor = left.px;
+                left = right;
+                left.px *= factor;
+                left.percent *= factor;
+            } else {
+                parser->failed = 1;
+            }
+        } else {
+            if (!right.number || right.px == 0) {
+                parser->failed = 1;
+            } else {
+                left.px /= right.px;
+                left.percent /= right.px;
+            }
+        }
+    }
+}
+
+static CalcValue calc_sum(CalcParser *parser)
+{
+    CalcValue left = calc_product(parser);
+    for (;;) {
+        calc_skip(parser);
+        if (parser->position >= parser->length)
+            return left;
+        char operator = parser->text[parser->position];
+        if (operator != '+' && operator != '-')
+            return left;
+        parser->position++;
+        CalcValue right = calc_product(parser);
+        float sign = operator == '+' ? 1 : -1;
+        left.px += sign * right.px;
+        left.percent += sign * right.percent;
+        left.number = left.number && right.number;
+    }
+}
+
+// A length (or percentage, or calc(), or auto/none when allowed). Returns 0 when invalid.
+static int parse_length(const char *text, size_t length, const UnitContext *units, Length *output, int allow_auto, int allow_none)
+{
+    while (length && is_space(text[0])) {
+        text++;
+        length--;
+    }
+    while (length && is_space(text[length - 1]))
+        length--;
+    if (allow_auto && keyword(text, length, "auto")) {
+        output->kind = LENGTH_AUTO;
+        output->px = 0;
+        output->percent = 0;
+        return 1;
+    }
+    if (allow_none && keyword(text, length, "none")) {
+        output->kind = LENGTH_NONE;
+        output->px = 0;
+        output->percent = 0;
+        return 1;
+    }
+    if (keyword(text, length, "fit-content") || keyword(text, length, "max-content") || keyword(text, length, "min-content")) {
+        if (!allow_auto)
+            return 0;
+        output->kind = LENGTH_AUTO;
+        return 1;
+    }
+    CalcParser parser = {text, length, 0, units, 0};
+    int is_calc = length > 5 && (keyword(text, 5, "calc(") || keyword(text, 4, "min(") || keyword(text, 4, "max(") || keyword(text, 6, "clamp("));
+    if (length > 4 && (keyword(text, 4, "min(") || keyword(text, 4, "max(") || (length > 6 && keyword(text, 6, "clamp(")))) {
+        // min()/max()/clamp(): take the first argument (no layout-time comparison yet).
+        size_t open = 0;
+        while (open < length && text[open] != '(')
+            open++;
+        size_t end = open + 1;
+        int depth = 0;
+        while (end < length && !(depth == 0 && (text[end] == ',' || text[end] == ')'))) {
+            depth += text[end] == '(';
+            depth -= text[end] == ')';
+            end++;
+        }
+        return parse_length(text + open + 1, end - open - 1, units, output, allow_auto, allow_none);
+    }
+    (void)is_calc;
+    CalcValue value = calc_sum(&parser);
+    calc_skip(&parser);
+    if (parser.failed || parser.position != length)
+        return 0;
+    // A bare number is only a length when it is 0 ("margin: 0").
+    if (value.number && value.px != 0)
+        return 0;
+    output->kind = LENGTH_FIXED;
+    output->px = value.px;
+    output->percent = value.percent;
+    return 1;
+}
+
+// ---- media queries -----------------------------------------------------------------------------
+
+static int media_feature(const char *text, size_t length, const MediaEnvironment *environment)
+{
+    // "(name: value)" or "(name)".
+    size_t colon = 0;
+    while (colon < length && text[colon] != ':')
+        colon++;
+    size_t name_start = 0;
+    size_t name_end = colon;
+    while (name_start < name_end && is_space(text[name_start]))
+        name_start++;
+    while (name_end > name_start && is_space(text[name_end - 1]))
+        name_end--;
+    const char *name = text + name_start;
+    size_t name_length = name_end - name_start;
+    const char *value = colon < length ? text + colon + 1 : "";
+    size_t value_length = colon < length ? length - colon - 1 : 0;
+    while (value_length && is_space(value[0])) {
+        value++;
+        value_length--;
+    }
+    while (value_length && is_space(value[value_length - 1]))
+        value_length--;
+    UnitContext units = {16, 16, environment->width, environment->height};
+    Length measured;
+    int prefix = 0;  // -1 min, 1 max
+    if (name_length > 4 && keyword(name, 4, "min-")) {
+        prefix = -1;
+        name += 4;
+        name_length -= 4;
+    } else if (name_length > 4 && keyword(name, 4, "max-")) {
+        prefix = 1;
+        name += 4;
+        name_length -= 4;
+    }
+    if (keyword(name, name_length, "width") || keyword(name, name_length, "height") || keyword(name, name_length, "device-width") ||
+        keyword(name, name_length, "device-height")) {
+        float actual = (name[0] == 'w' || name[0] == 'W' || (name_length > 7 && lower(name[7]) == 'w')) ? environment->width : environment->height;
+        if (value_length == 0)
+            return actual > 0;
+        if (!parse_length(value, value_length, &units, &measured, 0, 0) || measured.percent != 0)
+            return 0;
+        return prefix < 0 ? actual >= measured.px : prefix > 0 ? actual <= measured.px : actual == measured.px;
+    }
+    if (keyword(name, name_length, "orientation"))
+        return keyword(value, value_length, environment->height >= environment->width ? "portrait" : "landscape");
+    if (keyword(name, name_length, "prefers-color-scheme"))
+        return keyword(value, value_length, "light");
+    if (keyword(name, name_length, "prefers-reduced-motion"))
+        return keyword(value, value_length, "no-preference");
+    if (keyword(name, name_length, "hover") || keyword(name, name_length, "any-hover"))
+        return value_length == 0 ? 0 : keyword(value, value_length, "none");
+    if (keyword(name, name_length, "pointer") || keyword(name, name_length, "any-pointer"))
+        return value_length == 0 ? 1 : keyword(value, value_length, "coarse");
+    if (keyword(name, name_length, "resolution") || keyword(name, name_length, "-webkit-device-pixel-ratio")) {
+        size_t used;
+        float number = parse_number_prefix(value, value_length, &used);
+        if (used == 0)
+            return 0;
+        const char *unit = value + used;
+        size_t unit_length = value_length - used;
+        float dppx = keyword(unit, unit_length, "dpi") ? number / 96 : keyword(unit, unit_length, "dpcm") ? number * 2.54f / 96 : number;
+        return prefix < 0 ? environment->resolution >= dppx : prefix > 0 ? environment->resolution <= dppx : environment->resolution == dppx;
+    }
+    if (keyword(name, name_length, "-webkit-min-device-pixel-ratio")) {
+        size_t used;
+        float number = parse_number_prefix(value, value_length, &used);
+        return used > 0 && environment->resolution >= number;
+    }
+    if (keyword(name, name_length, "-webkit-max-device-pixel-ratio")) {
+        size_t used;
+        float number = parse_number_prefix(value, value_length, &used);
+        return used > 0 && environment->resolution <= number;
+    }
+    return 0;  // unknown features never match
+}
+
+// One query: [not|only] [type] [and (feature)]...
+static int media_query(const char *text, size_t length, const MediaEnvironment *environment)
+{
+    int negate = 0;
+    int result = 1;
+    size_t position = 0;
+    int first = 1;
+    while (position < length) {
+        while (position < length && is_space(text[position]))
+            position++;
+        if (position >= length)
+            break;
+        if (text[position] == '(') {
+            size_t end = position;
+            int depth = 0;
+            while (end < length) {
+                depth += text[end] == '(';
+                depth -= text[end] == ')';
+                end++;
+                if (depth == 0)
+                    break;
+            }
+            result = result && media_feature(text + position + 1, end - position - 2, environment);
+            position = end;
+            first = 0;
+            continue;
+        }
+        size_t end = position;
+        while (end < length && !is_space(text[end]) && text[end] != '(')
+            end++;
+        const char *word = text + position;
+        size_t word_length = end - position;
+        if (keyword(word, word_length, "not") && first)
+            negate = 1;
+        else if (keyword(word, word_length, "only") || keyword(word, word_length, "and"))
+            ;
+        else if (keyword(word, word_length, "screen") || keyword(word, word_length, "all"))
+            ;
+        else
+            result = 0;  // print, speech, tv... and unknown media types
+        first = 0;
+        position = end;
+    }
+    return negate ? !result : result;
+}
+
+int style_media_matches(const char *text, size_t length, const MediaEnvironment *environment)
+{
+    // A comma list: any query.
+    size_t start = 0;
+    int depth = 0;
+    for (size_t index = 0; index <= length; index++) {
+        if (index < length && text[index] == '(')
+            depth++;
+        if (index < length && text[index] == ')')
+            depth--;
+        if (index == length || (text[index] == ',' && depth == 0)) {
+            if (media_query(text + start, index - start, environment))
+                return 1;
+            start = index + 1;
+        }
+    }
+    return 0;
+}
+
+// ---- buckets ---------------------------------------------------------------------------------
+
+static uint32_t hash_key(const char *key, size_t length)
+{
+    uint32_t hash = 2166136261u;
+    for (size_t index = 0; index < length; index++) {
+        hash ^= (unsigned char)lower(key[index]);
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+enum { BUCKET_ID = 0, BUCKET_CLASS, BUCKET_TAG };
+
+static Bucket *bucket_find(StyleSet *set, int kind, const char *key, size_t length, int create)
+{
+    uint32_t capacity = set->bucket_capacity[kind];
+    if (capacity == 0)
+        return NULL;
+    uint32_t slot = hash_key(key, length) & (capacity - 1);
+    for (;;) {
+        Bucket *bucket = &set->buckets[kind][slot];
+        if (!bucket->key) {
+            if (!create)
+                return NULL;
+            bucket->key = key;
+            bucket->key_length = (uint32_t)length;
+            return bucket;
+        }
+        // ids and classes are case-sensitive, tags are not.
+        if (bucket->key_length == length) {
+            int same = 1;
+            for (size_t index = 0; index < length && same; index++)
+                same = kind == BUCKET_TAG ? lower(bucket->key[index]) == lower(key[index]) : bucket->key[index] == key[index];
+            if (same)
+                return bucket;
+        }
+        slot = (slot + 1) & (capacity - 1);
+    }
+}
+
+// The bucket a rule goes in: its rightmost compound's id, first class, or tag.
+static int rule_key(const CssStyle *sheets, const CssRule *rule, int *kind, const char **key, uint32_t *length)
+{
+    const SelectorComplex *complex = &sheets->complexes[rule->complex];
+    const SelectorCompound *compound = &sheets->compounds[complex->first_compound + complex->compound_count - 1u];
+    int found = 0;
+    for (uint32_t index = 0; index < compound->part_count; index++) {
+        const SelectorPart *part = &sheets->parts[compound->first_part + index];
+        if (part->kind == SELECTOR_NOT) {
+            index += (uint32_t)part->b;
+            continue;
+        }
+        int candidate = part->kind == SELECTOR_ID ? BUCKET_ID : part->kind == SELECTOR_CLASS ? BUCKET_CLASS : part->kind == SELECTOR_TAG ? BUCKET_TAG : -1;
+        if (candidate < 0 || (found && candidate >= *kind))
+            continue;
+        *kind = candidate;
+        *key = part->name;
+        *length = part->name_length;
+        found = 1;
+    }
+    return found;
+}
+
+static void build_buckets(StyleSet *set)
+{
+    const CssStyle *sheet_sets[2] = {style_user_agent(), &set->sheets};
+    uint32_t total = sheet_sets[0]->rule_count + sheet_sets[1]->rule_count;
+    Arena *arena = arena_of(set);
+    for (int kind = 0; kind < 3; kind++) {
+        uint32_t capacity = 64;
+        while (capacity < total * 2)
+            capacity *= 2;
+        set->buckets[kind] = arena_resize(arena, set->buckets[kind], capacity * sizeof(Bucket));
+        if (!set->buckets[kind]) {
+            set->bucket_capacity[kind] = 0;
+            continue;
+        }
+        memset(set->buckets[kind], 0, capacity * sizeof(Bucket));
+        set->bucket_capacity[kind] = capacity;
+    }
+    // Pass 1: counts per bucket. Pass 2: offsets. Pass 3: fill (keeps rules in source order).
+    set->universal_count = 0;
+    for (int pass = 0; pass < 3; pass++) {
+        uint32_t universal = 0;
+        for (int sheet = 0; sheet < 2; sheet++) {
+            for (uint32_t index = 0; index < sheet_sets[sheet]->rule_count; index++) {
+                const CssRule *rule = &sheet_sets[sheet]->rules[index];
+                int kind = 0;
+                const char *key = NULL;
+                uint32_t length = 0;
+                RuleReference reference = {(uint8_t)sheet, index};
+                if (!rule_key(sheet_sets[sheet], rule, &kind, &key, &length)) {
+                    if (pass == 2)
+                        set->universal[universal] = reference;
+                    universal++;
+                    continue;
+                }
+                Bucket *bucket = bucket_find(set, kind, key, length, pass == 0);
+                if (!bucket)
+                    continue;
+                if (pass == 0)
+                    bucket->count++;
+                else if (pass == 2)
+                    set->bucket_rules[bucket->first + bucket->count++] = reference;
+            }
+        }
+        if (pass == 0) {
+            uint32_t offset = 0;
+            for (int kind = 0; kind < 3; kind++) {
+                for (uint32_t slot = 0; slot < set->bucket_capacity[kind]; slot++) {
+                    Bucket *bucket = &set->buckets[kind][slot];
+                    if (!bucket->key)
+                        continue;
+                    bucket->first = offset;
+                    offset += bucket->count;
+                    bucket->count = 0;
+                }
+            }
+            set->bucket_rules = arena_resize(arena, set->bucket_rules, (size_t)(offset ? offset : 1) * sizeof(RuleReference));
+            set->bucket_rule_count = offset;
+            set->universal = arena_resize(arena, set->universal, (size_t)(universal ? universal : 1) * sizeof(RuleReference));
+            set->universal_count = universal;
+            pass = 1;  // the offsets are set: skip straight to the fill pass
+        }
+    }
+    // Media results, per sheet set.
+    for (int sheet = 0; sheet < 2; sheet++) {
+        set->media_results[sheet] = arena_resize(arena, set->media_results[sheet], sheet_sets[sheet]->media_count + 1);
+    }
+    set->buckets_stale = 0;
+}
+
+static void evaluate_media(StyleSet *set)
+{
+    const CssStyle *sheet_sets[2] = {style_user_agent(), &set->sheets};
+    for (int sheet = 0; sheet < 2; sheet++) {
+        uint8_t *results = set->media_results[sheet];
+        if (!results)
+            continue;
+        results[0] = 1;
+        for (uint32_t index = 1; index < sheet_sets[sheet]->media_count; index++) {
+            const CssMedia *media = &sheet_sets[sheet]->media[index];
+            // Parents come first (nested @media is appended after its parent).
+            results[index] = (uint8_t)(results[media->parent] && style_media_matches(media->text, media->length, &set->environment));
+        }
+    }
+}
+
+// ---- applying declarations -------------------------------------------------------------------
+
+static const CustomProperty *custom_lookup(const CustomProperty *chain, const char *name, size_t length)
+{
+    for (; chain; chain = chain->next) {
+        if (chain->name_length == length && memcmp(chain->name, name, length) == 0)
+            return chain;
+    }
+    return NULL;
+}
+
+// Substitutes var(--x[, fallback]) into output (bounded). Returns 0 when a var() has no
+// value and no fallback (the declaration is then invalid at computed-value time).
+static int substitute(const char *text, size_t length, const CustomProperty *chain, char *output, size_t capacity, size_t *written,
+                      int depth)
+{
+    if (depth > 8)
+        return 0;
+    size_t position = 0;
+    while (position < length) {
+        if (position + 4 <= length && keyword(text + position, 4, "var(")) {
+            size_t open = position + 4;
+            size_t end = open;
+            int nesting = 0;
+            size_t comma = 0;
+            while (end < length) {
+                if (text[end] == '(')
+                    nesting++;
+                else if (text[end] == ')') {
+                    if (nesting == 0)
+                        break;
+                    nesting--;
+                } else if (text[end] == ',' && nesting == 0 && !comma)
+                    comma = end;
+                end++;
+            }
+            size_t name_start = open;
+            size_t name_end = comma ? comma : end;
+            while (name_start < name_end && is_space(text[name_start]))
+                name_start++;
+            while (name_end > name_start && is_space(text[name_end - 1]))
+                name_end--;
+            const CustomProperty *found = custom_lookup(chain, text + name_start, name_end - name_start);
+            if (found && found->value_length) {
+                if (!substitute(found->value, found->value_length, chain, output, capacity, written, depth + 1))
+                    return 0;
+            } else if (comma) {
+                if (!substitute(text + comma + 1, end - comma - 1, chain, output, capacity, written, depth + 1))
+                    return 0;
+            } else {
+                return 0;
+            }
+            position = end + 1;
+            continue;
+        }
+        if (*written + 1 < capacity)
+            output[(*written)++] = text[position];
+        position++;
+    }
+    return 1;
+}
+
+typedef struct ApplyContext {
+    ComputedStyle *style;
+    const ComputedStyle *parent;
+    UnitContext units;
+} ApplyContext;
+
+static void set_sides(Length *sides, const Length *values, int count)
+{
+    // 1: all; 2: vertical horizontal; 3: top horizontal bottom; 4: top right bottom left.
+    sides[SIDE_TOP] = values[0];
+    sides[SIDE_RIGHT] = values[count > 1 ? 1 : 0];
+    sides[SIDE_BOTTOM] = values[count > 2 ? 2 : 0];
+    sides[SIDE_LEFT] = values[count > 3 ? 3 : count > 1 ? 1 : 0];
+}
+
+static int border_style_value(const char *text, size_t length)
+{
+    if (keyword(text, length, "solid") || keyword(text, length, "groove") || keyword(text, length, "ridge") || keyword(text, length, "inset") ||
+        keyword(text, length, "outset"))
+        return BORDER_SOLID;
+    if (keyword(text, length, "dashed"))
+        return BORDER_DASHED;
+    if (keyword(text, length, "dotted"))
+        return BORDER_DOTTED;
+    if (keyword(text, length, "double"))
+        return BORDER_DOUBLE;
+    if (keyword(text, length, "none") || keyword(text, length, "hidden"))
+        return BORDER_NONE;
+    return -1;
+}
+
+static int border_width_value(const char *text, size_t length, const UnitContext *units, float *width)
+{
+    if (keyword(text, length, "thin")) {
+        *width = 1;
+        return 1;
+    }
+    if (keyword(text, length, "medium")) {
+        *width = 3;
+        return 1;
+    }
+    if (keyword(text, length, "thick")) {
+        *width = 5;
+        return 1;
+    }
+    Length length_value;
+    if (parse_length(text, length, units, &length_value, 0, 0) && length_value.percent == 0) {
+        *width = length_value.px;
+        return 1;
+    }
+    return 0;
+}
+
+// "border" and its sides: width, style and color in any order.
+static void apply_border(ApplyContext *context, const char *text, size_t length, int first_side, int side_count)
+{
+    const char *starts[6];
+    size_t lengths[6];
+    int count = split_tokens(text, length, starts, lengths, 6);
+    float width = 3;
+    int style = BORDER_NONE;
+    uint32_t color = context->style->color;
+    for (int index = 0; index < count; index++) {
+        int found_style = border_style_value(starts[index], lengths[index]);
+        uint32_t found_color;
+        float found_width;
+        if (found_style >= 0)
+            style = found_style;
+        else if (border_width_value(starts[index], lengths[index], &context->units, &found_width))
+            width = found_width;
+        else if (keyword(starts[index], lengths[index], "currentcolor"))
+            color = context->style->color;
+        else if (style_parse_color(starts[index], lengths[index], &found_color))
+            color = found_color;
+    }
+    for (int side = first_side; side < first_side + side_count; side++) {
+        context->style->border_style[side] = (uint8_t)style;
+        context->style->border_width[side] = width;
+        context->style->border_color[side] = color;
+    }
+}
+
+static int font_size_value(ApplyContext *context, const char *text, size_t length, float *size)
+{
+    static const struct {
+        const char *name;
+        float px;
+    } sizes[] = {{"xx-small", 9}, {"x-small", 10}, {"small", 13}, {"medium", 16}, {"large", 18}, {"x-large", 24}, {"xx-large", 32}, {"xxx-large", 48}};
+    for (size_t index = 0; index < sizeof sizes / sizeof sizes[0]; index++) {
+        if (keyword(text, length, sizes[index].name)) {
+            *size = sizes[index].px;
+            return 1;
+        }
+    }
+    if (keyword(text, length, "smaller")) {
+        *size = context->parent->font_size / 1.2f;
+        return 1;
+    }
+    if (keyword(text, length, "larger")) {
+        *size = context->parent->font_size * 1.2f;
+        return 1;
+    }
+    // em and % are relative to the parent's font size here.
+    UnitContext units = context->units;
+    units.font_size = context->parent->font_size;
+    Length value;
+    if (!parse_length(text, length, &units, &value, 0, 0))
+        return 0;
+    *size = value.px + value.percent * context->parent->font_size / 100;
+    return *size >= 0;
+}
+
+static int font_weight_value(const ComputedStyle *parent, const char *text, size_t length, uint16_t *weight)
+{
+    if (keyword(text, length, "normal")) {
+        *weight = 400;
+        return 1;
+    }
+    if (keyword(text, length, "bold")) {
+        *weight = 700;
+        return 1;
+    }
+    if (keyword(text, length, "bolder")) {
+        *weight = parent->font_weight < 600 ? 700 : 900;
+        return 1;
+    }
+    if (keyword(text, length, "lighter")) {
+        *weight = parent->font_weight > 500 ? 400 : 100;
+        return 1;
+    }
+    size_t used;
+    float number = parse_number_prefix(text, length, &used);
+    if (used != length || number < 1 || number > 1000)
+        return 0;
+    *weight = (uint16_t)number;
+    return 1;
+}
+
+static int family_value(const char *text, size_t length)
+{
+    // The first generic family named wins; specific families map by a guess at their kind.
+    const char *starts[16];
+    size_t lengths[16];
+    int count = split_tokens(text, length, starts, lengths, 16);
+    for (int index = 0; index < count; index++) {
+        const char *word = starts[index];
+        size_t word_length = lengths[index];
+        if (word_length >= 2 && (word[0] == '"' || word[0] == '\'')) {
+            word++;
+            word_length -= 2;
+        }
+        if (keyword(word, word_length, "monospace") || keyword(word, word_length, "ui-monospace") || keyword(word, word_length, "courier") ||
+            keyword(word, word_length, "consolas") || keyword(word, word_length, "menlo") || keyword(word, word_length, "monaco"))
+            return FAMILY_MONOSPACE;
+        if (keyword(word, word_length, "serif") || keyword(word, word_length, "georgia") || keyword(word, word_length, "times") ||
+            keyword(word, word_length, "times new roman"))
+            return FAMILY_SERIF;
+        if (keyword(word, word_length, "sans-serif") || keyword(word, word_length, "system-ui") || keyword(word, word_length, "arial") ||
+            keyword(word, word_length, "helvetica") || keyword(word, word_length, "roboto") || keyword(word, word_length, "-apple-system"))
+            return FAMILY_SANS_SERIF;
+    }
+    return -1;
+}
+
+static uint8_t align_value(const char *text, size_t length)
+{
+    static const struct {
+        const char *name;
+        uint8_t value;
+    } values[] = {{"stretch", ALIGN_STRETCH},         {"flex-start", ALIGN_FLEX_START}, {"start", ALIGN_FLEX_START},
+                  {"self-start", ALIGN_FLEX_START},   {"left", ALIGN_FLEX_START},       {"flex-end", ALIGN_FLEX_END},
+                  {"end", ALIGN_FLEX_END},            {"self-end", ALIGN_FLEX_END},     {"right", ALIGN_FLEX_END},
+                  {"center", ALIGN_CENTER},           {"baseline", ALIGN_BASELINE},     {"space-between", ALIGN_SPACE_BETWEEN},
+                  {"space-around", ALIGN_SPACE_AROUND}, {"space-evenly", ALIGN_SPACE_EVENLY}, {"normal", ALIGN_AUTO}, {"auto", ALIGN_AUTO}};
+    // "safe center", "first baseline": the last word decides.
+    const char *starts[4];
+    size_t lengths[4];
+    int count = split_tokens(text, length, starts, lengths, 4);
+    if (count == 0)
+        return 255;
+    for (size_t index = 0; index < sizeof values / sizeof values[0]; index++) {
+        if (keyword(starts[count - 1], lengths[count - 1], values[index].name))
+            return values[index].value;
+    }
+    return 255;
+}
+
+static void initial_style(ComputedStyle *style)
+{
+    memset(style, 0, sizeof *style);
+    style->display = STYLE_DISPLAY_INLINE;
+    style->visible = 1;
+    style->font_weight = 400;
+    style->color = 0xFF000000u;
+    style->font_size = 16;
+    style->line_height = -1;
+    style->opacity = 1;
+    style->flex_shrink = 1;
+    style->z_index_auto = 1;
+    style->list_style = LIST_DISC;
+    for (int side = 0; side < 4; side++) {
+        style->inset[side].kind = LENGTH_AUTO;
+        style->margin[side].kind = LENGTH_FIXED;
+        style->padding[side].kind = LENGTH_FIXED;
+    }
+    style->width.kind = LENGTH_AUTO;
+    style->height.kind = LENGTH_AUTO;
+    style->min_width.kind = LENGTH_FIXED;
+    style->min_height.kind = LENGTH_FIXED;
+    style->max_width.kind = LENGTH_NONE;
+    style->max_height.kind = LENGTH_NONE;
+    style->flex_basis.kind = LENGTH_AUTO;
+    style->row_gap.kind = LENGTH_FIXED;
+    style->column_gap.kind = LENGTH_FIXED;
+}
+
+// Inherited properties come from the parent; the rest start at their initial values.
+static void inherit_from(ComputedStyle *style, const ComputedStyle *parent)
+{
+    initial_style(style);
+    style->visible = parent->visible;
+    style->text_align = parent->text_align;
+    style->white_space = parent->white_space;
+    style->text_transform = parent->text_transform;
+    style->italic = parent->italic;
+    style->family = parent->family;
+    style->list_style = parent->list_style;
+    style->font_weight = parent->font_weight;
+    style->color = parent->color;
+    style->font_size = parent->font_size;
+    style->line_height = parent->line_height;
+    style->letter_spacing = parent->letter_spacing;
+    // text-decoration is not inherited in CSS, but it propagates to the text inside the
+    // box, which is what layout needs: carried down here.
+    style->decoration = parent->decoration;
+}
+
+// Applies one declaration's (substituted) value.
+static void apply(ApplyContext *context, CssProperty property, const char *value, size_t length)
+{
+    ComputedStyle *style = context->style;
+    const ComputedStyle *parent = context->parent;
+    UnitContext *units = &context->units;
+    // CSS-wide keywords.
+    if (keyword(value, length, "inherit") || keyword(value, length, "unset") || keyword(value, length, "revert") ||
+        keyword(value, length, "revert-layer")) {
+        // unset/revert on non-inherited properties go to initial; close enough to treat all
+        // three as inherit for the inherited ones and initial for the rest.
+        ComputedStyle initial;
+        initial_style(&initial);
+        int inherit = keyword(value, length, "inherit");
+        const ComputedStyle *source = inherit ? parent : &initial;
+        switch (property) {
+        case CSS_COLOR:
+            style->color = parent->color;
+            return;
+        case CSS_FONT_SIZE:
+            style->font_size = parent->font_size;
+            return;
+        case CSS_DISPLAY:
+            style->display = source->display;
+            return;
+        case CSS_BACKGROUND:
+        case CSS_BACKGROUND_COLOR:
+            style->background_color = source->background_color;
+            return;
+        default:
+            return;
+        }
+    }
+    if (keyword(value, length, "initial")) {
+        ComputedStyle initial;
+        initial_style(&initial);
+        if (property == CSS_DISPLAY)
+            style->display = initial.display;
+        else if (property == CSS_COLOR)
+            style->color = initial.color;
+        else if (property == CSS_BACKGROUND_COLOR || property == CSS_BACKGROUND)
+            style->background_color = 0;
+        return;
+    }
+    Length lengths[4];
+    const char *starts[8];
+    size_t token_lengths[8];
+    switch (property) {
+    case CSS_DISPLAY: {
+        // "block flex" two-value syntax: the inner value decides here.
+        int count = split_tokens(value, length, starts, token_lengths, 2);
+        const char *word = starts[count - 1];
+        size_t word_length = token_lengths[count - 1];
+        int outer_inline = count == 2 && keyword(starts[0], token_lengths[0], "inline");
+        if (keyword(word, word_length, "none"))
+            style->display = STYLE_DISPLAY_NONE;
+        else if (keyword(word, word_length, "block") || keyword(word, word_length, "flow-root") || keyword(word, word_length, "grid") ||
+                 keyword(word, word_length, "table") || keyword(word, word_length, "flow"))
+            style->display = outer_inline ? STYLE_DISPLAY_INLINE_BLOCK : STYLE_DISPLAY_BLOCK;  // grid and table: block for now
+        else if (keyword(word, word_length, "inline"))
+            style->display = STYLE_DISPLAY_INLINE;
+        else if (keyword(word, word_length, "inline-block") || keyword(word, word_length, "inline-grid") ||
+                 keyword(word, word_length, "inline-table"))
+            style->display = STYLE_DISPLAY_INLINE_BLOCK;
+        else if (keyword(word, word_length, "list-item"))
+            style->display = STYLE_DISPLAY_LIST_ITEM;
+        else if (keyword(word, word_length, "flex"))
+            style->display = outer_inline ? STYLE_DISPLAY_INLINE_FLEX : STYLE_DISPLAY_FLEX;
+        else if (keyword(word, word_length, "inline-flex"))
+            style->display = STYLE_DISPLAY_INLINE_FLEX;
+        else if (keyword(word, word_length, "table-row"))
+            style->display = STYLE_DISPLAY_TABLE_ROW;
+        else if (keyword(word, word_length, "table-cell"))
+            style->display = STYLE_DISPLAY_TABLE_CELL;
+        else if (keyword(word, word_length, "contents"))
+            style->display = STYLE_DISPLAY_INLINE;  // approximation: children flow in place
+        else if (keyword(word, word_length, "table-row-group") || keyword(word, word_length, "table-header-group") ||
+                 keyword(word, word_length, "table-footer-group") || keyword(word, word_length, "table-caption"))
+            style->display = STYLE_DISPLAY_BLOCK;
+        return;
+    }
+    case CSS_VISIBILITY:
+        style->visible = keyword(value, length, "visible") ? 1 : keyword(value, length, "hidden") || keyword(value, length, "collapse") ? 0 : style->visible;
+        return;
+    case CSS_COLOR: {
+        uint32_t color;
+        if (keyword(value, length, "currentcolor"))
+            style->color = parent->color;
+        else if (style_parse_color(value, length, &color))
+            style->color = color;
+        return;
+    }
+    case CSS_BACKGROUND_COLOR:
+    case CSS_BACKGROUND: {
+        uint32_t color;
+        int count = split_tokens(value, length, starts, token_lengths, 8);
+        for (int index = 0; index < count; index++) {
+            if (keyword(starts[index], token_lengths[index], "none"))
+                continue;
+            if (keyword(starts[index], token_lengths[index], "currentcolor"))
+                style->background_color = style->color;
+            else if (style_parse_color(starts[index], token_lengths[index], &color))
+                style->background_color = color;
+        }
+        if (property == CSS_BACKGROUND && count == 1 && keyword(starts[0], token_lengths[0], "none"))
+            style->background_color = 0;
+        return;
+    }
+    case CSS_FONT_SIZE: {
+        float size;
+        if (font_size_value(context, value, length, &size)) {
+            style->font_size = size;
+            units->font_size = size;
+        }
+        return;
+    }
+    case CSS_FONT_WEIGHT: {
+        uint16_t weight;
+        if (font_weight_value(parent, value, length, &weight))
+            style->font_weight = weight;
+        return;
+    }
+    case CSS_FONT_STYLE:
+        style->italic = keyword(value, length, "italic") || (length >= 7 && keyword(value, 7, "oblique"));
+        return;
+    case CSS_FONT_FAMILY: {
+        int family = family_value(value, length);
+        if (family >= 0)
+            style->family = (uint8_t)family;
+        return;
+    }
+    case CSS_FONT: {
+        // [style] [weight] size[/line-height] family: the size token is the one that parses
+        // as a font size and comes before the family.
+        int count = split_tokens(value, length, starts, token_lengths, 8);
+        for (int index = 0; index < count; index++) {
+            const char *word = starts[index];
+            size_t word_length = token_lengths[index];
+            uint16_t weight;
+            if (keyword(word, word_length, "italic") || keyword(word, word_length, "oblique")) {
+                style->italic = 1;
+                continue;
+            }
+            if (font_weight_value(parent, word, word_length, &weight) && !keyword(word, word_length, "normal")) {
+                style->font_weight = weight;
+                continue;
+            }
+            size_t slash = 0;
+            while (slash < word_length && word[slash] != '/')
+                slash++;
+            float size;
+            if (font_size_value(context, word, slash, &size)) {
+                style->font_size = size;
+                units->font_size = size;
+                if (slash < word_length)
+                    apply(context, CSS_LINE_HEIGHT, word + slash + 1, word_length - slash - 1);
+                int family = family_value(starts[index + 1 < count ? index + 1 : index], (size_t)(value + length - starts[index + 1 < count ? index + 1 : index]));
+                if (family >= 0)
+                    style->family = (uint8_t)family;
+                return;
+            }
+        }
+        return;
+    }
+    case CSS_LINE_HEIGHT: {
+        if (keyword(value, length, "normal")) {
+            style->line_height = -1;
+            return;
+        }
+        size_t used;
+        float number = parse_number_prefix(value, length, &used);
+        if (used == length && used > 0) {
+            style->line_height = number * style->font_size;
+            return;
+        }
+        Length line;
+        if (parse_length(value, length, units, &line, 0, 0))
+            style->line_height = line.px + line.percent * style->font_size / 100;
+        return;
+    }
+    case CSS_TEXT_ALIGN:
+        if (keyword(value, length, "left"))
+            style->text_align = TEXT_ALIGN_LEFT;
+        else if (keyword(value, length, "right") || keyword(value, length, "end"))
+            style->text_align = TEXT_ALIGN_RIGHT;
+        else if (keyword(value, length, "center") || keyword(value, length, "-webkit-center"))
+            style->text_align = TEXT_ALIGN_CENTER;
+        else if (keyword(value, length, "justify"))
+            style->text_align = TEXT_ALIGN_JUSTIFY;
+        else if (keyword(value, length, "start"))
+            style->text_align = TEXT_ALIGN_START;
+        return;
+    case CSS_TEXT_DECORATION:
+    case CSS_TEXT_DECORATION_LINE: {
+        int count = split_tokens(value, length, starts, token_lengths, 8);
+        uint8_t decoration = 0;
+        int any = 0;
+        for (int index = 0; index < count; index++) {
+            if (keyword(starts[index], token_lengths[index], "underline"))
+                decoration |= DECORATION_UNDERLINE;
+            else if (keyword(starts[index], token_lengths[index], "line-through"))
+                decoration |= DECORATION_LINE_THROUGH;
+            else if (keyword(starts[index], token_lengths[index], "overline"))
+                decoration |= DECORATION_OVERLINE;
+            else if (keyword(starts[index], token_lengths[index], "none"))
+                any = 1;
+            else
+                continue;
+            any = 1;
+        }
+        if (any)
+            style->decoration = decoration;
+        return;
+    }
+    case CSS_TEXT_TRANSFORM:
+        style->text_transform = keyword(value, length, "uppercase") ? TRANSFORM_UPPERCASE
+                                : keyword(value, length, "lowercase") ? TRANSFORM_LOWERCASE
+                                : keyword(value, length, "capitalize") ? TRANSFORM_CAPITALIZE
+                                                                       : TRANSFORM_NONE;
+        return;
+    case CSS_WHITE_SPACE:
+        style->white_space = keyword(value, length, "nowrap") ? WHITE_SPACE_NOWRAP
+                             : keyword(value, length, "pre") ? WHITE_SPACE_PRE
+                             : keyword(value, length, "pre-wrap") || keyword(value, length, "break-spaces") ? WHITE_SPACE_PRE_WRAP
+                             : keyword(value, length, "pre-line") ? WHITE_SPACE_PRE_LINE
+                                                                  : WHITE_SPACE_NORMAL;
+        return;
+    case CSS_LETTER_SPACING: {
+        Length spacing;
+        if (keyword(value, length, "normal"))
+            style->letter_spacing = 0;
+        else if (parse_length(value, length, units, &spacing, 0, 0))
+            style->letter_spacing = spacing.px;
+        return;
+    }
+    case CSS_MARGIN:
+    case CSS_PADDING:
+    case CSS_INSET: {
+        int count = split_tokens(value, length, starts, token_lengths, 4);
+        for (int index = 0; index < count; index++) {
+            if (!parse_length(starts[index], token_lengths[index], units, &lengths[index], property != CSS_PADDING, 0))
+                return;
+        }
+        if (count > 0)
+            set_sides(property == CSS_MARGIN ? style->margin : property == CSS_PADDING ? style->padding : style->inset, lengths, count);
+        return;
+    }
+    case CSS_MARGIN_TOP:
+    case CSS_MARGIN_RIGHT:
+    case CSS_MARGIN_BOTTOM:
+    case CSS_MARGIN_LEFT:
+        parse_length(value, length, units, &style->margin[property - CSS_MARGIN_TOP], 1, 0);
+        return;
+    case CSS_PADDING_TOP:
+    case CSS_PADDING_RIGHT:
+    case CSS_PADDING_BOTTOM:
+    case CSS_PADDING_LEFT:
+        parse_length(value, length, units, &style->padding[property - CSS_PADDING_TOP], 0, 0);
+        return;
+    case CSS_TOP:
+    case CSS_RIGHT:
+    case CSS_BOTTOM:
+    case CSS_LEFT:
+        parse_length(value, length, units, &style->inset[property - CSS_TOP], 1, 0);
+        return;
+    case CSS_BORDER:
+        apply_border(context, value, length, 0, 4);
+        return;
+    case CSS_BORDER_TOP:
+    case CSS_BORDER_RIGHT:
+    case CSS_BORDER_BOTTOM:
+    case CSS_BORDER_LEFT:
+        apply_border(context, value, length, property - CSS_BORDER_TOP, 1);
+        return;
+    case CSS_BORDER_WIDTH:
+    case CSS_BORDER_STYLE:
+    case CSS_BORDER_COLOR: {
+        int count = split_tokens(value, length, starts, token_lengths, 4);
+        if (count == 0)
+            return;
+        int map[4][4] = {{0, 0, 0, 0}, {0, 1, 0, 1}, {0, 1, 2, 1}, {0, 1, 2, 3}};
+        for (int side = 0; side < 4; side++) {
+            int source = map[count - 1][side];
+            if (property == CSS_BORDER_WIDTH)
+                border_width_value(starts[source], token_lengths[source], units, &style->border_width[side]);
+            else if (property == CSS_BORDER_STYLE) {
+                int found = border_style_value(starts[source], token_lengths[source]);
+                if (found >= 0)
+                    style->border_style[side] = (uint8_t)found;
+            } else {
+                uint32_t color;
+                if (style_parse_color(starts[source], token_lengths[source], &color))
+                    style->border_color[side] = color;
+            }
+        }
+        return;
+    }
+    case CSS_BORDER_TOP_WIDTH:
+    case CSS_BORDER_RIGHT_WIDTH:
+    case CSS_BORDER_BOTTOM_WIDTH:
+    case CSS_BORDER_LEFT_WIDTH:
+        border_width_value(value, length, units, &style->border_width[property - CSS_BORDER_TOP_WIDTH]);
+        return;
+    case CSS_BORDER_TOP_STYLE:
+    case CSS_BORDER_RIGHT_STYLE:
+    case CSS_BORDER_BOTTOM_STYLE:
+    case CSS_BORDER_LEFT_STYLE: {
+        int found = border_style_value(value, length);
+        if (found >= 0)
+            style->border_style[property - CSS_BORDER_TOP_STYLE] = (uint8_t)found;
+        return;
+    }
+    case CSS_BORDER_TOP_COLOR:
+    case CSS_BORDER_RIGHT_COLOR:
+    case CSS_BORDER_BOTTOM_COLOR:
+    case CSS_BORDER_LEFT_COLOR: {
+        uint32_t color;
+        if (style_parse_color(value, length, &color))
+            style->border_color[property - CSS_BORDER_TOP_COLOR] = color;
+        return;
+    }
+    case CSS_BORDER_RADIUS: {
+        int count = split_tokens(value, length, starts, token_lengths, 1);
+        Length radius;
+        if (count && parse_length(starts[0], token_lengths[0], units, &radius, 0, 0))
+            style->border_radius = radius.px;  // percent radii are not supported
+        return;
+    }
+    case CSS_WIDTH:
+        parse_length(value, length, units, &style->width, 1, 0);
+        return;
+    case CSS_HEIGHT:
+        parse_length(value, length, units, &style->height, 1, 0);
+        return;
+    case CSS_MIN_WIDTH:
+        parse_length(value, length, units, &style->min_width, 1, 0);
+        return;
+    case CSS_MAX_WIDTH:
+        parse_length(value, length, units, &style->max_width, 0, 1);
+        return;
+    case CSS_MIN_HEIGHT:
+        parse_length(value, length, units, &style->min_height, 1, 0);
+        return;
+    case CSS_MAX_HEIGHT:
+        parse_length(value, length, units, &style->max_height, 0, 1);
+        return;
+    case CSS_BOX_SIZING:
+        style->border_box = keyword(value, length, "border-box");
+        return;
+    case CSS_OVERFLOW:
+    case CSS_OVERFLOW_X:
+    case CSS_OVERFLOW_Y: {
+        int count = split_tokens(value, length, starts, token_lengths, 2);
+        for (int index = 0; index < count; index++) {
+            const char *word = starts[index];
+            size_t word_length = token_lengths[index];
+            uint8_t overflow = keyword(word, word_length, "hidden") ? OVERFLOW_HIDDEN
+                               : keyword(word, word_length, "auto") ? OVERFLOW_AUTO
+                               : keyword(word, word_length, "scroll") ? OVERFLOW_SCROLL
+                               : keyword(word, word_length, "clip") ? OVERFLOW_CLIP
+                                                                     : OVERFLOW_VISIBLE;
+            if (property == CSS_OVERFLOW_X || (property == CSS_OVERFLOW && index == 0))
+                style->overflow_x = overflow;
+            if (property == CSS_OVERFLOW_Y || (property == CSS_OVERFLOW && (index == 1 || count == 1)))
+                style->overflow_y = overflow;
+        }
+        return;
+    }
+    case CSS_LIST_STYLE:
+    case CSS_LIST_STYLE_TYPE: {
+        static const struct {
+            const char *name;
+            uint8_t value;
+        } types[] = {{"disc", LIST_DISC},           {"circle", LIST_CIRCLE},          {"square", LIST_SQUARE},
+                     {"decimal", LIST_DECIMAL},     {"lower-alpha", LIST_LOWER_ALPHA}, {"lower-latin", LIST_LOWER_ALPHA},
+                     {"upper-alpha", LIST_UPPER_ALPHA}, {"upper-latin", LIST_UPPER_ALPHA}, {"lower-roman", LIST_LOWER_ROMAN},
+                     {"upper-roman", LIST_UPPER_ROMAN}, {"none", LIST_NONE}};
+        int count = split_tokens(value, length, starts, token_lengths, 4);
+        for (int index = 0; index < count; index++) {
+            for (size_t type = 0; type < sizeof types / sizeof types[0]; type++) {
+                if (keyword(starts[index], token_lengths[index], types[type].name))
+                    style->list_style = types[type].value;
+            }
+        }
+        return;
+    }
+    case CSS_OPACITY: {
+        size_t used;
+        float number = parse_number_prefix(value, length, &used);
+        if (used == 0)
+            return;
+        if (used < length && value[used] == '%')
+            number /= 100;
+        style->opacity = number < 0 ? 0 : number > 1 ? 1 : number;
+        return;
+    }
+    case CSS_POSITION:
+        style->position = keyword(value, length, "relative") ? POSITION_RELATIVE
+                          : keyword(value, length, "absolute") ? POSITION_ABSOLUTE
+                          : keyword(value, length, "fixed") ? POSITION_FIXED
+                          : keyword(value, length, "sticky") || keyword(value, length, "-webkit-sticky") ? POSITION_STICKY
+                                                                                                          : POSITION_STATIC;
+        return;
+    case CSS_Z_INDEX: {
+        if (keyword(value, length, "auto")) {
+            style->z_index_auto = 1;
+            return;
+        }
+        size_t used;
+        float number = parse_number_prefix(value, length, &used);
+        if (used == length && used > 0) {
+            style->z_index = (int32_t)number;
+            style->z_index_auto = 0;
+        }
+        return;
+    }
+    case CSS_FLEX_DIRECTION:
+        style->flex_direction = keyword(value, length, "row-reverse") ? FLEX_ROW_REVERSE
+                                : keyword(value, length, "column") ? FLEX_COLUMN
+                                : keyword(value, length, "column-reverse") ? FLEX_COLUMN_REVERSE
+                                                                           : FLEX_ROW;
+        return;
+    case CSS_FLEX_WRAP:
+        style->flex_wrap = keyword(value, length, "wrap") ? 1 : keyword(value, length, "wrap-reverse") ? 2 : 0;
+        return;
+    case CSS_FLEX_FLOW: {
+        int count = split_tokens(value, length, starts, token_lengths, 2);
+        for (int index = 0; index < count; index++) {
+            if (keyword(starts[index], token_lengths[index], "wrap") || keyword(starts[index], token_lengths[index], "nowrap") ||
+                keyword(starts[index], token_lengths[index], "wrap-reverse"))
+                apply(context, CSS_FLEX_WRAP, starts[index], token_lengths[index]);
+            else
+                apply(context, CSS_FLEX_DIRECTION, starts[index], token_lengths[index]);
+        }
+        return;
+    }
+    case CSS_JUSTIFY_CONTENT:
+    case CSS_ALIGN_ITEMS:
+    case CSS_ALIGN_SELF: {
+        uint8_t align = align_value(value, length);
+        if (align == 255)
+            return;
+        if (property == CSS_JUSTIFY_CONTENT)
+            style->justify_content = align;
+        else if (property == CSS_ALIGN_ITEMS)
+            style->align_items = align;
+        else
+            style->align_self = align;
+        return;
+    }
+    case CSS_GAP: {
+        int count = split_tokens(value, length, starts, token_lengths, 2);
+        if (count >= 1 && parse_length(starts[0], token_lengths[0], units, &style->row_gap, 0, 0))
+            style->column_gap = style->row_gap;
+        if (count == 2)
+            parse_length(starts[1], token_lengths[1], units, &style->column_gap, 0, 0);
+        return;
+    }
+    case CSS_ROW_GAP:
+        parse_length(value, length, units, &style->row_gap, 0, 0);
+        return;
+    case CSS_COLUMN_GAP:
+        parse_length(value, length, units, &style->column_gap, 0, 0);
+        return;
+    case CSS_FLEX: {
+        if (keyword(value, length, "none")) {
+            style->flex_grow = 0;
+            style->flex_shrink = 0;
+            style->flex_basis.kind = LENGTH_AUTO;
+            return;
+        }
+        if (keyword(value, length, "auto")) {
+            style->flex_grow = 1;
+            style->flex_shrink = 1;
+            style->flex_basis.kind = LENGTH_AUTO;
+            return;
+        }
+        int count = split_tokens(value, length, starts, token_lengths, 3);
+        int numbers = 0;
+        int basis_set = 0;
+        for (int index = 0; index < count; index++) {
+            size_t used;
+            float number = parse_number_prefix(starts[index], token_lengths[index], &used);
+            if (used == token_lengths[index] && used > 0 && numbers < 2) {
+                if (numbers == 0)
+                    style->flex_grow = number;
+                else
+                    style->flex_shrink = number;
+                numbers++;
+            } else if (parse_length(starts[index], token_lengths[index], units, &style->flex_basis, 1, 0)) {
+                basis_set = 1;
+            }
+        }
+        // "flex: 1" means grow 1, shrink 1, basis 0.
+        if (!basis_set && numbers > 0) {
+            style->flex_basis.kind = LENGTH_FIXED;
+            style->flex_basis.px = 0;
+            style->flex_basis.percent = 0;
+        }
+        if (numbers == 1)
+            style->flex_shrink = 1;
+        return;
+    }
+    case CSS_FLEX_GROW:
+    case CSS_FLEX_SHRINK:
+    case CSS_ORDER: {
+        size_t used;
+        float number = parse_number_prefix(value, length, &used);
+        if (used != length || used == 0)
+            return;
+        if (property == CSS_FLEX_GROW)
+            style->flex_grow = number;
+        else if (property == CSS_FLEX_SHRINK)
+            style->flex_shrink = number;
+        else
+            style->order = (int32_t)number;
+        return;
+    }
+    case CSS_FLEX_BASIS:
+        if (!keyword(value, length, "content"))
+            parse_length(value, length, units, &style->flex_basis, 1, 0);
+        return;
+    case CSS_FLOAT:
+        style->float_side = keyword(value, length, "left") ? 1 : keyword(value, length, "right") ? 2 : 0;
+        return;
+    default:
+        return;  // content (pseudo-elements, handled by the caller), clear, vertical-align
+    }
+}
+
+// ---- the cascade -----------------------------------------------------------------------------
+
+typedef struct Matched {
+    const CssStyle *sheets;
+    const CssRule *rule;
+} Matched;
+
+#define MATCHED_LIMIT 512
+
+static int compare_matched(const Matched *left, const Matched *right)
+{
+    if (left->rule->origin != right->rule->origin)
+        return left->rule->origin < right->rule->origin ? -1 : 1;
+    if (left->rule->specificity != right->rule->specificity)
+        return left->rule->specificity < right->rule->specificity ? -1 : 1;
+    if (left->sheets != right->sheets)
+        return left->sheets->rules == style_user_agent()->rules ? -1 : 1;
+    return left->rule->order < right->rule->order ? -1 : left->rule->order > right->rule->order;
+}
+
+// Insertion sort: matched lists are short (tens) and already nearly ordered.
+static void sort_matched(Matched *matched, uint32_t count)
+{
+    for (uint32_t index = 1; index < count; index++) {
+        Matched item = matched[index];
+        uint32_t position = index;
+        while (position > 0 && compare_matched(&matched[position - 1], &item) > 0) {
+            matched[position] = matched[position - 1];
+            position--;
+        }
+        matched[position] = item;
+    }
+}
+
+static void consider(StyleSet *set, const CssStyle *sheets, int sheet, uint32_t rule_index, uint32_t element, int pseudo, Matched *matched,
+                     uint32_t *count)
+{
+    const CssRule *rule = &sheets->rules[rule_index];
+    if (rule->pseudo_element != pseudo)
+        return;
+    if (set->media_results[sheet] && !set->media_results[sheet][rule->media])
+        return;
+    if (*count >= MATCHED_LIMIT)
+        return;
+    if (!selector_complex_matches(set->document, sheets->parts, sheets->compounds, &sheets->complexes[rule->complex], element))
+        return;
+    matched[(*count)++] = (Matched){sheets, rule};
+}
+
+static void consider_bucket(StyleSet *set, int kind, const char *key, size_t length, uint32_t element, int pseudo, Matched *matched,
+                            uint32_t *count)
+{
+    const Bucket *bucket = bucket_find(set, kind, key, length, 0);
+    if (!bucket)
+        return;
+    const CssStyle *sheet_sets[2] = {style_user_agent(), &set->sheets};
+    for (uint32_t index = 0; index < bucket->count; index++) {
+        RuleReference reference = set->bucket_rules[bucket->first + index];
+        consider(set, sheet_sets[reference.sheet], reference.sheet, reference.rule, element, pseudo, matched, count);
+    }
+}
+
+static uint32_t match_rules(StyleSet *set, uint32_t element, int pseudo, Matched *matched)
+{
+    const Document *document = set->document;
+    uint32_t count = 0;
+    const CssStyle *sheet_sets[2] = {style_user_agent(), &set->sheets};
+    for (uint32_t index = 0; index < set->universal_count; index++) {
+        RuleReference reference = set->universal[index];
+        consider(set, sheet_sets[reference.sheet], reference.sheet, reference.rule, element, pseudo, matched, &count);
+    }
+    size_t length;
+    const char *name = document_element_name(document, element, &length);
+    consider_bucket(set, BUCKET_TAG, name, length, element, pseudo, matched, &count);
+    const char *id = document_attribute(document, element, "id", &length);
+    if (id && length)
+        consider_bucket(set, BUCKET_ID, id, length, element, pseudo, matched, &count);
+    const char *classes = document_attribute(document, element, "class", &length);
+    size_t position = 0;
+    while (classes && position < length) {
+        while (position < length && is_space(classes[position]))
+            position++;
+        size_t start = position;
+        while (position < length && !is_space(classes[position]))
+            position++;
+        if (position > start) {
+            // A class listed twice must not apply its rules twice.
+            int repeated = 0;
+            size_t scan = 0;
+            while (scan < start && !repeated) {
+                while (scan < start && is_space(classes[scan]))
+                    scan++;
+                size_t other = scan;
+                while (scan < start && !is_space(classes[scan]))
+                    scan++;
+                repeated = scan - other == position - start && memcmp(classes + other, classes + start, position - start) == 0;
+            }
+            if (!repeated)
+                consider_bucket(set, BUCKET_CLASS, classes + start, position - start, element, pseudo, matched, &count);
+        }
+    }
+    sort_matched(matched, count);
+    return count;
+}
+
+// Applies matched rules' declarations (one importance pass) and the inline ones.
+static void apply_declarations(StyleSet *set, ApplyContext *context, const CssDeclaration *declarations, uint32_t count, int important,
+                               const CustomProperty *customs)
+{
+    (void)set;
+    char substituted[2048];
+    for (uint32_t index = 0; index < count; index++) {
+        const CssDeclaration *declaration = &declarations[index];
+        if (declaration->important != important || declaration->property == CSS_CUSTOM)
+            continue;
+        const char *value = declaration->value;
+        size_t length = declaration->value_length;
+        if (declaration->has_var) {
+            size_t written = 0;
+            if (!substitute(value, length, customs, substituted, sizeof substituted, &written, 0))
+                continue;  // invalid at computed-value time: the property keeps what it had
+            value = substituted;
+            length = written;
+        }
+        apply(context, (CssProperty)declaration->property, value, length);
+    }
+}
+
+// Custom properties of the matched rules (and inline), on top of the parent's chain.
+static CustomProperty *collect_customs(StyleSet *set, const Matched *matched, uint32_t count, const CssDeclaration *inline_declarations,
+                                       uint32_t inline_count, CustomProperty *parent)
+{
+    CustomProperty *chain = parent;
+    for (int important = 0; important < 2; important++) {
+        for (uint32_t index = 0; index <= count; index++) {
+            const CssDeclaration *declarations = index < count ? &matched[index].sheets->declarations[matched[index].rule->first_declaration] : inline_declarations;
+            uint32_t declaration_count = index < count ? matched[index].rule->declaration_count : inline_count;
+            for (uint32_t position = 0; position < declaration_count; position++) {
+                const CssDeclaration *declaration = &declarations[position];
+                if (declaration->property != CSS_CUSTOM || declaration->important != important)
+                    continue;
+                CustomProperty *entry = arena_push(arena_of(set), sizeof *entry);
+                if (!entry)
+                    return chain;
+                entry->name = declaration->name;
+                entry->name_length = declaration->name_length;
+                entry->value = declaration->value;
+                entry->value_length = declaration->value_length;
+                entry->next = chain;
+                chain = entry;
+            }
+        }
+    }
+    return chain;
+}
+
+static void cascade(StyleSet *set, ApplyContext *context, const Matched *matched, uint32_t count, const CssDeclaration *inline_declarations,
+                    uint32_t inline_count, const CustomProperty *customs)
+{
+    // Normal declarations: UA then author (matched is sorted by origin, specificity,
+    // order), then the style attribute. Important ones: author, style attribute, then UA.
+    for (uint32_t index = 0; index < count; index++)
+        apply_declarations(set, context, &matched[index].sheets->declarations[matched[index].rule->first_declaration],
+                           matched[index].rule->declaration_count, 0, customs);
+    apply_declarations(set, context, inline_declarations, inline_count, 0, customs);
+    for (uint32_t index = 0; index < count; index++) {
+        if (matched[index].rule->origin == CSS_ORIGIN_AUTHOR)
+            apply_declarations(set, context, &matched[index].sheets->declarations[matched[index].rule->first_declaration],
+                               matched[index].rule->declaration_count, 1, customs);
+    }
+    apply_declarations(set, context, inline_declarations, inline_count, 1, customs);
+    for (uint32_t index = 0; index < count; index++) {
+        if (matched[index].rule->origin == CSS_ORIGIN_USER_AGENT)
+            apply_declarations(set, context, &matched[index].sheets->declarations[matched[index].rule->first_declaration],
+                               matched[index].rule->declaration_count, 1, customs);
+    }
+}
+
+// The pseudo-element's content property, unquoted (and \XXXX escapes decoded) into the arena.
+static int content_of(StyleSet *set, const Matched *matched, uint32_t count, const CustomProperty *customs, const char **content,
+                      uint32_t *content_length)
+{
+    const CssDeclaration *winner = NULL;
+    for (int important = 0; important < 2; important++) {
+        for (uint32_t index = 0; index < count; index++) {
+            const CssDeclaration *declarations = &matched[index].sheets->declarations[matched[index].rule->first_declaration];
+            for (uint32_t position = 0; position < matched[index].rule->declaration_count; position++) {
+                if (declarations[position].property == CSS_CONTENT && declarations[position].important == important)
+                    winner = &declarations[position];
+            }
+        }
+    }
+    if (!winner)
+        return 0;
+    char substituted[1024];
+    size_t length = winner->value_length;
+    const char *value = winner->value;
+    if (winner->has_var) {
+        length = 0;
+        if (!substitute(winner->value, winner->value_length, customs, substituted, sizeof substituted, &length, 0))
+            return 0;
+        value = substituted;
+    }
+    if (keyword(value, length, "none") || keyword(value, length, "normal"))
+        return 0;
+    // Concatenated strings only ("a" "b"); attr(), counters and images are not supported.
+    char *output = arena_alloc(arena_of(set), length + 1);
+    if (!output)
+        return 0;
+    size_t written = 0;
+    size_t position = 0;
+    int any_string = 0;
+    while (position < length) {
+        char quote = value[position];
+        if (quote != '"' && quote != '\'') {
+            position++;
+            continue;
+        }
+        any_string = 1;
+        position++;
+        while (position < length && value[position] != quote) {
+            if (value[position] == '\\' && position + 1 < length) {
+                // \XXXX hex escape (up to 6 digits, optional space after), else the next byte.
+                size_t digits = 0;
+                uint32_t code_point = 0;
+                while (digits < 6 && position + 1 + digits < length) {
+                    char character = lower(value[position + 1 + digits]);
+                    if (!((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f')))
+                        break;
+                    code_point = code_point * 16 + (uint32_t)(character <= '9' ? character - '0' : character - 'a' + 10);
+                    digits++;
+                }
+                if (digits) {
+                    position += 1 + digits;
+                    if (position < length && value[position] == ' ')
+                        position++;
+                    if (code_point == 0 || code_point > 0x10FFFF || (code_point >= 0xD800 && code_point <= 0xDFFF))
+                        code_point = 0xFFFD;
+                    // UTF-8 never takes more bytes than the escape's own text took.
+                    if (code_point < 0x80) {
+                        output[written++] = (char)code_point;
+                    } else if (code_point < 0x800) {
+                        output[written++] = (char)(0xC0 | (code_point >> 6));
+                        output[written++] = (char)(0x80 | (code_point & 63));
+                    } else if (code_point < 0x10000) {
+                        output[written++] = (char)(0xE0 | (code_point >> 12));
+                        output[written++] = (char)(0x80 | ((code_point >> 6) & 63));
+                        output[written++] = (char)(0x80 | (code_point & 63));
+                    } else {
+                        output[written++] = (char)(0xF0 | (code_point >> 18));
+                        output[written++] = (char)(0x80 | ((code_point >> 12) & 63));
+                        output[written++] = (char)(0x80 | ((code_point >> 6) & 63));
+                        output[written++] = (char)(0x80 | (code_point & 63));
+                    }
+                    continue;
+                }
+                position++;
+            }
+            output[written++] = value[position++];
+        }
+        position++;
+    }
+    if (!any_string) {
+        arena_release(arena_of(set), output);
+        return 0;
+    }
+    *content = output;
+    *content_length = (uint32_t)written;
+    return 1;
+}
+
+static int grow_per_node(StyleSet *set, uint32_t node_count)
+{
+    if (node_count <= set->style_capacity)
+        return 0;
+    Arena *arena = arena_of(set);
+    uint32_t capacity = set->style_capacity ? set->style_capacity : 256;
+    while (capacity < node_count)
+        capacity *= 2;
+    ComputedStyle *styles = arena_resize(arena, set->styles, (size_t)capacity * sizeof *styles);
+    CustomProperty **customs = arena_resize(arena, set->customs, (size_t)capacity * sizeof *customs);
+    const char **sources = arena_resize(arena, set->inline_source, (size_t)capacity * sizeof *sources);
+    uint32_t *firsts = arena_resize(arena, set->inline_first, (size_t)capacity * sizeof *firsts);
+    uint32_t *counts = arena_resize(arena, set->inline_count, (size_t)capacity * sizeof *counts);
+    if (styles)
+        set->styles = styles;
+    if (customs)
+        set->customs = customs;
+    if (sources) {
+        memset(sources + set->style_capacity, 0, (size_t)(capacity - set->style_capacity) * sizeof *sources);
+        set->inline_source = sources;
+    }
+    // Every per-node slot starts empty: an element without a style attribute (NULL, equal
+    // to the zeroed source) must read zero inline declarations, not garbage (ASan caught it).
+    if (firsts) {
+        memset(firsts + set->style_capacity, 0, (size_t)(capacity - set->style_capacity) * sizeof *firsts);
+        set->inline_first = firsts;
+    }
+    if (counts) {
+        memset(counts + set->style_capacity, 0, (size_t)(capacity - set->style_capacity) * sizeof *counts);
+        set->inline_count = counts;
+    }
+    if (!styles || !customs || !sources || !firsts || !counts)
+        return -1;
+    set->style_capacity = capacity;
+    return 0;
+}
+
+static void compute_element(StyleSet *set, uint32_t element, const ComputedStyle *parent_style, CustomProperty *parent_customs,
+                            float root_font_size)
+{
+    Document *document = set->document;
+    Matched matched[MATCHED_LIMIT];
+    uint32_t count = match_rules(set, element, 0, matched);
+    // The style attribute, parsed again only when its text changed.
+    size_t inline_length = 0;
+    const char *inline_text = document_attribute(document, element, "style", &inline_length);
+    if (inline_text != set->inline_source[element]) {
+        set->inline_source[element] = inline_text;
+        set->inline_first[element] = 0;
+        set->inline_count[element] = 0;
+        if (inline_text)
+            css_parse_inline(&set->sheets, inline_text, inline_length, &set->inline_first[element], &set->inline_count[element]);
+    }
+    const CssDeclaration *inline_declarations = set->sheets.declarations ? &set->sheets.declarations[set->inline_first[element]] : NULL;
+    uint32_t inline_count = inline_declarations ? set->inline_count[element] : 0;
+    CustomProperty *customs = collect_customs(set, matched, count, inline_declarations, inline_count, parent_customs);
+    set->customs[element] = customs;
+    ComputedStyle *style = &set->styles[element];
+    inherit_from(style, parent_style);
+    ApplyContext context = {style, parent_style, {parent_style->font_size, root_font_size, set->environment.width, set->environment.height}};
+    cascade(set, &context, matched, count, inline_declarations, inline_count, customs);
+    // The milestone 3 hook: element.style.display = 'none' still wins (it is script's
+    // inline style, kept as a node flag).
+    if (document->nodes[element].flags & NODE_FLAG_DISPLAY_NONE)
+        style->display = STYLE_DISPLAY_NONE;
+    // Border widths are 0 where the style is none (CSS computed value rule).
+    for (int side = 0; side < 4; side++) {
+        if (style->border_style[side] == BORDER_NONE)
+            style->border_width[side] = 0;
+    }
+    if (style->display == STYLE_DISPLAY_NONE)
+        return;
+    // ::before and ::after.
+    for (int after = 0; after < 2; after++) {
+        uint32_t pseudo_count = match_rules(set, element, after ? SELECTOR_PSEUDO_AFTER : SELECTOR_PSEUDO_BEFORE, matched);
+        if (pseudo_count == 0)
+            continue;
+        const char *content;
+        uint32_t content_length;
+        if (!content_of(set, matched, pseudo_count, customs, &content, &content_length))
+            continue;
+        if (set->pseudo_count == set->pseudo_capacity) {
+            uint32_t capacity = set->pseudo_capacity ? set->pseudo_capacity * 2 : 32;
+            PseudoStyle *grown = arena_resize(arena_of(set), set->pseudos, (size_t)capacity * sizeof *grown);
+            if (!grown)
+                continue;
+            set->pseudos = grown;
+            set->pseudo_capacity = capacity;
+        }
+        PseudoStyle *pseudo = &set->pseudos[set->pseudo_count++];
+        pseudo->element = element;
+        pseudo->after = (uint8_t)after;
+        pseudo->content = content;
+        pseudo->content_length = content_length;
+        inherit_from(&pseudo->style, style);
+        ApplyContext pseudo_context = {&pseudo->style, style, {style->font_size, root_font_size, set->environment.width, set->environment.height}};
+        cascade(set, &pseudo_context, matched, pseudo_count, NULL, 0, customs);
+    }
+}
+
+void style_compute(Document *document, const MediaEnvironment *environment)
+{
+    StyleSet *set = style_set(document);
+    if (!set)
+        return;
+    style_collect_inline_sheets(document);
+    int environment_changed = memcmp(&set->environment, environment, sizeof *environment) != 0;
+    if (!set->styles_stale && !set->buckets_stale && !environment_changed)
+        return;
+    if (set->buckets_stale)
+        build_buckets(set);
+    set->environment = *environment;
+    evaluate_media(set);
+    if (grow_per_node(set, document->node_count) != 0)
+        return;
+    set->pseudo_count = 0;
+    ComputedStyle root;
+    initial_style(&root);
+    float root_font_size = 16;
+    // Pre-order: every parent is computed before its children.
+    for (uint32_t node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, DOCUMENT_NODE_INDEX); node != NODE_NONE;
+         node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, node)) {
+        if (document->nodes[node].kind != NODE_ELEMENT)
+            continue;
+        uint32_t parent = document->nodes[node].parent;
+        int parent_is_element = parent != NODE_NONE && document->nodes[parent].kind == NODE_ELEMENT;
+        const ComputedStyle *parent_style = parent_is_element ? &set->styles[parent] : &root;
+        CustomProperty *parent_customs = parent_is_element ? set->customs[parent] : NULL;
+        compute_element(set, node, parent_style, parent_customs, root_font_size);
+        if (!parent_is_element)
+            root_font_size = set->styles[node].font_size;  // rem is the root element's font size
+    }
+    set->styles_stale = 0;
+}
+
+const ComputedStyle *style_of(const Document *document, uint32_t node)
+{
+    const StyleSet *set = document->style;
+    if (!set || !set->styles || node >= document->node_count || node >= set->style_capacity)
+        return NULL;
+    if (document->nodes[node].kind != NODE_ELEMENT) {
+        node = document->nodes[node].parent;
+        if (node == NODE_NONE || node >= set->style_capacity || document->nodes[node].kind != NODE_ELEMENT)
+            return NULL;
+    }
+    return &set->styles[node];
+}
+
+const ComputedStyle *style_pseudo(const Document *document, uint32_t element, int after, const char **content, size_t *content_length)
+{
+    const StyleSet *set = document->style;
+    if (!set)
+        return NULL;
+    for (uint32_t index = 0; index < set->pseudo_count; index++) {
+        const PseudoStyle *pseudo = &set->pseudos[index];
+        if (pseudo->element == element && pseudo->after == after) {
+            *content = pseudo->content;
+            *content_length = pseudo->content_length;
+            return &pseudo->style;
+        }
+    }
+    return NULL;
+}
+
+// ---- getComputedStyle ----------------------------------------------------------------------------
+
+static void color_text(uint32_t argb, char *output, size_t capacity)
+{
+    uint32_t alpha = argb >> 24;
+    if (alpha == 255)
+        snprintf(output, capacity, "rgb(%u, %u, %u)", (argb >> 16) & 255, (argb >> 8) & 255, argb & 255);
+    else
+        snprintf(output, capacity, "rgba(%u, %u, %u, %g)", (argb >> 16) & 255, (argb >> 8) & 255, argb & 255, alpha / 255.0);
+}
+
+static void length_text(const Length *length, char *output, size_t capacity)
+{
+    if (length->kind == LENGTH_AUTO)
+        snprintf(output, capacity, "auto");
+    else if (length->kind == LENGTH_NONE)
+        snprintf(output, capacity, "none");
+    else if (length->percent != 0 && length->px == 0)
+        snprintf(output, capacity, "%g%%", length->percent);
+    else if (length->percent != 0)
+        snprintf(output, capacity, "calc(%g%% + %gpx)", length->percent, length->px);
+    else
+        snprintf(output, capacity, "%gpx", length->px);
+}
+
+int style_value_text(const ComputedStyle *style, CssProperty property, char *output, size_t capacity)
+{
+    static const char *const displays[] = {"inline", "block", "inline-block", "list-item", "flex", "inline-flex", "none", "table-row", "table-cell"};
+    static const char *const positions[] = {"static", "relative", "absolute", "fixed", "sticky"};
+    static const char *const aligns[] = {"start", "left", "right", "center", "justify"};
+    switch (property) {
+    case CSS_DISPLAY:
+        snprintf(output, capacity, "%s", displays[style->display]);
+        return 1;
+    case CSS_VISIBILITY:
+        snprintf(output, capacity, "%s", style->visible ? "visible" : "hidden");
+        return 1;
+    case CSS_COLOR:
+        color_text(style->color, output, capacity);
+        return 1;
+    case CSS_BACKGROUND_COLOR:
+        color_text(style->background_color, output, capacity);
+        return 1;
+    case CSS_FONT_SIZE:
+        snprintf(output, capacity, "%gpx", style->font_size);
+        return 1;
+    case CSS_FONT_WEIGHT:
+        snprintf(output, capacity, "%u", style->font_weight);
+        return 1;
+    case CSS_FONT_STYLE:
+        snprintf(output, capacity, "%s", style->italic ? "italic" : "normal");
+        return 1;
+    case CSS_POSITION:
+        snprintf(output, capacity, "%s", positions[style->position]);
+        return 1;
+    case CSS_TEXT_ALIGN:
+        snprintf(output, capacity, "%s", aligns[style->text_align]);
+        return 1;
+    case CSS_OPACITY:
+        snprintf(output, capacity, "%g", style->opacity);
+        return 1;
+    case CSS_WIDTH:
+        length_text(&style->width, output, capacity);
+        return 1;
+    case CSS_HEIGHT:
+        length_text(&style->height, output, capacity);
+        return 1;
+    case CSS_MARGIN_TOP:
+    case CSS_MARGIN_RIGHT:
+    case CSS_MARGIN_BOTTOM:
+    case CSS_MARGIN_LEFT:
+        length_text(&style->margin[property - CSS_MARGIN_TOP], output, capacity);
+        return 1;
+    case CSS_PADDING_TOP:
+    case CSS_PADDING_RIGHT:
+    case CSS_PADDING_BOTTOM:
+    case CSS_PADDING_LEFT:
+        length_text(&style->padding[property - CSS_PADDING_TOP], output, capacity);
+        return 1;
+    case CSS_LINE_HEIGHT:
+        if (style->line_height < 0)
+            snprintf(output, capacity, "normal");
+        else
+            snprintf(output, capacity, "%gpx", style->line_height);
+        return 1;
+    default:
+        return 0;
+    }
+}

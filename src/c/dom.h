@@ -137,6 +137,9 @@ typedef struct Document {
     uint32_t *evicted;         // indices evicted since the shell last asked
     uint32_t evicted_count;
     uint32_t evicted_capacity;
+
+    // CSS (style.c, milestone 7): sheets, rule buckets and computed styles, page arena.
+    struct StyleSet *style;
 } Document;
 
 // Parse UTF-8 HTML into a new document (and its new page arena). NULL only if the first

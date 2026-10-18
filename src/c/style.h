@@ -1,0 +1,146 @@
+// Computed style: the cascade over the user-agent sheet, the page's sheets and style
+// attributes, inheritance, custom properties with var(), calc() on lengths, media queries
+// (milestone 7).
+//
+// Lifetime: page. A StyleSet holds the page's CssStyle (sheets, page arena), the rule
+// buckets and one ComputedStyle per node, all in the page arena; style_compute fills them
+// for the whole tree in one pass (a page's DOM or class changes mark it stale; the next
+// layout recomputes). The user-agent sheet is process lifetime (style_user_agent()).
+#ifndef BROWSER_STYLE_H
+#define BROWSER_STYLE_H
+
+#include <stdint.h>
+
+#include "css.h"
+#include "dom.h"
+
+// A computed length: px plus a percentage of the containing block (calc() keeps both).
+typedef enum LengthKind {
+    LENGTH_AUTO = 0,
+    LENGTH_FIXED,  // px + percent (percent may be 0)
+    LENGTH_NONE,   // max-width/max-height: none
+} LengthKind;
+
+typedef struct Length {
+    float px;
+    float percent;
+    uint8_t kind;  // LengthKind
+} Length;
+
+typedef enum DisplayKind {
+    STYLE_DISPLAY_INLINE = 0,
+    STYLE_DISPLAY_BLOCK,
+    STYLE_DISPLAY_INLINE_BLOCK,
+    STYLE_DISPLAY_LIST_ITEM,
+    STYLE_DISPLAY_FLEX,
+    STYLE_DISPLAY_INLINE_FLEX,
+    STYLE_DISPLAY_NONE,
+    STYLE_DISPLAY_TABLE_ROW,   // tables stay the milestone 2 approximation: rows are blocks
+    STYLE_DISPLAY_TABLE_CELL,  // cells are inline-blocks
+} DisplayKind;
+
+enum { POSITION_STATIC = 0, POSITION_RELATIVE, POSITION_ABSOLUTE, POSITION_FIXED, POSITION_STICKY };
+enum { TEXT_ALIGN_START = 0, TEXT_ALIGN_LEFT, TEXT_ALIGN_RIGHT, TEXT_ALIGN_CENTER, TEXT_ALIGN_JUSTIFY };
+enum { WHITE_SPACE_NORMAL = 0, WHITE_SPACE_NOWRAP, WHITE_SPACE_PRE, WHITE_SPACE_PRE_WRAP, WHITE_SPACE_PRE_LINE };
+enum { TRANSFORM_NONE = 0, TRANSFORM_UPPERCASE, TRANSFORM_LOWERCASE, TRANSFORM_CAPITALIZE };
+enum { DECORATION_UNDERLINE = 1, DECORATION_LINE_THROUGH = 2, DECORATION_OVERLINE = 4 };
+enum { FAMILY_SANS_SERIF = 0, FAMILY_SERIF, FAMILY_MONOSPACE };
+enum { BORDER_NONE = 0, BORDER_SOLID, BORDER_DASHED, BORDER_DOTTED, BORDER_DOUBLE };
+enum { OVERFLOW_VISIBLE = 0, OVERFLOW_HIDDEN, OVERFLOW_AUTO, OVERFLOW_SCROLL, OVERFLOW_CLIP };
+enum { LIST_DISC = 0, LIST_CIRCLE, LIST_SQUARE, LIST_DECIMAL, LIST_LOWER_ALPHA, LIST_UPPER_ALPHA, LIST_LOWER_ROMAN, LIST_UPPER_ROMAN, LIST_NONE };
+enum { FLEX_ROW = 0, FLEX_ROW_REVERSE, FLEX_COLUMN, FLEX_COLUMN_REVERSE };
+enum { ALIGN_AUTO = 0, ALIGN_STRETCH, ALIGN_FLEX_START, ALIGN_FLEX_END, ALIGN_CENTER, ALIGN_BASELINE,
+       ALIGN_SPACE_BETWEEN, ALIGN_SPACE_AROUND, ALIGN_SPACE_EVENLY };
+enum { SIDE_TOP = 0, SIDE_RIGHT, SIDE_BOTTOM, SIDE_LEFT };
+
+typedef struct ComputedStyle {
+    uint8_t display;           // DisplayKind
+    uint8_t visible;           // visibility: visible (1) / hidden or collapse (0)
+    uint8_t position;
+    uint8_t border_box;        // box-sizing: border-box
+    uint8_t overflow_x;
+    uint8_t overflow_y;
+    uint8_t text_align;
+    uint8_t white_space;
+    uint8_t text_transform;
+    uint8_t italic;
+    uint8_t decoration;        // DECORATION_* bits
+    uint8_t family;            // FAMILY_*
+    uint8_t list_style;
+    uint8_t flex_direction;
+    uint8_t flex_wrap;         // 0 nowrap, 1 wrap, 2 wrap-reverse
+    uint8_t justify_content;   // ALIGN_*
+    uint8_t align_items;
+    uint8_t align_self;
+    uint8_t border_style[4];
+    uint8_t z_index_auto;
+    uint8_t float_side;        // 0 none, 1 left, 2 right (parsed; laid out as block)
+    uint16_t font_weight;      // 100..900
+    uint32_t color;            // ARGB
+    uint32_t background_color; // ARGB, 0 = transparent
+    uint32_t border_color[4];
+    float font_size;           // px
+    float line_height;         // px; <0: normal (1.2 x font size)
+    float letter_spacing;      // px
+    float opacity;
+    float border_width[4];     // px (0 when the style is none)
+    float border_radius;       // px
+    float flex_grow;
+    float flex_shrink;
+    int32_t order;
+    int32_t z_index;
+    Length margin[4];
+    Length padding[4];
+    Length inset[4];           // top right bottom left
+    Length width;
+    Length height;
+    Length min_width;
+    Length max_width;
+    Length min_height;
+    Length max_height;
+    Length flex_basis;
+    Length row_gap;
+    Length column_gap;
+} ComputedStyle;
+
+// What a media query is evaluated against (CSS px).
+typedef struct MediaEnvironment {
+    float width;
+    float height;
+    float resolution;  // dppx (device pixel ratio)
+} MediaEnvironment;
+
+typedef struct StyleSet StyleSet;
+
+// The page's style set, made on first use in the document's arena.
+StyleSet *style_set(Document *document);
+CssStyle *style_sheets(StyleSet *set);
+// Adds a sheet (a <style> element's text or a fetched stylesheet). Marks styles stale.
+int style_add_sheet(Document *document, const char *text, size_t length);
+// Parses every <style> element of the document (in order) into its style set, once.
+void style_collect_inline_sheets(Document *document);
+
+// Computes every element's style for this environment (rebuilding rule buckets when sheets
+// changed). Cheap when nothing is stale and the environment is the same.
+void style_compute(Document *document, const MediaEnvironment *environment);
+// Marks computed styles stale (DOM mutation, attribute change).
+void style_invalidate(Document *document);
+
+// The computed style of a node (text nodes: their parent's), or NULL before style_compute.
+const ComputedStyle *style_of(const Document *document, uint32_t node);
+// ::before / ::after of an element: their style and content text, or NULL when there is none.
+const ComputedStyle *style_pseudo(const Document *document, uint32_t element, int after, const char **content, size_t *content_length);
+
+// Evaluates a media query list (a CssMedia text) against an environment. Exposed for tests.
+int style_media_matches(const char *text, size_t length, const MediaEnvironment *environment);
+// Parses a CSS color into ARGB; returns 0 when it is not a color. Exposed for tests.
+int style_parse_color(const char *text, size_t length, uint32_t *argb);
+
+// The process-lifetime user-agent stylesheet (built once, on first use).
+const CssStyle *style_user_agent(void);
+
+// For getComputedStyle: the computed value of a supported property as text, written into
+// output (NUL-terminated, at most capacity). Returns 0 when the property is not supported.
+int style_value_text(const ComputedStyle *style, CssProperty property, char *output, size_t capacity);
+
+#endif
