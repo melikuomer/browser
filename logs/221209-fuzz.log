@@ -1,0 +1,40 @@
+(fuzz cc: gcc (Debian 14.2.0-19) 14.2.0)
+/usr/bin/ld: /tmp/ccJKZpbT.o: in function `document_remove_child':
+/home/meliksah/projects/browser/src/c/dom.c:396:(.text+0x45c4): undefined reference to `style_invalidate'
+/usr/bin/ld: /tmp/ccJKZpbT.o: in function `document_insert_before':
+/home/meliksah/projects/browser/src/c/dom.c:461:(.text+0x4e8d): undefined reference to `style_invalidate'
+/usr/bin/ld: /tmp/ccJKZpbT.o: in function `document_set_attribute':
+/home/meliksah/projects/browser/src/c/dom.c:544:(.text+0x5afa): undefined reference to `style_invalidate'
+/usr/bin/ld: /tmp/ccJKZpbT.o: in function `document_remove_attribute':
+/home/meliksah/projects/browser/src/c/dom.c:590:(.text+0x63b4): undefined reference to `style_invalidate'
+/usr/bin/ld: /tmp/ccJKZpbT.o: in function `document_set_text_content':
+/home/meliksah/projects/browser/src/c/dom.c:671:(.text+0x6ca4): undefined reference to `style_invalidate'
+/usr/bin/ld: /tmp/ccJKZpbT.o:/home/meliksah/projects/browser/src/c/dom.c:884: more undefined references to `style_invalidate' follow
+/usr/bin/ld: /tmp/ccKXcMad.o: in function `layout_begin':
+/home/meliksah/projects/browser/src/c/layout.c:2598:(.text+0x275d): undefined reference to `style_compute'
+/usr/bin/ld: /tmp/ccKXcMad.o: in function `table_collect':
+/home/meliksah/projects/browser/src/c/layout.c:1975:(.text+0x5f0f): undefined reference to `style_of'
+/usr/bin/ld: /home/meliksah/projects/browser/src/c/layout.c:1984:(.text+0x6101): undefined reference to `style_of'
+/usr/bin/ld: /home/meliksah/projects/browser/src/c/layout.c:2000:(.text+0x65ad): undefined reference to `style_of'
+/usr/bin/ld: /tmp/ccKXcMad.o: in function `table_rows':
+/home/meliksah/projects/browser/src/c/layout.c:2165:(.text+0x9f3d): undefined reference to `style_of'
+/usr/bin/ld: /home/meliksah/projects/browser/src/c/layout.c:2191:(.text+0xa6d7): undefined reference to `style_of'
+/usr/bin/ld: /tmp/ccKXcMad.o:/home/meliksah/projects/browser/src/c/layout.c:2210: more undefined references to `style_of' follow
+/usr/bin/ld: /tmp/ccKXcMad.o: in function `layout_pseudo':
+/home/meliksah/projects/browser/src/c/layout.c:1210:(.text+0x11c38): undefined reference to `style_pseudo'
+/usr/bin/ld: /tmp/ccKXcMad.o: in function `table_measure':
+/home/meliksah/projects/browser/src/c/layout.c:2050:(.text+0x12853): undefined reference to `style_of'
+/usr/bin/ld: /tmp/ccKXcMad.o: in function `layout_node':
+/home/meliksah/projects/browser/src/c/layout.c:2511:(.text+0x14062): undefined reference to `style_of'
+/usr/bin/ld: /tmp/ccKXcMad.o: in function `layout_deferred':
+/home/meliksah/projects/browser/src/c/layout.c:1813:(.text+0x18a02): undefined reference to `style_of'
+/usr/bin/ld: /home/meliksah/projects/browser/src/c/layout.c:1814:(.text+0x18a8c): undefined reference to `style_of'
+/usr/bin/ld: /home/meliksah/projects/browser/src/c/layout.c:1826:(.text+0x1955e): undefined reference to `style_of'
+/usr/bin/ld: /tmp/ccKXcMad.o:/home/meliksah/projects/browser/src/c/layout.c:1515: more undefined references to `style_of' follow
+/usr/bin/ld: /tmp/ccKXcMad.o: in function `layout_compute_styles':
+/home/meliksah/projects/browser/src/c/layout.c:2721:(.text+0x1e960): undefined reference to `style_compute'
+/usr/bin/ld: /tmp/ccigboIx.o: in function `form_set_select_index':
+/home/meliksah/projects/browser/src/c/form.c:292:(.text+0x21f1): undefined reference to `style_invalidate'
+/usr/bin/ld: /tmp/ccigboIx.o: in function `form_set_checked':
+/home/meliksah/projects/browser/src/c/form.c:518:(.text+0x3d40): undefined reference to `style_invalidate'
+collect2: error: ld returned 1 exit status

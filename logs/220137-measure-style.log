@@ -1,0 +1,27 @@
+(cc: gcc (Debian 14.2.0-19) 14.2.0); fixtures tests/fixtures/sites at 2a153d6; width 412; 21 runs
+---- before: 3c51535 (m5.2, no CSS), counting shim
+tests/measure/style_bench.c:13:9: warning: "_GNU_SOURCE" redefined
+   13 | #define _GNU_SOURCE
+      |         ^~~~~~~~~~~
+<command-line>: note: this is the location of the previous definition
+tests/measure/style_bench.c:23:10: fatal error: html.h: No such file or directory
+   23 | #include "html.h"
+      |          ^~~~~~~~
+compilation terminated.
+/tmp/before/src/c/image.c:31:10: fatal error: ../../vendor/stb/stb_image.h: No such file or directory
+   31 | #include "../../vendor/stb/stb_image.h"
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+compilation terminated.
+---- before, times only
+/bin/bash: line 13: out/measure/style_bench_before: No such file or directory
+---- after: m7 (with CSS), counting shim
+tests/measure/style_bench.c:13:9: warning: "_GNU_SOURCE" redefined
+   13 | #define _GNU_SOURCE
+      |         ^~~~~~~~~~~
+<command-line>: note: this is the location of the previous definition
+tests/measure/style_bench.c:23:10: fatal error: html.h: No such file or directory
+   23 | #include "html.h"
+      |          ^~~~~~~~
+compilation terminated.
+---- after, times only
+/bin/bash: line 16: out/measure/style_bench: No such file or directory

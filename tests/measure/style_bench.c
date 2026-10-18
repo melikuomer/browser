@@ -10,7 +10,6 @@
 // Font metrics are a flat 0.5 em per glyph, as in measure_alloc.c: line breaking differs
 // from the device, the amount of work does not much.
 //   style_bench <fixture dir> <runs> name...
-#define _GNU_SOURCE
 #include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -20,7 +19,6 @@
 
 #include "arena.h"
 #include "dom.h"
-#include "html.h"
 #include "layout.h"
 #if __has_include("style.h")
 #include "style.h"
@@ -106,6 +104,7 @@ int main(int argc, char **argv)
             sheet_count++;
         }
         double *times = calloc((size_t)runs, sizeof *times);
+        double *style_times = calloc((size_t)runs, sizeof *style_times);
         AllocCounts counted = { 0 };
         size_t arena_growth = 0;
         size_t list_bytes = 0;
@@ -122,6 +121,13 @@ int main(int argc, char **argv)
                 read_counts(&start);
             struct timespec begin;
             clock_gettime(CLOCK_MONOTONIC, &begin);
+#ifdef HAVE_STYLE
+            // Style alone first (layout_document would compute it on the way in).
+            layout_compute_styles(document, 412);
+            struct timespec styled;
+            clock_gettime(CLOCK_MONOTONIC, &styled);
+            style_times[run] = (double)(styled.tv_sec - begin.tv_sec) * 1e6 + (double)(styled.tv_nsec - begin.tv_nsec) / 1e3;
+#endif
             size_t length = 0;
             layout_document(document, &metrics, 412, frame, &length);
             struct timespec end;
@@ -144,13 +150,18 @@ int main(int argc, char **argv)
             document_destroy(document);
         }
         qsort(times, (size_t)runs, sizeof *times, compare_doubles);
+        qsort(style_times, (size_t)runs, sizeof *style_times, compare_doubles);
         uint64_t calls = counted.malloc_calls + counted.calloc_calls + counted.realloc_calls + counted.aligned_calls;
         printf("%-14s html %7zu B, %d sheets %7zu B, %5u nodes | style+layout median %9.1f us (min %9.1f max %9.1f) | page arena +%8zu B | frame list %7zu B",
                name, html_length, sheet_count, sheet_bytes, nodes, times[runs / 2], times[0], times[runs - 1], arena_growth, list_bytes);
         if (read_counts)
             printf(" | alloc calls %llu", (unsigned long long)calls);
+#ifdef HAVE_STYLE
+        printf(" | of which style median %9.1f us", style_times[runs / 2]);
+#endif
         printf("\n");
         free(times);
+        free(style_times);
         for (int sheet = 0; sheet < sheet_count; sheet++)
             free(sheets[sheet]);
         free(html);

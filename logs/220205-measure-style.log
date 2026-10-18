@@ -1,0 +1,29 @@
+(cc: gcc (Debian 14.2.0-19) 14.2.0); fixtures tests/fixtures/sites at 2a153d6; width 412; 21 runs; tests/measure/style_bench.c
+---- before: 3c51535 (m5.2, no CSS), counting shim
+(tree: before CSS; runs 21; alloc_count.so loaded)
+hackernews     html   35015 B, 1 sheets    7418 B,  1307 nodes | style+layout median     138.7 us (min     128.2 max     206.2) | page arena +       0 B | frame list   27972 B | alloc calls 0
+wikipedia      html  330053 B, 2 sheets  186341 B,  4377 nodes | style+layout median     725.8 us (min     703.9 max     902.4) | page arena +     320 B | frame list  126892 B | alloc calls 1
+kagi           html   59941 B, 3 sheets  115006 B,  1403 nodes | style+layout median     163.3 us (min     159.6 max     227.1) | page arena +     320 B | frame list   21748 B | alloc calls 0
+duckduckgo     html  288126 B, 0 sheets       0 B,   368 nodes | style+layout median      38.8 us (min      34.4 max      93.6) | page arena +     640 B | frame list    4928 B | alloc calls 0
+google-search  html   92876 B, 0 sheets       0 B,    31 nodes | style+layout median       3.2 us (min       2.9 max       5.7) | page arena +       0 B | frame list     604 B | alloc calls 0
+---- before, times only
+(tree: before CSS; runs 21; times only)
+hackernews     html   35015 B, 1 sheets    7418 B,  1307 nodes | style+layout median     137.9 us (min     128.1 max     234.7) | page arena +       0 B | frame list   27972 B
+wikipedia      html  330053 B, 2 sheets  186341 B,  4377 nodes | style+layout median     763.9 us (min     720.2 max     930.9) | page arena +     320 B | frame list  126892 B
+kagi           html   59941 B, 3 sheets  115006 B,  1403 nodes | style+layout median     176.6 us (min     170.8 max     200.0) | page arena +     320 B | frame list   21748 B
+duckduckgo     html  288126 B, 0 sheets       0 B,   368 nodes | style+layout median      50.8 us (min      40.5 max     103.5) | page arena +     640 B | frame list    4928 B
+google-search  html   92876 B, 0 sheets       0 B,    31 nodes | style+layout median       5.6 us (min       3.6 max       8.3) | page arena +       0 B | frame list     604 B
+---- after: m7 (with CSS), counting shim
+(tree: with CSS; runs 21; alloc_count.so loaded)
+hackernews     html   35015 B, 1 sheets    7418 B,  1307 nodes | style+layout median    5439.9 us (min    5337.3 max    6543.3) | page arena + 1098848 B | frame list   29712 B | alloc calls 5
+wikipedia      html  330053 B, 2 sheets  186341 B,  4377 nodes | style+layout median   68263.5 us (min   67025.6 max   69852.8) | page arena + 5620992 B | frame list  104764 B | alloc calls 18
+kagi           html   59941 B, 3 sheets  115006 B,  1403 nodes | style+layout median    6763.4 us (min    6553.8 max    8186.8) | page arena + 1852064 B | frame list   17700 B | alloc calls 13
+duckduckgo     html  288126 B, 0 sheets       0 B,   368 nodes | style+layout median    4172.9 us (min    3990.8 max    4392.3) | page arena +  947520 B | frame list      16 B | alloc calls 9
+google-search  html   92876 B, 0 sheets       0 B,    31 nodes | style+layout median      55.3 us (min      36.8 max      64.9) | page arena +  182064 B | frame list      44 B | alloc calls 1
+---- after, times only
+(tree: with CSS; runs 21; times only)
+hackernews     html   35015 B, 1 sheets    7418 B,  1307 nodes | style+layout median    5213.6 us (min    5084.0 max    6540.0) | page arena + 1098848 B | frame list   29712 B
+wikipedia      html  330053 B, 2 sheets  186341 B,  4377 nodes | style+layout median   69100.5 us (min   67327.7 max   70315.1) | page arena + 5620992 B | frame list  104764 B
+kagi           html   59941 B, 3 sheets  115006 B,  1403 nodes | style+layout median    6787.1 us (min    6427.9 max    8027.2) | page arena + 1852064 B | frame list   17700 B
+duckduckgo     html  288126 B, 0 sheets       0 B,   368 nodes | style+layout median    4065.7 us (min    3878.4 max    4398.0) | page arena +  947520 B | frame list      16 B
+google-search  html   92876 B, 0 sheets       0 B,    31 nodes | style+layout median      38.8 us (min      36.3 max      53.0) | page arena +  182064 B | frame list      44 B
