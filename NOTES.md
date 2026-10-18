@@ -79,8 +79,10 @@ scratch, display list bytes). Memory per lifetime: see "Memory" below.
 
 Milestone 1 done (#21, snapshots/m1/browser-m1.apk). Milestone 2 done (#24, snapshots/m2/browser-m2.apk).
 Milestone 3 done (#27, snapshots/m3/browser-m3.apk): page-lifetime JS, DOM bindings, events, timers, external
-scripts, arenas per lifetime. Milestone 4 done (#28, out/browser-m4.apk): session persistence, stored pages with
-revalidation, bottom toolbar. Pending: the owner's phone check (demo page, kill-and-reopen restore, swipes).
+scripts, arenas per lifetime. Milestone 4 done (#28, snapshots/m4/browser-m4.apk): session persistence, stored pages with
+revalidation, bottom toolbar. Milestone 5 done (#29, out/browser-m5.apk): forms, keyboard, submission, URL bar search.
+Pending: the owner's phone check of m5 (typing in Turkish, select list, keyboard not covering the field), and a
+decision on the default search engine (Google shows no results without its own JS; see "Milestone 5 status").
 
 ## Vendored
 
@@ -143,4 +145,35 @@ scripts, live collections (children and querySelectorAll are snapshots), CSS bey
 - Not handled: the stored copy does not keep external scripts (they are fetched again,
   and fail offline with a console note); no forward button (long-press back); history
   capped at 100 entries per tab; timers of background tabs keep running.
+
+## Milestone 5 status (2026-10-18, queue item #29)
+
+- **The "73"** on the owner's m4 screenshot was the battery percentage in the status bar: edge to edge (target 35+) put
+  our white root behind the bar, Theme.Material.Light asked for white icons, and only the number drawn dark inside the
+  battery pill showed. MainActivity now asks for dark system bar icons. Inference from the screenshot + code; not seen on
+  a device. The page itself (4 host fetches with the app's headers, laid out at 412 px) draws no "73".
+- **Forms** (`src/c/form.{h,c}`): control state lives in the page arena next to the DOM (Document.controls, a node ->
+  control index made on first use, so pages without forms allocate nothing). Attributes are defaults, FormControl holds
+  the dirty value/checked/selected, which is what makes reset()/defaultValue work. Each value has its own arena block,
+  resized in place, so typing does not grow the string pool (tested: 2000 edits, 0 bytes of arena growth).
+- **Editing**: one hidden platform EditText mirrors the focused field; the IME (composition, autocorrect, Turkish i/I)
+  stays Android's and the page gets the field's whole state after each change (form_edit_sync converts UTF-16 offsets to
+  UTF-8). Rejected: a custom InputConnection on the PageView, a second IME implementation nobody can test without a phone.
+- **Submission**: the entry list and application/x-www-form-urlencoded per the HTML/URL specs (form.c), turned into a
+  navigation by the shell (Page.submissionUrl; POST via Page.load(url, body), answers never stored). Enter = implicit
+  submission (default button's click, or a submit event when the form has one text field).
+- **Search**: text that does not look like an address (Page.looksLikeAddress) searches. Google default, DuckDuckGo via a
+  long press on the URL field; stored in the session file (version 2; version 1 still loads). DuckDuckGo uses
+  html.duckduckgo.com/html/, its endpoint for clients without full JS.
+- **Measured: Google search shows no results here.** The submitted URL answers 200 with a JS-required interstitial
+  (`<noscript>` meta refresh to /httpservice/retry/enablejs; we lay out 7 text items: "Google Arama'ya erişme konusunda
+  sorun yaşıyorsanız..."). DuckDuckGo's HTML endpoint returns results (100 text items, 89 links laid out at 412 px).
+  Host fetch from this VM, out/m5-google/{search,ddg}.html, 2026-10-18 18:5x; not checked on the phone.
+- **Cookies are not in scope**, so: no staying signed in anywhere; POST forms protected by a session cookie or CSRF token
+  tied to one (most logins, carts, comment forms) fail; sites that set a consent cookie before showing content (Google
+  in the EU, many news sites) loop or block.
+- Not handled: file/date/colour/range inputs (boxes, never submitted), multipart/form-data and text/plain enctypes
+  (sent urlencoded), `<noscript>` content, `<meta refresh>`, `<datalist>` suggestions, input pattern/required
+  validation, the fieldset first-legend exemption, IME composition underline only refreshes on the next text change,
+  back to a POST result re-GETs it.
 

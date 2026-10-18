@@ -328,3 +328,19 @@
   out/browser-m5.apk 2511394 B, sha256 67b44b5c2f5b8115657b9b39e39a9ed0f2666ca478fbbf06ab3b06bd199e5178 (m4 APK kept in snapshots/m4/).
 - Static checks [logs/184942-check.log](logs/184942-check.log): checks passed 18 failed 0 (31 natives in dex == 31 exported per ABI,
   0 unresolved symbols at API 26).
+- FINAL host run (same src/ as the APK) [logs/185033-host-tests-final.log](logs/185033-host-tests-final.log) clang 22.1.8 / java 21.0.12.1:
+  arena 18/0/0, html_tokenizer 63/0/0, html_tree 58/0/0, layout 71/0/0, forms 62/0/0, selector 33/0/0, js_seam 41/0/0, js_dom 85/0/0,
+  js_lifetime 20/0/0, js_timers 29/0/0, js_events 31/0/0, js_scripts 22/0/0, js_forms 43/0/0, PageTest 46/0/0, SessionTest 27/0/0,
+  JsEngineTest 33/0/0, DomTest 18/0/0; suites failed 0.
+- MEASURED Google search without cookies/JS: GET https://www.google.com/search?q=merhaba+d%C3%BCnya&btnG=&source=hp&sca_esv=... with the
+  app's headers -> 200, 92739 B, a JS-required interstitial (noscript meta refresh to /httpservice/retry/enablejs); laid out at 412 px:
+  7 text items, no results. DuckDuckGo html endpoint same query -> 200, 32944 B, 100 text items / 89 links (results). Kept Google as the
+  default because the brief says so; owner decision flagged in NOTES.md.
+- Download page: download-page/notes-m5.html; scripts/download-page.py out/browser-m5.apk m5 download-page/notes-m5.html ->
+  download-page/index.html 1590276 B. Verified [logs/185155-download-page.log](logs/185155-download-page.log): embedded zip 1186859 B, one
+  entry browser-m5.apk whose sha256 == out/browser-m5.apk == hash shown on the page (67b44b5c...). NOT published.
+- Side effect noted: a curl during the Google check ran with the clean-build-wiped out/ as cwd and wrote search.html/.hdr into
+  ~/.claude/skills/enqueue/tools; both removed right away (checked the directory: q.py and __pycache__ only).
+- No device run (INBOX 08:09). Not verified on device: the status bar icon fix, the mirror EditText with Gboard (Turkish composition,
+  autocorrect), keyboard type per input type, the field staying above the keyboard, the select AlertDialog, POST over HttpURLConnection.
+- DONE for milestone 5 (pending owner device check and the default-engine decision).
