@@ -1,0 +1,6 @@
+stb_image.h v2.30 (public domain / MIT, see LICENSE), from https://github.com/nothings/stb
+commit 2c980bb59875b0d32144a71867fbdebb2f77cd20 (HEAD of master on 2026-10-18), fetched as raw files:
+  stb_image.h  283010 bytes  sha256 594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3
+  LICENSE        2510 bytes  sha256 bebfe904b14301657e4e5d655c811d51fd31b97c455b9cc2d8600d6bac6cff63
+Unmodified. Compiled once, in src/c/image.c, with STBI_ONLY_PNG/JPEG/GIF/BMP, STBI_NO_STDIO, STBI_NO_LINEAR, STBI_NO_HDR
+and STBI_MAX_DIMENSIONS; nothing else includes it.

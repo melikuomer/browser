@@ -16,7 +16,7 @@ DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
 SANITIZE=${SANITIZE:-}
 CC=${HOST_CC:-cc}
 FIXTURES=$ROOT/tests/fixtures
-CORE="$ROOT/src/c/arena.c $ROOT/src/c/html_tokenizer.c $ROOT/src/c/html_tree.c $ROOT/src/c/dom.c $ROOT/src/c/layout.c $ROOT/src/c/selector.c $ROOT/src/c/form.c"
+CORE="$ROOT/src/c/arena.c $ROOT/src/c/html_tokenizer.c $ROOT/src/c/html_tree.c $ROOT/src/c/dom.c $ROOT/src/c/layout.c $ROOT/src/c/selector.c $ROOT/src/c/form.c $ROOT/src/c/image.c"
 # The JS side: the seam, the DOM bindings, and QuickJS itself.
 JS="$ROOT/src/c/js_seam.c $ROOT/src/c/js_dom.c"
 WARNINGS="-Wall -Wextra -Werror"
@@ -28,7 +28,7 @@ for name in quickjs libregexp libunicode dtoa; do
     fi
 done
 QJS_OBJECTS="$BUILD/quickjs.o $BUILD/libregexp.o $BUILD/libunicode.o $BUILD/dtoa.o"
-JS_SUITES="js_seam js_dom js_lifetime js_timers js_events js_scripts js_forms"
+JS_SUITES="js_seam js_dom js_lifetime js_timers js_events js_scripts js_forms images"
 for suite in $JS_SUITES; do
     timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/tests" \
         "$ROOT/tests/test_$suite.c" $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_$suite"

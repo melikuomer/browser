@@ -20,6 +20,7 @@
 
 #include "dom.h"
 #include "form.h"
+#include "image.h"
 #include "layout.h"
 
 typedef struct JsProcess JsProcess;
@@ -116,6 +117,25 @@ void js_tab_enter(JsTab *tab);
 void js_tab_choose_option(JsTab *tab, uint32_t select, int32_t index);
 // The keyboard went away or the user tapped outside: focus leaves the field.
 void js_tab_blur(JsTab *tab);
+
+// ---- images (milestone 6) ---------------------------------------------------------------
+//
+// The page's image table lives in its Document (image.h). These wrap it for the shell and
+// mark the page dirty, so an arriving image costs one layout at the next frame.
+
+// Changes on every navigation: a decode the shell started for an earlier page carries the
+// serial it was asked under, and is freed instead of installed when it no longer matches.
+uint32_t js_tab_page_serial(JsTab *tab);
+// Collects new <img>s, lays the page out once in image-box mode at width to learn where
+// each image sits, records the viewport, and returns the images to fetch now (moved to
+// LOADING). metrics/frame as for layout. Returns the count written.
+uint32_t js_tab_image_requests(JsTab *tab, const FontMetrics *metrics, Arena *frame, float width, float viewport_top,
+                               float viewport_bottom, ImageRequest *output, uint32_t capacity);
+// Takes ownership of decoded in every case. Returns 1 when installed into the current page.
+int js_tab_image_install(JsTab *tab, uint32_t serial, uint32_t index, DecodedImage *decoded);
+int js_tab_image_install_platform(JsTab *tab, uint32_t serial, uint32_t index, uint32_t pixel_width, uint32_t pixel_height,
+                                  uint32_t natural_width, uint32_t natural_height);
+void js_tab_image_broken(JsTab *tab, uint32_t serial, uint32_t index);
 
 // Runs every timer that is due. Returns ms until the next timer is due, or -1 when the
 // page has none. Callbacks over the timer budget are stopped and reported.

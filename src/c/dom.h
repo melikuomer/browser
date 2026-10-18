@@ -120,6 +120,23 @@ typedef struct Document {
     // reused, so the pointer form_value returns lives until the next form call.
     char *form_scratch;
     size_t form_scratch_capacity;
+
+    // Images (image.c), page lifetime. The table and the node -> image index map are in
+    // the arena; each image's pixel buffer is not (see image.h for why), and
+    // document_destroy frees those first.
+    struct PageImage *images;
+    uint32_t image_count;
+    uint32_t image_capacity;
+    uint32_t *node_images;  // node -> image index + 1, 0 for none
+    uint32_t node_images_capacity;
+    size_t decoded_bytes;
+    size_t decoded_cap;        // 0: IMAGE_DEFAULT_DECODED_CAP
+    float device_pixel_ratio;  // 0: 1
+    float viewport_top;
+    float viewport_bottom;     // < viewport_top: not told yet
+    uint32_t *evicted;         // indices evicted since the shell last asked
+    uint32_t evicted_count;
+    uint32_t evicted_capacity;
 } Document;
 
 // Parse UTF-8 HTML into a new document (and its new page arena). NULL only if the first

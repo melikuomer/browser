@@ -781,6 +781,64 @@ void js_tab_blur(JsTab *tab)
     js_budget_end(page);
 }
 
+uint32_t js_tab_page_serial(JsTab *tab)
+{
+    return tab->navigation_count;
+}
+
+uint32_t js_tab_image_requests(JsTab *tab, const FontMetrics *metrics, Arena *frame, float width, float viewport_top,
+                               float viewport_bottom, ImageRequest *output, uint32_t capacity)
+{
+    JsPage *page = tab->page;
+    if (!page)
+        return 0;
+    Document *document = page->document;
+    image_collect(document, width);
+    if (document->image_count == 0)
+        return 0;
+    float *tops = arena_alloc(frame, (size_t)document->image_count * 2 * sizeof *tops);
+    if (!tops)
+        return 0;
+    float *bottoms = tops + document->image_count;
+    layout_image_boxes(document, metrics, width, frame, tops, bottoms);
+    image_update_boxes(document, tops, bottoms, document->image_count);
+    arena_release(frame, tops);
+    image_set_viewport(document, viewport_top, viewport_bottom);
+    // Images with no source turned BROKEN while collecting: their alt box may differ from
+    // what the last layout drew.
+    page->dirty = 1;
+    return image_requests(document, width, output, capacity);
+}
+
+int js_tab_image_install(JsTab *tab, uint32_t serial, uint32_t index, DecodedImage *decoded)
+{
+    if (!tab->page || serial != tab->navigation_count) {
+        image_decoded_free(decoded);
+        return 0;
+    }
+    int installed = image_install(tab->page->document, index, decoded);
+    tab->page->dirty |= installed;
+    return installed;
+}
+
+int js_tab_image_install_platform(JsTab *tab, uint32_t serial, uint32_t index, uint32_t pixel_width, uint32_t pixel_height,
+                                  uint32_t natural_width, uint32_t natural_height)
+{
+    if (!tab->page || serial != tab->navigation_count)
+        return 0;
+    int installed = image_install_platform(tab->page->document, index, pixel_width, pixel_height, natural_width, natural_height);
+    tab->page->dirty |= installed;
+    return installed;
+}
+
+void js_tab_image_broken(JsTab *tab, uint32_t serial, uint32_t index)
+{
+    if (!tab->page || serial != tab->navigation_count)
+        return;
+    image_mark_broken(tab->page->document, index);
+    tab->page->dirty = 1;
+}
+
 int64_t js_tab_run_timers(JsTab *tab)
 {
     if (!tab->page)

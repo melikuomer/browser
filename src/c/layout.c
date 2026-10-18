@@ -22,6 +22,7 @@
 #include "layout.h"
 
 #include "form.h"
+#include "image.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,6 +56,8 @@
 #define PLACEHOLDER_COLOR 0xFF757575u
 #define DISABLED_TEXT_COLOR 0xFF9E9E9Eu
 #define CHECK_MARK_COLOR 0xFFFFFFFFu
+// An image with a known size that has not arrived yet: a faint box holding its place.
+#define IMAGE_PLACEHOLDER_COLOR 0xFFF1F3F4u
 // Below this, an indented block stops getting narrower; at 512 nested lists it would
 // otherwise be negative, and a line that cannot hold one character cannot make progress.
 #define MINIMUM_LINE_WIDTH 32.0f
@@ -76,7 +79,7 @@ typedef struct ListState {
 
 // One piece of the line being built. Text bytes live in Layout.line_text.
 typedef struct LineItem {
-    int is_box;  // 0 text, 1 labelled box (img), 2 form control (drawn by draw_control)
+    int is_box;  // 0 text, 1 labelled box (img alt text), 2 form control (draw_control), 3 image
     float x;  // from the line's left edge
     float width;
     float font_size;
@@ -152,6 +155,9 @@ typedef struct Layout {
     uint32_t find_node;
     int found;
     float found_box[4];
+    // layout_image_boxes: where each image's box landed, indexed like Document.images.
+    float *image_tops;
+    float *image_bottoms;
 } Layout;
 
 // ---- output -------------------------------------------------------------------------
@@ -233,6 +239,24 @@ static void emit_rect(Layout *layout, float x, float y, float width, float heigh
     put_f32(output + 16, height);
     put_u32(output + 20, color);
     put_u32(output + 24, flags);
+    layout->length += 28;
+    layout->item_count++;
+}
+
+// IMAGE: the page's image `index` (its pixels are in the shell's bitmap for that index and
+// generation) scaled into the box.
+static void emit_image(Layout *layout, float x, float y, float width, float height, uint32_t index, uint32_t generation)
+{
+    if (!reserve(layout, 28))
+        return;
+    char *output = layout->bytes + layout->length;
+    put_u32(output, DISPLAY_IMAGE);
+    put_f32(output + 4, x);
+    put_f32(output + 8, y);
+    put_f32(output + 12, width);
+    put_f32(output + 16, height);
+    put_u32(output + 20, index);
+    put_u32(output + 24, generation);
     layout->length += 28;
     layout->item_count++;
 }
@@ -380,8 +404,8 @@ static void finish_line(Layout *layout)
     float descent = layout->strut_size * DESCENT;
     for (uint32_t index = 0; index < layout->line_item_count; index++) {
         const LineItem *item = &layout->items[index];
-        float item_ascent = item->is_box == 2 ? item->ascent : item->font_size * ASCENT;
-        float item_descent = item->is_box == 2 ? item->descent : item->font_size * DESCENT;
+        float item_ascent = item->is_box >= 2 ? item->ascent : item->font_size * ASCENT;
+        float item_descent = item->is_box >= 2 ? item->descent : item->font_size * DESCENT;
         if (item_ascent > ascent)
             ascent = item_ascent;
         if (item_descent > descent)
@@ -403,7 +427,14 @@ static void finish_line(Layout *layout)
         const LineItem *item = &layout->items[index];
         float x = layout->line_left + item->x;
         const char *text = layout->line_text + item->text_offset;
-        if (item->is_box == 2) {
+        if (item->is_box == 3) {
+            const PageImage *image = image_for_node(layout->document, item->node);
+            float image_top = baseline - item->ascent;
+            if (image && (image->state == IMAGE_DECODED || image->state == IMAGE_UPLOADED))
+                emit_image(layout, x, image_top, item->width, item->ascent, image_index(layout->document, image), image->generation);
+            else
+                emit_rect(layout, x, image_top, item->width, item->ascent, IMAGE_PLACEHOLDER_COLOR, RECT_FILL);
+        } else if (item->is_box == 2) {
             draw_control(layout, item, x, baseline, text);
         } else if (item->is_box) {
             float box_top = baseline - item->font_size * ASCENT;
@@ -418,6 +449,14 @@ static void finish_line(Layout *layout)
         if (layout->hit_testing && layout->hit_x >= x && layout->hit_x < x + item->width && layout->hit_y >= top &&
             layout->hit_y < top + height)
             layout->hit_item = item->node;
+        if (layout->image_tops && item->is_box != 0 && item->is_box != 2) {
+            const PageImage *image = image_for_node(layout->document, item->node);
+            if (image) {
+                uint32_t index = image_index(layout->document, image);
+                layout->image_tops[index] = item->is_box == 3 ? baseline - item->ascent : top;
+                layout->image_bottoms[index] = item->is_box == 3 ? baseline : top + height;
+            }
+        }
         if (layout->hit_testing && !layout->found && item->node == layout->find_node) {
             layout->found = 1;
             layout->found_box[0] = x;
@@ -988,6 +1027,33 @@ static void add_control(Layout *layout, uint32_t node, const Style *style)
     layout->line_x += space + width;
 }
 
+// An image as one inline box sitting on the baseline (the CSS default for img).
+static void add_image(Layout *layout, const Style *style, uint32_t node, float width, float height)
+{
+    float space = layout->pending_space && layout->line_item_count ? layout->pending_space_width : 0;
+    if (layout->line_item_count > 0 && layout->line_x + space + width > layout->line_width) {
+        finish_line(layout);
+        space = 0;
+    }
+    layout->pending_space = 0;
+    LineItem *item = new_line_item(layout);
+    if (!item)
+        return;
+    item->is_box = 3;
+    item->x = layout->line_x + space;
+    item->width = width;
+    item->font_size = style->font_size;
+    item->flags = 0;
+    item->color = 0;
+    item->link = style->link;
+    item->node = node;
+    item->text_offset = layout->line_text_length;
+    item->text_length = 0;
+    item->ascent = height;
+    item->descent = 0;
+    layout->line_x += space + width;
+}
+
 // ---- default styles -----------------------------------------------------------------
 
 typedef enum Display {
@@ -1237,6 +1303,16 @@ static void layout_node(Layout *layout, uint32_t node, const Style *parent_style
         return;
     }
     if (tag == TAG_IMG) {
+        // A known size (attributes, or the decoded image) gets the image box, so the page
+        // does not jump when the pixels arrive; otherwise the alt-text box as before.
+        const PageImage *image = image_for_node(document, node);
+        float width;
+        float height;
+        if (image && image->state != IMAGE_BROKEN && image_css_size(document, node, layout->line_width, &width, &height) && width > 0 &&
+            height > 0) {
+            add_image(layout, &style, node, width, height);
+            return;
+        }
         const char *label;
         size_t label_length;
         if (box_label(layout, node, &label, &label_length))
@@ -1337,4 +1413,23 @@ int layout_find_box(const Document *document, const FontMetrics *metrics, float 
         return 0;
     memcpy(box, layout.found_box, sizeof layout.found_box);
     return 1;
+}
+
+int layout_image_boxes(const Document *document, const FontMetrics *metrics, float width, Arena *frame, float *tops, float *bottoms)
+{
+    for (uint32_t index = 0; index < document->image_count; index++) {
+        tops[index] = 1;
+        bottoms[index] = 0;
+    }
+    Layout layout;
+    layout_begin(&layout, document, metrics, width, frame);
+    layout.hit_testing = 1;
+    layout.hit_x = -1;
+    layout.hit_y = -1;
+    layout.image_tops = tops;
+    layout.image_bottoms = bottoms;
+    layout_run(&layout);
+    arena_release(frame, layout.items);
+    arena_release(frame, layout.line_text);
+    return 0;
 }

@@ -15,6 +15,9 @@
 //   RECT    u32 2, f32 x, f32 y, f32 width, f32 height, u32 ARGB colour, u32 flags (RECT_*)
 //   LINK    u32 3, f32 x, f32 y, f32 width, f32 height, u32 byte length, href bytes (raw,
 //           as written in the page; the shell resolves it against the page and base URL)
+//   IMAGE   u32 4, f32 x, f32 y, f32 width, f32 height, u32 image index (Document.images),
+//           u32 generation (the shell draws its bitmap for that index only if it was made
+//           for this generation)
 #ifndef BROWSER_LAYOUT_H
 #define BROWSER_LAYOUT_H
 
@@ -57,6 +60,7 @@ enum {
     DISPLAY_TEXT = 1,
     DISPLAY_RECT = 2,
     DISPLAY_LINK = 3,
+    DISPLAY_IMAGE = 4,
 };
 
 // RECT flags: bit 0 picks outline over fill; ROUND gives 2px corners, OVAL draws the
@@ -89,5 +93,9 @@ uint32_t layout_hit_test(const Document *document, const FontMetrics *metrics, f
 // in CSS px as layout_document places it at width: x, y, width, height. Returns 1 when the
 // node draws anything. The shell uses it to keep a focused field above the keyboard.
 int layout_find_box(const Document *document, const FontMetrics *metrics, float width, Arena *frame, uint32_t node, float box[4]);
+
+// Where every image's box lands at width (CSS px), written to tops/bottoms indexed like
+// Document.images (bottom < top: not laid out, e.g. hidden). One pass with output off.
+int layout_image_boxes(const Document *document, const FontMetrics *metrics, float width, Arena *frame, float *tops, float *bottoms);
 
 #endif

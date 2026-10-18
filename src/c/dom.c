@@ -2,6 +2,8 @@
 // the lifetime rules.
 #include "dom.h"
 
+#include "image.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -75,6 +77,7 @@ void document_destroy(Document *document)
 {
     if (!document)
         return;
+    image_table_free(document);
     arena_destroy(document->arena);
 }
 

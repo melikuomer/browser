@@ -344,3 +344,26 @@
 - No device run (INBOX 08:09). Not verified on device: the status bar icon fix, the mirror EditText with Gboard (Turkish composition,
   autocorrect), keyboard type per input type, the field staying above the keyboard, the select AlertDialog, POST over HttpURLConnection.
 - DONE for milestone 5 (pending owner device check and the default-engine decision).
+
+## Milestone 6 (queue item #30, worker w-5c25b3)
+
+- 2026-10-18 start. Usage guard: weekly all-models 86% (< 90%), proceed. Read INBOX.md up to the 17:45 entry (nothing newer).
+- Vendored vendor/stb/stb_image.h v2.30, commit 2c980bb59875b0d32144a71867fbdebb2f77cd20, sha256 594c2fe3... (vendor/stb/VENDORED.txt).
+- Design (images): src/c/image.{h,c}. Decode = pure function on a network thread (stb for PNG/JPEG/GIF/BMP, STBI_ONLY_* and
+  STBI_NO_STDIO; WebP/AVIF signatures and unknown formats return UNSUPPORTED for the platform decoder), box-filter downsample to the
+  drawn size x DPR, premultiplied RGBA (Android ARGB_8888 layout), refuse > 32 M pixels before decoding. Page image table in Document
+  (page arena) with a node -> image map; pixel buffers are the one page-lifetime allocation outside the arena (an arena block is never
+  returned before the page dies, so eviction inside it would cap nothing); image_table_free from document_destroy drops them all.
+  Once the shell has its Bitmap, C frees its copy (image_uploaded): one decoded copy, never two. Cap default 64 MB; victims = largest
+  DECODED/UPLOADED image outside one screen of the viewport; lazy = only images within two screens are requested. srcset per the
+  HTML candidate parser (density and width descriptors; src is the 1x candidate), width/height attributes reserve the box (no jump),
+  images narrower than the line (judgment: max-width 100% on a phone), placeholder #F1F3F4 while a sized image loads, alt box when
+  size unknown or broken. Display list IMAGE op (kind 4: x, y, w, h, index, generation). Seam: js_tab_page_serial, js_tab_image_requests,
+  js_tab_image_install(_platform), js_tab_image_broken (serial mismatch = cancelled, decode freed).
+- Fixtures tests/fixtures/images/quad.{png,jpg,gif,bmp} (40x30, 4 coloured quadrants, half-transparent white in the PNG) made by
+  tests/MakeImages.java (JDK ImageIO; no image tools on this VM); --large writes out/measure/large-4000x3000.jpg (2031457 B, not committed).
+- tests/test_images.c: first ASan run 59/2 [logs/190555-images-first.log](logs/190555-images-first.log) - both test bugs: srcset "a.png,b.png 2x"
+  is one URL per the spec (my expectation was wrong), and the cap arithmetic (400 KB was exceeded before the case under test).
+  Then 62/0/0 [logs/190628-images.log](logs/190628-images.log). Mutation (evict smallest; ignore serial) first missed the serial
+  mutation (stale install refused anyway as page B was not LOADING) - test strengthened; now fails 3 [logs/*-images-mutation.log].
+- [logs/190814-host-tests.log](logs/190814-host-tests.log) clang 22.1.8: all 18 suites 0 failed (images 62/0/0; others unchanged).
