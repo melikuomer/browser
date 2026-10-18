@@ -50,6 +50,6 @@ device at the same time.
   the owner gets progress reports. Never commit a red tree. Before replacing
   a working file wholesale, copy the old one to `snapshots/`.
 - **Usage guard:** run `claude-usage` at the start. If the weekly
-  all-models figure is at or above 90%, record that in `PROGRESS.md`,
+  all-models figure is at or above 95%, record that in `PROGRESS.md`,
   stop, and mark the item blocked.
 - Do not spawn agents or workflows.

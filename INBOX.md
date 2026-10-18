@@ -129,3 +129,5 @@ note "read inbox up to <time>" in PROGRESS.md.
   as blocked with the result "m5.1 + m5.2 done; m6 images parked at
   1396b49 to let CSS (#37) go first; requeue #30 after #37", then go back
   to step 1 of the worker loop (q claim): it hands you the CSS item (#37) next.
+- 2026-10-18 20:27 — Owner raised the browser usage guard to 95% weekly
+  (JOB-RULES.md updated). Stop at 95%, not 90%.
