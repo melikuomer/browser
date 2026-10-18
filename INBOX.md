@@ -259,3 +259,12 @@ note "read inbox up to <time>" in PROGRESS.md.
   (2026-10-19 ~21:50 local); if the queue hands you #38 before then,
   release it (q release) and stop. Ignore "by the Tuesday reset" in its
   brief; the rest of the brief stands.
+- 2026-10-19 00:05 — Carry the m7.1 leftovers into m7.2 (PROGRESS.md
+  lines ~717-721): outlined text field, inline baseline, google 400 replay
+  with the jar, facebook 4:5:1126 fixture, 429 re-check. On the status bar
+  overlap: the root pads by systemBars() insets, so suspect what is drawn
+  outside that padding — Google's sign-in header is position:fixed/sticky
+  at top:0, and the m7 fixed layers may be drawn in window coordinates
+  instead of the padded page viewport. Check how fixed layers and the
+  page canvas translate/clip against the inset on the host with a fixture
+  that has a fixed top:0 header and a 24 dp simulated inset; red test first.
