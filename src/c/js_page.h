@@ -20,6 +20,7 @@
 
 #include <stdint.h>
 
+#include "cookie.h"
 #include "dom.h"
 #include "form.h"
 #include "js_seam.h"
@@ -147,6 +148,10 @@ struct JsProcess {
     int module_count;
     char *environment;
     StorageArea local_storage;
+    // The one cookie jar: document.cookie here, Cookie / Set-Cookie from the shell's network
+    // threads through JNI (it has its own lock).
+    CookieJar cookies;
+    int cookies_ready;
 };
 
 struct JsTab {

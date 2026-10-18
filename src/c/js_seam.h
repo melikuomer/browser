@@ -33,6 +33,10 @@ typedef struct JsResult {
 } JsResult;
 
 JsProcess *js_process_create(void);
+// The process cookie jar (cookie.h), for the shell's network code; NULL if it failed to start.
+struct CookieJar *js_process_cookies(JsProcess *process);
+// Wall-clock ms since the epoch (cookie expiry is wall-clock time).
+int64_t js_wall_clock_ms(void);
 void js_process_destroy(JsProcess *process);
 
 // Wall-clock budget for one evaluation, script, or event dispatch, including the promise

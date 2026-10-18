@@ -42,7 +42,7 @@ public final class Screenshot {
         for (String module : JsEngine.PRELUDE_MODULES) {
             JsEngine.processAddModule(process, module, Files.readAllBytes(js.resolve(module + ".js")));
         }
-        JsEngine.setEnvironment(process, "{\"userAgent\":\"" + Page.USER_AGENT + "\",\"languages\":[\"tr-TR\",\"tr\",\"en-US\"],"
+        JsEngine.setEnvironment(process, "{\"userAgent\":\"" + Page.userAgent + "\",\"languages\":[\"tr-TR\",\"tr\",\"en-US\"],"
                 + "\"platform\":\"Linux aarch64\",\"vendor\":\"\",\"hardwareConcurrency\":8,\"deviceMemory\":8,\"maxTouchPoints\":5,"
                 + "\"screenWidth\":412,\"screenHeight\":915,\"devicePixelRatio\":2.625}");
         JsEngine.setLayoutViewport(780, 2.625f);

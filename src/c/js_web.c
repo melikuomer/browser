@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "error_log.h"
 #include "js_page.h"
@@ -185,6 +186,43 @@ void js_web_tab_destroy(JsTab *tab)
     storage_area_free(&tab->session_storage);
     if (tab->box_arena)
         arena_destroy(tab->box_arena);
+}
+
+// ---- cookies -------------------------------------------------------------------------------
+
+int64_t js_wall_clock_ms(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_REALTIME, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+// native.cookie() reads document.cookie; native.cookie(text) is an assignment. The page's
+// own URL is both the request and the site: a document is always same-site with itself.
+static JSValue native_cookie(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = JS_GetContextOpaque(context);
+    if (!page || !page->url || !page->tab->process->cookies_ready)
+        return JS_NewString(context, "");
+    CookieJar *jar = &page->tab->process->cookies;
+    // url is page-arena text without a terminator.
+    char url[4096];
+    size_t url_length = page->url_length < sizeof url - 1 ? page->url_length : sizeof url - 1;
+    memcpy(url, page->url, url_length);
+    url[url_length] = 0;
+    if (argument_count >= 1 && !JS_IsUndefined(arguments[0])) {
+        size_t length;
+        const char *text = JS_ToCStringLen(context, &length, arguments[0]);
+        if (!text)
+            return JS_EXCEPTION;
+        cookie_store(jar, url, NULL, text, length, COOKIE_FROM_SCRIPT, js_wall_clock_ms());
+        JS_FreeCString(context, text);
+        return JS_UNDEFINED;
+    }
+    char header[8192];
+    size_t length = cookie_header(jar, url, NULL, COOKIE_FROM_SCRIPT, js_wall_clock_ms(), header, sizeof header);
+    return JS_NewStringLen(context, header, length < sizeof header ? length : sizeof header - 1);
 }
 
 // ---- storage -----------------------------------------------------------------------------
@@ -678,7 +716,7 @@ void js_web_install(JsPage *page)
         {"display", native_display, 1},   {"box", native_box, 1},
         {"observing", native_observing, 1}, {"clearConsole", native_clear_console, 0},
         {"reportError", native_report_error, 1}, {"module", native_module, 1},
-        {"computed", native_computed, 2},
+        {"computed", native_computed, 2}, {"cookie", native_cookie, 1},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
         JS_SetPropertyStr(context, native, functions[index].name,

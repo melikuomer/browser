@@ -56,7 +56,13 @@ JsProcess *js_process_create(void)
     process->time_budget_ms = 5000;
     process->timer_budget_ms = 50;
     process->clock = monotonic_clock;
+    process->cookies_ready = cookie_jar_init(&process->cookies) == 0;
     return process;
+}
+
+struct CookieJar *js_process_cookies(JsProcess *process)
+{
+    return process && process->cookies_ready ? &process->cookies : NULL;
 }
 
 void js_process_destroy(JsProcess *process)
@@ -64,6 +70,8 @@ void js_process_destroy(JsProcess *process)
     if (!process)
         return;
     js_web_process_destroy(process);
+    if (process->cookies_ready)
+        cookie_jar_destroy(&process->cookies);
     free(process);
 }
 

@@ -50,6 +50,7 @@ final class Page {
             if (url != null) {
                 try {
                     Page sheet = new Page(url);
+                    sheet.siteUrl = finalUrl;
                     text = sheet.fetch("text/css,*/*;q=0.1", false);
                     if (sheet.status >= 400) {
                         failures.add(href + ": HTTP " + sheet.status);
@@ -64,8 +65,58 @@ final class Page {
     }
 
     // Sent on every request, and what navigator.userAgent says (the prelude's environment):
-    // a page comparing the two must see the same string.
-    static final String USER_AGENT = "Mozilla/5.0 (Linux; Android) dev.meliksah.browser/0.5";
+    // a page comparing the two must see the same string. MainActivity replaces it once per
+    // process with chromeUserAgent(release, model); the default is what host tests send.
+    // Sites (Google first) treat an unknown UA as a bot: "dev.meliksah.browser/0.5" got the
+    // owner the unusual-traffic CAPTCHA page.
+    static volatile String userAgent = chromeUserAgent("16", "Linux");
+
+    // Chrome's stable major in 2026-10, counted from the 4-week release train (not looked
+    // up: no network check here). It goes stale: sites gate
+    // features on it, and a Chrome too old for them is what a stale number looks like.
+    static final int CHROME_MAJOR = 153;
+
+    static String chromeUserAgent(String release, String model) {
+        String cleanModel = model == null || model.isEmpty() ? "K" : model.replace(';', ' ').replace(')', ' ').trim();
+        return "Mozilla/5.0 (Linux; Android " + release + "; " + cleanModel + ") AppleWebKit/537.36 (KHTML, like Gecko) Chrome/"
+            + CHROME_MAJOR + ".0.0.0 Mobile Safari/537.36";
+    }
+
+    // From the device's locale list, the same list navigator.languages gives (MainActivity
+    // builds both from it): "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7".
+    static volatile String acceptLanguage = "en-US,en;q=0.9";
+
+    static String acceptLanguageFrom(List<String> tags) {
+        StringBuilder header = new StringBuilder();
+        int quality = 10;
+        for (String tag : tags) {
+            if (tag == null || tag.isEmpty() || tag.indexOf(',') >= 0 || tag.indexOf(';') >= 0) {
+                continue;
+            }
+            if (header.length() > 0) {
+                header.append(',');
+            }
+            header.append(tag);
+            if (quality < 10) {
+                header.append(";q=0.").append(quality);
+            }
+            if (quality > 1) {
+                quality--;
+            }
+        }
+        return header.length() > 0 ? header.toString() : "en-US,en;q=0.9";
+    }
+
+    // What Chrome sends for a document (minus signed exchanges, which we cannot read).
+    static final String ACCEPT_DOCUMENT = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8";
+
+    // The process cookie jar's owner (JsEngine.processCreate), 0 until MainActivity has it;
+    // with 0 no cookies are sent or kept (host tests that load no native library).
+    static volatile long cookieProcess;
+
+    // The document whose request this is, for the third-party rule; null for a top-level
+    // navigation (the URL is its own site).
+    String siteUrl;
 
     private static final int MAXIMUM_BODY_BYTES = 5 * 1024 * 1024;
     private static final int MAXIMUM_REDIRECTS = 10;
@@ -282,7 +333,7 @@ final class Page {
         Page page = new Page(url);
         page.postBody = postBody;
         try {
-            byte[] body = page.fetch("text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5", true);
+            byte[] body = page.fetch(ACCEPT_DOCUMENT, true);
             Charset charset = page.charset != null ? page.charset : StandardCharsets.UTF_8;
             page.html = new String(body, charset);
         } catch (IOException | RuntimeException failure) {
@@ -294,7 +345,13 @@ final class Page {
     // An external script's text: same redirects, caps and timeouts as a page. An HTTP error
     // status is a failure here (a 404 page is not JavaScript).
     static String fetchScript(String url) throws IOException {
+        return fetchScript(url, null);
+    }
+
+    // siteUrl: the page the script is for (its cookies; a third-party script gets none).
+    static String fetchScript(String url, String siteUrl) throws IOException {
         Page page = new Page(url);
+        page.siteUrl = siteUrl;
         byte[] body = page.fetch("*/*", false);
         if (page.status >= 400) {
             throw new IOException("HTTP " + page.status);
@@ -371,8 +428,16 @@ final class Page {
                 connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(TIMEOUT_MS);
                 connection.setReadTimeout(TIMEOUT_MS);
-                connection.setRequestProperty("User-Agent", USER_AGENT);
+                connection.setRequestProperty("User-Agent", userAgent);
                 connection.setRequestProperty("Accept", accept);
+                connection.setRequestProperty("Accept-Language", acceptLanguage);
+                long jar = cookieProcess;
+                if (jar != 0) {
+                    String cookies = JsEngine.cookieHeader(jar, current, siteUrl, postBody != null ? JsEngine.COOKIE_UNSAFE_METHOD : 0);
+                    if (cookies != null) {
+                        connection.setRequestProperty("Cookie", cookies);
+                    }
+                }
                 if (postBody != null) {
                     connection.setRequestMethod("POST");
                     connection.setDoOutput(true);
@@ -383,6 +448,17 @@ final class Page {
                     }
                 }
                 status = connection.getResponseCode();
+                // Every hop's Set-Cookie counts, redirects included: sign-in flows set their
+                // state on the 302 that sends you on (why redirects are followed by hand).
+                if (jar != 0) {
+                    for (java.util.Map.Entry<String, List<String>> field : connection.getHeaderFields().entrySet()) {
+                        if (field.getKey() != null && field.getKey().equalsIgnoreCase("Set-Cookie")) {
+                            for (String line : field.getValue()) {
+                                JsEngine.cookieStore(jar, current, siteUrl, line);
+                            }
+                        }
+                    }
+                }
                 String location = connection.getHeaderField("Location");
                 if (status >= 300 && status < 400 && location != null) {
                     if (status != 307 && status != 308) {

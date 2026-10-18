@@ -188,14 +188,14 @@ public final class JsEngineTest {
             byte[] source = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(fixtures, "..", "..", "src", "js", module + ".js"));
             check(JsEngine.processAddModule(process, module, source), "jni_module_" + module, null);
         }
-        JsEngine.setEnvironment(process, "{\"userAgent\":\"" + Page.USER_AGENT + "\",\"languages\":[\"tr-TR\",\"tr\"],\"platform\":\"Linux aarch64\","
+        JsEngine.setEnvironment(process, "{\"userAgent\":\"" + Page.userAgent + "\",\"languages\":[\"tr-TR\",\"tr\"],\"platform\":\"Linux aarch64\","
                 + "\"vendor\":\"\",\"hardwareConcurrency\":8,\"deviceMemory\":8,\"maxTouchPoints\":5,\"screenWidth\":412,\"screenHeight\":915,"
                 + "\"devicePixelRatio\":2.625}");
         long tab = JsEngine.tabCreate(process);
         Page page = Page.fromHtml("https://duckduckgo.com/?q=a", "<p>x</p>");
         Dom.parsePage(page);
         JsEngine.tabNavigate(tab, page.documentHandle, page.finalUrl);
-        JsEngine.Result agent = JsEngine.evaluate(tab, "navigator.userAgent === '" + Page.USER_AGENT + "' && new URLSearchParams(location.search).get('q')", "<test>");
+        JsEngine.Result agent = JsEngine.evaluate(tab, "navigator.userAgent === '" + Page.userAgent + "' && new URLSearchParams(location.search).get('q')", "<test>");
         check("a".equals(agent.text), "jni_navigator_and_location", agent.text);
         JsEngine.evaluate(tab, "requestAnimationFrame(function(){ window.ran = 1; }); location.assign('/next')", "<test>");
         JsEngine.Requests requests = JsEngine.takeRequests(tab);

@@ -19,6 +19,15 @@ final class JsEngine {
     static native long processCreate();
 
     static native void processDestroy(long process);
+    // The process cookie jar (src/c/cookie.c). flags: COOKIE_* below. site null = a
+    // top-level navigation (the URL is its own site). Header null = no cookies.
+    static native String cookieHeader(long process, String url, String siteUrl, int flags);
+    static native boolean cookieStore(long process, String url, String siteUrl, String setCookie);
+    static native byte[] cookieSave(long process);
+    static native boolean cookieLoad(long process, byte[] bytes);
+    static native void cookieClear(long process);
+    static final int COOKIE_CROSS_SITE_INITIATOR = 2;
+    static final int COOKIE_UNSAFE_METHOD = 4;
 
     static native long tabCreate(long process);
 

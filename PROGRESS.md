@@ -672,3 +672,26 @@
   (style 64/0/0, others unchanged). ASan+UBSan [logs/231606-host-tests-asan.log]: 20 suites 0 failed, JsEngineTest/DomTest skipped (SANITIZE,
   by design; the SEGV in the log is error_log's deliberate crash child). Fuzz 60 s x 4 seed 7 crashes 0 [logs/232429-fuzz.log].
   Read INBOX up to 23:05 (m7.1 next: UA, Accept-Language, cookies, + 23:00/23:05 entries; then images).
+
+## Milestone 7.1 (INBOX 22:55 + 23:00 + 23:05; worker w-4a4c62)
+
+- 23:3x start. Usage 92% weekly. Read INBOX up to 23:32 (23:15 = m7.2 after this; 23:32 = #38 waits for the reset).
+- Cookie jar: src/c/cookie.{h,c} (RFC 6265 subset, process lifetime, mutex; registrable domains from a small suffix list incl.
+  com.tr; third party blocked both ways; Domain/Path/Expires/Max-Age/Secure/HttpOnly/SameSite default Lax; __Secure-/__Host-;
+  180 per site / 3000 total, oldest first; persisted format BRCK v1 + CRC-32, session cookies not written).
+  tests/test_cookies.c first run 24/3 [logs/233652-cookies-first.log]: one test-order bug (max_age_expires read after expiring),
+  one REAL bug: cookie_registrable_domain returned the eTLD+1 pointer with the whole host's length, so every 3+-label host was
+  "not same-site" with its siblings (cdn.example.com vs www.example.com). Fixed; 27/0/0 under ASan+UBSan [logs/233827-cookies.log].
+- Wired: JsProcess owns the jar (js_page.h, js_seam.c js_process_cookies); document.cookie = native.cookie (js_web.c, prelude.js)
+  with COOKIE_FROM_SCRIPT; JNI JsEngine.cookieHeader/cookieStore/cookieSave/cookieLoad/cookieClear (jni_bridge.c). Page.fetch sends
+  Cookie (site = the document for sheets/scripts, null for top-level) and stores every Set-Cookie on EVERY hop incl. 3xx (redirects
+  were already manual). MainActivity: jar loaded from files/cookies.bin before Page.cookieProcess is set; saved atomically on
+  pause (Session.writeAtomically, io thread); "Clear cookies" in the URL-bar long-press menu.
+  UA: Page.chromeUserAgent(Build.VERSION.RELEASE, Build.MODEL), Chrome/153 (estimated from the 4-week train, not looked up);
+  navigator.userAgent reads the same Page.userAgent. Accept-Language: Page.acceptLanguageFrom(localeTags()), the same list as
+  navigator.languages. Accept for documents: Chrome's minus signed exchanges.
+  Tests: web_globals cookie checks rewritten (old stub expected "" for a write; new: write/read, HttpOnly refused and hidden,
+  max-age=0 delete, per site) 102/0/0; PageTest +6 (UA shape, model sanitised, Accept-Language q ladder) 59/0/0 after one wrong
+  expectation of mine (trim) [logs/234202-host-tests.log]. [logs/234310-host-tests.log]: 23 suites 0 failed 0 skipped.
+  Not done: SameSite Strict/Lax on cross-site navigations is not enforced for documents (the shell does not track the initiator;
+  top-level loads send Strict cookies); Sec-CH-UA client hints not sent (navigator.userAgentData stays undefined per INBOX 19:10).

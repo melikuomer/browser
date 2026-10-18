@@ -452,10 +452,14 @@
 
     // ---- DOM odds and ends -----------------------------------------------------------------
 
-    // Cookies are not kept at all (yet): reading gives "", writing is dropped, so the many
-    // `document.cookie.split(';')` readers get nothing instead of a TypeError.
+    // The process cookie jar (src/c/cookie.c): HttpOnly cookies are neither shown nor
+    // replaceable from here; an assignment is one Set-Cookie line.
     if (global.document) {
-        Object.defineProperty(global.document, 'cookie', { get: function () { return ''; }, set: function () {}, configurable: true });
+        Object.defineProperty(global.document, 'cookie', {
+            get: function () { return native.cookie(); },
+            set: function (value) { native.cookie(String(value)); },
+            configurable: true
+        });
     }
 
     // Constructors for instanceof checks: their prototype is the real wrapper prototype.

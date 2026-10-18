@@ -47,12 +47,12 @@ for abi in arm64-v8a x86_64; do
         fi
     done
     step "$abi: compile src/c and link libbrowser.so"
-    for name in arena error_log js_seam js_dom js_web selector css style jni_bridge html_tokenizer html_tree dom layout form image; do
+    for name in arena error_log cookie js_seam js_dom js_web selector css style jni_bridge html_tokenizer html_tree dom layout form image; do
         timeout 600 "$LLVM/clang" --target="$triple" $CFLAGS -Wall -Wextra -Werror -I"$QJS" -I"$ROOT/src/c" \
             -c "$ROOT/src/c/$name.c" -o "$objects/$name.o"
     done
     timeout 600 "$LLVM/clang" --target="$triple" $LDFLAGS \
-        "$objects/arena.o" "$objects/error_log.o" "$objects/css.o" "$objects/style.o" "$objects/js_seam.o" "$objects/js_dom.o" "$objects/js_web.o" "$objects/selector.o" "$objects/jni_bridge.o" \
+        "$objects/arena.o" "$objects/error_log.o" "$objects/cookie.o" "$objects/css.o" "$objects/style.o" "$objects/js_seam.o" "$objects/js_dom.o" "$objects/js_web.o" "$objects/selector.o" "$objects/jni_bridge.o" \
         "$objects/html_tokenizer.o" "$objects/html_tree.o" "$objects/dom.o" "$objects/layout.o" "$objects/form.o" "$objects/image.o" \
         "$objects/quickjs.o" "$objects/libregexp.o" "$objects/libunicode.o" "$objects/dtoa.o" \
         -lm -o "$objects/libbrowser.so"

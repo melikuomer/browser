@@ -21,7 +21,23 @@ public final class PageTest {
         check(expected == null ? got == null : expected.equals(got), name, got);
     }
 
+    // m7.1 (INBOX 22:55): a Chrome-shaped UA and Accept-Language from the locale list.
+    private static void testUserAgentAndLanguages() {
+        String agent = Page.chromeUserAgent("16", "SM-S721B");
+        check(agent.equals("Mozilla/5.0 (Linux; Android 16; SM-S721B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + Page.CHROME_MAJOR
+            + ".0.0.0 Mobile Safari/537.36"), "chrome_shaped_user_agent", agent);
+        check(Page.chromeUserAgent("16", "Odd; Model)").contains("Android 16; Odd  Model) AppleWebKit"), "user_agent_model_cannot_break_parentheses",
+            Page.chromeUserAgent("16", "Odd; Model)"));
+        String languages = Page.acceptLanguageFrom(java.util.Arrays.asList("tr-TR", "tr", "en-US", "en"));
+        check(languages.equals("tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7"), "accept_language_from_locales", languages);
+        check(Page.acceptLanguageFrom(java.util.Arrays.asList("en-US", "en")).equals("en-US,en;q=0.9"), "accept_language_en_us",
+            Page.acceptLanguageFrom(java.util.Arrays.asList("en-US", "en")));
+        check(Page.acceptLanguageFrom(new java.util.ArrayList<>()).equals("en-US,en;q=0.9"), "accept_language_empty_list_default", null);
+        check(!Page.userAgent.contains("dev.meliksah"), "no_unknown_browser_token", Page.userAgent);
+    }
+
     public static void main(String[] arguments) {
+        testUserAgentAndLanguages();
         check("https://example.com".equals(Page.normalizeTypedUrl("example.com")), "url_bare_host_gets_https", Page.normalizeTypedUrl("example.com"));
         check("https://example.com/a?b=c".equals(Page.normalizeTypedUrl("  example.com/a?b=c ")), "url_bare_host_with_path", Page.normalizeTypedUrl("example.com/a?b=c"));
         check("http://example.com".equals(Page.normalizeTypedUrl("http://example.com")), "url_explicit_http_kept", null);

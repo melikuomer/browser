@@ -16,7 +16,7 @@ public final class SiteProbe {
         for (String module : JsEngine.PRELUDE_MODULES) {
             JsEngine.processAddModule(process, module, java.nio.file.Files.readAllBytes(directory.resolve(module + ".js")));
         }
-        JsEngine.setEnvironment(process, "{\"userAgent\":\"" + Page.USER_AGENT + "\",\"languages\":[\"tr-TR\",\"tr\",\"en-US\",\"en\"],"
+        JsEngine.setEnvironment(process, "{\"userAgent\":\"" + Page.userAgent + "\",\"languages\":[\"tr-TR\",\"tr\",\"en-US\",\"en\"],"
                 + "\"platform\":\"Linux aarch64\",\"vendor\":\"\",\"hardwareConcurrency\":8,\"deviceMemory\":8,\"maxTouchPoints\":5,"
                 + "\"screenWidth\":412,\"screenHeight\":915,\"devicePixelRatio\":2.625}");
         String saveDirectory = null;

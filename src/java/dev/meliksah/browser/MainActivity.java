@@ -133,10 +133,25 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Once per process, before the first request: the UA and Accept-Language every
+        // request sends, which navigator.userAgent / languages (environmentJson) repeat.
+        Page.userAgent = Page.chromeUserAgent(Build.VERSION.RELEASE, Build.MODEL);
+        Page.acceptLanguage = Page.acceptLanguageFrom(localeTags());
         String environment = environmentJson();
+        File cookieFile = new File(getFilesDir(), COOKIE_FILE_NAME);
         jsThread.execute(() -> {
             if (jsProcess == 0) {
                 jsProcess = JsEngine.processCreate();
+                // A missing or damaged file is an empty jar (cookieLoad checks magic,
+                // version, length and CRC, and loads all or nothing).
+                if (cookieFile.isFile()) {
+                    try {
+                        JsEngine.cookieLoad(jsProcess, java.nio.file.Files.readAllBytes(cookieFile.toPath()));
+                    } catch (IOException unreadable) {
+                        // empty jar
+                    }
+                }
+                Page.cookieProcess = jsProcess;
                 // The web-globals prelude ships as an asset (the file edited is the file
                 // that runs); without it pages still run, minus navigator & co.
                 byte[] prelude = readAsset("prelude.js");
@@ -196,7 +211,31 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         saveSession();
+        saveCookies();
         super.onPause();
+    }
+
+    static final String COOKIE_FILE_NAME = "cookies.bin";
+
+    // The jar's persistent cookies, written like the session file (temp file, fsync, rename)
+    // on the io thread. The jar has its own lock, so reading it here is safe.
+    private void saveCookies() {
+        long process = jsProcess;
+        if (process == 0) {
+            return;
+        }
+        File directory = getFilesDir();
+        ioThread.execute(() -> {
+            byte[] bytes = JsEngine.cookieSave(process);
+            if (bytes == null) {
+                return;
+            }
+            try {
+                Session.writeAtomically(directory, COOKIE_FILE_NAME, bytes);
+            } catch (IOException failure) {
+                // Keep the previous file; the next pause tries again.
+            }
+        });
     }
 
     @Override
@@ -1048,7 +1087,7 @@ public final class MainActivity extends Activity {
                 if (stored != null) {
                     Page copy = Page.fromStored(target, stored);
                     Dom.parsePage(copy);
-                    PageScripts.fetch(copy.scripts, copy.finalUrl, copy.baseUrl(), Page::fetchScript);
+                    PageScripts.fetch(copy.scripts, copy.finalUrl, copy.baseUrl(), scriptUrl -> Page.fetchScript(scriptUrl, copy.finalUrl));
                     copy.fetchStylesheets(copy.stylesheetFailures);
                     runOnUiThread(() -> showPage(tab, generation, copy, scrollCssY));
                     shownStored = true;
@@ -1085,7 +1124,8 @@ public final class MainActivity extends Activity {
             }
             Dom.parsePage(page);
             if (page.error == null) {
-                PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), Page::fetchScript);
+                String scriptSite = page.finalUrl;
+                PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), scriptUrl -> Page.fetchScript(scriptUrl, scriptSite));
                 page.fetchStylesheets(page.stylesheetFailures);
             }
             // A POST's answer is not what a GET of the same URL returns: never stored.
@@ -1420,13 +1460,25 @@ public final class MainActivity extends Activity {
         navigate(tab, url, NAVIGATE_NEW, body);
     }
 
+    private static final int MENU_CLEAR_COOKIES = 1000;
+
     private void showSearchEngineMenu() {
         PopupMenu menu = new PopupMenu(this, urlField);
         for (int engine = 0; engine < Session.SEARCH_ENGINE_COUNT; engine++) {
             menu.getMenu().add(0, engine, engine, "Search with " + Page.SEARCH_ENGINE_NAMES[engine]).setChecked(engine == searchEngine);
         }
         menu.getMenu().setGroupCheckable(0, true, true);
+        menu.getMenu().add(1, MENU_CLEAR_COOKIES, Session.SEARCH_ENGINE_COUNT, "Clear cookies");
         menu.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == MENU_CLEAR_COOKIES) {
+                long process = jsProcess;
+                if (process != 0) {
+                    JsEngine.cookieClear(process);
+                    saveCookies();
+                    android.widget.Toast.makeText(this, "Cookies cleared", android.widget.Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            }
             searchEngine = item.getItemId();
             saveSession();
             return true;
@@ -1450,27 +1502,32 @@ public final class MainActivity extends Activity {
         }
     }
 
+    // The device's locales the way browsers list them: "tr-TR" then "tr" for each. Both
+    // navigator.languages and the Accept-Language header come from this one list.
+    private static List<String> localeTags() {
+        android.os.LocaleList locales = android.os.LocaleList.getDefault();
+        List<String> tags = new ArrayList<>();
+        for (int index = 0; index < locales.size(); index++) {
+            String tag = locales.get(index).toLanguageTag();
+            if (!tags.contains(tag)) {
+                tags.add(tag);
+            }
+            String language = locales.get(index).getLanguage();
+            if (!language.isEmpty() && !tags.contains(language)) {
+                tags.add(language);
+            }
+        }
+        return tags;
+    }
+
     // The device as navigator and screen describe it to pages. UI thread (resources).
     private String environmentJson() {
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         org.json.JSONObject json = new org.json.JSONObject();
         try {
-            json.put("userAgent", Page.USER_AGENT);
+            json.put("userAgent", Page.userAgent);
             org.json.JSONArray languages = new org.json.JSONArray();
-            android.os.LocaleList locales = android.os.LocaleList.getDefault();
-            List<String> tags = new ArrayList<>();
-            for (int index = 0; index < locales.size(); index++) {
-                String tag = locales.get(index).toLanguageTag();
-                if (!tags.contains(tag)) {
-                    tags.add(tag);
-                }
-                // "tr-TR" then "tr", the way browsers list a regional locale.
-                String language = locales.get(index).getLanguage();
-                if (!language.isEmpty() && !tags.contains(language)) {
-                    tags.add(language);
-                }
-            }
-            for (String tag : tags) {
+            for (String tag : localeTags()) {
                 languages.put(tag);
             }
             json.put("languages", languages);

@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cookie.h"
 #include "dom.h"
 #include "error_log.h"
 #include "js_seam.h"
@@ -65,6 +66,90 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_JsEngine_processCreate(JNIEnv 
     (void)env;
     (void)type;
     return (jlong)(intptr_t)js_process_create();
+}
+
+// ---- cookies: the network threads' side of the process jar (cookie.h) ----------------------
+
+JNIEXPORT jstring JNICALL Java_dev_meliksah_browser_JsEngine_cookieHeader(JNIEnv *env, jclass type, jlong process, jstring url,
+                                                                            jstring site_url, jint flags)
+{
+    (void)type;
+    CookieJar *jar = js_process_cookies((JsProcess *)(intptr_t)process);
+    if (!jar || !url)
+        return NULL;
+    const char *url_text = (*env)->GetStringUTFChars(env, url, NULL);
+    const char *site_text = site_url ? (*env)->GetStringUTFChars(env, site_url, NULL) : NULL;
+    char header[8192];
+    size_t length = url_text ? cookie_header(jar, url_text, site_text, flags, js_wall_clock_ms(), header, sizeof header) : 0;
+    if (url_text)
+        (*env)->ReleaseStringUTFChars(env, url, url_text);
+    if (site_text)
+        (*env)->ReleaseStringUTFChars(env, site_url, site_text);
+    // Cut headers would send a broken last cookie: none at all is the honest failure.
+    if (length == 0 || length >= sizeof header)
+        return NULL;
+    return (*env)->NewStringUTF(env, header);
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_cookieStore(JNIEnv *env, jclass type, jlong process, jstring url,
+                                                                           jstring site_url, jstring set_cookie)
+{
+    (void)type;
+    CookieJar *jar = js_process_cookies((JsProcess *)(intptr_t)process);
+    if (!jar || !url || !set_cookie)
+        return JNI_FALSE;
+    const char *url_text = (*env)->GetStringUTFChars(env, url, NULL);
+    const char *site_text = site_url ? (*env)->GetStringUTFChars(env, site_url, NULL) : NULL;
+    const char *header = (*env)->GetStringUTFChars(env, set_cookie, NULL);
+    int stored = url_text && header && cookie_store(jar, url_text, site_text, header, strlen(header), 0, js_wall_clock_ms());
+    if (url_text)
+        (*env)->ReleaseStringUTFChars(env, url, url_text);
+    if (site_text)
+        (*env)->ReleaseStringUTFChars(env, site_url, site_text);
+    if (header)
+        (*env)->ReleaseStringUTFChars(env, set_cookie, header);
+    return stored ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_JsEngine_cookieSave(JNIEnv *env, jclass type, jlong process)
+{
+    (void)type;
+    CookieJar *jar = js_process_cookies((JsProcess *)(intptr_t)process);
+    if (!jar)
+        return NULL;
+    size_t length = 0;
+    uint8_t *bytes = cookie_serialize(jar, js_wall_clock_ms(), &length);
+    if (!bytes)
+        return NULL;
+    jbyteArray array = (*env)->NewByteArray(env, (jsize)length);
+    if (array)
+        (*env)->SetByteArrayRegion(env, array, 0, (jsize)length, (const jbyte *)bytes);
+    free(bytes);
+    return array;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_cookieLoad(JNIEnv *env, jclass type, jlong process, jbyteArray bytes)
+{
+    (void)type;
+    CookieJar *jar = js_process_cookies((JsProcess *)(intptr_t)process);
+    if (!jar || !bytes)
+        return JNI_FALSE;
+    jsize length = (*env)->GetArrayLength(env, bytes);
+    jbyte *data = (*env)->GetByteArrayElements(env, bytes, NULL);
+    if (!data)
+        return JNI_FALSE;
+    int status = cookie_deserialize(jar, (const uint8_t *)data, (size_t)length, js_wall_clock_ms());
+    (*env)->ReleaseByteArrayElements(env, bytes, data, JNI_ABORT);
+    return status == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_cookieClear(JNIEnv *env, jclass type, jlong process)
+{
+    (void)env;
+    (void)type;
+    CookieJar *jar = js_process_cookies((JsProcess *)(intptr_t)process);
+    if (jar)
+        cookie_jar_clear(jar);
 }
 
 JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_processDestroy(JNIEnv *env, jclass type, jlong process)

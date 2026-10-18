@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "cookie.h"
 #include "js_test_util.h"
 
 static const char *fixtures;
@@ -319,7 +320,16 @@ static void test_site_check_gaps(JsProcess *process)
 {
     JsTab *tab = open(process, "<p id=p>hello world</p><div id=d><span id=s>x</span></div>", "https://example.com/");
     EXPECT(tab, "typeof document.cookie + ':' + document.cookie.split(';').length", "string:1", "document_cookie_empty_string");
-    EXPECT(tab, "document.cookie = 'a=1'; document.cookie", "", "document_cookie_write_ignored");
+    // m7.1: document.cookie is the process jar (src/c/cookie.c), not an empty stub.
+    EXPECT(tab, "document.cookie = 'a=1'; document.cookie", "a=1", "document_cookie_write_then_read");
+    EXPECT(tab, "document.cookie = 'b=2; HttpOnly'; document.cookie = 'c=3; path=/; max-age=3600'; document.cookie", "a=1; c=3",
+           "document_cookie_http_only_refused");
+    cookie_store(js_process_cookies(process), "https://example.com/", NULL, "h=1; HttpOnly", 13, 0, js_wall_clock_ms());
+    EXPECT(tab, "document.cookie = 'c=; max-age=0'; document.cookie", "a=1", "document_cookie_hides_http_only_and_deletes");
+    JsTab *other = open(process, "", "https://other.example/");
+    EXPECT(other, "document.cookie", "", "document_cookie_per_site");
+    js_tab_destroy(other);
+    cookie_jar_clear(js_process_cookies(process));
     EXPECT(tab, "[document.body instanceof HTMLElement, document.body instanceof Element, document.body instanceof Node, "
                 "document.getElementById('p').firstChild instanceof Text, document instanceof Document, "
                 "document.getElementById('p').firstChild instanceof HTMLElement].join()",
