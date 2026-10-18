@@ -158,3 +158,28 @@ note "read inbox up to <time>" in PROGRESS.md.
   style+layout under 10 ms on the host and arena growth under 1 MB. Do
   this before the m7 APK if the usage guard allows; otherwise ship the
   APK and leave this as the first item after the reset.
+- 2026-10-18 22:55 — PRIORITY after your current CSS-speed commit, before
+  images: owner hit Google's "unusual traffic" (sorry/CAPTCHA) page on a
+  search, phone on a Turkish mobile network. Ship as m7.1, red tests first:
+  (1) User-Agent: today it is "Mozilla/5.0 (Linux; Android)
+  dev.meliksah.browser/0.5", which no site recognises as a browser. Use
+  the Chrome-for-Android shape with the real Android version and model,
+  e.g. "Mozilla/5.0 (Linux; Android <release>; <model>) AppleWebKit/537.36
+  (KHTML, like Gecko) Chrome/<current stable major>.0.0.0 Mobile
+  Safari/537.36", built once per process; navigator.userAgent must equal
+  the header (js_web.c hard-codes it today — take it from the shell).
+  (2) Send Accept-Language from the device locales (e.g. "tr-TR,tr;q=0.9,
+  en-US;q=0.8,en;q=0.7") and navigator.language(s) to match; a browser-like
+  Accept header for documents. (3) Cookies, handmade (RFC 6265 subset): a
+  process-lifetime jar keyed by registrable domain (a small public-suffix
+  list for common TLDs incl. com.tr), Set-Cookie parsing (Domain, Path,
+  Expires, Max-Age, Secure, HttpOnly, SameSite; default Lax), Cookie header
+  on requests, third-party cookies blocked, document.cookie read/write for
+  non-HttpOnly cookies (replacing the empty stub), persisted to a
+  versioned file in the session format style (atomic write on pause, CRC,
+  corrupt -> start empty), a "Clear cookies" item in the URL-bar long-press
+  menu. Also follow redirects manually so Set-Cookie on 3xx responses is
+  kept. Tests: parsing edge cases, domain/path matching, expiry, the
+  third-party rule, persistence round trip and corruption. Re-run all
+  suites + ASan, build out/browser-m7.1.apk, re-render the download page
+  as m7.1, verify, do not publish, then continue #30 as planned.
