@@ -103,6 +103,20 @@ static Parsed parse_list(const char *bytes, size_t length)
             text_length = read_u32(bytes + position + 20);
             text = bytes + position + 24;
             position += 24 + ((text_length + 3) & ~(size_t)3);
+        } else if (item->kind == DISPLAY_IMAGE || item->kind == DISPLAY_CLIP_PUSH) {
+            size_t size = item->kind == DISPLAY_IMAGE ? 28 : 20;
+            if (position + size > length)
+                return parsed;
+            item->x = read_f32(bytes + position + 4);
+            item->y = read_f32(bytes + position + 8);
+            item->size = read_f32(bytes + position + 12);
+            item->height = read_f32(bytes + position + 16);
+            position += size;
+        } else if (item->kind == DISPLAY_CLIP_POP || item->kind == DISPLAY_LAYER) {
+            if (position + 8 > length)
+                return parsed;
+            item->flags = read_u32(bytes + position + 4);
+            position += 8;
         } else {
             return parsed;
         }
@@ -626,6 +640,92 @@ static void test_styled(void)
     free(parsed.items);
 }
 
+// Milestone 7: boxes laid out by nested layouts (flex, inline-block, positioning, clip).
+static const Item *text_item(const Parsed *parsed, const char *text)
+{
+    for (uint32_t index = 0; index < parsed->count; index++) {
+        if (parsed->items[index].kind == DISPLAY_TEXT && strcmp(parsed->items[index].text, text) == 0)
+            return &parsed->items[index];
+    }
+    return NULL;
+}
+
+static void test_boxes(void)
+{
+    // body margin 0 everywhere: x positions are the boxes' own.
+    Parsed parsed = layout_html("<style>body{margin:0}</style><div style='display:flex;width:300px;justify-content:space-between'>"
+                                "<span>aa</span><span>bbbb</span></div>", 400);
+    const Item *first = text_item(&parsed, "aa");
+    const Item *second = text_item(&parsed, "bbbb");
+    check(first && second && near(first->x, 0) && near(second->x, 268) && near(first->y, second->y), "flex_space_between", NULL);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0} i{flex:1;background:#00ff00;font-style:normal}</style><div style='display:flex;width:300px;gap:20px'>"
+                         "<i>a</i><i>b</i></div>", 400);
+    // Two flex:1 items share 300 - 20: 140 each; the second starts at 160.
+    const Item *grow_one = nth(&parsed, DISPLAY_RECT, 0);
+    const Item *grow_two = nth(&parsed, DISPLAY_RECT, 1);
+    check(grow_one && grow_two && near(grow_one->size, 140) && near(grow_two->size, 140) && near(grow_two->x, 160), "flex_grow_and_gap", NULL);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0} b{width:120px}</style><div style='display:flex;flex-wrap:wrap;width:300px'>"
+                         "<b>1</b><b>2</b><b>3</b></div>", 400);
+    const Item *one = text_item(&parsed, "1");
+    const Item *three = text_item(&parsed, "3");
+    check(one && three && near(three->x, 0) && near(three->y, one->y + 19.2f), "flex_wrap_to_second_line", NULL);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='display:flex;align-items:center'><b style='padding:10px 0'>t</b><i>s</i></div>",
+                         400);
+    // Line cross size 39.2 (the padded item); the small one is centered: its top at 10.
+    check(near(text_item(&parsed, "s")->y, 10 + 15.2f) && near(text_item(&parsed, "t")->y, 10 + 15.2f), "flex_align_items_center", NULL);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='display:flex;flex-direction:column;gap:10px'><b>top</b><b>low</b></div>", 400);
+    check(near(text_item(&parsed, "low")->y, text_item(&parsed, "top")->y + 19.2f + 10), "flex_column_gap", NULL);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><p style='margin:0'>a <span style='display:inline-block;padding:5px;background:#ff0000'>bb</span> c</p>",
+                         400);
+    // "a " is 16 px; the box is 16 + 10 wide and sits on the baseline: 29.2 tall (19.2 + 10).
+    const Item *atom = nth(&parsed, DISPLAY_RECT, 0);
+    const Item *inside = text_item(&parsed, "bb");
+    if (atom && inside)
+        snprintf(detail, sizeof detail, "box %.2f,%.2f %.2fx%.2f text x %.2f", atom->x, atom->y, atom->size, atom->height, inside->x);
+    check(atom && inside && near(atom->x, 16) && near(atom->size, 26) && near(atom->height, 29.2f) && near(inside->x, 21), "inline_block_atom", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;height:100px'>x<span style='position:absolute;right:0;top:10px'>yy</span></div><p>after</p>",
+                         400);
+    const Item *corner = text_item(&parsed, "yy");
+    check(corner && near(corner->x, 400 - 16) && near(corner->y, 10 + 15.2f), "absolute_against_relative_parent", NULL);
+    check(near(text_item(&parsed, "after")->y, 100 + 16 + 15.2f), "absolute_out_of_flow", NULL);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:fixed;top:0;left:0;background:#fff'>header</div><p>body</p>", 400);
+    uint32_t layer_on = UINT32_MAX;
+    uint32_t layer_off = UINT32_MAX;
+    uint32_t header = UINT32_MAX;
+    for (uint32_t index = 0; index < parsed.count; index++) {
+        if (parsed.items[index].kind == DISPLAY_LAYER && parsed.items[index].flags == LAYER_FIXED)
+            layer_on = index;
+        if (parsed.items[index].kind == DISPLAY_LAYER && parsed.items[index].flags == LAYER_SCROLLING)
+            layer_off = index;
+        if (parsed.items[index].kind == DISPLAY_TEXT && strcmp(parsed.items[index].text, "header") == 0)
+            header = index;
+    }
+    check(layer_on < header && header < layer_off && layer_off != UINT32_MAX, "fixed_inside_layer", NULL);
+    check(near(parsed.height, 16 + 19.2f + 16), "fixed_out_of_flow", NULL);
+    free(parsed.items);
+    parsed = layout_html("<p style='position:relative;left:10px;top:5px'>r</p>", 400);
+    check(near(text_item(&parsed, "r")->x, 18) && near(text_item(&parsed, "r")->y, 31.2f + 5), "relative_offset", NULL);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='overflow:hidden;height:30px'>a<br>b<br>c</div>", 400);
+    const Item *clip = nth(&parsed, DISPLAY_CLIP_PUSH, 0);
+    check(clip && near(clip->height, 30) && count_kind(&parsed, DISPLAY_CLIP_POP) == 1, "overflow_hidden_clips", NULL);
+    free(parsed.items);
+    const char *menu = "<style>@media (max-width:600px){.menu{display:none}}</style><p class=menu>menu</p><p>x</p>";
+    parsed = layout_html(menu, 412);
+    int hidden_on_phone = text_item(&parsed, "menu") == NULL;
+    free(parsed.items);
+    parsed = layout_html(menu, 800);
+    check(hidden_on_phone && text_item(&parsed, "menu") != NULL, "media_query_switch_at_412", NULL);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -642,5 +742,6 @@ int main(int argument_count, char **arguments)
     test_fixtures(fixtures);
     test_controls();
     test_styled();
+    test_boxes();
     return check_summary("layout");
 }

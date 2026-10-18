@@ -18,6 +18,9 @@
 //   IMAGE   u32 4, f32 x, f32 y, f32 width, f32 height, u32 image index (Document.images),
 //           u32 generation (the shell draws its bitmap for that index only if it was made
 //           for this generation)
+//   CLIP_PUSH u32 5, f32 x, f32 y, f32 width, f32 height;  CLIP_POP u32 6, u32 0
+//   LAYER   u32 7, u32 mode (LAYER_FIXED: following items are in viewport coordinates and
+//           do not scroll; LAYER_SCROLLING ends that)
 #ifndef BROWSER_LAYOUT_H
 #define BROWSER_LAYOUT_H
 
@@ -61,6 +64,14 @@ enum {
     DISPLAY_RECT = 2,
     DISPLAY_LINK = 3,
     DISPLAY_IMAGE = 4,
+    DISPLAY_CLIP_PUSH = 5,  // f32 x, y, width, height: clip what follows to this rect (nests)
+    DISPLAY_CLIP_POP = 6,   // u32 0: ends the innermost clip
+    DISPLAY_LAYER = 7,      // u32 LAYER_*: what follows is drawn fixed to the viewport, or scrolling again
+};
+
+enum {
+    LAYER_SCROLLING = 0,
+    LAYER_FIXED = 1,
 };
 
 // RECT flags: bit 0 picks outline over fill; ROUND gives 2px corners, OVAL draws the

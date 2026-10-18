@@ -575,3 +575,14 @@
   (+ fixed layer op so Java keeps it unscrolled), z-index order, overflow clip ops; prelude getComputedStyle -> style_value_text;
   <link rel=stylesheet> fetch + page store; Java drawing of radius/clip/fixed; host rasteriser + PNG screenshots; measurements;
   CSS fuzz on documents (style_compute on random pages); m7 APK + download page.
+- Phase 4b (layout.c): nested sub-layouts sharing the output with their own line state (measure mode = output off, findings
+  dropped); inline-block / inline-flex as atoms (shrink-to-fit: max-content measured at an unbounded width, capped to the line);
+  flex row (basis from flex-basis / width / max-content, wrap, grow, shrink, gap, order, justify-content incl. space-*, align-items/
+  -self start/end/center, row-reverse) and column (stacked with gap, cross alignment); position relative (emitted items shifted),
+  absolute/fixed deferred to after the normal flow, against the nearest positioned ancestor's box or the viewport, in z-index order,
+  out of flow (page height unchanged); fixed boxes wrapped in DISPLAY_LAYER fixed/scrolling ops; overflow hidden/clip/auto/scroll
+  (not on html/body) as DISPLAY_CLIP_PUSH (height patched) / CLIP_POP. New ops in layout.h: CLIP_PUSH 5, CLIP_POP 6, LAYER 7.
+  Simplifications (in code comments): flex text children not laid out; stretch does not force item heights; inline-block baseline =
+  bottom margin edge; hit testing does not know fixed layers; sticky = static.
+- layout +13 checks 91/0/0 [logs/212658-layout-boxes.log]; mutation (no space-between, no deferral) fails 4 [logs/*-layout-mutation.log];
+  [logs/212737-host-tests.log](logs/212737-host-tests.log): all 22 suites 0 failed.
