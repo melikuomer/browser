@@ -33,3 +33,37 @@ note "read inbox up to <time>" in PROGRESS.md.
   after every green step and at the milestone end, per the new rule in
   JOB-RULES.md ("Commit locally after every green step"). Commits are how
   the owner gets progress reports.
+- 2026-10-18 17:45 — First phone test of browser-m4 (owner's screenshot of
+  google.com, Turkish): it installs, loads and renders; Turkish letters,
+  links, title in the bottom bar and gesture insets are fine. Problems: no
+  search box (no form controls yet), logo shows as "image" (no images
+  yet), and an unexplained "73" drawn at the top right of the page.
+- 2026-10-18 19:00 — PRIORITY, do this before continuing milestone 6, as
+  its own commit(s): owner bug report on the m5 build: "Navigator not
+  defined error" (no site named). Page scripts expect browser globals the
+  page context doesn't have. Red test first (a fixture page whose script
+  reads them and fails today), then add a baseline of web globals on
+  `window` (window === globalThis, self, globalThis): `navigator`
+  (userAgent matching the HTTP User-Agent header, language/languages from
+  the device locale, platform, vendor, onLine, cookieEnabled=false,
+  maxTouchPoints, hardwareConcurrency, deviceMemory, webdriver=false; no
+  serviceWorker/clipboard/sendBeacon properties so `'x' in navigator`
+  feature checks fail cleanly), `location` (href/protocol/host/hostname/
+  port/pathname/search/hash/origin, assign/replace/reload, setting href
+  navigates), `history` (length, back/forward/go; pushState/replaceState
+  update the URL and the tab history without loading), `screen`,
+  devicePixelRatio, innerWidth/innerHeight, scrollX/scrollY, scrollTo,
+  `performance.now()`, requestAnimationFrame/cancelAnimationFrame (frame
+  lifetime, cancelled with the page), atob/btoa, queueMicrotask,
+  `localStorage`/`sessionStorage` (per origin; sessionStorage page-tab
+  lifetime, localStorage in memory for now with a note that persistence
+  is a follow-up), matchMedia (returns matches=false objects with
+  addListener no-ops), getComputedStyle (display only), console.warn/
+  error/info/debug. fetch and XMLHttpRequest stay out of scope; define
+  neither so feature checks fail cleanly. Also: every uncaught
+  ReferenceError for a missing global goes to the tab console as
+  "missing web API: <name>" so the owner's next report names it. Tests
+  per global; re-run all suites + ASan. Commit "m6-pre: web globals
+  baseline (navigator, location, ...)", build out/browser-m5.1.apk from
+  clean, re-render the download page with label m5.1 (notes-m5.1.html),
+  verify it, do not publish, then continue milestone 6.
