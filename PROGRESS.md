@@ -179,3 +179,20 @@
   and saves page+program ([logs/170228-fuzz-mutation-check.log](logs/170228-fuzz-mutation-check.log)); restored.
 - FUZZ [logs/170302-fuzz-60s.log](logs/170302-fuzz-60s.log), seed 1792332182, gcc 14 ASan+UBSan+LSan: fuzz_html 60 s 16499 inputs (237 MB), 0 crashes;
   fuzz_js 60 s 1990 programs, 683 navigations, 80 tabs closed with everything attached, 2281 taps, 2153 timer runs, 0 crashes, 0 leaks.
+- tests/test_js_scripts.c gains test_demo_page (tests/fixtures/demo.html through run_page: scripts clean, counter, todo add/done/remove via the
+  delegated listener, remove-done, box hide/show through layout, guarded link prevented once then followed, interval pending).
+- Read INBOX.md up to the 17:09 entry (repo is now local git; commit after every green step per JOB-RULES). Applied from here on.
+- Clean build: scripts/build.sh --clean OK — [logs/170526-build-clean.log](logs/170526-build-clean.log); out/browser-m3.apk 2425378 bytes,
+  sha256 fdc55e90a00e27ebac1f3cc4107dab1e4cf1b6a5de7c45c8e22b10d44a3ad7ab; libbrowser.so arm64 1153032 B, x86_64 1221704 B (stripped).
+  (out/browser-m2.apk was preserved first as snapshots/m2/browser-m2.apk, sha256 dcf63ba9....)
+- Static checks: [logs/170645-check.log](logs/170645-check.log) checks passed 18 failed 0 (22 natives in dex == 22 exported per ABI, 0 unresolved
+  symbols at API 26, 16 KB LOAD alignment, v2 signature, zipalign).
+- FINAL host runs (same src/ as the APK; only tests changed after the build):
+  [logs/170945-host-tests.log](logs/170945-host-tests.log) zig cc / clang 22.1.8: arena 18/0/0, html_tokenizer 63/0/0, html_tree 58/0/0, layout 53/0/0,
+  selector 33/0/0, js_seam 41/0/0, js_dom 85/0/0, js_lifetime 20/0/0, js_timers 29/0/0, js_events 31/0/0, js_scripts 22/0/0, PageTest 23/0/0,
+  JsEngineTest 24/0/0 (live example.com fetched), DomTest 18/0/0; java 21.0.12.1; suites failed 0.
+  [logs/170723-host-tests-asan.log](logs/170723-host-tests-asan.log) gcc 14 ASan+UBSan+LSan: same C suites same counts, PageTest 23/0/0,
+  JsEngineTest + DomTest skipped by design (SANITIZE set).
+- No device run (INBOX 08:09). Not verified on device: Choreographer frame relayout, timer ticks on the scheduled JS thread, taps through
+  JsEngine.click on a real PageView, external script fetch over HttpURLConnection on Android.
+- DONE for milestone 3 (pending owner device check of the demo page).

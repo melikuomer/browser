@@ -6,9 +6,11 @@ written.
 
 ## Design (milestone 1 approved and built, 2026-10-18)
 
-Grouped by lifetime (see the owner's rule): process (JS runtime, HTTP
-client, tab list), tab (URL, history, DOM arena, JS context, display list),
-page load (response bytes, tokenizer state), frame (layout scratch).
+Grouped by lifetime (see the owner's rule): process (HTTP client, tab list,
+font table), tab (URL, history, console text, display list), page (DOM arena,
+its own JS runtime + context, listeners, timers; milestone 3 moved these from
+tab to page), page load (response bytes, tokenizer state), frame (layout
+scratch, display list bytes). Memory per lifetime: see "Memory" below.
 
 - **JS engine:** QuickJS-ng, vendored as C source under `vendor/quickjs-ng`
   (pinned commit, license file kept). Small (~1 MB .so per ABI), embeddable,
@@ -75,9 +77,9 @@ page load (response bytes, tokenizer state), frame (layout scratch).
 
 ## Next step
 
-Milestone 1 done (#21, snapshots/m1/browser-m1.apk). Milestone 2 done (#24, out/browser-m2.apk): C tokenizer,
-tree builder, per-tab DOM arena, block/inline layout to a packed display list, Canvas PageView, link taps.
-Milestone 3 (JS DOM bindings, re-layout after mutation) is next; progress in PROGRESS.md.
+Milestone 1 done (#21, snapshots/m1/browser-m1.apk). Milestone 2 done (#24, snapshots/m2/browser-m2.apk).
+Milestone 3 done (#27, out/browser-m3.apk): page-lifetime JS, DOM bindings, events, timers, external scripts,
+arenas per lifetime. Pending: the owner's phone check of tests/fixtures/demo.html (serve it, open it in the app).
 
 ## Vendored
 
@@ -100,3 +102,16 @@ Milestone 3 (DOM API, page-lifetime JS context) is queue item #27, started 16:07
 
 Download page: https://claude.ai/artifact/VRUyCgkY9esC5v5yf4Pi79 (private; republished from download-page/index.html by the daily-learn session on request)
 Milestone 4 (session persistence, saved last pages, bottom-reachable controls) is queue item #28; it runs after #27 in the browser lane. Owner rule 2026-10-18 16:20: arenas by lifetime, fewer mallocs, measured (INBOX.md).
+
+## Milestone 3 status (2026-10-18, queue item #27)
+
+Built and statically checked, not run on a device. C: `src/c/arena.c` (lifetime arenas),
+`js_seam.c` (process/tab/page, budgets, page-arena JSMallocFunctions), `js_dom.c` (bindings,
+events, timers), `selector.c`; Java: `PageScripts.java` (fetch + run external scripts in
+order). Host suites `tests/run.sh` (15 suites), fuzzing `tests/fuzz.sh` (HTML then JS DOM
+sequences), allocation measurement `tests/measure/run.sh`. Demo page:
+`tests/fixtures/demo.html`. Not supported, by decision: onclick-style attributes, string
+callbacks to setTimeout, document.write, Event constructor / dispatchEvent / click(), module
+scripts, live collections (children and querySelectorAll are snapshots), CSS beyond
+`style.display = 'none'`. Details and logs: `PROGRESS.md`.
+
