@@ -1,0 +1,8 @@
+<ul>
+  <li><b>Pictures</b> (new in m6). Photos, logos and icons now show: PNG, JPEG, GIF (first frame) and BMP are decoded by the browser itself; WebP and AVIF, which most big sites use, by Android. Pictures written into the page (<code>data:</code> addresses) work too. SVG pictures still show their text label.</li>
+  <li><b>The page does not jump</b> when a picture arrives if the page said how big it is; a light grey box holds its place meanwhile. Sizes follow the page's styles (width, height, max-width).</li>
+  <li><b>Easy on memory and data:</b> each picture is decoded only as large as it is drawn (a 4000x3000 photo shown phone-wide keeps about 0.5 MB, not 48 MB), at most four download at once, pictures more than two screens below are fetched only when you scroll near them, and a page holds at most 64 MB of pictures (the largest off-screen ones are dropped first and fetched again if you come back). Leaving a page stops its downloads and frees its pictures at once.</li>
+  <li><b>Pictures that cannot load</b> (broken, blocked, unknown format) keep their text label, as before.</li>
+  <li>Everything from m7.1 is included: Chrome-shaped browser name, your languages, cookies, faster styling.</li>
+  <li><b>Not yet:</b> animated GIFs (first frame only), <code>object-fit</code> cropping, pictures in saved offline copies, CSS background images, SVG.</li>
+</ul>

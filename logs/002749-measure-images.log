@@ -1,0 +1,18 @@
+(cc: gcc (Debian 14.2.0-19) 14.2.0; input 2031457 bytes)
+/usr/bin/ld: /tmp/ccR6oTOh.o: in function `image_css_size':
+/home/meliksah/projects/browser/src/c/image.c:437:(.text+0xea37): undefined reference to `style_of'
+/usr/bin/ld: /home/meliksah/projects/browser/src/c/image.c:437:(.text+0xeb30): undefined reference to `style_of'
+/usr/bin/ld: /home/meliksah/projects/browser/src/c/image.c:437:(.text+0xebb2): undefined reference to `style_of'
+/usr/bin/ld: /home/meliksah/projects/browser/src/c/image.c:437:(.text+0xedac): undefined reference to `style_of'
+/usr/bin/ld: /tmp/ccNhkqzs.o: in function `document_remove_child':
+/home/meliksah/projects/browser/src/c/dom.c:396:(.text+0x124c): undefined reference to `style_invalidate'
+/usr/bin/ld: /tmp/ccNhkqzs.o: in function `document_insert_before':
+/home/meliksah/projects/browser/src/c/dom.c:461:(.text+0x1329): undefined reference to `style_invalidate'
+/usr/bin/ld: /tmp/ccNhkqzs.o: in function `document_remove_child':
+/home/meliksah/projects/browser/src/c/dom.c:396:(.text+0x13f1): undefined reference to `style_invalidate'
+/usr/bin/ld: /tmp/ccNhkqzs.o: in function `document_set_attribute':
+/home/meliksah/projects/browser/src/c/dom.c:544:(.text+0x15e2): undefined reference to `style_invalidate'
+/usr/bin/ld: /tmp/ccNhkqzs.o: in function `document_remove_attribute':
+/home/meliksah/projects/browser/src/c/dom.c:590:(.text+0x1874): undefined reference to `style_invalidate'
+/usr/bin/ld: /tmp/ccNhkqzs.o:/home/meliksah/projects/browser/src/c/dom.c:671: more undefined references to `style_invalidate' follow
+collect2: error: ld returned 1 exit status

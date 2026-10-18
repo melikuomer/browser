@@ -1,0 +1,7 @@
+(cc: gcc (Debian 14.2.0-19) 14.2.0; input 2031457 bytes)
+---- with tests/measure/alloc_count.so (memory; run 1 of each mode)
+full size (no downsampling): 4000x3000 from 4000x3000, held 48000000 bytes, median decode 139.3 ms (min 130.0, max 140.0, 3 runs), peak during decode +66086720 bytes, live after +48001008 bytes, 10 malloc calls
+downsampled to the drawn width: 412x309 from 4000x3000, held 509232 bytes, median decode 134.7 ms (min 133.6, max 134.9, 3 runs), peak during decode +66079672 bytes, live after +509240 bytes, 13 malloc calls
+---- without the shim (times)
+full size (no downsampling): 4000x3000 from 4000x3000, held 48000000 bytes, median decode 130.3 ms (min 128.6, max 137.8, 11 runs)
+downsampled to the drawn width: 412x309 from 4000x3000, held 509232 bytes, median decode 136.8 ms (min 135.5, max 139.4, 11 runs)

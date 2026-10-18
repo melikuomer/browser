@@ -743,3 +743,11 @@
   45/0/0 after one wrong expectation of mine (unknown bytes are the platform's, per image.h) [logs/001120-host-tests.log].
   [logs/001148-host-tests.log]: 23 suites 0 failed 0 skipped. javac vs android.jar OK.
   Not done: re-decode of evicted images from kept response bytes (they are re-fetched); object-fit; PageStore copies of images.
+- ASan+UBSan [logs/001233-host-tests-asan.log]: 21 C suites 0 failed, JNI suites skipped (SANITIZE). Fuzz 60 s x 4 seed 11 under
+  ASan+UBSan [logs/002056-fuzz.log]: html (7142 images), css, image (678842 inputs), js - crashes 0.
+- Decode measurement re-run on this tree (tests/measure/images.sh relinked: image.c reads the cascade now) [logs/002809-measure-images.log]:
+  4000x3000 JPEG at 412 px: full size 48.0 MB held, peak +66.1 MB, 130 ms median (11 runs); downsampled 412x309 0.51 MB held
+  (94x less), peak +66.1 MB (stb decodes whole first), 137 ms. Same as the m6 numbers from 19:10.
+- m6 APK: snapshots/m7.1/browser-m7.1.apk kept. Clean build [logs/002832-build-clean.log]: out/browser-m6.apk 3089117 B,
+  sha256 690fc7735afce83e439dd3c4921d3a8c11b19cf5cf9230842f1e2c1956da420f (versionCode 10, 0.7.2-m6). check.sh 18/0, 59 natives
+  [logs/003005-check.log]. Download page notes-m6.html verified [logs/003011-download-page.log]. NOT published. Not run on a device.

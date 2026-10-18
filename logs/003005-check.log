@@ -1,0 +1,70 @@
+apk: /home/meliksah/projects/browser/out/browser-m6.apk (3089117 bytes, sha256 690fc7735afce83e439dd3c4921d3a8c11b19cf5cf9230842f1e2c1956da420f)
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: d4f6133fd8e39f88f5e3f2045944a26a3f9f1d79c610185abf45c1c8677baa8a
+Signer #1 certificate SHA-1 digest: 877bf89e950ff96c419d82b22d74bb0b9884d130
+Signer #1 certificate MD5 digest: adb67f9c849867abae74805ce74aee0c
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 2048
+Signer #1 public key SHA-256 digest: 557d5686349d39b83c3ce2679d29a882f623abf314e25d2c7d7148d3d171bf54
+Signer #1 public key SHA-1 digest: 5184cdac785331a287fab23cb941763d3d43d9de
+Signer #1 public key MD5 digest: 68f1b7d562ce15d290c471a5d3d42461
+CHECK ok   apksigner verify
+CHECK ok   signed with APK Signature Scheme v2
+   16594 classes.dex (OK - compressed)
+   81920 lib/arm64-v8a/libbrowser.so (OK)
+ 1540096 lib/x86_64/libbrowser.so (OK)
+Verification successful
+CHECK ok   zipalign -c -P 16 4
+ 1445384  Stored  1445384   0% 2026-10-19 00:29 65ecc30e  lib/arm64-v8a/libbrowser.so
+ 1538080  Stored  1538080   0% 2026-10-19 00:29 0f2c5314  lib/x86_64/libbrowser.so
+CHECK ok   native libraries stored uncompressed
+package: name='dev.meliksah.browser' versionCode='10' versionName='0.7.2-m6' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+minSdkVersion:'26'
+targetSdkVersion:'36'
+uses-permission: name='android.permission.INTERNET'
+launchable-activity: name='dev.meliksah.browser.MainActivity'  label='' icon=''
+native-code: 'arm64-v8a' 'x86_64'
+CHECK ok   package dev.meliksah.browser
+CHECK ok   minSdk 26
+CHECK ok   targetSdk 36
+CHECK ok   launcher activity dev.meliksah.browser.MainActivity
+CHECK ok   native-code arm64-v8a x86_64
+CHECK ok   INTERNET permission
+natives declared in dex: 59
+-- arm64-v8a: 1445384 bytes
+  Machine:                           AArch64
+CHECK ok   arm64-v8a: ELF machine AArch64
+  0x0000000000000001 (NEEDED)       Shared library: [libm.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libdl.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libc.so]
+  0x000000000000001e (FLAGS)        BIND_NOW 
+  0x000000006ffffffb (FLAGS_1)      NOW 
+LOAD alignments: 0x4000 0x4000 0x4000
+CHECK ok   arm64-v8a: LOAD segments 16 KB aligned
+undefined symbols: 92, unresolved against NEEDED at API 26: 0
+CHECK ok   arm64-v8a: no missing symbols
+exported Java_ symbols: 59
+CHECK ok   arm64-v8a: exported JNI symbols match the natives in the dex
+-- x86_64: 1538080 bytes
+  Machine:                           Advanced Micro Devices X86-64
+CHECK ok   x86_64: ELF machine X86-64
+  0x0000000000000001 (NEEDED)       Shared library: [libm.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libdl.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libc.so]
+  0x000000000000001e (FLAGS)        BIND_NOW 
+  0x000000006ffffffb (FLAGS_1)      NOW 
+LOAD alignments: 0x4000 0x4000 0x4000
+CHECK ok   x86_64: LOAD segments 16 KB aligned
+undefined symbols: 91, unresolved against NEEDED at API 26: 0
+CHECK ok   x86_64: no missing symbols
+exported Java_ symbols: 59
+CHECK ok   x86_64: exported JNI symbols match the natives in the dex
+checks passed 18 failed 0
