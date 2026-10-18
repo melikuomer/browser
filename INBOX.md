@@ -145,3 +145,16 @@ note "read inbox up to <time>" in PROGRESS.md.
   the available width, honour width attributes/CSS widths and colspan;
   rows are then laid out with those shared column widths. Re-render all
   five screenshots afterwards.
+- 2026-10-18 22:25 — Review of 3bf44c2's bench: CSS made the first frame
+  ~35-90x slower and the page arena much larger (wikipedia 0.77 -> 69 ms
+  and +5.6 MB; duckduckgo 0.05 -> 4 ms and +947 KB with NO author sheets;
+  google 0.006 -> 0.04 ms and +182 KB for 31 nodes). Arena growth with no
+  author sheets suggests the UA stylesheet is parsed per page: parse it
+  once per process into process-lifetime memory and share it. Then
+  profile wikipedia (perf or a sampling build) and fix the top costs —
+  likely candidates: rule buckets missing for descendant-heavy selectors,
+  no style sharing between siblings with the same tag/class/attributes,
+  recomputing inherited values per property. Target, measured: wikipedia
+  style+layout under 10 ms on the host and arena growth under 1 MB. Do
+  this before the m7 APK if the usage guard allows; otherwise ship the
+  APK and leave this as the first item after the reset.
