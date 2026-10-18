@@ -1,0 +1,84 @@
+// Block/inline layout with built-in default styles (no CSS yet), producing a flat display
+// list per frame.
+//
+// Lifetimes: FontMetrics is process lifetime (measured once by the shell, see
+// PageView.java). Everything layout allocates is frame lifetime and comes from the frame
+// arena the caller passes: scratch goes back to it before returning, and the display list
+// stays in it until the caller resets the arena (after copying the list across JNI).
+//
+// Units are CSS pixels; the shell scales by display density when drawing.
+//
+// Display list format (little-endian, every field 4 bytes, strings UTF-8 padded to 4):
+//   header  u32 magic DISPLAY_LIST_MAGIC, u32 item count, f32 content width, f32 content height
+//   TEXT    u32 1, f32 x, f32 baseline y, f32 font size, u32 flags (TEXT_*), u32 ARGB colour,
+//           u32 byte length, bytes
+//   RECT    u32 2, f32 x, f32 y, f32 width, f32 height, u32 ARGB colour, u32 flags (RECT_*)
+//   LINK    u32 3, f32 x, f32 y, f32 width, f32 height, u32 byte length, href bytes (raw,
+//           as written in the page; the shell resolves it against the page and base URL)
+#ifndef BROWSER_LAYOUT_H
+#define BROWSER_LAYOUT_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "dom.h"
+
+#define DISPLAY_LIST_MAGIC 0x314C4442u  // "BDL1"
+
+enum {
+    FONT_FACE_REGULAR = 0,
+    FONT_FACE_BOLD = 1,
+    FONT_FACE_MONOSPACE = 2,
+    FONT_FACE_MONOSPACE_BOLD = 3,
+    FONT_FACE_COUNT = 4,
+};
+
+// Advances for code points below this come from the table; Latin, Latin-1 and Latin
+// Extended cover most of the web's non-CJK text.
+#define FONT_TABLE_SIZE 768
+
+// Advance widths in em (the advance at font size 1). Italic uses the upright widths; the
+// difference in Roboto is under 2%.
+typedef struct FontMetrics {
+    float advance[FONT_FACE_COUNT][FONT_TABLE_SIZE];
+    float fallback_advance[FONT_FACE_COUNT];  // code points past the table that are not wide
+    float wide_advance;                       // CJK, Hangul, full-width forms, emoji
+} FontMetrics;
+
+enum {
+    TEXT_BOLD = 1,
+    TEXT_ITALIC = 2,
+    TEXT_MONOSPACE = 4,
+    TEXT_UNDERLINE = 8,
+    TEXT_STRIKE = 16,
+};
+
+enum {
+    DISPLAY_TEXT = 1,
+    DISPLAY_RECT = 2,
+    DISPLAY_LINK = 3,
+};
+
+enum {
+    RECT_FILL = 0,
+    RECT_OUTLINE = 1,
+};
+
+// A display list larger than this stops gaining items (the page still gets its full
+// height). It is copied into a Java byte[] and parsed there; past this size that copy is
+// a bigger risk to the app than a truncated page.
+#define DISPLAY_LIST_MAXIMUM_BYTES (32u * 1024u * 1024u)
+
+// Lays the document out for a viewport `width` CSS px wide. Returns the packed display
+// list (in frame, valid until it is reset) and its size in *length, or NULL if even the
+// header could not be allocated.
+char *layout_document(const Document *document, const FontMetrics *metrics, float width, Arena *frame, size_t *length);
+
+// The element under the point (x, y), in the CSS px of the list layout_document returns for
+// the same document and width: the element whose text or box (img, input) is there, else
+// the innermost block whose box contains the point, else NODE_NONE. It is a second full
+// layout pass with output switched off: a tap is rare enough that keeping no per-frame
+// geometry around beats a cache that every mutation would have to invalidate.
+uint32_t layout_hit_test(const Document *document, const FontMetrics *metrics, float width, Arena *frame, float x, float y);
+
+#endif

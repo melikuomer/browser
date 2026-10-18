@@ -1,0 +1,30 @@
+(cc: gcc (Debian 14.2.0-19) 14.2.0)
+---- with tests/measure/alloc_count.so
+(counts: alloc_count.so loaded; runs: 21; time = median per phase)
+setup (process + tab + blank page): malloc 68 calloc 9 realloc 7 free 14, live 207336 B, 563 us
+== example.com.html (577 bytes)
+  parse     malloc      1 calloc     2 realloc     6 free      4 | alloc calls      9 | peak +    18528 B | live after    +15720 B |     16.0 us
+  page      malloc     57 calloc     4 realloc     5 free     64 | alloc calls     66 | peak +        0 B | live after    -10056 B |    260.7 us
+  layout    malloc      0 calloc     0 realloc     3 free      3 | alloc calls      3 | peak +     8216 B | live after        +0 B |      4.5 us
+  teardown  malloc     58 calloc     4 realloc     5 free     67 | alloc calls     67 | peak +        0 B | live after     -5400 B |    258.7 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 145
+== demo.html (4117 bytes)
+  parse     malloc      2 calloc     2 realloc    11 free      5 | alloc calls     15 | peak +    25904 B | live after    +19576 B |     82.6 us
+  page      malloc    106 calloc    21 realloc    11 free    122 | alloc calls    138 | peak +    28136 B | live after    +19928 B |    495.9 us
+  interact  malloc     44 calloc    20 realloc     1 free     61 | alloc calls     65 | peak +    16320 B | live after    +16280 B |    159.3 us
+  layout    malloc      0 calloc     0 realloc     3 free      3 | alloc calls      3 | peak +     8232 B | live after        +0 B |     20.8 us
+  teardown  malloc     58 calloc     4 realloc     5 free     80 | alloc calls     67 | peak +        0 B | live after    -55504 B |    282.1 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 288
+---- without the shim (times only)
+(counts: no shim, times only; runs: 21; time = median per phase)
+== example.com.html (577 bytes)
+  parse         15.7 us
+  page         260.4 us
+  layout         4.4 us
+  teardown     257.5 us
+== demo.html (4117 bytes)
+  parse         82.2 us
+  page         490.7 us
+  interact     155.7 us
+  layout        20.8 us
+  teardown     289.0 us

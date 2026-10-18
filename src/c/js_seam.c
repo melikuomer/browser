@@ -1,0 +1,616 @@
+// See js_seam.h and js_page.h for the lifetimes. Everything here runs on the one JS thread.
+#include "js_seam.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "js_page.h"
+#include "quickjs.h"
+
+// A page that logs in a loop would otherwise grow this until the process dies. Past the
+// cap we drop lines and leave one marker, so the user can see output went missing.
+#define CONSOLE_CAPACITY_LIMIT (1024 * 1024)
+
+// Promise reactions are run after each evaluation so `Promise.resolve(1).then(console.log)`
+// prints. A chain that keeps queueing itself is cut off here and by the time budget.
+#define PENDING_JOB_LIMIT 100000
+
+int64_t js_monotonic_ms(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+static int64_t monotonic_clock(void *opaque)
+{
+    (void)opaque;
+    return js_monotonic_ms();
+}
+
+int64_t js_process_now(JsProcess *process)
+{
+    return process->clock(process->clock_opaque);
+}
+
+static int interrupt_when_over_budget(JSRuntime *runtime, void *opaque)
+{
+    (void)runtime;
+    JsProcess *process = opaque;
+    if (process->deadline_ms == 0)
+        return 0;
+    if (js_monotonic_ms() <= process->deadline_ms)
+        return 0;
+    process->interrupted = 1;
+    return 1;
+}
+
+JsProcess *js_process_create(void)
+{
+    JsProcess *process = calloc(1, sizeof *process);
+    if (!process)
+        return NULL;
+    process->time_budget_ms = 5000;
+    process->timer_budget_ms = 50;
+    process->clock = monotonic_clock;
+    return process;
+}
+
+void js_process_destroy(JsProcess *process)
+{
+    free(process);
+}
+
+void js_process_set_time_budget_ms(JsProcess *process, int64_t milliseconds)
+{
+    process->time_budget_ms = milliseconds;
+}
+
+void js_process_set_timer_budget_ms(JsProcess *process, int64_t milliseconds)
+{
+    process->timer_budget_ms = milliseconds;
+}
+
+void js_process_set_clock(JsProcess *process, int64_t (*clock)(void *opaque), void *opaque)
+{
+    process->clock = clock ? clock : monotonic_clock;
+    process->clock_opaque = opaque;
+}
+
+void js_budget_begin(JsPage *page, int64_t milliseconds)
+{
+    JsProcess *process = page->tab->process;
+    // The stack limit is measured from the top recorded here, so it follows whichever
+    // thread is calling (the JS thread on Android, main in the host tests).
+    JS_UpdateStackTop(page->runtime);
+    process->interrupted = 0;
+    process->deadline_ms = js_monotonic_ms() + milliseconds;
+}
+
+void js_budget_end(JsPage *page)
+{
+    page->tab->process->deadline_ms = 0;
+}
+
+// ---- the page arena as QuickJS's allocator --------------------------------------------
+//
+// QuickJS-ng pools its small objects in 4 KB blocks of its own and asks these functions
+// for those blocks and for anything larger, so they see a few hundred calls per page, not
+// one per object. Freed blocks go to the arena's free lists and come back to this page;
+// nothing is returned to the system before the page ends.
+
+static void *page_js_malloc(void *opaque, size_t size)
+{
+    return arena_alloc(opaque, size);
+}
+
+static void *page_js_calloc(void *opaque, size_t count, size_t size)
+{
+    if (size && count > SIZE_MAX / size)
+        return NULL;
+    void *block = arena_alloc(opaque, count * size);
+    if (block)
+        memset(block, 0, count * size);
+    return block;
+}
+
+static void page_js_free(void *opaque, void *block)
+{
+    arena_release(opaque, block);
+}
+
+static void *page_js_realloc(void *opaque, void *block, size_t size)
+{
+    if (size == 0) {
+        arena_release(opaque, block);
+        return NULL;
+    }
+    return arena_resize(opaque, block, size);
+}
+
+static size_t page_js_usable_size(const void *block)
+{
+    return block ? arena_block_size(block) : 0;
+}
+
+static const JSMallocFunctions page_malloc_functions = {
+    page_js_calloc, page_js_malloc, page_js_free, page_js_realloc, page_js_usable_size,
+};
+
+// A page's JS heap may not grow past this: a runaway page gets out-of-memory exceptions
+// instead of taking the app (and every other tab) down with it.
+#define PAGE_JS_MEMORY_LIMIT ((size_t)128 * 1024 * 1024)
+
+
+void js_console_append(JsTab *tab, const char *bytes, size_t length)
+{
+    static const char marker[] = "[console output dropped: over 1 MB since last read]\n";
+    if (tab->console_overflowed)
+        return;
+    // Room for the marker is held back so the buffer, marker included, stays under the cap.
+    if (tab->console_length + length + sizeof marker > CONSOLE_CAPACITY_LIMIT) {
+        length = sizeof marker - 1;
+        bytes = marker;
+        tab->console_overflowed = 1;
+    }
+    size_t needed = tab->console_length + length + 1;
+    if (needed > tab->console_capacity) {
+        size_t capacity = tab->console_capacity ? tab->console_capacity : 256;
+        while (capacity < needed)
+            capacity *= 2;
+        char *grown = realloc(tab->console, capacity);
+        if (!grown)
+            return;
+        tab->console = grown;
+        tab->console_capacity = capacity;
+    }
+    memcpy(tab->console + tab->console_length, bytes, length);
+    tab->console_length += length;
+    tab->console[tab->console_length] = 0;
+}
+
+// Copies a QuickJS string into a page-arena block the caller releases, so every display
+// path hands back the same kind of memory regardless of which QuickJS call produced it.
+static char *copy_and_release(JSContext *context, Arena *arena, const char *text, size_t length, size_t *out_length)
+{
+    char *copy = arena_alloc(arena, length + 1);
+    if (copy) {
+        memcpy(copy, text, length);
+        copy[length] = 0;
+        *out_length = length;
+    }
+    JS_FreeCString(context, text);
+    return copy;
+}
+
+// Display form of a value, shared by console.log and the console line's result. Strings
+// print raw; plain objects and arrays print as JSON because "[object Object]" tells the
+// user nothing; errors print as "Name: message" then the stack. Returns a block in arena
+// (the page's) that the caller releases, or NULL when even the fallback conversion threw.
+static char *display_string(JSContext *context, Arena *arena, JSValueConst value, size_t *length)
+{
+    *length = 0;
+    if (JS_IsObject(value) && !JS_IsFunction(context, value) && !JS_IsError(value)) {
+        JSValue json = JS_JSONStringify(context, value, JS_UNDEFINED, JS_UNDEFINED);
+        if (JS_IsString(json)) {
+            size_t json_length = 0;
+            const char *text = JS_ToCStringLen(context, &json_length, json);
+            JS_FreeValue(context, json);
+            if (text)
+                return copy_and_release(context, arena, text, json_length, length);
+        } else {
+            // Cycles or BigInt members make JSON throw. Fall through to toString and drop
+            // that error so it does not surface as the next evaluation's exception.
+            JS_FreeValue(context, json);
+            JSValue discarded = JS_GetException(context);
+            JS_FreeValue(context, discarded);
+        }
+    }
+    size_t head_length = 0;
+    const char *head = JS_ToCStringLen(context, &head_length, value);
+    if (!head) {
+        JSValue discarded = JS_GetException(context);
+        JS_FreeValue(context, discarded);
+        return NULL;
+    }
+    if (!JS_IsError(value))
+        return copy_and_release(context, arena, head, head_length, length);
+
+    // QuickJS's stack property is only the "    at ..." lines, without the message.
+    JSValue stack = JS_GetPropertyStr(context, value, "stack");
+    size_t stack_length = 0;
+    const char *stack_text = JS_IsString(stack) ? JS_ToCStringLen(context, &stack_length, stack) : NULL;
+    JS_FreeValue(context, stack);
+    if (!stack_text || stack_length == 0) {
+        if (stack_text)
+            JS_FreeCString(context, stack_text);
+        return copy_and_release(context, arena, head, head_length, length);
+    }
+    // Trailing newline in the stack would leave a blank line in the console.
+    while (stack_length > 0 && stack_text[stack_length - 1] == '\n')
+        stack_length--;
+    char *joined = arena_alloc(arena, head_length + 1 + stack_length + 1);
+    if (joined) {
+        memcpy(joined, head, head_length);
+        joined[head_length] = '\n';
+        memcpy(joined + head_length + 1, stack_text, stack_length);
+        joined[head_length + 1 + stack_length] = 0;
+        *length = head_length + 1 + stack_length;
+    }
+    JS_FreeCString(context, head);
+    JS_FreeCString(context, stack_text);
+    return joined;
+}
+
+static JSValue console_log(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = JS_GetContextOpaque(context);
+    // NULL once the page is gone: a promise job or a held function from an old page can
+    // still run, and must not write into a tab that may be freed.
+    if (!page)
+        return JS_UNDEFINED;
+    JsTab *tab = page->tab;
+    for (int index = 0; index < argument_count; index++) {
+        if (index > 0)
+            js_console_append(tab, " ", 1);
+        size_t length = 0;
+        char *text = display_string(context, page->document->arena, arguments[index], &length);
+        if (text) {
+            js_console_append(tab, text, length);
+            arena_release(page->document->arena, text);
+        } else {
+            js_console_append(tab, "<unprintable>", 13);
+        }
+    }
+    js_console_append(tab, "\n", 1);
+    return JS_UNDEFINED;
+}
+
+void js_report_exception(JsPage *page, const char *prefix)
+{
+    JSValue exception = JS_GetException(page->context);
+    size_t length = 0;
+    char *text = display_string(page->context, page->document->arena, exception, &length);
+    js_console_append(page->tab, prefix, strlen(prefix));
+    if (text) {
+        js_console_append(page->tab, text, length);
+        arena_release(page->document->arena, text);
+    } else {
+        js_console_append(page->tab, "<unprintable>", 13);
+    }
+    js_console_append(page->tab, "\n", 1);
+    JS_FreeValue(page->context, exception);
+}
+
+void js_run_pending_jobs(JsPage *page)
+{
+    for (int job_count = 0; job_count < PENDING_JOB_LIMIT && JS_IsJobPending(page->runtime); job_count++) {
+        JSContext *job_context = NULL;
+        int status = JS_ExecutePendingJob(page->runtime, &job_context);
+        if (status < 0 && job_context) {
+            // An uncaught throw inside a job (not a rejected promise; those are values).
+            JsPage *job_page = JS_GetContextOpaque(job_context);
+            if (job_page) {
+                js_report_exception(job_page, "Uncaught (in job) ");
+            } else {
+                JSValue exception = JS_GetException(job_context);
+                JS_FreeValue(job_context, exception);
+            }
+        }
+    }
+}
+
+// A fresh page in document's arena: runtime, context, console, DOM bindings. The page owns
+// document (and so its arena) from here on; on failure the document is destroyed.
+static JsPage *page_create(JsTab *tab, Document *document)
+{
+    if (!document)
+        return NULL;
+    Arena *arena = document->arena;
+    JsPage *page = arena_push(arena, sizeof *page);
+    if (!page) {
+        document_destroy(document);
+        return NULL;
+    }
+    memset(page, 0, sizeof *page);
+    page->tab = tab;
+    page->document = document;
+    page->next_timer_id = 1;
+    page->node_prototype = JS_UNDEFINED;
+    page->element_prototype = JS_UNDEFINED;
+    page->text_prototype = JS_UNDEFINED;
+    page->document_prototype = JS_UNDEFINED;
+    page->token_list_prototype = JS_UNDEFINED;
+    page->style_prototype = JS_UNDEFINED;
+    page->event_prototype = JS_UNDEFINED;
+    page->runtime = JS_NewRuntime2(&page_malloc_functions, arena);
+    if (!page->runtime) {
+        document_destroy(document);
+        return NULL;
+    }
+    JS_SetMemoryLimit(page->runtime, PAGE_JS_MEMORY_LIMIT);
+    JS_SetInterruptHandler(page->runtime, interrupt_when_over_budget, tab->process);
+    js_dom_register_classes(page->runtime);
+    page->context = JS_NewContext(page->runtime);
+    if (!page->context) {
+        document_destroy(document);
+        return NULL;
+    }
+    JS_SetContextOpaque(page->context, page);
+
+    JSValue global = JS_GetGlobalObject(page->context);
+    JSValue console = JS_NewObject(page->context);
+    static const char *const method_names[] = { "log", "info", "warn", "error", "debug" };
+    for (size_t index = 0; index < sizeof method_names / sizeof method_names[0]; index++) {
+        JSValue function = JS_NewCFunction(page->context, console_log, method_names[index], 1);
+        JS_SetPropertyStr(page->context, console, method_names[index], function);
+    }
+    JS_SetPropertyStr(page->context, global, "console", console);
+    JS_FreeValue(page->context, global);
+    if (js_dom_install(page) != 0) {
+        JSValue discarded = JS_GetException(page->context);
+        JS_FreeValue(page->context, discarded);
+    }
+    return page;
+}
+
+// The one place a page dies. Everything the page made, QuickJS's whole heap included, is
+// in the page arena, and nothing outside points in (the tab forgets the page right after
+// this). So the page ends in one arena_destroy without visiting a single object: no
+// finalizer has anything to do that the arena drop does not do, and no QuickJS
+// finalizer runs JS (FinalizationRegistry callbacks run from GC, not from this).
+//
+// Measured against JS_FreeRuntime-then-drop (logs/165151-measure-arenas.log): that
+// variant cost 70-90 us more per navigation, all of it walking objects about to vanish.
+static void page_destroy(JsPage *page)
+{
+    if (!page)
+        return;
+    document_destroy(page->document);
+}
+
+JsTab *js_tab_create(JsProcess *process)
+{
+    JsTab *tab = calloc(1, sizeof *tab);
+    if (!tab)
+        return NULL;
+    tab->process = process;
+    tab->page = page_create(tab, html_parse("", 0));
+    if (!tab->page) {
+        free(tab);
+        return NULL;
+    }
+    return tab;
+}
+
+void js_tab_destroy(JsTab *tab)
+{
+    if (!tab)
+        return;
+    page_destroy(tab->page);
+    free(tab->console);
+    free(tab);
+}
+
+int js_tab_navigate(JsTab *tab, Document *document, const char *url)
+{
+    page_destroy(tab->page);
+    tab->page = NULL;
+    // The console is the tab's, so the last page's output stays; a separator says where
+    // the next page's starts. The first navigation of a tab has nothing above it.
+    if (tab->navigation_count > 0) {
+        char line[160];
+        int written = snprintf(line, sizeof line, "---- navigated to %.120s ----\n", url ? url : "");
+        if (written > 0)
+            js_console_append(tab, line, (size_t)written < sizeof line ? (size_t)written : sizeof line - 1);
+    }
+    tab->navigation_count++;
+    if (!document)
+        document = html_parse("", 0);
+    tab->page = page_create(tab, document);
+    if (tab->page)
+        return 0;
+    tab->page = page_create(tab, html_parse("", 0));
+    return -1;
+}
+
+Document *js_tab_document(JsTab *tab)
+{
+    return tab->page ? tab->page->document : NULL;
+}
+
+JSContext *js_tab_context(JsTab *tab)
+{
+    return tab->page ? tab->page->context : NULL;
+}
+
+static JsResult result_from_bytes(const char *bytes, size_t length, int is_exception)
+{
+    JsResult result;
+    result.text = malloc(length + 1);
+    result.length = result.text ? length : 0;
+    result.is_exception = is_exception;
+    if (result.text) {
+        memcpy(result.text, bytes, length);
+        result.text[length] = 0;
+    }
+    return result;
+}
+
+// The result outlives the call (the shell reads it after), so it is copied out of the
+// page arena: one malloc per typed console line.
+static JsResult result_from_value(JsPage *page, JSValueConst value, int is_exception)
+{
+    size_t length = 0;
+    char *text = display_string(page->context, page->document->arena, value, &length);
+    if (!text)
+        return result_from_bytes("<unprintable>", 13, is_exception);
+    JsResult result = result_from_bytes(text, length, is_exception);
+    arena_release(page->document->arena, text);
+    return result;
+}
+
+// JS_Eval wants a NUL at source[source_length]; the caller's buffer (a JNI byte array)
+// has none. Returns the completion value or JS_EXCEPTION, inside the evaluation budget.
+static JSValue evaluate_budgeted(JsPage *page, const char *source, size_t source_length, const char *name)
+{
+    char *terminated = arena_alloc(page->document->arena, source_length + 1);
+    if (!terminated)
+        return JS_ThrowOutOfMemory(page->context);
+    memcpy(terminated, source, source_length);
+    terminated[source_length] = 0;
+    JSValue value = JS_Eval(page->context, terminated, source_length, name, JS_EVAL_TYPE_GLOBAL);
+    arena_release(page->document->arena, terminated);
+    return value;
+}
+
+JsResult js_tab_evaluate(JsTab *tab, const char *source, size_t source_length, const char *name)
+{
+    JsPage *page = tab->page;
+    if (!page)
+        return result_from_bytes("no page", 7, 1);
+    JsProcess *process = tab->process;
+    js_budget_begin(page, process->time_budget_ms);
+    JSValue value = evaluate_budgeted(page, source, source_length, name);
+    JsResult result;
+    if (JS_IsException(value)) {
+        JSValue exception = JS_GetException(page->context);
+        result = result_from_value(page, exception, 1);
+        JS_FreeValue(page->context, exception);
+    } else {
+        result = result_from_value(page, value, 0);
+        JS_FreeValue(page->context, value);
+    }
+    js_run_pending_jobs(page);
+    js_budget_end(page);
+    return result;
+}
+
+int js_tab_run_script(JsTab *tab, const char *source, size_t source_length, const char *name)
+{
+    JsPage *page = tab->page;
+    if (!page)
+        return 1;
+    js_budget_begin(page, tab->process->time_budget_ms);
+    JSValue value = evaluate_budgeted(page, source, source_length, name);
+    int threw = JS_IsException(value);
+    if (threw)
+        js_report_exception(page, "Uncaught ");
+    else
+        JS_FreeValue(page->context, value);
+    js_run_pending_jobs(page);
+    js_budget_end(page);
+    return threw;
+}
+
+void js_tab_dispatch_loaded(JsTab *tab)
+{
+    JsPage *page = tab->page;
+    if (!page)
+        return;
+    int64_t budget = tab->process->time_budget_ms;
+    js_budget_begin(page, budget);
+    js_dom_dispatch(page, DOCUMENT_NODE_INDEX, "DOMContentLoaded", 1, 0);
+    js_run_pending_jobs(page);
+    js_budget_end(page);
+    js_budget_begin(page, budget);
+    js_dom_dispatch(page, TARGET_WINDOW, "load", 0, 0);
+    js_run_pending_jobs(page);
+    js_budget_end(page);
+}
+
+int js_tab_dispatch_click(JsTab *tab, uint32_t node)
+{
+    JsPage *page = tab->page;
+    if (!page || node >= page->document->node_count)
+        return 0;
+    js_budget_begin(page, tab->process->time_budget_ms);
+    int prevented = js_dom_dispatch(page, node, "click", 1, 1);
+    js_run_pending_jobs(page);
+    js_budget_end(page);
+    return prevented;
+}
+
+char *js_tab_click(JsTab *tab, const FontMetrics *metrics, Arena *frame, float width, float x, float y, uint32_t *hit,
+                   size_t *href_length)
+{
+    *href_length = 0;
+    *hit = NODE_NONE;
+    JsPage *page = tab->page;
+    if (!page)
+        return NULL;
+    uint32_t node = layout_hit_test(page->document, metrics, width, frame, x, y);
+    *hit = node;
+    if (node == NODE_NONE)
+        return NULL;
+    if (js_tab_dispatch_click(tab, node))
+        return NULL;
+    // The default action: follow the nearest link around the target. Looked up after the
+    // listeners ran, in the DOM they left behind (a listener may have rewritten href).
+    const Document *document = tab->page->document;
+    for (uint32_t current = node; current != NODE_NONE; current = document->nodes[current].parent) {
+        const Node *element = &document->nodes[current];
+        if (element->kind != NODE_ELEMENT || element->tag != TAG_A)
+            continue;
+        size_t length;
+        const char *href = document_attribute(document, current, "href", &length);
+        if (!href)
+            continue;
+        char *copy = arena_alloc(document->arena, length + 1);
+        if (!copy)
+            return NULL;
+        memcpy(copy, href, length);
+        copy[length] = 0;
+        *href_length = length;
+        return copy;
+    }
+    return NULL;
+}
+
+int64_t js_tab_run_timers(JsTab *tab)
+{
+    if (!tab->page)
+        return -1;
+    return js_dom_run_timers(tab->page);
+}
+
+int js_tab_take_dirty(JsTab *tab)
+{
+    if (!tab->page)
+        return 0;
+    int dirty = tab->page->dirty;
+    tab->page->dirty = 0;
+    return dirty;
+}
+
+void js_tab_note(JsTab *tab, const char *text, size_t length)
+{
+    js_console_append(tab, text, length);
+    js_console_append(tab, "\n", 1);
+}
+
+void js_result_free(JsResult *result)
+{
+    free(result->text);
+    result->text = NULL;
+    result->length = 0;
+}
+
+const char *js_tab_console(JsTab *tab, size_t *length)
+{
+    *length = tab->console_length;
+    return tab->console_length ? tab->console : NULL;
+}
+
+// The buffer stays allocated (tab lifetime): after the first few drains a tab's console
+// costs no allocation at all.
+void js_tab_clear_console(JsTab *tab)
+{
+    tab->console_length = 0;
+    tab->console_overflowed = 0;
+    if (tab->console)
+        tab->console[0] = 0;
+}

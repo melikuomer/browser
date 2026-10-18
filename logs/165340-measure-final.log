@@ -1,0 +1,34 @@
+(cc: gcc (Debian 14.2.0-19) 14.2.0)
+---- with tests/measure/alloc_count.so
+(counts: alloc_count.so loaded; runs: 21; time = median per phase)
+setup (process + tab + blank page): malloc 5 calloc 2 realloc 0 free 1, live 262416 B, 552 us
+== example.com.html (577 bytes)
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    82592 B | live after    +65576 B |     16.8 us
+  page      malloc      3 calloc     0 realloc     0 free      4 | alloc calls      3 | peak +        0 B | live after    -65576 B |    222.2 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |      4.2 us
+  teardown  malloc      5 calloc     0 realloc     0 free      5 | alloc calls      5 | peak +        0 B | live after        +0 B |    221.8 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 10
+  page arena after load: reserved 262144 B in 4 chunks, pushed 234672 B; after interact: reserved 262144 B, pushed 234672 B
+== demo.html (4117 bytes)
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    86128 B | live after    +65576 B |     83.0 us
+  page      malloc      4 calloc     0 realloc     0 free      4 | alloc calls      4 | peak +        0 B | live after        +0 B |    423.8 us
+  interact  malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |    150.6 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |     20.1 us
+  teardown  malloc      5 calloc     0 realloc     0 free      6 | alloc calls      5 | peak +        0 B | live after    -65576 B |    224.3 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 11
+  page arena after load: reserved 327680 B in 5 chunks, pushed 286848 B; after interact: reserved 327680 B, pushed 309376 B
+---- without the shim (times only)
+(counts: no shim, times only; runs: 21; time = median per phase)
+== example.com.html (577 bytes)
+  parse         16.2 us
+  page         217.9 us
+  layout         4.1 us
+  teardown     217.7 us
+  page arena after load: reserved 262144 B in 4 chunks, pushed 234672 B; after interact: reserved 262144 B, pushed 234672 B
+== demo.html (4117 bytes)
+  parse         82.6 us
+  page         425.1 us
+  interact     151.3 us
+  layout        20.0 us
+  teardown     224.5 us
+  page arena after load: reserved 327680 B in 5 chunks, pushed 286848 B; after interact: reserved 327680 B, pushed 309376 B

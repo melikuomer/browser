@@ -1,0 +1,61 @@
+(cc: gcc (Debian 14.2.0-19) 14.2.0)
+==== PAGE_TEARDOWN_FREES_RUNTIME=0
+---- with tests/measure/alloc_count.so
+(counts: alloc_count.so loaded; runs: 21; time = median per phase)
+setup (process + tab + blank page): malloc 4 calloc 2 realloc 0 free 1, live 467064 B, 549 us
+== example.com.html (577 bytes)
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    82592 B | live after    +65576 B |     15.9 us
+  page      malloc      2 calloc     0 realloc     0 free      3 | alloc calls      2 | peak +        0 B | live after    -65576 B |    218.5 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |      4.3 us
+  teardown  malloc      4 calloc     0 realloc     0 free      4 | alloc calls      4 | peak +        0 B | live after        +0 B |    216.7 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 8
+== demo.html (4117 bytes)
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    86128 B | live after    +65576 B |     82.4 us
+  page      malloc      2 calloc     0 realloc     0 free      3 | alloc calls      2 | peak +        0 B | live after    -65576 B |    421.0 us
+  interact  malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |    150.9 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |     20.3 us
+  teardown  malloc      4 calloc     0 realloc     0 free      4 | alloc calls      4 | peak +        0 B | live after        +0 B |    221.8 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 8
+---- without the shim (times only)
+(counts: no shim, times only; runs: 21; time = median per phase)
+== example.com.html (577 bytes)
+  parse         14.8 us
+  page         224.2 us
+  layout         4.2 us
+  teardown     218.0 us
+== demo.html (4117 bytes)
+  parse         82.0 us
+  page         427.1 us
+  interact     150.2 us
+  layout        19.1 us
+  teardown     222.5 us
+==== PAGE_TEARDOWN_FREES_RUNTIME=1
+---- with tests/measure/alloc_count.so
+(counts: alloc_count.so loaded; runs: 21; time = median per phase)
+setup (process + tab + blank page): malloc 4 calloc 2 realloc 0 free 1, live 467064 B, 528 us
+== example.com.html (577 bytes)
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    82592 B | live after    +65576 B |     16.3 us
+  page      malloc      2 calloc     0 realloc     0 free      3 | alloc calls      2 | peak +        0 B | live after    -65576 B |    290.6 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |      4.4 us
+  teardown  malloc      4 calloc     0 realloc     0 free      4 | alloc calls      4 | peak +        0 B | live after        +0 B |    291.9 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 8
+== demo.html (4117 bytes)
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    86128 B | live after    +65576 B |     82.6 us
+  page      malloc      2 calloc     0 realloc     0 free      3 | alloc calls      2 | peak +        0 B | live after    -65576 B |    504.8 us
+  interact  malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |    154.0 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |     20.6 us
+  teardown  malloc      4 calloc     0 realloc     0 free      4 | alloc calls      4 | peak +        0 B | live after        +0 B |    316.6 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 8
+---- without the shim (times only)
+(counts: no shim, times only; runs: 21; time = median per phase)
+== example.com.html (577 bytes)
+  parse         16.4 us
+  page         289.4 us
+  layout         4.4 us
+  teardown     289.3 us
+== demo.html (4117 bytes)
+  parse         82.6 us
+  page         502.6 us
+  interact     152.2 us
+  layout        20.5 us
+  teardown     314.0 us

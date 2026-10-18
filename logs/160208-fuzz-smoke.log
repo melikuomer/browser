@@ -1,0 +1,2 @@
+(fuzz cc: gcc (Debian 14.2.0-19) 14.2.0)
+fuzz: seed 1, 5 s, iterations bytes 456 soup 400 mutation 428 (total 1284), input bytes 18086379, nodes 306403, display list bytes 21994720, crashes 0

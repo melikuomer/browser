@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Version numbers and SDK levels are passed by scripts/build.sh to aapt2 link. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.meliksah.browser">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- usesCleartextTraffic: a browser has to open http:// pages the user types.
+         extractNativeLibs=false: libbrowser.so is stored uncompressed and 16 KB aligned in
+         the APK and mapped straight from it. -->
+    <application
+        android:label="Browser"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="true"
+        android:extractNativeLibs="false"
+        android:enableOnBackInvokedCallback="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- configChanges: tabs live in the Activity; recreating it on rotation would drop them. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

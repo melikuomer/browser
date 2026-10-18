@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Host tests. Builds the C core (QuickJS + src/c) for this machine with the same defines
+# the APK uses and runs every suite; each prints its own "passed N failed N skipped N".
+#   tests/run.sh                                     zig cc (env.sh's cc), all suites
+#   HOST_CC=/usr/bin/gcc SANITIZE="-fsanitize=address,undefined -fno-sanitize-recover=undefined" tests/run.sh
+#                                                    the C suites under ASan+UBSan; the JNI
+#                                                    suites are skipped (see below)
+# zig cc silently ignores -fsanitize=address, so sanitized runs need gcc.
+set -euo pipefail
+source "$HOME/tools/env.sh"
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+BUILD=$ROOT/out/host${SANITIZE:+-sanitized}
+mkdir -p "$BUILD"
+QJS=$ROOT/vendor/quickjs-ng
+DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
+SANITIZE=${SANITIZE:-}
+CC=${HOST_CC:-cc}
+FIXTURES=$ROOT/tests/fixtures
+CORE="$ROOT/src/c/arena.c $ROOT/src/c/html_tokenizer.c $ROOT/src/c/html_tree.c $ROOT/src/c/dom.c $ROOT/src/c/layout.c $ROOT/src/c/selector.c"
+# The JS side: the seam, the DOM bindings, and QuickJS itself.
+JS="$ROOT/src/c/js_seam.c $ROOT/src/c/js_dom.c"
+WARNINGS="-Wall -Wextra -Werror"
+echo "(host cc: $($CC --version 2>&1 | head -1); sanitize: ${SANITIZE:-none})"
+# QuickJS objects only rebuild when the vendored sources are newer; they dominate build time.
+for name in quickjs libregexp libunicode dtoa; do
+    if [ ! -f "$BUILD/$name.o" ] || [ "$QJS/$name.c" -nt "$BUILD/$name.o" ]; then
+        timeout 600 $CC -O1 -g -fPIC $SANITIZE $DEFINES -w -c "$QJS/$name.c" -o "$BUILD/$name.o"
+    fi
+done
+QJS_OBJECTS="$BUILD/quickjs.o $BUILD/libregexp.o $BUILD/libunicode.o $BUILD/dtoa.o"
+JS_SUITES="js_seam js_dom js_lifetime js_timers js_events js_scripts"
+for suite in $JS_SUITES; do
+    timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/tests" \
+        "$ROOT/tests/test_$suite.c" $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_$suite"
+done
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
+    "$ROOT/tests/test_selector.c" $CORE -lm -o "$BUILD/test_selector"
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
+    "$ROOT/tests/test_arena.c" "$ROOT/src/c/arena.c" -o "$BUILD/test_arena"
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
+    "$ROOT/tests/test_html_tokenizer.c" "$ROOT/src/c/html_tokenizer.c" "$ROOT/src/c/arena.c" -o "$BUILD/test_html_tokenizer"
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
+    "$ROOT/tests/test_html_tree.c" $CORE -lm -o "$BUILD/test_html_tree"
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
+    "$ROOT/tests/test_layout.c" $CORE -lm -o "$BUILD/test_layout"
+
+# Every suite runs even if an earlier one fails; the exit status covers all of them.
+failed_suites=0
+echo "== suite arena"
+timeout 120 "$BUILD/test_arena" || failed_suites=$((failed_suites + 1))
+echo "== suite html_tokenizer"
+timeout 120 "$BUILD/test_html_tokenizer" || failed_suites=$((failed_suites + 1))
+echo "== suite html_tree"
+timeout 120 "$BUILD/test_html_tree" "$FIXTURES" || failed_suites=$((failed_suites + 1))
+echo "== suite layout"
+timeout 120 "$BUILD/test_layout" "$FIXTURES" || failed_suites=$((failed_suites + 1))
+echo "== suite selector"
+timeout 120 "$BUILD/test_selector" "$FIXTURES" || failed_suites=$((failed_suites + 1))
+for suite in $JS_SUITES; do
+    echo "== suite $suite"
+    timeout 120 "$BUILD/test_$suite" "$FIXTURES" || failed_suites=$((failed_suites + 1))
+done
+
+echo "(java: $(java -version 2>&1 | head -1))"
+# Page.java is plain JDK code (no android.*), so its URL rules run here too.
+rm -rf "$BUILD/java"
+mkdir -p "$BUILD/java"
+timeout 600 javac -encoding UTF-8 -d "$BUILD/java" "$ROOT/src/java/dev/meliksah/browser/Page.java" \
+    "$ROOT/src/java/dev/meliksah/browser/PageScripts.java" "$ROOT/src/java/dev/meliksah/browser/JsEngine.java" \
+    "$ROOT/tests/PageTest.java"
+echo "== suite PageTest"
+timeout 120 java -cp "$BUILD/java" dev.meliksah.browser.PageTest || failed_suites=$((failed_suites + 1))
+# The JNI bridge against the host JVM: same C, same JsEngine/Dom/DisplayList Java, a
+# different libc. Not under SANITIZE: an ASan library inside the JVM needs the runtime
+# preloaded, and the C suites above already cover the same code under ASan.
+if [ -n "$SANITIZE" ]; then
+    echo "suite JsEngineTest skipped: SANITIZE set"
+    echo "suite DomTest skipped: SANITIZE set"
+    echo "suites failed $failed_suites"
+    exit "$failed_suites"
+fi
+timeout 600 $CC -O1 -g -shared -fPIC $DEFINES $WARNINGS \
+    -I"$QJS" -I"$ROOT/src/c" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+    "$ROOT/src/c/jni_bridge.c" $JS $CORE $QJS_OBJECTS -lm -o "$BUILD/libbrowser.so"
+timeout 600 javac -encoding UTF-8 -d "$BUILD/java" "$ROOT/src/java/dev/meliksah/browser/JsEngine.java" \
+    "$ROOT/src/java/dev/meliksah/browser/Page.java" "$ROOT/src/java/dev/meliksah/browser/Dom.java" \
+    "$ROOT/src/java/dev/meliksah/browser/DisplayList.java" "$ROOT/src/java/dev/meliksah/browser/PageScripts.java" \
+    "$ROOT/tests/JsEngineTest.java" "$ROOT/tests/DomTest.java"
+echo "== suite JsEngineTest"
+timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.JsEngineTest || failed_suites=$((failed_suites + 1))
+echo "== suite DomTest"
+timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.DomTest "$FIXTURES" || failed_suites=$((failed_suites + 1))
+echo "suites failed $failed_suites"
+exit "$failed_suites"

@@ -1,0 +1,5 @@
+# Build output and generated pages are reproducible from the tree.
+out/
+snapshots/
+download-page/index.html
+*.tmp

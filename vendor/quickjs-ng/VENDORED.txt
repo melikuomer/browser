@@ -1,0 +1,5 @@
+QuickJS-ng, https://github.com/quickjs-ng/quickjs
+tag v0.17.0, commit 6d46d07d04041b40f4f49eaa7fdebe44c314c699
+Copied: the library sources from CMakeLists qjs_sources (dtoa.c libregexp.c libunicode.c quickjs.c)
+plus the headers they include, LICENSE and README.md. Not copied: quickjs-libc (no OS layer
+wanted inside a browser tab), qjs/qjsc tools, test262, tests, docs. Unmodified.

@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Milestone 3 demo</title>
+</head>
+<body>
+<h1>Milestone 3 demo</h1>
+<p id="status">Scripts have not run (if this stays, JavaScript is off or broken).</p>
+<p id="alive">Page timer: not started.</p>
+
+<h2>Counter</h2>
+<p><button id="increment">[ +1 ]</button> <button id="decrement">[ -1 ]</button> <button id="reset">[ reset ]</button></p>
+<p>Count: <b id="count">0</b></p>
+
+<h2>Todo list</h2>
+<p><button id="add">[ add item ]</button> <button id="clear-done">[ remove done items ]</button></p>
+<ul id="todos"></ul>
+<p id="empty">Nothing to do. Tap "add item".</p>
+
+<h2>Show and hide</h2>
+<p><button id="toggle">[ hide the box ]</button></p>
+<div id="box">
+<p><b>The box.</b> Tapping the button above sets style.display to 'none' on this div, and tapping it again clears it.</p>
+</div>
+
+<h2>A guarded link</h2>
+<p><a id="guarded" href="https://example.com/">Leave for example.com</a> - the first tap is stopped with preventDefault, the second one follows the link.</p>
+
+<script>
+// Everything below uses only what milestone 3 provides: getElementById, createElement,
+// textContent, classList, style.display, click listeners (no onclick attributes),
+// DOMContentLoaded and setInterval.
+var count = 0;
+var nextItem = 1;
+var started = Date.now();
+
+function byId(id) {
+    return document.getElementById(id);
+}
+
+function showCount() {
+    byId("count").textContent = String(count);
+}
+
+byId("increment").addEventListener("click", function () { count++; showCount(); });
+byId("decrement").addEventListener("click", function () { count--; showCount(); });
+byId("reset").addEventListener("click", function () { count = 0; showCount(); });
+
+function refreshEmpty() {
+    byId("empty").style.display = byId("todos").children.length ? "none" : "";
+}
+
+byId("add").addEventListener("click", function () {
+    var item = document.createElement("li");
+    var label = document.createElement("span");
+    label.className = "label";
+    label.textContent = "Item " + nextItem;
+    nextItem++;
+    var done = document.createElement("button");
+    done.className = "done";
+    done.textContent = "[ done ]";
+    var remove = document.createElement("button");
+    remove.className = "remove";
+    remove.textContent = "[ x ]";
+    item.appendChild(label);
+    item.appendChild(document.createTextNode(" "));
+    item.appendChild(done);
+    item.appendChild(document.createTextNode(" "));
+    item.appendChild(remove);
+    byId("todos").appendChild(item);
+    refreshEmpty();
+});
+
+// One listener for every item, present and future: the click bubbles up from the button.
+byId("todos").addEventListener("click", function (event) {
+    var target = event.target;
+    var item = target.parentNode;
+    if (target.classList.contains("remove")) {
+        item.remove();
+        refreshEmpty();
+    } else if (target.classList.contains("done")) {
+        var finished = item.classList.toggle("finished");
+        var label = item.querySelector(".label");
+        label.textContent = (finished ? "(done) " : "") + label.textContent.replace("(done) ", "");
+    }
+});
+
+byId("clear-done").addEventListener("click", function () {
+    document.querySelectorAll("#todos > li.finished").forEach(function (item) { item.remove(); });
+    refreshEmpty();
+});
+
+byId("toggle").addEventListener("click", function () {
+    var box = byId("box");
+    var hidden = box.style.display === "none";
+    box.style.display = hidden ? "" : "none";
+    byId("toggle").textContent = hidden ? "[ hide the box ]" : "[ show the box ]";
+});
+
+var guardTaps = 0;
+byId("guarded").addEventListener("click", function (event) {
+    guardTaps++;
+    if (guardTaps === 1) {
+        event.preventDefault();
+        console.log("guarded link: stopped once, tap again to follow");
+    }
+});
+
+document.addEventListener("DOMContentLoaded", function () {
+    byId("status").textContent = "Scripts ran; DOMContentLoaded fired. Tap the buttons.";
+    console.log("demo ready");
+});
+
+setInterval(function () {
+    byId("alive").textContent = "Page timer: alive for " + Math.round((Date.now() - started) / 1000) + " s.";
+}, 1000);
+</script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+(fuzz cc: gcc (Debian 14.2.0-19) 14.2.0)
+fuzz: seed 7, 10 s, iterations bytes 893 soup 910 mutation 895 (total 2698), input bytes 39022478, nodes 772994, display list bytes 51013524, crashes 0
+fuzz_js: node 1 deeper than the cap (or a cycle) after action
+tests/fuzz.sh: line 40: 705943 Aborted                 ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 timeout $((SECONDS_TO_RUN + 120)) "$BUILD/fuzz_js" "$SECONDS_TO_RUN" "$SEED" "$ROOT/tests/fixtures" "$BUILD"

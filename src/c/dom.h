@@ -1,0 +1,220 @@
+// The DOM: one arena per document, owned by the tab that shows it. That arena is the page
+// arena: the page's JS runtime, wrappers, listeners and timers are allocated in it too
+// (js_seam.c), so a page ends in one arena_destroy.
+//
+// Lifetime: html_parse creates a Document on whatever thread fetched the page (page-load
+// lifetime so far, nobody else can see it). From the moment the tab adopts it, the tab's
+// JS thread owns it, and it dies in one document_destroy when the tab navigates away or
+// closes. Nothing inside outlives it and nothing outside points into it except by index.
+//
+// Nodes reference each other by uint32 index into Document.nodes, never by pointer: the
+// arrays grow with realloc while parsing (and in milestone 3 while scripts add nodes), and
+// an index survives that where a pointer would dangle. NODE_NONE is "no node". Strings
+// (tag names of unknown elements, attribute names and values, text) live in one byte pool
+// and are referenced by offset + length.
+#ifndef BROWSER_DOM_H
+#define BROWSER_DOM_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "arena.h"
+
+#define NODE_NONE UINT32_MAX
+#define DOCUMENT_NODE_INDEX 0u
+
+// Past this many open elements the tree builder stops nesting and adds new elements as
+// siblings of the deepest one, the way Blink does at 512. It bounds the recursion in
+// layout and in everything else that walks the tree, so a page of 100k "<div>"s costs
+// memory, not the native stack.
+#define DOM_MAXIMUM_DEPTH 512
+
+// Caps on what one page's arena may grow to (script-created nodes and strings included).
+// Past either, every further add fails and sets out_of_memory: 2M nodes is 80 MB of Node,
+// far beyond any real page.
+#define DOM_MAXIMUM_NODES (2u * 1024u * 1024u)
+#define DOM_MAXIMUM_STRING_BYTES ((size_t)128 * 1024 * 1024)
+
+typedef enum NodeKind {
+    NODE_DOCUMENT = 0,
+    NODE_ELEMENT,
+    NODE_TEXT,
+    NODE_COMMENT,
+    NODE_DOCTYPE,
+} NodeKind;
+
+// Every tag the tree builder or layout treats specially. Anything else is TAG_UNKNOWN with
+// its name in the string pool. Order is the order of tag_names in dom.c.
+typedef enum TagId {
+    TAG_UNKNOWN = 0,
+    TAG_A, TAG_ABBR, TAG_ADDRESS, TAG_APPLET, TAG_AREA, TAG_ARTICLE, TAG_ASIDE, TAG_AUDIO,
+    TAG_B, TAG_BASE, TAG_BIG, TAG_BLOCKQUOTE, TAG_BODY, TAG_BR, TAG_BUTTON,
+    TAG_CANVAS, TAG_CAPTION, TAG_CENTER, TAG_CITE, TAG_CODE, TAG_COL, TAG_COLGROUP,
+    TAG_DD, TAG_DEL, TAG_DETAILS, TAG_DFN, TAG_DIALOG, TAG_DIR, TAG_DIV, TAG_DL, TAG_DT,
+    TAG_EM, TAG_EMBED, TAG_FIELDSET, TAG_FIGCAPTION, TAG_FIGURE, TAG_FOOTER, TAG_FORM, TAG_FRAMESET,
+    TAG_H1, TAG_H2, TAG_H3, TAG_H4, TAG_H5, TAG_H6, TAG_HEAD, TAG_HEADER, TAG_HGROUP, TAG_HR, TAG_HTML,
+    TAG_I, TAG_IFRAME, TAG_IMG, TAG_INPUT, TAG_INS, TAG_KBD, TAG_KEYGEN, TAG_LEGEND, TAG_LI, TAG_LINK,
+    TAG_LISTING, TAG_MAIN, TAG_MARK, TAG_MARQUEE, TAG_MENU, TAG_META, TAG_NAV, TAG_NOEMBED, TAG_NOFRAMES,
+    TAG_NOSCRIPT, TAG_OBJECT, TAG_OL, TAG_OPTGROUP, TAG_OPTION, TAG_P, TAG_PARAM, TAG_PICTURE, TAG_PLAINTEXT,
+    TAG_PRE, TAG_Q, TAG_RP, TAG_RT, TAG_S, TAG_SAMP, TAG_SCRIPT, TAG_SEARCH, TAG_SECTION, TAG_SELECT,
+    TAG_SMALL, TAG_SOURCE, TAG_SPAN, TAG_STRIKE, TAG_STRONG, TAG_STYLE, TAG_SUB, TAG_SUMMARY, TAG_SUP,
+    TAG_SVG, TAG_TABLE, TAG_TBODY, TAG_TD, TAG_TEMPLATE, TAG_TEXTAREA, TAG_TFOOT, TAG_TH, TAG_THEAD,
+    TAG_TITLE, TAG_TR, TAG_TRACK, TAG_TT, TAG_U, TAG_UL, TAG_VAR, TAG_VIDEO, TAG_WBR, TAG_XMP,
+    TAG_COUNT
+} TagId;
+
+typedef struct Node {
+    uint32_t parent;
+    uint32_t first_child;
+    uint32_t last_child;
+    uint32_t next_sibling;
+    uint32_t previous_sibling;
+    uint8_t kind;           // NodeKind
+    uint8_t flags;          // NODE_FLAG_*; sits in what was padding, Node is still 40 bytes
+    uint16_t tag;           // TagId, elements only
+    // Elements: the lowercase tag name (only stored for TAG_UNKNOWN; known tags use
+    // tag_name()). Text and comments: their data. Doctype: its name.
+    uint32_t data_offset;
+    uint32_t data_length;
+    uint32_t first_attribute;  // index into Document.attributes
+    uint32_t attribute_count;
+} Node;
+
+// Set by script through element.style.display = 'none' (the only style hook there is);
+// layout skips the element and everything inside it.
+#define NODE_FLAG_DISPLAY_NONE 1u
+
+typedef struct Attribute {
+    uint32_t name_offset;
+    uint32_t name_length;
+    uint32_t value_offset;
+    uint32_t value_length;
+} Attribute;
+
+typedef struct Document {
+    // Page lifetime. The Document struct itself lives inside it.
+    Arena *arena;
+    Node *nodes;
+    uint32_t node_count;
+    uint32_t node_capacity;
+    Attribute *attributes;
+    uint32_t attribute_count;
+    uint32_t attribute_capacity;
+    char *strings;
+    size_t string_length;
+    size_t string_capacity;
+    // Set when an allocation failed during parsing. The document is still a valid tree,
+    // just missing whatever did not fit.
+    int out_of_memory;
+} Document;
+
+// Parse UTF-8 HTML into a new document (and its new page arena). NULL only if the first
+// allocations fail.
+Document *html_parse(const char *input, size_t length);
+// Frees the document's arena: the document and everything else allocated in it.
+void document_destroy(Document *document);
+// Gives back a buffer one of the functions below returned (they allocate in the
+// document's arena, not with malloc).
+void document_release(const Document *document, void *buffer);
+
+// Arena primitives (dom.c). Each returns NODE_NONE / 0 on allocation failure and sets
+// document->out_of_memory.
+Document *document_create(void);
+uint32_t document_add_node(Document *document, NodeKind kind, TagId tag, const char *data, size_t data_length);
+void document_append_child(Document *document, uint32_t parent, uint32_t child);
+// Appends bytes to the pool; returns their offset, or UINT32_MAX on failure.
+uint32_t document_store_string(Document *document, const char *bytes, size_t length);
+
+TagId tag_lookup(const char *name, size_t length);
+const char *tag_name(TagId tag);
+
+// The value of the named attribute on an element, or NULL when it has none. *length gets
+// the value's byte length. Not NUL-terminated.
+const char *document_attribute(const Document *document, uint32_t node, const char *name, size_t *length);
+int document_has_attribute(const Document *document, uint32_t node, const char *name);
+
+// First element with this tag in document order, or NODE_NONE.
+uint32_t document_find_first(const Document *document, TagId tag);
+
+// The page facts the shell needs once per load. Each returns a buffer in the document's
+// arena that the caller gives back with document_release, or NULL (with *length = 0) when
+// there is nothing.
+//   title: text of the first <title>, whitespace runs collapsed to one space, trimmed.
+//   base href: raw href of the first <base href>, unresolved (Java resolves URLs).
+char *document_title(const Document *document, size_t *length);
+char *document_base_href(const Document *document, size_t *length);
+
+// ---- mutation (milestone 3: what the JS bindings do to the tree) ---------------------
+//
+// Nodes are never freed one by one. A removed node stays in the arena, detached, until the
+// whole document dies: script may still hold it and re-insert it, and an index must keep
+// meaning the same node for the page's lifetime. The cost is that a page rewriting
+// innerHTML in a loop grows its arena until navigation. Attribute blocks moved by
+// set_attribute and replaced string bytes are garbage of the same kind.
+
+// Unlinks child from its parent. No-op for a detached node.
+void document_remove_child(Document *document, uint32_t child);
+
+// Errors from document_insert_before, so the bindings can name the DOM exception.
+enum {
+    DOM_OK = 0,
+    DOM_HIERARCHY_ERROR = -1,   // child is the document, an ancestor of parent, or parent is a leaf
+    DOM_NOT_FOUND = -2,         // reference is not a child of parent
+    DOM_TOO_DEEP = -3,          // the result would nest deeper than DOM_MAXIMUM_DEPTH
+    DOM_OUT_OF_MEMORY = -4,
+};
+
+// Moves child (detaching it first) to just before reference under parent; reference
+// NODE_NONE appends. Refuses anything that would make a cycle or a tree deeper than the
+// cap the parser keeps, because layout and the serializer walk the tree by recursion.
+int document_insert_before(Document *document, uint32_t parent, uint32_t child, uint32_t reference);
+
+// 1 when ancestor is node or one of its ancestors.
+int document_is_inclusive_ancestor(const Document *document, uint32_t ancestor, uint32_t node);
+
+// Number of ancestors (the document node has depth 0).
+uint32_t document_depth(const Document *document, uint32_t node);
+
+// Lowercase local name of an element and its length; "" for other nodes.
+const char *document_element_name(const Document *document, uint32_t node, size_t *length);
+
+// Sets (adding when missing) the attribute. Names are stored as given; the bindings
+// lowercase them first. Returns DOM_OK or DOM_OUT_OF_MEMORY.
+int document_set_attribute(Document *document, uint32_t node, const char *name, size_t name_length, const char *value,
+                           size_t value_length);
+void document_remove_attribute(Document *document, uint32_t node, const char *name, size_t name_length);
+
+// textContent: concatenated descendant text in tree order (document_release it; never
+// NULL unless allocation failed). The setter replaces all children with one text node
+// (none for ""), or replaces the data of a text or comment node.
+char *document_text_content(const Document *document, uint32_t node, size_t *length);
+int document_set_text_content(Document *document, uint32_t node, const char *text, size_t length);
+
+// innerHTML getter: the children serialized as HTML (document_release it).
+char *document_serialize_children(const Document *document, uint32_t node, size_t *length);
+
+// innerHTML setter: parses html with the full-document tree builder, then moves what it
+// put in <body> under parent, replacing parent's children. Scripts in it never run (the
+// spec says the same). Returns DOM_OK, DOM_TOO_DEEP or DOM_OUT_OF_MEMORY; on failure the
+// children are left as they were.
+int document_set_inner_html(Document *document, uint32_t parent, const char *html, size_t length);
+
+// The <html> and <body> elements, or NODE_NONE.
+uint32_t document_html_element(const Document *document);
+uint32_t document_body_element(const Document *document);
+
+// Pre-order successor of node within the subtree rooted at root, or NODE_NONE at its end.
+uint32_t document_next_in_subtree(const Document *document, uint32_t root, uint32_t node);
+
+// document.title setter: replaces the text of the first <title>, creating one in <head>
+// (or as the first child of <html>) when the page has none.
+int document_set_title(Document *document, const char *text, size_t length);
+
+// Every classic script in the order it runs, packed little-endian as
+//   u32 count, then per script: u8 kind (0 inline, 1 external), u8 deferred,
+//   u32 byte length, bytes (the inline source, or the raw src attribute)
+// Parser-blocking scripts run first in document order, then defer/async ones in document
+// order (async is treated as defer). NULL with *length = 0 when there are none.
+char *document_scripts(const Document *document, size_t *length);
+
+#endif

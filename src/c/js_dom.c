@@ -1,0 +1,1707 @@
+// The DOM as script sees it: document, elements, text nodes, events and timers, all as
+// thin C functions over the page's Document arena (js_page.h has the lifetimes).
+//
+// Node wrappers carry no pointer, only the node's index (stored as index + 1 in the
+// opaque slot, so node 0, the document, is not a NULL opaque). Every call finds its page
+// through the context opaque, which page_destroy clears before anything is freed. So a
+// wrapper or function that outlives its page (kept by a queued job, or by a test holding
+// a reference) throws InvalidStateError when used, instead of reading a freed arena.
+//
+// Collections (children, childNodes, querySelectorAll) are plain arrays, snapshots
+// rather than live lists. There is no Event constructor, dispatchEvent, click(),
+// document.write, onclick-style attributes or CSS beyond style.display = 'none'.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "js_page.h"
+#include "selector.h"
+
+// More pending timers than this is a page that schedules faster than it fires; refuse
+// further ones rather than let the array grow until the app dies.
+#define TIMER_MAXIMUM_COUNT 10000
+// Browsers clamp setInterval(fn, 0) too; without a floor an interval spins the JS thread.
+#define INTERVAL_MINIMUM_MS 4
+
+static JSClassID node_class_id;
+static JSClassID token_list_class_id;
+static JSClassID style_class_id;
+static JSClassID event_class_id;
+
+// Event state lives in the page's JS heap, owned by the Event object (freed by its
+// finalizer), because a listener may keep the event after dispatch returns.
+typedef struct EventState {
+    JSAtom type;
+    uint32_t target;
+    uint32_t current_target;
+    uint8_t bubbles;
+    uint8_t cancelable;
+    uint8_t default_prevented;
+    uint8_t stop_propagation;
+    uint8_t stop_immediate;
+    uint8_t phase;
+    double time_stamp;
+} EventState;
+
+static void event_finalizer(JSRuntime *runtime, JSValueConst value)
+{
+    EventState *state = JS_GetOpaque(value, event_class_id);
+    if (!state)
+        return;
+    JS_FreeAtomRT(runtime, state->type);
+    js_free_rt(runtime, state);
+}
+
+void js_dom_register_classes(JSRuntime *runtime)
+{
+    JS_NewClassID(runtime, &node_class_id);
+    JS_NewClassID(runtime, &token_list_class_id);
+    JS_NewClassID(runtime, &style_class_id);
+    JS_NewClassID(runtime, &event_class_id);
+    JSClassDef node_class = { .class_name = "Node" };
+    JSClassDef token_list_class = { .class_name = "DOMTokenList" };
+    JSClassDef style_class = { .class_name = "CSSStyleDeclaration" };
+    JSClassDef event_class = { .class_name = "Event", .finalizer = event_finalizer };
+    JS_NewClass(runtime, node_class_id, &node_class);
+    JS_NewClass(runtime, token_list_class_id, &token_list_class);
+    JS_NewClass(runtime, style_class_id, &style_class);
+    JS_NewClass(runtime, event_class_id, &event_class);
+}
+
+// ---- errors and unwrapping ----------------------------------------------------------
+
+// DOMException stand-in: an Error whose name is the DOM's exception name, which is what
+// pages test for (`e.name === 'HierarchyRequestError'`).
+static JSValue throw_dom_error(JSContext *context, const char *name, const char *message)
+{
+    JSValue error = JS_NewError(context);
+    if (JS_IsException(error))
+        return error;
+    JS_SetPropertyStr(context, error, "name", JS_NewString(context, name));
+    JS_SetPropertyStr(context, error, "message", JS_NewString(context, message));
+    return JS_Throw(context, error);
+}
+
+static JSValue throw_page_gone(JSContext *context)
+{
+    return throw_dom_error(context, "InvalidStateError", "this node's page is gone (the tab navigated away)");
+}
+
+static JSValue throw_status(JSContext *context, int status)
+{
+    switch (status) {
+    case DOM_HIERARCHY_ERROR:
+        return throw_dom_error(context, "HierarchyRequestError", "the node cannot be inserted there");
+    case DOM_NOT_FOUND:
+        return throw_dom_error(context, "NotFoundError", "the reference node is not a child of this node");
+    case DOM_TOO_DEEP:
+        return throw_dom_error(context, "HierarchyRequestError", "the tree would nest deeper than 512 levels");
+    default:
+        return throw_dom_error(context, "QuotaExceededError", "the page's DOM is out of memory");
+    }
+}
+
+// The node behind a wrapper of class_id, on a live page. Returns -1 with an exception
+// pending when there is none.
+static int unwrap_as(JSContext *context, JSValueConst value, JSClassID class_id, JsPage **page, uint32_t *node)
+{
+    *page = JS_GetContextOpaque(context);
+    if (!*page) {
+        throw_page_gone(context);
+        return -1;
+    }
+    void *opaque = JS_GetOpaque(value, class_id);
+    if (!opaque) {
+        JS_ThrowTypeError(context, "not a DOM node");
+        return -1;
+    }
+    *node = (uint32_t)((uintptr_t)opaque - 1);
+    if (*node >= (*page)->document->node_count) {
+        throw_page_gone(context);
+        return -1;
+    }
+    return 0;
+}
+
+static int unwrap(JSContext *context, JSValueConst value, JsPage **page, uint32_t *node)
+{
+    return unwrap_as(context, value, node_class_id, page, node);
+}
+
+static int unwrap_element(JSContext *context, JSValueConst value, JsPage **page, uint32_t *node)
+{
+    if (unwrap(context, value, page, node) != 0)
+        return -1;
+    if ((*page)->document->nodes[*node].kind != NODE_ELEMENT) {
+        JS_ThrowTypeError(context, "not an element");
+        return -1;
+    }
+    return 0;
+}
+
+static JSValue prototype_for(JsPage *page, uint32_t node)
+{
+    switch (page->document->nodes[node].kind) {
+    case NODE_ELEMENT:
+        return page->element_prototype;
+    case NODE_TEXT:
+        return page->text_prototype;
+    case NODE_DOCUMENT:
+        return page->document_prototype;
+    default:
+        return page->node_prototype;
+    }
+}
+
+JSValue js_dom_wrap(JsPage *page, uint32_t node)
+{
+    JSContext *context = page->context;
+    if (node == NODE_NONE || node >= page->document->node_count)
+        return JS_NULL;
+    if (node >= page->wrapper_capacity) {
+        uint32_t capacity = page->document->node_capacity;
+        JSValue *grown = arena_resize(page->document->arena, page->wrappers, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return JS_ThrowOutOfMemory(context);
+        for (uint32_t index = page->wrapper_capacity; index < capacity; index++)
+            grown[index] = JS_UNDEFINED;
+        page->wrappers = grown;
+        page->wrapper_capacity = capacity;
+    }
+    if (JS_IsUndefined(page->wrappers[node])) {
+        JSValue wrapper = JS_NewObjectProtoClass(context, prototype_for(page, node), node_class_id);
+        if (JS_IsException(wrapper))
+            return wrapper;
+        JS_SetOpaque(wrapper, (void *)(uintptr_t)(node + 1u));
+        page->wrappers[node] = wrapper;
+    }
+    return JS_DupValue(context, page->wrappers[node]);
+}
+
+// A small object of class_id pointing at node (classList, style). Made per access: they
+// hold nothing but the index, so identity does not matter.
+static JSValue wrap_view(JsPage *page, uint32_t node, JSClassID class_id, JSValueConst prototype)
+{
+    JSValue view = JS_NewObjectProtoClass(page->context, prototype, class_id);
+    if (JS_IsException(view))
+        return view;
+    JS_SetOpaque(view, (void *)(uintptr_t)(node + 1u));
+    return view;
+}
+
+// A JS string from a buffer in the page arena, which goes back to the arena right after.
+static JSValue string_value(JsPage *page, char *text, size_t length)
+{
+    if (!text)
+        return JS_ThrowOutOfMemory(page->context);
+    JSValue value = JS_NewStringLen(page->context, text, length);
+    arena_release(page->document->arena, text);
+    return value;
+}
+
+static char ascii_lower(char character)
+{
+    return character >= 'A' && character <= 'Z' ? (char)(character + 32) : character;
+}
+
+static char ascii_upper(char character)
+{
+    return character >= 'a' && character <= 'z' ? (char)(character - 32) : character;
+}
+
+static int is_ascii_whitespace(char character)
+{
+    return character == ' ' || character == '\t' || character == '\n' || character == '\r' || character == '\f';
+}
+
+// Element and attribute names script passes in: non-empty, and none of the bytes that
+// would make the serialized HTML mean something else.
+static int is_valid_name(const char *name, size_t length)
+{
+    if (length == 0)
+        return 0;
+    for (size_t index = 0; index < length; index++) {
+        char character = name[index];
+        if (is_ascii_whitespace(character) || character == 0 || character == '<' || character == '>' || character == '/' ||
+            character == '=' || character == '"' || character == '\'')
+            return 0;
+    }
+    return 1;
+}
+
+// HTML attribute and tag names are ASCII case-insensitive: stored lowercase, looked up
+// lowercase. Returns a NUL-terminated copy in the page arena (document_attribute wants
+// one); arena_release it.
+static char *lowercase_copy(Arena *arena, const char *text, size_t length)
+{
+    char *copy = arena_alloc(arena, length + 1);
+    if (!copy)
+        return NULL;
+    for (size_t index = 0; index < length; index++)
+        copy[index] = ascii_lower(text[index]);
+    copy[length] = 0;
+    return copy;
+}
+
+// ---- node properties ----------------------------------------------------------------
+
+enum {
+    PROPERTY_NODE_TYPE,
+    PROPERTY_NODE_NAME,
+    PROPERTY_PARENT_NODE,
+    PROPERTY_PARENT_ELEMENT,
+    PROPERTY_FIRST_CHILD,
+    PROPERTY_LAST_CHILD,
+    PROPERTY_NEXT_SIBLING,
+    PROPERTY_PREVIOUS_SIBLING,
+    PROPERTY_CHILD_NODES,
+    PROPERTY_OWNER_DOCUMENT,
+    PROPERTY_IS_CONNECTED,
+    PROPERTY_TEXT_CONTENT,
+    PROPERTY_TAG_NAME,
+    PROPERTY_ID,
+    PROPERTY_CLASS_NAME,
+    PROPERTY_INNER_HTML,
+    PROPERTY_CHILDREN,
+    PROPERTY_FIRST_ELEMENT_CHILD,
+    PROPERTY_LAST_ELEMENT_CHILD,
+    PROPERTY_NEXT_ELEMENT_SIBLING,
+    PROPERTY_PREVIOUS_ELEMENT_SIBLING,
+    PROPERTY_CLASS_LIST,
+    PROPERTY_STYLE,
+    PROPERTY_DATA,
+    PROPERTY_DOCUMENT_ELEMENT,
+    PROPERTY_BODY,
+    PROPERTY_HEAD,
+    PROPERTY_TITLE,
+};
+
+static uint32_t first_element_from(const Document *document, uint32_t node, int forward)
+{
+    while (node != NODE_NONE && document->nodes[node].kind != NODE_ELEMENT)
+        node = forward ? document->nodes[node].next_sibling : document->nodes[node].previous_sibling;
+    return node;
+}
+
+static JSValue children_array(JsPage *page, uint32_t node, int elements_only)
+{
+    JSContext *context = page->context;
+    const Document *document = page->document;
+    JSValue array = JS_NewArray(context);
+    if (JS_IsException(array))
+        return array;
+    uint32_t count = 0;
+    for (uint32_t child = document->nodes[node].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling) {
+        if (elements_only && document->nodes[child].kind != NODE_ELEMENT)
+            continue;
+        JSValue wrapper = js_dom_wrap(page, child);
+        if (JS_IsException(wrapper) || JS_SetPropertyUint32(context, array, count, wrapper) < 0) {
+            JS_FreeValue(context, array);
+            return JS_EXCEPTION;
+        }
+        count++;
+    }
+    return array;
+}
+
+// Upper-case tag name for elements ("DIV"), the DOM's fixed names for the rest.
+static JSValue node_name(JsPage *page, uint32_t node)
+{
+    JSContext *context = page->context;
+    const Node *current = &page->document->nodes[node];
+    switch (current->kind) {
+    case NODE_ELEMENT: {
+        size_t length;
+        const char *name = document_element_name(page->document, node, &length);
+        char *upper = arena_alloc(page->document->arena, length + 1);
+        if (!upper)
+            return JS_ThrowOutOfMemory(context);
+        for (size_t index = 0; index < length; index++)
+            upper[index] = ascii_upper(name[index]);
+        return string_value(page, upper, length);
+    }
+    case NODE_TEXT:
+        return JS_NewString(context, "#text");
+    case NODE_COMMENT:
+        return JS_NewString(context, "#comment");
+    case NODE_DOCUMENT:
+        return JS_NewString(context, "#document");
+    default:
+        return JS_NewStringLen(context, page->document->strings + current->data_offset, current->data_length);
+    }
+}
+
+static JSValue attribute_string(JsPage *page, uint32_t node, const char *name)
+{
+    size_t length;
+    const char *value = document_attribute(page->document, node, name, &length);
+    return JS_NewStringLen(page->context, value ? value : "", value ? length : 0);
+}
+
+static JSValue node_get(JSContext *context, JSValueConst this_value, int magic)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    const Document *document = page->document;
+    const Node *current = &document->nodes[node];
+    int is_element = current->kind == NODE_ELEMENT;
+    switch (magic) {
+    case PROPERTY_NODE_TYPE: {
+        static const int node_types[] = { 9, 1, 3, 8, 10 };
+        return JS_NewInt32(context, current->kind < 5 ? node_types[current->kind] : 0);
+    }
+    case PROPERTY_NODE_NAME:
+    case PROPERTY_TAG_NAME:
+        return node_name(page, node);
+    case PROPERTY_PARENT_NODE:
+        return js_dom_wrap(page, current->parent);
+    case PROPERTY_PARENT_ELEMENT:
+        if (current->parent == NODE_NONE || document->nodes[current->parent].kind != NODE_ELEMENT)
+            return JS_NULL;
+        return js_dom_wrap(page, current->parent);
+    case PROPERTY_FIRST_CHILD:
+        return js_dom_wrap(page, current->first_child);
+    case PROPERTY_LAST_CHILD:
+        return js_dom_wrap(page, current->last_child);
+    case PROPERTY_NEXT_SIBLING:
+        return js_dom_wrap(page, current->next_sibling);
+    case PROPERTY_PREVIOUS_SIBLING:
+        return js_dom_wrap(page, current->previous_sibling);
+    case PROPERTY_CHILD_NODES:
+        return children_array(page, node, 0);
+    case PROPERTY_CHILDREN:
+        return children_array(page, node, 1);
+    case PROPERTY_OWNER_DOCUMENT:
+        return node == DOCUMENT_NODE_INDEX ? JS_NULL : js_dom_wrap(page, DOCUMENT_NODE_INDEX);
+    case PROPERTY_IS_CONNECTED:
+        return JS_NewBool(context, document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, node));
+    case PROPERTY_TEXT_CONTENT:
+    case PROPERTY_DATA: {
+        if (current->kind == NODE_DOCUMENT || current->kind == NODE_DOCTYPE)
+            return JS_NULL;
+        size_t length;
+        char *text = document_text_content(document, node, &length);
+        return string_value(page, text, length);
+    }
+    case PROPERTY_FIRST_ELEMENT_CHILD:
+        return js_dom_wrap(page, first_element_from(document, current->first_child, 1));
+    case PROPERTY_LAST_ELEMENT_CHILD:
+        return js_dom_wrap(page, first_element_from(document, current->last_child, 0));
+    case PROPERTY_NEXT_ELEMENT_SIBLING:
+        return js_dom_wrap(page, first_element_from(document, current->next_sibling, 1));
+    case PROPERTY_PREVIOUS_ELEMENT_SIBLING:
+        return js_dom_wrap(page, first_element_from(document, current->previous_sibling, 0));
+    case PROPERTY_DOCUMENT_ELEMENT:
+        return js_dom_wrap(page, document_html_element(document));
+    case PROPERTY_BODY:
+        return js_dom_wrap(page, document_body_element(document));
+    case PROPERTY_HEAD:
+        return js_dom_wrap(page, document_find_first(document, TAG_HEAD));
+    case PROPERTY_TITLE: {
+        size_t length;
+        char *title = document_title(document, &length);
+        if (!title)
+            return JS_NewString(context, "");
+        return string_value(page, title, length);
+    }
+    default:
+        break;
+    }
+    if (!is_element)
+        return JS_UNDEFINED;
+    switch (magic) {
+    case PROPERTY_ID:
+        return attribute_string(page, node, "id");
+    case PROPERTY_CLASS_NAME:
+        return attribute_string(page, node, "class");
+    case PROPERTY_INNER_HTML: {
+        size_t length;
+        char *html = document_serialize_children(document, node, &length);
+        return string_value(page, html, length);
+    }
+    case PROPERTY_CLASS_LIST:
+        return wrap_view(page, node, token_list_class_id, page->token_list_prototype);
+    case PROPERTY_STYLE:
+        return wrap_view(page, node, style_class_id, page->style_prototype);
+    default:
+        return JS_UNDEFINED;
+    }
+}
+
+static JSValue node_set(JSContext *context, JSValueConst this_value, JSValueConst value, int magic)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    Document *document = page->document;
+    int is_element = document->nodes[node].kind == NODE_ELEMENT;
+    // null becomes "" for every string property here, as for textContent in the spec.
+    size_t length = 0;
+    const char *text = JS_IsNull(value) ? NULL : JS_ToCStringLen(context, &length, value);
+    if (!JS_IsNull(value) && !text)
+        return JS_EXCEPTION;
+    const char *bytes = text ? text : "";
+    int status = DOM_OK;
+    switch (magic) {
+    case PROPERTY_TEXT_CONTENT:
+    case PROPERTY_DATA:
+        status = document_set_text_content(document, node, bytes, length);
+        break;
+    case PROPERTY_TITLE:
+        status = document_set_title(document, bytes, length);
+        break;
+    case PROPERTY_ID:
+        if (is_element)
+            status = document_set_attribute(document, node, "id", 2, bytes, length);
+        break;
+    case PROPERTY_CLASS_NAME:
+        if (is_element)
+            status = document_set_attribute(document, node, "class", 5, bytes, length);
+        break;
+    case PROPERTY_INNER_HTML:
+        if (is_element)
+            status = document_set_inner_html(document, node, bytes, length);
+        break;
+    default:
+        break;
+    }
+    if (text)
+        JS_FreeCString(context, text);
+    if (status != DOM_OK)
+        return throw_status(context, status);
+    page->dirty = 1;
+    return JS_UNDEFINED;
+}
+
+// ---- tree mutation ------------------------------------------------------------------
+
+// The node a method argument names, on this page. null/undefined give NODE_NONE when
+// allow_null, a TypeError otherwise.
+static int argument_node(JSContext *context, JSValueConst value, int allow_null, uint32_t *node)
+{
+    if (allow_null && (JS_IsNull(value) || JS_IsUndefined(value))) {
+        *node = NODE_NONE;
+        return 0;
+    }
+    JsPage *page;
+    return unwrap(context, value, &page, node);
+}
+
+static JSValue node_append_child(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t parent;
+    uint32_t child;
+    if (unwrap(context, this_value, &page, &parent) != 0)
+        return JS_EXCEPTION;
+    if (argument_count < 1 || argument_node(context, arguments[0], 0, &child) != 0)
+        return argument_count < 1 ? JS_ThrowTypeError(context, "appendChild needs a node") : JS_EXCEPTION;
+    int status = document_insert_before(page->document, parent, child, NODE_NONE);
+    if (status != DOM_OK)
+        return throw_status(context, status);
+    page->dirty = 1;
+    return JS_DupValue(context, arguments[0]);
+}
+
+static JSValue node_insert_before(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t parent;
+    uint32_t child;
+    uint32_t reference = NODE_NONE;
+    if (unwrap(context, this_value, &page, &parent) != 0)
+        return JS_EXCEPTION;
+    if (argument_count < 1)
+        return JS_ThrowTypeError(context, "insertBefore needs a node");
+    if (argument_node(context, arguments[0], 0, &child) != 0)
+        return JS_EXCEPTION;
+    if (argument_count > 1 && argument_node(context, arguments[1], 1, &reference) != 0)
+        return JS_EXCEPTION;
+    int status = document_insert_before(page->document, parent, child, reference);
+    if (status != DOM_OK)
+        return throw_status(context, status);
+    page->dirty = 1;
+    return JS_DupValue(context, arguments[0]);
+}
+
+static JSValue node_remove_child(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t parent;
+    uint32_t child;
+    if (unwrap(context, this_value, &page, &parent) != 0)
+        return JS_EXCEPTION;
+    if (argument_count < 1)
+        return JS_ThrowTypeError(context, "removeChild needs a node");
+    if (argument_node(context, arguments[0], 0, &child) != 0)
+        return JS_EXCEPTION;
+    if (page->document->nodes[child].parent != parent)
+        return throw_status(context, DOM_NOT_FOUND);
+    document_remove_child(page->document, child);
+    page->dirty = 1;
+    return JS_DupValue(context, arguments[0]);
+}
+
+static JSValue node_remove(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)argument_count;
+    (void)arguments;
+    JsPage *page;
+    uint32_t node;
+    if (unwrap(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    if (page->document->nodes[node].parent != NODE_NONE) {
+        document_remove_child(page->document, node);
+        page->dirty = 1;
+    }
+    return JS_UNDEFINED;
+}
+
+static JSValue node_contains(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t node;
+    uint32_t other;
+    if (unwrap(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    if (argument_count < 1 || argument_node(context, arguments[0], 1, &other) != 0)
+        return argument_count < 1 ? JS_FALSE : JS_EXCEPTION;
+    if (other == NODE_NONE)
+        return JS_FALSE;
+    return JS_NewBool(context, document_is_inclusive_ancestor(page->document, node, other));
+}
+
+static JSValue node_has_child_nodes(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)argument_count;
+    (void)arguments;
+    JsPage *page;
+    uint32_t node;
+    if (unwrap(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    return JS_NewBool(context, page->document->nodes[node].first_child != NODE_NONE);
+}
+
+// ---- attributes ---------------------------------------------------------------------
+
+// Lowercased attribute name from arguments[0]; validated only for setAttribute (a name
+// that can never be set simply reads as absent). Returns NULL with an exception pending.
+static char *attribute_name_argument(JSContext *context, int argument_count, JSValueConst *arguments, size_t *length, int validate)
+{
+    if (argument_count < 1) {
+        JS_ThrowTypeError(context, "an attribute name is required");
+        return NULL;
+    }
+    const char *raw = JS_ToCStringLen(context, length, arguments[0]);
+    if (!raw)
+        return NULL;
+    if (validate && !is_valid_name(raw, *length)) {
+        JS_FreeCString(context, raw);
+        throw_dom_error(context, "InvalidCharacterError", "not a valid attribute name");
+        return NULL;
+    }
+    JsPage *page = JS_GetContextOpaque(context);
+    char *name = page ? lowercase_copy(page->document->arena, raw, *length) : NULL;
+    JS_FreeCString(context, raw);
+    if (!name)
+        JS_ThrowOutOfMemory(context);
+    return name;
+}
+
+static JSValue element_get_attribute(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_element(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    size_t name_length;
+    char *name = attribute_name_argument(context, argument_count, arguments, &name_length, 0);
+    if (!name)
+        return JS_EXCEPTION;
+    size_t length;
+    const char *value = document_attribute(page->document, node, name, &length);
+    arena_release(page->document->arena, name);
+    return value ? JS_NewStringLen(context, value, length) : JS_NULL;
+}
+
+static JSValue element_has_attribute(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_element(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    size_t name_length;
+    char *name = attribute_name_argument(context, argument_count, arguments, &name_length, 0);
+    if (!name)
+        return JS_EXCEPTION;
+    int present = document_has_attribute(page->document, node, name);
+    arena_release(page->document->arena, name);
+    return JS_NewBool(context, present);
+}
+
+static JSValue element_set_attribute(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_element(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    size_t name_length;
+    char *name = attribute_name_argument(context, argument_count, arguments, &name_length, 1);
+    if (!name)
+        return JS_EXCEPTION;
+    size_t value_length = 0;
+    const char *value = JS_ToCStringLen(context, &value_length, argument_count > 1 ? arguments[1] : JS_UNDEFINED);
+    if (!value) {
+        arena_release(page->document->arena, name);
+        return JS_EXCEPTION;
+    }
+    int status = document_set_attribute(page->document, node, name, name_length, value, value_length);
+    JS_FreeCString(context, value);
+    arena_release(page->document->arena, name);
+    if (status != DOM_OK)
+        return throw_status(context, status);
+    page->dirty = 1;
+    return JS_UNDEFINED;
+}
+
+static JSValue element_remove_attribute(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_element(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    size_t name_length;
+    char *name = attribute_name_argument(context, argument_count, arguments, &name_length, 0);
+    if (!name)
+        return JS_EXCEPTION;
+    document_remove_attribute(page->document, node, name, name_length);
+    arena_release(page->document->arena, name);
+    page->dirty = 1;
+    return JS_UNDEFINED;
+}
+
+// ---- queries ------------------------------------------------------------------------
+
+// magic 0: querySelector, 1: querySelectorAll. On elements and the document.
+static JSValue node_query_selector(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int magic)
+{
+    JsPage *page;
+    uint32_t root;
+    if (unwrap(context, this_value, &page, &root) != 0)
+        return JS_EXCEPTION;
+    if (argument_count < 1)
+        return JS_ThrowTypeError(context, "a selector is required");
+    size_t length;
+    const char *text = JS_ToCStringLen(context, &length, arguments[0]);
+    if (!text)
+        return JS_EXCEPTION;
+    SelectorList list;
+    if (selector_parse(text, length, &list) != 0) {
+        JS_FreeCString(context, text);
+        return throw_dom_error(context, "SyntaxError",
+                               "unsupported selector (supported: tag, *, #id, .class, [attr], [attr=value], descendant, >, comma lists)");
+    }
+    const Document *document = page->document;
+    JSValue result;
+    if (magic == 0) {
+        result = js_dom_wrap(page, selector_query_first(document, &list, root));
+    } else {
+        result = JS_NewArray(context);
+        uint32_t count = 0;
+        for (uint32_t node = document->nodes[root].first_child; node != NODE_NONE && !JS_IsException(result);
+             node = document_next_in_subtree(document, root, node)) {
+            if (!selector_matches(document, &list, node))
+                continue;
+            JSValue wrapper = js_dom_wrap(page, node);
+            if (JS_IsException(wrapper) || JS_SetPropertyUint32(context, result, count, wrapper) < 0) {
+                JS_FreeValue(context, result);
+                result = JS_EXCEPTION;
+                break;
+            }
+            count++;
+        }
+    }
+    JS_FreeCString(context, text);
+    return result;
+}
+
+static JSValue document_get_element_by_id(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t root;
+    if (unwrap(context, this_value, &page, &root) != 0)
+        return JS_EXCEPTION;
+    if (argument_count < 1)
+        return JS_NULL;
+    size_t length;
+    const char *id = JS_ToCStringLen(context, &length, arguments[0]);
+    if (!id)
+        return JS_EXCEPTION;
+    const Document *document = page->document;
+    uint32_t found = NODE_NONE;
+    for (uint32_t node = document->nodes[root].first_child; node != NODE_NONE; node = document_next_in_subtree(document, root, node)) {
+        if (document->nodes[node].kind != NODE_ELEMENT)
+            continue;
+        size_t value_length;
+        const char *value = document_attribute(document, node, "id", &value_length);
+        if (value && value_length == length && length > 0 && memcmp(value, id, length) == 0) {
+            found = node;
+            break;
+        }
+    }
+    JS_FreeCString(context, id);
+    return js_dom_wrap(page, found);
+}
+
+// ---- creation -----------------------------------------------------------------------
+
+static JSValue document_create_element(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t root;
+    if (unwrap(context, this_value, &page, &root) != 0)
+        return JS_EXCEPTION;
+    if (argument_count < 1)
+        return JS_ThrowTypeError(context, "createElement needs a tag name");
+    size_t length;
+    const char *raw = JS_ToCStringLen(context, &length, arguments[0]);
+    if (!raw)
+        return JS_EXCEPTION;
+    if (!is_valid_name(raw, length)) {
+        JS_FreeCString(context, raw);
+        return throw_dom_error(context, "InvalidCharacterError", "not a valid tag name");
+    }
+    char *name = lowercase_copy(page->document->arena, raw, length);
+    JS_FreeCString(context, raw);
+    if (!name)
+        return JS_ThrowOutOfMemory(context);
+    TagId tag = tag_lookup(name, length);
+    // Known tags are named by the tag table; only unknown ones keep their name bytes.
+    uint32_t node = document_add_node(page->document, NODE_ELEMENT, tag, tag == TAG_UNKNOWN ? name : NULL, tag == TAG_UNKNOWN ? length : 0);
+    arena_release(page->document->arena, name);
+    if (node == NODE_NONE)
+        return throw_status(context, DOM_OUT_OF_MEMORY);
+    return js_dom_wrap(page, node);
+}
+
+static JSValue document_create_text_node(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t root;
+    if (unwrap(context, this_value, &page, &root) != 0)
+        return JS_EXCEPTION;
+    size_t length;
+    const char *text = JS_ToCStringLen(context, &length, argument_count > 0 ? arguments[0] : JS_UNDEFINED);
+    if (!text)
+        return JS_EXCEPTION;
+    uint32_t node = document_add_node(page->document, NODE_TEXT, TAG_UNKNOWN, text, length);
+    JS_FreeCString(context, text);
+    if (node == NODE_NONE)
+        return throw_status(context, DOM_OUT_OF_MEMORY);
+    return js_dom_wrap(page, node);
+}
+
+// ---- classList ----------------------------------------------------------------------
+
+// The class attribute after adding (add = 1) or removing (add = 0) the tokens in
+// arguments, deduplicated and single-space joined the way DOMTokenList serializes.
+static JSValue class_list_change(JSContext *context, JsPage *page, uint32_t node, int argument_count, JSValueConst *arguments, int add)
+{
+    const char *tokens[64];
+    size_t token_lengths[64];
+    int token_count = argument_count < 64 ? argument_count : 64;
+    int status = 0;
+    for (int index = 0; index < token_count; index++) {
+        tokens[index] = JS_ToCStringLen(context, &token_lengths[index], arguments[index]);
+        if (!tokens[index]) {
+            token_count = index;
+            status = -1;
+            break;
+        }
+        if (token_lengths[index] == 0) {
+            throw_dom_error(context, "SyntaxError", "a class token cannot be empty");
+            token_count = index + 1;
+            status = -1;
+            break;
+        }
+        for (size_t at = 0; at < token_lengths[index]; at++) {
+            if (is_ascii_whitespace(tokens[index][at])) {
+                throw_dom_error(context, "InvalidCharacterError", "a class token cannot contain whitespace");
+                status = -1;
+                break;
+            }
+        }
+        if (status != 0) {
+            token_count = index + 1;
+            break;
+        }
+    }
+    char *result = NULL;
+    size_t result_length = 0;
+    if (status == 0) {
+        size_t current_length;
+        document_attribute(page->document, node, "class", &current_length);
+        size_t capacity = current_length + 1;
+        for (int index = 0; index < token_count; index++)
+            capacity += token_lengths[index] + 1;
+        result = arena_alloc(page->document->arena, capacity);
+        if (!result) {
+            JS_ThrowOutOfMemory(context);
+            status = -1;
+        }
+    }
+    if (status == 0) {
+        size_t current_length;
+        const char *current = document_attribute(page->document, node, "class", &current_length);
+        // Existing tokens first, in order, skipping duplicates and (when removing) the
+        // tokens being removed; then the added tokens that were not there yet.
+        size_t position = 0;
+        while (current && position < current_length) {
+            while (position < current_length && is_ascii_whitespace(current[position]))
+                position++;
+            size_t start = position;
+            while (position < current_length && !is_ascii_whitespace(current[position]))
+                position++;
+            size_t length = position - start;
+            if (length == 0)
+                continue;
+            int skip = 0;
+            for (int index = 0; index < token_count && !add && !skip; index++)
+                skip = token_lengths[index] == length && memcmp(tokens[index], current + start, length) == 0;
+            for (size_t at = 0; at + length <= result_length && !skip; at++) {
+                int boundary = (at == 0 || result[at - 1] == ' ') && (at + length == result_length || result[at + length] == ' ');
+                skip = boundary && memcmp(result + at, current + start, length) == 0;
+            }
+            if (skip)
+                continue;
+            if (result_length > 0)
+                result[result_length++] = ' ';
+            memcpy(result + result_length, current + start, length);
+            result_length += length;
+        }
+        for (int index = 0; index < token_count && add; index++) {
+            size_t length = token_lengths[index];
+            int present = 0;
+            for (size_t at = 0; at + length <= result_length && !present; at++) {
+                int boundary = (at == 0 || result[at - 1] == ' ') && (at + length == result_length || result[at + length] == ' ');
+                present = boundary && memcmp(result + at, tokens[index], length) == 0;
+            }
+            if (present)
+                continue;
+            if (result_length > 0)
+                result[result_length++] = ' ';
+            memcpy(result + result_length, tokens[index], length);
+            result_length += length;
+        }
+        int set_status = document_set_attribute(page->document, node, "class", 5, result, result_length);
+        if (set_status != DOM_OK) {
+            throw_status(context, set_status);
+            status = -1;
+        } else {
+            page->dirty = 1;
+        }
+    }
+    arena_release(page->document->arena, result);
+    for (int index = 0; index < token_count; index++) {
+        if (tokens[index])
+            JS_FreeCString(context, tokens[index]);
+    }
+    return status == 0 ? JS_UNDEFINED : JS_EXCEPTION;
+}
+
+static int class_list_has(const Document *document, uint32_t node, const char *token, size_t token_length)
+{
+    size_t length;
+    const char *classes = document_attribute(document, node, "class", &length);
+    size_t position = 0;
+    while (classes && position < length) {
+        while (position < length && is_ascii_whitespace(classes[position]))
+            position++;
+        size_t start = position;
+        while (position < length && !is_ascii_whitespace(classes[position]))
+            position++;
+        if (position - start == token_length && token_length > 0 && memcmp(classes + start, token, token_length) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+enum { CLASS_LIST_ADD, CLASS_LIST_REMOVE, CLASS_LIST_TOGGLE, CLASS_LIST_CONTAINS };
+
+static JSValue class_list_method(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int magic)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_as(context, this_value, token_list_class_id, &page, &node) != 0)
+        return JS_EXCEPTION;
+    if (magic == CLASS_LIST_ADD || magic == CLASS_LIST_REMOVE)
+        return class_list_change(context, page, node, argument_count, arguments, magic == CLASS_LIST_ADD);
+    if (argument_count < 1)
+        return JS_ThrowTypeError(context, "a class token is required");
+    size_t length;
+    const char *token = JS_ToCStringLen(context, &length, arguments[0]);
+    if (!token)
+        return JS_EXCEPTION;
+    int present = class_list_has(page->document, node, token, length);
+    JS_FreeCString(context, token);
+    if (magic == CLASS_LIST_CONTAINS)
+        return JS_NewBool(context, present);
+    // toggle(token, force): force true only adds, force false only removes.
+    int want = !present;
+    if (argument_count > 1 && !JS_IsUndefined(arguments[1])) {
+        int force = JS_ToBool(context, arguments[1]);
+        if (force < 0)
+            return JS_EXCEPTION;
+        want = force;
+    }
+    if (want != present) {
+        JSValue changed = class_list_change(context, page, node, 1, arguments, want);
+        if (JS_IsException(changed))
+            return changed;
+    }
+    return JS_NewBool(context, want);
+}
+
+static JSValue class_list_value(JSContext *context, JSValueConst this_value, int magic)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_as(context, this_value, token_list_class_id, &page, &node) != 0)
+        return JS_EXCEPTION;
+    if (magic == 0)
+        return attribute_string(page, node, "class");
+    size_t length;
+    const char *classes = document_attribute(page->document, node, "class", &length);
+    int32_t count = 0;
+    size_t position = 0;
+    while (classes && position < length) {
+        while (position < length && is_ascii_whitespace(classes[position]))
+            position++;
+        size_t start = position;
+        while (position < length && !is_ascii_whitespace(classes[position]))
+            position++;
+        if (position > start)
+            count++;
+    }
+    return JS_NewInt32(context, count);
+}
+
+static JSValue class_list_to_string(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)argument_count;
+    (void)arguments;
+    return class_list_value(context, this_value, 0);
+}
+
+// ---- style --------------------------------------------------------------------------
+
+static JSValue style_get_display(JSContext *context, JSValueConst this_value)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_as(context, this_value, style_class_id, &page, &node) != 0)
+        return JS_EXCEPTION;
+    return JS_NewString(context, (page->document->nodes[node].flags & NODE_FLAG_DISPLAY_NONE) ? "none" : "");
+}
+
+// 'none' hides; anything else ('', 'block', 'flex') shows the element with its default
+// display, the only other display this layout knows.
+static JSValue style_set_display(JSContext *context, JSValueConst this_value, JSValueConst value)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_as(context, this_value, style_class_id, &page, &node) != 0)
+        return JS_EXCEPTION;
+    size_t length = 0;
+    const char *text = JS_IsNull(value) ? NULL : JS_ToCStringLen(context, &length, value);
+    if (!JS_IsNull(value) && !text)
+        return JS_EXCEPTION;
+    size_t start = 0;
+    while (start < length && is_ascii_whitespace(text[start]))
+        start++;
+    while (length > start && is_ascii_whitespace(text[length - 1]))
+        length--;
+    int none = length - start == 4;
+    for (size_t index = 0; none && index < 4; index++)
+        none = ascii_lower(text[start + index]) == "none"[index];
+    if (text)
+        JS_FreeCString(context, text);
+    Node *element = &page->document->nodes[node];
+    uint8_t flags = none ? (uint8_t)(element->flags | NODE_FLAG_DISPLAY_NONE) : (uint8_t)(element->flags & ~NODE_FLAG_DISPLAY_NONE);
+    if (flags != element->flags) {
+        element->flags = flags;
+        page->dirty = 1;
+    }
+    return JS_UNDEFINED;
+}
+
+// ---- events -------------------------------------------------------------------------
+
+// The listener target `this` names: a node, or the window when it is not a node (the
+// global object, or undefined for a bare `addEventListener(...)` call).
+static int listener_target(JSContext *context, JSValueConst this_value, JsPage **page, uint32_t *target)
+{
+    if (JS_GetOpaque(this_value, node_class_id))
+        return unwrap(context, this_value, page, target);
+    *page = JS_GetContextOpaque(context);
+    if (!*page) {
+        throw_page_gone(context);
+        return -1;
+    }
+    *target = TARGET_WINDOW;
+    return 0;
+}
+
+static int listener_capture_option(JSContext *context, int argument_count, JSValueConst *arguments, int *once)
+{
+    *once = 0;
+    if (argument_count < 3)
+        return 0;
+    JSValueConst options = arguments[2];
+    if (!JS_IsObject(options))
+        return JS_ToBool(context, options) > 0;
+    JSValue capture = JS_GetPropertyStr(context, options, "capture");
+    JSValue once_value = JS_GetPropertyStr(context, options, "once");
+    int capture_flag = JS_ToBool(context, capture) > 0;
+    *once = JS_ToBool(context, once_value) > 0;
+    JS_FreeValue(context, capture);
+    JS_FreeValue(context, once_value);
+    return capture_flag;
+}
+
+static void compact_listeners(JsPage *page)
+{
+    uint32_t kept = 0;
+    for (uint32_t index = 0; index < page->listener_count; index++) {
+        Listener *listener = &page->listeners[index];
+        if (listener->removed) {
+            JS_FreeAtom(page->context, listener->type);
+            continue;
+        }
+        page->listeners[kept] = *listener;
+        kept++;
+    }
+    page->listener_count = kept;
+}
+
+static void remove_listener_at(JsPage *page, uint32_t index)
+{
+    Listener *listener = &page->listeners[index];
+    if (listener->removed)
+        return;
+    listener->removed = 1;
+    JS_FreeValue(page->context, listener->callback);
+    listener->callback = JS_UNDEFINED;
+}
+
+static int find_listener(JsPage *page, uint32_t target, JSAtom type, JSValueConst callback, int capture)
+{
+    for (uint32_t index = 0; index < page->listener_count; index++) {
+        Listener *listener = &page->listeners[index];
+        if (!listener->removed && listener->target == target && listener->type == type && listener->capture == capture &&
+            JS_IsSameValue(page->context, listener->callback, callback))
+            return (int)index;
+    }
+    return -1;
+}
+
+// magic 0: addEventListener, 1: removeEventListener. On nodes and the window.
+static JSValue event_listener_method(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int magic)
+{
+    JsPage *page;
+    uint32_t target;
+    if (listener_target(context, this_value, &page, &target) != 0)
+        return JS_EXCEPTION;
+    if (argument_count < 2 || !JS_IsObject(arguments[1]))
+        return JS_UNDEFINED;  // a null callback is allowed and does nothing
+    int once;
+    int capture = listener_capture_option(context, argument_count, arguments, &once);
+    JSAtom type = JS_ValueToAtom(context, arguments[0]);
+    if (type == JS_ATOM_NULL)
+        return JS_EXCEPTION;
+    int existing = find_listener(page, target, type, arguments[1], capture);
+    if (magic == 1) {
+        if (existing >= 0) {
+            remove_listener_at(page, (uint32_t)existing);
+            if (page->dispatch_depth == 0)
+                compact_listeners(page);
+        }
+        JS_FreeAtom(context, type);
+        return JS_UNDEFINED;
+    }
+    if (existing >= 0) {
+        JS_FreeAtom(context, type);
+        return JS_UNDEFINED;
+    }
+    if (page->listener_count == page->listener_capacity) {
+        uint32_t capacity = page->listener_capacity ? page->listener_capacity * 2 : 16;
+        Listener *grown = arena_resize(page->document->arena, page->listeners, (size_t)capacity * sizeof *grown);
+        if (!grown) {
+            JS_FreeAtom(context, type);
+            return JS_ThrowOutOfMemory(context);
+        }
+        page->listeners = grown;
+        page->listener_capacity = capacity;
+    }
+    Listener *listener = &page->listeners[page->listener_count];
+    page->listener_count++;
+    listener->target = target;
+    listener->type = type;
+    listener->callback = JS_DupValue(context, arguments[1]);
+    listener->capture = (uint8_t)capture;
+    listener->once = (uint8_t)once;
+    listener->removed = 0;
+    return JS_UNDEFINED;
+}
+
+static JSValue target_value(JsPage *page, uint32_t target)
+{
+    if (target == TARGET_WINDOW)
+        return JS_GetGlobalObject(page->context);
+    return js_dom_wrap(page, target);
+}
+
+enum {
+    EVENT_TYPE,
+    EVENT_TARGET,
+    EVENT_CURRENT_TARGET,
+    EVENT_PHASE,
+    EVENT_BUBBLES,
+    EVENT_CANCELABLE,
+    EVENT_DEFAULT_PREVENTED,
+    EVENT_TIME_STAMP,
+};
+
+static JSValue event_get(JSContext *context, JSValueConst this_value, int magic)
+{
+    EventState *state = JS_GetOpaque(this_value, event_class_id);
+    if (!state)
+        return JS_ThrowTypeError(context, "not an Event");
+    JsPage *page = JS_GetContextOpaque(context);
+    switch (magic) {
+    case EVENT_TYPE:
+        return JS_AtomToString(context, state->type);
+    case EVENT_TARGET:
+        return page ? target_value(page, state->target) : JS_NULL;
+    case EVENT_CURRENT_TARGET:
+        return page && state->current_target != NODE_NONE ? target_value(page, state->current_target) : JS_NULL;
+    case EVENT_PHASE:
+        return JS_NewInt32(context, state->phase);
+    case EVENT_BUBBLES:
+        return JS_NewBool(context, state->bubbles);
+    case EVENT_CANCELABLE:
+        return JS_NewBool(context, state->cancelable);
+    case EVENT_DEFAULT_PREVENTED:
+        return JS_NewBool(context, state->default_prevented);
+    case EVENT_TIME_STAMP:
+        return JS_NewFloat64(context, state->time_stamp);
+    default:
+        return JS_UNDEFINED;
+    }
+}
+
+enum { EVENT_PREVENT_DEFAULT, EVENT_STOP_PROPAGATION, EVENT_STOP_IMMEDIATE_PROPAGATION };
+
+static JSValue event_method(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int magic)
+{
+    (void)argument_count;
+    (void)arguments;
+    EventState *state = JS_GetOpaque(this_value, event_class_id);
+    if (!state)
+        return JS_ThrowTypeError(context, "not an Event");
+    if (magic == EVENT_PREVENT_DEFAULT && state->cancelable)
+        state->default_prevented = 1;
+    if (magic == EVENT_STOP_PROPAGATION || magic == EVENT_STOP_IMMEDIATE_PROPAGATION)
+        state->stop_propagation = 1;
+    if (magic == EVENT_STOP_IMMEDIATE_PROPAGATION)
+        state->stop_immediate = 1;
+    return JS_UNDEFINED;
+}
+
+enum { PHASE_CAPTURING = 1, PHASE_AT_TARGET = 2, PHASE_BUBBLING = 3 };
+
+// Calls the listeners registered on one path entry for this phase. Listeners added while
+// these run wait for the next dispatch (the count is taken first), removed ones are
+// skipped. Returns 0, or -1 when the budget ran out and dispatch must stop.
+static int invoke_listeners(JsPage *page, JSValueConst event, EventState *state, uint32_t target, int phase)
+{
+    JSContext *context = page->context;
+    JsProcess *process = page->tab->process;
+    uint32_t count = page->listener_count;
+    state->current_target = target;
+    state->phase = (uint8_t)phase;
+    JSValue this_value = JS_UNDEFINED;
+    int status = 0;
+    page->dispatch_depth++;
+    for (uint32_t index = 0; index < count; index++) {
+        // Re-read every time: a listener can grow (realloc) the array.
+        Listener *listener = &page->listeners[index];
+        if (listener->removed || listener->target != target || listener->type != state->type)
+            continue;
+        if (phase == PHASE_CAPTURING && !listener->capture)
+            continue;
+        if (phase == PHASE_BUBBLING && listener->capture)
+            continue;
+        JSValue callback = JS_DupValue(context, listener->callback);
+        if (listener->once)
+            remove_listener_at(page, index);
+        if (JS_IsUndefined(this_value))
+            this_value = target_value(page, target);
+        JSValue result;
+        if (JS_IsFunction(context, callback)) {
+            result = JS_Call(context, callback, this_value, 1, &event);
+        } else {
+            JSValue handler = JS_GetPropertyStr(context, callback, "handleEvent");
+            result = JS_IsFunction(context, handler) ? JS_Call(context, handler, callback, 1, &event) : JS_UNDEFINED;
+            JS_FreeValue(context, handler);
+        }
+        JS_FreeValue(context, callback);
+        if (JS_IsException(result)) {
+            if (process->interrupted) {
+                JSValue discarded = JS_GetException(context);
+                JS_FreeValue(context, discarded);
+                char line[128];
+                int written = snprintf(line, sizeof line, "[%s listener ran past the %lld ms budget and was stopped]\n",
+                                       "event", (long long)process->time_budget_ms);
+                if (written > 0)
+                    js_console_append(page->tab, line, (size_t)written < sizeof line ? (size_t)written : sizeof line - 1);
+                status = -1;
+                break;
+            }
+            js_report_exception(page, "Uncaught ");
+        }
+        JS_FreeValue(context, result);
+        if (state->stop_immediate)
+            break;
+    }
+    page->dispatch_depth--;
+    if (page->dispatch_depth == 0)
+        compact_listeners(page);
+    JS_FreeValue(context, this_value);
+    return status;
+}
+
+int js_dom_dispatch(JsPage *page, uint32_t target, const char *type, int bubbles, int cancelable)
+{
+    JSContext *context = page->context;
+    const Document *document = page->document;
+    // path[0] is the target, then its ancestors, then the window when the target is in
+    // the document. Computed once up front: listeners that move nodes do not change it.
+    uint32_t path[DOM_MAXIMUM_DEPTH + 4];
+    uint32_t path_length = 0;
+    if (target == TARGET_WINDOW) {
+        path[path_length++] = TARGET_WINDOW;
+    } else {
+        uint32_t node = target;
+        while (node != NODE_NONE && path_length < DOM_MAXIMUM_DEPTH + 2) {
+            path[path_length++] = node;
+            node = document->nodes[node].parent;
+        }
+        if (path[path_length - 1] == DOCUMENT_NODE_INDEX)
+            path[path_length++] = TARGET_WINDOW;
+    }
+    EventState *state = js_mallocz(context, sizeof *state);
+    if (!state) {
+        JSValue discarded = JS_GetException(context);
+        JS_FreeValue(context, discarded);
+        return 0;
+    }
+    state->type = JS_NewAtom(context, type);
+    state->target = target;
+    state->current_target = NODE_NONE;
+    state->bubbles = (uint8_t)bubbles;
+    state->cancelable = (uint8_t)cancelable;
+    state->time_stamp = (double)js_monotonic_ms();
+    JSValue event = JS_NewObjectProtoClass(context, page->event_prototype, event_class_id);
+    if (JS_IsException(event)) {
+        JS_FreeAtom(context, state->type);
+        js_free(context, state);
+        JSValue discarded = JS_GetException(context);
+        JS_FreeValue(context, discarded);
+        return 0;
+    }
+    JS_SetOpaque(event, state);
+    int status = 0;
+    for (uint32_t index = path_length; index-- > 1 && status == 0 && !state->stop_propagation;)
+        status = invoke_listeners(page, event, state, path[index], PHASE_CAPTURING);
+    if (status == 0 && !state->stop_propagation)
+        status = invoke_listeners(page, event, state, path[0], PHASE_AT_TARGET);
+    for (uint32_t index = 1; bubbles && index < path_length && status == 0 && !state->stop_propagation; index++)
+        status = invoke_listeners(page, event, state, path[index], PHASE_BUBBLING);
+    state->current_target = NODE_NONE;
+    state->phase = 0;
+    int prevented = state->default_prevented;
+    // The state belongs to the event object now; a listener that kept the event keeps it.
+    JS_FreeValue(context, event);
+    return prevented;
+}
+
+// ---- timers -------------------------------------------------------------------------
+
+static void timer_free_values(JsPage *page, Timer *timer)
+{
+    JSContext *context = page->context;
+    JS_FreeValue(context, timer->callback);
+    for (int index = 0; index < timer->argument_count; index++)
+        JS_FreeValue(context, timer->arguments[index]);
+    arena_release(page->document->arena, timer->arguments);
+    timer->arguments = NULL;
+    timer->argument_count = 0;
+    timer->callback = JS_UNDEFINED;
+}
+
+static int find_timer(const JsPage *page, int32_t id)
+{
+    for (uint32_t index = 0; index < page->timer_count; index++) {
+        if (page->timers[index].id == id)
+            return (int)index;
+    }
+    return -1;
+}
+
+// Swap-remove: timer order does not matter, run_timers picks by due time and id.
+static void remove_timer_at(JsPage *page, uint32_t index)
+{
+    page->timers[index] = page->timers[page->timer_count - 1];
+    page->timer_count--;
+}
+
+// magic 0: setTimeout, 1: setInterval.
+static JSValue window_set_timer(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int magic)
+{
+    (void)this_value;
+    JsPage *page = JS_GetContextOpaque(context);
+    if (!page)
+        return throw_page_gone(context);
+    if (argument_count < 1 || !JS_IsFunction(context, arguments[0]))
+        return JS_ThrowTypeError(context, "%s needs a function (string callbacks are not supported)", magic ? "setInterval" : "setTimeout");
+    double delay = 0;
+    if (argument_count > 1 && JS_ToFloat64(context, &delay, arguments[1]) != 0)
+        return JS_EXCEPTION;
+    if (!(delay >= 0))
+        delay = 0;  // NaN and negatives
+    if (delay > 2147483647.0)
+        delay = 2147483647.0;
+    if (magic && delay < INTERVAL_MINIMUM_MS)
+        delay = INTERVAL_MINIMUM_MS;
+    if (page->timer_count >= TIMER_MAXIMUM_COUNT)
+        return JS_ThrowRangeError(context, "too many pending timers (%d)", TIMER_MAXIMUM_COUNT);
+    if (page->timer_count == page->timer_capacity) {
+        uint32_t capacity = page->timer_capacity ? page->timer_capacity * 2 : 16;
+        Timer *grown = arena_resize(page->document->arena, page->timers, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return JS_ThrowOutOfMemory(context);
+        page->timers = grown;
+        page->timer_capacity = capacity;
+    }
+    int extra = argument_count > 2 ? argument_count - 2 : 0;
+    JSValue *extra_arguments = NULL;
+    if (extra > 0) {
+        extra_arguments = arena_alloc(page->document->arena, (size_t)extra * sizeof *extra_arguments);
+        if (!extra_arguments)
+            return JS_ThrowOutOfMemory(context);
+        for (int index = 0; index < extra; index++)
+            extra_arguments[index] = JS_DupValue(context, arguments[index + 2]);
+    }
+    Timer *timer = &page->timers[page->timer_count];
+    page->timer_count++;
+    timer->id = page->next_timer_id;
+    page->next_timer_id = page->next_timer_id == INT32_MAX ? 1 : page->next_timer_id + 1;
+    timer->due_ms = js_process_now(page->tab->process) + (int64_t)delay;
+    timer->interval_ms = magic ? (int64_t)delay : -1;
+    timer->callback = JS_DupValue(context, arguments[0]);
+    timer->arguments = extra_arguments;
+    timer->argument_count = extra;
+    return JS_NewInt32(context, timer->id);
+}
+
+static JSValue window_clear_timer(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = JS_GetContextOpaque(context);
+    if (!page || argument_count < 1)
+        return JS_UNDEFINED;
+    int32_t id;
+    if (JS_ToInt32(context, &id, arguments[0]) != 0)
+        return JS_EXCEPTION;
+    int index = find_timer(page, id);
+    if (index >= 0) {
+        timer_free_values(page, &page->timers[index]);
+        remove_timer_at(page, (uint32_t)index);
+    }
+    return JS_UNDEFINED;
+}
+
+static void report_timer_overrun(JsPage *page, int32_t id, int interval, int stopped, int64_t elapsed)
+{
+    char line[200];
+    int written;
+    if (stopped)
+        written = snprintf(line, sizeof line, "[%s %d ran past the %lld ms timer budget and was stopped%s]\n",
+                           interval ? "setInterval" : "setTimeout", (int)id, (long long)page->tab->process->timer_budget_ms,
+                           interval ? "; interval cleared" : "");
+    else
+        written = snprintf(line, sizeof line, "[%s %d took %lld ms, over the %lld ms timer budget]\n", interval ? "setInterval" : "setTimeout",
+                           (int)id, (long long)elapsed, (long long)page->tab->process->timer_budget_ms);
+    if (written > 0)
+        js_console_append(page->tab, line, (size_t)written < sizeof line ? (size_t)written : sizeof line - 1);
+}
+
+int64_t js_dom_run_timers(JsPage *page)
+{
+    JSContext *context = page->context;
+    JsProcess *process = page->tab->process;
+    int64_t now = js_process_now(process);
+    // Only timers that exist now may run in this call: a callback that schedules
+    // setTimeout(f, 0) gets f on the next call, not an endless loop inside this one.
+    uint32_t runnable = page->timer_count;
+    int32_t *ids = runnable ? arena_alloc(page->document->arena, (size_t)runnable * sizeof *ids) : NULL;
+    if (runnable && !ids)
+        return 0;
+    for (uint32_t index = 0; index < runnable; index++)
+        ids[index] = page->timers[index].id;
+    for (;;) {
+        int best = -1;
+        for (uint32_t index = 0; index < page->timer_count; index++) {
+            const Timer *timer = &page->timers[index];
+            if (timer->due_ms > now)
+                continue;
+            int eligible = 0;
+            for (uint32_t at = 0; at < runnable && !eligible; at++)
+                eligible = ids[at] == timer->id;
+            if (!eligible)
+                continue;
+            if (best < 0 || timer->due_ms < page->timers[best].due_ms ||
+                (timer->due_ms == page->timers[best].due_ms && timer->id < page->timers[best].id))
+                best = (int)index;
+        }
+        if (best < 0)
+            break;
+        // Take what the call needs out of the timer first: the callback may clear it.
+        Timer taken = page->timers[best];
+        int interval = taken.interval_ms >= 0;
+        for (uint32_t at = 0; at < runnable; at++) {
+            if (ids[at] == taken.id)
+                ids[at] = 0;  // ids start at 1, so 0 never matches
+        }
+        if (interval) {
+            page->timers[best].due_ms = now + taken.interval_ms;
+            taken.callback = JS_DupValue(context, taken.callback);
+            JSValue *copies = taken.argument_count ? arena_alloc(page->document->arena, (size_t)taken.argument_count * sizeof *copies) : NULL;
+            if (taken.argument_count && !copies) {
+                JS_FreeValue(context, taken.callback);
+                continue;
+            }
+            for (int index = 0; index < taken.argument_count; index++)
+                copies[index] = JS_DupValue(context, taken.arguments[index]);
+            taken.arguments = copies;
+        } else {
+            remove_timer_at(page, (uint32_t)best);
+        }
+        JSValue global = JS_GetGlobalObject(context);
+        int64_t started = js_monotonic_ms();
+        js_budget_begin(page, process->timer_budget_ms);
+        JSValue result = JS_Call(context, taken.callback, global, taken.argument_count, taken.arguments);
+        int stopped = 0;
+        if (JS_IsException(result)) {
+            if (process->interrupted) {
+                JSValue discarded = JS_GetException(context);
+                JS_FreeValue(context, discarded);
+                stopped = 1;
+            } else {
+                js_report_exception(page, "Uncaught ");
+            }
+        }
+        if (!stopped)
+            js_run_pending_jobs(page);
+        js_budget_end(page);
+        int64_t elapsed = js_monotonic_ms() - started;
+        JS_FreeValue(context, result);
+        JS_FreeValue(context, global);
+        timer_free_values(page, &taken);
+        if (stopped || elapsed > process->timer_budget_ms)
+            report_timer_overrun(page, taken.id, interval, stopped, elapsed);
+        if (stopped && interval) {
+            // An interval that cannot finish inside its budget would stall the JS
+            // thread every period from now on.
+            int index = find_timer(page, taken.id);
+            if (index >= 0) {
+                timer_free_values(page, &page->timers[index]);
+                remove_timer_at(page, (uint32_t)index);
+            }
+        }
+    }
+    arena_release(page->document->arena, ids);
+    if (page->timer_count == 0)
+        return -1;
+    int64_t next = page->timers[0].due_ms;
+    for (uint32_t index = 1; index < page->timer_count; index++) {
+        if (page->timers[index].due_ms < next)
+            next = page->timers[index].due_ms;
+    }
+    int64_t delay = next - js_process_now(process);
+    return delay > 0 ? delay : 0;
+}
+
+// ---- window -------------------------------------------------------------------------
+
+static JSValue window_get_self(JSContext *context, JSValueConst this_value)
+{
+    (void)this_value;
+    // A getter rather than a data property: global.window = global would be a cycle the
+    // page's teardown leaves to the garbage collector.
+    return JS_GetGlobalObject(context);
+}
+
+// ---- installation -------------------------------------------------------------------
+
+static const JSCFunctionListEntry node_functions[] = {
+    JS_CGETSET_MAGIC_DEF("nodeType", node_get, NULL, PROPERTY_NODE_TYPE),
+    JS_CGETSET_MAGIC_DEF("nodeName", node_get, NULL, PROPERTY_NODE_NAME),
+    JS_CGETSET_MAGIC_DEF("parentNode", node_get, NULL, PROPERTY_PARENT_NODE),
+    JS_CGETSET_MAGIC_DEF("parentElement", node_get, NULL, PROPERTY_PARENT_ELEMENT),
+    JS_CGETSET_MAGIC_DEF("firstChild", node_get, NULL, PROPERTY_FIRST_CHILD),
+    JS_CGETSET_MAGIC_DEF("lastChild", node_get, NULL, PROPERTY_LAST_CHILD),
+    JS_CGETSET_MAGIC_DEF("nextSibling", node_get, NULL, PROPERTY_NEXT_SIBLING),
+    JS_CGETSET_MAGIC_DEF("previousSibling", node_get, NULL, PROPERTY_PREVIOUS_SIBLING),
+    JS_CGETSET_MAGIC_DEF("childNodes", node_get, NULL, PROPERTY_CHILD_NODES),
+    JS_CGETSET_MAGIC_DEF("ownerDocument", node_get, NULL, PROPERTY_OWNER_DOCUMENT),
+    JS_CGETSET_MAGIC_DEF("isConnected", node_get, NULL, PROPERTY_IS_CONNECTED),
+    JS_CGETSET_MAGIC_DEF("textContent", node_get, node_set, PROPERTY_TEXT_CONTENT),
+    JS_CFUNC_DEF("appendChild", 1, node_append_child),
+    JS_CFUNC_DEF("insertBefore", 2, node_insert_before),
+    JS_CFUNC_DEF("removeChild", 1, node_remove_child),
+    JS_CFUNC_DEF("remove", 0, node_remove),
+    JS_CFUNC_DEF("contains", 1, node_contains),
+    JS_CFUNC_DEF("hasChildNodes", 0, node_has_child_nodes),
+    JS_CFUNC_MAGIC_DEF("addEventListener", 2, event_listener_method, 0),
+    JS_CFUNC_MAGIC_DEF("removeEventListener", 2, event_listener_method, 1),
+};
+
+static const JSCFunctionListEntry element_functions[] = {
+    JS_CGETSET_MAGIC_DEF("tagName", node_get, NULL, PROPERTY_TAG_NAME),
+    JS_CGETSET_MAGIC_DEF("id", node_get, node_set, PROPERTY_ID),
+    JS_CGETSET_MAGIC_DEF("className", node_get, node_set, PROPERTY_CLASS_NAME),
+    JS_CGETSET_MAGIC_DEF("innerHTML", node_get, node_set, PROPERTY_INNER_HTML),
+    JS_CGETSET_MAGIC_DEF("children", node_get, NULL, PROPERTY_CHILDREN),
+    JS_CGETSET_MAGIC_DEF("firstElementChild", node_get, NULL, PROPERTY_FIRST_ELEMENT_CHILD),
+    JS_CGETSET_MAGIC_DEF("lastElementChild", node_get, NULL, PROPERTY_LAST_ELEMENT_CHILD),
+    JS_CGETSET_MAGIC_DEF("nextElementSibling", node_get, NULL, PROPERTY_NEXT_ELEMENT_SIBLING),
+    JS_CGETSET_MAGIC_DEF("previousElementSibling", node_get, NULL, PROPERTY_PREVIOUS_ELEMENT_SIBLING),
+    JS_CGETSET_MAGIC_DEF("classList", node_get, NULL, PROPERTY_CLASS_LIST),
+    JS_CGETSET_MAGIC_DEF("style", node_get, NULL, PROPERTY_STYLE),
+    JS_CFUNC_DEF("getAttribute", 1, element_get_attribute),
+    JS_CFUNC_DEF("setAttribute", 2, element_set_attribute),
+    JS_CFUNC_DEF("removeAttribute", 1, element_remove_attribute),
+    JS_CFUNC_DEF("hasAttribute", 1, element_has_attribute),
+    JS_CFUNC_MAGIC_DEF("querySelector", 1, node_query_selector, 0),
+    JS_CFUNC_MAGIC_DEF("querySelectorAll", 1, node_query_selector, 1),
+};
+
+static const JSCFunctionListEntry text_functions[] = {
+    JS_CGETSET_MAGIC_DEF("data", node_get, node_set, PROPERTY_DATA),
+    JS_CGETSET_MAGIC_DEF("nodeValue", node_get, node_set, PROPERTY_DATA),
+};
+
+static const JSCFunctionListEntry document_functions[] = {
+    JS_CGETSET_MAGIC_DEF("documentElement", node_get, NULL, PROPERTY_DOCUMENT_ELEMENT),
+    JS_CGETSET_MAGIC_DEF("body", node_get, NULL, PROPERTY_BODY),
+    JS_CGETSET_MAGIC_DEF("head", node_get, NULL, PROPERTY_HEAD),
+    JS_CGETSET_MAGIC_DEF("title", node_get, node_set, PROPERTY_TITLE),
+    JS_CGETSET_MAGIC_DEF("children", node_get, NULL, PROPERTY_CHILDREN),
+    JS_CFUNC_DEF("getElementById", 1, document_get_element_by_id),
+    JS_CFUNC_MAGIC_DEF("querySelector", 1, node_query_selector, 0),
+    JS_CFUNC_MAGIC_DEF("querySelectorAll", 1, node_query_selector, 1),
+    JS_CFUNC_DEF("createElement", 1, document_create_element),
+    JS_CFUNC_DEF("createTextNode", 1, document_create_text_node),
+};
+
+static const JSCFunctionListEntry token_list_functions[] = {
+    JS_CFUNC_MAGIC_DEF("add", 1, class_list_method, CLASS_LIST_ADD),
+    JS_CFUNC_MAGIC_DEF("remove", 1, class_list_method, CLASS_LIST_REMOVE),
+    JS_CFUNC_MAGIC_DEF("toggle", 1, class_list_method, CLASS_LIST_TOGGLE),
+    JS_CFUNC_MAGIC_DEF("contains", 1, class_list_method, CLASS_LIST_CONTAINS),
+    JS_CGETSET_MAGIC_DEF("value", class_list_value, NULL, 0),
+    JS_CGETSET_MAGIC_DEF("length", class_list_value, NULL, 1),
+    JS_CFUNC_DEF("toString", 0, class_list_to_string),
+};
+
+static const JSCFunctionListEntry style_functions[] = {
+    JS_CGETSET_DEF("display", style_get_display, style_set_display),
+};
+
+static const JSCFunctionListEntry event_functions[] = {
+    JS_CGETSET_MAGIC_DEF("type", event_get, NULL, EVENT_TYPE),
+    JS_CGETSET_MAGIC_DEF("target", event_get, NULL, EVENT_TARGET),
+    JS_CGETSET_MAGIC_DEF("currentTarget", event_get, NULL, EVENT_CURRENT_TARGET),
+    JS_CGETSET_MAGIC_DEF("eventPhase", event_get, NULL, EVENT_PHASE),
+    JS_CGETSET_MAGIC_DEF("bubbles", event_get, NULL, EVENT_BUBBLES),
+    JS_CGETSET_MAGIC_DEF("cancelable", event_get, NULL, EVENT_CANCELABLE),
+    JS_CGETSET_MAGIC_DEF("defaultPrevented", event_get, NULL, EVENT_DEFAULT_PREVENTED),
+    JS_CGETSET_MAGIC_DEF("timeStamp", event_get, NULL, EVENT_TIME_STAMP),
+    JS_CFUNC_MAGIC_DEF("preventDefault", 0, event_method, EVENT_PREVENT_DEFAULT),
+    JS_CFUNC_MAGIC_DEF("stopPropagation", 0, event_method, EVENT_STOP_PROPAGATION),
+    JS_CFUNC_MAGIC_DEF("stopImmediatePropagation", 0, event_method, EVENT_STOP_IMMEDIATE_PROPAGATION),
+};
+
+static const JSCFunctionListEntry window_functions[] = {
+    JS_CFUNC_MAGIC_DEF("setTimeout", 2, window_set_timer, 0),
+    JS_CFUNC_MAGIC_DEF("setInterval", 2, window_set_timer, 1),
+    JS_CFUNC_DEF("clearTimeout", 1, window_clear_timer),
+    JS_CFUNC_DEF("clearInterval", 1, window_clear_timer),
+    JS_CFUNC_MAGIC_DEF("addEventListener", 2, event_listener_method, 0),
+    JS_CFUNC_MAGIC_DEF("removeEventListener", 2, event_listener_method, 1),
+    JS_CGETSET_DEF("window", window_get_self, NULL),
+    JS_CGETSET_DEF("self", window_get_self, NULL),
+};
+
+#define COUNT_OF(array) ((int)(sizeof(array) / sizeof((array)[0])))
+
+static JSValue new_prototype(JSContext *context, JSValueConst parent, const JSCFunctionListEntry *functions, int count)
+{
+    JSValue prototype = JS_IsUndefined(parent) ? JS_NewObject(context) : JS_NewObjectProto(context, parent);
+    if (JS_IsException(prototype))
+        return prototype;
+    if (JS_SetPropertyFunctionList(context, prototype, functions, count) != 0) {
+        JS_FreeValue(context, prototype);
+        return JS_EXCEPTION;
+    }
+    return prototype;
+}
+
+int js_dom_install(JsPage *page)
+{
+    JSContext *context = page->context;
+    page->node_prototype = new_prototype(context, JS_UNDEFINED, node_functions, COUNT_OF(node_functions));
+    if (JS_IsException(page->node_prototype)) {
+        page->node_prototype = JS_UNDEFINED;
+        return -1;
+    }
+    page->element_prototype = new_prototype(context, page->node_prototype, element_functions, COUNT_OF(element_functions));
+    page->text_prototype = new_prototype(context, page->node_prototype, text_functions, COUNT_OF(text_functions));
+    page->document_prototype = new_prototype(context, page->node_prototype, document_functions, COUNT_OF(document_functions));
+    page->token_list_prototype = new_prototype(context, JS_UNDEFINED, token_list_functions, COUNT_OF(token_list_functions));
+    page->style_prototype = new_prototype(context, JS_UNDEFINED, style_functions, COUNT_OF(style_functions));
+    page->event_prototype = new_prototype(context, JS_UNDEFINED, event_functions, COUNT_OF(event_functions));
+    JSValue *prototypes[] = { &page->element_prototype, &page->text_prototype, &page->document_prototype,
+                              &page->token_list_prototype, &page->style_prototype, &page->event_prototype };
+    int failed = 0;
+    for (int index = 0; index < COUNT_OF(prototypes); index++) {
+        if (JS_IsException(*prototypes[index])) {
+            *prototypes[index] = JS_UNDEFINED;
+            failed = 1;
+        }
+    }
+    if (failed)
+        return -1;
+    JSValue global = JS_GetGlobalObject(context);
+    int status = JS_SetPropertyFunctionList(context, global, window_functions, COUNT_OF(window_functions));
+    JSValue document = js_dom_wrap(page, DOCUMENT_NODE_INDEX);
+    if (JS_IsException(document) || JS_SetPropertyStr(context, global, "document", document) < 0)
+        status = -1;
+    JS_FreeValue(context, global);
+    return status == 0 ? 0 : -1;
+}

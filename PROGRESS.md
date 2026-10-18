@@ -1,0 +1,181 @@
+# PROGRESS — milestone 1 (queue item #21, worker w-0b7cc9)
+
+- 2026-10-18 start. Usage guard: weekly all-models 79% (< 90%), proceed.
+- Note: NOTES.md still says "Proposed design (not yet approved)" and "Thin Kotlin shell";
+  the queue item text (owner-enqueued) says Java shell, no Gradle. Followed the queue item.
+- Coordinator change (mid-job): NO redroid. Smoke step replaced by static checks: host tests,
+  apksigner verify, zipalign -c -P 16 4, aapt2 dump badging, readelf -d on libbrowser.so both ABIs
+  (no missing symbols, 16 KB alignment). No out/m1-smoke.png. (JOB-RULES.md did not yet show this
+  rule when checked.)
+- Vendored: vendor/quickjs-ng (21 files, 2.8M), QuickJS-ng v0.17.0 commit 6d46d07d04041b40f4f49eaa7fdebe44c314c699.
+  Recorded in NOTES.md "Vendored" and vendor/quickjs-ng/VENDORED.txt.
+- Read INBOX.md up to 2026-10-18 08:20 (no-emulator entry; same as coordinator change above).
+- C seam written: src/c/js_seam.h, src/c/js_seam.c (JsProcess=process/JSRuntime, JsTab=tab/JSContext+console buffer).
+  Host tests: tests/test_js_seam.c, runner tests/run.sh (out/host/).
+  - first run (zig cc): passed 40 failed 1 skipped 0 — console_flood_capped: marker appended past the 1 MB cap
+    (fix: reserve marker room in console_append, src/c/js_seam.c).
+  - after fix, zig cc: passed 41 failed 0 skipped 0
+  - HOST_CC=/usr/bin/gcc SANITIZE="-fsanitize=address,undefined" tests/run.sh: passed 41 failed 0 skipped 0
+    (zig cc silently ignores -fsanitize=address; gcc 14 links libasan — 43 asan symbols in binary).
+- Next: src/c/jni_bridge.c, Java shell, scripts/build.sh.
+- Java shell written: src/java/dev/meliksah/browser/{JsEngine,Page,Tab,MainActivity}.java; JNI: src/c/jni_bridge.c;
+  manifest: src/android/AndroidManifest.xml. Build: scripts/build.sh (--clean wipes out/).
+- First APK build (incremental out/, obj dirs removed): OK, out/browser-m1.apk 2208290 bytes, 1m34s wall.
+- Next: scripts/check.sh static checks, clean build, Java host test for Page.
+- Read INBOX.md up to 08:17 entry (log every build/test step to logs/<HHMMSS>-<step>.log) — applied from here on.
+- scripts/check.sh (static checks) first run: checks passed 14 failed 4 — [logs/082121-check.log](logs/082121-check.log).
+  All 4 were bugs in check.sh itself (grep -q + pipefail SIGPIPE on Machine check; mawk lacks strtonum), fixed.
+- tests/PageTest.java added (Page URL rules + tag stripping on JDK), run by tests/run.sh.
+  - [logs/082155-host-tests.log](logs/082155-host-tests.log): C seam passed 41 failed 0 skipped 0; Page passed 13 failed 1 skipped 0
+    (url_javascript_scheme_not_run: test expectation wrong — "javascript:alert(1)" is rejected (null), which is the safe outcome; test fixed).
+  - [logs/082206-host-tests.log](logs/082206-host-tests.log): C seam passed 41 failed 0 skipped 0; Page passed 14 failed 0 skipped 0; java 21.0.12.1.
+- Clean build: scripts/build.sh --clean OK — [logs/082218-build-clean.log](logs/082218-build-clean.log); out/browser-m1.apk 2208290 bytes,
+  sha256 887d6421f0fda283e86f624478aad14f1452ac4a5319036cad39bc8db0afa06f.
+- Static checks on that APK: checks passed 18 failed 0 — [logs/082403-check.log](logs/082403-check.log)
+  (apksigner v2+v3, zipalign -c -P 16 4, .so stored, badging package/minSdk 26/targetSdk 36/launcher/native-code/INTERNET,
+  per ABI: ELF machine, LOAD align 0x4000 x3, 0 unresolved undefined symbols vs NEEDED libc/libm/libdl at API 26 (72 arm64, 69 x86_64),
+  exported Java_ symbols == 6 natives in dex).
+- tests/JsEngineTest.java added: real jni_bridge.c + JsEngine.java on host JVM, plus live fetch of https://example.com via Page.load.
+  - [logs/082443-host-tests.log](logs/082443-host-tests.log): seam 41/0/0, Page 14/0/0, JsEngine 12 passed 1 failed 0 skipped
+    (network_example_com: expectation wrong — live example.com has no <h1>; fixed to title + <p> + no inline scripts).
+  - [logs/082514-host-tests.log](logs/082514-host-tests.log): seam passed 41 failed 0 skipped 0; Page passed 14 failed 0 skipped 0;
+    JsEngine passed 13 failed 0 skipped 0; java 21.0.12.1.
+  - [logs/082537-host-tests-asan.log](logs/082537-host-tests-asan.log) (gcc ASan+UBSan): seam 41/0/0, Page 14/0/0, JsEngine suite skipped (SANITIZE set).
+- No device run (owner INBOX 08:09/08:20). Not verified on device: System.loadLibrary on a real loader, the UI itself,
+  HttpURLConnection on Android, predictive back.
+- DONE for milestone 1 (pending owner device check if wanted).
+
+## Milestone 2 (queue item #24, worker w-20dabf)
+
+- 2026-10-18 start. Usage guard: weekly all-models 81% (< 90%), proceed. Read INBOX.md up to 08:17 entry (no new entries).
+- Snapshots of every milestone-1 file this milestone replaces: snapshots/m1/ (Page, MainActivity, PageTest, JsEngineTest, jni_bridge.c, build.sh, check.sh, run.sh, ...).
+- Fixture tests/fixtures/example.com.html: live https://example.com/ saved 2026-10-18 (577 bytes; title + one <p> + <script src>, no <a>).
+- Plan (files): src/c/dom.{h,c} (tab-lifetime arena, tag table), src/c/html_tokenizer.{h,c} (page-load lifetime),
+  src/c/html_tree.c (tree builder, html_parse), src/c/layout.{h,c} (frame lifetime, packed display list),
+  jni_bridge.c gains Dom natives; Java: Dom.java (natives), DisplayList.java (parse), PageView.java (Canvas + scroll + tap).
+  Document handles: created by parse on the network thread, owned by the JS thread from adoption on, freed there on navigate/close.
+- Tokenizer written: src/c/html_tokenizer.{h,c}; tests/test_html_tokenizer.c, shared tests/check.h.
+  - first runs (gcc ASan+UBSan, ad hoc, not logged): hang in plaintext (read_raw_text stopped at "</plaintext>" and re-emitted
+    empty text forever; fixed with a to-end loop in html_tokenizer_next), and a wrong test expectation (`<a =x>` is name "=x" per spec).
+  - now passed 63 failed 0 skipped 0 (ad hoc; logged run comes with tests/run.sh below).
+- DOM arena src/c/dom.{h,c} and tree builder src/c/html_tree.c compile (gcc -Wall -Wextra -Werror).
+- Tree tests: tests/test_html_tree.c + fixtures tests/fixtures/{example.com.html,hostile.html} (hostile generated by
+  tests/fixtures/make_hostile.py: stray end tags, bad references, misnesting, nested links, 10k nesting, 300 KB href, NUL, bad UTF-8,
+  unclosed script). First runs (ad hoc, ASan+UBSan): 4 failures, all test expectations (renderer closes void elements; saved
+  file's trailing newline lands in body). Now passed 58 failed 0 skipped 0 (ad hoc). Next: layout.
+- Layout written: src/c/layout.{h,c} (display list format in layout.h). tests/test_layout.c (fixed 0.5 em test font):
+  passed 53 failed 0 skipped 0 on first run (ad hoc, ASan+UBSan); mutation check (LINE_HEIGHT 1.2 -> 1.25) fails 20 of 53, so the
+  position asserts bite. Next: tests/run.sh wiring + logged run, fuzz harness, then JNI + Java.
+- JNI: src/c/jni_bridge.c gains Dom natives (parse, destroy, title, baseHref, inlineScripts, setFontMetrics, layout; null handles
+  return null). Java: Dom.java, DisplayList.java, PageView.java (new), Page.java (stripping removed; resolveLink, message pages),
+  Tab.java (documentHandle, displayList), MainActivity.java (PageView, adoptPage/relayout/releaseDocument). javac vs android.jar OK.
+- tests/run.sh rewritten (suites: js_seam, html_tokenizer, html_tree, layout, PageTest, JsEngineTest, DomTest); new tests/DomTest.java,
+  PageTest.java rewritten (URL resolution), JsEngineTest network check now parses through Dom.
+  - [logs/155944-host-tests.log](logs/155944-host-tests.log) (zig cc): js_seam 41/0/0, html_tokenizer 63/0/0, html_tree 58/0/0,
+    layout 53/0/0, PageTest 22 passed 1 failed 0 skipped, JsEngineTest 13/0/0, DomTest 18/0/0. The failure is a real bug:
+    link_query_only — java.net.URL resolves "?page=2" RFC 2396-style, dropping the file name. Fixed in Page.resolveLink.
+- [logs/160031-host-tests.log](logs/160031-host-tests.log) (zig cc): js_seam passed 41 failed 0 skipped 0; html_tokenizer 63/0/0;
+  html_tree 58/0/0; layout 53/0/0; PageTest 23/0/0; JsEngineTest 13/0/0 (live example.com fetched, not skipped); DomTest 18/0/0; java 21.0.12.1.
+- [logs/160054-host-tests-asan.log](logs/160054-host-tests-asan.log) (gcc 14 ASan+UBSan, -fno-sanitize-recover): js_seam 41/0/0,
+  html_tokenizer 63/0/0, html_tree 58/0/0, layout 53/0/0, PageTest 23/0/0; JsEngineTest and DomTest skipped by design (SANITIZE set:
+  ASan inside the JVM needs a preloaded runtime).
+- Fuzzer tests/fuzz_html.c + tests/fuzz.sh (gcc ASan+UBSan; random bytes / fragment soup / fixture mutation; parse + tree consistency
+  check + layout at random width; crash input saved to out/fuzz/fuzz-crash.bin, hang >10 s to fuzz-hang.bin).
+  - smoke [logs/160208-fuzz-smoke.log](logs/160208-fuzz-smoke.log): 5 s seed 1, 1284 inputs, 0 crashes.
+  - [logs/160221-fuzz-60s.log](logs/160221-fuzz-60s.log): 60 s, seed 1792328541, 11032 inputs (3692 bytes / 3680 soup / 3660 mutation),
+    149 MB input, 0 crashes, 0 hangs, no leak reports. Next: build.sh/check.sh for m2, clean APK build.
+- scripts/build.sh -> out/browser-m2.apk (versionCode 2, 0.2-m2; compiles html_tokenizer/html_tree/dom/layout too); scripts/check.sh
+  default APK m2 and the JNI symbol check now covers every class's natives (JsEngine 6 + Dom 7 = 13).
+  out/browser-m1.apk preserved as snapshots/m1/browser-m1.apk (sha256 887d6421...) before the clean build wiped out/.
+- Clean build: scripts/build.sh --clean OK — [logs/160351-build-clean.log](logs/160351-build-clean.log); out/browser-m2.apk 2298402 bytes,
+  sha256 dcf63ba9e9f7d9f35d3953aa1a961d264e5cd30be325b7be6ee09423c2d66ec2. libbrowser.so arm64 1093216 B, x86_64 1160192 B.
+- Static checks: checks passed 18 failed 0 — [logs/160525-check.log](logs/160525-check.log) (13 natives in dex == 13 exported per ABI,
+  0 unresolved symbols at API 26, 16 KB LOAD alignment, v2 signature, zipalign).
+- Read INBOX.md up to 08:17 entry again (nothing new). No device run (INBOX 08:09). Not verified on device: PageView drawing and
+  scrolling, tap-to-navigate, Paint-measured font table vs Canvas drawing, rotation re-layout.
+- DONE for milestone 2 (pending owner device check).
+
+## Milestone 3 (queue item #27, worker w-b07753)
+
+- 2026-10-18 start. Usage guard: weekly all-models 82% (< 90%), proceed. Read INBOX.md up to 08:17 entry (no new entries).
+- Snapshots of milestone-2 src/, tests/, scripts/ (35 files) and out/browser-m2.apk (sha256 dcf63ba9...) in snapshots/m2/ before any edit.
+- dom.h/dom.c: Node.flags (NODE_FLAG_DISPLAY_NONE, in former padding), arena caps DOM_MAXIMUM_NODES 2M / DOM_MAXIMUM_STRING_BYTES 128 MB,
+  mutation primitives (remove_child, insert_before with cycle/depth checks, set/remove_attribute, text_content get/set,
+  serialize_children, set_inner_html via "<body>"+fragment parse and import, set_title, document_scripts in run order).
+  New src/c/selector.{h,c} (subset parser, right-to-left table matcher). layout.c: display-none flag, layout_hit_test.
+  Regression run of the m2 suites: [logs/161505-host-tests-regression.log](logs/161505-host-tests-regression.log) — all suites 0 failed (counts in log).
+- JS restructured to page lifetime: src/c/js_page.h (internal: JsProcess/JsTab/JsPage structs, Listener, Timer), js_seam.h/.c rewritten
+  (JsTab = console + current page; js_tab_navigate destroys old page: opaque NULL -> js_dom_release -> JS_FreeContext -> document_destroy -> JS_RunGC;
+  separator line "---- navigated to <url> ----" from the 2nd navigation on), new src/c/js_dom.c (node wrappers by index+1 in opaque,
+  DOM API, classList, style.display, events with capture/target/bubble, timers with 50 ms budget). gcc -Wall -Wextra -Werror clean. Tests next.
+- New suites (ad hoc gcc ASan+UBSan runs, logged runs come with tests/run.sh): tests/test_selector.c passed 33 failed 0 skipped 0;
+  tests/test_js_dom.c (fixture tests/fixtures/dom_page.html) passed 85 failed 0 skipped 0; tests/test_js_lifetime.c passed 21 failed 0 skipped 0;
+  tests/test_js_timers.c (fake clock) passed 30 failed 0 skipped 0. Helpers: tests/js_test_util.h.
+  Mutation checks (temp edits, reverted): child combinator -> descendant fails 2 selector tests; dropping NODE_FLAG_DISPLAY_NONE in layout
+  + appendChild dirty fails 2 js_dom tests; dropping JS_SetContextOpaque(NULL) in page_destroy -> ASan heap-use-after-free js_dom.c:119.
+  Next: events suite, scripts suite, run.sh wiring.
+- tests/test_js_events.c (capture/target/bubble, stop*, preventDefault, once, handleEvent, load events, listener budget, taps via
+  layout_hit_test) passed 32 failed 0 skipped 0 (ad hoc ASan); mutation (no bubbling + block-over-item hit) fails 16 of 32.
+  tests/test_js_scripts.c (fixtures tests/fixtures/scripts/*, fixture loader) passed 12 failed 0 skipped 0 (ad hoc ASan).
+  m1 tests/test_js_seam.c against the new seam: passed 41 failed 0 skipped 0 (ad hoc ASan).
+- JNI: jni_bridge.c gains JsEngine tabNavigate/tabRunScript/tabNote/tabDispatchLoaded/tabClick/tabRunTimers/tabTakeDirty/tabLayout/tabTitle,
+  Dom.inlineScripts -> Dom.scripts. js_tab_note added (shell lines in console order). Java: JsEngine.java rewritten, new PageScripts.java
+  (unpack/fetch/run, Loader interface), Page.fetchScript, Tab (timerTick, relayoutPending; documentHandle gone), PageView TapListener,
+  MainActivity (ScheduledExecutorService JS thread, adoptPage = navigate+scripts+layout+afterScript, afterScript = timers+console+dirty->
+  Choreographer frame layout, taps through JsEngine.click with slop-link fallback). javac vs android.jar OK (4 pre-existing deprecation warnings).
+  JsEngineTest/DomTest extended; tests/run.sh builds 12 suites. Next: logged host test run.
+- [logs/163628-host-tests.log](logs/163628-host-tests.log) (zig cc): html_tokenizer 63/0/0, html_tree 58/0/0, layout 53/0/0, selector 33/0/0,
+  js_seam 41/0/0, js_dom 85/0/0, js_lifetime 21/0/0, js_timers 30/0/0, js_events 32/0/0, js_scripts 12/0/0, PageTest 23/0/0,
+  JsEngineTest 24/0/0 (live example.com fetched), DomTest 18/0/0 (passed/failed/skipped); java 21.0.12.1. suites failed 0.
+- Read INBOX.md up to the 2026-10-18 16:20 entry (NEW: arenas per lifetime, QuickJS JSMallocFunctions backed by the page arena,
+  measure malloc/free counts + peak bytes before/after for example.com fixture and demo page, numbers in PROGRESS.md and NOTES.md).
+  It overrides the brief; taking it on now. Plan: (1) baseline measurement with an LD_PRELOAD counting shim on the current code,
+  (2) arena allocator + per-page QuickJS runtime on it, (3) re-measure, (4) decide and record.
+- Demo page: tests/fixtures/demo.html (counter, todo add/done/remove via one delegated listener, show/hide box via style.display,
+  guarded link with preventDefault, setInterval page timer, DOMContentLoaded status line).
+- Measurement tooling: tests/measure/alloc_count.c (LD_PRELOAD shim: malloc/calloc/realloc/free/aligned counts, live+peak bytes via
+  malloc_usable_size), tests/measure/measure_alloc.c (phases parse/page/interact/layout/teardown, counts from run 1, median time of 21),
+  tests/measure/run.sh (gcc -O2).
+- BASELINE (before arenas) [logs/164040-measure-baseline.log](logs/164040-measure-baseline.log), measured, gcc 14 -O2, host x86_64:
+  example.com: 145 allocation calls per load (parse 9, page 66, layout 3, teardown 67); times parse 15.7 us, page 260 us, layout 4.4 us, teardown 258 us.
+  demo: 288 allocation calls per load (parse 15, page 138, interact 65, layout 3, teardown 67); peak +28 KB in page phase;
+  times parse 82 us, page 491 us, interact 156 us, layout 20.8 us, teardown 289 us. Setup (process+tab+blank page) 68 malloc / 9 calloc / 7 realloc.
+  Finding: QuickJS-ng v0.17 already pools objects <=512 B in 4 KB size-classed blocks (quickjs.c:259), so libc sees block refills and
+  large blocks, not one call per JS object (checked: 1000 small objects = 44 mallocs).
+- Plan for INBOX 16:20: src/c/arena.{h,c} (chunked bump + size-class free lists, ASan poisoning); page arena = the Document's arena,
+  created at parse, holding DOM arrays, the per-page QuickJS runtime (JS_NewRuntime2 with arena-backed JSMallocFunctions), JsPage,
+  wrappers/listeners/timers; page-load arena inside the tokenizer; frame arena (JNI-owned, reset per layout) for layout and hit test;
+  tab console as one buffer read in place (no malloc per drain). Teardown variants to measure: JS_FreeRuntime + arena drop vs arena drop only.
+- Arenas landed: src/c/arena.{h,c}; page arena = Document->arena (DOM arrays, string pool, JsPage, per-page QuickJS runtime via
+  JS_NewRuntime2 + arena-backed JSMallocFunctions, wrappers/listeners/timers, display strings, script source copies); tokenizer +
+  TreeBuilder in a page-load arena (html_tokenizer.c); layout + hit test in a caller frame arena (JNI-owned, arena_reset after copy);
+  tab console read in place (js_tab_console / js_tab_clear_console, no malloc per drain). Teardown = document_destroy (one arena drop).
+  First ASan run: use-after-poison in JS_ConcatString2 (QuickJS writes into block slack it learns of via usable_size) -> slack no longer
+  poisoned, only released blocks and chunk tails. JS suites then (ad hoc ASan+LSan): js_dom 85/0/0, js_lifetime 20/0/0 (guard test
+  rewritten: per-page runtime makes old-wrapper-after-navigation unrepresentable; the InvalidStateError guard is tested by clearing the
+  page opaque on a live page), js_timers 29/0/0, js_events 31/0/0, js_scripts 11/0/0, js_seam 41/0/0 (vacuous check(1) leak lines removed).
+- MEASURED (gcc 14 -O2, host x86_64, 21 runs, median):
+  | load | baseline calls | arenas calls | page phase us | teardown us | page footprint |
+  | example.com | 145 | 10 | 260 -> 218 | 258 -> 218 | blank page live 207 KB -> 262 KB; page arena 262 KB reserved / 235 KB used |
+  | demo (+20 clicks) | 288 | 11 | 491 -> 425 | 289 -> 225 | page arena 328 KB reserved / 309 KB used |
+  Logs: baseline [logs/164040-measure-baseline.log](logs/164040-measure-baseline.log), both teardowns
+  [logs/165151-measure-arenas.log](logs/165151-measure-arenas.log) (JS_FreeRuntime first: +70-90 us per navigation, rejected),
+  chunk growth x2 vs x1 [logs/165302-measure-chunk-growth.log](logs/165302-measure-chunk-growth.log) (x2: 8 calls but 459 KB reserved; x1 chosen),
+  final [logs/165340-measure-final.log](logs/165340-measure-final.log). Layout and interaction phases: 0 allocation calls (were 3 and 65).
+  Cost: +55 KB per blank page vs the shared runtime (a runtime per page has its own atoms/shapes), parse peak +64 KB (page arena's first chunk).
+- tests/test_arena.c (new suite). Bug found by DomTest under the JVM: [logs/165435-host-tests.log](logs/165435-host-tests.log) SIGSEGV in
+  arena_reset (Dom.layout): an oversized block pushed while only the first chunk existed was linked behind that chunk, so reset freed the
+  chunk holding the Arena header. Red test reset_after_oversized_first (ASan heap-use-after-free arena.c:142), fixed (home_chunk), green.
+- [logs/165607-host-tests.log](logs/165607-host-tests.log) (zig cc / clang 22): arena 18/0/0, html_tokenizer 63/0/0, html_tree 58/0/0, layout 53/0/0,
+  selector 33/0/0, js_seam 41/0/0, js_dom 85/0/0, js_lifetime 20/0/0, js_timers 29/0/0, js_events 31/0/0, js_scripts 11/0/0, PageTest 23/0/0,
+  JsEngineTest 24/0/0, DomTest 18/0/0; java 21.0.12.1; suites failed 0.
+- [logs/165621-host-tests-asan.log](logs/165621-host-tests-asan.log) (gcc 14 ASan+UBSan+LSan): same C suites same counts, PageTest 23/0/0;
+  JsEngineTest and DomTest skipped by design (SANITIZE set: ASan runtime inside the JVM). suites failed 0.
+- Read INBOX.md up to the 16:20 entry (nothing newer). Next: JS DOM fuzzer, APK, check.sh.
+- JS DOM fuzzer tests/fuzz_js.c, run by tests/fuzz.sh after fuzz_html (QuickJS built with ASan into out/fuzz). Harness bugs fixed on the way:
+  fuzz_html leaked its frame arena + death callback wrote a freed buffer ([logs/165926-fuzz-smoke.log](logs/165926-fuzz-smoke.log));
+  selectors with quotes broke generated programs (45/373 threw outside try/catch; escaped -> 0).
+  Mutation check: removing the cycle check in document_insert_before -> fuzz_js aborts in 10 s with "node 1 deeper than the cap (or a cycle)"
+  and saves page+program ([logs/170228-fuzz-mutation-check.log](logs/170228-fuzz-mutation-check.log)); restored.
+- FUZZ [logs/170302-fuzz-60s.log](logs/170302-fuzz-60s.log), seed 1792332182, gcc 14 ASan+UBSan+LSan: fuzz_html 60 s 16499 inputs (237 MB), 0 crashes;
+  fuzz_js 60 s 1990 programs, 683 navigations, 80 tabs closed with everything attached, 2281 taps, 2153 timer runs, 0 crashes, 0 leaks.

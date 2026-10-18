@@ -1,0 +1,60 @@
+PASS process_create
+PASS tab_create
+PASS evaluate_arithmetic
+PASS evaluate_string_is_raw
+PASS evaluate_undefined
+PASS evaluate_object_as_json
+PASS evaluate_cycle_falls_back
+PASS no_leaked_exception_after_cycle
+PASS evaluate_utf8_roundtrip
+PASS evaluate_respects_length
+PASS exception_reference_error
+PASS exception_has_message_and_stack
+PASS exception_non_error_value
+PASS exception_syntax_error
+PASS evaluate_after_exception
+PASS isolation_define_in_first
+PASS isolation_var_not_visible
+PASS isolation_global_not_visible
+PASS isolation_patch_prototype_in_first
+PASS isolation_prototype_not_shared
+PASS isolation_state_persists_in_tab
+PASS isolation_survives_neighbour_destroy
+PASS console_empty_initially
+PASS console_log_returns_undefined
+PASS console_log_captured
+PASS console_take_clears
+PASS console_second_tab_logs
+PASS console_not_shared_between_tabs
+PASS console_lands_in_own_tab
+PASS console_promise_job_queued
+PASS console_promise_job_ran
+PASS console_logs_error
+PASS console_error_has_message
+PASS console_flood_finishes
+PASS console_flood_capped
+PASS console_recovers_after_take
+PASS budget_interrupts_infinite_loop
+PASS budget_tab_usable_after_interrupt
+PASS budget_endless_job_chain_returns
+PASS destroy_with_pending_job_no_crash
+PASS destroy_pending_job_output_not_misrouted
+passed 41 failed 0 skipped 0
+(java: openjdk version "21.0.12.1" 2026-08-18 LTS)
+Note: /home/meliksah/projects/browser/src/java/dev/meliksah/browser/Page.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+PASS url_bare_host_gets_https
+PASS url_bare_host_with_path
+PASS url_explicit_http_kept
+PASS url_empty_rejected
+PASS url_other_scheme_rejected
+PASS url_javascript_scheme_rejected
+PASS title_extracted
+PASS only_inline_classic_scripts
+PASS script_bodies_exact
+PASS text_stripped_and_spaced
+PASS style_comment_script_not_shown
+PASS unterminated_script_runs_to_end
+PASS bare_lt_and_open_comment
+PASS bad_entities_do_not_throw
+passed 14 failed 0 skipped 0

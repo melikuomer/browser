@@ -1,0 +1,103 @@
+// The JavaScript seam: everything the shell needs from QuickJS and the DOM bindings, as
+// plain structs and functions with no JNI in them, so the host tests drive exactly the
+// code the APK runs.
+//
+// Lifetimes (one owner each; js_page.h has the details):
+//   JsProcess  - process. Budgets and the clock. QuickJS runtimes (one per page) are
+//                single-threaded, so every call below for a given process (and all its
+//                tabs) must come from one thread. The Android shell has one JS thread.
+//   JsTab      - tab. Owns the tab's console buffer and its current page. Survives
+//                navigation; dies when the tab is closed.
+//   page       - one document shown in a tab: a JSRuntime and JSContext of its own, the
+//                DOM, and every listener, timer and node wrapper script made, all in the
+//                page arena. js_tab_navigate ends the old page and starts the next one.
+//   JsResult   - one evaluation. Caller frees it with js_result_free.
+#ifndef BROWSER_JS_SEAM_H
+#define BROWSER_JS_SEAM_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "dom.h"
+#include "layout.h"
+
+typedef struct JsProcess JsProcess;
+typedef struct JsTab JsTab;
+
+typedef struct JsResult {
+    char *text;          // UTF-8, NUL-terminated, never NULL for a returned result
+    size_t length;       // bytes, excluding the NUL
+    int is_exception;    // 1 when the evaluation threw (text is the error and stack)
+} JsResult;
+
+JsProcess *js_process_create(void);
+void js_process_destroy(JsProcess *process);
+
+// Wall-clock budget for one evaluation, script, or event dispatch, including the promise
+// jobs it queued (default 5 s). A page's `while(1){}` must not wedge the JS thread for
+// every tab forever.
+void js_process_set_time_budget_ms(JsProcess *process, int64_t milliseconds);
+// Budget for one timer callback (default 50 ms). Overruns are reported to the console.
+void js_process_set_timer_budget_ms(JsProcess *process, int64_t milliseconds);
+// Replaces the clock timers are scheduled on (milliseconds, any epoch). Tests only.
+void js_process_set_clock(JsProcess *process, int64_t (*clock)(void *opaque), void *opaque);
+
+// A new tab shows a blank page, so the console works before the first navigation.
+JsTab *js_tab_create(JsProcess *process);
+void js_tab_destroy(JsTab *tab);
+
+// Ends the tab's current page (its context, listeners, timers, wrappers and DOM all go)
+// and starts a fresh one over document, which the tab owns from here on. NULL means a
+// blank document. url is only for the console's separator line. Returns 0, or -1 when
+// the new context could not be made (the tab then shows a blank page, and document has
+// been destroyed).
+int js_tab_navigate(JsTab *tab, Document *document, const char *url);
+
+// The current page's document, owned by the tab; valid until the next navigation.
+Document *js_tab_document(JsTab *tab);
+
+// A console line: source need not be NUL-terminated. name shows up in stack traces. The
+// result is the value's display form, or the exception's.
+JsResult js_tab_evaluate(JsTab *tab, const char *source, size_t source_length, const char *name);
+void js_result_free(JsResult *result);
+
+// A page script (inline or fetched). name is its URL, so errors read "at <url>:line".
+// An uncaught exception goes to the console as "Uncaught ..." with its stack. Returns 1
+// when the script threw.
+int js_tab_run_script(JsTab *tab, const char *source, size_t source_length, const char *name);
+
+// After the page's scripts: DOMContentLoaded at the document (bubbling to window), then
+// load at the window.
+void js_tab_dispatch_loaded(JsTab *tab);
+
+// A click on node (bubbling to window). Returns 1 when a listener prevented the default.
+int js_tab_dispatch_click(JsTab *tab, uint32_t node);
+
+// A tap at (x, y) CSS px on the page as laid out at width: hit test, click dispatch, and
+// the default action. Returns the raw href of the nearest <a href> around the clicked
+// node when the default was not prevented (malloc'd, caller frees, *href_length set), or
+// NULL. *hit gets the clicked node, NODE_NONE when the tap hit nothing.
+// frame is scratch for the hit test's layout pass (reset by the caller). The href is in
+// the page arena: give it back with document_release(js_tab_document(tab), href).
+char *js_tab_click(JsTab *tab, const FontMetrics *metrics, Arena *frame, float width, float x, float y, uint32_t *hit,
+                   size_t *href_length);
+
+// Runs every timer that is due. Returns ms until the next timer is due, or -1 when the
+// page has none. Callbacks over the timer budget are stopped and reported.
+int64_t js_tab_run_timers(JsTab *tab);
+
+// 1 when script changed the DOM since the last call (the shell lays out again then, once
+// per frame at most); clears the flag.
+int js_tab_take_dirty(JsTab *tab);
+
+// A line from the shell itself ("[script not loaded: ...]"), appended in sequence with
+// what scripts log. A newline is added.
+void js_tab_note(JsTab *tab, const char *text, size_t length);
+
+// console.log/info/warn/error output since the last clear, one line per call, '\n'
+// terminated. Read in place (no copy, no malloc): valid until the next call into the tab.
+// NULL with *length = 0 when nothing was logged.
+const char *js_tab_console(JsTab *tab, size_t *length);
+void js_tab_clear_console(JsTab *tab);
+
+#endif

@@ -1,0 +1,70 @@
+(fuzz cc: gcc (Debian 14.2.0-19) 14.2.0)
+
+=================================================================
+==705674==ERROR: LeakSanitizer: detected memory leaks
+
+Direct leak of 65568 byte(s) in 1 object(s) allocated from:
+    #0 0x796a114f4c57 in malloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:69
+    #1 0x5fa0810da5a3 in new_chunk /home/meliksah/projects/browser/src/c/arena.c:88
+    #2 0x5fa0810daa21 in arena_create /home/meliksah/projects/browser/src/c/arena.c:102
+    #3 0x5fa0810d8ae9 in main /home/meliksah/projects/browser/tests/fuzz_html.c:243
+    #4 0x796a10a35ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+
+SUMMARY: AddressSanitizer: 65568 byte(s) leaked in 1 allocation(s).
+=================================================================
+==705674==ERROR: AddressSanitizer: heap-use-after-free on address 0x796a10171800 at pc 0x796a11475910 bp 0x7fff8d2cca20 sp 0x7fff8d2cc1f0
+READ of size 119625 at 0x796a10171800 thread T0
+    #0 0x796a1147590f in write ../../../../src/libsanitizer/sanitizer_common/sanitizer_common_interceptors.inc:1096
+    #1 0x5fa0810d864b in save_input /home/meliksah/projects/browser/tests/fuzz_html.c:39
+    #2 0x5fa0810d86d3 in on_sanitizer_death /home/meliksah/projects/browser/tests/fuzz_html.c:49
+    #3 0x796a11523f17 in __sanitizer::Die() ../../../../src/libsanitizer/sanitizer_common/sanitizer_termination.cpp:52
+    #4 0x796a1152fa1b in __lsan::HandleLeaks() ../../../../src/libsanitizer/lsan/lsan_common_linux.cpp:120
+    #5 0x796a1152d304 in __lsan::DoLeakCheck() ../../../../src/libsanitizer/lsan/lsan_common.cpp:823
+    #6 0x796a10a4dcf0 in __cxa_finalize (/lib/x86_64-linux-gnu/libc.so.6+0x41cf0) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+    #7 0x796a11438cb6  (/lib/x86_64-linux-gnu/libasan.so.8+0x38cb6) (BuildId: 85d9ce9deafe5fa81c74ecf61b1542030d5b8453)
+
+0x796a10171800 is located 0 bytes inside of 1048576-byte region [0x796a10171800,0x796a10271800)
+freed by thread T0 here:
+    #0 0x796a114f38f8 in free ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:52
+    #1 0x5fa0810da4fb in main /home/meliksah/projects/browser/tests/fuzz_html.c:304
+    #2 0x796a10a35ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+
+previously allocated by thread T0 here:
+    #0 0x796a114f4c57 in malloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:69
+    #1 0x5fa0810d8fc7 in main /home/meliksah/projects/browser/tests/fuzz_html.c:252
+    #2 0x796a10a35ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+
+SUMMARY: AddressSanitizer: heap-use-after-free ../../../../src/libsanitizer/sanitizer_common/sanitizer_common_interceptors.inc:1096 in write
+Shadow bytes around the buggy address:
+  0x796a10171580: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x796a10171600: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x796a10171680: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x796a10171700: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+  0x796a10171780: fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa fa
+=>0x796a10171800:[fd]fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd
+  0x796a10171880: fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd
+  0x796a10171900: fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd
+  0x796a10171980: fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd
+  0x796a10171a00: fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd
+  0x796a10171a80: fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd fd
+Shadow byte legend (one shadow byte represents 8 application bytes):
+  Addressable:           00
+  Partially addressable: 01 02 03 04 05 06 07 
+  Heap left redzone:       fa
+  Freed heap region:       fd
+  Stack left redzone:      f1
+  Stack mid redzone:       f2
+  Stack right redzone:     f3
+  Stack after return:      f5
+  Stack use after scope:   f8
+  Global redzone:          f9
+  Global init order:       f6
+  Poisoned by user:        f7
+  Container overflow:      fc
+  Array cookie:            ac
+  Intra object redzone:    bb
+  ASan internal:           fe
+  Left alloca redzone:     ca
+  Right alloca redzone:    cb
+==705674==ABORTING
+tests/fuzz.sh: line 23: 705673 Aborted                 ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 timeout $((SECONDS_TO_RUN + 120)) "$BUILD/fuzz_html" "$SECONDS_TO_RUN" "$SEED" "$ROOT/tests/fixtures" "$BUILD"

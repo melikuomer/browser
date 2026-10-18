@@ -1,0 +1,222 @@
+package dev.meliksah.browser;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.view.GestureDetector;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.OverScroller;
+
+// Draws a DisplayList with Canvas and scrolls it. Layout happens in C on the JS thread;
+// this View only replays what it was given, so drawing never waits on layout or JS.
+//
+// Coordinates: the display list is in CSS px; the canvas is scaled by display density, so
+// 16 CSS px text is 16 dp. Scroll offsets (getScrollX/Y) are in device px, as View wants.
+final class PageView extends View {
+    // Every tap goes to the page (click listeners run in C on the JS thread). nearbyHref
+    // is the link within finger's reach of the tap, for when the tap itself hit nothing.
+    interface TapListener {
+        void onTap(float pageX, float pageY, String nearbyHref);
+    }
+
+    private DisplayList list = DisplayList.EMPTY;
+    private final float density;
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+    private final OverScroller scroller;
+    private final GestureDetector gestures;
+    private TapListener tapListener;
+    // Reported to the owner when the width changes, so it can ask C for a new layout.
+    private Runnable widthListener;
+
+    // The faces layout measured with (measureFontMetrics) plus their italics. Drawing with a
+    // face layout did not measure would put text where layout did not expect it.
+    private static final Typeface[] FACES = {
+        Typeface.DEFAULT,
+        Typeface.DEFAULT_BOLD,
+        Typeface.MONOSPACE,
+        Typeface.create(Typeface.MONOSPACE, Typeface.BOLD),
+    };
+    private static final Typeface[] ITALIC_FACES = {
+        Typeface.create(Typeface.DEFAULT, Typeface.ITALIC),
+        Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC),
+        Typeface.create(Typeface.MONOSPACE, Typeface.ITALIC),
+        Typeface.create(Typeface.MONOSPACE, Typeface.BOLD_ITALIC),
+    };
+    private static final int FONT_TABLE_SIZE = 768;
+
+    PageView(Context context) {
+        super(context);
+        density = context.getResources().getDisplayMetrics().density;
+        setBackgroundColor(Color.WHITE);
+        setFocusable(true);
+        setVerticalScrollBarEnabled(true);
+        scroller = new OverScroller(context);
+        gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onDown(MotionEvent event) {
+                scroller.forceFinished(true);
+                return true;
+            }
+
+            @Override
+            public boolean onScroll(MotionEvent first, MotionEvent current, float distanceX, float distanceY) {
+                scrollTo(getScrollX() + Math.round(distanceX), getScrollY() + Math.round(distanceY));
+                return true;
+            }
+
+            @Override
+            public boolean onFling(MotionEvent first, MotionEvent current, float velocityX, float velocityY) {
+                scroller.fling(getScrollX(), getScrollY(), -Math.round(velocityX), -Math.round(velocityY), 0, maximumScrollX(), 0, maximumScrollY());
+                postInvalidateOnAnimation();
+                return true;
+            }
+
+            @Override
+            public boolean onSingleTapUp(MotionEvent event) {
+                float pageX = (event.getX() + getScrollX()) / density;
+                float pageY = (event.getY() + getScrollY()) / density;
+                String href = list.linkAt(pageX, pageY, 8);
+                if (tapListener != null) {
+                    tapListener.onTap(pageX, pageY, href);
+                }
+                return true;
+            }
+        });
+    }
+
+    void setTapListener(TapListener listener) {
+        tapListener = listener;
+    }
+
+    void setWidthListener(Runnable listener) {
+        widthListener = listener;
+    }
+
+    // Width in CSS px that layout should use, or 0 before the first measure.
+    float layoutWidth() {
+        return getWidth() / density;
+    }
+
+    void setDisplayList(DisplayList displayList, boolean resetScroll) {
+        list = displayList != null ? displayList : DisplayList.EMPTY;
+        scroller.forceFinished(true);
+        if (resetScroll) {
+            scrollTo(0, 0);
+        } else {
+            // Same page, new width: keep the position, clamped to the new extent.
+            scrollTo(getScrollX(), getScrollY());
+        }
+        invalidate();
+    }
+
+    private int maximumScrollX() {
+        return Math.max(0, Math.round(list.contentWidth * density) - getWidth());
+    }
+
+    private int maximumScrollY() {
+        return Math.max(0, Math.round(list.contentHeight * density) - getHeight());
+    }
+
+    @Override
+    public void scrollTo(int x, int y) {
+        super.scrollTo(Math.max(0, Math.min(x, maximumScrollX())), Math.max(0, Math.min(y, maximumScrollY())));
+    }
+
+    @Override
+    public void computeScroll() {
+        if (scroller.computeScrollOffset()) {
+            scrollTo(scroller.getCurrX(), scroller.getCurrY());
+            postInvalidateOnAnimation();
+        }
+    }
+
+    @Override
+    protected int computeVerticalScrollRange() {
+        return Math.max(getHeight(), Math.round(list.contentHeight * density));
+    }
+
+    @Override
+    protected int computeVerticalScrollOffset() {
+        return getScrollY();
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        return gestures.onTouchEvent(event) || super.onTouchEvent(event);
+    }
+
+    @Override
+    protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
+        super.onSizeChanged(width, height, oldWidth, oldHeight);
+        if (width != oldWidth && widthListener != null) {
+            widthListener.run();
+        }
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        DisplayList current = list;
+        // View.draw has already translated by the scroll offset; only draw what shows.
+        float top = getScrollY() / density;
+        float bottom = (getScrollY() + getHeight()) / density;
+        canvas.save();
+        canvas.scale(density, density);
+        for (int index = 0; index < current.count; index++) {
+            int kind = current.kinds[index];
+            if (kind == DisplayList.TEXT) {
+                float size = current.fontSize[index];
+                float baseline = current.y[index];
+                if (baseline + size * 0.5f < top || baseline - size * 1.2f > bottom) {
+                    continue;
+                }
+                int flags = current.flags[index];
+                int face = ((flags & DisplayList.TEXT_BOLD) != 0 ? 1 : 0) + ((flags & DisplayList.TEXT_MONOSPACE) != 0 ? 2 : 0);
+                paint.setTypeface((flags & DisplayList.TEXT_ITALIC) != 0 ? ITALIC_FACES[face] : FACES[face]);
+                paint.setTextSize(size);
+                paint.setColor(current.colors[index]);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setUnderlineText((flags & DisplayList.TEXT_UNDERLINE) != 0);
+                paint.setStrikeThruText((flags & DisplayList.TEXT_STRIKE) != 0);
+                canvas.drawText(current.texts[index], current.x[index], baseline, paint);
+            } else if (kind == DisplayList.RECT) {
+                float rectTop = current.y[index];
+                float rectBottom = rectTop + current.height[index];
+                if (rectBottom < top || rectTop > bottom) {
+                    continue;
+                }
+                paint.setColor(current.colors[index]);
+                boolean outline = (current.flags[index] & DisplayList.RECT_OUTLINE) != 0;
+                paint.setStyle(outline ? Paint.Style.STROKE : Paint.Style.FILL);
+                paint.setStrokeWidth(1);
+                canvas.drawRect(current.x[index], rectTop, current.x[index] + current.width[index], rectBottom, paint);
+            }
+        }
+        canvas.restore();
+    }
+
+    // Advance widths in em for every code point below FONT_TABLE_SIZE in each of the four
+    // faces, then a fallback per face and a wide advance, in the order Dom.setFontMetrics
+    // wants. Measured at 100 px so rounding inside measureText stays below 1%. Any thread:
+    // it uses its own Paint.
+    static float[] measureFontMetrics() {
+        float[] advances = new float[4 * FONT_TABLE_SIZE + 4 + 1];
+        Paint measuring = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        measuring.setTextSize(100);
+        char[] one = new char[1];
+        for (int face = 0; face < 4; face++) {
+            measuring.setTypeface(FACES[face]);
+            for (int codePoint = 0; codePoint < FONT_TABLE_SIZE; codePoint++) {
+                one[0] = (char) codePoint;
+                advances[face * FONT_TABLE_SIZE + codePoint] = measuring.measureText(one, 0, 1) / 100f;
+            }
+            // Past the table: Greek, Cyrillic and most other alphabets average about an 'n'.
+            advances[4 * FONT_TABLE_SIZE + face] = measuring.measureText("n") / 100f;
+        }
+        measuring.setTypeface(FACES[0]);
+        advances[4 * FONT_TABLE_SIZE + 4] = measuring.measureText("汉") / 100f;
+        return advances;
+    }
+}

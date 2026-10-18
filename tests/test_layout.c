@@ -1,0 +1,462 @@
+// Host tests for src/c/layout.c with a fixed-advance test font: every code point is 0.5 em
+// (8 px at the 16 px base size), wide ones 1 em. Positions are asserted exactly (to 0.01
+// px), so a change to margins, line height or wrapping shows up here first.
+//
+// Numbers worth knowing when reading the expectations: body is inset 8 px; a line is
+// 1.2 x size tall with the baseline 0.95 x size below its top (16 px text: 19.2 tall,
+// baseline +15.2); <p> margins are 16 px and collapse with body's 8.
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "check.h"
+#include "dom.h"
+#include "layout.h"
+
+typedef struct Item {
+    uint32_t kind;
+    float x;
+    float y;
+    float size;    // TEXT: font size; RECT/LINK: width
+    float height;  // RECT/LINK
+    uint32_t flags;
+    uint32_t color;
+    char text[256];
+} Item;
+
+typedef struct Parsed {
+    int valid;
+    uint32_t count;
+    float width;
+    float height;
+    Item *items;
+} Parsed;
+
+static FontMetrics test_metrics;
+// Frame lifetime: every layout here is followed by a reset, as in the shell.
+static Arena *test_frame;
+
+static uint32_t read_u32(const char *bytes)
+{
+    const unsigned char *unsigned_bytes = (const unsigned char *)bytes;
+    return (uint32_t)unsigned_bytes[0] | ((uint32_t)unsigned_bytes[1] << 8) | ((uint32_t)unsigned_bytes[2] << 16) |
+           ((uint32_t)unsigned_bytes[3] << 24);
+}
+
+static float read_f32(const char *bytes)
+{
+    uint32_t bits = read_u32(bytes);
+    float value;
+    memcpy(&value, &bits, sizeof value);
+    return value;
+}
+
+// Parses the packed list the same way DisplayList.java does, and insists the item count
+// and byte length agree exactly.
+static Parsed parse_list(const char *bytes, size_t length)
+{
+    Parsed parsed;
+    memset(&parsed, 0, sizeof parsed);
+    if (!bytes || length < 16 || read_u32(bytes) != DISPLAY_LIST_MAGIC)
+        return parsed;
+    parsed.count = read_u32(bytes + 4);
+    parsed.width = read_f32(bytes + 8);
+    parsed.height = read_f32(bytes + 12);
+    parsed.items = calloc(parsed.count ? parsed.count : 1, sizeof *parsed.items);
+    size_t position = 16;
+    for (uint32_t index = 0; index < parsed.count; index++) {
+        if (position + 4 > length)
+            return parsed;
+        Item *item = &parsed.items[index];
+        item->kind = read_u32(bytes + position);
+        size_t text_length = 0;
+        const char *text = NULL;
+        if (item->kind == DISPLAY_TEXT) {
+            if (position + 28 > length)
+                return parsed;
+            item->x = read_f32(bytes + position + 4);
+            item->y = read_f32(bytes + position + 8);
+            item->size = read_f32(bytes + position + 12);
+            item->flags = read_u32(bytes + position + 16);
+            item->color = read_u32(bytes + position + 20);
+            text_length = read_u32(bytes + position + 24);
+            text = bytes + position + 28;
+            position += 28 + ((text_length + 3) & ~(size_t)3);
+        } else if (item->kind == DISPLAY_RECT) {
+            if (position + 28 > length)
+                return parsed;
+            item->x = read_f32(bytes + position + 4);
+            item->y = read_f32(bytes + position + 8);
+            item->size = read_f32(bytes + position + 12);
+            item->height = read_f32(bytes + position + 16);
+            item->color = read_u32(bytes + position + 20);
+            item->flags = read_u32(bytes + position + 24);
+            position += 28;
+        } else if (item->kind == DISPLAY_LINK) {
+            if (position + 24 > length)
+                return parsed;
+            item->x = read_f32(bytes + position + 4);
+            item->y = read_f32(bytes + position + 8);
+            item->size = read_f32(bytes + position + 12);
+            item->height = read_f32(bytes + position + 16);
+            text_length = read_u32(bytes + position + 20);
+            text = bytes + position + 24;
+            position += 24 + ((text_length + 3) & ~(size_t)3);
+        } else {
+            return parsed;
+        }
+        if (position > length)
+            return parsed;
+        if (text) {
+            size_t copy = text_length < sizeof item->text - 1 ? text_length : sizeof item->text - 1;
+            memcpy(item->text, text, copy);
+            item->text[copy] = 0;
+        }
+    }
+    parsed.valid = position == length;
+    return parsed;
+}
+
+static Parsed layout_html(const char *html, float width)
+{
+    Document *document = html_parse(html, strlen(html));
+    size_t length;
+    char *bytes = layout_document(document, &test_metrics, width, test_frame, &length);
+    Parsed parsed = parse_list(bytes, length);
+    arena_reset(test_frame);
+    document_destroy(document);
+    return parsed;
+}
+
+static int near(float actual, float expected)
+{
+    return fabsf(actual - expected) < 0.01f;
+}
+
+// The index-th item of a kind, or NULL.
+static const Item *nth(const Parsed *parsed, uint32_t kind, uint32_t index)
+{
+    for (uint32_t position = 0; position < parsed->count; position++) {
+        if (parsed->items[position].kind != kind)
+            continue;
+        if (index == 0)
+            return &parsed->items[position];
+        index--;
+    }
+    return NULL;
+}
+
+static uint32_t count_kind(const Parsed *parsed, uint32_t kind)
+{
+    uint32_t total = 0;
+    for (uint32_t position = 0; position < parsed->count; position++)
+        total += parsed->items[position].kind == kind;
+    return total;
+}
+
+static char detail[1024];
+
+static int text_is(const Item *item, const char *text, float x, float baseline, float size, uint32_t flags)
+{
+    if (!item) {
+        snprintf(detail, sizeof detail, "missing text item, wanted '%s'", text);
+        return 0;
+    }
+    int matches = item->kind == DISPLAY_TEXT && strcmp(item->text, text) == 0 && near(item->x, x) && near(item->y, baseline) &&
+                  near(item->size, size) && item->flags == flags;
+    snprintf(detail, sizeof detail, "got '%s' x=%.2f y=%.2f size=%.2f flags=%u; wanted '%s' x=%.2f y=%.2f size=%.2f flags=%u", item->text,
+             item->x, item->y, item->size, item->flags, text, x, baseline, size, flags);
+    return matches;
+}
+
+static int rect_is(const Item *item, uint32_t kind, float x, float y, float width, float height)
+{
+    if (!item) {
+        snprintf(detail, sizeof detail, "missing item of kind %u", kind);
+        return 0;
+    }
+    snprintf(detail, sizeof detail, "got x=%.2f y=%.2f w=%.2f h=%.2f; wanted x=%.2f y=%.2f w=%.2f h=%.2f", item->x, item->y, item->size,
+             item->height, x, y, width, height);
+    return item->kind == kind && near(item->x, x) && near(item->y, y) && near(item->size, width) && near(item->height, height);
+}
+
+static char *read_file(const char *path, size_t *length)
+{
+    FILE *file = fopen(path, "rb");
+    if (!file)
+        return NULL;
+    fseek(file, 0, SEEK_END);
+    long size = ftell(file);
+    fseek(file, 0, SEEK_SET);
+    char *bytes = malloc((size_t)size + 1);
+    if (bytes && fread(bytes, 1, (size_t)size, file) != (size_t)size) {
+        free(bytes);
+        bytes = NULL;
+    }
+    fclose(file);
+    *length = (size_t)size;
+    return bytes;
+}
+
+static void test_basics(void)
+{
+    Parsed parsed = layout_html("<p>Hello world</p>", 400);
+    check(parsed.valid && parsed.count == 1, "paragraph_one_item", NULL);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "Hello world", 8, 31.2f, 16, 0), "paragraph_position", detail);
+    // 16 margin + 19.2 line + 16 margin (body's 8 collapses into both).
+    check(near(parsed.height, 51.2f) && near(parsed.width, 96), "paragraph_content_size", NULL);
+    free(parsed.items);
+
+    parsed = layout_html("aaaa bbbb cccc", 100);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "aaaa bbbb", 8, 23.2f, 16, 0), "wrap_first_line", detail);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 1), "cccc", 8, 42.4f, 16, 0), "wrap_second_line", detail);
+    free(parsed.items);
+
+    // A 96 px viewport leaves an 80 px line: 10 characters fit exactly, 11 do not.
+    parsed = layout_html("aaaaaaaaa b", 96);
+    check(count_kind(&parsed, DISPLAY_TEXT) == 2, "wrap_one_pixel_over", NULL);
+    free(parsed.items);
+    parsed = layout_html("aaaaaaaa b", 96);
+    check(count_kind(&parsed, DISPLAY_TEXT) == 1, "fits_at_exact_width", NULL);
+    free(parsed.items);
+
+    parsed = layout_html("abcdefghijkl", 60);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "abcde", 8, 23.2f, 16, 0) && text_is(nth(&parsed, DISPLAY_TEXT, 2), "kl", 8, 61.6f, 16, 0),
+          "long_word_breaks_between_characters", detail);
+    free(parsed.items);
+
+    parsed = layout_html("  a \n\t <b> b </b>  c  ", 400);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "a", 8, 23.2f, 16, 0), "collapse_leading_space_dropped", detail);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 1), "b", 24, 23.2f, 16, TEXT_BOLD), "collapse_one_space_between_elements", detail);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 2), "c", 40, 23.2f, 16, 0), "collapse_space_after_element", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<h1>Title</h1><p>x</p>", 400);
+    // h1: 32 px, margin 0.67 em = 21.44; line 38.4 tall, baseline +30.4.
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "Title", 8, 51.84f, 32, TEXT_BOLD), "h1_size_bold_margin", detail);
+    // h1 bottom margin 21.44 vs p top 16: the larger wins. 21.44 + 38.4 + 21.44 + 15.2.
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 1), "x", 8, 96.48f, 16, 0), "margins_collapse_between_blocks", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<h2>a</h2><h3>b</h3><h4>c</h4><h5>d</h5><h6>e</h6>", 400);
+    float sizes[5] = {24, 18.72f, 16, 13.28f, 10.72f};
+    int all = 1;
+    for (int index = 0; index < 5; index++) {
+        const Item *item = nth(&parsed, DISPLAY_TEXT, (uint32_t)index);
+        all = all && item && near(item->size, sizes[index]) && item->flags == TEXT_BOLD;
+    }
+    check(all, "h2_to_h6_sizes", NULL);
+    free(parsed.items);
+
+    parsed = layout_html("<b>B</b><i>I</i><strong>S</strong><em>E</em><u>U</u><s>X</s>", 400);
+    uint32_t flags[6] = {TEXT_BOLD, TEXT_ITALIC, TEXT_BOLD, TEXT_ITALIC, TEXT_UNDERLINE, TEXT_STRIKE};
+    all = parsed.valid;
+    for (int index = 0; index < 6; index++) {
+        const Item *item = nth(&parsed, DISPLAY_TEXT, (uint32_t)index);
+        all = all && item && item->flags == flags[index] && near(item->x, 8 + 8 * (float)index);
+    }
+    check(all, "inline_style_flags", NULL);
+    free(parsed.items);
+}
+
+static void test_links_and_boxes(void)
+{
+    Parsed parsed = layout_html("<p><a href='/x'>go</a> there</p>", 400);
+    const Item *link_text = nth(&parsed, DISPLAY_TEXT, 0);
+    check(text_is(link_text, "go", 8, 31.2f, 16, TEXT_UNDERLINE) && link_text->color == 0xFF0000EEu, "link_text_underlined_blue", detail);
+    const Item *link = nth(&parsed, DISPLAY_LINK, 0);
+    check(rect_is(link, DISPLAY_LINK, 8, 16, 16, 19.2f) && strcmp(link->text, "/x") == 0, "link_hit_box", detail);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 1), "there", 32, 31.2f, 16, 0), "text_after_link", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<a name=x>anchor</a>", 400);
+    check(count_kind(&parsed, DISPLAY_LINK) == 0 && nth(&parsed, DISPLAY_TEXT, 0)->flags == 0, "anchor_without_href_is_plain", NULL);
+    free(parsed.items);
+
+    // A link wrapping onto a second line gets a hit box per line.
+    parsed = layout_html("<a href=y>aaaa bbbb cccc</a>", 100);
+    check(count_kind(&parsed, DISPLAY_LINK) == 2 && rect_is(nth(&parsed, DISPLAY_LINK, 1), DISPLAY_LINK, 8, 27.2f, 32, 19.2f),
+          "wrapped_link_box_per_line", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<p>x <img alt='pic' src=a.png> y</p>", 400);
+    // Box: 3 chars + 2 x 4 padding = 32 wide, from x 24, the line's full height.
+    check(rect_is(nth(&parsed, DISPLAY_RECT, 0), DISPLAY_RECT, 24, 16, 32, 19.2f), "img_alt_box", detail);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 1), "pic", 28, 31.2f, 16, 0), "img_alt_text_inside_box", detail);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 2), "y", 64, 31.2f, 16, 0), "text_after_img", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<img alt=''><img src=x>", 400);
+    check(count_kind(&parsed, DISPLAY_RECT) == 1 && strcmp(nth(&parsed, DISPLAY_TEXT, 0)->text, "image") == 0, "img_empty_alt_hidden_missing_alt_placeholder",
+          NULL);
+    free(parsed.items);
+
+    parsed = layout_html("<a href=z><img alt=logo></a>", 400);
+    check(count_kind(&parsed, DISPLAY_LINK) == 1, "linked_image_has_hit_box", NULL);
+    free(parsed.items);
+
+    parsed = layout_html("<input type=hidden value=secret><input value=go>", 400);
+    check(count_kind(&parsed, DISPLAY_RECT) == 1 && strcmp(nth(&parsed, DISPLAY_TEXT, 0)->text, "go") == 0, "input_box_hidden_skipped", NULL);
+    free(parsed.items);
+}
+
+static void test_blocks(void)
+{
+    Parsed parsed = layout_html("<ul><li>one<li>two</ul>", 400);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "\xE2\x80\xA2", 32, 31.2f, 16, 0), "ul_bullet_outside", detail);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 1), "one", 48, 31.2f, 16, 0), "ul_item_indented", detail);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 3), "two", 48, 50.4f, 16, 0), "ul_second_item", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<ol start=3><li>a<li>b</ol>", 400);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "3.", 24, 31.2f, 16, 0) && text_is(nth(&parsed, DISPLAY_TEXT, 2), "4.", 24, 50.4f, 16, 0),
+          "ol_numbers_from_start", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<ul><li>a<ul><li>b<ul><li>c</ul></ul></ul>", 400);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 2), "\xE2\x97\xA6", 72, 50.4f, 16, 0), "nested_list_circle_no_margin", detail);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 4), "\xE2\x96\xAA", 112, 69.6f, 16, 0), "third_level_square", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<ul><li><p>para</ul>", 400);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "\xE2\x80\xA2", 32, 31.2f, 16, 0) && text_is(nth(&parsed, DISPLAY_TEXT, 1), "para", 48, 31.2f, 16, 0),
+          "marker_on_first_line_of_nested_block", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<ul><li></li><li>x</ul>", 400);
+    check(count_kind(&parsed, DISPLAY_TEXT) == 2, "empty_item_marker_not_carried", NULL);
+    free(parsed.items);
+
+    parsed = layout_html("<blockquote>q q q q q</blockquote>", 200);
+    // 200 - 16 body - 80 quote = 104 px: "q q q q q" is 72, fits; starts at 48.
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "q q q q q", 48, 31.2f, 16, 0), "blockquote_indent", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<blockquote>q q q q q q q</blockquote>", 180);
+    // 84 px wide: "q q q q q" is 72, the next " q" would make 88.
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 1), "q q", 48, 50.4f, 16, 0), "blockquote_narrower_wrap", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<dl><dt>term<dd>definition</dl>", 400);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "term", 8, 31.2f, 16, TEXT_BOLD) &&
+              text_is(nth(&parsed, DISPLAY_TEXT, 1), "definition", 48, 50.4f, 16, 0),
+          "dl_dt_dd", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<pre>a  b\n  c\tx</pre>", 400);
+    // 13 px monospace, margin 13 (beats body 8), line 15.6, baseline +12.35.
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "a  b", 8, 25.35f, 13, TEXT_MONOSPACE), "pre_keeps_spaces", detail);
+    // "  c" then a tab to column 8 (6.5 px per character).
+    const Item *second = nth(&parsed, DISPLAY_TEXT, 1);
+    check(text_is(second, "  c     x", 8, 40.95f, 13, TEXT_MONOSPACE), "pre_newline_and_tab", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<pre>a very long preformatted line that does not wrap</pre>", 100);
+    check(count_kind(&parsed, DISPLAY_TEXT) == 1 && parsed.width > 100, "pre_does_not_wrap", NULL);
+    free(parsed.items);
+
+    parsed = layout_html("<p>see <code>x()</code></p>", 400);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 1), "x()", 40, 31.2f, 13, TEXT_MONOSPACE), "code_inline_monospace", detail);
+    free(parsed.items);
+
+    parsed = layout_html("a<br>b<br><br>c", 400);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 1), "b", 8, 42.4f, 16, 0) && text_is(nth(&parsed, DISPLAY_TEXT, 2), "c", 8, 80.8f, 16, 0),
+          "br_and_empty_line", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<p>a</p><hr><p>b</p>", 400);
+    // a's line ends at 35.2; hr margin 8 vs p's 16 -> 16; rule at 51.2; then 2 px and 16 margin.
+    check(rect_is(nth(&parsed, DISPLAY_RECT, 0), DISPLAY_RECT, 8, 51.2f, 384, 1), "hr_rule", detail);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 1), "b", 8, 84.4f, 16, 0), "hr_spacing", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<table><tr><td>a<td>b</tr><tr><th>c</table>", 400);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "a b", 8, 23.2f, 16, 0) && text_is(nth(&parsed, DISPLAY_TEXT, 1), "c", 8, 42.4f, 16, TEXT_BOLD),
+          "table_rows_cells_spaced", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<head><title>T</title><style>p{}</style></head><body><script>x</script><template>t</template>"
+                         "<p hidden>h</p><noscript>n</noscript><svg><text>s</text></svg>v",
+                         400);
+    check(count_kind(&parsed, DISPLAY_TEXT) == 1 && strcmp(nth(&parsed, DISPLAY_TEXT, 0)->text, "v") == 0, "display_none_elements", NULL);
+    free(parsed.items);
+
+    parsed = layout_html("\xE4\xBD\xA0\xE5\xA5\xBD \xFF", 400);
+    // Two wide characters (16 px each), a space, and an invalid byte measured as U+FFFD.
+    check(parsed.valid && near(parsed.width, 8 + 32 + 8 + 8), "wide_and_invalid_utf8_measured", NULL);
+    free(parsed.items);
+
+    parsed = layout_html("", 400);
+    check(parsed.valid && parsed.count == 0 && near(parsed.height, 8), "empty_document", NULL);
+    free(parsed.items);
+}
+
+static void test_fixtures(const char *fixtures)
+{
+    char path[1024];
+    size_t length;
+    snprintf(path, sizeof path, "%s/example.com.html", fixtures);
+    char *html = read_file(path, &length);
+    if (!html) {
+        check(0, "fixture_example_com_readable", path);
+        return;
+    }
+    Document *document = html_parse(html, length);
+    size_t list_length;
+    char *bytes = layout_document(document, &test_metrics, 360, test_frame, &list_length);
+    Parsed parsed = parse_list(bytes, list_length);
+    // 344 px lines hold 43 characters. The paragraph is 154 characters of words.
+    const char *lines[] = {
+        "This domain is for use in documentation",
+        "examples without needing permission. This",
+        "is not a service; avoid relying on it for",
+        "testing and monitoring purposes.",
+    };
+    int all = parsed.valid && parsed.count == 4;
+    for (uint32_t index = 0; all && index < 4; index++)
+        all = text_is(nth(&parsed, DISPLAY_TEXT, index), lines[index], 8, 31.2f + 19.2f * (float)index, 16, 0);
+    check(all, "example_com_lines_at_360", detail);
+    check(near(parsed.height, 16 + 4 * 19.2f + 16), "example_com_height", NULL);
+    free(parsed.items);
+    arena_reset(test_frame);
+    document_destroy(document);
+    free(html);
+
+    snprintf(path, sizeof path, "%s/hostile.html", fixtures);
+    html = read_file(path, &length);
+    if (!html) {
+        check(0, "fixture_hostile_readable", path);
+        return;
+    }
+    document = html_parse(html, length);
+    bytes = layout_document(document, &test_metrics, 360, test_frame, &list_length);
+    parsed = parse_list(bytes, list_length);
+    int found_deep = 0;
+    for (uint32_t index = 0; index < parsed.count; index++)
+        found_deep |= parsed.items[index].kind == DISPLAY_TEXT && strstr(parsed.items[index].text, "deepest") != NULL;
+    check(parsed.valid && parsed.count > 10 && isfinite(parsed.height) && parsed.height > 0, "hostile_layout_valid", NULL);
+    check(found_deep, "hostile_deep_text_laid_out", NULL);
+    // The 300 KB href is one link box whose href is carried whole.
+    check(list_length > 300000, "hostile_huge_href_carried", NULL);
+    free(parsed.items);
+    arena_reset(test_frame);
+    document_destroy(document);
+    free(html);
+}
+
+int main(int argument_count, char **arguments)
+{
+    const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
+    test_frame = arena_create(64 * 1024);
+    for (int face = 0; face < FONT_FACE_COUNT; face++) {
+        for (int code_point = 0; code_point < FONT_TABLE_SIZE; code_point++)
+            test_metrics.advance[face][code_point] = 0.5f;
+        test_metrics.fallback_advance[face] = 0.5f;
+    }
+    test_metrics.wide_advance = 1.0f;
+    test_basics();
+    test_links_and_boxes();
+    test_blocks();
+    test_fixtures(fixtures);
+    return check_summary("layout");
+}
