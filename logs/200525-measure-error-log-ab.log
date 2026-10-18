@@ -1,0 +1,197 @@
+(cc: gcc (Debian 14.2.0-19) 14.2.0; java: openjdk version "21.0.12.1" 2026-08-18 LTS)
+==== on, run 1
+-- allocation calls (alloc_count.so) and phase times
+setup (process + tab + blank page): malloc 5 calloc 2 realloc 0 free 1, live 262560 B, 707 us
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    82592 B | live after    +65576 B |     15.9 us
+  page      malloc      3 calloc     0 realloc     0 free      4 | alloc calls      3 | peak +        0 B | live after    -65576 B |    242.6 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |      4.2 us
+  teardown  malloc      5 calloc     0 realloc     0 free      5 | alloc calls      5 | peak +        0 B | live after        +0 B |    242.2 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 10
+  page arena after load: reserved 262144 B in 4 chunks, pushed 240672 B; after interact: reserved 262144 B, pushed 240672 B
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    86128 B | live after    +65576 B |     82.5 us
+  page      malloc      4 calloc     0 realloc     0 free      4 | alloc calls      4 | peak +        0 B | live after        +0 B |    457.2 us
+  interact  malloc      1 calloc     0 realloc     0 free      0 | alloc calls      1 | peak +    65576 B | live after    +65576 B |    158.0 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |     25.4 us
+  teardown  malloc      5 calloc     0 realloc     0 free      7 | alloc calls      5 | peak +        0 B | live after   -131152 B |    246.8 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 12
+  page arena after load: reserved 327680 B in 5 chunks, pushed 301040 B; after interact: reserved 393216 B, pushed 319472 B
+  parse     malloc      6 calloc     0 realloc     0 free      3 | alloc calls      6 | peak +   275368 B | live after   +196728 B |    638.4 us
+  page      malloc      6 calloc     0 realloc     0 free      4 | alloc calls      6 | peak +   131152 B | live after   +131152 B |   2065.0 us
+  interact  malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |      0.0 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |     14.3 us
+  teardown  malloc      5 calloc     0 realloc     0 free     10 | alloc calls      5 | peak +        0 B | live after   -327880 B |    300.5 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 17
+  page arena after load: reserved 589824 B in 9 chunks, pushed 508416 B; after interact: reserved 589824 B, pushed 508416 B
+-- times without the shim
+(counts: no shim, times only; runs: 21; time = median per phase)
+== example.com.html (577 bytes)
+  parse         15.6 us
+  page         239.4 us
+  layout         4.0 us
+  teardown     240.0 us
+  page arena after load: reserved 262144 B in 4 chunks, pushed 240672 B; after interact: reserved 262144 B, pushed 240672 B
+== demo.html (4117 bytes)
+  parse         83.7 us
+  page         455.7 us
+  interact     162.9 us
+  layout        25.7 us
+  teardown     262.4 us
+  page arena after load: reserved 327680 B in 5 chunks, pushed 301040 B; after interact: reserved 393216 B, pushed 319472 B
+== google-home-tr.html (31636 bytes)
+  parse        615.8 us
+  page        2013.1 us
+  interact       0.0 us
+  layout        14.0 us
+  teardown     296.3 us
+  page arena after load: reserved 589824 B in 9 chunks, pushed 508416 B; after interact: reserved 589824 B, pushed 508416 B
+-- log call cost
+error_log_add on: median 139.1 ns per call (min 137.2, max 140.4; 7 rounds x 1000000 calls), entries held 256
+-- cold start (us, 21 JVM launches)
+cold start median 2976 us (min 2692, max 3452, n 21)
+==== off, run 1
+-- allocation calls (alloc_count.so) and phase times
+setup (process + tab + blank page): malloc 5 calloc 2 realloc 0 free 1, live 262560 B, 635 us
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    82592 B | live after    +65576 B |     15.7 us
+  page      malloc      3 calloc     0 realloc     0 free      4 | alloc calls      3 | peak +        0 B | live after    -65576 B |    242.1 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |      4.2 us
+  teardown  malloc      5 calloc     0 realloc     0 free      5 | alloc calls      5 | peak +        0 B | live after        +0 B |    242.3 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 10
+  page arena after load: reserved 262144 B in 4 chunks, pushed 240672 B; after interact: reserved 262144 B, pushed 240672 B
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    86128 B | live after    +65576 B |     84.0 us
+  page      malloc      4 calloc     0 realloc     0 free      4 | alloc calls      4 | peak +        0 B | live after        +0 B |    478.9 us
+  interact  malloc      1 calloc     0 realloc     0 free      0 | alloc calls      1 | peak +    65576 B | live after    +65576 B |    156.7 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |     25.7 us
+  teardown  malloc      5 calloc     0 realloc     0 free      7 | alloc calls      5 | peak +        0 B | live after   -131152 B |    248.4 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 12
+  page arena after load: reserved 327680 B in 5 chunks, pushed 301040 B; after interact: reserved 393216 B, pushed 319472 B
+  parse     malloc      6 calloc     0 realloc     0 free      3 | alloc calls      6 | peak +   275368 B | live after   +196728 B |    638.3 us
+  page      malloc      6 calloc     0 realloc     0 free      4 | alloc calls      6 | peak +   131152 B | live after   +131152 B |   2179.2 us
+  interact  malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |      0.0 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |     22.4 us
+  teardown  malloc      5 calloc     0 realloc     0 free     10 | alloc calls      5 | peak +        0 B | live after   -327880 B |    335.8 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 17
+  page arena after load: reserved 589824 B in 9 chunks, pushed 508416 B; after interact: reserved 589824 B, pushed 508416 B
+-- times without the shim
+(counts: no shim, times only; runs: 21; time = median per phase)
+== example.com.html (577 bytes)
+  parse         16.1 us
+  page         246.0 us
+  layout         4.4 us
+  teardown     244.2 us
+  page arena after load: reserved 262144 B in 4 chunks, pushed 240672 B; after interact: reserved 262144 B, pushed 240672 B
+== demo.html (4117 bytes)
+  parse         83.6 us
+  page         483.5 us
+  interact     158.4 us
+  layout        27.8 us
+  teardown     257.2 us
+  page arena after load: reserved 327680 B in 5 chunks, pushed 301040 B; after interact: reserved 393216 B, pushed 319472 B
+== google-home-tr.html (31636 bytes)
+  parse        637.7 us
+  page        2192.1 us
+  interact       0.0 us
+  layout        22.6 us
+  teardown     344.1 us
+  page arena after load: reserved 589824 B in 9 chunks, pushed 508416 B; after interact: reserved 589824 B, pushed 508416 B
+-- log call cost
+error_log_add off (no-op build): median 0.0 ns per call (min 0.0, max 0.0; 7 rounds x 1000000 calls), entries held 0
+-- cold start (us, 21 JVM launches)
+cold start median 3072 us (min 2763, max 4032, n 21)
+==== on, run 2
+-- allocation calls (alloc_count.so) and phase times
+setup (process + tab + blank page): malloc 5 calloc 2 realloc 0 free 1, live 262560 B, 609 us
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    82592 B | live after    +65576 B |     16.7 us
+  page      malloc      3 calloc     0 realloc     0 free      4 | alloc calls      3 | peak +        0 B | live after    -65576 B |    244.0 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |      4.5 us
+  teardown  malloc      5 calloc     0 realloc     0 free      5 | alloc calls      5 | peak +        0 B | live after        +0 B |    244.0 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 10
+  page arena after load: reserved 262144 B in 4 chunks, pushed 240672 B; after interact: reserved 262144 B, pushed 240672 B
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    86128 B | live after    +65576 B |     85.6 us
+  page      malloc      4 calloc     0 realloc     0 free      4 | alloc calls      4 | peak +        0 B | live after        +0 B |    466.4 us
+  interact  malloc      1 calloc     0 realloc     0 free      0 | alloc calls      1 | peak +    65576 B | live after    +65576 B |    173.3 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |     27.2 us
+  teardown  malloc      5 calloc     0 realloc     0 free      7 | alloc calls      5 | peak +        0 B | live after   -131152 B |    260.3 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 12
+  page arena after load: reserved 327680 B in 5 chunks, pushed 301040 B; after interact: reserved 393216 B, pushed 319472 B
+  parse     malloc      6 calloc     0 realloc     0 free      3 | alloc calls      6 | peak +   275368 B | live after   +196728 B |    638.9 us
+  page      malloc      6 calloc     0 realloc     0 free      4 | alloc calls      6 | peak +   131152 B | live after   +131152 B |   2218.7 us
+  interact  malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |      0.0 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |     23.4 us
+  teardown  malloc      5 calloc     0 realloc     0 free     10 | alloc calls      5 | peak +        0 B | live after   -327880 B |    341.4 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 17
+  page arena after load: reserved 589824 B in 9 chunks, pushed 508416 B; after interact: reserved 589824 B, pushed 508416 B
+-- times without the shim
+(counts: no shim, times only; runs: 21; time = median per phase)
+== example.com.html (577 bytes)
+  parse         16.7 us
+  page         244.3 us
+  layout         4.5 us
+  teardown     244.6 us
+  page arena after load: reserved 262144 B in 4 chunks, pushed 240672 B; after interact: reserved 262144 B, pushed 240672 B
+== demo.html (4117 bytes)
+  parse         85.3 us
+  page         482.0 us
+  interact     164.2 us
+  layout        27.2 us
+  teardown     255.1 us
+  page arena after load: reserved 327680 B in 5 chunks, pushed 301040 B; after interact: reserved 393216 B, pushed 319472 B
+== google-home-tr.html (31636 bytes)
+  parse        646.1 us
+  page        2210.5 us
+  interact       0.0 us
+  layout        22.8 us
+  teardown     345.4 us
+  page arena after load: reserved 589824 B in 9 chunks, pushed 508416 B; after interact: reserved 589824 B, pushed 508416 B
+-- log call cost
+error_log_add on: median 140.7 ns per call (min 139.6, max 141.7; 7 rounds x 1000000 calls), entries held 256
+-- cold start (us, 21 JVM launches)
+cold start median 2900 us (min 2641, max 4369, n 21)
+==== off, run 2
+-- allocation calls (alloc_count.so) and phase times
+setup (process + tab + blank page): malloc 5 calloc 2 realloc 0 free 1, live 262560 B, 715 us
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    82592 B | live after    +65576 B |     15.8 us
+  page      malloc      3 calloc     0 realloc     0 free      4 | alloc calls      3 | peak +        0 B | live after    -65576 B |    243.6 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |      4.1 us
+  teardown  malloc      5 calloc     0 realloc     0 free      5 | alloc calls      5 | peak +        0 B | live after        +0 B |    240.5 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 10
+  page arena after load: reserved 262144 B in 4 chunks, pushed 240672 B; after interact: reserved 262144 B, pushed 240672 B
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    86128 B | live after    +65576 B |     82.0 us
+  page      malloc      4 calloc     0 realloc     0 free      4 | alloc calls      4 | peak +        0 B | live after        +0 B |    449.5 us
+  interact  malloc      1 calloc     0 realloc     0 free      0 | alloc calls      1 | peak +    65576 B | live after    +65576 B |    162.5 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |     25.7 us
+  teardown  malloc      5 calloc     0 realloc     0 free      7 | alloc calls      5 | peak +        0 B | live after   -131152 B |    249.9 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 12
+  page arena after load: reserved 327680 B in 5 chunks, pushed 301040 B; after interact: reserved 393216 B, pushed 319472 B
+  parse     malloc      6 calloc     0 realloc     0 free      3 | alloc calls      6 | peak +   275368 B | live after   +196728 B |    642.6 us
+  page      malloc      6 calloc     0 realloc     0 free      4 | alloc calls      6 | peak +   131152 B | live after   +131152 B |   2074.2 us
+  interact  malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |      0.0 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |     14.7 us
+  teardown  malloc      5 calloc     0 realloc     0 free     10 | alloc calls      5 | peak +        0 B | live after   -327880 B |    296.9 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 17
+  page arena after load: reserved 589824 B in 9 chunks, pushed 508416 B; after interact: reserved 589824 B, pushed 508416 B
+-- times without the shim
+(counts: no shim, times only; runs: 21; time = median per phase)
+== example.com.html (577 bytes)
+  parse         15.7 us
+  page         241.6 us
+  layout         4.1 us
+  teardown     242.5 us
+  page arena after load: reserved 262144 B in 4 chunks, pushed 240672 B; after interact: reserved 262144 B, pushed 240672 B
+== demo.html (4117 bytes)
+  parse         81.8 us
+  page         462.7 us
+  interact     153.5 us
+  layout        25.4 us
+  teardown     247.1 us
+  page arena after load: reserved 327680 B in 5 chunks, pushed 301040 B; after interact: reserved 393216 B, pushed 319472 B
+== google-home-tr.html (31636 bytes)
+  parse        627.8 us
+  page        2077.2 us
+  interact       0.0 us
+  layout        14.8 us
+  teardown     309.0 us
+  page arena after load: reserved 589824 B in 9 chunks, pushed 508416 B; after interact: reserved 589824 B, pushed 508416 B
+-- log call cost
+error_log_add off (no-op build): median 0.0 ns per call (min 0.0, max 0.0; 7 rounds x 1000000 calls), entries held 0
+-- cold start (us, 21 JVM launches)
+cold start median 2880 us (min 2638, max 3368, n 21)

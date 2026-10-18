@@ -581,6 +581,24 @@ JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_processSetPrelude(
     return status == 0 ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_processAddModule(JNIEnv *env, jclass type, jlong process, jstring name,
+                                                                              jbyteArray source)
+{
+    (void)type;
+    const char *name_chars = (*env)->GetStringUTFChars(env, name, NULL);
+    if (!name_chars)
+        return JNI_FALSE;
+    jsize length = (*env)->GetArrayLength(env, source);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, source, NULL);
+    int status = -1;
+    if (bytes) {
+        status = js_process_add_module((JsProcess *)(intptr_t)process, name_chars, (const char *)bytes, (size_t)length);
+        (*env)->ReleaseByteArrayElements(env, source, bytes, JNI_ABORT);
+    }
+    (*env)->ReleaseStringUTFChars(env, name, name_chars);
+    return status == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_processSetEnvironment(JNIEnv *env, jclass type, jlong process, jbyteArray json)
 {
     (void)type;

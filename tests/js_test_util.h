@@ -144,6 +144,17 @@ static inline JsProcess *js_test_process_with_prelude(const char *fixtures)
         exit(2);
     }
     free(source);
+    static const char *const modules[] = {"url", "observers"};
+    for (size_t index = 0; index < 2; index++) {
+        char name[32];
+        snprintf(name, sizeof name, "%s.js", modules[index]);
+        source = read_file(directory, name, &length);
+        if (!source || js_process_add_module(process, modules[index], source, length) != 0) {
+            fprintf(stderr, "prelude module %s missing or does not compile\n", name);
+            exit(2);
+        }
+        free(source);
+    }
     static const char environment[] =
         "{\"userAgent\":\"Mozilla/5.0 (Linux; Android) dev.meliksah.browser/0.5\",\"languages\":[\"tr-TR\",\"tr\",\"en-US\"],"
         "\"platform\":\"Linux aarch64\",\"vendor\":\"\",\"hardwareConcurrency\":8,\"deviceMemory\":8,\"maxTouchPoints\":5,"

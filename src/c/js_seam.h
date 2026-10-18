@@ -147,6 +147,9 @@ int js_process_set_prelude(JsProcess *process, const char *source, size_t length
 // hardwareConcurrency, deviceMemory, maxTouchPoints, screenWidth, screenHeight,
 // devicePixelRatio. userAgent must be the HTTP User-Agent header.
 void js_process_set_environment(JsProcess *process, const char *json, size_t length);
+// A part of the prelude a page reads only when it first needs it (native.module(name) in
+// prelude.js): "url", "observers". Same compile-once rule. Returns 0, or -1.
+int js_process_add_module(JsProcess *process, const char *name, const char *source, size_t length);
 
 // What script asked of the shell since the last take. Strings are malloc'd copies; free
 // them with js_page_requests_free.

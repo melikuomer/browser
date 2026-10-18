@@ -1665,6 +1665,9 @@ static void stbi__skip(stbi__context *s, int n)
 #else
 static int stbi__getn(stbi__context *s, stbi_uc *buffer, int n)
 {
+   // browser local change (vendor/stb/VENDORED.txt): n == 0 can arrive with buffer NULL, and
+   // memcpy(NULL, p, 0) is undefined behaviour; found by tests/fuzz_image.c under UBSan.
+   if (n == 0) return 1;
    if (s->io.read) {
       int blen = (int) (s->img_buffer_end - s->img_buffer);
       if (blen < n) {

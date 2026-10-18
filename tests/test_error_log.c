@@ -99,9 +99,15 @@ static void test_concurrent_writers(void)
     // Meanwhile a reader formats (as an export would).
     int consistent = 1;
     for (int round = 0; round < 50; round++) {
-        char *text = formatted();
+        // Writers keep adding while this formats: size for a full ring, and stop at a line the
+        // buffer cut short.
+        size_t capacity = (size_t)ERROR_LOG_SLOTS * (ERROR_LOG_SLOT_BYTES + 128);
+        char *text = malloc(capacity);
+        error_log_format(text, capacity);
         for (char *line = text; *line;) {
             char *end = strchr(line, '\n');
+            if (!end)
+                break;
             *end = 0;
             int js = strstr(line, "js-thread-message js-thread-message | js-thread-message") != NULL;
             int network = strstr(line, "network-thread-message-longer network-thread-message-longer | network-thread-message-longer") != NULL;

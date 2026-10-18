@@ -1,0 +1,3 @@
+(fuzz cc: gcc (Debian 14.2.0-19) 14.2.0)
+fuzz: seed 1792343578, 60 s, iterations bytes 3618 soup 3555 mutation 3550 (total 10723), input bytes 151182680, nodes 3035843, display list bytes 198205064, form controls touched 17613, submissions 1203, images 7895, crashes 0
+/home/meliksah/projects/browser/src/c/../../vendor/stb/stb_image.h:1683:7: runtime error: null pointer passed as argument 1, which is declared to never be null

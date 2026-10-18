@@ -1,0 +1,6 @@
+(same bench, prelude before the split, for comparison)
+with prelude    example.com.html + script using location and MutationObserver: median 900.4 us (min 880.9, max 953.0), page arena 458752 bytes
+with prelude    example.com.html: navigate median 800.6 us (min 789.8, max 1736.9, 41 runs), page arena 458752 bytes reserved
+with prelude    google-home-tr.html + script using location and MutationObserver: median 894.3 us (min 854.2, max 936.1), page arena 524288 bytes
+with prelude    google-home-tr.html: navigate median 792.7 us (min 733.4, max 1153.8, 41 runs), page arena 524288 bytes reserved
+prelude compile (once per process): 4766.2 us, bytecode 32519 bytes

@@ -192,3 +192,20 @@ scripts, live collections (children and querySelectorAll are snapshots), CSS bey
   the host: DuckDuckGo DocumentFragment, Kagi HTMLDetailsElement (PROGRESS.md).
 - out/browser-m5.1.apk (sha256 761dbeb9...). Milestone 6 is parked after its C side (PROGRESS.md "PARKED m6").
 
+## Milestone 5.2 status (2026-10-18, INBOX 19:05)
+
+- **Error log**: src/c/error_log.{h,c}, one static 256 KB ring (256 slots x 1 KB: time, monotonic ms, tab, kind, URL 192 B, source
+  96 B, message 688 B), no allocation ever, oldest overwritten, a sequence number written last per slot so a crash dump never reads
+  a half-written entry. Kinds: js-uncaught, js-console-error, missing-web-api, network, http-status, parse-limit, native-crash,
+  java-crash. Nothing reaches the disk in normal use. Crash: sigaction SEGV/ABRT/BUS/FPE (alternate stack, write(2) only) ->
+  files/crash-<unix>-<signal>.log, then the previous handler is restored and the signal re-raised (Android's tombstone still
+  happens); Java's default uncaught-exception handler writes the same file. Next start offers the crash file for export once.
+  Export: console "Log" button -> text file (app/build, APK SHA-256, Android, device, locale, last 20 navigations, the ring) ->
+  share sheet through LogProvider (hand-written ContentProvider, read only, two directories).
+- **Measured** (host, PROGRESS.md "Milestone 5.2", logs/200525-measure-error-log-ab.log): allocation calls per load identical with
+  logging on and compiled out (10 / 12 / 17 for example.com / demo / google); page-load and JNI cold-start differences under the
+  noise floor (same-build spread 5-200 us and 76-192 us); one log call 140 ns.
+- Caveats: the alternate signal stack is the installing thread's only (other threads' stack overflows are not caught); entries
+  from the shell (network, http-status) carry the shell's tab number, C's entries C's own; localStorage and the ring are memory
+  only.
+

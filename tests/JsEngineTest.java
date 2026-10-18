@@ -184,6 +184,10 @@ public final class JsEngineTest {
         long process = JsEngine.processCreate();
         byte[] prelude = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(fixtures, "..", "..", "src", "js", "prelude.js"));
         check(JsEngine.processSetPrelude(process, prelude), "jni_prelude_compiles", null);
+        for (String module : JsEngine.PRELUDE_MODULES) {
+            byte[] source = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(fixtures, "..", "..", "src", "js", module + ".js"));
+            check(JsEngine.processAddModule(process, module, source), "jni_module_" + module, null);
+        }
         JsEngine.setEnvironment(process, "{\"userAgent\":\"" + Page.USER_AGENT + "\",\"languages\":[\"tr-TR\",\"tr\"],\"platform\":\"Linux aarch64\","
                 + "\"vendor\":\"\",\"hardwareConcurrency\":8,\"deviceMemory\":8,\"maxTouchPoints\":5,\"screenWidth\":412,\"screenHeight\":915,"
                 + "\"devicePixelRatio\":2.625}");

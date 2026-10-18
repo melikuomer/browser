@@ -463,3 +463,35 @@
 - [logs/200342-host-tests.log](logs/200342-host-tests.log) clang 22.1.8 (plain: exact SIGSEGV check): 20 suites 0 failed (error_log 15/0/0,
   PageTest 53/0/0).
 - Next: A/B measurement (logging on vs -DBROWSER_ERROR_LOG_OFF), ASan + fuzz, m5.2 APK, download page.
+- MEASURED A/B, logging on vs -DBROWSER_ERROR_LOG_OFF (tests/measure/error_log_ab.sh, gcc 14 -O2 host, java 21, each variant run twice;
+  [logs/200525-measure-error-log-ab.log](logs/200525-measure-error-log-ab.log)):
+  | | on run 1 / run 2 | off run 1 / run 2 | noise floor (same-build spread) |
+  |---|---|---|---|
+  | allocation calls per load, example.com / demo / google | 10 / 12 / 17 both runs | 10 / 12 / 17 both runs | 0 (exact counts): 0 extra |
+  | page phase median (21), example.com | 239.4 / 244.3 us | 246.0 / 241.6 us | ~5 us |
+  | page phase median (21), demo | 455.7 / 482.0 us | 483.5 / 462.7 us | ~26 us |
+  | page phase median (21), google home | 2013.1 / 2210.5 us | 2192.1 / 2077.2 us | ~200 us |
+  | error_log_add, 1e6 calls x 7 rounds | 139.1 / 140.7 ns per call | 0.0 / 0.0 ns | ~1.6 ns |
+  | JNI harness cold start (load lib + process + tab), 21 launches | 2976 / 2900 us | 3072 / 2880 us | 76-192 us |
+  Verdict (mine): page load and cold start differences are under the noise floor; allocation calls identical; a log call costs ~140 ns
+  (only made when something already went wrong).
+- ASan run [logs/201709-host-tests-asan.log] caught a real race: concurrent_no_torn_entries_seen FAILED - the exporter could print an
+  entry a lapping writer was rewriting. Fixed with a seqlock read (copy the slot, re-check its sequence, skip on change); test buffer
+  race also fixed. 5/5 runs 15/0/0 [logs/*-error-log-seqlock.log].
+- fuzz_image found UBSan memcpy(NULL, p, 0) in vendored stbi__getn (seed 1792343578, [logs/201258-fuzz-60s.log]). One local change
+  (`if (n == 0) return 1;`), recorded in vendor/stb/VENDORED.txt with the new sha256; same seed 517767 inputs clean.
+- Prelude cost cut (INBOX 19:50): split into src/js/prelude.js (core) + url.js (URL, URLSearchParams, parser) + observers.js
+  (MutationObserver, IntersectionObserver), each compiled to bytecode once per process and read into a page on first use
+  (native.module). MEASURED (tests/measure/prelude_bench.c, host gcc 14 -O2, 41 runs, same bench both sides,
+  [logs/*-measure-prelude-split.log], [logs/*-measure-prelude-unsplit.log], [logs/*-measure-prelude-location-only.log]):
+  | example.com / google home | before split | after split |
+  |---|---|---|
+  | navigate only (no prelude: 215-231 us) | 801 / 793 us, arena 459 / 524 KB | 546 / 542 us, arena 393 / 459 KB |
+  | + script reading location | 884 / 884 us | 882 / 928 us |
+  | + script reading location and making a MutationObserver | 900 / 894 us | 934 / 996 us |
+  | core bytecode / compile once | 32.5 KB / 4.8 ms | 14.8 KB / 2.1 ms |
+  Verdict (mine): -255 us on pages touching neither, location-only within noise, pages using both +34..+100 us. Reading location
+  costs 84 us of JS URL parsing even unsplit: URL parsing in C is the next lever (not done).
+- [logs/203324-host-tests.log] 20 suites 0 failed (web_globals 98/0/0, error_log 15/0/0, JsEngineTest 39/0/0); ASan
+  [logs/203540-host-tests-asan.log] 18 suites 0 failed, JVM suites skipped by design; fuzz 60 s [logs/204000-fuzz-60s.log]: fuzz_html
+  13368, fuzz_image 624535, fuzz_js 1437 programs, 0 crashes.

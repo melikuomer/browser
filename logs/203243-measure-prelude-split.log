@@ -1,0 +1,8 @@
+(gcc 14 -O2 host; prelude split: core + url.js + observers.js read on first use)
+without prelude example.com.html: navigate median 215.0 us (min 212.1, max 288.7, 41 runs), page arena 262144 bytes reserved
+without prelude google-home-tr.html: navigate median 231.3 us (min 214.5, max 293.0, 41 runs), page arena 327680 bytes reserved
+with prelude    example.com.html + script using location and MutationObserver: median 934.4 us (min 884.9, max 1041.4), page arena 458752 bytes
+with prelude    example.com.html: navigate median 545.6 us (min 494.2, max 620.8, 41 runs), page arena 393216 bytes reserved
+with prelude    google-home-tr.html + script using location and MutationObserver: median 996.2 us (min 947.8, max 1157.5), page arena 524288 bytes
+with prelude    google-home-tr.html: navigate median 541.6 us (min 494.9, max 698.6, 41 runs), page arena 458752 bytes reserved
+prelude compile (once per process): 2106.6 us, bytecode 14810 bytes

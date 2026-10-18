@@ -143,6 +143,12 @@ public final class MainActivity extends Activity {
                 if (prelude == null || !JsEngine.processSetPrelude(jsProcess, prelude)) {
                     android.util.Log.e("browser", "prelude.js missing or does not compile");
                 }
+                for (String module : JsEngine.PRELUDE_MODULES) {
+                    byte[] source = readAsset(module + ".js");
+                    if (source == null || !JsEngine.processAddModule(jsProcess, module, source)) {
+                        android.util.Log.e("browser", module + ".js missing or does not compile");
+                    }
+                }
                 JsEngine.setEnvironment(jsProcess, environment);
             }
             if (!fontMetricsSent) {

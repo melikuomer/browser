@@ -1,0 +1,7 @@
+(location-only script: split vs unsplit)
+split:
+with prelude    example.com.html + script using location only: median 882.2 us (min 867.4, max 926.9), page arena 458752 bytes
+with prelude    google-home-tr.html + script using location only: median 928.3 us (min 849.0, max 1002.1), page arena 524288 bytes
+unsplit:
+with prelude    example.com.html + script using location only: median 884.3 us (min 817.4, max 1007.5), page arena 458752 bytes
+with prelude    google-home-tr.html + script using location only: median 884.1 us (min 820.3, max 993.8), page arena 524288 bytes

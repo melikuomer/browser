@@ -56,6 +56,22 @@ int main(int argc, char **argv)
                 arena_bytes = js_tab_document(tab)->arena->reserved_bytes;
             }
             qsort(times, (size_t)runs, sizeof *times, compare);
+            // The same with a page script that reads location (pulls url.js in, as most real
+            // pages will) and one that makes a MutationObserver (observers.js).
+            double *touched = malloc(sizeof(double) * (size_t)runs);
+            for (int run = 0; with_prelude && run < runs; run++) {
+                Document *document = html_parse(html, html_length);
+                double start = now_us();
+                js_tab_navigate(tab, document, "https://example.com/");
+                js_tab_run_script(tab, "location.href; new MutationObserver(function(){})", 49, "touch");
+                touched[run] = now_us() - start;
+            }
+            if (with_prelude) {
+                qsort(touched, (size_t)runs, sizeof *touched, compare);
+                printf("with prelude    %s + script using location and MutationObserver: median %.1f us (min %.1f, max %.1f), page arena %zu bytes\n",
+                       pages[page], touched[runs / 2], touched[0], touched[runs - 1], js_tab_document(tab)->arena->reserved_bytes);
+            }
+            free(touched);
             printf("%s %s: navigate median %.1f us (min %.1f, max %.1f, %d runs), page arena %zu bytes reserved\n",
                    with_prelude ? "with prelude   " : "without prelude", pages[page], times[runs / 2], times[0], times[runs - 1], runs,
                    arena_bytes);

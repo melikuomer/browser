@@ -533,6 +533,17 @@ int main(int argument_count, char **arguments)
         return 2;
     }
     free(prelude);
+    static const char *const module_names[] = {"url", "observers"};
+    for (size_t index = 0; index < 2; index++) {
+        char file_name[32];
+        snprintf(file_name, sizeof file_name, "%s.js", module_names[index]);
+        char *module = read_file(prelude_directory, file_name, &prelude_length);
+        if (!module || js_process_add_module(process, module_names[index], module, prelude_length) != 0) {
+            fprintf(stderr, "fuzz_js: prelude module %s missing\n", file_name);
+            return 2;
+        }
+        free(module);
+    }
     js_process_set_clock(process, fake_clock, NULL);
     // Generated programs have no loops, so a budget overrun means something is wrong; the
     // budgets still have to hold for listeners and timers that hit the depth cap.

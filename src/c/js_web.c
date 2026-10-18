@@ -7,6 +7,7 @@
 // lifetime (freed in js_web_process_destroy); sessionStorage is the tab's; everything a
 // page gets (its URL, hooks, requests) is in the page arena and dies with the page.
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -39,57 +40,116 @@ static const char default_environment[] =
 
 // ---- process: prelude and environment ----------------------------------------------------
 
-int js_process_set_prelude(JsProcess *process, const char *source, size_t length)
+// Source to bytecode in a scratch runtime: bytecode does not belong to a runtime, so every
+// page's own runtime can read it back (JS_ReadObject) without parsing the source again.
+// Returns a malloc'd copy, or NULL (the error goes to stderr).
+static uint8_t *compile_to_bytecode(const char *source, size_t length, const char *name, size_t *bytecode_length_out)
 {
-    // Compiled in a scratch runtime: bytecode does not belong to a runtime, so every page's
-    // own runtime can read it back (JS_ReadObject) without parsing the source again.
     JSRuntime *runtime = JS_NewRuntime();
     if (!runtime)
-        return -1;
+        return NULL;
     JSContext *context = JS_NewContext(runtime);
     if (!context) {
         JS_FreeRuntime(runtime);
-        return -1;
+        return NULL;
     }
     char *terminated = malloc(length + 1);
-    if (!terminated) {
-        JS_FreeContext(context);
-        JS_FreeRuntime(runtime);
-        return -1;
-    }
-    memcpy(terminated, source, length);
-    terminated[length] = 0;
-    JSValue compiled = JS_Eval(context, terminated, length, "prelude.js", JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
-    free(terminated);
-    int status = -1;
-    if (JS_IsException(compiled)) {
-        JSValue exception = JS_GetException(context);
-        const char *text = JS_ToCString(context, exception);
-        fprintf(stderr, "prelude.js does not compile: %s\n", text ? text : "?");
-        JS_FreeCString(context, text);
-        JS_FreeValue(context, exception);
-    } else {
-        size_t bytecode_length;
-        // Source text stripped (Function.prototype.toString of prelude functions is not
-        // something pages need): 127 KB -> 30 KB of bytecode and 130 KB less page arena per
-        // page, measured. Debug info (line numbers) kept for stack traces: +26 us per page.
-        uint8_t *bytecode = JS_WriteObject(context, &bytecode_length, compiled, JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE);
-        if (bytecode) {
-            uint8_t *copy = malloc(bytecode_length);
-            if (copy) {
-                memcpy(copy, bytecode, bytecode_length);
-                free(process->prelude_bytecode);
-                process->prelude_bytecode = copy;
-                process->prelude_bytecode_length = bytecode_length;
-                status = 0;
+    uint8_t *result = NULL;
+    if (terminated) {
+        memcpy(terminated, source, length);
+        terminated[length] = 0;
+        JSValue compiled = JS_Eval(context, terminated, length, name, JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+        free(terminated);
+        if (JS_IsException(compiled)) {
+            JSValue exception = JS_GetException(context);
+            const char *text = JS_ToCString(context, exception);
+            fprintf(stderr, "%s does not compile: %s\n", name, text ? text : "?");
+            JS_FreeCString(context, text);
+            JS_FreeValue(context, exception);
+        } else {
+            size_t bytecode_length;
+            // Source text stripped (Function.prototype.toString of prelude functions is not
+            // something pages need): 127 KB -> 30 KB of bytecode and 130 KB less page arena per
+            // page, measured. Debug info (line numbers) kept for stack traces: +26 us per page.
+            uint8_t *bytecode = JS_WriteObject(context, &bytecode_length, compiled, JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE);
+            if (bytecode) {
+                result = malloc(bytecode_length);
+                if (result) {
+                    memcpy(result, bytecode, bytecode_length);
+                    *bytecode_length_out = bytecode_length;
+                }
+                js_free(context, bytecode);
             }
-            js_free(context, bytecode);
+            JS_FreeValue(context, compiled);
         }
-        JS_FreeValue(context, compiled);
     }
     JS_FreeContext(context);
     JS_FreeRuntime(runtime);
-    return status;
+    return result;
+}
+
+int js_process_set_prelude(JsProcess *process, const char *source, size_t length)
+{
+    size_t bytecode_length = 0;
+    uint8_t *bytecode = compile_to_bytecode(source, length, "prelude.js", &bytecode_length);
+    if (!bytecode)
+        return -1;
+    free(process->prelude_bytecode);
+    process->prelude_bytecode = bytecode;
+    process->prelude_bytecode_length = bytecode_length;
+    return 0;
+}
+
+int js_process_add_module(JsProcess *process, const char *name, const char *source, size_t length)
+{
+    size_t name_length = strlen(name);
+    if (name_length == 0 || name_length >= sizeof process->module_names[0])
+        return -1;
+    char file_name[32];
+    snprintf(file_name, sizeof file_name, "%s.js", name);
+    size_t bytecode_length = 0;
+    uint8_t *bytecode = compile_to_bytecode(source, length, file_name, &bytecode_length);
+    if (!bytecode)
+        return -1;
+    int slot = 0;
+    while (slot < process->module_count && strcmp(process->module_names[slot], name) != 0)
+        slot++;
+    if (slot == JS_MODULE_LIMIT) {
+        free(bytecode);
+        return -1;
+    }
+    if (slot == process->module_count)
+        process->module_count++;
+    free(process->module_bytecode[slot]);
+    memcpy(process->module_names[slot], name, name_length + 1);
+    process->module_bytecode[slot] = bytecode;
+    process->module_bytecode_length[slot] = bytecode_length;
+    return 0;
+}
+
+// native.module(name): the module's function, read from its bytecode into this page.
+static JSValue native_module(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = JS_GetContextOpaque(context);
+    if (!page || argument_count < 1)
+        return JS_ThrowTypeError(context, "module: no page");
+    const char *name = JS_ToCString(context, arguments[0]);
+    if (!name)
+        return JS_EXCEPTION;
+    JsProcess *process = page->tab->process;
+    int slot = 0;
+    while (slot < process->module_count && strcmp(process->module_names[slot], name) != 0)
+        slot++;
+    JSValue result;
+    if (slot == process->module_count) {
+        result = JS_ThrowReferenceError(context, "prelude module %s is not loaded", name);
+    } else {
+        JSValue function = JS_ReadObject(context, process->module_bytecode[slot], process->module_bytecode_length[slot], JS_READ_OBJ_BYTECODE);
+        result = JS_IsException(function) ? function : JS_EvalFunction(context, function);
+    }
+    JS_FreeCString(context, name);
+    return result;
 }
 
 void js_process_set_environment(JsProcess *process, const char *json, size_t length)
@@ -113,6 +173,8 @@ static void storage_area_free(StorageArea *area)
 void js_web_process_destroy(JsProcess *process)
 {
     free(process->prelude_bytecode);
+    for (int slot = 0; slot < process->module_count; slot++)
+        free(process->module_bytecode[slot]);
     free(process->environment);
     storage_area_free(&process->local_storage);
 }
@@ -588,7 +650,7 @@ void js_web_install(JsPage *page)
         {"storage", native_storage, 5},   {"currentScript", native_current_script, 0},
         {"display", native_display, 1},   {"box", native_box, 1},
         {"observing", native_observing, 1}, {"clearConsole", native_clear_console, 0},
-        {"reportError", native_report_error, 1},
+        {"reportError", native_report_error, 1}, {"module", native_module, 1},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
         JS_SetPropertyStr(context, native, functions[index].name,

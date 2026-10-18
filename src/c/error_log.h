@@ -7,8 +7,10 @@
 // touches the disk during normal use.
 //
 // Threads: any thread may add (the JS thread, the shell's network threads through JNI). The
-// crash handler reads without the lock (it may interrupt a writer holding it): every slot's
-// sequence number is written last, so a half-written slot reads as empty, not as garbage.
+// crash handler and the exporter read without the lock (the handler may interrupt a writer
+// holding it): every slot's sequence number is zeroed first and written last, and a reader
+// copies a slot and re-checks the sequence after (a seqlock), so a slot written meanwhile is
+// skipped, never shown torn.
 //
 // Build with -DBROWSER_ERROR_LOG_OFF and every function below is an empty inline: the A/B
 // that shows what logging costs.

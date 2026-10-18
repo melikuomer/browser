@@ -255,6 +255,10 @@ final class JsEngine {
     // ---- web globals (milestone 5.1) ---------------------------------------------------
 
     static native boolean processSetPrelude(long process, byte[] source);
+    static native boolean processAddModule(long process, String name, byte[] source);
+
+    // The prelude and the parts pages read on first use: what every caller loads.
+    static final String[] PRELUDE_MODULES = {"url", "observers"};
     private static native void processSetEnvironment(long process, byte[] json);
     private static native byte[] tabTakeRequests(long tab);
     static native void tabSetViewport(long tab, float width, float height, float scrollX, float scrollY);

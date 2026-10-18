@@ -102,6 +102,8 @@ typedef struct JsPage {
     JsPageRequests requests;    // for the shell, taken with js_tab_take_requests
 } JsPage;
 
+#define JS_MODULE_LIMIT 8
+
 // A key/value store per origin: localStorage (process lifetime) and sessionStorage (tab
 // lifetime). Each area has its own arena, freed when its owner dies; entries churn, so
 // they use the arena's size-class blocks and go back to it on removal.
@@ -137,6 +139,12 @@ struct JsProcess {
     // shell describes the device with, and localStorage for every origin.
     uint8_t *prelude_bytecode;
     size_t prelude_bytecode_length;
+    // Parts of the prelude read into a page only on first use (native.module(name)):
+    // url.js, observers.js. Bytecode, malloc'd, process lifetime.
+    char module_names[JS_MODULE_LIMIT][16];
+    uint8_t *module_bytecode[JS_MODULE_LIMIT];
+    size_t module_bytecode_length[JS_MODULE_LIMIT];
+    int module_count;
     char *environment;
     StorageArea local_storage;
 };

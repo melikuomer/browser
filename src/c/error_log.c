@@ -202,9 +202,19 @@ static size_t format_into(Writer *writer)
     }
     if (smallest != UINT64_MAX) {
         for (uint64_t sequence = smallest; sequence < smallest + ERROR_LOG_SLOTS; sequence++) {
-            const ErrorSlot *slot = &slots[sequence % ERROR_LOG_SLOTS];
-            if (__atomic_load_n(&slot->sequence, __ATOMIC_ACQUIRE) != sequence)
+            const ErrorSlot *shared = &slots[sequence % ERROR_LOG_SLOTS];
+            if (__atomic_load_n(&shared->sequence, __ATOMIC_ACQUIRE) != sequence)
                 continue;  // empty, being written, or already overwritten by a newer one
+            // Seqlock read: a writer lapping the ring may rewrite this slot while it is being
+            // read, so copy it, then check the sequence again; a changed one means the copy
+            // may be torn, and the entry is skipped (it was overwritten anyway). Found by
+            // tests/test_error_log.c concurrent_no_torn_entries_seen.
+            ErrorSlot copy;
+            memcpy(&copy, (const void *)shared, sizeof copy);
+            __atomic_thread_fence(__ATOMIC_ACQUIRE);
+            if (__atomic_load_n(&shared->sequence, __ATOMIC_ACQUIRE) != sequence)
+                continue;
+            const ErrorSlot *slot = &copy;
             put_iso_time(writer, slot->wall_ms);
             put(writer, " +", 2);
             put_number(writer, (uint64_t)slot->monotonic_ms, 1);
