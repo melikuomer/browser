@@ -230,3 +230,27 @@ note "read inbox up to <time>" in PROGRESS.md.
   name per page is enough.
   Accept-Language: this phone reports en-US, so the header must come from
   the device locales, not a hard-coded tr-TR.
+- 2026-10-18 23:15 — Owner screen recording (m7, github.com, 21 s):
+  contact sheet at reports/phone/github-recording-2026-10-18-2311-sheet.png
+  (14 frames, 1.5 s apart). Typing in the URL bar with the Turkish
+  keyboard works. Problems, as a new item after m7.1 (call it m7.2), red
+  test first, using a saved github.com fixture rendered with the host
+  screenshot tool and compared before/after:
+  (1) about 4-5 s of blank white page after Go before anything draws: add
+  a thin loading progress bar in the bottom bar and paint progressively
+  (first paint after the HTML and blocking CSS arrive, not after all
+  scripts); measure time-to-first-paint for the github fixture on the host.
+  (2) the layout is far wider than the screen and pans sideways: the nav
+  ("Platform, Solutions, Resources...") sits off to the right and the
+  page scrolls horizontally. Find which boxes overflow the 412 px
+  viewport (likely grid treated as block, max-width/min-width with
+  percentages, or flex items not shrinking) and fix; the root should
+  never be wider than the viewport unless a box truly needs it.
+  (3) large solid black staircase shapes cover the content and hide text:
+  GitHub's dark hero uses linear/radial-gradient backgrounds, masks,
+  background images and SVG; until those are supported, an unsupported
+  background-image must leave the element transparent over its
+  background-color instead of drawing solid black, and color-on-dark
+  text must stay visible. Identify what draws the staircase.
+  (4) the green "Sign up" button stretches the full width; check flex
+  item sizing against the fixture.
