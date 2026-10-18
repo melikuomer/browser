@@ -98,7 +98,7 @@ timeout 600 javac -encoding UTF-8 -d "$BUILD/java" "$ROOT/src/java/dev/meliksah/
     "$ROOT/src/java/dev/meliksah/browser/Session.java" "$ROOT/src/java/dev/meliksah/browser/PageStore.java" \
     "$ROOT/tests/JsEngineTest.java" "$ROOT/tests/DomTest.java"
 echo "== suite JsEngineTest"
-timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.JsEngineTest || failed_suites=$((failed_suites + 1))
+timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.JsEngineTest "$FIXTURES" || failed_suites=$((failed_suites + 1))
 echo "== suite DomTest"
 timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.DomTest "$FIXTURES" || failed_suites=$((failed_suites + 1))
 echo "suites failed $failed_suites"

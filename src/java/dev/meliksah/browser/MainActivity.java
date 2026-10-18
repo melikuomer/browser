@@ -1,12 +1,16 @@
 package dev.meliksah.browser;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputFilter;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Choreographer;
 import android.view.Gravity;
@@ -16,10 +20,13 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.PopupMenu;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -109,6 +116,15 @@ public final class MainActivity extends Activity {
     private BottomBar bottomBar;
     private Button backButton;
     private EditText urlField;
+    // The one platform text field behind every page field: the focused form control's
+    // value, caret and IME composition live here while it has focus, and every change is
+    // mirrored into the page (JsEngine.tabEdit). See NOTES.md "Forms".
+    private FieldMirror fieldMirror;
+    // UI thread: the shell itself is writing the mirror (page -> field), so its watcher
+    // must not send that back as an edit.
+    private boolean mirrorUpdating;
+    // Session.SEARCH_*: what the URL bar searches with; saved in the session file.
+    private int searchEngine = Session.SEARCH_GOOGLE;
     private Button tabsButton;
     private OnBackInvokedCallback backCallback;
 
@@ -147,6 +163,7 @@ public final class MainActivity extends Activity {
         // x 20 entries is in NOTES.md.
         Session saved = Session.load(getFilesDir());
         if (saved != null && !saved.tabs.isEmpty()) {
+            searchEngine = saved.searchEngine;
             restoreSession(saved);
         } else {
             openTab();
@@ -313,7 +330,14 @@ public final class MainActivity extends Activity {
                 relayout(currentTab);
             }
         });
-        root.addView(pageView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        pageView.setShrinkListener(this::revealFocusedField);
+        fieldMirror = buildFieldMirror();
+        // The mirror sits under the page, 1 px and transparent: it must be a real, attached,
+        // focusable view for the IME to talk to, but the page draws the field the user sees.
+        FrameLayout pageFrame = new FrameLayout(this);
+        pageFrame.addView(fieldMirror, new FrameLayout.LayoutParams(1, 1));
+        pageFrame.addView(pageView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(pageFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         statusLine = new TextView(this);
         statusLine.setBackgroundColor(0xFFFFF4C2);
@@ -410,6 +434,10 @@ public final class MainActivity extends Activity {
                 return true;
             }
             return false;
+        });
+        urlField.setOnLongClickListener(view -> {
+            showSearchEngineMenu();
+            return true;
         });
         bottomBar.addView(urlField, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         tabsButton = new Button(this);
@@ -621,6 +649,7 @@ public final class MainActivity extends Activity {
             session.tabs.add(state);
         }
         session.active = Math.max(0, tabs.indexOf(currentTab));
+        session.searchEngine = searchEngine;
         byte[] bytes = Session.encode(session);
         File directory = getFilesDir();
         ioThread.execute(() -> {
@@ -743,6 +772,7 @@ public final class MainActivity extends Activity {
         if (JsEngine.tabTakeDirty(tab.jsHandle)) {
             requestFrameLayout(tab);
         }
+        pollForms(tab);
         if (tab.timerTick != null) {
             tab.timerTick.cancel(false);
             tab.timerTick = null;
@@ -793,6 +823,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             JsEngine.tabNavigate(tab.jsHandle, document, url);
+            tab.focusGeneration = -1;
             if (runScripts) {
                 PageScripts.run(tab.jsHandle, scripts);
             }
@@ -823,6 +854,16 @@ public final class MainActivity extends Activity {
             }
             JsEngine.Click click = JsEngine.click(tab.jsHandle, width, pageX, pageY);
             afterScript(tab);
+            // Tapping the field that already has focus moves no focus, so pollForms stays
+            // quiet; the keyboard may have been dismissed with back, so ask for it again.
+            JsEngine.FormState form = JsEngine.formState(tab.jsHandle);
+            if (form.focused >= 0 && isTextKind(form.focusedKind)) {
+                runOnUiThread(() -> {
+                    if (tab == currentTab && fieldMirror.hasFocus()) {
+                        showKeyboard(fieldMirror);
+                    }
+                });
+            }
             String href = click.outcome == JsEngine.CLICK_FOLLOW ? click.href : (click.outcome == JsEngine.CLICK_HIT_NOTHING ? nearbyHref : null);
             if (href == null) {
                 return;
@@ -870,11 +911,11 @@ public final class MainActivity extends Activity {
 
     private void navigateFromUrlField() {
         String typed = urlField.getText().toString();
-        String url = Page.normalizeTypedUrl(typed);
+        // An address navigates; anything else is a search with the chosen engine.
+        String url = Page.typedToUrl(typed, searchEngine);
         hideKeyboard(urlField);
         urlField.clearFocus();
         if (url == null) {
-            showMessage(currentTab, "Not a web address", typed);
             return;
         }
         navigate(currentTab, url, NAVIGATE_NEW);
@@ -903,6 +944,11 @@ public final class MainActivity extends Activity {
     // stored copy first (if there is one) at the entry's saved scroll position, then
     // replace it with the network's answer, keeping wherever the user has scrolled to.
     private void navigate(Tab tab, String url, int kind) {
+        navigate(tab, url, kind, null);
+    }
+
+    // postBody: a form's urlencoded entries to POST to url (NEW only); null for a GET.
+    private void navigate(Tab tab, String url, int kind, byte[] postBody) {
         rememberScroll(tab);
         if (kind == NAVIGATE_NEW) {
             while (tab.history.size() > tab.historyIndex + 1) {
@@ -952,7 +998,7 @@ public final class MainActivity extends Activity {
                     shownStored = true;
                 }
             }
-            Page loaded = Page.load(target);
+            Page loaded = postBody != null ? Page.load(target, postBody) : Page.load(target);
             if (shownStored && (loaded.error != null || loaded.status >= 400)) {
                 // Keep the stored copy on screen and say why it is not fresh.
                 String reason = loaded.error != null ? loaded.error : "HTTP " + loaded.status;
@@ -978,7 +1024,8 @@ public final class MainActivity extends Activity {
             if (page.error == null) {
                 PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), Page::fetchScript);
             }
-            if (page == loaded && loaded.status < 400) {
+            // A POST's answer is not what a GET of the same URL returns: never stored.
+            if (page == loaded && loaded.status < 400 && postBody == null) {
                 try {
                     pageStore.save(loaded.finalUrl, loaded.finalUrl, loaded.title, System.currentTimeMillis(), loaded.html);
                 } catch (IOException ignored) {
@@ -1057,5 +1104,257 @@ public final class MainActivity extends Activity {
             consoleView.setText(tab.console);
             consoleScroll.post(() -> consoleScroll.fullScroll(View.FOCUS_DOWN));
         }
+    }
+
+    // ---- forms (milestone 5) --------------------------------------------------------
+
+    private static boolean isTextKind(int kind) {
+        return kind == JsEngine.KIND_TEXT || kind == JsEngine.KIND_PASSWORD || kind == JsEngine.KIND_TEXTAREA;
+    }
+
+    // An EditText that also reports caret moves (TextWatcher only sees text changes).
+    static final class FieldMirror extends EditText {
+        Runnable selectionListener;
+
+        FieldMirror(Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onSelectionChanged(int start, int end) {
+            super.onSelectionChanged(start, end);
+            if (selectionListener != null) {
+                selectionListener.run();
+            }
+        }
+    }
+
+    private FieldMirror buildFieldMirror() {
+        FieldMirror mirror = new FieldMirror(this);
+        mirror.setAlpha(0f);
+        mirror.setBackground(null);
+        mirror.setCursorVisible(false);
+        mirror.setSingleLine(true);
+        mirror.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable text) {
+                sendMirror();
+            }
+        });
+        mirror.selectionListener = this::sendMirror;
+        mirror.setOnEditorActionListener((view, actionId, event) -> {
+            boolean enterKey = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN;
+            boolean multiLine = (mirror.getInputType() & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0;
+            if (multiLine) {
+                return false;  // Enter in a textarea is a newline, not a submit
+            }
+            if (actionId != EditorInfo.IME_NULL || enterKey) {
+                Tab tab = currentTab;
+                if (tab != null) {
+                    jsThread.execute(() -> {
+                        if (!tab.closed && tab.jsHandle != 0) {
+                            JsEngine.tabEnter(tab.jsHandle);
+                            afterScript(tab);
+                        }
+                    });
+                }
+                return true;
+            }
+            return false;
+        });
+        return mirror;
+    }
+
+    // UI thread: the mirror changed (typing, IME composition, caret): send its whole state.
+    private void sendMirror() {
+        Tab tab = currentTab;
+        if (mirrorUpdating || tab == null || !fieldMirror.hasFocus()) {
+            return;
+        }
+        Editable text = fieldMirror.getText();
+        String value = text.toString();
+        int caret = fieldMirror.getSelectionEnd();
+        int compositionStart = BaseInputConnection.getComposingSpanStart(text);
+        int compositionEnd = BaseInputConnection.getComposingSpanEnd(text);
+        jsThread.execute(() -> {
+            if (!tab.closed && tab.jsHandle != 0) {
+                JsEngine.tabEdit(tab.jsHandle, value, caret, compositionStart, compositionEnd);
+                afterScript(tab);
+            }
+        });
+    }
+
+    // JS thread, from afterScript: what the page's forms want from the shell. Focus moved
+    // (or script rewrote the focused field) -> reload the mirror; a tapped <select> -> its
+    // list; a submission -> navigate.
+    private void pollForms(Tab tab) {
+        JsEngine.FormState form = JsEngine.formState(tab.jsHandle);
+        float width = tab.displayWidth;
+        if (form.focusGeneration != tab.focusGeneration) {
+            tab.focusGeneration = form.focusGeneration;
+            JsEngine.Field field = isTextKind(form.focusedKind) ? JsEngine.focusedField(tab.jsHandle) : null;
+            float[] box = field != null && width > 0 ? JsEngine.tabFocusBox(tab.jsHandle, width) : null;
+            runOnUiThread(() -> {
+                if (!tab.closed && tab == currentTab) {
+                    showField(field, box);
+                }
+            });
+        }
+        if (form.openSelect >= 0) {
+            int select = form.openSelect;
+            JsEngine.Options options = JsEngine.selectOptions(tab.jsHandle, select);
+            if (options != null) {
+                runOnUiThread(() -> {
+                    if (!tab.closed && tab == currentTab) {
+                        showSelect(tab, select, options);
+                    }
+                });
+            }
+        }
+        if (form.hasSubmission) {
+            JsEngine.Submission submission = JsEngine.takeSubmission(tab.jsHandle);
+            if (submission != null) {
+                runOnUiThread(() -> {
+                    if (!tab.closed) {
+                        submitForm(tab, submission);
+                    }
+                });
+            }
+        }
+    }
+
+    private static int inputTypeFor(int hint) {
+        switch (hint) {
+            case JsEngine.FIELD_HINT_EMAIL:
+                return InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS;
+            case JsEngine.FIELD_HINT_URL:
+                return InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI;
+            case JsEngine.FIELD_HINT_TEL:
+                return InputType.TYPE_CLASS_PHONE;
+            case JsEngine.FIELD_HINT_NUMBER:
+                return InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED;
+            case JsEngine.FIELD_HINT_PASSWORD:
+                return InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD;
+            case JsEngine.FIELD_HINT_TEXTAREA:
+                return InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;
+            default:
+                return InputType.TYPE_CLASS_TEXT;
+        }
+    }
+
+    // UI thread. field null: no text field has focus, so the keyboard goes away.
+    private void showField(JsEngine.Field field, float[] box) {
+        if (field == null) {
+            if (fieldMirror.hasFocus()) {
+                hideKeyboard(fieldMirror);
+                fieldMirror.clearFocus();
+            }
+            return;
+        }
+        mirrorUpdating = true;
+        fieldMirror.setInputType(inputTypeFor(field.hint));
+        fieldMirror.setImeOptions(field.hint == JsEngine.FIELD_HINT_SEARCH ? EditorInfo.IME_ACTION_SEARCH : EditorInfo.IME_ACTION_GO);
+        fieldMirror.setFilters(field.maxLength >= 0 ? new InputFilter[] {new InputFilter.LengthFilter(field.maxLength)} : new InputFilter[0]);
+        fieldMirror.setText(field.value);
+        fieldMirror.setSelection(Math.min(field.caret, fieldMirror.getText().length()));
+        mirrorUpdating = false;
+        if (urlField.hasFocus()) {
+            urlField.clearFocus();
+        }
+        fieldMirror.requestFocus();
+        InputMethodManager manager = getSystemService(InputMethodManager.class);
+        if (manager != null) {
+            // The input type may have changed under an active connection.
+            manager.restartInput(fieldMirror);
+        }
+        showKeyboard(fieldMirror);
+        if (box != null) {
+            pageView.revealCss(box[1], box[1] + box[3]);
+        }
+    }
+
+    private void showKeyboard(View view) {
+        InputMethodManager manager = getSystemService(InputMethodManager.class);
+        if (manager != null) {
+            manager.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT);
+        }
+    }
+
+    // UI thread: the page view got shorter (the keyboard came up); keep the field in view.
+    private void revealFocusedField() {
+        Tab tab = currentTab;
+        if (tab == null || !fieldMirror.hasFocus()) {
+            return;
+        }
+        float width = tab.displayWidth;
+        jsThread.execute(() -> {
+            if (tab.closed || tab.jsHandle == 0 || width <= 0) {
+                return;
+            }
+            float[] box = JsEngine.tabFocusBox(tab.jsHandle, width);
+            if (box != null) {
+                runOnUiThread(() -> {
+                    if (tab == currentTab) {
+                        pageView.revealCss(box[1], box[1] + box[3]);
+                    }
+                });
+            }
+        });
+    }
+
+    // A <select>: the platform's single-choice list. Disabled options ignore taps.
+    private void showSelect(Tab tab, int select, JsEngine.Options options) {
+        new AlertDialog.Builder(this)
+                .setSingleChoiceItems(options.labels, options.selected, (dialog, which) -> {
+                    if (options.disabled[which]) {
+                        return;
+                    }
+                    dialog.dismiss();
+                    jsThread.execute(() -> {
+                        if (!tab.closed && tab.jsHandle != 0) {
+                            JsEngine.tabChooseOption(tab.jsHandle, select, which);
+                            afterScript(tab);
+                        }
+                    });
+                })
+                .show();
+    }
+
+    // A form submission becomes a navigation: GET with the entries as the query, POST
+    // with them as the body. Resolved against the page's base like links.
+    private void submitForm(Tab tab, JsEngine.Submission submission) {
+        String url = Page.submissionUrl(tab.baseUrl, submission.action, submission.encoded, submission.isPost);
+        if (url == null) {
+            appendConsole(tab, "[form not submitted: action " + submission.action + "]\n");
+            return;
+        }
+        if (fieldMirror.hasFocus()) {
+            hideKeyboard(fieldMirror);
+            fieldMirror.clearFocus();
+        }
+        byte[] body = submission.isPost ? submission.encoded.getBytes(java.nio.charset.StandardCharsets.US_ASCII) : null;
+        navigate(tab, url, NAVIGATE_NEW, body);
+    }
+
+    private void showSearchEngineMenu() {
+        PopupMenu menu = new PopupMenu(this, urlField);
+        for (int engine = 0; engine < Session.SEARCH_ENGINE_COUNT; engine++) {
+            menu.getMenu().add(0, engine, engine, "Search with " + Page.SEARCH_ENGINE_NAMES[engine]).setChecked(engine == searchEngine);
+        }
+        menu.getMenu().setGroupCheckable(0, true, true);
+        menu.setOnMenuItemClickListener(item -> {
+            searchEngine = item.getItemId();
+            saveSession();
+            return true;
+        });
+        menu.show();
     }
 }

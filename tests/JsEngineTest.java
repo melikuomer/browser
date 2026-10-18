@@ -116,6 +116,68 @@ public final class JsEngineTest {
         JsEngine.tabDestroy(tab);
     }
 
+    // The form natives end to end on the google.com fixture: tap the field, the mirror
+    // sends "merhaba dünya" as a Java String (UTF-16), Enter, take the submission, build
+    // the URL the shell navigates to.
+    private static void forms(long process, String fixtures) {
+        long tab = JsEngine.tabCreate(process);
+        String html;
+        try {
+            html = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(fixtures, "google-home-tr.html")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException missing) {
+            check(false, "jni_forms_fixture", missing);
+            return;
+        }
+        Page page = Page.fromHtml("https://www.google.com/", html);
+        Dom.parsePage(page);
+        JsEngine.tabNavigate(tab, page.documentHandle, page.finalUrl);
+        JsEngine.FormState before = JsEngine.formState(tab);
+        check(before.focused == -1 && before.openSelect == -1 && !before.hasSubmission, "jni_form_state_initial", before.focused);
+        JsEngine.evaluate(tab, "document.getElementById('mib').focus()", "<test>");
+        JsEngine.FormState focused = JsEngine.formState(tab);
+        check(focused.focused >= 0 && focused.focusedKind == JsEngine.KIND_TEXT && focused.focusGeneration != before.focusGeneration,
+                "jni_form_state_focused", focused.focusedKind);
+        JsEngine.Field field = JsEngine.focusedField(tab);
+        check(field != null && field.value.isEmpty() && field.maxLength == 2048 && field.hint == JsEngine.FIELD_HINT_TEXT, "jni_focused_field",
+                field == null ? null : field.maxLength);
+        boolean changed = JsEngine.tabEdit(tab, "merhaba dünya", 13, -1, -1);
+        JsEngine.Field typed = JsEngine.focusedField(tab);
+        check(changed && typed != null && "merhaba dünya".equals(typed.value) && typed.caret == 13, "jni_edit_utf16_round_trip",
+                typed == null ? null : typed.value + " " + typed.caret);
+        float[] box = JsEngine.tabFocusBox(tab, 412);
+        check(box != null && box[2] > 100 && box[3] > 10, "jni_focus_box", box == null ? null : java.util.Arrays.toString(box));
+        JsEngine.tabEnter(tab);
+        JsEngine.FormState submitted = JsEngine.formState(tab);
+        JsEngine.Submission submission = JsEngine.takeSubmission(tab);
+        String url = submission == null ? null : Page.submissionUrl(page.baseUrl(), submission.action, submission.encoded, submission.isPost);
+        check(submitted.hasSubmission && url != null && url.startsWith("https://www.google.com/search?q=merhaba+d%C3%BCnya&btnG=&source=hp&sca_esv="),
+                "jni_enter_submits_google_search", url);
+        check(JsEngine.takeSubmission(tab) == null, "jni_submission_taken_once", null);
+        Page select = Page.fromHtml("https://t.example/", "<select id=s><option>bir<option disabled>iki<option selected>üç</select>");
+        Dom.parsePage(select);
+        JsEngine.tabNavigate(tab, select.documentHandle, select.finalUrl);
+        JsEngine.Result index = JsEngine.evaluate(tab, "1", "<test>");
+        DisplayList list = DisplayList.parse(JsEngine.tabLayout(tab, 400));
+        float selectX = -1;
+        float selectY = -1;
+        for (int item = 0; item < list.count; item++) {
+            if ("üç".equals(list.texts[item])) {
+                selectX = list.x[item] + 2;
+                selectY = list.y[item] - 4;
+            }
+        }
+        JsEngine.click(tab, 400, selectX, selectY);
+        JsEngine.FormState opened = JsEngine.formState(tab);
+        JsEngine.Options options = opened.openSelect >= 0 ? JsEngine.selectOptions(tab, opened.openSelect) : null;
+        check(options != null && options.selected == 2 && options.labels.length == 3 && "üç".equals(options.labels[2]) && options.disabled[1]
+                && !options.disabled[0], "jni_select_options", options == null ? null : options.selected);
+        JsEngine.tabChooseOption(tab, opened.openSelect, 0);
+        JsEngine.Result value = JsEngine.evaluate(tab, "document.getElementById('s').value", "<test>");
+        check(!index.isException && "bir".equals(value.text), "jni_choose_option", value.text);
+        JsEngine.tabDestroy(tab);
+    }
+
     public static void main(String[] arguments) {
         long process = JsEngine.processCreate();
         check(process != 0, "jni_process_create", null);
@@ -149,6 +211,7 @@ public final class JsEngineTest {
         pageLifetime(process);
         pageScriptsWithMapLoader(process);
         tapsAndTimers(process);
+        forms(process, arguments.length > 0 ? arguments[0] : "tests/fixtures");
 
         JsEngine.processDestroy(process);
         check(true, "jni_destroy_no_crash", null);

@@ -301,3 +301,18 @@
   js_scripts 22/0/0, js_forms 43/0/0, PageTest 23/0/0, SessionTest 23/0/0, JsEngineTest 24/0/0, DomTest 18/0/0; suites failed 0.
 - Next: JNI natives + Java (hidden EditText mirror, select dialog, submission navigation incl. POST, scroll into view), URL bar search
   + engine setting + session v2, then fuzz, APK, check.sh, download page.
+- JNI (src/c/jni_bridge.c "forms"): tabFormState, tabTakeSubmission, tabFocusedField (kind, keyboard hint, caret in UTF-16, maxlength,
+  value), tabEdit (jstring UTF-16 straight into form_edit_sync), tabEnter, tabBlur, tabSelectOptions, tabChooseOption, tabFocusBox.
+- Java: JsEngine wrappers; MainActivity: hidden FieldMirror EditText (1 px, alpha 0, under the PageView) mirrors the focused field
+  (TextWatcher + onSelectionChanged -> tabEdit with BaseInputConnection composing span), keyboard type per input type, maxlength filter,
+  Enter -> tabEnter (textarea: newline), pollForms after every script task (focus generation -> reload mirror + show/hide keyboard +
+  reveal box; open select -> AlertDialog single choice; submission -> Page.submissionUrl -> navigate GET or POST), PageView.revealCss +
+  shrink listener (keyboard up keeps the field visible), tap on the already-focused field re-shows the keyboard. Page: load(url,
+  postBody) (POST urlencoded; 301/302/303 -> GET, 307/308 repeat), POST answers never stored, submissionUrl, urlEncode (same rules as
+  C), typedToUrl/looksLikeAddress (address vs search), searchUrl (Google /search?q=, DuckDuckGo html.duckduckgo.com/html/?q= - its
+  no-JS endpoint, judgment call). URL field long-press -> PopupMenu with the two engines. Session v2 (+int search engine; v1 still read).
+  UA 0.5. javac vs android.jar OK [logs/183515-javac-forms.log](logs/183515-javac-forms.log) (only the deprecation note).
+- [logs/183631-host-tests.log](logs/183631-host-tests.log) clang 22.1.8 / java 21.0.12.1: arena 18/0/0, html_tokenizer 63/0/0, html_tree 58/0/0,
+  layout 71/0/0, forms 62/0/0, selector 33/0/0, js_seam 41/0/0, js_dom 85/0/0, js_lifetime 20/0/0, js_timers 29/0/0, js_events 31/0/0,
+  js_scripts 22/0/0, js_forms 43/0/0, PageTest 46/0/0, SessionTest 27/0/0, JsEngineTest 33/0/0, DomTest 18/0/0; suites failed 0.
+- Read INBOX.md: nothing after 17:45. Next: fuzz (form markup + form JS), ASan run, clean APK, check.sh, download page.

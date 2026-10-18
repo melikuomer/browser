@@ -17,9 +17,9 @@ import java.util.zip.CRC32;
 // the active tab, and each tab's console text. Plain JDK code so the host tests round-trip
 // and fuzz the exact format the app writes.
 //
-// File format, version 1, big-endian (DataOutputStream):
+// File format, version 2, big-endian (DataOutputStream):
 //   int magic 'BRSS', int version, int payload length, int CRC-32 of the payload
-//   payload: int tab count, int active tab
+//   payload: int tab count, int active tab, int search engine (SEARCH_*; version 2 only)
 //            per tab: int entry count, int current index, entries, string console
 //            per entry: string url, string title, int scroll y (CSS px)
 //   string: int byte length + UTF-8 bytes
@@ -28,7 +28,13 @@ import java.util.zip.CRC32;
 // crash and never a half-restored session.
 final class Session {
     static final int MAGIC = 0x42525353;  // "BRSS"
-    static final int VERSION = 1;
+    static final int VERSION = 2;
+    // Version 1 files (milestone 4) still load: they have no search engine, so Google.
+    static final int OLDEST_READABLE_VERSION = 1;
+
+    static final int SEARCH_GOOGLE = 0;
+    static final int SEARCH_DUCKDUCKGO = 1;
+    static final int SEARCH_ENGINE_COUNT = 2;
     static final String FILE_NAME = "session.bin";
     static final String BAD_FILE_NAME = "session.bad";
 
@@ -61,12 +67,14 @@ final class Session {
 
     final List<TabState> tabs = new ArrayList<>();
     int active;
+    int searchEngine = SEARCH_GOOGLE;
 
     static byte[] encode(Session session) {
         ByteArrayOutputStream payloadBytes = new ByteArrayOutputStream(4096);
         try (DataOutputStream payload = new DataOutputStream(payloadBytes)) {
             payload.writeInt(session.tabs.size());
             payload.writeInt(session.active);
+            payload.writeInt(session.searchEngine);
             for (TabState tab : session.tabs) {
                 payload.writeInt(tab.history.size());
                 payload.writeInt(tab.index);
@@ -100,7 +108,7 @@ final class Session {
         return fileBytes.toByteArray();
     }
 
-    // Throws IOException for anything that is not a complete, valid version-1 file.
+    // Throws IOException for anything that is not a complete, valid version 1 or 2 file.
     static Session decode(byte[] bytes) throws IOException {
         if (bytes.length < 16) {
             throw new IOException("shorter than the header");
@@ -110,7 +118,7 @@ final class Session {
             throw new IOException("not a session file");
         }
         int version = file.readInt();
-        if (version != VERSION) {
+        if (version < OLDEST_READABLE_VERSION || version > VERSION) {
             throw new IOException("version " + version);
         }
         int length = file.readInt();
@@ -127,6 +135,12 @@ final class Session {
         Session session = new Session();
         int tabCount = payload.readInt();
         session.active = payload.readInt();
+        if (version >= 2) {
+            session.searchEngine = payload.readInt();
+            if (session.searchEngine < 0 || session.searchEngine >= SEARCH_ENGINE_COUNT) {
+                throw new IOException("search engine " + session.searchEngine);
+            }
+        }
         if (tabCount < 0 || tabCount > MAXIMUM_TABS) {
             throw new IOException("tab count " + tabCount);
         }

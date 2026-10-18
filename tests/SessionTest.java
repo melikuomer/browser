@@ -84,6 +84,77 @@ public final class SessionTest {
 
     // Every truncation, then random bit flips and byte overwrites: decode either throws
     // IOException or returns a session; nothing else may escape.
+    // Version 2 adds the search engine; a version 1 file (what milestone 4 wrote) loads
+    // with Google; an engine out of range is a bad file.
+    static void versions() throws IOException {
+        Session withEngine = sample(2, 3);
+        withEngine.searchEngine = Session.SEARCH_DUCKDUCKGO;
+        Session decoded = Session.decode(Session.encode(withEngine));
+        check(decoded.searchEngine == Session.SEARCH_DUCKDUCKGO && decoded.tabs.size() == 2, "v2_round_trip_search_engine", decoded.searchEngine);
+        byte[] version1 = encodeVersion1(sample(3, 4));
+        Session old = Session.decode(version1);
+        check(old.searchEngine == Session.SEARCH_GOOGLE && old.tabs.size() == 3 && old.tabs.get(2).history.size() == 4, "v1_file_still_loads",
+                old.tabs.size());
+        byte[] bad = Session.encode(withEngine);
+        // Engine field: payload offset 8, after tab count and active. Fix up the CRC so only
+        // the range check can refuse it.
+        java.nio.ByteBuffer.wrap(bad).putInt(16 + 8, 7);
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(bad, 16, bad.length - 16);
+        java.nio.ByteBuffer.wrap(bad).putInt(12, (int) crc.getValue());
+        boolean refused = false;
+        try {
+            Session.decode(bad);
+        } catch (IOException expected) {
+            refused = expected.getMessage().contains("search engine");
+        }
+        check(refused, "v2_bad_search_engine_refused", null);
+        byte[] future = Session.encode(withEngine);
+        java.nio.ByteBuffer.wrap(future).putInt(4, 3);
+        boolean futureRefused = false;
+        try {
+            Session.decode(future);
+        } catch (IOException expected) {
+            futureRefused = true;
+        }
+        check(futureRefused, "future_version_refused", null);
+    }
+
+    // The milestone 4 writer, kept here byte for byte: version 1 has no engine field.
+    static byte[] encodeVersion1(Session session) throws IOException {
+        java.io.ByteArrayOutputStream payloadBytes = new java.io.ByteArrayOutputStream();
+        java.io.DataOutputStream payload = new java.io.DataOutputStream(payloadBytes);
+        payload.writeInt(session.tabs.size());
+        payload.writeInt(session.active);
+        for (Session.TabState tab : session.tabs) {
+            payload.writeInt(tab.history.size());
+            payload.writeInt(tab.index);
+            for (Session.Entry entry : tab.history) {
+                writeVersion1String(payload, entry.url);
+                writeVersion1String(payload, entry.title);
+                payload.writeInt(entry.scrollY);
+            }
+            writeVersion1String(payload, tab.console);
+        }
+        byte[] body = payloadBytes.toByteArray();
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(body);
+        java.io.ByteArrayOutputStream fileBytes = new java.io.ByteArrayOutputStream();
+        java.io.DataOutputStream file = new java.io.DataOutputStream(fileBytes);
+        file.writeInt(Session.MAGIC);
+        file.writeInt(1);
+        file.writeInt(body.length);
+        file.writeInt((int) crc.getValue());
+        file.write(body);
+        return fileBytes.toByteArray();
+    }
+
+    static void writeVersion1String(java.io.DataOutputStream output, String text) throws IOException {
+        byte[] bytes = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        output.writeInt(bytes.length);
+        output.write(bytes);
+    }
+
     static void fuzz() {
         byte[] good = Session.encode(sample(4, 6));
         int crashes = 0;
@@ -220,6 +291,7 @@ public final class SessionTest {
         File scratch = Files.createTempDirectory("browser-session-test").toFile();
         try {
             roundTrip();
+            versions();
             fuzz();
             fallbackOnDisk(scratch);
             pageStore(scratch);

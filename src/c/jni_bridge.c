@@ -9,6 +9,7 @@
 // touches that document handle again.
 #include <jni.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "dom.h"
 #include "js_seam.h"
@@ -337,5 +338,229 @@ JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Dom_layout(JNIEnv *env, j
     char *list = layout_document((const Document *)(intptr_t)document, ready_font_metrics(), width, frame(), &length);
     jbyteArray output = new_byte_array(env, list, length);
     arena_reset(frame());
+    return output;
+}
+
+// ---- forms (milestone 5) ----------------------------------------------------------------
+//
+// Packed records are big-endian (Java's ByteBuffer default). Node indexes cross as int,
+// NODE_NONE as -1.
+
+static void put_be32(char *output, uint32_t value)
+{
+    output[0] = (char)(value >> 24);
+    output[1] = (char)(value >> 16);
+    output[2] = (char)(value >> 8);
+    output[3] = (char)value;
+}
+
+static jint node_to_java(uint32_t node)
+{
+    return node == NODE_NONE ? -1 : (jint)node;
+}
+
+// {focused, focused kind, focus generation, open select (taken), has submission}
+JNIEXPORT jintArray JNICALL Java_dev_meliksah_browser_JsEngine_tabFormState(JNIEnv *env, jclass type, jlong tab)
+{
+    (void)type;
+    JsFormState state;
+    js_tab_form_state((JsTab *)(intptr_t)tab, &state);
+    jint values[5] = {node_to_java(state.focused), state.focused_kind, (jint)state.focus_generation, node_to_java(state.open_select),
+                      state.has_submission};
+    jintArray output = (*env)->NewIntArray(env, 5);
+    if (output)
+        (*env)->SetIntArrayRegion(env, output, 0, 5, values);
+    return output;
+}
+
+// u8 is_post, i32 action length, action bytes, then the encoded entries to the end. null
+// when nothing is pending. The page's buffers go back before returning: the next
+// navigation would free them anyway, and Java has its own copy.
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_JsEngine_tabTakeSubmission(JNIEnv *env, jclass type, jlong tab)
+{
+    (void)type;
+    JsTab *js_tab = (JsTab *)(intptr_t)tab;
+    FormSubmission submission;
+    if (!js_tab_take_submission(js_tab, &submission))
+        return NULL;
+    size_t total = 5 + submission.action_length + submission.encoded_length;
+    jbyteArray output = NULL;
+    char *packed = total < 0x7FFFFFFF ? malloc(total) : NULL;
+    if (packed) {
+        packed[0] = (char)submission.is_post;
+        put_be32(packed + 1, (uint32_t)submission.action_length);
+        memcpy(packed + 5, submission.action, submission.action_length);
+        memcpy(packed + 5 + submission.action_length, submission.encoded, submission.encoded_length);
+        output = new_byte_array(env, packed, total);
+        free(packed);
+    }
+    Document *document = js_tab_document(js_tab);
+    document_release(document, submission.action);
+    document_release(document, submission.encoded);
+    return output;
+}
+
+// The text field's input-type hint for the keyboard: text, search, email, url, tel,
+// number, password, textarea (FIELD_HINT_* in JsEngine.java, same order).
+static int field_hint(const Document *document, uint32_t node, FormKind kind)
+{
+    if (kind == FORM_KIND_PASSWORD)
+        return 6;
+    if (kind == FORM_KIND_TEXTAREA)
+        return 7;
+    static const char *const types[] = {"search", "email", "url", "tel", "number"};
+    size_t length;
+    const char *value = document_attribute(document, node, "type", &length);
+    for (int index = 0; value && index < 5; index++) {
+        size_t type_length = strlen(types[index]);
+        if (length != type_length)
+            continue;
+        size_t position = 0;
+        while (position < length && (value[position] | 0x20) == types[index][position])
+            position++;
+        if (position == length)
+            return index + 1;
+    }
+    return 0;
+}
+
+// u8 kind, u8 hint, i32 caret (UTF-16 units), i32 maxlength (-1 none), value UTF-8 to the
+// end; null when no text field has focus.
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_JsEngine_tabFocusedField(JNIEnv *env, jclass type, jlong tab)
+{
+    (void)type;
+    Document *document = js_tab_document((JsTab *)(intptr_t)tab);
+    if (!document || document->focused == NODE_NONE)
+        return NULL;
+    uint32_t node = document->focused;
+    FormKind kind = form_kind(document, node);
+    if (!form_kind_is_text(kind))
+        return NULL;
+    size_t length;
+    const char *value = form_value(document, node, &length);
+    FormControl *control = form_control(document, node);
+    uint32_t caret = control ? control->caret : (uint32_t)length;
+    if (caret > length)
+        caret = (uint32_t)length;
+    size_t maximum_length;
+    const char *maximum = document_attribute(document, node, "maxlength", &maximum_length);
+    int32_t limit = -1;
+    if (maximum && maximum_length > 0 && maximum_length < 9) {
+        limit = 0;
+        for (size_t index = 0; index < maximum_length && limit >= 0; index++)
+            limit = maximum[index] >= '0' && maximum[index] <= '9' ? limit * 10 + (maximum[index] - '0') : -1;
+    }
+    size_t total = 10 + length;
+    char *packed = total < 0x7FFFFFFF ? malloc(total) : NULL;
+    if (!packed)
+        return NULL;
+    packed[0] = (char)kind;
+    packed[1] = (char)field_hint(document, node, kind);
+    put_be32(packed + 2, (uint32_t)form_utf16_length(value, caret));
+    put_be32(packed + 6, (uint32_t)limit);
+    memcpy(packed + 10, value, length);
+    jbyteArray output = new_byte_array(env, packed, total);
+    free(packed);
+    return output;
+}
+
+// The shell's text field changed. jstring is UTF-16 already, which is what the mirror
+// takes (GetStringChars, not the modified-UTF-8 call). Returns whether the value changed.
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_tabEdit(JNIEnv *env, jclass type, jlong tab, jstring text, jint caret,
+                                                                    jint composition_start, jint composition_end)
+{
+    (void)type;
+    jsize units = (*env)->GetStringLength(env, text);
+    const jchar *chars = (*env)->GetStringChars(env, text, NULL);
+    if (!chars)
+        return JNI_FALSE;
+    uint32_t start = composition_start < 0 ? (uint32_t)caret : (uint32_t)composition_start;
+    uint32_t end = composition_end < 0 ? (uint32_t)caret : (uint32_t)composition_end;
+    int changed = js_tab_edit((JsTab *)(intptr_t)tab, (const uint16_t *)chars, (size_t)units, caret < 0 ? 0 : (uint32_t)caret, start, end);
+    (*env)->ReleaseStringChars(env, text, chars);
+    return changed ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabEnter(JNIEnv *env, jclass type, jlong tab)
+{
+    (void)env;
+    (void)type;
+    js_tab_enter((JsTab *)(intptr_t)tab);
+}
+
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabBlur(JNIEnv *env, jclass type, jlong tab)
+{
+    (void)env;
+    (void)type;
+    js_tab_blur((JsTab *)(intptr_t)tab);
+}
+
+// i32 selected index, i32 count, then per option: u8 disabled, i32 label length, label.
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_JsEngine_tabSelectOptions(JNIEnv *env, jclass type, jlong tab, jint select)
+{
+    (void)type;
+    Document *document = js_tab_document((JsTab *)(intptr_t)tab);
+    if (!document || select < 0 || form_kind(document, (uint32_t)select) != FORM_KIND_SELECT)
+        return NULL;
+    uint32_t count = form_select_option_count(document, (uint32_t)select);
+    size_t capacity = 8 + (size_t)count * 5 + 256;
+    size_t length = 8;
+    char *packed = malloc(capacity);
+    if (!packed)
+        return NULL;
+    put_be32(packed, (uint32_t)form_select_index(document, (uint32_t)select));
+    put_be32(packed + 4, count);
+    for (uint32_t index = 0; index < count; index++) {
+        uint32_t option = form_select_option(document, (uint32_t)select, (int32_t)index);
+        size_t label_length;
+        char *label = form_option_label(document, option, &label_length);
+        if (length + 5 + label_length > capacity) {
+            size_t grown_capacity = (length + 5 + label_length) * 2;
+            char *grown = realloc(packed, grown_capacity);
+            if (!grown) {
+                document_release(document, label);
+                free(packed);
+                return NULL;
+            }
+            packed = grown;
+            capacity = grown_capacity;
+        }
+        packed[length] = (char)form_disabled(document, option);
+        put_be32(packed + length + 1, (uint32_t)label_length);
+        if (label_length)
+            memcpy(packed + length + 5, label, label_length);
+        length += 5 + label_length;
+        if (label)
+            document_release(document, label);
+    }
+    jbyteArray output = new_byte_array(env, packed, length);
+    free(packed);
+    return output;
+}
+
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabChooseOption(JNIEnv *env, jclass type, jlong tab, jint select, jint index)
+{
+    (void)env;
+    (void)type;
+    if (select >= 0)
+        js_tab_choose_option((JsTab *)(intptr_t)tab, (uint32_t)select, index);
+}
+
+// The focused element's box at width (CSS px: x, y, width, height), null when nothing has
+// focus or it draws nothing.
+JNIEXPORT jfloatArray JNICALL Java_dev_meliksah_browser_JsEngine_tabFocusBox(JNIEnv *env, jclass type, jlong tab, jfloat width)
+{
+    (void)type;
+    const Document *document = js_tab_document((JsTab *)(intptr_t)tab);
+    if (!document || document->focused == NODE_NONE)
+        return NULL;
+    float box[4];
+    int found = layout_find_box(document, ready_font_metrics(), width, frame(), document->focused, box);
+    arena_reset(frame());
+    if (!found)
+        return NULL;
+    jfloatArray output = (*env)->NewFloatArray(env, 4);
+    if (output)
+        (*env)->SetFloatArrayRegion(env, output, 0, 4, box);
     return output;
 }

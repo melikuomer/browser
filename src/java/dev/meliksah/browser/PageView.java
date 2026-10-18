@@ -30,6 +30,7 @@ final class PageView extends View {
     private TapListener tapListener;
     // Reported to the owner when the width changes, so it can ask C for a new layout.
     private Runnable widthListener;
+    private Runnable shrinkListener;
 
     // The faces layout measured with (measureFontMetrics) plus their italics. Drawing with a
     // face layout did not measure would put text where layout did not expect it.
@@ -89,6 +90,29 @@ final class PageView extends View {
 
     void setTapListener(TapListener listener) {
         tapListener = listener;
+    }
+
+    // Called when the view gets shorter (the keyboard came up), so a focused field can be
+    // brought back into view.
+    void setShrinkListener(Runnable listener) {
+        shrinkListener = listener;
+    }
+
+    // Scrolls the least distance that shows CSS px top..bottom with a small margin; the
+    // bottom wins when the range is taller than the view.
+    void revealCss(float top, float bottom) {
+        int margin = Math.round(16 * density);
+        int topPixels = Math.round(top * density) - margin;
+        int bottomPixels = Math.round(bottom * density) + margin;
+        int y = getScrollY();
+        if (bottomPixels > y + getHeight()) {
+            y = bottomPixels - getHeight();
+        }
+        if (topPixels < y) {
+            y = topPixels;
+        }
+        scroller.forceFinished(true);
+        scrollTo(getScrollX(), y);
     }
 
     void setWidthListener(Runnable listener) {
@@ -162,6 +186,9 @@ final class PageView extends View {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
         if (width != oldWidth && widthListener != null) {
             widthListener.run();
+        }
+        if (height < oldHeight && shrinkListener != null) {
+            shrinkListener.run();
         }
     }
 

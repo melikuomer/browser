@@ -41,6 +41,9 @@ final class Tab {
     // JS thread only. A frame callback is already on its way to lay this tab out again;
     // more DOM changes before it runs ride along with it.
     boolean relayoutPending;
+    // JS thread only. The page's focus generation the shell last mirrored (JsEngine.FormState);
+    // a different one means focus moved or script changed the field.
+    int focusGeneration = -1;
 
     // The console view is a TextView; past this many characters the oldest output goes.
     static final int CONSOLE_CHARACTER_LIMIT = 200_000;

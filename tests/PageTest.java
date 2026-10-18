@@ -59,7 +59,43 @@ public final class PageTest {
             "message_page_escaped", message.html);
         check("&lt;script&gt;&quot;&amp;".equals(Page.escapeHtml("<script>\"&")), "escape_html", Page.escapeHtml("<script>\"&"));
 
+        forms();
         System.out.println("passed " + passed + " failed " + failed + " skipped 0");
         System.exit(failed == 0 ? 0 : 1);
+    }
+
+    private static void same(String name, String got, String expected) {
+        check(expected == null ? got == null : expected.equals(got), name, got);
+    }
+
+    // Milestone 5: submission URLs, search, and the URL bar's address-or-search rule.
+    private static void forms() {
+        String page = "https://www.google.com/webhp?hl=tr#frag";
+        same("submit_get_replaces_query_and_fragment", Page.submissionUrl(page, "/search?old=1#x", "q=merhaba+d%C3%BCnya", false),
+                "https://www.google.com/search?q=merhaba+d%C3%BCnya");
+        same("submit_get_empty_action_is_document", Page.submissionUrl(page, "", "a=1", false), "https://www.google.com/webhp?a=1");
+        same("submit_get_relative_action", Page.submissionUrl("https://e.test/a/b.html", "c.php", "x=", false), "https://e.test/a/c.php?x=");
+        same("submit_get_empty_entries", Page.submissionUrl("https://e.test/", "/s", "", false), "https://e.test/s?");
+        same("submit_post_keeps_url", Page.submissionUrl("https://e.test/a", "/post?id=3", "a=1", true), "https://e.test/post?id=3");
+        same("submit_javascript_action_refused", Page.submissionUrl("https://e.test/", "javascript:alert(1)", "a=1", false), null);
+        same("submit_query_only_action", Page.submissionUrl("https://e.test/a/b.html?z=9", "?p=1", "q=2", false), "https://e.test/a/b.html?q=2");
+
+        same("urlencode_matches_c_rules", Page.urlEncode("a b+c&d=e%f*-._~!'()/?#ü"), "a+b%2Bc%26d%3De%25f*-._%7E%21%27%28%29%2F%3F%23%C3%BC");
+        same("urlencode_turkish", Page.urlEncode("ığüşöçİĞÜŞÖÇ"), "%C4%B1%C4%9F%C3%BC%C5%9F%C3%B6%C3%A7%C4%B0%C4%9E%C3%9C%C5%9E%C3%96%C3%87");
+        same("urlencode_emoji", Page.urlEncode("😀"), "%F0%9F%98%80");
+
+        same("search_google", Page.typedToUrl("merhaba dünya", Session.SEARCH_GOOGLE), "https://www.google.com/search?q=merhaba+d%C3%BCnya");
+        same("search_duckduckgo", Page.typedToUrl("merhaba dünya", Session.SEARCH_DUCKDUCKGO), "https://html.duckduckgo.com/html/?q=merhaba+d%C3%BCnya");
+        same("search_single_word", Page.typedToUrl("istanbul", Session.SEARCH_GOOGLE), "https://www.google.com/search?q=istanbul");
+        same("search_decimal_number", Page.typedToUrl("1.5", Session.SEARCH_GOOGLE), "https://www.google.com/search?q=1.5");
+        same("search_question_with_dot", Page.typedToUrl("what is node.js", Session.SEARCH_GOOGLE), "https://www.google.com/search?q=what+is+node.js");
+        same("search_javascript_text", Page.typedToUrl("javascript:alert(1)", Session.SEARCH_GOOGLE), "https://www.google.com/search?q=javascript%3Aalert%281%29");
+        same("address_bare_host", Page.typedToUrl("example.com", Session.SEARCH_GOOGLE), "https://example.com");
+        same("address_with_path", Page.typedToUrl(" example.com/a?b=c ", Session.SEARCH_GOOGLE), "https://example.com/a?b=c");
+        same("address_scheme", Page.typedToUrl("http://x", Session.SEARCH_GOOGLE), "http://x");
+        same("address_localhost_port", Page.typedToUrl("localhost:8080/a", Session.SEARCH_GOOGLE), "https://localhost:8080/a");
+        same("address_ipv4", Page.typedToUrl("192.168.1.1", Session.SEARCH_GOOGLE), "https://192.168.1.1");
+        same("address_turkish_tld_host", Page.typedToUrl("www.sahibinden.com.tr", Session.SEARCH_GOOGLE), "https://www.sahibinden.com.tr");
+        same("typed_empty", Page.typedToUrl("   ", Session.SEARCH_GOOGLE), null);
     }
 }

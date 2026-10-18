@@ -118,4 +118,137 @@ final class JsEngine {
         }
         return new String(raw, StandardCharsets.UTF_8);
     }
+
+    // ---- forms (milestone 5) ---------------------------------------------------------
+
+    private static native int[] tabFormState(long tab);
+    private static native byte[] tabTakeSubmission(long tab);
+    private static native byte[] tabFocusedField(long tab);
+    static native boolean tabEdit(long tab, String text, int caret, int compositionStart, int compositionEnd);
+    static native void tabEnter(long tab);
+    static native void tabBlur(long tab);
+    private static native byte[] tabSelectOptions(long tab, int select);
+    static native void tabChooseOption(long tab, int select, int index);
+    static native float[] tabFocusBox(long tab, float width);
+
+    // Matches FormKind in src/c/form.h (only the values the shell looks at).
+    static final int KIND_TEXT = 1;
+    static final int KIND_PASSWORD = 2;
+    static final int KIND_TEXTAREA = 10;
+
+    // Keyboard hints for the focused field, in jni_bridge.c field_hint order.
+    static final int FIELD_HINT_TEXT = 0;
+    static final int FIELD_HINT_SEARCH = 1;
+    static final int FIELD_HINT_EMAIL = 2;
+    static final int FIELD_HINT_URL = 3;
+    static final int FIELD_HINT_TEL = 4;
+    static final int FIELD_HINT_NUMBER = 5;
+    static final int FIELD_HINT_PASSWORD = 6;
+    static final int FIELD_HINT_TEXTAREA = 7;
+
+    static final class FormState {
+        final int focused;          // node, -1 for none
+        final int focusedKind;
+        final int focusGeneration;
+        final int openSelect;       // node, -1 for none (taken: the next poll reads -1)
+        final boolean hasSubmission;
+
+        FormState(int[] raw) {
+            focused = raw[0];
+            focusedKind = raw[1];
+            focusGeneration = raw[2];
+            openSelect = raw[3];
+            hasSubmission = raw[4] != 0;
+        }
+    }
+
+    static FormState formState(long tab) {
+        int[] raw = tabFormState(tab);
+        return raw == null ? new FormState(new int[] {-1, 0, 0, -1, 0}) : new FormState(raw);
+    }
+
+    static final class Submission {
+        final boolean isPost;
+        final String action;   // raw attribute, unresolved
+        final String encoded;  // urlencoded entries (ASCII)
+
+        Submission(boolean isPost, String action, String encoded) {
+            this.isPost = isPost;
+            this.action = action;
+            this.encoded = encoded;
+        }
+    }
+
+    static Submission takeSubmission(long tab) {
+        byte[] raw = tabTakeSubmission(tab);
+        if (raw == null || raw.length < 5) {
+            return null;
+        }
+        java.nio.ByteBuffer buffer = java.nio.ByteBuffer.wrap(raw);
+        boolean isPost = buffer.get() != 0;
+        int actionLength = buffer.getInt();
+        String action = new String(raw, 5, actionLength, StandardCharsets.UTF_8);
+        String encoded = new String(raw, 5 + actionLength, raw.length - 5 - actionLength, StandardCharsets.US_ASCII);
+        return new Submission(isPost, action, encoded);
+    }
+
+    static final class Field {
+        final int kind;
+        final int hint;       // FIELD_HINT_*
+        final int caret;      // UTF-16 units
+        final int maxLength;  // -1 for none
+        final String value;
+
+        Field(int kind, int hint, int caret, int maxLength, String value) {
+            this.kind = kind;
+            this.hint = hint;
+            this.caret = caret;
+            this.maxLength = maxLength;
+            this.value = value;
+        }
+    }
+
+    static Field focusedField(long tab) {
+        byte[] raw = tabFocusedField(tab);
+        if (raw == null || raw.length < 10) {
+            return null;
+        }
+        java.nio.ByteBuffer buffer = java.nio.ByteBuffer.wrap(raw);
+        int kind = buffer.get();
+        int hint = buffer.get();
+        int caret = buffer.getInt();
+        int maxLength = buffer.getInt();
+        return new Field(kind, hint, caret, maxLength, new String(raw, 10, raw.length - 10, StandardCharsets.UTF_8));
+    }
+
+    static final class Options {
+        final int selected;
+        final String[] labels;
+        final boolean[] disabled;
+
+        Options(int selected, String[] labels, boolean[] disabled) {
+            this.selected = selected;
+            this.labels = labels;
+            this.disabled = disabled;
+        }
+    }
+
+    static Options selectOptions(long tab, int select) {
+        byte[] raw = tabSelectOptions(tab, select);
+        if (raw == null || raw.length < 8) {
+            return null;
+        }
+        java.nio.ByteBuffer buffer = java.nio.ByteBuffer.wrap(raw);
+        int selected = buffer.getInt();
+        int count = buffer.getInt();
+        String[] labels = new String[count];
+        boolean[] disabled = new boolean[count];
+        for (int index = 0; index < count; index++) {
+            disabled[index] = buffer.get() != 0;
+            int length = buffer.getInt();
+            labels[index] = new String(raw, buffer.position(), length, StandardCharsets.UTF_8);
+            buffer.position(buffer.position() + length);
+        }
+        return new Options(selected, labels, disabled);
+    }
 }

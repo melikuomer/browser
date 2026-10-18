@@ -9,6 +9,7 @@ import java.net.URL;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -41,6 +42,130 @@ final class Page {
     private Page(String requestedUrl) {
         this.requestedUrl = requestedUrl;
         this.finalUrl = requestedUrl;
+    }
+
+    // ---- forms and search (milestone 5) -------------------------------------------------
+
+    // Where a form submission goes. action is the raw attribute (empty means the document
+    // itself), resolved like a link against the page's base. GET replaces the query with
+    // the encoded entries and drops the fragment (the HTML spec's "mutate action URL");
+    // POST keeps the URL as it is and sends encoded as the body. null when the action is
+    // not http(s).
+    static String submissionUrl(String base, String action, String encoded, boolean isPost) {
+        String resolved = action.trim().isEmpty() ? base : resolveLink(base, action);
+        if (resolved == null) {
+            return null;
+        }
+        if (isPost) {
+            return resolved;
+        }
+        int cut = resolved.length();
+        int fragment = resolved.indexOf('#');
+        if (fragment >= 0) {
+            cut = fragment;
+        }
+        int query = resolved.indexOf('?');
+        if (query >= 0 && query < cut) {
+            cut = query;
+        }
+        return resolved.substring(0, cut) + "?" + encoded;
+    }
+
+    static final String[] SEARCH_ENGINE_NAMES = {"Google", "DuckDuckGo"};
+
+    // The engine's result page for query. DuckDuckGo uses its HTML endpoint, the one made
+    // for clients without full JavaScript (its main page needs much more script than this
+    // browser runs).
+    static String searchUrl(int engine, String query) {
+        String encoded = urlEncode(query.trim());
+        if (engine == Session.SEARCH_DUCKDUCKGO) {
+            return "https://html.duckduckgo.com/html/?q=" + encoded;
+        }
+        return "https://www.google.com/search?q=" + encoded;
+    }
+
+    // application/x-www-form-urlencoded with UTF-8, byte for byte the C encoder's rules
+    // (src/c/form.c): alphanumerics and *-._ stay, space is '+', the rest is %XX.
+    static String urlEncode(String text) {
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+        StringBuilder output = new StringBuilder(bytes.length * 3);
+        for (byte value : bytes) {
+            int unsigned = value & 0xFF;
+            boolean keep = (unsigned >= 'a' && unsigned <= 'z') || (unsigned >= 'A' && unsigned <= 'Z')
+                    || (unsigned >= '0' && unsigned <= '9') || unsigned == '*' || unsigned == '-' || unsigned == '.' || unsigned == '_';
+            if (keep) {
+                output.append((char) unsigned);
+            } else if (unsigned == ' ') {
+                output.append('+');
+            } else {
+                output.append('%').append(Character.toUpperCase(Character.forDigit(unsigned >> 4, 16)))
+                        .append(Character.toUpperCase(Character.forDigit(unsigned & 15, 16)));
+            }
+        }
+        return output.toString();
+    }
+
+    // What the URL bar does with typed text: an address when it looks like one (a scheme,
+    // localhost, an IPv4 address, or a dotted host ending in a letter label, with no
+    // spaces), otherwise a search. "merhaba dünya", "1.5" and "foo" search; "example.com",
+    // "example.com/a b" (space after the host) and "http://x" navigate.
+    static String typedToUrl(String typed, int engine) {
+        String trimmed = typed.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (looksLikeAddress(trimmed)) {
+            String url = normalizeTypedUrl(trimmed);
+            if (url != null) {
+                return url;
+            }
+        }
+        return searchUrl(engine, trimmed);
+    }
+
+    static boolean looksLikeAddress(String trimmed) {
+        int schemeEnd = trimmed.indexOf("://");
+        if (schemeEnd > 0) {
+            String scheme = trimmed.substring(0, schemeEnd).toLowerCase(Locale.ROOT);
+            return scheme.equals("http") || scheme.equals("https");
+        }
+        int hostEnd = trimmed.length();
+        for (int index = 0; index < trimmed.length(); index++) {
+            char character = trimmed.charAt(index);
+            if (character == '/' || character == '?' || character == '#') {
+                hostEnd = index;
+                break;
+            }
+        }
+        String host = trimmed.substring(0, hostEnd);
+        if (host.isEmpty() || host.chars().anyMatch(Character::isWhitespace)) {
+            return false;
+        }
+        int port = host.lastIndexOf(':');
+        if (port >= 0) {
+            String digits = host.substring(port + 1);
+            if (digits.isEmpty() || !digits.chars().allMatch(Character::isDigit)) {
+                return false;
+            }
+            host = host.substring(0, port);
+        }
+        if (host.equalsIgnoreCase("localhost")) {
+            return true;
+        }
+        String[] labels = host.split("\\.", -1);
+        if (labels.length < 2) {
+            return false;
+        }
+        for (String label : labels) {
+            if (label.isEmpty()) {
+                return false;
+            }
+        }
+        if (labels.length == 4 && Arrays.stream(labels).allMatch(label -> label.chars().allMatch(Character::isDigit))) {
+            return true;
+        }
+        String last = labels[labels.length - 1];
+        return last.length() >= 2 && last.chars().allMatch(Character::isLetter);
     }
 
     // Typed text to an absolute URL. A bare host ("example.com", "example.com/path") gets
@@ -117,7 +242,13 @@ final class Page {
     }
 
     static Page load(String url) {
+        return load(url, null);
+    }
+
+    // postBody: a form's urlencoded entries, sent as POST to url; null for a GET.
+    static Page load(String url, byte[] postBody) {
         Page page = new Page(url);
+        page.postBody = postBody;
         try {
             byte[] body = page.fetch("text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5", true);
             Charset charset = page.charset != null ? page.charset : StandardCharsets.UTF_8;
@@ -192,6 +323,9 @@ final class Page {
 
     // null only until fetch() decides; load() falls back to UTF-8.
     private Charset charset;
+    // A form POST's body for the first request; a 301/302/303 answer turns it into a GET
+    // (what browsers do), 307/308 repeat it.
+    private byte[] postBody;
 
     // HttpURLConnection only follows redirects that keep the protocol, so http -> https
     // (the most common one) would stop dead. Redirects are followed here instead.
@@ -205,11 +339,23 @@ final class Page {
                 connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(TIMEOUT_MS);
                 connection.setReadTimeout(TIMEOUT_MS);
-                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) dev.meliksah.browser/0.4");
+                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) dev.meliksah.browser/0.5");
                 connection.setRequestProperty("Accept", accept);
+                if (postBody != null) {
+                    connection.setRequestMethod("POST");
+                    connection.setDoOutput(true);
+                    connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                    connection.setFixedLengthStreamingMode(postBody.length);
+                    try (java.io.OutputStream output = connection.getOutputStream()) {
+                        output.write(postBody);
+                    }
+                }
                 status = connection.getResponseCode();
                 String location = connection.getHeaderField("Location");
                 if (status >= 300 && status < 400 && location != null) {
+                    if (status != 307 && status != 308) {
+                        postBody = null;
+                    }
                     current = new URL(new URL(current), location).toString();
                     finalUrl = current;
                     continue;
