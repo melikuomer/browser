@@ -183,3 +183,19 @@ note "read inbox up to <time>" in PROGRESS.md.
   third-party rule, persistence round trip and corruption. Re-run all
   suites + ASan, build out/browser-m7.1.apk, re-render the download page
   as m7.1, verify, do not publish, then continue #30 as planned.
+- 2026-10-18 23:00 — Owner phone screenshot (m7, accounts.google.com
+  sign-in for Kagi): CSS works well overall. Bugs, red test first, fold
+  into m7.1: (1) the page draws under the status bar — since the top bar
+  was removed in m4 the page view no longer applies the top system-bar
+  inset (the page's own header overlaps the clock/icons); pad the page
+  viewport by WindowInsets top (and keep the bottom bar's insets). (2)
+  Material outlined text field: the "Email or phone" input renders as a
+  narrow box with the outline's top border broken around it — the field
+  is a flex/absolute stack (notched outline: leading/notch/trailing
+  divs, a floating label, the input at 100% width); the input should
+  span the container width and the label sit in the notch. Save
+  accounts.google.com/signin/identifier as a fixture, render it with the
+  host screenshot tool and compare. (3) Inline baseline alignment: in
+  "Privacy Policy and Terms of Service ." the plain words sit lower than
+  the links and the period floats — inline boxes of different font
+  sizes in one line must share the line's baseline.
