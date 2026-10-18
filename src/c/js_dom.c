@@ -1558,6 +1558,400 @@ static JSValue window_get_self(JSContext *context, JSValueConst this_value)
 
 // ---- installation -------------------------------------------------------------------
 
+// ---- forms --------------------------------------------------------------------------
+//
+// The properties sit on every element (one prototype for all of them, as with id and
+// className) and read undefined on elements they do not apply to.
+
+enum {
+    FORM_PROPERTY_VALUE,
+    FORM_PROPERTY_DEFAULT_VALUE,
+    FORM_PROPERTY_CHECKED,
+    FORM_PROPERTY_DEFAULT_CHECKED,
+    FORM_PROPERTY_TYPE,
+    FORM_PROPERTY_NAME,
+    FORM_PROPERTY_DISABLED,
+    FORM_PROPERTY_FORM,
+    FORM_PROPERTY_SELECTED_INDEX,
+    FORM_PROPERTY_OPTIONS,
+    FORM_PROPERTY_SELECTED,
+    FORM_PROPERTY_ELEMENTS,
+    FORM_PROPERTY_LENGTH,
+    FORM_PROPERTY_PLACEHOLDER,
+};
+
+void js_dom_focus(JsPage *page, uint32_t node)
+{
+    Document *document = page->document;
+    if (document->focused == node)
+        return;
+    uint32_t previous = document->focused;
+    int changed = 0;
+    if (previous != NODE_NONE && previous < document->node_count && form_kind(document, previous) != FORM_KIND_NONE) {
+        FormControl *control = form_control(document, previous);
+        changed = control && control->changed_since_focus;
+        if (control)
+            control->changed_since_focus = 0;
+    }
+    form_focus(document, node);
+    page->focus_generation++;
+    page->dirty = 1;
+    if (previous != NODE_NONE && previous < document->node_count) {
+        if (changed)
+            js_dom_dispatch(page, previous, "change", 1, 0);
+        js_dom_dispatch(page, previous, "blur", 0, 0);
+    }
+    // A blur listener may have moved focus again; only announce what still holds.
+    if (node != NODE_NONE && document->focused == node)
+        js_dom_dispatch(page, node, "focus", 0, 0);
+}
+
+int js_dom_submit(JsPage *page, uint32_t form, uint32_t submitter, int fire_event)
+{
+    Document *document = page->document;
+    if (form == NODE_NONE || form >= document->node_count)
+        return 0;
+    if (fire_event) {
+        if (page->firing_submit)
+            return 0;
+        page->firing_submit = 1;
+        int prevented = js_dom_dispatch(page, form, "submit", 1, 1);
+        page->firing_submit = 0;
+        if (prevented)
+            return 0;
+    }
+    // A listener may have taken the form out of the document; a detached form does not
+    // submit (the spec says the same).
+    if (!document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, form))
+        return 0;
+    FormSubmission submission;
+    if (form_build_submission(document, form, submitter, &submission) != 0)
+        return 0;
+    if (page->has_submission) {
+        document_release(document, page->submission.action);
+        document_release(document, page->submission.encoded);
+    }
+    page->submission = submission;
+    page->has_submission = 1;
+    return 1;
+}
+
+void js_dom_reset(JsPage *page, uint32_t form)
+{
+    if (js_dom_dispatch(page, form, "reset", 1, 1))
+        return;
+    form_reset(page->document, form);
+    page->focus_generation++;
+    page->dirty = 1;
+}
+
+// The JS type string: lower case, "text" for unknown input types, select-one/-multiple.
+static JSValue control_type(JsPage *page, uint32_t node, FormKind kind)
+{
+    JSContext *context = page->context;
+    const Document *document = page->document;
+    switch (kind) {
+    case FORM_KIND_TEXTAREA:
+        return JS_NewString(context, "textarea");
+    case FORM_KIND_SELECT:
+        return JS_NewString(context, document_has_attribute(document, node, "multiple") ? "select-multiple" : "select-one");
+    case FORM_KIND_PASSWORD:
+        return JS_NewString(context, "password");
+    case FORM_KIND_HIDDEN:
+        return JS_NewString(context, "hidden");
+    case FORM_KIND_CHECKBOX:
+        return JS_NewString(context, "checkbox");
+    case FORM_KIND_RADIO:
+        return JS_NewString(context, "radio");
+    case FORM_KIND_SUBMIT:
+        return JS_NewString(context, "submit");
+    case FORM_KIND_RESET:
+        return JS_NewString(context, "reset");
+    case FORM_KIND_BUTTON:
+        return JS_NewString(context, "button");
+    default:
+        break;
+    }
+    static const char *const text_types[] = {"text", "search", "email", "url", "tel", "number", "file", "image", "color",
+                                             "date", "datetime-local", "month", "week", "time", "range"};
+    size_t length;
+    const char *type = document_attribute(document, node, "type", &length);
+    for (size_t index = 0; type && index < sizeof text_types / sizeof text_types[0]; index++) {
+        size_t known_length = strlen(text_types[index]);
+        if (length != known_length)
+            continue;
+        size_t position = 0;
+        while (position < length && ascii_lower(type[position]) == text_types[index][position])
+            position++;
+        if (position == length)
+            return JS_NewString(context, text_types[index]);
+    }
+    return JS_NewString(context, "text");
+}
+
+// form.elements: a snapshot array in tree order with each control also reachable by its
+// name or id (the first one wins), which is how pages read `form.elements.q`.
+static JSValue form_elements_array(JsPage *page, uint32_t form)
+{
+    JSContext *context = page->context;
+    Document *document = page->document;
+    uint32_t count = form_elements(document, form, NULL, 0);
+    uint32_t *nodes = arena_alloc(document->arena, (size_t)(count ? count : 1) * sizeof *nodes);
+    if (!nodes)
+        return JS_ThrowOutOfMemory(context);
+    form_elements(document, form, nodes, count);
+    JSValue array = JS_NewArray(context);
+    if (JS_IsException(array)) {
+        arena_release(document->arena, nodes);
+        return array;
+    }
+    for (uint32_t index = 0; index < count; index++) {
+        if (JS_SetPropertyUint32(context, array, index, js_dom_wrap(page, nodes[index])) < 0)
+            break;
+    }
+    // Backwards, so the first control with a name ends up owning it.
+    for (uint32_t index = count; index-- > 0;) {
+        static const char *const keys[] = {"id", "name"};
+        for (size_t key = 0; key < sizeof keys / sizeof keys[0]; key++) {
+            size_t length;
+            const char *name = document_attribute(document, nodes[index], keys[key], &length);
+            if (!name || length == 0 || (name[0] >= '0' && name[0] <= '9') || (length == 6 && memcmp(name, "length", 6) == 0))
+                continue;
+            JSAtom atom = JS_NewAtomLen(context, name, length);
+            if (atom == JS_ATOM_NULL)
+                continue;
+            JS_DefinePropertyValue(context, array, atom, js_dom_wrap(page, nodes[index]), JS_PROP_C_W_E);
+            JS_FreeAtom(context, atom);
+        }
+    }
+    arena_release(document->arena, nodes);
+    return array;
+}
+
+static JSValue form_get(JSContext *context, JSValueConst this_value, int magic)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_element(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    Document *document = page->document;
+    FormKind kind = form_kind(document, node);
+    int is_form = document->nodes[node].tag == TAG_FORM;
+    if (kind == FORM_KIND_NONE && !is_form)
+        return JS_UNDEFINED;
+    switch (magic) {
+    case FORM_PROPERTY_VALUE: {
+        if (kind == FORM_KIND_NONE)
+            return JS_UNDEFINED;
+        size_t length;
+        const char *value = form_value(document, node, &length);
+        return JS_NewStringLen(context, value, length);
+    }
+    case FORM_PROPERTY_DEFAULT_VALUE: {
+        if (kind == FORM_KIND_NONE)
+            return JS_UNDEFINED;
+        size_t length;
+        const char *value = form_default_value(document, node, &length);
+        return JS_NewStringLen(context, value, length);
+    }
+    case FORM_PROPERTY_CHECKED:
+        return kind == FORM_KIND_NONE ? JS_UNDEFINED : JS_NewBool(context, form_checked(document, node));
+    case FORM_PROPERTY_DEFAULT_CHECKED:
+        return kind == FORM_KIND_NONE ? JS_UNDEFINED : JS_NewBool(context, document_has_attribute(document, node, "checked"));
+    case FORM_PROPERTY_TYPE:
+        return kind == FORM_KIND_NONE ? JS_UNDEFINED : control_type(page, node, kind);
+    case FORM_PROPERTY_NAME:
+        return attribute_string(page, node, "name");
+    case FORM_PROPERTY_DISABLED:
+        return kind == FORM_KIND_NONE ? JS_UNDEFINED : JS_NewBool(context, document_has_attribute(document, node, "disabled"));
+    case FORM_PROPERTY_FORM:
+        return kind == FORM_KIND_NONE ? JS_UNDEFINED : js_dom_wrap(page, form_owner(document, node));
+    case FORM_PROPERTY_SELECTED_INDEX:
+        return kind == FORM_KIND_SELECT ? JS_NewInt32(context, form_select_index(document, node)) : JS_UNDEFINED;
+    case FORM_PROPERTY_OPTIONS: {
+        if (kind != FORM_KIND_SELECT)
+            return JS_UNDEFINED;
+        JSValue array = JS_NewArray(context);
+        uint32_t count = form_select_option_count(document, node);
+        for (uint32_t index = 0; index < count && !JS_IsException(array); index++)
+            JS_SetPropertyUint32(context, array, index, js_dom_wrap(page, form_select_option(document, node, (int32_t)index)));
+        return array;
+    }
+    case FORM_PROPERTY_SELECTED:
+        return kind == FORM_KIND_OPTION ? JS_NewBool(context, form_option_selected(document, node)) : JS_UNDEFINED;
+    case FORM_PROPERTY_ELEMENTS:
+        return is_form ? form_elements_array(page, node) : JS_UNDEFINED;
+    case FORM_PROPERTY_LENGTH:
+        if (is_form)
+            return JS_NewUint32(context, form_elements(document, node, NULL, 0));
+        return kind == FORM_KIND_SELECT ? JS_NewUint32(context, form_select_option_count(document, node)) : JS_UNDEFINED;
+    case FORM_PROPERTY_PLACEHOLDER:
+        return attribute_string(page, node, "placeholder");
+    default:
+        return JS_UNDEFINED;
+    }
+}
+
+static JSValue form_set(JSContext *context, JSValueConst this_value, JSValueConst value, int magic)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_element(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    Document *document = page->document;
+    FormKind kind = form_kind(document, node);
+    if (kind == FORM_KIND_NONE && magic != FORM_PROPERTY_NAME)
+        return JS_UNDEFINED;
+    int status = DOM_OK;
+    if (magic == FORM_PROPERTY_CHECKED || magic == FORM_PROPERTY_DEFAULT_CHECKED || magic == FORM_PROPERTY_DISABLED ||
+        magic == FORM_PROPERTY_SELECTED) {
+        int flag = JS_ToBool(context, value);
+        if (flag < 0)
+            return JS_EXCEPTION;
+        if (magic == FORM_PROPERTY_CHECKED) {
+            form_set_checked(document, node, flag);
+        } else if (magic == FORM_PROPERTY_SELECTED) {
+            if (kind != FORM_KIND_OPTION)
+                return JS_UNDEFINED;
+            uint32_t select = NODE_NONE;
+            for (uint32_t ancestor = document->nodes[node].parent; ancestor != NODE_NONE; ancestor = document->nodes[ancestor].parent) {
+                if (document->nodes[ancestor].kind == NODE_ELEMENT && document->nodes[ancestor].tag == TAG_SELECT) {
+                    select = ancestor;
+                    break;
+                }
+            }
+            if (flag && select != NODE_NONE && !document_has_attribute(document, select, "multiple")) {
+                uint32_t count = form_select_option_count(document, select);
+                for (uint32_t index = 0; index < count; index++) {
+                    if (form_select_option(document, select, (int32_t)index) == node)
+                        form_set_select_index(document, select, (int32_t)index);
+                }
+            } else {
+                FormControl *control = form_control(document, node);
+                if (control) {
+                    control->selected = (uint8_t)flag;
+                    control->selected_dirty = 1;
+                }
+            }
+        } else {
+            const char *name = magic == FORM_PROPERTY_DISABLED ? "disabled" : "checked";
+            if (flag)
+                status = document_set_attribute(document, node, name, strlen(name), "", 0);
+            else
+                document_remove_attribute(document, node, name, strlen(name));
+        }
+    } else if (magic == FORM_PROPERTY_SELECTED_INDEX) {
+        int32_t index;
+        if (JS_ToInt32(context, &index, value) != 0)
+            return JS_EXCEPTION;
+        if (kind == FORM_KIND_SELECT)
+            form_set_select_index(document, node, index);
+    } else {
+        // null becomes "" here too, as for the other string properties.
+        size_t length = 0;
+        const char *text = JS_IsNull(value) ? NULL : JS_ToCStringLen(context, &length, value);
+        if (!JS_IsNull(value) && !text)
+            return JS_EXCEPTION;
+        const char *bytes = text ? text : "";
+        switch (magic) {
+        case FORM_PROPERTY_VALUE:
+            if (form_set_value(document, node, bytes, length) != 0)
+                status = DOM_OUT_OF_MEMORY;
+            if (document->focused == node)
+                page->focus_generation++;
+            break;
+        case FORM_PROPERTY_DEFAULT_VALUE:
+            if (kind == FORM_KIND_TEXTAREA)
+                status = document_set_text_content(document, node, bytes, length);
+            else
+                status = document_set_attribute(document, node, "value", 5, bytes, length);
+            break;
+        case FORM_PROPERTY_NAME:
+            status = document_set_attribute(document, node, "name", 4, bytes, length);
+            break;
+        case FORM_PROPERTY_PLACEHOLDER:
+            status = document_set_attribute(document, node, "placeholder", 11, bytes, length);
+            break;
+        default:
+            break;
+        }
+        if (text)
+            JS_FreeCString(context, text);
+    }
+    if (status != DOM_OK)
+        return throw_status(context, status);
+    page->dirty = 1;
+    return JS_UNDEFINED;
+}
+
+enum {
+    FORM_METHOD_FOCUS,
+    FORM_METHOD_BLUR,
+    FORM_METHOD_SUBMIT,
+    FORM_METHOD_REQUEST_SUBMIT,
+    FORM_METHOD_RESET,
+};
+
+static JSValue form_method(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int magic)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_element(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    Document *document = page->document;
+    int is_form = document->nodes[node].tag == TAG_FORM;
+    switch (magic) {
+    case FORM_METHOD_FOCUS: {
+        FormKind kind = form_kind(document, node);
+        // Focusable: controls (not hidden, not disabled), links, anything with tabindex.
+        int focusable = (kind != FORM_KIND_NONE && kind != FORM_KIND_HIDDEN && kind != FORM_KIND_OPTION && !form_disabled(document, node)) ||
+                        (document->nodes[node].tag == TAG_A && document_has_attribute(document, node, "href")) ||
+                        document_has_attribute(document, node, "tabindex");
+        if (focusable && document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, node))
+            js_dom_focus(page, node);
+        return JS_UNDEFINED;
+    }
+    case FORM_METHOD_BLUR:
+        if (document->focused == node)
+            js_dom_focus(page, NODE_NONE);
+        return JS_UNDEFINED;
+    case FORM_METHOD_SUBMIT:
+        if (is_form)
+            js_dom_submit(page, node, NODE_NONE, 0);
+        return JS_UNDEFINED;
+    case FORM_METHOD_REQUEST_SUBMIT: {
+        if (!is_form)
+            return JS_UNDEFINED;
+        uint32_t submitter = NODE_NONE;
+        if (argument_count > 0 && !JS_IsUndefined(arguments[0]) && !JS_IsNull(arguments[0])) {
+            JsPage *submitter_page;
+            if (unwrap_element(context, arguments[0], &submitter_page, &submitter) != 0)
+                return JS_EXCEPTION;
+            if (form_kind(document, submitter) != FORM_KIND_SUBMIT || form_owner(document, submitter) != node)
+                return throw_dom_error(context, "NotFoundError", "the submitter is not a submit button of this form");
+        }
+        js_dom_submit(page, node, submitter, 1);
+        return JS_UNDEFINED;
+    }
+    case FORM_METHOD_RESET:
+        if (is_form)
+            js_dom_reset(page, node);
+        return JS_UNDEFINED;
+    default:
+        return JS_UNDEFINED;
+    }
+}
+
+static JSValue document_get_active_element(JSContext *context, JSValueConst this_value)
+{
+    (void)this_value;
+    JsPage *page = JS_GetContextOpaque(context);
+    if (!page)
+        return throw_page_gone(context);
+    uint32_t focused = page->document->focused;
+    return js_dom_wrap(page, focused != NODE_NONE ? focused : document_body_element(page->document));
+}
+
 static const JSCFunctionListEntry node_functions[] = {
     JS_CGETSET_MAGIC_DEF("nodeType", node_get, NULL, PROPERTY_NODE_TYPE),
     JS_CGETSET_MAGIC_DEF("nodeName", node_get, NULL, PROPERTY_NODE_NAME),
@@ -1599,6 +1993,25 @@ static const JSCFunctionListEntry element_functions[] = {
     JS_CFUNC_DEF("hasAttribute", 1, element_has_attribute),
     JS_CFUNC_MAGIC_DEF("querySelector", 1, node_query_selector, 0),
     JS_CFUNC_MAGIC_DEF("querySelectorAll", 1, node_query_selector, 1),
+    JS_CGETSET_MAGIC_DEF("value", form_get, form_set, FORM_PROPERTY_VALUE),
+    JS_CGETSET_MAGIC_DEF("defaultValue", form_get, form_set, FORM_PROPERTY_DEFAULT_VALUE),
+    JS_CGETSET_MAGIC_DEF("checked", form_get, form_set, FORM_PROPERTY_CHECKED),
+    JS_CGETSET_MAGIC_DEF("defaultChecked", form_get, form_set, FORM_PROPERTY_DEFAULT_CHECKED),
+    JS_CGETSET_MAGIC_DEF("type", form_get, NULL, FORM_PROPERTY_TYPE),
+    JS_CGETSET_MAGIC_DEF("name", form_get, form_set, FORM_PROPERTY_NAME),
+    JS_CGETSET_MAGIC_DEF("disabled", form_get, form_set, FORM_PROPERTY_DISABLED),
+    JS_CGETSET_MAGIC_DEF("form", form_get, NULL, FORM_PROPERTY_FORM),
+    JS_CGETSET_MAGIC_DEF("selectedIndex", form_get, form_set, FORM_PROPERTY_SELECTED_INDEX),
+    JS_CGETSET_MAGIC_DEF("options", form_get, NULL, FORM_PROPERTY_OPTIONS),
+    JS_CGETSET_MAGIC_DEF("selected", form_get, form_set, FORM_PROPERTY_SELECTED),
+    JS_CGETSET_MAGIC_DEF("elements", form_get, NULL, FORM_PROPERTY_ELEMENTS),
+    JS_CGETSET_MAGIC_DEF("length", form_get, NULL, FORM_PROPERTY_LENGTH),
+    JS_CGETSET_MAGIC_DEF("placeholder", form_get, form_set, FORM_PROPERTY_PLACEHOLDER),
+    JS_CFUNC_MAGIC_DEF("focus", 0, form_method, FORM_METHOD_FOCUS),
+    JS_CFUNC_MAGIC_DEF("blur", 0, form_method, FORM_METHOD_BLUR),
+    JS_CFUNC_MAGIC_DEF("submit", 0, form_method, FORM_METHOD_SUBMIT),
+    JS_CFUNC_MAGIC_DEF("requestSubmit", 0, form_method, FORM_METHOD_REQUEST_SUBMIT),
+    JS_CFUNC_MAGIC_DEF("reset", 0, form_method, FORM_METHOD_RESET),
 };
 
 static const JSCFunctionListEntry text_functions[] = {
@@ -1611,6 +2024,7 @@ static const JSCFunctionListEntry document_functions[] = {
     JS_CGETSET_MAGIC_DEF("body", node_get, NULL, PROPERTY_BODY),
     JS_CGETSET_MAGIC_DEF("head", node_get, NULL, PROPERTY_HEAD),
     JS_CGETSET_MAGIC_DEF("title", node_get, node_set, PROPERTY_TITLE),
+    JS_CGETSET_DEF("activeElement", document_get_active_element, NULL),
     JS_CGETSET_MAGIC_DEF("children", node_get, NULL, PROPERTY_CHILDREN),
     JS_CFUNC_DEF("getElementById", 1, document_get_element_by_id),
     JS_CFUNC_MAGIC_DEF("querySelector", 1, node_query_selector, 0),

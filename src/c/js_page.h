@@ -21,6 +21,7 @@
 #include <stdint.h>
 
 #include "dom.h"
+#include "form.h"
 #include "js_seam.h"
 #include "quickjs.h"
 
@@ -77,6 +78,19 @@ typedef struct JsPage {
     // Set by every mutation that can change what layout draws; the shell takes it once
     // per frame (js_tab_take_dirty), so a loop of 1000 appendChild calls costs one layout.
     int dirty;
+
+    // Forms. A submission waits here for the shell (form.submit(), a submit button,
+    // Enter): one at a time, the newest wins, its strings in the page arena.
+    int has_submission;
+    FormSubmission submission;
+    // Bumps whenever the shell's text field must reload from the page: focus moved, or
+    // script changed the focused field's value.
+    uint32_t focus_generation;
+    // A <select> the last tap asked the shell to open a list for, NODE_NONE otherwise.
+    uint32_t open_select;
+    // Set while 'submit' listeners run: a requestSubmit() from inside one is ignored
+    // instead of recursing.
+    int firing_submit;
 } JsPage;
 
 struct JsProcess {
@@ -128,5 +142,14 @@ JSValue js_dom_wrap(JsPage *page, uint32_t node);
 int js_dom_dispatch(JsPage *page, uint32_t target, const char *type, int bubbles, int cancelable);
 // Runs due timers; returns ms until the next one is due, or -1 when none are pending.
 int64_t js_dom_run_timers(JsPage *page);
+// Moves focus (NODE_NONE: none), firing 'change' at a text field that was edited since
+// it got focus, then 'blur' and 'focus'. Bumps focus_generation.
+void js_dom_focus(JsPage *page, uint32_t node);
+// Submits form: with fire_event, a cancelable 'submit' first (requestSubmit, buttons,
+// Enter); without, straight to the entry list (form.submit()). Returns 1 when a
+// submission is now pending.
+int js_dom_submit(JsPage *page, uint32_t form, uint32_t submitter, int fire_event);
+// form.reset(): a cancelable 'reset' event, then the controls back to their defaults.
+void js_dom_reset(JsPage *page, uint32_t form);
 
 #endif

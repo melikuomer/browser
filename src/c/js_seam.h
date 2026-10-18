@@ -19,6 +19,7 @@
 #include <stdint.h>
 
 #include "dom.h"
+#include "form.h"
 #include "layout.h"
 
 typedef struct JsProcess JsProcess;
@@ -74,13 +75,47 @@ void js_tab_dispatch_loaded(JsTab *tab);
 int js_tab_dispatch_click(JsTab *tab, uint32_t node);
 
 // A tap at (x, y) CSS px on the page as laid out at width: hit test, click dispatch, and
-// the default action. Returns the raw href of the nearest <a href> around the clicked
+// the default action: a control's (focus a field, toggle a checkbox, choose a radio,
+// submit or reset a form, open a select; a label acts on its control) or a link's. Returns the raw href of the nearest <a href> around the clicked
 // node when the default was not prevented (malloc'd, caller frees, *href_length set), or
 // NULL. *hit gets the clicked node, NODE_NONE when the tap hit nothing.
 // frame is scratch for the hit test's layout pass (reset by the caller). The href is in
 // the page arena: give it back with document_release(js_tab_document(tab), href).
 char *js_tab_click(JsTab *tab, const FontMetrics *metrics, Arena *frame, float width, float x, float y, uint32_t *hit,
                    size_t *href_length);
+
+// ---- forms (milestone 5) -------------------------------------------------------------
+//
+// The shell polls js_tab_form_state after every call into the tab (tap, edit, script,
+// timers), the same way it takes the dirty flag: what has focus, whether its text field
+// must reload, a <select> to open a list for, a submission to navigate to.
+
+typedef struct JsFormState {
+    uint32_t focused;           // element with focus, NODE_NONE when none
+    int focused_kind;           // its FormKind
+    uint32_t focus_generation;  // changed since the last poll: reload the text field
+    uint32_t open_select;       // taken: a <select> the last tap opened, then NODE_NONE
+    int has_submission;         // js_tab_take_submission has one
+} JsFormState;
+void js_tab_form_state(JsTab *tab, JsFormState *state);
+
+// The pending submission, now the caller's: action and encoded are page-arena buffers,
+// copied out before the next navigation (which frees the arena) and then given back with
+// document_release. Returns 0 when there is none.
+int js_tab_take_submission(JsTab *tab, FormSubmission *submission);
+
+// The focused text field changed in the shell's mirror (form_edit_sync's arguments).
+// Fires 'input' when the value changed. Returns 1 when it did.
+int js_tab_edit(JsTab *tab, const uint16_t *text, size_t text_units, uint32_t caret_units, uint32_t composition_start_units,
+                uint32_t composition_end_units);
+// Enter in the focused single-line field: 'change' if edited, then implicit submission
+// (a synthetic click on the default button, or a submit event when the form allows it).
+void js_tab_enter(JsTab *tab);
+// The user picked option index of select in the shell's list: 'input' and 'change' when
+// it differs.
+void js_tab_choose_option(JsTab *tab, uint32_t select, int32_t index);
+// The keyboard went away or the user tapped outside: focus leaves the field.
+void js_tab_blur(JsTab *tab);
 
 // Runs every timer that is due. Returns ms until the next timer is due, or -1 when the
 // page has none. Callbacks over the timer budget are stopped and reported.

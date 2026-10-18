@@ -285,3 +285,19 @@
   layout 71/0/0, forms 62/0/0, selector 33/0/0, js_seam 41/0/0, js_dom 85/0/0, js_lifetime 20/0/0, js_timers 29/0/0, js_events 31/0/0,
   js_scripts 22/0/0, PageTest 23/0/0, SessionTest 23/0/0, JsEngineTest 24/0/0, DomTest 18/0/0; suites failed 0. Usage 85% weekly.
 - Read INBOX.md again: nothing after 17:45.
+- JS form API (src/c/js_dom.c "forms" section): value/defaultValue/checked/defaultChecked/type/name/disabled/form/selectedIndex/options/
+  selected/elements (snapshot array + named access, first wins)/length/placeholder, focus()/blur()/submit()/requestSubmit()/reset(),
+  document.activeElement; events focus/blur/input/change/submit/reset. JsPage (src/c/js_page.h) gains the pending submission (newest
+  wins), focus_generation, open_select, firing_submit (requestSubmit inside a submit listener is ignored, not recursed).
+- Seam (src/c/js_seam.h): js_tab_click now runs control activation with spec pre-activation (checkbox/radio change before 'click',
+  revert when cancelled), label -> its control, select -> open_select, submit/reset buttons, tap on page text blurs. New:
+  js_tab_form_state, js_tab_take_submission, js_tab_edit (fires input), js_tab_enter (change + implicit submission via a synthetic
+  click on the default button), js_tab_choose_option, js_tab_blur. No TAG_LABEL in the tag table: label matched by name.
+- tests/test_js_forms.c (43 checks incl. google fixture with its 3 inline scripts run (0 threw), tap field, type "merhaba dünya", Enter ->
+  GET /search q=merhaba+d%C3%BCnya&btnG=&source=hp&sca_esv=...). ASan first run 43/0/0 [logs/182923-js-forms-first.log](logs/182923-js-forms-first.log);
+  mutation (ignore submit preventDefault, no checkbox revert) fails 3 [logs/*-js-forms-mutation.log].
+- [logs/182952-host-tests.log](logs/182952-host-tests.log) clang 22.1.8 / java 21.0.12.1: arena 18/0/0, html_tokenizer 63/0/0, html_tree 58/0/0,
+  layout 71/0/0, forms 62/0/0, selector 33/0/0, js_seam 41/0/0, js_dom 85/0/0, js_lifetime 20/0/0, js_timers 29/0/0, js_events 31/0/0,
+  js_scripts 22/0/0, js_forms 43/0/0, PageTest 23/0/0, SessionTest 23/0/0, JsEngineTest 24/0/0, DomTest 18/0/0; suites failed 0.
+- Next: JNI natives + Java (hidden EditText mirror, select dialog, submission navigation incl. POST, scroll into view), URL bar search
+  + engine setting + session v2, then fuzz, APK, check.sh, download page.

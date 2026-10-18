@@ -93,6 +93,10 @@ int form_checked(Document *document, uint32_t node);
 // any form, the same document tree).
 void form_set_checked(Document *document, uint32_t node, int checked);
 
+// The checked radio in radio's group (itself included), NODE_NONE when none is: what a
+// cancelled click restores.
+uint32_t form_checked_radio_in_group(Document *document, uint32_t radio);
+
 int form_option_selected(Document *document, uint32_t option);
 // The select's selected option index among its options, -1 when none.
 int32_t form_select_index(Document *document, uint32_t select);

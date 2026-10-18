@@ -545,6 +545,26 @@ void form_set_checked(Document *document, uint32_t node, int checked)
     }
 }
 
+uint32_t form_checked_radio_in_group(Document *document, uint32_t radio)
+{
+    size_t name_length;
+    const char *name = document_attribute(document, radio, "name", &name_length);
+    if (!name || name_length == 0)
+        return form_checked(document, radio) ? radio : NODE_NONE;
+    uint32_t owner = form_owner(document, radio);
+    for (uint32_t other = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, DOCUMENT_NODE_INDEX); other != NODE_NONE;
+         other = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, other)) {
+        if (form_kind(document, other) != FORM_KIND_RADIO || !form_checked(document, other))
+            continue;
+        size_t other_length;
+        const char *other_name = document_attribute(document, other, "name", &other_length);
+        if (other_name && other_length == name_length && memcmp(other_name, name, name_length) == 0 &&
+            form_owner(document, other) == owner)
+            return other;
+    }
+    return NODE_NONE;
+}
+
 int form_disabled(const Document *document, uint32_t node)
 {
     if (document_has_attribute(document, node, "disabled"))

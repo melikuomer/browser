@@ -319,6 +319,7 @@ static JsPage *page_create(JsTab *tab, Document *document)
     page->tab = tab;
     page->document = document;
     page->next_timer_id = 1;
+    page->open_select = NODE_NONE;
     page->node_prototype = JS_UNDEFINED;
     page->element_prototype = JS_UNDEFINED;
     page->text_prototype = JS_UNDEFINED;
@@ -534,6 +535,99 @@ int js_tab_dispatch_click(JsTab *tab, uint32_t node)
     return prevented;
 }
 
+// The element a tap activates, walking up from the node hit: the nearest form control,
+// a <label>'s control, or nothing (links are looked up after the listeners ran).
+// *via_label is set when the control came from a label, not from an ancestor.
+static uint32_t activation_target(Document *document, uint32_t node, int *via_label)
+{
+    *via_label = 0;
+    for (uint32_t current = node; current != NODE_NONE; current = document->nodes[current].parent) {
+        const Node *element = &document->nodes[current];
+        if (element->kind != NODE_ELEMENT)
+            continue;
+        if (element->tag == TAG_A && document_has_attribute(document, current, "href"))
+            return NODE_NONE;
+        FormKind kind = form_kind(document, current);
+        if (kind != FORM_KIND_NONE && kind != FORM_KIND_OPTION)
+            return current;
+        size_t name_length;
+        const char *name = document_element_name(document, current, &name_length);
+        if (name_length == 5 && memcmp(name, "label", 5) == 0) {
+            uint32_t control = form_label_control(document, current);
+            if (control != NODE_NONE) {
+                *via_label = 1;
+                return control;
+            }
+        }
+    }
+    return NODE_NONE;
+}
+
+// Click on control with the spec's pre-activation: a checkbox or radio changes before
+// the click event so listeners read the new state, and goes back if one cancels it.
+// Then the activation behaviour. Runs inside a budget the caller opened.
+static void activate_control(JsPage *page, uint32_t click_target, uint32_t control)
+{
+    Document *document = page->document;
+    FormKind kind = form_kind(document, control);
+    int disabled = form_disabled(document, control);
+    int old_checked = 0;
+    uint32_t old_radio = NODE_NONE;
+    if (!disabled && kind == FORM_KIND_CHECKBOX) {
+        old_checked = form_checked(document, control);
+        form_set_checked(document, control, !old_checked);
+    } else if (!disabled && kind == FORM_KIND_RADIO) {
+        old_radio = form_checked_radio_in_group(document, control);
+        form_set_checked(document, control, 1);
+    }
+    // Disabled controls get no click at all (browsers drop it).
+    int prevented = disabled ? 1 : js_dom_dispatch(page, click_target, "click", 1, 1);
+    js_run_pending_jobs(page);
+    if (prevented) {
+        if (!disabled && kind == FORM_KIND_CHECKBOX)
+            form_set_checked(document, control, old_checked);
+        if (!disabled && kind == FORM_KIND_RADIO) {
+            if (old_radio != NODE_NONE)
+                form_set_checked(document, old_radio, 1);
+            else
+                form_set_checked(document, control, 0);
+        }
+        page->dirty = 1;
+        return;
+    }
+    page->dirty = 1;
+    switch (kind) {
+    case FORM_KIND_CHECKBOX:
+    case FORM_KIND_RADIO:
+        js_dom_focus(page, control);
+        if (kind == FORM_KIND_CHECKBOX || old_radio != control) {
+            js_dom_dispatch(page, control, "input", 1, 0);
+            js_dom_dispatch(page, control, "change", 1, 0);
+        }
+        break;
+    case FORM_KIND_SUBMIT:
+        js_dom_focus(page, NODE_NONE);
+        js_dom_submit(page, form_owner(document, control), control, 1);
+        break;
+    case FORM_KIND_RESET: {
+        js_dom_focus(page, NODE_NONE);
+        uint32_t form = form_owner(document, control);
+        if (form != NODE_NONE)
+            js_dom_reset(page, form);
+        break;
+    }
+    case FORM_KIND_SELECT:
+        js_dom_focus(page, control);
+        page->open_select = control;
+        break;
+    default:
+        // Text fields take focus (the shell then shows the keyboard); buttons too.
+        js_dom_focus(page, control);
+        break;
+    }
+    js_run_pending_jobs(page);
+}
+
 char *js_tab_click(JsTab *tab, const FontMetrics *metrics, Arena *frame, float width, float x, float y, uint32_t *hit,
                    size_t *href_length)
 {
@@ -544,10 +638,27 @@ char *js_tab_click(JsTab *tab, const FontMetrics *metrics, Arena *frame, float w
         return NULL;
     uint32_t node = layout_hit_test(page->document, metrics, width, frame, x, y);
     *hit = node;
-    if (node == NODE_NONE)
+    int64_t budget = tab->process->time_budget_ms;
+    if (node == NODE_NONE) {
+        js_tab_blur(tab);
         return NULL;
+    }
+    int via_label;
+    uint32_t control = activation_target(page->document, node, &via_label);
+    if (control != NODE_NONE) {
+        js_budget_begin(page, budget);
+        // A label gets its own click first; its activation then clicks the control.
+        int prevented = via_label ? js_dom_dispatch(page, node, "click", 1, 1) : 0;
+        if (!prevented)
+            activate_control(page, via_label ? control : node, control);
+        js_run_pending_jobs(page);
+        js_budget_end(page);
+        return NULL;
+    }
     if (js_tab_dispatch_click(tab, node))
         return NULL;
+    // Tapping page content takes focus away from a field (and the keyboard with it).
+    js_tab_blur(tab);
     // The default action: follow the nearest link around the target. Looked up after the
     // listeners ran, in the DOM they left behind (a listener may have rewritten href).
     const Document *document = tab->page->document;
@@ -568,6 +679,106 @@ char *js_tab_click(JsTab *tab, const FontMetrics *metrics, Arena *frame, float w
         return copy;
     }
     return NULL;
+}
+
+void js_tab_form_state(JsTab *tab, JsFormState *state)
+{
+    memset(state, 0, sizeof *state);
+    state->focused = NODE_NONE;
+    state->open_select = NODE_NONE;
+    JsPage *page = tab->page;
+    if (!page)
+        return;
+    state->focused = page->document->focused;
+    state->focused_kind = state->focused != NODE_NONE ? (int)form_kind(page->document, state->focused) : FORM_KIND_NONE;
+    state->focus_generation = page->focus_generation;
+    state->open_select = page->open_select;
+    page->open_select = NODE_NONE;
+    state->has_submission = page->has_submission;
+}
+
+int js_tab_take_submission(JsTab *tab, FormSubmission *submission)
+{
+    JsPage *page = tab->page;
+    if (!page || !page->has_submission)
+        return 0;
+    *submission = page->submission;
+    page->has_submission = 0;
+    return 1;
+}
+
+int js_tab_edit(JsTab *tab, const uint16_t *text, size_t text_units, uint32_t caret_units, uint32_t composition_start_units,
+                uint32_t composition_end_units)
+{
+    JsPage *page = tab->page;
+    if (!page || page->document->focused == NODE_NONE)
+        return 0;
+    uint32_t field = page->document->focused;
+    int changed = form_edit_sync(page->document, field, text, text_units, caret_units, composition_start_units, composition_end_units);
+    page->dirty = 1;
+    if (changed <= 0)
+        return 0;
+    js_budget_begin(page, tab->process->time_budget_ms);
+    js_dom_dispatch(page, field, "input", 1, 0);
+    js_run_pending_jobs(page);
+    js_budget_end(page);
+    return 1;
+}
+
+void js_tab_enter(JsTab *tab)
+{
+    JsPage *page = tab->page;
+    if (!page)
+        return;
+    Document *document = page->document;
+    uint32_t field = document->focused;
+    FormKind kind = field != NODE_NONE ? form_kind(document, field) : FORM_KIND_NONE;
+    if (kind != FORM_KIND_TEXT && kind != FORM_KIND_PASSWORD)
+        return;
+    js_budget_begin(page, tab->process->time_budget_ms);
+    FormControl *control = form_control(document, field);
+    if (control && control->changed_since_focus) {
+        control->changed_since_focus = 0;
+        js_dom_dispatch(page, field, "change", 1, 0);
+    }
+    uint32_t form = form_owner(document, field);
+    if (form != NODE_NONE) {
+        int allowed;
+        uint32_t submitter = form_implicit_submitter(document, form, &allowed);
+        if (allowed && submitter != NODE_NONE)
+            activate_control(page, submitter, submitter);
+        else if (allowed)
+            js_dom_submit(page, form, NODE_NONE, 1);
+    }
+    js_run_pending_jobs(page);
+    js_budget_end(page);
+}
+
+void js_tab_choose_option(JsTab *tab, uint32_t select, int32_t index)
+{
+    JsPage *page = tab->page;
+    if (!page || form_kind(page->document, select) != FORM_KIND_SELECT)
+        return;
+    if (form_select_index(page->document, select) == index)
+        return;
+    form_set_select_index(page->document, select, index);
+    page->dirty = 1;
+    js_budget_begin(page, tab->process->time_budget_ms);
+    js_dom_dispatch(page, select, "input", 1, 0);
+    js_dom_dispatch(page, select, "change", 1, 0);
+    js_run_pending_jobs(page);
+    js_budget_end(page);
+}
+
+void js_tab_blur(JsTab *tab)
+{
+    JsPage *page = tab->page;
+    if (!page || page->document->focused == NODE_NONE)
+        return;
+    js_budget_begin(page, tab->process->time_budget_ms);
+    js_dom_focus(page, NODE_NONE);
+    js_run_pending_jobs(page);
+    js_budget_end(page);
 }
 
 int64_t js_tab_run_timers(JsTab *tab)
