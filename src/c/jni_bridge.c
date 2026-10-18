@@ -15,6 +15,7 @@
 #include "error_log.h"
 #include "js_seam.h"
 #include "layout.h"
+#include "style.h"
 
 // Process lifetime, written once by Dom.setFontMetrics on the JS thread before the first
 // layout and only read after that, on the same thread.
@@ -758,4 +759,43 @@ JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_errorLogWriteCrash
     int status = error_log_write_crash_file((const char *)bytes, (size_t)length);
     (*env)->ReleaseByteArrayElements(env, reason, bytes, JNI_ABORT);
     return status == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+// ---- CSS (milestone 7) ------------------------------------------------------------------------
+
+// <link rel=stylesheet> hrefs of a freshly parsed document (style_link_hrefs' packing).
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Dom_stylesheets(JNIEnv *env, jclass type, jlong document)
+{
+    (void)type;
+    if (!document)
+        return NULL;
+    size_t length;
+    char *packed = style_link_hrefs((Document *)(intptr_t)document, &length);
+    jbyteArray output = new_byte_array(env, packed, length);
+    if (packed)
+        document_release((const Document *)(intptr_t)document, packed);
+    return output;
+}
+
+// The fetched text of link number ordinal, for the tab's current page.
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabSetLinkSheet(JNIEnv *env, jclass type, jlong tab, jint ordinal, jbyteArray text)
+{
+    (void)type;
+    Document *document = js_tab_document((JsTab *)(intptr_t)tab);
+    if (!document || ordinal < 0)
+        return;
+    jsize length = (*env)->GetArrayLength(env, text);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, text, NULL);
+    if (!bytes)
+        return;
+    style_set_link_sheet(document, (uint32_t)ordinal, (const char *)bytes, (size_t)length);
+    (*env)->ReleaseByteArrayElements(env, text, bytes, JNI_ABORT);
+}
+
+// The viewport height (CSS px) and pixel ratio media queries and vh see.
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_setLayoutViewport(JNIEnv *env, jclass type, jfloat height, jfloat pixel_ratio)
+{
+    (void)env;
+    (void)type;
+    layout_set_viewport(height, pixel_ratio);
 }

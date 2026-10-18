@@ -586,3 +586,12 @@
   bottom margin edge; hit testing does not know fixed layers; sticky = static.
 - layout +13 checks 91/0/0 [logs/212658-layout-boxes.log]; mutation (no space-between, no deferral) fails 4 [logs/*-layout-mutation.log];
   [logs/212737-host-tests.log](logs/212737-host-tests.log): all 22 suites 0 failed.
+- Phase 5a-c: <link rel=stylesheet> (style_link_hrefs, Dom.stylesheets JNI, Page.fetchStylesheets on the network thread for fresh
+  and stored copies, JsEngine.tabSetLinkSheet before scripts run; sheets cascade in document position among <style>s, a late
+  one is appended; alternate stylesheets skipped; failures noted in the console). NOT kept in the page store yet (refetched; offline
+  restores render unstyled). Java: DisplayList parses IMAGE/CLIP_PUSH/CLIP_POP/LAYER (count bound now /8); PageView draws clips
+  (save/clipRect/restore), fixed layers (scroll undone, culled in viewport coordinates), border-radius from RECT flags bits 8..31
+  (quarter px). JsEngine.setLayoutViewport (height + density for media queries / vh) on each viewport frame. getComputedStyle: real
+  computed values via native.computed -> style_value_text (camelCase or dashed; "" for unsupported).
+- Tests: style +3 (link order, alternate skipped, late append) 38/0/0; web_globals +1 (computed values) 99/0/0.
+  [logs/213230-host-tests.log](logs/213230-host-tests.log): all 22 suites 0 failed. javac vs android.jar OK [logs/*-javac-css.log].

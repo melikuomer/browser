@@ -1912,8 +1912,11 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     size_t background_offset = SIZE_MAX;
     if (has_background && !layout->hit_testing && !layout->full) {
         background_offset = layout->length;
-        emit_rect(layout, box_left, block_top, box_width, 0, computed->background_color,
-                  RECT_FILL | (computed->border_radius > 0 ? RECT_ROUND : 0));
+        // border-radius rides in the flags' high bits, in quarter px (layout.h RECT_ROUND).
+        uint32_t radius = computed->border_radius > 0 ? (uint32_t)(computed->border_radius * 4 + 0.5f) : 0;
+        if (radius > 0xFFFFFF)
+            radius = 0xFFFFFF;
+        emit_rect(layout, box_left, block_top, box_width, 0, computed->background_color, RECT_FILL | (radius ? RECT_ROUND | radius << 8 : 0));
         if (layout->length == background_offset)
             background_offset = SIZE_MAX;
     }
@@ -2264,4 +2267,10 @@ const char *layout_display_name(const Document *document, uint32_t node)
     default:
         return document->nodes[node].tag == TAG_IMG || document->nodes[node].tag == TAG_INPUT ? "inline-block" : "inline";
     }
+}
+
+void layout_compute_styles(Document *document, float width)
+{
+    MediaEnvironment environment = {width > 0 ? width : 412, viewport_height, device_pixel_ratio};
+    style_compute(document, &environment);
 }

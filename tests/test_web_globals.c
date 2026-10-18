@@ -229,6 +229,15 @@ static void test_media_style_console(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+static void test_computed_style_values(JsProcess *process)
+{
+    JsTab *tab = open(process, "<style>.c { color: rgb(10, 20, 30); font-size: 20px; margin-left: 2em; width: 50% }</style><p id=p class=c>x</p>",
+                      "https://example.com/");
+    EXPECT(tab, "var s = getComputedStyle(document.getElementById('p')); [s.color, s.fontSize, s.getPropertyValue('font-size'), s.marginLeft, s.width, s.display, s.unknownThing].join('|')",
+           "rgb(10, 20, 30)|20px|20px|40px|50%|block|", "computed_style_real_values");
+    js_tab_destroy(tab);
+}
+
 static void test_missing_api_line(JsProcess *process)
 {
     JsTab *tab = open(process, "", "https://example.com/");
@@ -342,6 +351,7 @@ int main(int argc, char **argv)
     test_time_frames_microtasks(process, fixtures);
     test_storage(process);
     test_media_style_console(process);
+    test_computed_style_values(process);
     test_missing_api_line(process);
     test_url(process);
     test_mutation_observer(process);

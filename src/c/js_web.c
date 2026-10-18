@@ -14,6 +14,7 @@
 #include "error_log.h"
 #include "js_page.h"
 #include "layout.h"
+#include "style.h"
 
 #define REQUEST_NAVIGATE 1
 #define REQUEST_HISTORY_PUSH 2
@@ -547,6 +548,32 @@ static JSValue native_display(JSContext *context, JSValueConst this_value, int a
     return JS_NewString(context, layout_display_name(page->document, node));
 }
 
+// native.computed(element, "font-size"): the computed value as getComputedStyle reports it,
+// "" for properties we do not compute.
+static JSValue native_computed(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 2)
+        return JS_NewString(context, "");
+    uint32_t node = js_dom_node_of(page, arguments[0]);
+    if (node == NODE_NONE)
+        return JS_NewString(context, "");
+    size_t length;
+    const char *name = JS_ToCStringLen(context, &length, arguments[1]);
+    if (!name)
+        return JS_EXCEPTION;
+    CssProperty property = css_property_lookup(name, length);
+    JS_FreeCString(context, name);
+    float width = page->tab->layout_width > 0 ? page->tab->layout_width : page->tab->viewport[0];
+    layout_compute_styles(page->document, width);
+    const ComputedStyle *computed = style_of(page->document, node);
+    char text[96];
+    if (!computed || property <= CSS_CUSTOM || !style_value_text(computed, property, text, sizeof text))
+        return JS_NewString(context, "");
+    return JS_NewString(context, text);
+}
+
 static JSValue native_box(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
@@ -651,6 +678,7 @@ void js_web_install(JsPage *page)
         {"display", native_display, 1},   {"box", native_box, 1},
         {"observing", native_observing, 1}, {"clearConsole", native_clear_console, 0},
         {"reportError", native_report_error, 1}, {"module", native_module, 1},
+        {"computed", native_computed, 2},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
         JS_SetPropertyStr(context, native, functions[index].name,

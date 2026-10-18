@@ -24,6 +24,8 @@ final class Dom {
 
     private static native byte[] scripts(long document);
 
+    private static native byte[] stylesheets(long document);
+
     // FONT_FACE_COUNT x FONT_TABLE_SIZE advances in em, then one fallback per face, then
     // the wide advance (layout.h). Call once per process, on the JS thread.
     static native void setFontMetrics(float[] advances);
@@ -43,5 +45,15 @@ final class Dom {
         byte[] rawBase = baseHref(page.documentHandle);
         page.baseHref = rawBase == null ? null : new String(rawBase, StandardCharsets.UTF_8);
         page.scripts.addAll(PageScripts.unpack(scripts(page.documentHandle)));
+        byte[] links = stylesheets(page.documentHandle);
+        if (links != null) {
+            java.nio.ByteBuffer buffer = java.nio.ByteBuffer.wrap(links).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            int count = buffer.getInt();
+            for (int index = 0; index < count; index++) {
+                int length = buffer.getInt();
+                page.stylesheetHrefs.add(new String(links, buffer.position(), length, StandardCharsets.UTF_8));
+                buffer.position(buffer.position() + length);
+            }
+        }
     }
 }

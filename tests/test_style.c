@@ -206,6 +206,30 @@ static void test_buckets_scale(void)
     document_destroy(document);
 }
 
+// <link rel=stylesheet> sheets cascade in their document position among <style> elements.
+static void test_link_sheets(void)
+{
+    const char *html = "<link rel=stylesheet href=a.css><style>p { color: green }</style><link rel='preload stylesheet' href=b.css>"
+                       "<link rel='alternate stylesheet' href=c.css><p id=p>x</p>";
+    Document *document = html_parse(html, strlen(html));
+    size_t length;
+    char *hrefs = style_link_hrefs(document, &length);
+    uint32_t count = 0;
+    if (hrefs)
+        memcpy(&count, hrefs, 4);
+    check(count == 2 && memmem(hrefs, length, "a.css", 5) && memmem(hrefs, length, "b.css", 5) && !memmem(hrefs, length, "c.css", 5),
+          "link_hrefs_skip_alternate", NULL);
+    document_release(document, hrefs);
+    style_set_link_sheet(document, 0, "p { color: red; margin-top: 3px }", 34);   // before the <style>: green wins
+    style_set_link_sheet(document, 1, "p { margin-top: 7px }", 21);               // after it: 7px wins
+    style_compute(document, &phone);
+    check(of(document, "p")->color == 0xFF008000 && near(of(document, "p")->margin[SIDE_TOP].px, 7), "link_sheets_in_document_order", NULL);
+    style_set_link_sheet(document, 0, "p { color: blue }", 17);  // late: appended, so it wins
+    style_compute(document, &phone);
+    check(of(document, "p")->color == 0xFF0000FF, "late_link_sheet_appended", NULL);
+    document_destroy(document);
+}
+
 int main(void)
 {
     test_colors();
@@ -215,5 +239,6 @@ int main(void)
     test_custom_properties();
     test_user_agent_and_pseudo();
     test_buckets_scale();
+    test_link_sheets();
     return check_summary("style");
 }

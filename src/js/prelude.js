@@ -405,12 +405,24 @@
             dispatchEvent: function () { return false; },
         };
     });
+    // Real computed values for the properties style.c computes ("" for the rest); camelCase
+    // and dashed names both work, like a CSSStyleDeclaration.
     define(global, 'getComputedStyle', function (element) {
-        var display = native.display(element);
-        return {
-            display: display,
-            getPropertyValue: function (name) { return String(name).toLowerCase() === 'display' ? display : ''; },
+        function dashed(name) {
+            return String(name).replace(/[A-Z]/g, function (letter) { return '-' + letter.toLowerCase(); });
+        }
+        var declaration = {
+            getPropertyValue: function (name) { return native.computed(element, dashed(name)); },
         };
+        return new Proxy(declaration, {
+            get: function (target, property) {
+                if (property in target)
+                    return target[property];
+                if (typeof property !== 'string')
+                    return undefined;
+                return native.computed(element, dashed(property));
+            },
+        });
     });
 
     // ---- console -----------------------------------------------------------------------

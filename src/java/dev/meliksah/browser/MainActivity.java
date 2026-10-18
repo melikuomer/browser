@@ -841,6 +841,8 @@ public final class MainActivity extends Activity {
         String url = page.finalUrl;
         boolean runScripts = page.error == null;
         List<PageScripts.Script> scripts = new ArrayList<>(page.scripts);
+        List<byte[]> stylesheets = new ArrayList<>(page.stylesheets);
+        List<String> stylesheetFailures = new ArrayList<>(page.stylesheetFailures);
         int historyLength = tab.history.size();
         float viewportWidth = pageView.layoutWidth();
         float viewportHeight = pageView.heightCss();
@@ -856,6 +858,16 @@ public final class MainActivity extends Activity {
             JsEngine.tabSetHistoryLength(tab.jsHandle, historyLength);
             // Scripts read innerWidth/innerHeight before the first layout; scroll starts at 0.
             JsEngine.tabSetViewport(tab.jsHandle, viewportWidth, viewportHeight, 0, 0);
+            // Linked stylesheets join the cascade in document order before any script runs,
+            // so getComputedStyle and offset* see the page as styled.
+            for (int ordinal = 0; ordinal < stylesheets.size(); ordinal++) {
+                if (stylesheets.get(ordinal) != null) {
+                    JsEngine.tabSetLinkSheet(tab.jsHandle, ordinal, stylesheets.get(ordinal));
+                }
+            }
+            for (String failure : stylesheetFailures) {
+                JsEngine.note(tab.jsHandle, "[stylesheet not loaded: " + failure + "]");
+            }
             if (runScripts) {
                 PageScripts.run(tab.jsHandle, scripts);
             }
@@ -1037,6 +1049,7 @@ public final class MainActivity extends Activity {
                     Page copy = Page.fromStored(target, stored);
                     Dom.parsePage(copy);
                     PageScripts.fetch(copy.scripts, copy.finalUrl, copy.baseUrl(), Page::fetchScript);
+                    copy.fetchStylesheets(copy.stylesheetFailures);
                     runOnUiThread(() -> showPage(tab, generation, copy, scrollCssY));
                     shownStored = true;
                 }
@@ -1073,6 +1086,7 @@ public final class MainActivity extends Activity {
             Dom.parsePage(page);
             if (page.error == null) {
                 PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), Page::fetchScript);
+                page.fetchStylesheets(page.stylesheetFailures);
             }
             // A POST's answer is not what a GET of the same URL returns: never stored.
             if (page == loaded && loaded.status < 400 && postBody == null) {
@@ -1604,12 +1618,14 @@ public final class MainActivity extends Activity {
             float height = pageView.heightCss();
             float scrollX = pageView.scrollCssXExact();
             float scrollY = pageView.scrollCssYExact();
+            float density = pageView.density();
             float layoutWidth = tab.displayWidth > 0 ? tab.displayWidth : width;
             jsThread.execute(() -> {
                 if (tab.closed || tab.jsHandle == 0) {
                     return;
                 }
                 JsEngine.tabSetViewport(tab.jsHandle, width, height, scrollX, scrollY);
+                JsEngine.setLayoutViewport(height, density);
                 boolean more = JsEngine.tabRunFrame(tab.jsHandle, layoutWidth, frameTimeNanos / 1e6);
                 afterScript(tab);
                 if (more) {

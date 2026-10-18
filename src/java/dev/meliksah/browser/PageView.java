@@ -228,13 +228,33 @@ final class PageView extends View {
     protected void onDraw(Canvas canvas) {
         DisplayList current = list;
         // View.draw has already translated by the scroll offset; only draw what shows.
-        float top = getScrollY() / density;
-        float bottom = (getScrollY() + getHeight()) / density;
+        float scrolledTop = getScrollY() / density;
+        float viewHeight = getHeight() / density;
         canvas.save();
         canvas.scale(density, density);
+        // Inside a fixed layer items are in viewport coordinates: the scroll is undone there,
+        // and culling uses the viewport range. Clips nest with save/restore.
+        boolean fixed = false;
         for (int index = 0; index < current.count; index++) {
             int kind = current.kinds[index];
-            if (kind == DisplayList.TEXT) {
+            float top = fixed ? 0 : scrolledTop;
+            float bottom = top + viewHeight;
+            if (kind == DisplayList.LAYER) {
+                boolean wantFixed = current.flags[index] == DisplayList.LAYER_FIXED;
+                if (wantFixed && !fixed) {
+                    canvas.save();
+                    canvas.translate(0, scrolledTop);
+                } else if (!wantFixed && fixed) {
+                    canvas.restore();
+                }
+                fixed = wantFixed;
+            } else if (kind == DisplayList.CLIP_PUSH) {
+                canvas.save();
+                canvas.clipRect(current.x[index], current.y[index], current.x[index] + current.width[index],
+                        current.y[index] + current.height[index]);
+            } else if (kind == DisplayList.CLIP_POP) {
+                canvas.restore();
+            } else if (kind == DisplayList.TEXT) {
                 float size = current.fontSize[index];
                 float baseline = current.y[index];
                 if (baseline + size * 0.5f < top || baseline - size * 1.2f > bottom) {
@@ -256,20 +276,28 @@ final class PageView extends View {
                     continue;
                 }
                 paint.setColor(current.colors[index]);
-                boolean outline = (current.flags[index] & DisplayList.RECT_OUTLINE) != 0;
+                int shape = current.flags[index];
+                boolean outline = (shape & DisplayList.RECT_OUTLINE) != 0;
                 paint.setStyle(outline ? Paint.Style.STROKE : Paint.Style.FILL);
                 paint.setStrokeWidth(1);
                 float left = current.x[index];
                 float right = left + current.width[index];
-                int shape = current.flags[index];
                 if ((shape & DisplayList.RECT_OVAL) != 0) {
                     canvas.drawOval(left, rectTop, right, rectBottom, paint);
                 } else if ((shape & DisplayList.RECT_ROUND) != 0) {
-                    canvas.drawRoundRect(left, rectTop, right, rectBottom, 2, 2, paint);
+                    // border-radius in quarter px in bits 8..31; 0 there means the 2 px of controls.
+                    float radius = (shape >>> 8) / 4f;
+                    if (radius == 0) {
+                        radius = 2;
+                    }
+                    canvas.drawRoundRect(left, rectTop, right, rectBottom, radius, radius, paint);
                 } else {
                     canvas.drawRect(left, rectTop, right, rectBottom, paint);
                 }
             }
+        }
+        if (fixed) {
+            canvas.restore();
         }
         canvas.restore();
     }

@@ -13,6 +13,13 @@ final class DisplayList {
     static final int TEXT = 1;
     static final int RECT = 2;
     static final int LINK = 3;
+    // Milestone 6/7 ops (layout.h): IMAGE carries the image index in flags and its
+    // generation in colors; CLIP_PUSH a rect; CLIP_POP nothing; LAYER its mode in flags.
+    static final int IMAGE = 4;
+    static final int CLIP_PUSH = 5;
+    static final int CLIP_POP = 6;
+    static final int LAYER = 7;
+    static final int LAYER_FIXED = 1;
 
     static final int TEXT_BOLD = 1;
     static final int TEXT_ITALIC = 2;
@@ -69,8 +76,8 @@ final class DisplayList {
             throw new IllegalArgumentException("display list magic mismatch");
         }
         int count = buffer.getInt();
-        // Every item is at least 24 bytes, so a count beyond that is a lie.
-        if (count < 0 || count > bytes.length / 24) {
+        // Every item is at least 8 bytes, so a count beyond that is a lie.
+        if (count < 0 || count > bytes.length / 8) {
             throw new IllegalArgumentException("display list count " + count);
         }
         DisplayList list = new DisplayList(count, buffer.getFloat(), buffer.getFloat());
@@ -97,6 +104,20 @@ final class DisplayList {
                 list.width[index] = buffer.getFloat();
                 list.height[index] = buffer.getFloat();
                 list.texts[index] = readString(buffer, bytes);
+            } else if (kind == IMAGE) {
+                list.x[index] = buffer.getFloat();
+                list.y[index] = buffer.getFloat();
+                list.width[index] = buffer.getFloat();
+                list.height[index] = buffer.getFloat();
+                list.flags[index] = buffer.getInt();
+                list.colors[index] = buffer.getInt();
+            } else if (kind == CLIP_PUSH) {
+                list.x[index] = buffer.getFloat();
+                list.y[index] = buffer.getFloat();
+                list.width[index] = buffer.getFloat();
+                list.height[index] = buffer.getFloat();
+            } else if (kind == CLIP_POP || kind == LAYER) {
+                list.flags[index] = buffer.getInt();
             } else {
                 throw new IllegalArgumentException("display list item kind " + kind);
             }

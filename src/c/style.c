@@ -77,6 +77,9 @@ const CssStyle *style_user_agent(void)
     return &user_agent;
 }
 
+static int is_space(char character);
+static int keyword(const char *text, size_t length, const char *word);
+
 // ---- the page's style set ------------------------------------------------------------------
 
 // A rule reference: which sheet set (0 user agent, 1 page) and which rule.
@@ -134,6 +137,11 @@ struct StyleSet {
     PseudoStyle *pseudos;
     uint32_t pseudo_count;
     uint32_t pseudo_capacity;
+    // <link rel=stylesheet> texts the shell fetched, by link ordinal (document order),
+    // waiting to be parsed in their place among the <style> elements.
+    const char **link_texts;
+    size_t *link_lengths;
+    uint32_t link_capacity;
 };
 
 static Arena *arena_of(StyleSet *set)
@@ -172,14 +180,114 @@ int style_add_sheet(Document *document, const char *text, size_t length)
     return css_parse_sheet(&set->sheets, text, length, CSS_ORIGIN_AUTHOR);
 }
 
+static int is_stylesheet_link(const Document *document, uint32_t node)
+{
+    if (document->nodes[node].kind != NODE_ELEMENT || document->nodes[node].tag != TAG_LINK)
+        return 0;
+    size_t length;
+    const char *rel = document_attribute(document, node, "rel", &length);
+    if (!rel || !document_has_attribute(document, node, "href"))
+        return 0;
+    // rel is a token list: "stylesheet", "preload stylesheet"; "alternate stylesheet" is off.
+    int stylesheet = 0;
+    int alternate = 0;
+    size_t position = 0;
+    while (position < length) {
+        while (position < length && is_space(rel[position]))
+            position++;
+        size_t start = position;
+        while (position < length && !is_space(rel[position]))
+            position++;
+        stylesheet |= keyword(rel + start, position - start, "stylesheet");
+        alternate |= keyword(rel + start, position - start, "alternate");
+    }
+    return stylesheet && !alternate;
+}
+
+char *style_link_hrefs(Document *document, size_t *length)
+{
+    // u32 count, then per link: u32 byte length, href bytes (raw, the shell resolves them).
+    *length = 0;
+    uint32_t count = 0;
+    size_t total = 4;
+    for (uint32_t node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, DOCUMENT_NODE_INDEX); node != NODE_NONE;
+         node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, node)) {
+        if (!is_stylesheet_link(document, node))
+            continue;
+        size_t href_length;
+        document_attribute(document, node, "href", &href_length);
+        total += 4 + href_length;
+        count++;
+    }
+    if (count == 0)
+        return NULL;
+    char *packed = arena_alloc(document->arena, total);
+    if (!packed)
+        return NULL;
+    memcpy(packed, &count, 4);
+    size_t at = 4;
+    for (uint32_t node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, DOCUMENT_NODE_INDEX); node != NODE_NONE;
+         node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, node)) {
+        if (!is_stylesheet_link(document, node))
+            continue;
+        size_t href_length;
+        const char *href = document_attribute(document, node, "href", &href_length);
+        uint32_t stored = (uint32_t)href_length;
+        memcpy(packed + at, &stored, 4);
+        memcpy(packed + at + 4, href, href_length);
+        at += 4 + href_length;
+    }
+    *length = at;
+    return packed;
+}
+
+int style_set_link_sheet(Document *document, uint32_t ordinal, const char *text, size_t length)
+{
+    StyleSet *set = style_set(document);
+    if (!set || ordinal > 4096)
+        return -1;
+    if (ordinal >= set->link_capacity) {
+        uint32_t capacity = ordinal + 8;
+        const char **texts = arena_resize(document->arena, set->link_texts, capacity * sizeof *texts);
+        size_t *lengths = arena_resize(document->arena, set->link_lengths, capacity * sizeof *lengths);
+        if (!texts || !lengths)
+            return -1;
+        memset(texts + set->link_capacity, 0, (capacity - set->link_capacity) * sizeof *texts);
+        memset(lengths + set->link_capacity, 0, (capacity - set->link_capacity) * sizeof *lengths);
+        set->link_texts = texts;
+        set->link_lengths = lengths;
+        set->link_capacity = capacity;
+    }
+    char *copy = arena_alloc(document->arena, length ? length : 1);
+    if (!copy)
+        return -1;
+    memcpy(copy, text, length);
+    set->link_texts[ordinal] = copy;
+    set->link_lengths[ordinal] = length;
+    if (set->collected) {
+        // Late (after the first layout): appended, so it cascades after every earlier sheet.
+        style_add_sheet(document, copy, length);
+    }
+    return 0;
+}
+
 void style_collect_inline_sheets(Document *document)
 {
     StyleSet *set = style_set(document);
     if (!set || set->collected)
         return;
     set->collected = 1;
+    // <style> elements and fetched <link rel=stylesheet> sheets, in document order: that
+    // order is part of the cascade.
+    uint32_t link_ordinal = 0;
     for (uint32_t node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, DOCUMENT_NODE_INDEX); node != NODE_NONE;
          node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, node)) {
+        if (is_stylesheet_link(document, node)) {
+            if (link_ordinal < set->link_capacity && set->link_texts[link_ordinal])
+                style_add_sheet(document, set->link_texts[link_ordinal], set->link_lengths[link_ordinal]);
+            link_ordinal++;
+            continue;
+        }
         if (document->nodes[node].kind != NODE_ELEMENT || document->nodes[node].tag != TAG_STYLE)
             continue;
         size_t length;

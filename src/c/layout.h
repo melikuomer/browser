@@ -74,8 +74,9 @@ enum {
     LAYER_FIXED = 1,
 };
 
-// RECT flags: bit 0 picks outline over fill; ROUND gives 2px corners, OVAL draws the
-// ellipse inside the rect (radio buttons).
+// RECT flags: bit 0 picks outline over fill; ROUND gives rounded corners (radius in quarter
+// px in bits 8..31; 0 there means 2 px, the form controls' corners), OVAL draws the ellipse
+// inside the rect (radio buttons).
 enum {
     RECT_FILL = 0,
     RECT_OUTLINE = 1,
@@ -116,5 +117,9 @@ const char *layout_display_name(const Document *document, uint32_t node);
 // The viewport height (CSS px) and device pixel ratio the shell shows pages at: media
 // queries and vh units read them. Process lifetime, JS thread.
 void layout_set_viewport(float height, float pixel_ratio);
+
+// Computed styles for document at a layout width with the shell's viewport (what layout
+// itself uses), for getComputedStyle before or between layouts.
+void layout_compute_styles(Document *document, float width);
 
 #endif

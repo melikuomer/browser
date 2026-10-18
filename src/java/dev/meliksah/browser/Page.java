@@ -34,6 +34,34 @@ final class Page {
     // Every classic script in run order (Dom.parsePage), sources filled in by
     // PageScripts.fetch on the same network thread.
     final List<PageScripts.Script> scripts = new ArrayList<>();
+    // <link rel=stylesheet> hrefs in document order (Dom.parsePage) and their fetched texts
+    // (fetchStylesheets on the network thread; null where a fetch failed).
+    final List<String> stylesheetHrefs = new ArrayList<>();
+    final List<byte[]> stylesheets = new ArrayList<>();
+    final List<String> stylesheetFailures = new ArrayList<>();
+
+    // Network thread, after Dom.parsePage: every linked stylesheet, in order. A failed one
+    // is skipped (the page renders without it) and noted in failures.
+    void fetchStylesheets(List<String> failures) {
+        String base = baseUrl();
+        for (String href : stylesheetHrefs) {
+            String url = resolveLink(base, href);
+            byte[] text = null;
+            if (url != null) {
+                try {
+                    Page sheet = new Page(url);
+                    text = sheet.fetch("text/css,*/*;q=0.1", false);
+                    if (sheet.status >= 400) {
+                        failures.add(href + ": HTTP " + sheet.status);
+                        text = null;
+                    }
+                } catch (IOException | RuntimeException failure) {
+                    failures.add(href + ": " + failure.getMessage());
+                }
+            }
+            stylesheets.add(text);
+        }
+    }
 
     // Sent on every request, and what navigator.userAgent says (the prelude's environment):
     // a page comparing the two must see the same string.

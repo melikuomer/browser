@@ -117,8 +117,15 @@ StyleSet *style_set(Document *document);
 CssStyle *style_sheets(StyleSet *set);
 // Adds a sheet (a <style> element's text or a fetched stylesheet). Marks styles stale.
 int style_add_sheet(Document *document, const char *text, size_t length);
-// Parses every <style> element of the document (in order) into its style set, once.
+// Parses every <style> element and every fetched <link rel=stylesheet> sheet of the
+// document, in document order, into its style set, once (the first style_compute).
 void style_collect_inline_sheets(Document *document);
+// The hrefs of <link rel=stylesheet> elements, packed: u32 count, then u32 length + bytes
+// per link (raw). A page-arena buffer to document_release, NULL when there are none.
+char *style_link_hrefs(Document *document, size_t *length);
+// The shell fetched link number `ordinal`: its text joins the cascade in that link's place
+// (or at the end, when styles were already computed). Returns 0 or -1.
+int style_set_link_sheet(Document *document, uint32_t ordinal, const char *text, size_t length);
 
 // Computes every element's style for this environment (rebuilding rule buckets when sheets
 // changed). Cheap when nothing is stale and the environment is the same.

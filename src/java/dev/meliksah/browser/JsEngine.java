@@ -347,4 +347,9 @@ final class JsEngine {
     private static byte[] utf8(String text) {
         return text == null ? null : text.getBytes(StandardCharsets.UTF_8);
     }
+
+    // ---- CSS (milestone 7) ----------------------------------------------------------------
+
+    static native void tabSetLinkSheet(long tab, int ordinal, byte[] text);
+    static native void setLayoutViewport(float height, float pixelRatio);
 }
