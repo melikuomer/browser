@@ -67,3 +67,33 @@ note "read inbox up to <time>" in PROGRESS.md.
   baseline (navigator, location, ...)", build out/browser-m5.1.apk from
   clean, re-render the download page with label m5.1 (notes-m5.1.html),
   verify it, do not publish, then continue milestone 6.
+- 2026-10-18 19:05 — Owner request, do it right after the m5.1 web
+  globals fix and before milestone 6, as its own commits: "Also add error
+  log export, measure, make sure it doesn't affect performance."
+  Design: one process-lifetime ring buffer in C, preallocated once (e.g.
+  256 KB, fixed-size records or length-prefixed entries; no malloc per
+  entry, oldest overwritten). Entries: wall time, monotonic ms, tab id,
+  page URL (truncated), kind (js-uncaught, js-console-error, missing-web-api,
+  network, http-status>=400, parse-limit, native-crash, java-crash), message
+  (truncated), JS file:line when known. Nothing is written to disk during
+  normal use: the ring is written only on export, and on a crash (native:
+  sigaction handler for SIGSEGV/SIGABRT/SIGBUS/SIGFPE writing the ring with
+  write(2) only, async-signal-safe, to files/crash-<time>.log, then
+  re-raising; Java: default uncaught-exception handler doing the same
+  through JNI) — on the next start, offer the crash log for export.
+  Export: an "Export error log" item in the console menu that writes the
+  ring plus device/app info (APK SHA-256, build, Android version, model,
+  locale, last 20 navigations) to a text file and opens the Android share
+  sheet (a small hand-written ContentProvider; no androidx). Measure,
+  don't assert, and put numbers in PROGRESS.md and NOTES.md: A/B with
+  logging compiled in and enabled vs a build flag that turns logging into
+  no-ops, on the host: page load time for the example.com and google
+  fixtures (n>=21, medians), allocation calls per load (must be identical:
+  0 extra), cost per log call (ns, n>=1e6), and cold-start time of the JNI
+  test harness. A difference under the noise floor is reported as such,
+  with the noise floor. Tests: ring wraparound and truncation, concurrent
+  writers (JS thread + network thread), crash-handler path in a child
+  process (writes a file, re-raises), export file format. Commit as
+  "m5.2: error log ...", build out/browser-m5.2.apk from clean, re-render
+  the download page as m5.2 (notes-m5.2.html covering m5.1 and m5.2),
+  verify, do not publish, then continue milestone 6.
