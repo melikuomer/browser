@@ -235,7 +235,7 @@ static int parse_pseudo(Parser *parser, int inside_not, uint8_t *pseudo_element)
     } simple[] = {
         {"first-child", SELECTOR_FIRST_CHILD}, {"last-child", SELECTOR_LAST_CHILD}, {"only-child", SELECTOR_ONLY_CHILD},
         {"root", SELECTOR_ROOT},               {"empty", SELECTOR_EMPTY},           {"link", SELECTOR_LINK},
-        {"visited", SELECTOR_LINK},            {"any-link", SELECTOR_LINK},         {"checked", SELECTOR_CHECKED},
+        {"visited", SELECTOR_NEVER},           {"any-link", SELECTOR_LINK},         {"checked", SELECTOR_CHECKED},
         {"disabled", SELECTOR_DISABLED},       {"enabled", SELECTOR_ENABLED},       {"hover", SELECTOR_NEVER},
         {"focus", SELECTOR_NEVER},             {"active", SELECTOR_NEVER},          {"focus-within", SELECTOR_NEVER},
         {"focus-visible", SELECTOR_NEVER},     {"target", SELECTOR_NEVER},

@@ -607,3 +607,22 @@
   layout 91, css 23, style 38, forms 62, selector 36, js_seam 41, js_dom 85, js_lifetime 20, js_timers 29, js_events 31,
   js_scripts 22, js_forms 43, images 62, web_globals 99, error_log 15, PageTest 53, SessionTest 27, JsEngineTest 39, DomTest 18;
   all 0 failed 0 skipped). Usage 91% weekly at 21:45.
+- Phase 7 (INBOX 21:47, coordinator review): red first [logs/214743-m7-tables-red.log] (style 15 failed, layout 6 failed).
+  Presentational attributes (style.c presentational_hints): bgcolor, body text, width/height (table/td/th/img/hr/col/iframe/
+  canvas), align (cells, rows, div, p, h1-6, caption; table align=center and tables inside <center>/<div align=center> get auto
+  margins), valign (row's reaches its cells), nowrap, cellpadding (cells of the table), cellspacing (border-spacing), table border
+  (table Npx + cells 1px), img border, <font color size face> (size 1..7 / +-n). Generated as CSS text per element, parsed like a
+  style attribute (cached by hash), applied after the last UA rule and before every author rule. Attribute values with ; { } ! \ quotes
+  < or control characters drop that hint (untrusted text into a CSS parser).
+  Auto table layout (layout.c table_collect/table_measure/table_distribute/table_rows): display table / table-row-group; per-column
+  min-content (laid out 1px wide with words unsplittable: new Layout.min_content, also fixes flex's min-content floor) and
+  max-content; px cell widths fix a column; colspan spreads equally; width shared min -> max -> extra to auto columns; rows at shared
+  column x; row height = tallest cell or row height; vertical-align middle (UA default for cells) / bottom shift a cell's ops;
+  cell and row backgrounds stretched to the row; cell/row height is a minimum. Tables holding non-row content fall back to block flow.
+  Measures ignore text-align (a centered th measured unbounded was half a million px wide).
+  Found by looking at HN again: :visited matched like :link (titles grey); now never matches (no history) [logs/215914-m7-visited.log].
+  Host renderer clamps radius to half the box like Skia (DDG pills drew as ellipses).
+- [logs/220019-host-tests.log](logs/220019-host-tests.log): arena 18, html_tokenizer 63, html_tree 58, layout 98, css 23, style 56,
+  forms 62, selector 36, js_seam 41, js_dom 85, js_lifetime 20, js_timers 29, js_events 31, js_scripts 22, js_forms 43, images 62,
+  web_globals 99, error_log 15, PageTest 53, SessionTest 27, JsEngineTest 39, DomTest 18: all 0 failed, 0 skipped. Screenshots
+  [logs/220049-screenshots.log]: HN header is one orange bar, rank column right width, titles black.

@@ -143,6 +143,9 @@ public final class Screenshot {
                 graphics.setColor(new Color(list.colors[index], true));
                 int shape = list.flags[index];
                 float radius = (shape & DisplayList.RECT_ROUND) != 0 ? Math.max((shape >>> 8) / 4f, 2) : 0;
+                // Skia (the device) scales radii down to fit the box; Java2D would clamp each
+                // arc to the box instead and turn a 9999px pill into an ellipse.
+                radius = Math.min(radius, Math.min(list.width[index], list.height[index]) / 2);
                 Shape rectangle = (shape & DisplayList.RECT_OVAL) != 0
                         ? new java.awt.geom.Ellipse2D.Float(list.x[index], list.y[index], list.width[index], list.height[index])
                         : new java.awt.geom.RoundRectangle2D.Float(list.x[index], list.y[index], list.width[index], list.height[index], radius * 2, radius * 2);

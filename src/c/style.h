@@ -35,8 +35,10 @@ typedef enum DisplayKind {
     STYLE_DISPLAY_FLEX,
     STYLE_DISPLAY_INLINE_FLEX,
     STYLE_DISPLAY_NONE,
-    STYLE_DISPLAY_TABLE_ROW,   // tables stay the milestone 2 approximation: rows are blocks
-    STYLE_DISPLAY_TABLE_CELL,  // cells are inline-blocks
+    STYLE_DISPLAY_TABLE_ROW,        // inside a table: a row of the table layout; alone: a nowrap flex row
+    STYLE_DISPLAY_TABLE_CELL,       // inside a table row: a cell; alone: its children flow inline
+    STYLE_DISPLAY_TABLE,            // auto table layout (layout.c); inline-table is an inline-block
+    STYLE_DISPLAY_TABLE_ROW_GROUP,  // thead / tbody / tfoot: rows in it join the table; alone: a block
 } DisplayKind;
 
 enum { POSITION_STATIC = 0, POSITION_RELATIVE, POSITION_ABSOLUTE, POSITION_FIXED, POSITION_STICKY };
@@ -51,6 +53,7 @@ enum { LIST_DISC = 0, LIST_CIRCLE, LIST_SQUARE, LIST_DECIMAL, LIST_LOWER_ALPHA, 
 enum { FLEX_ROW = 0, FLEX_ROW_REVERSE, FLEX_COLUMN, FLEX_COLUMN_REVERSE };
 enum { ALIGN_AUTO = 0, ALIGN_STRETCH, ALIGN_FLEX_START, ALIGN_FLEX_END, ALIGN_CENTER, ALIGN_BASELINE,
        ALIGN_SPACE_BETWEEN, ALIGN_SPACE_AROUND, ALIGN_SPACE_EVENLY };
+enum { VALIGN_BASELINE = 0, VALIGN_TOP, VALIGN_MIDDLE, VALIGN_BOTTOM };  // table cells only (baseline = top there)
 enum { SIDE_TOP = 0, SIDE_RIGHT, SIDE_BOTTOM, SIDE_LEFT };
 
 typedef struct ComputedStyle {
@@ -75,6 +78,7 @@ typedef struct ComputedStyle {
     uint8_t border_style[4];
     uint8_t z_index_auto;
     uint8_t float_side;        // 0 none, 1 left, 2 right (parsed; laid out as block)
+    uint8_t vertical_align;    // VALIGN_*: only table cells use it
     uint16_t font_weight;      // 100..900
     uint32_t color;            // ARGB
     uint32_t background_color; // ARGB, 0 = transparent
@@ -85,6 +89,7 @@ typedef struct ComputedStyle {
     float opacity;
     float border_width[4];     // px (0 when the style is none)
     float border_radius;       // px
+    float border_spacing;      // px, inherited: the gap around and between table cells
     float flex_grow;
     float flex_shrink;
     int32_t order;

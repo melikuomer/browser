@@ -389,10 +389,11 @@ static void test_blocks(void)
     free(parsed.items);
 
     parsed = layout_html("<table><tr><td>a<td>b</tr><tr><th>c</table>", 400);
-    // Milestone 7: a row lays its cells side by side as boxes (1 px UA padding, 2 px
-    // spacing): "a" at 8 + 1, "b" at 8 + 10 + 2 + 1; the row is 21.2 tall.
-    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "a", 9, 24.2f, 16, 0) && text_is(nth(&parsed, DISPLAY_TEXT, 1), "b", 21, 24.2f, 16, 0) &&
-              text_is(nth(&parsed, DISPLAY_TEXT, 2), "c", 9, 45.4f, 16, TEXT_BOLD),
+    // Table layout: 2 px border-spacing around and between cells, 1 px UA cell padding.
+    // "a" at 8 + 2 + 1, baseline 8 + 2 + 1 + 15.2; column 0 is 10 wide, so "b" at
+    // 10 + 10 + 2 + 1; row 1 is 21.2 tall, row 2 starts at 10 + 21.2 + 2.
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "a", 11, 26.2f, 16, 0) && text_is(nth(&parsed, DISPLAY_TEXT, 1), "b", 23, 26.2f, 16, 0) &&
+              text_is(nth(&parsed, DISPLAY_TEXT, 2), "c", 11, 49.4f, 16, TEXT_BOLD),
           "table_rows_cells_spaced", detail);
     free(parsed.items);
 
@@ -729,6 +730,70 @@ static void test_boxes(void)
     free(parsed.items);
 }
 
+// Auto table layout: columns shared across rows, sized from the cells' min-/max-content,
+// width attributes, colspan, border-spacing, row heights and vertical-align. Test metrics:
+// every glyph 0.5 em (8 px at 16 px), lines 19.2 px, baseline 15.2 px below the line top.
+static void test_tables(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style><table cellspacing=0 cellpadding=0>"
+                                "<tr><td>1.</td><td>aaaaaaaa</td></tr><tr><td>10.</td><td>c</td></tr></table>", 400);
+    const Item *one = text_item(&parsed, "1.");
+    const Item *ten = text_item(&parsed, "10.");
+    const Item *wide = text_item(&parsed, "aaaaaaaa");
+    const Item *c = text_item(&parsed, "c");
+    if (one && ten && wide && c)
+        snprintf(detail, sizeof detail, "1. %.1f,%.1f  10. %.1f,%.1f  aaaaaaaa %.1f  c %.1f,%.1f", one->x, one->y, ten->x, ten->y, wide->x, c->x, c->y);
+    check(one && ten && wide && c && near(wide->x, 24) && near(c->x, 24) && near(c->y, ten->y) && near(one->y, 15.2f) &&
+          near(ten->y, 19.2f + 15.2f), "table_columns_shared_across_rows", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><table width=60 cellspacing=0 cellpadding=0>"
+                         "<tr><td>1.</td><td>aaaa bbbb cccc</td></tr></table>", 400);
+    one = text_item(&parsed, "1.");
+    wide = text_item(&parsed, "aaaa");
+    if (one && wide)
+        snprintf(detail, sizeof detail, "1. %.1f,%.1f  aaaa %.1f,%.1f", one->x, one->y, wide->x, wide->y);
+    // Column 0 min = max = 16; column 1 min 32, max 112: 60 leaves column 0 at 16, and
+    // column 1 (44) wraps to three lines; "1." is vertically centered on the middle one.
+    check(one && wide && near(one->x, 0) && near(wide->x, 16) && near(one->y, wide->y + 19.2f), "table_narrow_column_keeps_min_content", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><table cellspacing=0 cellpadding=0>"
+                         "<tr><td colspan=2>wwwwwwwwww</td></tr><tr><td>a</td><td>b</td></tr></table>", 400);
+    const Item *b = text_item(&parsed, "b");
+    // The spanning cell's 80 px spread over two 8 px columns: 40 each.
+    check(b && near(b->x, 40), "table_colspan_widens_columns", NULL);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><table cellspacing=2 cellpadding=1>"
+                         "<tr><td width=50>a</td><td>b</td></tr></table>", 400);
+    const Item *a = text_item(&parsed, "a");
+    b = text_item(&parsed, "b");
+    if (a && b)
+        snprintf(detail, sizeof detail, "a %.1f b %.1f", a->x, b->x);
+    check(a && b && near(a->x, 3) && near(b->x, 2 + 52 + 2 + 1), "table_width_attribute_and_spacing", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><table cellspacing=0 cellpadding=0>"
+                         "<tr><td valign=top>a</td><td>e</td><td>b<br>c</td></tr><tr><td>d</td></tr></table>", 400);
+    a = text_item(&parsed, "a");
+    const Item *e = text_item(&parsed, "e");
+    const Item *d = text_item(&parsed, "d");
+    if (a && e && d)
+        snprintf(detail, sizeof detail, "a %.1f e %.1f d %.1f", a->y, e->y, d->y);
+    check(a && e && d && near(a->y, 15.2f) && near(e->y, 9.6f + 15.2f) && near(d->y, 2 * 19.2f + 15.2f), "table_row_height_and_valign", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><table cellspacing=0 cellpadding=0><tr><td style='height:10px' bgcolor=red>a<br>b</td></tr></table>"
+                         "<p style='margin:0'>after</p>", 400);
+    const Item *after = text_item(&parsed, "after");
+    const Item *cell_background = nth(&parsed, DISPLAY_RECT, 0);
+    // A cell's height is a minimum: two lines in a 10 px cell make it 38.4 tall.
+    check(after && cell_background && near(after->y, 38.4f + 15.2f) && near(cell_background->height, 38.4f), "table_cell_height_is_minimum", NULL);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><center><table width=200 bgcolor=#ff6600 cellspacing=0><tr><td>x</td></tr></table></center>", 400);
+    const Item *bar = nth(&parsed, DISPLAY_RECT, 0);
+    if (bar)
+        snprintf(detail, sizeof detail, "rect %.1f,%.1f %.1fx%.1f color %08x", bar->x, bar->y, bar->size, bar->height, bar->color);
+    check(bar && near(bar->x, 100) && near(bar->size, 200) && bar->color == 0xFFFF6600, "table_bgcolor_centered", detail);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -746,5 +811,6 @@ int main(int argument_count, char **arguments)
     test_controls();
     test_styled();
     test_boxes();
+    test_tables();
     return check_summary("layout");
 }

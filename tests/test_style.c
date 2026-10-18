@@ -230,6 +230,52 @@ static void test_link_sheets(void)
     document_destroy(document);
 }
 
+// HTML's presentational attributes join the cascade as author rules of zero specificity:
+// they beat the UA sheet and lose to every author rule (Hacker News is styled with them).
+static void test_presentational_hints(void)
+{
+    Document *document = page("<body id=body bgcolor=#ff6600 text=#333333>"
+                              "<table id=t width='85%' cellpadding=3 cellspacing=0 border=0 align=center>"
+                              "<tr id=r bgcolor=#f6f6ef><td id=c bgcolor=red width=18 height=10 align=right valign=top nowrap>x</td>"
+                              "<td id=plain>y</td></tr></table>"
+                              "<font id=f color=#828282 size=2 face=monospace>f</font><font id=big size=+2>g</font>"
+                              "<center><table id=centered width=200><tr><td>z</td></tr></table></center>"
+                              "<div id=d align=center>d</div><img id=i width=40 height=30>"
+                              "<table id=bordered border=2 cellspacing=4><tr><td id=bc>b</td></tr></table>");
+    check(of(document, "body")->background_color == 0xFFFF6600 && of(document, "body")->color == 0xFF333333, "hint_body_bgcolor_text", NULL);
+    const ComputedStyle *table = of(document, "t");
+    check(table->display == STYLE_DISPLAY_TABLE, "table_display_table", NULL);
+    check(table->width.kind == LENGTH_FIXED && near(table->width.percent, 85) && near(table->width.px, 0), "hint_table_width_percent", NULL);
+    check(near(table->border_spacing, 0), "hint_cellspacing", NULL);
+    check(table->margin[SIDE_LEFT].kind == LENGTH_AUTO && table->margin[SIDE_RIGHT].kind == LENGTH_AUTO, "hint_table_align_center", NULL);
+    check(of(document, "r")->background_color == 0xFFF6F6EF, "hint_row_bgcolor", NULL);
+    const ComputedStyle *cell = of(document, "c");
+    check(cell->background_color == 0xFFFF0000 && near(cell->width.px, 18) && near(cell->height.px, 10), "hint_cell_bgcolor_size", NULL);
+    check(cell->text_align == TEXT_ALIGN_RIGHT && cell->vertical_align == VALIGN_TOP && cell->white_space == WHITE_SPACE_NOWRAP,
+          "hint_cell_align_valign_nowrap", NULL);
+    check(near(cell->padding[SIDE_LEFT].px, 3) && near(of(document, "plain")->padding[SIDE_TOP].px, 3), "hint_cellpadding_beats_ua", NULL);
+    check(of(document, "plain")->vertical_align == VALIGN_MIDDLE, "ua_cell_valign_middle", NULL);
+    const ComputedStyle *font = of(document, "f");
+    check(font->color == 0xFF828282 && near(font->font_size, 13) && font->family == FAMILY_MONOSPACE, "hint_font_color_size_face", NULL);
+    check(near(of(document, "big")->font_size, 24), "hint_font_relative_size", NULL);
+    check(of(document, "centered")->margin[SIDE_LEFT].kind == LENGTH_AUTO, "center_centers_tables", NULL);
+    check(of(document, "d")->text_align == TEXT_ALIGN_CENTER, "hint_div_align", NULL);
+    check(near(of(document, "i")->width.px, 40) && near(of(document, "i")->height.px, 30), "hint_img_size", NULL);
+    check(near(of(document, "bordered")->border_width[SIDE_TOP], 2) && near(of(document, "bordered")->border_spacing, 4) &&
+          near(of(document, "bc")->border_width[SIDE_LEFT], 1), "hint_table_border", NULL);
+    document_destroy(document);
+    document = page("<style>td { background-color: blue; padding: 7px } .w { width: 5px }</style>"
+                    "<table cellpadding=3><tr><td id=c bgcolor=red class=w width=18>x</td></tr></table>");
+    check(of(document, "c")->background_color == 0xFF0000FF && near(of(document, "c")->padding[SIDE_TOP].px, 7) && near(of(document, "c")->width.px, 5),
+          "author_rules_beat_hints", NULL);
+    document_destroy(document);
+    // No history: :visited never matches (Hacker News lists a:visited after a:link, and
+    // every title went grey while it matched like :link).
+    document = page("<style>a:link { color: #000000 } a:visited { color: #828282 }</style><a id=a href=x>t</a>");
+    check(of(document, "a")->color == 0xFF000000, "visited_never_matches", NULL);
+    document_destroy(document);
+}
+
 int main(void)
 {
     test_colors();
@@ -240,5 +286,6 @@ int main(void)
     test_user_agent_and_pseudo();
     test_buckets_scale();
     test_link_sheets();
+    test_presentational_hints();
     return check_summary("style");
 }

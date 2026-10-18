@@ -109,6 +109,7 @@ typedef enum CssProperty {
     CSS_CLEAR,
     CSS_VERTICAL_ALIGN,
     CSS_TRANSFORM,
+    CSS_BORDER_SPACING,
     CSS_PROPERTY_COUNT,
 } CssProperty;
 

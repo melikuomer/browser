@@ -1,0 +1,23 @@
+FAIL hint_body_bgcolor_text: 
+FAIL table_display_table: 
+FAIL hint_table_width_percent: 
+FAIL hint_table_align_center: 
+FAIL hint_row_bgcolor: 
+FAIL hint_cell_bgcolor_size: 
+FAIL hint_cell_align_valign_nowrap: 
+FAIL hint_cellpadding_beats_ua: 
+FAIL ua_cell_valign_middle: 
+FAIL hint_font_color_size_face: 
+FAIL hint_font_relative_size: 
+FAIL center_centers_tables: 
+FAIL hint_div_align: 
+FAIL hint_img_size: 
+FAIL hint_table_border: 
+suite style: passed 40 failed 15 skipped 0
+FAIL table_columns_shared_across_rows: 1. 1.0,16.2  10. 1.0,37.4  aaaaaaaa 21.0  c 29.0,37.4
+FAIL table_narrow_column_keeps_min_content: 1. 1.0,16.2  10. 1.0,37.4  aaaaaaaa 21.0  c 29.0,37.4
+FAIL table_colspan_widens_columns: 
+FAIL table_width_attribute_and_spacing: a 1.0 b 13.0
+FAIL table_row_height_and_valign: a 16.2 e 16.2 d 56.6
+FAIL table_bgcolor_centered: a 16.2 e 16.2 d 56.6
+suite layout: passed 91 failed 6 skipped 0

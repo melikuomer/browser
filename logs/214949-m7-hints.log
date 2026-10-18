@@ -1,0 +1,9 @@
+suite style: passed 55 failed 0 skipped 0
+FAIL table_rows_cells_spaced: got 'c' x=196.00 y=45.40 size=16.00 flags=1; wanted 'c' x=9.00 y=45.40 size=16.00 flags=1
+FAIL table_columns_shared_across_rows: 1. 0.0,15.2  10. 0.0,34.4  aaaaaaaa 18.0  c 26.0,34.4
+FAIL table_narrow_column_keeps_min_content: 1. 0.0,15.2  10. 0.0,34.4  aaaaaaaa 18.0  c 26.0,34.4
+FAIL table_colspan_widens_columns: 
+FAIL table_width_attribute_and_spacing: a 1.0 b 55.0
+FAIL table_row_height_and_valign: a 15.2 e 15.2 d 53.6
+FAIL table_bgcolor_centered: a 15.2 e 15.2 d 53.6
+suite layout: passed 90 failed 7 skipped 0

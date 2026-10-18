@@ -1,0 +1,4 @@
+suite style: passed 55 failed 0 skipped 0
+FAIL table_rows_cells_spaced: got 'a' x=11.00 y=26.20 size=16.00 flags=0; wanted 'a' x=9.00 y=24.20 size=16.00 flags=0
+FAIL table_narrow_column_keeps_min_content: 1. 0.0,15.2  10. 0.0,34.4  aaaaaaaa 24.0  c 24.0,34.4
+suite layout: passed 95 failed 2 skipped 0

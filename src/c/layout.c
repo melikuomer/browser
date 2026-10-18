@@ -188,6 +188,7 @@ typedef struct Layout {
     uint32_t deferred_capacity;
     int depth;  // nested layouts, bounded
     int measuring;  // inside a measure pass: blocks do not widen the content width
+    int min_content;  // measuring min-content: a word wider than the line is not split
 } Layout;
 
 typedef struct PositionedBox {
@@ -640,7 +641,7 @@ static void place_word(Layout *layout, const Style *style, const char *word, siz
         finish_line(layout);
     }
     layout->pending_space = 0;
-    if (width <= layout->line_width || style->nowrap) {
+    if (width <= layout->line_width || style->nowrap || layout->min_content) {
         add_text(layout, style, word, length, width, 0);
         return;
     }
@@ -1595,7 +1596,10 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
         } else {
             float height;
             float right;
+            int saved_min_content = layout->min_content;
+            layout->min_content = 1;
             subtree_layout(layout, item->node, style, 0, 0, 1 + item->frame, 1, 1, &height, &right);
+            layout->min_content = saved_min_content;
             float left_part;
             horizontal_frame(item->computed, available, &left_part);
             item->minimum = (right > left_part ? right - left_part : 0) + item->frame;
@@ -1737,10 +1741,13 @@ static void defer_box(Layout *layout, uint32_t node, const Style *parent_style, 
 }
 
 // Moves every display item written from offset on by (dx, dy): position: relative.
-static void shift_items(Layout *layout, size_t offset, float dx, float dy)
+// Moves every op written in [offset, end) by (dx, dy).
+static void shift_items(Layout *layout, size_t offset, size_t end, float dx, float dy)
 {
     size_t at = offset;
-    while (at + 8 <= layout->length) {
+    if (end > layout->length)
+        end = layout->length;
+    while (at + 8 <= end) {
         uint32_t kind;
         memcpy(&kind, layout->bytes + at, 4);
         size_t size;
@@ -1854,6 +1861,376 @@ static void layout_deferred(Layout *layout, float viewport_width)
     }
 }
 
+
+// ---- tables (milestone 7) ---------------------------------------------------------------
+//
+// Auto table layout, the basic version: every cell is measured twice (min-content: laid out
+// 1 px wide, so every word is its own line; max-content: laid out unbounded), the per-column
+// min/max are the largest over the column's single-span cells, spanning cells then widen
+// the columns they cover equally, and the table's width is shared out: below the sum of the
+// minimums columns overflow, between min and max each column gets its min plus a share of
+// its slack, above max the extra goes to the columns without a fixed width. Rows are then
+// laid out with those shared column widths, each cell as a nested block at its column's x.
+//
+// Not handled (the cells still show, just not as a browser would place them): rowspan (a
+// cell spans one row), percentage widths on cells, <col> widths, table-layout: fixed,
+// border-collapse, captions below the table, and baseline alignment (baseline = top).
+// The cost: each cell is laid out three times (two measures and the real one), and a nested
+// table is measured again inside every measure of its cell. Measured in style_bench.
+
+#define TABLE_ROW_LIMIT 20000
+#define TABLE_CELL_LIMIT 65536
+#define TABLE_COLUMN_LIMIT 1000
+
+typedef struct TableCell {
+    uint32_t node;
+    uint32_t row;
+    uint32_t column;
+    uint32_t span;
+    float minimum;  // outer min-content width
+    float maximum;  // outer max-content width
+    int fixed;      // width: <px> on the cell
+} TableCell;
+
+typedef struct TableGrid {
+    uint32_t *rows;  // row element per row index
+    uint32_t row_count;
+    TableCell *cells;  // in row order, columns ascending within a row
+    uint32_t cell_count;
+    uint32_t column_count;
+    float *column_minimum;
+    float *column_maximum;
+    float *column_width;
+    uint8_t *column_fixed;
+    float spacing;
+    float minimum_total;  // sum of minimums + spacing: the table's min-content content width
+    float maximum_total;
+} TableGrid;
+
+static int is_blank_text(const Document *document, uint32_t node)
+{
+    const Node *text = &document->nodes[node];
+    for (uint32_t index = 0; index < text->data_length; index++) {
+        char character = document->strings[text->data_offset + index];
+        if (character != ' ' && character != '\t' && character != '\n' && character != '\r' && character != '\f')
+            return 0;
+    }
+    return 1;
+}
+
+static uint32_t span_attribute(const Document *document, uint32_t node)
+{
+    size_t length;
+    const char *value = document_attribute(document, node, "colspan", &length);
+    if (!value || length == 0 || length > 4)
+        return 1;
+    long span = strtol(value, NULL, 10);
+    return span < 1 ? 1 : span > 1000 ? 1000 : (uint32_t)span;
+}
+
+static void table_grid_release(Layout *layout, TableGrid *grid)
+{
+    arena_release(layout->frame, grid->rows);
+    arena_release(layout->frame, grid->cells);
+    arena_release(layout->frame, grid->column_minimum);
+    arena_release(layout->frame, grid->column_maximum);
+    arena_release(layout->frame, grid->column_width);
+    arena_release(layout->frame, grid->column_fixed);
+    memset(grid, 0, sizeof *grid);
+}
+
+static int table_add_row(Layout *layout, TableGrid *grid, uint32_t row, uint32_t *row_capacity)
+{
+    if (grid->row_count >= TABLE_ROW_LIMIT)
+        return 0;
+    if (grid->row_count == *row_capacity) {
+        uint32_t capacity = *row_capacity ? *row_capacity * 2 : 16;
+        uint32_t *grown = arena_resize(layout->frame, grid->rows, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return 0;
+        grid->rows = grown;
+        *row_capacity = capacity;
+    }
+    grid->rows[grid->row_count++] = row;
+    return 1;
+}
+
+// The table's rows (directly or through thead/tbody/tfoot) and their cells. Returns 0 when
+// the table holds something else (text, a div): it is then laid out as a plain block, which
+// is what the old engine did and keeps that content visible.
+static int table_collect(Layout *layout, uint32_t table, TableGrid *grid)
+{
+    const Document *document = layout->document;
+    memset(grid, 0, sizeof *grid);
+    uint32_t row_capacity = 0;
+    for (uint32_t child = document->nodes[table].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling) {
+        const Node *node = &document->nodes[child];
+        if (node->kind == NODE_TEXT) {
+            if (!is_blank_text(document, child))
+                return 0;
+            continue;
+        }
+        if (node->kind != NODE_ELEMENT)
+            continue;
+        const ComputedStyle *computed = style_of(document, child);
+        if (!computed || computed->display == STYLE_DISPLAY_NONE || node->tag == TAG_CAPTION || node->tag == TAG_COLGROUP || node->tag == TAG_COL)
+            continue;  // captions are laid out above the rows by the caller
+        if (computed->position == POSITION_ABSOLUTE || computed->position == POSITION_FIXED)
+            continue;
+        if (computed->display == STYLE_DISPLAY_TABLE_ROW) {
+            table_add_row(layout, grid, child, &row_capacity);
+        } else if (computed->display == STYLE_DISPLAY_TABLE_ROW_GROUP) {
+            for (uint32_t row = node->first_child; row != NODE_NONE; row = document->nodes[row].next_sibling) {
+                const ComputedStyle *row_style = document->nodes[row].kind == NODE_ELEMENT ? style_of(document, row) : NULL;
+                if (row_style && row_style->display == STYLE_DISPLAY_TABLE_ROW)
+                    table_add_row(layout, grid, row, &row_capacity);
+            }
+        } else {
+            return 0;
+        }
+    }
+    if (grid->row_count == 0)
+        return 0;
+    uint32_t cell_capacity = 0;
+    for (uint32_t row_index = 0; row_index < grid->row_count; row_index++) {
+        uint32_t column = 0;
+        for (uint32_t child = document->nodes[grid->rows[row_index]].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling) {
+            if (document->nodes[child].kind != NODE_ELEMENT)
+                continue;  // text directly in a row is dropped, as browsers move it out of the table
+            const ComputedStyle *computed = style_of(document, child);
+            if (!computed || computed->display == STYLE_DISPLAY_NONE || grid->cell_count >= TABLE_CELL_LIMIT)
+                continue;
+            if (computed->position == POSITION_ABSOLUTE || computed->position == POSITION_FIXED)
+                continue;
+            if (grid->cell_count == cell_capacity) {
+                uint32_t capacity = cell_capacity ? cell_capacity * 2 : 32;
+                TableCell *grown = arena_resize(layout->frame, grid->cells, (size_t)capacity * sizeof *grown);
+                if (!grown)
+                    return 0;
+                grid->cells = grown;
+                cell_capacity = capacity;
+            }
+            // Any element in a row is a cell (an anonymous cell would wrap it).
+            uint32_t span = span_attribute(document, child);
+            if (column + span > TABLE_COLUMN_LIMIT)
+                break;
+            TableCell *cell = &grid->cells[grid->cell_count++];
+            memset(cell, 0, sizeof *cell);
+            cell->node = child;
+            cell->row = row_index;
+            cell->column = column;
+            cell->span = span;
+            column += span;
+            if (column > grid->column_count)
+                grid->column_count = column;
+        }
+    }
+    return grid->column_count > 0;
+}
+
+// Per-column min/max widths from the cells. available is what percentages (paddings) resolve
+// against.
+static int table_measure(Layout *layout, TableGrid *grid, const Style *table_style, float spacing, float available)
+{
+    const Document *document = layout->document;
+    size_t bytes = (size_t)grid->column_count * sizeof(float);
+    grid->column_minimum = arena_alloc(layout->frame, bytes);
+    grid->column_maximum = arena_alloc(layout->frame, bytes);
+    grid->column_width = arena_alloc(layout->frame, bytes);
+    grid->column_fixed = arena_alloc(layout->frame, grid->column_count);
+    if (!grid->column_minimum || !grid->column_maximum || !grid->column_width || !grid->column_fixed)
+        return 0;
+    memset(grid->column_minimum, 0, bytes);
+    memset(grid->column_maximum, 0, bytes);
+    memset(grid->column_width, 0, bytes);
+    memset(grid->column_fixed, 0, grid->column_count);
+    grid->spacing = spacing;
+    for (uint32_t index = 0; index < grid->cell_count; index++) {
+        TableCell *cell = &grid->cells[index];
+        const ComputedStyle *computed = style_of(document, cell->node);
+        float left_part;
+        float frame = horizontal_frame(computed, available, &left_part);
+        float height;
+        float right;
+        int saved_min_content = layout->min_content;
+        layout->min_content = 1;
+        subtree_layout(layout, cell->node, table_style, 0, 0, 1 + frame, 1, 1, &height, &right);
+        layout->min_content = saved_min_content;
+        cell->minimum = (right > left_part ? right - left_part : 0) + frame;
+        if (computed->width.kind == LENGTH_FIXED && computed->width.percent == 0) {
+            float width = computed->width.px + (computed->border_box ? 0 : frame);
+            cell->fixed = 1;
+            if (cell->minimum < width)
+                cell->minimum = width;
+            cell->maximum = cell->minimum;
+        } else {
+            ComputedStyle unsized = *computed;
+            unsized.width.kind = LENGTH_AUTO;  // a percentage width: measured as auto
+            cell->maximum = content_width_for(layout, cell->node, table_style, &unsized, UNBOUNDED_WIDTH) + frame;
+            if (cell->maximum < cell->minimum)
+                cell->maximum = cell->minimum;
+        }
+        if (cell->span == 1) {
+            if (grid->column_minimum[cell->column] < cell->minimum)
+                grid->column_minimum[cell->column] = cell->minimum;
+            if (grid->column_maximum[cell->column] < cell->maximum)
+                grid->column_maximum[cell->column] = cell->maximum;
+            if (cell->fixed)
+                grid->column_fixed[cell->column] = 1;
+        }
+    }
+    // Spanning cells widen the columns they cover, equally, when they do not fit already.
+    for (uint32_t index = 0; index < grid->cell_count; index++) {
+        TableCell *cell = &grid->cells[index];
+        if (cell->span == 1)
+            continue;
+        uint32_t end = cell->column + cell->span;
+        if (end > grid->column_count)
+            end = grid->column_count;
+        uint32_t covered = end - cell->column;
+        float minimum = spacing * (float)(covered - 1);
+        float maximum = minimum;
+        for (uint32_t column = cell->column; column < end; column++) {
+            minimum += grid->column_minimum[column];
+            maximum += grid->column_maximum[column];
+        }
+        for (uint32_t column = cell->column; column < end; column++) {
+            if (cell->minimum > minimum)
+                grid->column_minimum[column] += (cell->minimum - minimum) / (float)covered;
+            if (cell->maximum > maximum)
+                grid->column_maximum[column] += (cell->maximum - maximum) / (float)covered;
+            if (grid->column_maximum[column] < grid->column_minimum[column])
+                grid->column_maximum[column] = grid->column_minimum[column];
+        }
+    }
+    grid->minimum_total = spacing * (float)(grid->column_count + 1);
+    grid->maximum_total = grid->minimum_total;
+    for (uint32_t column = 0; column < grid->column_count; column++) {
+        grid->minimum_total += grid->column_minimum[column];
+        grid->maximum_total += grid->column_maximum[column];
+    }
+    return 1;
+}
+
+// Shares the table's content width out to the columns.
+static void table_distribute(TableGrid *grid, float content_width)
+{
+    float available = content_width - grid->spacing * (float)(grid->column_count + 1);
+    float minimum_sum = grid->minimum_total - grid->spacing * (float)(grid->column_count + 1);
+    float maximum_sum = grid->maximum_total - grid->spacing * (float)(grid->column_count + 1);
+    for (uint32_t column = 0; column < grid->column_count; column++) {
+        float minimum = grid->column_minimum[column];
+        float maximum = grid->column_maximum[column];
+        if (available <= minimum_sum)
+            grid->column_width[column] = minimum;
+        else if (available <= maximum_sum)
+            grid->column_width[column] = minimum + (maximum - minimum) * (available - minimum_sum) / (maximum_sum - minimum_sum);
+        else
+            grid->column_width[column] = maximum;
+    }
+    if (available <= maximum_sum)
+        return;
+    // Extra width: to the auto columns by their max-content, else to every column.
+    float extra = available - maximum_sum;
+    float auto_weight = 0;
+    uint32_t auto_count = 0;
+    for (uint32_t column = 0; column < grid->column_count; column++) {
+        if (!grid->column_fixed[column]) {
+            auto_weight += grid->column_maximum[column];
+            auto_count++;
+        }
+    }
+    for (uint32_t column = 0; column < grid->column_count; column++) {
+        if (auto_count == 0)
+            grid->column_width[column] += maximum_sum > 0 ? extra * grid->column_maximum[column] / maximum_sum : extra / (float)grid->column_count;
+        else if (!grid->column_fixed[column])
+            grid->column_width[column] += auto_weight > 0 ? extra * grid->column_maximum[column] / auto_weight : extra / (float)auto_count;
+    }
+}
+
+// The rows, top to bottom inside the table's content box (layout->line_left, line_width,
+// cursor_y). Each cell is a nested block forced to its columns' width; the row is as tall
+// as its tallest cell (or its own height), and shorter cells move down for vertical-align
+// middle / bottom, their backgrounds stretched to the row.
+static void table_rows(Layout *layout, TableGrid *grid, const Style *table_style)
+{
+    const Document *document = layout->document;
+    apply_pending_margin(layout);
+    float left = layout->line_left;
+    float spacing = grid->spacing;
+    float y = layout->cursor_y + spacing;
+    uint32_t cell_index = 0;
+    for (uint32_t row_index = 0; row_index < grid->row_count; row_index++) {
+        uint32_t row = grid->rows[row_index];
+        const ComputedStyle *row_computed = style_of(document, row);
+        Style row_style = style_from_computed(layout, row, (TagId)document->nodes[row].tag, table_style, row_computed);
+        row_style.element = row;
+        float row_top = y;
+        float row_height = 0;
+        if (row_computed->height.kind == LENGTH_FIXED && row_computed->height.percent == 0)
+            row_height = row_computed->height.px;
+        size_t row_background = SIZE_MAX;
+        if ((row_computed->background_color >> 24) != 0 && !layout->hit_testing && !layout->full) {
+            row_background = layout->length;
+            emit_rect(layout, left + spacing, row_top, 0, 0, row_computed->background_color, RECT_FILL);
+            if (layout->length == row_background)
+                row_background = SIZE_MAX;
+        }
+        uint32_t first_cell = cell_index;
+        float row_right = left + spacing;
+        // Offsets and heights of this row's cells, kept in the cells' min/max slots (the
+        // measures are not needed any more).
+        while (cell_index < grid->cell_count && grid->cells[cell_index].row == row_index) {
+            TableCell *cell = &grid->cells[cell_index];
+            float x = left + spacing;
+            for (uint32_t column = 0; column < cell->column; column++)
+                x += grid->column_width[column] + spacing;
+            float width = spacing * (float)(cell->span - 1);
+            for (uint32_t column = cell->column; column < cell->column + cell->span && column < grid->column_count; column++)
+                width += grid->column_width[column];
+            const ComputedStyle *computed = style_of(document, cell->node);
+            float left_part;
+            float frame = horizontal_frame(computed, width, &left_part);
+            size_t start = layout->length;
+            float height;
+            float right;
+            subtree_layout(layout, cell->node, &row_style, x, row_top, width, width - frame > 0 ? width - frame : 0, 0, &height, &right);
+            cell->minimum = (float)start;  // reused: where this cell's ops begin
+            cell->maximum = height;
+            if (height > row_height)
+                row_height = height;
+            if (x + width > row_right)
+                row_right = x + width;
+            cell_index++;
+        }
+        for (uint32_t index = first_cell; index < cell_index; index++) {
+            TableCell *cell = &grid->cells[index];
+            size_t start = (size_t)cell->minimum;
+            size_t end = index + 1 < cell_index ? (size_t)grid->cells[index + 1].minimum : layout->length;
+            const ComputedStyle *computed = style_of(document, cell->node);
+            float slack = row_height - cell->maximum;
+            float dy = computed->vertical_align == VALIGN_MIDDLE ? slack / 2 : computed->vertical_align == VALIGN_BOTTOM ? slack : 0;
+            if (dy > 0 && !layout->hit_testing)
+                shift_items(layout, start, end, 0, dy);
+            // The cell's background (its first op) fills the row's height.
+            if ((computed->background_color >> 24) != 0 && !layout->hit_testing && start + 28 <= end) {
+                uint32_t kind;
+                memcpy(&kind, layout->bytes + start, 4);
+                if (kind == DISPLAY_RECT) {
+                    float x;
+                    float width;
+                    memcpy(&x, layout->bytes + start + 4, 4);
+                    memcpy(&width, layout->bytes + start + 12, 4);
+                    patch_rect(layout, start, x, row_top, width, row_height);
+                }
+            }
+        }
+        patch_rect(layout, row_background, left + spacing, row_top, row_right - left - spacing, row_height);
+        y = row_top + row_height + spacing;
+    }
+    layout->cursor_y = y;
+}
+
 static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *style, const ComputedStyle *computed, ListState *list)
 {
     finish_line(layout);
@@ -1892,9 +2269,22 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     float frame = border[SIDE_LEFT] + border[SIDE_RIGHT] + padding[SIDE_LEFT] + padding[SIDE_RIGHT];
     float content_width;
     int forced = layout->forced_node == node;
+    // A table measures its columns first: its auto width is their max-content (shrink to
+    // fit), and it is never narrower than their min-content.
+    TableGrid grid;
+    memset(&grid, 0, sizeof grid);
+    int is_table = computed->display == STYLE_DISPLAY_TABLE && table_collect(layout, node, &grid) &&
+                   table_measure(layout, &grid, style, computed->border_spacing, containing);
+    if (computed->display == STYLE_DISPLAY_TABLE && !is_table)
+        table_grid_release(layout, &grid);
+    int table_auto = is_table && (computed->width.kind != LENGTH_FIXED || (computed->width.percent != 0 && containing >= UNBOUNDED_WIDTH / 2));
     if (forced) {
         content_width = layout->forced_width;  // decided by the caller (inline-block, flex item)
         layout->forced_node = NODE_NONE;
+    } else if (table_auto) {
+        content_width = containing - margin_left - margin_right - frame;
+        if (content_width > grid.maximum_total)
+            content_width = grid.maximum_total;
     } else if (computed->width.kind == LENGTH_FIXED) {
         content_width = resolve_length(&computed->width, containing);
         if (computed->border_box)
@@ -1902,6 +2292,8 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     } else {
         content_width = containing - margin_left - margin_right - frame;
     }
+    if (is_table && !forced && content_width < grid.minimum_total)
+        content_width = grid.minimum_total;
     if (computed->max_width.kind == LENGTH_FIXED && !forced) {
         float maximum = resolve_length(&computed->max_width, containing) - (computed->border_box ? frame : 0);
         if (content_width > maximum)
@@ -1912,7 +2304,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         if (content_width < minimum)
             content_width = minimum;
     }
-    if (content_width < MINIMUM_LINE_WIDTH && !forced)
+    if (content_width < MINIMUM_LINE_WIDTH && !forced && !is_table)
         content_width = MINIMUM_LINE_WIDTH;
     if (content_width < 0)
         content_width = 0;
@@ -1963,7 +2355,9 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     layout->line_width = content_width;
     layout->strut_size = style->font_size;
     layout->strut_line_height = style->line_height;
-    layout->text_align = computed->text_align;
+    // A measure wants the content's extent: alignment inside an unbounded line would put it
+    // half a million px out.
+    layout->text_align = layout->measuring ? TEXT_ALIGN_START : computed->text_align;
 
     if (computed->display == STYLE_DISPLAY_LIST_ITEM && computed->list_style != LIST_NONE) {
         int32_t counter = list ? list->counter : 1;
@@ -1995,8 +2389,17 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         layout_children_with_pseudo(layout, node, tag, style, &item_list);
     } else if (computed->display == STYLE_DISPLAY_FLEX || computed->display == STYLE_DISPLAY_INLINE_FLEX) {
         layout_flex(layout, node, style, computed);
+    } else if (is_table) {
+        for (uint32_t child = layout->document->nodes[node].first_child; child != NODE_NONE; child = layout->document->nodes[child].next_sibling) {
+            if (layout->document->nodes[child].kind == NODE_ELEMENT && layout->document->nodes[child].tag == TAG_CAPTION)
+                layout_node(layout, child, style, NULL);
+        }
+        finish_line(layout);
+        table_distribute(&grid, content_width);
+        table_rows(layout, &grid, style);
+        table_grid_release(layout, &grid);
     } else if (computed->display == STYLE_DISPLAY_TABLE_ROW) {
-        // A table row: its cells side by side, each as wide as its content (a nowrap flex
+        // A table row outside a table: its cells side by side, each as wide as its content (a nowrap flex
         // row). Columns do not line up across rows: there is no table layout yet.
         ComputedStyle row = *computed;
         row.flex_direction = FLEX_ROW;
@@ -2022,8 +2425,12 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         float height = computed->height.px - (computed->border_box ? border[SIDE_TOP] + border[SIDE_BOTTOM] + padding[SIDE_TOP] + padding[SIDE_BOTTOM] : 0);
         if (height < 0)
             height = 0;
-        content_bottom = content_top + height;
-        layout->cursor_y = content_bottom;
+        // A table cell's (or row's) height is a minimum: content taller than it grows it.
+        int minimum_only = computed->display == STYLE_DISPLAY_TABLE_CELL || computed->display == STYLE_DISPLAY_TABLE_ROW;
+        if (!minimum_only || content_bottom < content_top + height) {
+            content_bottom = content_top + height;
+            layout->cursor_y = content_bottom;
+        }
     }
     if (computed->min_height.kind == LENGTH_FIXED && computed->min_height.percent == 0 && computed->min_height.px > 0 &&
         content_bottom < content_top + computed->min_height.px) {
@@ -2070,7 +2477,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         dx += resolve_length(&computed->translate_x, box_width);
         dy += resolve_length(&computed->translate_y, block_bottom - block_top);
         if (dx != 0 || dy != 0)
-            shift_items(layout, first_offset, dx, dy);
+            shift_items(layout, first_offset, layout->length, dx, dy);
     }
     if (layout->hit_testing && layout->hit_block == NODE_NONE && layout->hit_y >= block_top && layout->hit_y < block_bottom &&
         layout->hit_x >= box_left && layout->hit_x < box_left + box_width)
@@ -2141,6 +2548,8 @@ static void layout_node(Layout *layout, uint32_t node, const Style *parent_style
     case STYLE_DISPLAY_LIST_ITEM:
     case STYLE_DISPLAY_FLEX:
     case STYLE_DISPLAY_TABLE_ROW:
+    case STYLE_DISPLAY_TABLE:
+    case STYLE_DISPLAY_TABLE_ROW_GROUP:
         layout_block(layout, node, tag, &style, computed, list);
         return;
     case STYLE_DISPLAY_INLINE_BLOCK:
@@ -2289,7 +2698,7 @@ const char *layout_display_name(const Document *document, uint32_t node)
         return "";
     const ComputedStyle *computed = style_of(document, node);
     if (computed) {
-        static const char *const names[] = {"inline", "block", "inline-block", "list-item", "flex", "inline-flex", "none", "table-row", "table-cell"};
+        static const char *const names[] = {"inline", "block", "inline-block", "list-item", "flex", "inline-flex", "none", "table-row", "table-cell", "table", "table-row-group"};
         if ((document->nodes[node].flags & NODE_FLAG_DISPLAY_NONE) || document_has_attribute(document, node, "hidden"))
             return "none";
         return names[computed->display];

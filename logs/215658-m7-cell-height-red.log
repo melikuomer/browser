@@ -1,0 +1,3 @@
+suite style: passed 55 failed 0 skipped 0
+FAIL table_cell_height_is_minimum: 
+suite layout: passed 97 failed 1 skipped 0

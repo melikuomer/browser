@@ -23,12 +23,14 @@
 static const char user_agent_sheet[] =
     "html, address, blockquote, body, center, dialog, div, figure, figcaption, footer, form, header, hr, legend, listing, main, p,"
     " plaintext, pre, search, xmp, article, aside, h1, h2, h3, h4, h5, h6, hgroup, nav, section, details, summary, dl, dt, dd,"
-    " ol, ul, menu, dir, fieldset, table, caption, thead, tbody, tfoot, tr, optgroup { display: block }\n"
+    " ol, ul, menu, dir, fieldset, caption, optgroup { display: block }\n"
     "head, script, style, template, title, meta, link, base, noscript, noembed, noframes, param, source, track, area, rp,"
     " datalist, iframe, object, embed, video, audio, canvas, svg, dialog:not([open]), option, col, colgroup { display: none }\n"
     "[hidden] { display: none }\n"
     "li { display: list-item }\n"
-    "td, th { display: table-cell; padding: 1px }\n"
+    "td, th { display: table-cell; padding: 1px; vertical-align: middle }\n"
+    "th { text-align: center }\n"
+    "thead, tbody, tfoot { display: table-row-group }\n"
     "tr { display: table-row }\n"
     "input, button, select, textarea, img { display: inline-block }\n"
     "body { margin: 8px }\n"
@@ -59,7 +61,7 @@ static const char user_agent_sheet[] =
     "a:link { color: #0000ee; text-decoration: underline }\n"
     "center { text-align: center }\n"
     "fieldset { margin-left: 2px; margin-right: 2px; padding: 0.35em 0.75em 0.625em; border: 2px solid #c0c0c0 }\n"
-    "table { border-spacing: 2px; text-align: start }\n";
+    "table { display: table; border-spacing: 2px; text-align: start }\n";
 
 static Arena *user_agent_arena;
 static CssStyle user_agent;
@@ -134,6 +136,11 @@ struct StyleSet {
     const char **inline_source;
     uint32_t *inline_first;
     uint32_t *inline_count;
+    // Presentational attributes (bgcolor, width, align, <font>...) as declarations, parsed
+    // again only when the generated text's hash changes (0: none yet).
+    uint32_t *hint_hash;
+    uint32_t *hint_first;
+    uint32_t *hint_count;
     PseudoStyle *pseudos;
     uint32_t pseudo_count;
     uint32_t pseudo_capacity;
@@ -1121,7 +1128,13 @@ typedef struct ApplyContext {
     const ComputedStyle *parent;
     UnitContext units;
     int font_only;  // first cascade pass: only font-size and font
+    const struct Hints *hints;  // presentational attributes, NULL for pseudo-elements
 } ApplyContext;
+
+typedef struct Hints {
+    const CssDeclaration *declarations;
+    uint32_t count;
+} Hints;
 
 static void set_sides(Length *sides, const Length *values, int count)
 {
@@ -1349,6 +1362,7 @@ static void inherit_from(ComputedStyle *style, const ComputedStyle *parent)
     style->font_size = parent->font_size;
     style->line_height = parent->line_height;
     style->letter_spacing = parent->letter_spacing;
+    style->border_spacing = parent->border_spacing;
     // text-decoration is not inherited in CSS, but it propagates to the text inside the
     // box, which is what layout needs: carried down here.
     style->decoration = parent->decoration;
@@ -1411,8 +1425,10 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         if (keyword(word, word_length, "none"))
             style->display = STYLE_DISPLAY_NONE;
         else if (keyword(word, word_length, "block") || keyword(word, word_length, "flow-root") || keyword(word, word_length, "grid") ||
-                 keyword(word, word_length, "table") || keyword(word, word_length, "flow"))
-            style->display = outer_inline ? STYLE_DISPLAY_INLINE_BLOCK : STYLE_DISPLAY_BLOCK;  // grid and table: block for now
+                 keyword(word, word_length, "flow"))
+            style->display = outer_inline ? STYLE_DISPLAY_INLINE_BLOCK : STYLE_DISPLAY_BLOCK;  // grid: block for now
+        else if (keyword(word, word_length, "table"))
+            style->display = outer_inline ? STYLE_DISPLAY_INLINE_BLOCK : STYLE_DISPLAY_TABLE;
         else if (keyword(word, word_length, "inline"))
             style->display = STYLE_DISPLAY_INLINE;
         else if (keyword(word, word_length, "inline-block") || keyword(word, word_length, "inline-grid") ||
@@ -1431,7 +1447,9 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         else if (keyword(word, word_length, "contents"))
             style->display = STYLE_DISPLAY_INLINE;  // approximation: children flow in place
         else if (keyword(word, word_length, "table-row-group") || keyword(word, word_length, "table-header-group") ||
-                 keyword(word, word_length, "table-footer-group") || keyword(word, word_length, "table-caption"))
+                 keyword(word, word_length, "table-footer-group"))
+            style->display = STYLE_DISPLAY_TABLE_ROW_GROUP;
+        else if (keyword(word, word_length, "table-caption"))
             style->display = STYLE_DISPLAY_BLOCK;
         return;
     }
@@ -1580,6 +1598,20 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
                              : keyword(value, length, "pre-wrap") || keyword(value, length, "break-spaces") ? WHITE_SPACE_PRE_WRAP
                              : keyword(value, length, "pre-line") ? WHITE_SPACE_PRE_LINE
                                                                   : WHITE_SPACE_NORMAL;
+        return;
+    case CSS_BORDER_SPACING: {
+        Length spacing;
+        if (parse_length(value, length, units, &spacing, 0, 0))
+            style->border_spacing = spacing.px;  // "h v": the first value for both (one gap)
+        else if (split_tokens(value, length, starts, token_lengths, 2) == 2 && parse_length(starts[0], token_lengths[0], units, &spacing, 0, 0))
+            style->border_spacing = spacing.px;
+        return;
+    }
+    case CSS_VERTICAL_ALIGN:
+        style->vertical_align = keyword(value, length, "top") || keyword(value, length, "text-top") ? VALIGN_TOP
+                                : keyword(value, length, "middle") ? VALIGN_MIDDLE
+                                : keyword(value, length, "bottom") || keyword(value, length, "text-bottom") ? VALIGN_BOTTOM
+                                                                                                          : VALIGN_BASELINE;
         return;
     case CSS_LETTER_SPACING: {
         Length spacing;
@@ -1924,7 +1956,7 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         style->float_side = keyword(value, length, "left") ? 1 : keyword(value, length, "right") ? 2 : 0;
         return;
     default:
-        return;  // content (pseudo-elements, handled by the caller), clear, vertical-align
+        return;  // content (pseudo-elements, handled by the caller), clear
     }
 }
 
@@ -2107,9 +2139,18 @@ static void cascade_pass(StyleSet *set, ApplyContext *context, const Matched *ma
 {
     // Normal declarations: UA then author (matched is sorted by origin, specificity,
     // order), then the style attribute. Important ones: author, style attribute, then UA.
-    for (uint32_t index = 0; index < count; index++)
+    // Presentational attributes sit between the two: after the last UA rule.
+    int hints_done = !context->hints || context->hints->count == 0;
+    for (uint32_t index = 0; index < count; index++) {
+        if (!hints_done && matched[index].rule->origin != CSS_ORIGIN_USER_AGENT) {
+            apply_declarations(set, context, context->hints->declarations, context->hints->count, 0, customs);
+            hints_done = 1;
+        }
         apply_declarations(set, context, &matched[index].sheets->declarations[matched[index].rule->first_declaration],
                            matched[index].rule->declaration_count, 0, customs);
+    }
+    if (!hints_done)
+        apply_declarations(set, context, context->hints->declarations, context->hints->count, 0, customs);
     apply_declarations(set, context, inline_declarations, inline_count, 0, customs);
     for (uint32_t index = 0; index < count; index++) {
         if (matched[index].rule->origin == CSS_ORIGIN_AUTHOR)
@@ -2230,6 +2271,9 @@ static int grow_per_node(StyleSet *set, uint32_t node_count)
     const char **sources = arena_resize(arena, set->inline_source, (size_t)capacity * sizeof *sources);
     uint32_t *firsts = arena_resize(arena, set->inline_first, (size_t)capacity * sizeof *firsts);
     uint32_t *counts = arena_resize(arena, set->inline_count, (size_t)capacity * sizeof *counts);
+    uint32_t *hint_hashes = arena_resize(arena, set->hint_hash, (size_t)capacity * sizeof *hint_hashes);
+    uint32_t *hint_firsts = arena_resize(arena, set->hint_first, (size_t)capacity * sizeof *hint_firsts);
+    uint32_t *hint_counts = arena_resize(arena, set->hint_count, (size_t)capacity * sizeof *hint_counts);
     if (styles)
         set->styles = styles;
     if (customs)
@@ -2248,10 +2292,245 @@ static int grow_per_node(StyleSet *set, uint32_t node_count)
         memset(counts + set->style_capacity, 0, (size_t)(capacity - set->style_capacity) * sizeof *counts);
         set->inline_count = counts;
     }
-    if (!styles || !customs || !sources || !firsts || !counts)
+    size_t fresh = (size_t)(capacity - set->style_capacity) * sizeof(uint32_t);
+    if (hint_hashes) {
+        memset(hint_hashes + set->style_capacity, 0, fresh);
+        set->hint_hash = hint_hashes;
+    }
+    if (hint_firsts) {
+        memset(hint_firsts + set->style_capacity, 0, fresh);
+        set->hint_first = hint_firsts;
+    }
+    if (hint_counts) {
+        memset(hint_counts + set->style_capacity, 0, fresh);
+        set->hint_count = hint_counts;
+    }
+    if (!styles || !customs || !sources || !firsts || !counts || !hint_hashes || !hint_firsts || !hint_counts)
         return -1;
     set->style_capacity = capacity;
     return 0;
+}
+
+
+// ---- presentational attributes -----------------------------------------------------------
+//
+// HTML's legacy attributes (bgcolor, width, align, cellpadding, <font size>...) are author
+// declarations of zero specificity that sort before every author rule. They are generated
+// as CSS text per element and parsed like a style attribute, so they get the same value
+// parsing for free. Attribute values are untrusted page text going into a CSS parser:
+// anything that could end the declaration or open a block (; { } ! \ quotes) drops that
+// hint rather than being escaped.
+
+typedef struct HintText {
+    char *bytes;
+    size_t length;
+    size_t capacity;
+} HintText;
+
+static void hint_append(HintText *text, const char *bytes, size_t length)
+{
+    if (text->length + length >= text->capacity)
+        return;  // a full buffer just loses the last hints
+    memcpy(text->bytes + text->length, bytes, length);
+    text->length += length;
+    text->bytes[text->length] = 0;
+}
+
+static int hint_value_safe(const char *value, size_t length)
+{
+    for (size_t index = 0; index < length; index++) {
+        char character = value[index];
+        if (character == ';' || character == '{' || character == '}' || character == '!' || character == '\\' || character == '"' ||
+            character == '\'' || character == '<' || (unsigned char)character < 0x20)
+            return 0;
+    }
+    return length > 0 && length < 128;
+}
+
+static void hint_declaration(HintText *text, const char *property, const char *value, size_t length)
+{
+    if (!hint_value_safe(value, length))
+        return;
+    hint_append(text, property, strlen(property));
+    hint_append(text, ":", 1);
+    hint_append(text, value, length);
+    hint_append(text, ";", 1);
+}
+
+// A legacy color: "#rrggbb", a name, or bare hex digits (bgcolor=ff6600, common in old HTML).
+static void hint_color(HintText *text, const char *property, const char *value, size_t length)
+{
+    while (length > 0 && is_space(*value)) {
+        value++;
+        length--;
+    }
+    while (length > 0 && is_space(value[length - 1]))
+        length--;
+    int bare_hex = (length == 3 || length == 6) && value[0] != '#';
+    for (size_t index = 0; bare_hex && index < length; index++) {
+        char character = lower(value[index]);
+        if (!((character >= '0' && character <= '9') || (character >= 'a' && character <= 'f')))
+            bare_hex = 0;
+    }
+    if (bare_hex) {
+        char prefixed[8];
+        prefixed[0] = '#';
+        memcpy(prefixed + 1, value, length);
+        hint_declaration(text, property, prefixed, length + 1);
+        return;
+    }
+    hint_declaration(text, property, value, length);
+}
+
+// width="85%" / width="18" / height="10px": a non-negative number, then % or px (or nothing).
+static void hint_dimension(HintText *text, const char *property, const char *value, size_t length, int allow_percent)
+{
+    size_t index = 0;
+    while (index < length && is_space(value[index]))
+        index++;
+    size_t start = index;
+    while (index < length && ((value[index] >= '0' && value[index] <= '9') || value[index] == '.'))
+        index++;
+    if (index == start)
+        return;
+    char output[48];
+    size_t digits = index - start;
+    if (digits > 32)
+        return;
+    memcpy(output, value + start, digits);
+    int percent = index < length && value[index] == '%';
+    if (percent && !allow_percent)
+        return;
+    memcpy(output + digits, percent ? "%" : "px", percent ? 1 : 2);
+    hint_declaration(text, property, output, digits + (percent ? 1 : 2));
+}
+
+static const char *attribute(const Document *document, uint32_t element, const char *name, size_t *length)
+{
+    return document_attribute(document, element, name, length);
+}
+
+// The table an element (a cell, a row) belongs to: the nearest table ancestor.
+static uint32_t owning_table(const Document *document, uint32_t element)
+{
+    uint32_t node = document->nodes[element].parent;
+    for (int depth = 0; depth < 4 && node != NODE_NONE && node != DOCUMENT_NODE_INDEX; depth++) {
+        if (document->nodes[node].kind == NODE_ELEMENT && document->nodes[node].tag == TAG_TABLE)
+            return node;
+        node = document->nodes[node].parent;
+    }
+    return NODE_NONE;
+}
+
+static void presentational_hints(const Document *document, uint32_t element, HintText *text)
+{
+    TagId tag = (TagId)document->nodes[element].tag;
+    size_t length;
+    const char *value;
+    int cell = tag == TAG_TD || tag == TAG_TH;
+    int row_part = tag == TAG_TR || tag == TAG_THEAD || tag == TAG_TBODY || tag == TAG_TFOOT;
+    if (cell || row_part || tag == TAG_TABLE || tag == TAG_BODY) {
+        if ((value = attribute(document, element, "bgcolor", &length)))
+            hint_color(text, "background-color", value, length);
+    }
+    if (tag == TAG_BODY && (value = attribute(document, element, "text", &length)))
+        hint_color(text, "color", value, length);
+    if (cell || tag == TAG_TABLE || tag == TAG_IMG || tag == TAG_HR || tag == TAG_COL || tag == TAG_IFRAME || tag == TAG_CANVAS) {
+        if ((value = attribute(document, element, "width", &length)))
+            hint_dimension(text, "width", value, length, tag != TAG_CANVAS);
+    }
+    if (cell || tag == TAG_TR || tag == TAG_TABLE || tag == TAG_IMG || tag == TAG_IFRAME || tag == TAG_CANVAS) {
+        if ((value = attribute(document, element, "height", &length)))
+            hint_dimension(text, "height", value, length, tag != TAG_CANVAS);
+    }
+    if (cell || row_part || tag == TAG_DIV || tag == TAG_P || tag == TAG_CAPTION || (tag >= TAG_H1 && tag <= TAG_H6)) {
+        if ((value = attribute(document, element, "align", &length))) {
+            if (keyword(value, length, "left") || keyword(value, length, "right") || keyword(value, length, "center") ||
+                keyword(value, length, "justify"))
+                hint_declaration(text, "text-align", value, length);
+            else if (keyword(value, length, "middle"))
+                hint_declaration(text, "text-align", "center", 6);
+        }
+    }
+    if (cell || row_part) {
+        // valign on a row reaches its cells (the cell's own wins).
+        value = attribute(document, element, "valign", &length);
+        if (!value && cell && document->nodes[element].parent != NODE_NONE)
+            value = attribute(document, document->nodes[element].parent, "valign", &length);
+        if (value && (keyword(value, length, "top") || keyword(value, length, "middle") || keyword(value, length, "bottom") ||
+                      keyword(value, length, "baseline")))
+            hint_declaration(text, "vertical-align", value, length);
+    }
+    if (cell && attribute(document, element, "nowrap", &length))
+        hint_declaration(text, "white-space", "nowrap", 6);
+    if (tag == TAG_TABLE) {
+        if ((value = attribute(document, element, "cellspacing", &length)))
+            hint_dimension(text, "border-spacing", value, length, 0);
+        if ((value = attribute(document, element, "border", &length))) {
+            float width = length ? strtof(value, NULL) : 1;  // a bare "border" means 1
+            if (width > 0 && width < 1000) {
+                char border[48];
+                int written = snprintf(border, sizeof border, "%gpx solid #808080", (double)width);
+                hint_declaration(text, "border", border, (size_t)written);
+            }
+        }
+        // align=center, or a table inside <center> / <div align=center>: centered by auto
+        // margins (what -webkit-center does for block children).
+        uint32_t parent = document->nodes[element].parent;
+        size_t parent_length;
+        const char *parent_align = parent != NODE_NONE ? attribute(document, parent, "align", &parent_length) : NULL;
+        if (((value = attribute(document, element, "align", &length)) && keyword(value, length, "center")) ||
+            (parent != NODE_NONE && document->nodes[parent].kind == NODE_ELEMENT &&
+             (document->nodes[parent].tag == TAG_CENTER || (parent_align && keyword(parent_align, parent_length, "center")))))
+            hint_append(text, "margin-left:auto;margin-right:auto;", 35);
+    }
+    if (cell) {
+        uint32_t table = owning_table(document, element);
+        if (table != NODE_NONE) {
+            if ((value = attribute(document, table, "cellpadding", &length)))
+                hint_dimension(text, "padding", value, length, 1);
+            if ((value = attribute(document, table, "border", &length)) && (length == 0 || strtof(value, NULL) > 0))
+                hint_append(text, "border:1px solid #808080;", 25);
+        }
+    }
+    if (tag == TAG_IMG && (value = attribute(document, element, "border", &length))) {
+        char border[48];
+        float width = strtof(value, NULL);
+        if (width >= 0 && width < 1000) {
+            int written = snprintf(border, sizeof border, "%gpx solid", (double)width);
+            hint_declaration(text, "border", border, (size_t)written);
+        }
+    }
+    if (tag == TAG_UNKNOWN && document->nodes[element].kind == NODE_ELEMENT) {
+        // <font> is not in the tag table: matched by name.
+        const Node *font = &document->nodes[element];
+        if (keyword(document->strings + font->data_offset, font->data_length, "font")) {
+            if ((value = attribute(document, element, "color", &length)))
+                hint_color(text, "color", value, length);
+            if ((value = attribute(document, element, "face", &length)))
+                hint_declaration(text, "font-family", value, length);
+            if ((value = attribute(document, element, "size", &length)) && length > 0) {
+                // size=1..7, or +n / -n from 3: x-small .. xxx-large.
+                static const char *const sizes[] = {"10px", "13px", "16px", "18px", "24px", "32px", "48px"};
+                int relative = value[0] == '+' || value[0] == '-';
+                long number = strtol(value, NULL, 10);
+                long index = relative ? 3 + number : number;
+                if (index < 1)
+                    index = 1;
+                if (index > 7)
+                    index = 7;
+                hint_declaration(text, "font-size", sizes[index - 1], strlen(sizes[index - 1]));
+            }
+        }
+    }
+}
+
+static uint32_t hint_hash_of(const char *text, size_t length)
+{
+    uint32_t hash = 2166136261u;
+    for (size_t index = 0; index < length; index++)
+        hash = (hash ^ (unsigned char)text[index]) * 16777619u;
+    return hash | 1;  // never 0: 0 means "not computed"
 }
 
 static void compute_element(StyleSet *set, uint32_t element, const ComputedStyle *parent_style, CustomProperty *parent_customs,
@@ -2270,13 +2549,30 @@ static void compute_element(StyleSet *set, uint32_t element, const ComputedStyle
         if (inline_text)
             css_parse_inline(&set->sheets, inline_text, inline_length, &set->inline_first[element], &set->inline_count[element]);
     }
+    char hint_bytes[1024];
+    HintText hint_text = {hint_bytes, 0, sizeof hint_bytes};
+    hint_bytes[0] = 0;
+    presentational_hints(document, element, &hint_text);
+    uint32_t hash = hint_text.length ? hint_hash_of(hint_bytes, hint_text.length) : 1;
+    if (hash != set->hint_hash[element]) {
+        set->hint_hash[element] = hash;
+        set->hint_first[element] = 0;
+        set->hint_count[element] = 0;
+        if (hint_text.length)
+            css_parse_inline(&set->sheets, hint_bytes, hint_text.length, &set->hint_first[element], &set->hint_count[element]);
+    }
+    // Both lists live in sheets.declarations, which either parse may have moved.
     const CssDeclaration *inline_declarations = set->sheets.declarations ? &set->sheets.declarations[set->inline_first[element]] : NULL;
     uint32_t inline_count = inline_declarations ? set->inline_count[element] : 0;
+    Hints hints;
+    hints.declarations = set->sheets.declarations ? &set->sheets.declarations[set->hint_first[element]] : NULL;
+    hints.count = hints.declarations ? set->hint_count[element] : 0;
     CustomProperty *customs = collect_customs(set, matched, count, inline_declarations, inline_count, parent_customs);
     set->customs[element] = customs;
     ComputedStyle *style = &set->styles[element];
     inherit_from(style, parent_style);
-    ApplyContext context = {style, parent_style, {parent_style->font_size, root_font_size, set->environment.width, set->environment.height}, 0};
+    ApplyContext context = {style, parent_style, {parent_style->font_size, root_font_size, set->environment.width, set->environment.height}, 0, NULL};
+    context.hints = &hints;
     cascade(set, &context, matched, count, inline_declarations, inline_count, customs);
     // The milestone 3 hook: element.style.display = 'none' still wins (it is script's
     // inline style, kept as a node flag).
@@ -2312,7 +2608,7 @@ static void compute_element(StyleSet *set, uint32_t element, const ComputedStyle
         pseudo->content = content;
         pseudo->content_length = content_length;
         inherit_from(&pseudo->style, style);
-        ApplyContext pseudo_context = {&pseudo->style, style, {style->font_size, root_font_size, set->environment.width, set->environment.height}, 0};
+        ApplyContext pseudo_context = {&pseudo->style, style, {style->font_size, root_font_size, set->environment.width, set->environment.height}, 0, NULL};
         cascade(set, &pseudo_context, matched, pseudo_count, NULL, 0, customs);
     }
 }
@@ -2408,7 +2704,7 @@ static void length_text(const Length *length, char *output, size_t capacity)
 
 int style_value_text(const ComputedStyle *style, CssProperty property, char *output, size_t capacity)
 {
-    static const char *const displays[] = {"inline", "block", "inline-block", "list-item", "flex", "inline-flex", "none", "table-row", "table-cell"};
+    static const char *const displays[] = {"inline", "block", "inline-block", "list-item", "flex", "inline-flex", "none", "table-row", "table-cell", "table", "table-row-group"};
     static const char *const positions[] = {"static", "relative", "absolute", "fixed", "sticky"};
     static const char *const aligns[] = {"start", "left", "right", "center", "justify"};
     switch (property) {

@@ -162,7 +162,7 @@ static void test_extended(void)
     } cases[] = {
         {"li:first-child", 1}, {"li:last-child", 1}, {"a:only-child", 0}, {"li:nth-child(odd)", 3}, {"li:nth-child(2n)", 2},
         {"li:nth-child(-n+2)", 2}, {"li:nth-child(3)", 1}, {"li:nth-last-child(1)", 1}, {"li:not(.a)", 4}, {"li:not([lang]):not(#l3)", 3},
-        {":root", 1}, {"li:empty", 1}, {"a:link", 1}, {"a:visited", 1}, {"input:checked", 1}, {":disabled", 1}, {"input:enabled", 2},
+        {":root", 1}, {"li:empty", 1}, {"a:link", 1}, {"a:visited", 0}, {"input:checked", 1}, {":disabled", 1}, {"input:enabled", 2},
         {"[class~=b]", 1}, {"[lang|=en]", 1}, {"[data-x^=prefix]", 1}, {"[data-x$=suffix]", 1}, {"[data-x*=mid]", 1}, {"[data-x^='']", 0},
         {"#l1 + li", 1}, {"#l1 ~ li", 4}, {"p + span", 1}, {"p ~ p", 1}, {"span + p", 1}, {"ul > li + li > a", 2}, {"li:hover", 0},
         {"li::before", 0}, {"[ID=L1]", 0}, {"[ID=l1]", 1}, {"[id=L1 i]", 1},
