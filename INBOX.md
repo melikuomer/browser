@@ -97,3 +97,22 @@ note "read inbox up to <time>" in PROGRESS.md.
   "m5.2: error log ...", build out/browser-m5.2.apk from clean, re-render
   the download page as m5.2 (notes-m5.2.html covering m5.1 and m5.2),
   verify, do not publish, then continue milestone 6.
+- 2026-10-18 19:10 — Owner's phone console from m5 is summarised in
+  reports/phone-console-2026-10-18-m5.md. Extend the m5.1 web-globals work
+  with, in this order, each with a red test reproducing the logged error
+  first: `location` on window AND `document.location` (same object);
+  `document.currentScript` (set while each classic script runs, null
+  otherwise); `URL` and `URLSearchParams` (WHATWG parsing for http(s),
+  searchParams live-linked, toString, iteration); `MutationObserver`
+  (childList, attributes, characterData, subtree, attributeFilter,
+  takeRecords, disconnect; records delivered as a microtask, page
+  lifetime, records allocated in the page arena); `matchMedia` and
+  `requestAnimationFrame` are already on your list (confirmed: kagi.com
+  dies on exactly those two). Add `IntersectionObserver` as a minimal
+  version (reports isIntersecting from layout once per frame), since
+  lazy-loading code expects it. Leave `navigator.userAgentData`
+  undefined. Console: `clear()` and typing `clear` clears the tab console;
+  collapse consecutive identical console entries into one line with a
+  "(xN)" count. After m5.1, load saved copies of google.com/search?q=hello,
+  duckduckgo.com and kagi.com on the host (save them as fixtures) and list
+  every remaining error in PROGRESS.md.
