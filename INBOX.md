@@ -127,5 +127,5 @@ note "read inbox up to <time>" in PROGRESS.md.
   the line: after the m5.2 commit and APK (finish m5.2 first, including
   the prelude cost cut), do NOT resume milestone 6. Record queue item #30
   as blocked with the result "m5.1 + m5.2 done; m6 images parked at
-  1396b49 to let CSS (#37) go first; requeue #30 after #37", then exit
-  the worker loop normally so the CSS item (#37) runs next.
+  1396b49 to let CSS (#37) go first; requeue #30 after #37", then go back
+  to step 1 of the worker loop (q claim): it hands you the CSS item (#37) next.
