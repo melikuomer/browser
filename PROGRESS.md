@@ -626,3 +626,20 @@
   forms 62, selector 36, js_seam 41, js_dom 85, js_lifetime 20, js_timers 29, js_events 31, js_scripts 22, js_forms 43, images 62,
   web_globals 99, error_log 15, PageTest 53, SessionTest 27, JsEngineTest 39, DomTest 18: all 0 failed, 0 skipped. Screenshots
   [logs/220049-screenshots.log]: HN header is one orange bar, rank column right width, titles black.
+- Phase 8 (measure, INBOX 22:25): tests/measure/style_bench.c, first frame (style + layout at 412 px) on the site fixtures,
+  median of 21, before = 3c51535 (no CSS) built from git archive. First run [logs/220336-measure-style.log]: wikipedia
+  0.77 -> 69.0 ms, page arena +5.6 MB; hackernews 0.14 -> 5.2 ms; kagi 0.18 -> 6.8 ms; duckduckgo 0.05 -> 4.0 ms (its 92 KB of
+  CSS is in <style> elements: the bench's "sheets" column counts linked sheets only, so "no author sheets" was my column's
+  fault, not a per-page UA parse; the UA sheet is process lifetime). gprof: descendant matching + class tests ~60%.
+  Fixes: ancestor filter (256-bit, per element, depth stack; rules carry what their ancestor compounds need), one candidate
+  pass for the element + ::before + ::after (was three), memmem class test, styles per element (slot per node) sized exactly
+  (was doubling from 256 per node), bucket tables sized per kind.
+  After [logs/224325-measure-style.log]: wikipedia 19.2 ms (style 17.2: sheet parse 4.9 ms + cascade 11.7 ms), arena +2.9 MB
+  (parse 1.46 MB + cascade 1.43 MB); hackernews 3.4 ms / +538 KB; kagi 6.1 ms / +1.1 MB; duckduckgo 3.6 ms / +694 KB;
+  google-search 0.04 ms / +43 KB. Allocator calls per first frame 1-18 (arena chunks). Target <10 ms and <1 MB on wikipedia:
+  NOT met. Next: the sheet parser (4.9 ms / 186 KB; find_at_depth_zero is a third of it), style sharing between siblings,
+  a smaller ComputedStyle (384 B), parse-time arena growth (1.46 MB for 186 KB of CSS).
+- After the speedups: [logs/222729-host-tests.log](logs/222729-host-tests.log) 22 suites 0 failed 0 skipped (layout 98, style 56,
+  selector 36, css 23, ...); ASan+UBSan [logs/222841-host-tests-asan.log](logs/222841-host-tests-asan.log) 20 suites 0 failed,
+  JsEngineTest + DomTest skipped (SANITIZE set, by design: the JVM does not load an ASan library); fuzz 60 s x 4 (html, css,
+  image, js) crashes 0 [logs/223634-fuzz.log]. fuzz.sh had not linked since m7 began (dom.c -> style_invalidate): fixed.

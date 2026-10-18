@@ -1,0 +1,8 @@
+<ul>
+  <li><b>Pages have their styles now</b> (new in m7). The browser reads each page's CSS (its <code>&lt;style&gt;</code> blocks, linked stylesheets and <code>style=""</code> attributes): colors, backgrounds, borders and rounded corners, fonts and sizes, margins and padding, centered and right-aligned text, lists, flex rows and columns, boxes side by side, fixed headers that stay put while you scroll, menus slid off the screen until you open them.</li>
+  <li><b>Tables line up.</b> Columns are shared across rows and sized to their content, so Hacker News looks like Hacker News: the orange bar, the numbered titles in a column, the grey lines under them. Old-style HTML colors and sizes (<code>bgcolor</code>, <code>width</code>, <code>&lt;font&gt;</code>, <code>&lt;center&gt;</code>) work too.</li>
+  <li><b>Phone layouts:</b> pages see the phone's real screen width, so their mobile layouts switch on.</li>
+  <li><b>Scripts can ask for styles:</b> <code>getComputedStyle</code> returns the real values.</li>
+  <li><b>Cost, measured on a computer (not yet on a phone):</b> styling a big page like Wikipedia's takes about 19 ms before the first paint; small pages a few ms. This is the next thing to make faster.</li>
+  <li><b>Still missing:</b> pictures (next), hover effects, floats beside text, grid layouts (shown stacked), web fonts, stylesheets in saved offline copies (an offline page shows unstyled), cookies, <code>fetch</code>. Google still shows no results without its own JavaScript.</li>
+</ul>

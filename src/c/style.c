@@ -85,9 +85,18 @@ static int keyword(const char *text, size_t length, const char *word);
 // ---- the page's style set ------------------------------------------------------------------
 
 // A rule reference: which sheet set (0 user agent, 1 page) and which rule.
+// An ancestor filter: 256 bits, two per feature (tag name, id, class), case-folded so it
+// is a superset whatever case rules the matcher applies. A rule whose ancestor compounds
+// need a feature no ancestor has cannot match, and is dropped before the matcher walks the
+// ancestor chain (which, with class tests per ancestor, was most of the cascade's time).
+typedef struct AncestorFilter {
+    uint64_t bits[4];
+} AncestorFilter;
+
 typedef struct RuleReference {
     uint8_t sheet;
     uint32_t rule;
+    AncestorFilter needs;  // features some ancestor must have
 } RuleReference;
 
 typedef struct Bucket {
@@ -128,9 +137,15 @@ struct StyleSet {
     uint32_t bucket_rule_count;
     RuleReference *universal;
     uint32_t universal_count;
+    const AncestorFilter *ancestors;  // of the element being matched (style_compute's walk)
     uint8_t *media_results[2];  // per CssMedia index of each sheet set: matches
     ComputedStyle *styles;      // per node
-    uint32_t style_capacity;
+    uint32_t style_capacity;    // per-node arrays' size (slot, customs, inline, hints)
+    // Styles are per element, not per node: half of a page's nodes are text, and a style is
+    // 384 bytes. slot[node] indexes styles; UINT32_MAX for anything style_compute did not
+    // reach (text, comments, detached nodes).
+    uint32_t *slot;
+    uint32_t element_capacity;
     CustomProperty **customs;   // per node: the chain in effect
     // Style attributes, parsed once per attribute value.
     const char **inline_source;
@@ -976,14 +991,81 @@ static int rule_key(const CssStyle *sheets, const CssRule *rule, int *kind, cons
     return found;
 }
 
+static void filter_add(AncestorFilter *filter, const char *name, size_t length)
+{
+    uint32_t hash = 2166136261u;
+    for (size_t index = 0; index < length; index++)
+        hash = (hash ^ (unsigned char)lower(name[index])) * 16777619u;
+    filter->bits[(hash >> 6) & 3] |= 1ull << (hash & 63);
+    filter->bits[(hash >> 14) & 3] |= 1ull << ((hash >> 8) & 63);
+}
+
+// What the compounds left of the rightmost need from ancestors: only through descendant and
+// child combinators (a sibling compound is not an ancestor; the walk stops there).
+static AncestorFilter rule_needs(const CssStyle *sheets, const CssRule *rule)
+{
+    AncestorFilter needs = {{0, 0, 0, 0}};
+    const SelectorComplex *complex = &sheets->complexes[rule->complex];
+    for (uint32_t index = complex->compound_count; index > 1; index--) {
+        const SelectorCompound *right = &sheets->compounds[complex->first_compound + index - 1];
+        if (right->combinator != COMBINATOR_DESCENDANT && right->combinator != COMBINATOR_CHILD)
+            break;
+        const SelectorCompound *left = &sheets->compounds[complex->first_compound + index - 2];
+        for (uint32_t position = 0; position < left->part_count; position++) {
+            const SelectorPart *part = &sheets->parts[left->first_part + position];
+            if (part->kind == SELECTOR_NOT) {
+                position += (uint32_t)part->b;
+                continue;
+            }
+            if (part->kind == SELECTOR_TAG || part->kind == SELECTOR_ID || part->kind == SELECTOR_CLASS)
+                filter_add(&needs, part->name, part->name_length);
+        }
+    }
+    return needs;
+}
+
+// The element's own features (tag, id, classes) added to filter.
+static void filter_add_element(const Document *document, uint32_t element, AncestorFilter *filter)
+{
+    size_t length;
+    const char *name = document_element_name(document, element, &length);
+    if (name)
+        filter_add(filter, name, length);
+    const char *id = document_attribute(document, element, "id", &length);
+    if (id && length)
+        filter_add(filter, id, length);
+    const char *classes = document_attribute(document, element, "class", &length);
+    size_t position = 0;
+    while (classes && position < length) {
+        while (position < length && is_space(classes[position]))
+            position++;
+        size_t start = position;
+        while (position < length && !is_space(classes[position]))
+            position++;
+        if (position > start)
+            filter_add(filter, classes + start, position - start);
+    }
+}
+
 static void build_buckets(StyleSet *set)
 {
     const CssStyle *sheet_sets[2] = {style_user_agent(), &set->sheets};
-    uint32_t total = sheet_sets[0]->rule_count + sheet_sets[1]->rule_count;
+    // Each kind's table is sized by the rules keyed by that kind (a load of at most 2/3):
+    // sizing all three by the total rule count cost wikipedia ~300 KB of empty slots.
+    uint32_t per_kind[3] = {0, 0, 0};
+    for (int sheet = 0; sheet < 2; sheet++) {
+        for (uint32_t index = 0; index < sheet_sets[sheet]->rule_count; index++) {
+            int kind = 0;
+            const char *key = NULL;
+            uint32_t length = 0;
+            if (rule_key(sheet_sets[sheet], &sheet_sets[sheet]->rules[index], &kind, &key, &length))
+                per_kind[kind]++;
+        }
+    }
     Arena *arena = arena_of(set);
     for (int kind = 0; kind < 3; kind++) {
-        uint32_t capacity = 64;
-        while (capacity < total * 2)
+        uint32_t capacity = 16;
+        while (capacity < per_kind[kind] + per_kind[kind] / 2)
             capacity *= 2;
         set->buckets[kind] = arena_resize(arena, set->buckets[kind], capacity * sizeof(Bucket));
         if (!set->buckets[kind]) {
@@ -1003,7 +1085,9 @@ static void build_buckets(StyleSet *set)
                 int kind = 0;
                 const char *key = NULL;
                 uint32_t length = 0;
-                RuleReference reference = {(uint8_t)sheet, index};
+                RuleReference reference = {(uint8_t)sheet, index, {{0, 0, 0, 0}}};
+                if (pass == 2)
+                    reference.needs = rule_needs(sheet_sets[sheet], rule);
                 if (!rule_key(sheet_sets[sheet], rule, &kind, &key, &length)) {
                     if (pass == 2)
                         set->universal[universal] = reference;
@@ -1994,49 +2078,61 @@ static void sort_matched(Matched *matched, uint32_t count)
     }
 }
 
-static void consider(StyleSet *set, const CssStyle *sheets, int sheet, uint32_t rule_index, uint32_t element, int pseudo, Matched *matched,
-                     uint32_t *count)
+// The rules matching one element, in one candidate pass: the element's own (list 0), its
+// ::before (1) and its ::after (2).
+typedef struct MatchLists {
+    Matched lists[3][MATCHED_LIMIT];
+    uint32_t counts[3];
+} MatchLists;
+
+static void consider(StyleSet *set, const CssStyle *sheets, int sheet, const RuleReference *reference, uint32_t element, MatchLists *matches)
 {
-    const CssRule *rule = &sheets->rules[rule_index];
-    if (rule->pseudo_element != pseudo)
-        return;
+    const CssRule *rule = &sheets->rules[reference->rule];
+    int list = rule->pseudo_element == SELECTOR_PSEUDO_BEFORE ? 1 : rule->pseudo_element == SELECTOR_PSEUDO_AFTER ? 2 : 0;
     if (set->media_results[sheet] && !set->media_results[sheet][rule->media])
         return;
-    if (*count >= MATCHED_LIMIT)
+    if (matches->counts[list] >= MATCHED_LIMIT)
         return;
+    if (set->ancestors) {
+        for (int word = 0; word < 4; word++) {
+            if (reference->needs.bits[word] & ~set->ancestors->bits[word])
+                return;
+        }
+    }
     if (!selector_complex_matches(set->document, sheets->parts, sheets->compounds, &sheets->complexes[rule->complex], element))
         return;
-    matched[(*count)++] = (Matched){sheets, rule};
+    matches->lists[list][matches->counts[list]++] = (Matched){sheets, rule};
 }
 
-static void consider_bucket(StyleSet *set, int kind, const char *key, size_t length, uint32_t element, int pseudo, Matched *matched,
-                            uint32_t *count)
+static void consider_bucket(StyleSet *set, int kind, const char *key, size_t length, uint32_t element, MatchLists *matches)
 {
     const Bucket *bucket = bucket_find(set, kind, key, length, 0);
     if (!bucket)
         return;
     const CssStyle *sheet_sets[2] = {style_user_agent(), &set->sheets};
     for (uint32_t index = 0; index < bucket->count; index++) {
-        RuleReference reference = set->bucket_rules[bucket->first + index];
-        consider(set, sheet_sets[reference.sheet], reference.sheet, reference.rule, element, pseudo, matched, count);
+        const RuleReference *reference = &set->bucket_rules[bucket->first + index];
+        consider(set, sheet_sets[reference->sheet], reference->sheet, reference, element, matches);
     }
 }
 
-static uint32_t match_rules(StyleSet *set, uint32_t element, int pseudo, Matched *matched)
+static void match_rules(StyleSet *set, uint32_t element, MatchLists *matches)
 {
     const Document *document = set->document;
-    uint32_t count = 0;
+    matches->counts[0] = 0;
+    matches->counts[1] = 0;
+    matches->counts[2] = 0;
     const CssStyle *sheet_sets[2] = {style_user_agent(), &set->sheets};
     for (uint32_t index = 0; index < set->universal_count; index++) {
-        RuleReference reference = set->universal[index];
-        consider(set, sheet_sets[reference.sheet], reference.sheet, reference.rule, element, pseudo, matched, &count);
+        const RuleReference *reference = &set->universal[index];
+        consider(set, sheet_sets[reference->sheet], reference->sheet, reference, element, matches);
     }
     size_t length;
     const char *name = document_element_name(document, element, &length);
-    consider_bucket(set, BUCKET_TAG, name, length, element, pseudo, matched, &count);
+    consider_bucket(set, BUCKET_TAG, name, length, element, matches);
     const char *id = document_attribute(document, element, "id", &length);
     if (id && length)
-        consider_bucket(set, BUCKET_ID, id, length, element, pseudo, matched, &count);
+        consider_bucket(set, BUCKET_ID, id, length, element, matches);
     const char *classes = document_attribute(document, element, "class", &length);
     size_t position = 0;
     while (classes && position < length) {
@@ -2058,11 +2154,11 @@ static uint32_t match_rules(StyleSet *set, uint32_t element, int pseudo, Matched
                 repeated = scan - other == position - start && memcmp(classes + other, classes + start, position - start) == 0;
             }
             if (!repeated)
-                consider_bucket(set, BUCKET_CLASS, classes + start, position - start, element, pseudo, matched, &count);
+                consider_bucket(set, BUCKET_CLASS, classes + start, position - start, element, matches);
         }
     }
-    sort_matched(matched, count);
-    return count;
+    for (int list = 0; list < 3; list++)
+        sort_matched(matches->lists[list], matches->counts[list]);
 }
 
 // Applies matched rules' declarations (one importance pass) and the inline ones.
@@ -2263,10 +2359,10 @@ static int grow_per_node(StyleSet *set, uint32_t node_count)
     if (node_count <= set->style_capacity)
         return 0;
     Arena *arena = arena_of(set);
-    uint32_t capacity = set->style_capacity ? set->style_capacity : 256;
-    while (capacity < node_count)
-        capacity *= 2;
-    ComputedStyle *styles = arena_resize(arena, set->styles, (size_t)capacity * sizeof *styles);
+    // Sized to the tree with an eighth to spare (scripts add nodes): doubling from 256 left
+    // wikipedia's 4377 nodes with 8192 slots of 384 bytes plus the abandoned 4096-slot copy.
+    uint32_t capacity = node_count + node_count / 8 + 16;
+    uint32_t *slots = arena_resize(arena, set->slot, (size_t)capacity * sizeof *slots);
     CustomProperty **customs = arena_resize(arena, set->customs, (size_t)capacity * sizeof *customs);
     const char **sources = arena_resize(arena, set->inline_source, (size_t)capacity * sizeof *sources);
     uint32_t *firsts = arena_resize(arena, set->inline_first, (size_t)capacity * sizeof *firsts);
@@ -2274,8 +2370,8 @@ static int grow_per_node(StyleSet *set, uint32_t node_count)
     uint32_t *hint_hashes = arena_resize(arena, set->hint_hash, (size_t)capacity * sizeof *hint_hashes);
     uint32_t *hint_firsts = arena_resize(arena, set->hint_first, (size_t)capacity * sizeof *hint_firsts);
     uint32_t *hint_counts = arena_resize(arena, set->hint_count, (size_t)capacity * sizeof *hint_counts);
-    if (styles)
-        set->styles = styles;
+    if (slots)
+        set->slot = slots;
     if (customs)
         set->customs = customs;
     if (sources) {
@@ -2305,7 +2401,7 @@ static int grow_per_node(StyleSet *set, uint32_t node_count)
         memset(hint_counts + set->style_capacity, 0, fresh);
         set->hint_count = hint_counts;
     }
-    if (!styles || !customs || !sources || !firsts || !counts || !hint_hashes || !hint_firsts || !hint_counts)
+    if (!slots || !customs || !sources || !firsts || !counts || !hint_hashes || !hint_firsts || !hint_counts)
         return -1;
     set->style_capacity = capacity;
     return 0;
@@ -2537,8 +2633,11 @@ static void compute_element(StyleSet *set, uint32_t element, const ComputedStyle
                             float root_font_size)
 {
     Document *document = set->document;
-    Matched matched[MATCHED_LIMIT];
-    uint32_t count = match_rules(set, element, 0, matched);
+    // Static: 24 KB is too much stack for a JNI thread, and style_compute never re-enters.
+    static _Thread_local MatchLists matches;
+    match_rules(set, element, &matches);
+    const Matched *matched = matches.lists[0];
+    uint32_t count = matches.counts[0];
     // The style attribute, parsed again only when its text changed.
     size_t inline_length = 0;
     const char *inline_text = document_attribute(document, element, "style", &inline_length);
@@ -2569,7 +2668,7 @@ static void compute_element(StyleSet *set, uint32_t element, const ComputedStyle
     hints.count = hints.declarations ? set->hint_count[element] : 0;
     CustomProperty *customs = collect_customs(set, matched, count, inline_declarations, inline_count, parent_customs);
     set->customs[element] = customs;
-    ComputedStyle *style = &set->styles[element];
+    ComputedStyle *style = &set->styles[set->slot[element]];
     inherit_from(style, parent_style);
     ApplyContext context = {style, parent_style, {parent_style->font_size, root_font_size, set->environment.width, set->environment.height}, 0, NULL};
     context.hints = &hints;
@@ -2587,12 +2686,13 @@ static void compute_element(StyleSet *set, uint32_t element, const ComputedStyle
         return;
     // ::before and ::after.
     for (int after = 0; after < 2; after++) {
-        uint32_t pseudo_count = match_rules(set, element, after ? SELECTOR_PSEUDO_AFTER : SELECTOR_PSEUDO_BEFORE, matched);
+        const Matched *pseudo_matched = matches.lists[after ? 2 : 1];
+        uint32_t pseudo_count = matches.counts[after ? 2 : 1];
         if (pseudo_count == 0)
             continue;
         const char *content;
         uint32_t content_length;
-        if (!content_of(set, matched, pseudo_count, customs, &content, &content_length))
+        if (!content_of(set, pseudo_matched, pseudo_count, customs, &content, &content_length))
             continue;
         if (set->pseudo_count == set->pseudo_capacity) {
             uint32_t capacity = set->pseudo_capacity ? set->pseudo_capacity * 2 : 32;
@@ -2609,7 +2709,7 @@ static void compute_element(StyleSet *set, uint32_t element, const ComputedStyle
         pseudo->content_length = content_length;
         inherit_from(&pseudo->style, style);
         ApplyContext pseudo_context = {&pseudo->style, style, {style->font_size, root_font_size, set->environment.width, set->environment.height}, 0, NULL};
-        cascade(set, &pseudo_context, matched, pseudo_count, NULL, 0, customs);
+        cascade(set, &pseudo_context, pseudo_matched, pseudo_count, NULL, 0, customs);
     }
 }
 
@@ -2628,37 +2728,76 @@ void style_compute(Document *document, const MediaEnvironment *environment)
     evaluate_media(set);
     if (grow_per_node(set, document->node_count) != 0)
         return;
+    uint32_t element_count = 0;
+    for (uint32_t node = 0; node < document->node_count; node++)
+        element_count += document->nodes[node].kind == NODE_ELEMENT;
+    if (element_count > set->element_capacity) {
+        uint32_t capacity = element_count + element_count / 8 + 16;
+        ComputedStyle *styles = arena_resize(arena_of(set), set->styles, (size_t)capacity * sizeof *styles);
+        if (!styles)
+            return;
+        set->styles = styles;
+        set->element_capacity = capacity;
+    }
+    memset(set->slot, 0xFF, (size_t)document->node_count * sizeof *set->slot);
+    uint32_t next_slot = 0;
     set->pseudo_count = 0;
     ComputedStyle root;
     initial_style(&root);
     float root_font_size = 16;
-    // Pre-order: every parent is computed before its children.
+    // Pre-order: every parent is computed before its children. The ancestor filters ride
+    // on a stack by depth: entry n holds the n-th open element and the features of it and
+    // everything above it. Deeper than the stack: no filtering (every bit set).
+    enum { FILTER_DEPTH = 256 };
+    static _Thread_local struct {
+        uint32_t node;
+        AncestorFilter with_self;
+    } stack[FILTER_DEPTH];
+    uint32_t depth = 0;
+    AncestorFilter everything;
+    memset(&everything, 0xFF, sizeof everything);
+    AncestorFilter none;
+    memset(&none, 0, sizeof none);
     for (uint32_t node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, DOCUMENT_NODE_INDEX); node != NODE_NONE;
          node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, node)) {
         if (document->nodes[node].kind != NODE_ELEMENT)
             continue;
         uint32_t parent = document->nodes[node].parent;
+        while (depth > 0 && stack[depth - 1].node != parent)
+            depth--;
+        AncestorFilter ancestors = depth == 0 ? none : stack[depth - 1].with_self;
+        if (depth == 0 && parent != DOCUMENT_NODE_INDEX && parent != NODE_NONE && document->nodes[parent].kind == NODE_ELEMENT)
+            ancestors = everything;  // the parent fell off a full stack
+        set->ancestors = &ancestors;
+        set->slot[node] = next_slot++;
         int parent_is_element = parent != NODE_NONE && document->nodes[parent].kind == NODE_ELEMENT;
-        const ComputedStyle *parent_style = parent_is_element ? &set->styles[parent] : &root;
+        const ComputedStyle *parent_style = parent_is_element ? &set->styles[set->slot[parent]] : &root;
         CustomProperty *parent_customs = parent_is_element ? set->customs[parent] : NULL;
         compute_element(set, node, parent_style, parent_customs, root_font_size);
         if (!parent_is_element)
-            root_font_size = set->styles[node].font_size;  // rem is the root element's font size
+            root_font_size = set->styles[set->slot[node]].font_size;  // rem is the root element's font size
+        if (depth < FILTER_DEPTH) {
+            stack[depth].node = node;
+            stack[depth].with_self = ancestors;
+            filter_add_element(document, node, &stack[depth].with_self);
+            depth++;
+        }
     }
+    set->ancestors = NULL;
     set->styles_stale = 0;
 }
 
 const ComputedStyle *style_of(const Document *document, uint32_t node)
 {
     const StyleSet *set = document->style;
-    if (!set || !set->styles || node >= document->node_count || node >= set->style_capacity)
+    if (!set || !set->styles || !set->slot || node >= document->node_count || node >= set->style_capacity)
         return NULL;
     if (document->nodes[node].kind != NODE_ELEMENT) {
         node = document->nodes[node].parent;
         if (node == NODE_NONE || node >= set->style_capacity || document->nodes[node].kind != NODE_ELEMENT)
             return NULL;
     }
-    return &set->styles[node];
+    return set->slot[node] == UINT32_MAX ? NULL : &set->styles[set->slot[node]];
 }
 
 const ComputedStyle *style_pseudo(const Document *document, uint32_t element, int after, const char **content, size_t *content_length)

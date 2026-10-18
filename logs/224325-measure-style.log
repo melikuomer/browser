@@ -1,0 +1,34 @@
+(cc: gcc (Debian 14.2.0-19) 14.2.0); fixtures tests/fixtures/sites; width 412; 21 runs; tests/measure/style_bench.c; no JS run (host). 'sheets' counts linked sheets only; <style> elements are in the html.
+---- before: 3c51535 (m5.2, no CSS), counting shim
+(tree: before CSS; runs 21; alloc_count.so loaded)
+hackernews     html   35015 B, 1 sheets    7418 B,  1307 nodes | style+layout median     137.9 us (min     128.5 max     224.8) | page arena +       0 B | frame list   27972 B | alloc calls 0
+wikipedia      html  330053 B, 2 sheets  186341 B,  4377 nodes | style+layout median     742.3 us (min     663.4 max     953.0) | page arena +     320 B | frame list  126892 B | alloc calls 1
+kagi           html   59941 B, 3 sheets  115006 B,  1403 nodes | style+layout median     179.1 us (min     171.5 max     257.1) | page arena +     320 B | frame list   21748 B | alloc calls 0
+duckduckgo     html  288126 B, 0 sheets       0 B,   368 nodes | style+layout median      50.3 us (min      35.5 max      62.0) | page arena +     640 B | frame list    4928 B | alloc calls 0
+google-search  html   92876 B, 0 sheets       0 B,    31 nodes | style+layout median       3.9 us (min       2.8 max       8.5) | page arena +       0 B | frame list     604 B | alloc calls 0
+---- before, times only
+(tree: before CSS; runs 21; times only)
+hackernews     html   35015 B, 1 sheets    7418 B,  1307 nodes | style+layout median     144.9 us (min     137.7 max     256.7) | page arena +       0 B | frame list   27972 B
+wikipedia      html  330053 B, 2 sheets  186341 B,  4377 nodes | style+layout median     790.9 us (min     756.4 max     942.6) | page arena +     320 B | frame list  126892 B
+kagi           html   59941 B, 3 sheets  115006 B,  1403 nodes | style+layout median     176.2 us (min     172.7 max     251.7) | page arena +     320 B | frame list   21748 B
+duckduckgo     html  288126 B, 0 sheets       0 B,   368 nodes | style+layout median      51.7 us (min      48.1 max      54.3) | page arena +     640 B | frame list    4928 B
+google-search  html   92876 B, 0 sheets       0 B,    31 nodes | style+layout median       4.9 us (min       3.7 max       8.3) | page arena +       0 B | frame list     604 B
+---- after: m7 working tree (ancestor filter, one candidate pass, memmem class test, per-element styles, per-kind buckets), counting shim
+(tree: with CSS; runs 21; alloc_count.so loaded)
+hackernews     html   35015 B, 1 sheets    7418 B,  1307 nodes | style+layout median    3603.8 us (min    3452.8 max    4493.4) | page arena +  537664 B | frame list   29712 B | alloc calls 3 | of which style median    1914.7 us
+wikipedia      html  330053 B, 2 sheets  186341 B,  4377 nodes | style+layout median   19992.5 us (min   19279.8 max   20463.8) | page arena + 2887616 B | frame list  104764 B | alloc calls 16 | of which style median   17903.7 us
+kagi           html   59941 B, 3 sheets  115006 B,  1403 nodes | style+layout median    5925.6 us (min    5811.9 max    6950.6) | page arena + 1098112 B | frame list   17700 B | alloc calls 11 | of which style median    5511.3 us
+duckduckgo     html  288126 B, 0 sheets       0 B,   368 nodes | style+layout median    3578.9 us (min    3482.1 max    3786.0) | page arena +  694128 B | frame list      16 B | alloc calls 8 | of which style median    3574.2 us
+google-search  html   92876 B, 0 sheets       0 B,    31 nodes | style+layout median      37.5 us (min      33.7 max      56.3) | page arena +   43152 B | frame list      44 B | alloc calls 0 | of which style median      36.4 us
+---- after, times only
+(tree: with CSS; runs 21; times only)
+hackernews     html   35015 B, 1 sheets    7418 B,  1307 nodes | style+layout median    3412.4 us (min    3315.3 max    4332.2) | page arena +  537664 B | frame list   29712 B | of which style median    1840.9 us
+wikipedia      html  330053 B, 2 sheets  186341 B,  4377 nodes | style+layout median   19163.1 us (min   18862.4 max   19582.6) | page arena + 2887616 B | frame list  104764 B | of which style median   17169.7 us
+kagi           html   59941 B, 3 sheets  115006 B,  1403 nodes | style+layout median    6136.8 us (min    5712.7 max    6663.4) | page arena + 1098112 B | frame list   17700 B | of which style median    5700.4 us
+duckduckgo     html  288126 B, 0 sheets       0 B,   368 nodes | style+layout median    3602.4 us (min    3467.0 max    3925.5) | page arena +  694128 B | frame list      16 B | of which style median    3599.1 us
+google-search  html   92876 B, 0 sheets       0 B,    31 nodes | style+layout median      37.3 us (min      33.0 max      59.5) | page arena +   43152 B | frame list      44 B | of which style median      36.2 us
+---- split (tmp probe /tmp/split.c, 5 runs, last shown): sheet parse vs cascade
+wikipedia: parse 4877 us +1460480 B (rules 1423 decls 2263) | cascade 11666 us +1427136 B, 4377 nodes 2294 elements
+hackernews: parse 303 us +53248 B (rules 121 decls 464) | cascade 1617 us +484416 B, 1307 nodes 817 elements
+kagi: parse 3315 us +720896 B (rules 727 decls 2790) | cascade 2297 us +377216 B, 1403 nodes 476 elements
+duckduckgo: parse 2133 us +619296 B (rules 348 decls 2852) | cascade 1389 us +74832 B, 368 nodes 299 elements

@@ -209,3 +209,24 @@ scripts, live collections (children and querySelectorAll are snapshots), CSS bey
   from the shell (network, http-status) carry the shell's tab number, C's entries C's own; localStorage and the ring are memory
   only.
 
+
+## Milestone 7 status (2026-10-18, queue item #37: CSS starter set)
+
+- **Parser** (css.c): sheets, style attributes, @media (nested), recovery by brace matching; values stay text, parsed by the
+  cascade. **Selectors** (selector.c): descendant/child/+/~, attribute operators and the i flag, structural pseudo-classes, :not,
+  :link (:visited never matches: there is no history), ::before/::after, specificity.
+- **Cascade** (style.c): UA sheet (process lifetime) < presentational attributes (bgcolor, width, align, cellpadding, <font>...,
+  as zero-specificity author declarations) < author rules < style attribute < !important; rule buckets by id/class/tag; an ancestor
+  filter (256-bit, per element, on a depth stack) drops descendant/child rules before the matcher walks ancestors; one candidate
+  pass yields the element's, ::before and ::after rules; font-size first so em is the element's own; var(), calc() (px + %),
+  media queries against the viewport. Styles stored per element (slot index per node), page arena.
+- **Layout** (layout.c): box model, backgrounds, borders, radius, text-align, line-height, list markers, inline-block atoms,
+  flex (row/column, wrap, grow/shrink with a min-content floor), absolute/fixed/relative, translate(), overflow clips, fixed
+  layers, and an auto table layout (shared column widths from min/max-content, colspan, px widths, vertical-align, row heights).
+- **Measured** (host, tests/measure/style_bench.c, median of 21, logs/*-measure-style.log): see PROGRESS.md "Milestone 7".
+  CSS costs real time: wikipedia's first frame went from 0.77 ms (no CSS) to ~19 ms after the speedups (69 ms before them); the
+  owner's target is <10 ms and <1 MB arena, not met yet. Next: a faster sheet parser (5 ms for 186 KB), style sharing between
+  siblings, a smaller ComputedStyle (384 B), incremental restyle (any DOM mutation restyles the whole page today).
+- Not handled: rowspan, percentage cell widths, <col>, border-collapse, floats (laid out as blocks), grid (as block), sticky,
+  transforms other than translate, :hover and other state pseudo-classes, @font-face/web fonts, @import, background images,
+  linked sheets in the page store (refetched; offline copies render unstyled).

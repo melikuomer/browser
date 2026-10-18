@@ -394,17 +394,24 @@ int selector_parse(const char *text, size_t length, SelectorList *list)
 
 // ---- matching ----------------------------------------------------------------------------
 
+// A whitespace-separated word in list. memmem finds candidates and only those get their
+// boundaries checked: tokenizing the whole class attribute per test was a fifth of the
+// cascade's time on wikipedia (class lists run 50+ characters there).
 static int has_word(const char *list, size_t length, const char *word, size_t word_length)
 {
-    size_t position = 0;
-    while (position < length) {
-        while (position < length && is_whitespace(list[position]))
-            position++;
-        size_t start = position;
-        while (position < length && !is_whitespace(list[position]))
-            position++;
-        if (position > start && position - start == word_length && memcmp(list + start, word, word_length) == 0)
+    if (word_length == 0)
+        return 0;
+    const char *end = list + length;
+    const char *at = list;
+    while ((size_t)(end - at) >= word_length) {
+        const char *found = memmem(at, (size_t)(end - at), word, word_length);
+        if (!found)
+            return 0;
+        int starts_word = found == list || is_whitespace(found[-1]);
+        int ends_word = found + word_length == end || is_whitespace(found[word_length]);
+        if (starts_word && ends_word)
             return 1;
+        at = found + 1;
     }
     return 0;
 }
