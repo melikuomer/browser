@@ -708,3 +708,14 @@
   toggle, tap closes) 34/0/0 - first runs failed on my helper (prefix match vs the marker) and on a real bug of mine (open
   state read from capture_attribute, which records only when observers listen) [logs/234758-host-tests.log, logs/235000-host-tests.log].
   [logs/235104-host-tests.log]: 23 suites 0 failed 0 skipped.
+- ASan+UBSan [logs/235214-host-tests-asan.log]: 21 C suites 0 failed (cookies 27), JsEngineTest/DomTest skipped (SANITIZE, by design);
+  the SEGV in the log is error_log's deliberate crash child.
+- m7.1 APK: out/browser-m7.apk kept as snapshots/m7/browser-m7.apk (sha256 20c8e100...). Clean build
+  [logs/235943-build-clean.log]: out/browser-m7.1.apk 2917085 B, sha256 643809233f6571cc7821b256597585f5108c02e8dcabab0b6cd693df2eced0a4
+  (versionCode 9, 0.7.1-m7.1). check.sh [logs/000120-check.log]: 18/0 (51 natives == exported). Download page notes-m7.1.html
+  rendered and verified [logs/000140-download-page.log]: entry == APK == hash on page. NOT published.
+- m7.1 NOT done (owner list): (23:00-1) page under the status bar - root already pads by systemBars() insets
+  (MainActivity.java buildLayout listener), so the cause is not visible on the host; needs a device look (blocked by the
+  no-emulator rule). (23:00-2) Material outlined text field and (23:00-3) inline baseline alignment: not started.
+  (23:05-1) 429 path: not re-checked. (23:05-2) the 400 on accounts.google.com: needs a live replay with the jar (not done).
+  (23:05-5) facebook 4:5:1126: needs a saved m.facebook.com fixture (not done). SameSite on cross-site navigations: see above.
