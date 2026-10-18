@@ -116,3 +116,10 @@ note "read inbox up to <time>" in PROGRESS.md.
   "(xN)" count. After m5.1, load saved copies of google.com/search?q=hello,
   duckduckgo.com and kagi.com on the host (save them as fixtures) and list
   every remaining error in PROGRESS.md.
+- 2026-10-18 19:50 — Follow-up on 29b577a (do it inside m5.2 or right
+  after, not now): the web-globals prelude costs +519 us and +196 KB of
+  page arena per navigation, measured. Cut it: compile the prelude to
+  QuickJS bytecode once per process (JS_WriteObject at build or first
+  use) and load that per page, and/or define rarely used APIs (URL,
+  observers, storage) as lazy getters that build on first access. Report
+  before/after with the same measurement.
