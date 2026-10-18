@@ -123,3 +123,9 @@ note "read inbox up to <time>" in PROGRESS.md.
   use) and load that per page, and/or define rarely used APIs (URL,
   observers, storage) as lazy getters that build on first access. Report
   before/after with the same measurement.
+- 2026-10-18 20:20 — Owner: "So hard to navigate without css." CSS jumps
+  the line: after the m5.2 commit and APK (finish m5.2 first, including
+  the prelude cost cut), do NOT resume milestone 6. Record queue item #30
+  as blocked with the result "m5.1 + m5.2 done; m6 images parked at
+  1396b49 to let CSS (#35) go first; requeue #30 after #35", then exit
+  the worker loop normally so the CSS item runs next.
