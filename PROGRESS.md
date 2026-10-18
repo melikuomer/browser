@@ -495,3 +495,9 @@
 - [logs/203324-host-tests.log] 20 suites 0 failed (web_globals 98/0/0, error_log 15/0/0, JsEngineTest 39/0/0); ASan
   [logs/203540-host-tests-asan.log] 18 suites 0 failed, JVM suites skipped by design; fuzz 60 s [logs/204000-fuzz-60s.log]: fuzz_html
   13368, fuzz_image 624535, fuzz_js 1437 programs, 0 crashes.
+- m5.2 APK: snapshots/m5/ holds browser-m5.apk and browser-m5.1.apk. Clean build [logs/204402-build-clean.log](logs/204402-build-clean.log):
+  out/browser-m5.2.apk 2646749 B, sha256 aabcefbf789fa65f1b9debadf089db7e5c95311bf308af37b60cbac5c13f9dd2 (versionCode 7, 0.5.2-m5.2;
+  assets prelude.js, url.js, observers.js). check.sh [logs/204543-check.log](logs/204543-check.log): 18/0 (43 natives == exported).
+  Download page notes-m5.2.html (covers m5.1 + m5.2), verified [logs/204544-download-page.log](logs/204544-download-page.log): embedded entry == APK == hash on page. NOT published.
+- Not verified on the phone: crash handlers on Android (debuggerd chaining), the share sheet through LogProvider, asset modules.
+- DONE m5.2. Per INBOX 20:20: m6 (#30) stays parked at its C side (1396b49 + later m6 commits); CSS (#37) next.
