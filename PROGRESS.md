@@ -643,3 +643,7 @@
   selector 36, css 23, ...); ASan+UBSan [logs/222841-host-tests-asan.log](logs/222841-host-tests-asan.log) 20 suites 0 failed,
   JsEngineTest + DomTest skipped (SANITIZE set, by design: the JVM does not load an ASan library); fuzz 60 s x 4 (html, css,
   image, js) crashes 0 [logs/223634-fuzz.log]. fuzz.sh had not linked since m7 began (dom.c -> style_invalidate): fixed.
+- m7 APK: snapshots/m5/browser-m5.2.apk kept (sha256 aabcefbf...). Clean build [logs/224422-build-clean.log](logs/224422-build-clean.log):
+  out/browser-m7.apk 2851549 B, sha256 20c8e1001f18577ac5ad569282e5757e4c881b0069d9f7925523fb09897d0c86 (versionCode 8, 0.7-m7).
+  check.sh [logs/224553-check.log](logs/224553-check.log): 18/0 (46 natives == exported). Download page with notes-m7.html, verified
+  [logs/*-download-page.log]: embedded entry == APK == hash on page. NOT published.
