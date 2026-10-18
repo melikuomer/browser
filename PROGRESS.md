@@ -751,3 +751,4 @@
 - m6 APK: snapshots/m7.1/browser-m7.1.apk kept. Clean build [logs/002832-build-clean.log]: out/browser-m6.apk 3089117 B,
   sha256 690fc7735afce83e439dd3c4921d3a8c11b19cf5cf9230842f1e2c1956da420f (versionCode 10, 0.7.2-m6). check.sh 18/0, 59 natives
   [logs/003005-check.log]. Download page notes-m6.html verified [logs/003011-download-page.log]. NOT published. Not run on a device.
+- 00:30 w-4a4c62: #30 recorded done. Claimed #39 (m7.2) and released it unstarted: weekly usage 94% (guard 95%) and this worker's context is very long; a fresh worker should take it.
