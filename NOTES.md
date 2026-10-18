@@ -177,3 +177,18 @@ scripts, live collections (children and querySelectorAll are snapshots), CSS bey
   validation, the fieldset first-legend exemption, IME composition underline only refreshes on the next text change,
   back to a POST result re-GETs it.
 
+## Milestone 5.1 status (2026-10-18, INBOX 19:00/19:10)
+
+- **Web globals** pages expect: src/js/prelude.js (JS) over src/c/js_web.c (natives). The prelude ships as an APK asset; the shell
+  hands it to C once, C compiles it to bytecode once per process (4.5 ms host), and each page runs the bytecode with a private
+  `native` object. Storage: localStorage per origin in a process-lifetime arena (in memory only; persistence is a follow-up),
+  sessionStorage per tab. MutationObserver hooks cost one integer compare per DOM mutation while no observer is connected.
+- **Measured cost** (tests/measure/prelude_bench.c, host gcc 14 -O2, 41 runs): +519 us and +196 KB page arena per navigation
+  (example.com 230 -> 749 us). Down from +700 us / +328 KB by dropping source text from the bytecode and building navigator,
+  screen, storage and window.origin on first use. Splitting the prelude into separately loaded parts is the next lever (~200 us
+  of the remainder is reading bytecode).
+- Deliberately absent: fetch, XMLHttpRequest, WebSocket, cookies (document.cookie reads ""), document.write,
+  navigator.userAgentData/serviceWorker/clipboard/sendBeacon. matchMedia never matches (owner's call). Remaining site errors on
+  the host: DuckDuckGo DocumentFragment, Kagi HTMLDetailsElement (PROGRESS.md).
+- out/browser-m5.1.apk (sha256 761dbeb9...). Milestone 6 is parked after its C side (PROGRESS.md "PARKED m6").
+

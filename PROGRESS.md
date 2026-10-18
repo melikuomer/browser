@@ -431,3 +431,10 @@
   `DocumentFragment is not defined` (inline 17:1:14470), `not a function` (inline 19 = document.write, unsupported by design);
   kagi.com: `HTMLDetailsElement is not defined` (marketing-header.js:38; left out on purpose: one shared element prototype would make
   `instanceof HTMLDetailsElement` true for every element). Not checked on the phone.
+- m5.1 APK: snapshots/m5/browser-m5.apk kept (sha256 67b44b5c...). scripts/build.sh -> out/browser-m5.1.apk (versionCode 6, 0.5.1-m5.1,
+  prelude.js as assets/prelude.js via aapt2 -A). Clean build [logs/195421-build-clean.log](logs/195421-build-clean.log): 2617953 B, sha256
+  761dbeb98c4885b39431fea8f4a40567fe4ca75bf80fafe197ea450d7da15e8f. check.sh [logs/195601-check.log](logs/195601-check.log): checks passed 18 failed 0
+  (38 natives in dex == 38 exported per ABI). Download page with download-page/notes-m5.1.html, verified
+  [logs/195602-download-page.log](logs/195602-download-page.log): embedded entry sha256 == APK == hash on the page. NOT published.
+- No device run (INBOX 08:09). Not verified on the phone: prelude loading from assets, navigation/history requests, rAF via Choreographer.
+- DONE m5.1. Next: m5.2 (error log, INBOX 19:05), then resume m6 (see "PARKED m6" above).
