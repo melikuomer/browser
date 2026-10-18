@@ -729,3 +729,17 @@
   pixels are installed; a height attribute is a height hint, so CSS width alone stretches - as browsers do)
   [logs/000617-host-tests.log]. [logs/000650-host-tests.log]: 23 suites 0 failed 0 skipped (images 69/0/0).
   object-fit: not done (needs the Java draw's source rect).
+- Java side of images: JNI natives (jni_bridge.c): imageRequests (entry 0 = page serial, then "index maxW maxH url"), imageDecode
+  (network thread: DecodedImage* / 0 broken / -1 platform), imageDecodedFree, imageInstall, imagePixels (copy for
+  Bitmap.copyPixelsFromBuffer, then image_uploaded frees C's copy), imageInstallPlatform, imageBroken, imageEvicted.
+  js_tab_image_requests now marks the page dirty only when collection changed something (it was unconditional: a pump
+  after every layout would have relaid out forever). MainActivity: TabImages per tab (bitmaps SparseArray on the UI thread,
+  a 4-thread page-lifetime pool, shutdownNow on navigation and tab close, bitmaps recycled in one step); pumpImages after
+  every layout and when the viewport moved half a screen; loadImage: data: URLs decoded in Java (Page.dataUrlBytes), else
+  Page.fetchImage (cookies, site = the page); stb in C, WebP/AVIF/unknown with ImageDecoder (target size = decode bounds,
+  software allocator) - the second non-handmade layer; arrivals go through requestFrameLayout (one layout per frame).
+  PageView draws IMAGE items from the bitmap table (one RectF, one Paint, no per-frame allocation), #F1F3F4 placeholder.
+  Tests: JsEngineTest +5 (decode handle, WebP/unknown -> platform, truncated PNG broken, cookies through JNI incl. save/load)
+  45/0/0 after one wrong expectation of mine (unknown bytes are the platform's, per image.h) [logs/001120-host-tests.log].
+  [logs/001148-host-tests.log]: 23 suites 0 failed 0 skipped. javac vs android.jar OK.
+  Not done: re-decode of evicted images from kept response bytes (they are re-fetched); object-fit; PageStore copies of images.

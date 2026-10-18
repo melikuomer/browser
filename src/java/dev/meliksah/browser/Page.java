@@ -360,6 +360,38 @@ final class Page {
         return new String(body, charset);
     }
 
+    // An image's bytes (milestone 6): same redirects, caps, cookies and timeouts as a page.
+    static byte[] fetchImage(String url, String siteUrl) throws IOException {
+        Page page = new Page(url);
+        page.siteUrl = siteUrl;
+        byte[] body = page.fetch("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", false);
+        if (page.status >= 400) {
+            throw new IOException("HTTP " + page.status);
+        }
+        return body;
+    }
+
+    // data:[<type>][;base64],<data> -> bytes; null when it is not a data URL we can read.
+    static byte[] dataUrlBytes(String url) {
+        if (url == null || !url.regionMatches(true, 0, "data:", 0, 5)) {
+            return null;
+        }
+        int comma = url.indexOf(',');
+        if (comma < 0) {
+            return null;
+        }
+        String header = url.substring(5, comma).toLowerCase(Locale.ROOT);
+        String payload = url.substring(comma + 1);
+        try {
+            if (header.endsWith(";base64")) {
+                return java.util.Base64.getMimeDecoder().decode(payload.replace("%2B", "+").replace("%2F", "/").replace("%3D", "="));
+            }
+            return java.net.URLDecoder.decode(payload.replace("+", "%2B"), "ISO-8859-1").getBytes(StandardCharsets.ISO_8859_1);
+        } catch (IllegalArgumentException | java.io.UnsupportedEncodingException malformed) {
+            return null;
+        }
+    }
+
     // A page from the store: shown at once, then replaced when the network answers.
     static Page fromStored(String url, PageStore.Stored stored) {
         Page page = new Page(url);

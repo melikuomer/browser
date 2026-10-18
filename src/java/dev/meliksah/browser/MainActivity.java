@@ -91,6 +91,8 @@ public final class MainActivity extends Activity {
     private static final ExecutorService networkPool = Executors.newFixedThreadPool(2);
     private static final ExecutorService ioThread = Executors.newSingleThreadExecutor();
     private static long jsProcess;
+    // Device px per CSS px, for decode sizes (set once in onCreate).
+    private static float imageDensity = 1;
     // Font metrics go to C once per process, before the first layout (same thread).
     private static boolean fontMetricsSent;
     // Process lifetime; made on the first onCreate (it needs the files dir).
@@ -137,6 +139,7 @@ public final class MainActivity extends Activity {
         // request sends, which navigator.userAgent / languages (environmentJson) repeat.
         Page.userAgent = Page.chromeUserAgent(Build.VERSION.RELEASE, Build.MODEL);
         Page.acceptLanguage = Page.acceptLanguageFrom(localeTags());
+        imageDensity = getResources().getDisplayMetrics().density;
         String environment = environmentJson();
         File cookieFile = new File(getFilesDir(), COOKIE_FILE_NAME);
         jsThread.execute(() -> {
@@ -603,6 +606,7 @@ public final class MainActivity extends Activity {
         showAddress();
         showStatus();
         Session.Entry entry = currentTab.current();
+        pageView.setImages(imagesOf(currentTab).bitmaps);
         pageView.setDisplayList(currentTab.displayList, entry == null ? 0 : entry.scrollY);
         if (Math.abs(currentTab.displayWidth - layoutWidth()) > 0.5f) {
             relayout(currentTab);
@@ -651,6 +655,17 @@ public final class MainActivity extends Activity {
         }
         tabs.remove(index);
         destroyTabScript(tab);
+        // The tab's images die with it: fetches stop, bitmaps go (UI thread, here).
+        TabImages images = tabImages.remove(tab);
+        if (images != null) {
+            if (images.pool != null) {
+                images.pool.shutdownNow();
+            }
+            for (int bitmap = 0; bitmap < images.bitmaps.size(); bitmap++) {
+                images.bitmaps.valueAt(bitmap).recycle();
+            }
+            images.bitmaps.clear();
+        }
         if (tabs.isEmpty()) {
             // Always one tab: an empty strip has no URL field to type into.
             currentTab = null;
@@ -782,6 +797,7 @@ public final class MainActivity extends Activity {
     private void layoutAndShow(Tab tab, float width, int scrollCssY, int generation) {
         JsEngine.tabTakeDirty(tab.jsHandle);
         DisplayList list = layoutOnJsThread(tab, width);
+        pumpImages(tab, width);
         String title = JsEngine.title(tab.jsHandle);
         runOnUiThread(() -> {
             if (tab.closed || (generation >= 0 && generation != tab.loadGeneration)) {
@@ -798,6 +814,7 @@ public final class MainActivity extends Activity {
                 renderTabStrip();
             }
             if (tab == currentTab) {
+                pageView.setImages(imagesOf(tab).bitmaps);
                 pageView.setDisplayList(list, scrollCssY);
                 onPageScrolled();
                 if (titleChanged) {
@@ -892,6 +909,7 @@ public final class MainActivity extends Activity {
                 }
                 return;
             }
+            resetImages(tab);
             JsEngine.tabNavigate(tab.jsHandle, document, url);
             tab.focusGeneration = -1;
             JsEngine.tabSetHistoryLength(tab.jsHandle, historyLength);
@@ -1683,6 +1701,13 @@ public final class MainActivity extends Activity {
                 }
                 JsEngine.tabSetViewport(tab.jsHandle, width, height, scrollX, scrollY);
                 JsEngine.setLayoutViewport(height, density);
+                tab.viewTop = scrollY;
+                tab.viewBottom = scrollY + height;
+                // Lazy images: ask again once the viewport moved half a screen (each ask is
+                // one image-box layout pass, too much for every scrolled frame).
+                if (Math.abs(scrollY - tab.lastImagePumpTop) > height / 2) {
+                    pumpImages(tab, layoutWidth);
+                }
                 boolean more = JsEngine.tabRunFrame(tab.jsHandle, layoutWidth, frameTimeNanos / 1e6);
                 afterScript(tab);
                 if (more) {
@@ -1690,6 +1715,187 @@ public final class MainActivity extends Activity {
                 }
             });
         });
+    }
+
+    // ---- images (milestone 6) --------------------------------------------------------
+    //
+    // JS thread asks C which images to fetch (visible and up to two screens below; C keeps
+    // the states), a page-lifetime pool of 4 fetches and decodes them (stb in C, WebP/AVIF
+    // with ImageDecoder), the JS thread installs the result, makes the Bitmap once from C's
+    // pixels (C then frees its copy) and the UI thread keeps it. Arrivals mark the page dirty
+    // in C, and requestFrameLayout folds them into at most one layout per frame.
+
+    // Per tab, for the page it shows. bitmaps: UI thread only, index -> Bitmap, made once per
+    // decoded image, dropped in one step when the page goes (or one by one when C evicts for
+    // the decoded-bytes cap). pool: page lifetime, at most 4 fetches at once, shut down
+    // (in-flight ones interrupted) on navigation; a late result carries the old page serial
+    // and C refuses it.
+    static final class TabImages {
+        final android.util.SparseArray<android.graphics.Bitmap> bitmaps = new android.util.SparseArray<>();
+        volatile java.util.concurrent.ExecutorService pool;
+    }
+
+    private static final java.util.Map<Tab, TabImages> tabImages = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static TabImages imagesOf(Tab tab) {
+        return tabImages.computeIfAbsent(tab, unused -> new TabImages());
+    }
+
+    // JS thread, on navigation: the old page's fetches stop and its bitmaps go in one step.
+    private void resetImages(Tab tab) {
+        TabImages images = imagesOf(tab);
+        if (images.pool != null) {
+            images.pool.shutdownNow();
+        }
+        java.util.concurrent.ThreadPoolExecutor pool = new java.util.concurrent.ThreadPoolExecutor(4, 4, 10, TimeUnit.SECONDS,
+                new java.util.concurrent.LinkedBlockingQueue<>());
+        pool.allowCoreThreadTimeOut(true);  // idle tabs keep no threads
+        images.pool = pool;
+        tab.lastImagePumpTop = -1e9f;
+        runOnUiThread(() -> {
+            for (int index = 0; index < images.bitmaps.size(); index++) {
+                images.bitmaps.valueAt(index).recycle();
+            }
+            images.bitmaps.clear();
+        });
+    }
+
+    // JS thread.
+    private void pumpImages(Tab tab, float width) {
+        java.util.concurrent.ExecutorService pool = imagesOf(tab).pool;
+        if (tab.closed || tab.jsHandle == 0 || pool == null) {
+            return;
+        }
+        tab.lastImagePumpTop = tab.viewTop;
+        String[] requests = JsEngine.imageRequests(tab.jsHandle, width, tab.viewTop, tab.viewBottom, imageDensity);
+        if (requests == null) {
+            return;
+        }
+        int serial = Integer.parseInt(requests[0]);
+        String base = tab.baseUrl;
+        String site = tab.current() != null ? tab.current().url : null;
+        for (int index = 1; index < requests.length; index++) {
+            String[] fields = requests[index].split(" ", 4);
+            int image = Integer.parseInt(fields[0]);
+            int maxWidth = Integer.parseInt(fields[1]);
+            int maxHeight = Integer.parseInt(fields[2]);
+            String raw = fields.length > 3 ? fields[3].trim() : "";
+            byte[] inline = Page.dataUrlBytes(raw);
+            String url = inline != null ? null : Page.resolveLink(base, raw);
+            if (inline == null && url == null) {
+                JsEngine.imageBroken(tab.jsHandle, serial, image);
+                requestFrameLayout(tab);
+                continue;
+            }
+            try {
+                pool.execute(() -> loadImage(tab, serial, image, url, inline, site, maxWidth, maxHeight));
+            } catch (java.util.concurrent.RejectedExecutionException navigatedAway) {
+                return;
+            }
+        }
+    }
+
+    // Image pool thread: fetch and decode, then hand the result to the JS thread.
+    private void loadImage(Tab tab, int serial, int image, String url, byte[] inline, String site, int maxWidth, int maxHeight) {
+        byte[] bytes = inline;
+        if (bytes == null) {
+            try {
+                bytes = Page.fetchImage(url, site);
+            } catch (IOException | RuntimeException failure) {
+                bytes = null;
+            }
+        }
+        long decoded = bytes != null ? JsEngine.imageDecode(bytes, maxWidth, maxHeight) : 0;
+        android.graphics.Bitmap platform = null;
+        int[] natural = new int[2];
+        if (decoded == -1) {
+            platform = decodeWithPlatform(bytes, maxWidth, maxHeight, natural);
+            decoded = 0;
+        }
+        long pixels = decoded;
+        android.graphics.Bitmap platformBitmap = platform;
+        jsThread.execute(() -> {
+            if (tab.closed || tab.jsHandle == 0) {
+                JsEngine.imageDecodedFree(pixels);
+                if (platformBitmap != null) {
+                    platformBitmap.recycle();
+                }
+                return;
+            }
+            android.graphics.Bitmap made = null;
+            if (pixels != 0) {
+                if (JsEngine.imageInstall(tab.jsHandle, serial, image, pixels)) {
+                    int[] size = new int[3];
+                    byte[] rgba = JsEngine.imagePixels(tab.jsHandle, image, size);
+                    if (rgba != null) {
+                        made = android.graphics.Bitmap.createBitmap(size[0], size[1], android.graphics.Bitmap.Config.ARGB_8888);
+                        made.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(rgba));
+                    }
+                }
+            } else if (platformBitmap != null) {
+                if (JsEngine.imageInstallPlatform(tab.jsHandle, serial, image, platformBitmap.getWidth(), platformBitmap.getHeight(), natural[0],
+                        natural[1])) {
+                    made = platformBitmap;
+                } else {
+                    platformBitmap.recycle();
+                }
+            } else {
+                JsEngine.imageBroken(tab.jsHandle, serial, image);
+            }
+            int[] evicted = JsEngine.imageEvicted(tab.jsHandle);
+            android.graphics.Bitmap bitmap = made;
+            TabImages images = imagesOf(tab);
+            runOnUiThread(() -> {
+                if (bitmap != null) {
+                    android.graphics.Bitmap old = images.bitmaps.get(image);
+                    if (old != null && old != bitmap) {
+                        old.recycle();
+                    }
+                    images.bitmaps.put(image, bitmap);
+                }
+                if (evicted != null) {
+                    for (int index : evicted) {
+                        android.graphics.Bitmap gone = images.bitmaps.get(index);
+                        images.bitmaps.remove(index);
+                        if (gone != null) {
+                            gone.recycle();
+                        }
+                    }
+                }
+            });
+            requestFrameLayout(tab);
+        });
+    }
+
+    // WebP / AVIF: the second non-handmade layer (after HTTP), behind the same C table. The
+    // decode is scaled to fit maxWidth x maxHeight (0 = unbounded), never up. natural[] gets
+    // the file's own size. null when Android cannot read it either.
+    private static android.graphics.Bitmap decodeWithPlatform(byte[] bytes, int maxWidth, int maxHeight, int[] natural) {
+        if (Build.VERSION.SDK_INT < 28) {
+            return null;
+        }
+        try {
+            android.graphics.ImageDecoder.Source source = android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(bytes));
+            return android.graphics.ImageDecoder.decodeBitmap(source, (decoder, info, unused) -> {
+                int width = info.getSize().getWidth();
+                int height = info.getSize().getHeight();
+                natural[0] = width;
+                natural[1] = height;
+                float scale = 1;
+                if (maxWidth > 0 && width > maxWidth) {
+                    scale = Math.min(scale, (float) maxWidth / width);
+                }
+                if (maxHeight > 0 && height > maxHeight) {
+                    scale = Math.min(scale, (float) maxHeight / height);
+                }
+                if (scale < 1) {
+                    decoder.setTargetSize(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
+                }
+                decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+            });
+        } catch (IOException | RuntimeException unreadable) {
+            return null;
+        }
     }
 
     // ---- error log (milestone 5.2) --------------------------------------------------

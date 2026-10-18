@@ -23,6 +23,12 @@ final class PageView extends View {
     }
 
     private DisplayList list = DisplayList.EMPTY;
+    // The shown page's bitmaps by image index (Tab.bitmaps), drawn into IMAGE items' boxes.
+    // No allocation per frame: one RectF, one Paint.
+    private android.util.SparseArray<android.graphics.Bitmap> images = new android.util.SparseArray<>();
+    private final android.graphics.RectF imageBox = new android.graphics.RectF();
+    private final Paint imagePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private static final int IMAGE_PLACEHOLDER = 0xFFF1F3F4;
     private final float density;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final OverScroller scroller;
@@ -161,6 +167,11 @@ final class PageView extends View {
     // scrollCssY: where to put the top of the view, in CSS px (0 for a new page, a saved
     // position for back/forward and restore), or KEEP_SCROLL for the same page laid out
     // again (new width, a script's change, the fresh copy replacing a saved one).
+    void setImages(android.util.SparseArray<android.graphics.Bitmap> bitmaps) {
+        images = bitmaps;
+        invalidate();
+    }
+
     void setDisplayList(DisplayList displayList, int scrollCssY) {
         list = displayList != null ? displayList : DisplayList.EMPTY;
         scroller.forceFinished(true);
@@ -254,6 +265,21 @@ final class PageView extends View {
                         current.y[index] + current.height[index]);
             } else if (kind == DisplayList.CLIP_POP) {
                 canvas.restore();
+            } else if (kind == DisplayList.IMAGE) {
+                float imageTop = current.y[index];
+                float imageBottom = imageTop + current.height[index];
+                if (imageBottom < top || imageTop > bottom) {
+                    continue;
+                }
+                imageBox.set(current.x[index], imageTop, current.x[index] + current.width[index], imageBottom);
+                android.graphics.Bitmap bitmap = images.get(current.flags[index]);
+                if (bitmap != null && !bitmap.isRecycled()) {
+                    canvas.drawBitmap(bitmap, null, imageBox, imagePaint);
+                } else {
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(IMAGE_PLACEHOLDER);
+                    canvas.drawRect(imageBox, paint);
+                }
             } else if (kind == DisplayList.TEXT) {
                 float size = current.fontSize[index];
                 float baseline = current.y[index];

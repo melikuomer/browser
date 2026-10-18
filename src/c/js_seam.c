@@ -855,7 +855,19 @@ uint32_t js_tab_image_requests(JsTab *tab, const FontMetrics *metrics, Arena *fr
     if (!page)
         return 0;
     Document *document = page->document;
+    uint32_t count_before = document->image_count;
+    uint32_t broken_before = 0;
+    for (uint32_t index = 0; index < document->image_count; index++)
+        broken_before += document->images[index].state == IMAGE_BROKEN;
     image_collect(document, width);
+    uint32_t broken_after = 0;
+    for (uint32_t index = 0; index < document->image_count; index++)
+        broken_after += document->images[index].state == IMAGE_BROKEN;
+    // Images with no source turned BROKEN while collecting: their alt box may differ from
+    // what the last layout drew. Only then: the shell asks after every layout, and an
+    // unconditional dirty would relayout forever.
+    if (broken_after != broken_before || document->image_count != count_before)
+        page->dirty = 1;
     if (document->image_count == 0)
         return 0;
     float *tops = arena_alloc(frame, (size_t)document->image_count * 2 * sizeof *tops);
@@ -866,9 +878,6 @@ uint32_t js_tab_image_requests(JsTab *tab, const FontMetrics *metrics, Arena *fr
     image_update_boxes(document, tops, bottoms, document->image_count);
     arena_release(frame, tops);
     image_set_viewport(document, viewport_top, viewport_bottom);
-    // Images with no source turned BROKEN while collecting: their alt box may differ from
-    // what the last layout drew.
-    page->dirty = 1;
     return image_requests(document, width, output, capacity);
 }
 

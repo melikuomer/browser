@@ -215,6 +215,30 @@ public final class JsEngineTest {
         long second = JsEngine.tabCreate(process);
         check(first != 0 && second != 0 && first != second, "jni_tab_create", first + " " + second);
 
+        // Milestone 6 seam: decodes on a network thread hand back a handle, -1 for the
+        // platform decoder's formats, 0 for garbage; cookies through the same process.
+        try {
+            byte[] png = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(arguments[0], "images", "quad.png"));
+            long decoded = JsEngine.imageDecode(png, 20, 0);
+            check(decoded > 0, "jni_image_decode_png", decoded);
+            JsEngine.imageDecodedFree(decoded);
+            byte[] webp = "RIFF\0\0\0\0WEBPVP8 ".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+            check(JsEngine.imageDecode(webp, 0, 0) == -1, "jni_image_webp_goes_to_platform", null);
+            // Unknown bytes go to the platform decoder (which may know them); a corrupt PNG is ours.
+            check(JsEngine.imageDecode(new byte[] {1, 2, 3, 4, 5, 6, 7, 8}, 0, 0) == -1, "jni_image_unknown_to_platform", null);
+            check(JsEngine.imageDecode(java.util.Arrays.copyOf(png, 60), 0, 0) == 0, "jni_image_truncated_png_broken", null);
+        } catch (java.io.IOException missing) {
+            check(false, "jni_image_fixture", missing);
+        }
+        check(JsEngine.cookieStore(process, "https://example.com/", null, "jni=1; Max-Age=60")
+            && "jni=1".equals(JsEngine.cookieHeader(process, "https://example.com/", null, 0))
+            && JsEngine.cookieHeader(process, "https://example.com/", "https://other.example/", 0) == null, "jni_cookies", null);
+        byte[] saved = JsEngine.cookieSave(process);
+        JsEngine.cookieClear(process);
+        check(JsEngine.cookieHeader(process, "https://example.com/", null, 0) == null && JsEngine.cookieLoad(process, saved)
+            && "jni=1".equals(JsEngine.cookieHeader(process, "https://example.com/", null, 0)), "jni_cookie_save_load", null);
+        JsEngine.cookieClear(process);
+
         JsEngine.Result sum = JsEngine.evaluate(first, "1+2", "<console>");
         check(!sum.isException && "3".equals(sum.text), "jni_evaluate_1_plus_2", sum.text);
         JsEngine.Result thrown = JsEngine.evaluate(first, "null.x", "<console>");

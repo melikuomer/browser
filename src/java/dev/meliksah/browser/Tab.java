@@ -36,6 +36,12 @@ final class Tab {
     // Written on the UI thread at close, read by JS-thread tasks queued before the close.
     volatile boolean closed;
     long jsHandle;
+    // Images (milestone 6): the bitmaps and fetch pool live in MainActivity.TabImages (this
+    // class also compiles on the host, without Android). view*: the JS thread's copy of the
+    // viewport in CSS px, for lazy loading.
+    volatile float viewTop;
+    volatile float viewBottom = 2000;
+    float lastImagePumpTop = -1e9f;
     // JS thread only. The pending timer tick, so a new one can replace it.
     ScheduledFuture<?> timerTick;
     // JS thread only. A frame callback is already on its way to lay this tab out again;

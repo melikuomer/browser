@@ -26,6 +26,17 @@ final class JsEngine {
     static native byte[] cookieSave(long process);
     static native boolean cookieLoad(long process, byte[] bytes);
     static native void cookieClear(long process);
+    // Images (milestone 6, src/c/image.h through jni_bridge.c). JS thread except
+    // imageDecode / imageDecodedFree (network threads).
+    static native String[] imageRequests(long tab, float width, float top, float bottom, float density);
+    static native long imageDecode(byte[] bytes, int maxWidth, int maxHeight);
+    static native void imageDecodedFree(long decoded);
+    static native boolean imageInstall(long tab, int serial, int index, long decoded);
+    static native byte[] imagePixels(long tab, int index, int[] size);
+    static native boolean imageInstallPlatform(long tab, int serial, int index, int pixelWidth, int pixelHeight, int naturalWidth,
+            int naturalHeight);
+    static native void imageBroken(long tab, int serial, int index);
+    static native int[] imageEvicted(long tab);
     static final int COOKIE_CROSS_SITE_INITIATOR = 2;
     static final int COOKIE_UNSAFE_METHOD = 4;
 

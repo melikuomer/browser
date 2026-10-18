@@ -8,12 +8,14 @@
 // that page's document: Java hands a parsed document over in tabNavigate and never
 // touches that document handle again.
 #include <jni.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "cookie.h"
 #include "dom.h"
 #include "error_log.h"
+#include "image.h"
 #include "js_seam.h"
 #include "layout.h"
 #include "style.h"
@@ -66,6 +68,164 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_JsEngine_processCreate(JNIEnv 
     (void)env;
     (void)type;
     return (jlong)(intptr_t)js_process_create();
+}
+
+// ---- images (milestone 6): the shell's side of the page image table (image.h) ----------
+//
+// Threads: imageRequests / imageInstall* / imagePixels / imageBroken / imageEvicted on the
+// JS thread (they touch the page); imageDecode and imageDecodedFree on network threads.
+
+// One request per entry: "index maxWidth maxHeight url" (url raw, unresolved); entry 0 is
+// the page serial the requests belong to. null when there is nothing to fetch.
+JNIEXPORT jobjectArray JNICALL Java_dev_meliksah_browser_JsEngine_imageRequests(JNIEnv *env, jclass type, jlong tab, jfloat width,
+                                                                                 jfloat top, jfloat bottom, jfloat density)
+{
+    (void)type;
+    JsTab *js_tab = (JsTab *)(intptr_t)tab;
+    Document *document = (Document *)js_tab_document(js_tab);
+    if (!document)
+        return NULL;
+    image_set_device_pixel_ratio(document, density > 0 ? density : 1);
+    ImageRequest requests[32];
+    uint32_t count = js_tab_image_requests(js_tab, ready_font_metrics(), frame(), width, top, bottom, requests, 32);
+    arena_reset(frame());
+    if (count == 0)
+        return NULL;
+    jclass string_class = (*env)->FindClass(env, "java/lang/String");
+    jobjectArray output = (*env)->NewObjectArray(env, (jsize)count + 1, string_class, NULL);
+    if (!output)
+        return NULL;
+    char line[4200];
+    snprintf(line, sizeof line, "%u", js_tab_page_serial(js_tab));
+    jstring serial = (*env)->NewStringUTF(env, line);
+    (*env)->SetObjectArrayElement(env, output, 0, serial);
+    (*env)->DeleteLocalRef(env, serial);
+    for (uint32_t index = 0; index < count; index++) {
+        uint32_t length = requests[index].source_length < 4000 ? requests[index].source_length : 4000;
+        int prefix = snprintf(line, sizeof line, "%u %u %u ", requests[index].index, requests[index].max_width, requests[index].max_height);
+        memcpy(line + prefix, document->strings + requests[index].source_offset, length);
+        line[prefix + (int)length] = 0;
+        jstring entry = (*env)->NewStringUTF(env, line);
+        (*env)->SetObjectArrayElement(env, output, (jsize)index + 1, entry);
+        (*env)->DeleteLocalRef(env, entry);
+    }
+    return output;
+}
+
+// A DecodedImage* (malloc'd) for imageInstall; 0 when the bytes are broken or too large, -1
+// when only the platform decoder can read them (WebP, AVIF, anything stb does not take).
+JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_JsEngine_imageDecode(JNIEnv *env, jclass type, jbyteArray bytes, jint max_width,
+                                                                        jint max_height)
+{
+    (void)type;
+    if (!bytes)
+        return 0;
+    jsize length = (*env)->GetArrayLength(env, bytes);
+    jbyte *data = (*env)->GetByteArrayElements(env, bytes, NULL);
+    if (!data)
+        return 0;
+    jlong result = 0;
+    if (image_needs_platform_decoder((const uint8_t *)data, (size_t)length)) {
+        result = -1;
+    } else {
+        DecodedImage *decoded = malloc(sizeof *decoded);
+        if (decoded) {
+            ImageDecodeStatus status = image_decode((const uint8_t *)data, (size_t)length, (uint32_t)max_width, (uint32_t)max_height, decoded);
+            if (status == IMAGE_DECODE_OK) {
+                result = (jlong)(intptr_t)decoded;
+            } else {
+                free(decoded);
+                result = status == IMAGE_DECODE_UNSUPPORTED ? -1 : 0;
+            }
+        }
+    }
+    (*env)->ReleaseByteArrayElements(env, bytes, data, JNI_ABORT);
+    return result;
+}
+
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_imageDecodedFree(JNIEnv *env, jclass type, jlong decoded)
+{
+    (void)env;
+    (void)type;
+    DecodedImage *image = (DecodedImage *)(intptr_t)decoded;
+    if (!image)
+        return;
+    image_decoded_free(image);
+    free(image);
+}
+
+// Takes the decode in every case (installed, or freed when the page moved on).
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_imageInstall(JNIEnv *env, jclass type, jlong tab, jint serial, jint index,
+                                                                            jlong decoded)
+{
+    (void)env;
+    (void)type;
+    DecodedImage *image = (DecodedImage *)(intptr_t)decoded;
+    if (!image)
+        return JNI_FALSE;
+    int installed = js_tab_image_install((JsTab *)(intptr_t)tab, (uint32_t)serial, (uint32_t)index, image);
+    free(image);  // the struct; its pixels now belong to the page (or were freed)
+    return installed ? JNI_TRUE : JNI_FALSE;
+}
+
+// The installed pixels (premultiplied RGBA, Bitmap.copyPixelsFromBuffer's layout) and
+// size[0..2] = width, height, generation; C drops its copy (image_uploaded). null when the
+// image holds no pixels in C.
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_JsEngine_imagePixels(JNIEnv *env, jclass type, jlong tab, jint index,
+                                                                             jintArray size)
+{
+    (void)type;
+    Document *document = (Document *)js_tab_document((JsTab *)(intptr_t)tab);
+    if (!document || index < 0 || (uint32_t)index >= document->image_count)
+        return NULL;
+    PageImage *image = &document->images[index];
+    if (image->state != IMAGE_DECODED || !image->pixels)
+        return NULL;
+    size_t length = (size_t)image->pixel_width * image->pixel_height * 4;
+    jbyteArray output = (*env)->NewByteArray(env, (jsize)length);
+    if (!output)
+        return NULL;
+    (*env)->SetByteArrayRegion(env, output, 0, (jsize)length, (const jbyte *)image->pixels);
+    jint values[3] = {(jint)image->pixel_width, (jint)image->pixel_height, (jint)image->generation};
+    (*env)->SetIntArrayRegion(env, size, 0, 3, values);
+    image_uploaded(document, (uint32_t)index);
+    return output;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_imageInstallPlatform(JNIEnv *env, jclass type, jlong tab, jint serial,
+                                                                                    jint index, jint pixel_width, jint pixel_height,
+                                                                                    jint natural_width, jint natural_height)
+{
+    (void)env;
+    (void)type;
+    return js_tab_image_install_platform((JsTab *)(intptr_t)tab, (uint32_t)serial, (uint32_t)index, (uint32_t)pixel_width,
+                                         (uint32_t)pixel_height, (uint32_t)natural_width, (uint32_t)natural_height)
+               ? JNI_TRUE
+               : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_imageBroken(JNIEnv *env, jclass type, jlong tab, jint serial, jint index)
+{
+    (void)env;
+    (void)type;
+    js_tab_image_broken((JsTab *)(intptr_t)tab, (uint32_t)serial, (uint32_t)index);
+}
+
+// Indices whose bitmaps the shell should drop (the decoded-bytes cap), or null.
+JNIEXPORT jintArray JNICALL Java_dev_meliksah_browser_JsEngine_imageEvicted(JNIEnv *env, jclass type, jlong tab)
+{
+    (void)type;
+    Document *document = (Document *)js_tab_document((JsTab *)(intptr_t)tab);
+    if (!document)
+        return NULL;
+    uint32_t evicted[256];
+    uint32_t count = image_take_evicted(document, evicted, 256);
+    if (count == 0)
+        return NULL;
+    jintArray output = (*env)->NewIntArray(env, (jsize)count);
+    if (output)
+        (*env)->SetIntArrayRegion(env, output, 0, (jsize)count, (const jint *)evicted);
+    return output;
 }
 
 // ---- cookies: the network threads' side of the process jar (cookie.h) ----------------------
