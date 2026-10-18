@@ -23,6 +23,7 @@
 
 #include "dom.h"
 #include "form.h"
+#include "image.h"
 #include "layout.h"
 
 static const char *current_input;
@@ -96,9 +97,14 @@ static const char *const fragments[] = {
     "<select name=s>", "</select>", "<option selected>", "<option disabled value=v>", "<optgroup disabled>", "<button>",
     "</button>", "<button type=reset>", "<label for=q>", "<label>", "</label>", "<fieldset disabled>", "</fieldset>",
     "<datalist>", "<input placeholder=\xe4\xbd\xa0>", "<input maxlength=3>", "<input type=hidden name=_charset_>",
+    // Images (milestone 6): sizes, srcset edge cases, data URLs.
+    "<img src=a.png width=100 height=50>", "<img srcset='a.png 1x, b.png 2x' src=c.png>", "<img srcset='s 480w, l 1200w'>",
+    "<img srcset=',,, ,'>", "<img src='data:image/png;base64,iVBOR,w0= 2x'>", "<img width=99999999 height=0>", "<img height=7>",
+    "<img srcset='a.png 0x, b.png -1x, c.png NaNx, d.png 1e308x'>", "<img src>", "<img width=50%>",
 };
 
 static uint64_t form_controls_touched;
+static uint64_t images_seen;
 static uint64_t form_submissions;
 
 // Random operations on every control and form of a parsed document, then layout again
@@ -169,6 +175,43 @@ static void exercise_forms(Document *document, float width, const FontMetrics *m
         }
         if (random_below(4) == 0)
             form_reset(document, node);
+    }
+    // Images: collect, find the boxes, request at a random viewport, then answer each
+    // request with pixels, a break, or nothing, and lay out again.
+    image_set_decoded_cap(document, random_below(4) * 4096);
+    image_collect(document, width);
+    if (document->image_count) {
+        float *tops = malloc(document->image_count * 2 * sizeof *tops);
+        layout_image_boxes(document, metrics, width, frame, tops, tops + document->image_count);
+        arena_reset(frame);
+        image_update_boxes(document, tops, tops + document->image_count, document->image_count);
+        free(tops);
+        float viewport_top = (float)random_below(5000);
+        image_set_viewport(document, viewport_top, viewport_top + 1 + (float)random_below(2000));
+        ImageRequest requests[16];
+        uint32_t count = image_requests(document, width, requests, 16);
+        for (uint32_t index = 0; index < count; index++) {
+            if (requests[index].source_offset + requests[index].source_length > document->string_length) {
+                fprintf(stderr, "fuzz: image request source outside the string pool\n");
+                abort();
+            }
+            size_t answer = random_below(3);
+            if (answer == 0) {
+                DecodedImage decoded;
+                decoded.width = 1 + (uint32_t)random_below(64);
+                decoded.height = 1 + (uint32_t)random_below(64);
+                decoded.natural_width = decoded.width * (1 + (uint32_t)random_below(3));
+                decoded.natural_height = decoded.height;
+                decoded.pixels = calloc((size_t)decoded.width * decoded.height, 4);
+                image_install(document, requests[index].index, &decoded);
+            } else if (answer == 1) {
+                image_mark_broken(document, requests[index].index);
+            }
+        }
+        uint32_t evicted[8];
+        while (image_take_evicted(document, evicted, 8) == 8) {
+        }
+        images_seen += document->image_count;
     }
     size_t list_length;
     if (!layout_document(document, metrics, width, frame, &list_length)) {
@@ -393,11 +436,11 @@ int main(int argument_count, char **arguments)
         total_bytes += length;
     }
     printf("fuzz: seed %llu, %.0f s, iterations bytes %llu soup %llu mutation %llu (total %llu), input bytes %llu, nodes %llu, "
-           "display list bytes %llu, form controls touched %llu, submissions %llu, crashes 0\n",
+           "display list bytes %llu, form controls touched %llu, submissions %llu, images %llu, crashes 0\n",
            (unsigned long long)seed, seconds, (unsigned long long)iterations[0], (unsigned long long)iterations[1],
            (unsigned long long)iterations[2], (unsigned long long)(iterations[0] + iterations[1] + iterations[2]),
            (unsigned long long)total_bytes, (unsigned long long)total_nodes, (unsigned long long)total_list_bytes,
-           (unsigned long long)form_controls_touched, (unsigned long long)form_submissions);
+           (unsigned long long)form_controls_touched, (unsigned long long)form_submissions, (unsigned long long)images_seen);
     // The death callback must not write a buffer freed here (LeakSanitizer runs at exit).
     current_input = NULL;
     current_length = 0;

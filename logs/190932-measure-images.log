@@ -1,0 +1,4 @@
+(cc: gcc (Debian 14.2.0-19) 14.2.0; input 2031457 bytes)
+/usr/bin/ld: /tmp/ccZZC7QB.o: in function `document_set_inner_html':
+/home/meliksah/projects/browser/src/c/dom.c:884:(.text+0x1f72): undefined reference to `html_parse'
+collect2: error: ld returned 1 exit status

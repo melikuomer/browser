@@ -1,0 +1,8 @@
+(cc: clang version 22.1.8; input 2031457 bytes)
+/home/meliksah/projects/browser/tests/measure/image_bench.c:5:9: error: '_GNU_SOURCE' macro redefined [-Werror,-Wmacro-redefined]
+    5 | #define _GNU_SOURCE
+      |         ^
+<command line>:3:9: note: previous definition is here
+    3 | #define _GNU_SOURCE 1
+      |         ^
+1 error generated.

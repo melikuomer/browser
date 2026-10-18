@@ -367,3 +367,11 @@
   Then 62/0/0 [logs/190628-images.log](logs/190628-images.log). Mutation (evict smallest; ignore serial) first missed the serial
   mutation (stale install refused anyway as page B was not LOADING) - test strengthened; now fails 3 [logs/*-images-mutation.log].
 - [logs/190814-host-tests.log](logs/190814-host-tests.log) clang 22.1.8: all 18 suites 0 failed (images 62/0/0; others unchanged).
+- MEASURED decode of a 4000x3000 JPEG (2031457 B, tests/MakeImages.java --large) drawn 412 px wide, gcc 14 -O2 host, tests/measure/images.sh:
+  first version [logs/190943-measure-images.log](logs/190943-measure-images.log): full size kept 48.0 MB held, peak +96.1 MB, 426 ms median (11 runs);
+  downsampled 412x309: 0.51 MB held, peak +66.1 MB, 135 ms. The full-size path copied into a second buffer to premultiply; changed to
+  premultiply in place on stb's buffer. Final [logs/191012-measure-images.log](logs/191012-measure-images.log): full size 48.0 MB held,
+  peak +66.1 MB, 130 ms; downsampled 0.51 MB held (94x less), peak +66.1 MB (stb decodes whole first: the peak is the same), 135 ms.
+- Fuzz: new tests/fuzz_image.c (mutated fixtures, random bounds, every OK result's bytes read under ASan), fuzz_html adds image markup and
+  the page path (collect, boxes, requests at a random viewport, random installs/breaks, random caps, layout). Smoke 10 s seed 2
+  [logs/191338-fuzz-smoke.log](logs/191338-fuzz-smoke.log): fuzz_image 107967 inputs, fuzz_html 1828 images, 0 crashes.

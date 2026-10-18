@@ -11,7 +11,7 @@ SECONDS_TO_RUN=${1:-60}
 SEED=${2:-$(date +%s)}
 BUILD=$ROOT/out/fuzz
 mkdir -p "$BUILD"
-rm -f "$BUILD/fuzz-crash.bin" "$BUILD/fuzz-hang.bin" "$BUILD/fuzz-js-crash.txt" "$BUILD/fuzz-js-hang.txt"
+rm -f "$BUILD/fuzz-image-crash.bin" "$BUILD/fuzz-crash.bin" "$BUILD/fuzz-hang.bin" "$BUILD/fuzz-js-crash.txt" "$BUILD/fuzz-js-hang.txt"
 CC=${HOST_CC:-/usr/bin/gcc}
 echo "(fuzz cc: $($CC --version | head -1))"
 timeout 600 $CC -std=c11 -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
@@ -21,6 +21,13 @@ timeout 600 $CC -std=c11 -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined -fno-
 # halt_on_error is the default for ASan; UBSan aborts because of -fno-sanitize-recover.
 ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 timeout $((SECONDS_TO_RUN + 120)) \
     "$BUILD/fuzz_html" "$SECONDS_TO_RUN" "$SEED" "$ROOT/tests/fixtures" "$BUILD"
+# Image decoding: mutated fixtures through image_decode (stb inside).
+timeout 600 $CC -std=gnu11 -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -fno-omit-frame-pointer -Wall -Wextra -Werror -I"$ROOT/src/c" \
+    "$ROOT/tests/fuzz_image.c" "$ROOT/src/c/image.c" "$ROOT/src/c/dom.c" "$ROOT/src/c/arena.c" "$ROOT/src/c/html_tree.c" \
+    "$ROOT/src/c/html_tokenizer.c" -lm -o "$BUILD/fuzz_image"
+ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 timeout $((SECONDS_TO_RUN + 120)) \
+    "$BUILD/fuzz_image" "$SECONDS_TO_RUN" "$SEED" "$ROOT/tests/fixtures" "$BUILD"
 # QuickJS under the same sanitizers (only rebuilt when the vendored sources change). Under
 # ASan QuickJS-ng sends every allocation to the page arena's JSMallocFunctions, so the
 # arena sees the full allocation traffic here.
