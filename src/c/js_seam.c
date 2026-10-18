@@ -361,6 +361,8 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url)
     page->token_list_prototype = JS_UNDEFINED;
     page->style_prototype = JS_UNDEFINED;
     page->event_prototype = JS_UNDEFINED;
+    for (int tag = 0; tag < TAG_COUNT; tag++)
+        page->tag_prototypes[tag] = JS_UNDEFINED;
     page->runtime = JS_NewRuntime2(&page_malloc_functions, arena);
     if (!page->runtime) {
         document_destroy(document);
@@ -710,6 +712,12 @@ char *js_tab_click(JsTab *tab, const FontMetrics *metrics, Arena *frame, float w
         return NULL;
     }
     if (js_tab_dispatch_click(tab, node))
+        return NULL;
+    js_budget_begin(page, budget);
+    int toggled = js_dom_summary_activate(page, node);
+    js_run_pending_jobs(page);
+    js_budget_end(page);
+    if (toggled)
         return NULL;
     // Tapping page content takes focus away from a field (and the keyboard with it).
     js_tab_blur(tab);

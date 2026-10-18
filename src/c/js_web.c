@@ -588,6 +588,27 @@ static JSValue native_display(JSContext *context, JSValueConst this_value, int a
 
 // native.computed(element, "font-size"): the computed value as getComputedStyle reports it,
 // "" for properties we do not compute.
+// native.tagPrototype(name, prototype): elements with that tag ("" = unknown tags) get it.
+// Only wrappers made afterwards see it; the prelude runs before any page script.
+static JSValue native_tag_prototype(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = JS_GetContextOpaque(context);
+    if (!page || argument_count < 2 || !JS_IsObject(arguments[1]))
+        return JS_UNDEFINED;
+    size_t length;
+    const char *name = JS_ToCStringLen(context, &length, arguments[0]);
+    if (!name)
+        return JS_EXCEPTION;
+    TagId tag = length ? tag_lookup(name, length) : TAG_UNKNOWN;
+    JS_FreeCString(context, name);
+    if (length && tag == TAG_UNKNOWN)
+        return JS_UNDEFINED;  // a name the tree builder does not know: those are unknown elements anyway
+    JS_FreeValue(context, page->tag_prototypes[tag]);
+    page->tag_prototypes[tag] = JS_DupValue(context, arguments[1]);
+    return JS_UNDEFINED;
+}
+
 static JSValue native_computed(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
@@ -717,6 +738,7 @@ void js_web_install(JsPage *page)
         {"observing", native_observing, 1}, {"clearConsole", native_clear_console, 0},
         {"reportError", native_report_error, 1}, {"module", native_module, 1},
         {"computed", native_computed, 2}, {"cookie", native_cookie, 1},
+        {"tagPrototype", native_tag_prototype, 2},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
         JS_SetPropertyStr(context, native, functions[index].name,
@@ -909,7 +931,15 @@ void js_web_note_missing_api(JsPage *page, JSValueConst exception)
     if (name && message && strcmp(name, "ReferenceError") == 0) {
         size_t length = strlen(message);
         size_t suffix_length = sizeof suffix - 1;
-        if (length > suffix_length && memcmp(message + length - suffix_length, suffix, suffix_length) == 0) {
+        uint32_t hash = 2166136261u;
+        for (size_t index = 0; index + suffix_length < length; index++)
+            hash = (hash ^ (unsigned char)message[index]) * 16777619u;
+        int seen = 0;
+        for (uint32_t index = 0; index < page->missing_reported_count; index++)
+            seen |= page->missing_reported[index] == hash;
+        if (!seen && length > suffix_length && memcmp(message + length - suffix_length, suffix, suffix_length) == 0) {
+            if (page->missing_reported_count < MISSING_API_MEMORY)
+                page->missing_reported[page->missing_reported_count++] = hash;
             js_console_append(page->tab, "missing web API: ", 17);
             js_console_append(page->tab, message, length - suffix_length);
             js_console_append(page->tab, "\n", 1);

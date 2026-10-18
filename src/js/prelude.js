@@ -479,6 +479,43 @@
         illegalConstructor('Text', Object.getPrototypeOf(global.document.createTextNode('')));
         illegalConstructor('Document', Object.getPrototypeOf(global.document));
         illegalConstructor('HTMLDocument', Object.getPrototypeOf(global.document));
+        // One interface per tag family, each prototype inheriting the element prototype,
+        // so `x instanceof HTMLDetailsElement` holds for <details> only (kagi checks it).
+        // Tags not listed (section, nav, b...) are plain HTMLElements; tags the tree builder
+        // does not know get HTMLUnknownElement.
+        var interfaces = {
+            HTMLAnchorElement: 'a', HTMLAreaElement: 'area', HTMLAudioElement: 'audio', HTMLBaseElement: 'base',
+            HTMLBodyElement: 'body', HTMLBRElement: 'br', HTMLButtonElement: 'button', HTMLCanvasElement: 'canvas',
+            HTMLTableCaptionElement: 'caption', HTMLTableColElement: 'col colgroup', HTMLModElement: 'del ins',
+            HTMLDetailsElement: 'details', HTMLDialogElement: 'dialog', HTMLDivElement: 'div', HTMLDListElement: 'dl',
+            HTMLEmbedElement: 'embed', HTMLFieldSetElement: 'fieldset', HTMLFormElement: 'form',
+            HTMLHeadingElement: 'h1 h2 h3 h4 h5 h6', HTMLHeadElement: 'head', HTMLHRElement: 'hr', HTMLHtmlElement: 'html',
+            HTMLIFrameElement: 'iframe', HTMLImageElement: 'img', HTMLInputElement: 'input', HTMLLegendElement: 'legend',
+            HTMLLIElement: 'li', HTMLLinkElement: 'link', HTMLMenuElement: 'menu', HTMLMetaElement: 'meta',
+            HTMLObjectElement: 'object', HTMLOListElement: 'ol', HTMLOptGroupElement: 'optgroup', HTMLOptionElement: 'option',
+            HTMLParagraphElement: 'p', HTMLParamElement: 'param', HTMLPictureElement: 'picture', HTMLPreElement: 'pre listing xmp',
+            HTMLQuoteElement: 'q blockquote', HTMLScriptElement: 'script', HTMLSelectElement: 'select', HTMLSourceElement: 'source',
+            HTMLSpanElement: 'span', HTMLStyleElement: 'style', HTMLTableElement: 'table', HTMLTableSectionElement: 'tbody thead tfoot',
+            HTMLTableCellElement: 'td th', HTMLTemplateElement: 'template', HTMLTextAreaElement: 'textarea',
+            HTMLTitleElement: 'title', HTMLTableRowElement: 'tr', HTMLTrackElement: 'track', HTMLUListElement: 'ul',
+            HTMLVideoElement: 'video', HTMLUnknownElement: ''
+        };
+        Object.keys(interfaces).forEach(function (name) {
+            var prototype = Object.create(elementPrototype);
+            illegalConstructor(name, prototype);
+            Object.defineProperty(prototype, 'constructor', { value: global[name], writable: true, configurable: true });
+            interfaces[name].split(' ').forEach(function (tag) { native.tagPrototype(tag, prototype); });
+        });
+        // new Image(width, height): an <img> (milestone 6 loads it; until then no load/error
+        // events fire). facebook's inline script builds beacons with it.
+        var ImageConstructor = function Image(width, height) {
+            var image = global.document.createElement('img');
+            if (width !== undefined) image.setAttribute('width', String(width));
+            if (height !== undefined) image.setAttribute('height', String(height));
+            return image;
+        };
+        ImageConstructor.prototype = global.HTMLImageElement.prototype;
+        define(global, 'Image', ImageConstructor);
         // Geometry from layout (CSS px). Each call lays the page out once: see native_box.
         define(elementPrototype, 'getBoundingClientRect', function () {
             var box = native.box(this);

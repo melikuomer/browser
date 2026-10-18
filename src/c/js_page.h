@@ -47,8 +47,14 @@ typedef struct Timer {
     int argument_count;
 } Timer;
 
+#define MISSING_API_MEMORY 32
+
 typedef struct JsPage {
     JsTab *tab;
+    // Hashes of the global names already reported as "missing web API" on this page: the
+    // console and the error log get one line per name per page, not one per throw.
+    uint32_t missing_reported[MISSING_API_MEMORY];
+    uint32_t missing_reported_count;
     JSRuntime *runtime;
     JSContext *context;
     Document *document;  // its arena is the page arena; JsPage itself lives in it
@@ -65,6 +71,10 @@ typedef struct JsPage {
     JSValue token_list_prototype;
     JSValue style_prototype;
     JSValue event_prototype;
+    // Per-tag interface prototypes (HTMLDivElement.prototype...), made by the prelude and
+    // handed over with native.tagPrototype; JS_UNDEFINED: the plain element prototype.
+    // Index TAG_UNKNOWN is HTMLUnknownElement's.
+    JSValue tag_prototypes[TAG_COUNT];
 
     Listener *listeners;
     uint32_t listener_count;
@@ -220,6 +230,7 @@ uint32_t js_dom_node_of(JsPage *page, JSValueConst value);
 // Dispatches an event of `type` at target along target, its ancestors, document, window.
 // Returns 1 when a listener called preventDefault on a cancelable event.
 int js_dom_dispatch(JsPage *page, uint32_t target, const char *type, int bubbles, int cancelable);
+int js_dom_summary_activate(JsPage *page, uint32_t node);
 // Runs due timers; returns ms until the next one is due, or -1 when none are pending.
 int64_t js_dom_run_timers(JsPage *page);
 // Moves focus (NODE_NONE: none), firing 'change' at a text field that was edited since

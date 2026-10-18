@@ -208,7 +208,7 @@ static int find_text(const Document *document, const FontMetrics *metrics, const
             memcpy(&baseline, list + position + 8, 4);
             memcpy(&size, list + position + 12, 4);
             memcpy(&bytes, list + position + 24, 4);
-            if (bytes >= strlen(text) && memcmp(list + position + 28, text, strlen(text)) == 0) {
+            if (bytes >= strlen(text) && memmem(list + position + 28, bytes, text, strlen(text)) != NULL) {
                 *x = item_x + 1;
                 *y = baseline - size * 0.5f;
                 found = 1;
@@ -224,6 +224,34 @@ static int find_text(const Document *document, const FontMetrics *metrics, const
     }
     arena_destroy(frame);
     return found;
+}
+
+// INBOX 23:05 (4): <details>/<summary>. Closed shows only the summary; tapping it opens
+// the details and fires 'toggle'; tapping again closes it.
+static void test_details_summary(void)
+{
+    FontMetrics metrics;
+    test_font_metrics(&metrics);
+    Arena *frame = arena_create(64 * 1024);
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<details id=d><summary id=s>More</summary><p id=p>Hidden words</p></details><p>after</p>";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://example.com/");
+    const Document *document = js_tab_document(tab);
+    float x;
+    float y;
+    uint32_t hit;
+    size_t href_length;
+    check(!find_text(document, &metrics, "Hidden", &x, &y) && find_text(document, &metrics, "More", &x, &y), "closed_details_shows_summary_only", NULL);
+    run(tab, "var toggles = 0; document.getElementById('d').addEventListener('toggle', function () { toggles++; });");
+    char *href = js_tab_click(tab, &metrics, frame, 400, x, y, &hit, &href_length);
+    check(href == NULL && evaluates_to(tab, "document.getElementById('d').hasAttribute('open') + ':' + toggles", "true:1") &&
+              find_text(document, &metrics, "Hidden", &x, &y),
+          "summary_tap_opens_and_fires_toggle", NULL);
+    find_text(document, &metrics, "More", &x, &y);
+    href = js_tab_click(tab, &metrics, frame, 400, x, y, &hit, &href_length);
+    check(evaluates_to(tab, "document.getElementById('d').hasAttribute('open') + ':' + toggles", "false:2"), "summary_tap_closes", NULL);
+    js_tab_destroy(tab);
+    arena_destroy(frame);
 }
 
 static void test_taps(void)
@@ -293,6 +321,7 @@ int main(void)
     test_load_events();
     test_listener_budget();
     test_taps();
+    test_details_summary();
     js_process_destroy(process);
     return check_summary("js_events");
 }

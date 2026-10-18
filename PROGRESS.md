@@ -695,3 +695,16 @@
   expectation of mine (trim) [logs/234202-host-tests.log]. [logs/234310-host-tests.log]: 23 suites 0 failed 0 skipped.
   Not done: SameSite Strict/Lax on cross-site navigations is not enforced for documents (the shell does not track the initiator;
   top-level loads send Strict cookies); Sec-CH-UA client hints not sent (navigator.userAgentData stays undefined per INBOX 19:10).
+- INBOX 23:05 (6) missing-web-api once per name per page: red [logs/234414-m71-missing-red.log] (missing_web_api_once_per_page),
+  then JsPage.missing_reported (32 name hashes, page lifetime) in js_web_note_missing_api. js-uncaught entries stay per throw.
+- INBOX 23:05 (4) per-tag interfaces at the root: JsPage.tag_prototypes[TAG_COUNT] (js_page.h), prototype_for picks it
+  (js_dom.c), the prelude makes ~50 HTML*Element prototypes inheriting the element prototype and hands them over with
+  native.tagPrototype (unknown tags -> HTMLUnknownElement; section/nav/b... stay plain HTMLElement). (3) new Image(w, h) -> <img>
+  with width/height attributes, prototype HTMLImageElement.prototype; no load/error events until images load (m6).
+  <details>/<summary>: UA rules (closed: only element children that are summaries; marker U+25B8/U+25BE via ::before);
+  js_dom_summary_activate (first summary child toggles open, observers told, 'toggle' fired synchronously - spec queues it),
+  called from js_tab_click after unprevented click listeners; a link inside the summary wins.
+  Tests: web_globals +2 (per_tag_interfaces, image_constructor) 106/0/0; js_events +3 (closed shows summary only, tap opens +
+  toggle, tap closes) 34/0/0 - first runs failed on my helper (prefix match vs the marker) and on a real bug of mine (open
+  state read from capture_attribute, which records only when observers listen) [logs/234758-host-tests.log, logs/235000-host-tests.log].
+  [logs/235104-host-tests.log]: 23 suites 0 failed 0 skipped.

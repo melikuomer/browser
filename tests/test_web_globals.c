@@ -252,6 +252,19 @@ static void test_missing_api_line(JsProcess *process)
     console = take_console(tab);
     check(strstr(console, "missing web API") == NULL, "other_errors_not_called_missing_api", console);
     free(console);
+    // INBOX 23:05 (6): one missing-web-api line per name per page, however often it throws.
+    js_tab_run_script(tab, "Notification.x", 14, "page.js");
+    js_tab_run_script(tab, "Notification.y", 14, "page.js");
+    console = take_console(tab);
+    check(strstr(console, "missing web API") == NULL && strstr(console, "ReferenceError"), "missing_web_api_once_per_page", console);
+    free(console);
+    js_tab_destroy(tab);
+    tab = open(process, "", "https://example.com/again");
+    free(take_console(tab));
+    js_tab_run_script(tab, "Notification.z", 14, "page.js");
+    console = take_console(tab);
+    check(strstr(console, "missing web API: Notification\n") != NULL, "missing_web_api_again_on_next_page", console);
+    free(console);
     js_tab_destroy(tab);
 }
 
@@ -326,6 +339,16 @@ static void test_site_check_gaps(JsProcess *process)
            "document_cookie_http_only_refused");
     cookie_store(js_process_cookies(process), "https://example.com/", NULL, "h=1; HttpOnly", 13, 0, js_wall_clock_ms());
     EXPECT(tab, "document.cookie = 'c=; max-age=0'; document.cookie", "a=1", "document_cookie_hides_http_only_and_deletes");
+    // INBOX 23:05 (3)(4): per-tag interfaces and new Image().
+    EXPECT(tab, "var d = document.createElement('details'); var v = document.createElement('div');"
+                "[d instanceof HTMLDetailsElement, v instanceof HTMLDetailsElement, v instanceof HTMLDivElement, d instanceof HTMLElement,"
+                " document.createElement('x-foo') instanceof HTMLUnknownElement, document.createElement('section') instanceof HTMLUnknownElement,"
+                " Object.getPrototypeOf(document.createElement('a')) === HTMLAnchorElement.prototype, d.constructor === HTMLDetailsElement,"
+                " document.createElement('h3') instanceof HTMLHeadingElement, document.body instanceof HTMLBodyElement].join()",
+           "true,false,true,true,true,false,true,true,true,true", "per_tag_interfaces");
+    EXPECT(tab, "var i = new Image(10, 20); [i.tagName, i.getAttribute('width'), i.getAttribute('height'), i instanceof HTMLImageElement,"
+                " new Image().getAttribute('width')].join()",
+           "IMG,10,20,true,", "image_constructor");
     JsTab *other = open(process, "", "https://other.example/");
     EXPECT(other, "document.cookie", "", "document_cookie_per_site");
     js_tab_destroy(other);

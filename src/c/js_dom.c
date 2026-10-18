@@ -143,8 +143,12 @@ static int unwrap_element(JSContext *context, JSValueConst value, JsPage **page,
 static JSValue prototype_for(JsPage *page, uint32_t node)
 {
     switch (page->document->nodes[node].kind) {
-    case NODE_ELEMENT:
+    case NODE_ELEMENT: {
+        uint16_t tag = page->document->nodes[node].tag;
+        if (tag < TAG_COUNT && JS_IsObject(page->tag_prototypes[tag]))
+            return page->tag_prototypes[tag];
         return page->element_prototype;
+    }
     case NODE_TEXT:
         return page->text_prototype;
     case NODE_DOCUMENT:
@@ -825,6 +829,46 @@ static JSValue element_set_attribute(JSContext *context, JSValueConst this_value
         return throw_status(context, status);
     page->dirty = 1;
     return JS_UNDEFINED;
+}
+
+// A tap's <summary> activation behaviour: the first <summary> child of a <details> toggles
+// its open attribute (observers and styles told, as for setAttribute) and the details gets
+// a 'toggle' event. Returns 1 when the tap was a summary's. A link inside the summary wins
+// (the walk stops there). The spec queues 'toggle' as a task; it is fired right away here.
+int js_dom_summary_activate(JsPage *page, uint32_t node)
+{
+    Document *document = page->document;
+    for (uint32_t current = node; current != NODE_NONE; current = document->nodes[current].parent) {
+        const Node *element = &document->nodes[current];
+        if (element->kind != NODE_ELEMENT)
+            continue;
+        if (element->tag == TAG_A && document_has_attribute(document, current, "href"))
+            return 0;
+        if (element->tag != TAG_SUMMARY)
+            continue;
+        uint32_t details = element->parent;
+        if (details == NODE_NONE || document->nodes[details].kind != NODE_ELEMENT || document->nodes[details].tag != TAG_DETAILS)
+            return 0;
+        uint32_t first = document->nodes[details].first_child;
+        while (first != NODE_NONE && !(document->nodes[first].kind == NODE_ELEMENT && document->nodes[first].tag == TAG_SUMMARY))
+            first = document->nodes[first].next_sibling;
+        if (first != current)
+            return 0;  // only the first summary is the details' own
+        // capture_attribute only records when observers listen: the state comes from the DOM.
+        OldAttribute old = capture_attribute(page, details, "open");
+        if (document_has_attribute(document, details, "open"))
+            document_remove_attribute(document, details, "open", 4);
+        else if (document_set_attribute(document, details, "open", 4, "", 0) != DOM_OK) {
+            if (old.value)
+                arena_release(document->arena, old.value);
+            return 1;
+        }
+        report_attribute(page, details, "open", &old);
+        page->dirty = 1;
+        js_dom_dispatch(page, details, "toggle", 0, 0);
+        return 1;
+    }
+    return 0;
 }
 
 static JSValue element_remove_attribute(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
