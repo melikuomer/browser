@@ -162,6 +162,23 @@ static const char *const fragments[] = {
     "<img alt=pic>", "<input value=v>", "<br>", "<hr>", "<h1>Head</h1>", "<title>T</title>", "<template><p>t</p></template>",
     "text ", "\xF0\x9F\x98\x80", "<x-custom data-k=v>", "</x-custom>", "<div id=main class='a b'>", "<li class=item>",
     "<select><option>o</select>", "<textarea>t</textarea>", "<p hidden>h</p>", "\xff\xfe", "<svg><path/></svg>",
+    "<form action=/s id=f>", "</form>", "<input name=q value='a b'>", "<input type=checkbox name=c checked>",
+    "<input type=radio name=r><input type=radio name=r checked>", "<input type=submit name=go value=Ara>", "<input type=reset>",
+    "<button>Go</button>", "<select name=s multiple><option selected>a<option>b</select>", "<label for=q>L</label>",
+    "<input form=f name=o>", "<textarea name=t>x\ny</textarea>", "<input type=password name=p>",
+};
+
+// Form statements (milestone 5); each %zu is a pick() seed.
+static const char *const form_statements[] = {
+    "pick(%zu).value = 'x\\u00fc\\n';", "sink += String(pick(%zu).value).length;", "var e = pick(%zu); e.checked = !e.checked;",
+    "pick(%zu).focus();", "pick(%zu).blur();", "var f = pick(%zu).form; if (f) f.submit();",
+    "var f = pick(%zu); if (f.requestSubmit) f.requestSubmit();", "var f = pick(%zu); if (f.reset) f.reset();",
+    "pick(%zu).selectedIndex = 1;", "sink += (pick(%zu).elements || []).length;",
+    "pick(%zu).addEventListener('submit', function (e) { e.preventDefault(); });",
+    "pick(%zu).addEventListener('input', function (e) { sink++; e.target.value = 'r'; });",
+    "pick(%zu).addEventListener('change', function () { var f = document.querySelector('form'); if (f) f.requestSubmit(); });",
+    "sink += document.activeElement === pick(%zu) ? 1 : 0;", "pick(%zu).defaultValue = 'd';", "pick(%zu).disabled = true;",
+    "var o = pick(%zu).options; if (o && o[0]) o[0].selected = true;",
 };
 
 static void generate_soup(Text *text, size_t pieces)
@@ -245,6 +262,10 @@ static void node_expression(Text *text)
 // timer bodies, which are themselves statements.
 static void statement(Text *text, int depth)
 {
+    if (random_below(5) == 0) {
+        text_format(text, PICK(form_statements), random_below(1000));
+        return;
+    }
     size_t slot = random_below(POOL);
     switch (random_below(depth > 0 ? 22 : 24)) {
     case 0:
@@ -505,6 +526,8 @@ int main(int argument_count, char **arguments)
     uint64_t navigations = 0;
     uint64_t tabs_closed = 0;
     uint64_t taps = 0;
+    uint64_t form_actions = 0;
+    uint64_t submissions = 0;
     uint64_t timer_runs = 0;
     uint64_t exceptions = 0;
     uint64_t programs = 0;
@@ -536,7 +559,43 @@ int main(int argument_count, char **arguments)
 
         size_t actions = random_below(12);
         for (size_t action = 0; action < actions; action++) {
-            switch (random_below(5)) {
+            switch (random_below(10)) {
+            case 5: {
+                static const uint16_t pool[] = {'a', ' ', 0x00FC, 0x0131, 0xD83D, 0xDE00, 0xDC00, '\n'};
+                uint16_t units[32];
+                size_t count = random_below(32);
+                for (size_t index = 0; index < count; index++)
+                    units[index] = pool[random_below(sizeof pool / sizeof pool[0])];
+                js_tab_edit(tab, units, count, (uint32_t)random_below(40), (uint32_t)random_below(40), (uint32_t)random_below(40));
+                form_actions++;
+                break;
+            }
+            case 6:
+                js_tab_enter(tab);
+                form_actions++;
+                break;
+            case 7: {
+                JsFormState state;
+                js_tab_form_state(tab, &state);
+                const Document *document = js_tab_document(tab);
+                js_tab_choose_option(tab, state.open_select != NODE_NONE ? state.open_select : (uint32_t)random_below(document->node_count),
+                                     (int32_t)random_below(4) - 1);
+                form_actions++;
+                break;
+            }
+            case 8: {
+                FormSubmission submission;
+                if (js_tab_take_submission(tab, &submission)) {
+                    document_release(js_tab_document(tab), submission.action);
+                    document_release(js_tab_document(tab), submission.encoded);
+                    submissions++;
+                }
+                break;
+            }
+            case 9:
+                js_tab_blur(tab);
+                form_actions++;
+                break;
             case 0: {
                 uint32_t hit;
                 size_t href_length;
@@ -593,9 +652,10 @@ int main(int argument_count, char **arguments)
     }
     printf("fuzz_js: programs %llu, ", (unsigned long long)programs);
     printf("seed %llu, %.0f s, navigations %llu, tabs closed %llu, program bytes %llu, programs that threw past their "
-           "try/catch %llu, taps %llu, timer runs %llu, crashes 0\n",
+           "try/catch %llu, taps %llu, timer runs %llu, form actions %llu, submissions taken %llu, crashes 0\n",
            (unsigned long long)seed, seconds, (unsigned long long)navigations, (unsigned long long)tabs_closed,
-           (unsigned long long)statements_bytes, (unsigned long long)exceptions, (unsigned long long)taps, (unsigned long long)timer_runs);
+           (unsigned long long)statements_bytes, (unsigned long long)exceptions, (unsigned long long)taps, (unsigned long long)timer_runs,
+           (unsigned long long)form_actions, (unsigned long long)submissions);
     js_tab_destroy(tab);
     js_process_destroy(process);
     arena_destroy(frame);

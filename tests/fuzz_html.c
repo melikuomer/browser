@@ -22,6 +22,7 @@
 #include <sanitizer/common_interface_defs.h>
 
 #include "dom.h"
+#include "form.h"
 #include "layout.h"
 
 static const char *current_input;
@@ -87,7 +88,100 @@ static const char *const fragments[] = {
     "&copy", "&mdash;", "&nbsp;", "&", ";", "\"", "'", "=", " ", "\t", "\n", "\r", "\r\n", "\0", "\xff", "\xc3",
     "\xe2\x80", "\xf0\x9f\x98\x80", "\xe4\xbd\xa0", "text", "longwordlongwordlongwordlongwordlongword", "<custom-el x>",
     "</custom-el>", "<image>", "<p hidden>", "<a name=n>",
+    // Forms (milestone 5): every control kind, ownership by form=, labels, odd sizes.
+    "<form action=/s method=post id=f>", "<form>", "</form>", "<input name=q value='a b'>", "<input type=checkbox name=c checked>",
+    "<input type=radio name=r>", "<input type=radio name=r checked>", "<input type=submit name=go value=Ara>", "<input type=reset>",
+    "<input type=password value=\xc5\x9f>", "<input type=number value=1e5>", "<input type=file>", "<input form=f name=o>",
+    "<input size=0>", "<input size=99999999>", "<textarea rows=0 cols=-3>", "<textarea rows=999>", "<select multiple>",
+    "<select name=s>", "</select>", "<option selected>", "<option disabled value=v>", "<optgroup disabled>", "<button>",
+    "</button>", "<button type=reset>", "<label for=q>", "<label>", "</label>", "<fieldset disabled>", "</fieldset>",
+    "<datalist>", "<input placeholder=\xe4\xbd\xa0>", "<input maxlength=3>", "<input type=hidden name=_charset_>",
 };
+
+static uint64_t form_controls_touched;
+static uint64_t form_submissions;
+
+// Random operations on every control and form of a parsed document, then layout again
+// with something focused. A submission must only ever contain urlencoded bytes.
+static void exercise_forms(Document *document, float width, const FontMetrics *metrics, Arena *frame)
+{
+    static const uint16_t unit_pool[] = {'a', ' ', '\n', '\r', 0x00FC, 0x0131, 0x0130, 0x4F60, 0xD83D, 0xDE00, 0xDC00, 0xD800, 0, 0xFFFF};
+    uint32_t node_count = document->node_count;
+    for (uint32_t node = 0; node < node_count; node++) {
+        FormKind kind = form_kind(document, node);
+        if (kind == FORM_KIND_NONE)
+            continue;
+        form_controls_touched++;
+        switch (random_below(6)) {
+        case 0: {
+            char value[64];
+            size_t length = random_below(sizeof value);
+            for (size_t index = 0; index < length; index++)
+                value[index] = (char)random_below(256);
+            form_set_value(document, node, value, length);
+            break;
+        }
+        case 1: {
+            uint16_t units[48];
+            size_t count = random_below(48);
+            for (size_t index = 0; index < count; index++)
+                units[index] = unit_pool[random_below(sizeof unit_pool / sizeof unit_pool[0])];
+            form_focus(document, node);
+            form_edit_sync(document, node, units, count, (uint32_t)random_below(64), (uint32_t)random_below(64), (uint32_t)random_below(64));
+            break;
+        }
+        case 2:
+            form_set_checked(document, node, (int)random_below(2));
+            break;
+        case 3:
+            form_set_select_index(document, node, (int32_t)random_below(8) - 2);
+            break;
+        case 4:
+            form_focus(document, node);
+            break;
+        default: {
+            size_t length;
+            form_value(document, node, &length);
+            break;
+        }
+        }
+    }
+    for (uint32_t node = 0; node < node_count; node++) {
+        if (document->nodes[node].kind != NODE_ELEMENT || document->nodes[node].tag != TAG_FORM)
+            continue;
+        int allowed;
+        uint32_t submitter = form_implicit_submitter(document, node, &allowed);
+        FormSubmission submission;
+        if (form_build_submission(document, node, random_below(2) ? submitter : NODE_NONE, &submission) == 0) {
+            form_submissions++;
+            for (size_t index = 0; index < submission.encoded_length; index++) {
+                char byte = submission.encoded[index];
+                int allowed_byte = (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') ||
+                                   byte == '*' || byte == '-' || byte == '.' || byte == '_' || byte == '+' || byte == '%' ||
+                                   byte == '&' || byte == '=';
+                if (!allowed_byte) {
+                    fprintf(stderr, "fuzz: submission byte 0x%02x is not urlencoded\n", (unsigned char)byte);
+                    abort();
+                }
+            }
+            document_release(document, submission.action);
+            document_release(document, submission.encoded);
+        }
+        if (random_below(4) == 0)
+            form_reset(document, node);
+    }
+    size_t list_length;
+    if (!layout_document(document, metrics, width, frame, &list_length)) {
+        fprintf(stderr, "fuzz: layout after form edits returned NULL\n");
+        abort();
+    }
+    arena_reset(frame);
+    if (document->focused != NODE_NONE) {
+        float box[4];
+        layout_find_box(document, metrics, width, frame, document->focused, box);
+        arena_reset(frame);
+    }
+}
 
 static size_t generate_soup(char *output, size_t capacity)
 {
@@ -288,6 +382,8 @@ int main(int argument_count, char **arguments)
             fprintf(stderr, "fuzz: layout returned NULL\n");
             abort();
         }
+        arena_reset(frame);
+        exercise_forms(document, width, &metrics, frame);
         alarm(0);
         total_list_bytes += list_length;
         total_nodes += document->node_count;
@@ -297,10 +393,11 @@ int main(int argument_count, char **arguments)
         total_bytes += length;
     }
     printf("fuzz: seed %llu, %.0f s, iterations bytes %llu soup %llu mutation %llu (total %llu), input bytes %llu, nodes %llu, "
-           "display list bytes %llu, crashes 0\n",
+           "display list bytes %llu, form controls touched %llu, submissions %llu, crashes 0\n",
            (unsigned long long)seed, seconds, (unsigned long long)iterations[0], (unsigned long long)iterations[1],
            (unsigned long long)iterations[2], (unsigned long long)(iterations[0] + iterations[1] + iterations[2]),
-           (unsigned long long)total_bytes, (unsigned long long)total_nodes, (unsigned long long)total_list_bytes);
+           (unsigned long long)total_bytes, (unsigned long long)total_nodes, (unsigned long long)total_list_bytes,
+           (unsigned long long)form_controls_touched, (unsigned long long)form_submissions);
     // The death callback must not write a buffer freed here (LeakSanitizer runs at exit).
     current_input = NULL;
     current_length = 0;

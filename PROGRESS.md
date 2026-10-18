@@ -316,3 +316,15 @@
   layout 71/0/0, forms 62/0/0, selector 33/0/0, js_seam 41/0/0, js_dom 85/0/0, js_lifetime 20/0/0, js_timers 29/0/0, js_events 31/0/0,
   js_scripts 22/0/0, js_forms 43/0/0, PageTest 46/0/0, SessionTest 27/0/0, JsEngineTest 33/0/0, DomTest 18/0/0; suites failed 0.
 - Read INBOX.md: nothing after 17:45. Next: fuzz (form markup + form JS), ASan run, clean APK, check.sh, download page.
+- Fuzz: fuzz_html gains form fragments + exercise_forms (random set_value / UTF-16 edits with lone surrogates and out-of-range
+  offsets / ticks / select indexes / focus on every control, every form's submission checked to be urlencoded bytes only, reset, layout
+  again + find box); fuzz_js gains form markup, 17 form statements and edit/enter/choose/take/blur actions. Smoke
+  [logs/183831-fuzz-smoke.log](logs/183831-fuzz-smoke.log); 60 s each [logs/184153-fuzz-60s.log](logs/184153-fuzz-60s.log) seed 1792338113:
+  fuzz_html 9455 inputs (135 MB), 15831 control operations, 1138 submissions, 0 crashes; fuzz_js 845 programs, 287 navigations, 510 taps,
+  1809 form actions, 0 crashes, 0 leaks.
+- [logs/184423-host-tests-asan.log](logs/184423-host-tests-asan.log) gcc 14 ASan+UBSan+LSan: all C suites same counts as 183631, PageTest
+  46/0/0, SessionTest 27/0/0; JsEngineTest + DomTest skipped by design (SANITIZE set). suites failed 0.
+- scripts/build.sh + check.sh -> m5 (versionCode 5, 0.5-m5). Clean build [logs/184729-build-clean.log](logs/184729-build-clean.log):
+  out/browser-m5.apk 2511394 B, sha256 67b44b5c2f5b8115657b9b39e39a9ed0f2666ca478fbbf06ab3b06bd199e5178 (m4 APK kept in snapshots/m4/).
+- Static checks [logs/184942-check.log](logs/184942-check.log): checks passed 18 failed 0 (31 natives in dex == 31 exported per ABI,
+  0 unresolved symbols at API 26).
