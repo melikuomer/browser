@@ -1,0 +1,12 @@
+src/c/layout.c: In function ‘layout_children’:
+src/c/layout.c:1221:36: error: ‘snprintf’ output may be truncated before the last format character [-Werror=format-truncation=]
+ 1221 |         snprintf(output, size, "%s.", numeral);
+      |                                    ^
+In function ‘list_marker’,
+    inlined from ‘layout_block’ at src/c/layout.c:1350:9,
+    inlined from ‘layout_node’ at src/c/layout.c:1479:9,
+    inlined from ‘layout_children’ at src/c/layout.c:1155:9:
+src/c/layout.c:1221:9: note: ‘snprintf’ output between 2 and 25 bytes into a destination of size 24
+ 1221 |         snprintf(output, size, "%s.", numeral);
+      |         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+cc1: all warnings being treated as errors

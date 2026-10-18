@@ -409,18 +409,20 @@ static void test_fixtures(const char *fixtures)
     size_t list_length;
     char *bytes = layout_document(document, &test_metrics, 360, test_frame, &list_length);
     Parsed parsed = parse_list(bytes, list_length);
-    // 344 px lines hold 43 characters. The paragraph is 154 characters of words.
-    const char *lines[] = {
-        "This domain is for use in documentation",
-        "examples without needing permission. This",
-        "is not a service; avoid relying on it for",
-        "testing and monitoring purposes.",
-    };
-    int all = parsed.valid && parsed.count == 4;
-    for (uint32_t index = 0; all && index < 4; index++)
-        all = text_is(nth(&parsed, DISPLAY_TEXT, index), lines[index], 8, 31.2f + 19.2f * (float)index, 16, 0);
-    check(all, "example_com_lines_at_360", detail);
-    check(near(parsed.height, 16 + 4 * 19.2f + 16), "example_com_height", NULL);
+    // The fixture's own <style> applies now (milestone 7): body max-width 26em, margin auto,
+    // padding 25vh 2em 2em, text-align center, line-height 1.6. At 360 px the content box is
+    // 360 - 2 x 32 = 296 px from x 32; the host viewport is 800 px tall, so 25vh = 200.
+    int all = parsed.valid && parsed.count >= 4;
+    float first_baseline = 200 + 16 + (25.6f - 19.2f) / 2 + 16 * 0.95f;
+    for (uint32_t index = 0; all && index < parsed.count; index++) {
+        const Item *line = nth(&parsed, DISPLAY_TEXT, index);
+        float width = 8.0f * (float)strlen(line->text);  // 0.5 em test font, ASCII text
+        all = near(line->y, first_baseline + 25.6f * (float)index) && near(line->x * 2 + width, 2 * 32 + 296) && width <= 296;
+        if (!all)
+            snprintf(detail, sizeof detail, "line %u '%s' at %.2f,%.2f", index, line->text, line->x, line->y);
+    }
+    check(all, "example_com_styled_lines_centered_at_360", detail);
+    check(near(parsed.height, 200 + 16 + (float)parsed.count * 25.6f + 16 + 32), "example_com_styled_height", NULL);
     free(parsed.items);
     arena_reset(test_frame);
     document_destroy(document);
@@ -589,6 +591,41 @@ static void test_controls(void)
     document_destroy(document);
 }
 
+// Milestone 7: layout driven by computed style.
+static void test_styled(void)
+{
+    Parsed parsed = layout_html("<style>.gone{display:none} p{margin:0} .c{text-align:center} .r{text-align:right}</style>"
+                                "<p class=gone>hidden</p><p class=c>ab</p><p class=r>cd</p>", 400);
+    // Content box 8..392 (384 wide); "ab" is 16 px: centered at 8 + (384 - 16) / 2 = 192.
+    check(count_kind(&parsed, DISPLAY_TEXT) == 2 && near(nth(&parsed, DISPLAY_TEXT, 0)->x, 192) && near(nth(&parsed, DISPLAY_TEXT, 1)->x, 376),
+          "css_display_none_and_text_align", NULL);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0} div{width:100px;margin:0 auto;background:#ff0000;border:2px solid blue;padding:3px}</style>"
+                         "<div>x</div>", 400);
+    // Border box 100 + 2 x 3 + 2 x 2 = 110 wide, centered: left at 145; text at 145 + 2 + 3 = 150.
+    const Item *background = nth(&parsed, DISPLAY_RECT, 0);
+    check(background && background->color == 0xFFFF0000 && near(background->x, 145) && near(background->size, 110) &&
+              near(background->height, 19.2f + 10),
+          "margin_auto_centers_and_background_patched", NULL);
+    check(count_kind(&parsed, DISPLAY_RECT) == 5 && nth(&parsed, DISPLAY_RECT, 1)->color == 0xFF0000FF && near(nth(&parsed, DISPLAY_RECT, 1)->height, 2),
+          "borders_as_rects", NULL);
+    check(near(nth(&parsed, DISPLAY_TEXT, 0)->x, 150), "padding_and_border_offset_text", NULL);
+    free(parsed.items);
+    parsed = layout_html("<p style='visibility:hidden'>a</p><p>b</p>", 400);
+    check(count_kind(&parsed, DISPLAY_TEXT) == 1 && strcmp(nth(&parsed, DISPLAY_TEXT, 0)->text, "b") == 0 && near(nth(&parsed, DISPLAY_TEXT, 0)->y, 31.2f + 19.2f + 16),
+          "visibility_hidden_keeps_space", NULL);
+    free(parsed.items);
+    parsed = layout_html("<style>ol{list-style-type:upper-roman} .q::before{content:'[';} .q::after{content:']'}</style>"
+                         "<ol><li>a</li><li>b</li><li>c</li><li>d</li></ol><p class=q>x</p>", 400);
+    check(strcmp(nth(&parsed, DISPLAY_TEXT, 6)->text, "IV.") == 0 && strcmp(nth(&parsed, DISPLAY_TEXT, 8)->text, "[x]") == 0,
+          "roman_markers_and_pseudo_content", nth(&parsed, DISPLAY_TEXT, 8) ? nth(&parsed, DISPLAY_TEXT, 8)->text : "none");
+    free(parsed.items);
+    parsed = layout_html("<p style='line-height:40px;margin:0'>a</p>", 400);
+    // 40 px line: half-leading (40 - 19.2) / 2 = 10.4 above the glyphs; baseline 8 + 10.4 + 15.2.
+    check(near(nth(&parsed, DISPLAY_TEXT, 0)->y, 8 + 10.4f + 15.2f) && near(parsed.height, 8 + 40 + 8), "line_height", NULL);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -604,5 +641,6 @@ int main(int argument_count, char **arguments)
     test_blocks();
     test_fixtures(fixtures);
     test_controls();
+    test_styled();
     return check_summary("layout");
 }

@@ -556,3 +556,22 @@
   must call style_invalidate - not wired yet), getComputedStyle in the prelude still uses layout_display_name (wire to
   style_value_text), <link rel=stylesheet> fetching + page store, layout on computed style (phase 4), new display-list ops,
   Java drawing, host rasteriser + screenshots, measurements, m7 APK.
+- Phase 4a: layout.c driven by computed style (old copy in snapshots/m6pre/layout.c): display from style (none/block/list-item/
+  flex/table-row as block for now, inline/inline-block/inline-flex flow inline for now, table-cell as before), fonts/color/
+  decoration from style, visibility hidden (space kept, text not drawn), line-height with half-leading, white-space pre/pre-wrap/
+  nowrap, text-transform (ASCII only), text-align left/center/right, block box model: margins (collapsing; a top padding/border/
+  background or a set height stops collapse-through), padding, borders (filled strips per side), width/min-width/max-width incl.
+  box-sizing, margin auto centering, height/min-height (no clipping), background rect emitted first and patched once the height is
+  known (RECT_ROUND when border-radius > 0), list markers from list-style-type (disc/circle/square/decimal/alpha/roman/none),
+  ::before/::after content in the flow. Styles computed in layout_begin; layout_set_viewport gives vh/media the shell's height and DPR.
+  Removed the milestone 2 tag tables (heading_scale, tag_vertical_margin) - the UA sheet does that now.
+- Bugs found on the way: em in margins resolved against the parent (UA margin rule precedes font-size rule) - fixed with a
+  font-size-first cascade pass; min-height: 0 double-counted the pending margin (empty document 16 px instead of 8) - fixed.
+  Style invalidation added to the DOM mutation primitives, element.style.display and form checked/select changes (4 JS suites
+  failed until then: cached styles). Test updates: example.com fixture now renders with its own CSS (centered, 25vh padding,
+  line-height 1.6) - checks rewritten to that; DomTest checks the first line's prefix and >= 4 lines.
+- layout +7 checks (78/0/0) [logs/212052-layout-styled.log]; [logs/212126-host-tests.log](logs/212126-host-tests.log): all 22 suites 0 failed.
+- NEXT (resume): 4b inline-block atoms (shrink-to-fit), flex row/column/wrap/justify/align/gap, position relative/absolute/fixed
+  (+ fixed layer op so Java keeps it unscrolled), z-index order, overflow clip ops; prelude getComputedStyle -> style_value_text;
+  <link rel=stylesheet> fetch + page store; Java drawing of radius/clip/fixed; host rasteriser + PNG screenshots; measurements;
+  CSS fuzz on documents (style_compute on random pages); m7 APK + download page.

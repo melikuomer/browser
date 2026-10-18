@@ -102,4 +102,8 @@ int layout_image_boxes(const Document *document, const FontMetrics *metrics, flo
 // and hidden): what getComputedStyle(element).display reports.
 const char *layout_display_name(const Document *document, uint32_t node);
 
+// The viewport height (CSS px) and device pixel ratio the shell shows pages at: media
+// queries and vh units read them. Process lifetime, JS thread.
+void layout_set_viewport(float height, float pixel_ratio);
+
 #endif

@@ -2,6 +2,8 @@
 // model (attributes are defaults, FormControl holds the dirty state).
 #include "form.h"
 
+#include "style.h"
+
 #include <string.h>
 
 // ---- small helpers ---------------------------------------------------------------------
@@ -287,6 +289,7 @@ int32_t form_select_index(Document *document, uint32_t select)
 
 void form_set_select_index(Document *document, uint32_t select, int32_t index)
 {
+    style_invalidate(document);  // :checked
     int32_t position = 0;
     for (uint32_t node = document_next_in_subtree(document, select, select); node != NODE_NONE;
          node = document_next_in_subtree(document, select, node)) {
@@ -512,6 +515,7 @@ int form_checked(Document *document, uint32_t node)
 
 void form_set_checked(Document *document, uint32_t node, int checked)
 {
+    style_invalidate(document);  // :checked
     FormKind kind = form_kind(document, node);
     if (kind == FORM_KIND_NONE)
         return;

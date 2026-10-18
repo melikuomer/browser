@@ -16,6 +16,7 @@
 
 #include "js_page.h"
 #include "selector.h"
+#include "style.h"
 
 // More pending timers than this is a page that schedules faster than it fires; refuse
 // further ones rather than let the array grow until the app dies.
@@ -1198,6 +1199,7 @@ static JSValue style_set_display(JSContext *context, JSValueConst this_value, JS
         JS_FreeCString(context, text);
     Node *element = &page->document->nodes[node];
     uint8_t flags = none ? (uint8_t)(element->flags | NODE_FLAG_DISPLAY_NONE) : (uint8_t)(element->flags & ~NODE_FLAG_DISPLAY_NONE);
+    style_invalidate(page->document);
     if (flags != element->flags) {
         element->flags = flags;
         page->dirty = 1;

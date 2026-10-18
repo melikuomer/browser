@@ -3,6 +3,7 @@
 #include "dom.h"
 
 #include "image.h"
+#include "style.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -391,6 +392,8 @@ uint32_t document_next_in_subtree(const Document *document, uint32_t root, uint3
 
 void document_remove_child(Document *document, uint32_t child)
 {
+    // Computed styles depend on the tree (selectors) and attributes: stale from here.
+    style_invalidate(document);
     if (child >= document->node_count)
         return;
     Node *node = &document->nodes[child];
@@ -454,6 +457,8 @@ static uint32_t subtree_height(const Document *document, uint32_t root)
 
 int document_insert_before(Document *document, uint32_t parent, uint32_t child, uint32_t reference)
 {
+    // Computed styles depend on the tree (selectors) and attributes: stale from here.
+    style_invalidate(document);
     if (parent >= document->node_count || child >= document->node_count)
         return DOM_HIERARCHY_ERROR;
     uint8_t parent_kind = document->nodes[parent].kind;
@@ -536,6 +541,7 @@ static Attribute *find_attribute(Document *document, uint32_t node, const char *
 int document_set_attribute(Document *document, uint32_t node, const char *name, size_t name_length, const char *value,
                            size_t value_length)
 {
+    style_invalidate(document);
     if (node >= document->node_count || document->nodes[node].kind != NODE_ELEMENT)
         return DOM_HIERARCHY_ERROR;
     if (name_length > UINT32_MAX || value_length > UINT32_MAX)
@@ -580,6 +586,8 @@ int document_set_attribute(Document *document, uint32_t node, const char *name, 
 
 void document_remove_attribute(Document *document, uint32_t node, const char *name, size_t name_length)
 {
+    // Computed styles depend on the tree (selectors) and attributes: stale from here.
+    style_invalidate(document);
     if (node >= document->node_count || document->nodes[node].kind != NODE_ELEMENT)
         return;
     Attribute *found = find_attribute(document, node, name, name_length);
@@ -659,6 +667,8 @@ static void remove_all_children(Document *document, uint32_t node)
 
 int document_set_text_content(Document *document, uint32_t node, const char *text, size_t length)
 {
+    // Computed styles depend on the tree (selectors) and attributes: stale from here.
+    style_invalidate(document);
     if (node >= document->node_count)
         return DOM_HIERARCHY_ERROR;
     Node *target = &document->nodes[node];
@@ -870,6 +880,8 @@ static uint32_t import_node(Document *document, const Document *source, uint32_t
 
 int document_set_inner_html(Document *document, uint32_t parent, const char *html, size_t length)
 {
+    // Computed styles depend on the tree (selectors) and attributes: stale from here.
+    style_invalidate(document);
     if (parent >= document->node_count || document->nodes[parent].kind != NODE_ELEMENT)
         return DOM_HIERARCHY_ERROR;
     // "<body>" first: without it a leading <script>, <style> or whitespace would be

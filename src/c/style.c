@@ -1012,6 +1012,7 @@ typedef struct ApplyContext {
     ComputedStyle *style;
     const ComputedStyle *parent;
     UnitContext units;
+    int font_only;  // first cascade pass: only font-size and font
 } ApplyContext;
 
 static void set_sides(Length *sides, const Length *values, int count)
@@ -1890,6 +1891,8 @@ static void apply_declarations(StyleSet *set, ApplyContext *context, const CssDe
         const CssDeclaration *declaration = &declarations[index];
         if (declaration->important != important || declaration->property == CSS_CUSTOM)
             continue;
+        if (context->font_only && declaration->property != CSS_FONT_SIZE && declaration->property != CSS_FONT)
+            continue;
         const char *value = declaration->value;
         size_t length = declaration->value_length;
         if (declaration->has_var) {
@@ -1931,8 +1934,24 @@ static CustomProperty *collect_customs(StyleSet *set, const Matched *matched, ui
     return chain;
 }
 
+static void cascade_pass(StyleSet *set, ApplyContext *context, const Matched *matched, uint32_t count, const CssDeclaration *inline_declarations,
+                         uint32_t inline_count, const CustomProperty *customs);
+
+// Font size first: every em in the element's other properties means its own computed font
+// size, whatever order the declarations came in (the UA sheet sets pre's margin before its
+// font size, for one). Then the whole cascade, which applies the same font size again.
 static void cascade(StyleSet *set, ApplyContext *context, const Matched *matched, uint32_t count, const CssDeclaration *inline_declarations,
                     uint32_t inline_count, const CustomProperty *customs)
+{
+    context->font_only = 1;
+    cascade_pass(set, context, matched, count, inline_declarations, inline_count, customs);
+    context->font_only = 0;
+    context->units.font_size = context->style->font_size;
+    cascade_pass(set, context, matched, count, inline_declarations, inline_count, customs);
+}
+
+static void cascade_pass(StyleSet *set, ApplyContext *context, const Matched *matched, uint32_t count, const CssDeclaration *inline_declarations,
+                         uint32_t inline_count, const CustomProperty *customs)
 {
     // Normal declarations: UA then author (matched is sorted by origin, specificity,
     // order), then the style attribute. Important ones: author, style attribute, then UA.
@@ -2105,7 +2124,7 @@ static void compute_element(StyleSet *set, uint32_t element, const ComputedStyle
     set->customs[element] = customs;
     ComputedStyle *style = &set->styles[element];
     inherit_from(style, parent_style);
-    ApplyContext context = {style, parent_style, {parent_style->font_size, root_font_size, set->environment.width, set->environment.height}};
+    ApplyContext context = {style, parent_style, {parent_style->font_size, root_font_size, set->environment.width, set->environment.height}, 0};
     cascade(set, &context, matched, count, inline_declarations, inline_count, customs);
     // The milestone 3 hook: element.style.display = 'none' still wins (it is script's
     // inline style, kept as a node flag).
@@ -2141,7 +2160,7 @@ static void compute_element(StyleSet *set, uint32_t element, const ComputedStyle
         pseudo->content = content;
         pseudo->content_length = content_length;
         inherit_from(&pseudo->style, style);
-        ApplyContext pseudo_context = {&pseudo->style, style, {style->font_size, root_font_size, set->environment.width, set->environment.height}};
+        ApplyContext pseudo_context = {&pseudo->style, style, {style->font_size, root_font_size, set->environment.width, set->environment.height}, 0};
         cascade(set, &pseudo_context, matched, pseudo_count, NULL, 0, customs);
     }
 }

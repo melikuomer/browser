@@ -23,6 +23,7 @@
 
 #include "form.h"
 #include "image.h"
+#include "style.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -69,6 +70,9 @@ typedef struct Style {
     int preformatted;  // white-space: pre (no collapsing, no wrapping)
     uint32_t link;     // the <a href> this text is inside, or NODE_NONE
     uint32_t element;  // the element whose content this is (hit testing), NODE_NONE at the root
+    float line_height; // px; <0 means normal (LINE_HEIGHT x font size)
+    uint8_t nowrap;    // white-space: nowrap / pre: lines never break on their own
+    uint8_t transform; // TRANSFORM_* (text-transform)
 } Style;
 
 typedef struct ListState {
@@ -96,6 +100,7 @@ typedef struct LineItem {
     float ascent;
     float descent;
     float text_inset;
+    float line_height;  // text items: the style's line height (<0 normal)
     float caret_x;
     uint32_t caret_line;
     float composition_x0;
@@ -124,6 +129,8 @@ typedef struct Layout {
     float line_left;
     float line_width;
     float strut_size;  // the block's own font size: the minimum line height
+    float strut_line_height;  // the block's own line-height (<0 normal)
+    uint8_t text_align;       // TEXT_ALIGN_* of the block the line is in
 
     LineItem *items;
     uint32_t line_item_count;
@@ -208,8 +215,8 @@ static size_t padded(size_t length)
 static void emit_text(Layout *layout, float x, float baseline, float size, uint32_t flags, uint32_t color, const char *text,
                       size_t text_length)
 {
-    if (text_length == 0 || text_length > UINT32_MAX)
-        return;
+    if (text_length == 0 || text_length > UINT32_MAX || (color >> 24) == 0)
+        return;  // nothing to draw (transparent: visibility hidden or color: transparent)
     size_t total = 28 + padded(text_length);
     if (!reserve(layout, total))
         return;
@@ -400,12 +407,15 @@ static void finish_line(Layout *layout)
     if (layout->line_item_count == 0)
         return;
     apply_pending_margin(layout);
-    float ascent = layout->strut_size * ASCENT;
-    float descent = layout->strut_size * DESCENT;
+    // line-height: the extra (or missing) space is split above and below the glyphs (half-leading).
+    float strut_line = layout->strut_line_height > 0 ? layout->strut_line_height : layout->strut_size * LINE_HEIGHT;
+    float ascent = layout->strut_size * ASCENT + (strut_line - layout->strut_size * LINE_HEIGHT) / 2;
+    float descent = strut_line - ascent;
     for (uint32_t index = 0; index < layout->line_item_count; index++) {
         const LineItem *item = &layout->items[index];
-        float item_ascent = item->is_box >= 2 ? item->ascent : item->font_size * ASCENT;
-        float item_descent = item->is_box >= 2 ? item->descent : item->font_size * DESCENT;
+        float item_line = item->is_box == 0 && item->line_height > 0 ? item->line_height : item->font_size * LINE_HEIGHT;
+        float item_ascent = item->is_box >= 2 ? item->ascent : item->font_size * ASCENT + (item_line - item->font_size * LINE_HEIGHT) / 2;
+        float item_descent = item->is_box >= 2 ? item->descent : item_line - item_ascent;
         if (item_ascent > ascent)
             ascent = item_ascent;
         if (item_descent > descent)
@@ -423,9 +433,16 @@ static void finish_line(Layout *layout)
                   layout->marker, strlen(layout->marker));
         layout->marker_pending = 0;
     }
+    // text-align moves the whole line inside the block's content box.
+    float shift = 0;
+    float leftover = layout->line_width - layout->line_x;
+    if (leftover > 0 && layout->text_align == TEXT_ALIGN_CENTER)
+        shift = leftover / 2;
+    else if (leftover > 0 && layout->text_align == TEXT_ALIGN_RIGHT)
+        shift = leftover;
     for (uint32_t index = 0; index < layout->line_item_count; index++) {
         const LineItem *item = &layout->items[index];
-        float x = layout->line_left + item->x;
+        float x = layout->line_left + item->x + shift;
         const char *text = layout->line_text + item->text_offset;
         if (item->is_box == 3) {
             const PageImage *image = image_for_node(layout->document, item->node);
@@ -465,7 +482,7 @@ static void finish_line(Layout *layout)
             layout->found_box[3] = item->is_box == 2 ? item->ascent + item->descent : height;
         }
     }
-    note_width(layout, layout->line_left + layout->line_x);
+    note_width(layout, layout->line_left + layout->line_x + shift);
     layout->cursor_y = top + height;
     layout->line_item_count = 0;
     layout->line_text_length = 0;
@@ -513,7 +530,7 @@ static void add_text(Layout *layout, const Style *style, const char *text, size_
 {
     LineItem *last = layout->line_item_count ? &layout->items[layout->line_item_count - 1] : NULL;
     int extend = last && !last->is_box && last->font_size == style->font_size && last->flags == style->flags &&
-                 last->color == style->color && last->link == style->link &&
+                 last->color == style->color && last->link == style->link && last->line_height == style->line_height &&
                  last->text_offset + last->text_length == layout->line_text_length &&
                  (!layout->hit_testing || last->node == style->element);
     if (extend) {
@@ -545,15 +562,31 @@ static void add_text(Layout *layout, const Style *style, const char *text, size_
     item->node = style->element;
     item->text_offset = offset;
     item->text_length = length;
+    item->line_height = style->line_height;
     layout->line_x += space_before + width;
 }
 
 static void place_word(Layout *layout, const Style *style, const char *word, size_t length)
 {
+    // text-transform: ASCII letters only (Turkish i/I casing and other scripts are left as
+    // they are). The copy is per word and on the stack; longer words go untransformed.
+    char transformed[256];
+    if (style->transform != TRANSFORM_NONE && length < sizeof transformed) {
+        for (size_t index = 0; index < length; index++) {
+            char character = word[index];
+            int upper = style->transform == TRANSFORM_UPPERCASE || (style->transform == TRANSFORM_CAPITALIZE && index == 0);
+            if (upper && character >= 'a' && character <= 'z')
+                character = (char)(character - 32);
+            else if (style->transform == TRANSFORM_LOWERCASE && character >= 'A' && character <= 'Z')
+                character = (char)(character + 32);
+            transformed[index] = character;
+        }
+        word = transformed;
+    }
     float width = measure(layout, style->flags, style->font_size, word, length);
     if (layout->line_item_count > 0) {
         float space = layout->pending_space ? layout->pending_space_width : 0;
-        if (layout->line_x + space + width <= layout->line_width) {
+        if (layout->line_x + space + width <= layout->line_width || style->nowrap) {
             add_text(layout, style, word, length, width, space);
             layout->pending_space = 0;
             return;
@@ -561,7 +594,7 @@ static void place_word(Layout *layout, const Style *style, const char *word, siz
         finish_line(layout);
     }
     layout->pending_space = 0;
-    if (width <= layout->line_width) {
+    if (width <= layout->line_width || style->nowrap) {
         add_text(layout, style, word, length, width, 0);
         return;
     }
@@ -1085,91 +1118,34 @@ static Display tag_display(TagId tag)
     }
 }
 
-// Vertical margin in em of the element's own font size (the UA stylesheet's values).
-static float tag_vertical_margin(TagId tag, int nested_list)
-{
-    switch (tag) {
-    case TAG_H1: return 0.67f;
-    case TAG_H2: return 0.83f;
-    case TAG_H3: return 1.0f;
-    case TAG_H4: return 1.33f;
-    case TAG_H5: return 1.67f;
-    case TAG_H6: return 2.33f;
-    case TAG_P: case TAG_DL: case TAG_BLOCKQUOTE: case TAG_FIGURE: case TAG_PRE: case TAG_LISTING:
-    case TAG_XMP: case TAG_PLAINTEXT:
-        return 1.0f;
-    case TAG_UL: case TAG_OL: case TAG_MENU: case TAG_DIR:
-        // "ul ul, ol ul, ..." { margin: 0 } in the UA sheet: nested lists sit tight.
-        return nested_list ? 0.0f : 1.0f;
-    case TAG_HR:
-        return 0.5f;
-    default:
-        return 0.0f;
-    }
-}
-
-static float heading_scale(TagId tag)
-{
-    switch (tag) {
-    case TAG_H1: return 2.0f;
-    case TAG_H2: return 1.5f;
-    case TAG_H3: return 1.17f;
-    case TAG_H4: return 1.0f;
-    case TAG_H5: return 0.83f;
-    case TAG_H6: return 0.67f;
-    default: return 1.0f;
-    }
-}
-
-static Style element_style(const Layout *layout, uint32_t node, TagId tag, const Style *parent)
+// Text style for an element's content from its computed style. The link (for tap boxes)
+// is still the nearest <a href>; its color and underline now come from the stylesheet.
+static Style style_from_computed(const Layout *layout, uint32_t node, TagId tag, const Style *parent, const ComputedStyle *computed)
 {
     Style style = *parent;
-    if (tag >= TAG_H1 && tag <= TAG_H6) {
-        style.font_size = parent->font_size * heading_scale(tag);
+    style.font_size = computed->font_size;
+    style.flags = 0;
+    if (computed->font_weight >= 600)
         style.flags |= TEXT_BOLD;
-    }
-    switch (tag) {
-    case TAG_B: case TAG_STRONG: case TAG_TH: case TAG_DT: case TAG_SUMMARY: case TAG_LEGEND:
-        style.flags |= TEXT_BOLD;
-        break;
-    case TAG_I: case TAG_EM: case TAG_CITE: case TAG_VAR: case TAG_DFN: case TAG_ADDRESS:
+    if (computed->italic)
         style.flags |= TEXT_ITALIC;
-        break;
-    case TAG_U: case TAG_INS:
-        style.flags |= TEXT_UNDERLINE;
-        break;
-    case TAG_S: case TAG_STRIKE: case TAG_DEL:
-        style.flags |= TEXT_STRIKE;
-        break;
-    case TAG_SMALL: case TAG_SUB: case TAG_SUP:
-        style.font_size = parent->font_size * 0.83f;
-        break;
-    case TAG_BIG:
-        style.font_size = parent->font_size * 1.2f;
-        break;
-    case TAG_CODE: case TAG_KBD: case TAG_SAMP: case TAG_TT: case TAG_PRE: case TAG_LISTING: case TAG_XMP:
-    case TAG_PLAINTEXT:
-        // Only the outermost monospace element shrinks; <code> inside <pre> stays put.
-        if (!(parent->flags & TEXT_MONOSPACE))
-            style.font_size = parent->font_size * MONOSPACE_SCALE;
+    if (computed->family == FAMILY_MONOSPACE)
         style.flags |= TEXT_MONOSPACE;
-        if (tag == TAG_PRE || tag == TAG_LISTING || tag == TAG_XMP || tag == TAG_PLAINTEXT)
-            style.preformatted = 1;
-        break;
-    case TAG_A:
-        if (document_has_attribute(layout->document, node, "href")) {
-            style.link = node;
-            style.flags |= TEXT_UNDERLINE;
-            style.color = LINK_COLOR;
-        }
-        break;
-    default:
-        break;
-    }
+    if (computed->decoration & DECORATION_UNDERLINE)
+        style.flags |= TEXT_UNDERLINE;
+    if (computed->decoration & DECORATION_LINE_THROUGH)
+        style.flags |= TEXT_STRIKE;
+    // visibility: hidden keeps the space, draws nothing: a transparent color is skipped
+    // by emit_text.
+    style.color = computed->visible ? computed->color : 0;
+    style.preformatted = computed->white_space == WHITE_SPACE_PRE || computed->white_space == WHITE_SPACE_PRE_WRAP;
+    style.nowrap = computed->white_space == WHITE_SPACE_NOWRAP || computed->white_space == WHITE_SPACE_PRE;
+    style.line_height = computed->line_height;
+    style.transform = computed->text_transform;
+    if (tag == TAG_A && node != NODE_NONE && document_has_attribute(layout->document, node, "href"))
+        style.link = node;
     return style;
 }
-
-// ---- tree walk ----------------------------------------------------------------------
 
 static void layout_node(Layout *layout, uint32_t node, const Style *parent_style, ListState *list);
 
@@ -1179,16 +1155,85 @@ static void layout_children(Layout *layout, uint32_t node, const Style *style, L
         layout_node(layout, child, style, list);
 }
 
-static void list_marker(const ListState *list, char *output, size_t size)
+// ::before / ::after content as text in the element's flow.
+static void layout_pseudo(Layout *layout, uint32_t node, TagId tag, const Style *style, int after)
 {
-    if (list && list->ordered) {
-        snprintf(output, size, "%d.", (int)list->counter);
+    const char *content;
+    size_t length;
+    const ComputedStyle *computed = style_pseudo(layout->document, node, after, &content, &length);
+    if (!computed || length == 0 || computed->display == STYLE_DISPLAY_NONE)
+        return;
+    Style pseudo = style_from_computed(layout, node, tag, style, computed);
+    pseudo.element = node;
+    feed_text(layout, &pseudo, content, length);
+}
+
+static void layout_children_with_pseudo(Layout *layout, uint32_t node, TagId tag, const Style *style, ListState *list)
+{
+    layout_pseudo(layout, node, tag, style, 0);
+    layout_children(layout, node, style, list);
+    layout_pseudo(layout, node, tag, style, 1);
+}
+
+static void roman(int32_t value, int upper, char *output, size_t size)
+{
+    static const struct {
+        int32_t value;
+        const char *lower;
+        const char *upper;
+    } numerals[] = {{1000, "m", "M"}, {900, "cm", "CM"}, {500, "d", "D"}, {400, "cd", "CD"}, {100, "c", "C"}, {90, "xc", "XC"},
+                    {50, "l", "L"},   {40, "xl", "XL"},  {10, "x", "X"},  {9, "ix", "IX"},   {5, "v", "V"},   {4, "iv", "IV"}, {1, "i", "I"}};
+    size_t written = 0;
+    output[0] = 0;
+    if (value <= 0 || value > 3999) {
+        snprintf(output, size, "%d", (int)value);
         return;
     }
-    int depth = list ? list->depth : 1;
-    // Disc, circle, square: the UA sheet's bullets by nesting level.
-    const char *bullet = depth <= 1 ? "\xE2\x80\xA2" : (depth == 2 ? "\xE2\x97\xA6" : "\xE2\x96\xAA");
-    snprintf(output, size, "%s", bullet);
+    for (size_t index = 0; index < sizeof numerals / sizeof numerals[0]; index++) {
+        while (value >= numerals[index].value && written + 3 < size) {
+            const char *text = upper ? numerals[index].upper : numerals[index].lower;
+            size_t length = strlen(text);
+            memcpy(output + written, text, length);
+            written += length;
+            value -= numerals[index].value;
+        }
+    }
+    output[written] = 0;
+}
+
+static void list_marker(uint8_t type, int32_t counter, char *output, size_t size)
+{
+    switch (type) {
+    case LIST_DECIMAL:
+        snprintf(output, size, "%d.", (int)counter);
+        return;
+    case LIST_LOWER_ALPHA:
+    case LIST_UPPER_ALPHA:
+        if (counter >= 1 && counter <= 26)
+            snprintf(output, size, "%c.", (char)((type == LIST_LOWER_ALPHA ? 'a' : 'A') + counter - 1));
+        else
+            snprintf(output, size, "%d.", (int)counter);
+        return;
+    case LIST_LOWER_ROMAN:
+    case LIST_UPPER_ROMAN: {
+        char numeral[20];
+        roman(counter, type == LIST_UPPER_ROMAN, numeral, sizeof numeral);
+        snprintf(output, size, "%s.", numeral);
+        return;
+    }
+    case LIST_CIRCLE:
+        snprintf(output, size, "\xE2\x97\xA6");
+        return;
+    case LIST_SQUARE:
+        snprintf(output, size, "\xE2\x96\xAA");
+        return;
+    case LIST_NONE:
+        output[0] = 0;
+        return;
+    default:
+        snprintf(output, size, "\xE2\x80\xA2");
+        return;
+    }
 }
 
 // The label an image shows in its box: its alt text, or "image". Returns 0 when it shows
@@ -1203,83 +1248,192 @@ static int box_label(const Layout *layout, uint32_t node, const char **label, si
     return 1;
 }
 
-static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *style, ListState *list)
+static float resolve_length(const Length *length, float containing)
 {
-    const Document *document = layout->document;
+    if (length->kind != LENGTH_FIXED)
+        return 0;
+    return length->px + length->percent * containing / 100;
+}
+
+// Patches a RECT written earlier (by byte offset) once the block's height is known.
+static void patch_rect(Layout *layout, size_t offset, float x, float y, float width, float height)
+{
+    if (offset == SIZE_MAX || offset + 28 > layout->length)
+        return;
+    put_f32(layout->bytes + offset + 4, x);
+    put_f32(layout->bytes + offset + 8, y);
+    put_f32(layout->bytes + offset + 12, width);
+    put_f32(layout->bytes + offset + 16, height);
+}
+
+static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *style, const ComputedStyle *computed, ListState *list)
+{
     finish_line(layout);
-    int in_list = list != NULL && list->depth > 0;
-    collapse_margin(layout, tag_vertical_margin(tag, in_list) * style->font_size);
+    float containing = layout->line_width;
+    float margin_top = resolve_length(&computed->margin[SIDE_TOP], containing);
+    float margin_bottom = resolve_length(&computed->margin[SIDE_BOTTOM], containing);
+    float padding[4];
+    float border[4];
+    for (int side = 0; side < 4; side++) {
+        padding[side] = resolve_length(&computed->padding[side], containing);
+        border[side] = computed->border_width[side];
+    }
+    int has_background = (computed->background_color >> 24) != 0;
+    int has_border = border[0] > 0 || border[1] > 0 || border[2] > 0 || border[3] > 0;
+    collapse_margin(layout, margin_top);
+    // A block's own top padding, border or background stops margins collapsing through it
+    // (for a background this is stricter than CSS, which lets a child's margin escape).
+    // A set height or min-height measures from the content top, so the pending margin must
+    // be spent first, or it would be counted inside the height and again above it.
+    int sized = (computed->height.kind == LENGTH_FIXED && computed->height.percent == 0) ||
+                (computed->min_height.kind == LENGTH_FIXED && computed->min_height.percent == 0 && computed->min_height.px > 0);
+    if (padding[SIDE_TOP] > 0 || border[SIDE_TOP] > 0 || has_background || sized)
+        apply_pending_margin(layout);
 
     float saved_left = layout->line_left;
     float saved_width = layout->line_width;
     float saved_strut = layout->strut_size;
-    float indent_left = 0;
-    float indent_right = 0;
-    if (tag == TAG_BODY) {
-        indent_left = BODY_MARGIN;
-        indent_right = BODY_MARGIN;
-        collapse_margin(layout, BODY_MARGIN);
-    } else if (tag == TAG_BLOCKQUOTE || tag == TAG_FIGURE) {
-        indent_left = INDENT;
-        indent_right = INDENT;
-    } else if (tag == TAG_DD || tag == TAG_UL || tag == TAG_OL || tag == TAG_MENU || tag == TAG_DIR) {
-        indent_left = INDENT;
-    }
-    layout->line_left = saved_left + indent_left;
-    layout->line_width = saved_width - indent_left - indent_right;
-    if (layout->line_width < MINIMUM_LINE_WIDTH)
-        layout->line_width = MINIMUM_LINE_WIDTH;
-    layout->strut_size = style->font_size;
-    // Where the block's box starts: its top margin is still pending at this point.
-    float block_top = layout->cursor_y + layout->pending_margin;
+    float saved_strut_line = layout->strut_line_height;
+    uint8_t saved_align = layout->text_align;
 
-    if (tag == TAG_HR) {
-        apply_pending_margin(layout);
-        emit_rect(layout, layout->line_left, layout->cursor_y, layout->line_width, 1, RULE_COLOR, RECT_FILL);
-        note_width(layout, layout->line_left + layout->line_width);
-        layout->cursor_y += 2;
-    } else if (tag == TAG_UL || tag == TAG_OL || tag == TAG_MENU || tag == TAG_DIR) {
+    // Horizontal box: margins, borders, padding, and width (auto fills the line).
+    int left_auto = computed->margin[SIDE_LEFT].kind == LENGTH_AUTO;
+    int right_auto = computed->margin[SIDE_RIGHT].kind == LENGTH_AUTO;
+    float margin_left = resolve_length(&computed->margin[SIDE_LEFT], containing);
+    float margin_right = resolve_length(&computed->margin[SIDE_RIGHT], containing);
+    float frame = border[SIDE_LEFT] + border[SIDE_RIGHT] + padding[SIDE_LEFT] + padding[SIDE_RIGHT];
+    float content_width;
+    if (computed->width.kind == LENGTH_FIXED) {
+        content_width = resolve_length(&computed->width, containing);
+        if (computed->border_box)
+            content_width -= frame;
+    } else {
+        content_width = containing - margin_left - margin_right - frame;
+    }
+    if (computed->max_width.kind == LENGTH_FIXED) {
+        float maximum = resolve_length(&computed->max_width, containing) - (computed->border_box ? frame : 0);
+        if (content_width > maximum)
+            content_width = maximum;
+    }
+    if (computed->min_width.kind == LENGTH_FIXED) {
+        float minimum = resolve_length(&computed->min_width, containing) - (computed->border_box ? frame : 0);
+        if (content_width < minimum)
+            content_width = minimum;
+    }
+    if (content_width < MINIMUM_LINE_WIDTH)
+        content_width = MINIMUM_LINE_WIDTH;
+    // Auto margins share what is left: both auto centers the box (margin: 0 auto).
+    float leftover = containing - content_width - frame - (left_auto ? 0 : margin_left) - (right_auto ? 0 : margin_right);
+    if (left_auto && right_auto)
+        margin_left = leftover > 0 ? leftover / 2 : 0;
+    else if (left_auto)
+        margin_left = leftover > 0 ? leftover : 0;
+    float box_left = saved_left + margin_left;
+    float box_width = content_width + frame;
+
+    float block_top = layout->cursor_y + layout->pending_margin;
+    size_t background_offset = SIZE_MAX;
+    if (has_background && !layout->hit_testing && !layout->full) {
+        background_offset = layout->length;
+        emit_rect(layout, box_left, block_top, box_width, 0, computed->background_color,
+                  RECT_FILL | (computed->border_radius > 0 ? RECT_ROUND : 0));
+        if (layout->length == background_offset)
+            background_offset = SIZE_MAX;
+    }
+    layout->cursor_y += border[SIDE_TOP] + padding[SIDE_TOP];
+    float content_top = layout->cursor_y + layout->pending_margin;
+
+    layout->line_left = box_left + border[SIDE_LEFT] + padding[SIDE_LEFT];
+    layout->line_width = content_width;
+    layout->strut_size = style->font_size;
+    layout->strut_line_height = style->line_height;
+    layout->text_align = computed->text_align;
+
+    if (computed->display == STYLE_DISPLAY_LIST_ITEM && computed->list_style != LIST_NONE) {
+        int32_t counter = list ? list->counter : 1;
+        list_marker(computed->list_style, counter, layout->marker, sizeof layout->marker);
+        layout->marker_pending = layout->marker[0] != 0;
+        layout->marker_right = layout->line_left;
+        layout->marker_size = style->font_size;
+        layout->marker_flags = style->flags & (TEXT_BOLD | TEXT_MONOSPACE);
+    }
+    if (computed->display == STYLE_DISPLAY_LIST_ITEM && list && list->counter < INT32_MAX)
+        list->counter++;
+    if (tag == TAG_UL || tag == TAG_OL || tag == TAG_MENU || tag == TAG_DIR) {
         ListState inner;
         inner.ordered = tag == TAG_OL;
         inner.counter = 1;
         inner.depth = (list ? list->depth : 0) + 1;
         size_t start_length;
-        const char *start = document_attribute(document, node, "start", &start_length);
+        const char *start = document_attribute(layout->document, node, "start", &start_length);
         if (start && start_length > 0 && start_length < 11) {
             char digits[12];
             memcpy(digits, start, start_length);
             digits[start_length] = 0;
             inner.counter = (int32_t)strtol(digits, NULL, 10);
         }
-        layout_children(layout, node, style, &inner);
-    } else if (tag == TAG_LI) {
-        list_marker(list, layout->marker, sizeof layout->marker);
-        layout->marker_pending = 1;
-        layout->marker_right = layout->line_left;
-        layout->marker_size = style->font_size;
-        layout->marker_flags = style->flags & (TEXT_BOLD | TEXT_MONOSPACE);
-        if (list && list->counter < INT32_MAX)
-            list->counter++;
+        layout_children_with_pseudo(layout, node, tag, style, &inner);
+    } else if (computed->display == STYLE_DISPLAY_LIST_ITEM) {
         // The item's own content is not a nested list level; lists inside it are.
         ListState item_list = list ? *list : (ListState){0, 1, 0};
-        layout_children(layout, node, style, &item_list);
-        finish_line(layout);
-        // An empty item shows no marker rather than leaving one to land on later text.
-        layout->marker_pending = 0;
+        layout_children_with_pseudo(layout, node, tag, style, &item_list);
     } else {
-        layout_children(layout, node, style, list);
+        layout_children_with_pseudo(layout, node, tag, style, list);
     }
-
     finish_line(layout);
-    if (layout->hit_testing && layout->hit_block == NODE_NONE && layout->hit_y >= block_top && layout->hit_y < layout->cursor_y &&
-        layout->hit_x >= saved_left && layout->hit_x < saved_left + saved_width)
+    // An empty item shows no marker rather than leaving one to land on later text.
+    layout->marker_pending = 0;
+
+    // height / min-height (overflow stays visible: content past a fixed height just shows).
+    float content_bottom = layout->cursor_y + (padding[SIDE_BOTTOM] > 0 || border[SIDE_BOTTOM] > 0 || has_background ? layout->pending_margin : 0);
+    if (padding[SIDE_BOTTOM] > 0 || border[SIDE_BOTTOM] > 0 || has_background)
+        apply_pending_margin(layout);
+    if (computed->height.kind == LENGTH_FIXED && computed->height.percent == 0) {
+        float height = computed->height.px - (computed->border_box ? border[SIDE_TOP] + border[SIDE_BOTTOM] + padding[SIDE_TOP] + padding[SIDE_BOTTOM] : 0);
+        if (height < 0)
+            height = 0;
+        content_bottom = content_top + height;
+        layout->cursor_y = content_bottom;
+    }
+    if (computed->min_height.kind == LENGTH_FIXED && computed->min_height.percent == 0 && computed->min_height.px > 0 &&
+        content_bottom < content_top + computed->min_height.px) {
+        content_bottom = content_top + computed->min_height.px;
+        layout->cursor_y = content_bottom;
+    }
+    layout->cursor_y += padding[SIDE_BOTTOM] + border[SIDE_BOTTOM];
+    float block_bottom = layout->cursor_y;
+    patch_rect(layout, background_offset, box_left, block_top, box_width, block_bottom - block_top);
+    if (has_border && !layout->hit_testing) {
+        // Each side as a filled strip: solid, dashed and dotted all draw solid for now.
+        if (border[SIDE_TOP] > 0)
+            emit_rect(layout, box_left, block_top, box_width, border[SIDE_TOP], computed->border_color[SIDE_TOP], RECT_FILL);
+        if (border[SIDE_BOTTOM] > 0)
+            emit_rect(layout, box_left, block_bottom - border[SIDE_BOTTOM], box_width, border[SIDE_BOTTOM], computed->border_color[SIDE_BOTTOM], RECT_FILL);
+        if (border[SIDE_LEFT] > 0)
+            emit_rect(layout, box_left, block_top, border[SIDE_LEFT], block_bottom - block_top, computed->border_color[SIDE_LEFT], RECT_FILL);
+        if (border[SIDE_RIGHT] > 0)
+            emit_rect(layout, box_left + box_width - border[SIDE_RIGHT], block_top, border[SIDE_RIGHT], block_bottom - block_top,
+                      computed->border_color[SIDE_RIGHT], RECT_FILL);
+    }
+    // Content width is what is drawn: a block only counts when it paints its box.
+    if (has_background || has_border)
+        note_width(layout, box_left + box_width);
+    if (layout->hit_testing && layout->hit_block == NODE_NONE && layout->hit_y >= block_top && layout->hit_y < block_bottom &&
+        layout->hit_x >= box_left && layout->hit_x < box_left + box_width)
         layout->hit_block = node;
-    collapse_margin(layout, tag_vertical_margin(tag, in_list) * style->font_size);
-    if (tag == TAG_BODY)
-        collapse_margin(layout, BODY_MARGIN);
+    if (layout->hit_testing && !layout->found && node == layout->find_node) {
+        layout->found = 1;
+        layout->found_box[0] = box_left;
+        layout->found_box[1] = block_top;
+        layout->found_box[2] = box_width;
+        layout->found_box[3] = block_bottom - block_top;
+    }
+    collapse_margin(layout, margin_bottom);
     layout->line_left = saved_left;
     layout->line_width = saved_width;
     layout->strut_size = saved_strut;
+    layout->strut_line_height = saved_strut_line;
+    layout->text_align = saved_align;
 }
 
 static void layout_node(Layout *layout, uint32_t node, const Style *parent_style, ListState *list)
@@ -1293,10 +1447,10 @@ static void layout_node(Layout *layout, uint32_t node, const Style *parent_style
     if (current->kind != NODE_ELEMENT)
         return;
     TagId tag = (TagId)current->tag;
-    Display display = tag_display(tag);
-    if (display == DISPLAY_NONE || (current->flags & NODE_FLAG_DISPLAY_NONE) || document_has_attribute(document, node, "hidden"))
+    const ComputedStyle *computed = style_of(document, node);
+    if (!computed || computed->display == STYLE_DISPLAY_NONE)
         return;
-    Style style = element_style(layout, node, tag, parent_style);
+    Style style = style_from_computed(layout, node, tag, parent_style, computed);
     style.element = node;
     if (tag == TAG_BR) {
         line_break(layout, &style);
@@ -1324,16 +1478,38 @@ static void layout_node(Layout *layout, uint32_t node, const Style *parent_style
         add_control(layout, node, &style);
         return;
     }
-    if (display == DISPLAY_BLOCK) {
-        layout_block(layout, node, tag, &style, list);
+    switch (computed->display) {
+    case STYLE_DISPLAY_BLOCK:
+    case STYLE_DISPLAY_LIST_ITEM:
+    case STYLE_DISPLAY_FLEX:
+    case STYLE_DISPLAY_TABLE_ROW:
+        layout_block(layout, node, tag, &style, computed, list);
+        return;
+    case STYLE_DISPLAY_TABLE_CELL:
+        if (layout->line_item_count > 0) {
+            // Cells on one row are kept apart by a space.
+            layout->pending_space = 1;
+            layout->pending_space_width = measure(layout, style.flags, style.font_size, " ", 1);
+        }
+        layout_children_with_pseudo(layout, node, tag, &style, list);
+        return;
+    default:
+        layout_children_with_pseudo(layout, node, tag, &style, list);
         return;
     }
-    if ((tag == TAG_TD || tag == TAG_TH) && layout->line_item_count > 0) {
-        // Cells on one row are kept apart by a space.
-        layout->pending_space = 1;
-        layout->pending_space_width = measure(layout, style.flags, style.font_size, " ", 1);
-    }
-    layout_children(layout, node, &style, list);
+}
+
+// The viewport the shell lays out for (process lifetime, JS thread only): media queries
+// and vh units need its height, resolution queries its pixel ratio.
+static float viewport_height = 800;
+static float device_pixel_ratio = 1;
+
+void layout_set_viewport(float height, float pixel_ratio)
+{
+    if (height > 0)
+        viewport_height = height;
+    if (pixel_ratio > 0)
+        device_pixel_ratio = pixel_ratio;
 }
 
 static void layout_begin(Layout *layout, const Document *document, const FontMetrics *metrics, float width, Arena *frame)
@@ -1347,6 +1523,11 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
     layout->hit_item = NODE_NONE;
     layout->find_node = NODE_NONE;
     layout->hit_block = NODE_NONE;
+    layout->strut_line_height = -1;
+    // Styles first (a cache: cheap when nothing changed). Computing them fills the page's
+    // style set, which is why the const goes here: it is the document's own derived data.
+    MediaEnvironment environment = {width, viewport_height, device_pixel_ratio};
+    style_compute((Document *)document, &environment);
 }
 
 static void layout_run(Layout *layout)
@@ -1358,6 +1539,9 @@ static void layout_run(Layout *layout)
     root.preformatted = 0;
     root.link = NODE_NONE;
     root.element = NODE_NONE;
+    root.line_height = -1;
+    root.nowrap = 0;
+    root.transform = TRANSFORM_NONE;
     layout_children(layout, DOCUMENT_NODE_INDEX, &root, NULL);
     finish_line(layout);
 }
@@ -1438,6 +1622,13 @@ const char *layout_display_name(const Document *document, uint32_t node)
 {
     if (node >= document->node_count || document->nodes[node].kind != NODE_ELEMENT)
         return "";
+    const ComputedStyle *computed = style_of(document, node);
+    if (computed) {
+        static const char *const names[] = {"inline", "block", "inline-block", "list-item", "flex", "inline-flex", "none", "table-row", "table-cell"};
+        if ((document->nodes[node].flags & NODE_FLAG_DISPLAY_NONE) || document_has_attribute(document, node, "hidden"))
+            return "none";
+        return names[computed->display];
+    }
     if ((document->nodes[node].flags & NODE_FLAG_DISPLAY_NONE) || document_has_attribute(document, node, "hidden"))
         return "none";
     switch (tag_display((TagId)document->nodes[node].tag)) {
