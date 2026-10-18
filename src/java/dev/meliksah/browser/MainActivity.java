@@ -1,6 +1,7 @@
 package dev.meliksah.browser;
 
 import android.app.Activity;
+import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Build;
@@ -10,7 +11,9 @@ import android.util.TypedValue;
 import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
@@ -24,34 +27,49 @@ import android.widget.TextView;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
+import java.io.File;
+import java.io.IOException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
-// The whole shell: tab strip, URL bar, the rendered page, per-tab JS console.
+// The whole shell: the page, and one bottom toolbar within thumb reach (back, the URL /
+// title field, the tab count that opens the tab strip, the console toggle). There is no
+// top bar any more: everything it held is in the bottom bar or one tap from it, and the
+// page gets the space. Swipes on the bottom bar: up focuses the URL field, left/right
+// switch tabs. Long-press back goes forward.
 //
 // Threads, one job each:
 //   UI thread      owns the views and every Tab field the JS thread does not (Tab.java).
 //   JS thread      owns the QuickJS process and every tab's jsHandle (console + current
-//                  page: context, DOM, listeners, timers), runs scripts, timers, click
+//                  page: runtime, DOM, listeners, timers), runs scripts, timers, click
 //                  dispatch and layout. One thread for all tabs, so a page stuck in a loop
 //                  delays other tabs until the budget cuts it off (5 s per script, console
 //                  line or event dispatch, 50 ms per timer callback; js_seam.c).
-//   network pool   fetches pages and their external scripts, parses pages into a fresh
-//                  document nobody else can see yet; touches neither views nor JS.
+//   network pool   reads stored pages, fetches pages and their external scripts, parses
+//                  them into fresh documents nobody else can see yet, saves fresh pages
+//                  to the store; touches neither views nor JS.
+//   io thread      writes the session file, so onPause and navigations never wait on fsync.
 //
 // A document's life: parsed on the network pool (Page.documentHandle), carried to the UI
 // thread inside the Page, then handed to the JS thread in adoptPage, where tabNavigate
-// gives it to the tab: the tab's previous page (context, timers, listeners, DOM) dies in
-// that same call. Every path that drops a Page with a document still attached queues
-// Dom.destroy on the JS thread (releaseDocument), so no exit leaks the arena.
+// gives it to the tab: the tab's previous page dies in that same call. Every path that
+// drops a Page with a document still attached queues Dom.destroy on the JS thread
+// (releaseDocument), so no exit leaks the arena.
 //
 // Re-layout after script: every JS-thread task ends in afterScript, which asks for a
 // layout when the DOM changed. The request waits for the next Choreographer frame, and
 // every change made before that frame rides along: at most one layout per frame per tab.
+//
+// Persistence: the session (tabs, history with scroll per entry, console text) is saved
+// on every navigation, tab change and onPause, and restored on a cold start. Back, forward
+// and restore show the stored copy of a page first and revalidate it from the network.
 public final class MainActivity extends Activity {
     // Process lifetime: the JS thread and runtime outlive any one Activity instance. The
     // runtime is never freed; the process dying frees it.
@@ -64,20 +82,34 @@ public final class MainActivity extends Activity {
         return thread;
     });
     private static final ExecutorService networkPool = Executors.newFixedThreadPool(2);
+    private static final ExecutorService ioThread = Executors.newSingleThreadExecutor();
     private static long jsProcess;
     // Font metrics go to C once per process, before the first layout (same thread).
     private static boolean fontMetricsSent;
+    // Process lifetime; made on the first onCreate (it needs the files dir).
+    private static PageStore pageStore;
+
+    private static final int NAVIGATE_NEW = 0;
+    private static final int NAVIGATE_BACK = 1;
+    private static final int NAVIGATE_FORWARD = 2;
+    private static final int NAVIGATE_RESTORE = 3;
 
     private final List<Tab> tabs = new ArrayList<>();
     private Tab currentTab;
     private int nextTabId = 1;
 
-    private LinearLayout tabStrip;
-    private EditText urlField;
     private PageView pageView;
+    private TextView statusLine;
+    private LinearLayout consolePanel;
     private TextView consoleView;
     private ScrollView consoleScroll;
     private EditText consoleInput;
+    private HorizontalScrollView tabStripScroll;
+    private LinearLayout tabStrip;
+    private BottomBar bottomBar;
+    private Button backButton;
+    private EditText urlField;
+    private Button tabsButton;
     private OnBackInvokedCallback backCallback;
 
     @Override
@@ -92,13 +124,29 @@ public final class MainActivity extends Activity {
                 fontMetricsSent = true;
             }
         });
+        if (pageStore == null) {
+            pageStore = new PageStore(new File(getFilesDir(), "pages"), PageStore.DEFAULT_MAXIMUM_PAGES, PageStore.DEFAULT_MAXIMUM_BYTES);
+        }
         setContentView(buildLayout());
-        openTab();
+        // A few KB, read once at startup on the UI thread; the host measurement for 10 tabs
+        // x 20 entries is in NOTES.md.
+        Session saved = Session.load(getFilesDir());
+        if (saved != null && !saved.tabs.isEmpty()) {
+            restoreSession(saved);
+        } else {
+            openTab();
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             // Apps targeting 36 get predictive back: onBackPressed is no longer called.
             backCallback = this::goBack;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
         }
+    }
+
+    @Override
+    protected void onPause() {
+        saveSession();
+        super.onPause();
     }
 
     @Override
@@ -124,11 +172,100 @@ public final class MainActivity extends Activity {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics());
     }
 
+    // ---- layout ---------------------------------------------------------------------
+
+    // The toolbar row. It recognises swipes itself (intercepting only once a drag passes
+    // the touch slop, so taps still reach its buttons and field) and leaves the decision
+    // of what a swipe means to the activity.
+    static final class BottomBar extends LinearLayout {
+        static final int SWIPE_UP = 0;
+        static final int SWIPE_LEFT = 1;
+        static final int SWIPE_RIGHT = 2;
+
+        interface SwipeListener {
+            void onSwipe(int direction);
+        }
+
+        private final int touchSlop;
+        private final float minimumSwipe;
+        private float downX;
+        private float downY;
+        private boolean swiping;
+        SwipeListener listener;
+        // Off while the URL field is being edited: a drag there selects text.
+        boolean swipesEnabled = true;
+
+        BottomBar(Context context) {
+            super(context);
+            touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+            minimumSwipe = 48 * context.getResources().getDisplayMetrics().density;
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent event) {
+            if (!swipesEnabled) {
+                return false;
+            }
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                downX = event.getX();
+                downY = event.getY();
+                swiping = false;
+                return false;
+            }
+            if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                float moveX = event.getX() - downX;
+                float moveY = event.getY() - downY;
+                if (Math.abs(moveX) > touchSlop || Math.abs(moveY) > touchSlop) {
+                    swiping = true;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    // Down on the bar's own background (no child took it).
+                    downX = event.getX();
+                    downY = event.getY();
+                    swiping = false;
+                    return swipesEnabled;
+                case MotionEvent.ACTION_MOVE:
+                    if (Math.abs(event.getX() - downX) > touchSlop || Math.abs(event.getY() - downY) > touchSlop) {
+                        swiping = true;
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP: {
+                    float moveX = event.getX() - downX;
+                    float moveY = event.getY() - downY;
+                    if (swiping && listener != null) {
+                        if (-moveY > minimumSwipe && -moveY > Math.abs(moveX)) {
+                            listener.onSwipe(SWIPE_UP);
+                        } else if (Math.abs(moveX) > minimumSwipe && Math.abs(moveX) > Math.abs(moveY)) {
+                            listener.onSwipe(moveX < 0 ? SWIPE_LEFT : SWIPE_RIGHT);
+                        }
+                    }
+                    swiping = false;
+                    return true;
+                }
+                case MotionEvent.ACTION_CANCEL:
+                    swiping = false;
+                    return true;
+                default:
+                    return true;
+            }
+        }
+    }
+
     private View buildLayout() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.WHITE);
-        // Target 35+ draws edge to edge; pad by the system bars and keyboard ourselves.
+        // Target 35+ draws edge to edge; pad by the system bars and the keyboard ourselves.
+        // The bottom also clears the system gesture area, so a swipe that starts on the
+        // toolbar is ours and not the system's home gesture.
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             int left;
             int top;
@@ -136,65 +273,44 @@ public final class MainActivity extends Activity {
             int bottom;
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+                android.graphics.Insets gestures = insets.getInsets(WindowInsets.Type.mandatorySystemGestures());
                 left = bars.left;
                 top = bars.top;
                 right = bars.right;
-                bottom = bars.bottom;
+                bottom = Math.max(bars.bottom, gestures.bottom);
             } else {
                 left = insets.getSystemWindowInsetLeft();
                 top = insets.getSystemWindowInsetTop();
                 right = insets.getSystemWindowInsetRight();
                 bottom = insets.getSystemWindowInsetBottom();
+                if (Build.VERSION.SDK_INT == 29) {
+                    bottom = Math.max(bottom, insets.getMandatorySystemGestureInsets().bottom);
+                }
             }
             view.setPadding(left, top, right, bottom);
             return insets;
         });
 
-        HorizontalScrollView stripScroll = new HorizontalScrollView(this);
-        stripScroll.setBackgroundColor(0xFFE8E8EC);
-        tabStrip = new LinearLayout(this);
-        tabStrip.setOrientation(LinearLayout.HORIZONTAL);
-        stripScroll.addView(tabStrip);
-        root.addView(stripScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        LinearLayout urlRow = new LinearLayout(this);
-        urlRow.setOrientation(LinearLayout.HORIZONTAL);
-        urlRow.setGravity(Gravity.CENTER_VERTICAL);
-        Button backButton = new Button(this);
-        backButton.setText("←");
-        backButton.setContentDescription("Back");
-        backButton.setOnClickListener(view -> goBack());
-        urlRow.addView(backButton, new LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT));
-        urlField = new EditText(this);
-        urlField.setSingleLine(true);
-        urlField.setHint("Type a URL or host");
-        urlField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        urlField.setImeOptions(EditorInfo.IME_ACTION_GO);
-        urlField.setSelectAllOnFocus(true);
-        urlField.setOnEditorActionListener((view, actionId, event) -> {
-            boolean enterKey = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN;
-            if (actionId == EditorInfo.IME_ACTION_GO || enterKey) {
-                navigateFromUrlField();
-                return true;
-            }
-            return false;
-        });
-        urlRow.addView(urlField, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        Button goButton = new Button(this);
-        goButton.setText("Go");
-        goButton.setOnClickListener(view -> navigateFromUrlField());
-        urlRow.addView(goButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(urlRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
         pageView = new PageView(this);
         pageView.setTapListener(this::onPageTapped);
         pageView.setWidthListener(() -> {
             if (currentTab != null) {
-                relayout(currentTab, false);
+                relayout(currentTab);
             }
         });
         root.addView(pageView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
+        statusLine = new TextView(this);
+        statusLine.setBackgroundColor(0xFFFFF4C2);
+        statusLine.setTextColor(0xFF5A4A00);
+        statusLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        statusLine.setPadding(dp(10), dp(3), dp(10), dp(3));
+        statusLine.setVisibility(View.GONE);
+        root.addView(statusLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        consolePanel = new LinearLayout(this);
+        consolePanel.setOrientation(LinearLayout.VERTICAL);
+        consolePanel.setVisibility(View.GONE);
         consoleScroll = new ScrollView(this);
         consoleScroll.setBackgroundColor(0xFF1E1E24);
         consoleView = new TextView(this);
@@ -204,8 +320,7 @@ public final class MainActivity extends Activity {
         consoleView.setTextIsSelectable(true);
         consoleView.setPadding(dp(8), dp(4), dp(8), dp(4));
         consoleScroll.addView(consoleView);
-        root.addView(consoleScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150)));
-
+        consolePanel.addView(consoleScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(160)));
         LinearLayout consoleRow = new LinearLayout(this);
         consoleRow.setOrientation(LinearLayout.HORIZONTAL);
         consoleRow.setBackgroundColor(0xFF2A2A32);
@@ -236,9 +351,89 @@ public final class MainActivity extends Activity {
         runButton.setText("Run");
         runButton.setOnClickListener(view -> runConsoleLine());
         consoleRow.addView(runButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(consoleRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        consolePanel.addView(consoleRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(consolePanel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        tabStripScroll = new HorizontalScrollView(this);
+        tabStripScroll.setBackgroundColor(0xFFE8E8EC);
+        tabStripScroll.setVisibility(View.GONE);
+        tabStrip = new LinearLayout(this);
+        tabStrip.setOrientation(LinearLayout.HORIZONTAL);
+        tabStripScroll.addView(tabStrip);
+        root.addView(tabStripScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        bottomBar = new BottomBar(this);
+        bottomBar.setOrientation(LinearLayout.HORIZONTAL);
+        bottomBar.setGravity(Gravity.CENTER_VERTICAL);
+        bottomBar.setBackgroundColor(0xFFF2F2F5);
+        bottomBar.setPadding(dp(2), dp(4), dp(2), dp(4));
+        bottomBar.listener = this::onBottomBarSwipe;
+        backButton = new Button(this);
+        backButton.setText("←");
+        backButton.setContentDescription("Back (long press: forward)");
+        backButton.setOnClickListener(view -> goBack());
+        backButton.setOnLongClickListener(view -> {
+            goForward();
+            return true;
+        });
+        bottomBar.addView(backButton, new LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT));
+        urlField = new EditText(this);
+        urlField.setSingleLine(true);
+        urlField.setHint("Search or type a URL");
+        urlField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        urlField.setImeOptions(EditorInfo.IME_ACTION_GO);
+        urlField.setSelectAllOnFocus(true);
+        urlField.setOnFocusChangeListener((view, focused) -> {
+            // Editing shows the URL; at rest the field shows the page title.
+            bottomBar.swipesEnabled = !focused;
+            showAddress();
+        });
+        urlField.setOnEditorActionListener((view, actionId, event) -> {
+            boolean enterKey = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN;
+            if (actionId == EditorInfo.IME_ACTION_GO || enterKey) {
+                navigateFromUrlField();
+                return true;
+            }
+            return false;
+        });
+        bottomBar.addView(urlField, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        tabsButton = new Button(this);
+        tabsButton.setContentDescription("Tabs");
+        tabsButton.setOnClickListener(view -> togglePanel(tabStripScroll));
+        bottomBar.addView(tabsButton, new LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT));
+        Button consoleButton = new Button(this);
+        consoleButton.setText(">_");
+        consoleButton.setContentDescription("JavaScript console");
+        consoleButton.setOnClickListener(view -> togglePanel(consolePanel));
+        bottomBar.addView(consoleButton, new LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(bottomBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return root;
     }
+
+    private void togglePanel(View panel) {
+        panel.setVisibility(panel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+        if (panel == consolePanel && panel.getVisibility() == View.VISIBLE) {
+            consoleScroll.post(() -> consoleScroll.fullScroll(View.FOCUS_DOWN));
+        }
+    }
+
+    private void onBottomBarSwipe(int direction) {
+        if (direction == BottomBar.SWIPE_UP) {
+            urlField.requestFocus();
+            InputMethodManager manager = getSystemService(InputMethodManager.class);
+            if (manager != null) {
+                manager.showSoftInput(urlField, InputMethodManager.SHOW_IMPLICIT);
+            }
+            return;
+        }
+        int index = tabs.indexOf(currentTab);
+        int next = direction == BottomBar.SWIPE_LEFT ? index + 1 : index - 1;
+        if (next >= 0 && next < tabs.size()) {
+            switchTo(tabs.get(next));
+        }
+    }
+
+    // ---- tabs -----------------------------------------------------------------------
 
     private void renderTabStrip() {
         tabStrip.removeAllViews();
@@ -273,35 +468,74 @@ public final class MainActivity extends Activity {
         newTab.setPadding(dp(16), dp(4), dp(16), dp(4));
         newTab.setOnClickListener(view -> openTab());
         tabStrip.addView(newTab);
+        tabsButton.setText(String.valueOf(tabs.size()));
+    }
+
+    // The field at rest shows where you are (title, else the URL); while editing, the URL.
+    private void showAddress() {
+        if (currentTab == null) {
+            return;
+        }
+        if (urlField.hasFocus()) {
+            urlField.setText(currentTab.url());
+            urlField.selectAll();
+        } else {
+            urlField.setText(currentTab.loading || currentTab.title.isEmpty() ? currentTab.url() : currentTab.title);
+        }
+        backButton.setEnabled(currentTab.historyIndex > 0 || currentTab.historyIndex < currentTab.history.size() - 1);
+    }
+
+    private void showStatus() {
+        boolean shown = currentTab != null && !currentTab.status.isEmpty();
+        statusLine.setVisibility(shown ? View.VISIBLE : View.GONE);
+        if (shown) {
+            statusLine.setText(currentTab.status);
+        }
     }
 
     private void renderCurrentTab() {
-        urlField.setText(currentTab.url);
-        pageView.setDisplayList(currentTab.displayList, true);
+        showAddress();
+        showStatus();
+        Session.Entry entry = currentTab.current();
+        pageView.setDisplayList(currentTab.displayList, entry == null ? 0 : entry.scrollY);
         if (Math.abs(currentTab.displayWidth - layoutWidth()) > 0.5f) {
-            relayout(currentTab, true);
+            relayout(currentTab);
         }
         consoleView.setText(currentTab.console);
         consoleScroll.post(() -> consoleScroll.fullScroll(View.FOCUS_DOWN));
     }
 
-    private void openTab() {
+    private Tab newTab() {
         Tab tab = new Tab(nextTabId);
         nextTabId++;
         tabs.add(tab);
         jsThread.execute(() -> {
             tab.jsHandle = JsEngine.tabCreate(jsProcess);
         });
-        currentTab = tab;
+        return tab;
+    }
+
+    private void openTab() {
+        rememberScroll(currentTab);
+        currentTab = newTab();
         renderTabStrip();
         renderCurrentTab();
         urlField.requestFocus();
+        saveSession();
     }
 
     private void switchTo(Tab tab) {
+        if (tab == currentTab) {
+            return;
+        }
+        rememberScroll(currentTab);
         currentTab = tab;
         renderTabStrip();
         renderCurrentTab();
+        if (!tab.loaded && tab.current() != null) {
+            navigate(tab, tab.url(), NAVIGATE_RESTORE);
+        }
+        saveSession();
     }
 
     private void closeTab(Tab tab) {
@@ -312,15 +546,20 @@ public final class MainActivity extends Activity {
         tabs.remove(index);
         destroyTabScript(tab);
         if (tabs.isEmpty()) {
-            // Always one tab: an empty strip has no URL bar to type into.
+            // Always one tab: an empty strip has no URL field to type into.
+            currentTab = null;
             openTab();
             return;
         }
         if (tab == currentTab) {
             currentTab = tabs.get(Math.min(index, tabs.size() - 1));
             renderCurrentTab();
+            if (!currentTab.loaded && currentTab.current() != null) {
+                navigate(currentTab, currentTab.url(), NAVIGATE_RESTORE);
+            }
         }
         renderTabStrip();
+        saveSession();
     }
 
     private static void destroyTabScript(Tab tab) {
@@ -339,6 +578,64 @@ public final class MainActivity extends Activity {
             }
         });
     }
+
+    // ---- session --------------------------------------------------------------------
+
+    // While a page is loading the previous one is still on screen; its scroll position
+    // must not land in the new entry.
+    private void rememberScroll(Tab tab) {
+        if (tab != null && tab == currentTab && tab.current() != null && tab.loaded && !tab.loading) {
+            tab.current().scrollY = pageView.scrollCssY();
+        }
+    }
+
+    // Snapshot on the UI thread (it owns the tabs), write on the io thread.
+    private void saveSession() {
+        if (tabs.isEmpty()) {
+            return;
+        }
+        rememberScroll(currentTab);
+        Session session = new Session();
+        for (Tab tab : tabs) {
+            Session.TabState state = new Session.TabState();
+            for (Session.Entry entry : tab.history) {
+                state.history.add(new Session.Entry(entry.url, entry.title, entry.scrollY));
+            }
+            state.index = tab.historyIndex;
+            state.console = tab.console.toString();
+            session.tabs.add(state);
+        }
+        session.active = Math.max(0, tabs.indexOf(currentTab));
+        byte[] bytes = Session.encode(session);
+        File directory = getFilesDir();
+        ioThread.execute(() -> {
+            try {
+                Session.writeAtomically(directory, Session.FILE_NAME, bytes);
+            } catch (IOException failure) {
+                // Nothing to do but keep the previous file; the next save tries again.
+            }
+        });
+    }
+
+    private void restoreSession(Session saved) {
+        for (Session.TabState state : saved.tabs) {
+            Tab tab = newTab();
+            tab.history.addAll(state.history);
+            tab.historyIndex = state.index;
+            tab.appendConsole(state.console);
+            Session.Entry entry = tab.current();
+            tab.title = entry == null ? "" : entry.title;
+            tab.loaded = entry == null;
+        }
+        currentTab = tabs.get(saved.active);
+        renderTabStrip();
+        renderCurrentTab();
+        if (!currentTab.loaded) {
+            navigate(currentTab, currentTab.url(), NAVIGATE_RESTORE);
+        }
+    }
+
+    // ---- layout and the JS thread ---------------------------------------------------
 
     // A parsed page that will never be shown still owns its C document.
     private static void releaseDocument(Page page) {
@@ -374,7 +671,8 @@ public final class MainActivity extends Activity {
 
     // JS thread: lays the tab out and shows the result (and the title script may have
     // set). Any DOM change made so far is covered, so the dirty flag is cleared first.
-    private void layoutAndShow(Tab tab, float width, boolean resetScroll, int generation) {
+    // scrollCssY: PageView.KEEP_SCROLL, or where a newly shown page starts.
+    private void layoutAndShow(Tab tab, float width, int scrollCssY, int generation) {
         JsEngine.tabTakeDirty(tab.jsHandle);
         DisplayList list = layoutOnJsThread(tab, width);
         String title = JsEngine.title(tab.jsHandle);
@@ -387,22 +685,30 @@ public final class MainActivity extends Activity {
             boolean titleChanged = !tab.loading && !title.equals(tab.title);
             if (titleChanged) {
                 tab.title = title;
+                if (tab.current() != null) {
+                    tab.current().title = title;
+                }
                 renderTabStrip();
             }
             if (tab == currentTab) {
-                pageView.setDisplayList(list, resetScroll);
+                pageView.setDisplayList(list, scrollCssY);
+                if (titleChanged) {
+                    showAddress();
+                }
+            } else if (scrollCssY != PageView.KEEP_SCROLL && tab.current() != null) {
+                tab.current().scrollY = scrollCssY;
             }
         });
     }
 
     // Re-layout of the document the tab already has (width change, tab switch).
-    private void relayout(Tab tab, boolean resetScroll) {
+    private void relayout(Tab tab) {
         float width = layoutWidth();
         jsThread.execute(() -> {
             if (tab.closed || tab.jsHandle == 0) {
                 return;
             }
-            layoutAndShow(tab, width, resetScroll, -1);
+            layoutAndShow(tab, width, PageView.KEEP_SCROLL, -1);
         });
     }
 
@@ -450,14 +756,14 @@ public final class MainActivity extends Activity {
                 if (tab.closed || tab.jsHandle == 0) {
                     return;
                 }
-                layoutAndShow(tab, width, false, -1);
+                layoutAndShow(tab, width, PageView.KEEP_SCROLL, -1);
             });
         }));
     }
 
     // Hands the page's document to the tab (JS thread), which ends the old page; then the
     // page's scripts and load events run, and the result is laid out and shown.
-    private void adoptPage(Tab tab, int generation, Page page) {
+    private void adoptPage(Tab tab, int generation, Page page, int scrollCssY) {
         long document = page.documentHandle;
         page.documentHandle = 0;
         float width = layoutWidth();
@@ -475,10 +781,12 @@ public final class MainActivity extends Activity {
             if (runScripts) {
                 PageScripts.run(tab.jsHandle, scripts);
             }
-            layoutAndShow(tab, width, true, generation);
+            layoutAndShow(tab, width, scrollCssY, generation);
             afterScript(tab);
         });
     }
+
+    // ---- taps and links -------------------------------------------------------------
 
     // Every tap runs the page's click listeners first; the link default action (or the
     // finger-slop link when the tap hit nothing) follows unless a listener prevented it.
@@ -486,6 +794,10 @@ public final class MainActivity extends Activity {
         Tab tab = currentTab;
         if (tab == null) {
             return;
+        }
+        if (urlField.hasFocus()) {
+            urlField.clearFocus();
+            hideKeyboard(urlField);
         }
         int generation = tab.loadGeneration;
         // The width the visible list was laid out at, so the hit test sees the same lines.
@@ -518,18 +830,19 @@ public final class MainActivity extends Activity {
             appendConsole(tab, "[link not followed: " + href + "]\n");
             return;
         }
-        navigate(tab, target, true);
+        navigate(tab, target, NAVIGATE_NEW);
     }
 
     // Replaces the tab's page with a short message, through the same parse and layout.
+    // History is left alone: the message stands in for the current entry.
     private void showMessage(Tab tab, String heading, String detail) {
         tab.loadGeneration++;
         int generation = tab.loadGeneration;
-        String url = tab.url;
+        String url = tab.url();
         networkPool.execute(() -> {
             Page page = Page.message(url, heading, detail);
             Dom.parsePage(page);
-            runOnUiThread(() -> showPage(tab, generation, page));
+            runOnUiThread(() -> showPage(tab, generation, page, 0));
         });
     }
 
@@ -541,46 +854,106 @@ public final class MainActivity extends Activity {
     }
 
     private void navigateFromUrlField() {
-        String url = Page.normalizeTypedUrl(urlField.getText().toString());
-        if (url == null) {
-            showMessage(currentTab, "Not a web address", urlField.getText().toString());
-            return;
-        }
+        String typed = urlField.getText().toString();
+        String url = Page.normalizeTypedUrl(typed);
         hideKeyboard(urlField);
         urlField.clearFocus();
-        navigate(currentTab, url, true);
+        if (url == null) {
+            showMessage(currentTab, "Not a web address", typed);
+            return;
+        }
+        navigate(currentTab, url, NAVIGATE_NEW);
     }
 
     private void goBack() {
-        if (currentTab == null || currentTab.backHistory.isEmpty()) {
+        if (currentTab == null || currentTab.historyIndex <= 0) {
             // Nothing to go back to in this tab: leave the app but keep it (and its tabs)
             // alive, the way a browser's back behaves at the start of history.
             moveTaskToBack(true);
             return;
         }
-        String previous = currentTab.backHistory.remove(currentTab.backHistory.size() - 1);
-        navigate(currentTab, previous, false);
+        navigate(currentTab, null, NAVIGATE_BACK);
     }
 
-    private void navigate(Tab tab, String url, boolean pushHistory) {
-        if (pushHistory && !tab.url.isEmpty() && !tab.url.equals(url)) {
-            tab.backHistory.add(tab.url);
+    private void goForward() {
+        if (currentTab != null && currentTab.historyIndex < currentTab.history.size() - 1) {
+            navigate(currentTab, null, NAVIGATE_FORWARD);
         }
-        tab.url = url;
-        tab.title = "";
+    }
+
+    // ---- navigation -----------------------------------------------------------------
+
+    // NEW pushes url (dropping any forward entries); BACK and FORWARD move through the
+    // history; RESTORE loads the current entry of a restored tab. All but NEW show the
+    // stored copy first (if there is one) at the entry's saved scroll position, then
+    // replace it with the network's answer, keeping wherever the user has scrolled to.
+    private void navigate(Tab tab, String url, int kind) {
+        rememberScroll(tab);
+        if (kind == NAVIGATE_NEW) {
+            while (tab.history.size() > tab.historyIndex + 1) {
+                tab.history.remove(tab.history.size() - 1);
+            }
+            Session.Entry current = tab.current();
+            if (current == null || !current.url.equals(url)) {
+                tab.history.add(new Session.Entry(url, "", 0));
+            } else {
+                current.scrollY = 0;  // the same URL again is a reload from the top
+            }
+            while (tab.history.size() > Tab.HISTORY_LIMIT) {
+                tab.history.remove(0);
+            }
+            tab.historyIndex = tab.history.size() - 1;
+        } else if (kind == NAVIGATE_BACK) {
+            tab.historyIndex--;
+        } else if (kind == NAVIGATE_FORWARD) {
+            tab.historyIndex++;
+        }
+        Session.Entry entry = tab.current();
+        String target = entry.url;
+        int scrollCssY = entry.scrollY;
+        boolean storedFirst = kind != NAVIGATE_NEW;
+        tab.title = entry.title;
         tab.loading = true;
+        tab.loaded = true;
+        tab.status = "";
         tab.loadGeneration++;
         int generation = tab.loadGeneration;
         if (tab == currentTab) {
-            // The old page stays on screen until the new one is laid out.
-            urlField.setText(url);
+            // The old page stays on screen until the new one (or its stored copy) is laid out.
+            showAddress();
+            showStatus();
         }
         renderTabStrip();
+        saveSession();
         networkPool.execute(() -> {
-            Page loaded = Page.load(url);
+            boolean shownStored = false;
+            if (storedFirst) {
+                PageStore.Stored stored = pageStore.load(target);
+                if (stored != null) {
+                    Page copy = Page.fromStored(target, stored);
+                    Dom.parsePage(copy);
+                    PageScripts.fetch(copy.scripts, copy.finalUrl, copy.baseUrl(), Page::fetchScript);
+                    runOnUiThread(() -> showPage(tab, generation, copy, scrollCssY));
+                    shownStored = true;
+                }
+            }
+            Page loaded = Page.load(target);
+            if (shownStored && (loaded.error != null || loaded.status >= 400)) {
+                // Keep the stored copy on screen and say why it is not fresh.
+                String reason = loaded.error != null ? loaded.error : "HTTP " + loaded.status;
+                runOnUiThread(() -> {
+                    if (!tab.closed && generation == tab.loadGeneration) {
+                        tab.status = tab.status.replace("updating…", "could not update: " + reason);
+                        if (tab == currentTab) {
+                            showStatus();
+                        }
+                    }
+                });
+                return;
+            }
             Page page = loaded;
             if (loaded.error != null) {
-                page = Page.message(url, "Could not load this page", url + "\n" + loaded.error);
+                page = Page.message(target, "Could not load this page", target + "\n" + loaded.error);
                 page.error = loaded.error;
             } else if (loaded.status >= 400 && loaded.html.trim().isEmpty()) {
                 page = Page.message(loaded.finalUrl, "HTTP " + loaded.status, loaded.finalUrl);
@@ -590,31 +963,53 @@ public final class MainActivity extends Activity {
             if (page.error == null) {
                 PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), Page::fetchScript);
             }
+            if (page == loaded && loaded.status < 400) {
+                try {
+                    pageStore.save(loaded.finalUrl, loaded.finalUrl, loaded.title, System.currentTimeMillis(), loaded.html);
+                } catch (IOException ignored) {
+                    // A full disk only costs the next restore its instant copy.
+                }
+            }
             Page parsed = page;
-            runOnUiThread(() -> showPage(tab, generation, parsed));
+            int scroll = shownStored ? PageView.KEEP_SCROLL : scrollCssY;
+            runOnUiThread(() -> showPage(tab, generation, parsed, scroll));
         });
     }
 
-    private void showPage(Tab tab, int generation, Page page) {
+    private void showPage(Tab tab, int generation, Page page, int scrollCssY) {
         if (tab.closed || generation != tab.loadGeneration) {
             releaseDocument(page);
             return;
         }
-        // Keep the redirect target in the bar so back and reload use the real address; the
-        // history entry is still whatever was navigated from.
-        tab.url = page.finalUrl;
+        // Keep the redirect target in the entry so back, reload and the store use the real
+        // address.
+        Session.Entry entry = tab.current();
+        if (entry != null) {
+            entry.url = page.finalUrl;
+            entry.title = page.title;
+        }
         tab.title = page.title;
         tab.baseUrl = page.baseUrl();
         tab.loading = false;
+        if (page.fromStore) {
+            String time = new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date(page.fetchedAt));
+            tab.status = "Saved copy from " + time + " · updating…";
+        } else {
+            tab.status = "";
+        }
         if (tab == currentTab) {
-            urlField.setText(tab.url);
+            showAddress();
+            showStatus();
         }
         renderTabStrip();
         if (page.status >= 400) {
             appendConsole(tab, "[HTTP " + page.status + " for " + page.finalUrl + "]\n");
         }
-        adoptPage(tab, generation, page);
+        adoptPage(tab, generation, page, scrollCssY);
+        saveSession();
     }
+
+    // ---- console --------------------------------------------------------------------
 
     private void runConsoleLine() {
         String source = consoleInput.getText().toString();

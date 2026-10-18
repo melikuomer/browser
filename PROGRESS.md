@@ -196,3 +196,25 @@
 - No device run (INBOX 08:09). Not verified on device: Choreographer frame relayout, timer ticks on the scheduled JS thread, taps through
   JsEngine.click on a real PageView, external script fetch over HttpURLConnection on Android.
 - DONE for milestone 3 (pending owner device check of the demo page).
+
+## Milestone 4 (queue item #28, worker w-b07753)
+
+- 2026-10-18 start. Usage guard: weekly all-models 84% (< 90%), proceed. Read INBOX.md up to the 17:09 entry (git: commit after every green step;
+  16:20 arena rule applies to everything new here).
+- Snapshots: snapshots/m3/ (MainActivity, Tab, PageView, Page, JsEngine .java, tests/run.sh, JsEngineTest.java, browser-m3.apk sha256 fdc55e90...).
+- src/java/dev/meliksah/browser/Session.java (versioned binary session format, CRC-32, hard limits, atomic temp+fsync+rename, session.bad fallback)
+  and PageStore.java (file per page named by FNV-1a of the URL, CRC-32, eviction by fetch-time mtime past 30 pages / 25 MB).
+- MEASURED page store layout [logs/171407-measure-pagestore.log](logs/171407-measure-pagestore.log) (tests/measure/PageStoreBench.java, java 21, 31 runs,
+  warm page cache, store full 30 pages 22 MB): cold restore 1 page files 2.40 ms vs append 2.13 ms; 10 pages 34.16 vs 30.44 ms;
+  save with eviction 13.79 vs 81.83 ms. Chose file per page (restore loads only the active tab's page: 0.27 ms difference).
+- tests/SessionTest.java (round trip 10x20, restore order, every truncation + 20000 bit-flip/overwrite variants with and without CRC fix-up:
+  0 crashes, session.bad fallback on disk, page store round trip / eviction by count and bytes / over-cap page / corrupt / collision).
+- UI + wiring: Tab (history list + index, per-entry scroll, loaded/status), PageView (setDisplayList with scroll position, scrollCssY),
+  Page.fromStored, MainActivity rewritten (bottom toolbar, BottomBar swipes, back long-press = forward, session save on navigation /
+  tab change / onPause via io thread, restore on cold start with lazy background tabs, stored copy first on back/forward/restore then
+  revalidate, status line). javac vs android.jar OK (5 deprecation warnings: 4 pre-existing insets calls + the API-29 gesture inset path).
+- First run of the new suite list failed to compile PageTest (Page.java now needs PageStore/Session on the javac line):
+  [logs/171944-host-tests.log](logs/171944-host-tests.log); fixed in tests/run.sh.
+- [logs/171957-host-tests.log](logs/171957-host-tests.log) zig cc: arena 18/0/0, html_tokenizer 63/0/0, html_tree 58/0/0, layout 53/0/0, selector 33/0/0,
+  js_seam 41/0/0, js_dom 85/0/0, js_lifetime 20/0/0, js_timers 29/0/0, js_events 31/0/0, js_scripts 22/0/0, PageTest 23/0/0, SessionTest 23/0/0,
+  JsEngineTest 24/0/0, DomTest 18/0/0; java 21.0.12.1; suites failed 0.

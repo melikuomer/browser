@@ -1,0 +1,5 @@
+store at steady state: files 30 pages 22073128 bytes; append data file 22073128 bytes, 30 entries
+(java 21.0.12.1, 31 runs, medians, warm page cache; checksum 478372284)
+cold restore, 1 page:   files 2.40 ms   append 2.13 ms
+cold restore, 10 pages: files 34.16 ms   append 30.44 ms
+save with eviction (steady state, 30 saves): files 13.79 ms   append 81.83 ms

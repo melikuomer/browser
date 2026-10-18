@@ -100,16 +100,25 @@ final class PageView extends View {
         return getWidth() / density;
     }
 
-    void setDisplayList(DisplayList displayList, boolean resetScroll) {
+    static final int KEEP_SCROLL = -1;
+
+    // scrollCssY: where to put the top of the view, in CSS px (0 for a new page, a saved
+    // position for back/forward and restore), or KEEP_SCROLL for the same page laid out
+    // again (new width, a script's change, the fresh copy replacing a saved one).
+    void setDisplayList(DisplayList displayList, int scrollCssY) {
         list = displayList != null ? displayList : DisplayList.EMPTY;
         scroller.forceFinished(true);
-        if (resetScroll) {
-            scrollTo(0, 0);
+        if (scrollCssY == KEEP_SCROLL) {
+            scrollTo(getScrollX(), getScrollY());  // clamped to the new extent
         } else {
-            // Same page, new width: keep the position, clamped to the new extent.
-            scrollTo(getScrollX(), getScrollY());
+            scrollTo(0, Math.round(scrollCssY * density));
         }
         invalidate();
+    }
+
+    // The scroll position in CSS px, what a history entry keeps.
+    int scrollCssY() {
+        return Math.round(getScrollY() / density);
     }
 
     private int maximumScrollX() {

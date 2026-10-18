@@ -27,6 +27,9 @@ final class Page {
     long documentHandle;
     String title = "";
     String baseHref;
+    // A stored copy (PageStore) rather than a fresh fetch; fetchedAt is when it was fetched.
+    boolean fromStore;
+    long fetchedAt;
     // Every classic script in run order (Dom.parsePage), sources filled in by
     // PageScripts.fetch on the same network thread.
     final List<PageScripts.Script> scripts = new ArrayList<>();
@@ -135,6 +138,17 @@ final class Page {
         }
         Charset charset = page.charset != null ? page.charset : StandardCharsets.UTF_8;
         return new String(body, charset);
+    }
+
+    // A page from the store: shown at once, then replaced when the network answers.
+    static Page fromStored(String url, PageStore.Stored stored) {
+        Page page = new Page(url);
+        page.finalUrl = stored.finalUrl;
+        page.status = 200;
+        page.html = stored.html;
+        page.fromStore = true;
+        page.fetchedAt = stored.fetchedAt;
+        return page;
     }
 
     // For tests and for pages the shell writes itself (errors, "not a web address").
