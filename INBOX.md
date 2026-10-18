@@ -199,3 +199,34 @@ note "read inbox up to <time>" in PROGRESS.md.
   "Privacy Policy and Terms of Service ." the plain words sit lower than
   the links and the period floats — inline boxes of different font
   sizes in one line must share the line's baseline.
+- 2026-10-18 23:05 — Owner's exported error log (m7, Samsung SM-S721B,
+  Android 16, locale en-US) is at
+  reports/phone-error-log-2026-10-18-2300-m7.txt. The export works. Fold
+  into m7.1, red test first each:
+  (1) google.com/sorry came back as HTTP 429, and the CAPTCHA script
+  (recaptcha/enterprise.js:1:994) died with "not a function" — expected
+  without iframes; just confirm the 429 path shows the page and logs once.
+  (2) accounts.google.com/v3/signin/identifier answered HTTP 400 on the
+  first request of Kagi's "Sign in with Google" flow, then the follow-up
+  URL rendered. Most likely the missing cookie jar (Google sets cookies
+  on the OAuth start/redirect chain); after the jar lands, replay the
+  chain on the host (save headers) and check the 400 is gone.
+  (3) `Image` is missing (facebook inline 9:1:2106): add the Image(width,
+  height) constructor returning an <img> element (load/error events
+  async; real loading comes with images).
+  (4) Kagi: HTMLDetailsElement missing. Fix the root cause the m7 worker
+  named: give each element its own interface prototype chain
+  (HTMLElement -> HTMLDivElement / HTMLAnchorElement / HTMLImageElement /
+  HTMLInputElement / HTMLFormElement / HTMLDetailsElement / ... for the
+  tags the tree builder knows, HTMLUnknownElement otherwise) so
+  `instanceof HTMLDetailsElement` is true only for <details>. Render
+  <details>/<summary> (closed shows only summary with a marker; tapping
+  summary toggles `open` and fires 'toggle').
+  (5) facebook inline 4:5:1126 "TypeError: not a function" right after
+  MutationObserver now exists: save m.facebook.com as a fixture, find the
+  call, add it if it's a web API.
+  (6) The log records each missing global twice (js-uncaught +
+  missing-web-api, and the pair repeats): one missing-web-api entry per
+  name per page is enough.
+  Accept-Language: this phone reports en-US, so the header must come from
+  the device locales, not a hard-coded tr-TR.
