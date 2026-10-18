@@ -59,9 +59,13 @@ enum {
     DISPLAY_LINK = 3,
 };
 
+// RECT flags: bit 0 picks outline over fill; ROUND gives 2px corners, OVAL draws the
+// ellipse inside the rect (radio buttons).
 enum {
     RECT_FILL = 0,
     RECT_OUTLINE = 1,
+    RECT_ROUND = 2,
+    RECT_OVAL = 4,
 };
 
 // A display list larger than this stops gaining items (the page still gets its full
@@ -80,5 +84,10 @@ char *layout_document(const Document *document, const FontMetrics *metrics, floa
 // layout pass with output switched off: a tap is rare enough that keeping no per-frame
 // geometry around beats a cache that every mutation would have to invalidate.
 uint32_t layout_hit_test(const Document *document, const FontMetrics *metrics, float width, Arena *frame, float x, float y);
+
+// The box of node's first line item (a form control's box, or the first run of its text)
+// in CSS px as layout_document places it at width: x, y, width, height. Returns 1 when the
+// node draws anything. The shell uses it to keep a focused field above the keyboard.
+int layout_find_box(const Document *document, const FontMetrics *metrics, float width, Arena *frame, uint32_t node, float box[4]);
 
 #endif

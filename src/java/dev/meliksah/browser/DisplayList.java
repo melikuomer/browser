@@ -20,6 +20,8 @@ final class DisplayList {
     static final int TEXT_UNDERLINE = 8;
     static final int TEXT_STRIKE = 16;
     static final int RECT_OUTLINE = 1;
+    static final int RECT_ROUND = 2;
+    static final int RECT_OVAL = 4;
 
     private static final int MAGIC = 0x314C4442;
 

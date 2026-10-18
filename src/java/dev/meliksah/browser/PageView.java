@@ -200,7 +200,16 @@ final class PageView extends View {
                 boolean outline = (current.flags[index] & DisplayList.RECT_OUTLINE) != 0;
                 paint.setStyle(outline ? Paint.Style.STROKE : Paint.Style.FILL);
                 paint.setStrokeWidth(1);
-                canvas.drawRect(current.x[index], rectTop, current.x[index] + current.width[index], rectBottom, paint);
+                float left = current.x[index];
+                float right = left + current.width[index];
+                int shape = current.flags[index];
+                if ((shape & DisplayList.RECT_OVAL) != 0) {
+                    canvas.drawOval(left, rectTop, right, rectBottom, paint);
+                } else if ((shape & DisplayList.RECT_ROUND) != 0) {
+                    canvas.drawRoundRect(left, rectTop, right, rectBottom, 2, 2, paint);
+                } else {
+                    canvas.drawRect(left, rectTop, right, rectBottom, paint);
+                }
             }
         }
         canvas.restore();

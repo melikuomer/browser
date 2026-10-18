@@ -263,3 +263,25 @@
 - Baseline host run [logs/181147-host-tests-baseline.log](logs/181147-host-tests-baseline.log) (clang 22.1.8, java 21.0.12.1): arena 18/0/0,
   html_tokenizer 63/0/0, html_tree 58/0/0, layout 53/0/0, selector 33/0/0, js_seam 41/0/0, js_dom 85/0/0, js_lifetime 20/0/0, js_timers
   29/0/0, js_events 31/0/0, js_scripts 22/0/0, PageTest 23/0/0, SessionTest 23/0/0, JsEngineTest 24/0/0, DomTest 18/0/0; suites failed 0.
+- Design (forms): control state in Document (src/c/dom.h: controls[], node_controls[] node->control+1, focused, form_scratch), all
+  page arena, nothing allocated until a control is touched. Attributes are defaults, FormControl holds dirty value/checked/selected
+  (src/c/form.h). Value bytes in a per-control arena block resized in place (typing does not grow the string pool). Editing: the shell
+  mirrors one platform EditText (IME/composition stay Android's) and reports text + caret + composition in UTF-16 units to
+  form_edit_sync, which converts to UTF-8 byte offsets (judgment call: a custom InputConnection would be a second IME implementation,
+  untestable without a device).
+- src/c/form.{h,c} + tests/test_forms.c (62 checks: kinds, values/defaults, radio groups incl. form=, ownership/labels, urlencode edge
+  cases + Turkish, entry list with repeated names/checkboxes/selects/multiple/textarea CRLF/_charset_/disabled/fieldset/datalist/
+  submitter, formmethod/formaction, implicit submission rules, reset, editing incl. Gboard-style composition with "dü", surrogate pairs,
+  no arena growth over 2000 edits, google fixture: field found, "merhaba dünya" -> q=merhaba+d%C3%BCnya&btnG=&source=hp&sca_esv=...).
+  ASan+UBSan first run 62/0/0 [logs/181820-forms-first.log](logs/181820-forms-first.log); mutation (space -> %20, no radio exclusivity)
+  fails 7 [logs/*-forms-mutation.log]. form.c added to tests/run.sh, scripts/build.sh, tests/fuzz.sh.
+- Layout: controls are atomic inline boxes (src/c/layout.c add_control/draw_control): Chrome-like 13.33 px text, size/cols/rows sizing,
+  fill+outline with RECT_ROUND, password bullets per code point, placeholder grey, checkbox (fill + check mark) / radio (RECT_OVAL),
+  grey buttons (<button> children are its label), select with selected label + arrow, textarea lines, focus ring, caret, composition
+  underline, long focused value keeps the caret in view. layout_find_box (new, layout.h) for scroll-into-view. Bug found by UBSan on the
+  way: store_line_text memcpy(NULL, .., 0) for an empty control (fixed). test_layout +19 checks; the old input_box_hidden_skipped
+  expectation (1 RECT per input) updated to fill+outline. PageView draws ROUND/OVAL.
+- [logs/182343-host-tests.log](logs/182343-host-tests.log) clang 22.1.8 / java 21.0.12.1: arena 18/0/0, html_tokenizer 63/0/0, html_tree 58/0/0,
+  layout 71/0/0, forms 62/0/0, selector 33/0/0, js_seam 41/0/0, js_dom 85/0/0, js_lifetime 20/0/0, js_timers 29/0/0, js_events 31/0/0,
+  js_scripts 22/0/0, PageTest 23/0/0, SessionTest 23/0/0, JsEngineTest 24/0/0, DomTest 18/0/0; suites failed 0. Usage 85% weekly.
+- Read INBOX.md again: nothing after 17:45.

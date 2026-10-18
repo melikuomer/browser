@@ -21,6 +21,8 @@
 //   - sub/sup are smaller but not shifted; q gets no quote marks; text-align is ignored.
 #include "layout.h"
 
+#include "form.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +41,20 @@
 #define BOX_BORDER_COLOR 0xFFAAAAAAu
 #define RULE_COLOR 0xFF888888u
 #define BOX_PADDING 4.0f
+// Form controls, after Chrome's defaults: 13.33px text in a 16px page, a 1px #767676
+// border, 1px 2px padding (we use more: a finger, not a mouse pointer, aims at these),
+// 13px check boxes, grey buttons, the focus ring in Google blue.
+#define CONTROL_FONT_SCALE 0.8333f
+#define CONTROL_PADDING 5.0f
+#define BUTTON_PADDING 10.0f
+#define CHECK_SIZE 13.0f
+#define CONTROL_BORDER_COLOR 0xFF767676u
+#define CONTROL_FOCUS_COLOR 0xFF1A73E8u
+#define BUTTON_FILL_COLOR 0xFFEFEFEFu
+#define CONTROL_FILL_COLOR 0xFFFFFFFFu
+#define PLACEHOLDER_COLOR 0xFF757575u
+#define DISABLED_TEXT_COLOR 0xFF9E9E9Eu
+#define CHECK_MARK_COLOR 0xFFFFFFFFu
 // Below this, an indented block stops getting narrower; at 512 nested lists it would
 // otherwise be negative, and a line that cannot hold one character cannot make progress.
 #define MINIMUM_LINE_WIDTH 32.0f
@@ -60,7 +76,7 @@ typedef struct ListState {
 
 // One piece of the line being built. Text bytes live in Layout.line_text.
 typedef struct LineItem {
-    int is_box;
+    int is_box;  // 0 text, 1 labelled box (img), 2 form control (drawn by draw_control)
     float x;  // from the line's left edge
     float width;
     float font_size;
@@ -70,6 +86,17 @@ typedef struct LineItem {
     uint32_t node;  // Style.element of the text, or the box's own element
     size_t text_offset;
     size_t text_length;
+    // Form controls only: the box reaches ascent above and descent below the baseline;
+    // caret_x < 0 means no caret; the composition underline runs composition_x0..x1
+    // (equal: none). x values are from the start of the control's text. Textareas draw
+    // text lines split at '\n', and caret_line says which line the caret is on.
+    float ascent;
+    float descent;
+    float text_inset;
+    float caret_x;
+    uint32_t caret_line;
+    float composition_x0;
+    float composition_x1;
 } LineItem;
 
 // Frame lifetime: everything it points to is in the caller's frame arena.
@@ -121,6 +148,10 @@ typedef struct Layout {
     float hit_y;
     uint32_t hit_item;
     uint32_t hit_block;
+    // layout_find_box: the first line item of find_node, in the same hit-test pass.
+    uint32_t find_node;
+    int found;
+    float found_box[4];
 } Layout;
 
 // ---- output -------------------------------------------------------------------------
@@ -336,6 +367,8 @@ static void note_width(Layout *layout, float right)
         layout->content_width = right;
 }
 
+static void draw_control(Layout *layout, const LineItem *item, float x, float baseline, const char *text);
+
 // Writes the finished line to the display list and moves the cursor below it.
 static void finish_line(Layout *layout)
 {
@@ -347,10 +380,12 @@ static void finish_line(Layout *layout)
     float descent = layout->strut_size * DESCENT;
     for (uint32_t index = 0; index < layout->line_item_count; index++) {
         const LineItem *item = &layout->items[index];
-        if (item->font_size * ASCENT > ascent)
-            ascent = item->font_size * ASCENT;
-        if (item->font_size * DESCENT > descent)
-            descent = item->font_size * DESCENT;
+        float item_ascent = item->is_box == 2 ? item->ascent : item->font_size * ASCENT;
+        float item_descent = item->is_box == 2 ? item->descent : item->font_size * DESCENT;
+        if (item_ascent > ascent)
+            ascent = item_ascent;
+        if (item_descent > descent)
+            descent = item_descent;
     }
     float top = layout->cursor_y;
     float baseline = top + ascent;
@@ -368,7 +403,9 @@ static void finish_line(Layout *layout)
         const LineItem *item = &layout->items[index];
         float x = layout->line_left + item->x;
         const char *text = layout->line_text + item->text_offset;
-        if (item->is_box) {
+        if (item->is_box == 2) {
+            draw_control(layout, item, x, baseline, text);
+        } else if (item->is_box) {
             float box_top = baseline - item->font_size * ASCENT;
             float box_height = item->font_size * LINE_HEIGHT;
             emit_rect(layout, x, box_top, item->width, box_height, BOX_BORDER_COLOR, RECT_OUTLINE);
@@ -381,6 +418,13 @@ static void finish_line(Layout *layout)
         if (layout->hit_testing && layout->hit_x >= x && layout->hit_x < x + item->width && layout->hit_y >= top &&
             layout->hit_y < top + height)
             layout->hit_item = item->node;
+        if (layout->hit_testing && !layout->found && item->node == layout->find_node) {
+            layout->found = 1;
+            layout->found_box[0] = x;
+            layout->found_box[1] = item->is_box == 2 ? baseline - item->ascent : top;
+            layout->found_box[2] = item->width;
+            layout->found_box[3] = item->is_box == 2 ? item->ascent + item->descent : height;
+        }
     }
     note_width(layout, layout->line_left + layout->line_x);
     layout->cursor_y = top + height;
@@ -391,6 +435,9 @@ static void finish_line(Layout *layout)
 
 static int store_line_text(Layout *layout, const char *text, size_t length)
 {
+    // An empty control stores nothing, possibly before line_text exists at all.
+    if (length == 0)
+        return 1;
     if (layout->line_text_length + length > layout->line_text_capacity) {
         size_t capacity = layout->line_text_capacity ? layout->line_text_capacity : 1024;
         while (capacity < layout->line_text_length + length)
@@ -604,6 +651,343 @@ static void add_box(Layout *layout, const Style *style, const char *label, size_
     layout->line_x += space + width;
 }
 
+// ---- form controls ------------------------------------------------------------------------
+
+// Bytes of text from start that fit in width (at least one code point when start < length,
+// so a narrow box still shows something and the loop always advances).
+static size_t fit_forward(const Layout *layout, float size, const char *text, size_t start, size_t length, float width)
+{
+    size_t end = start;
+    float used = 0;
+    while (end < length) {
+        uint32_t code_point;
+        size_t step = decode_utf8((const unsigned char *)text + end, length - end, &code_point);
+        float advance = measure(layout, 0, size, text + end, step);
+        if (end > start && used + advance > width)
+            break;
+        used += advance;
+        end += step;
+    }
+    return end;
+}
+
+// Start of the longest run ending at end that fits in width (the view of a focused field
+// whose caret sits past the box's right edge: the caret stays visible).
+static size_t fit_backward(const Layout *layout, float size, const char *text, size_t end, float width)
+{
+    size_t start = end;
+    float used = 0;
+    while (start > 0) {
+        size_t previous = start - 1;
+        while (previous > 0 && ((unsigned char)text[previous] & 0xC0) == 0x80)
+            previous--;
+        float advance = measure(layout, 0, size, text + previous, start - previous);
+        if (used + advance > width)
+            break;
+        used += advance;
+        start = previous;
+    }
+    return start;
+}
+
+static size_t code_point_count(const char *text, size_t length)
+{
+    size_t count = 0;
+    size_t position = 0;
+    while (position < length) {
+        uint32_t code_point;
+        position += decode_utf8((const unsigned char *)text + position, length - position, &code_point);
+        count++;
+    }
+    return count;
+}
+
+// A positive integer attribute (size, cols, rows), or fallback.
+static uint32_t positive_attribute(const Document *document, uint32_t node, const char *name, uint32_t fallback, uint32_t maximum)
+{
+    size_t length;
+    const char *value = document_attribute(document, node, name, &length);
+    if (!value || length == 0 || length > 6)
+        return fallback;
+    uint32_t number = 0;
+    for (size_t index = 0; index < length; index++) {
+        if (value[index] < '0' || value[index] > '9')
+            return fallback;
+        number = number * 10 + (uint32_t)(value[index] - '0');
+    }
+    if (number == 0)
+        return fallback;
+    return number > maximum ? maximum : number;
+}
+
+static void draw_control(Layout *layout, const LineItem *item, float x, float baseline, const char *text)
+{
+    const Document *document = layout->document;
+    FormKind kind = form_kind(document, item->node);
+    float top = baseline - item->ascent;
+    float height = item->ascent + item->descent;
+    int focused = document->focused == item->node;
+    uint32_t border = focused ? CONTROL_FOCUS_COLOR : CONTROL_BORDER_COLOR;
+    float line_height = item->font_size * LINE_HEIGHT;
+    if (kind == FORM_KIND_CHECKBOX || kind == FORM_KIND_RADIO) {
+        float box_x = x + 3;
+        float box_y = baseline - CHECK_SIZE;
+        // checked travels in the item's flags field (TEXT_* bits are unused for these).
+        int checked = item->flags != 0;
+        uint32_t shape = kind == FORM_KIND_RADIO ? RECT_OVAL : RECT_ROUND;
+        if (kind == FORM_KIND_CHECKBOX && checked) {
+            emit_rect(layout, box_x, box_y, CHECK_SIZE, CHECK_SIZE, CONTROL_FOCUS_COLOR, RECT_FILL | shape);
+            emit_text(layout, box_x + 1.5f, box_y + CHECK_SIZE - 2, 12, TEXT_BOLD, CHECK_MARK_COLOR, "\xE2\x9C\x93", 3);
+        } else {
+            emit_rect(layout, box_x, box_y, CHECK_SIZE, CHECK_SIZE, checked || focused ? CONTROL_FOCUS_COLOR : CONTROL_BORDER_COLOR,
+                      RECT_OUTLINE | shape);
+            if (checked)
+                emit_rect(layout, box_x + 3, box_y + 3, CHECK_SIZE - 6, CHECK_SIZE - 6, CONTROL_FOCUS_COLOR, RECT_FILL | shape);
+        }
+        return;
+    }
+    int is_button = kind == FORM_KIND_SUBMIT || kind == FORM_KIND_RESET || kind == FORM_KIND_BUTTON || kind == FORM_KIND_UNSUPPORTED;
+    emit_rect(layout, x, top, item->width, height, is_button ? BUTTON_FILL_COLOR : CONTROL_FILL_COLOR, RECT_FILL | RECT_ROUND);
+    emit_rect(layout, x, top, item->width, height, border, RECT_OUTLINE | RECT_ROUND);
+    float text_x = x + item->text_inset;
+    float text_width = item->width - 2 * item->text_inset;
+    if (kind == FORM_KIND_TEXTAREA) {
+        // One display line per '\n' line, each cut to the box; rows bound how many show.
+        uint32_t rows = (uint32_t)((height - 2 * CONTROL_PADDING) / line_height + 0.5f);
+        size_t start = 0;
+        uint32_t line = 0;
+        while (start <= item->text_length && line < rows) {
+            size_t end = start;
+            while (end < item->text_length && text[end] != '\n')
+                end++;
+            size_t shown = fit_forward(layout, item->font_size, text, start, end, text_width);
+            emit_text(layout, text_x, baseline + line * line_height, item->font_size, 0, item->color, text + start, shown - start);
+            if (end >= item->text_length)
+                break;
+            start = end + 1;
+            line++;
+        }
+    } else {
+        emit_text(layout, text_x, baseline, item->font_size, 0, item->color, text, item->text_length);
+    }
+    if (kind == FORM_KIND_SELECT) {
+        float arrow_size = item->font_size;
+        emit_text(layout, x + item->width - CONTROL_PADDING - measure(layout, 0, arrow_size, "\xE2\x96\xBE", 3), baseline, arrow_size, 0,
+                  TEXT_COLOR, "\xE2\x96\xBE", 3);
+    }
+    if (focused && item->caret_x >= 0) {
+        float caret_top = top + CONTROL_PADDING + item->caret_line * line_height;
+        emit_rect(layout, text_x + item->caret_x, caret_top, 1.5f, line_height, TEXT_COLOR, RECT_FILL);
+    }
+    if (focused && item->composition_x1 > item->composition_x0) {
+        float underline_y = baseline + item->caret_line * line_height + 2;
+        emit_rect(layout, text_x + item->composition_x0, underline_y, item->composition_x1 - item->composition_x0, 1, TEXT_COLOR,
+                  RECT_FILL);
+    }
+}
+
+// A form control as one inline box: its value (masked for passwords), placeholder, label or
+// selected option, sized from size/cols/rows the way a browser sizes them.
+static void add_control(Layout *layout, uint32_t node, const Style *style)
+{
+    // form_value only writes the page's own form scratch buffer; layout changes nothing
+    // a page can observe.
+    Document *document = (Document *)layout->document;
+    FormKind kind = form_kind(document, node);
+    if (kind == FORM_KIND_HIDDEN || kind == FORM_KIND_NONE || kind == FORM_KIND_OPTION)
+        return;
+    float size = style->font_size * CONTROL_FONT_SCALE;
+    float average = measure(layout, 0, size, "0", 1);
+    uint32_t color = form_disabled(document, node) ? DISABLED_TEXT_COLOR : TEXT_COLOR;
+    int focused = document->focused == node;
+    // What the box shows lives in a frame buffer until store_line_text copies it.
+    char *shown = NULL;
+    size_t shown_length = 0;
+    float width;
+    float inset = CONTROL_PADDING;
+    float ascent = size * ASCENT + CONTROL_PADDING;
+    float descent = size * DESCENT + CONTROL_PADDING;
+    float caret_x = -1;
+    uint32_t caret_line = 0;
+    float composition_x0 = 0;
+    float composition_x1 = 0;
+    uint32_t item_flags = 0;
+    const FormControl *control = NULL;
+    if (node < document->node_controls_capacity && document->node_controls[node])
+        control = &document->controls[document->node_controls[node] - 1];
+
+    if (kind == FORM_KIND_CHECKBOX || kind == FORM_KIND_RADIO) {
+        width = CHECK_SIZE + 7;
+        ascent = CHECK_SIZE + 2;
+        descent = 3;
+        item_flags = (uint32_t)form_checked(document, node);
+    } else if (kind == FORM_KIND_SUBMIT || kind == FORM_KIND_RESET || kind == FORM_KIND_BUTTON || kind == FORM_KIND_UNSUPPORTED) {
+        size_t label_length = 0;
+        const char *label = NULL;
+        char *owned = NULL;
+        if (document->nodes[node].tag == TAG_BUTTON) {
+            owned = form_option_label(document, node, &label_length);  // collapsed text content
+            label = owned;
+        } else if (kind == FORM_KIND_UNSUPPORTED) {
+            label = document_attribute(document, node, "type", &label_length);
+        } else {
+            label = document_attribute(document, node, "value", &label_length);
+            if (!label) {
+                label = kind == FORM_KIND_SUBMIT ? "Submit" : kind == FORM_KIND_RESET ? "Reset" : "";
+                label_length = strlen(label);
+            }
+        }
+        shown = arena_alloc(layout->frame, label_length + 1);
+        if (shown && label_length)
+            memcpy(shown, label, label_length);
+        shown_length = shown ? label_length : 0;
+        if (owned)
+            document_release(document, owned);
+        inset = BUTTON_PADDING;
+        width = measure(layout, 0, size, shown, shown_length) + 2 * inset;
+    } else if (kind == FORM_KIND_SELECT) {
+        float widest = 0;
+        uint32_t count = form_select_option_count(document, node);
+        int32_t selected = form_select_index(document, node);
+        for (uint32_t index = 0; index < count; index++) {
+            size_t label_length;
+            char *label = form_option_label(document, form_select_option(document, node, (int32_t)index), &label_length);
+            if (!label)
+                continue;
+            float label_width = measure(layout, 0, size, label, label_length);
+            if (label_width > widest)
+                widest = label_width;
+            if ((int32_t)index == selected && !shown) {
+                shown = arena_alloc(layout->frame, label_length + 1);
+                if (shown && label_length)
+                    memcpy(shown, label, label_length);
+                shown_length = shown ? label_length : 0;
+            }
+            document_release(document, label);
+        }
+        width = widest + measure(layout, 0, size, "\xE2\x96\xBE", 3) + 3 * CONTROL_PADDING;
+    } else {
+        // Text-like: text/search/email/url/number, password, textarea.
+        int textarea = kind == FORM_KIND_TEXTAREA;
+        uint32_t columns = positive_attribute(document, node, textarea ? "cols" : "size", 20, 1000);
+        width = (float)columns * average + 2 * inset;
+        if (textarea) {
+            uint32_t rows = positive_attribute(document, node, "rows", 2, 200);
+            descent += (float)(rows - 1) * size * LINE_HEIGHT;
+        }
+        size_t value_length;
+        const char *value = form_value(document, node, &value_length);
+        uint32_t caret = control && focused ? control->caret : (uint32_t)value_length;
+        uint32_t composition_start = control && focused ? control->composition_start : 0;
+        uint32_t composition_end = control && focused ? control->composition_end : 0;
+        if (caret > value_length)
+            caret = (uint32_t)value_length;
+        if (composition_end > value_length)
+            composition_end = (uint32_t)value_length;
+        if (composition_start > composition_end)
+            composition_start = composition_end;
+        if (value_length == 0) {
+            size_t placeholder_length;
+            const char *placeholder = document_attribute(document, node, "placeholder", &placeholder_length);
+            if (placeholder && placeholder_length) {
+                shown = arena_alloc(layout->frame, placeholder_length);
+                if (shown) {
+                    memcpy(shown, placeholder, placeholder_length);
+                    shown_length = placeholder_length;
+                }
+                color = PLACEHOLDER_COLOR;
+            }
+            caret_x = 0;
+        } else if (kind == FORM_KIND_PASSWORD) {
+            // One bullet per code point; the caret and composition map by code point.
+            size_t count = code_point_count(value, value_length);
+            shown = arena_alloc(layout->frame, count * 3 + 1);
+            if (shown) {
+                for (size_t index = 0; index < count; index++)
+                    memcpy(shown + index * 3, "\xE2\x80\xA2", 3);
+                shown_length = count * 3;
+            }
+            float bullet = measure(layout, 0, size, "\xE2\x80\xA2", 3);
+            caret_x = bullet * (float)code_point_count(value, caret);
+            composition_x0 = bullet * (float)code_point_count(value, composition_start);
+            composition_x1 = bullet * (float)code_point_count(value, composition_end);
+        } else if (textarea) {
+            shown = arena_alloc(layout->frame, value_length);
+            if (shown) {
+                memcpy(shown, value, value_length);
+                shown_length = value_length;
+            }
+            size_t line_start = 0;
+            for (size_t index = 0; index < caret; index++) {
+                if (value[index] == '\n') {
+                    caret_line++;
+                    line_start = index + 1;
+                }
+            }
+            caret_x = measure(layout, 0, size, value + line_start, caret - line_start);
+            if (composition_start >= line_start) {
+                composition_x0 = measure(layout, 0, size, value + line_start, composition_start - line_start);
+                composition_x1 = measure(layout, 0, size, value + line_start, composition_end - line_start);
+            }
+        } else {
+            // Single line: the part that fits, keeping the caret in view when focused.
+            if (width > layout->line_width)
+                width = layout->line_width;
+            float inner = width - 2 * inset;
+            size_t start = 0;
+            if (focused && measure(layout, 0, size, value, caret) > inner)
+                start = fit_backward(layout, size, value, caret, inner);
+            size_t end = fit_forward(layout, size, value, start, value_length, inner);
+            shown = arena_alloc(layout->frame, end - start + 1);
+            if (shown) {
+                memcpy(shown, value + start, end - start);
+                shown_length = end - start;
+            }
+            caret_x = caret >= start ? measure(layout, 0, size, value + start, caret - start) : 0;
+            if (composition_end > composition_start && composition_start >= start) {
+                composition_x0 = measure(layout, 0, size, value + start, composition_start - start);
+                composition_x1 = measure(layout, 0, size, value + start, (composition_end < end ? composition_end : end) - start);
+            }
+        }
+    }
+    if (width > layout->line_width)
+        width = layout->line_width;
+
+    float space = layout->pending_space && layout->line_item_count ? layout->pending_space_width : 0;
+    if (layout->line_item_count > 0 && layout->line_x + space + width > layout->line_width) {
+        finish_line(layout);
+        space = 0;
+    }
+    layout->pending_space = 0;
+    size_t offset = layout->line_text_length;
+    int stored = store_line_text(layout, shown ? shown : "", shown_length);
+    if (shown)
+        arena_release(layout->frame, shown);
+    if (!stored)
+        return;
+    LineItem *item = new_line_item(layout);
+    if (!item)
+        return;
+    item->is_box = 2;
+    item->x = layout->line_x + space;
+    item->width = width;
+    item->font_size = size;
+    item->flags = item_flags;
+    item->color = color;
+    item->link = style->link;
+    item->node = node;
+    item->text_offset = offset;
+    item->text_length = shown_length;
+    item->ascent = ascent;
+    item->descent = descent;
+    item->text_inset = inset;
+    item->caret_x = caret_x;
+    item->caret_line = caret_line;
+    item->composition_x0 = composition_x0;
+    item->composition_x1 = composition_x1;
+    layout->line_x += space + width;
+}
+
 // ---- default styles -----------------------------------------------------------------
 
 typedef enum Display {
@@ -741,29 +1125,15 @@ static void list_marker(const ListState *list, char *output, size_t size)
     snprintf(output, size, "%s", bullet);
 }
 
-// The label a form control or image shows in its box. Returns 0 when it shows nothing.
-static int box_label(const Layout *layout, uint32_t node, TagId tag, const char **label, size_t *length)
+// The label an image shows in its box: its alt text, or "image". Returns 0 when it shows
+// nothing (alt="" marks it decorative).
+static int box_label(const Layout *layout, uint32_t node, const char **label, size_t *length)
 {
-    const Document *document = layout->document;
-    if (tag == TAG_IMG) {
-        *label = document_attribute(document, node, "alt", length);
-        if (*label)
-            return *length > 0;  // alt="" means decorative: nothing at all
-        *label = "image";
-        *length = 5;
-        return 1;
-    }
-    size_t type_length;
-    const char *type = document_attribute(document, node, "type", &type_length);
-    if (type && type_length == 6 && memcmp(type, "hidden", 6) == 0)
-        return 0;
-    *label = document_attribute(document, node, "value", length);
-    if (!*label || *length == 0)
-        *label = document_attribute(document, node, "placeholder", length);
-    if (!*label || *length == 0) {
-        *label = " ";
-        *length = 1;
-    }
+    *label = document_attribute(layout->document, node, "alt", length);
+    if (*label)
+        return *length > 0;
+    *label = "image";
+    *length = 5;
     return 1;
 }
 
@@ -866,17 +1236,16 @@ static void layout_node(Layout *layout, uint32_t node, const Style *parent_style
         line_break(layout, &style);
         return;
     }
-    if (tag == TAG_IMG || tag == TAG_INPUT) {
+    if (tag == TAG_IMG) {
         const char *label;
         size_t label_length;
-        if (box_label(layout, node, tag, &label, &label_length))
+        if (box_label(layout, node, &label, &label_length))
             add_box(layout, &style, label, label_length, style.link);
         return;
     }
-    if (tag == TAG_TEXTAREA || tag == TAG_SELECT) {
-        // Shown as a box with a fixed label; no form controls until there is input.
-        const char *label = tag == TAG_SELECT ? "select" : "text";
-        add_box(layout, &style, label, strlen(label), style.link);
+    if (tag == TAG_INPUT || tag == TAG_TEXTAREA || tag == TAG_SELECT || tag == TAG_BUTTON) {
+        // Controls are atomic boxes: a <button>'s children are its label, not page text.
+        add_control(layout, node, &style);
         return;
     }
     if (display == DISPLAY_BLOCK) {
@@ -900,6 +1269,7 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
     layout->line_width = width > MINIMUM_LINE_WIDTH ? width : MINIMUM_LINE_WIDTH;
     layout->strut_size = BASE_FONT_SIZE;
     layout->hit_item = NODE_NONE;
+    layout->find_node = NODE_NONE;
     layout->hit_block = NODE_NONE;
 }
 
@@ -950,4 +1320,21 @@ uint32_t layout_hit_test(const Document *document, const FontMetrics *metrics, f
     arena_release(frame, layout.items);
     arena_release(frame, layout.line_text);
     return layout.hit_item != NODE_NONE ? layout.hit_item : layout.hit_block;
+}
+
+int layout_find_box(const Document *document, const FontMetrics *metrics, float width, Arena *frame, uint32_t node, float box[4])
+{
+    Layout layout;
+    layout_begin(&layout, document, metrics, width, frame);
+    layout.hit_testing = 1;
+    layout.hit_x = -1;
+    layout.hit_y = -1;
+    layout.find_node = node;
+    layout_run(&layout);
+    arena_release(frame, layout.items);
+    arena_release(frame, layout.line_text);
+    if (!layout.found)
+        return 0;
+    memcpy(box, layout.found_box, sizeof layout.found_box);
+    return 1;
 }

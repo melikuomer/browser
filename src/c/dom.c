@@ -61,6 +61,7 @@ Document *document_create(void)
     }
     memset(document, 0, sizeof *document);
     document->arena = arena;
+    document->focused = NODE_NONE;
     uint32_t root = document_add_node(document, NODE_DOCUMENT, TAG_UNKNOWN, NULL, 0);
     if (root != DOCUMENT_NODE_INDEX) {
         document_destroy(document);

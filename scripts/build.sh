@@ -47,13 +47,13 @@ for abi in arm64-v8a x86_64; do
         fi
     done
     step "$abi: compile src/c and link libbrowser.so"
-    for name in arena js_seam js_dom selector jni_bridge html_tokenizer html_tree dom layout; do
+    for name in arena js_seam js_dom selector jni_bridge html_tokenizer html_tree dom layout form; do
         timeout 600 "$LLVM/clang" --target="$triple" $CFLAGS -Wall -Wextra -Werror -I"$QJS" -I"$ROOT/src/c" \
             -c "$ROOT/src/c/$name.c" -o "$objects/$name.o"
     done
     timeout 600 "$LLVM/clang" --target="$triple" $LDFLAGS \
         "$objects/arena.o" "$objects/js_seam.o" "$objects/js_dom.o" "$objects/selector.o" "$objects/jni_bridge.o" \
-        "$objects/html_tokenizer.o" "$objects/html_tree.o" "$objects/dom.o" "$objects/layout.o" \
+        "$objects/html_tokenizer.o" "$objects/html_tree.o" "$objects/dom.o" "$objects/layout.o" "$objects/form.o" \
         "$objects/quickjs.o" "$objects/libregexp.o" "$objects/libunicode.o" "$objects/dtoa.o" \
         -lm -o "$objects/libbrowser.so"
     # The unstripped copy stays in out/obj for symbolizing native crashes.

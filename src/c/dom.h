@@ -106,6 +106,20 @@ typedef struct Document {
     // Set when an allocation failed during parsing. The document is still a valid tree,
     // just missing whatever did not fit.
     int out_of_memory;
+
+    // Form state (form.c), page lifetime like the rest. Nothing here is allocated until
+    // something asks for a control. node_controls maps a node index to its control's
+    // index + 1 (0: none) and only grows to cover the nodes asked about.
+    struct FormControl *controls;
+    uint32_t control_count;
+    uint32_t control_capacity;
+    uint32_t *node_controls;
+    uint32_t node_controls_capacity;
+    uint32_t focused;  // the element with focus, NODE_NONE when none
+    // Computed values handed out by form_value (option text, textarea text); one buffer
+    // reused, so the pointer form_value returns lives until the next form call.
+    char *form_scratch;
+    size_t form_scratch_capacity;
 } Document;
 
 // Parse UTF-8 HTML into a new document (and its new page arena). NULL only if the first

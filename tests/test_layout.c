@@ -11,6 +11,7 @@
 
 #include "check.h"
 #include "dom.h"
+#include "form.h"
 #include "layout.h"
 
 typedef struct Item {
@@ -296,7 +297,10 @@ static void test_links_and_boxes(void)
     free(parsed.items);
 
     parsed = layout_html("<input type=hidden value=secret><input value=go>", 400);
-    check(count_kind(&parsed, DISPLAY_RECT) == 1 && strcmp(nth(&parsed, DISPLAY_TEXT, 0)->text, "go") == 0, "input_box_hidden_skipped", NULL);
+    // A text field draws a fill and an outline; the hidden input draws nothing at all.
+    check(count_kind(&parsed, DISPLAY_RECT) == 2 && count_kind(&parsed, DISPLAY_TEXT) == 1 &&
+              strcmp(nth(&parsed, DISPLAY_TEXT, 0)->text, "go") == 0,
+          "input_box_hidden_skipped", NULL);
     free(parsed.items);
 }
 
@@ -444,6 +448,147 @@ static void test_fixtures(const char *fixtures)
     free(html);
 }
 
+// Form controls at the test metrics: every character 0.5 em, control text 16 x 0.8333 =
+// 13.333 px, so '0' (the width unit for size/cols) is 6.667 px.
+static Parsed layout_document_now(Document *document, float width)
+{
+    size_t length;
+    char *bytes = layout_document(document, &test_metrics, width, test_frame, &length);
+    Parsed parsed = parse_list(bytes, length);
+    arena_reset(test_frame);
+    return parsed;
+}
+
+static uint32_t find_id(Document *document, const char *id)
+{
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        size_t length;
+        const char *value = document_attribute(document, node, "id", &length);
+        if (value && length == strlen(id) && memcmp(value, id, length) == 0)
+            return node;
+    }
+    return NODE_NONE;
+}
+
+static uint32_t count_text(const Parsed *parsed, const char *text)
+{
+    uint32_t total = 0;
+    for (uint32_t position = 0; position < parsed->count; position++)
+        total += parsed->items[position].kind == DISPLAY_TEXT && strcmp(parsed->items[position].text, text) == 0;
+    return total;
+}
+
+static void test_controls(void)
+{
+    Parsed parsed = layout_html("<input value=go>", 400);
+    const Item *fill = nth(&parsed, DISPLAY_RECT, 0);
+    const Item *outline = nth(&parsed, DISPLAY_RECT, 1);
+    check(fill && outline && fill->flags == (RECT_FILL | RECT_ROUND) && outline->flags == (RECT_OUTLINE | RECT_ROUND) &&
+              near(outline->size, 20 * 6.6667f + 10) && outline->color == 0xFF767676u,
+          "control_text_box_size_20", detail);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "go", 13, nth(&parsed, DISPLAY_TEXT, 0)->y, 16 * 0.8333f, 0), "control_text_value", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<input type=password value='\xC5\x9Fifre'>", 400);
+    check(count_text(&parsed, "\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2") == 1 && count_text(&parsed, "\xC5\x9Fifre") == 0,
+          "control_password_masked_per_code_point", NULL);
+    free(parsed.items);
+
+    parsed = layout_html("<input placeholder='Ara'>", 400);
+    check(nth(&parsed, DISPLAY_TEXT, 0) && strcmp(nth(&parsed, DISPLAY_TEXT, 0)->text, "Ara") == 0 &&
+              nth(&parsed, DISPLAY_TEXT, 0)->color == 0xFF757575u,
+          "control_placeholder_grey", NULL);
+    free(parsed.items);
+
+    parsed = layout_html("<input type=checkbox checked><input type=checkbox><input type=radio><input type=radio checked>", 400);
+    const Item *ticked = nth(&parsed, DISPLAY_RECT, 0);
+    const Item *empty = nth(&parsed, DISPLAY_RECT, 1);
+    const Item *radio = nth(&parsed, DISPLAY_RECT, 2);
+    const Item *radio_on = nth(&parsed, DISPLAY_RECT, 3);
+    const Item *radio_dot = nth(&parsed, DISPLAY_RECT, 4);
+    check(ticked && ticked->flags == (RECT_FILL | RECT_ROUND) && near(ticked->size, 13) && count_text(&parsed, "\xE2\x9C\x93") == 1 &&
+              empty && empty->flags == (RECT_OUTLINE | RECT_ROUND),
+          "control_checkbox_checked_and_not", NULL);
+    check(radio && radio->flags == (RECT_OUTLINE | RECT_OVAL) && radio_on && radio_on->flags == (RECT_OUTLINE | RECT_OVAL) && radio_dot &&
+              radio_dot->flags == (RECT_FILL | RECT_OVAL) && near(radio_dot->size, 7),
+          "control_radio_oval_and_dot", NULL);
+    free(parsed.items);
+
+    parsed = layout_html("<input type=submit><button>Ara <b>simdi</b></button><input type=reset value=Temizle>", 400);
+    check(count_text(&parsed, "Submit") == 1 && count_text(&parsed, "Ara simdi") == 1 && count_text(&parsed, "simdi") == 0 &&
+              count_text(&parsed, "Temizle") == 1,
+          "control_button_labels", NULL);
+    check(nth(&parsed, DISPLAY_RECT, 0)->color == 0xFFEFEFEFu, "control_button_grey_fill", NULL);
+    free(parsed.items);
+
+    parsed = layout_html("<select><option>Bir<option selected>\xC4\xB0ki<option>\xC3\x9C\xC3\xA7 uzun</select>", 400);
+    check(count_text(&parsed, "\xC4\xB0ki") == 1 && count_text(&parsed, "\xE2\x96\xBE") == 1 && count_text(&parsed, "Bir") == 0,
+          "control_select_shows_selected", NULL);
+    // Width: the widest option ("\xC3\x9C\xC3\xA7 uzun", 7 x 6.667) + arrow 6.667 + 3 x 5 padding.
+    check(near(nth(&parsed, DISPLAY_RECT, 1)->size, 8 * 6.6667f + 15), "control_select_width_widest_option", detail);
+    free(parsed.items);
+
+    parsed = layout_html("<textarea rows=3>a\nb</textarea>", 400);
+    const Item *first = NULL;
+    const Item *second = NULL;
+    for (uint32_t position = 0; position < parsed.count; position++) {
+        if (parsed.items[position].kind == DISPLAY_TEXT && strcmp(parsed.items[position].text, "a") == 0)
+            first = &parsed.items[position];
+        if (parsed.items[position].kind == DISPLAY_TEXT && strcmp(parsed.items[position].text, "b") == 0)
+            second = &parsed.items[position];
+    }
+    check(first && second && near(second->y - first->y, 16 * 0.8333f * 1.2f), "control_textarea_lines", NULL);
+    // Height: 3 rows of 16 px plus 2 x 5 padding.
+    check(near(nth(&parsed, DISPLAY_RECT, 1)->height, 3 * 16 * 0.8333f * 1.2f + 10), "control_textarea_rows_height", detail);
+    free(parsed.items);
+
+    Document *document = html_parse("<p>x</p><input id=i value=abc size=10>", strlen("<p>x</p><input id=i value=abc size=10>"));
+    uint32_t input = find_id(document, "i");
+    form_focus(document, input);
+    parsed = layout_document_now(document, 400);
+    const Item *caret = NULL;
+    for (uint32_t position = 0; position < parsed.count; position++) {
+        if (parsed.items[position].kind == DISPLAY_RECT && near(parsed.items[position].size, 1.5f))
+            caret = &parsed.items[position];
+    }
+    check(caret && near(caret->x, 13 + 3 * 6.6667f) && caret->color == 0xFF000000u, "control_caret_after_value", detail);
+    check(nth(&parsed, DISPLAY_RECT, 1)->color == 0xFF1A73E8u, "control_focus_ring_blue", NULL);
+    free(parsed.items);
+    uint16_t composing[] = {'a', 'b', 'c', 0x00FC};
+    form_edit_sync(document, input, composing, 4, 4, 3, 4);
+    parsed = layout_document_now(document, 400);
+    const Item *underline = NULL;
+    for (uint32_t position = 0; position < parsed.count; position++) {
+        if (parsed.items[position].kind == DISPLAY_RECT && near(parsed.items[position].height, 1))
+            underline = &parsed.items[position];
+    }
+    check(underline && near(underline->x, 13 + 3 * 6.6667f) && near(underline->size, 6.6667f), "control_composition_underline", detail);
+    free(parsed.items);
+    char long_value[101];
+    memset(long_value, 'x', 100);
+    long_value[99] = 'z';
+    long_value[100] = 0;
+    form_set_value(document, input, long_value, 100);
+    parsed = layout_document_now(document, 400);
+    const Item *shown = NULL;
+    for (uint32_t position = 0; position < parsed.count; position++) {
+        if (parsed.items[position].kind == DISPLAY_TEXT && parsed.items[position].text[0] == 'x')
+            shown = &parsed.items[position];
+    }
+    // size=10: 66.7 px inside, 10 characters; the caret is at the end, so the tail shows.
+    check(shown && strlen(shown->text) == 10 && shown->text[9] == 'z', "control_long_value_keeps_caret_in_view", shown ? shown->text : "none");
+    free(parsed.items);
+    float box[4];
+    int found = layout_find_box(document, &test_metrics, 400, test_frame, input, box);
+    arena_reset(test_frame);
+    uint32_t hit = layout_hit_test(document, &test_metrics, 400, test_frame, box[0] + 5, box[1] + 5);
+    arena_reset(test_frame);
+    check(found && near(box[2], 10 * 6.6667f + 10) && box[1] > 16 && hit == input, "control_find_box_and_hit", NULL);
+    check(!layout_find_box(document, &test_metrics, 400, test_frame, DOCUMENT_NODE_INDEX, box), "find_box_nothing_for_document", NULL);
+    arena_reset(test_frame);
+    document_destroy(document);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -458,5 +603,6 @@ int main(int argument_count, char **arguments)
     test_links_and_boxes();
     test_blocks();
     test_fixtures(fixtures);
+    test_controls();
     return check_summary("layout");
 }
