@@ -595,3 +595,15 @@
   computed values via native.computed -> style_value_text (camelCase or dashed; "" for unsupported).
 - Tests: style +3 (link order, alternate skipped, late append) 38/0/0; web_globals +1 (computed values) 99/0/0.
   [logs/213230-host-tests.log](logs/213230-host-tests.log): all 22 suites 0 failed. javac vs android.jar OK [logs/*-javac-css.log].
+- Phase 6 (screenshots, 21:37-21:42): tests/Screenshot.java + tests/screenshots.sh render the host display list with Java2D using
+  Android's Roboto/DroidSansMono (copied from the redroid rootfs into out/fonts; custom fontconfig.properties because the host has
+  no system fonts) -> reports/screens/{google-search,duckduckgo,kagi,wikipedia,hackernews}.png; saved pages/sheets are fixtures
+  in tests/fixtures/sites/. Fixes found by looking: UA `table { text-align: start }` (HN was centred by quirks inheritance);
+  table rows laid out as nowrap flex rows with a 2px gap (HN rows stacked); `transform: translate*()` as a shift of emitted items
+  (Wikipedia's off-canvas menu overlaid the article); flex items floor at min-content (HN cells squeezed to nothing).
+  Still wrong: HN header nav cell wraps one word per line (cell min-content wins over the title cell's share); google search shows
+  its JS-required page; duckduckgo throws on DocumentFragment / document.write; kagi needs HTMLDetailsElement.
+- [logs/214149-host-tests.log](logs/214149-host-tests.log): 22 suites, 0 failed (arena 18, html_tokenizer 63, html_tree 58,
+  layout 91, css 23, style 38, forms 62, selector 36, js_seam 41, js_dom 85, js_lifetime 20, js_timers 29, js_events 31,
+  js_scripts 22, js_forms 43, images 62, web_globals 99, error_log 15, PageTest 53, SessionTest 27, JsEngineTest 39, DomTest 18;
+  all 0 failed 0 skipped). Usage 91% weekly at 21:45.

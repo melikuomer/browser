@@ -101,6 +101,10 @@ typedef struct ComputedStyle {
     Length flex_basis;
     Length row_gap;
     Length column_gap;
+    // transform: only translate()/translateX()/translateY() (percent of the box itself),
+    // applied by layout as a shift of what the box drew. Other transforms are ignored.
+    Length translate_x;
+    Length translate_y;
 } ComputedStyle;
 
 // What a media query is evaluated against (CSS px).

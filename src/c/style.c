@@ -59,7 +59,7 @@ static const char user_agent_sheet[] =
     "a:link { color: #0000ee; text-decoration: underline }\n"
     "center { text-align: center }\n"
     "fieldset { margin-left: 2px; margin-right: 2px; padding: 0.35em 0.75em 0.625em; border: 2px solid #c0c0c0 }\n"
-    "table { border-spacing: 2px }\n";
+    "table { border-spacing: 2px; text-align: start }\n";
 
 static Arena *user_agent_arena;
 static CssStyle user_agent;
@@ -1876,6 +1876,50 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         if (!keyword(value, length, "content"))
             parse_length(value, length, units, &style->flex_basis, 1, 0);
         return;
+    case CSS_TRANSFORM: {
+        // translate(x[, y]), translateX(x), translateY(y), translate3d(x, y, z); several
+        // functions in a row add up. Anything else (scale, rotate, matrix) is ignored.
+        style->translate_x.kind = LENGTH_FIXED;
+        style->translate_x.px = style->translate_x.percent = 0;
+        style->translate_y = style->translate_x;
+        size_t position = 0;
+        while (position < length) {
+            size_t open = position;
+            while (open < length && value[open] != '(')
+                open++;
+            size_t close = open;
+            while (close < length && value[close] != ')')
+                close++;
+            if (close >= length)
+                break;
+            size_t name_start = position;
+            while (name_start < open && is_space(value[name_start]))
+                name_start++;
+            const char *name = value + name_start;
+            size_t name_length = open - name_start;
+            int count = split_tokens(value + open + 1, close - open - 1, starts, token_lengths, 3);
+            Length first = {0, 0, LENGTH_FIXED};
+            Length second = {0, 0, LENGTH_FIXED};
+            if (count >= 1)
+                parse_length(starts[0], token_lengths[0], units, &first, 0, 0);
+            if (count >= 2)
+                parse_length(starts[1], token_lengths[1], units, &second, 0, 0);
+            if (keyword(name, name_length, "translate") || keyword(name, name_length, "translate3d")) {
+                style->translate_x.px += first.px;
+                style->translate_x.percent += first.percent;
+                style->translate_y.px += second.px;
+                style->translate_y.percent += second.percent;
+            } else if (keyword(name, name_length, "translatex")) {
+                style->translate_x.px += first.px;
+                style->translate_x.percent += first.percent;
+            } else if (keyword(name, name_length, "translatey")) {
+                style->translate_y.px += first.px;
+                style->translate_y.percent += first.percent;
+            }
+            position = close + 1;
+        }
+        return;
+    }
     case CSS_FLOAT:
         style->float_side = keyword(value, length, "left") ? 1 : keyword(value, length, "right") ? 2 : 0;
         return;

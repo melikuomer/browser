@@ -1486,6 +1486,7 @@ typedef struct FlexItem {
     float outer;         // final outer main size
     float frame;         // margins + borders + paddings (row: horizontal)
     float cross;         // outer cross size at the final main size
+    float minimum;       // outer min-content size: the floor min-width: auto puts under shrinking
 } FlexItem;
 
 static int flex_before(const FlexItem *left, const FlexItem *right)
@@ -1587,6 +1588,20 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
         if (content < 0)
             content = 0;
         item->hypothetical = content + item->frame;
+        // min-width: auto: never shrink below the longest word (measured at 1 px wide, where
+        // every word is its own line). An explicit width or min-width replaces it.
+        if (item->computed->width.kind == LENGTH_FIXED || item->computed->min_width.px > 0) {
+            item->minimum = item->computed->min_width.kind == LENGTH_FIXED ? resolve_length(&item->computed->min_width, available) + item->frame : item->frame;
+        } else {
+            float height;
+            float right;
+            subtree_layout(layout, item->node, style, 0, 0, 1 + item->frame, 1, 1, &height, &right);
+            float left_part;
+            horizontal_frame(item->computed, available, &left_part);
+            item->minimum = (right > left_part ? right - left_part : 0) + item->frame;
+        }
+        if (item->minimum > item->hypothetical)
+            item->minimum = item->hypothetical;
     }
     float y = top;
     uint32_t line_start = 0;
@@ -1615,6 +1630,8 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
                 item->outer += free_space * item->computed->flex_grow / grow_sum;
             else if (free_space < 0 && shrink_sum > 0)
                 item->outer += free_space * item->computed->flex_shrink * item->hypothetical / shrink_sum;
+            if (item->outer < item->minimum)
+                item->outer = item->minimum;
             if (item->outer < item->frame)
                 item->outer = item->frame;
         }
@@ -1978,6 +1995,18 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         layout_children_with_pseudo(layout, node, tag, style, &item_list);
     } else if (computed->display == STYLE_DISPLAY_FLEX || computed->display == STYLE_DISPLAY_INLINE_FLEX) {
         layout_flex(layout, node, style, computed);
+    } else if (computed->display == STYLE_DISPLAY_TABLE_ROW) {
+        // A table row: its cells side by side, each as wide as its content (a nowrap flex
+        // row). Columns do not line up across rows: there is no table layout yet.
+        ComputedStyle row = *computed;
+        row.flex_direction = FLEX_ROW;
+        row.flex_wrap = 0;
+        row.justify_content = ALIGN_FLEX_START;
+        row.align_items = ALIGN_FLEX_START;
+        row.column_gap.kind = LENGTH_FIXED;
+        row.column_gap.px = 2;  // border-spacing
+        row.column_gap.percent = 0;
+        layout_flex(layout, node, style, &row);
     } else {
         layout_children_with_pseudo(layout, node, tag, style, list);
     }
@@ -2027,11 +2056,19 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     // while measuring: a box's own width is what the measure is trying to find).
     if ((has_background || has_border) && !layout->measuring)
         note_width(layout, box_left + box_width);
-    if (computed->position == POSITION_RELATIVE && !layout->hit_testing) {
-        float dx = computed->inset[SIDE_LEFT].kind == LENGTH_FIXED ? resolve_length(&computed->inset[SIDE_LEFT], containing)
-                   : computed->inset[SIDE_RIGHT].kind == LENGTH_FIXED ? -resolve_length(&computed->inset[SIDE_RIGHT], containing) : 0;
-        float dy = computed->inset[SIDE_TOP].kind == LENGTH_FIXED ? resolve_length(&computed->inset[SIDE_TOP], containing)
-                   : computed->inset[SIDE_BOTTOM].kind == LENGTH_FIXED ? -resolve_length(&computed->inset[SIDE_BOTTOM], containing) : 0;
+    if (!layout->hit_testing) {
+        float dx = 0;
+        float dy = 0;
+        if (computed->position == POSITION_RELATIVE) {
+            dx = computed->inset[SIDE_LEFT].kind == LENGTH_FIXED ? resolve_length(&computed->inset[SIDE_LEFT], containing)
+                 : computed->inset[SIDE_RIGHT].kind == LENGTH_FIXED ? -resolve_length(&computed->inset[SIDE_RIGHT], containing) : 0;
+            dy = computed->inset[SIDE_TOP].kind == LENGTH_FIXED ? resolve_length(&computed->inset[SIDE_TOP], containing)
+                 : computed->inset[SIDE_BOTTOM].kind == LENGTH_FIXED ? -resolve_length(&computed->inset[SIDE_BOTTOM], containing) : 0;
+        }
+        // transform: translate(): percentages are of the box itself (off-canvas menus use
+        // translateX(-100%) to hide).
+        dx += resolve_length(&computed->translate_x, box_width);
+        dy += resolve_length(&computed->translate_y, block_bottom - block_top);
         if (dx != 0 || dy != 0)
             shift_items(layout, first_offset, dx, dy);
     }

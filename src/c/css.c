@@ -34,7 +34,7 @@ static const char *const property_names[CSS_PROPERTY_COUNT] = {
     [CSS_ALIGN_SELF] = "align-self", [CSS_GAP] = "gap", [CSS_ROW_GAP] = "row-gap", [CSS_COLUMN_GAP] = "column-gap",
     [CSS_FLEX] = "flex", [CSS_FLEX_GROW] = "flex-grow", [CSS_FLEX_SHRINK] = "flex-shrink", [CSS_FLEX_BASIS] = "flex-basis",
     [CSS_ORDER] = "order", [CSS_CONTENT] = "content", [CSS_FLOAT] = "float", [CSS_CLEAR] = "clear",
-    [CSS_VERTICAL_ALIGN] = "vertical-align",
+    [CSS_VERTICAL_ALIGN] = "vertical-align", [CSS_TRANSFORM] = "transform",
 };
 
 static char lower(char character)

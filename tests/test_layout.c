@@ -389,7 +389,10 @@ static void test_blocks(void)
     free(parsed.items);
 
     parsed = layout_html("<table><tr><td>a<td>b</tr><tr><th>c</table>", 400);
-    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "a b", 8, 23.2f, 16, 0) && text_is(nth(&parsed, DISPLAY_TEXT, 1), "c", 8, 42.4f, 16, TEXT_BOLD),
+    // Milestone 7: a row lays its cells side by side as boxes (1 px UA padding, 2 px
+    // spacing): "a" at 8 + 1, "b" at 8 + 10 + 2 + 1; the row is 21.2 tall.
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "a", 9, 24.2f, 16, 0) && text_is(nth(&parsed, DISPLAY_TEXT, 1), "b", 21, 24.2f, 16, 0) &&
+              text_is(nth(&parsed, DISPLAY_TEXT, 2), "c", 9, 45.4f, 16, TEXT_BOLD),
           "table_rows_cells_spaced", detail);
     free(parsed.items);
 

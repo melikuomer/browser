@@ -1,0 +1,13 @@
+Note: /home/meliksah/projects/browser/src/java/dev/meliksah/browser/Page.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+google-search: https://www.google.com/search?q=hello -> /home/meliksah/projects/browser/reports/screens/google-search.png (1 items, content 16 px, 0 sheets, 0 sheet failures, 6959 ms)
+duckduckgo: https://duckduckgo.com/ -> /home/meliksah/projects/browser/reports/screens/duckduckgo.png (95 items, content 780 px, 0 sheets, 0 sheet failures, 2535 ms)
+  console: Uncaught ReferenceError: DocumentFragment is not defined
+  console: missing web API: DocumentFragment
+  console: Uncaught TypeError: not a function
+kagi: https://kagi.com/ -> /home/meliksah/projects/browser/reports/screens/kagi.png (374 items, content 8194 px, 3 sheets, 0 sheet failures, 2450 ms)
+  console: Uncaught ReferenceError: HTMLDetailsElement is not defined
+  console: missing web API: HTMLDetailsElement
+wikipedia: https://en.wikipedia.org/wiki/Web_browser -> /home/meliksah/projects/browser/reports/screens/wikipedia.png (322 items, content 2081 px, 2 sheets, 0 sheet failures, 1592 ms)
+hackernews: https://news.ycombinator.com/ -> /home/meliksah/projects/browser/reports/screens/hackernews.png (627 items, content 2966 px, 1 sheets, 0 sheet failures, 1736 ms)
+  console: Uncaught TypeError: not a function

@@ -1,0 +1,173 @@
+package dev.meliksah.browser;
+
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.Shape;
+import java.awt.geom.AffineTransform;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+
+// Host screenshots (milestone 7): each page goes through the app's own path - Page.load
+// with the app's headers, Dom.parsePage, scripts and <link> stylesheets fetched, the
+// web-globals prelude, JsEngine layout at 412 CSS px - and the display list is drawn with
+// Java2D the way PageView draws it, at 2x, into a PNG. Fonts are Android's own Roboto and
+// Droid Sans Mono (out/fonts, copied from the redroid rootfs), and layout measures with
+// the same fonts, so line breaks match what is drawn. The HTML and every fetched sheet are
+// saved as fixtures for the style/layout measurement.
+//   java -Dsun.awt.fontconfig=out/fonts/fontconfig.properties -Djava.library.path=out/host \
+//        -cp <classes> dev.meliksah.browser.Screenshot <src/js> <fonts dir> <png dir> <fixture dir> name=url...
+public final class Screenshot {
+    static Font regular;
+    static Font monospace;
+
+    public static void main(String[] arguments) throws Exception {
+        Path js = Paths.get(arguments[0]);
+        regular = Font.createFont(Font.TRUETYPE_FONT, new File(arguments[1], "RobotoStatic-Regular.ttf"));
+        monospace = Font.createFont(Font.TRUETYPE_FONT, new File(arguments[1], "DroidSansMono.ttf"));
+        Files.createDirectories(Paths.get(arguments[2]));
+        Files.createDirectories(Paths.get(arguments[3]));
+        Dom.setFontMetrics(measureFonts());
+        long process = JsEngine.processCreate();
+        JsEngine.processSetPrelude(process, Files.readAllBytes(js.resolve("prelude.js")));
+        for (String module : JsEngine.PRELUDE_MODULES) {
+            JsEngine.processAddModule(process, module, Files.readAllBytes(js.resolve(module + ".js")));
+        }
+        JsEngine.setEnvironment(process, "{\"userAgent\":\"" + Page.USER_AGENT + "\",\"languages\":[\"tr-TR\",\"tr\",\"en-US\"],"
+                + "\"platform\":\"Linux aarch64\",\"vendor\":\"\",\"hardwareConcurrency\":8,\"deviceMemory\":8,\"maxTouchPoints\":5,"
+                + "\"screenWidth\":412,\"screenHeight\":915,\"devicePixelRatio\":2.625}");
+        JsEngine.setLayoutViewport(780, 2.625f);
+        for (int index = 4; index < arguments.length; index++) {
+            String name = arguments[index].substring(0, arguments[index].indexOf('='));
+            String url = arguments[index].substring(arguments[index].indexOf('=') + 1);
+            shoot(process, name, url, arguments[2], arguments[3]);
+        }
+        JsEngine.processDestroy(process);
+    }
+
+    static Font face(int flags, float size) {
+        Font base = (flags & DisplayList.TEXT_MONOSPACE) != 0 ? monospace : regular;
+        int style = ((flags & DisplayList.TEXT_BOLD) != 0 ? Font.BOLD : 0) | ((flags & DisplayList.TEXT_ITALIC) != 0 ? Font.ITALIC : 0);
+        return base.deriveFont(style, size);
+    }
+
+    // The same table PageView.measureFontMetrics makes on the phone, from these fonts.
+    static float[] measureFonts() {
+        BufferedImage scratch = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = scratch.createGraphics();
+        graphics.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+        int table = 768;
+        float[] advances = new float[4 * table + 4 + 1];
+        int[] flags = {0, DisplayList.TEXT_BOLD, DisplayList.TEXT_MONOSPACE, DisplayList.TEXT_MONOSPACE | DisplayList.TEXT_BOLD};
+        for (int face = 0; face < 4; face++) {
+            Font font = face(flags[face], 100);
+            java.awt.FontMetrics metrics = graphics.getFontMetrics(font);
+            for (int codePoint = 0; codePoint < table; codePoint++) {
+                advances[face * table + codePoint] = (float) font.getStringBounds(String.valueOf((char) codePoint), graphics.getFontRenderContext()).getWidth() / 100f;
+            }
+            advances[4 * table + face] = metrics.charWidth('n') / 100f;
+        }
+        advances[4 * table + 4] = 1.0f;
+        graphics.dispose();
+        return advances;
+    }
+
+    static void shoot(long process, String name, String url, String pngDirectory, String fixtureDirectory) throws Exception {
+        long started = System.nanoTime();
+        Page page = Page.load(url);
+        if (page.error != null) {
+            System.out.println(name + ": load failed: " + page.error);
+            return;
+        }
+        Files.write(Paths.get(fixtureDirectory, name + ".html"), page.html.getBytes(StandardCharsets.UTF_8));
+        Dom.parsePage(page);
+        PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), Page::fetchScript);
+        List<String> failures = new ArrayList<>();
+        page.fetchStylesheets(failures);
+        long tab = JsEngine.tabCreate(process);
+        JsEngine.tabNavigate(tab, page.documentHandle, page.finalUrl);
+        JsEngine.tabSetViewport(tab, 412, 780, 0, 0);
+        for (int ordinal = 0; ordinal < page.stylesheets.size(); ordinal++) {
+            byte[] sheet = page.stylesheets.get(ordinal);
+            if (sheet != null) {
+                JsEngine.tabSetLinkSheet(tab, ordinal, sheet);
+                Files.write(Paths.get(fixtureDirectory, name + "." + ordinal + ".css"), sheet);
+            }
+        }
+        PageScripts.run(tab, page.scripts);
+        for (int step = 0; step < 30; step++) {
+            JsEngine.tabRunFrame(tab, 412, step * 16.0);
+            JsEngine.tabRunTimers(tab);
+            JsEngine.takeRequests(tab);
+        }
+        DisplayList list = DisplayList.parse(JsEngine.tabLayout(tab, 412));
+        String console = JsEngine.takeConsole(tab);
+        JsEngine.tabDestroy(tab);
+        int scale = 2;
+        int height = (int) Math.min(Math.max(list.contentHeight, 780), 4000);
+        BufferedImage image = new BufferedImage(412 * scale, height * scale, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        graphics.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+        graphics.setColor(Color.WHITE);
+        graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
+        graphics.scale(scale, scale);
+        ArrayDeque<Shape> clips = new ArrayDeque<>();
+        for (int index = 0; index < list.count; index++) {
+            int kind = list.kinds[index];
+            if (kind == DisplayList.CLIP_PUSH) {
+                clips.push(graphics.getClip() == null ? new java.awt.Rectangle(0, 0, 412, height) : graphics.getClip());
+                graphics.clip(new java.awt.geom.Rectangle2D.Float(list.x[index], list.y[index], list.width[index], list.height[index]));
+            } else if (kind == DisplayList.CLIP_POP) {
+                graphics.setClip(clips.isEmpty() ? null : clips.pop());
+            } else if (kind == DisplayList.TEXT) {
+                graphics.setColor(new Color(list.colors[index], true));
+                graphics.setFont(face(list.flags[index], list.fontSize[index]));
+                graphics.drawString(list.texts[index], list.x[index], list.y[index]);
+                if ((list.flags[index] & (DisplayList.TEXT_UNDERLINE | DisplayList.TEXT_STRIKE)) != 0) {
+                    float width = (float) graphics.getFont().getStringBounds(list.texts[index], graphics.getFontRenderContext()).getWidth();
+                    float y = list.y[index] + ((list.flags[index] & DisplayList.TEXT_UNDERLINE) != 0 ? 2 : -list.fontSize[index] * 0.3f);
+                    graphics.fill(new java.awt.geom.Rectangle2D.Float(list.x[index], y, width, 1));
+                }
+            } else if (kind == DisplayList.RECT) {
+                graphics.setColor(new Color(list.colors[index], true));
+                int shape = list.flags[index];
+                float radius = (shape & DisplayList.RECT_ROUND) != 0 ? Math.max((shape >>> 8) / 4f, 2) : 0;
+                Shape rectangle = (shape & DisplayList.RECT_OVAL) != 0
+                        ? new java.awt.geom.Ellipse2D.Float(list.x[index], list.y[index], list.width[index], list.height[index])
+                        : new java.awt.geom.RoundRectangle2D.Float(list.x[index], list.y[index], list.width[index], list.height[index], radius * 2, radius * 2);
+                if ((shape & DisplayList.RECT_OUTLINE) != 0) {
+                    graphics.setStroke(new BasicStroke(1));
+                    graphics.draw(rectangle);
+                } else {
+                    graphics.fill(rectangle);
+                }
+            }
+            // LAYER: the screenshot is taken at scroll 0, where fixed and scrolling coincide.
+        }
+        graphics.dispose();
+        File output = new File(pngDirectory, name + ".png");
+        javax.imageio.ImageIO.write(image, "png", output);
+        System.out.println(name + ": " + page.finalUrl + " -> " + output + " (" + list.count + " items, content " + Math.round(list.contentHeight)
+                + " px, " + page.stylesheets.size() + " sheets, " + failures.size() + " sheet failures, "
+                + (System.nanoTime() - started) / 1000000 + " ms)");
+        for (String failure : failures) {
+            System.out.println("  sheet failed: " + failure);
+        }
+        for (String line : console.split("\n")) {
+            if (line.startsWith("Uncaught") || line.startsWith("missing web API")) {
+                System.out.println("  console: " + (line.length() > 160 ? line.substring(0, 160) : line));
+            }
+        }
+    }
+}
