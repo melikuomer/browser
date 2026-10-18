@@ -205,7 +205,7 @@ final class Page {
                 connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(TIMEOUT_MS);
                 connection.setReadTimeout(TIMEOUT_MS);
-                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) dev.meliksah.browser/0.3");
+                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) dev.meliksah.browser/0.4");
                 connection.setRequestProperty("Accept", accept);
                 status = connection.getResponseCode();
                 String location = connection.getHeaderField("Location");

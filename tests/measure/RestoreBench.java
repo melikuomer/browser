@@ -14,7 +14,8 @@ import java.util.List;
 // library (built for the host JVM by tests/run.sh):
 //   session    Session.load: read + decode the file, rebuild 10 Tabs with their history
 //   store      a new PageStore + load of the active tab's stored page
-//   parse      Dom.parsePage of that copy (C tokenizer + tree builder via JNI)
+//   parse      Dom.parsePage of that copy (C tokenizer + tree builder via JNI) and
+//              PageScripts.fetch (inline sources; no external scripts on this page)
 //   page       JsEngine.tabNavigate + PageScripts.run (scripts, load events)
 //   layout     JsEngine.tabLayout + DisplayList.parse
 // Background tabs are not loaded at startup (they load when first shown), so this is the
@@ -97,6 +98,10 @@ public final class RestoreBench {
             mark = now;
             Page page = Page.fromStored(active.url(), stored);
             Dom.parsePage(page);
+            // As MainActivity does; the demo page has no external scripts, so no network.
+            PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), url -> {
+                throw new IOException("offline");
+            });
             now = System.nanoTime();
             times[2] = (now - mark) / 1e6;
             mark = now;

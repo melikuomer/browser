@@ -78,8 +78,9 @@ scratch, display list bytes). Memory per lifetime: see "Memory" below.
 ## Next step
 
 Milestone 1 done (#21, snapshots/m1/browser-m1.apk). Milestone 2 done (#24, snapshots/m2/browser-m2.apk).
-Milestone 3 done (#27, out/browser-m3.apk): page-lifetime JS, DOM bindings, events, timers, external scripts,
-arenas per lifetime. Pending: the owner's phone check of tests/fixtures/demo.html (serve it, open it in the app).
+Milestone 3 done (#27, snapshots/m3/browser-m3.apk): page-lifetime JS, DOM bindings, events, timers, external
+scripts, arenas per lifetime. Milestone 4 done (#28, out/browser-m4.apk): session persistence, stored pages with
+revalidation, bottom toolbar. Pending: the owner's phone check (demo page, kill-and-reopen restore, swipes).
 
 ## Vendored
 
@@ -114,4 +115,32 @@ sequences), allocation measurement `tests/measure/run.sh`. Demo page:
 callbacks to setTimeout, document.write, Event constructor / dispatchEvent / click(), module
 scripts, live collections (children and querySelectorAll are snapshots), CSS beyond
 `style.display = 'none'`. Details and logs: `PROGRESS.md`.
+
+## Milestone 4 status (2026-10-18, queue item #28)
+
+- **Session** (`Session.java`): tabs, active tab, each tab's history with the current
+  index and a scroll position (CSS px) per entry, console text (last 32 KB per tab).
+  Versioned big-endian binary with CRC-32 and hard limits; written temp + fsync + rename
+  on every navigation, tab change and onPause (io thread); a bad file becomes
+  `session.bad` and the app starts with one empty tab.
+- **Page store** (`PageStore.java`): last 30 pages, 25 MB cap, oldest (by fetch time)
+  evicted, one file per page named by FNV-1a of the URL. Measured against one
+  append-only file + index (logs/171407-measure-pagestore.log): restore of one page
+  2.40 vs 2.13 ms, save with eviction 13.8 vs 81.8 ms; file per page chosen because a
+  cold start loads one page. Back, forward and restore show the stored copy at the
+  entry's scroll position with a "Saved copy from HH:MM, updating" line, then replace
+  it with the network's copy (scripts run on both).
+- **Restore cost** (host, logs/172137-measure-m4.log): 10 tabs x 20 entries, 2.25 ms
+  median, 22.1 ms with a cold JIT. Background tabs load when first shown (decision:
+  restoring all 10 pages at startup would cost 10 parses and 10 JS runtimes for pages
+  nobody is looking at). Phone numbers not measured.
+- **One-handed UI**: the top bar is gone. Bottom toolbar: back (long press: forward),
+  URL field (shows the title at rest, the URL when editing; the keyboard pushes the bar
+  up), tab count (opens the tab strip above the bar), console toggle. Swipe up on the bar
+  focuses the URL field, left/right switches tabs. The root view pads its bottom by the
+  larger of the system bars / keyboard and the mandatory system gesture inset, so swipes
+  start above the system's home-gesture area.
+- Not handled: the stored copy does not keep external scripts (they are fetched again,
+  and fail offline with a console note); no forward button (long-press back); history
+  capped at 100 entries per tab; timers of background tabs keep running.
 

@@ -1,0 +1,8 @@
+<ul>
+  <li><b>Scripts can change the page:</b> getElementById, querySelector(All) with simple selectors, textContent, innerHTML, attributes, classList, creating and removing elements, and <code>style.display = 'none'</code>.</li>
+  <li><b>Click events</b> with bubbling; <code>preventDefault()</code> stops a link. <code>DOMContentLoaded</code> and <code>load</code> fire. <code>onclick="…"</code> attributes are not supported yet.</li>
+  <li><b>Timers</b> (setTimeout, setInterval), cancelled when you leave the page. External <code>&lt;script src&gt;</code> files run in page order.</li>
+  <li><b>A fresh JavaScript context per page;</b> the tab's console keeps its history across pages.</li>
+  <li><b>Lighter memory use:</b> page memory is grouped by lifetime and freed in one step. Allocation calls per page load went from 145 to 10 on example.com (measured on a computer).</li>
+  <li><b>Also in from before:</b> tabs, URL bar, the browser's own HTML engine, links, the per-tab console. <b>Not yet:</b> CSS, images, real tables, saving your tabs (next build).</li>
+</ul>

@@ -218,3 +218,26 @@
 - [logs/171957-host-tests.log](logs/171957-host-tests.log) zig cc: arena 18/0/0, html_tokenizer 63/0/0, html_tree 58/0/0, layout 53/0/0, selector 33/0/0,
   js_seam 41/0/0, js_dom 85/0/0, js_lifetime 20/0/0, js_timers 29/0/0, js_events 31/0/0, js_scripts 22/0/0, PageTest 23/0/0, SessionTest 23/0/0,
   JsEngineTest 24/0/0, DomTest 18/0/0; java 21.0.12.1; suites failed 0.
+- MEASURED cold-start restore, 10 tabs x 20 entries [logs/172137-measure-m4.log](logs/172137-measure-m4.log) (tests/measure/RestoreBench.java, host x86_64,
+  java 21, real JNI library): session file 63644 B; first run (cold JIT) 22.14 ms total (session 4.26, store 0.76, parse+script fetch 15.27,
+  page 1.54, layout 0.32); median of 21: 2.25 ms (session 0.59, store 0.34, parse 0.13, page 1.02, layout 0.08). Background tabs are not
+  loaded at startup. Phone numbers: not measured (no device run). First bench run aborted on its own sanity check because it skipped
+  PageScripts.fetch (which fills inline sources): [logs/172026-measure-m4.log](logs/172026-measure-m4.log); bench fixed.
+  Same log re-measures the page store layouts: files 2.51 / append 2.19 ms (1 page), save with eviction 13.13 / 81.28 ms.
+- Read INBOX.md again: nothing after the 17:09 entry.
+- scripts/build.sh and check.sh bumped to m4 (versionCode 4, 0.4-m4; UA 0.4). A first clean build still wrote out/browser-m3.apk
+  ([logs/172211-build-clean.log](logs/172211-build-clean.log), discarded). Clean build: [logs/172334-build-clean.log](logs/172334-build-clean.log)
+  out/browser-m4.apk 2441762 bytes, sha256 210cce38051e78d7b2a01cf0a3c2dfcdd089c4d82970581295811a1ee45799a4.
+- Static checks [logs/172454-check.log](logs/172454-check.log): checks passed 18 failed 0 (22 natives == 22 exported per ABI).
+- Download page: download-page/notes-m4.html written; scripts/download-page.py out/browser-m4.apk m4 download-page/notes-m4.html ->
+  download-page/index.html (1532096 B). Verified [logs/172515-download-page.log](logs/172515-download-page.log): embedded zip 1143337 B,
+  sha256 8cbcc5c769aa4e458b9558bebdbc5f8f1e1907af4b44d72de8b5baf86d582b6c, one entry browser-m4.apk whose sha256 == out/browser-m4.apk ==
+  hash shown on the page (210cce38...). NOT published (coordinator asks the publishing session).
+- FINAL host runs: [logs/172524-host-tests.log](logs/172524-host-tests.log) zig cc / clang 22.1.8: arena 18/0/0, html_tokenizer 63/0/0, html_tree 58/0/0,
+  layout 53/0/0, selector 33/0/0, js_seam 41/0/0, js_dom 85/0/0, js_lifetime 20/0/0, js_timers 29/0/0, js_events 31/0/0, js_scripts 22/0/0,
+  PageTest 23/0/0, SessionTest 23/0/0, JsEngineTest 24/0/0, DomTest 18/0/0; java 21.0.12.1; suites failed 0.
+  [logs/172540-host-tests-asan.log](logs/172540-host-tests-asan.log) gcc 14 ASan+UBSan+LSan: same C suites same counts, PageTest 23/0/0,
+  SessionTest 23/0/0; JsEngineTest + DomTest skipped by design (SANITIZE set).
+- No device run (INBOX 08:09). Not verified on device: bottom bar swipes vs the system gesture area, keyboard pushing the bar up, kill-and-
+  reopen restore, fsync/rename on the app files dir, saved-copy status line.
+- DONE for milestone 4 (pending owner device check).

@@ -1,0 +1,46 @@
+(cc: gcc (Debian 14.2.0-19) 14.2.0)
+---- with tests/measure/alloc_count.so
+(counts: alloc_count.so loaded; runs: 21; time = median per phase)
+setup (process + tab + blank page): malloc 5 calloc 2 realloc 0 free 1, live 262416 B, 506 us
+== example.com.html (577 bytes)
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    82592 B | live after    +65576 B |     15.1 us
+  page      malloc      3 calloc     0 realloc     0 free      4 | alloc calls      3 | peak +        0 B | live after    -65576 B |    203.4 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |      4.0 us
+  teardown  malloc      5 calloc     0 realloc     0 free      5 | alloc calls      5 | peak +        0 B | live after        +0 B |    204.1 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 10
+  page arena after load: reserved 262144 B in 4 chunks, pushed 234672 B; after interact: reserved 262144 B, pushed 234672 B
+== demo.html (4117 bytes)
+  parse     malloc      2 calloc     0 realloc     0 free      1 | alloc calls      2 | peak +    86128 B | live after    +65576 B |     82.4 us
+  page      malloc      4 calloc     0 realloc     0 free      4 | alloc calls      4 | peak +        0 B | live after        +0 B |    425.2 us
+  interact  malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |    149.7 us
+  layout    malloc      0 calloc     0 realloc     0 free      0 | alloc calls      0 | peak +        0 B | live after        +0 B |     19.9 us
+  teardown  malloc      5 calloc     0 realloc     0 free      6 | alloc calls      5 | peak +        0 B | live after    -65576 B |    221.9 us
+  total allocation calls (malloc+calloc+realloc+aligned) for one load: 11
+  page arena after load: reserved 327680 B in 5 chunks, pushed 286848 B; after interact: reserved 327680 B, pushed 309376 B
+---- without the shim (times only)
+(counts: no shim, times only; runs: 21; time = median per phase)
+== example.com.html (577 bytes)
+  parse         15.9 us
+  page         217.3 us
+  layout         4.2 us
+  teardown     214.6 us
+  page arena after load: reserved 262144 B in 4 chunks, pushed 234672 B; after interact: reserved 262144 B, pushed 234672 B
+== demo.html (4117 bytes)
+  parse         82.0 us
+  page         424.9 us
+  interact     149.6 us
+  layout        20.1 us
+  teardown     221.2 us
+  page arena after load: reserved 327680 B in 5 chunks, pushed 286848 B; after interact: reserved 327680 B, pushed 309376 B
+Note: /home/meliksah/projects/browser/src/java/dev/meliksah/browser/Page.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+---- page store layouts
+store at steady state: files 30 pages 22073128 bytes; append data file 22073128 bytes, 30 entries
+(java 21.0.12.1, 31 runs, medians, warm page cache; checksum 478372284)
+cold restore, 1 page:   files 2.30 ms   append 2.06 ms
+cold restore, 10 pages: files 32.35 ms   append 30.30 ms
+save with eviction (steady state, 30 saves): files 13.39 ms   append 82.00 ms
+---- cold-start restore, 10 tabs x 20 entries
+(java 21.0.12.1; session file 63644 bytes for 10 tabs x 20 entries + 10 x ~7 KB console)
+first run (cold JIT): session 4.26 ms store 0.76 ms parse 15.27 ms page 1.54 ms layout 0.32 ms total 22.14 ms
+median of 21:        session 0.59 ms store 0.34 ms parse 0.13 ms page 1.02 ms layout 0.08 ms total 2.25 ms
