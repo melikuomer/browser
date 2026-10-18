@@ -178,6 +178,32 @@ public final class JsEngineTest {
         JsEngine.tabDestroy(tab);
     }
 
+    // Web globals through the real JNI natives: prelude from src/js, the environment JSON,
+    // a location change and a rAF frame coming back as requests.
+    private static void webGlobals(String fixtures) throws java.io.IOException {
+        long process = JsEngine.processCreate();
+        byte[] prelude = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(fixtures, "..", "..", "src", "js", "prelude.js"));
+        check(JsEngine.processSetPrelude(process, prelude), "jni_prelude_compiles", null);
+        JsEngine.setEnvironment(process, "{\"userAgent\":\"" + Page.USER_AGENT + "\",\"languages\":[\"tr-TR\",\"tr\"],\"platform\":\"Linux aarch64\","
+                + "\"vendor\":\"\",\"hardwareConcurrency\":8,\"deviceMemory\":8,\"maxTouchPoints\":5,\"screenWidth\":412,\"screenHeight\":915,"
+                + "\"devicePixelRatio\":2.625}");
+        long tab = JsEngine.tabCreate(process);
+        Page page = Page.fromHtml("https://duckduckgo.com/?q=a", "<p>x</p>");
+        Dom.parsePage(page);
+        JsEngine.tabNavigate(tab, page.documentHandle, page.finalUrl);
+        JsEngine.Result agent = JsEngine.evaluate(tab, "navigator.userAgent === '" + Page.USER_AGENT + "' && new URLSearchParams(location.search).get('q')", "<test>");
+        check("a".equals(agent.text), "jni_navigator_and_location", agent.text);
+        JsEngine.evaluate(tab, "requestAnimationFrame(function(){ window.ran = 1; }); location.assign('/next')", "<test>");
+        JsEngine.Requests requests = JsEngine.takeRequests(tab);
+        check(requests != null && "https://duckduckgo.com/next".equals(requests.navigateUrl) && requests.wantsFrame, "jni_requests",
+                requests == null ? null : requests.navigateUrl);
+        boolean more = JsEngine.tabRunFrame(tab, 400, 16);
+        JsEngine.Result ran = JsEngine.evaluate(tab, "window.ran", "<test>");
+        check(!more && "1".equals(ran.text), "jni_run_frame", ran.text);
+        JsEngine.tabDestroy(tab);
+        JsEngine.processDestroy(process);
+    }
+
     public static void main(String[] arguments) {
         long process = JsEngine.processCreate();
         check(process != 0, "jni_process_create", null);
@@ -212,6 +238,11 @@ public final class JsEngineTest {
         pageScriptsWithMapLoader(process);
         tapsAndTimers(process);
         forms(process, arguments.length > 0 ? arguments[0] : "tests/fixtures");
+        try {
+            webGlobals(arguments.length > 0 ? arguments[0] : "tests/fixtures");
+        } catch (java.io.IOException missing) {
+            check(false, "jni_prelude_file", missing);
+        }
 
         JsEngine.processDestroy(process);
         check(true, "jni_destroy_no_crash", null);

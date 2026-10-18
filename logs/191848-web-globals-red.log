@@ -1,0 +1,34 @@
+  (console: probe navigator: ReferenceError: navigator is not defined
+probe location: ReferenceError: location is not defined
+probe currentScript: TypeError: cannot read property 'parentElement' of undefined
+probe URLSearchParams: ReferenceError: URLSearchParams is not defined
+probe URL: ReferenceError: URL is not defined
+probe MutationObserver: ReferenceError: MutationObserver is not defined
+probe matchMedia: TypeError: not a function
+probe requestAnimationFrame: TypeError: not a function
+probe localStorage: ReferenceError: localStorage is not defined
+document.location=true | IntersectionObserver=undefined
+)
+FAIL fixture_page_no_errors: probe navigator: ReferenceError: navigator is not defined
+probe location: ReferenceError: location is not defined
+probe currentScript: TypeError: cannot read property 'parentElement' of undefined
+probe URLSearchParams: ReferenceError: URLSearchParams is not defined
+probe URL: ReferenceError: URL is not defined
+probe MutationObserver: ReferenceError: MutationObserver is not defined
+probe matchMedia: TypeError: not a function
+probe requestAnimationFrame: TypeError: not a function
+probe localStorage: ReferenceError: localStorage is not defined
+document.location=true | IntersectionObserver=undefined
+
+FAIL fixture_navigator: 
+FAIL fixture_location: 
+PASS fixture_document_location
+FAIL fixture_current_script: 
+FAIL fixture_url_search_params: 
+FAIL fixture_url: 
+FAIL fixture_mutation_observer: 
+FAIL fixture_match_media: 
+FAIL fixture_request_animation_frame: 
+FAIL fixture_local_storage: 
+FAIL fixture_intersection_observer: 
+suite web_globals: passed 1 failed 11 skipped 0

@@ -1,0 +1,323 @@
+// Web globals pages expect (milestone 5.1, INBOX 19:00/19:10): navigator, location,
+// history, screen, storage, timers of the frame, URL/URLSearchParams, observers, and the
+// "missing web API" console line. The fixture page reproduces the owner's phone errors.
+#include <stdlib.h>
+#include <string.h>
+
+#include "check.h"
+#include "js_test_util.h"
+
+static const char *fixtures;
+
+// Runs every inline script of the page the way PageScripts does.
+static void run_inline_scripts(JsTab *tab)
+{
+    Document *document = js_tab_document(tab);
+    size_t length;
+    char *scripts = document_scripts(document, &length);
+    if (!scripts)
+        return;
+    uint32_t count;
+    memcpy(&count, scripts, 4);
+    size_t at = 4;
+    for (uint32_t index = 0; index < count; index++) {
+        int kind = scripts[at];
+        uint32_t script_length;
+        memcpy(&script_length, scripts + at + 2, 4);
+        at += 6;
+        js_tab_set_current_script(tab, (int32_t)index);
+        if (kind == 0)
+            js_tab_run_script(tab, scripts + at, script_length, "web_globals.html");
+        at += script_length;
+    }
+    document_release(document, scripts);
+}
+
+static void test_fixture_page(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    js_tab_navigate(tab, parse_fixture(fixtures, "web_globals.html"), "https://duckduckgo.com/?q=merhaba&t=h_");
+    run_inline_scripts(tab);
+    char *console = take_console(tab);
+    printf("  (console: %s)\n", console);
+    check(strstr(console, "probe ") == NULL && strstr(console, "not defined") == NULL, "fixture_page_no_errors", console);
+    check(strstr(console, "navigator=true") != NULL, "fixture_navigator", NULL);
+    check(strstr(console, "location=https://duckduckgo.com ?q=merhaba&t=h_") != NULL, "fixture_location", NULL);
+    check(strstr(console, "document.location=true") != NULL, "fixture_document_location", NULL);
+    check(strstr(console, "currentScript=HEAD") != NULL, "fixture_current_script", NULL);
+    check(strstr(console, "URLSearchParams=2") != NULL, "fixture_url_search_params", NULL);
+    check(strstr(console, "URL=https://duckduckgo.com/x?y=1") != NULL, "fixture_url", NULL);
+    check(strstr(console, "MutationObserver=function") != NULL, "fixture_mutation_observer", NULL);
+    check(strstr(console, "matchMedia=false") != NULL, "fixture_match_media", NULL);
+    check(strstr(console, "requestAnimationFrame=number") != NULL, "fixture_request_animation_frame", NULL);
+    check(strstr(console, "localStorage=v") != NULL, "fixture_local_storage", NULL);
+    check(strstr(console, "IntersectionObserver=function") != NULL, "fixture_intersection_observer", NULL);
+    free(console);
+    js_tab_destroy(tab);
+}
+
+static JsTab *open(JsProcess *process, const char *html, const char *url)
+{
+    JsTab *tab = js_tab_create(process);
+    js_tab_navigate(tab, html_parse(html, strlen(html)), url);
+    return tab;
+}
+
+#define EXPECT(tab, source, expected, name) check(evaluates_to(tab, source, expected), name, NULL)
+
+static void test_window_and_navigator(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://example.com/a/b?x=1#h");
+    EXPECT(tab, "window === globalThis && self === window && globalThis.window === window", "true", "window_self_globalThis");
+    EXPECT(tab, "navigator.userAgent", "Mozilla/5.0 (Linux; Android) dev.meliksah.browser/0.5", "navigator_user_agent_matches_http");
+    EXPECT(tab, "navigator.language + ' ' + navigator.languages.join(',')", "tr-TR tr-TR,tr,en-US", "navigator_languages");
+    EXPECT(tab, "[navigator.platform, navigator.vendor, navigator.onLine, navigator.cookieEnabled, navigator.maxTouchPoints, "
+                "navigator.hardwareConcurrency, navigator.deviceMemory, navigator.webdriver].join()",
+           "Linux aarch64,,true,false,5,8,8,false", "navigator_values");
+    EXPECT(tab, "['serviceWorker','clipboard','sendBeacon','userAgentData','geolocation'].filter(function(k){return k in navigator}).length",
+           "0", "navigator_absent_features");
+    EXPECT(tab, "typeof fetch + typeof XMLHttpRequest + typeof WebSocket", "undefinedundefinedundefined", "no_fetch_or_xhr");
+    EXPECT(tab, "Object.isFrozen(navigator)", "true", "navigator_frozen");
+    js_tab_destroy(tab);
+}
+
+static void test_location_and_history(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://user:pw@Example.com:8443/a/b?x=1#h");
+    EXPECT(tab, "[location.href, location.protocol, location.host, location.hostname, location.port, location.pathname, location.search, "
+                "location.hash, location.origin].join(' ')",
+           "https://user:pw@example.com:8443/a/b?x=1#h https: example.com:8443 example.com 8443 /a/b ?x=1 #h https://example.com:8443",
+           "location_parts");
+    EXPECT(tab, "document.location === location && window.location === location && String(location) === location.href", "true",
+           "location_same_object_everywhere");
+    JsPageRequests requests;
+    evaluates_to(tab, "location.href = '../c?d=2'; 1", "1");
+    check(js_tab_take_requests(tab, &requests) && requests.navigate_url && strcmp(requests.navigate_url, "https://user:pw@example.com:8443/c?d=2") == 0 &&
+              !requests.navigate_replace,
+          "location_href_set_navigates", requests.navigate_url);
+    js_page_requests_free(&requests);
+    evaluates_to(tab, "location.replace('/r'); 1", "1");
+    check(js_tab_take_requests(tab, &requests) && requests.navigate_replace && strstr(requests.navigate_url, "/r"), "location_replace", NULL);
+    js_page_requests_free(&requests);
+    evaluates_to(tab, "window.location = 'https://other.test/'; 1", "1");
+    check(js_tab_take_requests(tab, &requests) && strcmp(requests.navigate_url, "https://other.test/") == 0, "window_location_assignment", NULL);
+    js_page_requests_free(&requests);
+    evaluates_to(tab, "location.search = '?q=ü'; 1", "1");
+    check(js_tab_take_requests(tab, &requests) && strstr(requests.navigate_url, "?q=%C3%BC#h"), "location_search_set", requests.navigate_url);
+    js_page_requests_free(&requests);
+    evaluates_to(tab, "location.reload(); 1", "1");
+    check(js_tab_take_requests(tab, &requests) && requests.reload, "location_reload", NULL);
+    js_page_requests_free(&requests);
+    evaluates_to(tab, "location.hash = 'part2'; 1", "1");
+    check(js_tab_take_requests(tab, &requests) && !requests.navigate_url && requests.history_url && strstr(requests.history_url, "#part2"),
+          "location_hash_no_load", NULL);
+    js_page_requests_free(&requests);
+    EXPECT(tab, "location.hash", "#part2", "location_hash_updated");
+    js_tab_set_history_length(tab, 4);
+    EXPECT(tab, "history.length", "4", "history_length_from_shell");
+    evaluates_to(tab, "history.pushState({n: 1}, '', '/page/2?z=1'); 1", "1");
+    check(js_tab_take_requests(tab, &requests) && !requests.navigate_url && !requests.history_replace && requests.history_url &&
+              strcmp(requests.history_url, "https://user:pw@example.com:8443/page/2?z=1") == 0,
+          "history_push_state", requests.history_url);
+    js_page_requests_free(&requests);
+    EXPECT(tab, "location.pathname + location.search + ' ' + history.state.n", "/page/2?z=1 1", "history_push_updates_location_and_state");
+    evaluates_to(tab, "history.replaceState(null, '', 'three'); 1", "1");
+    check(js_tab_take_requests(tab, &requests) && requests.history_replace && strstr(requests.history_url, "/page/three"), "history_replace_state",
+          NULL);
+    js_page_requests_free(&requests);
+    check(throws_with(tab, "history.pushState(null, '', 'https://evil.test/')", "SecurityError"), "history_other_origin_refused", NULL);
+    evaluates_to(tab, "history.back(); history.back(); history.forward(); 1", "1");
+    check(js_tab_take_requests(tab, &requests) && requests.has_history_delta && requests.history_delta == -1, "history_back_forward_sum", NULL);
+    js_page_requests_free(&requests);
+    check(!js_tab_take_requests(tab, &requests), "requests_taken_once", NULL);
+    js_tab_destroy(tab);
+}
+
+static void test_viewport_and_screen(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://example.com/");
+    js_tab_set_viewport(tab, 412, 780, 0, 1200);
+    EXPECT(tab, "[innerWidth, innerHeight, scrollX, scrollY, pageYOffset, devicePixelRatio, screen.width, screen.height, screen.orientation.type].join()",
+           "412,780,0,1200,1200,2.625,412,915,portrait-primary", "viewport_and_screen");
+    JsPageRequests requests;
+    evaluates_to(tab, "scrollTo(0, 50); scrollBy({top: 10}); 1", "1");
+    check(js_tab_take_requests(tab, &requests) && requests.has_scroll && requests.scroll_y == 1210, "scroll_requests_last_wins", NULL);
+    js_page_requests_free(&requests);
+    js_tab_destroy(tab);
+}
+
+static void test_time_frames_microtasks(JsProcess *process, const char *fixtures)
+{
+    (void)fixtures;
+    JsTab *tab = open(process, "<p id=p>x</p>", "https://example.com/");
+    EXPECT(tab, "var a = performance.now(); typeof a === 'number' && a >= 0 && performance.timeOrigin > 1e12", "true", "performance_now");
+    EXPECT(tab, "var order = []; queueMicrotask(function(){ order.push('micro'); }); order.push('sync'); 1", "1", "queue_microtask_runs");
+    EXPECT(tab, "order.join()", "sync,micro", "queue_microtask_order");
+    EXPECT(tab, "var frames = []; var id1 = requestAnimationFrame(function(t){ frames.push('a' + (t > 0)); requestAnimationFrame(function(){ frames.push('c'); }); });"
+                "var id2 = requestAnimationFrame(function(){ frames.push('b'); }); cancelAnimationFrame(id2); typeof id1", "number", "raf_returns_id");
+    JsPageRequests requests;
+    check(js_tab_take_requests(tab, &requests) && requests.wants_frame, "raf_asks_for_a_frame", NULL);
+    js_page_requests_free(&requests);
+    FontMetrics metrics;
+    test_font_metrics(&metrics);
+    Arena *frame = arena_create(64 * 1024);
+    int more = js_tab_run_frame(tab, &metrics, frame, 400, 16.5);
+    EXPECT(tab, "frames.join()", "atrue", "raf_runs_once_cancelled_skipped");
+    check(more == 1, "raf_inside_frame_wants_next", NULL);
+    more = js_tab_run_frame(tab, &metrics, frame, 400, 33);
+    EXPECT(tab, "frames.join()", "atrue,c", "raf_next_frame");
+    check(more == 0, "raf_no_more_frames", NULL);
+    EXPECT(tab, "btoa('Hello, d\\u00fcnya')", "SGVsbG8sIGT8bnlh", "btoa_latin1");
+    EXPECT(tab, "atob('SGVsbG8sIGT8bnlh') === 'Hello, d\\u00fcnya' && atob(' SGk = ') === 'Hi'", "true", "atob");
+    check(throws_with(tab, "btoa('\\u015f')", "InvalidCharacterError"), "btoa_rejects_non_latin1", NULL);
+    check(throws_with(tab, "atob('a')", "InvalidCharacterError"), "atob_rejects_bad_length", NULL);
+    // IntersectionObserver: the paragraph is on screen at scroll 0, off it at 5000.
+    js_tab_set_viewport(tab, 400, 600, 0, 0);
+    EXPECT(tab, "var seen = []; new IntersectionObserver(function(entries){ entries.forEach(function(e){ seen.push(e.target.id + ':' + e.isIntersecting); }); })"
+                ".observe(document.getElementById('p')); 1", "1", "intersection_observe");
+    js_tab_run_frame(tab, &metrics, frame, 400, 50);
+    EXPECT(tab, "seen.join()", "p:true", "intersection_initial_entry");
+    js_tab_run_frame(tab, &metrics, frame, 400, 66);
+    EXPECT(tab, "seen.join()", "p:true", "intersection_no_entry_without_change");
+    js_tab_set_viewport(tab, 400, 600, 0, 5000);
+    js_tab_run_frame(tab, &metrics, frame, 400, 83);
+    EXPECT(tab, "seen.join()", "p:true,p:false", "intersection_leaves_viewport");
+    arena_destroy(frame);
+    js_tab_destroy(tab);
+}
+
+static void test_storage(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://a.example/one");
+    EXPECT(tab, "localStorage.setItem('k', 1); localStorage.other = 'x'; [localStorage.getItem('k'), localStorage.k, localStorage.length, "
+                "'other' in localStorage, Object.keys(localStorage).join('+'), localStorage.key(0)].join()",
+           "1,1,2,true,k+other,k", "local_storage_methods_and_properties");
+    EXPECT(tab, "sessionStorage.setItem('s', 'tab'); delete localStorage.other; localStorage.length", "1", "local_storage_delete");
+    // Same origin, next page, same tab: both survive.
+    js_tab_navigate(tab, html_parse("", 0), "https://a.example/two");
+    EXPECT(tab, "localStorage.getItem('k') + ' ' + sessionStorage.getItem('s')", "1 tab", "storage_survives_navigation");
+    // Other origin: nothing.
+    js_tab_navigate(tab, html_parse("", 0), "https://b.example/");
+    EXPECT(tab, "String(localStorage.getItem('k')) + ' ' + sessionStorage.length", "null 0", "storage_per_origin");
+    // Another tab: localStorage shared, sessionStorage not.
+    JsTab *other = open(process, "", "https://a.example/");
+    EXPECT(other, "localStorage.getItem('k') + ' ' + sessionStorage.getItem('s')", "1 null", "session_storage_per_tab");
+    EXPECT(other, "localStorage.clear(); localStorage.length", "0", "storage_clear");
+    check(throws_with(other, "localStorage.setItem('big', 'x'.repeat(6 * 1024 * 1024))", "QuotaExceededError"), "storage_quota", NULL);
+    js_tab_destroy(other);
+    js_tab_destroy(tab);
+}
+
+static void test_media_style_console(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=d>a</div><span id=s>b</span><p id=h hidden>c</p><li id=l>d</li>", "https://example.com/");
+    EXPECT(tab, "var m = matchMedia('(max-width: 991px)'); m.addListener(function(){}); m.addEventListener('change', function(){}); m.matches + m.media",
+           "false(max-width: 991px)", "match_media");
+    EXPECT(tab, "['d','s','h','l'].map(function(id){ return getComputedStyle(document.getElementById(id)).display; }).join()",
+           "block,inline,none,list-item", "computed_style_display");
+    EXPECT(tab, "document.getElementById('d').style.display = 'none'; getComputedStyle(document.getElementById('d')).getPropertyValue('display')",
+           "none", "computed_style_follows_style_display");
+    free(take_console(tab));
+    evaluates_to(tab, "console.info('i'); console.debug('d'); console.warn('w'); console.error('e'); 1", "1");
+    char *console = take_console(tab);
+    check(strcmp(console, "i\nd\nw\ne\n") == 0, "console_levels", console);
+    free(console);
+    evaluates_to(tab, "console.log('before'); console.clear(); console.log('after'); 1", "1");
+    console = take_console(tab);
+    check(strcmp(console, "\f\nafter\n") == 0, "console_clear_marker", console);
+    free(console);
+    js_tab_destroy(tab);
+}
+
+static void test_missing_api_line(JsProcess *process)
+{
+    JsTab *tab = open(process, "", "https://example.com/");
+    free(take_console(tab));
+    js_tab_run_script(tab, "Notification.requestPermission()", 32, "page.js");
+    char *console = take_console(tab);
+    check(strstr(console, "ReferenceError: Notification is not defined") && strstr(console, "missing web API: Notification\n"),
+          "missing_web_api_named", console);
+    free(console);
+    js_tab_run_script(tab, "null.x", 6, "page.js");
+    console = take_console(tab);
+    check(strstr(console, "missing web API") == NULL, "other_errors_not_called_missing_api", console);
+    free(console);
+    js_tab_destroy(tab);
+}
+
+static void test_url(JsProcess *process)
+{
+    JsTab *tab = open(process, "", "https://example.com/");
+    EXPECT(tab, "new URL('../c/./d?e=1#f', 'https://Ex.com:443/a/b/x').href", "https://ex.com/a/c/d?e=1#f", "url_relative_dot_segments");
+    EXPECT(tab, "var u = new URL('http://h.test:8080/p a/ü?q=ş x#frag ment'); [u.host, u.pathname, u.search, u.hash].join(' ')",
+           "h.test:8080 /p%20a/%C3%BC ?q=%C5%9F%20x #frag%20ment", "url_percent_encoding");
+    EXPECT(tab, "new URL('//cdn.test/x', 'https://a.test/').href + ' ' + new URL('?z', 'https://a.test/p?q#h').href", "https://cdn.test/x https://a.test/p?z",
+           "url_protocol_relative_and_query");
+    check(throws_with(tab, "new URL('/relative')", "Invalid URL"), "url_relative_without_base_throws", NULL);
+    EXPECT(tab, "URL.canParse('nope') + ' ' + URL.canParse('mailto:a@b.c') + ' ' + new URL('mailto:a@b.c').pathname", "false true a@b.c",
+           "url_can_parse_and_opaque");
+    EXPECT(tab, "var u = new URL('https://a.test/?a=1&b=2&a=3'); u.searchParams.append('c', 'x y'); u.searchParams.delete('b'); u.href",
+           "https://a.test/?a=1&a=3&c=x+y", "url_search_params_live");
+    EXPECT(tab, "u.search = '?z=9'; u.searchParams.get('z') + u.searchParams.has('a')", "9false", "url_search_set_updates_params");
+    EXPECT(tab, "var p = new URLSearchParams('?q=merhaba+d%C3%BCnya&x=%ZZ&e='); [p.get('q'), p.get('x'), p.get('e'), p.get('none')].join('|')",
+           "merhaba dünya|%ZZ||", "params_parse");
+    EXPECT(tab, "var p2 = new URLSearchParams({b: 2, a: 1}); p2.sort(); p2.toString() + ' ' + Array.from(p2).join(';') + ' ' + p2.size",
+           "a=1&b=2 a,1;b,2 2", "params_object_sort_iterate");
+    EXPECT(tab, "new URLSearchParams([['k','ş'],['k','~']]).getAll('k').join() + ' ' + new URLSearchParams([['k','ş ~*']]).toString()",
+           "ş,~ k=%C5%9F+%7E*", "params_pairs_and_encoding");
+    EXPECT(tab, "var seen=[]; new URLSearchParams('a=1&b=2').forEach(function(v,k){seen.push(k+v)}); seen.join()", "a1,b2", "params_for_each");
+    js_tab_destroy(tab);
+}
+
+static void test_mutation_observer(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=root><p id=a>one</p></div>", "https://example.com/");
+    EXPECT(tab, "var log = []; var root = document.getElementById('root');"
+                "var observer = new MutationObserver(function(records){ records.forEach(function(r){"
+                "  log.push(r.type + ':' + (r.attributeName || '') + ':' + r.addedNodes.length + '/' + r.removedNodes.length + ':' + r.oldValue); }); });"
+                "observer.observe(root, {childList: true, attributes: true, attributeOldValue: true, subtree: true, characterData: true, characterDataOldValue: true});"
+                "root.appendChild(document.createElement('span')); root.setAttribute('class', 'x'); root.setAttribute('class', 'y');"
+                "document.getElementById('a').firstChild.data = 'two'; log.length", "0", "mutation_records_wait_for_microtask");
+    EXPECT(tab, "log.join(' ')", "childList::1/0:null attributes:class:0/0:null attributes:class:0/0:x characterData::0/0:one",
+           "mutation_records_delivered");
+    EXPECT(tab, "log = []; root.innerHTML = '<b>1</b><i>2</i>'; root.firstChild.remove(); 1", "1", "mutation_inner_html_and_remove");
+    EXPECT(tab, "log.join(' ')", "childList::2/2:null childList::0/1:null", "mutation_child_lists");
+    EXPECT(tab, "log = []; observer.disconnect(); var filtered = new MutationObserver(function(r){ log.push(r.length); });"
+                "filtered.observe(root, {attributes: true, attributeFilter: ['data-k']}); root.id = 'root2'; root.setAttribute('data-k', 1);"
+                "root.classList.add('z'); 1", "1", "mutation_attribute_filter");
+    EXPECT(tab, "log.join()", "1", "mutation_filter_keeps_only_named");
+    EXPECT(tab, "root.setAttribute('data-k', 2); var taken = filtered.takeRecords().length; taken + ',' + log.join()", "1,1", "mutation_take_records");
+    EXPECT(tab, "filtered.disconnect(); root.setAttribute('data-k', 3); 1", "1", "mutation_disconnect");
+    EXPECT(tab, "log.join()", "1", "mutation_nothing_after_disconnect");
+    check(throws_with(tab, "new MutationObserver(function(){}).observe(root, {})", "TypeError"), "mutation_observe_needs_options", NULL);
+    js_tab_destroy(tab);
+}
+
+static void test_current_script_null_outside(JsProcess *process)
+{
+    JsTab *tab = open(process, "<script id=s>1</script>", "https://example.com/");
+    EXPECT(tab, "String(document.currentScript)", "null", "current_script_null_outside_scripts");
+    js_tab_set_current_script(tab, 0);
+    js_tab_run_script(tab, "window.seen = document.currentScript.id", 39, "inline");
+    EXPECT(tab, "seen + ' ' + document.currentScript", "s null", "current_script_during_and_after");
+    js_tab_destroy(tab);
+}
+
+int main(int argc, char **argv)
+{
+    fixtures = argc > 1 ? argv[1] : "tests/fixtures";
+    JsProcess *process = js_test_process_with_prelude(fixtures);
+    test_fixture_page(process);
+    test_window_and_navigator(process);
+    test_location_and_history(process);
+    test_viewport_and_screen(process);
+    test_time_frames_microtasks(process, fixtures);
+    test_storage(process);
+    test_media_style_console(process);
+    test_missing_api_line(process);
+    test_url(process);
+    test_mutation_observer(process);
+    test_current_script_null_outside(process);
+    js_process_destroy(process);
+    return check_summary("web_globals");
+}

@@ -1,0 +1,10 @@
+trivial: median 250.5 us arena 262144 bytes reserved
+prelude up to section 0: median 293.8 us arena 327680 bytes reserved
+prelude up to section 1: median 443.7 us arena 327680 bytes reserved
+prelude up to section 2: median 503.8 us arena 393216 bytes reserved
+prelude up to section 3: median 662.2 us arena 393216 bytes reserved
+prelude up to section 4: median 710.5 us arena 393216 bytes reserved
+prelude up to section 5: median 721.1 us arena 393216 bytes reserved
+prelude up to section 6: median 821.3 us arena 393216 bytes reserved
+prelude up to section 7: median 856.6 us arena 458752 bytes reserved
+prelude up to section 8: median 895.2 us arena 458752 bytes reserved

@@ -1,0 +1,8 @@
+JS_WriteObject(context, &bytecode_length, compiled, JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE)
+with prelude    example.com.html: navigate median 903.0 us (min 876.2, max 1018.2, 41 runs), page arena 458752 bytes reserved
+with prelude    google-home-tr.html: navigate median 916.8 us (min 848.0, max 1001.1, 41 runs), page arena 524288 bytes reserved
+prelude compile (once per process): 4395.5 us, bytecode 30392 bytes
+JS_WriteObject(context, &bytecode_length, compiled, JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE | JS_WRITE_OBJ_STRIP_DEBUG)
+with prelude    example.com.html: navigate median 876.9 us (min 810.3, max 1085.4, 41 runs), page arena 458752 bytes reserved
+with prelude    google-home-tr.html: navigate median 876.1 us (min 856.4, max 971.1, 41 runs), page arena 524288 bytes reserved
+prelude compile (once per process): 4391.7 us, bytecode 24854 bytes

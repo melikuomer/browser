@@ -247,5 +247,8 @@ int document_set_title(Document *document, const char *text, size_t length);
 // Parser-blocking scripts run first in document order, then defer/async ones in document
 // order (async is treated as defer). NULL with *length = 0 when there are none.
 char *document_scripts(const Document *document, size_t *length);
+// The <script> element of entry number ordinal in document_scripts' list (same order, same
+// filters), NODE_NONE past the end: document.currentScript while the shell runs it.
+uint32_t document_script_node(const Document *document, uint32_t ordinal);
 
 #endif

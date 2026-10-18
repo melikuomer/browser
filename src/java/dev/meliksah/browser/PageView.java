@@ -31,6 +31,7 @@ final class PageView extends View {
     // Reported to the owner when the width changes, so it can ask C for a new layout.
     private Runnable widthListener;
     private Runnable shrinkListener;
+    private Runnable scrollListener;
 
     // The faces layout measured with (measureFontMetrics) plus their italics. Drawing with a
     // face layout did not measure would put text where layout did not expect it.
@@ -90,6 +91,37 @@ final class PageView extends View {
 
     void setTapListener(TapListener listener) {
         tapListener = listener;
+    }
+
+    // Called after the scroll position changed (finger, fling, or scrollTo), at most once
+    // per draw: the shell tells the page its viewport and lazy work follows it.
+    void setScrollListener(Runnable listener) {
+        scrollListener = listener;
+    }
+
+    @Override
+    protected void onScrollChanged(int left, int top, int oldLeft, int oldTop) {
+        super.onScrollChanged(left, top, oldLeft, oldTop);
+        if (scrollListener != null) {
+            scrollListener.run();
+        }
+    }
+
+    // CSS px from the top of the page to the top of the view.
+    float scrollCssYExact() {
+        return getScrollY() / density;
+    }
+
+    float scrollCssXExact() {
+        return getScrollX() / density;
+    }
+
+    float heightCss() {
+        return getHeight() / density;
+    }
+
+    float density() {
+        return density;
     }
 
     // Called when the view gets shorter (the keyboard came up), so a focused field can be

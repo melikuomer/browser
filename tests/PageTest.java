@@ -60,6 +60,7 @@ public final class PageTest {
         check("&lt;script&gt;&quot;&amp;".equals(Page.escapeHtml("<script>\"&")), "escape_html", Page.escapeHtml("<script>\"&"));
 
         forms();
+        console();
         System.out.println("passed " + passed + " failed " + failed + " skipped 0");
         System.exit(failed == 0 ? 0 : 1);
     }
@@ -97,5 +98,23 @@ public final class PageTest {
         same("address_ipv4", Page.typedToUrl("192.168.1.1", Session.SEARCH_GOOGLE), "https://192.168.1.1");
         same("address_turkish_tld_host", Page.typedToUrl("www.sahibinden.com.tr", Session.SEARCH_GOOGLE), "https://www.sahibinden.com.tr");
         same("typed_empty", Page.typedToUrl("   ", Session.SEARCH_GOOGLE), null);
+    }
+
+    // Tab console: repeats collapse to "(xN)", a form-feed line clears.
+    private static void console() {
+        Tab tab = new Tab(1);
+        tab.appendConsole("a\nb\nb\nb\nc\n");
+        same("console_collapses_repeats", tab.console.toString(), "a\nb (x3)\nc\n");
+        tab.appendConsole("c\n");
+        tab.appendConsole("c\n");
+        same("console_collapses_across_appends", tab.console.toString(), "a\nb (x3)\nc (x3)\n");
+        tab.appendConsole("before\n\f\nafter\n");
+        same("console_form_feed_clears", tab.console.toString(), "after\n");
+        tab.appendConsole("after\n");
+        same("console_repeat_after_clear", tab.console.toString(), "after (x2)\n");
+        tab.clearConsole();
+        tab.appendConsole("x");
+        tab.appendConsole("x\n");
+        same("console_partial_line_not_collapsed", tab.console.toString(), "xx\n");
     }
 }

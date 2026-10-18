@@ -251,4 +251,62 @@ final class JsEngine {
         }
         return new Options(selected, labels, disabled);
     }
+
+    // ---- web globals (milestone 5.1) ---------------------------------------------------
+
+    static native boolean processSetPrelude(long process, byte[] source);
+    private static native void processSetEnvironment(long process, byte[] json);
+    private static native byte[] tabTakeRequests(long tab);
+    static native void tabSetViewport(long tab, float width, float height, float scrollX, float scrollY);
+    static native void tabSetHistoryLength(long tab, int length);
+    static native boolean tabRunFrame(long tab, float width, double timestamp);
+    static native void tabSetCurrentScript(long tab, int ordinal);
+
+    static void setEnvironment(long process, String json) {
+        processSetEnvironment(process, json.getBytes(StandardCharsets.UTF_8));
+    }
+
+    // What page script asked of the shell (JsPageRequests in js_seam.h).
+    static final class Requests {
+        String navigateUrl;
+        boolean navigateReplace;
+        boolean reload;
+        String historyUrl;
+        boolean historyReplace;
+        boolean hasHistoryDelta;
+        int historyDelta;
+        boolean hasScroll;
+        float scrollX;
+        float scrollY;
+        boolean wantsFrame;
+    }
+
+    static Requests takeRequests(long tab) {
+        byte[] raw = tabTakeRequests(tab);
+        if (raw == null) {
+            return null;
+        }
+        java.nio.ByteBuffer buffer = java.nio.ByteBuffer.wrap(raw);
+        Requests requests = new Requests();
+        int navigateLength = buffer.getInt();
+        if (navigateLength >= 0) {
+            requests.navigateUrl = new String(raw, buffer.position(), navigateLength, StandardCharsets.UTF_8);
+            buffer.position(buffer.position() + navigateLength);
+        }
+        requests.navigateReplace = buffer.get() != 0;
+        requests.reload = buffer.get() != 0;
+        int historyLength = buffer.getInt();
+        if (historyLength >= 0) {
+            requests.historyUrl = new String(raw, buffer.position(), historyLength, StandardCharsets.UTF_8);
+            buffer.position(buffer.position() + historyLength);
+        }
+        requests.historyReplace = buffer.get() != 0;
+        requests.hasHistoryDelta = buffer.get() != 0;
+        requests.historyDelta = buffer.getInt();
+        requests.hasScroll = buffer.get() != 0;
+        requests.scrollX = buffer.getFloat();
+        requests.scrollY = buffer.getFloat();
+        requests.wantsFrame = buffer.get() != 0;
+        return requests;
+    }
 }

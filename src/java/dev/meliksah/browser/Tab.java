@@ -41,6 +41,8 @@ final class Tab {
     // JS thread only. A frame callback is already on its way to lay this tab out again;
     // more DOM changes before it runs ride along with it.
     boolean relayoutPending;
+    // JS thread only. A script frame (requestAnimationFrame) is already on its way.
+    boolean scriptFramePending;
     // JS thread only. The page's focus generation the shell last mirrored (JsEngine.FormState);
     // a different one means focus moved or script changed the field.
     int focusGeneration = -1;
@@ -75,11 +77,56 @@ final class Tab {
         return name;
     }
 
+    // UI thread. The last complete line, how often it repeated, and where it starts in
+    // console: a page logging the same error in a loop costs one line with "(xN)".
+    private String lastLine;
+    private int lastLineRepeats;
+    private int lastLineStart;
+
+    // Appends console output line by line: an identical consecutive line becomes "(xN)" on
+    // the first one, and a form-feed line (what console.clear() sends) empties the console.
     void appendConsole(String text) {
-        console.append(text);
+        int start = 0;
+        while (start < text.length()) {
+            int end = text.indexOf('\n', start);
+            if (end < 0) {
+                // A partial line (only the shell's own notes could do that): kept as is,
+                // and it ends any run of repeats.
+                console.append(text, start, text.length());
+                lastLine = null;
+                break;
+            }
+            String line = text.substring(start, end);
+            start = end + 1;
+            if (line.equals("\f")) {
+                clearConsole();
+                continue;
+            }
+            if (line.equals(lastLine)) {
+                lastLineRepeats++;
+                console.setLength(lastLineStart);
+                console.append(line).append(" (x").append(lastLineRepeats).append(")\n");
+                continue;
+            }
+            lastLineStart = console.length();
+            console.append(line).append('\n');
+            lastLine = line;
+            lastLineRepeats = 1;
+        }
         int excess = console.length() - CONSOLE_CHARACTER_LIMIT;
         if (excess > 0) {
             console.delete(0, excess);
+            lastLineStart -= excess;
+            if (lastLineStart < 0) {
+                lastLine = null;
+            }
         }
+    }
+
+    void clearConsole() {
+        console.setLength(0);
+        lastLine = null;
+        lastLineRepeats = 0;
+        lastLineStart = 0;
     }
 }

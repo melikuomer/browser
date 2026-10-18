@@ -1,0 +1,4 @@
+(fuzz cc: gcc (Debian 14.2.0-19) 14.2.0)
+fuzz: seed 1792341628, 60 s, iterations bytes 4725 soup 4682 mutation 4638 (total 14045), input bytes 196332351, nodes 3914842, display list bytes 195012232, form controls touched 22868, submissions 1678, images 10621, crashes 0
+fuzz_image: seed 1792341628, 60 s, inputs 656594 (ok 203481, unsupported 129355, broken 319386, too large 4372, out of memory 0), decoded bytes checked 931511360, crashes 0
+fuzz_js: programs 1794, seed 1792341628, 60 s, navigations 610, tabs closed 89, program bytes 3041288, programs that threw past their try/catch 0, taps 966, timer runs 951, form actions 3837, submissions taken 3, crashes 0

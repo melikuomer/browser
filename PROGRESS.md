@@ -383,3 +383,39 @@
 ## Milestone 5.1 (web globals; INBOX 19:00 + 19:10, worker w-5c25b3)
 
 - Read INBOX.md up to the 19:10 entry and reports/phone-console-2026-10-18-m5.md.
+- RED first: tests/fixtures/web_globals.html (one probe per error in the owner's phone console) through tests/test_web_globals.c:
+  passed 1 failed 11 [logs/191848-web-globals-red.log](logs/191848-web-globals-red.log) - navigator/location/URLSearchParams/URL/
+  MutationObserver/localStorage not defined, currentScript undefined, matchMedia/requestAnimationFrame not a function, no IntersectionObserver.
+- Design: src/js/prelude.js (JS, shipped as an APK asset; the shell hands it to C once, C compiles it once to bytecode, each page loads
+  the bytecode and calls it with `native`, which never reaches the global object) + src/c/js_web.c (natives: page URL, requests for the
+  shell, monotonic now, viewport, history length, storage, currentScript, display, layout box, observer count, console clear, reportError;
+  localStorage per origin = process lifetime, sessionStorage per tab+origin = tab lifetime, each its own arena, 5 MB per origin; the
+  page's URL/hooks/requests in the page arena). MutationObserver hooks in the DOM bindings (js_dom.c) only run while an observer is
+  connected (one int compare otherwise). document_script_node shares document_scripts' walk, so script ordinals name the same <script>.
+  Uncaught ReferenceError "X is not defined" adds "missing web API: X". Console: repeated lines collapse to "(xN)" (Tab.appendConsole),
+  console.clear() sends a form-feed line, typing `clear` clears. Deliberately absent: fetch, XMLHttpRequest, WebSocket,
+  navigator.serviceWorker/clipboard/sendBeacon/userAgentData. matchMedia always matches=false (owner's call).
+- tests/test_web_globals.c 91 checks (fixture page + per global: window/navigator, location incl. href/replace/search/hash/reload,
+  history push/replace/back/forward/length/state + cross-origin refusal, viewport/screen/scroll, performance.now, queueMicrotask, rAF incl.
+  cancel and next-frame, btoa/atob incl. errors, IntersectionObserver initial/no-change/leave, storage per origin/tab/quota/Proxy access,
+  matchMedia, getComputedStyle, console levels/clear, missing web API line, URL resolution/encoding/canParse/opaque, URLSearchParams
+  live link/parse/sort/iterate/encode, MutationObserver childList/attributes/oldValue/characterData/subtree/filter/takeRecords/disconnect,
+  currentScript). First full run 89/2 + a test leak [logs/192810-web-globals.log](logs/192810-web-globals.log): history_replace flag bug
+  (pending check after the store) and String(location) returning the raw URL instead of href - both fixed; then 91/0/0.
+- JNI + Java: processSetPrelude/Environment (asset + JSON from LocaleList, ABI, cores, memory, screen dp, density; userAgent =
+  Page.USER_AGENT, the HTTP header), tabTakeRequests -> navigate / NAVIGATE_REPLACE / reload / pushState entry without load / history go /
+  scroll, script frames via Choreographer (tabRunFrame), viewport + an empty frame per scroll frame (not measured), history length.
+  JsEngineTest +4 (prelude through JNI), PageTest +5 (console collapse/clear). fuzz_js loads the prelude and adds 14 web-API statements
+  and request/viewport/frame actions.
+- [logs/193353-host-tests.log] all 19 suites 0 failed; ASan [logs/193641-host-tests-asan.log] same, JVM suites skipped by design;
+  fuzz 60 s each [logs/194028-fuzz-60s.log](logs/194028-fuzz-60s.log): fuzz_html 14045 inputs, fuzz_image 656594, fuzz_js 1794 programs,
+  0 crashes, 0 leaks.
+- MEASURED prelude cost per navigation (tests/measure/prelude_bench.c, gcc 14 -O2 host, 41 runs): first version +700 us and +328 KB page
+  arena (example.com 220 -> 922 us) [logs/194543-measure-prelude.log](logs/194543-measure-prelude.log). Probe: ~200 us reading bytecode,
+  ~440 us running it; bisect [logs/*-measure-prelude-bisect.log]: URL defs +150, navigator section +158 (it ran the URL parser for
+  window.origin at install), storage +100 (two Proxies). Changes: bytecode without source text (127 -> 31 KB, -130 KB arena), navigator/
+  screen/storage/origin/isSecureContext built on first access. Final [logs/*-measure-prelude-final.log]: example.com 230 -> 749 us,
+  google home 228 -> 746 us (+519 us), page arena +196 KB; compile once per process 4.5 ms. Follow-up idea (not done): split the
+  prelude into separately loaded blobs (URL, observers) to cut the ~200 us read.
+- [logs/194900-host-tests.log](logs/194900-host-tests.log) after the lazy changes: 19 suites 0 failed (web_globals 91/0/0, PageTest 51/0/0,
+  JsEngineTest 37/0/0).

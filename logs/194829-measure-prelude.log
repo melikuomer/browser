@@ -1,0 +1,6 @@
+(gcc 14 -O2, host; prelude with lazy navigator/screen/storage/origin, bytecode stripped of source+debug)
+without prelude example.com.html: navigate median 231.7 us (min 228.3, max 474.5, 41 runs), page arena 262144 bytes reserved
+without prelude google-home-tr.html: navigate median 240.6 us (min 232.7, max 338.6, 41 runs), page arena 327680 bytes reserved
+with prelude    example.com.html: navigate median 737.7 us (min 722.6, max 886.1, 41 runs), page arena 458752 bytes reserved
+with prelude    google-home-tr.html: navigate median 737.1 us (min 711.9, max 797.2, 41 runs), page arena 524288 bytes reserved
+prelude compile (once per process): 4863.0 us, bytecode 25337 bytes

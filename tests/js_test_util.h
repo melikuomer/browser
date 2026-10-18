@@ -12,7 +12,7 @@
 
 static inline char *read_file(const char *directory, const char *name, size_t *length)
 {
-    char path[1024];
+    char path[2304];
     snprintf(path, sizeof path, "%s/%s", directory, name);
     FILE *file = fopen(path, "rb");
     if (!file)
@@ -124,6 +124,32 @@ static inline int tree_is_consistent(const Document *document)
         }
     }
     return 1;
+}
+
+// A process with the web-globals prelude (src/js/prelude.js, found from the fixtures
+// directory) and a fixed device description, the way the shell sets one up.
+static inline JsProcess *js_test_process_with_prelude(const char *fixtures)
+{
+    JsProcess *process = js_process_create();
+    char directory[1024];
+    snprintf(directory, sizeof directory, "%s/../../src/js", fixtures);
+    size_t length;
+    char *source = read_file(directory, "prelude.js", &length);
+    if (!source) {
+        fprintf(stderr, "prelude missing: %s/prelude.js\n", directory);
+        exit(2);
+    }
+    if (js_process_set_prelude(process, source, length) != 0) {
+        fprintf(stderr, "prelude does not compile\n");
+        exit(2);
+    }
+    free(source);
+    static const char environment[] =
+        "{\"userAgent\":\"Mozilla/5.0 (Linux; Android) dev.meliksah.browser/0.5\",\"languages\":[\"tr-TR\",\"tr\",\"en-US\"],"
+        "\"platform\":\"Linux aarch64\",\"vendor\":\"\",\"hardwareConcurrency\":8,\"deviceMemory\":8,\"maxTouchPoints\":5,"
+        "\"screenWidth\":412,\"screenHeight\":915,\"devicePixelRatio\":2.625}";
+    js_process_set_environment(process, environment, sizeof environment - 1);
+    return process;
 }
 
 // Half an em per character, the same guess the shell uses before it measures fonts.

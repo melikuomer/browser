@@ -35,6 +35,10 @@ final class Page {
     // PageScripts.fetch on the same network thread.
     final List<PageScripts.Script> scripts = new ArrayList<>();
 
+    // Sent on every request, and what navigator.userAgent says (the prelude's environment):
+    // a page comparing the two must see the same string.
+    static final String USER_AGENT = "Mozilla/5.0 (Linux; Android) dev.meliksah.browser/0.5";
+
     private static final int MAXIMUM_BODY_BYTES = 5 * 1024 * 1024;
     private static final int MAXIMUM_REDIRECTS = 10;
     private static final int TIMEOUT_MS = 15000;
@@ -339,7 +343,7 @@ final class Page {
                 connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(TIMEOUT_MS);
                 connection.setReadTimeout(TIMEOUT_MS);
-                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) dev.meliksah.browser/0.5");
+                connection.setRequestProperty("User-Agent", USER_AGENT);
                 connection.setRequestProperty("Accept", accept);
                 if (postBody != null) {
                     connection.setRequestMethod("POST");

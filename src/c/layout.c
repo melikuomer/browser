@@ -1433,3 +1433,19 @@ int layout_image_boxes(const Document *document, const FontMetrics *metrics, flo
     arena_release(frame, layout.line_text);
     return 0;
 }
+
+const char *layout_display_name(const Document *document, uint32_t node)
+{
+    if (node >= document->node_count || document->nodes[node].kind != NODE_ELEMENT)
+        return "";
+    if ((document->nodes[node].flags & NODE_FLAG_DISPLAY_NONE) || document_has_attribute(document, node, "hidden"))
+        return "none";
+    switch (tag_display((TagId)document->nodes[node].tag)) {
+    case DISPLAY_NONE:
+        return "none";
+    case DISPLAY_BLOCK:
+        return document->nodes[node].tag == TAG_LI ? "list-item" : "block";
+    default:
+        return document->nodes[node].tag == TAG_IMG || document->nodes[node].tag == TAG_INPUT ? "inline-block" : "inline";
+    }
+}

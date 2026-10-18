@@ -40,7 +40,7 @@ for name in quickjs libregexp libunicode dtoa; do
 done
 timeout 600 $CC -std=gnu11 -D_GNU_SOURCE -DQUICKJS_NG_BUILD -funsigned-char -O1 -g -fsanitize=address,undefined \
     -fno-sanitize-recover=undefined -fno-omit-frame-pointer -Wall -Wextra -Werror -I"$QJS" -I"$ROOT/src/c" \
-    "$ROOT/tests/fuzz_js.c" "$ROOT/src/c/arena.c" "$ROOT/src/c/js_seam.c" "$ROOT/src/c/js_dom.c" "$ROOT/src/c/selector.c" \
+    "$ROOT/tests/fuzz_js.c" "$ROOT/src/c/arena.c" "$ROOT/src/c/js_seam.c" "$ROOT/src/c/js_dom.c" "$ROOT/src/c/js_web.c" "$ROOT/src/c/selector.c" \
     "$ROOT/src/c/html_tokenizer.c" "$ROOT/src/c/html_tree.c" "$ROOT/src/c/dom.c" "$ROOT/src/c/layout.c" "$ROOT/src/c/form.c" "$ROOT/src/c/image.c" \
     "$BUILD/quickjs.o" "$BUILD/libregexp.o" "$BUILD/libunicode.o" "$BUILD/dtoa.o" -lm -lpthread -o "$BUILD/fuzz_js"
 ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 timeout $((SECONDS_TO_RUN + 120)) \

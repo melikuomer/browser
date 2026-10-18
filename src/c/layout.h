@@ -98,4 +98,8 @@ int layout_find_box(const Document *document, const FontMetrics *metrics, float 
 // Document.images (bottom < top: not laid out, e.g. hidden). One pass with output off.
 int layout_image_boxes(const Document *document, const FontMetrics *metrics, float width, Arena *frame, float *tops, float *bottoms);
 
+// The display value layout gives an element (the UA defaults plus style.display = 'none'
+// and hidden): what getComputedStyle(element).display reports.
+const char *layout_display_name(const Document *document, uint32_t node);
+
 #endif

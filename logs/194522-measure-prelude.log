@@ -1,0 +1,37 @@
+In file included from tests/measure/prelude_bench.c:10:
+tests/js_test_util.h: In function ‘main’:
+tests/js_test_util.h:16:37: error: ‘%s’ directive output may be truncated writing 10 bytes into a region of size between 0 and 1023 [-Werror=format-truncation=]
+   16 |     snprintf(path, sizeof path, "%s/%s", directory, name);
+      |                                     ^~
+......
+  137 |     char *source = read_file(directory, "prelude.js", &length);
+      |                                         ~~~~~~~~~~~~
+In function ‘read_file’,
+    inlined from ‘js_test_process_with_prelude’ at tests/js_test_util.h:137:20,
+    inlined from ‘main’ at tests/measure/prelude_bench.c:32:45:
+tests/js_test_util.h:16:5: note: ‘snprintf’ output between 12 and 1035 bytes into a destination of size 1024
+   16 |     snprintf(path, sizeof path, "%s/%s", directory, name);
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+tests/js_test_util.h: In function ‘main’:
+tests/js_test_util.h:16:37: error: ‘%s’ directive output may be truncated writing 10 bytes into a region of size between 0 and 1023 [-Werror=format-truncation=]
+   16 |     snprintf(path, sizeof path, "%s/%s", directory, name);
+      |                                     ^~
+In function ‘read_file’,
+    inlined from ‘main’ at tests/measure/prelude_bench.c:39:28:
+tests/js_test_util.h:16:5: note: ‘snprintf’ output between 12 and 1035 bytes into a destination of size 1024
+   16 |     snprintf(path, sizeof path, "%s/%s", directory, name);
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+tests/measure/prelude_bench.c: In function ‘main’:
+tests/measure/prelude_bench.c:52:38: error: ‘html_length’ may be used uninitialized [-Werror=maybe-uninitialized]
+   52 |                 Document *document = html_parse(html, html_length);
+      |                                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+tests/measure/prelude_bench.c:46:20: note: ‘html_length’ was declared here
+   46 |             size_t html_length;
+      |                    ^~~~~~~~~~~
+tests/measure/prelude_bench.c:41:13: error: ‘length’ may be used uninitialized [-Werror=maybe-uninitialized]
+   41 |             js_process_set_prelude(process, source, length);
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+tests/measure/prelude_bench.c:38:20: note: ‘length’ was declared here
+   38 |             size_t length;
+      |                    ^~~~~~
+cc1: all warnings being treated as errors

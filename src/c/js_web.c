@@ -1,0 +1,770 @@
+// Web globals, C side (milestone 5.1): the natives src/js/prelude.js is called with, the
+// storage areas behind localStorage/sessionStorage, the prelude's bytecode, the requests a
+// page makes of the shell (navigate, history, scroll, frames), the frame entry point and
+// the MutationObserver hooks the DOM bindings call.
+//
+// Lifetimes: the prelude bytecode, the environment JSON and localStorage are process
+// lifetime (freed in js_web_process_destroy); sessionStorage is the tab's; everything a
+// page gets (its URL, hooks, requests) is in the page arena and dies with the page.
+#include <stdlib.h>
+#include <string.h>
+
+#include "js_page.h"
+#include "layout.h"
+
+#define REQUEST_NAVIGATE 1
+#define REQUEST_HISTORY_PUSH 2
+#define REQUEST_HISTORY_REPLACE 3
+#define REQUEST_HISTORY_GO 4
+#define REQUEST_RELOAD 5
+#define REQUEST_SCROLL 6
+#define REQUEST_FRAME 7
+
+#define STORAGE_GET 0
+#define STORAGE_SET 1
+#define STORAGE_REMOVE 2
+#define STORAGE_CLEAR 3
+#define STORAGE_KEY 4
+#define STORAGE_LENGTH 5
+
+// The spec's usual quota: 5 MB of keys and values per origin (counted in UTF-8 bytes here).
+#define STORAGE_ORIGIN_QUOTA ((size_t)5 << 20)
+
+static const char default_environment[] =
+    "{\"userAgent\":\"Mozilla/5.0 (Linux; Android) dev.meliksah.browser/0.5\",\"languages\":[\"en-US\",\"en\"],"
+    "\"platform\":\"Linux armv8l\",\"vendor\":\"\",\"hardwareConcurrency\":4,\"deviceMemory\":4,\"maxTouchPoints\":5,"
+    "\"screenWidth\":412,\"screenHeight\":915,\"devicePixelRatio\":2.625}";
+
+// ---- process: prelude and environment ----------------------------------------------------
+
+int js_process_set_prelude(JsProcess *process, const char *source, size_t length)
+{
+    // Compiled in a scratch runtime: bytecode does not belong to a runtime, so every page's
+    // own runtime can read it back (JS_ReadObject) without parsing the source again.
+    JSRuntime *runtime = JS_NewRuntime();
+    if (!runtime)
+        return -1;
+    JSContext *context = JS_NewContext(runtime);
+    if (!context) {
+        JS_FreeRuntime(runtime);
+        return -1;
+    }
+    char *terminated = malloc(length + 1);
+    if (!terminated) {
+        JS_FreeContext(context);
+        JS_FreeRuntime(runtime);
+        return -1;
+    }
+    memcpy(terminated, source, length);
+    terminated[length] = 0;
+    JSValue compiled = JS_Eval(context, terminated, length, "prelude.js", JS_EVAL_TYPE_GLOBAL | JS_EVAL_FLAG_COMPILE_ONLY);
+    free(terminated);
+    int status = -1;
+    if (JS_IsException(compiled)) {
+        JSValue exception = JS_GetException(context);
+        const char *text = JS_ToCString(context, exception);
+        fprintf(stderr, "prelude.js does not compile: %s\n", text ? text : "?");
+        JS_FreeCString(context, text);
+        JS_FreeValue(context, exception);
+    } else {
+        size_t bytecode_length;
+        // Source text stripped (Function.prototype.toString of prelude functions is not
+        // something pages need): 127 KB -> 30 KB of bytecode and 130 KB less page arena per
+        // page, measured. Debug info (line numbers) kept for stack traces: +26 us per page.
+        uint8_t *bytecode = JS_WriteObject(context, &bytecode_length, compiled, JS_WRITE_OBJ_BYTECODE | JS_WRITE_OBJ_STRIP_SOURCE);
+        if (bytecode) {
+            uint8_t *copy = malloc(bytecode_length);
+            if (copy) {
+                memcpy(copy, bytecode, bytecode_length);
+                free(process->prelude_bytecode);
+                process->prelude_bytecode = copy;
+                process->prelude_bytecode_length = bytecode_length;
+                status = 0;
+            }
+            js_free(context, bytecode);
+        }
+        JS_FreeValue(context, compiled);
+    }
+    JS_FreeContext(context);
+    JS_FreeRuntime(runtime);
+    return status;
+}
+
+void js_process_set_environment(JsProcess *process, const char *json, size_t length)
+{
+    char *copy = malloc(length + 1);
+    if (!copy)
+        return;
+    memcpy(copy, json, length);
+    copy[length] = 0;
+    free(process->environment);
+    process->environment = copy;
+}
+
+static void storage_area_free(StorageArea *area)
+{
+    if (area->arena)
+        arena_destroy(area->arena);
+    memset(area, 0, sizeof *area);
+}
+
+void js_web_process_destroy(JsProcess *process)
+{
+    free(process->prelude_bytecode);
+    free(process->environment);
+    storage_area_free(&process->local_storage);
+}
+
+void js_web_tab_destroy(JsTab *tab)
+{
+    storage_area_free(&tab->session_storage);
+}
+
+// ---- storage -----------------------------------------------------------------------------
+
+static int same(const char *bytes, uint32_t length, const char *other, size_t other_length)
+{
+    return length == other_length && memcmp(bytes, other, length) == 0;
+}
+
+static char *storage_copy(StorageArea *area, const char *bytes, size_t length)
+{
+    char *copy = arena_alloc(area->arena, length ? length : 1);
+    if (copy && length)
+        memcpy(copy, bytes, length);
+    return copy;
+}
+
+static void storage_entry_release(StorageArea *area, StorageEntry *entry)
+{
+    arena_release(area->arena, entry->origin);
+    arena_release(area->arena, entry->key);
+    arena_release(area->arena, entry->value);
+}
+
+// Returns -1 with a QuotaExceededError thrown when the origin would pass its quota, -2 out
+// of memory, 0 otherwise.
+static int storage_set(StorageArea *area, const char *origin, size_t origin_length, const char *key, size_t key_length, const char *value,
+                       size_t value_length)
+{
+    if (!area->arena) {
+        area->arena = arena_create(16 * 1024);
+        if (!area->arena)
+            return -2;
+    }
+    size_t used = key_length + value_length;
+    StorageEntry *existing = NULL;
+    for (uint32_t index = 0; index < area->count; index++) {
+        StorageEntry *entry = &area->entries[index];
+        if (!same(entry->origin, entry->origin_length, origin, origin_length))
+            continue;
+        if (same(entry->key, entry->key_length, key, key_length))
+            existing = entry;
+        else
+            used += entry->key_length + entry->value_length;
+    }
+    if (used > STORAGE_ORIGIN_QUOTA)
+        return -1;
+    char *value_copy = storage_copy(area, value, value_length);
+    if (!value_copy)
+        return -2;
+    if (existing) {
+        arena_release(area->arena, existing->value);
+        existing->value = value_copy;
+        existing->value_length = (uint32_t)value_length;
+        return 0;
+    }
+    if (area->count == area->capacity) {
+        uint32_t capacity = area->capacity ? area->capacity * 2 : 16;
+        StorageEntry *grown = arena_resize(area->arena, area->entries, (size_t)capacity * sizeof *grown);
+        if (!grown) {
+            arena_release(area->arena, value_copy);
+            return -2;
+        }
+        area->entries = grown;
+        area->capacity = capacity;
+    }
+    StorageEntry *entry = &area->entries[area->count];
+    entry->origin = storage_copy(area, origin, origin_length);
+    entry->key = storage_copy(area, key, key_length);
+    entry->value = value_copy;
+    if (!entry->origin || !entry->key) {
+        storage_entry_release(area, entry);
+        return -2;
+    }
+    entry->origin_length = (uint32_t)origin_length;
+    entry->key_length = (uint32_t)key_length;
+    entry->value_length = (uint32_t)value_length;
+    area->count++;
+    return 0;
+}
+
+static void storage_remove_at(StorageArea *area, uint32_t index)
+{
+    storage_entry_release(area, &area->entries[index]);
+    // Order is insertion order (what key(n) walks), so shift rather than swap.
+    memmove(&area->entries[index], &area->entries[index + 1], (size_t)(area->count - index - 1) * sizeof area->entries[0]);
+    area->count--;
+}
+
+static JSValue native_storage(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = JS_GetContextOpaque(context);
+    if (!page || argument_count < 5)
+        return JS_UNDEFINED;
+    int32_t which;
+    int32_t operation;
+    if (JS_ToInt32(context, &which, arguments[0]) || JS_ToInt32(context, &operation, arguments[1]))
+        return JS_EXCEPTION;
+    StorageArea *area = which == 0 ? &page->tab->process->local_storage : &page->tab->session_storage;
+    size_t origin_length;
+    size_t key_length;
+    size_t value_length;
+    const char *origin = JS_ToCStringLen(context, &origin_length, arguments[2]);
+    const char *key = JS_ToCStringLen(context, &key_length, arguments[3]);
+    const char *value = JS_ToCStringLen(context, &value_length, arguments[4]);
+    JSValue result = JS_UNDEFINED;
+    if (!origin || !key || !value) {
+        result = JS_EXCEPTION;
+        goto done;
+    }
+    switch (operation) {
+    case STORAGE_GET:
+        result = JS_NULL;
+        for (uint32_t index = 0; index < area->count; index++) {
+            StorageEntry *entry = &area->entries[index];
+            if (same(entry->origin, entry->origin_length, origin, origin_length) && same(entry->key, entry->key_length, key, key_length)) {
+                result = JS_NewStringLen(context, entry->value, entry->value_length);
+                break;
+            }
+        }
+        break;
+    case STORAGE_SET: {
+        int status = storage_set(area, origin, origin_length, key, key_length, value, value_length);
+        if (status == -1) {
+            JSValue error = JS_NewError(context);
+            JS_DefinePropertyValueStr(context, error, "name", JS_NewString(context, "QuotaExceededError"), JS_PROP_C_W_E);
+            JS_DefinePropertyValueStr(context, error, "message", JS_NewString(context, "storage quota (5 MB per origin) exceeded"),
+                                      JS_PROP_C_W_E);
+            result = JS_Throw(context, error);
+        } else if (status == -2) {
+            result = JS_ThrowOutOfMemory(context);
+        }
+        break;
+    }
+    case STORAGE_REMOVE:
+        for (uint32_t index = 0; index < area->count; index++) {
+            StorageEntry *entry = &area->entries[index];
+            if (same(entry->origin, entry->origin_length, origin, origin_length) && same(entry->key, entry->key_length, key, key_length)) {
+                storage_remove_at(area, index);
+                break;
+            }
+        }
+        break;
+    case STORAGE_CLEAR:
+        for (uint32_t index = area->count; index-- > 0;) {
+            StorageEntry *entry = &area->entries[index];
+            if (same(entry->origin, entry->origin_length, origin, origin_length))
+                storage_remove_at(area, index);
+        }
+        break;
+    case STORAGE_KEY: {
+        long wanted = strtol(key, NULL, 10);
+        long seen = 0;
+        result = JS_NULL;
+        for (uint32_t index = 0; index < area->count; index++) {
+            StorageEntry *entry = &area->entries[index];
+            if (!same(entry->origin, entry->origin_length, origin, origin_length))
+                continue;
+            if (seen++ == wanted) {
+                result = JS_NewStringLen(context, entry->key, entry->key_length);
+                break;
+            }
+        }
+        break;
+    }
+    case STORAGE_LENGTH: {
+        uint32_t count = 0;
+        for (uint32_t index = 0; index < area->count; index++)
+            count += same(area->entries[index].origin, area->entries[index].origin_length, origin, origin_length);
+        result = JS_NewUint32(context, count);
+        break;
+    }
+    default:
+        break;
+    }
+done:
+    JS_FreeCString(context, origin);
+    JS_FreeCString(context, key);
+    JS_FreeCString(context, value);
+    return result;
+}
+
+// ---- the other natives --------------------------------------------------------------------
+
+static JsPage *page_of(JSContext *context)
+{
+    return JS_GetContextOpaque(context);
+}
+
+static JSValue native_url(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    (void)argument_count;
+    (void)arguments;
+    JsPage *page = page_of(context);
+    if (!page || !page->url)
+        return JS_NewString(context, "about:blank");
+    return JS_NewStringLen(context, page->url, page->url_length);
+}
+
+static int set_page_url(JsPage *page, const char *url, size_t length)
+{
+    char *copy = arena_alloc(page->document->arena, length + 1);
+    if (!copy)
+        return -1;
+    memcpy(copy, url, length);
+    copy[length] = 0;
+    if (page->url)
+        arena_release(page->document->arena, page->url);
+    page->url = copy;
+    page->url_length = length;
+    return 0;
+}
+
+static JSValue native_set_url(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 1)
+        return JS_UNDEFINED;
+    size_t length;
+    const char *url = JS_ToCStringLen(context, &length, arguments[0]);
+    if (!url)
+        return JS_EXCEPTION;
+    int status = set_page_url(page, url, length);
+    JS_FreeCString(context, url);
+    return status == 0 ? JS_UNDEFINED : JS_ThrowOutOfMemory(context);
+}
+
+// A request string kept in the page arena until the shell takes it (newest wins).
+static int keep_request_string(JsPage *page, char **slot, size_t *slot_length, JSContext *context, JSValueConst value)
+{
+    size_t length;
+    const char *text = JS_ToCStringLen(context, &length, value);
+    if (!text)
+        return -1;
+    char *copy = arena_alloc(page->document->arena, length + 1);
+    if (copy) {
+        memcpy(copy, text, length);
+        copy[length] = 0;
+        if (*slot)
+            arena_release(page->document->arena, *slot);
+        *slot = copy;
+        *slot_length = length;
+    }
+    JS_FreeCString(context, text);
+    return copy ? 0 : -1;
+}
+
+static JSValue native_request(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 4)
+        return JS_UNDEFINED;
+    int32_t kind;
+    double first;
+    double second;
+    if (JS_ToInt32(context, &kind, arguments[0]) || JS_ToFloat64(context, &first, arguments[2]) ||
+        JS_ToFloat64(context, &second, arguments[3]))
+        return JS_EXCEPTION;
+    JsPageRequests *requests = &page->requests;
+    switch (kind) {
+    case REQUEST_NAVIGATE:
+        if (keep_request_string(page, &requests->navigate_url, &requests->navigate_url_length, context, arguments[1]) != 0)
+            return JS_EXCEPTION;
+        requests->navigate_replace = first != 0;
+        break;
+    case REQUEST_HISTORY_PUSH:
+    case REQUEST_HISTORY_REPLACE: {
+        // Several changes before the shell looks collapse into one: the newest URL, and a
+        // push if any of them was one.
+        int pending_push = requests->history_url && !requests->history_replace;
+        if (keep_request_string(page, &requests->history_url, &requests->history_url_length, context, arguments[1]) != 0)
+            return JS_EXCEPTION;
+        requests->history_replace = kind == REQUEST_HISTORY_REPLACE && !pending_push;
+        break;
+    }
+    case REQUEST_HISTORY_GO:
+        requests->has_history_delta = 1;
+        requests->history_delta += (int)first;
+        break;
+    case REQUEST_RELOAD:
+        requests->reload = 1;
+        break;
+    case REQUEST_SCROLL:
+        requests->has_scroll = 1;
+        requests->scroll_x = (float)first;
+        requests->scroll_y = (float)second;
+        break;
+    case REQUEST_FRAME:
+        requests->wants_frame = 1;
+        break;
+    default:
+        break;
+    }
+    return JS_UNDEFINED;
+}
+
+static JSValue native_now(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    (void)argument_count;
+    (void)arguments;
+    JsPage *page = page_of(context);
+    if (!page)
+        return JS_NewFloat64(context, 0);
+    // The process clock is whole milliseconds; finer than that would only add noise.
+    return JS_NewFloat64(context, (double)(js_process_now(page->tab->process) - page->start_ms));
+}
+
+static JSValue native_viewport(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    (void)argument_count;
+    (void)arguments;
+    JsPage *page = page_of(context);
+    JSValue array = JS_NewArray(context);
+    for (uint32_t index = 0; index < 4 && !JS_IsException(array); index++)
+        JS_SetPropertyUint32(context, array, index, JS_NewFloat64(context, page ? page->tab->viewport[index] : 0));
+    return array;
+}
+
+static JSValue native_history_length(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    (void)argument_count;
+    (void)arguments;
+    JsPage *page = page_of(context);
+    return JS_NewInt32(context, page && page->tab->history_length > 0 ? page->tab->history_length : 1);
+}
+
+static JSValue native_current_script(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    (void)argument_count;
+    (void)arguments;
+    JsPage *page = page_of(context);
+    if (!page || page->current_script == NODE_NONE)
+        return JS_NULL;
+    return js_dom_wrap(page, page->current_script);
+}
+
+// The node behind a DOM wrapper, or NODE_NONE for anything else (no exception).
+static uint32_t node_argument(JSContext *context, JsPage *page, JSValueConst value)
+{
+    (void)context;
+    return js_dom_node_of(page, value);
+}
+
+static JSValue native_display(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 1)
+        return JS_NewString(context, "");
+    uint32_t node = node_argument(context, page, arguments[0]);
+    if (node == NODE_NONE)
+        return JS_NewString(context, "");
+    return JS_NewString(context, layout_display_name(page->document, node));
+}
+
+static JSValue native_box(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    JsTab *tab = page ? page->tab : NULL;
+    // Only inside a frame: that is when the shell has handed over the layout context.
+    if (!tab || !tab->frame_metrics || argument_count < 1)
+        return JS_NULL;
+    uint32_t node = node_argument(context, page, arguments[0]);
+    if (node == NODE_NONE)
+        return JS_NULL;
+    float box[4];
+    int found = layout_find_box(page->document, tab->frame_metrics, tab->frame_width, tab->frame_arena, node, box);
+    arena_reset(tab->frame_arena);
+    if (!found)
+        return JS_NULL;
+    JSValue array = JS_NewArray(context);
+    for (uint32_t index = 0; index < 4 && !JS_IsException(array); index++)
+        JS_SetPropertyUint32(context, array, index, JS_NewFloat64(context, box[index]));
+    return array;
+}
+
+static JSValue native_observing(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    int32_t count = 0;
+    if (page && argument_count > 0 && JS_ToInt32(context, &count, arguments[0]) == 0)
+        page->observer_count = count;
+    return JS_UNDEFINED;
+}
+
+static JSValue native_clear_console(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    (void)argument_count;
+    (void)arguments;
+    JsPage *page = page_of(context);
+    if (!page)
+        return JS_UNDEFINED;
+    // The shell keeps its own copy of what it already took; a form-feed line tells it to
+    // drop that too (MainActivity.appendConsole).
+    js_tab_clear_console(page->tab);
+    js_console_append(page->tab, "\f\n", 2);
+    return JS_UNDEFINED;
+}
+
+static JSValue native_report_error(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 1)
+        return JS_UNDEFINED;
+    JS_Throw(context, JS_DupValue(context, arguments[0]));
+    js_report_exception(page, "Uncaught ");
+    return JS_UNDEFINED;
+}
+
+// ---- install --------------------------------------------------------------------------------
+
+void js_web_install(JsPage *page)
+{
+    JsProcess *process = page->tab->process;
+    page->hooks = JS_UNDEFINED;
+    page->current_script = NODE_NONE;
+    page->start_ms = js_process_now(process);
+    if (!process->prelude_bytecode)
+        return;
+    JSContext *context = page->context;
+    JSValue function = JS_ReadObject(context, process->prelude_bytecode, process->prelude_bytecode_length, JS_READ_OBJ_BYTECODE);
+    JSValue factory = JS_IsException(function) ? function : JS_EvalFunction(context, function);
+    if (JS_IsException(factory)) {
+        js_report_exception(page, "[prelude failed] ");
+        return;
+    }
+    JSValue native = JS_NewObject(context);
+    const char *environment = process->environment ? process->environment : default_environment;
+    JS_SetPropertyStr(context, native, "environment", JS_NewString(context, environment));
+    static const struct {
+        const char *name;
+        JSCFunction *function;
+        int length;
+    } functions[] = {
+        {"url", native_url, 0},           {"setUrl", native_set_url, 1},
+        {"request", native_request, 4},   {"now", native_now, 0},
+        {"viewport", native_viewport, 0}, {"historyLength", native_history_length, 0},
+        {"storage", native_storage, 5},   {"currentScript", native_current_script, 0},
+        {"display", native_display, 1},   {"box", native_box, 1},
+        {"observing", native_observing, 1}, {"clearConsole", native_clear_console, 0},
+        {"reportError", native_report_error, 1},
+    };
+    for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
+        JS_SetPropertyStr(context, native, functions[index].name,
+                          JS_NewCFunction(context, functions[index].function, functions[index].name, functions[index].length));
+    JSValue hooks = JS_Call(context, factory, JS_UNDEFINED, 1, (JSValueConst *)&native);
+    JS_FreeValue(context, native);
+    JS_FreeValue(context, factory);
+    if (JS_IsException(hooks)) {
+        js_report_exception(page, "[prelude failed] ");
+        return;
+    }
+    page->hooks = hooks;
+    // document.currentScript: an accessor on the document object reading the native.
+    JSValue document = js_dom_wrap(page, DOCUMENT_NODE_INDEX);
+    JSAtom atom = JS_NewAtom(context, "currentScript");
+    JSValue get = JS_NewCFunction(context, native_current_script, "currentScript", 0);
+    JS_DefinePropertyGetSet(context, document, atom, get, JS_UNDEFINED, JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE);
+    JS_FreeAtom(context, atom);
+    JS_FreeValue(context, document);
+}
+
+// ---- requests, viewport, frames, current script --------------------------------------------
+
+static char *heap_copy(const char *bytes, size_t length)
+{
+    char *copy = malloc(length + 1);
+    if (copy) {
+        memcpy(copy, bytes, length);
+        copy[length] = 0;
+    }
+    return copy;
+}
+
+int js_tab_take_requests(JsTab *tab, JsPageRequests *requests)
+{
+    memset(requests, 0, sizeof *requests);
+    JsPage *page = tab->page;
+    if (!page)
+        return 0;
+    JsPageRequests *pending = &page->requests;
+    int any = pending->navigate_url || pending->reload || pending->history_url || pending->has_history_delta || pending->has_scroll ||
+              pending->wants_frame;
+    if (!any)
+        return 0;
+    *requests = *pending;
+    requests->navigate_url = pending->navigate_url ? heap_copy(pending->navigate_url, pending->navigate_url_length) : NULL;
+    requests->history_url = pending->history_url ? heap_copy(pending->history_url, pending->history_url_length) : NULL;
+    if (pending->navigate_url)
+        arena_release(page->document->arena, pending->navigate_url);
+    if (pending->history_url)
+        arena_release(page->document->arena, pending->history_url);
+    memset(pending, 0, sizeof *pending);
+    return 1;
+}
+
+void js_page_requests_free(JsPageRequests *requests)
+{
+    free(requests->navigate_url);
+    free(requests->history_url);
+    requests->navigate_url = NULL;
+    requests->history_url = NULL;
+}
+
+void js_tab_set_viewport(JsTab *tab, float width, float height, float scroll_x, float scroll_y)
+{
+    tab->viewport[0] = width;
+    tab->viewport[1] = height;
+    tab->viewport[2] = scroll_x;
+    tab->viewport[3] = scroll_y;
+}
+
+void js_tab_set_history_length(JsTab *tab, int length)
+{
+    tab->history_length = length;
+}
+
+int js_tab_run_frame(JsTab *tab, const FontMetrics *metrics, Arena *frame, float width, double timestamp)
+{
+    JsPage *page = tab->page;
+    if (!page || JS_IsUndefined(page->hooks))
+        return 0;
+    JSContext *context = page->context;
+    tab->frame_metrics = metrics;
+    tab->frame_arena = frame;
+    tab->frame_width = width;
+    js_budget_begin(page, tab->process->time_budget_ms);
+    JSValue frame_function = JS_GetPropertyStr(context, page->hooks, "frame");
+    JSValue argument = JS_NewFloat64(context, timestamp);
+    JSValue more = JS_Call(context, frame_function, JS_UNDEFINED, 1, (JSValueConst *)&argument);
+    int wants_more = 0;
+    if (JS_IsException(more))
+        js_report_exception(page, "Uncaught ");
+    else
+        wants_more = JS_ToBool(context, more) > 0;
+    JS_FreeValue(context, more);
+    JS_FreeValue(context, frame_function);
+    js_run_pending_jobs(page);
+    js_budget_end(page);
+    tab->frame_metrics = NULL;
+    tab->frame_arena = NULL;
+    return wants_more;
+}
+
+void js_tab_set_current_script(JsTab *tab, int32_t ordinal)
+{
+    JsPage *page = tab->page;
+    if (!page)
+        return;
+    page->current_script = ordinal < 0 ? NODE_NONE : document_script_node(page->document, (uint32_t)ordinal);
+}
+
+// ---- mutation hooks -------------------------------------------------------------------------
+
+static JSValue node_array(JsPage *page, const uint32_t *nodes, uint32_t count)
+{
+    JSValue array = JS_NewArray(page->context);
+    for (uint32_t index = 0; index < count && !JS_IsException(array); index++)
+        JS_SetPropertyUint32(page->context, array, index, js_dom_wrap(page, nodes[index]));
+    return array;
+}
+
+// Calls hooks.mutation(type, target, name, oldValue, added, removed, previous, next).
+// Exceptions from it are reported, never propagated into the DOM call that triggered it.
+static void call_mutation_hook(JsPage *page, const char *type, uint32_t target, JSValue name, JSValue old_value, JSValue added,
+                               JSValue removed, uint32_t previous, uint32_t next)
+{
+    JSContext *context = page->context;
+    JSValue arguments[8];
+    arguments[0] = JS_NewString(context, type);
+    arguments[1] = js_dom_wrap(page, target);
+    arguments[2] = name;
+    arguments[3] = old_value;
+    arguments[4] = added;
+    arguments[5] = removed;
+    arguments[6] = js_dom_wrap(page, previous);
+    arguments[7] = js_dom_wrap(page, next);
+    JSValue hook = JS_GetPropertyStr(context, page->hooks, "mutation");
+    JSValue result = JS_Call(context, hook, JS_UNDEFINED, 8, (JSValueConst *)arguments);
+    if (JS_IsException(result))
+        js_report_exception(page, "Uncaught (in MutationObserver bookkeeping) ");
+    JS_FreeValue(context, result);
+    JS_FreeValue(context, hook);
+    for (int index = 0; index < 8; index++)
+        JS_FreeValue(context, arguments[index]);
+}
+
+void js_web_child_list(JsPage *page, uint32_t parent, const uint32_t *added, uint32_t added_count, const uint32_t *removed,
+                       uint32_t removed_count, uint32_t previous, uint32_t next)
+{
+    if (page->observer_count <= 0 || JS_IsUndefined(page->hooks) || (added_count == 0 && removed_count == 0))
+        return;
+    call_mutation_hook(page, "childList", parent, JS_NULL, JS_NULL, node_array(page, added, added_count),
+                       node_array(page, removed, removed_count), previous, next);
+}
+
+void js_web_attribute(JsPage *page, uint32_t target, const char *name, size_t name_length, const char *old_value, size_t old_length,
+                      int had_old)
+{
+    if (page->observer_count <= 0 || JS_IsUndefined(page->hooks))
+        return;
+    JSContext *context = page->context;
+    call_mutation_hook(page, "attributes", target, JS_NewStringLen(context, name, name_length),
+                       had_old ? JS_NewStringLen(context, old_value, old_length) : JS_NULL, JS_NULL, JS_NULL, NODE_NONE, NODE_NONE);
+}
+
+void js_web_character_data(JsPage *page, uint32_t target, const char *old_value, size_t old_length)
+{
+    if (page->observer_count <= 0 || JS_IsUndefined(page->hooks))
+        return;
+    call_mutation_hook(page, "characterData", target, JS_NULL, JS_NewStringLen(page->context, old_value, old_length), JS_NULL, JS_NULL,
+                       NODE_NONE, NODE_NONE);
+}
+
+void js_web_note_missing_api(JsPage *page, JSValueConst exception)
+{
+    JSContext *context = page->context;
+    if (!JS_IsError(exception))
+        return;
+    JSValue name_value = JS_GetPropertyStr(context, exception, "name");
+    JSValue message_value = JS_GetPropertyStr(context, exception, "message");
+    const char *name = JS_ToCString(context, name_value);
+    const char *message = JS_ToCString(context, message_value);
+    static const char suffix[] = " is not defined";
+    if (name && message && strcmp(name, "ReferenceError") == 0) {
+        size_t length = strlen(message);
+        size_t suffix_length = sizeof suffix - 1;
+        if (length > suffix_length && memcmp(message + length - suffix_length, suffix, suffix_length) == 0) {
+            js_console_append(page->tab, "missing web API: ", 17);
+            js_console_append(page->tab, message, length - suffix_length);
+            js_console_append(page->tab, "\n", 1);
+        }
+    }
+    JS_FreeCString(context, name);
+    JS_FreeCString(context, message);
+    JS_FreeValue(context, name_value);
+    JS_FreeValue(context, message_value);
+}

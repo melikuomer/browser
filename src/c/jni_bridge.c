@@ -564,3 +564,109 @@ JNIEXPORT jfloatArray JNICALL Java_dev_meliksah_browser_JsEngine_tabFocusBox(JNI
         (*env)->SetFloatArrayRegion(env, output, 0, 4, box);
     return output;
 }
+
+// ---- web globals (milestone 5.1) ---------------------------------------------------------
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_processSetPrelude(JNIEnv *env, jclass type, jlong process, jbyteArray source)
+{
+    (void)type;
+    jsize length = (*env)->GetArrayLength(env, source);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, source, NULL);
+    if (!bytes)
+        return JNI_FALSE;
+    int status = js_process_set_prelude((JsProcess *)(intptr_t)process, (const char *)bytes, (size_t)length);
+    (*env)->ReleaseByteArrayElements(env, source, bytes, JNI_ABORT);
+    return status == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_processSetEnvironment(JNIEnv *env, jclass type, jlong process, jbyteArray json)
+{
+    (void)type;
+    jsize length = (*env)->GetArrayLength(env, json);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, json, NULL);
+    if (!bytes)
+        return;
+    js_process_set_environment((JsProcess *)(intptr_t)process, (const char *)bytes, (size_t)length);
+    (*env)->ReleaseByteArrayElements(env, json, bytes, JNI_ABORT);
+}
+
+// Big-endian: i32 navigate length (-1 none) + bytes, u8 replace, u8 reload, i32 history url
+// length (-1 none) + bytes, u8 history replace, u8 has delta, i32 delta, u8 has scroll,
+// f32 x, f32 y, u8 wants frame. null when nothing was asked.
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_JsEngine_tabTakeRequests(JNIEnv *env, jclass type, jlong tab)
+{
+    (void)type;
+    JsPageRequests requests;
+    if (!js_tab_take_requests((JsTab *)(intptr_t)tab, &requests))
+        return NULL;
+    size_t navigate_length = requests.navigate_url ? requests.navigate_url_length : 0;
+    size_t history_length = requests.history_url ? requests.history_url_length : 0;
+    size_t total = 4 + navigate_length + 2 + 4 + history_length + 1 + 1 + 4 + 1 + 8 + 1;
+    char *packed = malloc(total);
+    jbyteArray output = NULL;
+    if (packed) {
+        size_t at = 0;
+        put_be32(packed + at, requests.navigate_url ? (uint32_t)navigate_length : UINT32_MAX);
+        at += 4;
+        if (navigate_length)
+            memcpy(packed + at, requests.navigate_url, navigate_length);
+        at += navigate_length;
+        packed[at++] = (char)requests.navigate_replace;
+        packed[at++] = (char)requests.reload;
+        put_be32(packed + at, requests.history_url ? (uint32_t)history_length : UINT32_MAX);
+        at += 4;
+        if (history_length)
+            memcpy(packed + at, requests.history_url, history_length);
+        at += history_length;
+        packed[at++] = (char)requests.history_replace;
+        packed[at++] = (char)requests.has_history_delta;
+        put_be32(packed + at, (uint32_t)requests.history_delta);
+        at += 4;
+        packed[at++] = (char)requests.has_scroll;
+        uint32_t bits;
+        memcpy(&bits, &requests.scroll_x, 4);
+        put_be32(packed + at, bits);
+        at += 4;
+        memcpy(&bits, &requests.scroll_y, 4);
+        put_be32(packed + at, bits);
+        at += 4;
+        packed[at++] = (char)requests.wants_frame;
+        output = new_byte_array(env, packed, at);
+        free(packed);
+    }
+    js_page_requests_free(&requests);
+    return output;
+}
+
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabSetViewport(JNIEnv *env, jclass type, jlong tab, jfloat width, jfloat height,
+                                                                       jfloat scroll_x, jfloat scroll_y)
+{
+    (void)env;
+    (void)type;
+    js_tab_set_viewport((JsTab *)(intptr_t)tab, width, height, scroll_x, scroll_y);
+}
+
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabSetHistoryLength(JNIEnv *env, jclass type, jlong tab, jint length)
+{
+    (void)env;
+    (void)type;
+    js_tab_set_history_length((JsTab *)(intptr_t)tab, length);
+}
+
+// One frame of requestAnimationFrame / IntersectionObserver. Returns whether another frame
+// is wanted.
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_tabRunFrame(JNIEnv *env, jclass type, jlong tab, jfloat width, jdouble timestamp)
+{
+    (void)env;
+    (void)type;
+    int more = js_tab_run_frame((JsTab *)(intptr_t)tab, ready_font_metrics(), frame(), width, timestamp);
+    arena_reset(frame());
+    return more ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabSetCurrentScript(JNIEnv *env, jclass type, jlong tab, jint ordinal)
+{
+    (void)env;
+    (void)type;
+    js_tab_set_current_script((JsTab *)(intptr_t)tab, ordinal);
+}

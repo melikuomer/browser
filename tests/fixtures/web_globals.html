@@ -1,0 +1,19 @@
+<!doctype html>
+<html><head><title>web globals</title>
+<script>
+// Each line is what one of the owner's phone-console errors came from (reports/phone-console-2026-10-18-m5.md).
+var results = [];
+function probe(name, f) { try { results.push(name + '=' + f()); } catch (e) { console.error('probe ' + name + ': ' + e); } }
+probe('navigator', function () { return navigator.userAgent.length > 0; });
+probe('location', function () { return location.origin + ' ' + location.search; });
+probe('document.location', function () { return document.location === window.location; });
+probe('currentScript', function () { return document.currentScript.parentElement.tagName; });
+probe('URLSearchParams', function () { return new URLSearchParams('?a=1&b=2').get('b'); });
+probe('URL', function () { return new URL('/x?y=1', 'https://duckduckgo.com/a').href; });
+probe('MutationObserver', function () { return typeof new MutationObserver(function () {}).observe; });
+probe('matchMedia', function () { return window.matchMedia('(max-width: 991px)').matches; });
+probe('requestAnimationFrame', function () { return typeof window.requestAnimationFrame(function () {}); });
+probe('localStorage', function () { localStorage.setItem('k', 'v'); return localStorage.getItem('k'); });
+probe('IntersectionObserver', function () { return typeof IntersectionObserver; });
+console.log(results.join(' | '));
+</script></head><body><p>globals</p></body></html>

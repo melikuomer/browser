@@ -1,0 +1,15 @@
+  (console: navigator=true | location=https://duckduckgo.com ?q=merhaba&t=h_ | document.location=true | currentScript=HEAD | URLSearchParams=2 | URL=https://duckduckgo.com/x?y=1 | MutationObserver=function | matchMedia=false | requestAnimationFrame=number | localStorage=v | IntersectionObserver=function
+)
+PASS fixture_page_no_errors
+PASS fixture_navigator
+PASS fixture_location
+PASS fixture_document_location
+PASS fixture_current_script
+PASS fixture_url_search_params
+PASS fixture_url
+PASS fixture_mutation_observer
+PASS fixture_match_media
+PASS fixture_request_animation_frame
+PASS fixture_local_storage
+PASS fixture_intersection_observer
+suite web_globals: passed 12 failed 0 skipped 0

@@ -137,6 +137,48 @@ int js_tab_image_install_platform(JsTab *tab, uint32_t serial, uint32_t index, u
                                   uint32_t natural_width, uint32_t natural_height);
 void js_tab_image_broken(JsTab *tab, uint32_t serial, uint32_t index);
 
+// ---- web globals (milestone 5.1) -------------------------------------------------------
+
+// The prelude (src/js/prelude.js) for every page from now on, compiled to bytecode once
+// here. Returns 0, or -1 when it does not compile (the error goes to stderr; pages then
+// run without web globals).
+int js_process_set_prelude(JsProcess *process, const char *source, size_t length);
+// The device as navigator/screen see it, JSON: userAgent, languages[], platform, vendor,
+// hardwareConcurrency, deviceMemory, maxTouchPoints, screenWidth, screenHeight,
+// devicePixelRatio. userAgent must be the HTTP User-Agent header.
+void js_process_set_environment(JsProcess *process, const char *json, size_t length);
+
+// What script asked of the shell since the last take. Strings are malloc'd copies; free
+// them with js_page_requests_free.
+typedef struct JsPageRequests {
+    char *navigate_url;      // location.href = ..., assign, replace: a load
+    size_t navigate_url_length;
+    int navigate_replace;
+    int reload;
+    char *history_url;       // pushState/replaceState/fragment change: new URL, no load
+    size_t history_url_length;
+    int history_replace;
+    int has_history_delta;   // history.back/forward/go
+    int history_delta;
+    int has_scroll;          // scrollTo/scrollBy, CSS px
+    float scroll_x;
+    float scroll_y;
+    int wants_frame;         // requestAnimationFrame or a new IntersectionObserver target
+} JsPageRequests;
+// Returns 1 when anything was asked.
+int js_tab_take_requests(JsTab *tab, JsPageRequests *requests);
+void js_page_requests_free(JsPageRequests *requests);
+
+// The viewport in CSS px (inner size and scroll position) and the tab's history length.
+void js_tab_set_viewport(JsTab *tab, float width, float height, float scroll_x, float scroll_y);
+void js_tab_set_history_length(JsTab *tab, int length);
+// One frame: requestAnimationFrame callbacks, then IntersectionObserver checks (boxes from
+// a layout at width). Returns 1 when script wants another frame.
+int js_tab_run_frame(JsTab *tab, const FontMetrics *metrics, Arena *frame, float width, double timestamp);
+// document.currentScript for the next js_tab_run_script: the script at ordinal in
+// document_scripts' order; -1 for none.
+void js_tab_set_current_script(JsTab *tab, int32_t ordinal);
+
 // Runs every timer that is due. Returns ms until the next timer is due, or -1 when the
 // page has none. Callbacks over the timer budget are stopped and reported.
 int64_t js_tab_run_timers(JsTab *tab);

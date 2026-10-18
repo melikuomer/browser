@@ -91,7 +91,35 @@ typedef struct JsPage {
     // Set while 'submit' listeners run: a requestSubmit() from inside one is ignored
     // instead of recursing.
     int firing_submit;
+
+    // Web globals (js_web.c, milestone 5.1).
+    char *url;                  // the page's URL (pushState changes it), page arena
+    size_t url_length;
+    int64_t start_ms;           // performance.now() zero, on the process clock
+    uint32_t current_script;    // document.currentScript, NODE_NONE outside a classic script
+    int observer_count;         // connected MutationObservers; 0 = bindings skip the hook
+    JSValue hooks;              // the prelude's {mutation, frame}, JS_UNDEFINED without a prelude
+    JsPageRequests requests;    // for the shell, taken with js_tab_take_requests
 } JsPage;
+
+// A key/value store per origin: localStorage (process lifetime) and sessionStorage (tab
+// lifetime). Each area has its own arena, freed when its owner dies; entries churn, so
+// they use the arena's size-class blocks and go back to it on removal.
+typedef struct StorageEntry {
+    char *origin;
+    char *key;
+    char *value;
+    uint32_t origin_length;
+    uint32_t key_length;
+    uint32_t value_length;
+} StorageEntry;
+
+typedef struct StorageArea {
+    Arena *arena;
+    StorageEntry *entries;
+    uint32_t count;
+    uint32_t capacity;
+} StorageArea;
 
 struct JsProcess {
     int64_t time_budget_ms;
@@ -105,6 +133,12 @@ struct JsProcess {
     // The clock timers are scheduled on. Monotonic ms by default; tests set a fake one.
     int64_t (*clock)(void *opaque);
     void *clock_opaque;
+    // Web globals: the prelude compiled once (bytecode, malloc'd), the environment JSON the
+    // shell describes the device with, and localStorage for every origin.
+    uint8_t *prelude_bytecode;
+    size_t prelude_bytecode_length;
+    char *environment;
+    StorageArea local_storage;
 };
 
 struct JsTab {
@@ -115,6 +149,15 @@ struct JsTab {
     size_t console_capacity;
     int console_overflowed;
     uint32_t navigation_count;
+    // Web globals: sessionStorage for this tab, what the shell says about the viewport
+    // (CSS px: inner width, inner height, scroll x, scroll y) and its history length, and
+    // the layout context of the frame being run (IntersectionObserver boxes).
+    StorageArea session_storage;
+    float viewport[4];
+    int history_length;
+    const FontMetrics *frame_metrics;
+    Arena *frame_arena;
+    float frame_width;
 };
 
 // js_seam.c
@@ -130,6 +173,22 @@ void js_budget_end(JsPage *page);
 void js_run_pending_jobs(JsPage *page);
 JSContext *js_tab_context(JsTab *tab);  // for tests: the current page's context
 
+// js_web.c
+// Installs the prelude's globals on a fresh page (no-op without a prelude) and keeps its
+// hooks. Failures are reported to the console; the page still works without them.
+void js_web_install(JsPage *page);
+void js_web_tab_destroy(JsTab *tab);
+void js_web_process_destroy(JsProcess *process);
+// Mutation records for MutationObserver; callers check page->observer_count first (and
+// capture old values before changing anything). Arrays hold node indexes.
+void js_web_child_list(JsPage *page, uint32_t parent, const uint32_t *added, uint32_t added_count, const uint32_t *removed,
+                       uint32_t removed_count, uint32_t previous, uint32_t next);
+void js_web_attribute(JsPage *page, uint32_t target, const char *name, size_t name_length, const char *old_value, size_t old_length,
+                      int had_old);
+void js_web_character_data(JsPage *page, uint32_t target, const char *old_value, size_t old_length);
+// "missing web API: <name>" when exception is a ReferenceError for an undefined name.
+void js_web_note_missing_api(JsPage *page, JSValueConst exception);
+
 // js_dom.c
 void js_dom_register_classes(JSRuntime *runtime);
 // Installs document, window, timers and the DOM prototypes on a fresh page context.
@@ -137,6 +196,8 @@ void js_dom_register_classes(JSRuntime *runtime);
 // values the page holds die with the page arena.
 int js_dom_install(JsPage *page);
 JSValue js_dom_wrap(JsPage *page, uint32_t node);
+// The node a wrapper stands for on this page, NODE_NONE for anything else (no exception).
+uint32_t js_dom_node_of(JsPage *page, JSValueConst value);
 // Dispatches an event of `type` at target along target, its ancestors, document, window.
 // Returns 1 when a listener called preventDefault on a cancelable event.
 int js_dom_dispatch(JsPage *page, uint32_t target, const char *type, int bubbles, int cancelable);

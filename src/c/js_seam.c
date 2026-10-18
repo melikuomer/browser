@@ -60,6 +60,9 @@ JsProcess *js_process_create(void)
 
 void js_process_destroy(JsProcess *process)
 {
+    if (!process)
+        return;
+    js_web_process_destroy(process);
     free(process);
 }
 
@@ -282,6 +285,8 @@ void js_report_exception(JsPage *page, const char *prefix)
         js_console_append(page->tab, "<unprintable>", 13);
     }
     js_console_append(page->tab, "\n", 1);
+    // After the error itself, so the console reads cause then name.
+    js_web_note_missing_api(page, exception);
     JS_FreeValue(page->context, exception);
 }
 
@@ -305,7 +310,7 @@ void js_run_pending_jobs(JsPage *page)
 
 // A fresh page in document's arena: runtime, context, console, DOM bindings. The page owns
 // document (and so its arena) from here on; on failure the document is destroyed.
-static JsPage *page_create(JsTab *tab, Document *document)
+static JsPage *page_create(JsTab *tab, Document *document, const char *url)
 {
     if (!document)
         return NULL;
@@ -355,6 +360,14 @@ static JsPage *page_create(JsTab *tab, Document *document)
         JSValue discarded = JS_GetException(page->context);
         JS_FreeValue(page->context, discarded);
     }
+    const char *page_url = url && url[0] ? url : "about:blank";
+    size_t url_length = strlen(page_url);
+    page->url = arena_alloc(arena, url_length + 1);
+    if (page->url) {
+        memcpy(page->url, page_url, url_length + 1);
+        page->url_length = url_length;
+    }
+    js_web_install(page);
     return page;
 }
 
@@ -379,7 +392,7 @@ JsTab *js_tab_create(JsProcess *process)
     if (!tab)
         return NULL;
     tab->process = process;
-    tab->page = page_create(tab, html_parse("", 0));
+    tab->page = page_create(tab, html_parse("", 0), NULL);
     if (!tab->page) {
         free(tab);
         return NULL;
@@ -392,6 +405,7 @@ void js_tab_destroy(JsTab *tab)
     if (!tab)
         return;
     page_destroy(tab->page);
+    js_web_tab_destroy(tab);
     free(tab->console);
     free(tab);
 }
@@ -411,10 +425,10 @@ int js_tab_navigate(JsTab *tab, Document *document, const char *url)
     tab->navigation_count++;
     if (!document)
         document = html_parse("", 0);
-    tab->page = page_create(tab, document);
+    tab->page = page_create(tab, document, url);
     if (tab->page)
         return 0;
-    tab->page = page_create(tab, html_parse("", 0));
+    tab->page = page_create(tab, html_parse("", 0), NULL);
     return -1;
 }
 
@@ -504,6 +518,8 @@ int js_tab_run_script(JsTab *tab, const char *source, size_t source_length, cons
         JS_FreeValue(page->context, value);
     js_run_pending_jobs(page);
     js_budget_end(page);
+    // currentScript is only set for the script js_tab_set_current_script named.
+    page->current_script = NODE_NONE;
     return threw;
 }
 

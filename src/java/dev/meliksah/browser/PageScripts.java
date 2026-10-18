@@ -93,11 +93,15 @@ final class PageScripts {
     // JS thread, right after tabNavigate: every script in order (a throwing one does not
     // stop the next), then DOMContentLoaded and load.
     static void run(long tab, List<Script> scripts) {
-        for (Script script : scripts) {
+        // scripts is Dom.scripts' list in order, so its index is the ordinal C maps back to
+        // the <script> element for document.currentScript.
+        for (int ordinal = 0; ordinal < scripts.size(); ordinal++) {
+            Script script = scripts.get(ordinal);
             if (script.source == null) {
                 JsEngine.note(tab, "[script not loaded: " + script.name + ": " + script.failure + "]");
                 continue;
             }
+            JsEngine.tabSetCurrentScript(tab, ordinal);
             JsEngine.runScript(tab, script.source, script.name);
         }
         JsEngine.tabDispatchLoaded(tab);

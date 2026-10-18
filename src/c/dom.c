@@ -993,12 +993,12 @@ static int append_script_entry(Buffer *buffer, int external, int deferred, const
     return !buffer->failed;
 }
 
-char *document_scripts(const Document *document, size_t *length)
+// The one walk over classic scripts in run order: packs them into buffer when it is not
+// NULL, and returns the node of script number wanted (NODE_NONE past the end or when wanted
+// is UINT32_MAX). document_scripts and document_script_node share it, so the ordinal the
+// shell runs a script under always names the same <script>.
+static uint32_t walk_scripts(const Document *document, Buffer *buffer, uint32_t wanted, uint32_t *count_out)
 {
-    *length = 0;
-    Buffer buffer = { .arena = document->arena };
-    char count_bytes[4] = {0};
-    buffer_append(&buffer, count_bytes, 4);
     uint32_t count = 0;
     // Pass 0: parser-blocking scripts. Pass 1: deferred ones. Same filters both times.
     for (int pass = 0; pass < 2; pass++) {
@@ -1022,26 +1022,50 @@ char *document_scripts(const Document *document, size_t *length)
                 // An empty src is an error event in a browser; here it is simply nothing.
                 if (src_length == 0)
                     continue;
-                if (!append_script_entry(&buffer, 1, deferred, src, src_length))
-                    break;
+                if (buffer && !append_script_entry(buffer, 1, deferred, src, src_length))
+                    goto done;
+                if (count == wanted)
+                    return node;
                 count++;
                 continue;
             }
             size_t text_length;
             char *text = child_text(document, node, &text_length);
             if (!text)
-                break;
+                goto done;
             int blank = 1;
             for (size_t index = 0; index < text_length && blank; index++)
                 blank = is_ascii_whitespace(text[index]);
-            int stored = blank || append_script_entry(&buffer, 0, 0, text, text_length);
-            if (!blank && stored)
-                count++;
+            int stored = blank || !buffer || append_script_entry(buffer, 0, 0, text, text_length);
             arena_release(document->arena, text);
             if (!stored)
-                break;
+                goto done;
+            if (!blank) {
+                if (count == wanted)
+                    return node;
+                count++;
+            }
         }
     }
+done:
+    if (count_out)
+        *count_out = count;
+    return NODE_NONE;
+}
+
+uint32_t document_script_node(const Document *document, uint32_t ordinal)
+{
+    return walk_scripts(document, NULL, ordinal, NULL);
+}
+
+char *document_scripts(const Document *document, size_t *length)
+{
+    *length = 0;
+    Buffer buffer = { .arena = document->arena };
+    char count_bytes[4] = {0};
+    buffer_append(&buffer, count_bytes, 4);
+    uint32_t count = 0;
+    walk_scripts(document, &buffer, UINT32_MAX, &count);
     size_t used;
     char *packed = buffer_finish(&buffer, &used);
     if (!packed || count == 0) {

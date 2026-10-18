@@ -178,6 +178,15 @@ JSValue js_dom_wrap(JsPage *page, uint32_t node)
     return JS_DupValue(context, page->wrappers[node]);
 }
 
+uint32_t js_dom_node_of(JsPage *page, JSValueConst value)
+{
+    void *opaque = JS_GetOpaque(value, node_class_id);
+    if (!opaque)
+        return NODE_NONE;
+    uint32_t node = (uint32_t)((uintptr_t)opaque - 1);
+    return node < page->document->node_count ? node : NODE_NONE;
+}
+
 // A small object of class_id pointing at node (classList, style). Made per access: they
 // hold nothing but the index, so identity does not matter.
 static JSValue wrap_view(JsPage *page, uint32_t node, JSClassID class_id, JSValueConst prototype)
@@ -338,6 +347,106 @@ static JSValue attribute_string(JsPage *page, uint32_t node, const char *name)
     return JS_NewStringLen(page->context, value ? value : "", value ? length : 0);
 }
 
+// ---- MutationObserver bookkeeping ---------------------------------------------------
+//
+// Only while an observer is connected (page->observer_count): the common page pays one
+// integer compare per mutation. Old values are copied before the change because the string
+// pool may move under it.
+
+typedef struct OldAttribute {
+    char *value;  // page arena copy, NULL when the attribute was absent
+    size_t length;
+    int had;
+} OldAttribute;
+
+static OldAttribute capture_attribute(JsPage *page, uint32_t node, const char *name)
+{
+    OldAttribute old = {NULL, 0, 0};
+    if (page->observer_count <= 0)
+        return old;
+    size_t length;
+    const char *value = document_attribute(page->document, node, name, &length);
+    if (!value)
+        return old;
+    old.had = 1;
+    old.value = arena_alloc(page->document->arena, length ? length : 1);
+    if (old.value && length)
+        memcpy(old.value, value, length);
+    old.length = old.value ? length : 0;
+    return old;
+}
+
+static void report_attribute(JsPage *page, uint32_t node, const char *name, OldAttribute *old)
+{
+    if (page->observer_count > 0)
+        js_web_attribute(page, node, name, strlen(name), old->value ? old->value : "", old->length, old->had);
+    if (old->value)
+        arena_release(page->document->arena, old->value);
+    old->value = NULL;
+}
+
+// Where child sits now, for the removal half of a move.
+typedef struct OldPlace {
+    uint32_t parent;
+    uint32_t previous;
+    uint32_t next;
+} OldPlace;
+
+static OldPlace capture_place(JsPage *page, uint32_t child)
+{
+    const Node *node = &page->document->nodes[child];
+    OldPlace place = {node->parent, node->previous_sibling, node->next_sibling};
+    return place;
+}
+
+static void report_removal(JsPage *page, uint32_t child, OldPlace place)
+{
+    if (page->observer_count > 0 && place.parent != NODE_NONE)
+        js_web_child_list(page, place.parent, NULL, 0, &child, 1, place.previous, place.next);
+}
+
+static void report_insertion(JsPage *page, uint32_t child)
+{
+    if (page->observer_count <= 0)
+        return;
+    const Node *node = &page->document->nodes[child];
+    js_web_child_list(page, node->parent, &child, 1, NULL, 0, node->previous_sibling, node->next_sibling);
+}
+
+// The children of node as an arena array (NULL when there are none or nobody observes).
+static uint32_t *capture_children(JsPage *page, uint32_t node, uint32_t *count)
+{
+    *count = 0;
+    if (page->observer_count <= 0)
+        return NULL;
+    const Document *document = page->document;
+    uint32_t total = 0;
+    for (uint32_t child = document->nodes[node].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling)
+        total++;
+    if (total == 0)
+        return NULL;
+    uint32_t *children = arena_alloc(page->document->arena, (size_t)total * sizeof *children);
+    if (!children)
+        return NULL;
+    for (uint32_t child = document->nodes[node].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling)
+        children[(*count)++] = child;
+    return children;
+}
+
+// textContent/innerHTML replaced every child: one record with both lists.
+static void report_replaced_children(JsPage *page, uint32_t node, uint32_t *removed, uint32_t removed_count)
+{
+    if (page->observer_count > 0) {
+        uint32_t added_count;
+        uint32_t *added = capture_children(page, node, &added_count);
+        js_web_child_list(page, node, added, added_count, removed, removed_count, NODE_NONE, NODE_NONE);
+        if (added)
+            arena_release(page->document->arena, added);
+    }
+    if (removed)
+        arena_release(page->document->arena, removed);
+}
+
 static JSValue node_get(JSContext *context, JSValueConst this_value, int magic)
 {
     JsPage *page;
@@ -445,6 +554,25 @@ static JSValue node_set(JSContext *context, JSValueConst this_value, JSValueCons
         return JS_EXCEPTION;
     const char *bytes = text ? text : "";
     int status = DOM_OK;
+    // MutationObserver: what is about to change, captured only while someone observes.
+    int text_node = document->nodes[node].kind == NODE_TEXT || document->nodes[node].kind == NODE_COMMENT;
+    uint32_t removed_count = 0;
+    uint32_t *removed = NULL;
+    char *old_data = NULL;
+    size_t old_data_length = 0;
+    OldAttribute old_attribute = {NULL, 0, 0};
+    if (page->observer_count > 0) {
+        if ((magic == PROPERTY_TEXT_CONTENT || magic == PROPERTY_DATA) && text_node) {
+            old_data_length = document->nodes[node].data_length;
+            old_data = arena_alloc(document->arena, old_data_length ? old_data_length : 1);
+            if (old_data && old_data_length)
+                memcpy(old_data, document->strings + document->nodes[node].data_offset, old_data_length);
+        } else if (magic == PROPERTY_TEXT_CONTENT || magic == PROPERTY_INNER_HTML) {
+            removed = capture_children(page, node, &removed_count);
+        } else if (is_element && (magic == PROPERTY_ID || magic == PROPERTY_CLASS_NAME)) {
+            old_attribute = capture_attribute(page, node, magic == PROPERTY_ID ? "id" : "class");
+        }
+    }
     switch (magic) {
     case PROPERTY_TEXT_CONTENT:
     case PROPERTY_DATA:
@@ -470,6 +598,22 @@ static JSValue node_set(JSContext *context, JSValueConst this_value, JSValueCons
     }
     if (text)
         JS_FreeCString(context, text);
+    if (status == DOM_OK && page->observer_count > 0) {
+        if (old_data)
+            js_web_character_data(page, node, old_data, old_data_length);
+        else if (magic == PROPERTY_TEXT_CONTENT || magic == PROPERTY_INNER_HTML) {
+            report_replaced_children(page, node, removed, removed_count);
+            removed = NULL;  // given back by report_replaced_children
+        }
+        else if (is_element && (magic == PROPERTY_ID || magic == PROPERTY_CLASS_NAME))
+            report_attribute(page, node, magic == PROPERTY_ID ? "id" : "class", &old_attribute);
+    }
+    if (old_data)
+        arena_release(document->arena, old_data);
+    if (removed)
+        arena_release(document->arena, removed);
+    if (old_attribute.value)
+        arena_release(document->arena, old_attribute.value);
     if (status != DOM_OK)
         return throw_status(context, status);
     page->dirty = 1;
@@ -499,9 +643,12 @@ static JSValue node_append_child(JSContext *context, JSValueConst this_value, in
         return JS_EXCEPTION;
     if (argument_count < 1 || argument_node(context, arguments[0], 0, &child) != 0)
         return argument_count < 1 ? JS_ThrowTypeError(context, "appendChild needs a node") : JS_EXCEPTION;
+    OldPlace place = capture_place(page, child);
     int status = document_insert_before(page->document, parent, child, NODE_NONE);
     if (status != DOM_OK)
         return throw_status(context, status);
+    report_removal(page, child, place);
+    report_insertion(page, child);
     page->dirty = 1;
     return JS_DupValue(context, arguments[0]);
 }
@@ -520,9 +667,12 @@ static JSValue node_insert_before(JSContext *context, JSValueConst this_value, i
         return JS_EXCEPTION;
     if (argument_count > 1 && argument_node(context, arguments[1], 1, &reference) != 0)
         return JS_EXCEPTION;
+    OldPlace place = capture_place(page, child);
     int status = document_insert_before(page->document, parent, child, reference);
     if (status != DOM_OK)
         return throw_status(context, status);
+    report_removal(page, child, place);
+    report_insertion(page, child);
     page->dirty = 1;
     return JS_DupValue(context, arguments[0]);
 }
@@ -540,7 +690,9 @@ static JSValue node_remove_child(JSContext *context, JSValueConst this_value, in
         return JS_EXCEPTION;
     if (page->document->nodes[child].parent != parent)
         return throw_status(context, DOM_NOT_FOUND);
+    OldPlace place = capture_place(page, child);
     document_remove_child(page->document, child);
+    report_removal(page, child, place);
     page->dirty = 1;
     return JS_DupValue(context, arguments[0]);
 }
@@ -554,7 +706,9 @@ static JSValue node_remove(JSContext *context, JSValueConst this_value, int argu
     if (unwrap(context, this_value, &page, &node) != 0)
         return JS_EXCEPTION;
     if (page->document->nodes[node].parent != NODE_NONE) {
+        OldPlace place = capture_place(page, node);
         document_remove_child(page->document, node);
+        report_removal(page, node, place);
         page->dirty = 1;
     }
     return JS_UNDEFINED;
@@ -658,8 +812,13 @@ static JSValue element_set_attribute(JSContext *context, JSValueConst this_value
         arena_release(page->document->arena, name);
         return JS_EXCEPTION;
     }
+    OldAttribute old = capture_attribute(page, node, name);
     int status = document_set_attribute(page->document, node, name, name_length, value, value_length);
     JS_FreeCString(context, value);
+    if (status == DOM_OK)
+        report_attribute(page, node, name, &old);
+    else if (old.value)
+        arena_release(page->document->arena, old.value);
     arena_release(page->document->arena, name);
     if (status != DOM_OK)
         return throw_status(context, status);
@@ -677,7 +836,11 @@ static JSValue element_remove_attribute(JSContext *context, JSValueConst this_va
     char *name = attribute_name_argument(context, argument_count, arguments, &name_length, 0);
     if (!name)
         return JS_EXCEPTION;
+    OldAttribute old = capture_attribute(page, node, name);
     document_remove_attribute(page->document, node, name, name_length);
+    // A removal of an attribute that was not there changes nothing and records nothing.
+    if (old.had)
+        report_attribute(page, node, name, &old);
     arena_release(page->document->arena, name);
     page->dirty = 1;
     return JS_UNDEFINED;
@@ -896,11 +1059,15 @@ static JSValue class_list_change(JSContext *context, JsPage *page, uint32_t node
             memcpy(result + result_length, tokens[index], length);
             result_length += length;
         }
+        OldAttribute old = capture_attribute(page, node, "class");
         int set_status = document_set_attribute(page->document, node, "class", 5, result, result_length);
         if (set_status != DOM_OK) {
+            if (old.value)
+                arena_release(page->document->arena, old.value);
             throw_status(context, set_status);
             status = -1;
         } else {
+            report_attribute(page, node, "class", &old);
             page->dirty = 1;
         }
     }

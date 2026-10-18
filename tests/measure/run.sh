@@ -43,3 +43,8 @@ if [ ! -f "$ROOT/out/host/libbrowser.so" ]; then
 fi
 rm -rf "$BUILD/restore"
 timeout 600 java -Djava.library.path="$ROOT/out/host" -cp "$JAVA_OUT" dev.meliksah.browser.RestoreBench "$ROOT/tests/fixtures" "$BUILD/restore"
+# Web-globals prelude cost per page (milestone 5.1).
+timeout 600 $CC -O2 -g $DEFINES -Wall -Wextra -Werror -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/tests" "$ROOT/tests/measure/prelude_bench.c" $C_SOURCES \
+    "$BUILD/quickjs.o" "$BUILD/libregexp.o" "$BUILD/libunicode.o" "$BUILD/dtoa.o" -lm -lpthread -o "$BUILD/prelude_bench"
+echo "---- prelude cost per page"
+timeout 600 "$BUILD/prelude_bench" "$ROOT/tests/fixtures" 21

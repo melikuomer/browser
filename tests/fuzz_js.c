@@ -168,8 +168,18 @@ static const char *const fragments[] = {
     "<input form=f name=o>", "<textarea name=t>x\ny</textarea>", "<input type=password name=p>",
 };
 
-// Form statements (milestone 5); each %zu is a pick() seed.
+// Form statements (milestone 5) and web-API statements (milestone 5.1); each %zu is a
+// pick() seed.
 static const char *const form_statements[] = {
+    "location.hash = 'h%zu';", "history.pushState({n: 1}, '', '?p=%zu');", "history.replaceState(null, '', '#r%zu');",
+    "localStorage.setItem('k%zu', 'v'); sink += localStorage.length;", "sessionStorage['s%zu'] = 1; delete sessionStorage.x;",
+    "var id = requestAnimationFrame(function () { pick(%zu).id = 'f'; }); if (sink & 1) cancelAnimationFrame(id);",
+    "new MutationObserver(function (r) { sink += r.length; }).observe(pick(%zu), {childList: true, attributes: true, subtree: true, characterData: true});",
+    "new IntersectionObserver(function (e) { sink += e.length; }).observe(pick(%zu));",
+    "sink += new URL('../a?b=' + %zu, location.href).searchParams.get('b').length;",
+    "sink += atob(btoa('x%zu')).length + String(getComputedStyle(pick(1)).display).length;",
+    "queueMicrotask(function () { pick(%zu).remove(); });", "scrollTo(0, %zu);", "sink += performance.now() > 0 ? 1 : 0;",
+    "location.href = '/next%zu';",
     "pick(%zu).value = 'x\\u00fc\\n';", "sink += String(pick(%zu).value).length;", "var e = pick(%zu); e.checked = !e.checked;",
     "pick(%zu).focus();", "pick(%zu).blur();", "var f = pick(%zu).form; if (f) f.submit();",
     "var f = pick(%zu); if (f.requestSubmit) f.requestSubmit();", "var f = pick(%zu); if (f.reset) f.reset();",
@@ -513,6 +523,16 @@ int main(int argument_count, char **arguments)
     metrics.wide_advance = 1.0f;
 
     JsProcess *process = js_process_create();
+    // The web-globals prelude, as the app runs pages (src/js/prelude.js from the fixtures dir).
+    char prelude_directory[1024];
+    snprintf(prelude_directory, sizeof prelude_directory, "%s/../../src/js", arguments[3]);
+    size_t prelude_length;
+    char *prelude = read_file(prelude_directory, "prelude.js", &prelude_length);
+    if (!prelude || js_process_set_prelude(process, prelude, prelude_length) != 0) {
+        fprintf(stderr, "fuzz_js: prelude missing or does not compile\n");
+        return 2;
+    }
+    free(prelude);
     js_process_set_clock(process, fake_clock, NULL);
     // Generated programs have no loops, so a budget overrun means something is wrong; the
     // budgets still have to hold for listeners and timers that hit the depth cap.
@@ -592,10 +612,17 @@ int main(int argument_count, char **arguments)
                 }
                 break;
             }
-            case 9:
+            case 9: {
                 js_tab_blur(tab);
+                JsPageRequests requests;
+                if (js_tab_take_requests(tab, &requests))
+                    js_page_requests_free(&requests);
+                js_tab_set_viewport(tab, 412, 700, 0, (float)random_below(4000));
+                js_tab_run_frame(tab, &metrics, frame, 412, (double)fake_now);
+                arena_reset(frame);
                 form_actions++;
                 break;
+            }
             case 0: {
                 uint32_t hit;
                 size_t href_length;

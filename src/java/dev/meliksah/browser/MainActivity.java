@@ -100,6 +100,8 @@ public final class MainActivity extends Activity {
     private static final int NAVIGATE_BACK = 1;
     private static final int NAVIGATE_FORWARD = 2;
     private static final int NAVIGATE_RESTORE = 3;
+    // location.replace(): loads like NEW but takes the current entry's place.
+    private static final int NAVIGATE_REPLACE = 4;
 
     private final List<Tab> tabs = new ArrayList<>();
     private Tab currentTab;
@@ -131,9 +133,17 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        String environment = environmentJson();
         jsThread.execute(() -> {
             if (jsProcess == 0) {
                 jsProcess = JsEngine.processCreate();
+                // The web-globals prelude ships as an asset (the file edited is the file
+                // that runs); without it pages still run, minus navigator & co.
+                byte[] prelude = readAsset("prelude.js");
+                if (prelude == null || !JsEngine.processSetPrelude(jsProcess, prelude)) {
+                    android.util.Log.e("browser", "prelude.js missing or does not compile");
+                }
+                JsEngine.setEnvironment(jsProcess, environment);
             }
             if (!fontMetricsSent) {
                 Dom.setFontMetrics(PageView.measureFontMetrics());
@@ -331,6 +341,7 @@ public final class MainActivity extends Activity {
             }
         });
         pageView.setShrinkListener(this::revealFocusedField);
+        pageView.setScrollListener(this::onPageScrolled);
         fieldMirror = buildFieldMirror();
         // The mirror sits under the page, 1 px and transparent: it must be a real, attached,
         // focusable view for the IME to talk to, but the page draws the field the user sees.
@@ -736,6 +747,7 @@ public final class MainActivity extends Activity {
             }
             if (tab == currentTab) {
                 pageView.setDisplayList(list, scrollCssY);
+                onPageScrolled();
                 if (titleChanged) {
                     showAddress();
                 }
@@ -773,6 +785,7 @@ public final class MainActivity extends Activity {
             requestFrameLayout(tab);
         }
         pollForms(tab);
+        pollRequests(tab);
         if (tab.timerTick != null) {
             tab.timerTick.cancel(false);
             tab.timerTick = null;
@@ -815,6 +828,9 @@ public final class MainActivity extends Activity {
         String url = page.finalUrl;
         boolean runScripts = page.error == null;
         List<PageScripts.Script> scripts = new ArrayList<>(page.scripts);
+        int historyLength = tab.history.size();
+        float viewportWidth = pageView.layoutWidth();
+        float viewportHeight = pageView.heightCss();
         jsThread.execute(() -> {
             if (tab.closed || tab.jsHandle == 0) {
                 if (document != 0) {
@@ -824,6 +840,9 @@ public final class MainActivity extends Activity {
             }
             JsEngine.tabNavigate(tab.jsHandle, document, url);
             tab.focusGeneration = -1;
+            JsEngine.tabSetHistoryLength(tab.jsHandle, historyLength);
+            // Scripts read innerWidth/innerHeight before the first layout; scroll starts at 0.
+            JsEngine.tabSetViewport(tab.jsHandle, viewportWidth, viewportHeight, 0, 0);
             if (runScripts) {
                 PageScripts.run(tab.jsHandle, scripts);
             }
@@ -966,13 +985,23 @@ public final class MainActivity extends Activity {
             tab.historyIndex = tab.history.size() - 1;
         } else if (kind == NAVIGATE_BACK) {
             tab.historyIndex--;
+        } else if (kind == NAVIGATE_REPLACE) {
+            Session.Entry current = tab.current();
+            if (current == null) {
+                tab.history.add(new Session.Entry(url, "", 0));
+                tab.historyIndex = tab.history.size() - 1;
+            } else {
+                current.url = url;
+                current.title = "";
+                current.scrollY = 0;
+            }
         } else if (kind == NAVIGATE_FORWARD) {
             tab.historyIndex++;
         }
         Session.Entry entry = tab.current();
         String target = entry.url;
         int scrollCssY = entry.scrollY;
-        boolean storedFirst = kind != NAVIGATE_NEW;
+        boolean storedFirst = kind == NAVIGATE_BACK || kind == NAVIGATE_FORWARD || kind == NAVIGATE_RESTORE;
         tab.title = entry.title;
         tab.loading = true;
         tab.loaded = true;
@@ -1080,6 +1109,18 @@ public final class MainActivity extends Activity {
         }
         consoleInput.setText("");
         Tab tab = currentTab;
+        if (source.trim().equals("clear")) {
+            // A console command, as in desktop devtools: empties this tab's console (and
+            // anything C still holds for it).
+            tab.clearConsole();
+            consoleView.setText("");
+            jsThread.execute(() -> {
+                if (!tab.closed && tab.jsHandle != 0) {
+                    JsEngine.takeConsole(tab.jsHandle);
+                }
+            });
+            return;
+        }
         appendConsole(tab, "> " + source + "\n");
         jsThread.execute(() -> {
             if (tab.closed || tab.jsHandle == 0) {
@@ -1356,5 +1397,204 @@ public final class MainActivity extends Activity {
             return true;
         });
         menu.show();
+    }
+
+    // ---- web globals (milestone 5.1) ------------------------------------------------
+
+    private byte[] readAsset(String name) {
+        try (java.io.InputStream input = getAssets().open(name)) {
+            java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+            byte[] chunk = new byte[16384];
+            int count;
+            while ((count = input.read(chunk)) > 0) {
+                output.write(chunk, 0, count);
+            }
+            return output.toByteArray();
+        } catch (IOException missing) {
+            return null;
+        }
+    }
+
+    // The device as navigator and screen describe it to pages. UI thread (resources).
+    private String environmentJson() {
+        android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
+        org.json.JSONObject json = new org.json.JSONObject();
+        try {
+            json.put("userAgent", Page.USER_AGENT);
+            org.json.JSONArray languages = new org.json.JSONArray();
+            android.os.LocaleList locales = android.os.LocaleList.getDefault();
+            List<String> tags = new ArrayList<>();
+            for (int index = 0; index < locales.size(); index++) {
+                String tag = locales.get(index).toLanguageTag();
+                if (!tags.contains(tag)) {
+                    tags.add(tag);
+                }
+                // "tr-TR" then "tr", the way browsers list a regional locale.
+                String language = locales.get(index).getLanguage();
+                if (!language.isEmpty() && !tags.contains(language)) {
+                    tags.add(language);
+                }
+            }
+            for (String tag : tags) {
+                languages.put(tag);
+            }
+            json.put("languages", languages);
+            String abi = Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "";
+            String machine = abi.startsWith("arm64") ? "aarch64" : abi.startsWith("x86_64") ? "x86_64" : abi.startsWith("armeabi") ? "armv8l" : abi;
+            json.put("platform", "Linux " + machine);
+            json.put("vendor", "");
+            json.put("hardwareConcurrency", Runtime.getRuntime().availableProcessors());
+            // deviceMemory as browsers report it: GB rounded down to a power of two, 0.25..8.
+            android.app.ActivityManager activities = getSystemService(android.app.ActivityManager.class);
+            android.app.ActivityManager.MemoryInfo memory = new android.app.ActivityManager.MemoryInfo();
+            double gigabytes = 4;
+            if (activities != null) {
+                activities.getMemoryInfo(memory);
+                gigabytes = memory.totalMem / (1024.0 * 1024 * 1024);
+            }
+            double deviceMemory = 0.25;
+            while (deviceMemory * 2 <= gigabytes && deviceMemory < 8) {
+                deviceMemory *= 2;
+            }
+            json.put("deviceMemory", deviceMemory);
+            json.put("maxTouchPoints", 5);
+            json.put("screenWidth", Math.round(metrics.widthPixels / metrics.density));
+            json.put("screenHeight", Math.round(metrics.heightPixels / metrics.density));
+            json.put("devicePixelRatio", (double) metrics.density);
+        } catch (org.json.JSONException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+        return json.toString();
+    }
+
+    // JS thread, from afterScript: what page script asked of the shell.
+    private void pollRequests(Tab tab) {
+        JsEngine.Requests requests = JsEngine.takeRequests(tab.jsHandle);
+        if (requests == null) {
+            return;
+        }
+        if (requests.wantsFrame) {
+            requestScriptFrame(tab);
+        }
+        runOnUiThread(() -> {
+            if (!tab.closed) {
+                applyRequests(tab, requests);
+            }
+        });
+    }
+
+    private void applyRequests(Tab tab, JsEngine.Requests requests) {
+        if (requests.navigateUrl != null) {
+            String target = Page.resolveLink(tab.baseUrl, requests.navigateUrl);
+            if (target == null) {
+                appendConsole(tab, "[navigation refused: " + requests.navigateUrl + "]\n");
+            } else {
+                navigate(tab, target, requests.navigateReplace ? NAVIGATE_REPLACE : NAVIGATE_NEW);
+            }
+            return;  // the page is going away; its other requests go with it
+        }
+        if (requests.reload) {
+            navigate(tab, tab.url(), NAVIGATE_NEW);
+            return;
+        }
+        if (requests.historyUrl != null) {
+            // pushState/replaceState/#fragment: a new entry (or the current one renamed),
+            // no load. Going back to it later loads that URL; there is no popstate yet.
+            Session.Entry current = tab.current();
+            if (requests.historyReplace && current != null) {
+                current.url = requests.historyUrl;
+            } else {
+                rememberScroll(tab);
+                while (tab.history.size() > tab.historyIndex + 1) {
+                    tab.history.remove(tab.history.size() - 1);
+                }
+                tab.history.add(new Session.Entry(requests.historyUrl, tab.title, 0));
+                while (tab.history.size() > Tab.HISTORY_LIMIT) {
+                    tab.history.remove(0);
+                }
+                tab.historyIndex = tab.history.size() - 1;
+            }
+            int length = tab.history.size();
+            jsThread.execute(() -> {
+                if (!tab.closed && tab.jsHandle != 0) {
+                    JsEngine.tabSetHistoryLength(tab.jsHandle, length);
+                }
+            });
+            if (tab == currentTab) {
+                showAddress();
+            }
+            saveSession();
+        }
+        if (requests.hasHistoryDelta && requests.historyDelta != 0) {
+            int target = Math.max(0, Math.min(tab.history.size() - 1, tab.historyIndex + requests.historyDelta));
+            if (target != tab.historyIndex) {
+                rememberScroll(tab);
+                tab.historyIndex = target;
+                navigate(tab, null, NAVIGATE_RESTORE);
+                return;
+            }
+        }
+        if (requests.hasScroll && tab == currentTab) {
+            float density = pageView.density();
+            pageView.scrollTo(Math.round(requests.scrollX * density), Math.round(requests.scrollY * density));
+        }
+    }
+
+    // JS thread. requestAnimationFrame / IntersectionObserver: one script frame on the next
+    // vsync, more while script keeps asking.
+    private void requestScriptFrame(Tab tab) {
+        if (tab.scriptFramePending) {
+            return;
+        }
+        tab.scriptFramePending = true;
+        runOnUiThread(() -> Choreographer.getInstance().postFrameCallback(frameTimeNanos -> {
+            float width = tab.displayWidth > 0 ? tab.displayWidth : layoutWidth();
+            jsThread.execute(() -> {
+                tab.scriptFramePending = false;
+                if (tab.closed || tab.jsHandle == 0) {
+                    return;
+                }
+                boolean more = JsEngine.tabRunFrame(tab.jsHandle, width, frameTimeNanos / 1e6);
+                afterScript(tab);
+                if (more) {
+                    requestScriptFrame(tab);
+                }
+            });
+        }));
+    }
+
+    // UI thread: the page view scrolled (or got a new list). Once per frame at most, the
+    // page learns its viewport and gets a frame (IntersectionObserver checks; a page with
+    // no observers returns at once). Not measured: the cost of that empty frame per scroll.
+    private boolean viewportUpdatePending;
+
+    private void onPageScrolled() {
+        if (viewportUpdatePending) {
+            return;
+        }
+        viewportUpdatePending = true;
+        Choreographer.getInstance().postFrameCallback(frameTimeNanos -> {
+            viewportUpdatePending = false;
+            Tab tab = currentTab;
+            if (tab == null) {
+                return;
+            }
+            float width = pageView.layoutWidth();
+            float height = pageView.heightCss();
+            float scrollX = pageView.scrollCssXExact();
+            float scrollY = pageView.scrollCssYExact();
+            float layoutWidth = tab.displayWidth > 0 ? tab.displayWidth : width;
+            jsThread.execute(() -> {
+                if (tab.closed || tab.jsHandle == 0) {
+                    return;
+                }
+                JsEngine.tabSetViewport(tab.jsHandle, width, height, scrollX, scrollY);
+                boolean more = JsEngine.tabRunFrame(tab.jsHandle, layoutWidth, frameTimeNanos / 1e6);
+                afterScript(tab);
+                if (more) {
+                    requestScriptFrame(tab);
+                }
+            });
+        });
     }
 }
