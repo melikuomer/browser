@@ -1,0 +1,101 @@
+dev.meliksah.browser error log
+app: 0.7.1-m7.1 (versionCode 9)
+android: 16 (API 36)
+device: samsung SM-S721B
+locale: en-US
+apk sha256: 643809233f6571cc7821b256597585f5108c02e8dcabab0b6cd693df2eced0a4
+exported: 2026-10-19T00:07:30+0300
+
+last navigations (oldest first, up to 20):
+  2026-10-19 00:03:39 https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro
+  2026-10-19 00:04:02 https://github.com
+  2026-10-19 00:04:22 https://Wikipedia.org
+  2026-10-19 00:04:24 https://en.wikipedia.org/
+  2026-10-19 00:04:34 https://en.wikipedia.org/wiki/Pere_Areny
+  2026-10-19 00:04:50 https://en.wikipedia.org/wiki/Fratricide
+  2026-10-19 00:05:27 https://www.google.com/search?q=sa
+  2026-10-19 00:05:28 https://www.google.com/search?q=sa&sei=lzTVat34LYSUhvcP3fSsgAw
+  2026-10-19 00:05:43 https://html.duckduckgo.com/html/?q=selam
+  2026-10-19 00:05:49 https://duckduckgo.com/l/?uddg=https%3A%2F%2Fm.youtube.com%2Fwatch%3Fv%3DIEJMzZcHmt8&rut=46ed056a67046513a16a32683ca6662b288750c3e0fab78c260a2117fd8471ea
+  2026-10-19 00:05:49 https://m.youtube.com/watch?v=IEJMzZcHmt8
+  2026-10-19 00:06:35 https://kagi.com
+  2026-10-19 00:07:03 https://kagi.com/search?token=vYpnuJ5ZG_h54iXW8Wpt1T0OS_e2G528p1SAmGgHqEI.Fm-Kgb1yK2JyscZ1O-d9Qwcwu9gXEg-e4m6pOTGG8CY&q=%s
+
+errors (oldest first; time UTC, +ms since boot, tab, kind, page, source | message):
+2026-10-18T21:03:46.726Z +306158041 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/lite-yt-embed.min.js?v=vNF3IoW4dgYxczKRhApZx5jyOInGbqgRuq | TypeError: not a function
+2026-10-18T21:03:46.726Z +306158041 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/lite-yt-embed.min.js?v=vNF3IoW4dgYxczKRhApZx5jyOInGbqgRuq | TypeError: not a function
+2026-10-18T21:03:46.726Z +306158041 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro inline script 3:6:42 | TypeError: not a function
+2026-10-18T21:03:46.753Z +306158068 tab 1 js-console-error https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro - | Error initializing feedback system:
+2026-10-18T21:03:46.754Z +306158069 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/theme-toggle.min.js?v=jUj2K3JEtBELccacJs-D-6SAHzo_UvFz-xZ | TypeError: not a function
+2026-10-18T21:03:46.775Z +306158090 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/general.min.js?v=Cq_4mM88xe4N02IzVfAAJ81LtomYluaOm_tYblPR | TypeError: not a function
+2026-10-18T21:03:46.777Z +306158092 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/main.min.js?v=0N8nfJoFs1qTvKY8QfCz8dqG_MioHBN9ZKO4nMN03_Q | ReferenceError: $ is not defined
+2026-10-18T21:03:46.777Z +306158092 tab 1 missing-web-api https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro - | $
+2026-10-18T21:03:46.789Z +306158104 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/cda-tracker.min.js?v=SyYaSyIMxBKYbravFr4rQISs39K6Wu_jyNMP | TypeError: not a function
+2026-10-18T21:03:46.808Z +306158123 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/prism.min.js?v=aaSPC8GWQMXTqIzP4P7pJL_PXyrlQ7T7TbUcKxoA1N | TypeError: not a function
+2026-10-18T21:03:46.808Z +306158123 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/tutorial.min.js?v=EQ9XJSbyUNEJ2gfexckYglQ5EI_SJhBgolk7_XR | ReferenceError: $ is not defined
+2026-10-18T21:03:46.808Z +306158123 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/report-an-issue.min.js?v=tQsARadgc_mQiicSYzk3KuqIyAYB0YCa | ReferenceError: $ is not defined
+2026-10-18T21:03:46.808Z +306158123 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/os-toggle.min.js?v=spw_sEwUqsp-Dsh6bmY-MFdF3YQ4xSb6vnkMQy | ReferenceError: $ is not defined
+2026-10-18T21:03:46.808Z +306158123 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro inline script 7:3:9 | ReferenceError: recordStepLoaded is not defined
+2026-10-18T21:03:46.808Z +306158123 tab 1 missing-web-api https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro - | recordStepLoaded
+2026-10-18T21:03:46.808Z +306158123 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/footer.min.js?v=RVslb4HZMiuSbGsDzcAsIhvWLZgw2HmQR-fsPOHkf | TypeError: not a function
+2026-10-18T21:03:46.816Z +306158131 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro inline script 6:3:333 | TypeError: not a function
+2026-10-18T21:03:46.820Z +306158135 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/prism.min.js?v=aaSPC8GWQMXTqIzP4P7pJL_PXyrlQ7T7TbUcKxoA1N | TypeError: not a function
+2026-10-18T21:03:51.728Z +306163043 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/lite-yt-embed.min.js?v=vNF3IoW4dgYxczKRhApZx5jyOInGbqgRuq | TypeError: not a function
+2026-10-18T21:03:51.729Z +306163044 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/lite-yt-embed.min.js?v=vNF3IoW4dgYxczKRhApZx5jyOInGbqgRuq | TypeError: not a function
+2026-10-18T21:03:51.729Z +306163044 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro inline script 3:6:42 | TypeError: not a function
+2026-10-18T21:03:51.755Z +306163070 tab 1 js-console-error https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro - | Error initializing feedback system:
+2026-10-18T21:03:51.756Z +306163071 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/theme-toggle.min.js?v=jUj2K3JEtBELccacJs-D-6SAHzo_UvFz-xZ | TypeError: not a function
+2026-10-18T21:03:51.778Z +306163093 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/general.min.js?v=Cq_4mM88xe4N02IzVfAAJ81LtomYluaOm_tYblPR | TypeError: not a function
+2026-10-18T21:03:51.780Z +306163095 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/main.min.js?v=0N8nfJoFs1qTvKY8QfCz8dqG_MioHBN9ZKO4nMN03_Q | ReferenceError: $ is not defined
+2026-10-18T21:03:51.780Z +306163095 tab 1 missing-web-api https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro - | $
+2026-10-18T21:03:51.792Z +306163107 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/cda-tracker.min.js?v=SyYaSyIMxBKYbravFr4rQISs39K6Wu_jyNMP | TypeError: not a function
+2026-10-18T21:03:51.810Z +306163125 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/prism.min.js?v=aaSPC8GWQMXTqIzP4P7pJL_PXyrlQ7T7TbUcKxoA1N | TypeError: not a function
+2026-10-18T21:03:51.811Z +306163126 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/tutorial.min.js?v=EQ9XJSbyUNEJ2gfexckYglQ5EI_SJhBgolk7_XR | ReferenceError: $ is not defined
+2026-10-18T21:03:51.811Z +306163126 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/report-an-issue.min.js?v=tQsARadgc_mQiicSYzk3KuqIyAYB0YCa | ReferenceError: $ is not defined
+2026-10-18T21:03:51.811Z +306163126 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/os-toggle.min.js?v=spw_sEwUqsp-Dsh6bmY-MFdF3YQ4xSb6vnkMQy | ReferenceError: $ is not defined
+2026-10-18T21:03:51.811Z +306163126 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro inline script 7:3:9 | ReferenceError: recordStepLoaded is not defined
+2026-10-18T21:03:51.811Z +306163126 tab 1 missing-web-api https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro - | recordStepLoaded
+2026-10-18T21:03:51.811Z +306163126 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/footer.min.js?v=RVslb4HZMiuSbGsDzcAsIhvWLZgw2HmQR-fsPOHkf | TypeError: not a function
+2026-10-18T21:03:51.817Z +306163132 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro inline script 6:3:333 | TypeError: not a function
+2026-10-18T21:03:51.817Z +306163132 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/prism.min.js?v=aaSPC8GWQMXTqIzP4P7pJL_PXyrlQ7T7TbUcKxoA1N | TypeError: not a function
+2026-10-18T21:03:56.244Z +306167559 tab 1 js-uncaught https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro https://dotnet.microsoft.com/static/js/theme-toggle.min.js?v=jUj2K3JEtBELccacJs-D-6SAHzo_UvFz-xZ | TypeError: not a function
+2026-10-18T21:04:23.266Z +306194581 tab 1 js-uncaught https://www.wikipedia.org/ https://www.wikipedia.org/portal/wikipedia.org/assets/js/index-43aa8c7b47.js:1:20366 | TypeError: not a function
+2026-10-18T21:04:23.266Z +306194581 tab 1 js-uncaught https://www.wikipedia.org/ https://www.wikipedia.org/portal/wikipedia.org/assets/js/index-43aa8c7b47.js:1:17926 | TypeError: not a function
+2026-10-18T21:04:23.266Z +306194581 tab 1 js-uncaught https://www.wikipedia.org/ https://www.wikipedia.org/portal/wikipedia.org/assets/js/index-43aa8c7b47.js:1:19240 | TypeError: not a function
+2026-10-18T21:04:23.367Z +306194682 tab 1 js-uncaught https://www.wikipedia.org/ https://www.wikipedia.org/portal/wikipedia.org/assets/js/index-43aa8c7b47.js:1:13743 | TypeError: not a function
+2026-10-18T21:04:24.801Z +306196116 tab 1 js-uncaught https://www.wikipedia.org/ https://www.wikipedia.org/portal/wikipedia.org/assets/js/index-43aa8c7b47.js:1:674 | TypeError: cannot read property 'call' of undefined
+2026-10-18T21:05:29.500Z +306260815 tab 1 http-status https://www.google.com/sorry/index?continue=https://www.google.com/search%3Fq%3Dsa%26sei%3DlzTVat34LYSUhvcP3fSsgAw&q=EgSy94rpGJjp1NYGIjCTSXPHMY12fPHHbKNGDjTrNYKfLpPpeDEZmLm916TNUbCg89M3At9vjCV - | HTTP 429
+2026-10-18T21:05:29.595Z +306260910 tab 1 js-uncaught https://www.google.com/sorry/index?continue=https://www.google.com/search%3Fq%3Dsa%26sei%3DlzTVat34LYSUhvcP3fSsgAw&q=EgSy94rpGJjp1NYGIjCTSXPHMY12fPHHbKNGDjTrNYKfLpPpeDEZmLm916TNUbCg89M3At9vjCV https://www.google.com/recaptcha/enterprise.js:1:1231 | TypeError: not a function
+2026-10-18T21:05:52.488Z +306283803 tab 1 js-uncaught https://m.youtube.com/watch?v=IEJMzZcHmt8 https://m.youtube.com/s/player/0229cd64/player-plasma-es6-en_US.vflset/base.js:4296:576 | ReferenceError: Intl is not defined
+2026-10-18T21:05:52.488Z +306283803 tab 1 missing-web-api https://m.youtube.com/watch?v=IEJMzZcHmt8 - | Intl
+2026-10-18T21:05:52.488Z +306283803 tab 1 js-uncaught https://m.youtube.com/watch?v=IEJMzZcHmt8 https://m.youtube.com/watch?v=IEJMzZcHmt8 inline script 13:4:79 | TypeError: cannot read property 'responseStart' of undefined
+2026-10-18T21:05:52.596Z +306283911 tab 1 js-uncaught https://m.youtube.com/watch?v=IEJMzZcHmt8 https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.HQOx2iGiHTM.2021.O/am=AAAAAGBAEMCeA | ReferenceError: XMLHttpRequest is not defined
+2026-10-18T21:05:52.596Z +306283911 tab 1 missing-web-api https://m.youtube.com/watch?v=IEJMzZcHmt8 - | XMLHttpRequest
+2026-10-18T21:05:52.600Z +306283915 tab 1 js-uncaught https://m.youtube.com/watch?v=IEJMzZcHmt8 https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.HQOx2iGiHTM.2021.O/am=AAAAAGBAEMCeA | TypeError: cannot read property 'startsWith' of null
+2026-10-18T21:07:05.443Z +306356758 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:14467 | TypeError: cannot read property 'tabTitle' of undefined
+2026-10-18T21:07:05.443Z +306356758 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:30456 | TypeError: cannot read property 'addEventListener' of undefined
+2026-10-18T21:07:07.650Z +306358965 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:8780 | TypeError: not a function
+2026-10-18T21:07:07.650Z +306358965 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:79323 | TypeError: not a function
+2026-10-18T21:07:07.650Z +306358965 tab 1 js-uncaught https://kagi.com/ native | SyntaxError: unsupported selector (supported: tag, *, #id, .class, [attr], [attr=value], descendant, >, comma lists)
+2026-10-18T21:07:07.650Z +306358965 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:79925 | TypeError: not a function
+2026-10-18T21:07:07.650Z +306358965 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_m_lan.js:1:1162 | TypeError: cannot read property 'path' of undefined
+2026-10-18T21:07:16.834Z +306368149 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:8780 | TypeError: not a function
+2026-10-18T21:07:16.834Z +306368149 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:79323 | TypeError: not a function
+2026-10-18T21:07:16.834Z +306368150 tab 1 js-uncaught https://kagi.com/ native | SyntaxError: unsupported selector (supported: tag, *, #id, .class, [attr], [attr=value], descendant, >, comma lists)
+2026-10-18T21:07:16.835Z +306368150 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:79925 | TypeError: not a function
+2026-10-18T21:07:17.423Z +306368738 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:8780 | TypeError: not a function
+2026-10-18T21:07:17.423Z +306368739 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:79323 | TypeError: not a function
+2026-10-18T21:07:17.424Z +306368739 tab 1 js-uncaught https://kagi.com/ native | SyntaxError: unsupported selector (supported: tag, *, #id, .class, [attr], [attr=value], descendant, >, comma lists)
+2026-10-18T21:07:17.424Z +306368739 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:79925 | TypeError: not a function
+2026-10-18T21:07:20.537Z +306371852 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:8780 | TypeError: not a function
+2026-10-18T21:07:20.537Z +306371852 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:79323 | TypeError: not a function
+2026-10-18T21:07:20.537Z +306371852 tab 1 js-uncaught https://kagi.com/ native | SyntaxError: unsupported selector (supported: tag, *, #id, .class, [attr], [attr=value], descendant, >, comma lists)
+2026-10-18T21:07:20.537Z +306371852 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:79925 | TypeError: not a function
+2026-10-18T21:07:21.543Z +306372858 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:8780 | TypeError: not a function
+2026-10-18T21:07:21.543Z +306372858 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:79323 | TypeError: not a function
+2026-10-18T21:07:21.543Z +306372859 tab 1 js-uncaught https://kagi.com/ native | SyntaxError: unsupported selector (supported: tag, *, #id, .class, [attr], [attr=value], descendant, >, comma lists)
+2026-10-18T21:07:21.544Z +306372859 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:79925 | TypeError: not a function
+2026-10-18T21:07:22.028Z +306373343 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:8780 | TypeError: not a function
+2026-10-18T21:07:22.028Z +306373343 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:79323 | TypeError: not a function
+2026-10-18T21:07:22.028Z +306373343 tab 1 js-uncaught https://kagi.com/ native | SyntaxError: unsupported selector (supported: tag, *, #id, .class, [attr], [attr=value], descendant, >, comma lists)
+2026-10-18T21:07:22.028Z +306373343 tab 1 js-uncaught https://kagi.com/ https://kagi.com/asset/0d8ae6c/js/k_lan.js:1:79925 | TypeError: not a function
