@@ -375,3 +375,11 @@
 - Fuzz: new tests/fuzz_image.c (mutated fixtures, random bounds, every OK result's bytes read under ASan), fuzz_html adds image markup and
   the page path (collect, boxes, requests at a random viewport, random installs/breaks, random caps, layout). Smoke 10 s seed 2
   [logs/191338-fuzz-smoke.log](logs/191338-fuzz-smoke.log): fuzz_image 107967 inputs, fuzz_html 1828 images, 0 crashes.
+- PARKED m6 at 19:2x (coordinator + INBOX 19:00/19:05/19:10: m5.1 web globals, then m5.2 error log, before the rest of m6). Done and
+  committed: C side (image.{h,c}, layout IMAGE op, seam, tests, fuzzers, measurement). Not started: JNI image natives, Java (DisplayList
+  kind 4, PageView drawing, fetch pool + cancellation, platform decoder, PageStore images, viewport pump), m6 APK/notes. Java never calls
+  the image seam yet, so builds from this tree draw images as m5 did (alt boxes). Resume from here after m5.2.
+
+## Milestone 5.1 (web globals; INBOX 19:00 + 19:10, worker w-5c25b3)
+
+- Read INBOX.md up to the 19:10 entry and reports/phone-console-2026-10-18-m5.md.
