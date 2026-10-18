@@ -241,3 +241,25 @@
 - No device run (INBOX 08:09). Not verified on device: bottom bar swipes vs the system gesture area, keyboard pushing the bar up, kill-and-
   reopen restore, fsync/rename on the app files dir, saved-copy status line.
 - DONE for milestone 4 (pending owner device check).
+
+## Milestone 5 (queue item #29, worker w-5c25b3)
+
+- 2026-10-18 start. Usage guard: weekly all-models 85% (< 90%), proceed. Read INBOX.md up to the 17:45 entry (phone test of m4:
+  no search box, logo as "image", unexplained "73" top right; 16:20 arena rule applies to everything new).
+- Snapshots: snapshots/m4/ (src/ tree, tests/run.sh, fuzz.sh, fuzz_html.c, fuzz_js.c, scripts/*, browser-m4.apk sha256 210cce38...).
+- "73" investigation. App headers (src/java/dev/meliksah/browser/Page.java:208-209): User-Agent "Mozilla/5.0 (Linux; Android)
+  dev.meliksah.browser/0.4", Accept "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5", no Accept-Language (Google answers
+  lang="tr" from this VM's IP with or without tr-TR). New probe tests/probe_page.c (parse + inline scripts + load events + timers +
+  layout at a width, dumps the display list). 4 fetches (out/m5-google/{tr,app1,app2,app3}.html) laid out at 412 px: no TEXT item
+  containing "73"; the only "73" is inside one href. The page draws exactly what the phone shows below the status bar.
+  Owner screenshot (~/.claude/uploads/c84be771-.../5858bba0-image.jpg, 1080x2340): "73" sits at y~58 px, inside the status bar
+  strip, where the clock and icons are missing. Verdict (mine, not device-verified): a shell bug. Target 35+ is edge to edge, the
+  root is white (MainActivity.java buildLayout), Theme.Material.Light asks for light (white) system icons, so the icons vanish
+  white-on-white and only the battery percentage, drawn dark inside the battery pill, shows: "73" = battery 73%.
+  Fix: MainActivity.onCreate sets APPEARANCE_LIGHT_STATUS_BARS | APPEARANCE_LIGHT_NAVIGATION_BARS (API 30+), SYSTEM_UI_FLAG_LIGHT_*
+  below. javac vs android.jar OK [logs/181137-javac-statusbar.log](logs/181137-javac-statusbar.log).
+- Fixture tests/fixtures/google-home-tr.html (host fetch with the app's headers + Accept-Language tr-TR, 31636 B; form#tsf GET /search,
+  input name=q, hidden source=hp and sca_esv).
+- Baseline host run [logs/181147-host-tests-baseline.log](logs/181147-host-tests-baseline.log) (clang 22.1.8, java 21.0.12.1): arena 18/0/0,
+  html_tokenizer 63/0/0, html_tree 58/0/0, layout 53/0/0, selector 33/0/0, js_seam 41/0/0, js_dom 85/0/0, js_lifetime 20/0/0, js_timers
+  29/0/0, js_events 31/0/0, js_scripts 22/0/0, PageTest 23/0/0, SessionTest 23/0/0, JsEngineTest 24/0/0, DomTest 18/0/0; suites failed 0.

@@ -128,6 +128,21 @@ public final class MainActivity extends Activity {
             pageStore = new PageStore(new File(getFilesDir(), "pages"), PageStore.DEFAULT_MAXIMUM_PAGES, PageStore.DEFAULT_MAXIMUM_BYTES);
         }
         setContentView(buildLayout());
+        // Edge to edge (target 35+) puts the white root behind the status and navigation
+        // bars, and Theme.Material.Light still asks for light (white) system icons: on the
+        // owner's phone the clock and icons vanished and only the battery percentage, drawn
+        // dark inside its white pill, showed through as a stray "73" at the top right.
+        // Dark icons on our light background fix it.
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().getInsetsController().setSystemBarsAppearance(
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
         // A few KB, read once at startup on the UI thread; the host measurement for 10 tabs
         // x 20 entries is in NOTES.md.
         Session saved = Session.load(getFilesDir());
