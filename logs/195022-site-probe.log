@@ -1,0 +1,51 @@
+==== https://www.google.com/search?q=hello -> https://www.google.com/search?q=hello (HTTP 200, 93032 chars)
+saved tests/fixtures/sites/www.google.com_search_q_hello.html
+
+==== https://duckduckgo.com/ -> https://duckduckgo.com/ (HTTP 200, 288010 chars)
+saved tests/fixtures/sites/duckduckgo.com_.html
+Uncaught TypeError: cannot read property 'split' of undefined
+    at getSettingFromCookie (https://duckduckgo.com/ inline script 4:2:8029)
+    at readSetting (https://duckduckgo.com/ inline script 4:2:8649)
+    at getSetting (https://duckduckgo.com/ inline script 4:2:8749)
+    at <anonymous> (https://duckduckgo.com/ inline script 5:1:3041)
+    at <eval> (https://duckduckgo.com/ inline script 5:1:3928)
+Uncaught TypeError: cannot read property 'split' of undefined
+    at getSettingFromCookie (https://duckduckgo.com/ inline script 4:2:8029)
+    at readSetting (https://duckduckgo.com/ inline script 4:2:8649)
+    at getSetting (https://duckduckgo.com/ inline script 4:2:8749)
+    at isAiDisabled (https://duckduckgo.com/ inline script 4:2:9060)
+    at <anonymous> (https://duckduckgo.com/ inline script 6:1:3699)
+    at <eval> (https://duckduckgo.com/ inline script 6:1:4103)
+mobile-banner-prehydrate TypeError: cannot read property 'split' of undefined
+    at getSettingFromCookie (https://duckduckgo.com/ inline script 4:2:8029)
+    at readSetting (https://duckduckgo.com/ inline script 4:2:8649)
+    at getSetting (https://duckduckgo.com/ inline script 4:2:8749)
+    at shouldShowMobileBanner (https://duckduckgo.com/ inline script 14:1:7281)
+    at init (https://duckduckgo.com/ inline script 14:1:6285)
+    at <anonymous> (https://duckduckgo.com/ inline script 14:1:7870)
+    at <eval> (https://duckduckgo.com/ inline script 14:1:7994)
+home-toggle-prehydrate TypeError: cannot read property 'split' of undefined
+    at getSettingFromCookie (https://duckduckgo.com/ inline script 4:2:8029)
+    at readSetting (https://duckduckgo.com/ inline script 4:2:8649)
+    at getSetting (https://duckduckgo.com/ inline script 4:2:8749)
+    at y (https://duckduckgo.com/ inline script 15:1:3811)
+    at <anonymous> (https://duckduckgo.com/ inline script 15:1:3928)
+    at <eval> (https://duckduckgo.com/ inline script 15:1:4029)
+Uncaught TypeError: not a function
+    at <anonymous> (https://duckduckgo.com/ inline script 19:1:1338)
+    at <eval> (https://duckduckgo.com/ inline script 19:1:1338)
+
+==== https://kagi.com/ -> https://kagi.com/ (HTTP 200, 59936 chars)
+saved tests/fixtures/sites/kagi.com_.html
+Uncaught ReferenceError: HTMLElement is not defined
+    at initMarketingHeader (https://kagi.com/_mkt/js/marketing-header.js:21:27)
+    at <anonymous> (https://kagi.com/_mkt/js/marketing-header.js:169:3)
+    at <eval> (https://kagi.com/_mkt/js/marketing-header.js:171:1)
+missing web API: HTMLElement
+Uncaught TypeError: not a function
+    at updateSpacer (https://kagi.com/_mkt/js/testimonials-scroll.js:42:26)
+    at updateActive (https://kagi.com/_mkt/js/testimonials-scroll.js:52:3)
+    at <anonymous> (prelude.js:1123:30)
+    at forEach (native)
+    at frame (prelude.js:1121:25)
+

@@ -303,6 +303,34 @@ static void test_current_script_null_outside(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// Remaining errors from the host site check (logs/195022-site-probe.log): document.cookie
+// (duckduckgo), HTMLElement (kagi), getBoundingClientRect/offset* (kagi). The paragraph
+// sits at y 16: its 16 px top margin collapses with the body's 8.
+static void test_site_check_gaps(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p id=p>hello world</p><div id=d><span id=s>x</span></div>", "https://example.com/");
+    EXPECT(tab, "typeof document.cookie + ':' + document.cookie.split(';').length", "string:1", "document_cookie_empty_string");
+    EXPECT(tab, "document.cookie = 'a=1'; document.cookie", "", "document_cookie_write_ignored");
+    EXPECT(tab, "[document.body instanceof HTMLElement, document.body instanceof Element, document.body instanceof Node, "
+                "document.getElementById('p').firstChild instanceof Text, document instanceof Document, "
+                "document.getElementById('p').firstChild instanceof HTMLElement].join()",
+           "true,true,true,true,true,false", "constructors_for_instanceof");
+    check(throws_with(tab, "new HTMLElement()", "Illegal constructor"), "constructors_illegal", NULL);
+    FontMetrics metrics;
+    test_font_metrics(&metrics);
+    Arena *frame = arena_create(64 * 1024);
+    js_tab_set_layout(tab, &metrics, 400);
+    js_tab_set_viewport(tab, 400, 600, 0, 10);
+    EXPECT(tab, "var r = document.getElementById('p').getBoundingClientRect(); [r.x, r.y, r.width > 0, r.height, r.top, r.bottom > r.top].join()",
+           "8,6,true,19.2,6,true", "bounding_client_rect_viewport_relative");
+    EXPECT(tab, "var p = document.getElementById('p'); [p.offsetLeft, p.offsetTop, p.offsetWidth > 0, p.offsetHeight].join()", "8,16,true,19.2",
+           "offset_box");
+    EXPECT(tab, "var e = document.createElement('div'); var z = e.getBoundingClientRect(); [z.width, z.height, e.offsetWidth].join()", "0,0,0",
+           "detached_element_zero_rect");
+    arena_destroy(frame);
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -318,6 +346,7 @@ int main(int argc, char **argv)
     test_url(process);
     test_mutation_observer(process);
     test_current_script_null_outside(process);
+    test_site_check_gaps(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

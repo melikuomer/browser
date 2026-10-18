@@ -419,3 +419,15 @@
   prelude into separately loaded blobs (URL, observers) to cut the ~200 us read.
 - [logs/194900-host-tests.log](logs/194900-host-tests.log) after the lazy changes: 19 suites 0 failed (web_globals 91/0/0, PageTest 51/0/0,
   JsEngineTest 37/0/0).
+- Site check (tests/SiteProbe.java: real Page.load + scripts + prelude + 120 frames/timer runs on the host JNI library; fixtures saved in
+  tests/fixtures/sites/{www.google.com_search_q_hello,duckduckgo.com_,kagi.com_}.html). First pass [logs/195022-site-probe.log]:
+  google search 0 errors (its JS-required page); duckduckgo document.cookie undefined (.split), document.write (inline 19, unsupported
+  by design); kagi HTMLElement missing, getBoundingClientRect missing. Fixed with red tests first (test_site_check_gaps: 7 checks,
+  2 first-run failures were my expected numbers: margins collapse to y 16): document.cookie "" / writes dropped, Node/Element/HTMLElement/
+  Text/Document/HTMLDocument constructors for instanceof (Illegal constructor when called), getBoundingClientRect/offset*/client* from
+  layout_find_box (one layout pass per call, rounded to 1/1000; the shell records its layout context in tabLayout).
+  web_globals 98/0/0 [logs/195228-web-globals.log]; all 19 suites 0 failed [logs/195254-host-tests.log](logs/195254-host-tests.log).
+- REMAINING errors after that [logs/195343-site-probe.log](logs/195343-site-probe.log): google.com/search?q=hello none; duckduckgo.com:
+  `DocumentFragment is not defined` (inline 17:1:14470), `not a function` (inline 19 = document.write, unsupported by design);
+  kagi.com: `HTMLDetailsElement is not defined` (marketing-header.js:38; left out on purpose: one shared element prototype would make
+  `instanceof HTMLDetailsElement` true for every element). Not checked on the phone.

@@ -158,6 +158,11 @@ struct JsTab {
     const FontMetrics *frame_metrics;
     Arena *frame_arena;
     float frame_width;
+    // The shell's last layout (fonts and width), so getBoundingClientRect works outside a
+    // frame too; box_arena is the tab's scratch for those one-off layout passes.
+    const FontMetrics *layout_metrics;
+    float layout_width;
+    Arena *box_arena;
 };
 
 // js_seam.c

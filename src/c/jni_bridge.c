@@ -224,6 +224,7 @@ JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_JsEngine_tabLayout(JNIEnv
     if (!document)
         return NULL;
     size_t length;
+    js_tab_set_layout((JsTab *)(intptr_t)tab, ready_font_metrics(), width);
     char *list = layout_document(document, ready_font_metrics(), width, frame(), &length);
     jbyteArray output = new_byte_array(env, list, length);
     arena_reset(frame());

@@ -6,6 +6,7 @@
 // Lifetimes: the prelude bytecode, the environment JSON and localStorage are process
 // lifetime (freed in js_web_process_destroy); sessionStorage is the tab's; everything a
 // page gets (its URL, hooks, requests) is in the page arena and dies with the page.
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -118,6 +119,8 @@ void js_web_process_destroy(JsProcess *process)
 void js_web_tab_destroy(JsTab *tab)
 {
     storage_area_free(&tab->session_storage);
+    if (tab->box_arena)
+        arena_destroy(tab->box_arena);
 }
 
 // ---- storage -----------------------------------------------------------------------------
@@ -486,20 +489,34 @@ static JSValue native_box(JSContext *context, JSValueConst this_value, int argum
     (void)this_value;
     JsPage *page = page_of(context);
     JsTab *tab = page ? page->tab : NULL;
-    // Only inside a frame: that is when the shell has handed over the layout context.
-    if (!tab || !tab->frame_metrics || argument_count < 1)
+    if (!tab || argument_count < 1)
         return JS_NULL;
+    // Inside a frame the shell's frame context; otherwise its last layout. Each call is a
+    // full layout pass with output off (no geometry is cached): fine for a lazy-loader
+    // asking once per frame, slow for a script measuring a thousand elements in a loop.
+    const FontMetrics *metrics = tab->frame_metrics ? tab->frame_metrics : tab->layout_metrics;
+    float width = tab->frame_metrics ? tab->frame_width : tab->layout_width;
+    if (!metrics)
+        return JS_NULL;
+    Arena *scratch = tab->frame_metrics ? tab->frame_arena : tab->box_arena;
+    if (!scratch) {
+        tab->box_arena = arena_create(64 * 1024);
+        scratch = tab->box_arena;
+        if (!scratch)
+            return JS_NULL;
+    }
     uint32_t node = node_argument(context, page, arguments[0]);
     if (node == NODE_NONE)
         return JS_NULL;
     float box[4];
-    int found = layout_find_box(page->document, tab->frame_metrics, tab->frame_width, tab->frame_arena, node, box);
-    arena_reset(tab->frame_arena);
+    int found = layout_find_box(page->document, metrics, width, scratch, node, box);
+    arena_reset(scratch);
     if (!found)
         return JS_NULL;
     JSValue array = JS_NewArray(context);
+    // Layout works in float; rounded to thousandths so scripts see 19.2, not 19.2000007.
     for (uint32_t index = 0; index < 4 && !JS_IsException(array); index++)
-        JS_SetPropertyUint32(context, array, index, JS_NewFloat64(context, box[index]));
+        JS_SetPropertyUint32(context, array, index, JS_NewFloat64(context, (double)lroundf(box[index] * 1000) / 1000));
     return array;
 }
 
@@ -645,6 +662,12 @@ void js_tab_set_viewport(JsTab *tab, float width, float height, float scroll_x, 
 void js_tab_set_history_length(JsTab *tab, int length)
 {
     tab->history_length = length;
+}
+
+void js_tab_set_layout(JsTab *tab, const FontMetrics *metrics, float width)
+{
+    tab->layout_metrics = metrics;
+    tab->layout_width = width;
 }
 
 int js_tab_run_frame(JsTab *tab, const FontMetrics *metrics, Arena *frame, float width, double timestamp)

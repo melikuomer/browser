@@ -1,0 +1,21 @@
+==== https://www.google.com/search?q=hello -> https://www.google.com/search?q=hello (HTTP 200, 92888 chars)
+
+==== https://duckduckgo.com/ -> https://duckduckgo.com/ (HTTP 200, 288010 chars)
+Uncaught ReferenceError: DocumentFragment is not defined
+    at <anonymous> (https://duckduckgo.com/ inline script 17:1:14470)
+    at <eval> (https://duckduckgo.com/ inline script 17:1:21040)
+missing web API: DocumentFragment
+Uncaught TypeError: not a function
+    at <anonymous> (https://duckduckgo.com/ inline script 19:1:1338)
+    at <eval> (https://duckduckgo.com/ inline script 19:1:1338)
+
+==== https://kagi.com/ -> https://kagi.com/ (HTTP 200, 59936 chars)
+Uncaught ReferenceError: HTMLDetailsElement is not defined
+    at setDropdownOpen (https://kagi.com/_mkt/js/marketing-header.js:38:28)
+    at <anonymous> (https://kagi.com/_mkt/js/marketing-header.js:68:20)
+    at forEach (native)
+    at initMarketingHeader (https://kagi.com/_mkt/js/marketing-header.js:67:13)
+    at <anonymous> (https://kagi.com/_mkt/js/marketing-header.js:169:3)
+    at <eval> (https://kagi.com/_mkt/js/marketing-header.js:171:1)
+missing web API: HTMLDetailsElement
+

@@ -1,0 +1,51 @@
+package dev.meliksah.browser;
+
+// Loads real sites on the host the way the app does (Page.load with the app's headers,
+// Dom.parsePage, external scripts fetched in order, the web-globals prelude, scripts run,
+// DOMContentLoaded/load, timers and frames for ~2 s of fake time) and prints each tab's
+// console. With --save <dir> it also writes the fetched HTML there as a fixture.
+//   java -Djava.library.path=out/host -cp out/host/java dev.meliksah.browser.SiteProbe <prelude.js> [--save dir] url...
+public final class SiteProbe {
+    public static void main(String[] arguments) throws Exception {
+        long process = JsEngine.processCreate();
+        byte[] prelude = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(arguments[0]));
+        if (!JsEngine.processSetPrelude(process, prelude)) {
+            throw new IllegalStateException("prelude does not compile");
+        }
+        JsEngine.setEnvironment(process, "{\"userAgent\":\"" + Page.USER_AGENT + "\",\"languages\":[\"tr-TR\",\"tr\",\"en-US\",\"en\"],"
+                + "\"platform\":\"Linux aarch64\",\"vendor\":\"\",\"hardwareConcurrency\":8,\"deviceMemory\":8,\"maxTouchPoints\":5,"
+                + "\"screenWidth\":412,\"screenHeight\":915,\"devicePixelRatio\":2.625}");
+        String saveDirectory = null;
+        for (int index = 1; index < arguments.length; index++) {
+            if (arguments[index].equals("--save")) {
+                saveDirectory = arguments[++index];
+                continue;
+            }
+            String url = arguments[index];
+            Page page = Page.load(url);
+            System.out.println("==== " + url + " -> " + page.finalUrl + " (HTTP " + page.status + ", " + page.html.length() + " chars"
+                    + (page.error != null ? ", error " + page.error : "") + ")");
+            if (saveDirectory != null && page.error == null) {
+                String name = url.replaceFirst("^https?://", "").replaceAll("[^A-Za-z0-9.]+", "_") + ".html";
+                java.nio.file.Files.write(java.nio.file.Paths.get(saveDirectory, name), page.html.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                System.out.println("saved " + saveDirectory + "/" + name);
+            }
+            Dom.parsePage(page);
+            PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), Page::fetchScript);
+            long tab = JsEngine.tabCreate(process);
+            JsEngine.tabNavigate(tab, page.documentHandle, page.finalUrl);
+            JsEngine.tabSetViewport(tab, 412, 780, 0, 0);
+            JsEngine.tabSetHistoryLength(tab, 1);
+            PageScripts.run(tab, page.scripts);
+            for (int step = 0; step < 120; step++) {
+                JsEngine.tabRunFrame(tab, 412, step * 16.0);
+                JsEngine.tabRunTimers(tab);
+                JsEngine.takeRequests(tab);
+                Thread.sleep(16);
+            }
+            System.out.println(JsEngine.takeConsole(tab));
+            JsEngine.tabDestroy(tab);
+        }
+        JsEngine.processDestroy(process);
+    }
+}

@@ -1109,6 +1109,55 @@
     }
     define(global, 'IntersectionObserver', IntersectionObserver);
 
+    // ---- DOM odds and ends -----------------------------------------------------------------
+
+    // Cookies are not kept at all (yet): reading gives "", writing is dropped, so the many
+    // `document.cookie.split(';')` readers get nothing instead of a TypeError.
+    if (global.document) {
+        Object.defineProperty(global.document, 'cookie', { get: function () { return ''; }, set: function () {}, configurable: true });
+    }
+
+    // Constructors for instanceof checks: their prototype is the real wrapper prototype.
+    // There is one element prototype, so HTMLElement and Element are the same set here.
+    function illegalConstructor(name, prototype) {
+        var constructor = function () { throw new TypeError('Illegal constructor'); };
+        Object.defineProperty(constructor, 'name', { value: name });
+        constructor.prototype = prototype;
+        define(global, name, constructor);
+    }
+    if (global.document) {
+        var elementPrototype = Object.getPrototypeOf(global.document.createElement('div'));
+        var nodePrototype = Object.getPrototypeOf(elementPrototype);
+        illegalConstructor('Node', nodePrototype);
+        illegalConstructor('Element', elementPrototype);
+        illegalConstructor('HTMLElement', elementPrototype);
+        illegalConstructor('Text', Object.getPrototypeOf(global.document.createTextNode('')));
+        illegalConstructor('Document', Object.getPrototypeOf(global.document));
+        illegalConstructor('HTMLDocument', Object.getPrototypeOf(global.document));
+        // Geometry from layout (CSS px). Each call lays the page out once: see native_box.
+        define(elementPrototype, 'getBoundingClientRect', function () {
+            var box = native.box(this);
+            var viewport = native.viewport();
+            var x = box ? box[0] - viewport[2] : 0;
+            var y = box ? box[1] - viewport[3] : 0;
+            var width = box ? box[2] : 0;
+            var height = box ? box[3] : 0;
+            return { x: x, y: y, left: x, top: y, width: width, height: height, right: x + width, bottom: y + height,
+                     toJSON: function () { return { x: x, y: y, width: width, height: height }; } };
+        });
+        ['offsetLeft', 'offsetTop', 'offsetWidth', 'offsetHeight'].forEach(function (name, index) {
+            Object.defineProperty(elementPrototype, name, {
+                get: function () {
+                    var box = native.box(this);
+                    return box ? box[index] : 0;
+                },
+                configurable: true,
+            });
+        });
+        Object.defineProperty(elementPrototype, 'clientWidth', { get: function () { var box = native.box(this); return box ? box[2] : 0; }, configurable: true });
+        Object.defineProperty(elementPrototype, 'clientHeight', { get: function () { var box = native.box(this); return box ? box[3] : 0; }, configurable: true });
+    }
+
     // ---- what C calls back ----------------------------------------------------------------
 
     return {

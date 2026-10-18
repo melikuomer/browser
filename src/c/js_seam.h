@@ -172,6 +172,8 @@ void js_page_requests_free(JsPageRequests *requests);
 // The viewport in CSS px (inner size and scroll position) and the tab's history length.
 void js_tab_set_viewport(JsTab *tab, float width, float height, float scroll_x, float scroll_y);
 void js_tab_set_history_length(JsTab *tab, int length);
+// The fonts and width the shell lays this tab out with (getBoundingClientRect, offset*).
+void js_tab_set_layout(JsTab *tab, const FontMetrics *metrics, float width);
 // One frame: requestAnimationFrame callbacks, then IntersectionObserver checks (boxes from
 // a layout at width). Returns 1 when script wants another frame.
 int js_tab_run_frame(JsTab *tab, const FontMetrics *metrics, Arena *frame, float width, double timestamp);
