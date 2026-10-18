@@ -144,6 +144,8 @@ void style_invalidate(Document *document);
 
 // The computed style of a node (text nodes: their parent's), or NULL before style_compute.
 const ComputedStyle *style_of(const Document *document, uint32_t node);
+// How many distinct computed styles the last style_compute stored (style sharing).
+uint32_t style_unique_count(const Document *document);
 // ::before / ::after of an element: their style and content text, or NULL when there is none.
 const ComputedStyle *style_pseudo(const Document *document, uint32_t element, int after, const char **content, size_t *content_length);
 

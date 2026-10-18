@@ -273,6 +273,14 @@ static int parse_pseudo(Parser *parser, int inside_not, uint8_t *pseudo_element)
     return -1;
 }
 
+uint32_t selector_name_hash(const char *name, size_t length)
+{
+    uint32_t hash = 2166136261u;
+    for (size_t index = 0; index < length; index++)
+        hash = (hash ^ (unsigned char)name[index]) * 16777619u;
+    return hash ? hash : 1;
+}
+
 // Tag/universal then any #id .class [attr] :pseudo parts.
 static int parse_simple_parts(Parser *parser, int inside_not, int *empty, uint8_t *pseudo_element)
 {
@@ -283,6 +291,14 @@ static int parse_simple_parts(Parser *parser, int inside_not, int *empty, uint8_
         SelectorPart *part = new_part(parser, SELECTOR_TAG);
         if (!part || read_identifier(parser, &part->name, &part->name_length) != 0)
             return -1;
+        // Known tags compare as TagIds; tag_lookup wants lowercase, selectors are not.
+        char lowered[16];
+        part->tag = TAG_UNKNOWN;
+        if (part->name_length < sizeof lowered) {
+            for (uint32_t index = 0; index < part->name_length; index++)
+                lowered[index] = lower(part->name[index]);
+            part->tag = (uint16_t)tag_lookup(lowered, part->name_length);
+        }
         *empty = 0;
     }
     while (parser->position < parser->length) {
@@ -294,6 +310,7 @@ static int parse_simple_parts(Parser *parser, int inside_not, int *empty, uint8_
             SelectorPart *part = new_part(parser, character == '#' ? SELECTOR_ID : SELECTOR_CLASS);
             if (!part || read_identifier(parser, &part->name, &part->name_length) != 0)
                 return -1;
+            part->hash = selector_name_hash(part->name, part->name_length);
         } else if (character == '[') {
             if (parse_attribute(parser) != 0)
                 return -1;
@@ -352,7 +369,12 @@ static uint32_t specificity_of(const SelectorList *list, const SelectorComplex *
 
 int selector_parse(const char *text, size_t length, SelectorList *list)
 {
-    memset(list, 0, sizeof *list);
+    // Counts only: every part, compound and complex is written in full before it is read
+    // (new_part zeroes a part; the stylesheet parser calls this once per selector, and
+    // clearing the whole 3.5 KB list each time was a measurable share of sheet parsing).
+    list->part_count = 0;
+    list->compound_count = 0;
+    list->complex_count = 0;
     Parser parser = {text, length, 0, list};
     for (;;) {
         if (list->complex_count >= SELECTOR_MAXIMUM_COMPLEX)
@@ -472,14 +494,33 @@ static int part_matches(const Document *document, const SelectorPart *part, uint
     const char *value;
     switch (part->kind) {
     case SELECTOR_TAG:
+        if (part->tag != TAG_UNKNOWN)
+            return document->nodes[element].tag == part->tag;
         value = document_element_name(document, element, &length);
         return equals_ignoring_case(value, length, part->name, part->name_length);
     case SELECTOR_ID:
-        value = document_attribute(document, element, "id", &length);
+        if (document->selector_cache) {
+            value = document->selector_cache->id_value[element];
+            length = document->selector_cache->id_length[element];
+        } else {
+            value = document_attribute(document, element, "id", &length);
+        }
         return value && length == part->name_length && memcmp(value, part->name, length) == 0;
-    case SELECTOR_CLASS:
-        value = document_attribute(document, element, "class", &length);
-        return value && has_word(value, length, part->name, part->name_length);
+    case SELECTOR_CLASS: {
+        const SelectorCache *cache = document->selector_cache;
+        if (!cache) {
+            value = document_attribute(document, element, "class", &length);
+            return value && has_word(value, length, part->name, part->name_length);
+        }
+        // Hash hit, then the real word test: a colliding name must not match.
+        const uint32_t *hashes = cache->class_hashes + cache->class_first[element];
+        uint32_t count = cache->class_count[element];
+        for (uint32_t index = 0; index < count; index++) {
+            if (hashes[index] == part->hash)
+                return has_word(cache->class_value[element], cache->class_length[element], part->name, part->name_length);
+        }
+        return 0;
+    }
     case SELECTOR_ATTRIBUTE_EXISTS:
         return attribute_named(document, element, part->name, part->name_length, &length) != NULL;
     case SELECTOR_ATTRIBUTE_EQUALS:

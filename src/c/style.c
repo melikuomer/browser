@@ -85,18 +85,36 @@ static int keyword(const char *text, size_t length, const char *word);
 // ---- the page's style set ------------------------------------------------------------------
 
 // A rule reference: which sheet set (0 user agent, 1 page) and which rule.
-// An ancestor filter: 256 bits, two per feature (tag name, id, class), case-folded so it
+// An ancestor filter: two bits per feature (tag name, id, class), case-folded so it
 // is a superset whatever case rules the matcher applies. A rule whose ancestor compounds
 // need a feature no ancestor has cannot match, and is dropped before the matcher walks the
 // ancestor chain (which, with class tests per ancestor, was most of the cascade's time).
+// 2048 bits per open element. The first version had 256 bits and filled up on wikipedia's
+// deep, class-heavy chains: most candidates that passed it then failed in the matcher.
+#define FILTER_WORDS 32
 typedef struct AncestorFilter {
-    uint64_t bits[4];
+    uint64_t bits[FILTER_WORDS];
 } AncestorFilter;
 
+// A rule's ancestor needs as bit positions in an AncestorFilter (NEED_NONE: unused). Two
+// positions per feature; past NEED_LIMIT positions the rest are not checked, which only lets
+// more candidates through to the real matcher. 12 bytes instead of a 256-byte mask copy.
+#define NEED_LIMIT 6
+#define NEED_NONE 0xFFFF
+typedef struct AncestorNeeds {
+    uint16_t positions[NEED_LIMIT];
+} AncestorNeeds;
+
+// Everything the candidate loop tests before it needs the rule itself: most candidates are
+// turned away by the ancestor filter or the media query (wikipedia: 75K of 107K per page),
+// and reading them here saves a load from the rule array for each.
 typedef struct RuleReference {
     uint8_t sheet;
+    uint8_t list;          // 0 the element, 1 ::before, 2 ::after
     uint32_t rule;
-    AncestorFilter needs;  // features some ancestor must have
+    uint32_t media;        // the rule's CssMedia index
+    uint64_t self_needs;   // self_bit()s of the rightmost compound's tag, id and classes
+    AncestorNeeds needs;   // features some ancestor must have
 } RuleReference;
 
 typedef struct Bucket {
@@ -123,6 +141,12 @@ typedef struct PseudoStyle {
     ComputedStyle style;
 } PseudoStyle;
 
+typedef struct ParsedRun {
+    uint64_t hash;  // 0: empty slot
+    uint32_t first; // into sheets.declarations
+    uint32_t count;
+} ParsedRun;
+
 struct StyleSet {
     Document *document;
     CssStyle sheets;
@@ -138,6 +162,7 @@ struct StyleSet {
     RuleReference *universal;
     uint32_t universal_count;
     const AncestorFilter *ancestors;  // of the element being matched (style_compute's walk)
+    uint64_t self_bits;               // self_bit()s of the element being matched
     uint8_t *media_results[2];  // per CssMedia index of each sheet set: matches
     ComputedStyle *styles;      // per node
     uint32_t style_capacity;    // per-node arrays' size (slot, customs, inline, hints)
@@ -145,23 +170,21 @@ struct StyleSet {
     // 384 bytes. slot[node] indexes styles; UINT32_MAX for anything style_compute did not
     // reach (text, comments, detached nodes).
     uint32_t *slot;
-    uint32_t element_capacity;
+    uint32_t unique_style_count;
     CustomProperty **customs;   // per node: the chain in effect
-    // Style attributes, parsed once per attribute value.
-    const char **inline_source;
-    uint32_t *inline_first;
-    uint32_t *inline_count;
-    // Presentational attributes (bgcolor, width, align, <font>...) as declarations, parsed
-    // again only when the generated text's hash changes (0: none yet).
-    uint32_t *hint_hash;
-    uint32_t *hint_first;
-    uint32_t *hint_count;
+    // Style attributes and presentational-hint texts, parsed once per distinct text: a
+    // table keyed by a 64-bit hash of the text (a collision would apply another text's
+    // declarations; odds about 2^-64 per pair). Per-node arrays for this cost 28 bytes for
+    // every node, text nodes included (wikipedia: 138 KB); pages have few distinct texts.
+    struct ParsedRun *runs;
+    uint32_t run_capacity;  // power of two
+    uint32_t run_count;
     PseudoStyle *pseudos;
     uint32_t pseudo_count;
     uint32_t pseudo_capacity;
     // <link rel=stylesheet> texts the shell fetched, by link ordinal (document order),
     // waiting to be parsed in their place among the <style> elements.
-    const char **link_texts;
+    char **link_texts;
     size_t *link_lengths;
     uint32_t link_capacity;
 };
@@ -270,7 +293,7 @@ int style_set_link_sheet(Document *document, uint32_t ordinal, const char *text,
         return -1;
     if (ordinal >= set->link_capacity) {
         uint32_t capacity = ordinal + 8;
-        const char **texts = arena_resize(document->arena, set->link_texts, capacity * sizeof *texts);
+        char **texts = arena_resize(document->arena, set->link_texts, capacity * sizeof *texts);
         size_t *lengths = arena_resize(document->arena, set->link_lengths, capacity * sizeof *lengths);
         if (!texts || !lengths)
             return -1;
@@ -299,14 +322,19 @@ void style_collect_inline_sheets(Document *document)
     if (!set || set->collected)
         return;
     set->collected = 1;
+    int batched = css_scratch_begin(&set->sheets) == 0;
     // <style> elements and fetched <link rel=stylesheet> sheets, in document order: that
     // order is part of the cascade.
     uint32_t link_ordinal = 0;
     for (uint32_t node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, DOCUMENT_NODE_INDEX); node != NODE_NONE;
          node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, node)) {
         if (is_stylesheet_link(document, node)) {
-            if (link_ordinal < set->link_capacity && set->link_texts[link_ordinal])
-                style_add_sheet(document, set->link_texts[link_ordinal], set->link_lengths[link_ordinal]);
+            if (link_ordinal < set->link_capacity && set->link_texts[link_ordinal]) {
+                // The link text is this set's own copy: comments are blanked in place.
+                set->buckets_stale = 1;
+                set->styles_stale = 1;
+                css_parse_sheet_in_place(&set->sheets, set->link_texts[link_ordinal], set->link_lengths[link_ordinal], CSS_ORIGIN_AUTHOR);
+            }
             link_ordinal++;
             continue;
         }
@@ -316,9 +344,14 @@ void style_collect_inline_sheets(Document *document)
         char *text = document_text_content(document, node, &length);
         if (!text)
             continue;
-        style_add_sheet(document, text, length);
-        document_release(document, text);
+        // text is a fresh page-arena copy: the parsed sheet points into it, so it is kept
+        // (and its comments blanked in place) instead of copied once more and released.
+        set->buckets_stale = 1;
+        set->styles_stale = 1;
+        css_parse_sheet_in_place(&set->sheets, text, length, CSS_ORIGIN_AUTHOR);
     }
+    if (batched)
+        css_scratch_commit(&set->sheets);
 }
 
 void style_invalidate(Document *document)
@@ -991,20 +1024,50 @@ static int rule_key(const CssStyle *sheets, const CssRule *rule, int *kind, cons
     return found;
 }
 
-static void filter_add(AncestorFilter *filter, const char *name, size_t length)
+static uint32_t filter_hash(const char *name, size_t length)
 {
     uint32_t hash = 2166136261u;
     for (size_t index = 0; index < length; index++)
         hash = (hash ^ (unsigned char)lower(name[index])) * 16777619u;
-    filter->bits[(hash >> 6) & 3] |= 1ull << (hash & 63);
-    filter->bits[(hash >> 14) & 3] |= 1ull << ((hash >> 8) & 63);
+    // FNV's low bits are weak; spread them before taking positions.
+    hash ^= hash >> 15;
+    hash *= 0x2C1B3C6Du;
+    hash ^= hash >> 12;
+    return hash;
+}
+
+static void filter_add(AncestorFilter *filter, const char *name, size_t length)
+{
+    uint32_t hash = filter_hash(name, length);
+    uint32_t first = hash & (FILTER_WORDS * 64 - 1);
+    uint32_t second = (hash >> 16) & (FILTER_WORDS * 64 - 1);
+    filter->bits[first >> 6] |= 1ull << (first & 63);
+    filter->bits[second >> 6] |= 1ull << (second & 63);
+}
+
+static void needs_add(AncestorNeeds *needs, const char *name, size_t length)
+{
+    uint32_t hash = filter_hash(name, length);
+    uint16_t positions[2] = {(uint16_t)(hash & (FILTER_WORDS * 64 - 1)), (uint16_t)((hash >> 16) & (FILTER_WORDS * 64 - 1))};
+    for (int which = 0; which < 2; which++) {
+        for (int slot = 0; slot < NEED_LIMIT; slot++) {
+            if (needs->positions[slot] == positions[which])
+                break;
+            if (needs->positions[slot] == NEED_NONE) {
+                needs->positions[slot] = positions[which];
+                break;
+            }
+        }
+    }
 }
 
 // What the compounds left of the rightmost need from ancestors: only through descendant and
 // child combinators (a sibling compound is not an ancestor; the walk stops there).
-static AncestorFilter rule_needs(const CssStyle *sheets, const CssRule *rule)
+static AncestorNeeds rule_needs(const CssStyle *sheets, const CssRule *rule)
 {
-    AncestorFilter needs = {{0, 0, 0, 0}};
+    AncestorNeeds needs;
+    for (int slot = 0; slot < NEED_LIMIT; slot++)
+        needs.positions[slot] = NEED_NONE;
     const SelectorComplex *complex = &sheets->complexes[rule->complex];
     for (uint32_t index = complex->compound_count; index > 1; index--) {
         const SelectorCompound *right = &sheets->compounds[complex->first_compound + index - 1];
@@ -1018,10 +1081,73 @@ static AncestorFilter rule_needs(const CssStyle *sheets, const CssRule *rule)
                 continue;
             }
             if (part->kind == SELECTOR_TAG || part->kind == SELECTOR_ID || part->kind == SELECTOR_CLASS)
-                filter_add(&needs, part->name, part->name_length);
+                needs_add(&needs, part->name, part->name_length);
         }
     }
     return needs;
+}
+
+// One bit of a 64-bit set for a tag, id or class name (by its selector_name_hash). An element
+// has the bits of its own tag, id and classes; a rule whose rightmost compound needs a bit the
+// element lacks cannot match it, and is turned away before the matcher runs. kind keeps
+// "#a" and ".a" apart.
+static uint64_t self_bit(int kind, uint32_t hash)
+{
+    uint64_t mixed = ((uint64_t)hash ^ ((uint64_t)kind << 32)) * 0x9E3779B97F4A7C15ull;
+    return 1ull << (mixed >> 58);
+}
+
+static uint32_t lowercase_hash(const char *name, size_t length)
+{
+    char lowered[64];
+    if (length > sizeof lowered)
+        length = sizeof lowered;  // longer tag names share the bit of their prefix: still sound
+    for (size_t index = 0; index < length; index++)
+        lowered[index] = lower(name[index]);
+    return selector_name_hash(lowered, length);
+}
+
+static uint64_t rule_self_needs(const CssStyle *sheets, const CssRule *rule)
+{
+    const SelectorComplex *complex = &sheets->complexes[rule->complex];
+    if (complex->compound_count == 0)
+        return 0;
+    const SelectorCompound *compound = &sheets->compounds[complex->first_compound + complex->compound_count - 1u];
+    uint64_t needs = 0;
+    for (uint32_t position = 0; position < compound->part_count; position++) {
+        const SelectorPart *part = &sheets->parts[compound->first_part + position];
+        if (part->kind == SELECTOR_NOT) {
+            position += (uint32_t)part->b;
+            continue;
+        }
+        if (part->kind == SELECTOR_TAG)
+            needs |= self_bit(BUCKET_TAG, lowercase_hash(part->name, part->name_length));
+        else if (part->kind == SELECTOR_ID)
+            needs |= self_bit(BUCKET_ID, selector_name_hash(part->name, part->name_length));
+        else if (part->kind == SELECTOR_CLASS)
+            needs |= self_bit(BUCKET_CLASS, part->hash);
+    }
+    return needs;
+}
+
+// :hover, :focus, :visited... (SELECTOR_NEVER) anywhere outside :not() mean the rule cannot
+// match in this browser; it stays out of the buckets (about 8% of wikipedia's rules).
+static int rule_never_matches(const CssStyle *sheets, const CssRule *rule)
+{
+    const SelectorComplex *complex = &sheets->complexes[rule->complex];
+    for (uint32_t index = 0; index < complex->compound_count; index++) {
+        const SelectorCompound *compound = &sheets->compounds[complex->first_compound + index];
+        for (uint32_t position = 0; position < compound->part_count; position++) {
+            const SelectorPart *part = &sheets->parts[compound->first_part + position];
+            if (part->kind == SELECTOR_NOT) {
+                position += (uint32_t)part->b;
+                continue;
+            }
+            if (part->kind == SELECTOR_NEVER)
+                return 1;
+        }
+    }
+    return 0;
 }
 
 // The element's own features (tag, id, classes) added to filter.
@@ -1085,9 +1211,14 @@ static void build_buckets(StyleSet *set)
                 int kind = 0;
                 const char *key = NULL;
                 uint32_t length = 0;
-                RuleReference reference = {(uint8_t)sheet, index, {{0, 0, 0, 0}}};
-                if (pass == 2)
+                if (rule_never_matches(sheet_sets[sheet], rule))
+                    continue;
+                uint8_t list = rule->pseudo_element == SELECTOR_PSEUDO_BEFORE ? 1 : rule->pseudo_element == SELECTOR_PSEUDO_AFTER ? 2 : 0;
+                RuleReference reference = {(uint8_t)sheet, list, index, rule->media, 0, {{NEED_NONE, NEED_NONE, NEED_NONE, NEED_NONE, NEED_NONE, NEED_NONE}}};
+                if (pass == 2) {
                     reference.needs = rule_needs(sheet_sets[sheet], rule);
+                    reference.self_needs = rule_self_needs(sheet_sets[sheet], rule);
+                }
                 if (!rule_key(sheet_sets[sheet], rule, &kind, &key, &length)) {
                     if (pass == 2)
                         set->universal[universal] = reference;
@@ -2087,18 +2218,23 @@ typedef struct MatchLists {
 
 static void consider(StyleSet *set, const CssStyle *sheets, int sheet, const RuleReference *reference, uint32_t element, MatchLists *matches)
 {
-    const CssRule *rule = &sheets->rules[reference->rule];
-    int list = rule->pseudo_element == SELECTOR_PSEUDO_BEFORE ? 1 : rule->pseudo_element == SELECTOR_PSEUDO_AFTER ? 2 : 0;
-    if (set->media_results[sheet] && !set->media_results[sheet][rule->media])
-        return;
-    if (matches->counts[list] >= MATCHED_LIMIT)
+    if (reference->self_needs & ~set->self_bits)
         return;
     if (set->ancestors) {
-        for (int word = 0; word < 4; word++) {
-            if (reference->needs.bits[word] & ~set->ancestors->bits[word])
+        for (int slot = 0; slot < NEED_LIMIT; slot++) {
+            uint16_t position = reference->needs.positions[slot];
+            if (position == NEED_NONE)
+                break;
+            if (!(set->ancestors->bits[position >> 6] & (1ull << (position & 63))))
                 return;
         }
     }
+    if (set->media_results[sheet] && !set->media_results[sheet][reference->media])
+        return;
+    int list = reference->list;
+    if (matches->counts[list] >= MATCHED_LIMIT)
+        return;
+    const CssRule *rule = &sheets->rules[reference->rule];
     if (!selector_complex_matches(set->document, sheets->parts, sheets->compounds, &sheets->complexes[rule->complex], element))
         return;
     matches->lists[list][matches->counts[list]++] = (Matched){sheets, rule};
@@ -2123,6 +2259,21 @@ static void match_rules(StyleSet *set, uint32_t element, MatchLists *matches)
     matches->counts[1] = 0;
     matches->counts[2] = 0;
     const CssStyle *sheet_sets[2] = {style_user_agent(), &set->sheets};
+    {
+        size_t name_length;
+        const char *name = document_element_name(document, element, &name_length);
+        uint64_t bits = name ? self_bit(BUCKET_TAG, lowercase_hash(name, name_length)) : 0;
+        const SelectorCache *cache = document->selector_cache;
+        if (cache) {
+            if (cache->id_value[element] && cache->id_length[element])
+                bits |= self_bit(BUCKET_ID, selector_name_hash(cache->id_value[element], cache->id_length[element]));
+            for (uint32_t index = 0; index < cache->class_count[element]; index++)
+                bits |= self_bit(BUCKET_CLASS, cache->class_hashes[cache->class_first[element] + index]);
+        } else {
+            bits = ~0ull;  // no cache (not inside style_compute's walk): no self filtering
+        }
+        set->self_bits = bits;
+    }
     for (uint32_t index = 0; index < set->universal_count; index++) {
         const RuleReference *reference = &set->universal[index];
         consider(set, sheet_sets[reference->sheet], reference->sheet, reference, element, matches);
@@ -2359,54 +2510,67 @@ static int grow_per_node(StyleSet *set, uint32_t node_count)
     if (node_count <= set->style_capacity)
         return 0;
     Arena *arena = arena_of(set);
-    // Sized to the tree with an eighth to spare (scripts add nodes): doubling from 256 left
-    // wikipedia's 4377 nodes with 8192 slots of 384 bytes plus the abandoned 4096-slot copy.
+    // Sized to the tree with an eighth to spare (scripts add nodes).
     uint32_t capacity = node_count + node_count / 8 + 16;
     uint32_t *slots = arena_resize(arena, set->slot, (size_t)capacity * sizeof *slots);
-    CustomProperty **customs = arena_resize(arena, set->customs, (size_t)capacity * sizeof *customs);
-    const char **sources = arena_resize(arena, set->inline_source, (size_t)capacity * sizeof *sources);
-    uint32_t *firsts = arena_resize(arena, set->inline_first, (size_t)capacity * sizeof *firsts);
-    uint32_t *counts = arena_resize(arena, set->inline_count, (size_t)capacity * sizeof *counts);
-    uint32_t *hint_hashes = arena_resize(arena, set->hint_hash, (size_t)capacity * sizeof *hint_hashes);
-    uint32_t *hint_firsts = arena_resize(arena, set->hint_first, (size_t)capacity * sizeof *hint_firsts);
-    uint32_t *hint_counts = arena_resize(arena, set->hint_count, (size_t)capacity * sizeof *hint_counts);
     if (slots)
         set->slot = slots;
+    CustomProperty **customs = arena_resize(arena, set->customs, (size_t)capacity * sizeof *customs);
     if (customs)
         set->customs = customs;
-    if (sources) {
-        memset(sources + set->style_capacity, 0, (size_t)(capacity - set->style_capacity) * sizeof *sources);
-        set->inline_source = sources;
-    }
-    // Every per-node slot starts empty: an element without a style attribute (NULL, equal
-    // to the zeroed source) must read zero inline declarations, not garbage (ASan caught it).
-    if (firsts) {
-        memset(firsts + set->style_capacity, 0, (size_t)(capacity - set->style_capacity) * sizeof *firsts);
-        set->inline_first = firsts;
-    }
-    if (counts) {
-        memset(counts + set->style_capacity, 0, (size_t)(capacity - set->style_capacity) * sizeof *counts);
-        set->inline_count = counts;
-    }
-    size_t fresh = (size_t)(capacity - set->style_capacity) * sizeof(uint32_t);
-    if (hint_hashes) {
-        memset(hint_hashes + set->style_capacity, 0, fresh);
-        set->hint_hash = hint_hashes;
-    }
-    if (hint_firsts) {
-        memset(hint_firsts + set->style_capacity, 0, fresh);
-        set->hint_first = hint_firsts;
-    }
-    if (hint_counts) {
-        memset(hint_counts + set->style_capacity, 0, fresh);
-        set->hint_count = hint_counts;
-    }
-    if (!slots || !customs || !sources || !firsts || !counts || !hint_hashes || !hint_firsts || !hint_counts)
+    if (!slots || !customs)
         return -1;
     set->style_capacity = capacity;
     return 0;
 }
 
+static uint64_t text_hash(const char *text, size_t length)
+{
+    uint64_t hash = 1469598103934665603ull ^ length;
+    for (size_t index = 0; index < length; index++)
+        hash = (hash ^ (unsigned char)text[index]) * 1099511628211ull;
+    return hash ? hash : 1;
+}
+
+// The declarations of a style attribute's or hint's text: parsed on first sight, then
+// looked up. *first/*count are indices into sheets.declarations. Returns the text's hash.
+static uint64_t parsed_run(StyleSet *set, const char *text, size_t length, uint32_t *first, uint32_t *count)
+{
+    *first = 0;
+    *count = 0;
+    uint64_t hash = text_hash(text, length);
+    if (set->run_count * 2 >= set->run_capacity) {
+        uint32_t capacity = set->run_capacity ? set->run_capacity * 2 : 64;
+        ParsedRun *runs = arena_alloc(arena_of(set), (size_t)capacity * sizeof *runs);
+        if (!runs)
+            return hash;
+        memset(runs, 0, (size_t)capacity * sizeof *runs);
+        for (uint32_t index = 0; index < set->run_capacity; index++) {
+            if (!set->runs[index].hash)
+                continue;
+            uint32_t at = (uint32_t)set->runs[index].hash & (capacity - 1);
+            while (runs[at].hash)
+                at = (at + 1) & (capacity - 1);
+            runs[at] = set->runs[index];
+        }
+        if (set->runs)
+            arena_release(arena_of(set), set->runs);
+        set->runs = runs;
+        set->run_capacity = capacity;
+    }
+    uint32_t at = (uint32_t)hash & (set->run_capacity - 1);
+    while (set->runs[at].hash && set->runs[at].hash != hash)
+        at = (at + 1) & (set->run_capacity - 1);
+    if (!set->runs[at].hash) {
+        if (css_parse_inline(&set->sheets, text, length, &set->runs[at].first, &set->runs[at].count) != 0)
+            return hash;  // out of memory: not cached, nothing applied
+        set->runs[at].hash = hash;
+        set->run_count++;
+    }
+    *first = set->runs[at].first;
+    *count = set->runs[at].count;
+    return hash;
+}
 
 // ---- presentational attributes -----------------------------------------------------------
 //
@@ -2621,16 +2785,45 @@ static void presentational_hints(const Document *document, uint32_t element, Hin
     }
 }
 
-static uint32_t hint_hash_of(const char *text, size_t length)
+// Style sharing. Two elements with the same parent style, the same matched rules, the same
+// presentational-hint text and no style attribute get the same computed style, so the second
+// one takes the first one's slot instead of running the cascade again. Siblings in lists,
+// tables and navs are mostly like that (wikipedia: 2294 elements, see NOTES.md for how many
+// unique styles). The key carries a 64-bit hash of the matched rule list rather than the list
+// itself: a collision would hand an element a stranger's style, at odds of about 2^-64 per
+// pair. Elements with ::before/::after content never share (their pseudo styles are per
+// element). The table is per thread and per style_compute (a generation stamp clears it).
+enum { SHARE_TABLE_SIZE = 4096 };
+
+typedef struct ShareEntry {
+    uint64_t rules_hash;
+    const CustomProperty *parent_customs;
+    CustomProperty *customs;
+    uint64_t hint_hash;
+    uint32_t parent_slot;
+    uint32_t rule_count;
+    uint32_t slot;
+    uint32_t generation;
+    uint32_t display_none;
+} ShareEntry;
+
+static _Thread_local ShareEntry share_table[SHARE_TABLE_SIZE];
+static _Thread_local uint32_t share_generation;
+
+static uint64_t matched_hash(const Matched *matched, uint32_t count)
 {
-    uint32_t hash = 2166136261u;
-    for (size_t index = 0; index < length; index++)
-        hash = (hash ^ (unsigned char)text[index]) * 16777619u;
-    return hash | 1;  // never 0: 0 means "not computed"
+    uint64_t hash = 1469598103934665603ull;
+    for (uint32_t index = 0; index < count; index++) {
+        hash = (hash ^ (uint64_t)(uintptr_t)matched[index].rule) * 1099511628211ull;
+        hash = (hash ^ (hash >> 29)) * 0xBF58476D1CE4E5B9ull;
+    }
+    return hash;
 }
 
-static void compute_element(StyleSet *set, uint32_t element, const ComputedStyle *parent_style, CustomProperty *parent_customs,
-                            float root_font_size)
+// Returns the slot the element's style went into: a fresh one (*next_slot advanced) or a
+// shared one.
+static uint32_t compute_element(StyleSet *set, uint32_t element, uint32_t parent_slot, const ComputedStyle *parent_style,
+                                CustomProperty *parent_customs, float root_font_size, uint32_t *next_slot)
 {
     Document *document = set->document;
     // Static: 24 KB is too much stack for a JNI thread, and style_compute never re-enters.
@@ -2638,52 +2831,68 @@ static void compute_element(StyleSet *set, uint32_t element, const ComputedStyle
     match_rules(set, element, &matches);
     const Matched *matched = matches.lists[0];
     uint32_t count = matches.counts[0];
-    // The style attribute, parsed again only when its text changed.
     size_t inline_length = 0;
     const char *inline_text = document_attribute(document, element, "style", &inline_length);
-    if (inline_text != set->inline_source[element]) {
-        set->inline_source[element] = inline_text;
-        set->inline_first[element] = 0;
-        set->inline_count[element] = 0;
-        if (inline_text)
-            css_parse_inline(&set->sheets, inline_text, inline_length, &set->inline_first[element], &set->inline_count[element]);
-    }
+    uint32_t inline_first = 0;
+    uint32_t inline_count = 0;
+    if (inline_text)
+        parsed_run(set, inline_text, inline_length, &inline_first, &inline_count);
     char hint_bytes[1024];
     HintText hint_text = {hint_bytes, 0, sizeof hint_bytes};
     hint_bytes[0] = 0;
     presentational_hints(document, element, &hint_text);
-    uint32_t hash = hint_text.length ? hint_hash_of(hint_bytes, hint_text.length) : 1;
-    if (hash != set->hint_hash[element]) {
-        set->hint_hash[element] = hash;
-        set->hint_first[element] = 0;
-        set->hint_count[element] = 0;
-        if (hint_text.length)
-            css_parse_inline(&set->sheets, hint_bytes, hint_text.length, &set->hint_first[element], &set->hint_count[element]);
+    uint32_t hint_first = 0;
+    uint32_t hint_count = 0;
+    uint64_t hash = hint_text.length ? parsed_run(set, hint_bytes, hint_text.length, &hint_first, &hint_count) : 1;
+    uint32_t display_none = (document->nodes[element].flags & NODE_FLAG_DISPLAY_NONE) != 0;
+    ShareEntry *share = NULL;
+    uint64_t rules_hash = 0;
+    if (!inline_text) {
+        // ::before/::after rules are in the key too; an element whose pseudo rules produced
+        // content is never stored as a representative (below), since pseudos are per element.
+        rules_hash = matched_hash(matched, count) ^ (matched_hash(matches.lists[1], matches.counts[1]) * 3) ^
+                     (matched_hash(matches.lists[2], matches.counts[2]) * 5) ^ ((uint64_t)matches.counts[1] << 40) ^
+                     ((uint64_t)matches.counts[2] << 50);
+        uint64_t key = rules_hash ^ ((uint64_t)parent_slot * 0x9E3779B97F4A7C15ull) ^ (hash << 17) ^ display_none;
+        share = &share_table[(key ^ (key >> 32)) & (SHARE_TABLE_SIZE - 1)];
+        if (share->generation == share_generation && share->rules_hash == rules_hash && share->parent_slot == parent_slot &&
+            share->parent_customs == parent_customs && share->hint_hash == hash && share->rule_count == count &&
+            share->display_none == display_none) {
+            set->customs[element] = share->customs;
+            return share->slot;
+        }
     }
+    uint32_t slot = (*next_slot)++;
     // Both lists live in sheets.declarations, which either parse may have moved.
-    const CssDeclaration *inline_declarations = set->sheets.declarations ? &set->sheets.declarations[set->inline_first[element]] : NULL;
-    uint32_t inline_count = inline_declarations ? set->inline_count[element] : 0;
+    const CssDeclaration *inline_declarations = set->sheets.declarations ? &set->sheets.declarations[inline_first] : NULL;
+    if (!inline_declarations)
+        inline_count = 0;
     Hints hints;
-    hints.declarations = set->sheets.declarations ? &set->sheets.declarations[set->hint_first[element]] : NULL;
-    hints.count = hints.declarations ? set->hint_count[element] : 0;
+    hints.declarations = set->sheets.declarations ? &set->sheets.declarations[hint_first] : NULL;
+    hints.count = hints.declarations ? hint_count : 0;
     CustomProperty *customs = collect_customs(set, matched, count, inline_declarations, inline_count, parent_customs);
     set->customs[element] = customs;
-    ComputedStyle *style = &set->styles[set->slot[element]];
+    ComputedStyle *style = &set->styles[slot];
     inherit_from(style, parent_style);
     ApplyContext context = {style, parent_style, {parent_style->font_size, root_font_size, set->environment.width, set->environment.height}, 0, NULL};
     context.hints = &hints;
     cascade(set, &context, matched, count, inline_declarations, inline_count, customs);
     // The milestone 3 hook: element.style.display = 'none' still wins (it is script's
     // inline style, kept as a node flag).
-    if (document->nodes[element].flags & NODE_FLAG_DISPLAY_NONE)
+    if (display_none)
         style->display = STYLE_DISPLAY_NONE;
     // Border widths are 0 where the style is none (CSS computed value rule).
     for (int side = 0; side < 4; side++) {
         if (style->border_style[side] == BORDER_NONE)
             style->border_width[side] = 0;
     }
-    if (style->display == STYLE_DISPLAY_NONE)
-        return;
+    ShareEntry entry = {rules_hash, parent_customs, customs, hash, parent_slot, count, slot, share_generation, display_none};
+    if (style->display == STYLE_DISPLAY_NONE) {
+        if (share)
+            *share = entry;
+        return slot;
+    }
+    uint32_t pseudos_before = set->pseudo_count;
     // ::before and ::after.
     for (int after = 0; after < 2; after++) {
         const Matched *pseudo_matched = matches.lists[after ? 2 : 1];
@@ -2694,9 +2903,10 @@ static void compute_element(StyleSet *set, uint32_t element, const ComputedStyle
         uint32_t content_length;
         if (!content_of(set, pseudo_matched, pseudo_count, customs, &content, &content_length))
             continue;
+        // Scratch during the walk (style_compute copies them out at their exact count).
         if (set->pseudo_count == set->pseudo_capacity) {
             uint32_t capacity = set->pseudo_capacity ? set->pseudo_capacity * 2 : 32;
-            PseudoStyle *grown = arena_resize(arena_of(set), set->pseudos, (size_t)capacity * sizeof *grown);
+            PseudoStyle *grown = realloc(set->pseudos, (size_t)capacity * sizeof *grown);
             if (!grown)
                 continue;
             set->pseudos = grown;
@@ -2711,6 +2921,9 @@ static void compute_element(StyleSet *set, uint32_t element, const ComputedStyle
         ApplyContext pseudo_context = {&pseudo->style, style, {style->font_size, root_font_size, set->environment.width, set->environment.height}, 0, NULL};
         cascade(set, &pseudo_context, pseudo_matched, pseudo_count, NULL, 0, customs);
     }
+    if (share && set->pseudo_count == pseudos_before)
+        *share = entry;
+    return slot;
 }
 
 void style_compute(Document *document, const MediaEnvironment *environment)
@@ -2731,16 +2944,115 @@ void style_compute(Document *document, const MediaEnvironment *environment)
     uint32_t element_count = 0;
     for (uint32_t node = 0; node < document->node_count; node++)
         element_count += document->nodes[node].kind == NODE_ELEMENT;
-    if (element_count > set->element_capacity) {
-        uint32_t capacity = element_count + element_count / 8 + 16;
-        ComputedStyle *styles = arena_resize(arena_of(set), set->styles, (size_t)capacity * sizeof *styles);
-        if (!styles)
+    // Styles are computed into a per-thread scratch array sized for every element (parents'
+    // styles must stay put while children read them), then the unique ones are copied into
+    // the page arena at their exact count. The scratch is process lifetime: one malloc when a
+    // page has more elements than any before it on this thread.
+    static _Thread_local ComputedStyle *scratch;
+    static _Thread_local uint32_t scratch_capacity;
+    if (element_count > scratch_capacity) {
+        uint32_t capacity = element_count + element_count / 4 + 64;
+        ComputedStyle *grown = realloc(scratch, (size_t)capacity * sizeof *grown);
+        if (!grown)
             return;
-        set->styles = styles;
-        set->element_capacity = capacity;
+        scratch = grown;
+        scratch_capacity = capacity;
     }
+    if (set->styles)
+        arena_release(arena_of(set), set->styles);
+    set->styles = scratch;
+    share_generation++;
+    if (share_generation == 0) {
+        memset(share_table, 0, sizeof share_table);
+        share_generation = 1;
+    }
+    // The matcher's per-element cache (selector.h): ids, class strings and class-name
+    // hashes, read once here instead of once per selector test. Per-thread scratch like the
+    // styles: grown to the largest page seen, never freed (process lifetime).
+    static _Thread_local struct {
+        const char **id_value;
+        uint32_t *id_length;
+        const char **class_value;
+        uint32_t *class_length;
+        uint32_t *class_first;
+        uint32_t *class_count;
+        uint32_t *class_hashes;
+        uint32_t node_capacity;
+        uint32_t hash_capacity;
+    } cache;
+    if (document->node_count > cache.node_capacity) {
+        uint32_t capacity = document->node_count + document->node_count / 4 + 64;
+        const char **id_value = realloc(cache.id_value, (size_t)capacity * sizeof *id_value);
+        if (id_value)
+            cache.id_value = id_value;
+        uint32_t *id_length = realloc(cache.id_length, (size_t)capacity * sizeof *id_length);
+        if (id_length)
+            cache.id_length = id_length;
+        const char **class_value = realloc(cache.class_value, (size_t)capacity * sizeof *class_value);
+        if (class_value)
+            cache.class_value = class_value;
+        uint32_t *class_length = realloc(cache.class_length, (size_t)capacity * sizeof *class_length);
+        if (class_length)
+            cache.class_length = class_length;
+        uint32_t *class_first = realloc(cache.class_first, (size_t)capacity * sizeof *class_first);
+        if (class_first)
+            cache.class_first = class_first;
+        uint32_t *class_count = realloc(cache.class_count, (size_t)capacity * sizeof *class_count);
+        if (class_count)
+            cache.class_count = class_count;
+        if (!id_value || !id_length || !class_value || !class_length || !class_first || !class_count)
+            return;
+        cache.node_capacity = capacity;
+    }
+    uint32_t hash_count = 0;
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        cache.id_value[node] = NULL;
+        cache.id_length[node] = 0;
+        cache.class_value[node] = NULL;
+        cache.class_length[node] = 0;
+        cache.class_first[node] = hash_count;
+        cache.class_count[node] = 0;
+        if (document->nodes[node].kind != NODE_ELEMENT)
+            continue;
+        size_t length;
+        cache.id_value[node] = document_attribute(document, node, "id", &length);
+        cache.id_length[node] = (uint32_t)length;
+        const char *classes = document_attribute(document, node, "class", &length);
+        cache.class_value[node] = classes;
+        cache.class_length[node] = (uint32_t)length;
+        size_t position = 0;
+        while (classes && position < length) {
+            while (position < length && is_space(classes[position]))
+                position++;
+            size_t start = position;
+            while (position < length && !is_space(classes[position]))
+                position++;
+            if (position == start)
+                continue;
+            if (hash_count == cache.hash_capacity) {
+                uint32_t capacity = cache.hash_capacity ? cache.hash_capacity * 2 : 4096;
+                uint32_t *grown = realloc(cache.class_hashes, (size_t)capacity * sizeof *grown);
+                if (!grown)
+                    return;
+                cache.class_hashes = grown;
+                cache.hash_capacity = capacity;
+            }
+            cache.class_hashes[hash_count++] = selector_name_hash(classes + start, position - start);
+            cache.class_count[node]++;
+        }
+    }
+    SelectorCache selector_cache = {cache.id_value, cache.id_length, cache.class_value, cache.class_length, cache.class_first,
+                                    cache.class_count, cache.class_hashes};
+    document->selector_cache = &selector_cache;
     memset(set->slot, 0xFF, (size_t)document->node_count * sizeof *set->slot);
     uint32_t next_slot = 0;
+    // Pseudo styles go to per-thread scratch for the walk, like the element styles.
+    static _Thread_local PseudoStyle *pseudo_scratch;
+    static _Thread_local uint32_t pseudo_scratch_capacity;
+    if (set->pseudos)
+        arena_release(arena_of(set), set->pseudos);
+    set->pseudos = pseudo_scratch;
+    set->pseudo_capacity = pseudo_scratch_capacity;
     set->pseudo_count = 0;
     ComputedStyle root;
     initial_style(&root);
@@ -2769,11 +3081,11 @@ void style_compute(Document *document, const MediaEnvironment *environment)
         if (depth == 0 && parent != DOCUMENT_NODE_INDEX && parent != NODE_NONE && document->nodes[parent].kind == NODE_ELEMENT)
             ancestors = everything;  // the parent fell off a full stack
         set->ancestors = &ancestors;
-        set->slot[node] = next_slot++;
         int parent_is_element = parent != NODE_NONE && document->nodes[parent].kind == NODE_ELEMENT;
         const ComputedStyle *parent_style = parent_is_element ? &set->styles[set->slot[parent]] : &root;
         CustomProperty *parent_customs = parent_is_element ? set->customs[parent] : NULL;
-        compute_element(set, node, parent_style, parent_customs, root_font_size);
+        set->slot[node] = compute_element(set, node, parent_is_element ? set->slot[parent] : UINT32_MAX, parent_style, parent_customs,
+                                          root_font_size, &next_slot);
         if (!parent_is_element)
             root_font_size = set->styles[set->slot[node]].font_size;  // rem is the root element's font size
         if (depth < FILTER_DEPTH) {
@@ -2784,7 +3096,47 @@ void style_compute(Document *document, const MediaEnvironment *environment)
         }
     }
     set->ancestors = NULL;
+    document->selector_cache = NULL;
+    ComputedStyle *unique = arena_alloc(arena_of(set), (size_t)(next_slot ? next_slot : 1) * sizeof *unique);
+    pseudo_scratch = set->pseudos;
+    pseudo_scratch_capacity = set->pseudo_capacity;
+    if (!unique) {
+        set->styles = NULL;
+        set->unique_style_count = 0;
+        set->pseudos = NULL;
+        set->pseudo_count = 0;
+        set->pseudo_capacity = 0;
+        return;
+    }
+    memcpy(unique, scratch, (size_t)next_slot * sizeof *unique);
+    PseudoStyle *pseudos = set->pseudo_count ? arena_alloc(arena_of(set), (size_t)set->pseudo_count * sizeof *pseudos) : NULL;
+    if (pseudos) {
+        // Sorted by (element, after) for style_pseudo's binary search: layout asks for both
+        // pseudos of every element it lays out, and a linear scan made that elements x pseudos.
+        // The walk's order is tree order, which is node order for a parsed page, so this
+        // insertion sort is near linear; scripts' insertions only cost it a little.
+        for (uint32_t index = 0; index < set->pseudo_count; index++) {
+            const PseudoStyle *item = &pseudo_scratch[index];
+            uint32_t position = index;
+            while (position > 0 && (pseudos[position - 1].element > item->element ||
+                                    (pseudos[position - 1].element == item->element && pseudos[position - 1].after > item->after))) {
+                pseudos[position] = pseudos[position - 1];
+                position--;
+            }
+            pseudos[position] = *item;
+        }
+    } else
+        set->pseudo_count = 0;
+    set->pseudos = pseudos;
+    set->pseudo_capacity = set->pseudo_count;
+    set->styles = unique;
+    set->unique_style_count = next_slot;
     set->styles_stale = 0;
+}
+
+uint32_t style_unique_count(const Document *document)
+{
+    return document->style ? document->style->unique_style_count : 0;
 }
 
 const ComputedStyle *style_of(const Document *document, uint32_t node)
@@ -2805,13 +3157,22 @@ const ComputedStyle *style_pseudo(const Document *document, uint32_t element, in
     const StyleSet *set = document->style;
     if (!set)
         return NULL;
-    for (uint32_t index = 0; index < set->pseudo_count; index++) {
-        const PseudoStyle *pseudo = &set->pseudos[index];
-        if (pseudo->element == element && pseudo->after == after) {
+    uint32_t low = 0;
+    uint32_t high = set->pseudo_count;
+    uint64_t wanted = (uint64_t)element << 1 | (after ? 1 : 0);
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        const PseudoStyle *pseudo = &set->pseudos[middle];
+        uint64_t key = (uint64_t)pseudo->element << 1 | pseudo->after;
+        if (key == wanted) {
             *content = pseudo->content;
             *content_length = pseudo->content_length;
             return &pseudo->style;
         }
+        if (key < wanted)
+            low = middle + 1;
+        else
+            high = middle;
     }
     return NULL;
 }

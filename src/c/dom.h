@@ -140,6 +140,8 @@ typedef struct Document {
 
     // CSS (style.c, milestone 7): sheets, rule buckets and computed styles, page arena.
     struct StyleSet *style;
+    // Set only while style_compute walks the tree (see selector.h); NULL otherwise.
+    const struct SelectorCache *selector_cache;
 } Document;
 
 // Parse UTF-8 HTML into a new document (and its new page arena). NULL only if the first

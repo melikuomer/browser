@@ -217,16 +217,27 @@ scripts, live collections (children and querySelectorAll are snapshots), CSS bey
   :link (:visited never matches: there is no history), ::before/::after, specificity.
 - **Cascade** (style.c): UA sheet (process lifetime) < presentational attributes (bgcolor, width, align, cellpadding, <font>...,
   as zero-specificity author declarations) < author rules < style attribute < !important; rule buckets by id/class/tag; an ancestor
-  filter (256-bit, per element, on a depth stack) drops descendant/child rules before the matcher walks ancestors; one candidate
+  filter (2048-bit, per element, on a depth stack) drops descendant/child rules before the matcher walks ancestors; one candidate
   pass yields the element's, ::before and ::after rules; font-size first so em is the element's own; var(), calc() (px + %),
   media queries against the viewport. Styles stored per element (slot index per node), page arena.
 - **Layout** (layout.c): box model, backgrounds, borders, radius, text-align, line-height, list markers, inline-block atoms,
   flex (row/column, wrap, grow/shrink with a min-content floor), absolute/fixed/relative, translate(), overflow clips, fixed
   layers, and an auto table layout (shared column widths from min/max-content, colspan, px widths, vertical-align, row heights).
 - **Measured** (host, tests/measure/style_bench.c, median of 21, logs/*-measure-style.log): see PROGRESS.md "Milestone 7".
-  CSS costs real time: wikipedia's first frame went from 0.77 ms (no CSS) to ~19 ms after the speedups (69 ms before them); the
-  owner's target is <10 ms and <1 MB arena, not met yet. Next: a faster sheet parser (5 ms for 186 KB), style sharing between
-  siblings, a smaller ComputedStyle (384 B), incremental restyle (any DOM mutation restyles the whole page today).
+  CSS speed pass (INBOX 22:25, measured, logs/233113-measure-style.log, host gcc -O2, median of 21): wikipedia style+layout
+  19.3 -> 9.6 ms (target <10: met, with little margin), page arena +2.89 MB -> +0.86 MB (target <1 MB: met); hackernews 3.4 ->
+  2.4 ms / +538 -> +98 KB; kagi 5.9 -> 3.6 ms / +1.10 MB -> +435 KB; duckduckgo 3.5 -> 2.1 ms / +694 -> +302 KB. What did it,
+  each measured on its own (PROGRESS.md "CSS speed"): style sharing (wikipedia 2294 elements -> 512 stored styles; cascade
+  11.9 -> 9.5 ms, -0.85 MB); a per-walk selector cache (ids, class hashes; tag tests by TagId) 9.5 -> 6.9 ms; sheets parsed
+  into per-thread scratch and copied into the page arena once at exact size, comments blanked in place in the page's own
+  text (parse +1.46 MB -> +357 KB); style-attribute and hint declarations parsed once per distinct text instead of 28 bytes
+  of per-node arrays; table-driven sheet scanners (parse 5.3 -> 2.5 ms); pseudo styles sorted and binary-searched (layout
+  asked elements x pseudos); the ancestor filter at 2048 bits (256 saturated on deep chains) 10.3 -> 9.7 ms.
+  Costs moved, not removed: per-thread process-lifetime scratch outside the page arena, grown to the largest page seen
+  (styles ~1.1 MB for wikipedia's 2294 elements, sheet arrays ~0.4 MB, selector cache ~0.15 MB, share table 224 KB static).
+  Sharp edges: sharing keys on a 64-bit hash of the matched rule list, and parsed declaration runs on a 64-bit hash of their
+  text; a collision would apply the wrong declarations (odds ~2^-64 per pair). Rules with :hover/:focus/:visited... are left
+  out of the buckets (they cannot match here). Still whole-page restyle on any DOM mutation.
 - Not handled: rowspan, percentage cell widths, <col>, border-collapse, floats (laid out as blocks), grid (as block), sticky,
   transforms other than translate, :hover and other state pseudo-classes, @font-face/web fonts, @import, background images,
   linked sheets in the page store (refetched; offline copies render unstyled).

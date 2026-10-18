@@ -170,6 +170,7 @@ typedef struct CssStyle {
     uint32_t media_capacity;
     uint32_t next_order;
     uint32_t dropped_rules;  // selectors we could not parse (counted, for the tests and the log)
+    uint8_t in_scratch;      // between css_scratch_begin and css_scratch_commit
 } CssStyle;
 
 // An empty style set using arena (the page arena, or a process arena for the UA sheet).
@@ -181,6 +182,16 @@ int css_parse_sheet(CssStyle *style, const char *text, size_t length, uint8_t or
 // A style attribute's declarations, appended to style->declarations: *first and *count
 // say where. The text is copied like a sheet's. Returns 0 or -1.
 int css_parse_inline(CssStyle *style, const char *text, size_t length, uint32_t *first, uint32_t *count);
+
+// Like css_parse_sheet, but the text is the page's own (it stays alive as long as the
+// style and nobody else reads it): comments are blanked in it instead of in a copy.
+int css_parse_sheet_in_place(CssStyle *style, char *text, size_t length, uint8_t origin);
+
+// Batch parsing: between these, the arrays grow in per-thread scratch memory; the commit
+// copies them into the arena at their exact size. One batch per thread at a time. Both
+// return 0, or -1 out of memory.
+int css_scratch_begin(CssStyle *style);
+int css_scratch_commit(CssStyle *style);
 
 CssProperty css_property_lookup(const char *name, size_t length);
 const char *css_property_name(CssProperty property);

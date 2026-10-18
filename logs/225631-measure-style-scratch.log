@@ -1,0 +1,17 @@
+/home/meliksah/projects/browser/src/c/css.c: In function ‘css_scratch_begin’:
+/home/meliksah/projects/browser/src/c/css.c:124:27: error: implicit declaration of function ‘realloc’ [-Wimplicit-function-declaration]
+  124 |             void *grown = realloc(scratch.buffers[index], (size_t)wanted * arrays.sizes[index]);
+      |                           ^~~~~~~
+/home/meliksah/projects/browser/src/c/css.c:8:1: note: include ‘<stdlib.h>’ or provide a declaration of ‘realloc’
+    7 | #include <string.h>
+  +++ |+#include <stdlib.h>
+    8 | 
+/home/meliksah/projects/browser/src/c/css.c:124:27: warning: incompatible implicit declaration of built-in function ‘realloc’ [-Wbuiltin-declaration-mismatch]
+  124 |             void *grown = realloc(scratch.buffers[index], (size_t)wanted * arrays.sizes[index]);
+      |                           ^~~~~~~
+/home/meliksah/projects/browser/src/c/css.c:124:27: note: include ‘<stdlib.h>’ or provide a declaration of ‘realloc’
+/home/meliksah/projects/browser/src/c/css.c: In function ‘grow’:
+/home/meliksah/projects/browser/src/c/css.c:186:39: warning: incompatible implicit declaration of built-in function ‘realloc’ [-Wbuiltin-declaration-mismatch]
+  186 |     void *grown = style->in_scratch ? realloc(*array, (size_t)grown_capacity * element_size)
+      |                                       ^~~~~~~
+/home/meliksah/projects/browser/src/c/css.c:186:39: note: include ‘<stdlib.h>’ or provide a declaration of ‘realloc’

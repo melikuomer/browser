@@ -4,6 +4,7 @@
 // end of its block or its ';', and parsing goes on.
 #include "css.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 static const char *const property_names[CSS_PROPERTY_COUNT] = {
@@ -52,8 +53,13 @@ CssProperty css_property_lookup(const char *name, size_t length)
 {
     if (length >= 2 && name[0] == '-' && name[1] == '-')
         return CSS_CUSTOM;
+    if (length == 0)
+        return CSS_UNKNOWN;
+    char first = lower(name[0]);
     for (int property = CSS_DISPLAY; property < CSS_PROPERTY_COUNT; property++) {
         const char *candidate = property_names[property];
+        if (candidate[0] != first)
+            continue;  // most candidates go here, before strlen
         size_t candidate_length = strlen(candidate);
         if (candidate_length != length)
             continue;
@@ -78,8 +84,102 @@ void css_style_init(CssStyle *style, Arena *arena)
     style->media_count = 1;  // index 0 means "no media query"
 }
 
-// Grows an arena array; 0 on success.
-static int grow(Arena *arena, void **array, uint32_t *capacity, uint32_t needed, size_t element_size)
+// While a page's sheets are first collected (css_scratch_begin .. css_scratch_commit) the
+// arrays live in per-thread malloc scratch and grow by doubling there; the commit copies them
+// into the page arena once, at their exact size. Growing them in the arena directly left
+// every outgrown half behind (an arena block is never returned early): wikipedia's sheets
+// cost 1.46 MB of page arena that way. The scratch buffers are process lifetime and reused
+// page after page.
+enum { CSS_ARRAY_COUNT = 6 };
+
+static _Thread_local struct {
+    void *buffers[CSS_ARRAY_COUNT];
+    uint32_t capacities[CSS_ARRAY_COUNT];
+    void *arena_arrays[CSS_ARRAY_COUNT];  // the style's arena arrays from before begin, released at commit
+} scratch;
+
+typedef struct CssArrays {
+    void **arrays[CSS_ARRAY_COUNT];
+    uint32_t *counts[CSS_ARRAY_COUNT];
+    uint32_t *capacities[CSS_ARRAY_COUNT];
+    size_t sizes[CSS_ARRAY_COUNT];
+} CssArrays;
+
+static CssArrays css_arrays(CssStyle *style)
+{
+    CssArrays arrays = {
+        {(void **)&style->rules, (void **)&style->declarations, (void **)&style->parts, (void **)&style->compounds,
+         (void **)&style->complexes, (void **)&style->media},
+        {&style->rule_count, &style->declaration_count, &style->part_count, &style->compound_count, &style->complex_count,
+         &style->media_count},
+        {&style->rule_capacity, &style->declaration_capacity, &style->part_capacity, &style->compound_capacity,
+         &style->complex_capacity, &style->media_capacity},
+        {sizeof(CssRule), sizeof(CssDeclaration), sizeof(SelectorPart), sizeof(SelectorCompound), sizeof(SelectorComplex),
+         sizeof(CssMedia)},
+    };
+    return arrays;
+}
+
+int css_scratch_begin(CssStyle *style)
+{
+    CssArrays arrays = css_arrays(style);
+    for (int index = 0; index < CSS_ARRAY_COUNT; index++) {
+        uint32_t count = *arrays.counts[index];
+        uint32_t wanted = count > 64 ? count : 64;
+        if (scratch.capacities[index] < wanted) {
+            void *grown = realloc(scratch.buffers[index], (size_t)wanted * arrays.sizes[index]);
+            if (!grown)
+                return -1;
+            scratch.buffers[index] = grown;
+            scratch.capacities[index] = wanted;
+        }
+    }
+    for (int index = 0; index < CSS_ARRAY_COUNT; index++) {
+        scratch.arena_arrays[index] = *arrays.arrays[index];
+        if (*arrays.arrays[index])
+            memcpy(scratch.buffers[index], *arrays.arrays[index], (size_t)*arrays.counts[index] * arrays.sizes[index]);
+        *arrays.arrays[index] = scratch.buffers[index];
+        *arrays.capacities[index] = scratch.capacities[index];
+        scratch.buffers[index] = NULL;  // the style holds it until the commit
+    }
+    style->in_scratch = 1;
+    return 0;
+}
+
+int css_scratch_commit(CssStyle *style)
+{
+    if (!style->in_scratch)
+        return 0;
+    CssArrays arrays = css_arrays(style);
+    int status = 0;
+    for (int index = 0; index < CSS_ARRAY_COUNT; index++) {
+        uint32_t count = *arrays.counts[index];
+        // Style attributes append declarations one element at a time after this: room for
+        // them up front, so the first few do not copy the whole array.
+        uint32_t room = index == 1 ? count + count / 8 + 64 : count;
+        void *copy = room ? arena_alloc(style->arena, (size_t)room * arrays.sizes[index]) : NULL;
+        if (room && !copy) {
+            status = -1;
+            count = 0;
+            room = 0;
+            *arrays.counts[index] = index == 5 ? 1 : 0;
+        }
+        if (copy)
+            memcpy(copy, *arrays.arrays[index], (size_t)count * arrays.sizes[index]);
+        if (scratch.arena_arrays[index])
+            arena_release(style->arena, scratch.arena_arrays[index]);
+        scratch.arena_arrays[index] = NULL;
+        scratch.buffers[index] = *arrays.arrays[index];
+        scratch.capacities[index] = *arrays.capacities[index];
+        *arrays.arrays[index] = copy;
+        *arrays.capacities[index] = copy ? (uint32_t)(arena_block_size(copy) / arrays.sizes[index]) : 0;
+    }
+    style->in_scratch = 0;
+    return status;
+}
+
+// Grows one of the style's arrays; 0 on success.
+static int grow(CssStyle *style, void **array, uint32_t *capacity, uint32_t needed, size_t element_size)
 {
     if (needed <= *capacity)
         return 0;
@@ -89,7 +189,8 @@ static int grow(Arena *arena, void **array, uint32_t *capacity, uint32_t needed,
             return -1;
         grown_capacity *= 2;
     }
-    void *grown = arena_resize(arena, *array, (size_t)grown_capacity * element_size);
+    void *grown = style->in_scratch ? realloc(*array, (size_t)grown_capacity * element_size)
+                                    : arena_resize(style->arena, *array, (size_t)grown_capacity * element_size);
     if (!grown)
         return -1;
     *array = grown;
@@ -97,71 +198,100 @@ static int grow(Arena *arena, void **array, uint32_t *capacity, uint32_t needed,
     return 0;
 }
 
-// The sheet's text in its own arena block, comments turned into spaces (strings kept as they
-// are: "/*" inside a string is not a comment).
-static char *copy_without_comments(Arena *arena, const char *text, size_t length)
+// Byte classes for the scanners below. Most of a sheet is names, values and spaces that no
+// scanner stops at; the table lets the loops skip those with one load and test each.
+enum {
+    BYTE_QUOTE = 1,
+    BYTE_OPEN = 2,       // ( [
+    BYTE_CLOSE = 4,      // ) ]
+    BYTE_SEMICOLON = 8,
+    BYTE_COLON = 16,
+    BYTE_COMMA = 32,
+    BYTE_BRACE = 64,     // { }
+    BYTE_SLASH = 128,
+};
+
+static const uint8_t byte_class[256] = {
+    ['"'] = BYTE_QUOTE, ['\''] = BYTE_QUOTE, ['('] = BYTE_OPEN, ['['] = BYTE_OPEN, [')'] = BYTE_CLOSE, [']'] = BYTE_CLOSE,
+    [';'] = BYTE_SEMICOLON, [':'] = BYTE_COLON, [','] = BYTE_COMMA, ['{'] = BYTE_BRACE, ['}'] = BYTE_BRACE, ['/'] = BYTE_SLASH,
+};
+
+// Past the string whose quote is at position: the index after its closing quote (a newline
+// or the end also ends it, as in CSS).
+static size_t skip_string(const char *text, size_t position, size_t end)
 {
-    char *copy = arena_alloc(arena, length + 1);
+    char quote = text[position];
+    position++;
+    while (position < end && text[position] != quote && text[position] != '\n') {
+        if (text[position] == '\\')
+            position++;
+        position++;
+    }
+    return position + 1;
+}
+
+// The sheet's text with comments turned into spaces, either in a new arena block or in the
+// text itself (in_place). Strings are kept as they are: "/*" inside a string is not a comment.
+static char *copy_without_comments(Arena *arena, const char *text, size_t length, char *in_place)
+{
+    char *copy = in_place ? in_place : arena_alloc(arena, length + 1);
     if (!copy)
         return NULL;
     size_t index = 0;
+    size_t copied = 0;  // copy[0..copied) is written
     while (index < length) {
-        char character = text[index];
-        if (character == '"' || character == '\'') {
-            copy[index] = character;
+        uint8_t kind = byte_class[(unsigned char)text[index]] & (BYTE_QUOTE | BYTE_SLASH);
+        if (!kind) {
             index++;
-            while (index < length && text[index] != character && text[index] != '\n') {
-                if (text[index] == '\\' && index + 1 < length) {
-                    copy[index] = text[index];
-                    index++;
-                }
-                copy[index] = text[index];
-                index++;
-            }
-            if (index < length) {
-                copy[index] = text[index];
-                index++;
-            }
             continue;
         }
-        if (character == '/' && index + 1 < length && text[index + 1] == '*') {
-            size_t end = index + 2;
-            while (end + 1 < length && !(text[end] == '*' && text[end + 1] == '/'))
-                end++;
-            end = end + 1 < length ? end + 2 : length;  // an unclosed comment runs to the end
-            memset(copy + index, ' ', end - index);
-            index = end;
+        if (kind == BYTE_QUOTE) {
+            index = skip_string(text, index, length);
+            if (index > length)
+                index = length;
             continue;
         }
-        copy[index] = character;
-        index++;
+        if (index + 1 >= length || text[index + 1] != '*') {
+            index++;
+            continue;
+        }
+        if (!in_place)
+            memcpy(copy + copied, text + copied, index - copied);
+        size_t end = index + 2;
+        while (end + 1 < length && !(text[end] == '*' && text[end + 1] == '/'))
+            end++;
+        end = end + 1 < length ? end + 2 : length;  // an unclosed comment runs to the end
+        memset(copy + index, ' ', end - index);
+        index = end;
+        copied = end;
     }
-    copy[length] = 0;
+    if (!in_place) {
+        memcpy(copy + copied, text + copied, length - copied);
+        copy[length] = 0;
+    }
     return copy;
 }
 
-// The index of the first of `stops` at depth 0 from position (strings, (), [] skipped), or
-// end. A '}' at depth 0 also stops when it is in stops.
-static size_t find_at_depth_zero(const char *text, size_t position, size_t end, const char *stops)
+// The index of the first byte of class `stops` at depth 0 from position (strings, (), []
+// skipped), or end.
+static size_t find_at_depth_zero(const char *text, size_t position, size_t end, uint8_t stops)
 {
     int depth = 0;
     while (position < end) {
-        char character = text[position];
-        if (character == '"' || character == '\'') {
-            position++;
-            while (position < end && text[position] != character && text[position] != '\n') {
-                if (text[position] == '\\')
-                    position++;
-                position++;
-            }
+        uint8_t kind = byte_class[(unsigned char)text[position]];
+        if (!kind) {
             position++;
             continue;
         }
-        if (character == '(' || character == '[')
+        if (kind == BYTE_QUOTE) {
+            position = skip_string(text, position, end);
+            continue;
+        }
+        if (kind == BYTE_OPEN)
             depth++;
-        else if ((character == ')' || character == ']') && depth > 0)
+        else if (kind == BYTE_CLOSE && depth > 0)
             depth--;
-        else if (depth == 0 && strchr(stops, character))
+        else if (depth == 0 && (kind & stops))
             return position;
         position++;
     }
@@ -174,21 +304,17 @@ static size_t matching_brace(const char *text, size_t open, size_t end)
     int depth = 0;
     size_t position = open;
     while (position < end) {
-        char character = text[position];
-        if (character == '"' || character == '\'') {
-            position++;
-            while (position < end && text[position] != character && text[position] != '\n') {
-                if (text[position] == '\\')
-                    position++;
-                position++;
-            }
-            position++;
+        uint8_t kind = byte_class[(unsigned char)text[position]];
+        if (kind == BYTE_QUOTE) {
+            position = skip_string(text, position, end);
             continue;
         }
-        if (character == '{')
-            depth++;
-        else if (character == '}' && --depth == 0)
-            return position;
+        if (kind == BYTE_BRACE) {
+            if (text[position] == '{')
+                depth++;
+            else if (--depth == 0)
+                return position;
+        }
         position++;
     }
     return end;
@@ -220,8 +346,8 @@ static int parse_declarations(CssStyle *style, const char *text, size_t start, s
 {
     size_t position = start;
     while (position < end) {
-        size_t stop = find_at_depth_zero(text, position, end, ";");
-        size_t colon = find_at_depth_zero(text, position, stop, ":");
+        size_t stop = find_at_depth_zero(text, position, end, BYTE_SEMICOLON);
+        size_t colon = find_at_depth_zero(text, position, stop, BYTE_COLON);
         size_t name_start = position;
         size_t name_end = colon;
         position = stop + 1;
@@ -253,7 +379,7 @@ static int parse_declarations(CssStyle *style, const char *text, size_t start, s
         }
         if (value_end == value_start && property != CSS_CUSTOM)
             continue;  // "color: ;" is invalid
-        if (grow(style->arena, (void **)&style->declarations, &style->declaration_capacity, style->declaration_count + 1,
+        if (grow(style, (void **)&style->declarations, &style->declaration_capacity, style->declaration_count + 1,
                  sizeof *style->declarations) != 0)
             return -1;
         CssDeclaration *declaration = &style->declarations[style->declaration_count++];
@@ -273,10 +399,10 @@ static int parse_declarations(CssStyle *style, const char *text, size_t start, s
 static uint32_t append_complex(CssStyle *style, const SelectorList *list)
 {
     const SelectorComplex *complex = &list->complexes[0];
-    if (grow(style->arena, (void **)&style->parts, &style->part_capacity, style->part_count + list->part_count, sizeof *style->parts) ||
-        grow(style->arena, (void **)&style->compounds, &style->compound_capacity, style->compound_count + list->compound_count,
+    if (grow(style, (void **)&style->parts, &style->part_capacity, style->part_count + list->part_count, sizeof *style->parts) ||
+        grow(style, (void **)&style->compounds, &style->compound_capacity, style->compound_count + list->compound_count,
              sizeof *style->compounds) ||
-        grow(style->arena, (void **)&style->complexes, &style->complex_capacity, style->complex_count + 1, sizeof *style->complexes))
+        grow(style, (void **)&style->complexes, &style->complex_capacity, style->complex_count + 1, sizeof *style->complexes))
         return UINT32_MAX;
     uint32_t part_base = style->part_count;
     uint32_t compound_base = style->compound_count;
@@ -312,7 +438,7 @@ static int parse_rule(CssStyle *style, const char *text, size_t prelude_start, s
     size_t position = prelude_start;
     uint32_t first_rule = style->rule_count;
     while (position <= prelude_end) {
-        size_t comma = find_at_depth_zero(text, position, prelude_end, ",");
+        size_t comma = find_at_depth_zero(text, position, prelude_end, BYTE_COMMA);
         size_t start = position;
         size_t end = comma;
         trim(text, &start, &end);
@@ -325,7 +451,7 @@ static int parse_rule(CssStyle *style, const char *text, size_t prelude_start, s
         }
         uint32_t complex = append_complex(style, &list);
         if (complex == UINT32_MAX ||
-            grow(style->arena, (void **)&style->rules, &style->rule_capacity, style->rule_count + 1, sizeof *style->rules))
+            grow(style, (void **)&style->rules, &style->rule_capacity, style->rule_count + 1, sizeof *style->rules))
             return -1;
         CssRule *rule = &style->rules[style->rule_count++];
         rule->complex = complex;
@@ -364,7 +490,7 @@ static int parse_rules(CssStyle *style, const char *text, size_t start, size_t e
             position++;  // stray close brace: skipped
             continue;
         }
-        size_t stop = find_at_depth_zero(text, position, end, "{;}");
+        size_t stop = find_at_depth_zero(text, position, end, BYTE_BRACE | BYTE_SEMICOLON);
         if (text[position] == '@') {
             size_t name_start = position + 1;
             size_t name_end = name_start;
@@ -386,7 +512,7 @@ static int parse_rules(CssStyle *style, const char *text, size_t start, size_t e
                 size_t prelude_end = stop;
                 trim(text, &prelude_start, &prelude_end);
                 if (is_media && prelude_end > prelude_start) {
-                    if (grow(style->arena, (void **)&style->media, &style->media_capacity, style->media_count + 1, sizeof *style->media))
+                    if (grow(style, (void **)&style->media, &style->media_capacity, style->media_count + 1, sizeof *style->media))
                         return -1;
                     CssMedia *entry = &style->media[style->media_count];
                     entry->text = text + prelude_start;
@@ -419,17 +545,23 @@ static int parse_rules(CssStyle *style, const char *text, size_t start, size_t e
 
 int css_parse_sheet(CssStyle *style, const char *text, size_t length, uint8_t origin)
 {
-    char *copy = copy_without_comments(style->arena, text, length);
+    char *copy = copy_without_comments(style->arena, text, length, NULL);
     if (!copy)
         return -1;
     return parse_rules(style, copy, 0, length, 0, origin, 0);
+}
+
+int css_parse_sheet_in_place(CssStyle *style, char *text, size_t length, uint8_t origin)
+{
+    copy_without_comments(style->arena, text, length, text);
+    return parse_rules(style, text, 0, length, 0, origin, 0);
 }
 
 int css_parse_inline(CssStyle *style, const char *text, size_t length, uint32_t *first, uint32_t *count)
 {
     *first = style->declaration_count;
     *count = 0;
-    char *copy = copy_without_comments(style->arena, text, length);
+    char *copy = copy_without_comments(style->arena, text, length, NULL);
     if (!copy)
         return -1;
     int status = parse_declarations(style, copy, 0, length);

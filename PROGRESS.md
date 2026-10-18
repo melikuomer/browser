@@ -647,3 +647,28 @@
   out/browser-m7.apk 2851549 B, sha256 20c8e1001f18577ac5ad569282e5757e4c881b0069d9f7925523fb09897d0c86 (versionCode 8, 0.7-m7).
   check.sh [logs/224553-check.log](logs/224553-check.log): 18/0 (46 natives == exported). Download page with notes-m7.html, verified
   [logs/*-download-page.log]: embedded entry == APK == hash on page. NOT published.
+- 22:47 w-4a4c62 resumes #30 (owner follow-up: CSS speed first, then m6 images). Usage guard: weekly all-models 92% (< 95%), proceed. Read INBOX.md up to 22:25.
+- CSS speed (INBOX 22:25, worker w-4a4c62). Bench script tests/measure/style.sh (style_bench + style_split). Baseline
+  [logs/224729-measure-style-baseline.log]: wikipedia 19.3 ms style+layout, page arena +2.89 MB (parse 5.3 ms/+1.46 MB, cascade 11.9 ms/+1.43 MB).
+  Steps, each measured (wikipedia):
+  1. style sharing (style.c compute_element ShareEntry; key: parent slot, parent customs, 64-bit hash of matched lists incl. ::before/
+     ::after, hint-text hash, display-none flag; no style attribute; never stored when pseudo content was made). Styles computed into
+     per-thread scratch, copied out at the unique count. 2294 elements -> 512 styles. 19.3 -> 17.7 ms, +2.04 MB [logs/225037-measure-style-sharing.log]
+  2. SelectorCache on Document during the walk (selector.h): id, class string, class-name hashes per node; SelectorPart.tag/hash; tag
+     tests by TagId. cascade 9.5 -> 6.9 ms [logs/*-measure-style-cache.log]
+  3. css_scratch_begin/commit (css.c): a page's sheets parse into per-thread realloc scratch, copied to the arena once; css_parse_sheet_in_place
+     for link copies and <style> text (kept, not re-copied). parse +1.46 MB -> +357 KB; total +1.03 MB [logs/*-measure-style-scratch.log]
+  4. ParsedRun table (style.c parsed_run) replaces six per-node inline/hint arrays; pseudos in scratch, exact copy. +827 KB [logs/*-measure-style-runs.log]
+  5. selector_parse clears counts only; css_property_lookup first-byte check; byte-class-table scanners (find_at_depth_zero, matching_brace,
+     copy_without_comments): wikipedia.0.css 4.7 -> 2.6 ms; total 11.0 ms [logs/230111-measure-style-scan.log]
+  6. RuleReference carries media/list (filter before touching the rule): ~0 [logs/230313-measure-style-refs.log]; style_pseudo binary search
+     (sorted at copy-out): 10.4 ms [logs/*-measure-style-pseudo.log]; never-matching rules out of buckets + 64-bit self filter: 10.3 ms
+     [logs/230641-measure-style-self.log]; ancestor filter 256 -> 2048 bits, needs as 6 bit positions: 9.67 ms [logs/230818-measure-style-filter.log]
+  Final [logs/233113-measure-style.log]: wikipedia 9.59 ms (style 8.21), page arena +859 KB, alloc calls 10 (scratch growth on first page);
+  hackernews 2.42 ms/+98 KB; kagi 3.60 ms/+435 KB; duckduckgo 2.11 ms/+302 KB; google-search 0.04 ms/+27 KB. Targets (<10 ms, <1 MB) met.
+  Tests: test_style +8 (style_sharing: different matches kept apart, identical siblings share, pseudo content, repeated style attribute,
+  hints; comments_in_place: string with "/*", DOM text untouched). First run 61/3 - REAL: `*, ::before, ::after` rules (kagi) disabled
+  sharing for every element [logs/231413-host-tests.log]; fixed (pseudo lists in the key). [logs/231453-host-tests.log]: 22 suites 0 failed
+  (style 64/0/0, others unchanged). ASan+UBSan [logs/231606-host-tests-asan.log]: 20 suites 0 failed, JsEngineTest/DomTest skipped (SANITIZE,
+  by design; the SEGV in the log is error_log's deliberate crash child). Fuzz 60 s x 4 seed 7 crashes 0 [logs/232429-fuzz.log].
+  Read INBOX up to 23:05 (m7.1 next: UA, Accept-Language, cookies, + 23:00/23:05 entries; then images).

@@ -105,6 +105,59 @@ static void test_cascade(void)
     document_destroy(document);
 }
 
+// Style sharing: elements with the same parent style, matched rules, hint text and no style
+// attribute share one stored style; anything that tells them apart must keep them apart.
+static void test_style_sharing(void)
+{
+    Document *document = page("<style>li { color: red } .x { color: green } li:first-child { color: blue }"
+                              "li.x + li { color: lime } *, ::before, ::after { box-sizing: border-box }"
+                              ".q::before { content: 'Q' }</style>"
+                              "<ul><li id=a>a<li id=b>b<li id=c>c<li id=d class=x>d<li id=e>e<li id=f>f"
+                              "<li id=g class=q>g<li id=h style='color: #010203'>h<li id=i style='color: #010203'>i</ul>"
+                              "<table><tr><td id=t1 bgcolor=red>1<td id=t2 bgcolor=blue>2<td id=t3 bgcolor=red>3</table>");
+    check(of(document, "a")->color == 0xFF0000FF && of(document, "b")->color == 0xFFFF0000 && of(document, "d")->color == 0xFF008000 &&
+              of(document, "e")->color == 0xFF00FF00 && of(document, "f")->color == 0xFFFF0000,
+          "sharing_keeps_different_matches_apart", NULL);
+    check(of(document, "b") == of(document, "c") && of(document, "b") == of(document, "f"), "identical_siblings_share", NULL);
+    const char *content = NULL;
+    size_t content_length = 0;
+    check(style_pseudo(document, by_id(document, "g"), 0, &content, &content_length) && content_length == 1 && content[0] == 'Q' &&
+              !style_pseudo(document, by_id(document, "f"), 0, &content, &content_length),
+          "pseudo_content_not_shared_away", NULL);
+    check(of(document, "h")->color == 0xFF010203 && of(document, "i")->color == 0xFF010203, "same_style_attribute_parsed_once_applies_twice",
+          NULL);
+    check(of(document, "t1")->background_color == 0xFFFF0000 && of(document, "t2")->background_color == 0xFF0000FF &&
+              of(document, "t1") == of(document, "t3"),
+          "hints_tell_apart_and_share", NULL);
+    uint32_t elements = 0;
+    for (uint32_t node = 0; node < document->node_count; node++)
+        elements += document->nodes[node].kind == NODE_ELEMENT;
+    check(style_unique_count(document) < elements, "fewer_styles_than_elements", NULL);
+    document_destroy(document);
+}
+
+// Sheets are parsed with comments blanked in place in the page's own copy of the text: the
+// DOM's <style> text keeps its comments, and "/*" inside a string is not a comment.
+static void test_comments_in_place(void)
+{
+    Document *document = page("<style>p::before { content: '/* kept */' } /* gone { } */ p { color: red }</style><p id=p>x</p>");
+    const char *content = NULL;
+    size_t content_length = 0;
+    check(of(document, "p")->color == 0xFFFF0000 && style_pseudo(document, by_id(document, "p"), 0, &content, &content_length) &&
+              content_length == 10 && memcmp(content, "/* kept */", 10) == 0,
+          "comment_in_string_kept", NULL);
+    uint32_t style_element = NODE_NONE;
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        if (document->nodes[node].kind == NODE_ELEMENT && document->nodes[node].tag == TAG_STYLE)
+            style_element = node;
+    }
+    size_t length = 0;
+    char *text = document_text_content(document, style_element, &length);
+    check(text && memmem(text, length, "/* gone { } */", 14) != NULL, "dom_style_text_untouched", NULL);
+    document_release(document, text);
+    document_destroy(document);
+}
+
 static void test_inheritance_units_calc(void)
 {
     Document *document = page("<style>"
@@ -286,6 +339,8 @@ int main(void)
     test_user_agent_and_pseudo();
     test_buckets_scale();
     test_link_sheets();
+    test_style_sharing();
+    test_comments_in_place();
     test_presentational_hints();
     return check_summary("style");
 }

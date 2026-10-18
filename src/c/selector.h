@@ -55,6 +55,8 @@ typedef enum SelectorPartKind {
 
 typedef struct SelectorPart {
     uint8_t kind;  // SelectorPartKind
+    uint16_t tag;  // SELECTOR_TAG: the TagId when the name is a known tag, else TAG_UNKNOWN (0)
+    uint32_t hash; // SELECTOR_CLASS: selector_name_hash of the name (fits in what was padding)
     const char *name;
     uint32_t name_length;
     const char *value;
@@ -84,6 +86,23 @@ typedef struct SelectorComplex {
     uint8_t pseudo_element;  // 0, SELECTOR_PSEUDO_BEFORE or SELECTOR_PSEUDO_AFTER (on the last compound)
     uint32_t specificity;    // ids << 20 | classes << 10 | tags
 } SelectorComplex;
+
+// Per-element facts the matcher would otherwise dig out of the attribute list on every test:
+// a descendant selector re-reads every ancestor's id and class, thousands of times per page.
+// style_compute builds one for its walk and hangs it on Document.selector_cache; NULL
+// everywhere else (querySelector from script reads the attributes as before). Indexed by node.
+typedef struct SelectorCache {
+    const char **id_value;
+    const uint32_t *id_length;
+    const char **class_value;
+    const uint32_t *class_length;
+    const uint32_t *class_first;  // into class_hashes
+    const uint32_t *class_count;
+    const uint32_t *class_hashes; // selector_name_hash of each class name, in attribute order
+} SelectorCache;
+
+// FNV-1a, never 0. Class names compare case-sensitively, so no folding.
+uint32_t selector_name_hash(const char *name, size_t length);
 
 typedef struct SelectorList {
     SelectorPart parts[SELECTOR_MAXIMUM_PARTS];
