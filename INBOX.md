@@ -131,3 +131,17 @@ note "read inbox up to <time>" in PROGRESS.md.
   to step 1 of the worker loop (q claim): it hands you the CSS item (#37) next.
 - 2026-10-18 20:27 — Owner raised the browser usage guard to 95% weekly
   (JOB-RULES.md updated). Stop at 95%, not 90%.
+- 2026-10-18 21:47 — Coordinator review of reports/screens (1f3c7f9):
+  wikipedia.png looks right. hackernews.png has two layout bugs to fix
+  inside m7, red test first for each: (1) the header is crushed into a
+  narrow column ("Hac/ker/New/s", nav links stacked) and its orange bar
+  is missing — HN styles with presentational HTML attributes, so map
+  them into the cascade at author-origin zero specificity: bgcolor,
+  width/height on table/td/th/img, align/valign, cellpadding/cellspacing,
+  border on table, <font color size face>, <center>, nowrap; (2) table
+  rows as flex can't size columns: ranks wrap ("1/1.", "2/0.") because
+  the rank column gets no width. Replace with a basic auto table layout:
+  per-column min-content/max-content widths across all rows, distribute
+  the available width, honour width attributes/CSS widths and colspan;
+  rows are then laid out with those shared column widths. Re-render all
+  five screenshots afterwards.
