@@ -16,7 +16,7 @@ DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
 SANITIZE=${SANITIZE:-}
 CC=${HOST_CC:-cc}
 FIXTURES=$ROOT/tests/fixtures
-CORE="$ROOT/src/c/arena.c $ROOT/src/c/html_tokenizer.c $ROOT/src/c/html_tree.c $ROOT/src/c/dom.c $ROOT/src/c/layout.c $ROOT/src/c/selector.c $ROOT/src/c/form.c $ROOT/src/c/image.c"
+CORE="$ROOT/src/c/arena.c $ROOT/src/c/html_tokenizer.c $ROOT/src/c/html_tree.c $ROOT/src/c/dom.c $ROOT/src/c/layout.c $ROOT/src/c/selector.c $ROOT/src/c/form.c $ROOT/src/c/image.c $ROOT/src/c/css.c"
 # The JS side: the seam, the DOM bindings, and QuickJS itself.
 JS="$ROOT/src/c/js_seam.c $ROOT/src/c/js_dom.c $ROOT/src/c/js_web.c $ROOT/src/c/error_log.c"
 WARNINGS="-Wall -Wextra -Werror"
@@ -45,6 +45,8 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tes
     "$ROOT/tests/test_layout.c" $CORE -lm -o "$BUILD/test_layout"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_forms.c" $CORE -lm -o "$BUILD/test_forms"
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
+    "$ROOT/tests/test_css.c" $CORE -lm -o "$BUILD/test_css"
 
 # Every suite runs even if an earlier one fails; the exit status covers all of them.
 failed_suites=0
@@ -56,6 +58,8 @@ echo "== suite html_tree"
 timeout 120 "$BUILD/test_html_tree" "$FIXTURES" || failed_suites=$((failed_suites + 1))
 echo "== suite layout"
 timeout 120 "$BUILD/test_layout" "$FIXTURES" || failed_suites=$((failed_suites + 1))
+echo "== suite css"
+timeout 120 "$BUILD/test_css" || failed_suites=$((failed_suites + 1))
 echo "== suite forms"
 timeout 120 "$BUILD/test_forms" "$FIXTURES" || failed_suites=$((failed_suites + 1))
 echo "== suite selector"

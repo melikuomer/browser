@@ -1,0 +1,186 @@
+// CSS stylesheets: parsing <style>, fetched sheets, the user-agent sheet and style
+// attributes into flat arrays of rules and declarations (milestone 7).
+//
+// Lifetime: a CssStyle is page lifetime, all of it in the page arena; each sheet's text is
+// copied once (comments blanked) into its own arena block, and selector names and
+// declaration values point into that copy, so nothing is re-allocated per rule or per
+// declaration. The user-agent sheet is the same structure with process lifetime (its own
+// arena, built once).
+//
+// Values stay text: a declaration is (property, value text, !important, uses var()). The
+// cascade parses the winning value per element (css_cascade.c), which is where var()
+// substitution has to happen anyway.
+#ifndef BROWSER_CSS_H
+#define BROWSER_CSS_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "arena.h"
+#include "selector.h"
+
+typedef enum CssProperty {
+    CSS_UNKNOWN = 0,
+    CSS_CUSTOM,  // --name: value
+    CSS_DISPLAY,
+    CSS_VISIBILITY,
+    CSS_COLOR,
+    CSS_BACKGROUND,
+    CSS_BACKGROUND_COLOR,
+    CSS_FONT,
+    CSS_FONT_SIZE,
+    CSS_FONT_WEIGHT,
+    CSS_FONT_STYLE,
+    CSS_FONT_FAMILY,
+    CSS_LINE_HEIGHT,
+    CSS_TEXT_ALIGN,
+    CSS_TEXT_DECORATION,
+    CSS_TEXT_DECORATION_LINE,
+    CSS_TEXT_TRANSFORM,
+    CSS_WHITE_SPACE,
+    CSS_LETTER_SPACING,
+    CSS_MARGIN,
+    CSS_MARGIN_TOP,
+    CSS_MARGIN_RIGHT,
+    CSS_MARGIN_BOTTOM,
+    CSS_MARGIN_LEFT,
+    CSS_PADDING,
+    CSS_PADDING_TOP,
+    CSS_PADDING_RIGHT,
+    CSS_PADDING_BOTTOM,
+    CSS_PADDING_LEFT,
+    CSS_BORDER,
+    CSS_BORDER_TOP,
+    CSS_BORDER_RIGHT,
+    CSS_BORDER_BOTTOM,
+    CSS_BORDER_LEFT,
+    CSS_BORDER_WIDTH,
+    CSS_BORDER_STYLE,
+    CSS_BORDER_COLOR,
+    CSS_BORDER_TOP_WIDTH,
+    CSS_BORDER_RIGHT_WIDTH,
+    CSS_BORDER_BOTTOM_WIDTH,
+    CSS_BORDER_LEFT_WIDTH,
+    CSS_BORDER_TOP_STYLE,
+    CSS_BORDER_RIGHT_STYLE,
+    CSS_BORDER_BOTTOM_STYLE,
+    CSS_BORDER_LEFT_STYLE,
+    CSS_BORDER_TOP_COLOR,
+    CSS_BORDER_RIGHT_COLOR,
+    CSS_BORDER_BOTTOM_COLOR,
+    CSS_BORDER_LEFT_COLOR,
+    CSS_BORDER_RADIUS,
+    CSS_WIDTH,
+    CSS_HEIGHT,
+    CSS_MIN_WIDTH,
+    CSS_MAX_WIDTH,
+    CSS_MIN_HEIGHT,
+    CSS_MAX_HEIGHT,
+    CSS_BOX_SIZING,
+    CSS_OVERFLOW,
+    CSS_OVERFLOW_X,
+    CSS_OVERFLOW_Y,
+    CSS_LIST_STYLE,
+    CSS_LIST_STYLE_TYPE,
+    CSS_OPACITY,
+    CSS_POSITION,
+    CSS_TOP,
+    CSS_RIGHT,
+    CSS_BOTTOM,
+    CSS_LEFT,
+    CSS_INSET,
+    CSS_Z_INDEX,
+    CSS_FLEX_DIRECTION,
+    CSS_FLEX_WRAP,
+    CSS_FLEX_FLOW,
+    CSS_JUSTIFY_CONTENT,
+    CSS_ALIGN_ITEMS,
+    CSS_ALIGN_SELF,
+    CSS_GAP,
+    CSS_ROW_GAP,
+    CSS_COLUMN_GAP,
+    CSS_FLEX,
+    CSS_FLEX_GROW,
+    CSS_FLEX_SHRINK,
+    CSS_FLEX_BASIS,
+    CSS_ORDER,
+    CSS_CONTENT,
+    CSS_FLOAT,
+    CSS_CLEAR,
+    CSS_VERTICAL_ALIGN,
+    CSS_PROPERTY_COUNT,
+} CssProperty;
+
+enum {
+    CSS_ORIGIN_USER_AGENT = 0,
+    CSS_ORIGIN_AUTHOR = 1,
+};
+
+typedef struct CssDeclaration {
+    uint16_t property;  // CssProperty
+    uint8_t important;
+    uint8_t has_var;    // the value mentions var(): substituted at cascade time
+    const char *name;   // custom properties only: "--name"
+    uint32_t name_length;
+    const char *value;  // trimmed, !important removed
+    uint32_t value_length;
+} CssDeclaration;
+
+// One complex selector with the declarations of its rule (a comma list becomes one rule
+// per selector, all sharing the declaration run).
+typedef struct CssRule {
+    uint32_t complex;          // index into CssStyle.complexes
+    uint32_t specificity;
+    uint32_t first_declaration;
+    uint32_t declaration_count;
+    uint32_t media;            // index into CssStyle.media, 0 = applies always
+    uint32_t order;            // source order across all sheets
+    uint8_t origin;            // CSS_ORIGIN_*
+    uint8_t pseudo_element;    // 0 or SELECTOR_PSEUDO_BEFORE/AFTER
+} CssRule;
+
+// A media query list; parent chains nested @media (all must match). Index 0 is unused.
+typedef struct CssMedia {
+    const char *text;
+    uint32_t length;
+    uint32_t parent;
+} CssMedia;
+
+typedef struct CssStyle {
+    Arena *arena;
+    CssRule *rules;
+    uint32_t rule_count;
+    uint32_t rule_capacity;
+    CssDeclaration *declarations;
+    uint32_t declaration_count;
+    uint32_t declaration_capacity;
+    SelectorPart *parts;
+    uint32_t part_count;
+    uint32_t part_capacity;
+    SelectorCompound *compounds;
+    uint32_t compound_count;
+    uint32_t compound_capacity;
+    SelectorComplex *complexes;
+    uint32_t complex_count;
+    uint32_t complex_capacity;
+    CssMedia *media;
+    uint32_t media_count;
+    uint32_t media_capacity;
+    uint32_t next_order;
+    uint32_t dropped_rules;  // selectors we could not parse (counted, for the tests and the log)
+} CssStyle;
+
+// An empty style set using arena (the page arena, or a process arena for the UA sheet).
+void css_style_init(CssStyle *style, Arena *arena);
+
+// Adds a sheet. Returns 0, or -1 when out of memory (what was parsed so far stays).
+int css_parse_sheet(CssStyle *style, const char *text, size_t length, uint8_t origin);
+
+// A style attribute's declarations, appended to style->declarations: *first and *count
+// say where. The text is copied like a sheet's. Returns 0 or -1.
+int css_parse_inline(CssStyle *style, const char *text, size_t length, uint32_t *first, uint32_t *count);
+
+CssProperty css_property_lookup(const char *name, size_t length);
+const char *css_property_name(CssProperty property);
+
+#endif

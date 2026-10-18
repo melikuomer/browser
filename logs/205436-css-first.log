@@ -1,0 +1,21 @@
+PASS rules_and_declarations
+PASS declaration_values_trimmed
+PASS important
+PASS custom_property
+PASS var_detected
+FAIL comma_list_shares_declarations: 
+PASS specificity_and_order
+PASS rules_from_media_supports_layer_only
+FAIL media_nesting: 
+PASS string_with_comment_and_braces
+PASS good_rules_survive_bad_neighbours
+PASS bad_selector_counted
+PASS unclosed_block_runs_to_end
+PASS important_variants_unknown_dropped
+PASS html_comment_tokens_ignored
+FAIL long_selector_list: 
+PASS one_bad_selector_drops_the_list
+PASS hostile_input_no_rules_no_crash
+PASS inline_declarations
+PASS property_lookup
+suite css: passed 17 failed 3 skipped 0

@@ -519,3 +519,20 @@
   [ID=l1 i] expectation was wrong: HTML attribute names are case-insensitive). js_dom: two querySelector refusal tests now use
   still-unsupported selectors (li::marker, a:unknown).
 - [logs/205153-host-tests.log](logs/205153-host-tests.log): 20 suites 0 failed.
+- Phase 1: src/c/css.{h,c} - sheets into flat page-arena arrays (rules, declarations, selector parts/compounds/complexes, media list).
+  Comments blanked in one lexer pass that respects strings (one arena copy per sheet; selector names and values point into it).
+  Structure by matched braces/brackets/parens/strings: stray '}' skipped, a block without '}' runs to the end, bad declarations
+  dropped to ';', one invalid selector drops its whole rule (spec). Each complex selector of a comma list parsed alone (resets with
+  42 selectors pass the SelectorList limits), one CssRule each sharing one declaration run. @media nested with a parent chain;
+  @supports applies unless "not ..."; @layer applies (no layer order); @import/@charset statements, @font-face/@keyframes/@page
+  skipped. Declarations: property table (85 incl. shorthands), custom properties kept with names, !important / ! important,
+  has_var flag, unknown properties dropped. css_parse_inline for style attributes.
+- tests/test_css.c 23/0/0 [logs/205507-css.log, then 205822 run]: first run 17/3 - all three my expectations (3 declarations not 4,
+  18-char media text, 42 selectors). Mutation (comments not stripped) first passed - the comment cases were too weak (a commented rule
+  just dies as a bad selector); added comments-inside-values/selectors tests, mutation now fails 2 [logs/*-css-mutation.log].
+- tests/fuzz_css.c (soup + mutated real sheets, invariant checks on every index and value byte) found a UBSan bug in seconds:
+  memcpy(NULL, p, 0) in append_complex for a part-less first selector ("*", "::before") [logs/205653-fuzz-css-60s.log]; fixed +
+  regression test partless_first_selector; then 60 s seed 1: 1415675 inputs, 800336 rules, 0 crashes [logs/205714-fuzz-css-60s.log].
+  fuzz_css added to tests/fuzz.sh; css.c to run.sh/build.sh.
+- [logs/205822-host-tests.log](logs/205822-host-tests.log): 21 suites 0 failed (css 23/0/0).
+- Next: phase 3 (cascade + computed style).
