@@ -254,3 +254,8 @@ note "read inbox up to <time>" in PROGRESS.md.
   text must stay visible. Identify what draws the staircase.
   (4) the green "Sign up" button stretches the full width; check flex
   item sizing against the fixture.
+- 2026-10-18 23:32 — Owner clarification on milestone 8 (#38, Speedometer):
+  there is no Tuesday deadline. Start it only after the weekly usage reset
+  (2026-10-19 ~21:50 local); if the queue hands you #38 before then,
+  release it (q release) and stop. Ignore "by the Tuesday reset" in its
+  brief; the rest of the brief stands.
