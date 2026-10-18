@@ -1,0 +1,4 @@
+FAIL prevent_default_stops_submission: q=a+b&go=Ara
+FAIL tap_checkbox_prevented_reverts: 
+FAIL tap_label_for_toggles: 
+suite js_forms: passed 40 failed 3 skipped 0

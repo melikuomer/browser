@@ -1,0 +1,25 @@
+src/java/dev/meliksah/browser/MainActivity.java:144: warning: [deprecation] SYSTEM_UI_FLAG_LIGHT_STATUS_BAR in View has been deprecated
+                    View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                        ^
+src/java/dev/meliksah/browser/MainActivity.java:144: warning: [deprecation] SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR in View has been deprecated
+                    View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+                                                               ^
+src/java/dev/meliksah/browser/MainActivity.java:143: warning: [deprecation] setSystemUiVisibility(int) in View has been deprecated
+            getWindow().getDecorView().setSystemUiVisibility(
+                                      ^
+src/java/dev/meliksah/browser/MainActivity.java:297: warning: [deprecation] getSystemWindowInsetLeft() in WindowInsets has been deprecated
+                left = insets.getSystemWindowInsetLeft();
+                             ^
+src/java/dev/meliksah/browser/MainActivity.java:298: warning: [deprecation] getSystemWindowInsetTop() in WindowInsets has been deprecated
+                top = insets.getSystemWindowInsetTop();
+                            ^
+src/java/dev/meliksah/browser/MainActivity.java:299: warning: [deprecation] getSystemWindowInsetRight() in WindowInsets has been deprecated
+                right = insets.getSystemWindowInsetRight();
+                              ^
+src/java/dev/meliksah/browser/MainActivity.java:300: warning: [deprecation] getSystemWindowInsetBottom() in WindowInsets has been deprecated
+                bottom = insets.getSystemWindowInsetBottom();
+                               ^
+src/java/dev/meliksah/browser/MainActivity.java:302: warning: [deprecation] getMandatorySystemGestureInsets() in WindowInsets has been deprecated
+                    bottom = Math.max(bottom, insets.getMandatorySystemGestureInsets().bottom);
+                                                    ^
+8 warnings

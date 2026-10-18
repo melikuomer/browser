@@ -1,0 +1,8 @@
+/home/meliksah/projects/browser/scripts/../download-page/index.html: m5, apk 2511394 B, page 1590276 B, sha256 67b44b5c2f5b8115657b9b39e39a9ed0f2666ca478fbbf06ab3b06bd199e5178
+-rw-rw-r-- 1 meliksah meliksah 1590276 Oct 18 18:51 download-page/index.html
+base64 blobs 1
+embedded zip bytes 1186859 sha256 93173f94f1e88c38af238a74f8e9d62dfd7ca2c77f0ed35d7307815f9f3d6999
+entries ['browser-m5.apk']
+entry sha256 67b44b5c2f5b8115657b9b39e39a9ed0f2666ca478fbbf06ab3b06bd199e5178
+apk sha256   67b44b5c2f5b8115657b9b39e39a9ed0f2666ca478fbbf06ab3b06bd199e5178
+entry == apk: True | hash shown on page: True | notes-m5 text on page: True

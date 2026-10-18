@@ -1,0 +1,8 @@
+FAIL radio_group_exclusive: 
+FAIL radio_form_attribute_joins_group: 
+FAIL urlencode_edge_cases: got a%20b%2Bc%26d%3De%25f*-._%7E%21%27%28%29%2F%3F%23%C3%BC%0D%0Ax%0D%0Ay%0D%0Az
+FAIL submission_entries_no_submitter: status 0, got 'q=merhaba%20d%C3%BCnya&tag=a&tag=b&c1=on&c3=x&r=2&s=%C4%B0ki&m=a&m=c&t=l1%0D%0Al2&_charset_=UTF-8&outside=o', wanted 'q=merhaba+d%C3%BCnya&tag=a&tag=b&c1=on&c3=x&r=2&s=%C4%B0ki&m=a&m=c&t=l1%0D%0Al2&_charset_=UTF-8&outside=o'
+FAIL submission_includes_submitter_only: status 0, got 'q=merhaba%20d%C3%BCnya&tag=a&tag=b&c1=on&c3=x&r=2&s=%C4%B0ki&m=a&m=c&t=l1%0D%0Al2&_charset_=UTF-8&go=Ara&outside=o', wanted 'q=merhaba+d%C3%BCnya&tag=a&tag=b&c1=on&c3=x&r=2&s=%C4%B0ki&m=a&m=c&t=l1%0D%0Al2&_charset_=UTF-8&go=Ara&outside=o'
+FAIL submission_button_element_submitter: status 0, got 'q=merhaba%20d%C3%BCnya&tag=a&tag=b&c1=on&c3=x&r=2&s=%C4%B0ki&m=a&m=c&t=l1%0D%0Al2&_charset_=UTF-8&b2=v&outside=o', wanted 'q=merhaba+d%C3%BCnya&tag=a&tag=b&c1=on&c3=x&r=2&s=%C4%B0ki&m=a&m=c&t=l1%0D%0Al2&_charset_=UTF-8&b2=v&outside=o'
+FAIL google_submission: q=merhaba%20d%C3%BCnya&btnG=&source=hp&sca_esv=4b11636d9b65765a
+suite forms: passed 55 failed 7 skipped 0
