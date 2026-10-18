@@ -230,3 +230,11 @@ scripts, live collections (children and querySelectorAll are snapshots), CSS bey
 - Not handled: rowspan, percentage cell widths, <col>, border-collapse, floats (laid out as blocks), grid (as block), sticky,
   transforms other than translate, :hover and other state pseudo-classes, @font-face/web fonts, @import, background images,
   linked sheets in the page store (refetched; offline copies render unstyled).
+
+## Goal for the next usage window (owner, 2026-10-18 23:20)
+
+By the Tuesday reset: run Speedometer 3.1 (https://browserbench.org/Speedometer3.1/)
+and work toward surpassing Chrome's result on the owner's phone, Samsung SM-S721B,
+Android 16. Baseline: reports/speedometer/chrome-baseline-2026-10-18.json
+(Score 24.91, Geomean 41.63 ms). Queue item: milestone 8 (gap report and JS speed
+measurement first).
