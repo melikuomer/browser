@@ -1119,3 +1119,10 @@
   (inheritance from the host), layout lays out a host's shadow children instead of its light children (no slots yet).
   Not yet: shadow-scoped style sheets (document rules still match inside shadow trees; shadow <style>/adopted sheets
   ignored), slots, custom elements.
+- 00:03 G8 custom elements. Red [logs/235937-m8-custom-elements-red.log]: web_globals 183/7 (test_custom_elements). Green
+  [logs/000301-host-tests.log]: 24 suites 0 failed 0 skipped (web_globals 190, JsEngineTest 57). src/js/customelements.js
+  (lazy): define/get/getName/whenDefined/upgrade; HTMLElement constructible as super() (prelude); upgrades at define
+  (document + shadow trees), on createElement and cloneNode (wrapped once the module loads), and for parser-made nodes via
+  the mutation hook; connected/disconnected/attributeChanged run synchronously from the hook, which C now calls while
+  page->custom_reactions is set (observer_count = MutationObservers + custom_reactions; native.customReactions,
+  native.shadowRoot for closed roots). Template content is inert (no upgrades inside templates or their content fragments).

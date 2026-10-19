@@ -871,6 +871,45 @@ static void test_shadow_dom(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// Custom elements (G8): TodoMVC-WebComponents, Lit and Perf-Dashboard define their UI as
+// classes; elements become instances when created, parsed, cloned or upgraded at define(),
+// and hear about connection and observed attribute changes.
+static void test_custom_elements(JsProcess *process)
+{
+    JsTab *tab = open(process, "<x-early id=early a=1></x-early><div id=box></div>", "https://example.com/");
+    EXPECT(tab, "var log = []; class XEarly extends HTMLElement {"
+                " static get observedAttributes() { return ['a']; }"
+                " constructor() { super(); this.made = true; log.push('construct ' + this.id); }"
+                " connectedCallback() { log.push('connected ' + this.id); } disconnectedCallback() { log.push('disconnected ' + this.id); }"
+                " attributeChangedCallback(name, oldValue, newValue) { log.push('attr ' + name + ' ' + oldValue + '>' + newValue); } }"
+                "var early = document.getElementById('early'); var before = early instanceof XEarly; customElements.define('x-early', XEarly);"
+                "[before, early instanceof XEarly, early instanceof HTMLElement, early.made, customElements.get('x-early') === XEarly, log.join(' | ')].join(' / ')",
+           "false / true / true / true / true / construct early | attr a null>1 | connected early", "define_upgrades_parsed_elements");
+    EXPECT(tab, "log = []; var made = document.createElement('x-early'); made.id = 'made'; var direct = new XEarly();"
+                "[made instanceof XEarly, made.made, direct.localName, direct.tagName, made.isConnected, log.join(' | ')].join(' / ')",
+           "true / true / x-early / X-EARLY / false / construct  | construct ", "create_element_and_new_construct");
+    EXPECT(tab, "log = []; var box = document.getElementById('box'); box.appendChild(made); made.setAttribute('a', '2'); made.setAttribute('b', '3');"
+                "made.remove(); box.innerHTML = '<x-early id=parsed a=x></x-early>'; var parsed = box.firstChild; box.innerHTML = ''; log.join(' | ')",
+           "connected made | attr a null>2 | disconnected made | construct parsed | attr a null>x | connected parsed | disconnected parsed",
+           "connected_disconnected_and_attributes");
+    EXPECT(tab, "log = []; var t = document.createElement('template'); t.innerHTML = '<p><x-early id=cloned></x-early></p>';"
+                "var copy = document.importNode(t.content, true); var inner = copy.querySelector('x-early');"
+                "[inner instanceof XEarly, inner.made, log.join(' | ')].join(' / ')",
+           "true / true / construct cloned", "cloned_template_content_upgraded");
+    EXPECT(tab, "log = []; class XHost extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<x-early id=nested></x-early>'; }"
+                " connectedCallback() { log.push('host connected'); } } customElements.define('x-host', XHost);"
+                "var host = document.createElement('x-host'); var nested = host.shadowRoot.firstChild; var wasConnected = nested.isConnected;"
+                "document.body.appendChild(host); [nested instanceof XEarly, wasConnected, nested.isConnected, log.join(' | ')].join(' / ')",
+           "true / false / true / construct nested | host connected | connected nested", "shadow_nested_custom_elements");
+    EXPECT(tab, "var resolved = ''; customElements.whenDefined('x-late').then(function (c) { resolved = c.name; });"
+                "var bad; try { customElements.define('nodash', class extends HTMLElement {}); } catch (e) { bad = e.name; }"
+                "var twice; try { customElements.define('x-early', class extends HTMLElement {}); } catch (e) { twice = e.name; }"
+                "customElements.define('x-late', class XLate extends HTMLElement {}); [bad, twice, customElements.get('x-none')].join()",
+           "SyntaxError,NotSupportedError,", "define_errors");
+    EXPECT(tab, "resolved", "XLate", "when_defined_resolves");
+    js_tab_destroy(tab);
+}
+
 static void test_speedometer_gaps(JsProcess *process)
 {
     JsTab *tab = open(process, "<p id=p>hello world</p><ul id=u><li>1</li><li>2</li></ul>"
@@ -965,6 +1004,7 @@ int main(int argc, char **argv)
     test_templates_and_tree_walker(process);
     test_event_target_and_style_sheets(process);
     test_shadow_dom(process);
+    test_custom_elements(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

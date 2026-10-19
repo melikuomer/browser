@@ -148,7 +148,12 @@ typedef struct JsPage {
     size_t url_length;
     int64_t start_ms;           // performance.now() zero, on the process clock
     uint32_t current_script;    // document.currentScript, NODE_NONE outside a classic script
-    int observer_count;         // connected MutationObservers; 0 = bindings skip the hook
+    // Reasons the DOM bindings call hooks.mutation: connected MutationObservers plus 1 while
+    // custom element definitions exist (their connected/disconnected/attributeChanged
+    // reactions ride on the same hook). 0 = bindings skip the hook.
+    int observer_count;
+    int mutation_observer_count;
+    int custom_reactions;
     JSValue hooks;              // the prelude's {mutation, frame}, JS_UNDEFINED without a prelude
     JsPageRequests requests;    // for the shell, taken with js_tab_take_requests
     // fetch() and XMLHttpRequest (m7.3): requests waiting for the shell, page arena; strings

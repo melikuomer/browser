@@ -799,6 +799,20 @@ static uint32_t node_argument(JSContext *context, JsPage *page, JSValueConst val
     return js_dom_node_of(page, value);
 }
 
+// native.shadowRoot(host): the host's shadow root, closed ones too (custom element
+// reactions walk into them); null when it has none.
+static JSValue native_shadow_root(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 1)
+        return JS_NULL;
+    uint32_t node = node_argument(context, page, arguments[0]);
+    if (node == NODE_NONE)
+        return JS_NULL;
+    return js_dom_wrap(page, document_shadow_root(page->document, node));
+}
+
 static JSValue native_display(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
@@ -977,8 +991,23 @@ static JSValue native_observing(JSContext *context, JSValueConst this_value, int
     (void)this_value;
     JsPage *page = page_of(context);
     int32_t count = 0;
-    if (page && argument_count > 0 && JS_ToInt32(context, &count, arguments[0]) == 0)
-        page->observer_count = count;
+    if (page && argument_count > 0 && JS_ToInt32(context, &count, arguments[0]) == 0) {
+        page->mutation_observer_count = count;
+        page->observer_count = page->mutation_observer_count + page->custom_reactions;
+    }
+    return JS_UNDEFINED;
+}
+
+// native.customReactions(on): custom elements are defined, so the bindings report every
+// mutation to hooks.mutation (custom-elements.js runs the reactions from it).
+static JSValue native_custom_reactions(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (page && argument_count > 0) {
+        page->custom_reactions = JS_ToBool(context, arguments[0]) ? 1 : 0;
+        page->observer_count = page->mutation_observer_count + page->custom_reactions;
+    }
     return JS_UNDEFINED;
 }
 
@@ -1045,6 +1074,7 @@ void js_web_install(JsPage *page)
         {"net", native_net, 5},           {"decodeUtf8", native_decode_utf8, 1},
         {"timing", native_timing, 0},
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
+        {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
         JS_SetPropertyStr(context, native, functions[index].name,

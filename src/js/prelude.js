@@ -518,6 +518,7 @@
     // ---- MutationObserver, IntersectionObserver: src/js/observers.js, on first use --------
 
     var observerExports = null;
+    var customElementsExports = null;
     function observers() {
         if (!observerExports)
             observerExports = native.module('observers')(native, { define: define, reportError: reportError });
@@ -572,7 +573,17 @@
         Object.defineProperty(nodePrototype, Symbol.toStringTag, { get: toStringTag, configurable: true });
         illegalConstructor('Node', nodePrototype, true);
         illegalConstructor('Element', elementPrototype, true);
-        illegalConstructor('HTMLElement', elementPrototype, true);
+        // HTMLElement: illegal to construct, except as the super() of a custom element class,
+        // which customelements.js answers (construct is set when that module loads).
+        var customConstruct = null;
+        var HTMLElementConstructor = function HTMLElement() {
+            if (customConstruct && new.target)
+                return customConstruct(new.target);
+            throw new TypeError('Illegal constructor');
+        };
+        HTMLElementConstructor.prototype = elementPrototype;
+        define(global, 'HTMLElement', HTMLElementConstructor);
+        elementPrototype[interfaceName] = 'HTMLElement';
         illegalConstructor('Text', Object.getPrototypeOf(global.document.createTextNode('')), true);
         illegalConstructor('Comment', Object.getPrototypeOf(global.document.createComment('')), true);
         // ShadowRoot's prototype is only reachable through a shadow root: made on first use,
@@ -737,12 +748,14 @@
         // clone of the template element does not clone its content (unlike the spec); Lit,
         // Vue and Angular import template.content instead.
         var templateContents = new WeakMap();
+        var templateContentSet = new WeakSet();
         var innerHTMLDescriptor = Object.getOwnPropertyDescriptor(elementPrototype, 'innerHTML');
         var contentOf = function (template) {
             var content = templateContents.get(template);
             if (!content) {
                 content = template.ownerDocument.createDocumentFragment();
                 templateContents.set(template, content);
+                templateContentSet.add(content);
             }
             while (template.firstChild) content.appendChild(template.firstChild);
             return content;
@@ -768,6 +781,18 @@
         define(documentPrototype, 'adoptNode', function (node) {
             if (node.parentNode) node.parentNode.removeChild(node);
             return node;
+        });
+        // customElements (customelements.js), read on first use.
+        var nativeCreateElement = documentPrototype.createElement;
+        lazy(global, 'customElements', function () {
+            if (!customElementsExports) {
+                customElementsExports = native.module('customelements')(native, {
+                    global: global, nodePrototype: nodePrototype, createElement: nativeCreateElement, reportError: reportError,
+                    isTemplateContent: function (node) { return templateContentSet.has(node); },
+                    setConstruct: function (construct) { customConstruct = construct; }
+                });
+            }
+            return customElementsExports.registry;
         });
         // EventTarget (eventtarget.js) and CSSStyleSheet (stylesheets.js), read on first use.
         lazy(global, 'EventTarget', function () {
@@ -1161,6 +1186,8 @@
         },
         // C calls this only while observers exist, so the module is already loaded then.
         mutation: function (type, target, name, oldValue, added, removed, previous, next) {
+            if (customElementsExports)
+                customElementsExports.mutation(type, target, name, oldValue, added, removed);
             if (observerExports)
                 observerExports.mutation(type, target, name, oldValue, added, removed, previous, next);
         },
