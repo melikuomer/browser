@@ -205,6 +205,7 @@ static int parse_nth(Parser *parser, int32_t *a, int32_t *b)
 }
 
 static int parse_simple_parts(Parser *parser, int inside_not, int *empty, uint8_t *pseudo_element);
+static int parse_inline_not(Parser *parser);
 
 static int parse_pseudo(Parser *parser, int inside_not, uint8_t *pseudo_element)
 {
@@ -233,12 +234,18 @@ static int parse_pseudo(Parser *parser, int inside_not, uint8_t *pseudo_element)
         const char *name;
         SelectorPartKind kind;
     } simple[] = {
-        {"first-child", SELECTOR_FIRST_CHILD}, {"last-child", SELECTOR_LAST_CHILD}, {"only-child", SELECTOR_ONLY_CHILD},
-        {"root", SELECTOR_ROOT},               {"empty", SELECTOR_EMPTY},           {"link", SELECTOR_LINK},
-        {"visited", SELECTOR_NEVER},           {"any-link", SELECTOR_LINK},         {"checked", SELECTOR_CHECKED},
-        {"disabled", SELECTOR_DISABLED},       {"enabled", SELECTOR_ENABLED},       {"hover", SELECTOR_NEVER},
-        {"focus", SELECTOR_NEVER},             {"active", SELECTOR_NEVER},          {"focus-within", SELECTOR_NEVER},
-        {"focus-visible", SELECTOR_NEVER},     {"target", SELECTOR_NEVER},
+        {"first-child", SELECTOR_FIRST_CHILD},   {"last-child", SELECTOR_LAST_CHILD},     {"only-child", SELECTOR_ONLY_CHILD},
+        {"root", SELECTOR_ROOT},                 {"empty", SELECTOR_EMPTY},               {"link", SELECTOR_LINK},
+        {"visited", SELECTOR_NEVER},             {"any-link", SELECTOR_LINK},             {"checked", SELECTOR_CHECKED},
+        {"disabled", SELECTOR_DISABLED},         {"enabled", SELECTOR_ENABLED},           {"hover", SELECTOR_NEVER},
+        {"focus", SELECTOR_NEVER},               {"active", SELECTOR_NEVER},              {"focus-within", SELECTOR_NEVER},
+        {"focus-visible", SELECTOR_NEVER},       {"target", SELECTOR_NEVER},              {"first-of-type", SELECTOR_FIRST_OF_TYPE},
+        {"last-of-type", SELECTOR_LAST_OF_TYPE}, {"only-of-type", SELECTOR_ONLY_OF_TYPE}, {"scope", SELECTOR_SCOPE},
+        {"placeholder-shown", SELECTOR_PLACEHOLDER_SHOWN}, {"required", SELECTOR_REQUIRED}, {"optional", SELECTOR_OPTIONAL},
+        {"defined", SELECTOR_ALWAYS},            {"read-only", SELECTOR_NEVER},           {"read-write", SELECTOR_NEVER},
+        {"invalid", SELECTOR_NEVER},             {"valid", SELECTOR_ALWAYS},              {"autofill", SELECTOR_NEVER},
+        {"-webkit-autofill", SELECTOR_NEVER},    {"fullscreen", SELECTOR_NEVER},          {"modal", SELECTOR_NEVER},
+        {"popover-open", SELECTOR_NEVER},        {"user-invalid", SELECTOR_NEVER},        {"focus-visible", SELECTOR_NEVER},
     };
     if (!function) {
         for (size_t index = 0; index < sizeof simple / sizeof simple[0]; index++) {
@@ -247,30 +254,87 @@ static int parse_pseudo(Parser *parser, int inside_not, uint8_t *pseudo_element)
         }
         return -1;
     }
-    if (equals_ignoring_case(name, name_length, "nth-child", 9) || equals_ignoring_case(name, name_length, "nth-last-child", 14)) {
-        SelectorPart *part = new_part(parser, name_length == 9 ? SELECTOR_NTH_CHILD : SELECTOR_NTH_LAST_CHILD);
+    if (equals_ignoring_case(name, name_length, "nth-child", 9) || equals_ignoring_case(name, name_length, "nth-last-child", 14) ||
+        equals_ignoring_case(name, name_length, "nth-of-type", 11) || equals_ignoring_case(name, name_length, "nth-last-of-type", 16)) {
+        SelectorPartKind kind = name_length == 9 ? SELECTOR_NTH_CHILD : name_length == 14 ? SELECTOR_NTH_LAST_CHILD
+                                : name_length == 11 ? SELECTOR_NTH_OF_TYPE : SELECTOR_NTH_LAST_OF_TYPE;
+        SelectorPart *part = new_part(parser, kind);
         if (!part)
             return -1;
         return parse_nth(parser, &part->a, &part->b);
     }
-    if (equals_ignoring_case(name, name_length, "not", 3) && !inside_not) {
-        SelectorPart *part = new_part(parser, SELECTOR_NOT);
+    // Selector-list arguments: the text is kept here and parsed after the whole selector
+    // (parse_nested), so this compound's parts stay one contiguous run.
+    int is_list = equals_ignoring_case(name, name_length, "is", 2) || equals_ignoring_case(name, name_length, "where", 5) ||
+                  equals_ignoring_case(name, name_length, "matches", 7) || equals_ignoring_case(name, name_length, "-webkit-any", 11);
+    int is_has = equals_ignoring_case(name, name_length, "has", 3);
+    int is_not = equals_ignoring_case(name, name_length, "not", 3);
+    if (is_not && !inside_not) {
+        // :not(compound) keeps its inline form (style.c reads it); anything longer becomes a
+        // nested list.
+        size_t saved_position = parser->position;
+        uint32_t saved_parts = parser->list->part_count;
+        if (parse_inline_not(parser) == 0)
+            return 0;
+        parser->position = saved_position;
+        parser->list->part_count = saved_parts;
+    }
+    if (is_list || is_has || is_not) {
+        size_t start = parser->position;
+        int depth = 1;
+        while (parser->position < parser->length && depth > 0) {
+            char character = parser->text[parser->position];
+            if (character == '(')
+                depth++;
+            else if (character == ')')
+                depth--;
+            else if (character == '"' || character == '\'' || character == '\\')
+                return -1;  // quoted or escaped text inside a nested list: not supported
+            parser->position++;
+        }
+        if (depth != 0)
+            return -1;
+        SelectorPart *part = new_part(parser, is_has ? SELECTOR_HAS : is_not ? SELECTOR_NOT_LIST : SELECTOR_IS);
         if (!part)
             return -1;
-        uint32_t index = (uint32_t)(part - parser->list->parts);
-        skip_whitespace(parser);
-        int empty = 1;
-        uint8_t ignored = 0;
-        if (parse_simple_parts(parser, 1, &empty, &ignored) != 0 || empty)
-            return -1;
-        skip_whitespace(parser);
-        if (parser->position >= parser->length || parser->text[parser->position] != ')')
-            return -1;
-        parser->position++;
-        parser->list->parts[index].b = (int32_t)(parser->list->part_count - index - 1);
+        part->value = parser->text + start;
+        part->value_length = (uint32_t)(parser->position - 1 - start);
+        part->a = -1;  // not parsed yet
+        // :where() adds no specificity; the others count as one class here (CSS takes the
+        // most specific argument; one class is the common case).
+        part->name_length = equals_ignoring_case(name, name_length, "where", 5) ? 0 : 1;
         return 0;
     }
+    if (equals_ignoring_case(name, name_length, "lang", 4) || equals_ignoring_case(name, name_length, "dir", 3) ||
+        equals_ignoring_case(name, name_length, "host", 4) || equals_ignoring_case(name, name_length, "state", 5)) {
+        // Parsed so a rule using them is not dropped whole; they never match here.
+        while (parser->position < parser->length && parser->text[parser->position] != ')')
+            parser->position++;
+        if (parser->position >= parser->length)
+            return -1;
+        parser->position++;
+        return new_part(parser, SELECTOR_NEVER) ? 0 : -1;
+    }
     return -1;
+}
+
+static int parse_inline_not(Parser *parser)
+{
+    SelectorPart *part = new_part(parser, SELECTOR_NOT);
+    if (!part)
+        return -1;
+    uint32_t index = (uint32_t)(part - parser->list->parts);
+    skip_whitespace(parser);
+    int empty = 1;
+    uint8_t ignored = 0;
+    if (parse_simple_parts(parser, 1, &empty, &ignored) != 0 || empty)
+        return -1;
+    skip_whitespace(parser);
+    if (parser->position >= parser->length || parser->text[parser->position] != ')')
+        return -1;
+    parser->position++;
+    parser->list->parts[index].b = (int32_t)(parser->list->part_count - index - 1);
+    return 0;
 }
 
 uint32_t selector_name_hash(const char *name, size_t length)
@@ -334,6 +398,7 @@ static int parse_compound(Parser *parser, uint8_t combinator, uint8_t *pseudo_el
     list->compound_count++;
     compound->first_part = list->part_count;
     compound->combinator = combinator;
+    compound->leading = 0;
     int empty = 1;
     if (parse_simple_parts(parser, 0, &empty, pseudo_element) != 0)
         return -1;
@@ -357,6 +422,8 @@ static uint32_t specificity_of(const SelectorList *list, const SelectorComplex *
                 ids++;
             else if (kind == SELECTOR_TAG)
                 tags++;
+            else if (kind == SELECTOR_IS || kind == SELECTOR_NOT_LIST || kind == SELECTOR_HAS)
+                classes += list->parts[compound->first_part + part].name_length;  // 0 for :where
             else if (kind != SELECTOR_NOT)  // :not counts as its argument, which is counted itself
                 classes++;
         }
@@ -365,6 +432,61 @@ static uint32_t specificity_of(const SelectorList *list, const SelectorComplex *
     classes = classes > 1023 ? 1023 : classes;
     tags = tags > 1023 ? 1023 : tags;
     return ids << 20 | classes << 10 | tags;
+}
+
+// The selector-list arguments parse_pseudo set aside, each into a run of compounds after
+// everything parsed so far (a run's own nested lists are found later in the same loop).
+static int parse_nested(SelectorList *list)
+{
+    for (uint32_t index = 0; index < list->part_count; index++) {
+        SelectorPart *part = &list->parts[index];
+        if ((part->kind != SELECTOR_IS && part->kind != SELECTOR_NOT_LIST && part->kind != SELECTOR_HAS) || part->a != -1)
+            continue;
+        Parser parser = {part->value, part->value_length, 0, list};
+        uint32_t first = list->compound_count;
+        int relative = part->kind == SELECTOR_HAS;
+        for (;;) {
+            skip_whitespace(&parser);
+            uint8_t leading = COMBINATOR_NONE;
+            if (relative) {
+                leading = COMBINATOR_DESCENDANT;
+                char character = parser.position < parser.length ? parser.text[parser.position] : 0;
+                if (character == '>' || character == '+' || character == '~') {
+                    leading = character == '>' ? COMBINATOR_CHILD : character == '+' ? COMBINATOR_ADJACENT : COMBINATOR_SIBLING;
+                    parser.position++;
+                    skip_whitespace(&parser);
+                }
+            }
+            uint32_t complex_first = list->compound_count;
+            uint8_t combinator = leading;
+            uint8_t pseudo_element = 0;
+            for (;;) {
+                if (parse_compound(&parser, combinator, &pseudo_element) != 0 || pseudo_element)
+                    return -1;
+                size_t before_space = parser.position;
+                skip_whitespace(&parser);
+                if (parser.position >= parser.length || parser.text[parser.position] == ',')
+                    break;
+                char character = parser.text[parser.position];
+                if (character == '>' || character == '+' || character == '~') {
+                    parser.position++;
+                    skip_whitespace(&parser);
+                    combinator = character == '>' ? COMBINATOR_CHILD : character == '+' ? COMBINATOR_ADJACENT : COMBINATOR_SIBLING;
+                } else if (parser.position > before_space) {
+                    combinator = COMBINATOR_DESCENDANT;
+                } else {
+                    return -1;
+                }
+            }
+            list->compounds[complex_first].leading = 1;
+            if (parser.position >= parser.length)
+                break;
+            parser.position++;  // ','
+        }
+        part->a = (int32_t)first;
+        part->b = (int32_t)(list->compound_count - first);
+    }
+    return 0;
 }
 
 int selector_parse(const char *text, size_t length, SelectorList *list)
@@ -409,9 +531,10 @@ int selector_parse(const char *text, size_t length, SelectorList *list)
         complex->pseudo_element = pseudo_element;
         complex->specificity = specificity_of(list, complex);
         if (parser.position >= parser.length)
-            return 0;
+            break;
         parser.position++;  // ','
     }
+    return parse_nested(list);
 }
 
 // ---- matching ----------------------------------------------------------------------------
@@ -488,8 +611,82 @@ static int nth_matches(int32_t a, int32_t b, int32_t position)
     return difference % a == 0 && difference / a >= 0;
 }
 
-static int part_matches(const Document *document, const SelectorPart *part, uint32_t element)
+// What a match needs besides the element: the arrays the selector lives in (nested runs
+// index the whole compounds array) and the :scope element.
+typedef struct MatchContext {
+    const Document *document;
+    const SelectorPart *parts;
+    const SelectorCompound *compounds;  // the whole array, not a complex's slice
+    uint32_t scope;                     // NODE_NONE: :scope is :root
+} MatchContext;
+
+static int match_from(const MatchContext *context, const SelectorCompound *compounds, uint32_t index, uint32_t element, uint32_t anchor);
+
+// Elements of the same tag before (or after) element among its siblings, + 1.
+static int32_t type_position(const Document *document, uint32_t element, int from_end)
 {
+    int32_t position = 1;
+    size_t length;
+    const char *name = document_element_name(document, element, &length);
+    for (uint32_t sibling = from_end ? next_element(document, element) : previous_element(document, element); sibling != NODE_NONE;
+         sibling = from_end ? next_element(document, sibling) : previous_element(document, sibling)) {
+        size_t other_length;
+        const char *other = document_element_name(document, sibling, &other_length);
+        if (document->nodes[sibling].tag == document->nodes[element].tag && equals_ignoring_case(name, length, other, other_length))
+            position++;
+    }
+    return position;
+}
+
+// A nested run (a, b of an :is/:not/:has part): does any of its complexes match element? For
+// :has the element is the anchor, and a complex matches when some element related to the
+// anchor by the run's leading combinator chain matches it.
+static int run_matches(const MatchContext *context, const SelectorPart *part, uint32_t element)
+{
+    const Document *document = context->document;
+    uint32_t first = (uint32_t)part->a;
+    uint32_t end = first + (uint32_t)part->b;
+    uint32_t start = first;
+    while (start < end) {
+        uint32_t stop = start + 1;
+        while (stop < end && !context->compounds[stop].leading)
+            stop++;
+        const SelectorCompound *complex = context->compounds + start;
+        uint32_t last = stop - start - 1;
+        if (part->kind != SELECTOR_HAS) {
+            if (match_from(context, complex, last, element, NODE_NONE) == 0)
+                return 1;
+        } else {
+            // Candidates: descendants for a descendant/child relation, later siblings (and
+            // their descendants, for longer chains) for + and ~.
+            uint8_t relation = complex[0].combinator;
+            if (relation == COMBINATOR_DESCENDANT || relation == COMBINATOR_CHILD) {
+                for (uint32_t node = document->nodes[element].first_child; node != NODE_NONE; node = document_next_in_subtree(document, element, node)) {
+                    if (document->nodes[node].kind == NODE_ELEMENT && match_from(context, complex, last, node, element) == 0)
+                        return 1;
+                }
+            } else {
+                for (uint32_t sibling = next_element(document, element); sibling != NODE_NONE; sibling = next_element(document, sibling)) {
+                    if (match_from(context, complex, last, sibling, element) == 0)
+                        return 1;
+                    for (uint32_t node = document->nodes[sibling].first_child; node != NODE_NONE && last > 0;
+                         node = document_next_in_subtree(document, sibling, node)) {
+                        if (document->nodes[node].kind == NODE_ELEMENT && match_from(context, complex, last, node, element) == 0)
+                            return 1;
+                    }
+                    if (relation == COMBINATOR_ADJACENT)
+                        break;
+                }
+            }
+        }
+        start = stop;
+    }
+    return 0;
+}
+
+static int part_matches(const MatchContext *context, const SelectorPart *part, uint32_t element)
+{
+    const Document *document = context->document;
     size_t length;
     const char *value;
     switch (part->kind) {
@@ -559,8 +756,20 @@ static int part_matches(const Document *document, const SelectorPart *part, uint
         return nth_matches(part->a, part->b, element_position(document, element, 0));
     case SELECTOR_NTH_LAST_CHILD:
         return nth_matches(part->a, part->b, element_position(document, element, 1));
+    case SELECTOR_FIRST_OF_TYPE:
+        return type_position(document, element, 0) == 1;
+    case SELECTOR_LAST_OF_TYPE:
+        return type_position(document, element, 1) == 1;
+    case SELECTOR_ONLY_OF_TYPE:
+        return type_position(document, element, 0) == 1 && type_position(document, element, 1) == 1;
+    case SELECTOR_NTH_OF_TYPE:
+        return nth_matches(part->a, part->b, type_position(document, element, 0));
+    case SELECTOR_NTH_LAST_OF_TYPE:
+        return nth_matches(part->a, part->b, type_position(document, element, 1));
     case SELECTOR_ROOT:
         return document->nodes[element].parent == DOCUMENT_NODE_INDEX;
+    case SELECTOR_SCOPE:
+        return context->scope != NODE_NONE ? element == context->scope : document->nodes[element].parent == DOCUMENT_NODE_INDEX;
     case SELECTOR_EMPTY:
         for (uint32_t child = document->nodes[element].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling) {
             if (document->nodes[child].kind == NODE_ELEMENT || (document->nodes[child].kind == NODE_TEXT && document->nodes[child].data_length))
@@ -586,15 +795,40 @@ static int part_matches(const Document *document, const SelectorPart *part, uint
         int disabled = form_disabled(document, element);
         return part->kind == SELECTOR_DISABLED ? disabled : !disabled;
     }
+    case SELECTOR_REQUIRED:
+    case SELECTOR_OPTIONAL: {
+        FormKind kind = form_kind(document, element);
+        if (kind == FORM_KIND_NONE || kind == FORM_KIND_OPTION)
+            return 0;
+        int required = document_has_attribute(document, element, "required");
+        return part->kind == SELECTOR_REQUIRED ? required : !required;
+    }
+    case SELECTOR_PLACEHOLDER_SHOWN: {
+        TagId tag = (TagId)document->nodes[element].tag;
+        if ((tag != TAG_INPUT && tag != TAG_TEXTAREA) || !document_has_attribute(document, element, "placeholder"))
+            return 0;
+        size_t value_length = 0;
+        form_value((Document *)document, element, &value_length);
+        return value_length == 0;
+    }
+    case SELECTOR_ALWAYS:
+        return 1;
+    case SELECTOR_IS:
+    case SELECTOR_HAS:
+        return part->a >= 0 && run_matches(context, part, element);
+    case SELECTOR_NOT_LIST:
+        return part->a >= 0 && !run_matches(context, part, element);
     default:
         return 0;  // NEVER and anything unknown
     }
 }
 
-static int compound_matches(const Document *document, const SelectorPart *parts, const SelectorCompound *compound, uint32_t element)
+static int compound_matches(const MatchContext *context, const SelectorCompound *compound, uint32_t element)
 {
+    const Document *document = context->document;
     if (element >= document->node_count || document->nodes[element].kind != NODE_ELEMENT)
         return 0;
+    const SelectorPart *parts = context->parts;
     uint32_t end = compound->first_part + compound->part_count;
     for (uint32_t index = compound->first_part; index < end; index++) {
         const SelectorPart *part = &parts[index];
@@ -602,13 +836,13 @@ static int compound_matches(const Document *document, const SelectorPart *parts,
             uint32_t inner_end = index + 1 + (uint32_t)part->b;
             int all = 1;
             for (uint32_t inner = index + 1; inner < inner_end && all; inner++)
-                all = part_matches(document, &parts[inner], element);
+                all = part_matches(context, &parts[inner], element);
             if (all)
                 return 0;
             index = inner_end - 1;
             continue;
         }
-        if (!part_matches(document, part, element))
+        if (!part_matches(context, part, element))
             return 0;
     }
     return 1;
@@ -621,44 +855,68 @@ enum {
     FAILS_COMPLETELY,
 };
 
-// Compound `index` (and everything left of it) against element.
-static int match_from(const Document *document, const SelectorPart *parts, const SelectorCompound *compounds, uint32_t index,
-                      uint32_t element)
+// Compound `index` of compounds (and everything left of it) against element. anchor is
+// NODE_NONE, or for a :has() argument the element the leftmost compound must relate to by
+// its combinator (a failed relation fails only locally: another candidate may relate).
+static int match_from(const MatchContext *context, const SelectorCompound *compounds, uint32_t index, uint32_t element, uint32_t anchor)
 {
-    if (!compound_matches(document, parts, &compounds[index], element))
+    const Document *document = context->document;
+    if (!compound_matches(context, &compounds[index], element))
         return FAILS_LOCALLY;
-    if (index == 0)
-        return MATCH;
+    if (index == 0) {
+        if (anchor == NODE_NONE)
+            return MATCH;
+        switch (compounds[0].combinator) {
+        case COMBINATOR_CHILD:
+            return document->nodes[element].parent == anchor ? MATCH : FAILS_LOCALLY;
+        case COMBINATOR_ADJACENT:
+            return previous_element(document, element) == anchor ? MATCH : FAILS_LOCALLY;
+        case COMBINATOR_SIBLING:
+            for (uint32_t sibling = previous_element(document, element); sibling != NODE_NONE; sibling = previous_element(document, sibling)) {
+                if (sibling == anchor)
+                    return MATCH;
+            }
+            return FAILS_LOCALLY;
+        default:
+            return element != anchor && document_is_inclusive_ancestor(document, anchor, element) ? MATCH : FAILS_LOCALLY;
+        }
+    }
+    // With an anchor, the early outs below are not sound (a failure here may be the
+    // relation, not the selector): such matches report FAILS_LOCALLY and keep searching.
+    int relative = anchor != NODE_NONE;
     switch (compounds[index].combinator) {
     case COMBINATOR_DESCENDANT:
         for (uint32_t ancestor = document->nodes[element].parent; ancestor != NODE_NONE; ancestor = document->nodes[ancestor].parent) {
             if (document->nodes[ancestor].kind != NODE_ELEMENT)
                 break;
-            int result = match_from(document, parts, compounds, index - 1, ancestor);
-            if (result == MATCH || result == FAILS_COMPLETELY)
+            int result = match_from(context, compounds, index - 1, ancestor, anchor);
+            if (result == MATCH || (result == FAILS_COMPLETELY && !relative))
                 return result;
         }
-        return FAILS_COMPLETELY;
+        return relative ? FAILS_LOCALLY : FAILS_COMPLETELY;
     case COMBINATOR_CHILD: {
         uint32_t parent = document->nodes[element].parent;
         if (parent == NODE_NONE || document->nodes[parent].kind != NODE_ELEMENT)
-            return FAILS_COMPLETELY;
-        int result = match_from(document, parts, compounds, index - 1, parent);
+            return relative ? FAILS_LOCALLY : FAILS_COMPLETELY;
+        int result = match_from(context, compounds, index - 1, parent, anchor);
+        if (relative)
+            return result == MATCH ? MATCH : FAILS_LOCALLY;
         return result == MATCH || result == FAILS_COMPLETELY ? result : FAILS_ALL_SIBLINGS;
     }
     case COMBINATOR_ADJACENT: {
         uint32_t sibling = previous_element(document, element);
         if (sibling == NODE_NONE)
-            return FAILS_ALL_SIBLINGS;
-        return match_from(document, parts, compounds, index - 1, sibling);
+            return relative ? FAILS_LOCALLY : FAILS_ALL_SIBLINGS;
+        int result = match_from(context, compounds, index - 1, sibling, anchor);
+        return relative && result != MATCH ? FAILS_LOCALLY : result;
     }
     case COMBINATOR_SIBLING:
         for (uint32_t sibling = previous_element(document, element); sibling != NODE_NONE; sibling = previous_element(document, sibling)) {
-            int result = match_from(document, parts, compounds, index - 1, sibling);
-            if (result == MATCH || result == FAILS_ALL_SIBLINGS || result == FAILS_COMPLETELY)
+            int result = match_from(context, compounds, index - 1, sibling, anchor);
+            if (result == MATCH || (!relative && (result == FAILS_ALL_SIBLINGS || result == FAILS_COMPLETELY)))
                 return result;
         }
-        return FAILS_ALL_SIBLINGS;
+        return relative ? FAILS_LOCALLY : FAILS_ALL_SIBLINGS;
     default:
         return FAILS_COMPLETELY;
     }
@@ -669,25 +927,34 @@ int selector_complex_matches(const Document *document, const SelectorPart *parts
 {
     if (complex->compound_count == 0)
         return 0;
-    return match_from(document, parts, compounds + complex->first_compound, complex->compound_count - 1u, element) == MATCH;
+    MatchContext context = {document, parts, compounds, NODE_NONE};
+    return match_from(&context, compounds + complex->first_compound, complex->compound_count - 1u, element, NODE_NONE) == MATCH;
 }
 
-int selector_matches(const Document *document, const SelectorList *list, uint32_t element)
+int selector_matches_scoped(const Document *document, const SelectorList *list, uint32_t element, uint32_t scope)
 {
     if (element >= document->node_count || document->nodes[element].kind != NODE_ELEMENT)
         return 0;
+    MatchContext context = {document, list->parts, list->compounds, scope};
     for (uint32_t index = 0; index < list->complex_count; index++) {
         const SelectorComplex *complex = &list->complexes[index];
-        if (!complex->pseudo_element && selector_complex_matches(document, list->parts, list->compounds, complex, element))
+        if (complex->pseudo_element || complex->compound_count == 0)
+            continue;
+        if (match_from(&context, list->compounds + complex->first_compound, complex->compound_count - 1u, element, NODE_NONE) == MATCH)
             return 1;
     }
     return 0;
 }
 
+int selector_matches(const Document *document, const SelectorList *list, uint32_t element)
+{
+    return selector_matches_scoped(document, list, element, NODE_NONE);
+}
+
 uint32_t selector_query_first(const Document *document, const SelectorList *list, uint32_t root)
 {
     for (uint32_t node = document->nodes[root].first_child; node != NODE_NONE; node = document_next_in_subtree(document, root, node)) {
-        if (selector_matches(document, list, node))
+        if (selector_matches_scoped(document, list, node, root == DOCUMENT_NODE_INDEX ? NODE_NONE : root))
             return node;
     }
     return NODE_NONE;

@@ -410,6 +410,12 @@ static uint32_t append_complex(CssStyle *style, const SelectorList *list)
     // undefined (found by tests/fuzz_css.c under UBSan).
     if (list->part_count)
         memcpy(style->parts + part_base, list->parts, list->part_count * sizeof *list->parts);
+    // Nested lists (:is, :not(list), :has) name their compound runs by absolute index.
+    for (uint32_t index = 0; index < list->part_count; index++) {
+        SelectorPart *part = &style->parts[part_base + index];
+        if ((part->kind == SELECTOR_IS || part->kind == SELECTOR_NOT_LIST || part->kind == SELECTOR_HAS) && part->a >= 0)
+            part->a += (int32_t)compound_base;
+    }
     for (uint32_t index = 0; index < list->compound_count; index++) {
         style->compounds[compound_base + index] = list->compounds[index];
         style->compounds[compound_base + index].first_part += part_base;

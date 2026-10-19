@@ -41,6 +41,7 @@ typedef enum NodeKind {
     NODE_TEXT,
     NODE_COMMENT,
     NODE_DOCTYPE,
+    NODE_DOCUMENT_FRAGMENT,  // made by script; never in the tree (inserting one moves its children)
 } NodeKind;
 
 // Every tag the tree builder or layout treats specially. Anything else is TAG_UNKNOWN with
@@ -204,6 +205,11 @@ enum {
 // NODE_NONE appends. Refuses anything that would make a cycle or a tree deeper than the
 // cap the parser keeps, because layout and the serializer walk the tree by recursion.
 int document_insert_before(Document *document, uint32_t parent, uint32_t child, uint32_t reference);
+
+// A copy of node with no parent: its kind, tag, data and attributes, and with deep its
+// descendants too. Form state (typed values) is not copied, only the attributes it starts
+// from. NODE_NONE when the page is out of memory or node is the document.
+uint32_t document_clone_node(Document *document, uint32_t node, int deep);
 
 // 1 when ancestor is node or one of its ancestors.
 int document_is_inclusive_ancestor(const Document *document, uint32_t ancestor, uint32_t node);

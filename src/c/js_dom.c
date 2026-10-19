@@ -153,6 +153,8 @@ static JSValue prototype_for(JsPage *page, uint32_t node)
         return page->text_prototype;
     case NODE_DOCUMENT:
         return page->document_prototype;
+    case NODE_DOCUMENT_FRAGMENT:
+        return page->fragment_prototype;
     default:
         return page->node_prototype;
     }
@@ -340,6 +342,8 @@ static JSValue node_name(JsPage *page, uint32_t node)
         return JS_NewString(context, "#comment");
     case NODE_DOCUMENT:
         return JS_NewString(context, "#document");
+    case NODE_DOCUMENT_FRAGMENT:
+        return JS_NewString(context, "#document-fragment");
     default:
         return JS_NewStringLen(context, page->document->strings + current->data_offset, current->data_length);
     }
@@ -463,8 +467,8 @@ static JSValue node_get(JSContext *context, JSValueConst this_value, int magic)
     int is_element = current->kind == NODE_ELEMENT;
     switch (magic) {
     case PROPERTY_NODE_TYPE: {
-        static const int node_types[] = { 9, 1, 3, 8, 10 };
-        return JS_NewInt32(context, current->kind < 5 ? node_types[current->kind] : 0);
+        static const int node_types[] = { 9, 1, 3, 8, 10, 11 };
+        return JS_NewInt32(context, current->kind < 6 ? node_types[current->kind] : 0);
     }
     case PROPERTY_NODE_NAME:
     case PROPERTY_TAG_NAME:
@@ -639,6 +643,31 @@ static int argument_node(JSContext *context, JSValueConst value, int allow_null,
     return unwrap(context, value, &page, node);
 }
 
+// Inserts child (or, for a fragment, each of its children in order) before reference.
+static int insert_node(JsPage *page, uint32_t parent, uint32_t child, uint32_t reference)
+{
+    Document *document = page->document;
+    if (document->nodes[child].kind != NODE_DOCUMENT_FRAGMENT) {
+        OldPlace place = capture_place(page, child);
+        int status = document_insert_before(document, parent, child, reference);
+        if (status != DOM_OK)
+            return status;
+        report_removal(page, child, place);
+        report_insertion(page, child);
+        page->dirty = 1;
+        return DOM_OK;
+    }
+    if (document_is_inclusive_ancestor(document, child, parent))
+        return DOM_HIERARCHY_ERROR;
+    while (document->nodes[child].first_child != NODE_NONE) {
+        uint32_t moved = document->nodes[child].first_child;
+        int status = insert_node(page, parent, moved, reference);
+        if (status != DOM_OK)
+            return status;
+    }
+    return DOM_OK;
+}
+
 static JSValue node_append_child(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     JsPage *page;
@@ -648,13 +677,9 @@ static JSValue node_append_child(JSContext *context, JSValueConst this_value, in
         return JS_EXCEPTION;
     if (argument_count < 1 || argument_node(context, arguments[0], 0, &child) != 0)
         return argument_count < 1 ? JS_ThrowTypeError(context, "appendChild needs a node") : JS_EXCEPTION;
-    OldPlace place = capture_place(page, child);
-    int status = document_insert_before(page->document, parent, child, NODE_NONE);
+    int status = insert_node(page, parent, child, NODE_NONE);
     if (status != DOM_OK)
         return throw_status(context, status);
-    report_removal(page, child, place);
-    report_insertion(page, child);
-    page->dirty = 1;
     return JS_DupValue(context, arguments[0]);
 }
 
@@ -672,13 +697,11 @@ static JSValue node_insert_before(JSContext *context, JSValueConst this_value, i
         return JS_EXCEPTION;
     if (argument_count > 1 && argument_node(context, arguments[1], 1, &reference) != 0)
         return JS_EXCEPTION;
-    OldPlace place = capture_place(page, child);
-    int status = document_insert_before(page->document, parent, child, reference);
+    if (reference != NODE_NONE && page->document->nodes[reference].parent != parent)
+        return throw_status(context, DOM_NOT_FOUND);
+    int status = insert_node(page, parent, child, reference);
     if (status != DOM_OK)
         return throw_status(context, status);
-    report_removal(page, child, place);
-    report_insertion(page, child);
-    page->dirty = 1;
     return JS_DupValue(context, arguments[0]);
 }
 
@@ -910,7 +933,7 @@ static JSValue node_query_selector(JSContext *context, JSValueConst this_value, 
     if (selector_parse(text, length, &list) != 0) {
         JS_FreeCString(context, text);
         return throw_dom_error(context, "SyntaxError",
-                               "unsupported selector (supported: tag, *, #id, .class, [attr], [attr=value], descendant, >, comma lists)");
+                               "unsupported selector");
     }
     const Document *document = page->document;
     JSValue result;
@@ -921,7 +944,8 @@ static JSValue node_query_selector(JSContext *context, JSValueConst this_value, 
         uint32_t count = 0;
         for (uint32_t node = document->nodes[root].first_child; node != NODE_NONE && !JS_IsException(result);
              node = document_next_in_subtree(document, root, node)) {
-            if (!selector_matches(document, &list, node))
+            // On the document :scope is the root element, as on a stylesheet.
+            if (!selector_matches_scoped(document, &list, node, root == DOCUMENT_NODE_INDEX ? NODE_NONE : root))
                 continue;
             JSValue wrapper = js_dom_wrap(page, node);
             if (JS_IsException(wrapper) || JS_SetPropertyUint32(context, result, count, wrapper) < 0) {
@@ -934,6 +958,65 @@ static JSValue node_query_selector(JSContext *context, JSValueConst this_value, 
     }
     JS_FreeCString(context, text);
     return result;
+}
+
+static JSValue node_clone(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    if (node == DOCUMENT_NODE_INDEX)
+        return throw_dom_error(context, "NotSupportedError", "cloning the document is not supported");
+    int deep = argument_count > 0 && JS_ToBool(context, arguments[0]);
+    uint32_t copy = document_clone_node(page->document, node, deep);
+    if (copy == NODE_NONE)
+        return throw_status(context, DOM_OUT_OF_MEMORY);
+    return js_dom_wrap(page, copy);
+}
+
+// magic 0: matches(selector), 1: closest(selector) - the element itself or its nearest
+// ancestor element that matches, null when none. Same engine as querySelector.
+static JSValue element_matches(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int magic)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_element(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    if (argument_count < 1)
+        return JS_ThrowTypeError(context, "a selector is required");
+    size_t length;
+    const char *text = JS_ToCStringLen(context, &length, arguments[0]);
+    if (!text)
+        return JS_EXCEPTION;
+    SelectorList list;
+    int parsed = selector_parse(text, length, &list);
+    JS_FreeCString(context, text);
+    if (parsed != 0)
+        return throw_dom_error(context, "SyntaxError", "unsupported selector");
+    const Document *document = page->document;
+    if (magic == 0)
+        return JS_NewBool(context, selector_matches_scoped(document, &list, node, node));
+    for (uint32_t candidate = node; candidate != NODE_NONE && document->nodes[candidate].kind == NODE_ELEMENT;
+         candidate = document->nodes[candidate].parent) {
+        if (selector_matches_scoped(document, &list, candidate, node))
+            return js_dom_wrap(page, candidate);
+    }
+    return JS_NULL;
+}
+
+static JSValue document_create_fragment(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    (void)argument_count;
+    (void)arguments;
+    JsPage *page = JS_GetContextOpaque(context);
+    if (!page)
+        return throw_page_gone(context);
+    uint32_t fragment = document_add_node(page->document, NODE_DOCUMENT_FRAGMENT, TAG_UNKNOWN, NULL, 0);
+    if (fragment == NODE_NONE)
+        return throw_status(context, DOM_OUT_OF_MEMORY);
+    return js_dom_wrap(page, fragment);
 }
 
 static JSValue document_get_element_by_id(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
@@ -2184,6 +2267,7 @@ static const JSCFunctionListEntry node_functions[] = {
     JS_CFUNC_DEF("remove", 0, node_remove),
     JS_CFUNC_DEF("contains", 1, node_contains),
     JS_CFUNC_DEF("hasChildNodes", 0, node_has_child_nodes),
+    JS_CFUNC_DEF("cloneNode", 1, node_clone),
     JS_CFUNC_MAGIC_DEF("addEventListener", 2, event_listener_method, 0),
     JS_CFUNC_MAGIC_DEF("removeEventListener", 2, event_listener_method, 1),
 };
@@ -2206,6 +2290,10 @@ static const JSCFunctionListEntry element_functions[] = {
     JS_CFUNC_DEF("hasAttribute", 1, element_has_attribute),
     JS_CFUNC_MAGIC_DEF("querySelector", 1, node_query_selector, 0),
     JS_CFUNC_MAGIC_DEF("querySelectorAll", 1, node_query_selector, 1),
+    JS_CFUNC_MAGIC_DEF("matches", 1, element_matches, 0),
+    JS_CFUNC_MAGIC_DEF("webkitMatchesSelector", 1, element_matches, 0),
+    JS_CFUNC_MAGIC_DEF("msMatchesSelector", 1, element_matches, 0),
+    JS_CFUNC_MAGIC_DEF("closest", 1, element_matches, 1),
     JS_CGETSET_MAGIC_DEF("value", form_get, form_set, FORM_PROPERTY_VALUE),
     JS_CGETSET_MAGIC_DEF("defaultValue", form_get, form_set, FORM_PROPERTY_DEFAULT_VALUE),
     JS_CGETSET_MAGIC_DEF("checked", form_get, form_set, FORM_PROPERTY_CHECKED),
@@ -2244,6 +2332,17 @@ static const JSCFunctionListEntry document_functions[] = {
     JS_CFUNC_MAGIC_DEF("querySelectorAll", 1, node_query_selector, 1),
     JS_CFUNC_DEF("createElement", 1, document_create_element),
     JS_CFUNC_DEF("createTextNode", 1, document_create_text_node),
+    JS_CFUNC_DEF("createDocumentFragment", 0, document_create_fragment),
+};
+
+// DocumentFragment: a parentless holder of nodes (jQuery's support checks, prism's
+// createContextualFragment, template-style building).
+static const JSCFunctionListEntry fragment_functions[] = {
+    JS_CGETSET_MAGIC_DEF("children", node_get, NULL, PROPERTY_CHILDREN),
+    JS_CGETSET_MAGIC_DEF("firstElementChild", node_get, NULL, PROPERTY_FIRST_ELEMENT_CHILD),
+    JS_CGETSET_MAGIC_DEF("lastElementChild", node_get, NULL, PROPERTY_LAST_ELEMENT_CHILD),
+    JS_CFUNC_MAGIC_DEF("querySelector", 1, node_query_selector, 0),
+    JS_CFUNC_MAGIC_DEF("querySelectorAll", 1, node_query_selector, 1),
 };
 
 static const JSCFunctionListEntry token_list_functions[] = {
@@ -2310,10 +2409,11 @@ int js_dom_install(JsPage *page)
     page->element_prototype = new_prototype(context, page->node_prototype, element_functions, COUNT_OF(element_functions));
     page->text_prototype = new_prototype(context, page->node_prototype, text_functions, COUNT_OF(text_functions));
     page->document_prototype = new_prototype(context, page->node_prototype, document_functions, COUNT_OF(document_functions));
+    page->fragment_prototype = new_prototype(context, page->node_prototype, fragment_functions, COUNT_OF(fragment_functions));
     page->token_list_prototype = new_prototype(context, JS_UNDEFINED, token_list_functions, COUNT_OF(token_list_functions));
     page->style_prototype = new_prototype(context, JS_UNDEFINED, style_functions, COUNT_OF(style_functions));
     page->event_prototype = new_prototype(context, JS_UNDEFINED, event_functions, COUNT_OF(event_functions));
-    JSValue *prototypes[] = { &page->element_prototype, &page->text_prototype, &page->document_prototype,
+    JSValue *prototypes[] = { &page->element_prototype, &page->text_prototype, &page->document_prototype, &page->fragment_prototype,
                               &page->token_list_prototype, &page->style_prototype, &page->event_prototype };
     int failed = 0;
     for (int index = 0; index < COUNT_OF(prototypes); index++) {

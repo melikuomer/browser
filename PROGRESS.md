@@ -849,3 +849,23 @@
   [logs/173026-build-clean.log]: 3093213 B, sha256 968434fe645cd15b1685c211429191f1978e9a524d290e20f3b641211dea3188.
   check.sh [logs/173209-check.log]: 18/0 (59 natives == exported). Download page notes-m7.2.html rendered and verified
   [logs/173235-download-page.log]: entry == APK == hash on page. NOT published. Not run on a device.
+
+## Milestone 7.3 (queue item #40, worker w-d4d7de)
+
+- 17:33 claimed #40. Usage guard: weekly all-models 95% (< 99%), proceed. Read INBOX up to 00:40: the 00:12 triage list goes first; (a) getElementsByTagName/ClassName already landed in m7.2 (c56247e).
+- Read INBOX up to 17:45 (new #40 items: marginalia getElementById/null, DDG anomaly.js navigation, github signup 403,
+  google home inline errors, console commands) - queued after the 00:12 list and the brief's items.
+- INBOX 00:12 (b)-(f): red [logs/173459-m73-triage-red.log] web_globals 8 failed. Landed: NODE_DOCUMENT_FRAGMENT (dom.h; never in the tree,
+  insert_node in js_dom.c moves its children with mutation records), document.createDocumentFragment / new
+  DocumentFragment (prelude), cloneNode(deep) (dom.c document_clone_node: attributes copied, strings shared since never
+  changed in place), matches/webkitMatchesSelector/closest (js_dom.c element_matches, same engine as querySelector),
+  append/prepend/replaceChildren/before/after/replaceWith and document.createRange().createContextualFragment (prelude;
+  other Range methods are no-ops), crypto.getRandomValues/randomUUID (native.random = arc4random_buf, 64 KB quota, no
+  crypto.subtle). (d) + #40 (2): selector.c now parses :is/:where/:matches/:-webkit-any, :not(list), :has(relative
+  list), the -of-type family, :scope, :placeholder-shown, :required/:optional, :defined, and accepts :lang/:dir/... as
+  never-matching. Nested lists are parsed after the selector (parse_nested) into compound runs after the top-level ones
+  (SelectorCompound.leading marks each nested complex), matched through a MatchContext; css.c rebases nested indices.
+  querySelector already used the m7 engine (one parser for both); its stale "supported: tag, ..." message is gone.
+  Specificity: :is/:not/:has count as one class, :where as none (CSS takes the most specific argument). test_selector
+  +18 (written with the engine change; web_globals has_pseudo_class was the red one). [logs/174317-host-tests.log]:
+  23 suites 0 failed 0 skipped (selector 55, web_globals 118).

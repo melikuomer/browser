@@ -390,6 +390,53 @@ static void test_get_elements_by(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// INBOX 00:12 triage of the owner's m7.1 console (#40 first): the DOM methods behind most
+// "not a function" entries. Each check names the site that died on it.
+static void test_triage_dom_methods(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=d class='dropdown'><input class=dd-toggle type=checkbox checked><p id=p class=x><b id=b>bold</b> text</p></div>"
+                               "<div id=e class=dropdown><input class=dd-toggle type=checkbox></div>", "https://example.com/");
+    // (b) jQuery's support check (jquery-custom.min.js 4:3656): without it jQuery never defines $.
+    EXPECT(tab, "var f = document.createDocumentFragment(); var div = f.appendChild(document.createElement('div'));"
+                "var input = document.createElement('input'); input.setAttribute('type', 'radio'); input.setAttribute('checked', 'checked');"
+                "div.appendChild(input);"
+                "[f instanceof DocumentFragment, f.nodeType, f.nodeName, f.childNodes.length, div.parentNode === f, f.firstChild === div,"
+                " div.cloneNode(true).cloneNode(true).lastChild.checked, div.cloneNode(false).childNodes.length, f.querySelector('input') === input].join()",
+           "true,11,#document-fragment,1,true,true,true,0,true", "document_fragment_and_clone_node");
+    EXPECT(tab, "var f = new DocumentFragment(); f.appendChild(document.createElement('i')); f.appendChild(document.createTextNode('t'));"
+                "var host = document.getElementById('d'); var before = host.childNodes.length; host.appendChild(f);"
+                "[host.childNodes.length - before, f.childNodes.length, host.lastChild.nodeType, host.lastChild.previousSibling.tagName].join()",
+           "2,0,3,I", "fragment_inserted_moves_children");
+    // (c) wikipedia 1:674 polyfills closest through Element.prototype.matches.call; kagi calls
+    // e.target.closest(...).
+    EXPECT(tab, "var b = document.getElementById('b');"
+                "[typeof Element.prototype.matches, b.matches('#p b'), b.matches('.x > i'), b.closest('.dropdown').id, b.closest('#p') === b.parentNode,"
+                " b.closest('section'), Element.prototype.matches.call(b, 'b'), typeof b.webkitMatchesSelector].join()",
+           "function,true,false,d,true,,true,function", "matches_and_closest");
+    // (d) kagi k_lan.js 1:45803: `.dropdown:has(.dd-toggle:checked)`.
+    EXPECT(tab, "[document.querySelectorAll('.dropdown:has(.dd-toggle:checked)').length, document.querySelector('.dropdown:has(.dd-toggle:checked)').id,"
+                " document.querySelectorAll('div:has(> input)').length, document.querySelectorAll('p:has(b, i)').length,"
+                " document.querySelectorAll('div:not(:has(p))').length].join()",
+           "1,d,2,1,1", "has_pseudo_class");
+    // (e) prism.min.js 1:3083.
+    EXPECT(tab, "var fragment = document.createRange().createContextualFragment('<span>a</span><em>b</em>');"
+                "var p = document.getElementById('p'); p.replaceChildren(fragment, 'c');"
+                "[fragment instanceof DocumentFragment, p.childNodes.length, p.firstChild.tagName, p.lastChild.data, p.textContent].join()",
+           "true,3,SPAN,c,abc", "contextual_fragment_and_replace_children");
+    EXPECT(tab, "var p = document.getElementById('p'); p.replaceChildren(); var n = p.childNodes.length;"
+                "p.append('x', document.createElement('u')); p.prepend('w'); p.firstChild.after('y'); p.lastChild.before('z');"
+                "p.lastChild.replaceWith(document.createElement('s')); [n, p.textContent, p.lastChild.tagName].join()",
+           "0,wyxz,S", "append_prepend_before_after_replace_with");
+    // (f) dotnet ocv-feedback.
+    EXPECT(tab, "var a = crypto.getRandomValues(new Uint8Array(16)); var b = crypto.getRandomValues(new Uint32Array(4));"
+                "var u = crypto.randomUUID();"
+                "[a.length, a.some(function (v) { return v !== 0; }), b.length, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(u),"
+                " u !== crypto.randomUUID()].join()",
+           "16,true,4,true,true", "crypto_random");
+    check(throws_with(tab, "crypto.getRandomValues(new Uint8Array(65537))", "QuotaExceededError"), "crypto_random_quota", NULL);
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -408,6 +455,7 @@ int main(int argc, char **argv)
     test_current_script_null_outside(process);
     test_site_check_gaps(process);
     test_get_elements_by(process);
+    test_triage_dom_methods(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

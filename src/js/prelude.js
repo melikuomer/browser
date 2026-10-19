@@ -516,6 +516,39 @@
         };
         ImageConstructor.prototype = global.HTMLImageElement.prototype;
         define(global, 'Image', ImageConstructor);
+        // crypto: random numbers from the platform CSPRNG (native.random). No crypto.subtle:
+        // feature checks for it fail cleanly.
+        var quota = function () {
+            var error = new Error('getRandomValues: more than 65536 bytes asked for');
+            error.name = 'QuotaExceededError';
+            return error;
+        };
+        var cryptoObject = {
+            getRandomValues: function (array) {
+                var integer = array instanceof Int8Array || array instanceof Uint8Array || array instanceof Uint8ClampedArray ||
+                    array instanceof Int16Array || array instanceof Uint16Array || array instanceof Int32Array || array instanceof Uint32Array ||
+                    (typeof BigInt64Array !== 'undefined' && (array instanceof BigInt64Array || array instanceof BigUint64Array));
+                if (!integer) {
+                    var mismatch = new TypeError('getRandomValues: an integer typed array is required');
+                    mismatch.name = 'TypeMismatchError';
+                    throw mismatch;
+                }
+                if (array.byteLength > 65536) throw quota();
+                return native.random(array);
+            },
+            randomUUID: function () {
+                var bytes = native.random(new Uint8Array(16));
+                bytes[6] = (bytes[6] & 0x0f) | 0x40;
+                bytes[8] = (bytes[8] & 0x3f) | 0x80;
+                var hex = '';
+                for (var index = 0; index < 16; index++) {
+                    hex += (bytes[index] < 16 ? '0' : '') + bytes[index].toString(16);
+                    if (index === 3 || index === 5 || index === 7 || index === 9) hex += '-';
+                }
+                return hex;
+            }
+        };
+        define(global, 'crypto', Object.freeze(cryptoObject));
         // getElementsByTagName / getElementsByClassName as selector queries. They return
         // snapshot arrays like querySelectorAll, not live HTMLCollections: a loop that removes
         // what it finds still sees the removed ones (no site in the logs depends on liveness).
@@ -539,6 +572,82 @@
                 }).replace(/^\.([0-9])/, '.\\3$1 ');
             }).join(''));
         };
+        // DocumentFragment (jQuery's support checks, prism): `new DocumentFragment()` makes one
+        // in this document, as document.createDocumentFragment() does.
+        var fragmentPrototype = Object.getPrototypeOf(global.document.createDocumentFragment());
+        var FragmentConstructor = function DocumentFragment() { return global.document.createDocumentFragment(); };
+        FragmentConstructor.prototype = fragmentPrototype;
+        Object.defineProperty(fragmentPrototype, 'constructor', { value: FragmentConstructor, writable: true, configurable: true });
+        define(global, 'DocumentFragment', FragmentConstructor);
+        define(fragmentPrototype, 'getElementById', function (id) {
+            var found = null;
+            this.querySelectorAll('[id]').some(function (element) {
+                if (element.id === String(id)) found = element;
+                return found !== null;
+            });
+            return found;
+        });
+        // ParentNode / ChildNode conveniences (append, prepend, replaceChildren, before, after,
+        // replaceWith) over appendChild/insertBefore: strings become text nodes, several
+        // arguments go in through one fragment so they land in order.
+        var oneNode = function (values) {
+            if (values.length === 1 && typeof values[0] === 'object' && values[0] !== null) return values[0];
+            var fragment = global.document.createDocumentFragment();
+            for (var index = 0; index < values.length; index++) {
+                var value = values[index];
+                fragment.appendChild(typeof value === 'object' && value !== null ? value : global.document.createTextNode(String(value)));
+            }
+            return fragment;
+        };
+        var parentNodeMethods = {
+            append: function () { this.appendChild(oneNode(arguments)); },
+            prepend: function () { this.insertBefore(oneNode(arguments), this.firstChild); },
+            replaceChildren: function () {
+                var node = oneNode(arguments);
+                while (this.firstChild) this.removeChild(this.firstChild);
+                this.appendChild(node);
+            }
+        };
+        var childNodeMethods = {
+            before: function () { if (this.parentNode) this.parentNode.insertBefore(oneNode(arguments), this); },
+            after: function () { if (this.parentNode) this.parentNode.insertBefore(oneNode(arguments), this.nextSibling); },
+            replaceWith: function () {
+                var parent = this.parentNode;
+                if (!parent) return;
+                var next = this.nextSibling;
+                var node = oneNode(arguments);
+                parent.removeChild(this);
+                parent.insertBefore(node, next && next.parentNode === parent ? next : null);
+            }
+        };
+        var textPrototype = Object.getPrototypeOf(global.document.createTextNode(''));
+        [elementPrototype, documentPrototype, fragmentPrototype].forEach(function (prototype) {
+            Object.keys(parentNodeMethods).forEach(function (name) { define(prototype, name, parentNodeMethods[name]); });
+        });
+        [elementPrototype, textPrototype].forEach(function (prototype) {
+            Object.keys(childNodeMethods).forEach(function (name) { define(prototype, name, childNodeMethods[name]); });
+        });
+        // document.createRange(): only createContextualFragment does anything (prism parses
+        // markup with it); the rest are no-ops so callers do not throw. Selections and
+        // ranges over the page are not modelled.
+        define(documentPrototype, 'createRange', function () {
+            var owner = this;
+            var nothing = function () {};
+            return {
+                createContextualFragment: function (markup) {
+                    var holder = owner.createElement('div');
+                    holder.innerHTML = String(markup);
+                    var fragment = owner.createDocumentFragment();
+                    while (holder.firstChild) fragment.appendChild(holder.firstChild);
+                    return fragment;
+                },
+                setStart: nothing, setEnd: nothing, setStartBefore: nothing, setStartAfter: nothing, setEndBefore: nothing,
+                setEndAfter: nothing, selectNode: nothing, selectNodeContents: nothing, collapse: nothing, detach: nothing,
+                getBoundingClientRect: function () { return { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; },
+                getClientRects: function () { return []; },
+                collapsed: true
+            };
+        });
         define(documentPrototype, 'getElementsByTagName', getElementsByTagName);
         define(elementPrototype, 'getElementsByTagName', getElementsByTagName);
         define(documentPrototype, 'getElementsByClassName', getElementsByClassName);

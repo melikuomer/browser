@@ -462,9 +462,11 @@ int document_insert_before(Document *document, uint32_t parent, uint32_t child, 
     if (parent >= document->node_count || child >= document->node_count)
         return DOM_HIERARCHY_ERROR;
     uint8_t parent_kind = document->nodes[parent].kind;
-    if (parent_kind != NODE_ELEMENT && parent_kind != NODE_DOCUMENT)
+    if (parent_kind != NODE_ELEMENT && parent_kind != NODE_DOCUMENT && parent_kind != NODE_DOCUMENT_FRAGMENT)
         return DOM_HIERARCHY_ERROR;
-    if (document->nodes[child].kind == NODE_DOCUMENT || document_is_inclusive_ancestor(document, child, parent))
+    // A fragment is never inserted itself: the caller moves its children one by one.
+    uint8_t child_kind = document->nodes[child].kind;
+    if (child_kind == NODE_DOCUMENT || child_kind == NODE_DOCUMENT_FRAGMENT || document_is_inclusive_ancestor(document, child, parent))
         return DOM_HIERARCHY_ERROR;
     if (reference != NODE_NONE && (reference >= document->node_count || document->nodes[reference].parent != parent))
         return DOM_NOT_FOUND;
@@ -488,6 +490,45 @@ int document_insert_before(Document *document, uint32_t parent, uint32_t child, 
         document->nodes[parent].first_child = child;
     before->previous_sibling = child;
     return DOM_OK;
+}
+
+static int reserve_attributes(Document *document, uint32_t extra);
+
+uint32_t document_clone_node(Document *document, uint32_t node, int deep)
+{
+    if (node >= document->node_count || document->nodes[node].kind == NODE_DOCUMENT)
+        return NODE_NONE;
+    style_invalidate(document);
+    // Copied by value: adding nodes may move the array.
+    Node source = document->nodes[node];
+    uint32_t copy = document_add_node(document, (NodeKind)source.kind, (TagId)source.tag, NULL, 0);
+    if (copy == NODE_NONE)
+        return NODE_NONE;
+    Node *made = &document->nodes[copy];
+    // Strings are never changed in place (a new value is a new string), so sharing is safe.
+    made->data_offset = source.data_offset;
+    made->data_length = source.data_length;
+    made->flags = source.flags;
+    if (source.attribute_count > 0) {
+        if (!reserve_attributes(document, source.attribute_count))
+            return NODE_NONE;
+        memcpy(&document->attributes[document->attribute_count], &document->attributes[source.first_attribute],
+               (size_t)source.attribute_count * sizeof(Attribute));
+        made = &document->nodes[copy];
+        made->first_attribute = document->attribute_count;
+        made->attribute_count = source.attribute_count;
+        document->attribute_count += source.attribute_count;
+    }
+    if (deep) {
+        // Depth is bounded by DOM_MAXIMUM_DEPTH, so the recursion is too.
+        for (uint32_t child = source.first_child; child != NODE_NONE; child = document->nodes[child].next_sibling) {
+            uint32_t child_copy = document_clone_node(document, child, 1);
+            if (child_copy == NODE_NONE)
+                return NODE_NONE;
+            document_append_child(document, copy, child_copy);
+        }
+    }
+    return copy;
 }
 
 const char *document_element_name(const Document *document, uint32_t node, size_t *length)

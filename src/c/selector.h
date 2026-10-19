@@ -2,12 +2,19 @@
 //
 // Supported: tag, *, #id, .class, [attr], [attr=v], [attr^=v], [attr$=v], [attr*=v],
 // [attr~=v], [attr|=v] (values quoted or not), combinators descendant, >, +, ~, comma lists,
-// :first-child :last-child :only-child :nth-child(an+b) :nth-last-child(an+b) :not(compound)
-// :root :empty :link :visited (both = a[href]) :checked :disabled :enabled, and :hover
-// :focus :active :focus-within :focus-visible :target (parsed, never match: there is no
-// pointer hover here). ::before/::after (and :before/:after) as pseudo-elements. Anything
-// else, escapes included, is a parse error: querySelector turns it into a SyntaxError, a
-// stylesheet drops the rule, which is what the CSS spec asks.
+// :first-child :last-child :only-child :nth-child(an+b) :nth-last-child(an+b), the -of-type
+// forms, :not(list) :is(list) :where(list) :matches/:-webkit-any(list) :has(relative list),
+// :root :scope :empty :link :any-link :checked :disabled :enabled :required :optional
+// :placeholder-shown :defined, and :hover :focus :active :focus-within :focus-visible
+// :target :visited (parsed, never match: there is no pointer hover or history here).
+// ::before/::after (and :before/:after) as pseudo-elements. Anything else, escapes
+// included, is a parse error: querySelector turns it into a SyntaxError, a stylesheet drops
+// the rule, which is what the CSS spec asks.
+//
+// Nested lists (:is, :not(list), :has): their compounds live in the same compounds array as
+// everything else, after the top-level ones, in runs; a run's compounds each start a new
+// complex where `leading` is set. The part holds the run as a = first compound index, b =
+// compound count (absolute indices: css.c rebases them when it copies a selector).
 //
 // Storage: parts, compounds and complexes are plain arrays indexed by uint32, so the same
 // matcher runs over a SelectorList on the stack (querySelector, one call) and over a page's
@@ -51,6 +58,19 @@ typedef enum SelectorPartKind {
     SELECTOR_NEVER,                // :hover and friends
     SELECTOR_PSEUDO_BEFORE,
     SELECTOR_PSEUDO_AFTER,
+    SELECTOR_IS,                   // :is/:where/:matches/:-webkit-any: a, b = the nested run
+    SELECTOR_NOT_LIST,             // :not(complex list): a, b = the nested run
+    SELECTOR_HAS,                  // :has(relative list): a, b = the nested run
+    SELECTOR_FIRST_OF_TYPE,
+    SELECTOR_LAST_OF_TYPE,
+    SELECTOR_ONLY_OF_TYPE,
+    SELECTOR_NTH_OF_TYPE,          // a, b
+    SELECTOR_NTH_LAST_OF_TYPE,     // a, b
+    SELECTOR_SCOPE,                // querySelector's element; :root elsewhere
+    SELECTOR_PLACEHOLDER_SHOWN,
+    SELECTOR_REQUIRED,
+    SELECTOR_OPTIONAL,
+    SELECTOR_ALWAYS,               // :defined (every element here is defined)
 } SelectorPartKind;
 
 typedef struct SelectorPart {
@@ -78,6 +98,9 @@ typedef struct SelectorCompound {
     uint32_t first_part;
     uint16_t part_count;  // 0 means "*"
     uint8_t combinator;
+    // Nested runs only: this compound starts a complex of the run. For :has its combinator
+    // is how that complex relates to the element being tested (the anchor); otherwise NONE.
+    uint8_t leading;
 } SelectorCompound;
 
 typedef struct SelectorComplex {
@@ -117,8 +140,10 @@ typedef struct SelectorList {
 int selector_parse(const char *text, size_t length, SelectorList *list);
 
 // Does element match any selector in the list? Selectors with a pseudo-element never match
-// an element (querySelector semantics).
+// an element (querySelector semantics). scope is what :scope matches (querySelector's
+// element), NODE_NONE for the root.
 int selector_matches(const Document *document, const SelectorList *list, uint32_t element);
+int selector_matches_scoped(const Document *document, const SelectorList *list, uint32_t element, uint32_t scope);
 
 // One complex selector over plain arrays (stylesheets). Ignores its pseudo-element: the
 // caller decides whether it is styling the element or its ::before/::after.
@@ -126,6 +151,7 @@ int selector_complex_matches(const Document *document, const SelectorPart *parts
                              const SelectorComplex *complex, uint32_t element);
 
 // First element below root (root itself excluded) in tree order that matches, or NODE_NONE.
+// :scope is root.
 uint32_t selector_query_first(const Document *document, const SelectorList *list, uint32_t root);
 
 #endif

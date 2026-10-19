@@ -199,6 +199,29 @@ int64_t js_wall_clock_ms(void)
 
 // native.cookie() reads document.cookie; native.cookie(text) is an assignment. The page's
 // own URL is both the request and the site: a document is always same-site with itself.
+// native.random(typedArray): fills its bytes from the platform's CSPRNG (arc4random_buf:
+// bionic has it on every Android version, glibc since 2.36). crypto.getRandomValues checks
+// the type and the 64 KB quota in the prelude.
+static JSValue native_random(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    if (argument_count < 1)
+        return JS_ThrowTypeError(context, "a typed array is required");
+    size_t offset;
+    size_t length;
+    size_t element_size;
+    JSValue buffer = JS_GetTypedArrayBuffer(context, arguments[0], &offset, &length, &element_size);
+    if (JS_IsException(buffer))
+        return buffer;
+    size_t size;
+    uint8_t *bytes = JS_GetArrayBuffer(context, &size, buffer);
+    JS_FreeValue(context, buffer);
+    if (!bytes || offset > size || length > size - offset)
+        return JS_ThrowTypeError(context, "detached buffer");
+    arc4random_buf(bytes + offset, length);
+    return JS_DupValue(context, arguments[0]);
+}
+
 static JSValue native_cookie(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
@@ -738,7 +761,7 @@ void js_web_install(JsPage *page)
         {"observing", native_observing, 1}, {"clearConsole", native_clear_console, 0},
         {"reportError", native_report_error, 1}, {"module", native_module, 1},
         {"computed", native_computed, 2}, {"cookie", native_cookie, 1},
-        {"tagPrototype", native_tag_prototype, 2},
+        {"tagPrototype", native_tag_prototype, 2}, {"random", native_random, 1},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
         JS_SetPropertyStr(context, native, functions[index].name,

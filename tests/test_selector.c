@@ -42,7 +42,7 @@ static void test_parse_errors(void)
 {
     static const char *const rejected[] = {
         "", " ", ",", "a,", ",a", "a > ", "> a", "a >> b", "#", ".", "[", "[a", "[a=]", "[a%=b]", "a:unknown", "::marker",
-        "a::before b", "a::before.x", ":not(a b)", ":not(:not(a))", ":nth-child(x)", ":nth-child(2n+)", "a + ", "~ a",
+        "a::before b", "a::before.x", ":not(a, )", ":has()", ":is(a::before)", ":nth-child(x)", ":nth-child(2n+)", "a + ", "~ a",
         "a!", "[a='b]", "[a=\"b\\\"c\"]", "*.", "a..b",
     };
     int all = 1;
@@ -196,6 +196,40 @@ static void test_extended(void)
     document_destroy(document);
 }
 
+// m7.3 (#40 (2), INBOX 00:12 (d)): the Selectors 4 functional pseudo-classes sites use:
+// :is/:where/:not(list) and :has (kagi: `.dropdown:has(.dd-toggle:checked)`), the -of-type
+// family, :scope, :placeholder-shown, nested lists inside nested lists.
+static void test_selectors_4(void)
+{
+    const char *html = "<div id=a class=dropdown><input class=dd-toggle type=checkbox checked><p class=x>1</p><p>2</p><span>3</span></div>"
+                       "<div id=b class=dropdown><input class=dd-toggle type=checkbox><p>4</p></div>"
+                       "<section><h2>t</h2><p class=y>5</p><input placeholder=search><input placeholder=q value=filled></section>";
+    Document *document = html_parse(html, strlen(html));
+    expect_count(document, ".dropdown:has(.dd-toggle:checked)", 1, "has_descendant");
+    expect_count(document, "div:has(> p.x)", 1, "has_child");
+    expect_count(document, "h2:has(+ p)", 1, "has_adjacent");
+    expect_count(document, "h2:has(~ input)", 1, "has_sibling");
+    expect_count(document, "div:has(span, .x)", 1, "has_list");
+    expect_count(document, "div:not(:has(span))", 1, "not_has");
+    expect_count(document, ":is(span, h2)", 2, "is_list");
+    expect_count(document, ":where(div, section) > p", 4, "where_list");
+    expect_count(document, "p:not(.x, .y)", 2, "not_list");
+    expect_count(document, "p:not(div p)", 1, "not_complex");
+    expect_count(document, ":not(:not(span))", 1, "not_not");
+    expect_count(document, "p:first-of-type", 3, "first_of_type");
+    expect_count(document, "p:last-of-type", 3, "last_of_type");
+    expect_count(document, "span:only-of-type", 1, "only_of_type");
+    expect_count(document, "p:nth-of-type(2)", 1, "nth_of_type");
+    expect_count(document, "input:placeholder-shown", 1, "placeholder_shown");
+    expect_count(document, ":is(div:has(:is(.x)))", 1, "nested_in_nested");
+    SelectorList list;
+    const char *scoped = ":scope > body";
+    check(selector_parse(scoped, strlen(scoped), &list) == 0, "scope_parses", NULL);
+    uint32_t first = selector_query_first(document, &list, 0);
+    check(first != NODE_NONE, "scope_without_scope_is_root_only", NULL);
+    document_destroy(document);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -203,5 +237,6 @@ int main(int argc, char **argv)
     test_matching();
     test_deep_tree();
     test_extended();
+    test_selectors_4();
     return check_summary("selector");
 }

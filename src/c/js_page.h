@@ -68,6 +68,7 @@ typedef struct JsPage {
     JSValue element_prototype;
     JSValue text_prototype;
     JSValue document_prototype;
+    JSValue fragment_prototype;
     JSValue token_list_prototype;
     JSValue style_prototype;
     JSValue event_prototype;
