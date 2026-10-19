@@ -103,7 +103,7 @@ Built and statically checked, not run on a device. Host suites `tests/run.sh` (7
 
 Milestone 3 (DOM API, page-lifetime JS context) is queue item #27, started 16:07 (+03).
 
-Download page: https://claude.ai/artifact/VRUyCgkY9esC5v5yf4Pi79 (private, last published build m7.2 on 2026-10-19; the publishing session stopped watching the project on 2026-10-19 17:40, so the owner decides how later builds are shared)
+Download page: https://claude.ai/artifact/VRUyCgkY9esC5v5yf4Pi79 (private; republished from download-page/index.html by the tmux session on request, owner reconfirmed 2026-10-19; check with scripts/verify-download-page.py first)
 Milestone 4 (session persistence, saved last pages, bottom-reachable controls) is queue item #28; it runs after #27 in the browser lane. Owner rule 2026-10-18 16:20: arenas by lifetime, fewer mallocs, measured (INBOX.md).
 
 ## Milestone 3 status (2026-10-18, queue item #27)
