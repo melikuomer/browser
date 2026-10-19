@@ -253,6 +253,15 @@ static int parse_pseudo(Parser *parser, int inside_not, uint8_t *pseudo_element)
         {"-webkit-autofill", SELECTOR_NEVER},    {"fullscreen", SELECTOR_NEVER},          {"modal", SELECTOR_NEVER},
         {"popover-open", SELECTOR_NEVER},        {"user-invalid", SELECTOR_NEVER},        {"focus-visible", SELECTOR_NEVER},
     };
+    if (!function && equals_ignoring_case(name, name_length, "host", 4)) {
+        SelectorPart *part = new_part(parser, SELECTOR_HOST);
+        if (!part)
+            return -1;
+        part->a = 0;
+        part->b = 0;  // no argument list
+        part->name_length = 1;  // specificity: one pseudo-class
+        return 0;
+    }
     if (!function) {
         for (size_t index = 0; index < sizeof simple / sizeof simple[0]; index++) {
             if (equals_ignoring_case(name, name_length, simple[index].name, strlen(simple[index].name)))
@@ -275,6 +284,7 @@ static int parse_pseudo(Parser *parser, int inside_not, uint8_t *pseudo_element)
                   equals_ignoring_case(name, name_length, "matches", 7) || equals_ignoring_case(name, name_length, "-webkit-any", 11);
     int is_has = equals_ignoring_case(name, name_length, "has", 3);
     int is_not = equals_ignoring_case(name, name_length, "not", 3);
+    int is_host = equals_ignoring_case(name, name_length, "host", 4);
     if (is_not && !inside_not) {
         // :not(compound) keeps its inline form (style.c reads it); anything longer becomes a
         // nested list.
@@ -285,7 +295,7 @@ static int parse_pseudo(Parser *parser, int inside_not, uint8_t *pseudo_element)
         parser->position = saved_position;
         parser->list->part_count = saved_parts;
     }
-    if (is_list || is_has || is_not) {
+    if (is_list || is_has || is_not || is_host) {
         size_t start = parser->position;
         int depth = 1;
         while (parser->position < parser->length && depth > 0) {
@@ -300,7 +310,7 @@ static int parse_pseudo(Parser *parser, int inside_not, uint8_t *pseudo_element)
         }
         // An unclosed '(' at the end of input is closed by it (CSS Syntax).
         int closed = depth == 0;
-        SelectorPart *part = new_part(parser, is_has ? SELECTOR_HAS : is_not ? SELECTOR_NOT_LIST : SELECTOR_IS);
+        SelectorPart *part = new_part(parser, is_host ? SELECTOR_HOST : is_has ? SELECTOR_HAS : is_not ? SELECTOR_NOT_LIST : SELECTOR_IS);
         if (!part)
             return -1;
         part->value = parser->text + start;
@@ -312,7 +322,7 @@ static int parse_pseudo(Parser *parser, int inside_not, uint8_t *pseudo_element)
         return 0;
     }
     if (equals_ignoring_case(name, name_length, "lang", 4) || equals_ignoring_case(name, name_length, "dir", 3) ||
-        equals_ignoring_case(name, name_length, "host", 4) || equals_ignoring_case(name, name_length, "state", 5)) {
+        equals_ignoring_case(name, name_length, "host-context", 12) || equals_ignoring_case(name, name_length, "state", 5)) {
         // Parsed so a rule using them is not dropped whole; they never match here.
         while (parser->position < parser->length && parser->text[parser->position] != ')')
             parser->position++;
@@ -428,7 +438,7 @@ static uint32_t specificity_of(const SelectorList *list, const SelectorComplex *
                 ids++;
             else if (kind == SELECTOR_TAG)
                 tags++;
-            else if (kind == SELECTOR_IS || kind == SELECTOR_NOT_LIST || kind == SELECTOR_HAS)
+            else if (kind == SELECTOR_IS || kind == SELECTOR_NOT_LIST || kind == SELECTOR_HAS || kind == SELECTOR_HOST)
                 classes += list->parts[compound->first_part + part].name_length;  // 0 for :where
             else if (kind != SELECTOR_NOT)  // :not counts as its argument, which is counted itself
                 classes++;
@@ -446,7 +456,8 @@ static int parse_nested(SelectorList *list)
 {
     for (uint32_t index = 0; index < list->part_count; index++) {
         SelectorPart *part = &list->parts[index];
-        if ((part->kind != SELECTOR_IS && part->kind != SELECTOR_NOT_LIST && part->kind != SELECTOR_HAS) || part->a != -1)
+        if ((part->kind != SELECTOR_IS && part->kind != SELECTOR_NOT_LIST && part->kind != SELECTOR_HAS && part->kind != SELECTOR_HOST) ||
+            part->a != -1)
             continue;
         Parser parser = {part->value, part->value_length, 0, list};
         uint32_t first = list->compound_count;
@@ -624,7 +635,20 @@ typedef struct MatchContext {
     const SelectorPart *parts;
     const SelectorCompound *compounds;  // the whole array, not a complex's slice
     uint32_t scope;                     // NODE_NONE: :scope is :root
+    uint32_t shadow_host;               // host of the shadow tree the rule is from, or NODE_NONE
 } MatchContext;
+
+// An element's parent as a selector sees it: the parent node, except that the top of the
+// rule's own shadow tree leads to its host (so `:host .item` can match).
+static uint32_t match_parent(const MatchContext *context, uint32_t node)
+{
+    const Document *document = context->document;
+    uint32_t parent = document->nodes[node].parent;
+    if (parent != NODE_NONE && context->shadow_host != NODE_NONE && (document->nodes[parent].flags & NODE_FLAG_SHADOW_ROOT) &&
+        document->nodes[parent].data_offset == context->shadow_host)
+        return context->shadow_host;
+    return parent;
+}
 
 static int match_from(const MatchContext *context, const SelectorCompound *compounds, uint32_t index, uint32_t element, uint32_t anchor);
 
@@ -824,6 +848,8 @@ static int part_matches(const MatchContext *context, const SelectorPart *part, u
         return part->a >= 0 && run_matches(context, part, element);
     case SELECTOR_NOT_LIST:
         return part->a >= 0 && !run_matches(context, part, element);
+    case SELECTOR_HOST:
+        return context->shadow_host != NODE_NONE && element == context->shadow_host && (part->b == 0 || run_matches(context, part, element));
     default:
         return 0;  // NEVER and anything unknown
     }
@@ -892,7 +918,7 @@ static int match_from(const MatchContext *context, const SelectorCompound *compo
     int relative = anchor != NODE_NONE;
     switch (compounds[index].combinator) {
     case COMBINATOR_DESCENDANT:
-        for (uint32_t ancestor = document->nodes[element].parent; ancestor != NODE_NONE; ancestor = document->nodes[ancestor].parent) {
+        for (uint32_t ancestor = match_parent(context, element); ancestor != NODE_NONE; ancestor = match_parent(context, ancestor)) {
             if (document->nodes[ancestor].kind != NODE_ELEMENT)
                 break;
             int result = match_from(context, compounds, index - 1, ancestor, anchor);
@@ -901,7 +927,7 @@ static int match_from(const MatchContext *context, const SelectorCompound *compo
         }
         return relative ? FAILS_LOCALLY : FAILS_COMPLETELY;
     case COMBINATOR_CHILD: {
-        uint32_t parent = document->nodes[element].parent;
+        uint32_t parent = match_parent(context, element);
         if (parent == NODE_NONE || document->nodes[parent].kind != NODE_ELEMENT)
             return relative ? FAILS_LOCALLY : FAILS_COMPLETELY;
         int result = match_from(context, compounds, index - 1, parent, anchor);
@@ -931,9 +957,15 @@ static int match_from(const MatchContext *context, const SelectorCompound *compo
 int selector_complex_matches(const Document *document, const SelectorPart *parts, const SelectorCompound *compounds,
                              const SelectorComplex *complex, uint32_t element)
 {
+    return selector_complex_matches_in(document, parts, compounds, complex, element, NODE_NONE);
+}
+
+int selector_complex_matches_in(const Document *document, const SelectorPart *parts, const SelectorCompound *compounds,
+                                const SelectorComplex *complex, uint32_t element, uint32_t shadow_host)
+{
     if (complex->compound_count == 0)
         return 0;
-    MatchContext context = {document, parts, compounds, NODE_NONE};
+    MatchContext context = {document, parts, compounds, NODE_NONE, shadow_host};
     return match_from(&context, compounds + complex->first_compound, complex->compound_count - 1u, element, NODE_NONE) == MATCH;
 }
 
@@ -941,7 +973,7 @@ int selector_matches_scoped(const Document *document, const SelectorList *list, 
 {
     if (element >= document->node_count || document->nodes[element].kind != NODE_ELEMENT)
         return 0;
-    MatchContext context = {document, list->parts, list->compounds, scope};
+    MatchContext context = {document, list->parts, list->compounds, scope, NODE_NONE};
     for (uint32_t index = 0; index < list->complex_count; index++) {
         const SelectorComplex *complex = &list->complexes[index];
         if (complex->pseudo_element || complex->compound_count == 0)

@@ -139,7 +139,13 @@ typedef struct CssRule {
     uint32_t order;            // source order across all sheets
     uint8_t origin;            // CSS_ORIGIN_*
     uint8_t pseudo_element;    // 0 or SELECTOR_PSEUDO_BEFORE/AFTER
+    // 0: the document's own sheets (<style>, <link>). Otherwise a constructed sheet's id
+    // (style_define_sheet), which applies wherever that sheet is adopted;
+    // CSS_SHEET_DEAD once the sheet was replaced.
+    uint32_t sheet_id;
 } CssRule;
+
+#define CSS_SHEET_DEAD UINT32_MAX
 
 // A media query list; parent chains nested @media (all must match). Index 0 is unused.
 typedef struct CssMedia {
@@ -171,6 +177,7 @@ typedef struct CssStyle {
     uint32_t next_order;
     uint32_t dropped_rules;  // selectors we could not parse (counted, for the tests and the log)
     uint8_t in_scratch;      // between css_scratch_begin and css_scratch_commit
+    uint32_t parse_sheet_id; // sheet_id given to the rules of the sheet being parsed
 } CssStyle;
 
 // An empty style set using arena (the page arena, or a process arena for the UA sheet).

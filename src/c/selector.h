@@ -5,7 +5,8 @@
 // :first-child :last-child :only-child :nth-child(an+b) :nth-last-child(an+b), the -of-type
 // forms, :not(list) :is(list) :where(list) :matches/:-webkit-any(list) :has(relative list),
 // :root :scope :empty :link :any-link :checked :disabled :enabled :required :optional
-// :placeholder-shown :defined, and :hover :focus :active :focus-within :focus-visible
+// :placeholder-shown :defined, :host and :host(list) (shadow tree sheets only; see
+// selector_complex_matches_in), and :hover :focus :active :focus-within :focus-visible
 // :target :visited (parsed, never match: there is no pointer hover or history here).
 // ::before/::after (and :before/:after) as pseudo-elements. Anything else, escapes
 // included, is a parse error: querySelector turns it into a SyntaxError, a stylesheet drops
@@ -71,6 +72,8 @@ typedef enum SelectorPartKind {
     SELECTOR_REQUIRED,
     SELECTOR_OPTIONAL,
     SELECTOR_ALWAYS,               // :defined (every element here is defined)
+    SELECTOR_HOST,                 // :host (b = 0) or :host(compound list) (a, b = the nested run):
+                                   // matches the shadow host its rule's sheet belongs to
 } SelectorPartKind;
 
 typedef struct SelectorPart {
@@ -149,6 +152,11 @@ int selector_matches_scoped(const Document *document, const SelectorList *list, 
 // caller decides whether it is styling the element or its ::before/::after.
 int selector_complex_matches(const Document *document, const SelectorPart *parts, const SelectorCompound *compounds,
                              const SelectorComplex *complex, uint32_t element);
+// The same for a rule from a shadow tree's sheet: shadow_host is that tree's host, which
+// :host matches and which a descendant/child combinator reaches from the tree's top
+// (NODE_NONE: a document rule, where :host never matches).
+int selector_complex_matches_in(const Document *document, const SelectorPart *parts, const SelectorCompound *compounds,
+                                const SelectorComplex *complex, uint32_t element, uint32_t shadow_host);
 
 // First element below root (root itself excluded) in tree order that matches, or NODE_NONE.
 // :scope is root.

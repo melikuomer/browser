@@ -862,6 +862,52 @@ static uint32_t node_argument(JSContext *context, JsPage *page, JSValueConst val
     return js_dom_node_of(page, value);
 }
 
+// native.defineSheet(id, text): a constructed stylesheet's text for this page's style set.
+static JSValue native_define_sheet(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    uint32_t id = 0;
+    if (!page || argument_count < 2 || JS_ToUint32(context, &id, arguments[0]) < 0)
+        return JS_UNDEFINED;
+    size_t length;
+    const char *text = JS_ToCStringLen(context, &length, arguments[1]);
+    if (!text)
+        return JS_EXCEPTION;
+    style_define_sheet(page->document, id, text, length);
+    JS_FreeCString(context, text);
+    page->dirty = 1;
+    return JS_UNDEFINED;
+}
+
+// native.adoptSheets(documentOrShadowRoot, [ids]): the sheets that tree scope adopts.
+static JSValue native_adopt_sheets(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 2)
+        return JS_UNDEFINED;
+    uint32_t scope = node_argument(context, page, arguments[0]);
+    if (scope == NODE_NONE)
+        return JS_UNDEFINED;
+    uint32_t ids[16];
+    uint32_t count = 0;
+    JSValue length_value = JS_GetPropertyStr(context, arguments[1], "length");
+    uint32_t length = 0;
+    JS_ToUint32(context, &length, length_value);
+    JS_FreeValue(context, length_value);
+    for (uint32_t index = 0; index < length && count < 16; index++) {
+        JSValue item = JS_GetPropertyUint32(context, arguments[1], index);
+        uint32_t id = 0;
+        if (JS_ToUint32(context, &id, item) == 0 && id != 0)
+            ids[count++] = id;
+        JS_FreeValue(context, item);
+    }
+    style_adopt_sheets(page->document, scope, ids, count);
+    page->dirty = 1;
+    return JS_UNDEFINED;
+}
+
 // native.shadowRoot(host): the host's shadow root, closed ones too (custom element
 // reactions walk into them); null when it has none.
 static JSValue native_shadow_root(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
@@ -1138,6 +1184,7 @@ void js_web_install(JsPage *page)
         {"timing", native_timing, 0},
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
         {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1},
+        {"defineSheet", native_define_sheet, 2}, {"adoptSheets", native_adopt_sheets, 2},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
         JS_SetPropertyStr(context, native, functions[index].name,

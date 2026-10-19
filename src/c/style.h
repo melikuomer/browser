@@ -126,6 +126,11 @@ StyleSet *style_set(Document *document);
 CssStyle *style_sheets(StyleSet *set);
 // Adds a sheet (a <style> element's text or a fetched stylesheet). Marks styles stale.
 int style_add_sheet(Document *document, const char *text, size_t length);
+// Constructed stylesheets (new CSSStyleSheet): define parses the sheet's text under id (a
+// second define replaces the first's rules); adopt sets which ids apply to a tree scope,
+// the document (DOCUMENT_NODE_INDEX) or a shadow root, in cascade order. 0, or -1.
+int style_define_sheet(Document *document, uint32_t id, const char *text, size_t length);
+int style_adopt_sheets(Document *document, uint32_t scope, const uint32_t *ids, uint32_t count);
 // Parses every <style> element and every fetched <link rel=stylesheet> sheet of the
 // document, in document order, into its style set, once (the first style_compute).
 void style_collect_inline_sheets(Document *document);

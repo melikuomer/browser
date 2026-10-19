@@ -1193,3 +1193,14 @@
   jQuery 1680, Preact-CD 774, Svelte-CD 756, Lit-CD 835, News-Next 1012, News-Nuxt 1542, CodeMirror 590, TipTap 651,
   Plot 336, Chartjs 475, Stockcharts 893, Perf-Dashboard 600. Complex-DOM workloads grew 4-18x once their CSS applied:
   style and layout, not JS, dominate them here (inference from the before/after; not profiled yet).
+- 00:56 G9 part 2: shadow-tree styles. Red against HEAD sources [logs/003838-m8-shadow-styles-red.log]: web_globals 209/3
+  (test_shadow_styles). Green [logs/004053-host-tests.log]: 24 suites 0 failed 0 skipped (web_globals 212). ASan+UBSan
+  [logs/004612-host-tests-asan.log]: C suites 0 failed (SEGV = error_log's crash child). Landed: CssRule.sheet_id (0 =
+  document sheets, else a constructed sheet's id; CSS_SHEET_DEAD after replaceSync), style_define_sheet/style_adopt_sheets
+  (style.c AdoptedList per tree scope, 16 sheets max), consider() gates rules by the element's tree scope (document rules
+  stay out of shadow trees; a root's adopted sheets style its tree and its host through :host), selector :host and
+  :host(list) (selector.c SELECTOR_HOST, match_parent steps from a tree's top to its host), ShadowRoot.adoptedStyleSheets
+  (C accessor -> prelude hook), document.adoptedStyleSheets applied. Not yet: <style> elements inside shadow trees,
+  <slot>. Prelude A/B vs 5dac5b2 (everything since the shadow DOM core) [logs/005524-measure-prelude-components.log]:
+  example.com navigate 1756/1743/1748 -> 1713/1739/1730 us (within noise; this run's machine was slower than earlier
+  runs), prelude bytecode 38833 -> 43900 B, page arena 655360 -> 720896 B reserved (one more 64 KB chunk).

@@ -835,14 +835,50 @@
         lazy(global, 'EventTarget', function () {
             return native.module('eventtarget')(native, { global: global, nodePrototype: nodePrototype, reportError: reportError });
         });
-        // Called by stylesheets.js when an adopted sheet's text changes.
-        var styleSheetChanged = function (sheet) {};
+        // Adopted stylesheets: each CSSStyleSheet gets an id the first time any tree scope
+        // adopts it, and its text goes to the style set once (again when it changes).
+        // adoptedLists keeps the arrays script handed over, per document or shadow root.
+        var adoptedLists = new WeakMap();
+        var sheetIds = new WeakMap();
+        var nextSheetId = 1;
+        var setAdopted = function (owner, sheets) {
+            if (sheets === null || typeof sheets !== 'object' || typeof sheets.length !== 'number')
+                throw new TypeError("Failed to set the 'adoptedStyleSheets' property: The provided value cannot be converted to a sequence.");
+            var list = Array.prototype.slice.call(sheets);
+            var ids = list.map(function (sheet) {
+                if (!sheet || typeof sheet._text !== 'function')
+                    throw new TypeError("Failed to set the 'adoptedStyleSheets' property: Failed to convert value to 'CSSStyleSheet'.");
+                var id = sheetIds.get(sheet);
+                if (!id) {
+                    id = nextSheetId++;
+                    sheetIds.set(sheet, id);
+                    native.defineSheet(id, sheet._text());
+                }
+                return id;
+            });
+            adoptedLists.set(owner, list);
+            native.adoptSheets(owner, ids);
+        };
+        var getAdopted = function (owner) {
+            var list = adoptedLists.get(owner);
+            if (!list) {
+                list = [];
+                adoptedLists.set(owner, list);
+            }
+            return list;
+        };
+        // Called by stylesheets.js when a sheet's text changes.
+        var styleSheetChanged = function (sheet) {
+            var id = sheetIds.get(sheet);
+            if (id)
+                native.defineSheet(id, sheet._text());
+        };
         lazy(global, 'CSSStyleSheet', function () {
             return native.module('stylesheets')(native, { changed: function (sheet) { styleSheetChanged(sheet); } });
         });
         Object.defineProperty(documentPrototype, 'adoptedStyleSheets', {
-            get: function () { return this._adoptedStyleSheets || (this._adoptedStyleSheets = []); },
-            set: function (sheets) { this._adoptedStyleSheets = Array.prototype.slice.call(sheets); },
+            get: function () { return getAdopted(this); },
+            set: function (sheets) { setAdopted(this, sheets); },
             configurable: true
         });
         // TreeWalker, NodeIterator, NodeFilter: traversal.js, read on first use.
@@ -1292,6 +1328,12 @@
     // ---- what C calls back ----------------------------------------------------------------
 
     return {
+        // ShadowRoot.adoptedStyleSheets (a C accessor): get with one argument, set with two.
+        adoptedStyleSheets: function (root, sheets) {
+            if (arguments.length < 2)
+                return getAdopted(root);
+            setAdopted(root, sheets);
+        },
         // js_dom.c's reflected URL attributes (href, src, action...): resolved against the page.
         resolveUrl: function (value) {
             try { return new (urlModule().URL)(value, native.url()).href; } catch (error) { return value; }

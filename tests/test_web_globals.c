@@ -992,6 +992,28 @@ static void test_selection_and_range(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// Shadow-tree styles (G9 part 2): a shadow root's adopted sheets style its tree and, via
+// :host, its host; the document's sheets stay outside. TodoMVC-WebComponents and Lit style
+// every component this way.
+static void test_shadow_styles(JsProcess *process)
+{
+    JsTab *tab = open(process, "<style>.app { display: none }</style><div id=plain class=app>x</div><div id=host></div>", "https://example.com/");
+    EXPECT(tab, "var host = document.getElementById('host'); var root = host.attachShadow({ mode: 'open' });"
+                "root.innerHTML = '<p class=app id=inner>in</p><span class=other>s</span>'; var inner = root.getElementById('inner'); var other = root.querySelector('.other');"
+                "var sheet = new CSSStyleSheet(); sheet.replaceSync(':host { display: block; margin-left: 7px } .other { display: none } :host(.dark) .app { font-size: 30px }');"
+                "root.adoptedStyleSheets = [sheet];"
+                "[getComputedStyle(document.getElementById('plain')).display, getComputedStyle(inner).display, getComputedStyle(other).display,"
+                " getComputedStyle(host).marginLeft, getComputedStyle(inner).fontSize, root.adoptedStyleSheets[0] === sheet, root.adoptedStyleSheets.length].join()",
+           "none,block,none,7px,16px,true,1", "shadow_sheets_scoped");
+    EXPECT(tab, "host.classList.add('dark'); var dark = getComputedStyle(inner).fontSize; sheet.replaceSync('.other { display: inline }');"
+                "[dark, getComputedStyle(other).display, getComputedStyle(host).marginLeft].join()",
+           "30px,inline,0px", "host_selector_and_replace");
+    EXPECT(tab, "var page = new CSSStyleSheet(); page.replaceSync('#plain { color: rgb(1, 2, 3) } .app { color: rgb(9, 9, 9) }'); document.adoptedStyleSheets = [page];"
+                "[getComputedStyle(document.getElementById('plain')).color, getComputedStyle(inner).color !== 'rgb(9, 9, 9)'].join()",
+           "rgb(1, 2, 3),true", "document_adopted_sheets");
+    js_tab_destroy(tab);
+}
+
 static void test_speedometer_gaps(JsProcess *process)
 {
     JsTab *tab = open(process, "<p id=p>hello world</p><ul id=u><li>1</li><li>2</li></ul>"
@@ -1088,6 +1110,7 @@ int main(int argc, char **argv)
     test_shadow_dom(process);
     test_custom_elements(process);
     test_selection_and_range(process);
+    test_shadow_styles(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

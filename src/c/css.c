@@ -413,7 +413,8 @@ static uint32_t append_complex(CssStyle *style, const SelectorList *list)
     // Nested lists (:is, :not(list), :has) name their compound runs by absolute index.
     for (uint32_t index = 0; index < list->part_count; index++) {
         SelectorPart *part = &style->parts[part_base + index];
-        if ((part->kind == SELECTOR_IS || part->kind == SELECTOR_NOT_LIST || part->kind == SELECTOR_HAS) && part->a >= 0)
+        if ((part->kind == SELECTOR_IS || part->kind == SELECTOR_NOT_LIST || part->kind == SELECTOR_HAS ||
+             (part->kind == SELECTOR_HOST && part->b > 0)) && part->a >= 0)
             part->a += (int32_t)compound_base;
     }
     for (uint32_t index = 0; index < list->compound_count; index++) {
@@ -467,6 +468,7 @@ static int parse_rule(CssStyle *style, const char *text, size_t prelude_start, s
         rule->media = media;
         rule->origin = origin;
         rule->pseudo_element = style->complexes[complex].pseudo_element;
+        rule->sheet_id = style->parse_sheet_id;
         rule->order = 0;  // set below, once the rule is known to stay
         position = comma + 1;
     }

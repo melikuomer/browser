@@ -3321,7 +3321,36 @@ static JSValue frame_get(JSContext *context, JSValueConst this_value, int magic)
     return magic == 0 ? js_dom_wrap(frame, DOCUMENT_NODE_INDEX) : JS_GetGlobalObject(frame->context);
 }
 
+// ShadowRoot.adoptedStyleSheets lives in the prelude (hooks.adoptedStyleSheets), which
+// keeps the sheet objects and hands their ids to the style set.
+static JSValue shadow_root_adopted_get(JSContext *context, JSValueConst this_value)
+{
+    JsPage *page = JS_GetContextOpaque(context);
+    if (!page || JS_IsUndefined(page->hooks))
+        return JS_NewArray(context);
+    JSValue hook = JS_GetPropertyStr(context, page->hooks, "adoptedStyleSheets");
+    JSValue result = JS_IsFunction(context, hook) ? JS_Call(context, hook, JS_UNDEFINED, 1, &this_value) : JS_NewArray(context);
+    JS_FreeValue(context, hook);
+    return result;
+}
+
+static JSValue shadow_root_adopted_set(JSContext *context, JSValueConst this_value, JSValueConst value)
+{
+    JsPage *page = JS_GetContextOpaque(context);
+    if (!page || JS_IsUndefined(page->hooks))
+        return JS_UNDEFINED;
+    JSValue hook = JS_GetPropertyStr(context, page->hooks, "adoptedStyleSheets");
+    JSValueConst arguments[2] = {this_value, value};
+    JSValue result = JS_IsFunction(context, hook) ? JS_Call(context, hook, JS_UNDEFINED, 2, arguments) : JS_UNDEFINED;
+    JS_FreeValue(context, hook);
+    if (JS_IsException(result))
+        return result;
+    JS_FreeValue(context, result);
+    return JS_UNDEFINED;
+}
+
 static const JSCFunctionListEntry shadow_root_functions[] = {
+    JS_CGETSET_DEF("adoptedStyleSheets", shadow_root_adopted_get, shadow_root_adopted_set),
     JS_CGETSET_MAGIC_DEF("host", node_get, NULL, PROPERTY_HOST),
     JS_CGETSET_MAGIC_DEF("mode", node_get, NULL, PROPERTY_MODE),
     JS_CGETSET_MAGIC_DEF("innerHTML", node_get, node_set, PROPERTY_INNER_HTML),

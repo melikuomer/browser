@@ -190,7 +190,24 @@ struct StyleSet {
     char **link_texts;
     size_t *link_lengths;
     uint32_t link_capacity;
+    // Constructed sheets adopted per tree scope (style_adopt_sheets): the document
+    // (DOCUMENT_NODE_INDEX) or a shadow root. Few scopes per page, few sheets per scope.
+    struct AdoptedList *adopted;
+    uint32_t adopted_count;
+    uint32_t adopted_capacity;
+    // The element being matched: the shadow root whose tree it is in (NODE_NONE: the
+    // document's), and its own shadow root when it is a host (for :host rules).
+    uint32_t element_scope;
+    uint32_t element_shadow_root;
 };
+
+#define ADOPTED_LIMIT 16
+
+typedef struct AdoptedList {
+    uint32_t scope;
+    uint32_t count;
+    uint32_t ids[ADOPTED_LIMIT];
+} AdoptedList;
 
 static Arena *arena_of(StyleSet *set)
 {
@@ -315,6 +332,83 @@ int style_set_link_sheet(Document *document, uint32_t ordinal, const char *text,
     if (set->collected) {
         // Late (after the first layout): appended, so it cascades after every earlier sheet.
         style_add_sheet(document, copy, length);
+    }
+    return 0;
+}
+
+int style_define_sheet(Document *document, uint32_t id, const char *text, size_t length)
+{
+    StyleSet *set = style_set(document);
+    if (!set || id == 0 || id == CSS_SHEET_DEAD)
+        return -1;
+    // A redefinition (replaceSync on an adopted sheet): the old rules stay in the arrays but
+    // never match again.
+    for (uint32_t index = 0; index < set->sheets.rule_count; index++) {
+        if (set->sheets.rules[index].sheet_id == id)
+            set->sheets.rules[index].sheet_id = CSS_SHEET_DEAD;
+    }
+    set->sheets.parse_sheet_id = id;
+    int status = css_parse_sheet(&set->sheets, text, length, CSS_ORIGIN_AUTHOR);
+    set->sheets.parse_sheet_id = 0;
+    set->buckets_stale = 1;
+    set->styles_stale = 1;
+    return status;
+}
+
+int style_adopt_sheets(Document *document, uint32_t scope, const uint32_t *ids, uint32_t count)
+{
+    StyleSet *set = style_set(document);
+    if (!set)
+        return -1;
+    AdoptedList *list = NULL;
+    for (uint32_t index = 0; index < set->adopted_count && !list; index++) {
+        if (set->adopted[index].scope == scope)
+            list = &set->adopted[index];
+    }
+    if (!list) {
+        if (set->adopted_count == set->adopted_capacity) {
+            uint32_t capacity = set->adopted_capacity ? set->adopted_capacity * 2 : 8;
+            AdoptedList *grown = arena_resize(document->arena, set->adopted, (size_t)capacity * sizeof *grown);
+            if (!grown)
+                return -1;
+            set->adopted = grown;
+            set->adopted_capacity = capacity;
+        }
+        list = &set->adopted[set->adopted_count++];
+        list->scope = scope;
+    }
+    list->count = count < ADOPTED_LIMIT ? count : ADOPTED_LIMIT;
+    memcpy(list->ids, ids, list->count * sizeof *ids);
+    set->styles_stale = 1;
+    return 0;
+}
+
+static int adopted_in(const StyleSet *set, uint32_t scope, uint32_t id)
+{
+    for (uint32_t index = 0; index < set->adopted_count; index++) {
+        const AdoptedList *list = &set->adopted[index];
+        if (list->scope != scope)
+            continue;
+        for (uint32_t position = 0; position < list->count; position++) {
+            if (list->ids[position] == id)
+                return 1;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+// Whether the rule's subject (its last compound) has a :host part: the only rules of a
+// shadow tree's sheets that can match its host.
+static int subject_has_host(const CssStyle *sheets, const CssRule *rule)
+{
+    const SelectorComplex *complex = &sheets->complexes[rule->complex];
+    if (complex->compound_count == 0)
+        return 0;
+    const SelectorCompound *compound = &sheets->compounds[complex->first_compound + complex->compound_count - 1];
+    for (uint32_t part = 0; part < compound->part_count; part++) {
+        if (sheets->parts[compound->first_part + part].kind == SELECTOR_HOST)
+            return 1;
     }
     return 0;
 }
@@ -2319,7 +2413,28 @@ static void consider(StyleSet *set, const CssStyle *sheets, int sheet, const Rul
     if (matches->counts[list] >= MATCHED_LIMIT)
         return;
     const CssRule *rule = &sheets->rules[reference->rule];
-    if (!selector_complex_matches(set->document, sheets->parts, sheets->compounds, &sheets->complexes[rule->complex], element))
+    // Tree scopes (shadow DOM): the document's sheets style the document's tree, a shadow
+    // root's adopted sheets style its tree and, through :host rules, its host. The UA sheet
+    // styles everything.
+    uint32_t shadow_host = NODE_NONE;
+    if (sheet == 1) {
+        uint32_t id = rule->sheet_id;
+        uint32_t scope = set->element_scope;
+        if (id == CSS_SHEET_DEAD)
+            return;
+        if (id == 0) {
+            if (scope != NODE_NONE)
+                return;
+        } else if (adopted_in(set, scope == NODE_NONE ? DOCUMENT_NODE_INDEX : scope, id)) {
+            shadow_host = scope == NODE_NONE ? NODE_NONE : document_shadow_host(set->document, scope);
+        } else if (set->element_shadow_root != NODE_NONE && adopted_in(set, set->element_shadow_root, id) && subject_has_host(sheets, rule)) {
+            shadow_host = element;
+        } else {
+            return;
+        }
+    }
+    if (!selector_complex_matches_in(set->document, sheets->parts, sheets->compounds, &sheets->complexes[rule->complex], element,
+                                     shadow_host))
         return;
     matches->lists[list][matches->counts[list]++] = (Matched){sheets, rule};
 }
@@ -3155,10 +3270,36 @@ void style_compute(Document *document, const MediaEnvironment *environment)
     AncestorFilter none;
     memset(&none, 0, sizeof none);
     // The composed tree: shadow trees are styled where they render, inheriting from the host.
+    // scope_of[node]: the shadow root of the tree node is in (NODE_NONE for the document's),
+    // filled in walk order, so a parent's entry is always ready.
+    static _Thread_local uint32_t *scope_of;
+    static _Thread_local uint32_t scope_capacity;
+    if (document->shadow_count > 0 && scope_capacity < document->node_count) {
+        uint32_t *grown = realloc(scope_of, (size_t)document->node_count * sizeof *grown);
+        if (grown) {
+            scope_of = grown;
+            scope_capacity = document->node_count;
+        }
+    }
+    int scoped = document->shadow_count > 0 && scope_capacity >= document->node_count;
     for (uint32_t node = document_next_composed(document, DOCUMENT_NODE_INDEX); node != NODE_NONE; node = document_next_composed(document, node)) {
         if (document->nodes[node].kind != NODE_ELEMENT)
             continue;
         uint32_t parent = document_composed_parent(document, node);
+        set->element_scope = NODE_NONE;
+        set->element_shadow_root = NODE_NONE;
+        if (scoped) {
+            uint32_t tree_parent = document->nodes[node].parent;
+            if (tree_parent != NODE_NONE && (document->nodes[tree_parent].flags & NODE_FLAG_SHADOW_ROOT))
+                scope_of[node] = tree_parent;
+            else if (tree_parent != NODE_NONE && document->nodes[tree_parent].kind == NODE_ELEMENT)
+                scope_of[node] = scope_of[tree_parent];
+            else
+                scope_of[node] = NODE_NONE;
+            set->element_scope = scope_of[node];
+            if (document->nodes[node].flags & NODE_FLAG_SHADOW_HOST)
+                set->element_shadow_root = document_shadow_root(document, node);
+        }
         while (depth > 0 && stack[depth - 1].node != parent)
             depth--;
         AncestorFilter ancestors = depth == 0 ? none : stack[depth - 1].with_self;
