@@ -672,6 +672,24 @@ static void test_messaging(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// Comment nodes (G6): Vue, Angular, Lit and Nuxt mark where a list or a conditional block
+// goes with an empty comment and insert before it.
+static void test_comments(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=d>a<!-- parsed -->b</div>", "https://example.com/");
+    EXPECT(tab, "var c = document.createComment('anchor'); var d = document.getElementById('d');"
+                "[c.nodeType, c.nodeName, c.data, c.nodeValue, c.textContent, c instanceof Comment, c instanceof Node, c instanceof Text,"
+                " c.parentNode, d.childNodes.length, d.childNodes[1].nodeType, d.childNodes[1].data, d.textContent].join()",
+           "8,#comment,anchor,anchor,anchor,true,true,false,,3,8, parsed ,ab", "comment_created_and_parsed");
+    EXPECT(tab, "d.insertBefore(c, d.lastChild); var p = document.createElement('p'); p.textContent = 'x'; d.insertBefore(p, c);"
+                "c.data = 'moved'; [d.innerHTML, d.textContent, d.cloneNode(true).innerHTML === d.innerHTML, c.previousSibling === p,"
+                " d.children.length, d.firstChild.nextSibling.nodeType].join()",
+           "a<!-- parsed --><p>x</p><!--moved-->b,axb,true,true,1,8", "comment_in_tree_serialized_skipped_by_text_content");
+    EXPECT(tab, "c.remove(); var t = document.createTreeWalker ? 'tw' : 'no'; [d.innerHTML, typeof Comment, Object.prototype.toString.call(Comment.prototype) !== ''].join()",
+           "a<!-- parsed --><p>x</p>b,function,true", "comment_removed");
+    js_tab_destroy(tab);
+}
+
 static void test_speedometer_gaps(JsProcess *process)
 {
     JsTab *tab = open(process, "<p id=p>hello world</p><ul id=u><li>1</li><li>2</li></ul>"
@@ -758,6 +776,7 @@ int main(int argc, char **argv)
     test_intl_and_timing(process);
     test_speedometer_gaps(process);
     test_messaging(process);
+    test_comments(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

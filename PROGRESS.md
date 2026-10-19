@@ -1055,3 +1055,7 @@
   "[setTimeout 1 ran past the 50 ms timer budget and was stopped]" [logs/*-speedometer-next-debug.log]). Red
   [logs/224201-m8-timer-budget-red.log]: js_timers 29/1 (long_timer_task_completes). Green [logs/224233-host-tests.log]: 24
   suites 0 failed 0 skipped (js_timers 30). The stop mechanism tests now set a 50 ms budget themselves.
+- 22:46 G6 Comment nodes. Red [logs/224447-m8-comments-red.log]: web_globals 153/3 (test_comments). Green
+  [logs/224535-host-tests.log]: 24 suites 0 failed 0 skipped (web_globals 156). document.createComment (js_dom.c
+  document_create_comment), comment_prototype (data/nodeValue, not instanceof Text; released in frame_destroy), Comment
+  global; createHTMLDocument's createComment no longer returns a Text node.

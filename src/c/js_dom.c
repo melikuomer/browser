@@ -183,6 +183,8 @@ static JSValue prototype_for(JsPage *page, uint32_t node)
     }
     case NODE_TEXT:
         return page->text_prototype;
+    case NODE_COMMENT:
+        return page->comment_prototype;
     case NODE_DOCUMENT:
         return page->document_prototype;
     case NODE_DOCUMENT_FRAGMENT:
@@ -1296,6 +1298,25 @@ static JSValue document_create_text_node(JSContext *context, JSValueConst this_v
     if (!text)
         return JS_EXCEPTION;
     uint32_t node = document_add_node(page->document, NODE_TEXT, TAG_UNKNOWN, text, length);
+    JS_FreeCString(context, text);
+    if (node == NODE_NONE)
+        return throw_status(context, DOM_OUT_OF_MEMORY);
+    return js_dom_wrap(page, node);
+}
+
+// Comments are in the tree (parsed ones always were) but never laid out, and textContent
+// skips them; frameworks use empty ones as insertion anchors.
+static JSValue document_create_comment(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t root;
+    if (unwrap(context, this_value, &page, &root) != 0)
+        return JS_EXCEPTION;
+    size_t length;
+    const char *text = JS_ToCStringLen(context, &length, argument_count > 0 ? arguments[0] : JS_UNDEFINED);
+    if (!text)
+        return JS_EXCEPTION;
+    uint32_t node = document_add_node(page->document, NODE_COMMENT, TAG_UNKNOWN, text, length);
     JS_FreeCString(context, text);
     if (node == NODE_NONE)
         return throw_status(context, DOM_OUT_OF_MEMORY);
@@ -3171,6 +3192,7 @@ static const JSCFunctionListEntry document_functions[] = {
     JS_CFUNC_MAGIC_DEF("querySelectorAll", 1, node_query_selector, 1),
     JS_CFUNC_DEF("createElement", 1, document_create_element),
     JS_CFUNC_DEF("createTextNode", 1, document_create_text_node),
+    JS_CFUNC_DEF("createComment", 1, document_create_comment),
     JS_CFUNC_DEF("createDocumentFragment", 0, document_create_fragment),
 };
 
@@ -3257,6 +3279,7 @@ int js_dom_install(JsPage *page)
     }
     page->element_prototype = new_prototype(context, page->node_prototype, element_functions, COUNT_OF(element_functions));
     page->text_prototype = new_prototype(context, page->node_prototype, text_functions, COUNT_OF(text_functions));
+    page->comment_prototype = new_prototype(context, page->node_prototype, text_functions, COUNT_OF(text_functions));
     page->document_prototype = new_prototype(context, page->node_prototype, document_functions, COUNT_OF(document_functions));
     page->fragment_prototype = new_prototype(context, page->node_prototype, fragment_functions, COUNT_OF(fragment_functions));
     if (!JS_IsException(page->element_prototype))
@@ -3269,7 +3292,8 @@ int js_dom_install(JsPage *page)
     page->token_list_prototype = new_prototype(context, JS_UNDEFINED, token_list_functions, COUNT_OF(token_list_functions));
     page->style_prototype = new_prototype(context, JS_UNDEFINED, style_functions, COUNT_OF(style_functions));
     page->event_prototype = new_prototype(context, JS_UNDEFINED, event_functions, COUNT_OF(event_functions));
-    JSValue *prototypes[] = { &page->element_prototype, &page->text_prototype, &page->document_prototype, &page->fragment_prototype,
+    JSValue *prototypes[] = { &page->element_prototype, &page->text_prototype, &page->comment_prototype, &page->document_prototype,
+                              &page->fragment_prototype,
                               &page->node_list_prototype,
                               &page->token_list_prototype, &page->style_prototype, &page->event_prototype };
     int failed = 0;

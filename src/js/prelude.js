@@ -553,6 +553,7 @@
         illegalConstructor('Element', elementPrototype);
         illegalConstructor('HTMLElement', elementPrototype);
         illegalConstructor('Text', Object.getPrototypeOf(global.document.createTextNode('')));
+        illegalConstructor('Comment', Object.getPrototypeOf(global.document.createComment('')));
         illegalConstructor('Document', Object.getPrototypeOf(global.document));
         illegalConstructor('HTMLDocument', Object.getPrototypeOf(global.document));
         // Collections are arrays with item() (snapshots; see getElementsByTagName). NodeList
@@ -907,7 +908,7 @@
                     createElement: function (name) { return owner.createElement(name); },
                     createTextNode: function (text) { return owner.createTextNode(text); },
                     createDocumentFragment: function () { return owner.createDocumentFragment(); },
-                    createComment: function () { return owner.createTextNode(''); },
+                    createComment: function (text) { return owner.createComment(text); },
                     querySelector: function (selector) { return html.querySelector(selector); },
                     querySelectorAll: function (selector) { return html.querySelectorAll(selector); },
                     getElementsByTagName: function (name) { return html.getElementsByTagName(name); },

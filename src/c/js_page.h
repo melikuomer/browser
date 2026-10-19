@@ -75,6 +75,7 @@ typedef struct JsPage {
     JSValue node_prototype;
     JSValue element_prototype;
     JSValue text_prototype;
+    JSValue comment_prototype;  // data/nodeValue like Text, but not instanceof Text
     JSValue document_prototype;
     JSValue fragment_prototype;
     JSValue node_list_prototype;  // Array.prototype + item(): every node collection's
