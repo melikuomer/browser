@@ -907,6 +907,15 @@ static void test_custom_elements(JsProcess *process)
                 "customElements.define('x-late', class XLate extends HTMLElement {}); [bad, twice, customElements.get('x-none')].join()",
            "SyntaxError,NotSupportedError,", "define_errors");
     EXPECT(tab, "resolved", "XLate", "when_defined_resolves");
+    // Perf-Dashboard defines 31 names: more than one selector list's worth.
+    EXPECT(tab, "var upgradedCount = 0; for (var i = 0; i < 20; i++) customElements.define('x-many-' + i, class extends HTMLElement { constructor() { super(); upgradedCount++; } });"
+                "var holder = document.createElement('div'); holder.innerHTML = '<x-many-0></x-many-0><x-many-19></x-many-19><x-many-17></x-many-17>'; upgradedCount",
+           "3", "many_definitions_upgrade");
+    // The runner's results page offers JSON/CSV downloads through Blob URLs.
+    EXPECT(tab, "var blob = new Blob(['{\"a\":', 1, '}'], { type: 'application/json' }); var url = URL.createObjectURL(blob); var text = ''; blob.text().then(function (t) { text = t; });"
+                "[blob.size, blob.type, url.indexOf('blob:https://example.com/') === 0, blob instanceof Blob, blob.slice(1, 4).size, typeof URL.revokeObjectURL].join()",
+           "7,application/json,true,true,3,function", "blob_and_object_url");
+    EXPECT(tab, "text", "{\"a\":1}", "blob_text");
     // Lit walks template elements with hasAttributes() before reading getAttributeNames().
     EXPECT(tab, "[document.createElement('p').hasAttributes(), document.getElementById('box').hasAttributes()].join()", "false,true",
            "has_attributes");

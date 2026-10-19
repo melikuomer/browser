@@ -1130,3 +1130,9 @@
   track_rejection/report_unhandled_rejections at the end of each job run; frames too) -- Lit's update loop was failing
   silently on a missing element.hasAttributes, now added (js_dom.c). Red [logs/000506-m8-rejections-red.log]: js_seam 41/2,
   web_globals 190/1. Green [logs/000600-host-tests.log]: 24 suites 0 failed 0 skipped (js_seam 43, web_globals 191).
+- 00:10 Blob/File/TextEncoder/TextDecoder (src/js/blob.js, lazy) + URL.createObjectURL/revokeObjectURL: the runner's results
+  page builds download links from Blobs; with rejections now reported this showed up on every finished run. Custom element
+  names are queried 16 per selector list (Perf-Dashboard's 31 definitions hit the selector engine's 16-complex cap:
+  "unsupported selector" [logs/*-perfdash-debug.log]; the chunking landed before its test ran, so that probe log is its red).
+  Red [logs/000810-m8-blob-red.log]: web_globals 192/2. Green [logs/000953-host-tests.log]: 24 suites 0 failed 0 skipped
+  (web_globals 194, JsEngineTest 58).

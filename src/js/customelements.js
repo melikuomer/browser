@@ -24,7 +24,11 @@
     var upgraded = new WeakSet();      // elements whose constructor ran (or failed)
     var upgrading = [];                // elements whose constructor is running now
     var pending = new Map();           // name -> [resolve] for whenDefined
-    var names = '';                    // 'a-b,c-d' for querySelectorAll
+    // Selector lists of defined names, 16 per list (the selector engine's cap on a list):
+    // ['a-b,c-d,...', ...]. Elements are found list by list, so order across lists is not
+    // tree order.
+    var names = [];
+    var nameCount = 0;
 
     function isValidName(name) {
         return /^[a-z][-.0-9_a-z·À-￿]*-[-.0-9_a-z·À-￿]*$/.test(name) &&
@@ -106,11 +110,13 @@
             else if (native.shadowRoot(root))
                 visit(native.shadowRoot(root), fn);
         }
-        if (!names || (root.nodeType !== 1 && root.nodeType !== 11 && root.nodeType !== 9))
+        if (nameCount === 0 || (root.nodeType !== 1 && root.nodeType !== 11 && root.nodeType !== 9))
             return;
-        var found = root.querySelectorAll(names);
-        for (var index = 0; index < found.length; index++)
-            visitOne(found[index], fn);
+        for (var list = 0; list < names.length; list++) {
+            var found = root.querySelectorAll(names[list]);
+            for (var index = 0; index < found.length; index++)
+                visitOne(found[index], fn);
+        }
     }
 
     function definitionOf(element) {
@@ -177,7 +183,11 @@
             };
             definitions.set(name, definition);
             byConstructor.set(constructor, definition);
-            names = names ? names + ',' + name : name;
+            if (nameCount % 16 === 0)
+                names.push(name);
+            else
+                names[names.length - 1] += ',' + name;
+            nameCount++;
             native.customReactions(1);
             // Upgrade what is already in the document, in its shadow trees too.
             visit(global.document, null);

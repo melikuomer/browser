@@ -61,7 +61,24 @@
     }
     function parseUrl(input, base) { return urlModule().parseUrl(input, base); }
     function serialize(record) { return urlModule().serialize(record); }
-    lazy(global, 'URL', function () { return urlModule().URL; });
+    // Blob, File, TextEncoder, TextDecoder and object URLs: blob.js, read on first use.
+    var blobExports = null;
+    function blobModule() {
+        if (!blobExports)
+            blobExports = native.module('blob')(native, { origin: function () { return global.location.origin; } });
+        return blobExports;
+    }
+    ['Blob', 'File', 'TextEncoder', 'TextDecoder'].forEach(function (name) {
+        lazy(global, name, function () { return blobModule()[name]; });
+    });
+    lazy(global, 'URL', function () {
+        var URLConstructor = urlModule().URL;
+        if (!URLConstructor.createObjectURL) {
+            define(URLConstructor, 'createObjectURL', function (blob) { return blobModule().createObjectURL(blob); });
+            define(URLConstructor, 'revokeObjectURL', function (url) { blobModule().revokeObjectURL(url); });
+        }
+        return URLConstructor;
+    });
     lazy(global, 'URLSearchParams', function () { return urlModule().URLSearchParams; });
 
     // ---- fetch, XMLHttpRequest and friends: src/js/net.js, read into the page on first use
