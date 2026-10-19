@@ -862,6 +862,29 @@
             }
         };
         define(documentPrototype, 'implementation', implementation);
+        // document.fonts: web fonts are not loaded here (text is drawn with the system faces),
+        // so every font is "loaded" and load() resolves at once with nothing (google.com's
+        // first inline script calls document.fonts.load().catch()).
+        var nothing = function () {};
+        var fontSet = {
+            status: 'loaded', size: 0, onloading: null, onloadingdone: null, onloadingerror: null,
+            load: function () { return Promise.resolve([]); },
+            check: function () { return true; },
+            ready: Promise.resolve(),
+            add: function () { return fontSet; }, 'delete': function () { return false; }, clear: nothing, has: function () { return false; },
+            forEach: nothing, values: function () { return [][Symbol.iterator](); },
+            addEventListener: nothing, removeEventListener: nothing, dispatchEvent: function () { return true; }
+        };
+        fontSet.ready = Promise.resolve(fontSet);
+        define(documentPrototype, 'fonts', fontSet);
+        define(global, 'FontFace', function FontFace(family, source, descriptors) {
+            this.family = String(family);
+            this.status = 'loaded';
+            this.style = descriptors && descriptors.style || 'normal';
+            this.weight = descriptors && descriptors.weight || 'normal';
+            this.loaded = Promise.resolve(this);
+            this.load = function () { return this.loaded; };
+        });
         define(documentPrototype, 'getElementsByTagName', getElementsByTagName);
         define(elementPrototype, 'getElementsByTagName', getElementsByTagName);
         define(documentPrototype, 'getElementsByClassName', getElementsByClassName);
@@ -889,6 +912,27 @@
         Object.defineProperty(elementPrototype, 'clientWidth', { get: function () { var box = native.box(this); return box ? box[2] : 0; }, configurable: true });
         Object.defineProperty(elementPrototype, 'clientHeight', { get: function () { var box = native.box(this); return box ? box[3] : 0; }, configurable: true });
     }
+
+    // ---- console commands (INBOX 17:45 (5)) --------------------------------------------
+    // The shell's console offers ls and cookies when the page has no global of that name.
+    // Their code sits under a registered symbol, so no page name can collide with it.
+    var preludeGlobals = new Set(Object.getOwnPropertyNames(global));
+    Object.defineProperty(global, Symbol.for('dev.meliksah.browser.console'), {
+        value: Object.freeze({
+            ls: function () {
+                var added = Object.getOwnPropertyNames(global).filter(function (name) { return !preludeGlobals.has(name); }).sort();
+                return added.length ? added.join(' ') : '(no globals added by the page)';
+            },
+            cookies: function () {
+                var list = String(global.document ? global.document.cookie : '').split('; ').filter(Boolean).map(function (pair) {
+                    var equals = pair.indexOf('=');
+                    var value = equals < 0 ? '' : pair.slice(equals + 1);
+                    return (equals < 0 ? pair : pair.slice(0, equals)) + '=' + (value.length > 12 ? value.slice(0, 12) + '…' : value);
+                });
+                return list.length ? list.join('\n') : '(no cookies script can read here; HttpOnly ones are hidden)';
+            }
+        })
+    });
 
     // ---- what C calls back ----------------------------------------------------------------
 

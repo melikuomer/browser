@@ -489,6 +489,30 @@ static void test_dotnet_gaps(JsProcess *process)
 static void test_kagi_gaps(JsProcess *process)
 {
     JsTab *tab = open(process, "<p>x</p>", "https://kagi.com/");
+    // DuckDuckGo's bot check (INBOX 17:45 (2)): its image form posts to anomaly.js with
+    // target="ifr" (an iframe). Without frames that answer replaced the tab with a script.
+    {
+        JsTab *frames = open(process, "<form id=f target=ifr method=post action='/anomaly.js'><input name=a value=1></form>"
+                                      "<form id=g target=_self action='/ok'></form>", "https://duckduckgo.com/");
+        js_tab_run_script(frames, "document.getElementById('f').submit()", 37, "inline");
+        FormSubmission taken;
+        int framed = js_tab_take_submission(frames, &taken);
+        js_tab_run_script(frames, "document.getElementById('g').submit()", 37, "inline");
+        int normal = js_tab_take_submission(frames, &taken);
+        char *console = take_console(frames);
+        check(!framed && normal && console && strstr(console, "targets frame 'ifr'") != NULL, "form_targeting_a_frame_not_submitted", console);
+        free(console);
+        js_tab_destroy(frames);
+    }
+    // Console commands (INBOX 17:45 (5)): ls lists what the page added, cookies truncates.
+    EXPECT(tab, "var commands = globalThis[Symbol.for('dev.meliksah.browser.console')]; window.myThing = 1; document.cookie = 'long=abcdefghijklmnopqrstuvwxyz';"
+                "[commands.ls(), commands.cookies()].join('|')",
+           "commands myThing|long=abcdefghijkl…", "console_commands");
+    // google.com home inline 1:1:241 (INBOX 17:45 (4), fixture sites/google-home.html):
+    // document.fonts.load(...).catch(...).
+    EXPECT(tab, "var p = document.fonts.load('400 10pt Google Sans'); [typeof p.then, document.fonts.status, document.fonts.check('10pt x'),"
+                " typeof document.fonts.ready.then, typeof FontFace].join()",
+           "function,loaded,true,function,function", "document_fonts");
     js_tab_set_viewport(tab, 412, 780, 0, 30);
     EXPECT(tab, "var v = window.visualViewport; v.addEventListener('resize', function () {}); v.removeEventListener('resize', function () {});"
                 "[v.width, v.height, v.scale, v.offsetTop, v.pageTop, typeof v.addEventListener].join()",

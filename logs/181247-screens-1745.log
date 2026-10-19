@@ -1,0 +1,4 @@
+marginalia: https://marginalia-search.com/search?query=browser -> /home/meliksah/projects/browser/reports/screens/marginalia.png (293 items, content 412x4271 px, 2 sheets, 0 sheet failures, 7868 ms)
+  console: Uncaught TypeError: cannot read property 'addEventListener' of null
+google-home: https://www.google.com/ -> /home/meliksah/projects/browser/reports/screens/google-home.png (56 items, content 412x428 px, 1 sheets, 0 sheet failures, 865 ms)
+  console: Uncaught TypeError: cannot read property 'load' of undefined

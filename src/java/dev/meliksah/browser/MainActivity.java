@@ -1315,8 +1315,46 @@ public final class MainActivity extends Activity {
             return;
         }
         appendConsole(tab, "> " + source + "\n");
+        String command = source.trim();
+        boolean maybeCommand = command.equals("help") || command.equals("reload") || command.equals("cookies") || command.equals("errors")
+                || command.equals("ls");
         jsThread.execute(() -> {
             if (tab.closed || tab.jsHandle == 0) {
+                return;
+            }
+            // Console commands, only when the page has no global by that name (a page's own
+            // `help` or `ls` wins).
+            if (maybeCommand && JsEngine.evaluate(tab.jsHandle, "typeof " + command, "<console>").text.equals("undefined")) {
+                String output;
+                if (command.equals("help")) {
+                    output = "commands: help, clear, reload, cookies (this site's, values cut), errors (this page's log entries), ls (globals the page added)";
+                } else if (command.equals("reload")) {
+                    output = "reloading";
+                    runOnUiThread(() -> {
+                        if (!tab.closed && tab.current() != null) {
+                            navigate(tab, tab.current().url, NAVIGATE_REPLACE);
+                        }
+                    });
+                } else if (command.equals("errors")) {
+                    StringBuilder lines = new StringBuilder();
+                    String url = tab.current() != null ? tab.current().url : "";
+                    for (String line : JsEngine.errorLog().split("\n")) {
+                        if (!url.isEmpty() && line.contains(" " + url + " ")) {
+                            lines.append(line).append('\n');
+                        }
+                    }
+                    output = lines.length() == 0 ? "(no errors logged for this page)" : lines.toString().trim();
+                } else {
+                    JsEngine.Result listed = JsEngine.evaluate(tab.jsHandle, "globalThis[Symbol.for('dev.meliksah.browser.console')]." + command + "()",
+                            "<console>");
+                    output = listed.text;
+                }
+                String shown = output;
+                runOnUiThread(() -> {
+                    if (!tab.closed) {
+                        appendConsole(tab, shown + "\n");
+                    }
+                });
                 return;
             }
             JsEngine.Result result = JsEngine.evaluate(tab.jsHandle, source, "<console>");

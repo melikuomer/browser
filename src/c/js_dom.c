@@ -2056,6 +2056,23 @@ int js_dom_submit(JsPage *page, uint32_t form, uint32_t submitter, int fire_even
     // submit (the spec says the same).
     if (!document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, form))
         return 0;
+    // A form aimed at a named frame (target="ifr") would load its answer there. This browser
+    // has no frames, and loading it into the tab instead replaced DuckDuckGo's results with
+    // its bot check's anomaly.js. So it is not submitted, and the console says why.
+    size_t target_length = 0;
+    const char *target = submitter != NODE_NONE ? document_attribute(document, submitter, "formtarget", &target_length) : NULL;
+    if (!target)
+        target = document_attribute(document, form, "target", &target_length);
+    if (target && target_length > 0 && !(target_length == 5 && memcmp(target, "_self", 5) == 0) &&
+        !(target_length == 4 && memcmp(target, "_top", 4) == 0) && !(target_length == 7 && memcmp(target, "_parent", 7) == 0) &&
+        !(target_length == 6 && memcmp(target, "_blank", 6) == 0)) {
+        char line[160];
+        int written = snprintf(line, sizeof line, "[form not submitted: it targets frame '%.*s', and this browser has no frames]\n",
+                               (int)(target_length > 64 ? 64 : target_length), target);
+        if (written > 0)
+            js_console_append(page->tab, line, (size_t)written < sizeof line ? (size_t)written : sizeof line - 1);
+        return 0;
+    }
     FormSubmission submission;
     if (form_build_submission(document, form, submitter, &submission) != 0)
         return 0;

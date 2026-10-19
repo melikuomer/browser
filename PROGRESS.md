@@ -919,3 +919,17 @@
   tabNavigate), DOMContentLoaded/load times recorded by the prelude; timeOrigin = fetch start, performance.now() from it.
   [logs/181133-host-tests.log]: 23 suites 0 failed 0 skipped (web_globals 136, JsEngineTest 48). YouTube itself not
   re-checked (video out of scope; no fixture run).
+- INBOX 17:45: (1) marginalia: language-button.js:4:10 is document.getElementById("language-button-sidebar"), and
+  that id is not in the HTML the site serves to this browser (fixture tests/fixtures/sites/marginalia.html: 0
+  occurrences; "language-button" itself is at line 123 and found). Chrome would throw the same on this HTML; not our
+  bug (hypothesis: the sidebar exists only in the desktop layout). (4) google.com home: inline 1:1:241 is
+  document.fonts.load(...).catch() - red [logs/181326-m73-google-home-red.log]; document.fonts (FontFaceSet stand-in: everything "loaded") and
+  FontFace. After it the host's copy of the page runs with no uncaught error; the owner's other columns (3:18:1510,
+  5:2:74, 6:1:132) belong to a different HTML than Google serves this host, not reproduced. (2) DuckDuckGo: its bot
+  check page (HTTP 202) has <form id=img-form target=ifr method=POST action=//duckduckgo.com/anomaly.js?...>; target
+  names an iframe, and we loaded the answer (a script) into the tab. Red [logs/181420-m73-ddg-red.log]; js_dom_submit no longer submits a
+  form aimed at a named frame (formtarget/target other than _self/_top/_parent/_blank) and says so in the console.
+  What DDG's check wants: an image CAPTCHA answered inside that iframe - not passable without frames. (5) console
+  commands help/clear/reload/cookies/errors/ls in MainActivity, only when the page has no global of that name; ls and
+  cookies live under Symbol.for('dev.meliksah.browser.console') in the prelude (web_globals console_commands).
+  [logs/181542-host-tests.log]: 23 suites 0 failed 0 skipped (web_globals 139). (3) github signup 403: next.
