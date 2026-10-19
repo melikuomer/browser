@@ -815,6 +815,26 @@ static void test_templates_and_tree_walker(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// EventTarget as a base class (Lit's todo store extends it) and constructable stylesheets
+// (G9's first part: the sheet objects; applying them to shadow trees comes with shadow DOM).
+static void test_event_target_and_style_sheets(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p id=p>x</p>", "https://example.com/");
+    EXPECT(tab, "class Store extends EventTarget { constructor() { super(); this.items = []; } add(x) { this.items.push(x); this.dispatchEvent(new CustomEvent('change', { detail: x })); } }"
+                "var store = new Store(); var seen = []; var listener = function (e) { seen.push(e.type + ':' + e.detail + ':' + (e.target === store) + ':' + (this === store)); };"
+                "store.addEventListener('change', listener); store.addEventListener('change', { handleEvent: function (e) { seen.push('object'); } });"
+                "store.addEventListener('change', function () { seen.push('once'); }, { once: true }); store.add(1); store.removeEventListener('change', listener); store.add(2);"
+                "[seen.join(' '), store instanceof EventTarget, document.getElementById('p') instanceof EventTarget, window instanceof EventTarget,"
+                " new EventTarget().dispatchEvent(new Event('x', { cancelable: true }))].join(' | ')",
+           "change:1:true:true object once object | true | true | true | true", "event_target_constructible");
+    EXPECT(tab, "var sheet = new CSSStyleSheet(); sheet.replaceSync(':host { display: block; }\\n.app { color: red; }'); var r = sheet.replace('.a{b:c}');"
+                "sheet.insertRule('.z { top: 0 }', 1); var texts = Array.prototype.map.call(sheet.cssRules, function (rule) { return rule.cssText; });"
+                "sheet.deleteRule(0); ['replace' in CSSStyleSheet.prototype, r instanceof Promise, texts.join('|'), sheet.cssRules.length,"
+                " 'adoptedStyleSheets' in Document.prototype, Array.isArray(document.adoptedStyleSheets)].join()",
+           "true,true,.a{b:c}|.z { top: 0 },1,true,true", "constructable_style_sheet");
+    js_tab_destroy(tab);
+}
+
 static void test_speedometer_gaps(JsProcess *process)
 {
     JsTab *tab = open(process, "<p id=p>hello world</p><ul id=u><li>1</li><li>2</li></ul>"
@@ -907,6 +927,7 @@ int main(int argc, char **argv)
     test_canvas(process);
     test_resize_observer(process);
     test_templates_and_tree_walker(process);
+    test_event_target_and_style_sheets(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

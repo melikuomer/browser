@@ -760,6 +760,20 @@
             if (node.parentNode) node.parentNode.removeChild(node);
             return node;
         });
+        // EventTarget (eventtarget.js) and CSSStyleSheet (stylesheets.js), read on first use.
+        lazy(global, 'EventTarget', function () {
+            return native.module('eventtarget')(native, { global: global, nodePrototype: nodePrototype, reportError: reportError });
+        });
+        // Called by stylesheets.js when an adopted sheet's text changes.
+        var styleSheetChanged = function (sheet) {};
+        lazy(global, 'CSSStyleSheet', function () {
+            return native.module('stylesheets')(native, { changed: function (sheet) { styleSheetChanged(sheet); } });
+        });
+        Object.defineProperty(documentPrototype, 'adoptedStyleSheets', {
+            get: function () { return this._adoptedStyleSheets || (this._adoptedStyleSheets = []); },
+            set: function (sheets) { this._adoptedStyleSheets = Array.prototype.slice.call(sheets); },
+            configurable: true
+        });
         // TreeWalker, NodeIterator, NodeFilter: traversal.js, read on first use.
         var traversalExports = null;
         var traversal = function () {

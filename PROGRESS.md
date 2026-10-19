@@ -1103,3 +1103,8 @@
   (children moved into a fragment on read; innerHTML get/set through content), importNode = cloneNode, adoptNode =
   detach; src/js/traversal.js (lazy). Prelude A/B vs HEAD [logs/233311-measure-prelude-templates.log]: 1707/1582/1597 ->
   1630/1623/1618 us (round 1 old is an outlier; rounds 2-3 +21..+41 us); arena 655360 B both.
+- 23:37 EventTarget + CSSStyleSheet objects. Red [logs/233604-m8-event-target-red.log]: web_globals 176/2. Green
+  [logs/233720-host-tests.log]: 24 suites 0 failed 0 skipped (web_globals 178, JsEngineTest 56). src/js/eventtarget.js
+  (constructible, puts its prototype under Node.prototype and the window), src/js/stylesheets.js (text split into rules,
+  replaceSync/replace/insertRule/deleteRule; not applied to anything yet), document.adoptedStyleSheets stored.
+  JS_MODULE_LIMIT 8 -> 16 (9 modules now). Prelude cost measured with the shadow DOM batch (next).

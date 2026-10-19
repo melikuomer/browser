@@ -172,7 +172,7 @@ typedef struct NetRequest {
     uint32_t body_length;
 } NetRequest;
 
-#define JS_MODULE_LIMIT 8
+#define JS_MODULE_LIMIT 16
 
 // A key/value store per origin: localStorage (process lifetime) and sessionStorage (tab
 // lifetime). Each area has its own arena, freed when its owner dies; entries churn, so
