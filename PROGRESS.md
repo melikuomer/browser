@@ -1178,3 +1178,12 @@
   Element.getClientRects (red/green logs: 003009/003040, 003116/003148, 003224/003258). Green
   [logs/003258-host-tests.log]: 24 suites 0 failed 0 skipped (web_globals 209). All 20 workloads now finish with no
   uncaught error when run one at a time on the host.
+- 00:40 First full Speedometer 3.1 run on the host (all 20 workloads, iterationCount=1, one SiteProbe process, -O1 -g test
+  library, no author stylesheets in frames or page, 412 px layout) [logs/003338-speedometer-full-run.log]: finished 58/58
+  steps, no uncaught error, total 12166.5 ms, geomean 331.30 ms, score 3.018. Not a phone number and not comparable to
+  Chrome's 24.91 on the phone; it says the whole runner completes.
+- 00:35 Frames get their linked stylesheets: Dom.loadFrame fetches them (Dom.applyStylesheets, Page.fetchStylesheets) and
+  hands each to the not-yet-owned document (new JNI Dom.setLinkSheet -> style_set_link_sheet). Before this every workload
+  ran unstyled in its frame, on the phone too. SiteProbe applies the page's sheets as well (-Dprobe.css=false for the old
+  behaviour). Red against HEAD sources [logs/003507-m8-frame-sheets-red.log]: DomTest does not compile (no setLinkSheet).
+  Green [logs/003437-host-tests.log]: 24 suites 0 failed 0 skipped (DomTest 19).

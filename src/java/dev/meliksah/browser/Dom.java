@@ -26,6 +26,10 @@ final class Dom {
 
     private static native byte[] stylesheets(long document);
 
+    // The fetched text of link number ordinal (document order), for a document no tab owns
+    // yet: the network thread does this right after parsing a frame.
+    static native void setLinkSheet(long document, int ordinal, byte[] text);
+
     // FONT_FACE_COUNT x FONT_TABLE_SIZE advances in em, then one fallback per face, then
     // the wide advance (layout.h). Call once per process, on the JS thread.
     static native void setFontMetrics(float[] advances);
@@ -58,11 +62,27 @@ final class Dom {
     }
 
     // Network thread: an <iframe>'s load fetched and parsed the way a page is (Page.load,
-    // parsePage, its external scripts). The caller hands the result to the JS thread.
+    // parsePage, its linked stylesheets, its external scripts). The caller hands the result
+    // to the JS thread.
     static Page loadFrame(String url) {
         Page page = Page.load(url);
         parsePage(page);
+        applyStylesheets(page);
         PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), Page::fetchScript);
         return page;
+    }
+
+    // Network thread, on a document no tab owns yet: fetches page's linked sheets and hands
+    // each to the document. Failures are in page.stylesheetFailures.
+    static void applyStylesheets(Page page) {
+        if (page.documentHandle == 0 || page.stylesheetHrefs.isEmpty()) {
+            return;
+        }
+        page.fetchStylesheets(page.stylesheetFailures);
+        for (int ordinal = 0; ordinal < page.stylesheets.size(); ordinal++) {
+            if (page.stylesheets.get(ordinal) != null) {
+                setLinkSheet(page.documentHandle, ordinal, page.stylesheets.get(ordinal));
+            }
+        }
     }
 }

@@ -47,6 +47,20 @@ public final class DomTest {
             && "x.js".equals(page.scripts.get(1).text) && page.scripts.get(2).text.equals("var b = '😀';"), "scripts_across_jni", page.scripts.size());
         check("https://example.com/root/".equals(page.baseUrl()), "page_base_url", page.baseUrl());
 
+        // Linked sheets handed to a document before any tab owns it (frames load this way).
+        Page styled = Page.fromHtml("https://example.com/", "<link rel=stylesheet href=a.css><p>hidden by the sheet</p><div>shown</div>");
+        Dom.parsePage(styled);
+        Dom.setLinkSheet(styled.documentHandle, 0, "p { display: none }".getBytes(StandardCharsets.UTF_8));
+        DisplayList styledList = DisplayList.parse(Dom.layout(styled.documentHandle, 400));
+        StringBuilder styledText = new StringBuilder();
+        for (int index = 0; index < styledList.count; index++) {
+            if (styledList.kinds[index] == DisplayList.TEXT) {
+                styledText.append(styledList.texts[index]).append('|');
+            }
+        }
+        check("shown|".equals(styledText.toString()), "link_sheet_set_on_document", styledText);
+        Dom.destroy(styled.documentHandle);
+
         DisplayList list = DisplayList.parse(Dom.layout(page.documentHandle, 400));
         // "Text " (40) then the link at 8 + 40 = 48, 4 characters wide, on the first line.
         int textCount = 0;

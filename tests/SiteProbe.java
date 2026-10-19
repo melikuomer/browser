@@ -38,6 +38,10 @@ public final class SiteProbe {
                 System.out.println("saved " + saveDirectory + "/" + name);
             }
             Dom.parsePage(page);
+            // -Dprobe.css=false: no author stylesheets (how probes ran before 2026-10-20).
+            if (!"false".equals(System.getProperty("probe.css"))) {
+                Dom.applyStylesheets(page);
+            }
             PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), Page::fetchScript);
             long tab = JsEngine.tabCreate(process);
             JsEngine.tabNavigate(tab, page.documentHandle, page.finalUrl);

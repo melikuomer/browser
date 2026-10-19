@@ -1168,6 +1168,20 @@ JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Dom_stylesheets(JNIEnv *e
     return output;
 }
 
+// The same for a document no tab owns yet (a frame, parsed on the network thread).
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_Dom_setLinkSheet(JNIEnv *env, jclass type, jlong document, jint ordinal, jbyteArray text)
+{
+    (void)type;
+    if (!document || ordinal < 0)
+        return;
+    jsize length = (*env)->GetArrayLength(env, text);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, text, NULL);
+    if (!bytes)
+        return;
+    style_set_link_sheet((Document *)(intptr_t)document, (uint32_t)ordinal, (const char *)bytes, (size_t)length);
+    (*env)->ReleaseByteArrayElements(env, text, bytes, JNI_ABORT);
+}
+
 // The fetched text of link number ordinal, for the tab's current page.
 JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabSetLinkSheet(JNIEnv *env, jclass type, jlong tab, jint ordinal, jbyteArray text)
 {
