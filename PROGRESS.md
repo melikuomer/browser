@@ -1187,3 +1187,9 @@
   ran unstyled in its frame, on the phone too. SiteProbe applies the page's sheets as well (-Dprobe.css=false for the old
   behaviour). Red against HEAD sources [logs/003507-m8-frame-sheets-red.log]: DomTest does not compile (no setLinkSheet).
   Green [logs/003437-host-tests.log]: 24 suites 0 failed 0 skipped (DomTest 19).
+- 00:58 All 20 one at a time with author stylesheets (page and frames) and layout like the app
+  [logs/003635-speedometer-suites-all-css.log]: 20/20 finish, no uncaught error. Host -O1 -g totals (ms, one iteration):
+  ES5 262, ES6-CD 1062, WebComponents 94, React-CD 1363, React-Redux 847, Backbone 184, Angular-CD 759, Vue 200,
+  jQuery 1680, Preact-CD 774, Svelte-CD 756, Lit-CD 835, News-Next 1012, News-Nuxt 1542, CodeMirror 590, TipTap 651,
+  Plot 336, Chartjs 475, Stockcharts 893, Perf-Dashboard 600. Complex-DOM workloads grew 4-18x once their CSS applied:
+  style and layout, not JS, dominate them here (inference from the before/after; not profiled yet).
