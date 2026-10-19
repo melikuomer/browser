@@ -797,3 +797,13 @@
   CPU part alone (offline fixture: parse + cascade + layout, median of 21) 823 -> 197 ms (the dropped repeats).
   Not measured on the phone; the phone's network and CPU differ, so the ratio there is a hypothesis.
   [logs/165208-host-tests.log]: 23 suites 0 failed 0 skipped (PageTest 64).
+- m7.1 leftovers, accounts.google.com fixture (tests/fixtures/sites/google-signin.html, saved 16:16; before:
+  reports/screens/google-signin-before.png, laid out 3x too wide). (23:00-2) outlined text field: the input now spans its
+  container (controls take CSS width, see above); the card was 460 px in a 412 px viewport because `*, :after, :before {
+  box-sizing: inherit }` was ignored. Red [logs/165726-m72-box-sizing-red.log] style 1 failed; style.c: inherit/unset
+  for box-sizing. (23:00-3) inline baseline: red [logs/165956-m72-baseline-red.log] (plain 27.2 vs link 19.2): an
+  inline-block sat its bottom margin edge on the baseline; now its last line's baseline (Layout.last_baseline /
+  subtree_baseline; overflow-clipping or line-less boxes keep the bottom edge). Buttons take the page's padding as their
+  inset [logs/170020-m72-button-padding-red.log]. [logs/170044-host-tests.log]: 23 suites 0 failed 0 skipped (layout 116,
+  style 73). After: reports/screens/google-signin-after.png (card, full-width field with its label inside, Next pill,
+  footer links all inside 412 px).

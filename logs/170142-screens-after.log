@@ -1,0 +1,4 @@
+google-signin-after: https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn&continue=https%3A%2F%2Fwww.google.com%2F -> /home/meliksah/projects/browser/reports/screens/google-signin-after.png (52 items, content 412x780 px, 0 sheets, 0 sheet failures, 603 ms)
+  console: Uncaught TypeError: not a function
+  console: Uncaught TypeError: cannot read property 'startsWith' of null
+github-after: https://github.com/ -> /home/meliksah/projects/browser/reports/screens/github-after.png (1547 items, content 412x10860 px, 28 sheets, 0 sheet failures, 1499 ms)

@@ -1692,6 +1692,9 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         case CSS_BACKGROUND_COLOR:
             style->background_color = source->background_color;
             return;
+        case CSS_BOX_SIZING:
+            style->border_box = source->border_box;
+            return;
         default:
             return;
         }

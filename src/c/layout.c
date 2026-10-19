@@ -194,6 +194,11 @@ typedef struct Layout {
     // The right edge of the innermost overflow clip around what is being laid out: content
     // past it cannot be scrolled to, so it does not widen the page (note_width).
     float clip_right;
+    // The baseline (absolute y) of the last line this layout finished, <0 before any; and
+    // what subtree_layout last found for its box, relative to the box's top (<0: no line).
+    // An inline-block sits on its last line's baseline.
+    float last_baseline;
+    float subtree_baseline;
 } Layout;
 
 typedef struct PositionedBox {
@@ -473,6 +478,7 @@ static void finish_line(Layout *layout)
     float top = layout->cursor_y;
     float baseline = top + ascent;
     float height = ascent + descent;
+    layout->last_baseline = baseline;
     if (layout->marker_pending) {
         // Outside the item's box, ending a space's width before its content.
         char marker_with_space[32];
@@ -1009,6 +1015,16 @@ static void add_control(Layout *layout, uint32_t node, const Style *style)
             document_release(document, owned);
         inset = BUTTON_PADDING;
         width = measure(layout, 0, size, shown, shown_length) + 2 * inset;
+        // The UA sheet gives buttons no padding, so any is the page's: it is the inset.
+        const ComputedStyle *button_style = style_of(document, node);
+        if (button_style) {
+            float padding_left = resolve_length(&button_style->padding[SIDE_LEFT], layout->line_width);
+            float padding_right = resolve_length(&button_style->padding[SIDE_RIGHT], layout->line_width);
+            if (padding_left > 0 || padding_right > 0) {
+                inset = padding_left;
+                width = measure(layout, 0, size, shown, shown_length) + padding_left + padding_right;
+            }
+        }
     } else if (kind == FORM_KIND_SELECT) {
         float widest = 0;
         uint32_t count = form_select_option_count(document, node);
@@ -1430,6 +1446,7 @@ static void sublayout_begin(Layout *child, const Layout *parent, float x, float 
     child->line_width = width;
     child->text_align = TEXT_ALIGN_START;
     child->content_width = 0;
+    child->last_baseline = -1;
     child->depth = parent->depth + 1;
     child->measuring = parent->measuring || measure;
     if (measure) {
@@ -1501,7 +1518,9 @@ static void subtree_layout(Layout *layout, uint32_t node, const Style *parent_st
     finish_line(&child);
     *height = child.cursor_y + child.pending_margin - y;
     *right = child.content_width;
+    float baseline = child.last_baseline >= 0 ? child.last_baseline - y : -1;
     sublayout_end(layout, &child, measure);
+    layout->subtree_baseline = baseline;
 }
 
 // The horizontal frame of a box: margins + borders + paddings (left and right summed).
@@ -1552,6 +1571,12 @@ static void add_atom(Layout *layout, uint32_t node, const Style *parent_style, c
     float height;
     float right;
     subtree_layout(layout, node, parent_style, 0, 0, outer, content, 1, &height, &right);
+    // CSS: an inline-block's baseline is its last line box's, unless it has none or clips
+    // its overflow; then it is the bottom margin edge.
+    float baseline = layout->subtree_baseline;
+    int clips = computed->overflow_x != OVERFLOW_VISIBLE || computed->overflow_y != OVERFLOW_VISIBLE;
+    if (baseline < 0 || baseline > height || clips)
+        baseline = height;
     float space = layout->pending_space && layout->line_item_count ? layout->pending_space_width : 0;
     if (layout->line_item_count > 0 && layout->line_x + space + outer > layout->line_width) {
         finish_line(layout);
@@ -1569,8 +1594,8 @@ static void add_atom(Layout *layout, uint32_t node, const Style *parent_style, c
     item->link = NODE_NONE;
     item->node = node;
     item->text_offset = layout->line_text_length;
-    item->ascent = height;  // the margin box sits on the baseline
-    item->descent = 0;
+    item->ascent = baseline;
+    item->descent = height - baseline;
     item->text_inset = content;
     item->atom_style = *parent_style;
     layout->line_x += space + outer;
@@ -2677,9 +2702,9 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         size_t class_length = 0;
         const char *id = document_attribute(layout->document, node, "id", &id_length);
         const char *class_name = document_attribute(layout->document, node, "class", &class_length);
-        fprintf(stderr, "TRACE node %u <%s id=%.*s class=%.*s> x=%.1f w=%.1f y=%.1f display=%d bg=%08x visible=%d pos=%d ov=%d/%d\n", node, tag_name(tag),
+        fprintf(stderr, "TRACE node %u <%s id=%.*s class=%.*s> x=%.1f w=%.1f y=%.1f display=%d bg=%08x visible=%d pos=%d ov=%d/%d w=%d:%.1f+%.1f%% pl=%.1f bb=%d flexgrow=%.1f\n", node, tag_name(tag),
                 (int)(id ? id_length : 0), id ? id : "", (int)(class_name ? class_length > 120 ? 120 : class_length : 0), class_name ? class_name : "",
-                box_left, box_width, block_top, computed->display, computed->background_color, computed->visible, computed->position, computed->overflow_x, computed->overflow_y);
+                box_left, box_width, block_top, computed->display, computed->background_color, computed->visible, computed->position, computed->overflow_x, computed->overflow_y, computed->width.kind, computed->width.px, computed->width.percent, computed->padding[SIDE_LEFT].px, computed->border_box, computed->flex_grow);
     }
 #endif
     if (!layout->hit_testing) {

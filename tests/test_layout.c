@@ -873,6 +873,14 @@ static void test_overflow(void)
     label = text_item(&parsed, "Go");
     check(field && field->color == 0xFF08872B && label && label->color == 0xFFFFFFFF, "button_author_colors", NULL);
     free(parsed.items);
+    // The page's padding is the button's inset (Google's "Next" pill: 0 24px).
+    parsed = layout_html("<style>body{margin:0}</style><button style='background:#0b57d0;padding:0 24px;border-radius:20px'>Next</button>", 400);
+    field = nth(&parsed, DISPLAY_RECT, 0);
+    label = text_item(&parsed, "Next");
+    if (field && label)
+        snprintf(detail, sizeof detail, "button %.1f wide, label at %.1f", field->size, label->x);
+    check(field && label && near(field->size, 48 + 4 * 0.5f * 16 * 0.8333f) && near(label->x, 24), "button_css_padding", detail);
+    free(parsed.items);
     // An image with no size yet shows its alt text in a box; a long alt text is cut to the
     // line instead of making the page wider (GitHub's screenshots: 2000 px of alt text).
     parsed = layout_html("<style>body{margin:0}</style><div style='display:flex'><img alt='a very long description of a screenshot that goes on and on and on'></div>", 200);
@@ -909,6 +917,29 @@ static void test_overflow(void)
     free(parsed.items);
 }
 
+// m7.1 leftover (INBOX 23:00-3): "Privacy Policy and Terms of Service ." on Google's consent
+// page, the plain words lower than the links. Inline content of different sizes shares the
+// line's baseline, and an inline-block sits on its last line's baseline, not its bottom.
+static void test_inline_baseline(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} a{display:inline-block;padding:4px 0}</style><p style='margin:0'>plain <a href=/p>Privacy</a> and "
+                                "<a href=/t>Terms</a> .</p>", 400);
+    const Item *plain = text_item(&parsed, "plain");
+    const Item *privacy = text_item(&parsed, "Privacy");
+    const Item *period = text_item(&parsed, ".");
+    if (plain && privacy && period)
+        snprintf(detail, sizeof detail, "plain %.1f, Privacy %.1f, period %.1f", plain->y, privacy->y, period->y);
+    check(plain && privacy && period && near(plain->y, privacy->y) && near(period->y, plain->y), "inline_block_on_text_baseline", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><p style='margin:0'>small <span style='font-size:32px'>BIG</span> small</p>", 400);
+    plain = text_item(&parsed, "small");
+    const Item *big = text_item(&parsed, "BIG");
+    if (plain && big)
+        snprintf(detail, sizeof detail, "small %.1f, BIG %.1f", plain->y, big->y);
+    check(plain && big && near(plain->y, big->y), "mixed_sizes_share_baseline", detail);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -928,5 +959,6 @@ int main(int argument_count, char **arguments)
     test_boxes();
     test_tables();
     test_overflow();
+    test_inline_baseline();
     return check_summary("layout");
 }

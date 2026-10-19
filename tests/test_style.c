@@ -122,6 +122,18 @@ static void test_background_shorthand(void)
     document_destroy(document);
 }
 
+// The common reset "html { box-sizing: border-box } *, ::before, ::after { box-sizing:
+// inherit }" (Google's sign-in page): inherit was ignored for box-sizing, so every width:
+// 100% box with padding came out wider than its container.
+static void test_box_sizing_inherit(void)
+{
+    Document *document = page("<style>html { box-sizing: border-box } *, :after, :before { box-sizing: inherit } .c { box-sizing: content-box }"
+                              "</style><div id=a><p id=b>b</p></div><div class=c><p id=d>d</p></div>");
+    check(of(document, "a")->border_box == 1 && of(document, "b")->border_box == 1, "box_sizing_inherit", NULL);
+    check(of(document, "d")->border_box == 0, "box_sizing_inherit_from_content_box", NULL);
+    document_destroy(document);
+}
+
 static void test_cascade(void)
 {
     Document *document = page("<style>"
@@ -371,6 +383,7 @@ int main(void)
     test_colors();
     test_media();
     test_background_shorthand();
+    test_box_sizing_inherit();
     test_cascade();
     test_inheritance_units_calc();
     test_custom_properties();
