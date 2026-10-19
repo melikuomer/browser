@@ -841,3 +841,11 @@
   (found by looking): clip_right was applied inside measures, so an overflow:hidden cell measured 1 px of min-content.
   Red [logs/171214-m72-clip-measure-red.log] layout 1 failed; clips no longer cap measures (sublayout_begin resets clip_right for a measure).
   HN matches m7 again. [logs/171239-host-tests.log]: 23 suites 0 failed 0 skipped (layout 117).
+- ASan+UBSan [logs/171411-host-tests-asan.log]: 21 C suites 0 failed, JsEngineTest/DomTest skipped (SANITIZE, by design;
+  the SEGV in the log is error_log's deliberate crash child). Fuzz 60 s x 4 seed 13 under ASan+UBSan [logs/172310-fuzz.log]:
+  html, css, image, js crashes 0.
+- m7.2 APK: out/browser-m6.apk kept as snapshots/m6/browser-m6.apk (sha256 690fc773...). scripts/build.sh and check.sh now
+  name out/browser-m7.2.apk (versionCode 11, 0.7.3-m7.2; it contains m6's images too). Clean build
+  [logs/173026-build-clean.log]: 3093213 B, sha256 968434fe645cd15b1685c211429191f1978e9a524d290e20f3b641211dea3188.
+  check.sh [logs/173209-check.log]: 18/0 (59 natives == exported). Download page notes-m7.2.html rendered and verified
+  [logs/173235-download-page.log]: entry == APK == hash on page. NOT published. Not run on a device.

@@ -1,0 +1,9 @@
+<ul>
+  <li><b>Pages show sooner</b> (new in m7.2). A thin blue bar above the toolbar shows a page loading. The page is drawn as soon as its text and styles arrive; its scripts download meanwhile and run when they are in. Styles download six at a time, a style sheet a page links twice is fetched once, and connections are reused. github.com, measured on the build machine: first picture 2.3 s instead of 4.5-5 s on a fresh start, 0.7 s instead of 2.8 s when the connections are warm. Not measured on a phone.</li>
+  <li><b>github.com fits the screen.</b> It was laid out half a million pixels wide, so it panned sideways and the menu sat off to the right. The black staircase was GitHub's closed menus (hidden, black, stacked); hidden things now draw nothing. The "Sign up for GitHub" form is the right size and buttons in rows and columns stay buttons.</li>
+  <li><b>Google sign-in</b>: the card fits, the "Email or phone" field spans the card, links and words share one line, the Next button has its padding.</li>
+  <li><b>Kagi sign-in</b>: Kagi's redirects contain spaces; sent as they were, the server answered 400. Addresses are now encoded the way Chrome encodes them, and the whole "Sign in with Google" chain loads on the build machine. Whether this was the 400 you saw from Google is not confirmed. facebook.com loads (it refused requests without Chrome's Sec-Fetch headers) and its script error is gone.</li>
+  <li>Text written straight into flexible rows (many buttons and tabs: Kagi, DuckDuckGo) is no longer dropped; breakpoints written as <code>(width&lt;=767px)</code> work; a gradient or picture background no longer turns a box black.</li>
+  <li>Everything from m6 is included (pictures).</li>
+  <li><b>Not checked here:</b> the page under the status bar on Google's sign-in (the host could not reproduce it; please send a screenshot if it still happens).</li>
+</ul>

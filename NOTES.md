@@ -242,6 +242,33 @@ scripts, live collections (children and querySelectorAll are snapshots), CSS bey
   transforms other than translate, :hover and other state pseudo-classes, @font-face/web fonts, @import, background images,
   linked sheets in the page store (refetched; offline copies render unstyled).
 
+## Milestone 7.2 status (2026-10-19, queue item #39, INBOX 23:15 + 00:05)
+
+- **First paint**: Page.fetchInParallel (6 per page load), each distinct stylesheet once (a repeat cascades at its last
+  position: same result), connections reused (no disconnect after a full read), external scripts download on
+  scriptFetchPool while sheets download; the page is shown after HTML + sheets and its scripts run when they arrive
+  (MainActivity.runPendingScripts). Load bar: 3 dp strip above the bottom bar, Tab.progress by phase. Measured on the host
+  (tests/measure/first_paint.sh, IPv4 only; this VM's resolver takes 5 s per AAAA lookup), github.com Go -> first layout:
+  cold 4.5-5.0 -> 2.3 s, warm 2.7-3.0 -> 0.7 s; CPU part 823 -> 197 ms. Phone not measured.
+- **Layout**: percentages against the 1e6 px measure width act as auto (definite_length); no centering/auto margins inside
+  measures; anonymous flex items for text; controls and images as flex/absolute items stay atomic and take CSS width/height,
+  forced widths, author background/border/radius/color and padding; overflow clips cap the page width (Layout.clip_right)
+  but never a measure; fixed boxes never widen the page; visibility:hidden paints nothing; inline-blocks sit on their
+  last line's baseline; alt-text boxes are cut to the line. Style: media range syntax, background shorthand resets the
+  color (gradients/url() leave the box transparent), box-sizing: inherit.
+- **Network**: Page.requestForm percent-encodes request URLs as a browser's URL parser would (raw spaces in Kagi's
+  redirects gave 400); Sec-Fetch-* headers (m.facebook.com refuses navigations without them); host JDK needs
+  sun.net.http.allowRestrictedHeaders for Sec-* (set in Page).
+- **JS**: getElementsByTagName / getElementsByClassName (snapshot arrays).
+- **Tools**: tests/Screenshot.java fixture mode (`name=fixture:<f>@<url>`, saves scripts and the console), tests/probe.sh
+  (LAYOUT_TRACE), tests/suite.sh (single suites), tests/Replay.java (redirect chains with/without the jar),
+  tests/measure/first_paint.sh.
+- Not done / not confirmed: status bar overlap (not reproducible on the host; display lists balanced on six fixtures);
+  the Google 400 itself (the chain returns 200 now; same cause is a hypothesis); GitHub's sign-up container is
+  shrink-wrapped narrower than Chrome would make it (hypothesis: ~330 px in Chrome, not measured); facebook draws
+  nothing (its UI is script-built); overflow-x:clip also clips vertically here.
+- out/browser-m7.2.apk (versionCode 11, 0.7.3-m7.2, sha256 968434fe...), snapshots/m6/browser-m6.apk kept.
+
 ## Next goal (owner, 2026-10-18 23:20; clarified 23:32)
 
 After the weekly usage reset (2026-10-19 ~21:50), no deadline: run Speedometer 3.1 (https://browserbench.org/Speedometer3.1/)
