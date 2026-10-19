@@ -1065,3 +1065,13 @@
   namespaceURI getters on every node; svg_prototype via native.tagPrototype('#svg'); prelude: SVGElement chain registered,
   getBBox/getComputedTextLength/getTotalLength/getScreenCTM answer zeros (SVG is not laid out or drawn), *AttributeNS
   methods drop the namespace.
+- 23:00 NewsSite gaps. Red [logs/225637-m8-newssite-red.log]: web_globals 160/3 (test_newssite_gaps). Green
+  [logs/225943-host-tests.log]: 24 suites 0 failed 0 skipped (web_globals 163). Object.prototype.toString tags DOM objects
+  ("[object HTMLDivElement]"; Nuxt's Vue proxied untagged elements and every native getter then threw "not a DOM node" x92),
+  element scrollTo/scroll/scrollBy/scrollIntoView no-ops with scrollTop/Left 0, isEqualNode/isSameNode.
+  Prelude cost of this and G6/G10's prelude parts vs 5eb0f24 (prelude_bench gcc -O2, median of 41, 3 alternating rounds,
+  example.com navigate): one Symbol.toStringTag per interface +107/+110/+117 us [logs/225810-measure-prelude-dom-gaps.log],
+  of which the tags ~45 us [logs/225825-...-split.log]; a recorded name per interface +74/+75/+94 us
+  [logs/225916-...-getter.log]; final (getter walks to the nearest own constructor, 10 recorded names) +35/+77/+42 us
+  [logs/230005-measure-prelude-dom-gaps-walk.log]. Page arena unchanged (589824 B). Follow-up: the remaining ~40 us is
+  JS-side defines (scroll no-ops, *NS, SVG stubs, isEqualNode); C function lists would cut it as in m7.3.

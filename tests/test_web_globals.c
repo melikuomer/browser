@@ -715,6 +715,29 @@ static void test_element_ns(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// NewsSite-Nuxt/Next after createElementNS: Vue's reactive() proxies anything whose
+// Object.prototype.toString tag is "Object", and a proxied element breaks every native
+// getter (the receiver is the Proxy); browsers tag DOM objects with their interface name.
+// Then the routers call element.scrollTo and isEqualNode.
+static void test_newssite_gaps(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=page><p class=a title=t>x<b>y</b></p></div>", "https://example.com/");
+    EXPECT(tab, "var tag = function (o) { return Object.prototype.toString.call(o).slice(8, -1); };"
+                "[tag(document.getElementById('page')), tag(document.createElement('p')), tag(document.createElement('x-custom')),"
+                " tag(document.createTextNode('')), tag(document.createComment('')), tag(document),"
+                " tag(document.createElementNS('http://www.w3.org/2000/svg', 'svg')), tag(document.querySelectorAll('p'))].join()",
+           "HTMLDivElement,HTMLParagraphElement,HTMLUnknownElement,Text,Comment,HTMLDocument,SVGSVGElement,NodeList", "dom_objects_tagged");
+    EXPECT(tab, "var page = document.getElementById('page'); page.scrollTo(0, 0); page.scroll({ top: 0 }); page.scrollBy(0, 1);"
+                "page.querySelector('b').scrollIntoView(); [page.scrollTop, page.scrollLeft, typeof page.scrollHeight].join()",
+           "0,0,number", "element_scroll_methods");
+    EXPECT(tab, "var p = page.querySelector('p'); var q = p.cloneNode(true); var r = p.cloneNode(true); r.setAttribute('title', 'u');"
+                "var s = p.cloneNode(true); s.lastChild.textContent = 'z'; var t = document.createElement('p'); t.setAttribute('title', 't');"
+                "t.setAttribute('class', 'a'); t.innerHTML = 'x<b>y</b>';"
+                "[p.isEqualNode(q), p.isEqualNode(r), p.isEqualNode(s), p.isEqualNode(t), p.isEqualNode(null), p.isSameNode(p), p.isSameNode(q)].join()",
+           "true,false,false,true,false,true,false", "is_equal_node");
+    js_tab_destroy(tab);
+}
+
 static void test_speedometer_gaps(JsProcess *process)
 {
     JsTab *tab = open(process, "<p id=p>hello world</p><ul id=u><li>1</li><li>2</li></ul>"
@@ -803,6 +826,7 @@ int main(int argc, char **argv)
     test_messaging(process);
     test_comments(process);
     test_element_ns(process);
+    test_newssite_gaps(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

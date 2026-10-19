@@ -540,36 +540,57 @@
 
     // Constructors for instanceof checks: their prototype is the real wrapper prototype.
     // There is one element prototype, so HTMLElement and Element are the same set here.
-    function illegalConstructor(name, prototype) {
+    // tagged: also record the name for Symbol.toStringTag (below), for prototypes that get no
+    // own 'constructor' property.
+    function illegalConstructor(name, prototype, tagged) {
         var constructor = function () { throw new TypeError('Illegal constructor'); };
         Object.defineProperty(constructor, 'name', { value: name });
         constructor.prototype = prototype;
         define(global, name, constructor);
+        if (tagged)
+            prototype[interfaceName] = name;
     }
+    // Object.prototype.toString gives "[object HTMLDivElement]" as in browsers: Vue's
+    // reactive() proxies whatever is tagged plain "Object", and a proxied element fails every
+    // native getter (the receiver is the Proxy, not the wrapper). One getter on Node.prototype
+    // names the nearest prototype by its own constructor (the per-tag interfaces have one) or
+    // by the recorded name. A Symbol.toStringTag property per interface cost 45 us per page,
+    // a recorded name on each ~25 us (measured, PROGRESS.md milestone 8).
+    var interfaceName = Symbol('interface name');
+    var hasOwn = Object.prototype.hasOwnProperty;
+    var toStringTag = function () {
+        for (var prototype = Object.getPrototypeOf(this); prototype; prototype = Object.getPrototypeOf(prototype)) {
+            if (hasOwn.call(prototype, interfaceName)) return prototype[interfaceName];
+            if (hasOwn.call(prototype, 'constructor') && typeof prototype.constructor === 'function') return prototype.constructor.name;
+        }
+        return undefined;
+    };
     if (global.document) {
         var elementPrototype = Object.getPrototypeOf(global.document.createElement('div'));
         var nodePrototype = Object.getPrototypeOf(elementPrototype);
-        illegalConstructor('Node', nodePrototype);
-        illegalConstructor('Element', elementPrototype);
-        illegalConstructor('HTMLElement', elementPrototype);
-        illegalConstructor('Text', Object.getPrototypeOf(global.document.createTextNode('')));
-        illegalConstructor('Comment', Object.getPrototypeOf(global.document.createComment('')));
-        illegalConstructor('Document', Object.getPrototypeOf(global.document));
-        illegalConstructor('HTMLDocument', Object.getPrototypeOf(global.document));
+        Object.defineProperty(nodePrototype, Symbol.toStringTag, { get: toStringTag, configurable: true });
+        illegalConstructor('Node', nodePrototype, true);
+        illegalConstructor('Element', elementPrototype, true);
+        illegalConstructor('HTMLElement', elementPrototype, true);
+        illegalConstructor('Text', Object.getPrototypeOf(global.document.createTextNode('')), true);
+        illegalConstructor('Comment', Object.getPrototypeOf(global.document.createComment('')), true);
+        illegalConstructor('Document', Object.getPrototypeOf(global.document), true);
+        illegalConstructor('HTMLDocument', Object.getPrototypeOf(global.document), true);
         // Collections are arrays with item() (snapshots; see getElementsByTagName). NodeList
         // and HTMLCollection share that prototype so instanceof and NodeList.prototype.forEach
         // patches (TodoMVC ES5 helpers.js) work; it gets no constructor property, or every
         // slice()/map() on a collection would construct through it.
         var collectionPrototype = Object.getPrototypeOf(global.document.querySelectorAll('html'));
-        illegalConstructor('NodeList', collectionPrototype);
         illegalConstructor('HTMLCollection', collectionPrototype);
+        illegalConstructor('NodeList', collectionPrototype);
+        Object.defineProperty(collectionPrototype, Symbol.toStringTag, { value: 'NodeList', configurable: true });
         // SVG elements come from createElementNS (parsed <svg> content is not in the SVG
         // namespace yet). Nothing in SVG is laid out or drawn: getBBox and friends answer
         // zeros so measuring code runs, and every chart is invisible.
         var svgPrototype = Object.create(elementPrototype);
-        illegalConstructor('SVGElement', svgPrototype);
-        illegalConstructor('SVGGraphicsElement', Object.create(svgPrototype));
-        illegalConstructor('SVGSVGElement', Object.create(global.SVGGraphicsElement.prototype));
+        illegalConstructor('SVGElement', svgPrototype, true);
+        illegalConstructor('SVGGraphicsElement', Object.create(svgPrototype), true);
+        illegalConstructor('SVGSVGElement', Object.create(global.SVGGraphicsElement.prototype), true);
         native.tagPrototype('#svg', global.SVGGraphicsElement.prototype);
         native.tagPrototype('svg', global.SVGSVGElement.prototype);
         var zeroBox = function () { return { x: 0, y: 0, width: 0, height: 0 }; };
@@ -987,6 +1008,37 @@
         });
         Object.defineProperty(elementPrototype, 'clientWidth', { get: function () { var box = native.box(this); return box ? box[2] : 0; }, configurable: true });
         Object.defineProperty(elementPrototype, 'clientHeight', { get: function () { var box = native.box(this); return box ? box[3] : 0; }, configurable: true });
+        // Element scrolling is not modelled (overflow boxes do not scroll; the page scrolls as
+        // a whole): the methods do nothing and every element sits at scroll position 0.
+        var noScroll = function () {};
+        ['scrollTo', 'scroll', 'scrollBy', 'scrollIntoView'].forEach(function (name) { define(elementPrototype, name, noScroll); });
+        ['scrollTop', 'scrollLeft'].forEach(function (name) {
+            Object.defineProperty(elementPrototype, name, { get: function () { return 0; }, set: noScroll, configurable: true });
+        });
+        Object.defineProperty(elementPrototype, 'scrollWidth', { get: function () { return this.clientWidth; }, configurable: true });
+        Object.defineProperty(elementPrototype, 'scrollHeight', { get: function () { return this.clientHeight; }, configurable: true });
+        // isEqualNode: same type, name, attributes (any order), data and children, recursively.
+        var nodesEqual = function (left, right) {
+            if (left.nodeType !== right.nodeType || left.nodeName !== right.nodeName) return false;
+            if (left.nodeType === 3 || left.nodeType === 8) return left.data === right.data;
+            if (left.nodeType === 1) {
+                var names = left.getAttributeNames();
+                if (names.length !== right.getAttributeNames().length) return false;
+                for (var index = 0; index < names.length; index++) {
+                    if (right.getAttribute(names[index]) !== left.getAttribute(names[index])) return false;
+                }
+            }
+            var leftChild = left.firstChild;
+            var rightChild = right.firstChild;
+            while (leftChild && rightChild) {
+                if (!nodesEqual(leftChild, rightChild)) return false;
+                leftChild = leftChild.nextSibling;
+                rightChild = rightChild.nextSibling;
+            }
+            return leftChild === null && rightChild === null;
+        };
+        define(nodePrototype, 'isEqualNode', function (other) { return other != null && nodesEqual(this, other); });
+        define(nodePrototype, 'isSameNode', function (other) { return this === other; });
     }
 
     // ---- console commands (INBOX 17:45 (5)) --------------------------------------------
