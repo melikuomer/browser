@@ -1,0 +1,8 @@
+<ul>
+  <li><b>All 20 Speedometer 3.1 tests now run</b> on the computer, including the two text editors (new in m8.2). Open https://browserbench.org/Speedometer3.1/ and tap Start Test; please send the score and the per-test numbers (the "Details" view) when it finishes.</li>
+  <li><b>Faster pages that change a lot</b>: after a change, only the changed part of the page has its styles recomputed (before, every change restyled the whole page), and repeated size questions from scripts reuse one layout. On the computer this made the large-page tests 2 to 9 times faster.</li>
+  <li>Web components now get their own styles (shadow DOM style sheets and :host), and frames load their style sheets, so pages built from them are styled.</li>
+  <li>Text selection and ranges for scripts (getSelection, Range), which editors need; element attributes lists, replaceChild, getClientRects and a few more.</li>
+  <li>Everything from m8.1 is included.</li>
+  <li><b>Not yet:</b> drawing canvas and SVG, slots in web components, typing into rich-text editors on the page. The JavaScript engine is still an interpreter, so the overall score stays well below Chrome's.</li>
+</ul>

@@ -1226,9 +1226,18 @@
   failed 0 skipped (web_globals 216, style 77). ASan+UBSan [logs/014733-host-tests-asan.log]: C suites 0 failed (SEGV =
   error_log's crash child); its first run caught a bug in my own new test (string and length from two random draws),
   fixed in the test. layout_pass_count() added for tests.
-- 02:10 Restyle follow-ups: nodes in no tree are not recorded as dirty (building 100 items overflowed the list), a NONE
+- 02:09 Restyle follow-ups: nodes in no tree are not recorded as dirty (building 100 items overflowed the list), a NONE
   parent is ignored (was "full"), limit 1024; timing build counts why a restyle was full. Frames are styled before their
   load event (js_seam.c js_tab_frame_dispatch_loaded -> layout_compute_styles; new js_tab_frame_document): the runner
   starts timing after that event and step 1 paid for the whole workload page's first style. Red
   [logs/020526-m8-frame-style-red.log]: js_frames 21/1. Green [logs/020938-host-tests.log]: 24 suites 0 failed 0 skipped
   (js_frames 22).
+- 02:12 All 20 after restyle/box cache/frame styling [logs/021036-speedometer-suites-all-fast.log]: 20/20 clean. Totals (ms, -O1 -g host, the VM was busier this
+  run: ES5 353 vs 262 before with no relevant change): ES5 353, ES6-CD 441 (was 1062), WebComponents 150, React-CD 1132
+  (1363), React-Redux 1073, Backbone 276, Angular-CD 391 (759), Vue 244, jQuery 1963, Preact-CD 121 (774), Svelte-CD 80
+  (756), Lit-CD 411 (835), News-Next 744 (1012), News-Nuxt 1089 (1542), CodeMirror 341 (590), TipTap 462 (651), Plot 418,
+  Chartjs 522, Stockcharts 1131, Perf-Dashboard 633.
+- 02:15 APK m8.2 from clean [logs/021208-build.log]: out/browser-m8.2.apk (versionCode 15, 0.8.2-m8.2, 3282269 B, sha256
+  6f2578e0faa8a587074d760d6b5d486823e5ce57767fa191af0597e67daf2396); m8.1 kept at snapshots/m8.1/. check.sh
+  [logs/021423-check.log]: 18 passed 0 failed. Download page m8.2 (download-page/notes-m8.2.html) rendered and verified
+  [logs/021435-download-page.log]; not published. Not run on a device. NOTES.md "Milestone 8 verdict" updated.

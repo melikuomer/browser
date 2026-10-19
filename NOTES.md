@@ -325,3 +325,12 @@ measurement first).
   multi-MB library, rejected for milestone 1) or writing a JIT for QuickJS (months). Neither is in this
   milestone. Reasonable target instead: all or most workloads completing, per-workload times reported next to
   Chrome's, and the C-side costs (parse, style, layout per step) measured and pushed down.
+- **Update 2026-10-20 (m8.2, queue item #38 resumed):** all 20 workloads run to the end with no uncaught error on the
+  host, through the real 3.1 runner, one at a time and in one full run (58/58 steps; PROGRESS.md milestone 8). Landed:
+  G1 modules, G2 frames (+ their stylesheets and fetch), G5-G13 minus drawing (canvas and SVG accept calls, draw
+  nothing), custom elements + shadow DOM with scoped adopted sheets and :host (no slots), Range/Selection. Measured
+  where host time goes (tests/measure/profile/phases.sh, -DBROWSER_TIMING counters): Complex-DOM workloads were
+  ~90 % full restyles; incremental restyle (changed subtrees only) and a per-page layout box cache cut Preact-CD
+  774 -> 121 ms, Svelte-CD 756 -> 80, ES6-CD 1062 -> 441, CodeMirror 590 -> 341 (host -O1 -g, n=1 per workload, the
+  VM's load varies 30 % between runs: treat as direction, not precision). Still JS-bound (interpreter) or not yet
+  profiled: React x2, jQuery, Nuxt, Stockcharts. No phone numbers exist yet: the owner's run of m8.2 is the first.
