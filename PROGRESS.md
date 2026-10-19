@@ -1007,3 +1007,4 @@
   Forced layout reads 0 in SiteProbe (no layout metrics set on the host path; the app sets them).
 - G14 resolved as a harness artifact (inference from code): the app's JS thread has a 16 MB stack
   (MainActivity.java:87); SiteProbe ran JS on the JVM main thread (1 MB default -Xss). Probes use -Xss64m.
+- 21:12 APK build [logs/211100-build.log]: out/browser-m8.apk (versionCode 13, 0.8.0-m8, 3203924 B); m7.3 APK kept at snapshots/m7.3/. check.sh [logs/*-check.log]: 18 passed 0 failed (66 natives == exported). Not run on a device; not published.
