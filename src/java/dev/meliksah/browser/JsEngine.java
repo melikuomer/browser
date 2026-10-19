@@ -351,6 +351,19 @@ final class JsEngine {
         float scrollX;
         float scrollY;
         boolean wantsFrame;
+        // <iframe> loads: frame handles (opaque, back to tabFrameNavigate) and absolute URLs.
+        long[] frameLoads = new long[0];
+        String[] frameLoadUrls = new String[0];
+    }
+
+    // Frames (milestone 8): the shell fetches and parses a frame load like a page, then hands
+    // the document to the frame, runs its scripts there and fires its load events.
+    static native int tabFrameNavigate(long tab, long frame, long document, String url);
+    private static native boolean tabFrameRunScript(long tab, long frame, byte[] source, String name);
+    static native void tabFrameDispatchLoaded(long tab, long frame);
+
+    static boolean frameRunScript(long tab, long frame, String source, String name) {
+        return tabFrameRunScript(tab, frame, source.getBytes(StandardCharsets.UTF_8), name);
     }
 
     static Requests takeRequests(long tab) {
@@ -379,6 +392,15 @@ final class JsEngine {
         requests.scrollX = buffer.getFloat();
         requests.scrollY = buffer.getFloat();
         requests.wantsFrame = buffer.get() != 0;
+        int frameLoads = buffer.getInt();
+        requests.frameLoads = new long[frameLoads];
+        requests.frameLoadUrls = new String[frameLoads];
+        for (int index = 0; index < frameLoads; index++) {
+            requests.frameLoads[index] = buffer.getLong();
+            int length = buffer.getInt();
+            requests.frameLoadUrls[index] = new String(raw, buffer.position(), length, StandardCharsets.UTF_8);
+            buffer.position(buffer.position() + length);
+        }
         return requests;
     }
 

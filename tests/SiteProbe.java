@@ -41,10 +41,23 @@ public final class SiteProbe {
             JsEngine.tabSetViewport(tab, 412, 780, 0, 0);
             JsEngine.tabSetHistoryLength(tab, 1);
             PageScripts.run(tab, page.scripts);
-            for (int step = 0; step < 120; step++) {
+            int steps = Integer.getInteger("probe.steps", 120);
+            for (int step = 0; step < steps; step++) {
                 JsEngine.tabRunFrame(tab, 412, step * 16.0);
                 JsEngine.tabRunTimers(tab);
-                JsEngine.takeRequests(tab);
+                JsEngine.Requests requests = JsEngine.takeRequests(tab);
+                // Frame loads synchronously here (the app fetches them off the JS thread).
+                for (int load = 0; requests != null && load < requests.frameLoads.length; load++) {
+                    Page frame = Dom.loadFrame(requests.frameLoadUrls[load]);
+                    System.out.println("  frame load " + requests.frameLoadUrls[load] + " (HTTP " + frame.status + ")");
+                    if (frame.documentHandle != 0 && JsEngine.tabFrameNavigate(tab, requests.frameLoads[load], frame.documentHandle, frame.finalUrl) == 0) {
+                        PageScripts.runInFrame(tab, requests.frameLoads[load], frame.scripts);
+                    }
+                    String frameConsole = JsEngine.takeConsole(tab);
+                    if (!frameConsole.isEmpty()) {
+                        System.out.print(frameConsole);
+                    }
+                }
                 Thread.sleep(16);
             }
             System.out.println(JsEngine.takeConsole(tab));

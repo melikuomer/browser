@@ -56,4 +56,13 @@ final class Dom {
             }
         }
     }
+
+    // Network thread: an <iframe>'s load fetched and parsed the way a page is (Page.load,
+    // parsePage, its external scripts). The caller hands the result to the JS thread.
+    static Page loadFrame(String url) {
+        Page page = Page.load(url);
+        parsePage(page);
+        PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), Page::fetchScript);
+        return page;
+    }
 }

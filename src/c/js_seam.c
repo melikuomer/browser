@@ -37,6 +37,19 @@ int64_t js_process_now(JsProcess *process)
     return process->clock(process->clock_opaque);
 }
 
+// performance.now()'s clock: the process clock with sub-millisecond precision when it is
+// the real monotonic clock, coarsened to 5 us as browsers do. Benchmarks time steps of a
+// few ms; whole milliseconds quantised them by up to 50 %. A test clock stays as it is.
+double js_process_now_precise(JsProcess *process)
+{
+    if (process->clock != monotonic_clock)
+        return (double)js_process_now(process);
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    int64_t microseconds = (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+    return (double)(microseconds - microseconds % 5) / 1000.0;
+}
+
 static int interrupt_when_over_budget(JSRuntime *runtime, void *opaque)
 {
     (void)runtime;

@@ -254,6 +254,7 @@ struct JsTab {
 // js_seam.c
 int64_t js_monotonic_ms(void);
 int64_t js_process_now(JsProcess *process);
+double js_process_now_precise(JsProcess *process);
 void js_console_append(JsTab *tab, const char *bytes, size_t length);
 // Takes the pending exception from the context and logs it as prefix + display + stack.
 void js_report_exception(JsPage *page, const char *prefix);

@@ -995,3 +995,15 @@
   display-only limitation). Frame churn (60 loads, 2000 objects + 200 nodes each): page arena 1769472 B after 10 loads and
   after 60 (bounded). Decision: only script-inserted iframes get frames (parsed ones still do not load; real sites'
   ad/embed iframes would cost a page load each).
+- Phase 3 step 3, frame loads through the shell: JNI tabFrameNavigate/tabFrameRunScript/tabFrameDispatchLoaded, Requests
+  carry frame loads (jni_bridge.c packing + JsEngine.takeRequests), Dom.loadFrame (fetch + parse + scripts, network thread),
+  PageScripts.runInFrame, MainActivity.loadFrame (scriptFetchPool -> jsThread, stale loads released), SiteProbe loads
+  frames synchronously (-Dprobe.steps). performance.now() at 5 us resolution (js_process_now_precise; red
+  [logs/*-m8-now-red.log] web_globals 147/1). Green [logs/210930-host-tests.log]: 24 suites 0 failed 0 skipped.
+- First workload run inside an iframe (tests/measure/speedometer-driver.html copied to the mirror as driver.html; a
+  classic-script stand-in for the runner until G1) [logs/211036-speedometer-driver-es5.log]: TodoMVC-JavaScript-ES5
+  completes all three steps: 100 items added, 100 completed, 0 left. Sync times on the host with the -O1 -g test library
+  (not representative, not the phone): Adding100Items 106.4 ms, CompletingAllItems 68.7 ms, DeletingAllItems 43.8 ms.
+  Forced layout reads 0 in SiteProbe (no layout metrics set on the host path; the app sets them).
+- G14 resolved as a harness artifact (inference from code): the app's JS thread has a 16 MB stack
+  (MainActivity.java:87); SiteProbe ran JS on the JVM main thread (1 MB default -Xss). Probes use -Xss64m.

@@ -682,6 +682,9 @@ static void test_speedometer_gaps(JsProcess *process)
                 "c.click(); var b = document.getElementById('b'); b.addEventListener('click', function () { Promise.resolve().then(function () { seen.push('micro'); }); });"
                 "b.click(); seen.push('sync'); document.getElementById('l').click(); [seen.join(' '), c.checked].join()",
            "click:true body:c change body:b sync body:l click:false body:c change,false", "element_click");
+    // performance.now() finer than 1 ms (Speedometer times steps of a few ms with it).
+    EXPECT(tab, "var a = performance.now(); var b; do { b = performance.now(); } while (b === a); [b - a < 0.5, b > a].join()", "true,true",
+           "performance_now_sub_millisecond");
     // element.style beyond display (the runner sizes its iframe with style.width/height; React,
     // Vue and the chart libraries set style properties): edits the style attribute.
     EXPECT(tab, "var d = document.createElement('div'); document.body.appendChild(d); d.style.width = '800px'; d.style.backgroundColor = 'red';"

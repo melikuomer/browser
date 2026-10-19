@@ -1795,10 +1795,33 @@ public final class MainActivity extends Activity {
         if (requests.wantsFrame) {
             requestScriptFrame(tab);
         }
+        for (int index = 0; index < requests.frameLoads.length; index++) {
+            loadFrame(tab, requests.frameLoads[index], requests.frameLoadUrls[index]);
+        }
         runOnUiThread(() -> {
             if (!tab.closed) {
                 applyRequests(tab, requests);
             }
+        });
+    }
+
+    // An <iframe>'s load: fetched and parsed off the JS thread, run on it. A frame whose page
+    // went away in the meantime gets nothing (tabFrameNavigate refuses a frame it cannot find,
+    // and destroys the document).
+    private void loadFrame(Tab tab, long frame, String url) {
+        int generation = tab.loadGeneration;
+        scriptFetchPool.submit(() -> {
+            Page page = Dom.loadFrame(url);
+            jsThread.execute(() -> {
+                if (tab.closed || tab.jsHandle == 0 || generation != tab.loadGeneration || page.documentHandle == 0) {
+                    releaseDocument(page);
+                    return;
+                }
+                if (JsEngine.tabFrameNavigate(tab.jsHandle, frame, page.documentHandle, page.finalUrl) == 0) {
+                    PageScripts.runInFrame(tab.jsHandle, frame, page.scripts);
+                }
+                afterScript(tab);
+            });
         });
     }
 

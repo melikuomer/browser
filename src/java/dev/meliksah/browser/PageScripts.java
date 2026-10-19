@@ -111,4 +111,18 @@ final class PageScripts {
         }
         JsEngine.tabDispatchLoaded(tab);
     }
+
+    // The same for a frame's document (after tabFrameNavigate): its scripts in order, then
+    // its DOMContentLoaded/load and the iframe's load in the parent. document.currentScript
+    // is not set inside frames.
+    static void runInFrame(long tab, long frame, List<Script> scripts) {
+        for (Script script : scripts) {
+            if (script.source == null) {
+                JsEngine.note(tab, "[frame script not loaded: " + script.name + ": " + script.failure + "]");
+                continue;
+            }
+            JsEngine.frameRunScript(tab, frame, script.source, script.name);
+        }
+        JsEngine.tabFrameDispatchLoaded(tab, frame);
+    }
 }

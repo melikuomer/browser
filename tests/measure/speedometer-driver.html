@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<!-- A stand-in for the Speedometer runner while module scripts are missing (gap G1): the
+     same iframe set-up as benchmark-runner.mjs _appendFrame/_prepareSuite and the same
+     three TodoMVC steps as tests.mjs, timed with performance.now around each step's sync
+     part. Classic script only. Copied into the mirror's root and loaded from there, so the
+     frame is same-origin. ?suite=<path under resources/> picks the workload (default:
+     TodoMVC-JavaScript-ES5). Not the real runner: no async half, no rAF scheduling. -->
+<html><head><title>driver</title></head><body>
+<script>
+(function () {
+    var match = /[?&]suite=([^&]+)/.exec(location.search);
+    var suite = match ? decodeURIComponent(match[1]) : "todomvc/vanilla-examples/javascript-es5/dist/index.html";
+    var frame = document.createElement("iframe");
+    frame.style.width = "800px";
+    frame.style.height = "600px";
+    frame.style.border = "0px none";
+    frame.style.position = "absolute";
+    frame.setAttribute("scrolling", "no");
+    document.body.insertBefore(frame, document.body.firstChild);
+    function step(name, body) {
+        var start = performance.now();
+        try {
+            body(frame.contentDocument);
+        } catch (error) {
+            console.log("STEP " + name + " threw: " + error + "\n" + (error && error.stack));
+            return;
+        }
+        var syncTime = performance.now() - start;
+        var layoutStart = performance.now();
+        var height = frame.contentDocument.body.getBoundingClientRect().height;
+        console.log("STEP " + name + " sync " + syncTime.toFixed(1) + " ms, forced layout " + (performance.now() - layoutStart).toFixed(1) +
+                    " ms, body height " + height);
+    }
+    frame.onload = function () {
+        var doc = frame.contentDocument;
+        var newTodo = doc.querySelector(".new-todo");
+        console.log("LOADED " + suite + " new-todo " + (newTodo ? "found" : "missing"));
+        if (!newTodo)
+            return;
+        newTodo.focus();
+        step("Adding100Items", function (doc) {
+            var input = doc.querySelector(".new-todo");
+            for (var i = 0; i < 100; i++) {
+                input.value = "Item " + i;
+                input.dispatchEvent(new Event("change", { bubbles: true, cancelable: true }));
+                input.dispatchEvent(new KeyboardEvent("keypress", { bubbles: true, cancelable: true, keyCode: 13, which: 13, key: "Enter" }));
+            }
+        });
+        console.log("ITEMS " + doc.querySelectorAll(".todo-list li").length);
+        step("CompletingAllItems", function (doc) {
+            var checkboxes = doc.querySelectorAll(".toggle");
+            for (var i = 0; i < checkboxes.length; i++)
+                checkboxes[i].click();
+        });
+        console.log("COMPLETED " + doc.querySelectorAll(".todo-list li.completed").length);
+        step("DeletingAllItems", function (doc) {
+            var buttons = doc.querySelectorAll(".destroy");
+            for (var i = buttons.length - 1; i >= 0; i--)
+                buttons[i].click();
+        });
+        console.log("LEFT " + doc.querySelectorAll(".todo-list li").length);
+    };
+    frame.src = "resources/" + suite;
+})();
+</script>
+</body></html>

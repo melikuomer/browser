@@ -748,8 +748,7 @@ static JSValue native_now(JSContext *context, JSValueConst this_value, int argum
     JsPage *page = page_of(context);
     if (!page)
         return JS_NewFloat64(context, 0);
-    // The process clock is whole milliseconds; finer than that would only add noise.
-    return JS_NewFloat64(context, (double)(js_process_now(page->tab->process) - page->start_ms));
+    return JS_NewFloat64(context, js_process_now_precise(page->tab->process) - (double)page->start_ms);
 }
 
 static JSValue native_viewport(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)

@@ -425,6 +425,43 @@ JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabDispatchLoaded(JNIE
     js_tab_dispatch_loaded((JsTab *)(intptr_t)tab);
 }
 
+// Frames (milestone 8): frame is the JsFrameNavigation.frame the request carried.
+JNIEXPORT jint JNICALL Java_dev_meliksah_browser_JsEngine_tabFrameNavigate(JNIEnv *env, jclass type, jlong tab, jlong frame, jlong document,
+                                                                         jstring url)
+{
+    (void)type;
+    const char *url_chars = (*env)->GetStringUTFChars(env, url, NULL);
+    int status = js_tab_frame_navigate((JsTab *)(intptr_t)tab, (uint64_t)frame, (Document *)(intptr_t)document, url_chars ? url_chars : "");
+    if (url_chars)
+        (*env)->ReleaseStringUTFChars(env, url, url_chars);
+    return status;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_tabFrameRunScript(JNIEnv *env, jclass type, jlong tab, jlong frame,
+                                                                              jbyteArray source, jstring name)
+{
+    (void)type;
+    jsize source_length = (*env)->GetArrayLength(env, source);
+    jbyte *source_bytes = (*env)->GetByteArrayElements(env, source, NULL);
+    if (!source_bytes)
+        return JNI_TRUE;
+    const char *name_chars = (*env)->GetStringUTFChars(env, name, NULL);
+    int threw = 1;
+    if (name_chars) {
+        threw = js_tab_frame_run_script((JsTab *)(intptr_t)tab, (uint64_t)frame, (const char *)source_bytes, (size_t)source_length, name_chars);
+        (*env)->ReleaseStringUTFChars(env, name, name_chars);
+    }
+    (*env)->ReleaseByteArrayElements(env, source, source_bytes, JNI_ABORT);
+    return threw ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabFrameDispatchLoaded(JNIEnv *env, jclass type, jlong tab, jlong frame)
+{
+    (void)env;
+    (void)type;
+    js_tab_frame_dispatch_loaded((JsTab *)(intptr_t)tab, (uint64_t)frame);
+}
+
 // A tap at CSS px (x, y) on the page laid out at width. Returns [outcome byte] + href:
 // 0 the tap hit nothing, 1 it hit an element and nothing is to be followed (no link, or
 // a listener prevented the default), 2 follow the href bytes that come after.
@@ -858,7 +895,8 @@ JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_processSetEnvironment(
 
 // Big-endian: i32 navigate length (-1 none) + bytes, u8 replace, u8 reload, i32 history url
 // length (-1 none) + bytes, u8 history replace, u8 has delta, i32 delta, u8 has scroll,
-// f32 x, f32 y, u8 wants frame. null when nothing was asked.
+// f32 x, f32 y, u8 wants frame, i32 frame load count, then per load i64 frame + i32 url
+// length + bytes. null when nothing was asked.
 JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_JsEngine_tabTakeRequests(JNIEnv *env, jclass type, jlong tab)
 {
     (void)type;
@@ -867,7 +905,9 @@ JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_JsEngine_tabTakeRequests(
         return NULL;
     size_t navigate_length = requests.navigate_url ? requests.navigate_url_length : 0;
     size_t history_length = requests.history_url ? requests.history_url_length : 0;
-    size_t total = 4 + navigate_length + 2 + 4 + history_length + 1 + 1 + 4 + 1 + 8 + 1;
+    size_t total = 4 + navigate_length + 2 + 4 + history_length + 1 + 1 + 4 + 1 + 8 + 1 + 4;
+    for (uint32_t index = 0; index < requests.frame_navigation_count; index++)
+        total += 8 + 4 + requests.frame_navigations[index].url_length;
     char *packed = malloc(total);
     jbyteArray output = NULL;
     if (packed) {
@@ -897,6 +937,17 @@ JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_JsEngine_tabTakeRequests(
         put_be32(packed + at, bits);
         at += 4;
         packed[at++] = (char)requests.wants_frame;
+        put_be32(packed + at, requests.frame_navigation_count);
+        at += 4;
+        for (uint32_t index = 0; index < requests.frame_navigation_count; index++) {
+            const JsFrameNavigation *navigation = &requests.frame_navigations[index];
+            put_be32(packed + at, (uint32_t)(navigation->frame >> 32));
+            put_be32(packed + at + 4, (uint32_t)navigation->frame);
+            put_be32(packed + at + 8, (uint32_t)navigation->url_length);
+            at += 12;
+            memcpy(packed + at, navigation->url, navigation->url_length);
+            at += navigation->url_length;
+        }
         output = new_byte_array(env, packed, at);
         free(packed);
     }
