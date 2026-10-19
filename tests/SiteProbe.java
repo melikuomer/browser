@@ -4,9 +4,17 @@ package dev.meliksah.browser;
 // Dom.parsePage, external scripts fetched in order, the web-globals prelude, scripts run,
 // DOMContentLoaded/load, timers and frames for ~2 s of fake time) and prints each tab's
 // console. With --save <dir> it also writes the fetched HTML there as a fixture.
+// Phone repros (m8.3): -Dprobe.png=<prefix> -Dprobe.pngSteps=0,300 draws the 412 px layout at
+// those steps (tests/Screenshot.draw); -Dprobe.tapStep=<n> -Dprobe.tap=<selector> taps the
+// element's laid-out centre at step n through the app's own JsEngine.click path.
 //   java -Djava.library.path=out/host -cp out/host/java dev.meliksah.browser.SiteProbe <prelude.js> [--save dir] url...
 public final class SiteProbe {
     public static void main(String[] arguments) throws Exception {
+        if (System.getProperty("probe.fonts") != null) {
+            // Measure text with the phone's own fonts, as Screenshot does, so lines break where they will on the phone.
+            Screenshot.loadFonts(System.getProperty("probe.fonts"));
+            Dom.setFontMetrics(Screenshot.measureFonts());
+        }
         long process = JsEngine.processCreate();
         byte[] prelude = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(arguments[0]));
         if (!JsEngine.processSetPrelude(process, prelude)) {
@@ -22,6 +30,7 @@ public final class SiteProbe {
         JsEngine.setEnvironment(process, "{\"userAgent\":\"" + Page.userAgent + "\",\"languages\":[\"tr-TR\",\"tr\",\"en-US\",\"en\"],"
                 + "\"platform\":\"Linux aarch64\",\"vendor\":\"\",\"hardwareConcurrency\":8,\"deviceMemory\":8,\"maxTouchPoints\":5,"
                 + "\"screenWidth\":412,\"screenHeight\":915,\"devicePixelRatio\":2.625}");
+        JsEngine.setLayoutViewport(780, 2.625f);
         String saveDirectory = null;
         for (int index = 1; index < arguments.length; index++) {
             if (arguments[index].equals("--save")) {
@@ -56,6 +65,25 @@ public final class SiteProbe {
                 // The app lays out again when script changed the DOM, once per frame at most.
                 if (JsEngine.tabTakeDirty(tab)) {
                     JsEngine.tabLayout(tab, 412);
+                }
+                String pngSteps = "," + System.getProperty("probe.pngSteps", "") + ",";
+                if (System.getProperty("probe.png") != null && pngSteps.contains("," + step + ",")) {
+                    DisplayList list = DisplayList.parse(JsEngine.tabLayout(tab, 412));
+                    java.io.File output = new java.io.File(System.getProperty("probe.png") + "-" + step + ".png");
+                    Screenshot.draw(list, output);
+                    System.out.println("  [step " + step + "] png " + output + " (" + list.count + " items, content "
+                            + Math.round(list.contentWidth) + "x" + Math.round(list.contentHeight) + ")");
+                }
+                if (step == Integer.getInteger("probe.tapStep", -1)) {
+                    String selector = System.getProperty("probe.tap", ".start-tests-button");
+                    String box = JsEngine.evaluate(tab, "(function () { var e = document.querySelector('" + selector + "'); if (!e) return 'none';"
+                            + " var r = e.getBoundingClientRect(); return (r.left + r.width / 2) + ' ' + (r.top + r.height / 2); })()", "<probe>").text;
+                    System.out.println("  [step " + step + "] tap " + selector + " centre " + box);
+                    if (!box.equals("none")) {
+                        String[] parts = box.split(" ");
+                        JsEngine.Click click = JsEngine.click(tab, 412, Float.parseFloat(parts[0]), Float.parseFloat(parts[1]));
+                        System.out.println("  [step " + step + "] click outcome " + click.outcome + (click.href != null ? " href " + click.href : ""));
+                    }
                 }
                 JsEngine.tabRunFrame(tab, 412, step * 16.0);
                 JsEngine.tabRunTimers(tab);

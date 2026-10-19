@@ -947,6 +947,41 @@ static void test_inline_baseline(void)
     free(parsed.items);
 }
 
+// m8.3, the Speedometer landing page on the phone: sections are centred with top:50% and a
+// negative margin-top, and the dark body background must fill the screen even though every
+// child of body is absolutely positioned (body itself is 0 px tall).
+static void test_negative_margins_and_canvas(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} div{height:10px;background:#ff0000}</style><div></div>"
+                                "<div style='margin-top:-4px;background:#00ff00'></div>", 400);
+    check(rect_is(nth(&parsed, DISPLAY_RECT, 1), DISPLAY_RECT, 0, 6, 400, 10), "negative_margin_top_in_flow", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0} div{height:10px;background:#ff0000}</style><div style='margin-bottom:20px'></div>"
+                         "<div style='margin-top:-5px;background:#00ff00'></div>", 400);
+    check(rect_is(nth(&parsed, DISPLAY_RECT, 1), DISPLAY_RECT, 0, 25, 400, 10), "positive_and_negative_margins_collapse_to_sum", detail);
+    free(parsed.items);
+    layout_set_viewport(800, 1);
+    parsed = layout_html("<style>body{margin:0} section{position:absolute;top:50%;left:50%;width:200px;height:100px;"
+                         "margin-top:calc(100px / -2);margin-left:-100px;background:#0000ff}</style><section></section>", 400);
+    check(rect_is(nth(&parsed, DISPLAY_RECT, 0), DISPLAY_RECT, 100, 350, 200, 100), "absolute_box_negative_margin_top", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0;background-color:#2e3337} section{position:absolute;top:10px;color:#ebebeb}</style>"
+                         "<section>light text</section>", 400);
+    const Item *canvas = nth(&parsed, DISPLAY_RECT, 0);
+    snprintf(detail, sizeof detail, "first rect %s x=%.1f y=%.1f w=%.1f h=%.1f color %08x", canvas ? "" : "missing", canvas ? canvas->x : 0,
+             canvas ? canvas->y : 0, canvas ? canvas->size : 0, canvas ? canvas->height : 0, canvas ? canvas->color : 0);
+    check(canvas && canvas->color == 0xFF2E3337u && near(canvas->x, 0) && near(canvas->y, 0) && canvas->size >= 400 && canvas->height >= 800,
+          "body_background_paints_the_canvas", detail);
+    check(parsed.height < 1, "canvas_does_not_lengthen_the_page", NULL);
+    free(parsed.items);
+    parsed = layout_html("<html style='background:#102030'><body style='background:#ff0000;height:20px;margin:0'>x</body></html>", 400);
+    canvas = nth(&parsed, DISPLAY_RECT, 0);
+    check(canvas && canvas->color == 0xFF102030u && canvas->height >= 800, "root_background_wins_over_body", NULL);
+    const Item *body = nth(&parsed, DISPLAY_RECT, 1);
+    check(body && body->color == 0xFFFF0000u && near(body->height, 20), "body_keeps_its_own_background_when_root_has_one", NULL);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -967,5 +1002,6 @@ int main(int argument_count, char **arguments)
     test_tables();
     test_overflow();
     test_inline_baseline();
+    test_negative_margins_and_canvas();
     return check_summary("layout");
 }

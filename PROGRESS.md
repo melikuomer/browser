@@ -1251,3 +1251,26 @@
   (bytecode 43.9 KB, arena chunk crossings measured above): move rarely used DOM methods to lazily installed modules;
   (5) <style> inside shadow roots, <slot>; (6) drawing canvas/SVG (Charts, Stockcharts look blank); (7) module graph
   prefetch on the network thread (imports are fetched one by one on the JS thread).
+
+## Milestone 8.3 (queue item #41, worker w-a25ea1; Speedometer on the phone)
+
+- 02:22 Start. Read inbox up to 2026-10-19 22:08. Usage guard: weekly all-models 8% (< 95%). Owner's m8.2 screenshots:
+  reports/phone/speedometer-m8.2-landing.jpg, -after-start.jpg.
+- 02:24 Host repro tool: tests/speedometer-phone.sh (mirrored runner on loopback, SiteProbe at 412 px with the app's
+  layout path and the phone's Roboto metrics; -Dprobe.pngSteps draws the layout via Screenshot.draw, -Dprobe.tapStep taps
+  an element's laid-out centre through JsEngine.click). Baseline [logs/022239-host-tests-baseline.log]: 24 suites 0 failed
+  0 skipped. tests/fixtures/speedometer/index.html and resources/main.css are byte-identical to the live 3.1 site
+  (curl, 02:23).
+- 02:25 Repro of the landing page [logs/022501-m83-repro-landing.log, out/phone/speedometer-310.png]: same picture as the
+  phone. Findings (facts): #home is left -215 top 390 width 842 at 412 px (main.css: section width 800px, left:50%,
+  margin-left -421, top:50%, margin-top calc(var(--viewport-height) / -2 - 21px)); margin-top was dropped (y = 50% of
+  780 exactly); body background rgb(46,51,55) painted 0 px (body has only absolute children) while text is
+  rgb(235,235,235): that is the "faded grey", not an animation (main.css has no @keyframes; one transition, in the
+  details view). No SVG on the landing page: the logo is resources/logo.png (75x406, vertical), at left:-70px of the
+  section, so off-screen at any width under ~930 px. The page asks for <meta name=viewport content="width=850">.
+  Tap at step 312 (~5 s) on the host hit the button and started the run (click outcome 1, section "running").
+- 02:29 Negative margins + canvas background. Red [logs/022806-m83-layout-red.log]: layout 119/5. Fix: layout.c
+  collapse_margin keeps positive and negative parts (pending_negative), canvas_background() paints the root's (else
+  body's) background over max(viewport, page) as the first item, not counted in the page extent. Green
+  [logs/022856-m83-layout-green.log] layout 124/0; all suites [logs/022909-host-tests.log]: 24 suites 0 failed 0 skipped
+  (layout 124). openjdk version "21.0.12.1" 2026-08-18 LTS.

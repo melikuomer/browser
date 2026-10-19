@@ -32,8 +32,7 @@ public final class Screenshot {
 
     public static void main(String[] arguments) throws Exception {
         Path js = Paths.get(arguments[0]);
-        regular = Font.createFont(Font.TRUETYPE_FONT, new File(arguments[1], "RobotoStatic-Regular.ttf"));
-        monospace = Font.createFont(Font.TRUETYPE_FONT, new File(arguments[1], "DroidSansMono.ttf"));
+        loadFonts(arguments[1]);
         Files.createDirectories(Paths.get(arguments[2]));
         Files.createDirectories(Paths.get(arguments[3]));
         Dom.setFontMetrics(measureFonts());
@@ -146,6 +145,36 @@ public final class Screenshot {
         // The whole console (stacks included) beside the PNG, for finding where a page dies.
         Files.write(Paths.get(pngDirectory, name + ".console.txt"), console.getBytes(StandardCharsets.UTF_8));
         JsEngine.tabDestroy(tab);
+        File output = new File(pngDirectory, name + ".png");
+        draw(list, output);
+        System.out.println(name + ": " + page.finalUrl + " -> " + output + " (" + list.count + " items, content " + Math.round(list.contentWidth) + "x" + Math.round(list.contentHeight)
+                + " px, " + page.stylesheets.size() + " sheets, " + failures.size() + " sheet failures, "
+                + (System.nanoTime() - started) / 1000000 + " ms)");
+        for (String failure : failures) {
+            System.out.println("  sheet failed: " + failure);
+        }
+        for (String line : console.split("\n")) {
+            if (line.startsWith("Uncaught") || line.startsWith("missing web API")) {
+                System.out.println("  console: " + (line.length() > 160 ? line.substring(0, 160) : line));
+            }
+        }
+    }
+
+    static void loadFonts(String directory) throws java.io.IOException {
+        try {
+            regular = Font.createFont(Font.TRUETYPE_FONT, new File(directory, "RobotoStatic-Regular.ttf"));
+            monospace = Font.createFont(Font.TRUETYPE_FONT, new File(directory, "DroidSansMono.ttf"));
+        } catch (java.awt.FontFormatException error) {
+            throw new java.io.IOException(error);
+        }
+    }
+
+    // Draws a display list the way PageView does, at 2x, into a PNG (SiteProbe uses it too).
+    // SiteProbe passes the font directory as -Dprobe.fonts.
+    static void draw(DisplayList list, File output) throws java.io.IOException {
+        if (regular == null) {
+            loadFonts(System.getProperty("probe.fonts"));
+        }
         int scale = 2;
         int height = (int) Math.min(Math.max(list.contentHeight, 780), 4000);
         // A page wider than the viewport pans sideways on the phone; draw all of it (up to
@@ -192,6 +221,11 @@ public final class Screenshot {
                 } else {
                     graphics.fill(rectangle);
                 }
+            } else if (kind == DisplayList.IMAGE) {
+                // Pixels are the shell's (decoded on the phone); the placeholder PageView
+                // draws before they arrive shows where the box is.
+                graphics.setColor(new Color(0xFFF1F3F4, true));
+                graphics.fill(new java.awt.geom.Rectangle2D.Float(list.x[index], list.y[index], list.width[index], list.height[index]));
             }
             // LAYER: the screenshot is taken at scroll 0, where fixed and scrolling coincide.
         }
@@ -200,18 +234,6 @@ public final class Screenshot {
             graphics.fill(new java.awt.geom.Rectangle2D.Float(412, 0, 1, height));
         }
         graphics.dispose();
-        File output = new File(pngDirectory, name + ".png");
         javax.imageio.ImageIO.write(image, "png", output);
-        System.out.println(name + ": " + page.finalUrl + " -> " + output + " (" + list.count + " items, content " + Math.round(list.contentWidth) + "x" + Math.round(list.contentHeight)
-                + " px, " + page.stylesheets.size() + " sheets, " + failures.size() + " sheet failures, "
-                + (System.nanoTime() - started) / 1000000 + " ms)");
-        for (String failure : failures) {
-            System.out.println("  sheet failed: " + failure);
-        }
-        for (String line : console.split("\n")) {
-            if (line.startsWith("Uncaught") || line.startsWith("missing web API")) {
-                System.out.println("  console: " + (line.length() > 160 ? line.substring(0, 160) : line));
-            }
-        }
     }
 }

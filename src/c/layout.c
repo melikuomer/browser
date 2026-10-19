@@ -130,8 +130,15 @@ typedef struct Layout {
 
     float cursor_y;
     // Vertical margins collapse: the largest margin met since the last content waits
-    // here and only becomes space when a line or box actually lands below it.
+    // here and only becomes space when a line or box actually lands below it. Negative
+    // margins collapse separately (the most negative wins) and the two add up, which is
+    // what CSS says; pending_margin is that sum, pending_negative its negative part, so
+    // a top:50%; margin-top:-half centring trick moves the box up.
     float pending_margin;
+    float pending_negative;
+    // The element whose background paints the whole canvas (the root's, else body's, as
+    // CSS propagates it); its own box then paints none. NODE_NONE when neither has one.
+    uint32_t canvas_source;
     float content_width;
 
     // The containing block of the line being built.
@@ -443,12 +450,19 @@ static void apply_pending_margin(Layout *layout)
 {
     layout->cursor_y += layout->pending_margin;
     layout->pending_margin = 0;
+    layout->pending_negative = 0;
 }
 
 static void collapse_margin(Layout *layout, float margin)
 {
-    if (margin > layout->pending_margin)
-        layout->pending_margin = margin;
+    float positive = layout->pending_margin - layout->pending_negative;
+    if (margin >= 0) {
+        if (margin > positive)
+            positive = margin;
+    } else if (margin < layout->pending_negative) {
+        layout->pending_negative = margin;
+    }
+    layout->pending_margin = positive + layout->pending_negative;
 }
 
 static void note_width(Layout *layout, float right)
@@ -1459,6 +1473,7 @@ static void sublayout_begin(Layout *child, const Layout *parent, float x, float 
     child->marker_pending = 0;
     child->cursor_y = y;
     child->pending_margin = 0;
+    child->pending_negative = 0;
     child->line_left = x;
     child->line_width = width;
     child->text_align = TEXT_ALIGN_START;
@@ -1769,6 +1784,7 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
     float available = layout->line_width;
     float top = layout->cursor_y + layout->pending_margin;
     layout->pending_margin = 0;
+    layout->pending_negative = 0;
     int row = computed->flex_direction == FLEX_ROW || computed->flex_direction == FLEX_ROW_REVERSE;
     float main_gap = resolve_length(row ? &computed->column_gap : &computed->row_gap, available);
     float cross_gap = resolve_length(row ? &computed->row_gap : &computed->column_gap, available);
@@ -2566,7 +2582,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
 
     float block_top = layout->cursor_y + layout->pending_margin;
     size_t background_offset = SIZE_MAX;
-    if (has_background && !layout->hit_testing && !layout->full) {
+    if (has_background && node != layout->canvas_source && !layout->hit_testing && !layout->full) {
         background_offset = layout->length;
         // border-radius rides in the flags' high bits, in quarter px (layout.h RECT_ROUND).
         uint32_t radius = computed->border_radius > 0 ? (uint32_t)(computed->border_radius * 4 + 0.5f) : 0;
@@ -2904,8 +2920,44 @@ static void layout_run(Layout *layout)
     TIMING_ADD(started, layout_ms, layout_runs);
 }
 
+// The canvas background: the root element's, or body's when the root has none. Pages
+// like Speedometer's put only absolutely positioned boxes in body, so body is 0 px tall
+// and its dark background would paint nothing while its light text lands on white.
+static uint32_t canvas_background(const Document *document, uint32_t *color)
+{
+    *color = 0;
+    uint32_t root = document->nodes[DOCUMENT_NODE_INDEX].first_child;
+    while (root != NODE_NONE && document->nodes[root].kind != NODE_ELEMENT)
+        root = document->nodes[root].next_sibling;
+    if (root == NODE_NONE || document->nodes[root].tag != TAG_HTML)
+        return NODE_NONE;
+    const ComputedStyle *computed = style_of(document, root);
+    if (computed && computed->display != STYLE_DISPLAY_NONE && (computed->background_color >> 24) != 0) {
+        *color = computed->background_color;
+        return root;
+    }
+    for (uint32_t child = document->nodes[root].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling) {
+        if (document->nodes[child].kind != NODE_ELEMENT || document->nodes[child].tag != TAG_BODY)
+            continue;
+        computed = style_of(document, child);
+        if (computed && computed->display != STYLE_DISPLAY_NONE && (computed->background_color >> 24) != 0) {
+            *color = computed->background_color;
+            return child;
+        }
+        break;
+    }
+    return NODE_NONE;
+}
+
 static void layout_pass(Layout *layout)
 {
+    uint32_t canvas_color;
+    layout->canvas_source = canvas_background(layout->document, &canvas_color);
+    size_t canvas_offset = SIZE_MAX;
+    if (layout->canvas_source != NODE_NONE && !layout->hit_testing && !layout->full) {
+        canvas_offset = layout->length;
+        emit_rect(layout, 0, 0, 0, 0, canvas_color, RECT_FILL);
+    }
     Style root;
     root.font_size = BASE_FONT_SIZE;
     root.flags = 0;
@@ -2920,10 +2972,17 @@ static void layout_pass(Layout *layout)
     finish_line(layout);
     float flow_height = layout->cursor_y;
     float flow_margin = layout->pending_margin;
+    float flow_negative = layout->pending_negative;
     layout_deferred(layout, layout->line_width);
     // Positioned boxes do not lengthen the page.
     layout->cursor_y = flow_height;
     layout->pending_margin = flow_margin;
+    layout->pending_negative = flow_negative;
+    // At least the viewport, and all of the page past it; sized after layout and never
+    // counted in the page's extent.
+    float canvas_width = layout->content_width > layout->line_width ? layout->content_width : layout->line_width;
+    float canvas_height = flow_height + flow_margin > viewport_height ? flow_height + flow_margin : viewport_height;
+    patch_rect(layout, canvas_offset, 0, 0, canvas_width, canvas_height);
 }
 
 char *layout_document(const Document *document, const FontMetrics *metrics, float width, Arena *frame, size_t *length)
