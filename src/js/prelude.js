@@ -738,65 +738,8 @@
         define(documentPrototype, 'createEvent', function (kind) {
             return /^customevents?$/i.test(String(kind)) ? new CustomEventConstructor('') : new EventConstructor('');
         });
-        // Attributes reflected as properties (HTML's IDL attributes), for the common ones the
-        // C bindings do not define. URL attributes read back resolved against the page.
-        var resolve = function (element, name) {
-            var value = element.getAttribute(name);
-            if (value === null) return '';
-            try { return new URL(value, global.location.href).href; } catch (error) { return value; }
-        };
-        var reflect = function (prototype, property, attribute, kind) {
-            if (Object.getOwnPropertyDescriptor(prototype, property)) return;
-            Object.defineProperty(prototype, property, {
-                get: kind === 'url' ? function () { return resolve(this, attribute); }
-                     : kind === 'boolean' ? function () { return this.hasAttribute(attribute); }
-                     : kind === 'number' ? function () { var number = parseInt(this.getAttribute(attribute), 10); return isNaN(number) ? (attribute === 'tabindex' ? -1 : 0) : number; }
-                     : function () { var value = this.getAttribute(attribute); return value === null ? '' : value; },
-                set: kind === 'boolean' ? function (value) { if (value) this.setAttribute(attribute, ''); else this.removeAttribute(attribute); }
-                     : function (value) { this.setAttribute(attribute, String(value)); },
-                configurable: true
-            });
-        };
-        [['title'], ['lang'], ['dir'], ['accessKey', 'accesskey'], ['slot'], ['role']].forEach(function (pair) {
-            reflect(elementPrototype, pair[0], pair[1] || pair[0], 'string');
-        });
-        reflect(elementPrototype, 'hidden', 'hidden', 'boolean');
-        reflect(elementPrototype, 'tabIndex', 'tabindex', 'number');
-        var perTag = {
-            HTMLAnchorElement: [['href', 'url'], ['target'], ['rel'], ['download'], ['hreflang'], ['type'], ['referrerPolicy', 'string', 'referrerpolicy']],
-            HTMLAreaElement: [['href', 'url'], ['target'], ['rel'], ['alt']],
-            HTMLLinkElement: [['href', 'url'], ['rel'], ['media'], ['type'], ['as'], ['crossOrigin', 'string', 'crossorigin'], ['integrity']],
-            HTMLBaseElement: [['href', 'url'], ['target']],
-            HTMLScriptElement: [['src', 'url'], ['type'], ['async', 'boolean'], ['defer', 'boolean'], ['noModule', 'boolean', 'nomodule'],
-                                ['crossOrigin', 'string', 'crossorigin'], ['integrity'], ['charset']],
-            HTMLImageElement: [['src', 'url'], ['alt'], ['srcset'], ['sizes'], ['loading'], ['decoding'], ['useMap', 'string', 'usemap'],
-                               ['width', 'number'], ['height', 'number'], ['crossOrigin', 'string', 'crossorigin']],
-            HTMLIFrameElement: [['src', 'url'], ['name'], ['allow'], ['width'], ['height'], ['loading']],
-            HTMLSourceElement: [['src', 'url'], ['srcset'], ['type'], ['media'], ['sizes']],
-            HTMLVideoElement: [['src', 'url'], ['poster', 'url'], ['autoplay', 'boolean'], ['loop', 'boolean'], ['muted', 'boolean'], ['controls', 'boolean']],
-            HTMLAudioElement: [['src', 'url'], ['autoplay', 'boolean'], ['loop', 'boolean'], ['muted', 'boolean'], ['controls', 'boolean']],
-            HTMLTrackElement: [['src', 'url'], ['kind'], ['label'], ['srclang']],
-            HTMLEmbedElement: [['src', 'url'], ['type']],
-            HTMLObjectElement: [['data', 'url'], ['type']],
-            HTMLFormElement: [['action', 'url'], ['method'], ['target'], ['enctype'], ['noValidate', 'boolean', 'novalidate'], ['autocomplete']],
-            HTMLMetaElement: [['content'], ['httpEquiv', 'string', 'http-equiv'], ['charset']],
-            HTMLLabelElement: [['htmlFor', 'string', 'for']],
-            HTMLDetailsElement: [['open', 'boolean']],
-            HTMLDialogElement: [['open', 'boolean']],
-            HTMLOListElement: [['start', 'number'], ['reversed', 'boolean'], ['type']],
-            HTMLInputElement: [['alt'], ['src', 'url'], ['accept'], ['autocomplete'], ['required', 'boolean'], ['readOnly', 'boolean', 'readonly'],
-                               ['multiple', 'boolean'], ['min'], ['max'], ['step'], ['pattern'], ['maxLength', 'number', 'maxlength'],
-                               ['size', 'number'], ['inputMode', 'string', 'inputmode']],
-            HTMLTextAreaElement: [['required', 'boolean'], ['readOnly', 'boolean', 'readonly'], ['rows', 'number'], ['cols', 'number'],
-                                  ['maxLength', 'number', 'maxlength'], ['wrap']],
-            HTMLSelectElement: [['required', 'boolean'], ['multiple', 'boolean'], ['size', 'number']],
-            HTMLButtonElement: [['formAction', 'url', 'formaction']],
-            HTMLTableCellElement: [['colSpan', 'number', 'colspan'], ['rowSpan', 'number', 'rowspan']]
-        };
-        Object.keys(perTag).forEach(function (name) {
-            if (!global[name]) return;
-            perTag[name].forEach(function (entry) { reflect(global[name].prototype, entry[0], entry[2] || entry[0], entry[1] || 'string'); });
-        });
+        // Reflected attributes (a.href, script.src, el.hidden, ...) are C getters on the
+        // element prototype (js_dom.c reflected[]); URL ones resolve through hooks.resolveUrl.
         // input.type: C reads it (the control kind); setting it is setting the attribute
         // (jQuery's support checks do `input.type = "checkbox"`).
         var typeDescriptor = Object.getOwnPropertyDescriptor(elementPrototype, 'type');
@@ -937,6 +880,10 @@
     // ---- what C calls back ----------------------------------------------------------------
 
     return {
+        // js_dom.c's reflected URL attributes (href, src, action...): resolved against the page.
+        resolveUrl: function (value) {
+            try { return new (urlModule().URL)(value, native.url()).href; } catch (error) { return value; }
+        },
         // An answer from the shell for a fetch/XMLHttpRequest (js_tab_net_done). The module
         // is loaded whenever a request exists.
         netDone: function (id, status, url, headers, body, error) {

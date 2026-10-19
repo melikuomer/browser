@@ -933,3 +933,15 @@
   commands help/clear/reload/cookies/errors/ls in MainActivity, only when the page has no global of that name; ls and
   cookies live under Symbol.for('dev.meliksah.browser.console') in the prelude (web_globals console_commands).
   [logs/181542-host-tests.log]: 23 suites 0 failed 0 skipped (web_globals 139). (3) github signup 403: next.
+- INBOX 17:45 (3) github.com/signup 403 [logs/*-replay-github-signup.log]: with the jar (after visiting github.com:
+  _gh_sess, _octo, logged_in) the signup GET is 403 and sets a `datadome` cookie; without the jar 403; curl with
+  Chrome's UA and Sec-Fetch headers and a Referer: 403 too. GitHub's signup sits behind DataDome's bot wall, which
+  wants its JavaScript challenge (captcha in an iframe); not a header or cookie we send wrong. Not fixable here now.
+- Prelude cost, measured (tests/measure/prelude_bench.c, host gcc -O2, median of 41, 2 rounds alternating, m7.2's src/js
+  vs this tree): m7.3's additions first cost +820 us per page (example.com navigate 1046 -> 1866 us, arena +131 KB,
+  bytecode 18.6 -> 33.2 KB) [logs/181831-measure-prelude-m73.log]; the split [logs/*-measure-prelude-split.log] put
+  ~520 us on the JS attribute-reflection table. It moved to C (js_dom.c reflected[]: one getter/setter pair by magic
+  index, installed with the element prototype; URL attributes resolve through hooks.resolveUrl). Now
+  [logs/182032-measure-prelude-m73.log]: 1069-1088 -> 1369-1380 us (+290 us), arena +64 KB, bytecode 30.1 KB. The rest
+  is the DOM conveniences, events, fonts, dataset, crypto and performance code (net/intl load only when used).
+  [logs/182046-host-tests.log]: 23 suites 0 failed 0 skipped.

@@ -1,0 +1,8 @@
+== with jar
+step 0: HTTP 200 https://github.com/ (572309 chars)
+  cookies for it now: 3 (_gh_sess=…; _octo=…; logged_in=…)
+step 1: HTTP 403 https://github.com/signup?source=form-home-signup&user_email=a%40example.com (773 chars)
+  cookies for it now: 4 (_gh_sess=…; _octo=…; logged_in=…; datadome=…)
+== without jar
+step 0: HTTP 403 https://github.com/signup?source=form-home-signup&user_email=a%40example.com (773 chars)
+  cookies for it now: none

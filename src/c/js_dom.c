@@ -852,6 +852,132 @@ static JSValue element_get_attribute_names(JSContext *context, JSValueConst this
     return names;
 }
 
+// ---- reflected attributes (HTML IDL attributes) ----------------------------------------
+//
+// Properties that mirror a content attribute (a.href, script.src, img.alt, el.hidden...).
+// A table read by one getter/setter pair through the magic index: defined in JS they cost
+// ~0.5 ms per page load (measured, logs/181831-measure-prelude-m73.log and the split after
+// it), here they are C functions made with the element prototype. They live on every
+// element, not per interface (img.href reads "" like any absent attribute).
+
+enum { REFLECT_STRING, REFLECT_URL, REFLECT_BOOLEAN, REFLECT_NUMBER };
+
+static const struct {
+    const char *attribute;
+    uint8_t kind;
+} reflected[] = {
+    {"title", REFLECT_STRING},    {"lang", REFLECT_STRING},        {"dir", REFLECT_STRING},        {"accesskey", REFLECT_STRING},
+    {"slot", REFLECT_STRING},     {"role", REFLECT_STRING},        {"hidden", REFLECT_BOOLEAN},    {"tabindex", REFLECT_NUMBER},
+    {"href", REFLECT_URL},        {"target", REFLECT_STRING},      {"rel", REFLECT_STRING},        {"download", REFLECT_STRING},
+    {"hreflang", REFLECT_STRING}, {"referrerpolicy", REFLECT_STRING}, {"alt", REFLECT_STRING},      {"media", REFLECT_STRING},
+    {"as", REFLECT_STRING},       {"crossorigin", REFLECT_STRING}, {"integrity", REFLECT_STRING},  {"src", REFLECT_URL},
+    {"async", REFLECT_BOOLEAN},   {"defer", REFLECT_BOOLEAN},      {"nomodule", REFLECT_BOOLEAN},  {"charset", REFLECT_STRING},
+    {"srcset", REFLECT_STRING},   {"sizes", REFLECT_STRING},       {"loading", REFLECT_STRING},    {"decoding", REFLECT_STRING},
+    {"usemap", REFLECT_STRING},   {"width", REFLECT_NUMBER},       {"height", REFLECT_NUMBER},     {"allow", REFLECT_STRING},
+    {"poster", REFLECT_URL},      {"autoplay", REFLECT_BOOLEAN},   {"loop", REFLECT_BOOLEAN},      {"muted", REFLECT_BOOLEAN},
+    {"controls", REFLECT_BOOLEAN}, {"kind", REFLECT_STRING},       {"label", REFLECT_STRING},      {"srclang", REFLECT_STRING},
+    {"data", REFLECT_URL},        {"action", REFLECT_URL},         {"method", REFLECT_STRING},     {"enctype", REFLECT_STRING},
+    {"novalidate", REFLECT_BOOLEAN}, {"autocomplete", REFLECT_STRING}, {"content", REFLECT_STRING}, {"http-equiv", REFLECT_STRING},
+    {"for", REFLECT_STRING},      {"open", REFLECT_BOOLEAN},       {"start", REFLECT_NUMBER},      {"reversed", REFLECT_BOOLEAN},
+    {"accept", REFLECT_STRING},   {"required", REFLECT_BOOLEAN},   {"readonly", REFLECT_BOOLEAN},  {"multiple", REFLECT_BOOLEAN},
+    {"min", REFLECT_STRING},      {"max", REFLECT_STRING},         {"step", REFLECT_STRING},       {"pattern", REFLECT_STRING},
+    {"maxlength", REFLECT_NUMBER}, {"size", REFLECT_NUMBER},       {"inputmode", REFLECT_STRING},  {"rows", REFLECT_NUMBER},
+    {"cols", REFLECT_NUMBER},     {"wrap", REFLECT_STRING},        {"formaction", REFLECT_URL},    {"colspan", REFLECT_NUMBER},
+    {"rowspan", REFLECT_NUMBER},
+};
+
+static JSValue reflected_get(JSContext *context, JSValueConst this_value, int magic)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_element(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    const char *attribute = reflected[magic].attribute;
+    size_t length;
+    const char *value = document_attribute(page->document, node, attribute, &length);
+    switch (reflected[magic].kind) {
+    case REFLECT_BOOLEAN:
+        return JS_NewBool(context, value != NULL);
+    case REFLECT_NUMBER: {
+        char digits[24];
+        size_t used = value && length < sizeof digits ? length : 0;
+        memcpy(digits, value ? value : "", used);
+        digits[used] = 0;
+        char *end;
+        long number = strtol(digits, &end, 10);
+        if (end == digits)
+            return JS_NewInt32(context, strcmp(attribute, "tabindex") == 0 ? -1 : 0);
+        return JS_NewInt32(context, (int32_t)number);
+    }
+    case REFLECT_URL: {
+        if (!value)
+            return JS_NewString(context, "");
+        JSValue raw = JS_NewStringLen(context, value, length);
+        if (JS_IsUndefined(page->hooks))
+            return raw;
+        // Resolved against the page by the prelude's URL parser (url.js).
+        JSValue resolve = JS_GetPropertyStr(context, page->hooks, "resolveUrl");
+        JSValue resolved = JS_IsFunction(context, resolve) ? JS_Call(context, resolve, JS_UNDEFINED, 1, (JSValueConst *)&raw) : JS_DupValue(context, raw);
+        JS_FreeValue(context, resolve);
+        JS_FreeValue(context, raw);
+        return resolved;
+    }
+    default:
+        return JS_NewStringLen(context, value ? value : "", value ? length : 0);
+    }
+}
+
+static JSValue element_set_attribute(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
+static JSValue element_remove_attribute(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
+
+static JSValue reflected_set(JSContext *context, JSValueConst this_value, JSValueConst value, int magic)
+{
+    JSValue arguments[2];
+    arguments[0] = JS_NewString(context, reflected[magic].attribute);
+    JSValue result;
+    if (reflected[magic].kind == REFLECT_BOOLEAN && !JS_ToBool(context, value)) {
+        result = element_remove_attribute(context, this_value, 1, arguments);
+    } else {
+        arguments[1] = reflected[magic].kind == REFLECT_BOOLEAN ? JS_NewString(context, "") : JS_ToString(context, value);
+        result = JS_IsException(arguments[1]) ? JS_EXCEPTION : element_set_attribute(context, this_value, 2, arguments);
+        JS_FreeValue(context, arguments[1]);
+    }
+    JS_FreeValue(context, arguments[0]);
+    if (JS_IsException(result))
+        return result;
+    JS_FreeValue(context, result);
+    return JS_UNDEFINED;
+}
+
+// The property name for a reflected attribute: lowercase attribute names become camelCase
+// IDL names (http-equiv -> httpEquiv, tabindex -> tabIndex, for -> htmlFor).
+static const char *const reflected_names[] = {
+    "title", "lang", "dir", "accessKey", "slot", "role", "hidden", "tabIndex", "href", "target", "rel", "download", "hreflang",
+    "referrerPolicy", "alt", "media", "as", "crossOrigin", "integrity", "src", "async", "defer", "noModule", "charset", "srcset",
+    "sizes", "loading", "decoding", "useMap", "width", "height", "allow", "poster", "autoplay", "loop", "muted", "controls", "kind",
+    "label", "srclang", "data", "action", "method", "enctype", "noValidate", "autocomplete", "content", "httpEquiv", "htmlFor",
+    "open", "start", "reversed", "accept", "required", "readOnly", "multiple", "min", "max", "step", "pattern", "maxLength", "size",
+    "inputMode", "rows", "cols", "wrap", "formAction", "colSpan", "rowSpan",
+};
+
+// Defines every reflected property the prototype does not already have (id, className,
+// value, name... stay the C bindings').
+static int install_reflected(JSContext *context, JSValueConst prototype)
+{
+    _Static_assert(sizeof reflected / sizeof reflected[0] == sizeof reflected_names / sizeof reflected_names[0], "one name per attribute");
+    for (int index = 0; index < (int)(sizeof reflected / sizeof reflected[0]); index++) {
+        JSAtom atom = JS_NewAtom(context, reflected_names[index]);
+        int exists = JS_GetOwnProperty(context, NULL, prototype, atom);
+        if (!exists) {
+            JSValue getter = JS_NewCFunctionMagic(context, (JSCFunctionMagic *)(void *)reflected_get, reflected_names[index], 0, JS_CFUNC_getter_magic, index);
+            JSValue setter = JS_NewCFunctionMagic(context, (JSCFunctionMagic *)(void *)reflected_set, reflected_names[index], 1, JS_CFUNC_setter_magic, index);
+            JS_DefinePropertyGetSet(context, prototype, atom, getter, setter, JS_PROP_CONFIGURABLE);
+        }
+        JS_FreeAtom(context, atom);
+    }
+    return 0;
+}
+
 static JSValue element_has_attribute(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     JsPage *page;
@@ -2573,6 +2699,8 @@ int js_dom_install(JsPage *page)
     page->text_prototype = new_prototype(context, page->node_prototype, text_functions, COUNT_OF(text_functions));
     page->document_prototype = new_prototype(context, page->node_prototype, document_functions, COUNT_OF(document_functions));
     page->fragment_prototype = new_prototype(context, page->node_prototype, fragment_functions, COUNT_OF(fragment_functions));
+    if (!JS_IsException(page->element_prototype))
+        install_reflected(context, page->element_prototype);
     JSValue sample = JS_NewArray(context);
     JSValue array_prototype = JS_IsException(sample) ? JS_EXCEPTION : JS_GetPrototype(context, sample);
     JS_FreeValue(context, sample);
