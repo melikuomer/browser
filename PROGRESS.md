@@ -1148,3 +1148,5 @@
 - 00:16 element.attributes (snapshot NamedNodeMap-like list; Perf-Dashboard copies attributes when it upgrades its own
   components). Red [logs/001526-m8-attributes-red.log]: web_globals 194/1. Green [logs/001558-host-tests.log]: 24 suites 0
   failed 0 skipped (web_globals 195).
+- 00:17 Node.replaceChild was missing (prelude, insertBefore + removeChild). Red [logs/001637-m8-replace-child-red.log]:
+  web_globals 195/1. Green [logs/001708-host-tests.log]: 24 suites 0 failed 0 skipped (web_globals 196).

@@ -922,6 +922,10 @@ static void test_custom_elements(JsProcess *process)
                 " Array.prototype.map.call(list, function (a) { return a.name + '=' + a.value; }).join('&'), list[0].ownerElement === el,"
                 " document.createElement('i').attributes.length].join()",
            "2,id,v,data-k,x,,id=x&data-k=v,true,0", "element_attributes");
+    EXPECT(tab, "var parent = document.createElement('div'); parent.innerHTML = '<a></a><b></b>'; var old = parent.firstChild; var made = document.createElement('i');"
+                "var returned = parent.replaceChild(made, old); var bad; try { parent.replaceChild(document.createElement('u'), old); } catch (e) { bad = e.name; }"
+                "[returned === old, parent.innerHTML, old.parentNode, bad].join()",
+           "true,<i></i><b></b>,,NotFoundError", "replace_child");
     // Lit walks template elements with hasAttributes() before reading getAttributeNames().
     EXPECT(tab, "[document.createElement('p').hasAttributes(), document.getElementById('box').hasAttributes()].join()", "false,true",
            "has_attributes");

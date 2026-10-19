@@ -1143,6 +1143,19 @@
         });
         Object.defineProperty(elementPrototype, 'scrollWidth', { get: function () { return this.clientWidth; }, configurable: true });
         Object.defineProperty(elementPrototype, 'scrollHeight', { get: function () { return this.clientHeight; }, configurable: true });
+        // replaceChild(new, old): insertBefore + removeChild, so mutation records come as two.
+        define(nodePrototype, 'replaceChild', function (node, child) {
+            if (!child || child.parentNode !== this) {
+                var error = new Error("Failed to execute 'replaceChild' on 'Node': The node to be replaced is not a child of this node.");
+                error.name = 'NotFoundError';
+                throw error;
+            }
+            if (node !== child) {
+                this.insertBefore(node, child);
+                this.removeChild(child);
+            }
+            return child;
+        });
         // element.attributes: a snapshot of Attr-like records (name, value, ownerElement) with
         // item() and getNamedItem(); not live, and setting an Attr's value does nothing.
         Object.defineProperty(elementPrototype, 'attributes', {
