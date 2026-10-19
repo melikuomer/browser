@@ -1075,3 +1075,12 @@
   [logs/225916-...-getter.log]; final (getter walks to the nearest own constructor, 10 recorded names) +35/+77/+42 us
   [logs/230005-measure-prelude-dom-gaps-walk.log]. Page arena unchanged (589824 B). Follow-up: the remaining ~40 us is
   JS-side defines (scroll no-ops, *NS, SVG stubs, isEqualNode); C function lists would cut it as in m7.3.
+- 23:08 G11 without pixels: canvas 2D. Red [logs/230138-m8-canvas-red.log]: web_globals 163/4 (test_canvas). Green
+  [logs/230645-host-tests.log]: 24 suites 0 failed 0 skipped (web_globals 167, JsEngineTest 53). src/js/canvas.js (lazy
+  module): drawing state + save/restore, transforms, line dash, measureText through native.measureText
+  (layout_measure_text, the layout font table; 0.5 em per code point before the shell sets metrics); paths/fills/text/
+  images dropped, getImageData zeros, toDataURL a blank PNG. Prelude keeps one getContext define; width/height (300x150),
+  toDataURL, toBlob are installed on first getContext. Prelude A/B vs HEAD (example.com navigate, median of 41, 3 rounds)
+  [logs/230707-measure-prelude-canvas-lazy.log]: 1559/1561/1564 -> 1573/1585/1566 us (+2..+24 us); page arena 589824 ->
+  655360 B reserved (one more 64 KB chunk; the eager version did the same [logs/230622-measure-prelude-canvas.log], so the
+  page sat just under a chunk boundary and this milestone's prelude growth crossed it).

@@ -415,17 +415,21 @@ static float code_point_advance(const FontMetrics *metrics, int face, uint32_t c
     return metrics->fallback_advance[face];
 }
 
-static float measure(const Layout *layout, uint32_t flags, float size, const char *text, size_t length)
+float layout_measure_text(const FontMetrics *metrics, int face, float size, const char *text, size_t length)
 {
-    int face = font_face(flags);
     float total = 0;
     size_t position = 0;
     while (position < length) {
         uint32_t code_point;
         position += decode_utf8((const unsigned char *)text + position, length - position, &code_point);
-        total += code_point_advance(layout->metrics, face, code_point);
+        total += code_point_advance(metrics, face, code_point);
     }
     return total * size;
+}
+
+static float measure(const Layout *layout, uint32_t flags, float size, const char *text, size_t length)
+{
+    return layout_measure_text(layout->metrics, font_face(flags), size, text, length);
 }
 
 // ---- lines --------------------------------------------------------------------------

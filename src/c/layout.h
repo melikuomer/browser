@@ -51,6 +51,10 @@ typedef struct FontMetrics {
     float wide_advance;                       // CJK, Hangul, full-width forms, emoji
 } FontMetrics;
 
+// Width in CSS px of UTF-8 text in one face (FONT_FACE_*) at size px, as layout measures
+// it: per-code-point advances, no kerning or shaping. Canvas measureText uses it too.
+float layout_measure_text(const FontMetrics *metrics, int face, float size, const char *text, size_t length);
+
 enum {
     TEXT_BOLD = 1,
     TEXT_ITALIC = 2,

@@ -738,6 +738,31 @@ static void test_newssite_gaps(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// Canvas 2D (G11 without pixels): Chart.js and React-Stockcharts lay out their charts in
+// JS and draw through a 2D context. State, transforms and measureText are real; nothing is
+// rasterized, so the canvas stays blank.
+static void test_canvas(JsProcess *process)
+{
+    JsTab *tab = open(process, "<canvas id=c></canvas><canvas id=d width=40 height=20></canvas>", "https://example.com/");
+    EXPECT(tab, "var c = document.getElementById('c'); var x = c.getContext('2d');"
+                "[c.width, c.height, document.getElementById('d').width, x === c.getContext('2d'), x.canvas === c, c.getContext('webgl'),"
+                " x instanceof CanvasRenderingContext2D, typeof x.fillRect, x.fillStyle, x.lineWidth, x.font].join()",
+           "300,150,40,true,true,,true,function,#000000,1,10px sans-serif", "canvas_context");
+    EXPECT(tab, "c.width = 64; c.height = 32; x.fillStyle = 'red'; x.lineWidth = 3; x.save(); x.fillStyle = 'blue'; x.translate(5, 6); x.scale(2, 2);"
+                "var inner = [x.fillStyle, x.getTransform().e, x.getTransform().a].join(); x.restore();"
+                "[c.width, c.getAttribute('width'), inner, x.fillStyle, x.lineWidth, x.getTransform().e].join()",
+           "64,64,blue,5,2,red,3,0", "canvas_state_stack");
+    EXPECT(tab, "x.font = '12px sans-serif'; var a = x.measureText('ab').width; x.font = 'bold 24px Arial'; var b = x.measureText('ab').width;"
+                "var m = x.measureText('ab'); [a > 0, b > a * 1.9, m.actualBoundingBoxAscent > 0, x.measureText('').width].join()",
+           "true,true,true,0", "canvas_measure_text");
+    EXPECT(tab, "x.beginPath(); x.moveTo(0, 0); x.lineTo(10, 10); x.arc(5, 5, 2, 0, 6.3); x.closePath(); x.stroke(); x.fill(); x.fillRect(0, 0, 4, 4);"
+                "x.clearRect(0, 0, 64, 32); x.fillText('t', 1, 1); x.setLineDash([2, 1]); var g = x.createLinearGradient(0, 0, 1, 1); g.addColorStop(0, 'red');"
+                "var d = x.getImageData(0, 0, 4, 2); [x.getLineDash().join(':'), d.width, d.height, d.data.length, d.data[0], typeof x.isPointInPath(1, 1),"
+                " typeof c.toDataURL()].join()",
+           "2:1,4,2,32,0,boolean,string", "canvas_drawing_calls_accepted");
+    js_tab_destroy(tab);
+}
+
 static void test_speedometer_gaps(JsProcess *process)
 {
     JsTab *tab = open(process, "<p id=p>hello world</p><ul id=u><li>1</li><li>2</li></ul>"
@@ -827,6 +852,7 @@ int main(int argc, char **argv)
     test_comments(process);
     test_element_ns(process);
     test_newssite_gaps(process);
+    test_canvas(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

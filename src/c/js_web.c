@@ -889,6 +889,39 @@ static int layout_context(JsPage *page, const FontMetrics **metrics, float *widt
     return *scratch != NULL;
 }
 
+// native.measureText(text, size px, face): canvas measureText with the shell's font table;
+// before the shell has given one (host tests), half an em per character, as layout does.
+static JSValue native_measure_text(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 3)
+        return JS_NewFloat64(context, 0);
+    double size = 0;
+    int32_t face = 0;
+    if (JS_ToFloat64(context, &size, arguments[1]) < 0 || JS_ToInt32(context, &face, arguments[2]) < 0)
+        return JS_EXCEPTION;
+    if (face < 0 || face >= FONT_FACE_COUNT)
+        face = FONT_FACE_REGULAR;
+    size_t length;
+    const char *text = JS_ToCStringLen(context, &length, arguments[0]);
+    if (!text)
+        return JS_EXCEPTION;
+    const FontMetrics *metrics = page->tab->frame_metrics ? page->tab->frame_metrics : page->tab->layout_metrics;
+    double width = 0;
+    if (metrics) {
+        width = layout_measure_text(metrics, face, (float)size, text, length);
+    } else {
+        for (size_t index = 0; index < length; index++) {
+            // One per code point: count every byte that does not continue a UTF-8 sequence.
+            if (((unsigned char)text[index] & 0xC0) != 0x80)
+                width += 0.5 * size;
+        }
+    }
+    JS_FreeCString(context, text);
+    return JS_NewFloat64(context, width);
+}
+
 static JSValue native_box(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
@@ -1011,7 +1044,7 @@ void js_web_install(JsPage *page)
         {"tagPrototype", native_tag_prototype, 2}, {"random", native_random, 1},
         {"net", native_net, 5},           {"decodeUtf8", native_decode_utf8, 1},
         {"timing", native_timing, 0},
-        {"hitTest", native_hit_test, 2},
+        {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
         JS_SetPropertyStr(context, native, functions[index].name,

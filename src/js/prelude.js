@@ -637,6 +637,17 @@
             Object.defineProperty(prototype, 'constructor', { value: global[name], writable: true, configurable: true });
             interfaces[name].split(' ').forEach(function (tag) { native.tagPrototype(tag, prototype); });
         });
+        // <canvas>: a 2D context without pixels (canvas.js says what is real). Everything but
+        // getContext is installed by canvas.js on the first getContext call, so pages without
+        // a canvas pay for one define. Until then canvas.width/height read the attribute, 0
+        // when absent instead of 300 x 150.
+        var canvasExports = null;
+        var canvasModule = function () {
+            if (!canvasExports) canvasExports = native.module('canvas')(native, { canvasPrototype: global.HTMLCanvasElement.prototype, define: define });
+            return canvasExports;
+        };
+        lazy(global, 'CanvasRenderingContext2D', function () { return canvasModule().CanvasRenderingContext2D; });
+        define(global.HTMLCanvasElement.prototype, 'getContext', function (kind) { return kind === '2d' ? canvasModule().contextFor(this) : null; });
         // new Image(width, height): an <img> (milestone 6 loads it; until then no load/error
         // events fire). facebook's inline script builds beacons with it.
         var ImageConstructor = function Image(width, height) {
