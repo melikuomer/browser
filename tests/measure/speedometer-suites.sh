@@ -15,7 +15,11 @@ if ! curl -s -o /dev/null "http://127.0.0.1:$PORT/index.html"; then
     (cd "$ROOT/tests/fixtures/speedometer" && exec timeout 7200 python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) &
     sleep 1
 fi
-javac -encoding UTF-8 -d "$ROOT/out/host/java" -cp "$ROOT/out/host/java" "$ROOT/tests/SiteProbe.java"
+# The shell classes with the probe, from this tree; out/host/libbrowser.so must be from this
+# tree too (tests/run.sh builds it).
+SRC=$ROOT/src/java/dev/meliksah/browser
+javac -encoding UTF-8 -d "$ROOT/out/host/java" "$SRC/Page.java" "$SRC/PageScripts.java" "$SRC/JsEngine.java" "$SRC/Dom.java" \
+    "$SRC/DisplayList.java" "$SRC/Session.java" "$SRC/PageStore.java" "$ROOT/tests/SiteProbe.java"
 SUITES=("$@")
 if [ ${#SUITES[@]} -eq 0 ]; then
     SUITES=(TodoMVC-JavaScript-ES5 TodoMVC-JavaScript-ES6-Webpack-Complex-DOM TodoMVC-WebComponents TodoMVC-React-Complex-DOM
