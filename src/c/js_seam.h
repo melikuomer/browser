@@ -43,7 +43,8 @@ void js_process_destroy(JsProcess *process);
 // jobs it queued (default 5 s). A page's `while(1){}` must not wedge the JS thread for
 // every tab forever.
 void js_process_set_time_budget_ms(JsProcess *process, int64_t milliseconds);
-// Budget for one timer callback (default 50 ms). Overruns are reported to the console.
+// Budget for one timer callback (default 5 s, as for any task). Overruns are reported to
+// the console.
 void js_process_set_timer_budget_ms(JsProcess *process, int64_t milliseconds);
 // Replaces the clock timers are scheduled on (milliseconds, any epoch). Tests only.
 void js_process_set_clock(JsProcess *process, int64_t (*clock)(void *opaque), void *opaque);

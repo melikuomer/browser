@@ -68,7 +68,10 @@ JsProcess *js_process_create(void)
     if (!process)
         return NULL;
     process->time_budget_ms = 5000;
-    process->timer_budget_ms = 50;
+    // A timer task gets what any task gets. It was 50 ms until milestone 8: that stopped
+    // real work (React's first render in a Speedometer frame) on the host, and a phone is
+    // slower still. A runaway is still stopped, 5 s in, and reported.
+    process->timer_budget_ms = 5000;
     process->clock = monotonic_clock;
     process->cookies_ready = cookie_jar_init(&process->cookies) == 0;
     return process;

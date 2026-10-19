@@ -88,10 +88,27 @@ static void test_intervals_and_clearing(void)
     js_tab_destroy(tab);
 }
 
+// A timer callback is a task like any other: real work in one (React's first render in
+// NewsSite-Next, a benchmark step on a slow phone) takes hundreds of ms and must finish.
+// Only a runaway is stopped, at the same 5 s budget an evaluation has.
+static void test_long_task_completes(void)
+{
+    JsTab *tab = js_tab_create(process);
+    fake_now = 0;
+    run(tab, "setTimeout(function () { var end = Date.now() + 300; while (Date.now() < end) {} console.log('long task done'); }, 0);");
+    js_tab_run_timers(tab);
+    char *console = take_console(tab);
+    check(strstr(console, "long task done") != NULL && strstr(console, "was stopped") == NULL, "long_timer_task_completes", console);
+    free(console);
+    js_tab_destroy(tab);
+}
+
 static void test_errors_and_budget(void)
 {
     JsTab *tab = js_tab_create(process);
     fake_now = 0;
+    // The stopping mechanism, with a short budget so the test is quick.
+    js_process_set_timer_budget_ms(process, 50);
     run(tab, "setTimeout(function () { throw new Error('timer boom'); }, 0);"
              "setTimeout(function () { console.log('still runs'); }, 0);");
     js_tab_run_timers(tab);
@@ -135,6 +152,7 @@ static void test_errors_and_budget(void)
     snprintf(detail, sizeof detail, "%lld ms", (long long)elapsed);
     check(elapsed >= 190 && elapsed < 2000, "evaluation_budget_is_its_own", detail);
     js_process_set_time_budget_ms(process, 5000);
+    js_process_set_timer_budget_ms(process, 5000);
     js_tab_destroy(tab);
 }
 
@@ -167,6 +185,7 @@ int main(void)
     test_order_and_delay();
     test_nested_zero_timeout_waits();
     test_intervals_and_clearing();
+    test_long_task_completes();
     test_errors_and_budget();
     test_cancelled_on_navigation();
     js_process_destroy(process);

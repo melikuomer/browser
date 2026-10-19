@@ -1051,3 +1051,7 @@
   (-2..+38 us; old's own round spread is 37 us, so under the noise floor); page arena 589824 B both. The first version with
   MessagePort inside prelude.js cost one more 64 KB arena chunk on the location+MutationObserver page
   [logs/223859-measure-prelude-messaging.log], hence the split.
+- 22:43 Timer task budget 50 ms -> 5 s (NewsSite-Next's first React render ran in a setTimeout and was stopped at 50 ms:
+  "[setTimeout 1 ran past the 50 ms timer budget and was stopped]" [logs/*-speedometer-next-debug.log]). Red
+  [logs/224201-m8-timer-budget-red.log]: js_timers 29/1 (long_timer_task_completes). Green [logs/224233-host-tests.log]: 24
+  suites 0 failed 0 skipped (js_timers 30). The stop mechanism tests now set a 50 ms budget themselves.
