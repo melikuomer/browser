@@ -168,6 +168,10 @@ public final class MainActivity extends Activity {
                     }
                 }
                 Page.cookieProcess = jsProcess;
+                // Module imports through JsEngine.loadModule (Page.fetchScript by default).
+                if (!JsEngine.processSetModuleLoader(jsProcess)) {
+                    android.util.Log.e("browser", "module loader not installed; module imports will fail");
+                }
                 // The web-globals prelude ships as an asset (the file edited is the file
                 // that runs); without it pages still run, minus navigator & co.
                 byte[] prelude = readAsset("prelude.js");

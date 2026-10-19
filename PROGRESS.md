@@ -1017,3 +1017,19 @@
   MessageChannel/postMessage; G6 Comment nodes (Vue stops at createComment); G7 <template>/TreeWalker; then G8/G9.
   Probe loop: python3 -m http.server 8031 --bind 127.0.0.1 in tests/fixtures/speedometer, cp
   tests/measure/speedometer-driver.html there as driver.html, java -Xss64m -Dprobe.steps=40 ... SiteProbe.
+- 22:08 resume (#38, worker w-5339b5): read inbox up to 2026-10-19 22:08; claude-usage weekly all-models 0% (guard 95%).
+- 22:12 G1 module scripts red [logs/221210-m8-modules-red.log]: html_tree 57/1 (scripts_in_order_module_last_nomodule_skipped),
+  js_scripts 20/12 (test_modules + page.html's inline module now expected to run after the deferred scripts), js_frames 17/2
+  (test_frame_module). API stubbed in src/c/js_seam.h (js_process_set_module_fetch, js_tab_run_module,
+  js_tab_frame_run_module) so the red is assertions, not a compile error. Fixtures tests/fixtures/scripts/modules/.
+- 22:23 G1 module scripts green [logs/222324-host-tests.log]: 24 suites 0 failed 0 skipped (java 21.0.12.1; js_scripts 32,
+  js_frames 19, html_tree 58, JsEngineTest 51). ASan+UBSan [logs/*-host-tests-asan.log]: 22 C suites 0 failed; JsEngineTest/
+  DomTest skipped (SANITIZE, by design); the one SEGV is error_log's deliberate crash child. Java red first
+  [logs/*-m8-modules-java-red.log: JsEngineTest does not compile]. Landed: document_scripts packs modules (flags bit 1,
+  always deferred, document order with defer scripts; nomodule skipped) src/c/dom.c walk_scripts; js_seam.c "ES modules":
+  module_normalize (URL-like specifiers only, bare -> TypeError), module_load (sync fetch through
+  js_process_set_module_fetch, fetch time added back to the budget, import.meta.url), page_run_module (compile resolves the
+  graph, JS_EvalFunction, rejection reported as Uncaught); JNI processSetModuleLoader -> JsEngine.loadModule
+  (moduleLoader, Page::fetchScript by default), tabRunModule/tabFrameRunModule; PageScripts module flag, inline module
+  name = base URL + "#inline-module-N"; MainActivity and SiteProbe install the loader. Also: frames' window.parent/top/
+  frameElement now point up the chain (were the frame's own global; js_seam.c install_frame).

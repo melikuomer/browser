@@ -221,6 +221,9 @@ struct JsProcess {
     int cookies_ready;
     // Realm ids for pages and frames, never reused within the process.
     uint32_t next_realm_id;
+    // Where module imports come from (js_process_set_module_fetch); NULL: none load.
+    JsModuleFetch *module_fetch;
+    void *module_fetch_opaque;
 };
 
 struct JsTab {

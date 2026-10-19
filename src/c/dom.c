@@ -333,7 +333,7 @@ static int equals_ignoring_ascii_case(const char *left, size_t left_length, cons
 }
 
 // Classic script per the spec's "JavaScript MIME type essence match", or no type at all.
-// type="module" needs import resolution (milestone 3 at the earliest); JSON and template
+// type="module" is the other kind that runs (is_module_script_type); JSON and template
 // types are data, not code.
 static int is_classic_script_type(const char *type, size_t length)
 {
@@ -356,6 +356,17 @@ static int is_classic_script_type(const char *type, size_t length)
             return 1;
     }
     return 0;
+}
+
+static int is_module_script_type(const char *type, size_t length)
+{
+    while (length > 0 && is_ascii_whitespace(type[0])) {
+        type++;
+        length--;
+    }
+    while (length > 0 && is_ascii_whitespace(type[length - 1]))
+        length--;
+    return equals_ignoring_ascii_case(type, length, "module");
 }
 
 static void put_u32(char *output, uint32_t value)
@@ -1033,13 +1044,13 @@ int document_set_title(Document *document, const char *text, size_t length)
     return document_set_text_content(document, title, text, length);
 }
 
-static int append_script_entry(Buffer *buffer, int external, int deferred, const char *bytes, size_t length)
+static int append_script_entry(Buffer *buffer, int external, int flags, const char *bytes, size_t length)
 {
     if (length > UINT32_MAX - 16)
         return 0;
     char header[6];
     header[0] = (char)external;
-    header[1] = (char)deferred;
+    header[1] = (char)flags;
     put_u32(header + 2, (uint32_t)length);
     buffer_append(buffer, header, 6);
     buffer_append(buffer, bytes, length);
@@ -1061,21 +1072,28 @@ static uint32_t walk_scripts(const Document *document, Buffer *buffer, uint32_t 
                 continue;
             size_t type_length;
             const char *type = document_attribute(document, node, "type", &type_length);
-            if (type && !is_classic_script_type(type, type_length))
+            int module = type && is_module_script_type(type, type_length);
+            if (type && !module && !is_classic_script_type(type, type_length))
+                continue;
+            // nomodule is the fallback for browsers without modules; this one has them.
+            if (!module && document_has_attribute(document, node, "nomodule"))
                 continue;
             if (inside_template(document, node))
                 continue;
             size_t src_length;
             const char *src = document_attribute(document, node, "src", &src_length);
-            // defer and async only mean something on external scripts.
-            int deferred = src && (document_has_attribute(document, node, "defer") || document_has_attribute(document, node, "async"));
+            // defer and async only mean something on external classic scripts. A module is
+            // deferred whether inline or not, and runs in document order with the deferred
+            // classic ones; async (run when ready) is treated as defer for both.
+            int deferred = module || (src && (document_has_attribute(document, node, "defer") || document_has_attribute(document, node, "async")));
             if (deferred != pass)
                 continue;
+            int flags = deferred | (module << 1);
             if (src) {
                 // An empty src is an error event in a browser; here it is simply nothing.
                 if (src_length == 0)
                     continue;
-                if (buffer && !append_script_entry(buffer, 1, deferred, src, src_length))
+                if (buffer && !append_script_entry(buffer, 1, flags, src, src_length))
                     goto done;
                 if (count == wanted)
                     return node;
@@ -1089,7 +1107,7 @@ static uint32_t walk_scripts(const Document *document, Buffer *buffer, uint32_t 
             int blank = 1;
             for (size_t index = 0; index < text_length && blank; index++)
                 blank = is_ascii_whitespace(text[index]);
-            int stored = blank || !buffer || append_script_entry(buffer, 0, 0, text, text_length);
+            int stored = blank || !buffer || append_script_entry(buffer, 0, flags, text, text_length);
             arena_release(document->arena, text);
             if (!stored)
                 goto done;

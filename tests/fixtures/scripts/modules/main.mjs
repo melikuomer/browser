@@ -1,0 +1,14 @@
+import { add, counter, bump } from "./lib/math.mjs";
+import shared from "../modules/shared.mjs";
+import * as again from "/modules/lib/math.mjs";
+var topLevel = 1;
+console.log("main add", add(2, 3), shared);
+bump();
+console.log("live binding", counter, again.counter);
+console.log("meta", import.meta.url);
+console.log("scoped", typeof window.topLevel);
+console.log("strict", (function () { return this === undefined; })());
+console.log("currentScript", document.currentScript == null);
+import("./lib/late.mjs").then(function (module) { console.log("dynamic", module.late); });
+const value = await Promise.resolve(42);
+console.log("top-level await", value);

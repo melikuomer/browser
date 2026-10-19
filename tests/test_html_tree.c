@@ -185,7 +185,7 @@ static uint32_t read_u32(const char *bytes)
 static void test_page_queries(void)
 {
     const char *html = "<head><title>\n  Two   words \t</title><base href=\"/root/\"><base href=\"/ignored/\">"
-                       "<script>one()</script><script src=x.js>skipped()</script><script type=module>skipped()</script>"
+                       "<script>one()</script><script src=x.js>skipped()</script><script type=module>module()</script><script nomodule>skipped()</script>"
                        "<script type=\" TEXT/JavaScript \">two()</script><script type=application/ld+json>{}</script>"
                        "<script>   </script></head><body><template><script>skipped()</script></template>"
                        "<script>three()</script>";
@@ -197,20 +197,22 @@ static void test_page_queries(void)
     char *base = document_base_href(document, &length);
     check(text_equals(base, length, "/root/"), "base_href_first", base);
     document_release(document, base);
-    // Classic scripts in run order: inline ones and the external x.js in document order;
-    // module, JSON, blank and template scripts are not there.
+    // Scripts in run order: inline ones and the external x.js in document order, then the
+    // module (deferred by default, flags 3 = deferred | module); nomodule, JSON, blank and
+    // template scripts are not there.
     char *scripts = document_scripts(document, &length);
-    int matches = scripts && read_u32(scripts) == 4;
-    const char *expected[4] = {"one()", "x.js", "two()", "three()"};
-    const int external[4] = {0, 1, 0, 0};
+    int matches = scripts && read_u32(scripts) == 5;
+    const char *expected[5] = {"one()", "x.js", "two()", "three()", "module()"};
+    const int external[5] = {0, 1, 0, 0, 0};
+    const int flags[5] = {0, 0, 0, 0, 3};
     size_t offset = 4;
-    for (int index = 0; matches && index < 4; index++) {
+    for (int index = 0; matches && index < 5; index++) {
         uint32_t script_length = read_u32(scripts + offset + 2);
-        matches = scripts[offset] == external[index] && scripts[offset + 1] == 0 &&
+        matches = scripts[offset] == external[index] && scripts[offset + 1] == flags[index] &&
                   text_equals(scripts + offset + 6, script_length, expected[index]);
         offset += 6 + script_length;
     }
-    check(matches && offset == length, "scripts_classic_only_in_order", NULL);
+    check(matches && offset == length, "scripts_in_order_module_last_nomodule_skipped", NULL);
     document_release(document, scripts);
     document_destroy(document);
 

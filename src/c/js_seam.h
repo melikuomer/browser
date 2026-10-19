@@ -72,6 +72,24 @@ void js_result_free(JsResult *result);
 // when the script threw.
 int js_tab_run_script(JsTab *tab, const char *source, size_t source_length, const char *name);
 
+// ---- ES modules (milestone 8, G1) -----------------------------------------------------
+//
+// The module loader fetches imports synchronously on the JS thread through this callback:
+// the absolute URL in, the source out (malloc'd UTF-8 with a NUL at [*length], which
+// QuickJS's parser needs; the loader frees it), or NULL when it could not be loaded. The
+// time a fetch takes is added to the running evaluation's budget, so a slow network is
+// not a runaway script. NULL fetch: every import fails. Process lifetime, like the budgets.
+typedef char *JsModuleFetch(void *opaque, const char *url, size_t *length);
+void js_process_set_module_fetch(JsProcess *process, JsModuleFetch *fetch, void *opaque);
+
+// A <script type=module> (inline or fetched): compiled as a module, its imports resolved
+// against name and loaded through the fetch callback (each URL once per realm), then
+// evaluated with the promise jobs it queued. For an inline module, name is the base URL
+// plus a fragment ("<base>#inline-module-N"): unique per script, and dropped when imports
+// resolve. An error in the graph or the evaluation goes to the console as "Uncaught ...".
+// Returns 1 when it failed.
+int js_tab_run_module(JsTab *tab, const char *source, size_t source_length, const char *name);
+
 // After the page's scripts: DOMContentLoaded at the document (bubbling to window), then
 // load at the window.
 void js_tab_dispatch_loaded(JsTab *tab);
@@ -213,6 +231,7 @@ int js_tab_frame_navigate(JsTab *tab, uint64_t frame, Document *document, const 
 // at the iframe element in its parent. A frame that is gone is ignored (returns 1).
 int js_tab_frame_run_script(JsTab *tab, uint64_t frame, const char *source, size_t source_length, const char *name);
 void js_tab_frame_dispatch_loaded(JsTab *tab, uint64_t frame);
+int js_tab_frame_run_module(JsTab *tab, uint64_t frame, const char *source, size_t source_length, const char *name);
 
 // The viewport in CSS px (inner size and scroll position) and the tab's history length.
 void js_tab_set_viewport(JsTab *tab, float width, float height, float scroll_x, float scroll_y);

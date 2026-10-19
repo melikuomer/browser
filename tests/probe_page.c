@@ -76,10 +76,16 @@ int main(int argc, char **argv)
             size_t at = 4;
             for (uint32_t index = 0; index < count; index++) {
                 int kind = scripts[at];
+                int module = (scripts[at + 1] & 2) != 0;
                 at += 2;
                 uint32_t length = read_u32(scripts + at);
                 at += 4;
-                if (kind == 0) {
+                if (kind == 0 && module) {
+                    // No fetch callback here: a module with imports fails with "Failed to fetch".
+                    char name[64];
+                    snprintf(name, sizeof name, "https://probe.example/#inline-module-%u", index);
+                    js_tab_run_module(tab, scripts + at, length, name);
+                } else if (kind == 0) {
                     char name[32];
                     snprintf(name, sizeof name, "inline-%u", index);
                     js_tab_run_script(tab, scripts + at, length, name);

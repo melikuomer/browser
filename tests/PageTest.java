@@ -75,10 +75,10 @@ public final class PageTest {
             check(handed.equals("- /* /b.css */ /* /a.css */ /* /c.css */ "), "repeated_sheet_at_last_position", handed);
             check(sheetsMs < 800, "sheets_fetched_in_parallel", sheetsMs + " ms for 3 x 300 ms");
             java.util.List<PageScripts.Script> scripts = new java.util.ArrayList<>();
-            scripts.add(new PageScripts.Script(true, false, "s1.js"));
-            scripts.add(new PageScripts.Script(false, false, "inline()"));
-            scripts.add(new PageScripts.Script(true, false, "s2.js"));
-            scripts.add(new PageScripts.Script(true, false, "s3.js"));
+            scripts.add(new PageScripts.Script(true, false, false, "s1.js"));
+            scripts.add(new PageScripts.Script(false, false, false, "inline()"));
+            scripts.add(new PageScripts.Script(true, false, false, "s2.js"));
+            scripts.add(new PageScripts.Script(true, false, false, "s3.js"));
             start = System.nanoTime();
             PageScripts.fetch(scripts, base, base, Page::fetchScript);
             long scriptsMs = (System.nanoTime() - start) / 1000000;

@@ -351,6 +351,10 @@ void js_run_pending_jobs(JsPage *page)
     }
 }
 
+// The module hooks (ES modules section below), installed on every page runtime.
+static char *module_normalize(JSContext *context, const char *base, const char *specifier, void *opaque);
+static JSModuleDef *module_load(JSContext *context, const char *url, void *opaque);
+
 // A fresh page in document's arena: runtime, context, console, DOM bindings. The page owns
 // document (and so its arena) from here on; on failure the document is destroyed. With a
 // parent it is a frame: the parent's runtime, a new context in it.
@@ -393,6 +397,7 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
         }
         JS_SetMemoryLimit(page->runtime, PAGE_JS_MEMORY_LIMIT);
         JS_SetInterruptHandler(page->runtime, interrupt_when_over_budget, tab->process);
+        JS_SetModuleLoaderFunc(page->runtime, module_normalize, module_load, tab->process);
         js_dom_register_classes(page->runtime);
     }
     page->context = JS_NewContext(page->runtime);
@@ -576,6 +581,20 @@ static int install_frame(JsPage *parent, uint32_t element, JsPage *frame)
 {
     frame->frame_element = element;
     frame_size_of(parent, element, frame->frame_size);
+    // The prelude made window.parent and window.top the frame's own global (right for a
+    // top-level page); a frame points them up the chain, and frameElement at its iframe.
+    {
+        JsPage *top = parent;
+        while (top->parent)
+            top = top->parent;
+        JSContext *context = frame->context;
+        JSValue global = JS_GetGlobalObject(context);
+        int flags = JS_PROP_CONFIGURABLE | JS_PROP_WRITABLE;
+        JS_DefinePropertyValueStr(context, global, "parent", JS_GetGlobalObject(parent->context), flags);
+        JS_DefinePropertyValueStr(context, global, "top", JS_GetGlobalObject(top->context), flags);
+        JS_DefinePropertyValueStr(context, global, "frameElement", js_dom_wrap(parent, element), flags);
+        JS_FreeValue(context, global);
+    }
     for (uint32_t index = 0; index < parent->frame_count; index++) {
         if (parent->frames[index]->frame_element == element) {
             frame_destroy(parent->frames[index]);
@@ -832,6 +851,237 @@ int js_tab_frame_run_script(JsTab *tab, uint64_t frame, const char *source, size
 {
     JsPage *page = frame_by_key(tab, frame, NULL);
     return page ? page_run_script(page, source, source_length, name) : 1;
+}
+
+// ---- ES modules -------------------------------------------------------------------------
+//
+// QuickJS does the module semantics (linking, live bindings, cycles, top-level await, one
+// instance per name in a context); the browser supplies names and sources. A module's
+// name is its absolute URL, so the context's module list is the realm's module map: a
+// frame's modules die with its context, a page's with the page arena.
+//
+// Imports are fetched synchronously, while the importing module compiles. A browser
+// fetches the graph in parallel first; here a graph of n files costs n round trips on the
+// JS thread. The Speedometer runner is ~10 files on one host. Prefetching the graph on the
+// network thread is the follow-up if that shows up on the phone.
+
+void js_process_set_module_fetch(JsProcess *process, JsModuleFetch *fetch, void *opaque)
+{
+    process->module_fetch = fetch;
+    process->module_fetch_opaque = opaque;
+}
+
+static int is_url_scheme_character(char character, int first)
+{
+    if ((character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z'))
+        return 1;
+    return !first && ((character >= '0' && character <= '9') || character == '+' || character == '-' || character == '.');
+}
+
+// Length of "scheme:" at the start of text, 0 when it has none.
+static size_t url_scheme_length(const char *text)
+{
+    size_t length = 0;
+    while (text[length] && is_url_scheme_character(text[length], length == 0))
+        length++;
+    return length > 0 && text[length] == ':' ? length + 1 : 0;
+}
+
+// RFC 3986 5.2.4 over path[0..length) (which starts with '/'), appended to output. "." and
+// ".." as the last segment leave a trailing slash, as a browser does.
+static size_t remove_dot_segments(char *output, const char *path, size_t length)
+{
+    size_t written = 0;
+    size_t position = 0;
+    while (position < length) {
+        // path[position] is '/': the segment runs to the next '/' or the end.
+        size_t segment_start = position + 1;
+        size_t segment_end = segment_start;
+        while (segment_end < length && path[segment_end] != '/')
+            segment_end++;
+        size_t segment_length = segment_end - segment_start;
+        int last = segment_end >= length;
+        if (segment_length == 1 && path[segment_start] == '.') {
+            if (last)
+                output[written++] = '/';
+        } else if (segment_length == 2 && path[segment_start] == '.' && path[segment_start + 1] == '.') {
+            while (written > 0 && output[written - 1] != '/')
+                written--;
+            if (written > 0)
+                written--;
+            if (last)
+                output[written++] = '/';
+        } else {
+            output[written++] = '/';
+            memcpy(output + written, path + segment_start, segment_length);
+            written += segment_length;
+        }
+        position = segment_end;
+    }
+    if (written == 0)
+        output[written++] = '/';
+    return written;
+}
+
+// The import specifier resolved against the importing module's URL (QuickJS's normalize
+// hook). Only URL-like specifiers resolve: absolute URLs, "/", "./" and "../". A bare
+// "lodash" needs an import map, which this browser does not have, and is the same
+// TypeError a browser throws. Returns js_malloc'd text, or NULL with the exception set.
+static char *module_normalize(JSContext *context, const char *base, const char *specifier, void *opaque)
+{
+    (void)opaque;
+    size_t specifier_length = strlen(specifier);
+    if (url_scheme_length(specifier) > 0)
+        return js_strdup(context, specifier);
+    int relative = specifier[0] == '/' || strncmp(specifier, "./", 2) == 0 || strncmp(specifier, "../", 3) == 0;
+    size_t scheme_length = url_scheme_length(base);
+    if (!relative || scheme_length == 0 || strncmp(base + scheme_length, "//", 2) != 0) {
+        JS_ThrowTypeError(context, "Failed to resolve module specifier \"%s\" from %s: relative references must start with \"/\", \"./\" or \"../\"",
+                          specifier, base);
+        return NULL;
+    }
+    // base = scheme "//" authority path [?query] [#fragment]; only scheme, authority and
+    // the path's directory are used.
+    size_t authority_end = scheme_length + 2;
+    while (base[authority_end] && base[authority_end] != '/' && base[authority_end] != '?' && base[authority_end] != '#')
+        authority_end++;
+    size_t path_end = authority_end;
+    while (base[path_end] && base[path_end] != '?' && base[path_end] != '#')
+        path_end++;
+    // The specifier's own query and fragment stay as written.
+    size_t specifier_path_length = strcspn(specifier, "?#");
+    size_t capacity = authority_end + (path_end - authority_end) + specifier_length + 4;
+    char *joined = js_malloc(context, capacity);
+    char *output = js_malloc(context, capacity);
+    if (!joined || !output) {
+        js_free(context, joined);
+        js_free(context, output);
+        return NULL;
+    }
+    size_t joined_length = 0;
+    if (specifier[0] == '/' && specifier[1] == '/') {
+        // Scheme-relative: the specifier brings its own authority.
+        memcpy(output, base, scheme_length);
+        memcpy(output + scheme_length, specifier, specifier_length + 1);
+        js_free(context, joined);
+        return output;
+    }
+    if (specifier[0] != '/') {
+        size_t directory_end = path_end;
+        while (directory_end > authority_end && base[directory_end - 1] != '/')
+            directory_end--;
+        if (directory_end == authority_end) {
+            joined[joined_length++] = '/';
+        } else {
+            memcpy(joined, base + authority_end, directory_end - authority_end);
+            joined_length = directory_end - authority_end;
+        }
+    }
+    memcpy(joined + joined_length, specifier, specifier_path_length);
+    joined_length += specifier_path_length;
+    memcpy(output, base, authority_end);
+    size_t written = authority_end + remove_dot_segments(output + authority_end, joined, joined_length);
+    memcpy(output + written, specifier + specifier_path_length, specifier_length - specifier_path_length + 1);
+    js_free(context, joined);
+    return output;
+}
+
+static void set_import_meta_url(JSContext *context, JSModuleDef *module, const char *url)
+{
+    JSValue meta = JS_GetImportMeta(context, module);
+    if (JS_IsException(meta))
+        return;
+    JS_DefinePropertyValueStr(context, meta, "url", JS_NewString(context, url), JS_PROP_C_W_E);
+    JS_FreeValue(context, meta);
+}
+
+// QuickJS's loader hook: url is what module_normalize returned, not yet in this realm's
+// module list. Compiling it resolves its own imports, recursively, through here.
+static JSModuleDef *module_load(JSContext *context, const char *url, void *opaque)
+{
+    JsProcess *process = opaque;
+    JsPage *page = JS_GetContextOpaque(context);
+    if (!page) {
+        JS_ThrowTypeError(context, "page gone");
+        return NULL;
+    }
+    if (!process->module_fetch) {
+        JS_ThrowTypeError(context, "Failed to fetch module %s: no module loader", url);
+        return NULL;
+    }
+    int64_t started = js_monotonic_ms();
+    size_t length = 0;
+    char *source = process->module_fetch(process->module_fetch_opaque, url, &length);
+    // Waiting on the network is not the script running: the budget pauses for it.
+    if (process->deadline_ms != 0)
+        process->deadline_ms += js_monotonic_ms() - started;
+    if (!source) {
+        JS_ThrowTypeError(context, "Failed to fetch module %s", url);
+        return NULL;
+    }
+    JSValue compiled = JS_Eval(context, source, length, url, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    free(source);
+    if (JS_IsException(compiled))
+        return NULL;
+    JSModuleDef *module = JS_VALUE_GET_PTR(compiled);
+    set_import_meta_url(context, module, url);
+    // The realm's module list keeps the module; this reference is not needed.
+    JS_FreeValue(context, compiled);
+    return module;
+}
+
+static int page_run_module(JsPage *page, const char *source, size_t source_length, const char *name)
+{
+    JSContext *context = page->context;
+    js_budget_begin(page, page->tab->process->time_budget_ms);
+    page->current_script = NODE_NONE;
+    int failed = 0;
+    char *terminated = arena_alloc(page->document->arena, source_length + 1);
+    JSValue compiled = JS_EXCEPTION;
+    if (terminated) {
+        memcpy(terminated, source, source_length);
+        terminated[source_length] = 0;
+        // Compiling fetches and compiles the whole static import graph.
+        compiled = JS_Eval(context, terminated, source_length, name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+        arena_release(page->document->arena, terminated);
+    } else {
+        JS_ThrowOutOfMemory(context);
+    }
+    if (JS_IsException(compiled)) {
+        js_report_exception(page, "Uncaught ");
+        failed = 1;
+    } else {
+        set_import_meta_url(context, JS_VALUE_GET_PTR(compiled), name);
+        // Links and evaluates; the result is the evaluation's promise (top-level await),
+        // and a throw in a module body is its rejection, not an exception here.
+        JSValue promise = JS_EvalFunction(context, compiled);
+        if (JS_IsException(promise)) {
+            js_report_exception(page, "Uncaught ");
+            failed = 1;
+        } else {
+            js_run_pending_jobs(page);
+            if (JS_PromiseState(context, promise) == JS_PROMISE_REJECTED) {
+                JS_Throw(context, JS_PromiseResult(context, promise));
+                js_report_exception(page, "Uncaught ");
+                failed = 1;
+            }
+            JS_FreeValue(context, promise);
+        }
+    }
+    js_run_pending_jobs(page);
+    js_budget_end(page);
+    return failed;
+}
+
+int js_tab_run_module(JsTab *tab, const char *source, size_t source_length, const char *name)
+{
+    return tab->page ? page_run_module(tab->page, source, source_length, name) : 1;
+}
+
+int js_tab_frame_run_module(JsTab *tab, uint64_t frame, const char *source, size_t source_length, const char *name)
+{
+    JsPage *page = frame_by_key(tab, frame, NULL);
+    return page ? page_run_module(page, source, source_length, name) : 1;
 }
 
 static void page_dispatch_loaded(JsPage *page)

@@ -252,11 +252,12 @@ uint32_t document_next_in_subtree(const Document *document, uint32_t root, uint3
 // (or as the first child of <html>) when the page has none.
 int document_set_title(Document *document, const char *text, size_t length);
 
-// Every classic script in the order it runs, packed little-endian as
-//   u32 count, then per script: u8 kind (0 inline, 1 external), u8 deferred,
-//   u32 byte length, bytes (the inline source, or the raw src attribute)
-// Parser-blocking scripts run first in document order, then defer/async ones in document
-// order (async is treated as defer). NULL with *length = 0 when there are none.
+// Every script in the order it runs, packed little-endian as
+//   u32 count, then per script: u8 kind (0 inline, 1 external), u8 flags (bit 0 deferred,
+//   bit 1 module), u32 byte length, bytes (the inline source, or the raw src attribute)
+// Parser-blocking scripts run first in document order, then defer/async ones and modules
+// in document order (async is treated as defer). nomodule scripts are left out. NULL with
+// *length = 0 when there are none.
 char *document_scripts(const Document *document, size_t *length);
 // The <script> element of entry number ordinal in document_scripts' list (same order, same
 // filters), NODE_NONE past the end: document.currentScript while the shell runs it.

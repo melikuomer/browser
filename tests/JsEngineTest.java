@@ -80,6 +80,52 @@ public final class JsEngineTest {
         JsEngine.tabDestroy(tab);
     }
 
+    // Module scripts through the shell's path (milestone 8, G1): PageScripts marks them,
+    // runs them after the classic ones, and their imports come back through JNI to
+    // JsEngine.loadModule on this thread.
+    private static void moduleScriptsWithMapLoader(long process) {
+        java.util.Map<String, String> served = new java.util.HashMap<>();
+        served.put("https://m.example/app/main.mjs", "import { dep } from './lib/dep.mjs'; console.log('main ' + dep + ' ' + import.meta.url);");
+        served.put("https://m.example/app/lib/dep.mjs", "export const dep = 'dep'; console.log('dep evaluated');");
+        java.util.List<String> fetched = new java.util.ArrayList<>();
+        JsEngine.moduleLoader = url -> {
+            fetched.add(url);
+            String body = served.get(url);
+            if (body == null) {
+                throw new java.io.IOException("404 " + url);
+            }
+            return body;
+        };
+        check(JsEngine.processSetModuleLoader(process), "jni_module_loader_installed", null);
+        Page page = Page.fromHtml("https://m.example/app/index.html#top",
+            "<script type=module src=main.mjs></script>"
+                + "<script type=module>import { dep } from './lib/dep.mjs'; console.log('inline ' + dep + ' ' + import.meta.url);"
+                + " import('./lib/gone.mjs').catch(function (error) { console.log('dynamic failed ' + error.message); });</script>"
+                + "<script nomodule>console.log('nomodule must not run');</script>"
+                + "<script>console.log('classic first');</script>");
+        Dom.parsePage(page);
+        PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), url -> {
+            fetched.add(url);
+            String body = served.get(url);
+            if (body == null) {
+                throw new java.io.IOException("404 " + url);
+            }
+            return body;
+        });
+        long tab = JsEngine.tabCreate(process);
+        JsEngine.tabNavigate(tab, page.documentHandle, page.finalUrl);
+        PageScripts.run(tab, page.scripts);
+        String console = JsEngine.takeConsole(tab);
+        String expected = "classic first\n"
+            + "dep evaluated\n"
+            + "main dep https://m.example/app/main.mjs\n"
+            + "inline dep https://m.example/app/index.html#inline-module-2\n"
+            + "dynamic failed Failed to fetch module https://m.example/app/lib/gone.mjs\n";
+        check(expected.equals(console), "jni_module_scripts_order_and_imports", console);
+        check(java.util.Collections.frequency(fetched, "https://m.example/app/lib/dep.mjs") == 1, "jni_module_fetched_once", fetched);
+        JsEngine.tabDestroy(tab);
+    }
+
     // A tap through JNI on a laid-out page, and a timer tick.
     private static void tapsAndTimers(long process) {
         long tab = JsEngine.tabCreate(process);
@@ -273,6 +319,7 @@ public final class JsEngineTest {
         JsEngine.tabDestroy(second);
         pageLifetime(process);
         pageScriptsWithMapLoader(process);
+        moduleScriptsWithMapLoader(process);
         tapsAndTimers(process);
         forms(process, arguments.length > 0 ? arguments[0] : "tests/fixtures");
         try {

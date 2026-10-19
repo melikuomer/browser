@@ -129,12 +129,46 @@ static void test_frame_churn(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// Workloads like TodoMVC-WebComponents are module scripts inside the runner's frame: the
+// module graph belongs to the frame's realm and resolves against the frame's URL.
+static char *frame_module_fetch(void *opaque, const char *url, size_t *length)
+{
+    (void)opaque;
+    if (strcmp(url, "https://example.com/w/dep.mjs") != 0)
+        return NULL;
+    static const char source[] = "export const dep = 'dep in frame';";
+    char *copy = malloc(sizeof source);
+    memcpy(copy, source, sizeof source);
+    *length = sizeof source - 1;
+    return copy;
+}
+
+static void test_frame_module(JsProcess *process)
+{
+    js_process_set_module_fetch(process, frame_module_fetch, NULL);
+    JsTab *tab = open(process, "<p>runner</p>", "https://example.com/");
+    evaluates_to(tab, "var f = document.createElement('iframe'); document.body.appendChild(f); f.src = 'w/index.html'; 'ok'", "ok");
+    char url[256];
+    uint64_t frame = take_frame_load(tab, url, sizeof url);
+    static const char html[] = "<p>frame</p>";
+    js_tab_frame_navigate(tab, frame, html_parse(html, sizeof html - 1), url);
+    static const char module[] = "import { dep } from './dep.mjs'; window.result = [dep, import.meta.url, window.parent !== window, top === parent, frameElement.tagName].join();";
+    int threw = js_tab_frame_run_module(tab, frame, module, sizeof module - 1, "https://example.com/w/index.html#inline-module-1");
+    js_tab_frame_dispatch_loaded(tab, frame);
+    check(!threw, "frame_module_ran", NULL);
+    EXPECT(tab, "f.contentWindow.result + ' ' + typeof window.result",
+           "dep in frame,https://example.com/w/index.html#inline-module-1,true,true,IFRAME undefined", "frame_module_imports_in_frame_realm");
+    js_tab_destroy(tab);
+    js_process_set_module_fetch(process, NULL, NULL);
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "tests/fixtures";
     JsProcess *process = js_test_process_with_prelude(fixtures);
     test_runner_frame(process);
     test_frame_churn(process);
+    test_frame_module(process);
     js_process_destroy(process);
     return check_summary("js_frames");
 }

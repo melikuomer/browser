@@ -366,6 +366,36 @@ final class JsEngine {
         return tabFrameRunScript(tab, frame, source.getBytes(StandardCharsets.UTF_8), name);
     }
 
+    // ES modules (milestone 8): a <script type=module> runs through these; its imports are
+    // fetched by C calling loadModule below, synchronously, on the JS thread.
+    private static native boolean tabRunModule(long tab, byte[] source, String name);
+    private static native boolean tabFrameRunModule(long tab, long frame, byte[] source, String name);
+    // Points the process's module loader at loadModule. False when JNI could not find it.
+    static native boolean processSetModuleLoader(long process);
+
+    static boolean runModule(long tab, String source, String name) {
+        return tabRunModule(tab, source.getBytes(StandardCharsets.UTF_8), name);
+    }
+
+    static boolean frameRunModule(long tab, long frame, String source, String name) {
+        return tabFrameRunModule(tab, frame, source.getBytes(StandardCharsets.UTF_8), name);
+    }
+
+    // Where imports come from. The app's network by default; tests and SiteProbe swap it.
+    // Blocking on the JS thread is the cost of the simple design: the import graph is
+    // fetched one file at a time as it compiles (see js_seam.c, "ES modules").
+    static volatile PageScripts.Loader moduleLoader = Page::fetchScript;
+
+    // Called from C (jni_bridge.c jni_module_fetch) with an absolute URL. null tells C the
+    // load failed; it throws the TypeError the page sees.
+    static byte[] loadModule(String url) {
+        try {
+            return moduleLoader.load(url).getBytes(StandardCharsets.UTF_8);
+        } catch (java.io.IOException | RuntimeException failure) {
+            return null;
+        }
+    }
+
     static Requests takeRequests(long tab) {
         byte[] raw = tabTakeRequests(tab);
         if (raw == null) {

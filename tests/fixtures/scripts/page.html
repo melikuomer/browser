@@ -11,7 +11,8 @@
 <script src="broken.js"></script>
 <script src="missing.js"></script>
 <script src="b.js"></script>
-<script type="module">console.log("module scripts must not run")</script>
+<script type="module">console.log("7 inline module after the deferred scripts"); order.push("module");</script>
+<script nomodule>console.log("nomodule scripts must not run")</script>
 <script type="text/template">not code</script>
 <script>
 document.addEventListener("DOMContentLoaded", function () { console.log("DOMContentLoaded", order.join(",")); });

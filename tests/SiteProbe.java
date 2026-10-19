@@ -12,6 +12,9 @@ public final class SiteProbe {
         if (!JsEngine.processSetPrelude(process, prelude)) {
             throw new IllegalStateException("prelude does not compile");
         }
+        if (!JsEngine.processSetModuleLoader(process)) {
+            throw new IllegalStateException("module loader not installed");
+        }
         java.nio.file.Path directory = java.nio.file.Paths.get(arguments[0]).getParent();
         for (String module : JsEngine.PRELUDE_MODULES) {
             JsEngine.processAddModule(process, module, java.nio.file.Files.readAllBytes(directory.resolve(module + ".js")));

@@ -455,6 +455,101 @@ JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_tabFrameRunScript(
     return threw ? JNI_TRUE : JNI_FALSE;
 }
 
+// ---- ES modules (milestone 8) ------------------------------------------------------------
+//
+// The module loader calls back into Java for each import: JsEngine.loadModule(String) ->
+// byte[] or null. It runs inside whichever native call compiles the importing module (a
+// script, a timer's dynamic import()), always on the JS thread, which is a Java thread, so
+// GetEnv finds its JNIEnv. Process lifetime: the VM, class and method are looked up once.
+static JavaVM *module_vm;
+static jclass module_engine_class;
+static jmethodID module_load_method;
+
+static char *jni_module_fetch(void *opaque, const char *url, size_t *length)
+{
+    (void)opaque;
+    JNIEnv *env = NULL;
+    if ((*module_vm)->GetEnv(module_vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK || !env)
+        return NULL;
+    // Module URLs come out of the normalizer: ASCII unless a page wrote raw non-ASCII into
+    // an import, where modified UTF-8 and UTF-8 differ only for NUL and 4-byte sequences.
+    jstring url_string = (*env)->NewStringUTF(env, url);
+    if (!url_string) {
+        (*env)->ExceptionClear(env);
+        return NULL;
+    }
+    jbyteArray bytes = (*env)->CallStaticObjectMethod(env, module_engine_class, module_load_method, url_string);
+    (*env)->DeleteLocalRef(env, url_string);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        return NULL;
+    }
+    if (!bytes)
+        return NULL;
+    jsize size = (*env)->GetArrayLength(env, bytes);
+    char *source = malloc((size_t)size + 1);
+    if (source) {
+        (*env)->GetByteArrayRegion(env, bytes, 0, size, (jbyte *)source);
+        source[size] = 0;
+        *length = (size_t)size;
+    }
+    (*env)->DeleteLocalRef(env, bytes);
+    return source;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_processSetModuleLoader(JNIEnv *env, jclass type, jlong process)
+{
+    if (!module_vm) {
+        if ((*env)->GetJavaVM(env, &module_vm) != 0)
+            return JNI_FALSE;
+        module_engine_class = (*env)->NewGlobalRef(env, type);
+        module_load_method = (*env)->GetStaticMethodID(env, type, "loadModule", "(Ljava/lang/String;)[B");
+        if (!module_engine_class || !module_load_method) {
+            (*env)->ExceptionClear(env);
+            module_vm = NULL;
+            return JNI_FALSE;
+        }
+    }
+    js_process_set_module_fetch((JsProcess *)(intptr_t)process, jni_module_fetch, NULL);
+    return JNI_TRUE;
+}
+
+// Returns true when the module (or its import graph) failed; the error is in the console.
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_tabRunModule(JNIEnv *env, jclass type, jlong tab, jbyteArray source, jstring name)
+{
+    (void)type;
+    jsize source_length = (*env)->GetArrayLength(env, source);
+    jbyte *source_bytes = (*env)->GetByteArrayElements(env, source, NULL);
+    if (!source_bytes)
+        return JNI_TRUE;
+    const char *name_chars = (*env)->GetStringUTFChars(env, name, NULL);
+    int failed = 1;
+    if (name_chars) {
+        failed = js_tab_run_module((JsTab *)(intptr_t)tab, (const char *)source_bytes, (size_t)source_length, name_chars);
+        (*env)->ReleaseStringUTFChars(env, name, name_chars);
+    }
+    (*env)->ReleaseByteArrayElements(env, source, source_bytes, JNI_ABORT);
+    return failed ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_tabFrameRunModule(JNIEnv *env, jclass type, jlong tab, jlong frame,
+                                                                              jbyteArray source, jstring name)
+{
+    (void)type;
+    jsize source_length = (*env)->GetArrayLength(env, source);
+    jbyte *source_bytes = (*env)->GetByteArrayElements(env, source, NULL);
+    if (!source_bytes)
+        return JNI_TRUE;
+    const char *name_chars = (*env)->GetStringUTFChars(env, name, NULL);
+    int failed = 1;
+    if (name_chars) {
+        failed = js_tab_frame_run_module((JsTab *)(intptr_t)tab, (uint64_t)frame, (const char *)source_bytes, (size_t)source_length, name_chars);
+        (*env)->ReleaseStringUTFChars(env, name, name_chars);
+    }
+    (*env)->ReleaseByteArrayElements(env, source, source_bytes, JNI_ABORT);
+    return failed ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabFrameDispatchLoaded(JNIEnv *env, jclass type, jlong tab, jlong frame)
 {
     (void)env;
