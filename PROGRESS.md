@@ -1285,3 +1285,16 @@
   [logs/024036-m83-repro-viewport.log, out/phone/speedometer-10.png]: whole section on screen, dark background, light
   text, tap at ~5 s starts the run. App sources compile against android-36 (javac --release 11). SiteProbe and
   Screenshot.draw follow the page width (speedometer-suites.sh now lays out at 850, as the phone will).
+- 02:50 Owner item 5 (Start Test untappable after ~5 s). Not reproducible on the host as a plain timer/frame delay (tap at
+  step 312 works, logs/024036). Mechanism found from the screenshot + code (inference, not seen on the device): the
+  phone's landing list has the section top at ~278 CSS px = half of ~556, the page view's height with the keyboard up
+  (the owner had just typed the URL). The layout viewport height is process-global (layout.c viewport_height) and was
+  only updated in MainActivity.onPageScrolled, which runs on scroll or a new display list, never on a size change. When
+  the module graph finished (~5 s of sequential fetches on the JS thread) the new list triggered onPageScrolled ->
+  setLayoutViewport(~770) without a re-layout: the screen kept the 556 list while every hit test laid out at 770, so
+  the centred button moved ~107 px away from where it was drawn. Red [logs/024303-m83-tap-red.log]: js_events 37/4
+  (test_tap_after_viewport_change: tap at the shown button hits nothing; take_dirty 0). Fix: JsTab remembers the height
+  its shown list was laid out with (js_tab_set_layout); js_tab_take_dirty reports the list stale when the height moved;
+  js_tab_click hit-tests at the shown height; PageView.onSizeChanged reports height changes (scrollListener ->
+  onPageScrolled). Green [logs/024341-m83-tap-green.log] js_events 41/0; all [logs/024355-host-tests.log]: 24 suites 0
+  failed 0 skipped.

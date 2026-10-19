@@ -2881,6 +2881,11 @@ void layout_set_viewport(float height, float pixel_ratio)
         device_pixel_ratio = pixel_ratio;
 }
 
+float layout_viewport_height(void)
+{
+    return viewport_height;
+}
+
 static void layout_begin(Layout *layout, const Document *document, const FontMetrics *metrics, float width, Arena *frame)
 {
     memset(layout, 0, sizeof *layout);

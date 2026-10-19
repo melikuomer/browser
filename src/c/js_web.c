@@ -1334,6 +1334,7 @@ void js_tab_set_layout(JsTab *tab, const FontMetrics *metrics, float width)
 {
     tab->layout_metrics = metrics;
     tab->layout_width = width;
+    tab->layout_viewport_height = layout_viewport_height();
 }
 
 // One page's frame callbacks (hooks.frame), then its frames' (depth first).

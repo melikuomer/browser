@@ -260,6 +260,13 @@ final class PageView extends View {
         if (height < oldHeight && shrinkListener != null) {
             shrinkListener.run();
         }
+        // A new height (keyboard up or down) is a new viewport: the page learns it now, and C
+        // then reports the shown list stale so it is laid out again. Before m8.3 this waited
+        // for the next scroll or list, and taps were hit-tested against geometry the screen
+        // did not show (Speedometer's centred Start button moved ~110 px under the finger).
+        if (height != oldHeight && scrollListener != null) {
+            scrollListener.run();
+        }
     }
 
     @Override

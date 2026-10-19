@@ -284,6 +284,11 @@ struct JsTab {
     // frame too; box_arena is the tab's scratch for those one-off layout passes.
     const FontMetrics *layout_metrics;
     float layout_width;
+    // The viewport height the list on screen was laid out with (js_tab_set_layout). The
+    // shell can learn a new height (keyboard hidden, first scroll report) before it lays
+    // out again; taps aim at the list on screen, so the hit test uses this height, and
+    // js_tab_take_dirty reports the list stale until the next layout.
+    float layout_viewport_height;
     Arena *box_arena;
 };
 

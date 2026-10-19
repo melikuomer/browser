@@ -1346,7 +1346,16 @@ char *js_tab_click(JsTab *tab, const FontMetrics *metrics, Arena *frame, float w
     JsPage *page = tab->page;
     if (!page)
         return NULL;
+    // Hit test the geometry on screen: if the viewport height changed since that list was
+    // laid out, lay out at the old height for this one question (rare: one frame's window;
+    // costs a restyle when media queries or vh units depend on the height).
+    float current_height = layout_viewport_height();
+    int stale = tab->layout_width > 0 && tab->layout_viewport_height > 0 && tab->layout_viewport_height != current_height;
+    if (stale)
+        layout_set_viewport(tab->layout_viewport_height, 0);
     uint32_t node = layout_hit_test(page->document, metrics, width, frame, x, y);
+    if (stale)
+        layout_set_viewport(current_height, 0);
     *hit = node;
     int64_t budget = tab->process->time_budget_ms;
     if (node == NODE_NONE) {
@@ -1593,6 +1602,8 @@ int js_tab_take_dirty(JsTab *tab)
         return 0;
     int dirty = tab->page->dirty;
     tab->page->dirty = 0;
+    if (tab->layout_width > 0 && tab->layout_viewport_height != layout_viewport_height())
+        dirty = 1;
     return dirty;
 }
 

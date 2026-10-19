@@ -128,6 +128,8 @@ const char *layout_display_name(const Document *document, uint32_t node);
 // The viewport height (CSS px) and device pixel ratio the shell shows pages at: media
 // queries and vh units read them. Process lifetime, JS thread.
 void layout_set_viewport(float height, float pixel_ratio);
+// The height layout_set_viewport last set (CSS px).
+float layout_viewport_height(void);
 
 // Computed styles for document at a layout width with the shell's viewport (what layout
 // itself uses), for getComputedStyle before or between layouts.

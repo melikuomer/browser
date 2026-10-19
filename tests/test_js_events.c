@@ -312,6 +312,60 @@ static void test_taps(void)
     arena_destroy(frame);
 }
 
+// m8.3 (owner: "after ~5 s Start Test can no longer be tapped"): the shell learns a new view
+// height (the keyboard went away, the first scroll report) after the list on screen was laid
+// out. The tap is aimed at what is on screen, so the hit test must use that geometry, and
+// the shell must be told the shown list is stale so it lays the page out again.
+static void test_tap_after_viewport_change(void)
+{
+    static const char html[] =
+        "<style>body{margin:0} section{position:absolute;top:50%;left:0;width:300px;height:200px;margin-top:-100px}"
+        " button{display:block;margin-top:90px}</style><section id=section><button id=start>Start</button></section>";
+    FontMetrics metrics;
+    test_font_metrics(&metrics);
+    Arena *frame = arena_create(64 * 1024);
+    JsTab *tab = js_tab_create(process);
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://viewport.example/");
+    run(tab, "var started = 0; document.getElementById('start').onclick = function () { started++; };");
+    layout_set_viewport(556, 1);
+    // What the shell does to show the page: the list on screen is laid out at 556.
+    size_t length;
+    js_tab_set_layout(tab, &metrics, 400);
+    layout_document(js_tab_document(tab), &metrics, 400, frame, &length);
+    arena_reset(frame);
+    js_tab_take_dirty(tab);
+    float x;
+    float y;
+    check(find_text(js_tab_document(tab), &metrics, "Start", &x, &y), "found_start_text", NULL);
+    // The view grows to 780 (keyboard hidden); no layout has happened since.
+    layout_set_viewport(780, 1);
+    check(js_tab_take_dirty(tab) == 1, "viewport_change_marks_shown_list_stale", NULL);
+    uint32_t hit;
+    char *href = js_tab_click(tab, &metrics, frame, 400, x, y, &hit, &length);
+    arena_reset(frame);
+    char detail[64];
+    snprintf(detail, sizeof detail, "hit %u, start is %u", hit, element_by_id(tab, "start"));
+    check(hit == element_by_id(tab, "start"), "tap_hits_what_is_on_screen", detail);
+    check(evaluates_to(tab, "started", "1"), "tap_after_viewport_change_clicks", NULL);
+    if (href)
+        document_release(js_tab_document(tab), href);
+    // Laid out again at 780 (the click itself dirtied the page, which the shell takes first):
+    // nothing stale any more, and taps use the new geometry.
+    js_tab_take_dirty(tab);
+    js_tab_set_layout(tab, &metrics, 400);
+    layout_document(js_tab_document(tab), &metrics, 400, frame, &length);
+    arena_reset(frame);
+    check(js_tab_take_dirty(tab) == 0, "relaid_out_list_is_current", NULL);
+    check(find_text(js_tab_document(tab), &metrics, "Start", &x, &y), "found_start_text_again", NULL);
+    href = js_tab_click(tab, &metrics, frame, 400, x, y, &hit, &length);
+    check(hit == element_by_id(tab, "start") && evaluates_to(tab, "started", "2"), "tap_after_relayout_clicks", NULL);
+    if (href)
+        document_release(js_tab_document(tab), href);
+    layout_set_viewport(800, 1);
+    js_tab_destroy(tab);
+    arena_destroy(frame);
+}
+
 int main(void)
 {
     process = js_process_create();
@@ -322,6 +376,7 @@ int main(void)
     test_listener_budget();
     test_taps();
     test_details_summary();
+    test_tap_after_viewport_change();
     js_process_destroy(process);
     return check_summary("js_events");
 }
