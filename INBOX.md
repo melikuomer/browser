@@ -325,3 +325,8 @@ note "read inbox up to <time>" in PROGRESS.md.
       (only when the name is not defined on the page): help, clear, reload,
       cookies (this site's cookies, values truncated), errors (this page's
       error log entries), ls (the page's global names added by scripts).
+- 2026-10-19 19:00 — Owner: "finish the tokens, it resets in 2 hrs anyway".
+  Speedometer (#38) may start NOW (this replaces the 23:32 "wait for the
+  reset" entry). Guard is 100% weekly. Do Phase 1 first (gap report) and
+  commit it as soon as it is written; commit after every step, since the
+  limit can stop you at any moment. Phase 2/3 continue after the reset.
