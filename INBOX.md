@@ -298,3 +298,30 @@ note "read inbox up to <time>" in PROGRESS.md.
   (JOB-RULES.md). Commit after every green step so a stop at the limit
   loses nothing, keep PROGRESS.md resumable, and work #39 then #40 (#40's
   00:12 triage list first). Speedometer (#38) still waits for the reset.
+- 2026-10-19 17:45 — Another owner console paste (from a pre-m7.2 build:
+  it still shows the old selector error and missing getElementsByTagName,
+  which m7.2 fixed). New items for #40 after the 00:12 list:
+  (1) marginalia-search.com: `fetch is not defined` (typeahead.js:27,
+      already in #40) and language-button.js:4:10 `addEventListener of
+      null` on every search page — check whether getElementById misses an
+      element that exists (script position/defer, or id lookup on elements
+      created later) with a saved fixture.
+  (2) html.duckduckgo.com/html/?q=sa redirected the tab to
+      duckduckgo.com/anomaly.js?... (DDG's bot check) and the tab navigated
+      to a .js URL as if it were a page: find what triggered that
+      navigation (meta refresh, form, location assignment) and make sure a
+      script resource is never loaded as the top-level document by
+      accident; note what DDG's check wants.
+  (3) github.com/signup?source=form-home-signup returned HTTP 403 when
+      submitted from the home page form: replay it with the jar and the
+      new headers and see what GitHub rejects (Origin/Referer on form
+      GET? Sec-Fetch-Site?).
+  (4) google.com home (no 429 this time) inline scripts: `'load' of
+      undefined` (1:1:241), `not a function` (3:18:1510), `'ved' of
+      undefined` (5:2:74), `invalid 'in' operand` (6:1:132) — identify with
+      a fixture once the 00:12 list lands.
+  (5) Console: the owner typed `ls`, `cookies`, `reload`, `clear` as
+      commands. Add a few console commands that don't shadow page globals
+      (only when the name is not defined on the page): help, clear, reload,
+      cookies (this site's cookies, values truncated), errors (this page's
+      error log entries), ls (the page's global names added by scripts).
