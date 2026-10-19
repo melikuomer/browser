@@ -1044,3 +1044,46 @@ JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_setLayoutViewport(JNIE
     (void)type;
     layout_set_viewport(height, pixel_ratio);
 }
+
+// fetch()/XMLHttpRequest (m7.3): the page's queued requests (js_seam.h js_tab_take_net_requests
+// format, little-endian), null when none; and the answer to one of them.
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_JsEngine_tabTakeNet(JNIEnv *env, jclass type, jlong tab)
+{
+    (void)type;
+    size_t length = 0;
+    char *packed = js_tab_take_net_requests((JsTab *)(intptr_t)tab, &length);
+    if (!packed)
+        return NULL;
+    jbyteArray output = new_byte_array(env, packed, length);
+    free(packed);
+    return output;
+}
+
+JNIEXPORT jint JNICALL Java_dev_meliksah_browser_JsEngine_tabPageSerial(JNIEnv *env, jclass type, jlong tab)
+{
+    (void)env;
+    (void)type;
+    return (jint)js_tab_page_serial((JsTab *)(intptr_t)tab);
+}
+
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabNetDone(JNIEnv *env, jclass type, jlong tab, jint serial, jint id, jint status,
+                                                                     jbyteArray url, jbyteArray headers, jbyteArray body, jbyteArray error)
+{
+    (void)type;
+    jbyteArray arrays[4] = {url, headers, body, error};
+    jbyte *bytes[4] = {NULL, NULL, NULL, NULL};
+    jsize lengths[4] = {0, 0, 0, 0};
+    for (int index = 0; index < 4; index++) {
+        if (arrays[index]) {
+            bytes[index] = (*env)->GetByteArrayElements(env, arrays[index], NULL);
+            lengths[index] = (*env)->GetArrayLength(env, arrays[index]);
+        }
+    }
+    js_tab_net_done((JsTab *)(intptr_t)tab, (uint32_t)serial, (uint32_t)id, (int)status, (const char *)bytes[0], (size_t)lengths[0],
+                    (const char *)bytes[1], (size_t)lengths[1], (const char *)bytes[2], (size_t)lengths[2], error ? (const char *)bytes[3] : NULL,
+                    (size_t)lengths[3]);
+    for (int index = 0; index < 4; index++) {
+        if (bytes[index])
+            (*env)->ReleaseByteArrayElements(env, arrays[index], bytes[index], JNI_ABORT);
+    }
+}

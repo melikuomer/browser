@@ -113,7 +113,27 @@ typedef struct JsPage {
     int observer_count;         // connected MutationObservers; 0 = bindings skip the hook
     JSValue hooks;              // the prelude's {mutation, frame}, JS_UNDEFINED without a prelude
     JsPageRequests requests;    // for the shell, taken with js_tab_take_requests
+    // fetch() and XMLHttpRequest (m7.3): requests waiting for the shell, page arena; strings
+    // are arena copies released when the shell takes them. Answers come back through
+    // js_tab_net_done and the prelude's netDone hook; a page that is gone gets none.
+    struct NetRequest *net_requests;
+    uint32_t net_request_count;
+    uint32_t net_request_capacity;
+    uint32_t next_net_id;
 } JsPage;
+
+typedef struct NetRequest {
+    uint32_t id;
+    uint8_t credentials;  // send cookies (same-origin, or credentials: 'include')
+    char *method;
+    char *url;
+    char *headers;        // "Name: value\n" lines
+    char *body;
+    uint32_t method_length;
+    uint32_t url_length;
+    uint32_t headers_length;
+    uint32_t body_length;
+} NetRequest;
 
 #define JS_MODULE_LIMIT 8
 

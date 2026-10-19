@@ -199,6 +199,175 @@ int64_t js_wall_clock_ms(void)
 
 // native.cookie() reads document.cookie; native.cookie(text) is an assignment. The page's
 // own URL is both the request and the site: a document is always same-site with itself.
+static JsPage *page_of(JSContext *context);
+
+// A copy of a JS string or ArrayBuffer/typed array's bytes in the page arena.
+static char *argument_bytes(JsPage *page, JSContext *context, JSValueConst value, uint32_t *length)
+{
+    *length = 0;
+    if (JS_IsNull(value) || JS_IsUndefined(value))
+        return NULL;
+    size_t size = 0;
+    const uint8_t *bytes = NULL;
+    const char *text = NULL;
+    size_t offset = 0;
+    size_t element_size = 0;
+    JSValue buffer = JS_UNDEFINED;
+    if (JS_IsString(value)) {
+        text = JS_ToCStringLen(context, &size, value);
+        if (!text)
+            return NULL;
+        bytes = (const uint8_t *)text;
+    } else {
+        bytes = JS_GetArrayBuffer(context, &size, value);
+        if (!bytes) {
+            JS_FreeValue(context, JS_GetException(context));
+            buffer = JS_GetTypedArrayBuffer(context, value, &offset, &size, &element_size);
+            if (JS_IsException(buffer)) {
+                JS_FreeValue(context, JS_GetException(context));
+                return NULL;
+            }
+            size_t whole;
+            const uint8_t *base = JS_GetArrayBuffer(context, &whole, buffer);
+            bytes = base ? base + offset : NULL;
+        }
+    }
+    char *copy = NULL;
+    if (bytes && size <= UINT32_MAX) {
+        copy = arena_alloc(page->document->arena, size ? size : 1);
+        if (copy) {
+            memcpy(copy, bytes, size);
+            *length = (uint32_t)size;
+        }
+    }
+    if (text)
+        JS_FreeCString(context, text);
+    JS_FreeValue(context, buffer);
+    return copy;
+}
+
+// native.net(method, url, headers, body, credentials) -> request id: queued for the shell,
+// which fetches it through the same stack and cookie jar as page loads (MainActivity).
+// The prelude has already checked the URL and the same-origin rules.
+static JSValue native_net(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 5)
+        return JS_ThrowTypeError(context, "net: bad arguments");
+    if (page->net_request_count == page->net_request_capacity) {
+        uint32_t capacity = page->net_request_capacity ? page->net_request_capacity * 2 : 8;
+        NetRequest *grown = arena_resize(page->document->arena, page->net_requests, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return JS_ThrowOutOfMemory(context);
+        page->net_requests = grown;
+        page->net_request_capacity = capacity;
+    }
+    NetRequest *request = &page->net_requests[page->net_request_count];
+    memset(request, 0, sizeof *request);
+    request->method = argument_bytes(page, context, arguments[0], &request->method_length);
+    request->url = argument_bytes(page, context, arguments[1], &request->url_length);
+    request->headers = argument_bytes(page, context, arguments[2], &request->headers_length);
+    request->body = argument_bytes(page, context, arguments[3], &request->body_length);
+    request->credentials = (uint8_t)JS_ToBool(context, arguments[4]);
+    if (!request->method || !request->url)
+        return JS_ThrowTypeError(context, "net: method and url are required");
+    request->id = ++page->next_net_id;
+    page->net_request_count++;
+    page->requests.wants_frame = 1;  // nudges the shell to look soon
+    return JS_NewUint32(context, request->id);
+}
+
+// native.decodeUtf8(arrayBuffer) -> string (invalid sequences become U+FFFD, as TextDecoder
+// does by default; QuickJS has no TextDecoder).
+static JSValue native_decode_utf8(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    if (argument_count < 1)
+        return JS_NewString(context, "");
+    size_t size = 0;
+    const uint8_t *bytes = JS_GetArrayBuffer(context, &size, arguments[0]);
+    if (!bytes)
+        return JS_NewString(context, "");
+    // JS_NewStringLen takes UTF-8 and replaces what is not.
+    return JS_NewStringLen(context, (const char *)bytes, size);
+}
+
+static void put_bytes(char *output, size_t *at, const void *bytes, uint32_t length)
+{
+    memcpy(output + *at, &length, 4);
+    *at += 4;
+    if (length)
+        memcpy(output + *at, bytes, length);
+    *at += length;
+}
+
+char *js_tab_take_net_requests(JsTab *tab, size_t *length)
+{
+    *length = 0;
+    JsPage *page = tab->page;
+    if (!page || page->net_request_count == 0)
+        return NULL;
+    size_t total = 4;
+    for (uint32_t index = 0; index < page->net_request_count; index++) {
+        const NetRequest *request = &page->net_requests[index];
+        total += 8 + 16 + (size_t)request->method_length + request->url_length + request->headers_length + request->body_length;
+    }
+    char *packed = malloc(total);
+    if (!packed)
+        return NULL;
+    size_t at = 0;
+    uint32_t count = page->net_request_count;
+    memcpy(packed, &count, 4);
+    at = 4;
+    for (uint32_t index = 0; index < count; index++) {
+        NetRequest *request = &page->net_requests[index];
+        uint32_t credentials = request->credentials;
+        memcpy(packed + at, &request->id, 4);
+        memcpy(packed + at + 4, &credentials, 4);
+        at += 8;
+        put_bytes(packed, &at, request->method, request->method_length);
+        put_bytes(packed, &at, request->url, request->url_length);
+        put_bytes(packed, &at, request->headers, request->headers_length);
+        put_bytes(packed, &at, request->body, request->body_length);
+        Arena *arena = page->document->arena;
+        arena_release(arena, request->method);
+        arena_release(arena, request->url);
+        arena_release(arena, request->headers);
+        arena_release(arena, request->body);
+    }
+    page->net_request_count = 0;
+    *length = at;
+    return packed;
+}
+
+void js_tab_net_done(JsTab *tab, uint32_t serial, uint32_t id, int status, const char *url, size_t url_length, const char *headers,
+                     size_t headers_length, const char *body, size_t body_length, const char *error, size_t error_length)
+{
+    JsPage *page = tab->page;
+    if (!page || serial != js_tab_page_serial(tab) || JS_IsUndefined(page->hooks))
+        return;
+    JSContext *context = page->context;
+    js_budget_begin(page, tab->process->time_budget_ms);
+    JSValue hook = JS_GetPropertyStr(context, page->hooks, "netDone");
+    JSValue arguments[6];
+    arguments[0] = JS_NewUint32(context, id);
+    arguments[1] = JS_NewInt32(context, status);
+    arguments[2] = JS_NewStringLen(context, url ? url : "", url ? url_length : 0);
+    arguments[3] = JS_NewStringLen(context, headers ? headers : "", headers ? headers_length : 0);
+    arguments[4] = JS_NewArrayBufferCopy(context, (const uint8_t *)(body ? body : ""), body ? body_length : 0);
+    arguments[5] = error ? JS_NewStringLen(context, error, error_length) : JS_NULL;
+    JSValue result = JS_Call(context, hook, JS_UNDEFINED, 6, (JSValueConst *)arguments);
+    if (JS_IsException(result))
+        js_report_exception(page, "Uncaught ");
+    JS_FreeValue(context, result);
+    for (int index = 0; index < 6; index++)
+        JS_FreeValue(context, arguments[index]);
+    JS_FreeValue(context, hook);
+    js_run_pending_jobs(page);
+    js_budget_end(page);
+}
+
 // native.random(typedArray): fills its bytes from the platform's CSPRNG (arc4random_buf:
 // bionic has it on every Android version, glibc since 2.36). crypto.getRandomValues checks
 // the type and the 64 KB quota in the prelude.
@@ -762,6 +931,7 @@ void js_web_install(JsPage *page)
         {"reportError", native_report_error, 1}, {"module", native_module, 1},
         {"computed", native_computed, 2}, {"cookie", native_cookie, 1},
         {"tagPrototype", native_tag_prototype, 2}, {"random", native_random, 1},
+        {"net", native_net, 5},           {"decodeUtf8", native_decode_utf8, 1},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
         JS_SetPropertyStr(context, native, functions[index].name,

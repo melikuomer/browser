@@ -77,7 +77,8 @@ static void test_window_and_navigator(JsProcess *process)
            "Linux aarch64,,true,false,5,8,8,false", "navigator_values");
     EXPECT(tab, "['serviceWorker','clipboard','sendBeacon','userAgentData','geolocation'].filter(function(k){return k in navigator}).length",
            "0", "navigator_absent_features");
-    EXPECT(tab, "typeof fetch + typeof XMLHttpRequest + typeof WebSocket", "undefinedundefinedundefined", "no_fetch_or_xhr");
+    // m7.3: fetch and XMLHttpRequest exist (src/js/net.js); WebSocket still does not.
+    EXPECT(tab, "typeof fetch + typeof XMLHttpRequest + typeof WebSocket", "functionfunctionundefined", "fetch_and_xhr_no_websocket");
     EXPECT(tab, "Object.isFrozen(navigator)", "true", "navigator_frozen");
     js_tab_destroy(tab);
 }
@@ -495,6 +496,103 @@ static void test_kagi_gaps(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// The shell's half, played by the test: take what the page queued, answer it.
+static uint32_t take_one(JsTab *tab, char *method, char *url, char *headers, int *credentials)
+{
+    size_t length;
+    char *packed = js_tab_take_net_requests(tab, &length);
+    if (!packed)
+        return 0;
+    uint32_t count;
+    uint32_t id;
+    uint32_t flag;
+    memcpy(&count, packed, 4);
+    memcpy(&id, packed + 4, 4);
+    memcpy(&flag, packed + 8, 4);
+    *credentials = (int)flag;
+    size_t at = 12;
+    char *fields[3] = {method, url, headers};
+    for (int field = 0; field < 3; field++) {
+        uint32_t field_length;
+        memcpy(&field_length, packed + at, 4);
+        at += 4;
+        memcpy(fields[field], packed + at, field_length < 1023 ? field_length : 1023);
+        fields[field][field_length < 1023 ? field_length : 1023] = 0;
+        at += field_length;
+    }
+    free(packed);
+    return count == 1 ? id : 0;
+}
+
+static void run_source(JsTab *tab, const char *source)
+{
+    js_tab_run_script(tab, source, strlen(source), "inline");
+}
+
+// #40 (4): fetch / XMLHttpRequest through the shell's network stack (here: the test).
+static void test_fetch_and_xhr(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://www.example.com/page");
+    char method[1024];
+    char url[1024];
+    char headers[1024];
+    int credentials = 0;
+    run_source(tab, "var log = []; fetch('/api?q=1', { headers: { 'X-A': 'b' } }).then(function (r) { log.push(r.status, r.ok, r.headers.get('content-type'));"
+                      " return r.json(); }).then(function (data) { log.push(data.answer); });");
+    uint32_t id = take_one(tab, method, url, headers, &credentials);
+    check(id != 0 && strcmp(method, "GET") == 0 && strcmp(url, "https://www.example.com/api?q=1") == 0 && strstr(headers, "x-a: b") != NULL && credentials,
+          "fetch_queued_same_origin_with_cookies", url);
+    const char *body = "{\"answer\": 42}";
+    const char *response_headers = "content-type: application/json\n";
+    js_tab_net_done(tab, js_tab_page_serial(tab), id, 200, url, strlen(url), response_headers, strlen(response_headers), body, strlen(body), NULL, 0);
+    EXPECT(tab, "log.join()", "200,true,application/json,42", "fetch_resolves_json");
+    // Cross-origin: an Origin header, no cookies by default, and the answer must allow us.
+    run_source(tab, "var cors = []; fetch('https://api.other.test/x').then(function () { cors.push('read'); }, function (e) { cors.push(e.name); });"
+                      " fetch('https://api.other.test/y').then(function (r) { return r.text(); }).then(function (t) { cors.push(t); });");
+    size_t length;
+    char *packed = js_tab_take_net_requests(tab, &length);
+    uint32_t count = 0;
+    if (packed)
+        memcpy(&count, packed, 4);
+    check(packed && count == 2 && memmem(packed, length, "origin: https://www.example.com", 31) != NULL, "cross_origin_sends_origin", NULL);
+    uint32_t first_id = 0;
+    if (packed)
+        memcpy(&first_id, packed + 4, 4);
+    free(packed);
+    js_tab_net_done(tab, js_tab_page_serial(tab), first_id, 200, "https://api.other.test/x", 24, "", 0, "secret", 6, NULL, 0);
+    const char *allow = "access-control-allow-origin: *\n";
+    js_tab_net_done(tab, js_tab_page_serial(tab), first_id + 1, 200, "https://api.other.test/y", 24, allow, strlen(allow), "public", 6, NULL, 0);
+    EXPECT(tab, "cors.join()", "TypeError,public", "cors_blocks_unless_allowed");
+    // XMLHttpRequest (wikipedia's portal: index-43aa8c7b47.js 1:16206).
+    run_source(tab, "var states = []; var x = new XMLHttpRequest(); x.onreadystatechange = function () { states.push(x.readyState); };"
+                      " x.onload = function () { states.push(x.status + ':' + x.responseText + ':' + x.getResponseHeader('X-Count')); };"
+                      " x.open('POST', 'data.json'); x.setRequestHeader('Content-Type', 'application/json'); x.send('{}');");
+    id = take_one(tab, method, url, headers, &credentials);
+    check(id != 0 && strcmp(method, "POST") == 0 && strstr(headers, "content-type: application/json") != NULL, "xhr_queued", headers);
+    js_tab_net_done(tab, js_tab_page_serial(tab), id, 201, url, strlen(url), "x-count: 3\n", 11, "ok", 2, NULL, 0);
+    EXPECT(tab, "states.join()", "1,2,3,4,201:ok:3", "xhr_states_and_load");
+    // Abort and network failure.
+    run_source(tab, "var outcomes = []; var c = new AbortController(); fetch('/slow', { signal: c.signal }).catch(function (e) { outcomes.push(e.name); });"
+                      " c.abort(); fetch('/down').catch(function (e) { outcomes.push(e.message); });");
+    packed = js_tab_take_net_requests(tab, &length);
+    uint32_t down_id = 0;
+    if (packed) {
+        memcpy(&count, packed, 4);
+        // The aborted one was queued too; the second is the last id.
+        memcpy(&down_id, packed + 4, 4);
+        down_id += count - 1;
+    }
+    free(packed);
+    js_tab_net_done(tab, js_tab_page_serial(tab), down_id, 0, "", 0, "", 0, "", 0, "timeout", 7);
+    EXPECT(tab, "outcomes.join()", "AbortError,Failed to fetch: timeout", "fetch_abort_and_failure");
+    // An answer for a page that is gone is dropped.
+    uint32_t old_serial = js_tab_page_serial(tab);
+    js_tab_navigate(tab, html_parse("", 0), "https://www.example.com/next");
+    js_tab_net_done(tab, old_serial, 1, 200, "", 0, "", 0, "", 0, NULL, 0);
+    check(1, "stale_answer_ignored", NULL);
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -516,6 +614,7 @@ int main(int argc, char **argv)
     test_triage_dom_methods(process);
     test_dotnet_gaps(process);
     test_kagi_gaps(process);
+    test_fetch_and_xhr(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

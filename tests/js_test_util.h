@@ -144,8 +144,8 @@ static inline JsProcess *js_test_process_with_prelude(const char *fixtures)
         exit(2);
     }
     free(source);
-    static const char *const modules[] = {"url", "observers"};
-    for (size_t index = 0; index < 2; index++) {
+    static const char *const modules[] = {"url", "observers", "net"};
+    for (size_t index = 0; index < sizeof modules / sizeof modules[0]; index++) {
         char name[32];
         snprintf(name, sizeof name, "%s.js", modules[index]);
         source = read_file(directory, name, &length);

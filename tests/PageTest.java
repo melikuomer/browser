@@ -142,6 +142,21 @@ public final class PageTest {
             check("script no-cors same-origin null".equals(script), "script_sec_fetch_headers", script);
             String crossSite = Page.fetchScript(base + "/headers", "https://example.org/");
             check("script no-cors cross-site null".equals(crossSite), "cross_site_script_sec_fetch_headers", crossSite);
+            // #40 (4): a page's fetch()/XMLHttpRequest through Page.fetchForScript.
+            server.createContext("/echo", exchange -> {
+                byte[] sent = exchange.getRequestBody().readAllBytes();
+                com.sun.net.httpserver.Headers request = exchange.getRequestHeaders();
+                byte[] answer = (exchange.getRequestMethod() + " " + request.getFirst("X-Custom") + " " + request.getFirst("Sec-Fetch-Mode") + " "
+                        + new String(sent, java.nio.charset.StandardCharsets.UTF_8)).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("X-Answer", "yes");
+                exchange.sendResponseHeaders(200, answer.length);
+                exchange.getResponseBody().write(answer);
+                exchange.close();
+            });
+            Page scripted = Page.fetchForScript("put", base + "/echo", "x-custom: 1\ncookie: no\n", "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8), base + "/",
+                    true);
+            check(scripted.status == 200 && "PUT 1 cors {}".equals(new String(scripted.scriptBody, java.nio.charset.StandardCharsets.UTF_8))
+                    && scripted.responseHeaders.contains("x-answer: yes\n"), "fetch_for_script", scripted.responseHeaders);
             page = Page.load(base + "/typed path?q=a b");
             check(page.status == 200 && page.html.equals("/typed%20path?q=a%20b"), "request_url_percent_encoded", page.status + " " + page.html + " " + page.error);
         } finally {

@@ -902,6 +902,7 @@ public final class MainActivity extends Activity {
         }
         pollForms(tab);
         pollRequests(tab);
+        pollNet(tab);
         if (tab.timerTick != null) {
             tab.timerTick.cancel(false);
             tab.timerTick = null;
@@ -1708,6 +1709,44 @@ public final class MainActivity extends Activity {
     }
 
     // JS thread, from afterScript: what page script asked of the shell.
+    // JS thread: the page's fetch()/XMLHttpRequest requests go out on scriptFetchPool and
+    // their answers come back to the JS thread for the page that asked (the page serial: an
+    // answer for a page that has gone is dropped in C).
+    private void pollNet(Tab tab) {
+        byte[] packed = JsEngine.tabTakeNet(tab.jsHandle);
+        if (packed == null) {
+            return;
+        }
+        int serial = JsEngine.tabPageSerial(tab.jsHandle);
+        String site = tab.baseUrl;
+        for (JsEngine.NetRequest request : JsEngine.unpackNet(packed)) {
+            scriptFetchPool.execute(() -> {
+                Page answer = null;
+                String failure = null;
+                try {
+                    answer = Page.fetchForScript(request.method, request.url, request.headers, request.body, site, request.credentials);
+                } catch (IOException | RuntimeException error) {
+                    failure = error.getClass().getSimpleName() + ": " + error.getMessage();
+                }
+                Page done = answer;
+                byte[] error = failure == null ? null : failure.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                jsThread.execute(() -> {
+                    if (tab.closed || tab.jsHandle == 0) {
+                        return;
+                    }
+                    if (done == null) {
+                        JsEngine.tabNetDone(tab.jsHandle, serial, request.id, 0, null, null, null, error);
+                    } else {
+                        JsEngine.tabNetDone(tab.jsHandle, serial, request.id, done.status,
+                                done.finalUrl.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                                done.responseHeaders.getBytes(java.nio.charset.StandardCharsets.UTF_8), done.scriptBody, null);
+                    }
+                    afterScript(tab);
+                });
+            });
+        }
+    }
+
     private void pollRequests(Tab tab) {
         JsEngine.Requests requests = JsEngine.takeRequests(tab.jsHandle);
         if (requests == null) {

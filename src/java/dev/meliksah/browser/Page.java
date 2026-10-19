@@ -41,8 +41,31 @@ final class Page {
     final List<String> stylesheetFailures = new ArrayList<>();
     // Shown before its external scripts arrived (MainActivity runs them when they do).
     boolean scriptsPending;
-    // Sec-Fetch-Dest of this request: document, style, script or image.
+    // Sec-Fetch-Dest of this request: document, style, script, image, or empty (fetch/XHR).
     private String destination = "document";
+    // Script requests only (fetchForScript): method, the page's headers, whether cookies go
+    // (and come back), and the response headers read.
+    private String scriptMethod;
+    private String scriptHeaders;
+    private boolean sendCookies = true;
+    String responseHeaders = "";
+
+    // A page's fetch()/XMLHttpRequest, on a network thread: same stack, caps, redirects and
+    // cookie jar as everything else. The CORS decision is the page's (src/js/net.js); this
+    // only fetches. A failure is an IOException.
+    static Page fetchForScript(String method, String url, String headers, byte[] body, String siteUrl, boolean credentials) throws IOException {
+        Page page = new Page(url);
+        page.siteUrl = siteUrl;
+        page.destination = "empty";
+        page.scriptMethod = method.toUpperCase(Locale.ROOT);
+        page.scriptHeaders = headers;
+        page.sendCookies = credentials;
+        page.postBody = body != null && !page.scriptMethod.equals("GET") && !page.scriptMethod.equals("HEAD") ? body : null;
+        page.scriptBody = page.fetch("*/*", false);
+        return page;
+    }
+
+    byte[] scriptBody;
 
     // The JDK's HttpURLConnection silently drops Sec-* request headers unless this is set
     // before its first use; Android's does not filter them. Set here so the host tools
@@ -678,20 +701,42 @@ final class Page {
                     connection.setRequestProperty("Sec-Fetch-User", "?1");
                     connection.setRequestProperty("Upgrade-Insecure-Requests", "1");
                 } else {
-                    connection.setRequestProperty("Sec-Fetch-Mode", "no-cors");
+                    connection.setRequestProperty("Sec-Fetch-Mode", destination.equals("empty") ? "cors" : "no-cors");
                     connection.setRequestProperty("Sec-Fetch-Site", fetchSite(current, siteUrl));
                 }
-                long jar = cookieProcess;
+                // Page script requests (fetch/XMLHttpRequest): the page's own headers, minus
+                // the ones a page may not set (the browser owns those).
+                if (scriptHeaders != null) {
+                    for (String line : scriptHeaders.split("\n")) {
+                        int colon = line.indexOf(':');
+                        if (colon <= 0) {
+                            continue;
+                        }
+                        String name = line.substring(0, colon).trim();
+                        String lower = name.toLowerCase(Locale.ROOT);
+                        if (lower.equals("host") || lower.equals("cookie") || lower.equals("content-length") || lower.equals("connection")
+                                || lower.startsWith("sec-") || lower.startsWith("proxy-") || lower.equals("user-agent") || lower.equals("referer")) {
+                            continue;
+                        }
+                        connection.setRequestProperty(name, line.substring(colon + 1).trim());
+                    }
+                }
+                long jar = sendCookies ? cookieProcess : 0;
                 if (jar != 0) {
                     String cookies = JsEngine.cookieHeader(jar, current, siteUrl, postBody != null ? JsEngine.COOKIE_UNSAFE_METHOD : 0);
                     if (cookies != null) {
                         connection.setRequestProperty("Cookie", cookies);
                     }
                 }
+                if (scriptMethod != null && !scriptMethod.equals("GET")) {
+                    connection.setRequestMethod(scriptMethod);
+                }
                 if (postBody != null) {
-                    connection.setRequestMethod("POST");
+                    if (scriptMethod == null) {
+                        connection.setRequestMethod("POST");
+                        connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+                    }
                     connection.setDoOutput(true);
-                    connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
                     connection.setFixedLengthStreamingMode(postBody.length);
                     try (java.io.OutputStream output = connection.getOutputStream()) {
                         output.write(postBody);
@@ -713,12 +758,27 @@ final class Page {
                 if (status >= 300 && status < 400 && location != null) {
                     if (status != 307 && status != 308) {
                         postBody = null;
+                        if (scriptMethod != null && !scriptMethod.equals("HEAD")) {
+                            scriptMethod = "GET";
+                        }
                     }
                     current = new URL(new URL(current), location).toString();
                     finalUrl = current;
                     continue;
                 }
                 finalUrl = current;
+                if (scriptMethod != null) {
+                    StringBuilder headers = new StringBuilder();
+                    for (java.util.Map.Entry<String, List<String>> field : connection.getHeaderFields().entrySet()) {
+                        if (field.getKey() == null || field.getKey().equalsIgnoreCase("set-cookie")) {
+                            continue;
+                        }
+                        for (String value : field.getValue()) {
+                            headers.append(field.getKey().toLowerCase(Locale.ROOT)).append(": ").append(value).append('\n');
+                        }
+                    }
+                    responseHeaders = headers.toString();
+                }
                 charset = charsetFromContentType(connection.getContentType());
                 InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
                 if (stream == null) {

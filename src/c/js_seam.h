@@ -130,6 +130,17 @@ void js_tab_blur(JsTab *tab);
 // Changes on every navigation: a decode the shell started for an earlier page carries the
 // serial it was asked under, and is freed instead of installed when it no longer matches.
 uint32_t js_tab_page_serial(JsTab *tab);
+
+// Network requests from fetch()/XMLHttpRequest, packed for the shell and removed from the
+// page: u32 count, then per request u32 id, u32 credentials, and four length-prefixed byte
+// strings (u32 length + bytes): method, url, headers ("Name: value\n"), body. Little-endian.
+// NULL when there are none; the caller frees the buffer.
+char *js_tab_take_net_requests(JsTab *tab, size_t *length);
+// The answer to request id of the page with serial: status (0 with error set: a network
+// failure), the final URL, response headers ("name: value\n", names lowercase), the body.
+// Runs the page's callbacks and promise jobs. Ignored when the page has changed since.
+void js_tab_net_done(JsTab *tab, uint32_t serial, uint32_t id, int status, const char *url, size_t url_length, const char *headers,
+                     size_t headers_length, const char *body, size_t body_length, const char *error, size_t error_length);
 // Collects new <img>s, lays the page out once in image-box mode at width to learn where
 // each image sits, records the viewport, and returns the images to fetch now (moved to
 // LOADING). metrics/frame as for layout. Returns the count written.

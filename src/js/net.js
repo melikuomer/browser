@@ -1,0 +1,445 @@
+// fetch(), Headers, Request, Response, AbortController and XMLHttpRequest (m7.3, #40 (4)).
+// Loaded into a page on first use (like url.js) and called with (native, shared).
+//
+// The bytes travel through the shell: native.net queues a request, MainActivity fetches it
+// with the same stack, headers and cookie jar as page loads, and the answer comes back
+// through the prelude's netDone hook (page lifetime: a page that is gone gets nothing, and
+// a navigation drops what is in flight). What this file decides is the web's part:
+//   - same-origin requests send cookies by default; cross-origin ones send an Origin header
+//     and only include cookies with credentials: 'include' / withCredentials;
+//   - a cross-origin answer is readable only when its Access-Control-Allow-Origin names this
+//     origin or "*" (not "*" when cookies were sent), otherwise the fetch fails like a
+//     network error ("Failed to fetch"); mode 'no-cors' gets an opaque response instead;
+//   - no CORS preflight is made (requests with custom headers or methods go out as they
+//     are, which is more permissive than a browser), and no synchronous XMLHttpRequest.
+(function (native, shared) {
+    'use strict';
+    var global = globalThis;
+    var pending = new Map();  // request id -> function (status, url, headers, body, error)
+
+    function typeError(message) { return new TypeError(message); }
+    function domError(name, message) {
+        var error = new Error(message);
+        error.name = name;
+        return error;
+    }
+
+    // ---- Headers ---------------------------------------------------------------------
+
+    function Headers(init) {
+        if (!(this instanceof Headers)) throw typeError("Headers requires 'new'");
+        Object.defineProperty(this, '_list', { value: [], writable: true });
+        if (init instanceof Headers) {
+            init.forEach(function (value, name) { this.append(name, value); }, this);
+        } else if (Array.isArray(init)) {
+            init.forEach(function (pair) { this.append(pair[0], pair[1]); }, this);
+        } else if (init && typeof init === 'object') {
+            Object.keys(init).forEach(function (name) { this.append(name, init[name]); }, this);
+        }
+    }
+    Headers.prototype.append = function (name, value) {
+        name = String(name).toLowerCase();
+        value = String(value).trim();
+        var existing = this._list.find(function (pair) { return pair[0] === name; });
+        if (existing) existing[1] = existing[1] + ', ' + value;
+        else this._list.push([name, value]);
+    };
+    Headers.prototype.set = function (name, value) {
+        name = String(name).toLowerCase();
+        this._list = this._list.filter(function (pair) { return pair[0] !== name; });
+        this._list.push([name, String(value).trim()]);
+    };
+    Headers.prototype.get = function (name) {
+        name = String(name).toLowerCase();
+        var found = this._list.find(function (pair) { return pair[0] === name; });
+        return found ? found[1] : null;
+    };
+    Headers.prototype.has = function (name) { return this.get(name) !== null; };
+    Headers.prototype['delete'] = function (name) {
+        name = String(name).toLowerCase();
+        this._list = this._list.filter(function (pair) { return pair[0] !== name; });
+    };
+    Headers.prototype.forEach = function (callback, thisArgument) {
+        this._list.slice().sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0; })
+            .forEach(function (pair) { callback.call(thisArgument, pair[1], pair[0], this); }, this);
+    };
+    Headers.prototype.entries = function () {
+        var pairs = [];
+        this.forEach(function (value, name) { pairs.push([name, value]); });
+        return pairs[Symbol.iterator]();
+    };
+    Headers.prototype.keys = function () { var names = []; this.forEach(function (value, name) { names.push(name); }); return names[Symbol.iterator](); };
+    Headers.prototype.values = function () { var values = []; this.forEach(function (value) { values.push(value); }); return values[Symbol.iterator](); };
+    Headers.prototype[Symbol.iterator] = Headers.prototype.entries;
+    function headerLines(headers) {
+        var text = '';
+        headers.forEach(function (value, name) { text += name + ': ' + value.replace(/[\r\n]/g, ' ') + '\n'; });
+        return text;
+    }
+    function parseHeaderLines(text) {
+        var headers = new Headers();
+        String(text).split('\n').forEach(function (line) {
+            var colon = line.indexOf(':');
+            if (colon > 0) headers.append(line.slice(0, colon), line.slice(colon + 1));
+        });
+        return headers;
+    }
+
+    // ---- AbortController / AbortSignal ----------------------------------------------
+
+    function AbortSignal() {
+        if (!(this instanceof AbortSignal)) throw typeError('Illegal constructor');
+        Object.defineProperty(this, '_listeners', { value: [] });
+        this.aborted = false;
+        this.reason = undefined;
+        this.onabort = null;
+    }
+    AbortSignal.prototype.addEventListener = function (type, listener) { if (type === 'abort' && listener) this._listeners.push(listener); };
+    AbortSignal.prototype.removeEventListener = function (type, listener) {
+        var index = this._listeners.indexOf(listener);
+        if (index >= 0) this._listeners.splice(index, 1);
+    };
+    AbortSignal.prototype.throwIfAborted = function () { if (this.aborted) throw this.reason; };
+    function signalAbort(signal, reason) {
+        if (signal.aborted) return;
+        signal.aborted = true;
+        signal.reason = reason === undefined ? domError('AbortError', 'signal is aborted without reason') : reason;
+        var event = { type: 'abort', target: signal };
+        if (typeof signal.onabort === 'function') signal.onabort(event);
+        signal._listeners.slice().forEach(function (listener) {
+            if (typeof listener === 'function') listener.call(signal, event);
+            else if (listener && typeof listener.handleEvent === 'function') listener.handleEvent(event);
+        });
+    }
+    AbortSignal.abort = function (reason) { var signal = new AbortSignal(); signalAbort(signal, reason); return signal; };
+    AbortSignal.timeout = function (milliseconds) {
+        var signal = new AbortSignal();
+        setTimeout(function () { signalAbort(signal, domError('TimeoutError', 'signal timed out')); }, milliseconds);
+        return signal;
+    };
+    function AbortController() {
+        if (!(this instanceof AbortController)) throw typeError("AbortController requires 'new'");
+        this.signal = new AbortSignal();
+    }
+    AbortController.prototype.abort = function (reason) { signalAbort(this.signal, reason); };
+
+    // ---- Response ----------------------------------------------------------------------
+
+    var statusTexts = { 200: 'OK', 201: 'Created', 204: 'No Content', 206: 'Partial Content', 301: 'Moved Permanently', 302: 'Found',
+                        304: 'Not Modified', 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 429: 'Too Many Requests',
+                        500: 'Internal Server Error', 502: 'Bad Gateway', 503: 'Service Unavailable' };
+
+    function bodyBytes(body) {
+        if (body === undefined || body === null) return new ArrayBuffer(0);
+        if (body instanceof ArrayBuffer) return body.slice(0);
+        if (ArrayBuffer.isView(body)) return body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength);
+        return utf8Buffer(String(body));
+    }
+    function utf8Buffer(text) {
+        var bytes = [];
+        for (var index = 0; index < text.length; index++) {
+            var code = text.codePointAt(index);
+            if (code > 0xFFFF) index++;
+            if (code >= 0xD800 && code <= 0xDFFF) code = 0xFFFD;
+            if (code < 0x80) bytes.push(code);
+            else if (code < 0x800) bytes.push(0xC0 | (code >> 6), 0x80 | (code & 63));
+            else if (code < 0x10000) bytes.push(0xE0 | (code >> 12), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+            else bytes.push(0xF0 | (code >> 18), 0x80 | ((code >> 12) & 63), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+        }
+        return new Uint8Array(bytes).buffer;
+    }
+
+    function Response(body, init) {
+        if (!(this instanceof Response)) throw typeError("Response requires 'new'");
+        init = init || {};
+        Object.defineProperty(this, '_bytes', { value: bodyBytes(body), writable: true });
+        this.status = init.status === undefined ? 200 : init.status | 0;
+        this.statusText = init.statusText !== undefined ? String(init.statusText) : '';
+        this.headers = init.headers instanceof Headers ? init.headers : new Headers(init.headers);
+        this.ok = this.status >= 200 && this.status < 300;
+        this.url = init._url || '';
+        this.redirected = !!init._redirected;
+        this.type = init._type || 'default';
+        this.bodyUsed = false;
+    }
+    function consume(response) {
+        if (response.bodyUsed) return Promise.reject(typeError('body stream already read'));
+        response.bodyUsed = true;
+        return Promise.resolve(response._bytes);
+    }
+    Response.prototype.arrayBuffer = function () { return consume(this); };
+    Response.prototype.text = function () { return consume(this).then(function (bytes) { return native.decodeUtf8(bytes); }); };
+    Response.prototype.json = function () { return this.text().then(function (text) { return JSON.parse(text); }); };
+    Response.prototype.clone = function () {
+        if (this.bodyUsed) throw typeError('body already read');
+        var copy = new Response(this._bytes.slice(0), { status: this.status, statusText: this.statusText, headers: new Headers(this.headers),
+                                                        _url: this.url, _redirected: this.redirected, _type: this.type });
+        return copy;
+    };
+    Response.error = function () { var response = new Response(null, { status: 0, _type: 'error' }); response.ok = false; return response; };
+    Response.json = function (data, init) {
+        var response = new Response(JSON.stringify(data), init);
+        if (!response.headers.has('content-type')) response.headers.set('content-type', 'application/json');
+        return response;
+    };
+
+    // ---- Request -------------------------------------------------------------------------
+
+    function Request(input, init) {
+        if (!(this instanceof Request)) throw typeError("Request requires 'new'");
+        init = init || {};
+        var from = input instanceof Request ? input : null;
+        this.url = from ? from.url : new URL(String(input), global.location.href).href;
+        this.method = String(init.method || (from ? from.method : 'GET')).toUpperCase();
+        this.headers = new Headers(init.headers || (from ? from.headers : undefined));
+        this.mode = init.mode || (from ? from.mode : 'cors');
+        this.credentials = init.credentials || (from ? from.credentials : 'same-origin');
+        this.signal = init.signal || (from ? from.signal : null);
+        Object.defineProperty(this, '_body', { value: init.body !== undefined ? init.body : from ? from._body : null, writable: true });
+    }
+    Request.prototype.clone = function () { return new Request(this); };
+
+    // ---- the request itself ---------------------------------------------------------------
+
+    function originOf(url) {
+        var parsed = new URL(url);
+        return parsed.origin;
+    }
+
+    // Sends one request; done(error, status, url, headerText, bytes) runs once.
+    function send(method, url, headers, body, credentials, done) {
+        var id = native.net(method, url, headerLines(headers), body === null || body === undefined ? null : body, credentials);
+        pending.set(id, done);
+        return id;
+    }
+
+    function readable(response, pageOrigin, url, credentials) {
+        if (originOf(url) === pageOrigin) return true;
+        var allow = response.get('access-control-allow-origin');
+        if (allow === pageOrigin) return !credentials || response.get('access-control-allow-credentials') === 'true';
+        return allow === '*' && !credentials;
+    }
+
+    function fetch(input, init) {
+        var request;
+        try {
+            request = new Request(input, init);
+        } catch (error) {
+            return Promise.reject(error);
+        }
+        return new Promise(function (resolve, reject) {
+            var scheme = request.url.slice(0, request.url.indexOf(':')).toLowerCase();
+            if (scheme !== 'http' && scheme !== 'https') {
+                reject(typeError('Failed to fetch: ' + scheme + ': is not supported'));
+                return;
+            }
+            var signal = request.signal;
+            if (signal && signal.aborted) {
+                reject(signal.reason);
+                return;
+            }
+            var pageOrigin = global.location.origin;
+            var sameOrigin = originOf(request.url) === pageOrigin;
+            var credentials = request.credentials === 'include' || (request.credentials === 'same-origin' && sameOrigin);
+            var headers = new Headers(request.headers);
+            if (!sameOrigin && request.mode !== 'no-cors') headers.set('origin', pageOrigin);
+            var settled = false;
+            var id = send(request.method, request.url, headers, request._body, credentials, function (error, status, url, headerText, bytes) {
+                if (settled) return;
+                settled = true;
+                if (error) {
+                    reject(typeError('Failed to fetch: ' + error));
+                    return;
+                }
+                var responseHeaders = parseHeaderLines(headerText);
+                if (!sameOrigin && request.mode === 'no-cors') {
+                    resolve(new Response(null, { status: 0, _type: 'opaque' }));
+                    return;
+                }
+                if (!readable(responseHeaders, pageOrigin, url || request.url, credentials)) {
+                    reject(typeError('Failed to fetch: blocked by CORS (no Access-Control-Allow-Origin for ' + pageOrigin + ')'));
+                    return;
+                }
+                var response = new Response(bytes, { status: status, statusText: statusTexts[status] || '', headers: responseHeaders,
+                                                     _url: url || request.url, _redirected: !!url && url !== request.url,
+                                                     _type: sameOrigin ? 'basic' : 'cors' });
+                resolve(response);
+            });
+            if (signal) {
+                signal.addEventListener('abort', function () {
+                    if (settled) return;
+                    settled = true;
+                    pending['delete'](id);
+                    reject(signal.reason);
+                });
+            }
+        });
+    }
+
+    // ---- XMLHttpRequest ---------------------------------------------------------------------
+
+    var XHR_EVENTS = ['readystatechange', 'loadstart', 'progress', 'load', 'error', 'abort', 'timeout', 'loadend'];
+
+    function XMLHttpRequest() {
+        if (!(this instanceof XMLHttpRequest)) throw typeError("XMLHttpRequest requires 'new'");
+        Object.defineProperty(this, '_state', { value: { listeners: {}, headers: new Headers(), id: 0, generation: 0 }, writable: true });
+        this.readyState = 0;
+        this.status = 0;
+        this.statusText = '';
+        this.responseType = '';
+        this.responseURL = '';
+        this.withCredentials = false;
+        this.timeout = 0;
+        this.upload = { addEventListener: function () {}, removeEventListener: function () {} };
+        XHR_EVENTS.forEach(function (name) { this['on' + name] = null; }, this);
+        Object.defineProperty(this, '_responseBytes', { value: null, writable: true });
+        Object.defineProperty(this, '_responseHeaders', { value: null, writable: true });
+    }
+    XMLHttpRequest.UNSENT = 0;
+    XMLHttpRequest.OPENED = 1;
+    XMLHttpRequest.HEADERS_RECEIVED = 2;
+    XMLHttpRequest.LOADING = 3;
+    XMLHttpRequest.DONE = 4;
+    function fire(xhr, type) {
+        var event = { type: type, target: xhr, currentTarget: xhr, loaded: 0, total: 0, lengthComputable: false };
+        var handler = xhr['on' + type];
+        if (typeof handler === 'function') {
+            try { handler.call(xhr, event); } catch (error) { shared.reportError(error); }
+        }
+        (xhr._state.listeners[type] || []).slice().forEach(function (listener) {
+            try { listener.call(xhr, event); } catch (error) { shared.reportError(error); }
+        });
+    }
+    XMLHttpRequest.prototype.addEventListener = function (type, listener) {
+        if (typeof listener !== 'function') return;
+        (this._state.listeners[type] = this._state.listeners[type] || []).push(listener);
+    };
+    XMLHttpRequest.prototype.removeEventListener = function (type, listener) {
+        var list = this._state.listeners[type] || [];
+        var index = list.indexOf(listener);
+        if (index >= 0) list.splice(index, 1);
+    };
+    XMLHttpRequest.prototype.open = function (method, url, async) {
+        if (async === false) throw domError('InvalidAccessError', 'synchronous XMLHttpRequest is not supported');
+        var state = this._state;
+        state.method = String(method).toUpperCase();
+        state.url = new URL(String(url), global.location.href).href;
+        state.headers = new Headers();
+        state.generation++;
+        this.readyState = 1;
+        this.status = 0;
+        this.responseURL = '';
+        this._responseBytes = null;
+        this._responseHeaders = null;
+        fire(this, 'readystatechange');
+    };
+    XMLHttpRequest.prototype.setRequestHeader = function (name, value) {
+        if (this.readyState !== 1) throw domError('InvalidStateError', 'open() first');
+        this._state.headers.append(name, value);
+    };
+    XMLHttpRequest.prototype.send = function (body) {
+        if (this.readyState !== 1) throw domError('InvalidStateError', 'open() first');
+        var xhr = this;
+        var state = this._state;
+        var generation = state.generation;
+        var pageOrigin = global.location.origin;
+        var sameOrigin = originOf(state.url) === pageOrigin;
+        var credentials = sameOrigin || this.withCredentials;
+        if (!sameOrigin) state.headers.set('origin', pageOrigin);
+        var scheme = state.url.slice(0, state.url.indexOf(':')).toLowerCase();
+        fire(this, 'loadstart');
+        var fail = function (type) {
+            xhr.readyState = 4;
+            xhr.status = 0;
+            fire(xhr, 'readystatechange');
+            fire(xhr, type);
+            fire(xhr, 'loadend');
+        };
+        if (scheme !== 'http' && scheme !== 'https') {
+            setTimeout(function () { if (state.generation === generation) fail('error'); }, 0);
+            return;
+        }
+        var payload = state.method === 'GET' || state.method === 'HEAD' ? null : body;
+        if (payload !== null && payload !== undefined && typeof payload === 'object' && !(payload instanceof ArrayBuffer) && !ArrayBuffer.isView(payload)) {
+            if (typeof URLSearchParams !== 'undefined' && payload instanceof URLSearchParams) {
+                if (!state.headers.has('content-type')) state.headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
+            }
+            payload = String(payload);
+        }
+        if (typeof payload === 'string' && !state.headers.has('content-type')) state.headers.set('content-type', 'text/plain;charset=UTF-8');
+        state.id = send(state.method, state.url, state.headers, payload, credentials, function (error, status, url, headerText, bytes) {
+            if (state.generation !== generation) return;
+            var headers = error ? null : parseHeaderLines(headerText);
+            if (error || !readable(headers, pageOrigin, url || state.url, credentials && !sameOrigin)) {
+                fail('error');
+                return;
+            }
+            xhr._responseHeaders = headers;
+            xhr._responseBytes = bytes;
+            xhr.status = status;
+            xhr.statusText = statusTexts[status] || '';
+            xhr.responseURL = url || state.url;
+            xhr.readyState = 2;
+            fire(xhr, 'readystatechange');
+            xhr.readyState = 3;
+            fire(xhr, 'readystatechange');
+            fire(xhr, 'progress');
+            xhr.readyState = 4;
+            fire(xhr, 'readystatechange');
+            fire(xhr, 'load');
+            fire(xhr, 'loadend');
+        });
+    };
+    XMLHttpRequest.prototype.abort = function () {
+        var state = this._state;
+        if (this.readyState === 0 || this.readyState === 4) return;
+        state.generation++;
+        pending['delete'](state.id);
+        this.readyState = 4;
+        this.status = 0;
+        fire(this, 'readystatechange');
+        fire(this, 'abort');
+        fire(this, 'loadend');
+        this.readyState = 0;
+    };
+    XMLHttpRequest.prototype.getResponseHeader = function (name) {
+        return this._responseHeaders ? this._responseHeaders.get(name) : null;
+    };
+    XMLHttpRequest.prototype.getAllResponseHeaders = function () {
+        if (!this._responseHeaders) return '';
+        var text = '';
+        this._responseHeaders.forEach(function (value, name) { text += name + ': ' + value + '\r\n'; });
+        return text;
+    };
+    XMLHttpRequest.prototype.overrideMimeType = function () {};
+    Object.defineProperty(XMLHttpRequest.prototype, 'responseText', {
+        get: function () {
+            if (this.responseType !== '' && this.responseType !== 'text') throw domError('InvalidStateError', 'responseType is ' + this.responseType);
+            return this._responseBytes ? native.decodeUtf8(this._responseBytes) : '';
+        },
+        configurable: true
+    });
+    Object.defineProperty(XMLHttpRequest.prototype, 'response', {
+        get: function () {
+            if (this.readyState !== 4 || !this._responseBytes) return this.responseType === '' || this.responseType === 'text' ? '' : null;
+            if (this.responseType === 'arraybuffer') return this._responseBytes;
+            if (this.responseType === 'json') {
+                try { return JSON.parse(native.decodeUtf8(this._responseBytes)); } catch (error) { return null; }
+            }
+            return native.decodeUtf8(this._responseBytes);
+        },
+        configurable: true
+    });
+
+    return {
+        fetch: fetch, Headers: Headers, Request: Request, Response: Response, XMLHttpRequest: XMLHttpRequest,
+        AbortController: AbortController, AbortSignal: AbortSignal,
+        // The prelude's netDone hook lands here: one answer (status 0 + error: failed).
+        done: function (id, status, url, headerText, bytes, error) {
+            var callback = pending.get(id);
+            if (!callback) return;
+            pending['delete'](id);
+            callback(error, status, url, headerText, bytes);
+        }
+    };
+})

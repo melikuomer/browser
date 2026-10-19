@@ -1,5 +1,7 @@
 package dev.meliksah.browser;
 
+import java.util.List;
+
 import java.nio.charset.StandardCharsets;
 
 // Java face of src/c/jni_bridge.c. Every method here must be called on the one JS thread
@@ -278,7 +280,52 @@ final class JsEngine {
     static native boolean processAddModule(long process, String name, byte[] source);
 
     // The prelude and the parts pages read on first use: what every caller loads.
-    static final String[] PRELUDE_MODULES = {"url", "observers"};
+    static final String[] PRELUDE_MODULES = {"url", "observers", "net"};
+
+    // fetch()/XMLHttpRequest (m7.3): the page's queued requests and the answers to them.
+    static native byte[] tabTakeNet(long tab);
+    static native int tabPageSerial(long tab);
+    static native void tabNetDone(long tab, int serial, int id, int status, byte[] url, byte[] headers, byte[] body, byte[] error);
+
+    static final class NetRequest {
+        int id;
+        boolean credentials;
+        String method;
+        String url;
+        String headers;  // "name: value\n" lines
+        byte[] body;     // null for none
+    }
+
+    // tabTakeNet's packing: u32 count, then per request u32 id, u32 credentials and four
+    // u32-length-prefixed byte strings (method, url, headers, body). Little-endian.
+    static List<NetRequest> unpackNet(byte[] packed) {
+        List<NetRequest> requests = new java.util.ArrayList<>();
+        if (packed == null || packed.length < 4) {
+            return requests;
+        }
+        java.nio.ByteBuffer buffer = java.nio.ByteBuffer.wrap(packed).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int count = buffer.getInt();
+        for (int index = 0; index < count && buffer.remaining() >= 8; index++) {
+            NetRequest request = new NetRequest();
+            request.id = buffer.getInt();
+            request.credentials = buffer.getInt() != 0;
+            byte[][] fields = new byte[4][];
+            for (int field = 0; field < 4; field++) {
+                int length = buffer.getInt();
+                if (length < 0 || length > buffer.remaining()) {
+                    return requests;
+                }
+                fields[field] = new byte[length];
+                buffer.get(fields[field]);
+            }
+            request.method = new String(fields[0], java.nio.charset.StandardCharsets.UTF_8);
+            request.url = new String(fields[1], java.nio.charset.StandardCharsets.UTF_8);
+            request.headers = new String(fields[2], java.nio.charset.StandardCharsets.UTF_8);
+            request.body = fields[3].length > 0 ? fields[3] : null;
+            requests.add(request);
+        }
+        return requests;
+    }
     private static native void processSetEnvironment(long process, byte[] json);
     private static native byte[] tabTakeRequests(long tab);
     static native void tabSetViewport(long tab, float width, float height, float scrollX, float scrollY);

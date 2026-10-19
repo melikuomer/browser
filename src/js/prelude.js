@@ -64,6 +64,18 @@
     lazy(global, 'URL', function () { return urlModule().URL; });
     lazy(global, 'URLSearchParams', function () { return urlModule().URLSearchParams; });
 
+    // ---- fetch, XMLHttpRequest and friends: src/js/net.js, read into the page on first use
+
+    var netExports = null;
+    function netModule() {
+        if (!netExports)
+            netExports = native.module('net')(native, { define: define, reportError: function (error) { native.reportError(error); } });
+        return netExports;
+    }
+    ['fetch', 'Headers', 'Request', 'Response', 'XMLHttpRequest', 'AbortController', 'AbortSignal'].forEach(function (name) {
+        lazy(global, name, function () { return netModule()[name]; });
+    });
+
     // ---- location and history -----------------------------------------------------------
 
     var REQUEST_NAVIGATE = 1;
@@ -835,6 +847,12 @@
     // ---- what C calls back ----------------------------------------------------------------
 
     return {
+        // An answer from the shell for a fetch/XMLHttpRequest (js_tab_net_done). The module
+        // is loaded whenever a request exists.
+        netDone: function (id, status, url, headers, body, error) {
+            if (netExports)
+                netExports.done(id, status, url, headers, body, error);
+        },
         // C calls this only while observers exist, so the module is already loaded then.
         mutation: function (type, target, name, oldValue, added, removed, previous, next) {
             if (observerExports)

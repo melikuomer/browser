@@ -209,6 +209,15 @@ public final class JsEngineTest {
     }
 
     public static void main(String[] arguments) {
+        // m7.3: tabTakeNet's packing (js_seam.h js_tab_take_net_requests).
+        {
+            byte[] packed = java.nio.ByteBuffer.allocate(4 + 8 + 16 + 3 + 5 + 0 + 2).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(1).putInt(7).putInt(1)
+                    .putInt(3).put("GET".getBytes()).putInt(5).put("https".getBytes()).putInt(0).putInt(2).put("ab".getBytes()).array();
+            java.util.List<JsEngine.NetRequest> unpacked = JsEngine.unpackNet(packed);
+            check(unpacked.size() == 1 && unpacked.get(0).id == 7 && unpacked.get(0).credentials && unpacked.get(0).url.equals("https")
+                    && unpacked.get(0).body.length == 2, "net_requests_unpacked", unpacked.size());
+        }
+
         long process = JsEngine.processCreate();
         check(process != 0, "jni_process_create", null);
         long first = JsEngine.tabCreate(process);

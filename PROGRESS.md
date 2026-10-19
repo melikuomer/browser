@@ -898,3 +898,15 @@
   ErrorReport.redact over the whole text (any URL starting with the template's address up to "?"). SessionTest +5,
   PageTest +2. #40 (6): NOTES.md "Google's unusual traffic page" records that the 429 is per network address.
   [logs/180202-host-tests.log]: 23 suites 0 failed 0 skipped (PageTest 72, SessionTest 32). Usage 97%.
+- #40 (4) fetch / XMLHttpRequest: red [logs/180546-m73-fetch-red.log] web_globals 8 failed. src/js/net.js (loaded on first use like url.js):
+  fetch, Headers, Request, Response (text/json/arrayBuffer/clone), AbortController/AbortSignal (abort, timeout),
+  XMLHttpRequest (async only; readyState, events, responseType text/json/arraybuffer, response headers). Same-origin
+  requests send cookies; cross-origin ones send Origin, cookies only with credentials include / withCredentials, and
+  are readable only with a matching Access-Control-Allow-Origin ("*" not with cookies); mode no-cors gives an opaque
+  response. No CORS preflight and no synchronous XHR (said in the file). C: native.net queues NetRequest in the page
+  arena, js_tab_take_net_requests packs them, js_tab_net_done calls the prelude's netDone hook for the page serial that
+  asked (stale answers dropped), native.decodeUtf8. JNI tabTakeNet/tabPageSerial/tabNetDone; MainActivity.pollNet
+  (after every script turn) runs Page.fetchForScript on scriptFetchPool (same stack, jar, caps; page's headers minus
+  forbidden ones, Sec-Fetch-Mode cors) and answers on the JS thread. Tests: web_globals +7, PageTest +1
+  (fetch_for_script), JsEngineTest +1 (packing). [logs/180818-host-tests.log]: 23 suites 0 failed 0 skipped.
+  Not run on a device.
