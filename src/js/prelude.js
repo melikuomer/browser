@@ -1143,6 +1143,27 @@
         });
         Object.defineProperty(elementPrototype, 'scrollWidth', { get: function () { return this.clientWidth; }, configurable: true });
         Object.defineProperty(elementPrototype, 'scrollHeight', { get: function () { return this.clientHeight; }, configurable: true });
+        // element.attributes: a snapshot of Attr-like records (name, value, ownerElement) with
+        // item() and getNamedItem(); not live, and setting an Attr's value does nothing.
+        Object.defineProperty(elementPrototype, 'attributes', {
+            get: function () {
+                var element = this;
+                var list = this.getAttributeNames().map(function (name) {
+                    return { name: name, localName: name, value: element.getAttribute(name), namespaceURI: null, prefix: null,
+                             specified: true, ownerElement: element, nodeType: 2, nodeName: name };
+                });
+                Object.defineProperty(list, 'item', { value: function (index) { return list[index] || null; } });
+                Object.defineProperty(list, 'getNamedItem', { value: function (name) {
+                    name = String(name).toLowerCase();
+                    for (var index = 0; index < list.length; index++) {
+                        if (list[index].name.toLowerCase() === name) return list[index];
+                    }
+                    return null;
+                } });
+                return list;
+            },
+            configurable: true
+        });
         // isEqualNode: same type, name, attributes (any order), data and children, recursively.
         var nodesEqual = function (left, right) {
             if (left.nodeType !== right.nodeType || left.nodeName !== right.nodeName) return false;

@@ -1145,3 +1145,6 @@
   to the asking realm (js_web.c NetRoute table in the top page). SiteProbe now answers fetch/XHR (synchronously). Red
   [logs/001304-m8-frame-fetch-red.log]: js_frames 19/2 (test_frame_fetch). Green [logs/001344-host-tests.log]: 24 suites 0
   failed 0 skipped (js_frames 21).
+- 00:16 element.attributes (snapshot NamedNodeMap-like list; Perf-Dashboard copies attributes when it upgrades its own
+  components). Red [logs/001526-m8-attributes-red.log]: web_globals 194/1. Green [logs/001558-host-tests.log]: 24 suites 0
+  failed 0 skipped (web_globals 195).

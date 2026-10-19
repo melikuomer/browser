@@ -916,6 +916,12 @@ static void test_custom_elements(JsProcess *process)
                 "[blob.size, blob.type, url.indexOf('blob:https://example.com/') === 0, blob instanceof Blob, blob.slice(1, 4).size, typeof URL.revokeObjectURL].join()",
            "7,application/json,true,true,3,function", "blob_and_object_url");
     EXPECT(tab, "text", "{\"a\":1}", "blob_text");
+    // element.attributes: Perf-Dashboard copies attributes onto the components it upgrades.
+    EXPECT(tab, "var el = document.createElement('p'); el.setAttribute('id', 'x'); el.setAttribute('data-k', 'v'); var list = el.attributes;"
+                "[list.length, list[0].name, list[1].value, list.item(1).name, list.getNamedItem('id').value, list.getNamedItem('none'),"
+                " Array.prototype.map.call(list, function (a) { return a.name + '=' + a.value; }).join('&'), list[0].ownerElement === el,"
+                " document.createElement('i').attributes.length].join()",
+           "2,id,v,data-k,x,,id=x&data-k=v,true,0", "element_attributes");
     // Lit walks template elements with hasAttributes() before reading getAttributeNames().
     EXPECT(tab, "[document.createElement('p').hasAttributes(), document.getElementById('box').hasAttributes()].join()", "false,true",
            "has_attributes");
