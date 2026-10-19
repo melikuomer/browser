@@ -1,0 +1,4 @@
+/home/meliksah/projects/browser/tests/test_web_globals.c:602:5: error: call to undeclared function 'js_tab_set_navigation_timing'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+  602 |     js_tab_set_navigation_timing(tab, now - 900, now - 400, now - 300);
+      |     ^
+1 error generated.

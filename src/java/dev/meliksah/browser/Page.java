@@ -66,6 +66,11 @@ final class Page {
     }
 
     byte[] scriptBody;
+    // Wall clock ms of this load's request: started, first response, last byte (0: not
+    // fetched, e.g. a stored copy). performance.timing reads them.
+    long fetchStartedAt;
+    long responseStartedAt;
+    long responseEndedAt;
 
     // The JDK's HttpURLConnection silently drops Sec-* request headers unless this is set
     // before its first use; Android's does not filter them. Set here so the host tools
@@ -681,6 +686,7 @@ final class Page {
     // that mentions "charset=" must not pick its own encoding).
     private byte[] fetch(String accept, boolean sniffMeta) throws IOException {
         String current = requestedUrl;
+        fetchStartedAt = System.currentTimeMillis();
         for (int hop = 0; hop <= MAXIMUM_REDIRECTS; hop++) {
             HttpURLConnection connection = (HttpURLConnection) new URL(requestForm(current)).openConnection();
             boolean reusable = false;
@@ -743,6 +749,7 @@ final class Page {
                     }
                 }
                 status = connection.getResponseCode();
+                responseStartedAt = System.currentTimeMillis();
                 // Every hop's Set-Cookie counts, redirects included: sign-in flows set their
                 // state on the 302 that sends you on (why redirects are followed by hand).
                 if (jar != 0) {
@@ -785,6 +792,7 @@ final class Page {
                     return new byte[0];
                 }
                 byte[] body = readCapped(stream);
+                responseEndedAt = System.currentTimeMillis();
                 // Read to the end and closed, the socket goes back to the platform's pool and
                 // the next request to this host skips the TCP and TLS handshakes (several
                 // round trips each on a phone). disconnect() would close it.

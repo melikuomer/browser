@@ -1087,3 +1087,11 @@ JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabNetDone(JNIEnv *env
             (*env)->ReleaseByteArrayElements(env, arrays[index], bytes[index], JNI_ABORT);
     }
 }
+
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabSetNavigationTiming(JNIEnv *env, jclass type, jlong tab, jlong fetch_start,
+                                                                                 jlong response_start, jlong response_end)
+{
+    (void)env;
+    (void)type;
+    js_tab_set_navigation_timing((JsTab *)(intptr_t)tab, (int64_t)fetch_start, (int64_t)response_start, (int64_t)response_end);
+}

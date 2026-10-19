@@ -76,6 +76,16 @@
         lazy(global, name, function () { return netModule()[name]; });
     });
 
+    // ---- Intl: src/js/intl.js, a minimal stand-in (QuickJS-ng has none), on first use ----
+    if (typeof global.Intl === 'undefined') {
+        lazy(global, 'Intl', function () { return native.module('intl')(native, { languages: function () { return env().languages || ['en-US']; } }); });
+        // Number#toLocaleString goes through it, as in a browser.
+        Object.defineProperty(Number.prototype, 'toLocaleString', {
+            value: function (locales, options) { return new global.Intl.NumberFormat(locales, options).format(this.valueOf()); },
+            writable: true, configurable: true
+        });
+    }
+
     // ---- location and history -----------------------------------------------------------
 
     var REQUEST_NAVIGATE = 1;
@@ -263,20 +273,56 @@
 
     // ---- time and frames ---------------------------------------------------------------
 
-    var timeOrigin = Date.now() - native.now();
+    // The time origin is the navigation's fetch start when the shell told us (its request
+    // times, native.timing), else the page's start; performance.now() counts from it.
+    var shellTimes = native.timing();
+    var pageStart = shellTimes[3];
+    var timeOrigin = shellTimes[0] > 0 ? shellTimes[0] : pageStart;
+    var lifecycle = {};  // wall clock ms of DOMContentLoaded and load, as they happen
+    function navigationTiming() {
+        var fetchStart = timeOrigin;
+        var responseStart = shellTimes[1] > 0 ? shellTimes[1] : pageStart;
+        var responseEnd = shellTimes[2] > 0 ? shellTimes[2] : pageStart;
+        return {
+            navigationStart: fetchStart, fetchStart: fetchStart, domainLookupStart: fetchStart, domainLookupEnd: fetchStart,
+            connectStart: fetchStart, connectEnd: fetchStart, secureConnectionStart: 0, requestStart: fetchStart,
+            responseStart: responseStart, responseEnd: responseEnd, domLoading: pageStart, domInteractive: lifecycle.contentLoaded || 0,
+            domContentLoadedEventStart: lifecycle.contentLoaded || 0, domContentLoadedEventEnd: lifecycle.contentLoadedEnd || 0,
+            domComplete: lifecycle.load || 0, loadEventStart: lifecycle.load || 0, loadEventEnd: lifecycle.loadEnd || 0,
+            redirectStart: 0, redirectEnd: 0, unloadEventStart: 0, unloadEventEnd: 0
+        };
+    }
+    function navigationEntry() {
+        var timing = navigationTiming();
+        var relative = function (value) { return value ? value - timeOrigin : 0; };
+        return {
+            name: native.url(), entryType: 'navigation', startTime: 0, initiatorType: 'navigation', type: 'navigate',
+            duration: relative(timing.loadEventEnd), fetchStart: 0, requestStart: 0, responseStart: relative(timing.responseStart),
+            responseEnd: relative(timing.responseEnd), domInteractive: relative(timing.domInteractive),
+            domContentLoadedEventStart: relative(timing.domContentLoadedEventStart), domContentLoadedEventEnd: relative(timing.domContentLoadedEventEnd),
+            domComplete: relative(timing.domComplete), loadEventStart: relative(timing.loadEventStart), loadEventEnd: relative(timing.loadEventEnd),
+            redirectCount: 0, transferSize: 0, encodedBodySize: 0, decodedBodySize: 0, toJSON: function () { return this; }
+        };
+    }
     var performance = {
-        now: function () { return native.now(); },
+        now: function () { return native.now() + (pageStart - timeOrigin); },
         timeOrigin: timeOrigin,
         mark: function () {},
         measure: function () {},
         clearMarks: function () {},
         clearMeasures: function () {},
-        getEntries: function () { return []; },
-        getEntriesByName: function () { return []; },
-        getEntriesByType: function () { return []; },
-        toJSON: function () { return { timeOrigin: timeOrigin }; },
+        getEntries: function () { return [navigationEntry()]; },
+        getEntriesByName: function (name) { return name === native.url() ? [navigationEntry()] : []; },
+        getEntriesByType: function (type) { return type === 'navigation' ? [navigationEntry()] : []; },
+        toJSON: function () { return { timeOrigin: timeOrigin, timing: navigationTiming() }; },
     };
+    Object.defineProperty(performance, 'timing', { get: navigationTiming, enumerable: true, configurable: true });
+    Object.defineProperty(performance, 'navigation', { value: { type: 0, redirectCount: 0 }, enumerable: true, configurable: true });
     define(global, 'performance', performance);
+    if (global.document) {
+        global.document.addEventListener('DOMContentLoaded', function () { lifecycle.contentLoaded = Date.now(); lifecycle.contentLoadedEnd = Date.now(); });
+        global.addEventListener('load', function () { lifecycle.load = Date.now(); lifecycle.loadEnd = Date.now(); });
+    }
 
     function reportError(error) {
         native.reportError(error);

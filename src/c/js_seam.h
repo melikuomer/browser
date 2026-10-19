@@ -131,6 +131,10 @@ void js_tab_blur(JsTab *tab);
 // serial it was asked under, and is freed instead of installed when it no longer matches.
 uint32_t js_tab_page_serial(JsTab *tab);
 
+// Request times of the page about to be navigated to (wall clock ms; 0 unknown), for
+// performance.timing and the navigation entry. Call before js_tab_navigate.
+void js_tab_set_navigation_timing(JsTab *tab, int64_t fetch_start, int64_t response_start, int64_t response_end);
+
 // Network requests from fetch()/XMLHttpRequest, packed for the shell and removed from the
 // page: u32 count, then per request u32 id, u32 credentials, and four length-prefixed byte
 // strings (u32 length + bytes): method, url, headers ("Name: value\n"), body. Little-endian.

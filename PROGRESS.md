@@ -910,3 +910,12 @@
   forbidden ones, Sec-Fetch-Mode cors) and answers on the JS thread. Tests: web_globals +7, PageTest +1
   (fetch_for_script), JsEngineTest +1 (packing). [logs/180818-host-tests.log]: 23 suites 0 failed 0 skipped.
   Not run on a device.
+- #40 (4) Intl + timing: red [logs/181002-m73-intl-timing-red.log] (did not compile: no js_tab_set_navigation_timing; Intl undefined). src/js/intl.js
+  (lazy module, says what it does not do): NumberFormat (grouping/decimal by language, fraction digits, percent,
+  currency prefix), DateTimeFormat (numeric date, en-US order else day-first, hour:minute, UTC or device zone),
+  PluralRules (one/other), Collator (code point, numeric, base), Locale, RelativeTimeFormat (English); Number
+  toLocaleString goes through it. performance.timing / getEntriesByType('navigation') / navigation from the shell's real
+  request times (Page.fetchStartedAt/responseStartedAt/responseEndedAt -> JsEngine.tabSetNavigationTiming before
+  tabNavigate), DOMContentLoaded/load times recorded by the prelude; timeOrigin = fetch start, performance.now() from it.
+  [logs/181133-host-tests.log]: 23 suites 0 failed 0 skipped (web_globals 136, JsEngineTest 48). YouTube itself not
+  re-checked (video out of scope; no fixture run).

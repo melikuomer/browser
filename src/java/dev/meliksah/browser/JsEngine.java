@@ -280,11 +280,12 @@ final class JsEngine {
     static native boolean processAddModule(long process, String name, byte[] source);
 
     // The prelude and the parts pages read on first use: what every caller loads.
-    static final String[] PRELUDE_MODULES = {"url", "observers", "net"};
+    static final String[] PRELUDE_MODULES = {"url", "observers", "net", "intl"};
 
     // fetch()/XMLHttpRequest (m7.3): the page's queued requests and the answers to them.
     static native byte[] tabTakeNet(long tab);
     static native int tabPageSerial(long tab);
+    static native void tabSetNavigationTiming(long tab, long fetchStart, long responseStart, long responseEnd);
     static native void tabNetDone(long tab, int serial, int id, int status, byte[] url, byte[] headers, byte[] body, byte[] error);
 
     static final class NetRequest {

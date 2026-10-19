@@ -593,6 +593,28 @@ static void test_fetch_and_xhr(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #40 (4) for m.youtube.com: Intl (QuickJS-ng has none) and navigation timing with the
+// shell's real request times.
+static void test_intl_and_timing(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    int64_t now = js_wall_clock_ms();
+    js_tab_set_navigation_timing(tab, now - 900, now - 400, now - 300);
+    js_tab_navigate(tab, html_parse("<p>x</p>", 8), "https://m.youtube.com/watch?v=x");
+    EXPECT(tab, "var t = performance.timing; var n = performance.getEntriesByType('navigation')[0];"
+                "[t.navigationStart === t.fetchStart, t.responseStart - t.fetchStart, t.responseEnd - t.responseStart, n.entryType, n.name,"
+                " n.responseStart - n.fetchStart, n.type, performance.getEntriesByType('resource').length].join()",
+           "true,500,100,navigation,https://m.youtube.com/watch?v=x,500,navigate,0", "navigation_timing_from_shell");
+    EXPECT(tab, "[typeof Intl, new Intl.NumberFormat('en-US').format(1234567.891), new Intl.NumberFormat('tr-TR').format(1234.5),"
+                " new Intl.NumberFormat('en-US', { style: 'percent' }).format(0.25), new Intl.NumberFormat('en-US', { minimumFractionDigits: 2 }).format(3),"
+                " new Intl.DateTimeFormat('en-US', { timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 9, 19))),"
+                " new Intl.PluralRules('en-US').select(1), new Intl.PluralRules('en-US').select(2), new Intl.Collator('en').compare('a', 'b'),"
+                " new Intl.Locale('tr-TR').language, Intl.DateTimeFormat().resolvedOptions().locale.length > 0,"
+                " (1234.5).toLocaleString('en-US')].join('|')",
+           "object|1,234,567.891|1.234,5|25%|3.00|10/19/2026|one|other|-1|tr|true|1,234.5", "intl_minimal");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -615,6 +637,7 @@ int main(int argc, char **argv)
     test_dotnet_gaps(process);
     test_kagi_gaps(process);
     test_fetch_and_xhr(process);
+    test_intl_and_timing(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

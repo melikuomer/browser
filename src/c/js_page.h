@@ -200,6 +200,9 @@ struct JsTab {
     // the layout context of the frame being run (IntersectionObserver boxes).
     StorageArea session_storage;
     float viewport[4];
+    // The next page's request times (wall clock ms: fetch start, first response byte, last
+    // byte), set by the shell before js_tab_navigate; 0 when unknown (performance.timing).
+    int64_t navigation_timing[3];
     int history_length;
     const FontMetrics *frame_metrics;
     Arena *frame_arena;

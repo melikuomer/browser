@@ -368,6 +368,31 @@ void js_tab_net_done(JsTab *tab, uint32_t serial, uint32_t id, int status, const
     js_budget_end(page);
 }
 
+void js_tab_set_navigation_timing(JsTab *tab, int64_t fetch_start, int64_t response_start, int64_t response_end)
+{
+    tab->navigation_timing[0] = fetch_start;
+    tab->navigation_timing[1] = response_start;
+    tab->navigation_timing[2] = response_end;
+}
+
+// native.timing() -> [fetchStart, responseStart, responseEnd, page start] in wall clock ms
+// (the first three 0 when the shell did not say).
+static JSValue native_timing(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    (void)argument_count;
+    (void)arguments;
+    JsPage *page = page_of(context);
+    JSValue array = JS_NewArray(context);
+    if (!page || JS_IsException(array))
+        return array;
+    int64_t page_start = js_wall_clock_ms() - (js_process_now(page->tab->process) - page->start_ms);
+    for (int index = 0; index < 3; index++)
+        JS_SetPropertyUint32(context, array, (uint32_t)index, JS_NewFloat64(context, (double)page->tab->navigation_timing[index]));
+    JS_SetPropertyUint32(context, array, 3, JS_NewFloat64(context, (double)page_start));
+    return array;
+}
+
 // native.random(typedArray): fills its bytes from the platform's CSPRNG (arc4random_buf:
 // bionic has it on every Android version, glibc since 2.36). crypto.getRandomValues checks
 // the type and the 64 KB quota in the prelude.
@@ -932,6 +957,7 @@ void js_web_install(JsPage *page)
         {"computed", native_computed, 2}, {"cookie", native_cookie, 1},
         {"tagPrototype", native_tag_prototype, 2}, {"random", native_random, 1},
         {"net", native_net, 5},           {"decodeUtf8", native_decode_utf8, 1},
+        {"timing", native_timing, 0},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
         JS_SetPropertyStr(context, native, functions[index].name,

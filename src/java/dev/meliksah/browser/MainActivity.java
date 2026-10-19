@@ -948,6 +948,7 @@ public final class MainActivity extends Activity {
         List<byte[]> stylesheets = new ArrayList<>(page.stylesheets);
         List<String> stylesheetFailures = new ArrayList<>(page.stylesheetFailures);
         int historyLength = tab.history.size();
+        long[] timing = {page.fetchStartedAt, page.responseStartedAt, page.responseEndedAt};
         float viewportWidth = pageView.layoutWidth();
         float viewportHeight = pageView.heightCss();
         jsThread.execute(() -> {
@@ -958,6 +959,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             resetImages(tab);
+            JsEngine.tabSetNavigationTiming(tab.jsHandle, timing[0], timing[1], timing[2]);
             JsEngine.tabNavigate(tab.jsHandle, document, url);
             tab.focusGeneration = -1;
             JsEngine.tabSetHistoryLength(tab.jsHandle, historyLength);
