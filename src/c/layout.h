@@ -105,9 +105,9 @@ char *layout_document(const Document *document, const FontMetrics *metrics, floa
 // geometry around beats a cache that every mutation would have to invalidate.
 uint32_t layout_hit_test(const Document *document, const FontMetrics *metrics, float width, Arena *frame, float x, float y);
 
-// The box of node's first line item (a form control's box, or the first run of its text)
-// in CSS px as layout_document places it at width: x, y, width, height. Returns 1 when the
-// node draws anything. The shell uses it to keep a focused field above the keyboard.
+// node's box in CSS px as layout_document places it at width: x, y, width, height. A block
+// gets its border box; an inline node the box of its first line item (a form control's
+// box, or the first run of its text). Returns 1 when the node draws anything. The shell uses it to keep a focused field above the keyboard.
 int layout_find_box(const Document *document, const FontMetrics *metrics, float width, Arena *frame, uint32_t node, float box[4]);
 
 // Where every image's box lands at width (CSS px), written to tops/bottoms indexed like

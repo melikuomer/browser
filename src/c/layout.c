@@ -2732,7 +2732,9 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     if (layout->hit_testing && layout->hit_block == NODE_NONE && layout->hit_y >= block_top && layout->hit_y < block_bottom &&
         layout->hit_x >= box_left && layout->hit_x < box_left + box_width)
         layout->hit_block = node;
-    if (layout->hit_testing && !layout->found && node == layout->find_node) {
+    // A block's own box wins over the first line item found inside it (its text run, which
+    // the line pass recorded first): getBoundingClientRect of a div is the div, not its text.
+    if (layout->hit_testing && node == layout->find_node) {
         layout->found = 1;
         layout->found_box[0] = box_left;
         layout->found_box[1] = block_top;

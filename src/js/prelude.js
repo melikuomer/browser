@@ -525,6 +525,7 @@
     }
     lazy(global, 'MutationObserver', function () { return observers().MutationObserver; });
     lazy(global, 'IntersectionObserver', function () { return observers().IntersectionObserver; });
+    lazy(global, 'ResizeObserver', function () { return observers().ResizeObserver; });
 
     // ---- DOM odds and ends -----------------------------------------------------------------
 

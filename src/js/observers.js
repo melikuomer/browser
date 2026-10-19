@@ -1,4 +1,4 @@
-// MutationObserver and a minimal IntersectionObserver, split out of prelude.js and read into
+// MutationObserver and minimal IntersectionObserver and ResizeObserver, split out of prelude.js and read into
 // a page the first time it names either (measured: PROGRESS.md "Milestone 5.2"). Called with
 // (native, shared); returns the constructors and the two hooks the prelude forwards to.
 (function (native, shared) {
@@ -182,13 +182,79 @@
     }
 
 
+    // ---- ResizeObserver (minimal) -------------------------------------------------------
+    //
+    // Checked once per frame, like IntersectionObserver: a target's first check reports its
+    // size, later ones only a change. Sizes are the layout box (border box); padding is not
+    // subtracted for contentRect. Observing asks for one frame; a size change from style or
+    // content is seen at whatever frame the shell runs next.
+
+    var resizeObservers = [];
+    function ResizeObserver(callback) {
+        if (!(this instanceof ResizeObserver))
+            throw new TypeError("Constructor ResizeObserver requires 'new'");
+        if (typeof callback !== 'function')
+            throw new TypeError('ResizeObserver: callback is not a function');
+        this._callback = callback;
+        this._targets = [];
+    }
+    define(ResizeObserver.prototype, 'observe', function (target) {
+        if (this._targets.some(function (entry) { return entry.target === target; }))
+            return;
+        this._targets.push({ target: target, width: -1, height: -1 });
+        if (resizeObservers.indexOf(this) < 0)
+            resizeObservers.push(this);
+        native.request(REQUEST_FRAME, undefined, 0, 0);
+    });
+    define(ResizeObserver.prototype, 'unobserve', function (target) {
+        this._targets = this._targets.filter(function (entry) { return entry.target !== target; });
+    });
+    define(ResizeObserver.prototype, 'disconnect', function () {
+        this._targets = [];
+        var self = this;
+        resizeObservers = resizeObservers.filter(function (observer) { return observer !== self; });
+    });
+    function checkResizes() {
+        for (var index = 0; index < resizeObservers.length; index++) {
+            var observer = resizeObservers[index];
+            var entries = [];
+            for (var position = 0; position < observer._targets.length; position++) {
+                var entry = observer._targets[position];
+                var box = native.box(entry.target);
+                var width = box ? box[2] : 0;
+                var height = box ? box[3] : 0;
+                if (width === entry.width && height === entry.height)
+                    continue;
+                entry.width = width;
+                entry.height = height;
+                var size = [{ inlineSize: width, blockSize: height }];
+                entries.push({
+                    target: entry.target,
+                    contentRect: { x: 0, y: 0, left: 0, top: 0, width: width, height: height, right: width, bottom: height },
+                    borderBoxSize: size, contentBoxSize: size, devicePixelContentBoxSize: size
+                });
+            }
+            if (entries.length) {
+                try {
+                    observer._callback.call(observer, entries, observer);
+                } catch (error) {
+                    reportError(error);
+                }
+            }
+        }
+    }
+
     return {
         MutationObserver: MutationObserver,
         IntersectionObserver: IntersectionObserver,
+        ResizeObserver: ResizeObserver,
         mutation: mutation,
+        // Once per frame (the prelude's frame hook), after animation callbacks.
         checkIntersections: function (timestamp) {
             if (intersectionObservers.length)
                 checkIntersections(timestamp);
+            if (resizeObservers.length)
+                checkResizes();
         },
     };
 })

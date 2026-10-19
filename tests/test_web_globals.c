@@ -763,6 +763,31 @@ static void test_canvas(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// ResizeObserver (G13): Chart.js sizes its canvas from it. First observation reports the
+// current size at the next frame; later frames report only changes.
+static void test_resize_observer(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=box style='width:200px'>x</div>", "https://example.com/");
+    FontMetrics metrics;
+    test_font_metrics(&metrics);
+    Arena *frame = arena_create(64 * 1024);
+    js_tab_set_layout(tab, &metrics, 400);
+    js_tab_set_viewport(tab, 400, 600, 0, 0);
+    EXPECT(tab, "var sizes = []; var box = document.getElementById('box'); var observer = new ResizeObserver(function (entries, o) {"
+                " entries.forEach(function (e) { sizes.push(e.target.id + ':' + e.contentRect.width + ':' + e.borderBoxSize[0].inlineSize + ':' + (o === observer)); }); });"
+                "observer.observe(box); [typeof ResizeObserver, sizes.length].join()", "function,0", "resize_observer_async");
+    js_tab_run_frame(tab, &metrics, frame, 400, 16);
+    EXPECT(tab, "sizes.join()", "box:200:200:true", "resize_observer_initial_size");
+    js_tab_run_frame(tab, &metrics, frame, 400, 32);
+    EXPECT(tab, "box.style.width = '120px'; sizes.join()", "box:200:200:true", "resize_observer_no_change_no_entry");
+    js_tab_run_frame(tab, &metrics, frame, 400, 48);
+    EXPECT(tab, "observer.unobserve(box); box.style.width = '80px'; sizes.join()", "box:200:200:true,box:120:120:true", "resize_observer_reports_change");
+    js_tab_run_frame(tab, &metrics, frame, 400, 64);
+    EXPECT(tab, "sizes.length", "2", "resize_observer_unobserve");
+    arena_destroy(frame);
+    js_tab_destroy(tab);
+}
+
 static void test_speedometer_gaps(JsProcess *process)
 {
     JsTab *tab = open(process, "<p id=p>hello world</p><ul id=u><li>1</li><li>2</li></ul>"
@@ -853,6 +878,7 @@ int main(int argc, char **argv)
     test_element_ns(process);
     test_newssite_gaps(process);
     test_canvas(process);
+    test_resize_observer(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

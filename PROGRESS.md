@@ -1084,3 +1084,9 @@
   [logs/230707-measure-prelude-canvas-lazy.log]: 1559/1561/1564 -> 1573/1585/1566 us (+2..+24 us); page arena 589824 ->
   655360 B reserved (one more 64 KB chunk; the eager version did the same [logs/230622-measure-prelude-canvas.log], so the
   page sat just under a chunk boundary and this milestone's prelude growth crossed it).
+- 23:10 G13 ResizeObserver + block boxes. Red [logs/230759-m8-resize-red.log]: web_globals 167/5 (test_resize_observer).
+  First green attempt showed native.box gave a div the box of its first text run (width 8 for a 200 px div): the
+  layout_find_box contract was "first line item". Now a block's own border box wins (layout.c, block end overwrites the
+  line item; layout.h comment updated), which also fixes getBoundingClientRect/offsetWidth/clientWidth of blocks (the
+  runner's page.layout() reads body.getBoundingClientRect()). Green [logs/230932-host-tests.log]: 24 suites 0 failed 0
+  skipped (web_globals 172). ResizeObserver in observers.js, checked in the frame hook after IntersectionObserver.
