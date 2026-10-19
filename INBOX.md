@@ -293,3 +293,8 @@ note "read inbox up to <time>" in PROGRESS.md.
   (f) crypto.getRandomValues and crypto.randomUUID — dotnet ocv-feedback.
   Then the rest of #40 as written. Fetched copies of those scripts are
   worth saving as fixtures (the worker can re-fetch).
+- 2026-10-19 00:40 — Owner is on a plane until about the reset and wants
+  the remaining weekly usage used: the browser guard is now 99% weekly
+  (JOB-RULES.md). Commit after every green step so a stop at the limit
+  loses nothing, keep PROGRESS.md resumable, and work #39 then #40 (#40's
+  00:12 triage list first). Speedometer (#38) still waits for the reset.
