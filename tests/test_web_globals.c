@@ -972,6 +972,9 @@ static void test_selection_and_range(JsProcess *process)
            "1,true,2,true,3,false,Range,llo bold wo | true,2,true,Caret | 4,1,true,13 | 0 | 0", "selection_changes");
     js_tab_run_timers(tab);
     EXPECT(tab, "changes", "1", "selectionchange_coalesced_async");
+    // Element.getClientRects: one rect per box here (no line fragments), none when not rendered.
+    EXPECT(tab, "var shown = p.getClientRects(); [shown.length, shown[0].width === p.getBoundingClientRect().width, document.createElement('div').getClientRects().length].join()",
+           "1,true,0", "element_client_rects");
     // CodeMirror syncs attributes by walking el.attributes and removing Attr nodes.
     EXPECT(tab, "var at = document.createElement('div'); at.setAttribute('a', '1'); at.setAttribute('b', '2'); var node = at.getAttributeNode('a');"
                 "var removed = at.removeAttributeNode(at.attributes[1]); var fresh = { name: 'c', value: '3' }; at.setAttributeNode(fresh);"

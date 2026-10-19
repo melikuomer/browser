@@ -1174,3 +1174,7 @@
   Red [logs/002630-m8-selection-red.log]: web_globals 198/8. Green [logs/002923-host-tests.log]: 24 suites 0 failed 0
   skipped (web_globals 206, JsEngineTest 59). Two expectations in the red test were mine and wrong (toString length 13 not
   14; caretRangeFromPoint needs a viewport), fixed in the test.
+- 00:33 Editors: TipTap clean after Range/Selection; CodeMirror needed document.hasFocus, get/remove/setAttributeNode and
+  Element.getClientRects (red/green logs: 003009/003040, 003116/003148, 003224/003258). Green
+  [logs/003258-host-tests.log]: 24 suites 0 failed 0 skipped (web_globals 209). All 20 workloads now finish with no
+  uncaught error when run one at a time on the host.

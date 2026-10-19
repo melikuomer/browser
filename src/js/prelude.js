@@ -1162,6 +1162,12 @@
             return { x: x, y: y, left: x, top: y, width: width, height: height, right: x + width, bottom: y + height,
                      toJSON: function () { return { x: x, y: y, width: width, height: height }; } };
         });
+        // One rect per element (layout keeps no per-line fragments), none when not rendered.
+        define(elementPrototype, 'getClientRects', function () {
+            var rects = native.box(this) ? [this.getBoundingClientRect()] : [];
+            Object.defineProperty(rects, 'item', { value: function (index) { return rects[index] || null; } });
+            return rects;
+        });
         ['offsetLeft', 'offsetTop', 'offsetWidth', 'offsetHeight'].forEach(function (name, index) {
             Object.defineProperty(elementPrototype, name, {
                 get: function () {
