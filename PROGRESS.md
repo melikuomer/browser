@@ -752,3 +752,32 @@
   sha256 690fc7735afce83e439dd3c4921d3a8c11b19cf5cf9230842f1e2c1956da420f (versionCode 10, 0.7.2-m6). check.sh 18/0, 59 natives
   [logs/003005-check.log]. Download page notes-m6.html verified [logs/003011-download-page.log]. NOT published. Not run on a device.
 - 00:30 w-4a4c62: #30 recorded done. Claimed #39 (m7.2) and released it unstarted: weekly usage 94% (guard 95%) and this worker's context is very long; a fresh worker should take it.
+- 16:13 w-d4d7de claimed #39 (m7.2). Usage guard: weekly all-models 94% (< 99%), proceed. Read INBOX up to 00:40.
+
+## Milestone 7.2 (INBOX 23:15 + 00:05; queue item #39, worker w-d4d7de)
+
+- Baseline [logs/161350-host-tests-baseline.log]: 23 suites, 0 failed, 0 skipped.
+- Fixtures: tests/fixtures/sites/github.{html,0..27.css} and google-signin.{html,script.0.js} saved by the screenshot tool
+  [logs/161611-screens-before.log]. tests/Screenshot.java: `name=fixture:<fixture>@<url>` replays a saved page offline (HTML,
+  sheets, saved external scripts), draws pages wider than 412 in full with a red line at 412. tests/probe_page.c: `--sheets <prefix>`,
+  all item kinds; tests/probe.sh builds it with LAYOUT_TRACE (every box drawn past N px, tag/id/class/visibility/overflow).
+  tests/suite.sh runs single suites. Before: reports/screens/github-before.png (content 500228 x 9875 px).
+- github.com findings (probe on the fixture, not on a phone): (2) page width 500 228 px: flex items with percent widths
+  measured against the 1e6 px max-content width (Sign up button, Sign in link), justify-content/align/auto margins
+  centering inside measures, absolute boxes inside overflow clips, fixed boxes counted; (3) the black staircase is GitHub's
+  five closed nav dropdowns (div.dropdown__jv_u56: position fixed, visibility hidden, background #000) whose backgrounds we
+  drew - visibility:hidden only hid text; (4) the Sign up button was laid out as a block (controls as flex items lost their
+  control path) and stretched 500 093 px. Also found: media range syntax `(width<=767px)` never matched (all of GitHub's
+  breakpoints), the background shorthand kept earlier colors, text directly in a flex container was dropped.
+- Red first [logs/162121-m72-overflow-red.log] style 5 failed, layout 4 failed; [logs/162350-m72-measure-center-red.log] 2;
+  [logs/163045-m72-controls-red.log] 3; [logs/163244-m72-alt-red.log] 1; [logs/163522-m72-abs-clip-red.log] 1.
+  Fixes: layout.c definite_length (percent of the unbounded measure width = auto), flex hypothetical from width against
+  the container, no centering/auto margins/row-reverse inside measures, anonymous flex items for text runs
+  (flex_item_layout), clip_right in Layout (note_width capped by the innermost overflow clip; deferred boxes keep theirs),
+  fixed boxes never widen the page, visibility:hidden paints no background/border/link/control, controls and images as
+  flex/absolute items go through layout_atomic, controls honor CSS width/height/forced width, author background/border/
+  color/radius, centered button labels, alt-text boxes cut to the line. style.c: media range syntax (media_range),
+  background shorthand resets the color and never takes a gradient's color stop.
+- [logs/163536-host-tests.log]: 23 suites 0 failed 0 skipped (layout 113, style 71, others unchanged). After:
+  reports/screens/github-after.png [logs/163632-screens-github-after.log]: content 412 x 10820 px, hero, sign-up form and
+  sections readable, no black staircase.

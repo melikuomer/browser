@@ -83,16 +83,46 @@ public final class Screenshot {
 
     static void shoot(long process, String name, String url, String pngDirectory, String fixtureDirectory) throws Exception {
         long started = System.nanoTime();
-        Page page = Page.load(url);
-        if (page.error != null) {
-            System.out.println(name + ": load failed: " + page.error);
-            return;
+        // "fixture:<name>@<url>" replays a saved page offline: its HTML, sheets and external
+        // scripts from the fixture directory, so before/after screenshots see the same bytes.
+        String fixture = url.startsWith("fixture:") ? url.substring(8, url.indexOf('@')) : null;
+        Page page;
+        if (fixture != null) {
+            page = Page.fromHtml(url.substring(url.indexOf('@') + 1), new String(Files.readAllBytes(Paths.get(fixtureDirectory, fixture + ".html")), StandardCharsets.UTF_8));
+        } else {
+            page = Page.load(url);
+            if (page.error != null) {
+                System.out.println(name + ": load failed: " + page.error);
+                return;
+            }
+            fixture = name;
+            Files.write(Paths.get(fixtureDirectory, name + ".html"), page.html.getBytes(StandardCharsets.UTF_8));
         }
-        Files.write(Paths.get(fixtureDirectory, name + ".html"), page.html.getBytes(StandardCharsets.UTF_8));
         Dom.parsePage(page);
-        PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), Page::fetchScript);
         List<String> failures = new ArrayList<>();
-        page.fetchStylesheets(failures);
+        final String fixtureName = fixture;
+        final boolean offline = url.startsWith("fixture:");
+        int[] scriptOrdinal = {0};
+        PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), scriptUrl -> {
+            Path saved = Paths.get(fixtureDirectory, fixtureName + ".script." + scriptOrdinal[0]++ + ".js");
+            if (offline) {
+                if (!Files.exists(saved)) {
+                    throw new java.io.IOException("not in the fixture");
+                }
+                return new String(Files.readAllBytes(saved), StandardCharsets.UTF_8);
+            }
+            String text = Page.fetchScript(scriptUrl);
+            Files.write(saved, text.getBytes(StandardCharsets.UTF_8));
+            return text;
+        });
+        if (offline) {
+            for (int ordinal = 0; ordinal < page.stylesheetHrefs.size(); ordinal++) {
+                Path saved = Paths.get(fixtureDirectory, fixture + "." + ordinal + ".css");
+                page.stylesheets.add(Files.exists(saved) ? Files.readAllBytes(saved) : null);
+            }
+        } else {
+            page.fetchStylesheets(failures);
+        }
         long tab = JsEngine.tabCreate(process);
         JsEngine.tabNavigate(tab, page.documentHandle, page.finalUrl);
         JsEngine.tabSetViewport(tab, 412, 780, 0, 0);
@@ -100,7 +130,9 @@ public final class Screenshot {
             byte[] sheet = page.stylesheets.get(ordinal);
             if (sheet != null) {
                 JsEngine.tabSetLinkSheet(tab, ordinal, sheet);
-                Files.write(Paths.get(fixtureDirectory, name + "." + ordinal + ".css"), sheet);
+                if (!offline) {
+                    Files.write(Paths.get(fixtureDirectory, name + "." + ordinal + ".css"), sheet);
+                }
             }
         }
         PageScripts.run(tab, page.scripts);
@@ -114,7 +146,10 @@ public final class Screenshot {
         JsEngine.tabDestroy(tab);
         int scale = 2;
         int height = (int) Math.min(Math.max(list.contentHeight, 780), 4000);
-        BufferedImage image = new BufferedImage(412 * scale, height * scale, BufferedImage.TYPE_INT_RGB);
+        // A page wider than the viewport pans sideways on the phone; draw all of it (up to
+        // 3x) with a red line at 412 so the overflow shows instead of being cropped away.
+        int pageWidth = (int) Math.min(Math.max(list.contentWidth, 412), 1236);
+        BufferedImage image = new BufferedImage(pageWidth * scale, height * scale, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = image.createGraphics();
         graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -126,7 +161,7 @@ public final class Screenshot {
         for (int index = 0; index < list.count; index++) {
             int kind = list.kinds[index];
             if (kind == DisplayList.CLIP_PUSH) {
-                clips.push(graphics.getClip() == null ? new java.awt.Rectangle(0, 0, 412, height) : graphics.getClip());
+                clips.push(graphics.getClip() == null ? new java.awt.Rectangle(0, 0, pageWidth, height) : graphics.getClip());
                 graphics.clip(new java.awt.geom.Rectangle2D.Float(list.x[index], list.y[index], list.width[index], list.height[index]));
             } else if (kind == DisplayList.CLIP_POP) {
                 graphics.setClip(clips.isEmpty() ? null : clips.pop());
@@ -158,10 +193,14 @@ public final class Screenshot {
             }
             // LAYER: the screenshot is taken at scroll 0, where fixed and scrolling coincide.
         }
+        if (pageWidth > 412) {
+            graphics.setColor(Color.RED);
+            graphics.fill(new java.awt.geom.Rectangle2D.Float(412, 0, 1, height));
+        }
         graphics.dispose();
         File output = new File(pngDirectory, name + ".png");
         javax.imageio.ImageIO.write(image, "png", output);
-        System.out.println(name + ": " + page.finalUrl + " -> " + output + " (" + list.count + " items, content " + Math.round(list.contentHeight)
+        System.out.println(name + ": " + page.finalUrl + " -> " + output + " (" + list.count + " items, content " + Math.round(list.contentWidth) + "x" + Math.round(list.contentHeight)
                 + " px, " + page.stylesheets.size() + " sheets, " + failures.size() + " sheet failures, "
                 + (System.nanoTime() - started) / 1000000 + " ms)");
         for (String failure : failures) {

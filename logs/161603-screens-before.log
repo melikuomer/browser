@@ -1,0 +1,6 @@
+/home/meliksah/projects/browser/tests/Screenshot.java:173: error: variable width is already defined in method shoot(long,String,String,String,String)
+                    float width = (float) graphics.getFont().getStringBounds(list.texts[index], graphics.getFontRenderContext()).getWidth();
+                          ^
+Note: /home/meliksah/projects/browser/src/java/dev/meliksah/browser/Page.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+1 error

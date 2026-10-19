@@ -67,6 +67,8 @@ static float device_pixel_ratio = 1;
 // Below this, an indented block stops getting narrower; at 512 nested lists it would
 // otherwise be negative, and a line that cannot hold one character cannot make progress.
 #define MINIMUM_LINE_WIDTH 32.0f
+// Max-content width is measured by laying out at this width (no line ever wraps).
+#define UNBOUNDED_WIDTH 1000000.0f
 
 typedef struct Style {
     float font_size;
@@ -189,6 +191,9 @@ typedef struct Layout {
     int depth;  // nested layouts, bounded
     int measuring;  // inside a measure pass: blocks do not widen the content width
     int min_content;  // measuring min-content: a word wider than the line is not split
+    // The right edge of the innermost overflow clip around what is being laid out: content
+    // past it cannot be scrolled to, so it does not widen the page (note_width).
+    float clip_right;
 } Layout;
 
 typedef struct PositionedBox {
@@ -204,6 +209,7 @@ typedef struct DeferredBox {
     float static_x;
     float static_y;
     Style style;          // the parent's text style, for inheritance in the sublayout
+    float clip_right;     // Layout.clip_right where it was met: an ancestor's clip still applies
 } DeferredBox;
 
 // ---- output -------------------------------------------------------------------------
@@ -433,6 +439,8 @@ static void collapse_margin(Layout *layout, float margin)
 
 static void note_width(Layout *layout, float right)
 {
+    if (right > layout->clip_right)
+        right = layout->clip_right;
     if (right > layout->content_width)
         layout->content_width = right;
 }
@@ -485,7 +493,10 @@ static void finish_line(Layout *layout)
         const LineItem *item = &layout->items[index];
         float x = layout->line_left + item->x + shift;
         const char *text = layout->line_text + item->text_offset;
-        if (item->is_box == 4) {
+        const ComputedStyle *item_style = item->is_box == 1 || item->is_box == 2 || item->is_box == 3 ? style_of(layout->document, item->node) : NULL;
+        if (item_style && !item_style->visible) {
+            // A hidden image or control keeps its place on the line and draws nothing.
+        } else if (item->is_box == 4) {
             // An inline-block: laid out for real now that its place on the line is known.
             float atom_height;
             float atom_right;
@@ -739,12 +750,19 @@ static void feed_text(Layout *layout, const Style *style, const char *text, size
 }
 
 // An inline box with a label: <img> as its alt text, form controls as their value.
+static size_t fit_forward(const Layout *layout, float size, const char *text, size_t start, size_t length, float width);
+
 static void add_box(Layout *layout, const Style *style, const char *label, size_t length, uint32_t link)
 {
     Style box_style = *style;
     box_style.color = BOX_TEXT_COLOR;
     box_style.flags &= ~(uint32_t)TEXT_UNDERLINE;
     float width = measure(layout, box_style.flags, box_style.font_size, label, length) + 2 * BOX_PADDING;
+    if (width > layout->line_width) {
+        // A long alt text is cut to the line: one box never makes the page wider.
+        length = fit_forward(layout, box_style.font_size, label, 0, length, layout->line_width - 2 * BOX_PADDING);
+        width = measure(layout, box_style.flags, box_style.font_size, label, length) + 2 * BOX_PADDING;
+    }
     float space = layout->pending_space && layout->line_item_count ? layout->pending_space_width : 0;
     if (layout->line_item_count > 0 && layout->line_x + space + width > layout->line_width) {
         finish_line(layout);
@@ -839,6 +857,9 @@ static uint32_t positive_attribute(const Document *document, uint32_t node, cons
     return number > maximum ? maximum : number;
 }
 
+static float resolve_length(const Length *length, float containing);
+static int definite_length(const Length *length, float containing);
+
 static void draw_control(Layout *layout, const LineItem *item, float x, float baseline, const char *text)
 {
     const Document *document = layout->document;
@@ -866,10 +887,34 @@ static void draw_control(Layout *layout, const LineItem *item, float x, float ba
         return;
     }
     int is_button = kind == FORM_KIND_SUBMIT || kind == FORM_KIND_RESET || kind == FORM_KIND_BUTTON || kind == FORM_KIND_UNSUPPORTED;
-    emit_rect(layout, x, top, item->width, height, is_button ? BUTTON_FILL_COLOR : CONTROL_FILL_COLOR, RECT_FILL | RECT_ROUND);
-    emit_rect(layout, x, top, item->width, height, border, RECT_OUTLINE | RECT_ROUND);
+    // A control the page gave a background is drawn the page's way: its fill, radius, border
+    // (if it has one) and text color. The UA sheet sets none of these on controls, so a
+    // background here is always the author's. Without one, the platform-ish default look.
+    const ComputedStyle *computed = style_of(document, item->node);
+    int authored = computed && (computed->background_color >> 24) != 0;
+    uint32_t text_color = item->color;
+    if (authored) {
+        uint32_t radius = computed->border_radius > 0 ? (uint32_t)(computed->border_radius * 4 + 0.5f) : 0;
+        if (radius > 0xFFFFFF)
+            radius = 0xFFFFFF;
+        emit_rect(layout, x, top, item->width, height, computed->background_color, RECT_FILL | (radius ? RECT_ROUND | radius << 8 : 0));
+        if (computed->border_width[SIDE_TOP] > 0 || computed->border_width[SIDE_LEFT] > 0 || focused)
+            emit_rect(layout, x, top, item->width, height, focused ? CONTROL_FOCUS_COLOR : computed->border_color[SIDE_TOP],
+                      RECT_OUTLINE | (radius ? RECT_ROUND | radius << 8 : 0));
+        if (item->color == TEXT_COLOR)
+            text_color = computed->color;
+    } else {
+        emit_rect(layout, x, top, item->width, height, is_button ? BUTTON_FILL_COLOR : CONTROL_FILL_COLOR, RECT_FILL | RECT_ROUND);
+        emit_rect(layout, x, top, item->width, height, border, RECT_OUTLINE | RECT_ROUND);
+    }
     float text_x = x + item->text_inset;
     float text_width = item->width - 2 * item->text_inset;
+    if (is_button) {
+        // A button's label is centered in whatever width the box got.
+        float label_width = measure(layout, 0, item->font_size, text, item->text_length);
+        if (label_width < text_width)
+            text_x = x + (item->width - label_width) / 2;
+    }
     if (kind == FORM_KIND_TEXTAREA) {
         // One display line per '\n' line, each cut to the box; rows bound how many show.
         uint32_t rows = (uint32_t)((height - 2 * CONTROL_PADDING) / line_height + 0.5f);
@@ -887,7 +932,7 @@ static void draw_control(Layout *layout, const LineItem *item, float x, float ba
             line++;
         }
     } else {
-        emit_text(layout, text_x, baseline, item->font_size, 0, item->color, text, item->text_length);
+        emit_text(layout, text_x, baseline, item->font_size, 0, text_color, text, item->text_length);
     }
     if (kind == FORM_KIND_SELECT) {
         float arrow_size = item->font_size;
@@ -1069,6 +1114,35 @@ static void add_control(Layout *layout, uint32_t node, const Style *style)
             }
         }
     }
+    // The page's own sizes win over the intrinsic ones (an input at width: 100%, a button a
+    // flex container stretched). The box drawn is the border box.
+    const ComputedStyle *computed = style_of(document, node);
+    if (computed && kind != FORM_KIND_CHECKBOX && kind != FORM_KIND_RADIO) {
+        float containing = layout->line_width;
+        float padding_border = computed->border_width[SIDE_LEFT] + computed->border_width[SIDE_RIGHT] +
+                               resolve_length(&computed->padding[SIDE_LEFT], containing) + resolve_length(&computed->padding[SIDE_RIGHT], containing);
+        if (layout->forced_node == node) {
+            width = layout->forced_width + padding_border;
+            layout->forced_node = NODE_NONE;
+        } else if (definite_length(&computed->width, containing)) {
+            float set = resolve_length(&computed->width, containing);
+            width = computed->border_box ? set : set + padding_border;
+        }
+        if (computed->height.kind == LENGTH_FIXED && computed->height.percent == 0 && kind != FORM_KIND_TEXTAREA) {
+            float padding_border_height = computed->border_width[SIDE_TOP] + computed->border_width[SIDE_BOTTOM] +
+                                          resolve_length(&computed->padding[SIDE_TOP], containing) +
+                                          resolve_length(&computed->padding[SIDE_BOTTOM], containing);
+            float total = computed->border_box ? computed->height.px : computed->height.px + padding_border_height;
+            float line = size * LINE_HEIGHT;
+            if (total > line) {
+                // The text line stays centered in the box, as a browser draws a tall field.
+                ascent = (total - line) / 2 + size * ASCENT;
+                descent = total - ascent;
+            }
+        }
+        if (width < 2 * inset)
+            width = 2 * inset;
+    }
     if (width > layout->line_width)
         width = layout->line_width;
 
@@ -1191,6 +1265,9 @@ static Style style_from_computed(const Layout *layout, uint32_t node, TagId tag,
     style.transform = computed->text_transform;
     if (tag == TAG_A && node != NODE_NONE && document_has_attribute(layout->document, node, "href"))
         style.link = node;
+    // Nothing hidden is tappable (a visible child of a hidden link loses its link too).
+    if (!computed->visible)
+        style.link = NODE_NONE;
     return style;
 }
 
@@ -1302,6 +1379,15 @@ static float resolve_length(const Length *length, float containing)
     return length->px + length->percent * containing / 100;
 }
 
+// A width that is set, and resolvable: a percentage of the unbounded width a max-content
+// measure lays out at has no meaning (CSS Sizing 3 calls it cyclic and treats it as auto).
+// Resolved anyway, width: 100% inside a measure came out a million px, and flex items
+// measured that way made GitHub's home page half a million px wide.
+static int definite_length(const Length *length, float containing)
+{
+    return length->kind == LENGTH_FIXED && (length->percent == 0 || containing < UNBOUNDED_WIDTH / 2);
+}
+
 // Patches a RECT written earlier (by byte offset) once the block's height is known.
 static void patch_rect(Layout *layout, size_t offset, float x, float y, float width, float height)
 {
@@ -1321,10 +1407,10 @@ static void patch_rect(Layout *layout, size_t offset, float x, float y, float wi
 // child writes nothing and its findings are dropped; only its size comes back.
 
 #define LAYOUT_DEPTH_LIMIT 48
-// Max-content width is measured by laying out at this width (no line ever wraps).
-#define UNBOUNDED_WIDTH 1000000.0f
 
 static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *style, const ComputedStyle *computed, ListState *list);
+static int is_atomic_tag(TagId tag);
+static void layout_atomic(Layout *layout, uint32_t node, TagId tag, const Style *style);
 
 static void sublayout_begin(Layout *child, const Layout *parent, float x, float y, float width, int measure)
 {
@@ -1399,7 +1485,19 @@ static void subtree_layout(Layout *layout, uint32_t node, const Style *parent_st
     TagId tag = (TagId)layout->document->nodes[node].tag;
     Style style = style_from_computed(&child, node, tag, parent_style, computed);
     style.element = node;
-    layout_block(&child, node, tag, &style, computed, NULL);
+    if (is_atomic_tag(tag)) {
+        // A control or image placed as a box of its own (a flex item, an absolute box): one
+        // line holding it, past its left margin. add_control takes the forced width.
+        float margin_left = resolve_length(&computed->margin[SIDE_LEFT], width);
+        child.line_left = x + margin_left;
+        child.line_width = width - margin_left - resolve_length(&computed->margin[SIDE_RIGHT], width);
+        child.cursor_y += resolve_length(&computed->margin[SIDE_TOP], width);
+        layout_atomic(&child, node, tag, &style);
+        finish_line(&child);
+        child.cursor_y += resolve_length(&computed->margin[SIDE_BOTTOM], width);
+    } else {
+        layout_block(&child, node, tag, &style, computed, NULL);
+    }
     finish_line(&child);
     *height = child.cursor_y + child.pending_margin - y;
     *right = child.content_width;
@@ -1424,7 +1522,7 @@ static float content_width_for(Layout *layout, uint32_t node, const Style *style
     float left_part;
     float frame = horizontal_frame(computed, available, &left_part);
     float padding_border = frame - resolve_length(&computed->margin[SIDE_LEFT], available) - resolve_length(&computed->margin[SIDE_RIGHT], available);
-    if (computed->width.kind == LENGTH_FIXED) {
+    if (definite_length(&computed->width, available)) {
         float width = resolve_length(&computed->width, available);
         return computed->border_box ? width - padding_border : width;
     }
@@ -1433,7 +1531,7 @@ static float content_width_for(Layout *layout, uint32_t node, const Style *style
     subtree_layout(layout, node, style, 0, 0, UNBOUNDED_WIDTH, -1, 1, &height, &right);
     float preferred = right - left_part;
     float limit = available - frame;
-    if (computed->max_width.kind == LENGTH_FIXED) {
+    if (definite_length(&computed->max_width, available)) {
         float maximum = resolve_length(&computed->max_width, available) - (computed->border_box ? padding_border : 0);
         if (limit > maximum)
             limit = maximum;
@@ -1488,6 +1586,11 @@ typedef struct FlexItem {
     float frame;         // margins + borders + paddings (row: horizontal)
     float cross;         // outer cross size at the final main size
     float minimum;       // outer min-content size: the floor min-width: auto puts under shrinking
+    // An anonymous item (text directly inside the container): the run of sibling nodes from
+    // node up to end (exclusive; NODE_NONE: to the last child), laid out as lines in the
+    // container's text style.
+    int anonymous;
+    uint32_t end;
 } FlexItem;
 
 static int flex_before(const FlexItem *left, const FlexItem *right)
@@ -1495,21 +1598,100 @@ static int flex_before(const FlexItem *left, const FlexItem *right)
     return left->order < right->order || (left->order == right->order && left->position < right->position);
 }
 
-// Children of a flex container laid out as flex items in its content box. Text directly in
-// a flex container is not laid out (not supported yet; most flex containers hold elements).
+static int is_blank_text(const Document *document, uint32_t node);
+
+// Lays out one flex item at (x, y) in a box width wide: an element as a block (subtree_layout),
+// an anonymous item as its text run's lines. *height and *right as subtree_layout gives them.
+static void flex_item_layout(Layout *layout, const FlexItem *item, const Style *style, float x, float y, float width, float forced_content,
+                             int measure, float *height, float *right)
+{
+    if (!item->anonymous) {
+        subtree_layout(layout, item->node, style, x, y, width, forced_content, measure, height, right);
+        return;
+    }
+    *height = 0;
+    *right = x;
+    if (layout->depth >= LAYOUT_DEPTH_LIMIT)
+        return;
+    Layout child;
+    sublayout_begin(&child, layout, x, y, width, measure);
+    child.strut_size = style->font_size;
+    child.strut_line_height = style->line_height;
+    for (uint32_t node = item->node; node != item->end && node != NODE_NONE; node = layout->document->nodes[node].next_sibling)
+        layout_node(&child, node, style, NULL);
+    finish_line(&child);
+    *height = child.cursor_y - y;
+    *right = child.content_width;
+    sublayout_end(layout, &child, measure);
+}
+
+// An item's max-content content width, at most available (no width of its own to use).
+static float flex_item_max_content(Layout *layout, const FlexItem *item, const Style *style, float available)
+{
+    if (!item->anonymous)
+        return content_width_for(layout, item->node, style, item->computed, available);
+    float height;
+    float right;
+    flex_item_layout(layout, item, style, 0, 0, UNBOUNDED_WIDTH, -1, 1, &height, &right);
+    return right < available ? right : available;
+}
+
+// Children of a flex container laid out as flex items in its content box. A run of text
+// directly in the container (not just white space) is one anonymous item, as CSS wraps it
+// ("<span style=display:flex>Sign in</span>", every Primer button's label).
 static void layout_flex(Layout *layout, uint32_t node, const Style *style, const ComputedStyle *computed)
 {
     const Document *document = layout->document;
     uint32_t count = 0;
     for (uint32_t child = document->nodes[node].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling)
-        count += document->nodes[child].kind == NODE_ELEMENT;
+        count += document->nodes[child].kind == NODE_ELEMENT || document->nodes[child].kind == NODE_TEXT;
     if (count == 0)
         return;
     FlexItem *items = arena_alloc(layout->frame, count * sizeof *items);
     if (!items)
         return;
+    // What an anonymous item has of its own: nothing. No margins, sizes or alignment; it
+    // shrinks like any item.
+    ComputedStyle anonymous = *computed;
+    for (int side = 0; side < 4; side++) {
+        anonymous.margin[side] = (Length){0, 0, LENGTH_FIXED};
+        anonymous.padding[side] = (Length){0, 0, LENGTH_FIXED};
+        anonymous.border_width[side] = 0;
+    }
+    anonymous.width = (Length){0, 0, LENGTH_AUTO};
+    anonymous.min_width = (Length){0, 0, LENGTH_AUTO};
+    anonymous.max_width = (Length){0, 0, LENGTH_NONE};
+    anonymous.flex_basis = (Length){0, 0, LENGTH_AUTO};
+    anonymous.flex_grow = 0;
+    anonymous.flex_shrink = 1;
+    anonymous.order = 0;
+    anonymous.align_self = ALIGN_AUTO;
+    anonymous.border_box = 0;
     uint32_t used = 0;
     for (uint32_t child = document->nodes[node].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling) {
+        if (document->nodes[child].kind == NODE_TEXT) {
+            uint32_t end = child;
+            int blank = 1;
+            while (end != NODE_NONE && document->nodes[end].kind != NODE_ELEMENT) {
+                if (document->nodes[end].kind == NODE_TEXT && !is_blank_text(document, end))
+                    blank = 0;
+                end = document->nodes[end].next_sibling;
+            }
+            if (!blank) {
+                FlexItem *item = &items[used];
+                item->node = child;
+                item->anonymous = 1;
+                item->end = end;
+                item->computed = &anonymous;
+                item->order = 0;
+                item->position = used;
+                used++;
+            }
+            // Skip to the last node of the run (the loop steps past it).
+            while (document->nodes[child].next_sibling != end)
+                child = document->nodes[child].next_sibling;
+            continue;
+        }
         if (document->nodes[child].kind != NODE_ELEMENT)
             continue;
         const ComputedStyle *item_style = style_of(document, child);
@@ -1521,6 +1703,8 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
         }
         FlexItem *item = &items[used];
         item->node = child;
+        item->anonymous = 0;
+        item->end = NODE_NONE;
         item->computed = item_style;
         item->order = item_style->order;
         item->position = used;
@@ -1555,16 +1739,18 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
             if (align != ALIGN_AUTO && align != ALIGN_STRETCH && item->computed->width.kind != LENGTH_FIXED) {
                 float left_part;
                 float frame = horizontal_frame(item->computed, available, &left_part);
-                content = content_width_for(layout, item->node, style, item->computed, available);
+                content = flex_item_max_content(layout, item, style, available);
                 width = content + frame;
-                if (align == ALIGN_CENTER)
+                // Inside a measure the line is unbounded: centering there would put the item
+                // half a million px out.
+                if (align == ALIGN_CENTER && !layout->measuring)
                     x += (available - width) / 2;
-                else if (align == ALIGN_FLEX_END)
+                else if (align == ALIGN_FLEX_END && !layout->measuring)
                     x += available - width;
             }
             float height;
             float right;
-            subtree_layout(layout, item->node, style, x, y, width, content, 0, &height, &right);
+            flex_item_layout(layout, item, style, x, y, width, content, 0, &height, &right);
             y += height + (index + 1 < used ? main_gap : 0);
         }
         layout->cursor_y = y;
@@ -1577,14 +1763,17 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
         float left_part;
         item->frame = horizontal_frame(item->computed, available, &left_part);
         float content;
-        if (item->computed->flex_basis.kind == LENGTH_FIXED) {
+        if (definite_length(&item->computed->flex_basis, available)) {
             content = resolve_length(&item->computed->flex_basis, available);
             if (item->computed->border_box)
                 content -= item->frame - resolve_length(&item->computed->margin[SIDE_LEFT], available) -
                            resolve_length(&item->computed->margin[SIDE_RIGHT], available);
+        } else if (definite_length(&item->computed->width, available)) {
+            // flex-basis auto with a width: the width, a percentage of this container.
+            content = content_width_for(layout, item->node, style, item->computed, available);
         } else {
             // Max-content; an overflowing nowrap line is shrunk below.
-            content = content_width_for(layout, item->node, style, item->computed, UNBOUNDED_WIDTH);
+            content = flex_item_max_content(layout, item, style, UNBOUNDED_WIDTH);
         }
         if (content < 0)
             content = 0;
@@ -1598,7 +1787,7 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
             float right;
             int saved_min_content = layout->min_content;
             layout->min_content = 1;
-            subtree_layout(layout, item->node, style, 0, 0, 1 + item->frame, 1, 1, &height, &right);
+            flex_item_layout(layout, item, style, 0, 0, 1 + item->frame, 1, 1, &height, &right);
             layout->min_content = saved_min_content;
             float left_part;
             horizontal_frame(item->computed, available, &left_part);
@@ -1645,7 +1834,7 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
         for (uint32_t index = line_start; index < line_end; index++) {
             FlexItem *item = &items[index];
             float right;
-            subtree_layout(layout, item->node, style, 0, 0, item->outer, item->outer - item->frame, 1, &item->cross, &right);
+            flex_item_layout(layout, item, style, 0, 0, item->outer, item->outer - item->frame, 1, &item->cross, &right);
             if (item->cross > line_cross)
                 line_cross = item->cross;
             used_main += item->outer;
@@ -1654,7 +1843,8 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
         float leftover = available - used_main - main_gap * (float)(n - 1);
         float offset = 0;
         float between = main_gap;
-        if (leftover > 0) {
+        // A measure wants the items' extent, not where they would sit in a million px.
+        if (leftover > 0 && !layout->measuring) {
             switch (computed->justify_content) {
             case ALIGN_FLEX_END:
                 offset = leftover;
@@ -1677,7 +1867,7 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
                 break;
             }
         }
-        int reverse = computed->flex_direction == FLEX_ROW_REVERSE;
+        int reverse = computed->flex_direction == FLEX_ROW_REVERSE && !layout->measuring;
         float x = reverse ? left + available - offset : left + offset;
         for (uint32_t index = line_start; index < line_end; index++) {
             FlexItem *item = &items[index];
@@ -1690,7 +1880,7 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
             float item_x = reverse ? x - item->outer : x;
             float height;
             float right;
-            subtree_layout(layout, item->node, style, item_x, item_y, item->outer, item->outer - item->frame, 0, &height, &right);
+            flex_item_layout(layout, item, style, item_x, item_y, item->outer, item->outer - item->frame, 0, &height, &right);
             x = reverse ? item_x - between : x + item->outer + between;
         }
         y += line_cross;
@@ -1738,6 +1928,7 @@ static void defer_box(Layout *layout, uint32_t node, const Style *parent_style, 
     box->static_x = layout->line_left + (layout->line_item_count ? layout->line_x : 0);
     box->static_y = layout->cursor_y + layout->pending_margin;
     box->style = *parent_style;
+    box->clip_right = layout->clip_right;
 }
 
 // Moves every display item written from offset on by (dx, dy): position: relative.
@@ -1855,9 +2046,16 @@ static void layout_deferred(Layout *layout, float viewport_width)
         int fixed = computed->position == POSITION_FIXED;
         if (fixed)
             emit_marker_op(layout, DISPLAY_LAYER, LAYER_FIXED);
+        // A fixed box stays on screen whatever the scroll: it never widens the page.
+        float page_width = layout->content_width;
+        float saved_clip_right = layout->clip_right;
+        layout->clip_right = box.clip_right;
         subtree_layout(layout, box.node, &box.style, x, y, outer, content, 0, &height, &right);
-        if (fixed)
+        layout->clip_right = saved_clip_right;
+        if (fixed) {
+            layout->content_width = page_width;
             emit_marker_op(layout, DISPLAY_LAYER, LAYER_SCROLLING);
+        }
     }
 }
 
@@ -2243,8 +2441,10 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         padding[side] = resolve_length(&computed->padding[side], containing);
         border[side] = computed->border_width[side];
     }
-    int has_background = (computed->background_color >> 24) != 0;
-    int has_border = border[0] > 0 || border[1] > 0 || border[2] > 0 || border[3] > 0;
+    // visibility: hidden keeps the box's space and paints none of it (a visible child still
+    // paints itself).
+    int has_background = computed->visible && (computed->background_color >> 24) != 0;
+    int has_border = computed->visible && (border[0] > 0 || border[1] > 0 || border[2] > 0 || border[3] > 0);
     collapse_margin(layout, margin_top);
     // A block's own top padding, border or background stops margins collapsing through it
     // (for a background this is stricter than CSS, which lets a child's margin escape).
@@ -2285,7 +2485,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         content_width = containing - margin_left - margin_right - frame;
         if (content_width > grid.maximum_total)
             content_width = grid.maximum_total;
-    } else if (computed->width.kind == LENGTH_FIXED) {
+    } else if (definite_length(&computed->width, containing)) {
         content_width = resolve_length(&computed->width, containing);
         if (computed->border_box)
             content_width -= frame;
@@ -2294,12 +2494,12 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     }
     if (is_table && !forced && content_width < grid.minimum_total)
         content_width = grid.minimum_total;
-    if (computed->max_width.kind == LENGTH_FIXED && !forced) {
+    if (definite_length(&computed->max_width, containing) && !forced) {
         float maximum = resolve_length(&computed->max_width, containing) - (computed->border_box ? frame : 0);
         if (content_width > maximum)
             content_width = maximum;
     }
-    if (computed->min_width.kind == LENGTH_FIXED && !forced) {
+    if (definite_length(&computed->min_width, containing) && !forced) {
         float minimum = resolve_length(&computed->min_width, containing) - (computed->border_box ? frame : 0);
         if (content_width < minimum)
             content_width = minimum;
@@ -2310,6 +2510,8 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         content_width = 0;
     // Auto margins share what is left: both auto centers the box (margin: 0 auto).
     float leftover = containing - content_width - frame - (left_auto ? 0 : margin_left) - (right_auto ? 0 : margin_right);
+    if (layout->measuring)
+        leftover = 0;  // auto margins inside a measure would center in a million px
     if (left_auto && right_auto)
         margin_left = leftover > 0 ? leftover / 2 : 0;
     else if (left_auto)
@@ -2342,6 +2544,9 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     int is_root = parent == DOCUMENT_NODE_INDEX || tag == TAG_BODY;
     int clips = !is_root && (computed->overflow_x != OVERFLOW_VISIBLE || computed->overflow_y != OVERFLOW_VISIBLE);
     size_t clip_offset = SIZE_MAX;
+    float saved_clip_right = layout->clip_right;
+    if (clips && box_left + box_width - border[SIDE_RIGHT] < layout->clip_right)
+        layout->clip_right = box_left + box_width - border[SIDE_RIGHT];
     if (clips && !layout->hit_testing && !layout->full) {
         clip_offset = layout->length;
         emit_clip_push(layout, box_left + border[SIDE_LEFT], block_top + border[SIDE_TOP], box_width - border[SIDE_LEFT] - border[SIDE_RIGHT], 0);
@@ -2447,6 +2652,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     if (positioned_index != UINT32_MAX)
         layout->positioned[positioned_index].height = block_bottom - block_top;
     layout->containing = saved_containing;
+    layout->clip_right = saved_clip_right;
     if (has_border && !layout->hit_testing) {
         // Each side as a filled strip: solid, dashed and dotted all draw solid for now.
         if (border[SIDE_TOP] > 0)
@@ -2463,6 +2669,19 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     // while measuring: a box's own width is what the measure is trying to find).
     if ((has_background || has_border) && !layout->measuring)
         note_width(layout, box_left + box_width);
+#ifdef LAYOUT_TRACE
+    // Debugging aid for pages wider than the viewport (tests/probe.sh builds with it): every
+    // box drawn past LAYOUT_TRACE px, with its tag, id and class.
+    if (!layout->measuring && (box_left + box_width > LAYOUT_TRACE || computed->background_color == 0xFF000000u)) {
+        size_t id_length = 0;
+        size_t class_length = 0;
+        const char *id = document_attribute(layout->document, node, "id", &id_length);
+        const char *class_name = document_attribute(layout->document, node, "class", &class_length);
+        fprintf(stderr, "TRACE node %u <%s id=%.*s class=%.*s> x=%.1f w=%.1f y=%.1f display=%d bg=%08x visible=%d pos=%d ov=%d/%d\n", node, tag_name(tag),
+                (int)(id ? id_length : 0), id ? id : "", (int)(class_name ? class_length > 120 ? 120 : class_length : 0), class_name ? class_name : "",
+                box_left, box_width, block_top, computed->display, computed->background_color, computed->visible, computed->position, computed->overflow_x, computed->overflow_y);
+    }
+#endif
     if (!layout->hit_testing) {
         float dx = 0;
         float dy = 0;
@@ -2497,6 +2716,36 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     layout->text_align = saved_align;
 }
 
+static int is_atomic_tag(TagId tag)
+{
+    return tag == TAG_IMG || tag == TAG_INPUT || tag == TAG_TEXTAREA || tag == TAG_SELECT || tag == TAG_BUTTON;
+}
+
+// Images and form controls: one box on the current line, never a block with children.
+static void layout_atomic(Layout *layout, uint32_t node, TagId tag, const Style *style)
+{
+    const Document *document = layout->document;
+    if (tag == TAG_IMG) {
+        // A known size (attributes, or the decoded image) gets the image box, so the page
+        // does not jump when the pixels arrive; otherwise the alt-text box as before.
+        const PageImage *image = image_for_node(document, node);
+        float width;
+        float height;
+        if (image && image->state != IMAGE_BROKEN && image_css_size(document, node, layout->line_width, &width, &height) && width > 0 &&
+            height > 0) {
+            add_image(layout, style, node, width, height);
+            return;
+        }
+        const char *label;
+        size_t label_length;
+        if (box_label(layout, node, &label, &label_length))
+            add_box(layout, style, label, label_length, style->link);
+        return;
+    }
+    // Controls are atomic boxes: a <button>'s children are its label, not page text.
+    add_control(layout, node, style);
+}
+
 static void layout_node(Layout *layout, uint32_t node, const Style *parent_style, ListState *list)
 {
     const Document *document = layout->document;
@@ -2521,26 +2770,8 @@ static void layout_node(Layout *layout, uint32_t node, const Style *parent_style
         line_break(layout, &style);
         return;
     }
-    if (tag == TAG_IMG) {
-        // A known size (attributes, or the decoded image) gets the image box, so the page
-        // does not jump when the pixels arrive; otherwise the alt-text box as before.
-        const PageImage *image = image_for_node(document, node);
-        float width;
-        float height;
-        if (image && image->state != IMAGE_BROKEN && image_css_size(document, node, layout->line_width, &width, &height) && width > 0 &&
-            height > 0) {
-            add_image(layout, &style, node, width, height);
-            return;
-        }
-        const char *label;
-        size_t label_length;
-        if (box_label(layout, node, &label, &label_length))
-            add_box(layout, &style, label, label_length, style.link);
-        return;
-    }
-    if (tag == TAG_INPUT || tag == TAG_TEXTAREA || tag == TAG_SELECT || tag == TAG_BUTTON) {
-        // Controls are atomic boxes: a <button>'s children are its label, not page text.
-        add_control(layout, node, &style);
+    if (is_atomic_tag(tag)) {
+        layout_atomic(layout, node, tag, &style);
         return;
     }
     switch (computed->display) {
@@ -2592,6 +2823,7 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
     layout->strut_line_height = -1;
     layout->forced_node = NODE_NONE;
     layout->containing = UINT32_MAX;
+    layout->clip_right = UNBOUNDED_WIDTH * 4;
     // Styles first (a cache: cheap when nothing changed). Computing them fills the page's
     // style set, which is why the const goes here: it is the document's own derived data.
     MediaEnvironment environment = {width, viewport_height, device_pixel_ratio};

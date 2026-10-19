@@ -83,6 +83,43 @@ static void test_media(void)
         }
     }
     check(all, "media_queries_at_412px", NULL);
+    // Range syntax (Media Queries 4): what minifiers such as lightningcss emit, and all of
+    // GitHub's breakpoints. Unsupported, every one of them silently never matched.
+    static const struct {
+        const char *query;
+        int matches;
+    } ranges[] = {
+        {"(width<=767px)", 1}, {"(width>=1012px)", 0}, {"(width < 412px)", 0}, {"(width <= 412px)", 1}, {"(width > 400px)", 1},
+        {"(768px<=width<=1011px)", 0}, {"(400px < width < 500px)", 1}, {"(500px > width)", 1}, {"(height>=700px)", 1},
+        {"(width>=768px) and (width<=1011px)", 0}, {"not (width<=460px)", 0}, {"(width = 412px)", 1},
+    };
+    all = 1;
+    for (size_t index = 0; index < sizeof ranges / sizeof ranges[0]; index++) {
+        if (style_media_matches(ranges[index].query, strlen(ranges[index].query), &phone) != ranges[index].matches) {
+            printf("  (%s should %s)\n", ranges[index].query, ranges[index].matches ? "match" : "not match");
+            all = 0;
+        }
+    }
+    check(all, "media_range_syntax_at_412px", NULL);
+}
+
+// The background shorthand sets every background longhand: a color it does not name is
+// transparent, and an image it cannot draw (gradients, url()) must not leave an earlier
+// rule's color behind, nor have a color stop inside it read as the background color.
+static void test_background_shorthand(void)
+{
+    Document *document = page("<style>div { background-color: #000 } .g { background: linear-gradient(90deg, #fffffff2 0%, #ffffff91 300%) }"
+                              ".u { background: url(a.png) no-repeat } .c { background: #ff0000 url(a.png) } .z { background: 0 0 }"
+                              ".r { background: radial-gradient(#000 10%, #e1a6ff 20% 30%) }</style>"
+                              "<div id=g class=g>g</div><div id=u class=u>u</div><div id=c class=c>c</div><div id=z class=z>z</div>"
+                              "<div id=r class=r>r</div><div id=k>k</div>");
+    check(of(document, "g")->background_color == 0, "background_gradient_resets_color", NULL);
+    check(of(document, "u")->background_color == 0, "background_url_resets_color", NULL);
+    check(of(document, "c")->background_color == 0xFFFF0000, "background_color_beside_image_kept", NULL);
+    check(of(document, "z")->background_color == 0, "background_position_only_resets_color", NULL);
+    check(of(document, "r")->background_color == 0, "background_color_stop_not_taken", NULL);
+    check(of(document, "k")->background_color == 0xFF000000, "background_color_longhand", NULL);
+    document_destroy(document);
 }
 
 static void test_cascade(void)
@@ -333,6 +370,7 @@ int main(void)
 {
     test_colors();
     test_media();
+    test_background_shorthand();
     test_cascade();
     test_inheritance_units_calc();
     test_custom_properties();

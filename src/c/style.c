@@ -822,8 +822,85 @@ static int parse_length(const char *text, size_t length, const UnitContext *unit
 
 // ---- media queries -----------------------------------------------------------------------------
 
+// One side of a range comparison: a dimension name (its value in px) or a length.
+static int media_range_operand(const char *text, size_t length, const MediaEnvironment *environment, float *value)
+{
+    while (length && is_space(text[0])) {
+        text++;
+        length--;
+    }
+    while (length && is_space(text[length - 1]))
+        length--;
+    if (keyword(text, length, "width") || keyword(text, length, "device-width")) {
+        *value = environment->width;
+        return 1;
+    }
+    if (keyword(text, length, "height") || keyword(text, length, "device-height")) {
+        *value = environment->height;
+        return 1;
+    }
+    UnitContext units = {16, 16, environment->width, environment->height};
+    Length measured;
+    if (!parse_length(text, length, &units, &measured, 0, 0) || measured.percent != 0)
+        return 0;
+    *value = measured.px;
+    return 1;
+}
+
+// Range syntax, Media Queries 4: "width <= 767px", "768px <= width <= 1011px". Operators are
+// <, <=, >, >=, =; a chain of two compares the middle operand with both ends.
+static int media_range(const char *text, size_t length, const MediaEnvironment *environment)
+{
+    float operands[3];
+    char operators[2];
+    int orequal[2];
+    int count = 0;
+    size_t start = 0;
+    size_t position = 0;
+    while (position <= length) {
+        char character = position < length ? text[position] : 0;
+        if (position == length || character == '<' || character == '>' || character == '=') {
+            if (count == 3 || !media_range_operand(text + start, position - start, environment, &operands[count]))
+                return 0;
+            count++;
+            if (position == length)
+                break;
+            if (count == 3)
+                return 0;
+            operators[count - 1] = character;
+            orequal[count - 1] = 0;
+            position++;
+            if (character != '=' && position < length && text[position] == '=') {
+                orequal[count - 1] = 1;
+                position++;
+            }
+            start = position;
+            continue;
+        }
+        position++;
+    }
+    if (count < 2)
+        return 0;
+    for (int index = 0; index + 1 < count; index++) {
+        float left = operands[index];
+        float right = operands[index + 1];
+        int holds = operators[index] == '=' ? left == right
+                    : operators[index] == '<' ? (orequal[index] ? left <= right : left < right)
+                                              : (orequal[index] ? left >= right : left > right);
+        if (!holds)
+            return 0;
+    }
+    return 1;
+}
+
 static int media_feature(const char *text, size_t length, const MediaEnvironment *environment)
 {
+    for (size_t index = 0; index < length; index++) {
+        if (text[index] == ':')
+            break;
+        if (text[index] == '<' || text[index] == '>' || text[index] == '=')
+            return media_range(text, length, environment);
+    }
     // "(name: value)" or "(name)".
     size_t colon = 0;
     while (colon < length && text[colon] != ':')
@@ -1684,18 +1761,19 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
     }
     case CSS_BACKGROUND_COLOR:
     case CSS_BACKGROUND: {
+        // The shorthand sets every longhand, so a color it does not name is transparent. Its
+        // images (url(), gradients) are not drawn: the box shows its color or nothing, never
+        // a color stop picked out of a gradient (split_tokens keeps a function as one token).
         uint32_t color;
         int count = split_tokens(value, length, starts, token_lengths, 8);
+        uint32_t found = property == CSS_BACKGROUND ? 0 : style->background_color;
         for (int index = 0; index < count; index++) {
-            if (keyword(starts[index], token_lengths[index], "none"))
-                continue;
             if (keyword(starts[index], token_lengths[index], "currentcolor"))
-                style->background_color = style->color;
+                found = style->color;
             else if (style_parse_color(starts[index], token_lengths[index], &color))
-                style->background_color = color;
+                found = color;
         }
-        if (property == CSS_BACKGROUND && count == 1 && keyword(starts[0], token_lengths[0], "none"))
-            style->background_color = 0;
+        style->background_color = found;
         return;
     }
     case CSS_FONT_SIZE: {

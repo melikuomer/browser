@@ -1,0 +1,6 @@
+Note: /home/meliksah/projects/browser/src/java/dev/meliksah/browser/Page.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+github: https://github.com/ -> /home/meliksah/projects/browser/reports/screens/github.png (1681 items, content 500228x9875 px, 28 sheets, 0 sheet failures, 11600 ms)
+google-signin: https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn&continue=https%3A%2F%2Fwww.google.com%2F -> /home/meliksah/projects/browser/reports/screens/google-signin.png (47 items, content 1000024x780 px, 0 sheets, 0 sheet failures, 1990 ms)
+  console: Uncaught TypeError: not a function
+  console: Uncaught TypeError: cannot read property 'startsWith' of null

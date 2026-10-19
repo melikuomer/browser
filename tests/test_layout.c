@@ -794,6 +794,121 @@ static void test_tables(void)
     free(parsed.items);
 }
 
+// Milestone 7.2, from the github.com fixture (tests/fixtures/sites/github.html): a page laid
+// out 500000 px wide at a 412 px viewport, and hidden menus drawn as black boxes.
+static void test_overflow(void)
+{
+    // A flex item's percent width is of the container. Measured against the unbounded
+    // max-content width it came out 500000 px (GitHub's sign-up button and login link).
+    Parsed parsed = layout_html("<style>body{margin:0} b{width:100%;background:#00ff00;box-sizing:border-box}</style>"
+                                "<div style='display:flex;flex-wrap:wrap;width:300px'><i>email</i><b>Sign up</b></div>", 400);
+    const Item *button = nth(&parsed, DISPLAY_RECT, 0);
+    if (button)
+        snprintf(detail, sizeof detail, "button %.1f wide, content %.1f", button->size, parsed.width);
+    check(button && near(button->size, 300) && parsed.width <= 400, "flex_item_percent_width_of_container", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0} a{width:50%;display:inline-flex;background:#00ff00}</style>"
+                         "<div style='display:flex;width:300px'><a href=/login>Sign in</a></div>", 400);
+    button = nth(&parsed, DISPLAY_RECT, 0);
+    if (button)
+        snprintf(detail, sizeof detail, "link %.1f wide, content %.1f", button->size, parsed.width);
+    check(button && near(button->size, 150) && parsed.width <= 400, "flex_item_half_width", detail);
+    free(parsed.items);
+    // Inside a max-content measure a percent width cannot resolve: it acts as auto (CSS
+    // Sizing 3, cyclic percentages), not as a share of the measuring width.
+    parsed = layout_html("<style>body{margin:0}</style><div style='display:flex'><span><b style='display:block;width:100%;background:#00ff00'>ab</b></span></div>",
+                         400);
+    button = nth(&parsed, DISPLAY_RECT, 0);
+    if (button)
+        snprintf(detail, sizeof detail, "inner %.1f wide, content %.1f", button->size, parsed.width);
+    check(button && button->size <= 400 && parsed.width <= 400, "percent_inside_measure_is_auto", detail);
+    free(parsed.items);
+    // Text directly in a flex container is an anonymous item; it was dropped.
+    parsed = layout_html("<style>body{margin:0}</style><div style='display:flex'>hello <b>x</b> world</div>", 400);
+    const Item *hello = text_item(&parsed, "hello");
+    const Item *world = text_item(&parsed, "world");
+    const Item *bold = text_item(&parsed, "x");
+    if (hello && world && bold)
+        snprintf(detail, sizeof detail, "hello %.1f x %.1f world %.1f", hello->x, bold->x, world->x);
+    check(hello && world && bold && near(hello->x, 0) && near(bold->x, 40) && near(world->x, 48) && near(world->y, hello->y),
+          "flex_text_is_anonymous_item", detail);
+    free(parsed.items);
+    // Centering inside a max-content measure: the measure lays out a million px wide, so
+    // justify-content: center, a column's align-items: center or margin: auto put the content
+    // half a million px out and the measured width with it (GitHub's "Sign in" link).
+    parsed = layout_html("<style>body{margin:0} a{display:inline-flex;justify-content:center;white-space:nowrap;flex-shrink:0;background:#00ff00}"
+                         " a span{display:flex}</style><div style='display:flex'><a href=/login><span>Sign in</span></a></div>", 400);
+    button = nth(&parsed, DISPLAY_RECT, 0);
+    if (button)
+        snprintf(detail, sizeof detail, "link %.1f wide at %.1f, content %.1f", button->size, button->x, parsed.width);
+    check(button && near(button->size, 56) && near(text_item(&parsed, "Sign in")->x, 0), "justify_center_inside_measure", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='display:flex'><div style='display:flex;flex-direction:column;align-items:center;background:#00ff00'>"
+                         "<b>ab</b></div><div style='display:flex'><p style='margin:0 auto;width:16px'>cd</p></div></div>", 400);
+    button = nth(&parsed, DISPLAY_RECT, 0);
+    if (button)
+        snprintf(detail, sizeof detail, "column %.1f wide, cd at %.1f, content %.1f", button->size, text_item(&parsed, "cd")->x, parsed.width);
+    check(button && near(button->size, 16) && text_item(&parsed, "cd")->x < 400 && parsed.width <= 400, "center_and_auto_margin_inside_measure", detail);
+    free(parsed.items);
+    // Controls as flex items stay controls (they were laid out as empty blocks: no field, a
+    // bare label), take the item's width, and honor the page's width, height and colors.
+    parsed = layout_html("<style>body{margin:0} input,button{width:100%}</style><div style='display:flex;flex-wrap:wrap;width:300px'>"
+                         "<input placeholder=email><button>Sign up</button></div>", 400);
+    const Item *field = nth(&parsed, DISPLAY_RECT, 0);
+    const Item *submit = nth(&parsed, DISPLAY_RECT, 2);
+    const Item *label = text_item(&parsed, "Sign up");
+    if (field && submit && label)
+        snprintf(detail, sizeof detail, "field %.1f wide, button %.1f wide at y %.1f, label at %.1f", field->size, submit->size, submit->y, label->x);
+    check(field && submit && label && near(field->size, 300) && near(submit->size, 300) && submit->y > field->y && label->x > 100,
+          "controls_as_flex_items", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><input style='width:200px;height:48px;box-sizing:border-box'>", 400);
+    field = nth(&parsed, DISPLAY_RECT, 0);
+    if (field)
+        snprintf(detail, sizeof detail, "field %.1fx%.1f", field->size, field->height);
+    check(field && near(field->size, 200) && near(field->height, 48), "input_css_width_and_height", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><button style='background:#08872b;color:#fff;border-radius:6px'>Go</button>", 400);
+    field = nth(&parsed, DISPLAY_RECT, 0);
+    label = text_item(&parsed, "Go");
+    check(field && field->color == 0xFF08872B && label && label->color == 0xFFFFFFFF, "button_author_colors", NULL);
+    free(parsed.items);
+    // An image with no size yet shows its alt text in a box; a long alt text is cut to the
+    // line instead of making the page wider (GitHub's screenshots: 2000 px of alt text).
+    parsed = layout_html("<style>body{margin:0}</style><div style='display:flex'><img alt='a very long description of a screenshot that goes on and on and on'></div>", 200);
+    field = nth(&parsed, DISPLAY_RECT, 0);
+    if (field)
+        snprintf(detail, sizeof detail, "alt box %.1f wide, content %.1f", field->size, parsed.width);
+    check(field && field->size <= 200 && parsed.width <= 200, "long_alt_text_cut_to_line", detail);
+    free(parsed.items);
+    // visibility: hidden paints nothing of the box: no background, border or link (GitHub's
+    // closed nav menus are fixed, hidden and black: they stacked into a black staircase).
+    parsed = layout_html("<style>body{margin:0}</style><div style='visibility:hidden;background:#000;border:2px solid red'>"
+                         "<a href=/x>menu</a></div><p>after</p>", 400);
+    check(count_kind(&parsed, DISPLAY_RECT) == 0 && count_kind(&parsed, DISPLAY_LINK) == 0 && text_item(&parsed, "after") != NULL,
+          "visibility_hidden_paints_nothing", NULL);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='visibility:hidden'><p style='visibility:visible;background:#ff0000'>shown</p></div>", 400);
+    check(count_kind(&parsed, DISPLAY_RECT) == 1 && text_item(&parsed, "shown") != NULL, "visibility_visible_child_of_hidden_paints", NULL);
+    free(parsed.items);
+    // What an overflow clip cuts off cannot be scrolled to, and fixed boxes do not scroll:
+    // neither widens the page.
+    parsed = layout_html("<style>body{margin:0}</style><div style='overflow:hidden;width:200px'><div style='width:2000px;background:#ff0000'>wide</div></div>",
+                         400);
+    snprintf(detail, sizeof detail, "content %.1f", parsed.width);
+    check(parsed.width <= 400, "clipped_box_does_not_widen_page", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='overflow-x:clip;position:relative'><div style='position:absolute;left:300px;width:300px;"
+                         "background:#ff0000'>abs</div>x</div>", 400);
+    snprintf(detail, sizeof detail, "content %.1f", parsed.width);
+    check(parsed.width <= 400, "absolute_box_inside_clip_does_not_widen_page", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:fixed;left:100px;top:0;width:412px;background:#000'>menu</div><p>x</p>", 400);
+    snprintf(detail, sizeof detail, "content %.1f", parsed.width);
+    check(parsed.width <= 400, "fixed_box_does_not_widen_page", detail);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -812,5 +927,6 @@ int main(int argument_count, char **arguments)
     test_styled();
     test_boxes();
     test_tables();
+    test_overflow();
     return check_summary("layout");
 }

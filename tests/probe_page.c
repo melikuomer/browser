@@ -2,12 +2,15 @@
 // DOMContentLoaded + load, due timers) and prints the display list it lays out at a given
 // viewport width, one item per line. External scripts are skipped and listed: the probe
 // has no network. Debugging aid, not a suite.
-//   out/host/probe_page <file.html> [width] [--no-scripts]
+//   out/host/probe_page <file.html> [width] [--no-scripts] [--sheets <prefix>]
+// --sheets loads <prefix>.0.css, .1.css ... (the Screenshot tool's fixtures) as the page's
+// linked sheets in order; a missing ordinal is skipped, 64 at most.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "js_seam.h"
+#include "style.h"
 #include "js_test_util.h"
 
 static uint32_t read_u32(const char *bytes)
@@ -31,7 +34,14 @@ int main(int argc, char **argv)
         return 2;
     }
     float width = argc > 2 ? (float)atof(argv[2]) : 412.0f;
-    int run_scripts = !(argc > 3 && strcmp(argv[3], "--no-scripts") == 0);
+    int run_scripts = 1;
+    const char *sheet_prefix = NULL;
+    for (int argument = 3; argument < argc; argument++) {
+        if (strcmp(argv[argument], "--no-scripts") == 0)
+            run_scripts = 0;
+        if (strcmp(argv[argument], "--sheets") == 0 && argument + 1 < argc)
+            sheet_prefix = argv[++argument];
+    }
     size_t html_length;
     char *html = read_file(".", argv[1], &html_length);
     if (!html) {
@@ -47,6 +57,17 @@ int main(int argc, char **argv)
     JsTab *tab = js_tab_create(process);
     js_tab_navigate(tab, document, argv[1]);
     document = js_tab_document(tab);
+    js_tab_set_viewport(tab, width, 780, 0, 0);
+    for (int ordinal = 0; sheet_prefix && ordinal < 64; ordinal++) {
+        char path[1024];
+        snprintf(path, sizeof path, "%s.%d.css", sheet_prefix, ordinal);
+        size_t sheet_length;
+        char *sheet = read_file(path[0] == '/' ? "" : ".", path, &sheet_length);
+        if (sheet) {
+            style_set_link_sheet(document, (uint32_t)ordinal, sheet, sheet_length);
+            free(sheet);
+        }
+    }
     if (run_scripts) {
         size_t scripts_length;
         char *scripts = document_scripts(document, &scripts_length);
@@ -105,6 +126,13 @@ int main(int argc, char **argv)
             printf("LINK x=%.1f y=%.1f w=%.1f h=%.1f \"%.*s\"\n", read_f32(list + at + 4), read_f32(list + at + 8),
                    read_f32(list + at + 12), read_f32(list + at + 16), (int)href_length, list + at + 24);
             at += 24 + ((href_length + 3u) & ~3u);
+        } else if (kind == DISPLAY_IMAGE || kind == DISPLAY_CLIP_PUSH) {
+            printf("%s x=%.1f y=%.1f w=%.1f h=%.1f\n", kind == DISPLAY_IMAGE ? "IMAGE" : "CLIP", read_f32(list + at + 4),
+                   read_f32(list + at + 8), read_f32(list + at + 12), read_f32(list + at + 16));
+            at += kind == DISPLAY_IMAGE ? 28 : 20;
+        } else if (kind == DISPLAY_CLIP_POP || kind == DISPLAY_LAYER) {
+            printf("%s %u\n", kind == DISPLAY_LAYER ? "LAYER" : "POP", read_u32(list + at + 4));
+            at += 8;
         } else {
             printf("# unknown item kind %u, stopping\n", kind);
             break;
