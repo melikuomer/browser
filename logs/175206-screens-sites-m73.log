@@ -1,0 +1,19 @@
+dotnet: https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro -> /home/meliksah/projects/browser/reports/screens/dotnet.png (223 items, content 412x4185 px, 5 sheets, 0 sheet failures, 21579 ms)
+  console: Uncaught Error: Automatic publicPath is not supported in this browser
+  console: Uncaught Error: Automatic publicPath is not supported in this browser
+  console: Uncaught TypeError: Array.item is not a function
+  console: Uncaught TypeError: cannot read property 'ariaLabelToDark' of undefined
+  console: Uncaught TypeError: no setter for property
+  console: Uncaught ReferenceError: $ is not defined
+  console: missing web API: $
+  console: Uncaught ReferenceError: $ is not defined
+  console: Uncaught ReferenceError: $ is not defined
+  console: Uncaught ReferenceError: $ is not defined
+  console: Uncaught ReferenceError: recordStepLoaded is not defined
+  console: missing web API: recordStepLoaded
+  console: Uncaught TypeError: Node.createEvent is not a function
+  console: Uncaught TypeError: Node.createEvent is not a function
+wikipedia-portal: https://www.wikipedia.org/ -> /home/meliksah/projects/browser/reports/screens/wikipedia-portal.png (169 items, content 412x11135 px, 0 sheets, 0 sheet failures, 1251 ms)
+  console: Uncaught ReferenceError: XMLHttpRequest is not defined
+  console: missing web API: XMLHttpRequest
+kagi-home: https://kagi.com/ -> /home/meliksah/projects/browser/reports/screens/kagi-home.png (370 items, content 412x7276 px, 3 sheets, 0 sheet failures, 2195 ms)

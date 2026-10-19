@@ -113,11 +113,12 @@ static int parse_attribute(Parser *parser)
                 return -1;  // escapes are not supported
             parser->position++;
         }
-        if (parser->position >= parser->length)
-            return -1;
+        // End of input closes an open string (CSS Syntax: EOF in a string is a parse error
+        // that still yields the string); see the ']' below.
         part->value = parser->text + begin;
         part->value_length = (uint32_t)(parser->position - begin);
-        parser->position++;
+        if (parser->position < parser->length)
+            parser->position++;
     } else if (read_identifier(parser, &part->value, &part->value_length) != 0) {
         return -1;
     }
@@ -128,7 +129,12 @@ static int parse_attribute(Parser *parser)
         parser->position++;
         skip_whitespace(parser);
     }
-    if (parser->position >= parser->length || parser->text[parser->position] != ']')
+    // End of input closes the bracket, as CSS closes every open block at EOF: Chrome accepts
+    // '*[data-target="#report-issue-modal"' (dotnet.microsoft.com's report-an-issue script
+    // passes exactly that to jQuery).
+    if (parser->position >= parser->length)
+        return 0;
+    if (parser->text[parser->position] != ']')
         return -1;
     parser->position++;
     return 0;
@@ -292,13 +298,13 @@ static int parse_pseudo(Parser *parser, int inside_not, uint8_t *pseudo_element)
                 return -1;  // quoted or escaped text inside a nested list: not supported
             parser->position++;
         }
-        if (depth != 0)
-            return -1;
+        // An unclosed '(' at the end of input is closed by it (CSS Syntax).
+        int closed = depth == 0;
         SelectorPart *part = new_part(parser, is_has ? SELECTOR_HAS : is_not ? SELECTOR_NOT_LIST : SELECTOR_IS);
         if (!part)
             return -1;
         part->value = parser->text + start;
-        part->value_length = (uint32_t)(parser->position - 1 - start);
+        part->value_length = (uint32_t)(parser->position - (closed ? 1 : 0) - start);
         part->a = -1;  // not parsed yet
         // :where() adds no specificity; the others count as one class here (CSS takes the
         // most specific argument; one class is the common case).

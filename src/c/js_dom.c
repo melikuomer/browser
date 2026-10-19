@@ -41,6 +41,8 @@ typedef struct EventState {
     uint8_t stop_propagation;
     uint8_t stop_immediate;
     uint8_t phase;
+    uint8_t trusted;      // made by the browser (taps, load), not by script
+    uint8_t dispatching;  // in a dispatch now: dispatchEvent of it again is an error
     double time_stamp;
 } EventState;
 
@@ -299,11 +301,33 @@ static uint32_t first_element_from(const Document *document, uint32_t node, int 
     return node;
 }
 
+// A node collection: a plain array (a snapshot, not live) whose prototype adds item(),
+// as NodeList and HTMLCollection have (dotnet's inline script calls .item(0)). Not on
+// Array.prototype: "item" there broke real sites, which is why TC39 named it "at".
+static JSValue node_list_new(JsPage *page)
+{
+    JSValue array = JS_NewArray(page->context);
+    if (!JS_IsException(array) && JS_IsObject(page->node_list_prototype))
+        JS_SetPrototype(page->context, array, page->node_list_prototype);
+    return array;
+}
+
+static JSValue node_list_item(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    uint32_t index = 0;
+    if (argument_count > 0 && JS_ToUint32(context, &index, arguments[0]) != 0)
+        return JS_EXCEPTION;
+    JSValue value = JS_GetPropertyUint32(context, this_value, index);
+    if (JS_IsUndefined(value))
+        return JS_NULL;
+    return value;
+}
+
 static JSValue children_array(JsPage *page, uint32_t node, int elements_only)
 {
     JSContext *context = page->context;
     const Document *document = page->document;
-    JSValue array = JS_NewArray(context);
+    JSValue array = node_list_new(page);
     if (JS_IsException(array))
         return array;
     uint32_t count = 0;
@@ -809,6 +833,25 @@ static JSValue element_get_attribute(JSContext *context, JSValueConst this_value
     return value ? JS_NewStringLen(context, value, length) : JS_NULL;
 }
 
+// element.getAttributeNames(): the names in attribute order (dataset enumerates with it).
+static JSValue element_get_attribute_names(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)argument_count;
+    (void)arguments;
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_element(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    const Document *document = page->document;
+    JSValue names = JS_NewArray(context);
+    const Node *element = &document->nodes[node];
+    for (uint32_t index = 0; index < element->attribute_count && !JS_IsException(names); index++) {
+        const Attribute *attribute = &document->attributes[element->first_attribute + index];
+        JS_SetPropertyUint32(context, names, index, JS_NewStringLen(context, document->strings + attribute->name_offset, attribute->name_length));
+    }
+    return names;
+}
+
 static JSValue element_has_attribute(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     JsPage *page;
@@ -940,7 +983,7 @@ static JSValue node_query_selector(JSContext *context, JSValueConst this_value, 
     if (magic == 0) {
         result = js_dom_wrap(page, selector_query_first(document, &list, root));
     } else {
-        result = JS_NewArray(context);
+        result = node_list_new(page);
         uint32_t count = 0;
         for (uint32_t node = document->nodes[root].first_child; node != NODE_NONE && !JS_IsException(result);
              node = document_next_in_subtree(document, root, node)) {
@@ -1469,6 +1512,7 @@ enum {
     EVENT_CANCELABLE,
     EVENT_DEFAULT_PREVENTED,
     EVENT_TIME_STAMP,
+    EVENT_IS_TRUSTED,
 };
 
 static JSValue event_get(JSContext *context, JSValueConst this_value, int magic)
@@ -1494,6 +1538,8 @@ static JSValue event_get(JSContext *context, JSValueConst this_value, int magic)
         return JS_NewBool(context, state->default_prevented);
     case EVENT_TIME_STAMP:
         return JS_NewFloat64(context, state->time_stamp);
+    case EVENT_IS_TRUSTED:
+        return JS_NewBool(context, state->trusted);
     default:
         return JS_UNDEFINED;
     }
@@ -1580,9 +1626,35 @@ static int invoke_listeners(JsPage *page, JSValueConst event, EventState *state,
     return status;
 }
 
-int js_dom_dispatch(JsPage *page, uint32_t target, const char *type, int bubbles, int cancelable)
+// A new event object owning a new EventState (the finalizer frees it), or JS_EXCEPTION.
+static JSValue event_new(JsPage *page, JSAtom type, int bubbles, int cancelable, int trusted, EventState **made)
 {
     JSContext *context = page->context;
+    EventState *state = js_mallocz(context, sizeof *state);
+    if (!state)
+        return JS_EXCEPTION;
+    state->type = JS_DupAtom(context, type);
+    state->target = NODE_NONE;
+    state->current_target = NODE_NONE;
+    state->bubbles = (uint8_t)bubbles;
+    state->cancelable = (uint8_t)cancelable;
+    state->trusted = (uint8_t)trusted;
+    state->time_stamp = (double)js_monotonic_ms();
+    JSValue event = JS_NewObjectProtoClass(context, page->event_prototype, event_class_id);
+    if (JS_IsException(event)) {
+        JS_FreeAtom(context, state->type);
+        js_free(context, state);
+        return event;
+    }
+    JS_SetOpaque(event, state);
+    *made = state;
+    return event;
+}
+
+// Runs event through target's path: capture down, target, bubble up (when it bubbles).
+// Returns 1 when a listener called preventDefault on a cancelable event.
+static int dispatch_event(JsPage *page, uint32_t target, JSValueConst event, EventState *state)
+{
     const Document *document = page->document;
     // path[0] is the target, then its ancestors, then the window when the target is in
     // the document. Computed once up front: listeners that move nodes do not change it.
@@ -1599,40 +1671,104 @@ int js_dom_dispatch(JsPage *page, uint32_t target, const char *type, int bubbles
         if (path[path_length - 1] == DOCUMENT_NODE_INDEX)
             path[path_length++] = TARGET_WINDOW;
     }
-    EventState *state = js_mallocz(context, sizeof *state);
-    if (!state) {
-        JSValue discarded = JS_GetException(context);
-        JS_FreeValue(context, discarded);
-        return 0;
-    }
-    state->type = JS_NewAtom(context, type);
     state->target = target;
-    state->current_target = NODE_NONE;
-    state->bubbles = (uint8_t)bubbles;
-    state->cancelable = (uint8_t)cancelable;
-    state->time_stamp = (double)js_monotonic_ms();
-    JSValue event = JS_NewObjectProtoClass(context, page->event_prototype, event_class_id);
-    if (JS_IsException(event)) {
-        JS_FreeAtom(context, state->type);
-        js_free(context, state);
-        JSValue discarded = JS_GetException(context);
-        JS_FreeValue(context, discarded);
-        return 0;
-    }
-    JS_SetOpaque(event, state);
+    state->stop_propagation = 0;
+    state->stop_immediate = 0;
+    state->dispatching = 1;
     int status = 0;
     for (uint32_t index = path_length; index-- > 1 && status == 0 && !state->stop_propagation;)
         status = invoke_listeners(page, event, state, path[index], PHASE_CAPTURING);
     if (status == 0 && !state->stop_propagation)
         status = invoke_listeners(page, event, state, path[0], PHASE_AT_TARGET);
-    for (uint32_t index = 1; bubbles && index < path_length && status == 0 && !state->stop_propagation; index++)
+    for (uint32_t index = 1; state->bubbles && index < path_length && status == 0 && !state->stop_propagation; index++)
         status = invoke_listeners(page, event, state, path[index], PHASE_BUBBLING);
     state->current_target = NODE_NONE;
     state->phase = 0;
-    int prevented = state->default_prevented;
+    state->dispatching = 0;
+    return state->default_prevented;
+}
+
+int js_dom_dispatch(JsPage *page, uint32_t target, const char *type, int bubbles, int cancelable)
+{
+    JSContext *context = page->context;
+    JSAtom atom = JS_NewAtom(context, type);
+    EventState *state = NULL;
+    JSValue event = event_new(page, atom, bubbles, cancelable, 1, &state);
+    JS_FreeAtom(context, atom);
+    if (JS_IsException(event)) {
+        JSValue discarded = JS_GetException(context);
+        JS_FreeValue(context, discarded);
+        return 0;
+    }
+    int prevented = dispatch_event(page, target, event, state);
     // The state belongs to the event object now; a listener that kept the event keeps it.
     JS_FreeValue(context, event);
     return prevented;
+}
+
+// new Event(type, { bubbles, cancelable }): what script dispatches with dispatchEvent.
+// CustomEvent (prelude) is one of these with a detail property.
+static JSValue event_construct(JSContext *context, JSValueConst new_target, int argument_count, JSValueConst *arguments)
+{
+    (void)new_target;
+    JsPage *page = JS_GetContextOpaque(context);
+    if (!page)
+        return throw_page_gone(context);
+    if (argument_count < 1)
+        return JS_ThrowTypeError(context, "Event needs a type");
+    JSAtom type = JS_ValueToAtom(context, arguments[0]);
+    if (type == JS_ATOM_NULL)
+        return JS_EXCEPTION;
+    int bubbles = 0;
+    int cancelable = 0;
+    if (argument_count > 1 && JS_IsObject(arguments[1])) {
+        JSValue value = JS_GetPropertyStr(context, arguments[1], "bubbles");
+        bubbles = JS_ToBool(context, value);
+        JS_FreeValue(context, value);
+        value = JS_GetPropertyStr(context, arguments[1], "cancelable");
+        cancelable = JS_ToBool(context, value);
+        JS_FreeValue(context, value);
+    }
+    EventState *state = NULL;
+    JSValue event = event_new(page, type, bubbles, cancelable, 0, &state);
+    JS_FreeAtom(context, type);
+    return event;
+}
+
+// event.initEvent(type, bubbles, cancelable): the old way (document.createEvent('Event')).
+static JSValue event_init(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    EventState *state = JS_GetOpaque(this_value, event_class_id);
+    if (!state)
+        return JS_ThrowTypeError(context, "not an Event");
+    if (state->dispatching || argument_count < 1)
+        return JS_UNDEFINED;
+    JSAtom type = JS_ValueToAtom(context, arguments[0]);
+    if (type == JS_ATOM_NULL)
+        return JS_EXCEPTION;
+    JS_FreeAtom(context, state->type);
+    state->type = type;
+    state->bubbles = (uint8_t)(argument_count > 1 && JS_ToBool(context, arguments[1]));
+    state->cancelable = (uint8_t)(argument_count > 2 && JS_ToBool(context, arguments[2]));
+    state->default_prevented = 0;
+    return JS_UNDEFINED;
+}
+
+// target.dispatchEvent(event) on nodes and the window: returns false when a listener
+// prevented a cancelable event's default.
+static JSValue dispatch_event_method(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t target;
+    if (listener_target(context, this_value, &page, &target) != 0)
+        return JS_EXCEPTION;
+    EventState *state = argument_count > 0 ? JS_GetOpaque(arguments[0], event_class_id) : NULL;
+    if (!state)
+        return JS_ThrowTypeError(context, "dispatchEvent needs an Event");
+    if (state->dispatching)
+        return throw_dom_error(context, "InvalidStateError", "the event is already being dispatched");
+    int prevented = dispatch_event(page, target, arguments[0], state);
+    return JS_NewBool(context, !prevented);
 }
 
 // ---- timers -------------------------------------------------------------------------
@@ -1996,7 +2132,7 @@ static JSValue form_elements_array(JsPage *page, uint32_t form)
     if (!nodes)
         return JS_ThrowOutOfMemory(context);
     form_elements(document, form, nodes, count);
-    JSValue array = JS_NewArray(context);
+    JSValue array = node_list_new(page);
     if (JS_IsException(array)) {
         arena_release(document->arena, nodes);
         return array;
@@ -2067,7 +2203,7 @@ static JSValue form_get(JSContext *context, JSValueConst this_value, int magic)
     case FORM_PROPERTY_OPTIONS: {
         if (kind != FORM_KIND_SELECT)
             return JS_UNDEFINED;
-        JSValue array = JS_NewArray(context);
+        JSValue array = node_list_new(page);
         uint32_t count = form_select_option_count(document, node);
         for (uint32_t index = 0; index < count && !JS_IsException(array); index++)
             JS_SetPropertyUint32(context, array, index, js_dom_wrap(page, form_select_option(document, node, (int32_t)index)));
@@ -2270,6 +2406,7 @@ static const JSCFunctionListEntry node_functions[] = {
     JS_CFUNC_DEF("cloneNode", 1, node_clone),
     JS_CFUNC_MAGIC_DEF("addEventListener", 2, event_listener_method, 0),
     JS_CFUNC_MAGIC_DEF("removeEventListener", 2, event_listener_method, 1),
+    JS_CFUNC_DEF("dispatchEvent", 1, dispatch_event_method),
 };
 
 static const JSCFunctionListEntry element_functions[] = {
@@ -2288,6 +2425,7 @@ static const JSCFunctionListEntry element_functions[] = {
     JS_CFUNC_DEF("setAttribute", 2, element_set_attribute),
     JS_CFUNC_DEF("removeAttribute", 1, element_remove_attribute),
     JS_CFUNC_DEF("hasAttribute", 1, element_has_attribute),
+    JS_CFUNC_DEF("getAttributeNames", 0, element_get_attribute_names),
     JS_CFUNC_MAGIC_DEF("querySelector", 1, node_query_selector, 0),
     JS_CFUNC_MAGIC_DEF("querySelectorAll", 1, node_query_selector, 1),
     JS_CFUNC_MAGIC_DEF("matches", 1, element_matches, 0),
@@ -2335,6 +2473,10 @@ static const JSCFunctionListEntry document_functions[] = {
     JS_CFUNC_DEF("createDocumentFragment", 0, document_create_fragment),
 };
 
+static const JSCFunctionListEntry node_list_functions[] = {
+    JS_CFUNC_DEF("item", 1, node_list_item),
+};
+
 // DocumentFragment: a parentless holder of nodes (jQuery's support checks, prism's
 // createContextualFragment, template-style building).
 static const JSCFunctionListEntry fragment_functions[] = {
@@ -2368,6 +2510,9 @@ static const JSCFunctionListEntry event_functions[] = {
     JS_CGETSET_MAGIC_DEF("cancelable", event_get, NULL, EVENT_CANCELABLE),
     JS_CGETSET_MAGIC_DEF("defaultPrevented", event_get, NULL, EVENT_DEFAULT_PREVENTED),
     JS_CGETSET_MAGIC_DEF("timeStamp", event_get, NULL, EVENT_TIME_STAMP),
+    JS_CGETSET_MAGIC_DEF("isTrusted", event_get, NULL, EVENT_IS_TRUSTED),
+    JS_CGETSET_MAGIC_DEF("srcElement", event_get, NULL, EVENT_TARGET),
+    JS_CFUNC_DEF("initEvent", 3, event_init),
     JS_CFUNC_MAGIC_DEF("preventDefault", 0, event_method, EVENT_PREVENT_DEFAULT),
     JS_CFUNC_MAGIC_DEF("stopPropagation", 0, event_method, EVENT_STOP_PROPAGATION),
     JS_CFUNC_MAGIC_DEF("stopImmediatePropagation", 0, event_method, EVENT_STOP_IMMEDIATE_PROPAGATION),
@@ -2380,6 +2525,7 @@ static const JSCFunctionListEntry window_functions[] = {
     JS_CFUNC_DEF("clearInterval", 1, window_clear_timer),
     JS_CFUNC_MAGIC_DEF("addEventListener", 2, event_listener_method, 0),
     JS_CFUNC_MAGIC_DEF("removeEventListener", 2, event_listener_method, 1),
+    JS_CFUNC_DEF("dispatchEvent", 1, dispatch_event_method),
     JS_CGETSET_DEF("window", window_get_self, NULL),
     JS_CGETSET_DEF("self", window_get_self, NULL),
 };
@@ -2410,10 +2556,16 @@ int js_dom_install(JsPage *page)
     page->text_prototype = new_prototype(context, page->node_prototype, text_functions, COUNT_OF(text_functions));
     page->document_prototype = new_prototype(context, page->node_prototype, document_functions, COUNT_OF(document_functions));
     page->fragment_prototype = new_prototype(context, page->node_prototype, fragment_functions, COUNT_OF(fragment_functions));
+    JSValue sample = JS_NewArray(context);
+    JSValue array_prototype = JS_IsException(sample) ? JS_EXCEPTION : JS_GetPrototype(context, sample);
+    JS_FreeValue(context, sample);
+    page->node_list_prototype = JS_IsException(array_prototype) ? JS_EXCEPTION : new_prototype(context, array_prototype, node_list_functions, COUNT_OF(node_list_functions));
+    JS_FreeValue(context, array_prototype);
     page->token_list_prototype = new_prototype(context, JS_UNDEFINED, token_list_functions, COUNT_OF(token_list_functions));
     page->style_prototype = new_prototype(context, JS_UNDEFINED, style_functions, COUNT_OF(style_functions));
     page->event_prototype = new_prototype(context, JS_UNDEFINED, event_functions, COUNT_OF(event_functions));
     JSValue *prototypes[] = { &page->element_prototype, &page->text_prototype, &page->document_prototype, &page->fragment_prototype,
+                              &page->node_list_prototype,
                               &page->token_list_prototype, &page->style_prototype, &page->event_prototype };
     int failed = 0;
     for (int index = 0; index < COUNT_OF(prototypes); index++) {
@@ -2426,6 +2578,10 @@ int js_dom_install(JsPage *page)
         return -1;
     JSValue global = JS_GetGlobalObject(context);
     int status = JS_SetPropertyFunctionList(context, global, window_functions, COUNT_OF(window_functions));
+    JSValue event_constructor = JS_NewCFunction2(context, event_construct, "Event", 1, JS_CFUNC_constructor, 0);
+    if (JS_IsException(event_constructor) || JS_SetConstructor(context, event_constructor, page->event_prototype) < 0 ||
+        JS_SetPropertyStr(context, global, "Event", event_constructor) < 0)
+        status = -1;
     JSValue document = js_dom_wrap(page, DOCUMENT_NODE_INDEX);
     if (JS_IsException(document) || JS_SetPropertyStr(context, global, "document", document) < 0)
         status = -1;

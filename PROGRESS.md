@@ -874,3 +874,19 @@
   QuickJS patched to name the method ("Object.missingMethod is not a function", "<class>.<name>" for DOM objects;
   vendor/quickjs-ng/VENDORED.txt has the patch and both hashes). [logs/175041-host-tests.log]: 23 suites 0 failed 0
   skipped (error_log 17).
+- #40 (3) site fixtures (saved by the screenshot tool with their scripts; consoles in reports/screens/<name>.console.txt):
+  tests/fixtures/sites/dotnet.* (17 scripts), wikipedia-portal.*, kagi-home.*, and kagi's k_lan.js/k_m_lan.js
+  (tests/fixtures/scripts/kagi/, the owner's 0d8ae6c build). With the named errors the dotnet chain was: webpack
+  "Automatic publicPath" (script.src), "Array.item is not a function" (NodeList.item), theme-toggle dataset,
+  general.min.js 2:148434 = jQuery's  ("no setter"), so jQuery never defined $ (every
+  "$ is not defined" and recordStepLoaded), document.createEvent, then jQuery's createHTMLDocument and a page selector
+  missing its "]". Red [logs/175355-m73-dotnet-red.log] web_globals 6 failed; [logs/175840-m73-kagi-red.log] visualViewport. Landed: Event constructor,
+  dispatchEvent (nodes, window), initEvent, isTrusted (js_dom.c event_new/dispatch_event split out of js_dom_dispatch),
+  CustomEvent/createEvent (prelude); node collections get Array.prototype + item() (node_list_new; not on
+  Array.prototype); getAttributeNames; reflected IDL attributes (URL ones resolved: script.src, a.href, img.src,
+  form.action, ...; strings, booleans, numbers) for ~30 interfaces; input.type setter; dataset (Proxy);
+  document.implementation.createHTMLDocument (a detached html/head/body in this document, not a second Document);
+  window.visualViewport; selectors closed by end of input (CSS Syntax: '[a=\"b' is valid, as in Chrome). dotnet now runs
+  with no uncaught error; kagi's columns map to closest (8780, 79323, 79925), :has (45803), dataset (14467, k_m_lan 1162),
+  visualViewport (30456); wikipedia portal's to matches/closest/getElementsByTagName (all fixed) and XMLHttpRequest (#40 (4)).
+  [logs/175907-host-tests.log]: 23 suites 0 failed 0 skipped (selector 58, web_globals 126).

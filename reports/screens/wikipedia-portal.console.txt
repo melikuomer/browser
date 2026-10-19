@@ -1,0 +1,5 @@
+Uncaught ReferenceError: XMLHttpRequest is not defined
+    at g (https://www.wikipedia.org/portal/wikipedia.org/assets/js/index-43aa8c7b47.js:1:16206)
+    at <anonymous> (https://www.wikipedia.org/portal/wikipedia.org/assets/js/index-43aa8c7b47.js:1:17233)
+    at <eval> (https://www.wikipedia.org/portal/wikipedia.org/assets/js/index-43aa8c7b47.js:1:17330)
+missing web API: XMLHttpRequest

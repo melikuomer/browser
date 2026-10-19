@@ -359,6 +359,7 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url)
     page->text_prototype = JS_UNDEFINED;
     page->document_prototype = JS_UNDEFINED;
     page->fragment_prototype = JS_UNDEFINED;
+    page->node_list_prototype = JS_UNDEFINED;
     page->token_list_prototype = JS_UNDEFINED;
     page->style_prototype = JS_UNDEFINED;
     page->event_prototype = JS_UNDEFINED;

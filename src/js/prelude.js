@@ -210,6 +210,19 @@
     getter(global, 'scrollY', function () { return native.viewport()[3]; });
     getter(global, 'pageXOffset', function () { return native.viewport()[2]; });
     getter(global, 'pageYOffset', function () { return native.viewport()[3]; });
+    // visualViewport: the layout viewport here (no pinch zoom, scale 1). Its resize/scroll
+    // events never fire (kagi only registers for them).
+    lazy(global, 'visualViewport', function () {
+        var nothing = function () {};
+        return Object.freeze({
+            get width() { return native.viewport()[0]; },
+            get height() { return native.viewport()[1]; },
+            get pageLeft() { return native.viewport()[2]; },
+            get pageTop() { return native.viewport()[3]; },
+            offsetLeft: 0, offsetTop: 0, scale: 1, onresize: null, onscroll: null,
+            addEventListener: nothing, removeEventListener: nothing, dispatchEvent: function () { return true; }
+        });
+    });
     function scrollRequest(x, y) {
         if (x !== null && typeof x === 'object') {
             var options = x;
@@ -648,6 +661,149 @@
                 collapsed: true
             };
         });
+        // CustomEvent: an Event (native, so dispatch and listeners treat it as one) with a
+        // detail. document.createEvent('Event' | 'CustomEvent' | 'HTMLEvents' | ...) is the
+        // old spelling of the same, initialised later with initEvent/initCustomEvent.
+        var EventConstructor = global.Event;
+        var CustomEventConstructor = function CustomEvent(type, init) {
+            var event = new EventConstructor(type, init);
+            Object.setPrototypeOf(event, CustomEventConstructor.prototype);
+            Object.defineProperty(event, 'detail', { value: init && init.detail !== undefined ? init.detail : null, writable: true, configurable: true });
+            return event;
+        };
+        CustomEventConstructor.prototype = Object.create(EventConstructor.prototype, {
+            constructor: { value: CustomEventConstructor, writable: true, configurable: true },
+            initCustomEvent: { value: function (type, bubbles, cancelable, detail) { this.initEvent(type, bubbles, cancelable); this.detail = detail; },
+                               writable: true, configurable: true }
+        });
+        define(global, 'CustomEvent', CustomEventConstructor);
+        define(documentPrototype, 'createEvent', function (kind) {
+            return /^customevents?$/i.test(String(kind)) ? new CustomEventConstructor('') : new EventConstructor('');
+        });
+        // Attributes reflected as properties (HTML's IDL attributes), for the common ones the
+        // C bindings do not define. URL attributes read back resolved against the page.
+        var resolve = function (element, name) {
+            var value = element.getAttribute(name);
+            if (value === null) return '';
+            try { return new URL(value, global.location.href).href; } catch (error) { return value; }
+        };
+        var reflect = function (prototype, property, attribute, kind) {
+            if (Object.getOwnPropertyDescriptor(prototype, property)) return;
+            Object.defineProperty(prototype, property, {
+                get: kind === 'url' ? function () { return resolve(this, attribute); }
+                     : kind === 'boolean' ? function () { return this.hasAttribute(attribute); }
+                     : kind === 'number' ? function () { var number = parseInt(this.getAttribute(attribute), 10); return isNaN(number) ? (attribute === 'tabindex' ? -1 : 0) : number; }
+                     : function () { var value = this.getAttribute(attribute); return value === null ? '' : value; },
+                set: kind === 'boolean' ? function (value) { if (value) this.setAttribute(attribute, ''); else this.removeAttribute(attribute); }
+                     : function (value) { this.setAttribute(attribute, String(value)); },
+                configurable: true
+            });
+        };
+        [['title'], ['lang'], ['dir'], ['accessKey', 'accesskey'], ['slot'], ['role']].forEach(function (pair) {
+            reflect(elementPrototype, pair[0], pair[1] || pair[0], 'string');
+        });
+        reflect(elementPrototype, 'hidden', 'hidden', 'boolean');
+        reflect(elementPrototype, 'tabIndex', 'tabindex', 'number');
+        var perTag = {
+            HTMLAnchorElement: [['href', 'url'], ['target'], ['rel'], ['download'], ['hreflang'], ['type'], ['referrerPolicy', 'string', 'referrerpolicy']],
+            HTMLAreaElement: [['href', 'url'], ['target'], ['rel'], ['alt']],
+            HTMLLinkElement: [['href', 'url'], ['rel'], ['media'], ['type'], ['as'], ['crossOrigin', 'string', 'crossorigin'], ['integrity']],
+            HTMLBaseElement: [['href', 'url'], ['target']],
+            HTMLScriptElement: [['src', 'url'], ['type'], ['async', 'boolean'], ['defer', 'boolean'], ['noModule', 'boolean', 'nomodule'],
+                                ['crossOrigin', 'string', 'crossorigin'], ['integrity'], ['charset']],
+            HTMLImageElement: [['src', 'url'], ['alt'], ['srcset'], ['sizes'], ['loading'], ['decoding'], ['useMap', 'string', 'usemap'],
+                               ['width', 'number'], ['height', 'number'], ['crossOrigin', 'string', 'crossorigin']],
+            HTMLIFrameElement: [['src', 'url'], ['name'], ['allow'], ['width'], ['height'], ['loading']],
+            HTMLSourceElement: [['src', 'url'], ['srcset'], ['type'], ['media'], ['sizes']],
+            HTMLVideoElement: [['src', 'url'], ['poster', 'url'], ['autoplay', 'boolean'], ['loop', 'boolean'], ['muted', 'boolean'], ['controls', 'boolean']],
+            HTMLAudioElement: [['src', 'url'], ['autoplay', 'boolean'], ['loop', 'boolean'], ['muted', 'boolean'], ['controls', 'boolean']],
+            HTMLTrackElement: [['src', 'url'], ['kind'], ['label'], ['srclang']],
+            HTMLEmbedElement: [['src', 'url'], ['type']],
+            HTMLObjectElement: [['data', 'url'], ['type']],
+            HTMLFormElement: [['action', 'url'], ['method'], ['target'], ['enctype'], ['noValidate', 'boolean', 'novalidate'], ['autocomplete']],
+            HTMLMetaElement: [['content'], ['httpEquiv', 'string', 'http-equiv'], ['charset']],
+            HTMLLabelElement: [['htmlFor', 'string', 'for']],
+            HTMLDetailsElement: [['open', 'boolean']],
+            HTMLDialogElement: [['open', 'boolean']],
+            HTMLOListElement: [['start', 'number'], ['reversed', 'boolean'], ['type']],
+            HTMLInputElement: [['alt'], ['src', 'url'], ['accept'], ['autocomplete'], ['required', 'boolean'], ['readOnly', 'boolean', 'readonly'],
+                               ['multiple', 'boolean'], ['min'], ['max'], ['step'], ['pattern'], ['maxLength', 'number', 'maxlength'],
+                               ['size', 'number'], ['inputMode', 'string', 'inputmode']],
+            HTMLTextAreaElement: [['required', 'boolean'], ['readOnly', 'boolean', 'readonly'], ['rows', 'number'], ['cols', 'number'],
+                                  ['maxLength', 'number', 'maxlength'], ['wrap']],
+            HTMLSelectElement: [['required', 'boolean'], ['multiple', 'boolean'], ['size', 'number']],
+            HTMLButtonElement: [['formAction', 'url', 'formaction']],
+            HTMLTableCellElement: [['colSpan', 'number', 'colspan'], ['rowSpan', 'number', 'rowspan']]
+        };
+        Object.keys(perTag).forEach(function (name) {
+            if (!global[name]) return;
+            perTag[name].forEach(function (entry) { reflect(global[name].prototype, entry[0], entry[2] || entry[0], entry[1] || 'string'); });
+        });
+        // input.type: C reads it (the control kind); setting it is setting the attribute
+        // (jQuery's support checks do `input.type = "checkbox"`).
+        var typeDescriptor = Object.getOwnPropertyDescriptor(elementPrototype, 'type');
+        if (typeDescriptor && typeDescriptor.get && !typeDescriptor.set) {
+            Object.defineProperty(elementPrototype, 'type', {
+                get: typeDescriptor.get,
+                set: function (value) { this.setAttribute('type', String(value)); },
+                configurable: true
+            });
+        }
+        // element.dataset: data-* attributes by their camelCase names, through a Proxy over
+        // the element (made per access; it holds nothing).
+        var dataName = function (property) { return 'data-' + String(property).replace(/[A-Z]/g, function (letter) { return '-' + letter.toLowerCase(); }); };
+        var camelName = function (attribute) { return attribute.slice(5).replace(/-([a-z])/g, function (match, letter) { return letter.toUpperCase(); }); };
+        Object.defineProperty(elementPrototype, 'dataset', {
+            get: function () {
+                var element = this;
+                var names = function () {
+                    var found = [];
+                    var attributes = element.getAttributeNames ? element.getAttributeNames() : [];
+                    attributes.forEach(function (name) { if (name.indexOf('data-') === 0) found.push(camelName(name)); });
+                    return found;
+                };
+                return new Proxy({}, {
+                    get: function (target, property) { if (typeof property !== 'string') return undefined; var value = element.getAttribute(dataName(property)); return value === null ? undefined : value; },
+                    set: function (target, property, value) { element.setAttribute(dataName(property), String(value)); return true; },
+                    has: function (target, property) { return typeof property === 'string' && element.hasAttribute(dataName(property)); },
+                    deleteProperty: function (target, property) { element.removeAttribute(dataName(property)); return true; },
+                    ownKeys: function () { return names(); },
+                    getOwnPropertyDescriptor: function (target, property) {
+                        var value = element.getAttribute(dataName(property));
+                        return value === null ? undefined : { value: value, writable: true, enumerable: true, configurable: true };
+                    }
+                });
+            },
+            configurable: true
+        });
+        // document.implementation.createHTMLDocument(): jQuery's support check and parseHTML
+        // want an inert document to build markup in. This is not a second Document: it is an
+        // object with a detached <html><head><body> made in this one and this document's
+        // factories, enough for building fragments that are then adopted (nothing in it
+        // loads or runs; detached elements never do here).
+        var implementation = {
+            hasFeature: function () { return true; },
+            createHTMLDocument: function (title) {
+                var owner = global.document;
+                var html = owner.createElement('html');
+                var head = html.appendChild(owner.createElement('head'));
+                var body = html.appendChild(owner.createElement('body'));
+                if (title !== undefined) head.appendChild(owner.createElement('title')).textContent = String(title);
+                return {
+                    nodeType: 9, nodeName: '#document', documentElement: html, head: head, body: body, implementation: implementation,
+                    location: null, defaultView: null,
+                    createElement: function (name) { return owner.createElement(name); },
+                    createTextNode: function (text) { return owner.createTextNode(text); },
+                    createDocumentFragment: function () { return owner.createDocumentFragment(); },
+                    createComment: function () { return owner.createTextNode(''); },
+                    querySelector: function (selector) { return html.querySelector(selector); },
+                    querySelectorAll: function (selector) { return html.querySelectorAll(selector); },
+                    getElementsByTagName: function (name) { return html.getElementsByTagName(name); },
+                    getElementById: function (id) { return html.querySelector('[id="' + String(id).replace(/["\\]/g, '') + '"]'); }
+                };
+            }
+        };
+        define(documentPrototype, 'implementation', implementation);
         define(documentPrototype, 'getElementsByTagName', getElementsByTagName);
         define(elementPrototype, 'getElementsByTagName', getElementsByTagName);
         define(documentPrototype, 'getElementsByClassName', getElementsByClassName);

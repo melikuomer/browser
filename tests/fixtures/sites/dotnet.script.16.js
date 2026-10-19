@@ -1,0 +1,1 @@
+!function(){for(var e,n="ArrowLeft",t=document.getElementsByClassName("social")[0],r=Array.from(t.getElementsByTagName("a")),a=function(){var t=f[o];t.addEventListener("focus",function(){var a=r.length-1;t.addEventListener("keydown",function(o){var f=o.key;e=r.indexOf(t),f!=n&&"ArrowRight"!=f||r[f==n?0===e?a:e-1:e===a?e-a:e+1].focus()})})},o=0,f=r;o<f.length;o++)a()}();

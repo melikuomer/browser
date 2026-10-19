@@ -41,9 +41,9 @@ static int parses(const char *selector)
 static void test_parse_errors(void)
 {
     static const char *const rejected[] = {
-        "", " ", ",", "a,", ",a", "a > ", "> a", "a >> b", "#", ".", "[", "[a", "[a=]", "[a%=b]", "a:unknown", "::marker",
+        "", " ", ",", "a,", ",a", "a > ", "> a", "a >> b", "#", ".", "[", "[a=]", "[a%=b]", "a:unknown", "::marker",
         "a::before b", "a::before.x", ":not(a, )", ":has()", ":is(a::before)", ":nth-child(x)", ":nth-child(2n+)", "a + ", "~ a",
-        "a!", "[a='b]", "[a=\"b\\\"c\"]", "*.", "a..b",
+        "a!", "[a=\"b\\\"c\"]", "*.", "a..b",
     };
     int all = 1;
     for (size_t index = 0; index < sizeof rejected / sizeof rejected[0]; index++) {
@@ -222,6 +222,11 @@ static void test_selectors_4(void)
     expect_count(document, "p:nth-of-type(2)", 1, "nth_of_type");
     expect_count(document, "input:placeholder-shown", 1, "placeholder_shown");
     expect_count(document, ":is(div:has(:is(.x)))", 1, "nested_in_nested");
+    // End of input closes open brackets and strings (CSS Syntax), as Chrome's querySelector
+    // does: dotnet passes jQuery '*[data-target="#report-issue-modal"'.
+    expect_count(document, "*[class=\"x\"", 1, "eof_closes_bracket");
+    expect_count(document, "p[class='x", 1, "eof_closes_string_and_bracket");
+    expect_count(document, "div:has(.x", 1, "eof_closes_parenthesis");
     SelectorList list;
     const char *scoped = ":scope > body";
     check(selector_parse(scoped, strlen(scoped), &list) == 0, "scope_parses", NULL);

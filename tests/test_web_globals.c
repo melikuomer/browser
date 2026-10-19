@@ -437,6 +437,64 @@ static void test_triage_dom_methods(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// dotnet.microsoft.com (#40 (3), fixture tests/fixtures/sites/dotnet.*), each named by the
+// error the m7.3 diagnostics printed for it.
+static void test_dotnet_gaps(JsProcess *process)
+{
+    JsTab *tab = open(process, "<html><head><script src='/static/js/lite.js'></script></head><body>"
+                               "<button id=t data-aria-label-to-dark='Dark' data-x=1>t</button><a id=a href='/docs?x=1'>d</a>"
+                               "<img id=i src='pic.png' alt=pic width=10><ul><li>1</li><li>2</li></ul></body></html>",
+                      "https://dotnet.microsoft.com/en-us/learn/");
+    // webpack "Automatic publicPath is not supported in this browser": script.src.
+    EXPECT(tab, "[document.getElementsByTagName('script')[0].src, document.getElementById('a').href, document.getElementById('i').src,"
+                " document.getElementById('i').alt, document.getElementById('i').width, document.createElement('a').href].join()",
+           "https://dotnet.microsoft.com/static/js/lite.js,https://dotnet.microsoft.com/docs?x=1,https://dotnet.microsoft.com/en-us/learn/pic.png,pic,10,",
+           "reflected_url_attributes");
+    EXPECT(tab, "var a = document.getElementById('a'); a.title = 'T'; a.hidden = true; a.tabIndex = 3;"
+                "[a.getAttribute('title'), a.hasAttribute('hidden'), a.getAttribute('tabindex'), a.hidden, a.lang].join()",
+           "T,true,3,true,", "reflected_string_and_boolean_attributes");
+    // theme-toggle.min.js 2:2484: t.dataset.ariaLabelToDark.
+    EXPECT(tab, "var t = document.getElementById('t'); t.dataset.newThing = 'n';"
+                "[t.dataset.ariaLabelToDark, t.dataset.x, t.getAttribute('data-new-thing'), 'x' in t.dataset, Object.keys(t.dataset).length,"
+                " delete t.dataset.x, t.hasAttribute('data-x')].join()",
+           "Dark,1,n,true,3,true,false", "dataset");
+    // jQuery's support check in general.min.js 2:148434: input.type = "checkbox".
+    EXPECT(tab, "var e = document.createElement('input'); e.type = 'checkbox'; [e.type, e.getAttribute('type'), e.value].join()",
+           "checkbox,checkbox,on", "input_type_settable");
+    // inline script 3:6:81: querySelectorAll(...).item(0).
+    EXPECT(tab, "var l = document.querySelectorAll('li'); [typeof l.item, l.item(1).textContent, l.item(5), Array.isArray(l), l.length,"
+                " typeof document.body.childNodes.item, typeof [].item].join()",
+           "function,2,,true,2,function,undefined", "node_list_item");
+    // os-toggle / tutorial: document.createEvent, Event, CustomEvent, dispatchEvent.
+    EXPECT(tab, "var seen = []; var t = document.getElementById('t');"
+                "document.body.addEventListener('ping', function (e) { seen.push(e.type + ':' + e.target.id + ':' + e.detail + ':' + e.isTrusted); });"
+                "t.dispatchEvent(new CustomEvent('ping', { bubbles: true, detail: 7 }));"
+                "var old = document.createEvent('Event'); old.initEvent('ping', true, true); t.dispatchEvent(old);"
+                "var plain = new Event('ping'); var r = t.dispatchEvent(plain);"
+                "t.addEventListener('stop', function (e) { e.preventDefault(); });"
+                "var cancelled = t.dispatchEvent(new Event('stop', { cancelable: true }));"
+                "window.addEventListener('hello', function (e) { seen.push('window:' + e.type); }); window.dispatchEvent(new Event('hello'));"
+                "[seen.join(' '), r, cancelled, new Event('x') instanceof Event, new CustomEvent('y') instanceof Event].join()",
+           "ping:t:7:false ping:t:undefined:false window:hello,true,false,true,true", "script_events");
+    // jQuery (general.min.js): support.createHTMLDocument and parseHTML.
+    EXPECT(tab, "var d = document.implementation.createHTMLDocument(''); var b = d.body; b.innerHTML = '<form></form><form></form>';"
+                "[b.childNodes.length, d.createElement('p').tagName, b.ownerDocument === document, document.contains(b)].join()",
+           "2,P,true,false", "create_html_document");
+    js_tab_destroy(tab);
+}
+
+// kagi.com k_lan.js 1:30456 (fixture tests/fixtures/scripts/kagi/k_lan.js):
+// window.visualViewport.addEventListener("resize", ...).
+static void test_kagi_gaps(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://kagi.com/");
+    js_tab_set_viewport(tab, 412, 780, 0, 30);
+    EXPECT(tab, "var v = window.visualViewport; v.addEventListener('resize', function () {}); v.removeEventListener('resize', function () {});"
+                "[v.width, v.height, v.scale, v.offsetTop, v.pageTop, typeof v.addEventListener].join()",
+           "412,780,1,0,30,function", "visual_viewport");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -456,6 +514,8 @@ int main(int argc, char **argv)
     test_site_check_gaps(process);
     test_get_elements_by(process);
     test_triage_dom_methods(process);
+    test_dotnet_gaps(process);
+    test_kagi_gaps(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }
