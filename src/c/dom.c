@@ -441,7 +441,7 @@ uint32_t document_attach_shadow(Document *document, uint32_t host, int closed)
     document->shadow_roots[document->shadow_count] = root;
     document->shadow_count++;
     // What renders under host changed.
-    style_invalidate(document);
+    style_invalidate_node(document, host);
     return root;
 }
 
@@ -497,10 +497,15 @@ uint32_t document_composed_first_child(const Document *document, uint32_t node)
 
 uint32_t document_next_composed(const Document *document, uint32_t node)
 {
+    return document_next_composed_in(document, DOCUMENT_NODE_INDEX, node);
+}
+
+uint32_t document_next_composed_in(const Document *document, uint32_t root, uint32_t node)
+{
     uint32_t first = document_composed_first_child(document, node);
     if (first != NODE_NONE)
         return first;
-    while (node != NODE_NONE && node != DOCUMENT_NODE_INDEX) {
+    while (node != NODE_NONE && node != root && node != DOCUMENT_NODE_INDEX) {
         if (document->nodes[node].next_sibling != NODE_NONE)
             return document->nodes[node].next_sibling;
         node = document_composed_parent(document, node);
@@ -510,10 +515,10 @@ uint32_t document_next_composed(const Document *document, uint32_t node)
 
 void document_remove_child(Document *document, uint32_t child)
 {
-    // Computed styles depend on the tree (selectors) and attributes: stale from here.
-    style_invalidate(document);
     if (child >= document->node_count)
         return;
+    // Computed styles depend on the tree (selectors): the old parent's subtree is stale.
+    style_invalidate_node(document, document->nodes[child].parent);
     Node *node = &document->nodes[child];
     uint32_t parent = node->parent;
     if (parent == NODE_NONE)
@@ -575,10 +580,11 @@ static uint32_t subtree_height(const Document *document, uint32_t root)
 
 int document_insert_before(Document *document, uint32_t parent, uint32_t child, uint32_t reference)
 {
-    // Computed styles depend on the tree (selectors) and attributes: stale from here.
-    style_invalidate(document);
     if (parent >= document->node_count || child >= document->node_count)
         return DOM_HIERARCHY_ERROR;
+    // Computed styles depend on the tree (selectors): the new parent's subtree is stale (a
+    // move also removes child from its old parent, which marks that one).
+    style_invalidate_node(document, parent);
     uint8_t parent_kind = document->nodes[parent].kind;
     if (parent_kind != NODE_ELEMENT && parent_kind != NODE_DOCUMENT && parent_kind != NODE_DOCUMENT_FRAGMENT)
         return DOM_HIERARCHY_ERROR;
@@ -616,7 +622,7 @@ uint32_t document_clone_node(Document *document, uint32_t node, int deep)
 {
     if (node >= document->node_count || document->nodes[node].kind == NODE_DOCUMENT)
         return NODE_NONE;
-    style_invalidate(document);
+    // A clone is detached: nothing rendered changes until it is inserted (which marks).
     // Copied by value: adding nodes may move the array.
     Node source = document->nodes[node];
     uint32_t copy = document_add_node(document, (NodeKind)source.kind, (TagId)source.tag, NULL, 0);
@@ -700,9 +706,9 @@ static Attribute *find_attribute(Document *document, uint32_t node, const char *
 int document_set_attribute(Document *document, uint32_t node, const char *name, size_t name_length, const char *value,
                            size_t value_length)
 {
-    style_invalidate(document);
     if (node >= document->node_count || document->nodes[node].kind != NODE_ELEMENT)
         return DOM_HIERARCHY_ERROR;
+    style_invalidate_node(document, node);
     if (name_length > UINT32_MAX || value_length > UINT32_MAX)
         return DOM_OUT_OF_MEMORY;
     Attribute *existing = find_attribute(document, node, name, name_length);
@@ -745,10 +751,10 @@ int document_set_attribute(Document *document, uint32_t node, const char *name, 
 
 void document_remove_attribute(Document *document, uint32_t node, const char *name, size_t name_length)
 {
-    // Computed styles depend on the tree (selectors) and attributes: stale from here.
-    style_invalidate(document);
     if (node >= document->node_count || document->nodes[node].kind != NODE_ELEMENT)
         return;
+    // Computed styles depend on attributes (selectors): the element's subtree is stale.
+    style_invalidate_node(document, node);
     Attribute *found = find_attribute(document, node, name, name_length);
     if (!found)
         return;
@@ -826,10 +832,11 @@ static void remove_all_children(Document *document, uint32_t node)
 
 int document_set_text_content(Document *document, uint32_t node, const char *text, size_t length)
 {
-    // Computed styles depend on the tree (selectors) and attributes: stale from here.
-    style_invalidate(document);
     if (node >= document->node_count)
         return DOM_HIERARCHY_ERROR;
+    // An element's children are replaced (its subtree is stale); a text node's data only
+    // matters to its parent (:empty, and layout).
+    style_invalidate_node(document, document->nodes[node].kind == NODE_ELEMENT ? node : document->nodes[node].parent);
     Node *target = &document->nodes[node];
     if (target->kind == NODE_TEXT || target->kind == NODE_COMMENT) {
         uint32_t offset = length ? document_store_string(document, text, length) : 0;
@@ -1039,8 +1046,9 @@ static uint32_t import_node(Document *document, const Document *source, uint32_t
 
 int document_set_inner_html(Document *document, uint32_t parent, const char *html, size_t length)
 {
-    // Computed styles depend on the tree (selectors) and attributes: stale from here.
-    style_invalidate(document);
+    // The parent's subtree is replaced: stale from here.
+    if (parent < document->node_count)
+        style_invalidate_node(document, parent);
     // Elements, and shadow roots (ShadowRoot.innerHTML parses as if into a <div>).
     if (parent >= document->node_count ||
         (document->nodes[parent].kind != NODE_ELEMENT && !(document->nodes[parent].flags & NODE_FLAG_SHADOW_ROOT)))

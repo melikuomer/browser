@@ -1014,6 +1014,32 @@ static void test_shadow_styles(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// Geometry questions without DOM changes in between share one layout pass (the runner's
+// page.layout() after every step, CodeMirror measuring hundreds of nodes): measured by the
+// process-wide layout pass counter.
+static void test_box_cache(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=a style='width:100px'>one</div><p id=b>two <span id=s>three</span></p>", "https://example.com/");
+    FontMetrics metrics;
+    test_font_metrics(&metrics);
+    js_tab_set_layout(tab, &metrics, 400);
+    js_tab_set_viewport(tab, 400, 600, 0, 0);
+    EXPECT(tab, "var a = document.getElementById('a'), b = document.getElementById('b'), s = document.getElementById('s');"
+                "var first = [a.getBoundingClientRect().width, b.offsetTop, s.getBoundingClientRect().left].join(); 'ok'", "ok", "box_cache_setup");
+    uint32_t before = layout_pass_count();
+    EXPECT(tab, "var same = true; for (var i = 0; i < 50; i++) { same = same && [a.getBoundingClientRect().width, b.offsetTop, s.getBoundingClientRect().left].join() === first; } same",
+           "true", "box_cache_same_answers");
+    uint32_t unchanged = layout_pass_count() - before;
+    before = layout_pass_count();
+    EXPECT(tab, "a.style.width = '150px'; var changed = a.getBoundingClientRect().width; var again = a.getBoundingClientRect().width; changed + ' ' + again",
+           "150 150", "box_cache_sees_changes");
+    uint32_t after_change = layout_pass_count() - before;
+    char detail[64];
+    snprintf(detail, sizeof detail, "%u passes for 150 questions, %u after one change", unchanged, after_change);
+    check(unchanged == 0 && after_change == 1, "box_cache_one_pass_per_change", detail);
+    js_tab_destroy(tab);
+}
+
 static void test_speedometer_gaps(JsProcess *process)
 {
     JsTab *tab = open(process, "<p id=p>hello world</p><ul id=u><li>1</li><li>2</li></ul>"
@@ -1111,6 +1137,7 @@ int main(int argc, char **argv)
     test_custom_elements(process);
     test_selection_and_range(process);
     test_shadow_styles(process);
+    test_box_cache(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

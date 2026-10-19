@@ -120,6 +120,9 @@ typedef struct Document {
     // Set when an allocation failed during parsing. The document is still a valid tree,
     // just missing whatever did not fit.
     int out_of_memory;
+    // Bumped by every change that can move a box (style_invalidate*, image sizes): a cached
+    // layout answer is good while this has not changed.
+    uint32_t layout_generation;
 
     // Form state (form.c), page lifetime like the rest. Nothing here is allocated until
     // something asks for a control. node_controls maps a node index to its control's
@@ -288,6 +291,8 @@ int document_is_connected(const Document *document, uint32_t node);
 // own. For layout and style, which render what the user sees.
 uint32_t document_composed_first_child(const Document *document, uint32_t node);
 uint32_t document_next_composed(const Document *document, uint32_t node);
+// The same walk, staying inside root's composed subtree.
+uint32_t document_next_composed_in(const Document *document, uint32_t root, uint32_t node);
 
 // document.title setter: replaces the text of the first <title>, creating one in <head>
 // (or as the first child of <html>) when the page has none.

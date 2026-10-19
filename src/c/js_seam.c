@@ -1534,6 +1534,7 @@ int js_tab_image_install(JsTab *tab, uint32_t serial, uint32_t index, DecodedIma
     }
     int installed = image_install(tab->page->document, index, decoded);
     tab->page->dirty |= installed;
+    tab->page->document->layout_generation += installed;
     return installed;
 }
 
@@ -1544,6 +1545,7 @@ int js_tab_image_install_platform(JsTab *tab, uint32_t serial, uint32_t index, u
         return 0;
     int installed = image_install_platform(tab->page->document, index, pixel_width, pixel_height, natural_width, natural_height);
     tab->page->dirty |= installed;
+    tab->page->document->layout_generation += installed;
     return installed;
 }
 
@@ -1553,6 +1555,7 @@ void js_tab_image_broken(JsTab *tab, uint32_t serial, uint32_t index)
         return;
     image_mark_broken(tab->page->document, index);
     tab->page->dirty = 1;
+    tab->page->document->layout_generation++;
 }
 
 // The page's timers, then each frame's (depth first). The soonest next due time wins.

@@ -1060,11 +1060,37 @@ static JSValue native_box(JSContext *context, JSValueConst this_value, int argum
     uint32_t node = node_argument(context, page, arguments[0]);
     if (node == NODE_NONE)
         return JS_NULL;
-    float box[4];
-    int found = layout_find_box(page->document, metrics, width, scratch, node, box);
-    arena_reset(scratch);
-    if (!found)
+    // One layout pass answers every box until something changes: scripts ask in loops.
+    Document *document = page->document;
+    if (!page->box_cache_valid || page->box_cache_generation != document->layout_generation || page->box_cache_width != width ||
+        page->box_cache_metrics != metrics || page->box_cache_capacity < document->node_count) {
+        if (page->box_cache_capacity < document->node_count) {
+            uint32_t capacity = document->node_count + document->node_count / 4 + 64;
+            float *boxes = arena_resize(document->arena, page->box_cache, (size_t)capacity * 4 * sizeof *boxes);
+            uint8_t *found = boxes ? arena_resize(document->arena, page->box_cache_found, capacity) : NULL;
+            if (boxes)
+                page->box_cache = boxes;
+            if (found)
+                page->box_cache_found = found;
+            if (!boxes || !found) {
+                page->box_cache_valid = 0;
+                return JS_NULL;
+            }
+            page->box_cache_capacity = capacity;
+        }
+        layout_all_boxes(document, metrics, width, scratch, page->box_cache, page->box_cache_found);
+        arena_reset(scratch);
+        page->box_cache_valid = 1;
+        page->box_cache_nodes = document->node_count;
+        page->box_cache_generation = document->layout_generation;
+        page->box_cache_width = width;
+        page->box_cache_metrics = metrics;
+    }
+    // A node made after the pass (createElement, never inserted: inserting would have
+    // changed the generation) has no box.
+    if (node >= page->box_cache_nodes || !page->box_cache_found[node])
         return JS_NULL;
+    const float *box = page->box_cache + (size_t)node * 4;
     JSValue array = JS_NewArray(context);
     // Layout works in float; rounded to thousandths so scripts see 19.2, not 19.2000007.
     for (uint32_t index = 0; index < 4 && !JS_IsException(array); index++)

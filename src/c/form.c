@@ -289,7 +289,7 @@ int32_t form_select_index(Document *document, uint32_t select)
 
 void form_set_select_index(Document *document, uint32_t select, int32_t index)
 {
-    style_invalidate(document);  // :checked
+    style_invalidate_node(document, select);  // :checked on its options
     int32_t position = 0;
     for (uint32_t node = document_next_in_subtree(document, select, select); node != NODE_NONE;
          node = document_next_in_subtree(document, select, node)) {
@@ -515,7 +515,7 @@ int form_checked(Document *document, uint32_t node)
 
 void form_set_checked(Document *document, uint32_t node, int checked)
 {
-    style_invalidate(document);  // :checked
+    style_invalidate_node(document, node);  // :checked
     FormKind kind = form_kind(document, node);
     if (kind == FORM_KIND_NONE)
         return;
@@ -545,6 +545,7 @@ void form_set_checked(Document *document, uint32_t node, int checked)
         if (other_control) {
             other_control->checked = 0;
             other_control->checked_dirty = 1;
+            style_invalidate_node(document, other);
         }
     }
 }

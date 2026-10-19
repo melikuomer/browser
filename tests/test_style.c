@@ -378,6 +378,140 @@ static void test_presentational_hints(void)
     document_destroy(document);
 }
 
+// Incremental restyle (style_invalidate_node): after any series of DOM changes, the styles a
+// partial restyle leaves must equal what a full restyle computes, and a change deep in a
+// big list must restyle only around it.
+static uint32_t random_state = 12345;
+static uint32_t next_random(void)
+{
+    random_state = random_state * 1103515245u + 12345u;
+    return random_state >> 8;
+}
+
+// Every connected element's style as text (a few properties each, plus ::before content).
+static char *snapshot(Document *document, size_t *length)
+{
+    static const CssProperty properties[] = {CSS_DISPLAY, CSS_COLOR, CSS_FONT_SIZE, CSS_MARGIN_LEFT, CSS_BACKGROUND_COLOR,
+                                             CSS_FONT_WEIGHT, CSS_PADDING_LEFT};
+    size_t capacity = 1 << 20;
+    char *text = malloc(capacity);
+    size_t used = 0;
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        if (document->nodes[node].kind != NODE_ELEMENT || !document_is_connected(document, node))
+            continue;
+        const ComputedStyle *style = style_of(document, node);
+        used += (size_t)snprintf(text + used, capacity - used, "%u:", node);
+        for (size_t index = 0; style && index < sizeof properties / sizeof properties[0]; index++) {
+            char value[96];
+            if (style_value_text(style, properties[index], value, sizeof value))
+                used += (size_t)snprintf(text + used, capacity - used, "%s,", value);
+        }
+        const char *content = NULL;
+        size_t content_length = 0;
+        if (style_pseudo(document, node, 0, &content, &content_length))
+            used += (size_t)snprintf(text + used, capacity - used, "before=%.*s", (int)content_length, content);
+        used += (size_t)snprintf(text + used, capacity - used, "\n");
+        if (used > capacity - 512)
+            break;
+    }
+    *length = used;
+    return text;
+}
+
+static void restyle_matches_full(const char *name, const char *css)
+{
+    char html[16384];
+    size_t used = (size_t)snprintf(html, sizeof html, "<style>%s</style><div id=app class=app><ul id=list>", css);
+    for (int index = 0; index < 60; index++)
+        used += (size_t)snprintf(html + used, sizeof html - used, "<li class='item%s'><span>%d</span><b>x</b></li>",
+                                 index % 3 == 0 ? " done" : "", index);
+    snprintf(html + used, sizeof html - used, "</ul><p id=footer>end</p></div>");
+    Document *document = page(html);
+    uint32_t list = by_id(document, "list");
+    int all_equal = 1;
+    for (int round = 0; round < 60 && all_equal; round++) {
+        // One to three random changes, then a (partial) restyle.
+        int changes = 1 + (int)(next_random() % 3);
+        for (int change = 0; change < changes; change++) {
+            uint32_t children[512];
+            uint32_t count = 0;
+            for (uint32_t child = document->nodes[list].first_child; child != NODE_NONE && count < 512; child = document->nodes[child].next_sibling)
+                children[count++] = child;
+            uint32_t pick = count ? children[next_random() % count] : NODE_NONE;
+            switch (next_random() % 5) {
+            case 0:
+                if (pick != NODE_NONE) {
+                    int done = next_random() % 2;
+                    document_set_attribute(document, pick, "class", 5, done ? "item done" : "item", done ? 9 : 4);
+                }
+                break;
+            case 1: {
+                uint32_t made = document_add_node(document, NODE_ELEMENT, TAG_LI, NULL, 0);
+                document_set_attribute(document, made, "class", 5, "item", 4);
+                document_insert_before(document, list, made, pick);
+                break;
+            }
+            case 2:
+                if (pick != NODE_NONE && count > 3)
+                    document_remove_child(document, pick);
+                break;
+            case 3:
+                {
+                    int dark = next_random() % 2;
+                    document_set_attribute(document, by_id(document, "app"), "class", 5, dark ? "app dark" : "app", dark ? 8 : 3);
+                }
+                break;
+            default:
+                if (pick != NODE_NONE)
+                    document_set_text_content(document, pick, "text", 4);
+                break;
+            }
+        }
+        style_compute(document, &phone);
+        size_t partial_length;
+        char *partial = snapshot(document, &partial_length);
+        style_invalidate(document);
+        style_compute(document, &phone);
+        size_t full_length;
+        char *full = snapshot(document, &full_length);
+        if (partial_length != full_length || memcmp(partial, full, full_length) != 0) {
+            all_equal = 0;
+            printf("  (round %d: partial and full restyle differ)\n", round);
+        }
+        free(partial);
+        free(full);
+    }
+    check(all_equal, name, NULL);
+    document_destroy(document);
+}
+
+static void test_incremental_restyle(void)
+{
+    restyle_matches_full("partial_equals_full_descendant_rules",
+                         ".app .item { color: rgb(1, 2, 3) } .app.dark .item { color: rgb(9, 9, 9) } li:first-child { margin-left: 5px }"
+                         " li:nth-child(2n) { padding-left: 3px } .done span { font-weight: 700 } ul > li > b { font-size: 20px }"
+                         " .item::before { content: 'o' } .done::before { content: 'x' } li:empty { display: none }");
+    restyle_matches_full("partial_equals_full_sibling_rules",
+                         ".item + .done { color: rgb(4, 5, 6) } .done ~ .item b { background-color: rgb(7, 8, 9) } .done { margin-left: 2px }");
+    // A change deep in a long list restyles only that list item, not the page.
+    char html[65536];
+    size_t used = (size_t)snprintf(html, sizeof html, "<style>.item { color: red } .item.done { color: green }</style><ul id=list>");
+    for (int index = 0; index < 400 && used < sizeof html - 200; index++)
+        used += (size_t)snprintf(html + used, sizeof html - used, "<li class=item id=i%d><span>%d</span></li>", index, index);
+    snprintf(html + used, sizeof html - used, "</ul>");
+    Document *document = page(html);
+    uint32_t total = style_last_restyled(document);
+    uint32_t item = by_id(document, "i200");
+    document_set_attribute(document, item, "class", 5, "item done", 9);
+    style_compute(document, &phone);
+    uint32_t partial = style_last_restyled(document);
+    char detail[64];
+    snprintf(detail, sizeof detail, "%u of %u elements", partial, total);
+    check(total > 800 && partial <= 4, "change_restyles_only_its_subtree", detail);
+    check(style_of(document, item)->color == 0xFF008000u, "partial_restyle_applied", NULL);
+    document_destroy(document);
+}
+
 int main(void)
 {
     test_colors();
@@ -393,5 +527,6 @@ int main(void)
     test_style_sharing();
     test_comments_in_place();
     test_presentational_hints();
+    test_incremental_restyle();
     return check_summary("style");
 }

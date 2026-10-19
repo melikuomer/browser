@@ -144,11 +144,18 @@ int style_set_link_sheet(Document *document, uint32_t ordinal, const char *text,
 // Computes every element's style for this environment (rebuilding rule buckets when sheets
 // changed). Cheap when nothing is stale and the environment is the same.
 void style_compute(Document *document, const MediaEnvironment *environment);
-// Marks computed styles stale (DOM mutation, attribute change).
+// Marks every computed style stale: the next style_compute does the whole tree.
 void style_invalidate(Document *document);
+// Marks node's styles stale after a change to it (an attribute) or to its children (an
+// insertion, a removal): the next style_compute redoes node's composed subtree (and its
+// later siblings' when some rule has a + or ~ combinator) instead of the whole tree, unless
+// too many nodes were marked or a :has() rule could make any change reach anywhere.
+void style_invalidate_node(Document *document, uint32_t node);
 
 // The computed style of a node (text nodes: their parent's), or NULL before style_compute.
 const ComputedStyle *style_of(const Document *document, uint32_t node);
+// How many elements the last style_compute styled (all of them, or a partial restyle's).
+uint32_t style_last_restyled(const Document *document);
 // How many distinct computed styles the last style_compute stored (style sharing).
 uint32_t style_unique_count(const Document *document);
 // ::before / ::after of an element: their style and content text, or NULL when there is none.

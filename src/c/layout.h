@@ -109,6 +109,13 @@ uint32_t layout_hit_test(const Document *document, const FontMetrics *metrics, f
 // gets its border box; an inline node the box of its first line item (a form control's
 // box, or the first run of its text). Returns 1 when the node draws anything. The shell uses it to keep a focused field above the keyboard.
 int layout_find_box(const Document *document, const FontMetrics *metrics, float width, Arena *frame, uint32_t node, float box[4]);
+// Every node's box in one pass, as layout_find_box would answer for each: boxes holds 4
+// floats per node and found one byte per node (1: the node drew something), both sized to
+// document->node_count by the caller. Returns 0.
+int layout_all_boxes(const Document *document, const FontMetrics *metrics, float width, Arena *frame, float *boxes, uint8_t *found);
+// Layout passes run so far in this process (every display list, hit test and geometry
+// question is one). For tests and measurements.
+uint32_t layout_pass_count(void);
 
 // Where every image's box lands at width (CSS px), written to tops/bottoms indexed like
 // Document.images (bottom < top: not laid out, e.g. hidden). One pass with output off.

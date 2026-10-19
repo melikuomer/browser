@@ -20,6 +20,7 @@
 //     Real fonts differ by a pixel or two.
 //   - sub/sup are smaller but not shifted; q gets no quote marks; text-align is ignored.
 #include "layout.h"
+#include "timing.h"
 
 #include "form.h"
 #include "image.h"
@@ -170,6 +171,10 @@ typedef struct Layout {
     uint32_t find_node;
     int found;
     float found_box[4];
+    // layout_all_boxes: every node's box at once (node-indexed, 4 floats each), with the
+    // same rules as find_node; NULL otherwise.
+    float *all_boxes;
+    uint8_t *all_found;
     // layout_image_boxes: where each image's box landed, indexed like Document.images.
     float *image_tops;
     float *image_bottoms;
@@ -548,6 +553,14 @@ static void finish_line(Layout *layout)
             layout->found_box[1] = item->is_box == 2 ? baseline - item->ascent : top;
             layout->found_box[2] = item->width;
             layout->found_box[3] = item->is_box == 2 ? item->ascent + item->descent : height;
+        }
+        if (layout->all_boxes && item->node < layout->document->node_count && !layout->all_found[item->node]) {
+            float *box = layout->all_boxes + (size_t)item->node * 4;
+            layout->all_found[item->node] = 1;
+            box[0] = x;
+            box[1] = item->is_box == 2 ? baseline - item->ascent : top;
+            box[2] = item->width;
+            box[3] = item->is_box == 2 ? item->ascent + item->descent : height;
         }
     }
     note_width(layout, layout->line_left + layout->line_x + shift);
@@ -1459,6 +1472,8 @@ static void sublayout_begin(Layout *child, const Layout *parent, float x, float 
         child->hit_x = -1e30f;
         child->hit_y = -1e30f;
         child->find_node = NODE_NONE;
+        child->all_boxes = NULL;
+        child->all_found = NULL;
         child->image_tops = NULL;
         child->image_bottoms = NULL;
     }
@@ -2732,6 +2747,14 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     if (layout->hit_testing && layout->hit_block == NODE_NONE && layout->hit_y >= block_top && layout->hit_y < block_bottom &&
         layout->hit_x >= box_left && layout->hit_x < box_left + box_width)
         layout->hit_block = node;
+    if (layout->all_boxes && node < layout->document->node_count) {
+        float *box = layout->all_boxes + (size_t)node * 4;
+        layout->all_found[node] = 1;
+        box[0] = box_left;
+        box[1] = block_top;
+        box[2] = box_width;
+        box[3] = block_bottom - block_top;
+    }
     // A block's own box wins over the first line item found inside it (its text run, which
     // the line pass recorded first): getBoundingClientRect of a div is the div, not its text.
     if (layout->hit_testing && node == layout->find_node) {
@@ -2863,7 +2886,25 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
     style_compute((Document *)document, &environment);
 }
 
+static void layout_pass(Layout *layout);
+
+static uint32_t layout_passes;
+
+uint32_t layout_pass_count(void)
+{
+    return layout_passes;
+}
+
+// Every layout pass (display list, hit test, geometry question) goes through here.
 static void layout_run(Layout *layout)
+{
+    layout_passes++;
+    TIMING_START(started);
+    layout_pass(layout);
+    TIMING_ADD(started, layout_ms, layout_runs);
+}
+
+static void layout_pass(Layout *layout)
 {
     Style root;
     root.font_size = BASE_FONT_SIZE;
@@ -2919,6 +2960,22 @@ uint32_t layout_hit_test(const Document *document, const FontMetrics *metrics, f
     arena_release(frame, layout.items);
     arena_release(frame, layout.line_text);
     return layout.hit_item != NODE_NONE ? layout.hit_item : layout.hit_block;
+}
+
+int layout_all_boxes(const Document *document, const FontMetrics *metrics, float width, Arena *frame, float *boxes, uint8_t *found)
+{
+    memset(found, 0, document->node_count);
+    Layout layout;
+    layout_begin(&layout, document, metrics, width, frame);
+    layout.hit_testing = 1;
+    layout.hit_x = -1;
+    layout.hit_y = -1;
+    layout.all_boxes = boxes;
+    layout.all_found = found;
+    layout_run(&layout);
+    arena_release(frame, layout.items);
+    arena_release(frame, layout.line_text);
+    return 0;
 }
 
 int layout_find_box(const Document *document, const FontMetrics *metrics, float width, Arena *frame, uint32_t node, float box[4])

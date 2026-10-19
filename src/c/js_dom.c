@@ -1860,7 +1860,7 @@ static int write_style_attribute(JsPage *page, uint32_t node, const char *text, 
         report_attribute(page, node, "style", &old);
     else if (old.value)
         arena_release(page->document->arena, old.value);
-    style_invalidate(page->document);
+    style_invalidate_node(page->document, node);
     page->dirty = 1;
     return status;
 }

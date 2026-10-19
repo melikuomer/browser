@@ -7,6 +7,7 @@
 // Values are parsed from declaration text when applied: a page's thousands of rules are
 // parsed once into text slices, and only the winners are ever read as numbers.
 #include "style.h"
+#include "timing.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -150,6 +151,9 @@ typedef struct ParsedRun {
     uint32_t count;
 } ParsedRun;
 
+// How many changed nodes a restyle tracks before it gives up and does the whole tree.
+#define STYLE_DIRTY_LIMIT 256
+
 struct StyleSet {
     Document *document;
     CssStyle sheets;
@@ -199,6 +203,18 @@ struct StyleSet {
     // document's), and its own shadow root when it is a host (for :host rules).
     uint32_t element_scope;
     uint32_t element_shadow_root;
+    // Incremental restyle (style_invalidate_node): nodes changed since the last compute,
+    // unless full_restyle says everything is stale anyway.
+    uint32_t dirty_nodes[STYLE_DIRTY_LIMIT];
+    uint32_t dirty_count;
+    int full_restyle;
+    uint32_t slot_valid_count;  // slot[] entries initialised (nodes made since are past it)
+    float root_font_size;       // rem, from the last compute that styled the root element
+    // From build_buckets: some rule has a sibling combinator (+, ~) / a :has(); the first
+    // widens a node's restyle to its later siblings, the second forces full restyles.
+    uint8_t has_sibling_rules;
+    uint8_t has_has_rules;
+    uint32_t last_restyled;     // elements the last compute styled (style_last_restyled)
 };
 
 #define ADOPTED_LIMIT 16
@@ -380,6 +396,7 @@ int style_adopt_sheets(Document *document, uint32_t scope, const uint32_t *ids, 
     list->count = count < ADOPTED_LIMIT ? count : ADOPTED_LIMIT;
     memcpy(list->ids, ids, list->count * sizeof *ids);
     set->styles_stale = 1;
+    set->full_restyle = 1;
     return 0;
 }
 
@@ -453,8 +470,36 @@ void style_collect_inline_sheets(Document *document)
 
 void style_invalidate(Document *document)
 {
-    if (document->style)
+    document->layout_generation++;
+    if (document->style) {
         document->style->styles_stale = 1;
+        document->style->full_restyle = 1;
+    }
+}
+
+void style_invalidate_node(Document *document, uint32_t node)
+{
+    document->layout_generation++;
+    StyleSet *set = document->style;
+    if (!set)
+        return;  // nothing computed yet: the first compute does everything anyway
+    set->styles_stale = 1;
+    if (set->full_restyle)
+        return;
+    if (node == NODE_NONE || node >= document->node_count) {
+        set->full_restyle = 1;
+        return;
+    }
+    // The same node marked again (a loop of appendChild into one list): once is enough.
+    for (uint32_t index = set->dirty_count; index > 0 && index + 8 > set->dirty_count; index--) {
+        if (set->dirty_nodes[index - 1] == node)
+            return;
+    }
+    if (set->dirty_count == STYLE_DIRTY_LIMIT) {
+        set->full_restyle = 1;
+        return;
+    }
+    set->dirty_nodes[set->dirty_count++] = node;
 }
 
 // ---- small parsing helpers -------------------------------------------------------------------
@@ -1350,6 +1395,21 @@ static void filter_add_element(const Document *document, uint32_t element, Ances
 static void build_buckets(StyleSet *set)
 {
     const CssStyle *sheet_sets[2] = {style_user_agent(), &set->sheets};
+    // What incremental restyle has to respect (style_invalidate_node).
+    set->has_sibling_rules = 0;
+    set->has_has_rules = 0;
+    for (int sheet = 0; sheet < 2; sheet++) {
+        const CssStyle *sheets = sheet_sets[sheet];
+        for (uint32_t index = 0; index < sheets->compound_count; index++) {
+            uint8_t combinator = sheets->compounds[index].combinator;
+            if (combinator == COMBINATOR_ADJACENT || combinator == COMBINATOR_SIBLING)
+                set->has_sibling_rules = 1;
+        }
+        for (uint32_t index = 0; index < sheets->part_count; index++) {
+            if (sheets->parts[index].kind == SELECTOR_HAS)
+                set->has_has_rules = 1;
+        }
+    }
     // Each kind's table is sized by the rules keyed by that kind (a load of at most 2/3):
     // sizing all three by the total rule count cost wikipedia ~300 KB of empty slots.
     uint32_t per_kind[3] = {0, 0, 0};
@@ -3125,6 +3185,12 @@ static uint32_t compute_element(StyleSet *set, uint32_t element, uint32_t parent
     return slot;
 }
 
+static void compute_styles(Document *document, StyleSet *set, const MediaEnvironment *environment, int partial);
+
+#ifdef BROWSER_TIMING
+PhaseTimes phase_times;
+#endif
+
 void style_compute(Document *document, const MediaEnvironment *environment)
 {
     StyleSet *set = style_set(document);
@@ -3134,29 +3200,200 @@ void style_compute(Document *document, const MediaEnvironment *environment)
     int environment_changed = memcmp(&set->environment, environment, sizeof *environment) != 0;
     if (!set->styles_stale && !set->buckets_stale && !environment_changed)
         return;
+    // Only what changed when that is safe: same rules, same environment, a previous result
+    // to keep, and no :has() (whose subject is an ancestor of the change).
+    int partial = !set->full_restyle && set->dirty_count > 0 && !set->buckets_stale && !environment_changed && set->styles &&
+                  !set->has_has_rules && set->slot_valid_count > 0;
+    TIMING_START(started);
+    compute_styles(document, set, environment, partial);
+    TIMING_ADD(started, style_ms, style_runs);
+    set->dirty_count = 0;
+    set->full_restyle = 0;
+}
+
+// ---- the restyle walk ------------------------------------------------------------------
+
+// Per-thread scratch of the walk, process lifetime like the style scratch: the ancestor
+// filter stack, each node's tree scope, and for a partial restyle the marks and roots.
+enum { FILTER_DEPTH = 256, RESTYLE_ROOT_LIMIT = 512 };
+static _Thread_local struct {
+    uint32_t node;
+    AncestorFilter with_self;
+} filter_stack[FILTER_DEPTH];
+static _Thread_local uint32_t *scope_of;
+static _Thread_local uint32_t scope_capacity;
+static _Thread_local uint8_t *restyle_mark;
+static _Thread_local uint32_t mark_capacity;
+static _Thread_local uint32_t restyle_roots[RESTYLE_ROOT_LIMIT];
+static _Thread_local uint32_t restyle_root_count;
+
+typedef struct StyleWalk {
+    StyleSet *set;
+    Document *document;
+    const ComputedStyle *initial;  // the root element's parent style
+    float *root_font_size;
+    uint32_t *next_slot;
+    int scoped;                    // the document has shadow roots: track tree scopes
+} StyleWalk;
+
+static int grow_pseudos(StyleSet *set)
+{
+    uint32_t capacity = set->pseudo_capacity ? set->pseudo_capacity * 2 : 32;
+    PseudoStyle *grown = realloc(set->pseudos, (size_t)capacity * sizeof *grown);
+    if (!grown)
+        return -1;
+    set->pseudos = grown;
+    set->pseudo_capacity = capacity;
+    return 0;
+}
+
+// The shadow root of the tree node is in, NODE_NONE for the document's tree.
+static uint32_t tree_scope(const Document *document, uint32_t node)
+{
+    while (node != NODE_NONE) {
+        uint32_t parent = document->nodes[node].parent;
+        if (parent == NODE_NONE)
+            return (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT) ? node : NODE_NONE;
+        node = parent;
+    }
+    return NODE_NONE;
+}
+
+// Styles root's composed subtree in pre-order (every parent before its children; the whole
+// document when root is DOCUMENT_NODE_INDEX). above: the ancestor filter of everything above
+// root. The filters ride on a stack by depth: entry n holds the n-th open element and the
+// features of it and everything above it; deeper than the stack, no filtering.
+static void style_subtree(StyleWalk *walk, uint32_t root, const AncestorFilter *above)
+{
+    StyleSet *set = walk->set;
+    Document *document = walk->document;
+    AncestorFilter everything;
+    memset(&everything, 0xFF, sizeof everything);
+    uint32_t depth = 0;
+    uint32_t first = root == DOCUMENT_NODE_INDEX ? document_next_composed(document, DOCUMENT_NODE_INDEX) : root;
+    for (uint32_t node = first; node != NODE_NONE; node = document_next_composed_in(document, root, node)) {
+        if (document->nodes[node].kind != NODE_ELEMENT)
+            continue;
+        uint32_t parent = document_composed_parent(document, node);
+        set->element_scope = NODE_NONE;
+        set->element_shadow_root = NODE_NONE;
+        if (walk->scoped) {
+            uint32_t tree_parent = document->nodes[node].parent;
+            if (node == root)
+                scope_of[node] = tree_scope(document, node);
+            else if (tree_parent != NODE_NONE && (document->nodes[tree_parent].flags & NODE_FLAG_SHADOW_ROOT))
+                scope_of[node] = tree_parent;
+            else if (tree_parent != NODE_NONE && document->nodes[tree_parent].kind == NODE_ELEMENT)
+                scope_of[node] = scope_of[tree_parent];
+            else
+                scope_of[node] = NODE_NONE;
+            set->element_scope = scope_of[node];
+            if (document->nodes[node].flags & NODE_FLAG_SHADOW_HOST)
+                set->element_shadow_root = document_shadow_root(document, node);
+        }
+        while (depth > 0 && filter_stack[depth - 1].node != parent)
+            depth--;
+        AncestorFilter ancestors = depth == 0 ? *above : filter_stack[depth - 1].with_self;
+        if (depth == 0 && node != root && parent != DOCUMENT_NODE_INDEX && parent != NODE_NONE && document->nodes[parent].kind == NODE_ELEMENT)
+            ancestors = everything;  // the parent fell off a full stack
+        set->ancestors = &ancestors;
+        int parent_is_element = parent != NODE_NONE && document->nodes[parent].kind == NODE_ELEMENT;
+        const ComputedStyle *parent_style = parent_is_element ? &set->styles[set->slot[parent]] : walk->initial;
+        CustomProperty *parent_customs = parent_is_element ? set->customs[parent] : NULL;
+        set->slot[node] = compute_element(set, node, parent_is_element ? set->slot[parent] : UINT32_MAX, parent_style, parent_customs,
+                                          *walk->root_font_size, walk->next_slot);
+        set->last_restyled++;
+        if (!parent_is_element)
+            *walk->root_font_size = set->styles[set->slot[node]].font_size;  // rem is the root element's font size
+        if (depth < FILTER_DEPTH) {
+            filter_stack[depth].node = node;
+            filter_stack[depth].with_self = ancestors;
+            filter_add_element(document, node, &filter_stack[depth].with_self);
+            depth++;
+        }
+    }
+}
+
+// Which elements a partial restyle redoes: the composed subtrees of the changed nodes (and
+// of their later siblings when sibling combinators exist). They are marked, so the old
+// pseudo styles of exactly those elements can be dropped and a root inside another root's
+// subtree is walked once. Returns 0, or -1 when only a full restyle will do.
+static int plan_restyle(StyleSet *set, Document *document)
+{
+    restyle_root_count = 0;
+    if (mark_capacity < document->node_count) {
+        uint8_t *grown = realloc(restyle_mark, document->node_count);
+        if (!grown)
+            return -1;
+        restyle_mark = grown;
+        mark_capacity = document->node_count;
+    }
+    memset(restyle_mark, 0, document->node_count);
+    for (uint32_t index = 0; index < set->dirty_count; index++) {
+        uint32_t node = set->dirty_nodes[index];
+        if (node >= document->node_count)
+            continue;
+        if (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT)
+            node = document_shadow_host(document, node);
+        else if (document->nodes[node].kind == NODE_TEXT || document->nodes[node].kind == NODE_COMMENT)
+            node = document->nodes[node].parent;
+        if (node == DOCUMENT_NODE_INDEX)
+            return -1;
+        if (node == NODE_NONE || node >= document->node_count || document->nodes[node].kind != NODE_ELEMENT ||
+            !document_is_connected(document, node))
+            continue;  // detached: styled when it is inserted (which marks again)
+        for (uint32_t sibling = node; sibling != NODE_NONE; sibling = set->has_sibling_rules ? document->nodes[sibling].next_sibling : NODE_NONE) {
+            if (document->nodes[sibling].kind != NODE_ELEMENT || restyle_mark[sibling])
+                continue;
+            if (restyle_root_count == RESTYLE_ROOT_LIMIT)
+                return -1;
+            restyle_roots[restyle_root_count++] = sibling;
+            for (uint32_t inside = sibling; inside != NODE_NONE; inside = document_next_composed_in(document, sibling, inside))
+                restyle_mark[inside] = 1;
+        }
+    }
+    return 0;
+}
+
+// style_compute's work, when something changed.
+static void compute_styles(Document *document, StyleSet *set, const MediaEnvironment *environment, int partial)
+{
     if (set->buckets_stale)
         build_buckets(set);
     set->environment = *environment;
     evaluate_media(set);
     if (grow_per_node(set, document->node_count) != 0)
         return;
+    if (partial && plan_restyle(set, document) != 0)
+        partial = 0;
     uint32_t element_count = 0;
     for (uint32_t node = 0; node < document->node_count; node++)
         element_count += document->nodes[node].kind == NODE_ELEMENT;
+    // A partial restyle appends its new styles after the old ones (whose slots the untouched
+    // elements keep); the old entries nobody uses any more are garbage until the next full
+    // restyle, which happens once they outnumber the elements.
+    uint32_t old_count = partial ? set->unique_style_count : 0;
+    if (partial && old_count > 2 * element_count + 64) {
+        partial = 0;
+        old_count = 0;
+    }
+    uint32_t needed = old_count + element_count;
     // Styles are computed into a per-thread scratch array sized for every element (parents'
     // styles must stay put while children read them), then the unique ones are copied into
     // the page arena at their exact count. The scratch is process lifetime: one malloc when a
     // page has more elements than any before it on this thread.
     static _Thread_local ComputedStyle *scratch;
     static _Thread_local uint32_t scratch_capacity;
-    if (element_count > scratch_capacity) {
-        uint32_t capacity = element_count + element_count / 4 + 64;
+    if (needed > scratch_capacity) {
+        uint32_t capacity = needed + needed / 4 + 64;
         ComputedStyle *grown = realloc(scratch, (size_t)capacity * sizeof *grown);
         if (!grown)
             return;
         scratch = grown;
         scratch_capacity = capacity;
     }
+    if (partial)
+        memcpy(scratch, set->styles, (size_t)old_count * sizeof *scratch);
     if (set->styles)
         arena_release(arena_of(set), set->styles);
     set->styles = scratch;
@@ -3243,37 +3480,27 @@ void style_compute(Document *document, const MediaEnvironment *environment)
     SelectorCache selector_cache = {cache.id_value, cache.id_length, cache.class_value, cache.class_length, cache.class_first,
                                     cache.class_count, cache.class_hashes};
     document->selector_cache = &selector_cache;
-    memset(set->slot, 0xFF, (size_t)document->node_count * sizeof *set->slot);
-    uint32_t next_slot = 0;
+    // Slots of nodes made since the last compute start empty; a full restyle empties all.
+    uint32_t first_unset = partial ? set->slot_valid_count : 0;
+    if (first_unset < document->node_count)
+        memset(set->slot + first_unset, 0xFF, (size_t)(document->node_count - first_unset) * sizeof *set->slot);
+    set->slot_valid_count = document->node_count;
+    uint32_t next_slot = old_count;
     // Pseudo styles go to per-thread scratch for the walk, like the element styles.
     static _Thread_local PseudoStyle *pseudo_scratch;
     static _Thread_local uint32_t pseudo_scratch_capacity;
-    if (set->pseudos)
-        arena_release(arena_of(set), set->pseudos);
+    PseudoStyle *old_pseudos = set->pseudos;
+    uint32_t old_pseudo_count = partial ? set->pseudo_count : 0;
     set->pseudos = pseudo_scratch;
     set->pseudo_capacity = pseudo_scratch_capacity;
     set->pseudo_count = 0;
     ComputedStyle root;
     initial_style(&root);
-    float root_font_size = 16;
-    // Pre-order: every parent is computed before its children. The ancestor filters ride
-    // on a stack by depth: entry n holds the n-th open element and the features of it and
-    // everything above it. Deeper than the stack: no filtering (every bit set).
-    enum { FILTER_DEPTH = 256 };
-    static _Thread_local struct {
-        uint32_t node;
-        AncestorFilter with_self;
-    } stack[FILTER_DEPTH];
-    uint32_t depth = 0;
-    AncestorFilter everything;
-    memset(&everything, 0xFF, sizeof everything);
-    AncestorFilter none;
-    memset(&none, 0, sizeof none);
-    // The composed tree: shadow trees are styled where they render, inheriting from the host.
+    float root_font_size = partial ? set->root_font_size : 16;
+    StyleWalk walk = {set, document, &root, &root_font_size, &next_slot, 0};
+    set->last_restyled = 0;
     // scope_of[node]: the shadow root of the tree node is in (NODE_NONE for the document's),
     // filled in walk order, so a parent's entry is always ready.
-    static _Thread_local uint32_t *scope_of;
-    static _Thread_local uint32_t scope_capacity;
     if (document->shadow_count > 0 && scope_capacity < document->node_count) {
         uint32_t *grown = realloc(scope_of, (size_t)document->node_count * sizeof *grown);
         if (grown) {
@@ -3281,45 +3508,51 @@ void style_compute(Document *document, const MediaEnvironment *environment)
             scope_capacity = document->node_count;
         }
     }
-    int scoped = document->shadow_count > 0 && scope_capacity >= document->node_count;
-    for (uint32_t node = document_next_composed(document, DOCUMENT_NODE_INDEX); node != NODE_NONE; node = document_next_composed(document, node)) {
-        if (document->nodes[node].kind != NODE_ELEMENT)
-            continue;
-        uint32_t parent = document_composed_parent(document, node);
-        set->element_scope = NODE_NONE;
-        set->element_shadow_root = NODE_NONE;
-        if (scoped) {
-            uint32_t tree_parent = document->nodes[node].parent;
-            if (tree_parent != NODE_NONE && (document->nodes[tree_parent].flags & NODE_FLAG_SHADOW_ROOT))
-                scope_of[node] = tree_parent;
-            else if (tree_parent != NODE_NONE && document->nodes[tree_parent].kind == NODE_ELEMENT)
-                scope_of[node] = scope_of[tree_parent];
-            else
-                scope_of[node] = NODE_NONE;
-            set->element_scope = scope_of[node];
-            if (document->nodes[node].flags & NODE_FLAG_SHADOW_HOST)
-                set->element_shadow_root = document_shadow_root(document, node);
+    walk.scoped = document->shadow_count > 0 && scope_capacity >= document->node_count;
+    AncestorFilter none;
+    memset(&none, 0, sizeof none);
+    if (!partial) {
+        style_subtree(&walk, DOCUMENT_NODE_INDEX, &none);
+    } else {
+        // Old pseudo styles of elements not being restyled stay.
+        for (uint32_t index = 0; index < old_pseudo_count; index++) {
+            if (restyle_mark[old_pseudos[index].element])
+                continue;
+            if (set->pseudo_count == set->pseudo_capacity && grow_pseudos(set) != 0)
+                break;
+            set->pseudos[set->pseudo_count++] = old_pseudos[index];
         }
-        while (depth > 0 && stack[depth - 1].node != parent)
-            depth--;
-        AncestorFilter ancestors = depth == 0 ? none : stack[depth - 1].with_self;
-        if (depth == 0 && parent != DOCUMENT_NODE_INDEX && parent != NODE_NONE && document->nodes[parent].kind == NODE_ELEMENT)
-            ancestors = everything;  // the parent fell off a full stack
-        set->ancestors = &ancestors;
-        int parent_is_element = parent != NODE_NONE && document->nodes[parent].kind == NODE_ELEMENT;
-        const ComputedStyle *parent_style = parent_is_element ? &set->styles[set->slot[parent]] : &root;
-        CustomProperty *parent_customs = parent_is_element ? set->customs[parent] : NULL;
-        set->slot[node] = compute_element(set, node, parent_is_element ? set->slot[parent] : UINT32_MAX, parent_style, parent_customs,
-                                          root_font_size, &next_slot);
-        if (!parent_is_element)
-            root_font_size = set->styles[set->slot[node]].font_size;  // rem is the root element's font size
-        if (depth < FILTER_DEPTH) {
-            stack[depth].node = node;
-            stack[depth].with_self = ancestors;
-            filter_add_element(document, node, &stack[depth].with_self);
-            depth++;
+        for (uint32_t index = 0; index < restyle_root_count; index++) {
+            uint32_t node = restyle_roots[index];
+            // Inside another root's subtree: that walk covers it.
+            int nested = 0;
+            for (uint32_t above = document_composed_parent(document, node); above != NODE_NONE && above != DOCUMENT_NODE_INDEX && !nested;
+                 above = document_composed_parent(document, above))
+                nested = restyle_mark[above];
+            if (nested)
+                continue;
+            // A root whose parent never got a style (it came into the tree some way that did
+            // not mark it) starts from the highest such ancestor instead.
+            for (uint32_t parent = document_composed_parent(document, node);
+                 parent != NODE_NONE && parent != DOCUMENT_NODE_INDEX && document->nodes[parent].kind == NODE_ELEMENT &&
+                 set->slot[parent] == UINT32_MAX;
+                 parent = document_composed_parent(document, node))
+                node = parent;
+            // The ancestor filter of everything above the root, as the full walk's stack
+            // would have built it.
+            AncestorFilter above_filter;
+            memset(&above_filter, 0, sizeof above_filter);
+            for (uint32_t above = document_composed_parent(document, node); above != NODE_NONE && above != DOCUMENT_NODE_INDEX;
+                 above = document_composed_parent(document, above)) {
+                if (document->nodes[above].kind == NODE_ELEMENT)
+                    filter_add_element(document, above, &above_filter);
+            }
+            style_subtree(&walk, node, &above_filter);
         }
     }
+    if (old_pseudos && old_pseudos != set->pseudos)
+        arena_release(arena_of(set), old_pseudos);
+    set->root_font_size = root_font_size;
     set->ancestors = NULL;
     document->selector_cache = NULL;
     ComputedStyle *unique = arena_alloc(arena_of(set), (size_t)(next_slot ? next_slot : 1) * sizeof *unique);
@@ -3357,6 +3590,11 @@ void style_compute(Document *document, const MediaEnvironment *environment)
     set->styles = unique;
     set->unique_style_count = next_slot;
     set->styles_stale = 0;
+}
+
+uint32_t style_last_restyled(const Document *document)
+{
+    return document->style ? document->style->last_restyled : 0;
 }
 
 uint32_t style_unique_count(const Document *document)

@@ -1204,3 +1204,25 @@
   <slot>. Prelude A/B vs 5dac5b2 (everything since the shadow DOM core) [logs/005524-measure-prelude-components.log]:
   example.com navigate 1756/1743/1748 -> 1713/1739/1730 us (within noise; this run's machine was slower than earlier
   runs), prelude bytecode 38833 -> 43900 B, page arena 655360 -> 720896 B reserved (one more 64 KB chunk).
+- 01:05 Where the time goes (tests/measure/profile/phases.sh: -O2 build with -DBROWSER_TIMING counters in style_compute and
+  layout passes, src/c/timing.h; a SIGPROF/CPU-timer sampler did not work inside the JVM, which replaces the handler)
+  [logs/*-phases-five.log]: React-CD total 1374 ms, style 703 ms in 11 runs (64 ms each = a full restyle of the ~6000-element
+  complex DOM per change), layout 11 ms; Preact-CD 772 ms, JS sync only 22 ms, style 698 ms; ES5 266 ms, style 11 ms;
+  News-Next 1006 ms, style 416 ms in 158 runs + layout 378 ms in 163 passes (forced layouts from page.layout());
+  CodeMirror 590 ms, layout 415 ms in 369 passes. Counters cover the whole process, so they bound style/layout from above.
+- 01:20 Incremental restyle: style_invalidate_node (dom.c, form.c, js_dom.c call it with the changed node; style_invalidate
+  still means everything) records changed nodes; style_compute redoes only their composed subtrees (later siblings too when
+  a + or ~ rule exists; full when a :has() rule exists, >256 changed nodes, rules or environment changed). style.c:
+  plan_restyle (marks), style_subtree (shared walker; ancestor filter rebuilt above each root), old unique styles kept and
+  new ones appended (full restyle once garbage outnumbers elements), old pseudo styles kept for unmarked elements.
+  Red against HEAD sources [logs/011536-m8-incremental-style-red.log]: test_style does not compile (style_last_restyled).
+  Green [logs/012011-host-tests.log]: 24 suites 0 failed 0 skipped (style 77: partial == full after 60 random mutation
+  rounds with descendant/structural/pseudo rules and with sibling rules; one class change in a 400-item list restyles
+  <= 4 of 800+ elements).
+- 01:57 Box cache: one layout pass answers every geometry question (native.box: getBoundingClientRect, offset*, client*,
+  getClientRects) until Document.layout_generation changes (bumped by style_invalidate*, image installs) or the width/fonts
+  do (layout.c layout_all_boxes records every node like layout_find_box; js_page.h box_cache*). Red
+  [logs/012722-m8-box-cache-red.log]: "150 passes for 150 questions". Green [logs/015632-host-tests.log]: 24 suites 0
+  failed 0 skipped (web_globals 216, style 77). ASan+UBSan [logs/014733-host-tests-asan.log]: C suites 0 failed (SEGV =
+  error_log's crash child); its first run caught a bug in my own new test (string and length from two random draws),
+  fixed in the test. layout_pass_count() added for tests.

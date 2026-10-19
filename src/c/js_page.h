@@ -168,6 +168,16 @@ typedef struct JsPage {
     uint32_t net_request_count;
     uint32_t net_request_capacity;
     uint32_t next_net_id;      // the top page's counter numbers its frames' requests too
+    // Geometry answers (native.box) from one layout pass, reused while the document's
+    // layout_generation, the width and the fonts are what they were. Page arena.
+    float *box_cache;
+    uint8_t *box_cache_found;
+    uint32_t box_cache_capacity;
+    uint32_t box_cache_generation;
+    uint32_t box_cache_nodes;  // node_count when filled: nodes made since were in no tree then
+    float box_cache_width;
+    const FontMetrics *box_cache_metrics;
+    int box_cache_valid;
     // Top page only: which realm asked for each request in flight (frames' requests share
     // the tab's request list in the shell), so an answer goes back to that realm.
     struct NetRoute *net_routes;
