@@ -964,3 +964,4 @@
   scripts/speedometer-scan.py [logs/*-speedometer-scan.log]. First blocker: module scripts (src/c/dom.c:336 skips
   them; index.html's only script is main.mjs), then iframes (absent). 14 gaps G1-G14, ~26 d estimated (hypothesis).
   Finding (suspicion, no red test): NewsSite-Next SIGSEGVs the JVM at the default -Xss, clean at -Xss64m.
+- Phase 2 [logs/202837-measure-js-speed.log, *-split.log, *-jitless.log]: tests/measure/js-speed/run.sh 5 (host, gcc -O2, node v24.22.0): QuickJS/V8 geomean 22.3x (Splay 4.9 .. DeltaBlue 79.5), TodoMVC-ES5 logic over a JS fake DOM 8.0x (6.4x without the fake DOMParser); QuickJS/V8-jitless 0.8-2.8x. Report reports/speedometer/js-speed.md, verdict NOTES.md 'Milestone 8 verdict'.

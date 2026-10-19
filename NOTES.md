@@ -303,3 +303,25 @@ and work toward surpassing Chrome's result on the owner's phone, Samsung SM-S721
 Android 16. Baseline: reports/speedometer/chrome-baseline-2026-10-18.json
 (Score 24.91, Geomean 41.63 ms). Queue item: milestone 8 (gap report and JS speed
 measurement first).
+
+## Milestone 8 verdict (2026-10-19, queue item #38; reports/speedometer/gap-report.md, js-speed.md)
+
+- **Running it:** nothing runs today. The runner is one ES module (main.mjs) and drives every workload inside a
+  same-origin `<iframe>`; the browser has neither (gap report G1, G2). After modules, iframes, click()/event
+  constructors/elementFromPoint and the small globals (G1-G5, ~6.5 days estimated, hypothesis), the probe predicts
+  12 of 20 workloads can complete (TodoMVC ES5/ES6/React x2/Backbone/Angular/Vue/jQuery/Preact/Svelte, both
+  NewsSites) with Comment nodes and `<template>` (G6-G7). Web components + shadow DOM (WebComponents, Lit,
+  Perf-Dashboard), SVG/canvas (Charts x2, Stockcharts) and contenteditable (CodeMirror, TipTap) are each multi-day
+  pieces; all 20 is ~26 days by the same estimates. Per-workload numbers on the phone become possible for each
+  workload as it completes; the runner prints per-suite times even when the total is not comparable.
+- **Beating Chrome's total (Score 24.91) is not reachable with QuickJS.** Measured on the host (n=5): QuickJS-ng is
+  22x slower than V8 by geomean on Octane-style code (4.9-80x) and 6.4-8x on the TodoMVC-ES5 logic; it is within
+  0.8-2.8x of V8 with its JIT turned off. The gap is V8's JIT tiers. Estimated JS share of Chrome's time is
+  20-60 % per workload (reasoned, not profiled), so the JS part alone under QuickJS would take several times
+  Chrome's whole time even if our DOM, style and layout cost nothing. Workloads where Chrome spends mostly
+  parser/DOM/layout time (TodoMVC-ES5's DOMParser re-render, the Complex-DOM style/layout) are the only places a
+  lean C core could get close on a per-workload basis; that is a hypothesis to measure once they run.
+- **What beating the total would require:** a JIT-tier engine (V8 or JavaScriptCore, each a build project and a
+  multi-MB library, rejected for milestone 1) or writing a JIT for QuickJS (months). Neither is in this
+  milestone. Reasonable target instead: all or most workloads completing, per-workload times reported next to
+  Chrome's, and the C-side costs (parse, style, layout per step) measured and pushed down.
