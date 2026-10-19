@@ -1008,3 +1008,12 @@
 - G14 resolved as a harness artifact (inference from code): the app's JS thread has a 16 MB stack
   (MainActivity.java:87); SiteProbe ran JS on the JVM main thread (1 MB default -Xss). Probes use -Xss64m.
 - 21:12 APK build [logs/211100-build.log]: out/browser-m8.apk (versionCode 13, 0.8.0-m8, 3203924 B); m7.3 APK kept at snapshots/m7.3/. check.sh [logs/*-check.log]: 18 passed 0 failed (66 natives == exported). Not run on a device; not published.
+- 21:13 STOP: usage guard, weekly all-models 100% (claude-usage, resets ~22:00). #38 marked blocked until the reset.
+  Resume from here. Done: phase 1 (gap report), phase 2 (JS speed + verdict), phase 3 steps 1-3 (G3, G4, G2 core +
+  shell plumbing, element.style, performance.now). Next, in order: G1 module scripts (src/c/dom.c:336 skips them;
+  QuickJS JS_EVAL_TYPE_MODULE + a loader over the shell's fetch) so the real runner (index.html -> resources/main.mjs)
+  starts; then run the real runner in SiteProbe and record per-workload completion; frame documents' <link> sheets
+  are not loaded yet (Dom.loadFrame fetches scripts only; layout cost inside frames is unstyled until then); G5
+  MessageChannel/postMessage; G6 Comment nodes (Vue stops at createComment); G7 <template>/TreeWalker; then G8/G9.
+  Probe loop: python3 -m http.server 8031 --bind 127.0.0.1 in tests/fixtures/speedometer, cp
+  tests/measure/speedometer-driver.html there as driver.html, java -Xss64m -Dprobe.steps=40 ... SiteProbe.
