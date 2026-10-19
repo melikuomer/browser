@@ -807,3 +807,31 @@
   inset [logs/170020-m72-button-padding-red.log]. [logs/170044-host-tests.log]: 23 suites 0 failed 0 skipped (layout 116,
   style 73). After: reports/screens/google-signin-after.png (card, full-width field with its label inside, Next pill,
   footer links all inside 412 px).
+- (23:05-2) Google 400 replay with the jar: tests/Replay.java walks a chain the way the app fetches (jar on/off,
+  follow:<regex> for fresh ids). [logs/170418-replay-google-signin.log]: kagi.com/signin -> account.kagi.com/loginname -> /idp/google/start ->
+  accounts.google.com/v3/signin/identifier answers 200 now, with the jar (Google sets __Host-GAPS) and without it. The
+  m7.1 Page reproduces a 400 one step earlier: Kagi redirects to ".../authorize?...&scope=openid email profile ..." with
+  raw spaces in Location, and HttpURLConnection sent them raw (nginx 400). Red [logs/170332-m72-url-encoding-red.log]:
+  PageTest 2 failed; Page.requestForm percent-encodes what a browser's URL parser would (spaces, controls, non-ASCII as
+  UTF-8, " < > ` { } | \ ^) on every request, utf8Header re-reads a UTF-8 Location. The owner's 400 was on the Google URL
+  with app_domain=...; on the host that exact step is not reproduced (the chain now lands on the opparams= URL with 200),
+  so "the 400 is gone" is unconfirmed on the phone: hypothesis that it was the same raw-space redirect, not measured.
+- (23:05-1) 429 re-check: one http-status log site per navigation (MainActivity.navigate, the only ERROR_HTTP_STATUS
+  call); the phone log shows exactly one entry for the 429. PageTest status_429_keeps_page (status 429, body kept, no
+  error) passes; nothing to fix (the reCAPTCHA "not a function" stays: no iframes).
+- (23:05-5) facebook: from this host m.facebook.com answered 400 to us (and 302 to curl only with Chrome's Sec-Fetch-*
+  headers: UA alone 400, any Chrome version). Red [logs/170615-m72-sec-fetch-red.log] PageTest 3 failed. Page sends
+  Sec-Fetch-Dest/Mode/Site/User (+ Upgrade-Insecure-Requests for documents; subresources no-cors, site from Page.fetchSite);
+  the host JDK drops Sec-* request headers unless sun.net.http.allowRestrictedHeaders is set (Page's static init; Android
+  does not filter). Replay [logs/170710-replay-facebook.log]: facebook.com -> m.facebook.com/unified/login_via/... 200,
+  datr/sb/fr cookies. Fixture tests/fixtures/sites/facebook.{html,0-4.css,script.0-11.js}; Screenshot.java writes
+  <name>.console.txt. 4:5:1126 is `document.getElementsByTagName("html")[0]` (missing, also #40 (a)). Red
+  [logs/170826-m72-get-elements-red.log] web_globals 4 failed; prelude.js getElementsByTagName/ClassName on document and
+  elements (snapshot arrays, not live). Facebook now runs with no uncaught error and draws nothing (its login UI is built
+  by script bundles we do not run to completion: content height 0).
+- [logs/170856-host-tests.log]: 23 suites 0 failed 0 skipped (PageTest 70, web_globals 110).
+- (00:05) status bar overlap with fixed layers: not reproduced on the host. Checked: the display lists of six fixtures
+  (github, google-signin, kagi, wikipedia, hackernews, duckduckgo; probe --no-scripts) have balanced CLIP/LAYER nesting (no
+  restore below a layer's base); a fixed top:0 box is emitted at viewport y 0 inside LAYER_FIXED and PageView.onDraw
+  translates it by the scroll only; PageView is a child of the root that pads by systemBars() and clips children. Nothing
+  on the host draws above y 0 of the page view. Needs a device look (blocked by the no-emulator rule).

@@ -1,0 +1,5 @@
+== with jar + encoding fix
+timeout: failed to run command ‘java’: No such file or directory
+== without jar (encoding fix only)
+timeout: failed to run command ‘java’: No such file or directory
+== m7.1 Page (no encoding), with jar

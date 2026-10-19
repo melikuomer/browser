@@ -41,6 +41,15 @@ final class Page {
     final List<String> stylesheetFailures = new ArrayList<>();
     // Shown before its external scripts arrived (MainActivity runs them when they do).
     boolean scriptsPending;
+    // Sec-Fetch-Dest of this request: document, style, script or image.
+    private String destination = "document";
+
+    // The JDK's HttpURLConnection silently drops Sec-* request headers unless this is set
+    // before its first use; Android's does not filter them. Set here so the host tools
+    // (tests, screenshots, replays) send what the phone sends.
+    static {
+        System.setProperty("sun.net.http.allowRestrictedHeaders", "true");
+    }
 
     void fetchStylesheets(List<String> failures) {
         fetchStylesheets(failures, null);
@@ -74,6 +83,7 @@ final class Page {
             try {
                 Page sheet = new Page(urls[index]);
                 sheet.siteUrl = finalUrl;
+                sheet.destination = "style";
                 byte[] text = sheet.fetch("text/css,*/*;q=0.1", false);
                 if (sheet.status >= 400) {
                     errors[index] = stylesheetHrefs.get(index) + ": HTTP " + sheet.status;
@@ -430,6 +440,7 @@ final class Page {
     static String fetchScript(String url, String siteUrl) throws IOException {
         Page page = new Page(url);
         page.siteUrl = siteUrl;
+        page.destination = "script";
         byte[] body = page.fetch("*/*", false);
         if (page.status >= 400) {
             throw new IOException("HTTP " + page.status);
@@ -442,6 +453,7 @@ final class Page {
     static byte[] fetchImage(String url, String siteUrl) throws IOException {
         Page page = new Page(url);
         page.siteUrl = siteUrl;
+        page.destination = "image";
         byte[] body = page.fetch("image/avif,image/webp,image/apng,image/*,*/*;q=0.8", false);
         if (page.status >= 400) {
             throw new IOException("HTTP " + page.status);
@@ -471,6 +483,34 @@ final class Page {
     }
 
     // A page from the store: shown at once, then replaced when the network answers.
+    // Sec-Fetch-Site of a request for url made by the page at site: same-origin, same-site
+    // (same scheme and the same last two host labels; a stand-in for the registrable domain
+    // that misjudges hosts under suffixes like co.uk) or cross-site.
+    static String fetchSite(String url, String site) {
+        if (site == null) {
+            return "none";
+        }
+        try {
+            URL target = new URL(url);
+            URL from = new URL(site);
+            if (!target.getProtocol().equals(from.getProtocol())) {
+                return "cross-site";
+            }
+            if (target.getHost().equalsIgnoreCase(from.getHost()) && target.getPort() == from.getPort()) {
+                return "same-origin";
+            }
+            return lastTwoLabels(target.getHost()).equalsIgnoreCase(lastTwoLabels(from.getHost())) ? "same-site" : "cross-site";
+        } catch (MalformedURLException malformed) {
+            return "cross-site";
+        }
+    }
+
+    private static String lastTwoLabels(String host) {
+        int last = host.lastIndexOf('.');
+        int before = last > 0 ? host.lastIndexOf('.', last - 1) : -1;
+        return before >= 0 ? host.substring(before + 1) : host;
+    }
+
     static Page fromStored(String url, PageStore.Stored stored) {
         Page page = new Page(url);
         page.finalUrl = stored.finalUrl;
@@ -520,6 +560,62 @@ final class Page {
         return output.toString();
     }
 
+    // The URL as a request line may carry it: what a browser's URL parser percent-encodes
+    // (spaces, controls, non-ASCII as UTF-8, and " < > ` { } | \ ^) is encoded here; '%' and
+    // everything else is left as written. Redirects need it most: Kagi's sign-in answers
+    // "Location: ...&scope=openid email profile ...", and sent raw that space ends the
+    // request target and the next hop answers 400 (the owner's 400 on Sign in with Google).
+    static String requestForm(String url) {
+        StringBuilder encoded = null;
+        for (int index = 0; index < url.length(); index++) {
+            char character = url.charAt(index);
+            boolean unsafe = character <= 0x20 || character >= 0x7F || "\"<>`{}|\\^".indexOf(character) >= 0;
+            if (!unsafe) {
+                if (encoded != null) {
+                    encoded.append(character);
+                }
+                continue;
+            }
+            if (encoded == null) {
+                encoded = new StringBuilder(url.length() + 16);
+                encoded.append(url, 0, index);
+            }
+            int end = Character.isHighSurrogate(character) && index + 1 < url.length() ? index + 2 : index + 1;
+            for (byte octet : url.substring(index, end).getBytes(StandardCharsets.UTF_8)) {
+                encoded.append('%').append(Character.toUpperCase(Character.forDigit((octet >> 4) & 0xF, 16)))
+                        .append(Character.toUpperCase(Character.forDigit(octet & 0xF, 16)));
+            }
+            index = end - 1;
+        }
+        return encoded == null ? url : encoded.toString();
+    }
+
+    // Header values arrive as ISO-8859-1 text; a server that wrote UTF-8 bytes (a Location
+    // with non-ASCII in it) gets them read back as UTF-8 when they are valid UTF-8.
+    private static String utf8Header(String value) {
+        if (value == null) {
+            return null;
+        }
+        boolean high = false;
+        for (int index = 0; index < value.length(); index++) {
+            char character = value.charAt(index);
+            if (character > 0xFF) {
+                return value;
+            }
+            high |= character >= 0x80;
+        }
+        if (!high) {
+            return value;
+        }
+        byte[] bytes = value.getBytes(StandardCharsets.ISO_8859_1);
+        java.nio.charset.CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder();
+        try {
+            return decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+        } catch (java.nio.charset.CharacterCodingException notUtf8) {
+            return value;
+        }
+    }
+
     // null only until fetch() decides; load() falls back to UTF-8.
     private Charset charset;
     // A form POST's body for the first request; a 301/302/303 answer turns it into a GET
@@ -533,7 +629,7 @@ final class Page {
     private byte[] fetch(String accept, boolean sniffMeta) throws IOException {
         String current = requestedUrl;
         for (int hop = 0; hop <= MAXIMUM_REDIRECTS; hop++) {
-            HttpURLConnection connection = (HttpURLConnection) new URL(current).openConnection();
+            HttpURLConnection connection = (HttpURLConnection) new URL(requestForm(current)).openConnection();
             boolean reusable = false;
             try {
                 connection.setInstanceFollowRedirects(false);
@@ -542,6 +638,19 @@ final class Page {
                 connection.setRequestProperty("User-Agent", userAgent);
                 connection.setRequestProperty("Accept", accept);
                 connection.setRequestProperty("Accept-Language", acceptLanguage);
+                // Chrome's fetch metadata. Some sites refuse a navigation without it (m.facebook.com
+                // answers 400). Navigations are "none" (typed or from the shell: the shell does not
+                // track which page started them); subresources are judged against their page.
+                connection.setRequestProperty("Sec-Fetch-Dest", destination);
+                if (destination.equals("document")) {
+                    connection.setRequestProperty("Sec-Fetch-Mode", "navigate");
+                    connection.setRequestProperty("Sec-Fetch-Site", "none");
+                    connection.setRequestProperty("Sec-Fetch-User", "?1");
+                    connection.setRequestProperty("Upgrade-Insecure-Requests", "1");
+                } else {
+                    connection.setRequestProperty("Sec-Fetch-Mode", "no-cors");
+                    connection.setRequestProperty("Sec-Fetch-Site", fetchSite(current, siteUrl));
+                }
                 long jar = cookieProcess;
                 if (jar != 0) {
                     String cookies = JsEngine.cookieHeader(jar, current, siteUrl, postBody != null ? JsEngine.COOKIE_UNSAFE_METHOD : 0);
@@ -570,7 +679,7 @@ final class Page {
                         }
                     }
                 }
-                String location = connection.getHeaderField("Location");
+                String location = utf8Header(connection.getHeaderField("Location"));
                 if (status >= 300 && status < 400 && location != null) {
                     if (status != 307 && status != 308) {
                         postBody = null;

@@ -143,6 +143,8 @@ public final class Screenshot {
         }
         DisplayList list = DisplayList.parse(JsEngine.tabLayout(tab, 412));
         String console = JsEngine.takeConsole(tab);
+        // The whole console (stacks included) beside the PNG, for finding where a page dies.
+        Files.write(Paths.get(pngDirectory, name + ".console.txt"), console.getBytes(StandardCharsets.UTF_8));
         JsEngine.tabDestroy(tab);
         int scale = 2;
         int height = (int) Math.min(Math.max(list.contentHeight, 780), 4000);

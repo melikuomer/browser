@@ -373,6 +373,23 @@ static void test_site_check_gaps(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// m.facebook.com inline script 4:5:1126 (INBOX 23:05-5, saved as tests/fixtures/sites/facebook.html):
+// `document.getElementsByTagName("html")[0]` - "not a function". Also #40's (a). Snapshot
+// arrays like querySelectorAll, not live HTMLCollections.
+static void test_get_elements_by(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=d class='a b'><p class=a>1</p><P class='b a'>2</P><span class=b>3</span></div><p>4</p>", "https://example.com/");
+    EXPECT(tab, "document.getElementsByTagName('html')[0] === document.documentElement", "true", "get_elements_by_tag_name_html");
+    EXPECT(tab, "document.getElementsByTagName('p').length + ',' + document.getElementById('d').getElementsByTagName('P').length", "3,2",
+           "get_elements_by_tag_name_scoped_case_insensitive");
+    EXPECT(tab, "document.getElementsByTagName('*').length > 6 && document.getElementsByTagName('x:y').length === 0", "true",
+           "get_elements_by_tag_name_star_and_odd_names");
+    EXPECT(tab, "[document.getElementsByClassName('a').length, document.getElementsByClassName(' a  b ').length, "
+                "document.getElementById('d').getElementsByClassName('b').length, document.getElementsByClassName('').length].join()",
+           "3,2,2,0", "get_elements_by_class_name");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -390,6 +407,7 @@ int main(int argc, char **argv)
     test_mutation_observer(process);
     test_current_script_null_outside(process);
     test_site_check_gaps(process);
+    test_get_elements_by(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

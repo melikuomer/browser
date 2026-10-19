@@ -93,8 +93,65 @@ public final class PageTest {
         }
     }
 
+    // m7.1 leftover (INBOX 23:05-2, the 400 on Kagi's "Sign in with Google"): the redirect
+    // chain's Location headers carry raw spaces ("scope=openid email profile ..."). Browsers
+    // percent-encode them; sent raw, the request line is malformed and nginx/Google answer 400.
+    private static void testRedirectWithSpaces() throws Exception {
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 4);
+        server.createContext("/", exchange -> {
+            String raw = exchange.getRequestURI().getRawPath() + "?" + exchange.getRequestURI().getRawQuery();
+            if (exchange.getRequestURI().getPath().equals("/start")) {
+                exchange.getResponseHeaders().add("Location", "/next?scope=openid email profile&x=|{}");
+                exchange.sendResponseHeaders(302, -1);
+            } else {
+                byte[] body = raw.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+            }
+            exchange.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            Page page = Page.load(base + "/start");
+            check(page.status == 200 && page.html.equals("/next?scope=openid%20email%20profile&x=%7C%7B%7D"), "redirect_location_percent_encoded",
+                    page.status + " " + page.html + " " + page.error);
+            // INBOX 23:05-1: google.com/sorry answers 429 with the CAPTCHA page as its body. The
+            // load keeps status and body (MainActivity shows it and logs one http-status entry).
+            server.createContext("/sorry", exchange -> {
+                byte[] body = "<p>unusual traffic</p>".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(429, body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+            Page sorry = Page.load(base + "/sorry/index?continue=x");
+            check(sorry.status == 429 && sorry.error == null && sorry.html.contains("unusual traffic"), "status_429_keeps_page", sorry.status + " " + sorry.error);
+            // m7.1 leftover (INBOX 23:05-5): m.facebook.com answers 400 to a navigation without
+            // Chrome's Sec-Fetch-* headers (curl: Chrome UA alone 400, with them 302).
+            server.createContext("/headers", exchange -> {
+                com.sun.net.httpserver.Headers headers = exchange.getRequestHeaders();
+                byte[] body = (headers.getFirst("Sec-Fetch-Dest") + " " + headers.getFirst("Sec-Fetch-Mode") + " " + headers.getFirst("Sec-Fetch-Site") + " "
+                        + headers.getFirst("Sec-Fetch-User")).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+            Page navigation = Page.load(base + "/headers");
+            check("document navigate none ?1".equals(navigation.html), "navigation_sec_fetch_headers", navigation.html);
+            String script = Page.fetchScript(base + "/headers", base + "/page");
+            check("script no-cors same-origin null".equals(script), "script_sec_fetch_headers", script);
+            String crossSite = Page.fetchScript(base + "/headers", "https://example.org/");
+            check("script no-cors cross-site null".equals(crossSite), "cross_site_script_sec_fetch_headers", crossSite);
+            page = Page.load(base + "/typed path?q=a b");
+            check(page.status == 200 && page.html.equals("/typed%20path?q=a%20b"), "request_url_percent_encoded", page.status + " " + page.html + " " + page.error);
+        } finally {
+            server.stop(0);
+        }
+    }
+
     public static void main(String[] arguments) throws Exception {
         testUserAgentAndLanguages();
+        testRedirectWithSpaces();
         testParallelFetches();
         check("https://example.com".equals(Page.normalizeTypedUrl("example.com")), "url_bare_host_gets_https", Page.normalizeTypedUrl("example.com"));
         check("https://example.com/a?b=c".equals(Page.normalizeTypedUrl("  example.com/a?b=c ")), "url_bare_host_with_path", Page.normalizeTypedUrl("example.com/a?b=c"));

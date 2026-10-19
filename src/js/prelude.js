@@ -516,6 +516,33 @@
         };
         ImageConstructor.prototype = global.HTMLImageElement.prototype;
         define(global, 'Image', ImageConstructor);
+        // getElementsByTagName / getElementsByClassName as selector queries. They return
+        // snapshot arrays like querySelectorAll, not live HTMLCollections: a loop that removes
+        // what it finds still sees the removed ones (no site in the logs depends on liveness).
+        // facebook's inline script reads getElementsByTagName("html")[0]; jQuery's ready path
+        // and wikipedia's scripts call it too.
+        var documentPrototype = Object.getPrototypeOf(global.document);
+        var getElementsByTagName = function (name) {
+            name = String(name);
+            if (name === '*') return this.querySelectorAll('*');
+            // Namespaced or odd names select nothing in an HTML document here.
+            if (!/^[A-Za-z][A-Za-z0-9-]*$/.test(name)) return [];
+            return this.querySelectorAll(name);
+        };
+        var getElementsByClassName = function (names) {
+            var list = String(names).split(/[ \t\n\f\r]+/).filter(function (name) { return name.length > 0; });
+            if (list.length === 0) return [];
+            return this.querySelectorAll(list.map(function (name) {
+                // CSS.escape's job for the characters a class can hold but a selector cannot.
+                return '.' + name.replace(/[^A-Za-z0-9_\-\u0080-\uFFFF]/g, function (character) {
+                    return '\\' + character.charCodeAt(0).toString(16) + ' ';
+                }).replace(/^\.([0-9])/, '.\\3$1 ');
+            }).join(''));
+        };
+        define(documentPrototype, 'getElementsByTagName', getElementsByTagName);
+        define(elementPrototype, 'getElementsByTagName', getElementsByTagName);
+        define(documentPrototype, 'getElementsByClassName', getElementsByClassName);
+        define(elementPrototype, 'getElementsByClassName', getElementsByClassName);
         // Geometry from layout (CSS px). Each call lays the page out once: see native_box.
         define(elementPrototype, 'getBoundingClientRect', function () {
             var box = native.box(this);
