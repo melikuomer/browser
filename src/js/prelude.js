@@ -919,6 +919,9 @@
         define(documentPrototype, 'getSelection', function () { return selectionModule().selectionFor(this); });
         define(global, 'getSelection', function () { return selectionModule().selectionFor(global.document); });
         define(documentPrototype, 'caretRangeFromPoint', function (x, y) { return selectionModule().caretRangeFromPoint(this, x, y); });
+        // The tab on screen is the focused window: there is one window per tab and scripts
+        // only run in the visible one.
+        define(documentPrototype, 'hasFocus', function () { return true; });
         // compareDocumentPosition: the DOCUMENT_POSITION_* bits for this vs other.
         var positionNames = ['DISCONNECTED', 'PRECEDING', 'FOLLOWING', 'CONTAINS', 'CONTAINED_BY', 'IMPLEMENTATION_SPECIFIC'];
         positionNames.forEach(function (name, index) { global.Node['DOCUMENT_POSITION_' + name] = 1 << index; });

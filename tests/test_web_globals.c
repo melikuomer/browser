@@ -972,6 +972,8 @@ static void test_selection_and_range(JsProcess *process)
            "1,true,2,true,3,false,Range,llo bold wo | true,2,true,Caret | 4,1,true,13 | 0 | 0", "selection_changes");
     js_tab_run_timers(tab);
     EXPECT(tab, "changes", "1", "selectionchange_coalesced_async");
+    // CodeMirror asks whether the page has focus before it reads the selection.
+    EXPECT(tab, "typeof document.hasFocus() + ' ' + document.hasFocus()", "boolean true", "document_has_focus");
     EXPECT(tab, "var text = document.createRange(); text.setStart(hello, 0); text.setEnd(hello, 5); var rects = text.getClientRects(); var box = text.getBoundingClientRect();"
                 "[rects.length > 0, rects[0].height > 0, box.width > 0, box.width < p.getBoundingClientRect().width,"
                 " document.caretRangeFromPoint(5, 5) instanceof Range].join()",
