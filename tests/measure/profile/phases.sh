@@ -35,5 +35,5 @@ EVAL='(function () { var c = globalThis.benchmarkClient; var r = c._measuredValu
 start=$(date +%s%N)
 timeout 600 java -Xss64m -Dprobe.steps=${STEPS:-400} -Dprobe.sleepMs=5 -Dprobe.eval="$EVAL" \
     -Djava.library.path="$B" -cp "$ROOT/out/host/java" dev.meliksah.browser.SiteProbe "$ROOT/src/js/prelude.js" \
-    "http://127.0.0.1:$PORT/index.html?startAutomatically&iterationCount=1&suites=$1" 2>&1 | grep -E '\[end\]|^phases:'
+    "http://127.0.0.1:$PORT/index.html?startAutomatically&iterationCount=1&suites=$1" 2>&1 | grep -E '\[end\]|^phases:|^full restyle'
 echo "process wall $(( ($(date +%s%N) - start) / 1000000 )) ms"

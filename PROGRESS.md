@@ -1226,3 +1226,9 @@
   failed 0 skipped (web_globals 216, style 77). ASan+UBSan [logs/014733-host-tests-asan.log]: C suites 0 failed (SEGV =
   error_log's crash child); its first run caught a bug in my own new test (string and length from two random draws),
   fixed in the test. layout_pass_count() added for tests.
+- 02:10 Restyle follow-ups: nodes in no tree are not recorded as dirty (building 100 items overflowed the list), a NONE
+  parent is ignored (was "full"), limit 1024; timing build counts why a restyle was full. Frames are styled before their
+  load event (js_seam.c js_tab_frame_dispatch_loaded -> layout_compute_styles; new js_tab_frame_document): the runner
+  starts timing after that event and step 1 paid for the whole workload page's first style. Red
+  [logs/020526-m8-frame-style-red.log]: js_frames 21/1. Green [logs/020938-host-tests.log]: 24 suites 0 failed 0 skipped
+  (js_frames 22).

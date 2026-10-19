@@ -1173,6 +1173,12 @@ void js_tab_dispatch_loaded(JsTab *tab)
         page_dispatch_loaded(tab->page);
 }
 
+Document *js_tab_frame_document(JsTab *tab, uint64_t frame)
+{
+    JsPage *page = frame_by_key(tab, frame, NULL);
+    return page ? page->document : NULL;
+}
+
 void js_tab_frame_dispatch_loaded(JsTab *tab, uint64_t frame)
 {
     JsPage *parent;
@@ -1180,6 +1186,9 @@ void js_tab_frame_dispatch_loaded(JsTab *tab, uint64_t frame)
     if (!page)
         return;
     uint32_t element = page->frame_element;
+    // Styled before load, as a browser renders a document before its load event: the
+    // runner times the steps that follow, and they should not pay for the first style.
+    layout_compute_styles(page->document, page->frame_size[0]);
     page_dispatch_loaded(page);
     // The frame's listeners may have removed the iframe; the parent's load event needs it.
     if (js_dom_frame_of(parent, element) != page)

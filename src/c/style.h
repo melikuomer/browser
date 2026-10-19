@@ -149,7 +149,8 @@ void style_invalidate(Document *document);
 // Marks node's styles stale after a change to it (an attribute) or to its children (an
 // insertion, a removal): the next style_compute redoes node's composed subtree (and its
 // later siblings' when some rule has a + or ~ combinator) instead of the whole tree, unless
-// too many nodes were marked or a :has() rule could make any change reach anywhere.
+// too many nodes were marked or a :has() rule could make any change reach anywhere. Nodes
+// in no tree are not recorded (their insertion marks the parent).
 void style_invalidate_node(Document *document, uint32_t node);
 
 // The computed style of a node (text nodes: their parent's), or NULL before style_compute.

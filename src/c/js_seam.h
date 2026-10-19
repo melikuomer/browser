@@ -233,6 +233,8 @@ int js_tab_frame_navigate(JsTab *tab, uint64_t frame, Document *document, const 
 int js_tab_frame_run_script(JsTab *tab, uint64_t frame, const char *source, size_t source_length, const char *name);
 void js_tab_frame_dispatch_loaded(JsTab *tab, uint64_t frame);
 int js_tab_frame_run_module(JsTab *tab, uint64_t frame, const char *source, size_t source_length, const char *name);
+// A frame's current document (owned by the frame), NULL when the frame is gone.
+Document *js_tab_frame_document(JsTab *tab, uint64_t frame);
 
 // The viewport in CSS px (inner size and scroll position) and the tab's history length.
 void js_tab_set_viewport(JsTab *tab, float width, float height, float scroll_x, float scroll_y);

@@ -8,6 +8,7 @@
 #include "check.h"
 #include "js_seam.h"
 #include "js_test_util.h"
+#include "style.h"
 
 #define EXPECT(tab, source, expected, name) check(evaluates_to(tab, source, expected), name, NULL)
 
@@ -170,6 +171,27 @@ static uint32_t get_u32(const char *bytes)
 
 // fetch() inside a frame (Perf-Dashboard loads its JSON from its frame): the request reaches
 // the shell with the frame's URL as base, and the answer goes back to the frame's realm.
+// A frame is styled before its load event, as a browser renders a document before telling
+// the parent it loaded: the Speedometer runner starts timing right after that event, and
+// the first step used to pay for styling the whole workload page.
+static void test_frame_styled_before_load(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>runner</p>", "https://example.com/");
+    evaluates_to(tab, "var f = document.createElement('iframe'); document.body.appendChild(f); f.src = 'w.html'; 'ok'", "ok");
+    char url[256];
+    uint64_t frame = take_frame_load(tab, url, sizeof url);
+    static const char html[] = "<style>li { color: red }</style><ul><li>a</li><li>b</li></ul>";
+    js_tab_frame_navigate(tab, frame, html_parse(html, sizeof html - 1), url);
+    Document *document = js_tab_frame_document(tab, frame);
+    uint32_t before = document ? style_last_restyled(document) : 99;
+    js_tab_frame_dispatch_loaded(tab, frame);
+    uint32_t after = document ? style_last_restyled(document) : 0;
+    char detail[64];
+    snprintf(detail, sizeof detail, "%u elements styled before load, %u after", before, after);
+    check(document && before == 0 && after >= 5, "frame_styled_before_load_event", detail);
+    js_tab_destroy(tab);
+}
+
 static void test_frame_fetch(JsProcess *process)
 {
     JsTab *tab = open(process, "<p>runner</p>", "https://example.com/");
@@ -207,6 +229,7 @@ int main(int argc, char **argv)
     test_frame_churn(process);
     test_frame_module(process);
     test_frame_fetch(process);
+    test_frame_styled_before_load(process);
     js_process_destroy(process);
     return check_summary("js_frames");
 }

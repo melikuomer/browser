@@ -152,7 +152,7 @@ typedef struct ParsedRun {
 } ParsedRun;
 
 // How many changed nodes a restyle tracks before it gives up and does the whole tree.
-#define STYLE_DIRTY_LIMIT 256
+#define STYLE_DIRTY_LIMIT 1024
 
 struct StyleSet {
     Document *document;
@@ -486,17 +486,23 @@ void style_invalidate_node(Document *document, uint32_t node)
     set->styles_stale = 1;
     if (set->full_restyle)
         return;
-    if (node == NODE_NONE || node >= document->node_count) {
+    if (node == NODE_NONE)
+        return;  // a change under no parent (a detached node's text): nothing renders it
+    if (node >= document->node_count) {
         set->full_restyle = 1;
         return;
     }
+    // A node in no tree (a subtree being built before insertion) renders nothing; inserting
+    // it marks its new parent. Building 100 todo items would otherwise overflow the list.
+    if (!document_is_connected(document, node))
+        return;
     // The same node marked again (a loop of appendChild into one list): once is enough.
     for (uint32_t index = set->dirty_count; index > 0 && index + 8 > set->dirty_count; index--) {
         if (set->dirty_nodes[index - 1] == node)
             return;
     }
     if (set->dirty_count == STYLE_DIRTY_LIMIT) {
-        set->full_restyle = 1;
+        set->full_restyle = 1;  // dirty_count stays at the limit: the reason, for timing.h
         return;
     }
     set->dirty_nodes[set->dirty_count++] = node;
@@ -3204,6 +3210,23 @@ void style_compute(Document *document, const MediaEnvironment *environment)
     // to keep, and no :has() (whose subject is an ancestor of the change).
     int partial = !set->full_restyle && set->dirty_count > 0 && !set->buckets_stale && !environment_changed && set->styles &&
                   !set->has_has_rules && set->slot_valid_count > 0;
+#ifdef BROWSER_TIMING
+    if (!partial) {
+        if (set->buckets_stale || environment_changed || !set->styles) {
+            phase_times.full_rules++;
+            if (getenv("BROWSER_TIMING_VERBOSE"))
+                fprintf(stderr, "full restyle: buckets %d environment %d (%.1f x %.1f @%.2f -> %.1f x %.1f @%.2f) styles %d\n", set->buckets_stale,
+                        environment_changed, set->environment.width, set->environment.height, set->environment.resolution,
+                        environment->width, environment->height, environment->resolution, set->styles != NULL);
+        }
+        else if (set->has_has_rules)
+            phase_times.full_has++;
+        else if (set->full_restyle && set->dirty_count == STYLE_DIRTY_LIMIT)
+            phase_times.full_overflow++;
+        else
+            phase_times.full_marked++;
+    }
+#endif
     TIMING_START(started);
     compute_styles(document, set, environment, partial);
     TIMING_ADD(started, style_ms, style_runs);

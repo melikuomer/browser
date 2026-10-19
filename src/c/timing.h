@@ -13,6 +13,12 @@ typedef struct PhaseTimes {
     double layout_ms;  // layout passes, the style computation inside them excluded
     uint64_t style_runs;
     uint64_t layout_runs;
+    // Why a restyle was full: everything marked stale, too many changed nodes, :has()
+    // rules, rules or environment changed.
+    uint64_t full_marked;
+    uint64_t full_overflow;
+    uint64_t full_has;
+    uint64_t full_rules;
 } PhaseTimes;
 
 extern PhaseTimes phase_times;
