@@ -1160,3 +1160,10 @@
   border-*-width and box-sizing (style.c style_value_text; the width/height used-size code read "" for both). Red
   [logs/002121-m8-client-left-red.log]: web_globals 197/1. Green [logs/002230-host-tests.log]: 24 suites 0 failed 0 skipped
   (web_globals 198).
+- 00:25 Stockcharts clean after clientLeft [logs/*-speedometer-suites-stockcharts.log]: 18/20 finish with no uncaught error on
+  the host (Perf-Dashboard needed fetch from frames, element.attributes and replaceChild; Stockcharts getComputedStyle width
+  and clientLeft). Left: CodeMirror, TipTap (contenteditable + Selection/Range, G12).
+- 00:25 APK m8.1 [logs/002426-build.log]: out/browser-m8.1.apk (versionCode 14, 0.8.1-m8.1, 3269916 B, sha256
+  f536a135f7bbdfd3fd681826f887f25b5099754964990e5a4393631376d6c61e); m8 APK kept at snapshots/m8/. check.sh
+  [logs/002506-check.log]: 18 passed 0 failed (69 natives == exported). Download page rendered as m8.1
+  (download-page/notes-m8.1.html) and verified [logs/002528-download-page.log]; not published. Not run on a device.

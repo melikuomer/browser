@@ -1,0 +1,8 @@
+<ul>
+  <li><b>Speedometer 3.1 runs</b> (new in m8 and m8.1). Open https://browserbench.org/Speedometer3.1/ and tap Start Test. On the computer, 18 of its 20 tests now run to the end with no error; the two text editors (CodeMirror, TipTap) still need text editing inside pages, which is next. This build measures, it does not yet compete: the JavaScript engine is an interpreter, about 8 to 22 times slower than Chrome's on the same code, so expect a much lower score than Chrome's 24.9.</li>
+  <li>What it took, and what other sites get from it too: module scripts (<code>type="module"</code>, import/export), frames (<code>&lt;iframe&gt;</code>) that run their own scripts and load data, web components (custom elements and shadow DOM), templates, MessageChannel, a canvas that accepts drawing (it stays blank for now), SVG elements that scripts can build (not drawn yet), ResizeObserver, Blob and TextEncoder.</li>
+  <li>Errors that used to vanish now show in the console: a promise that fails with nobody listening prints "Uncaught (in promise) ...".</li>
+  <li>Timer callbacks may now run up to 5 seconds before they are stopped (was 50 ms, which cut off real page work).</li>
+  <li>Everything from m7.3 is included.</li>
+  <li><b>Not yet:</b> styles inside web components (pages built from them look unstyled), drawing canvas and SVG, text editing in editors.</li>
+</ul>
