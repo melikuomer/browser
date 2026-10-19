@@ -1641,6 +1641,134 @@ enum {
     EVENT_IS_TRUSTED,
 };
 
+// ---- on<event> handler properties ----------------------------------------------------
+// Libraries test for these (`'oninput' in document` picks React 16's event path,
+// `'onhashchange' in window` keeps director from building a history iframe) as much as
+// they set them. Accessors in C by type index: the same thing done as prelude closures
+// cost +570 us and +128 KB per page (logs/203927-measure-prelude-m8.log and -split.log).
+// Element and document prototypes get the first HANDLER_ELEMENT_TYPES, the window all.
+// Attributes (onclick="...") are still not compiled: that needs script source per
+// attribute (NOTES, milestone 3).
+static const char *const handler_types[] = {
+    "abort", "auxclick", "beforeinput", "blur", "cancel", "change", "click", "close", "contextmenu", "copy", "cut", "dblclick",
+    "drag", "dragend", "dragenter", "dragleave", "dragover", "dragstart", "drop", "error", "focus", "focusin", "focusout", "input",
+    "invalid", "keydown", "keypress", "keyup", "load", "mousedown", "mouseenter", "mouseleave", "mousemove", "mouseout",
+    "mouseover", "mouseup", "paste", "pointercancel", "pointerdown", "pointerenter", "pointerleave", "pointermove", "pointerout",
+    "pointerover", "pointerup", "reset", "resize", "scroll", "select", "selectionchange", "selectstart", "submit", "toggle",
+    "touchcancel", "touchend", "touchmove", "touchstart", "transitionend", "animationend", "animationstart", "wheel",
+    // window only
+    "hashchange", "popstate", "message", "messageerror", "storage", "beforeunload", "unload", "pagehide", "pageshow",
+    "online", "offline", "languagechange", "orientationchange",
+};
+#define HANDLER_ELEMENT_TYPES 61
+#define HANDLER_TYPES ((int)(sizeof handler_types / sizeof handler_types[0]))
+
+static HandlerSlot *find_handler(JsPage *page, uint32_t target, uint32_t type)
+{
+    for (uint32_t index = 0; index < page->handler_count; index++) {
+        if (page->handlers[index].target == target && page->handlers[index].type == type)
+            return &page->handlers[index];
+    }
+    return NULL;
+}
+
+static JSValue handler_get(JSContext *context, JSValueConst this_value, int magic)
+{
+    JsPage *page;
+    uint32_t target;
+    if (listener_target(context, this_value, &page, &target) != 0)
+        return JS_EXCEPTION;
+    HandlerSlot *slot = find_handler(page, target, (uint32_t)magic);
+    return slot ? JS_DupValue(context, slot->value) : JS_NULL;
+}
+
+// The listener behind a slot: data[0] is the slot index (the array may move, the index
+// does not). Calls the slot's value with this = the target; false cancels the event.
+static JSValue handler_listener(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int magic,
+                                JSValueConst *data)
+{
+    (void)magic;
+    JsPage *page = JS_GetContextOpaque(context);
+    int32_t index;
+    if (!page || JS_ToInt32(context, &index, data[0]) || index < 0 || (uint32_t)index >= page->handler_count)
+        return JS_UNDEFINED;
+    JSValue handler = JS_DupValue(context, page->handlers[index].value);
+    if (!JS_IsFunction(context, handler)) {
+        JS_FreeValue(context, handler);
+        return JS_UNDEFINED;
+    }
+    JSValue result = JS_Call(context, handler, this_value, argument_count, arguments);
+    JS_FreeValue(context, handler);
+    if (JS_IsException(result))
+        return result;
+    if (JS_IsBool(result) && !JS_ToBool(context, result) && argument_count > 0) {
+        JSValue prevent = JS_GetPropertyStr(context, arguments[0], "preventDefault");
+        JSValue ignored = JS_Call(context, prevent, arguments[0], 0, NULL);
+        JS_FreeValue(context, ignored);
+        JS_FreeValue(context, prevent);
+    }
+    JS_FreeValue(context, result);
+    return JS_UNDEFINED;
+}
+
+static JSValue handler_set(JSContext *context, JSValueConst this_value, JSValueConst value, int magic)
+{
+    JsPage *page;
+    uint32_t target;
+    if (listener_target(context, this_value, &page, &target) != 0)
+        return JS_EXCEPTION;
+    JSValue stored = JS_IsFunction(context, value) ? JS_DupValue(context, value) : JS_NULL;
+    HandlerSlot *slot = find_handler(page, target, (uint32_t)magic);
+    if (slot) {
+        JS_FreeValue(context, slot->value);
+        slot->value = stored;
+        return JS_UNDEFINED;
+    }
+    if (page->handler_count == page->handler_capacity) {
+        uint32_t capacity = page->handler_capacity ? page->handler_capacity * 2 : 8;
+        HandlerSlot *grown = arena_resize(page->document->arena, page->handlers, (size_t)capacity * sizeof *grown);
+        if (!grown) {
+            JS_FreeValue(context, stored);
+            return JS_ThrowOutOfMemory(context);
+        }
+        page->handlers = grown;
+        page->handler_capacity = capacity;
+    }
+    uint32_t index = page->handler_count++;
+    page->handlers[index] = (HandlerSlot){ target, (uint32_t)magic, stored };
+    JSValue data = JS_NewInt32(context, (int32_t)index);
+    JSValue arguments[2];
+    arguments[0] = JS_NewString(context, handler_types[magic]);
+    arguments[1] = JS_NewCFunctionData(context, handler_listener, 1, 0, 1, &data);
+    JSValue added = event_listener_method(context, this_value, 2, arguments, 0);
+    JS_FreeValue(context, arguments[0]);
+    JS_FreeValue(context, arguments[1]);
+    if (JS_IsException(added))
+        return added;
+    JS_FreeValue(context, added);
+    return JS_UNDEFINED;
+}
+
+// One getter/setter pair per type, shared by the element prototype, the document
+// prototype and the window.
+static void install_handlers(JSContext *context, JSValueConst element_prototype, JSValueConst document_prototype, JSValueConst window)
+{
+    char name[32];
+    for (int index = 0; index < HANDLER_TYPES; index++) {
+        snprintf(name, sizeof name, "on%s", handler_types[index]);
+        JSAtom atom = JS_NewAtom(context, name);
+        JSValue getter = JS_NewCFunctionMagic(context, (JSCFunctionMagic *)(void *)handler_get, name, 0, JS_CFUNC_getter_magic, index);
+        JSValue setter = JS_NewCFunctionMagic(context, (JSCFunctionMagic *)(void *)handler_set, name, 1, JS_CFUNC_setter_magic, index);
+        int flags = JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE;
+        if (index < HANDLER_ELEMENT_TYPES) {
+            JS_DefinePropertyGetSet(context, element_prototype, atom, JS_DupValue(context, getter), JS_DupValue(context, setter), flags);
+            JS_DefinePropertyGetSet(context, document_prototype, atom, JS_DupValue(context, getter), JS_DupValue(context, setter), flags);
+        }
+        JS_DefinePropertyGetSet(context, window, atom, getter, setter, flags);
+        JS_FreeAtom(context, atom);
+    }
+}
+
 static JSValue event_get(JSContext *context, JSValueConst this_value, int magic)
 {
     EventState *state = JS_GetOpaque(this_value, event_class_id);
@@ -2462,6 +2590,7 @@ static JSValue form_set(JSContext *context, JSValueConst this_value, JSValueCons
 enum {
     FORM_METHOD_FOCUS,
     FORM_METHOD_BLUR,
+    FORM_METHOD_CLICK,
     FORM_METHOD_SUBMIT,
     FORM_METHOD_REQUEST_SUBMIT,
     FORM_METHOD_RESET,
@@ -2486,6 +2615,9 @@ static JSValue form_method(JSContext *context, JSValueConst this_value, int argu
             js_dom_focus(page, node);
         return JS_UNDEFINED;
     }
+    case FORM_METHOD_CLICK:
+        js_dom_element_click(page, node);
+        return JS_UNDEFINED;
     case FORM_METHOD_BLUR:
         if (document->focused == node)
             js_dom_focus(page, NODE_NONE);
@@ -2591,6 +2723,7 @@ static const JSCFunctionListEntry element_functions[] = {
     JS_CGETSET_MAGIC_DEF("placeholder", form_get, form_set, FORM_PROPERTY_PLACEHOLDER),
     JS_CFUNC_MAGIC_DEF("focus", 0, form_method, FORM_METHOD_FOCUS),
     JS_CFUNC_MAGIC_DEF("blur", 0, form_method, FORM_METHOD_BLUR),
+    JS_CFUNC_MAGIC_DEF("click", 0, form_method, FORM_METHOD_CLICK),
     JS_CFUNC_MAGIC_DEF("submit", 0, form_method, FORM_METHOD_SUBMIT),
     JS_CFUNC_MAGIC_DEF("requestSubmit", 0, form_method, FORM_METHOD_REQUEST_SUBMIT),
     JS_CFUNC_MAGIC_DEF("reset", 0, form_method, FORM_METHOD_RESET),
@@ -2723,6 +2856,7 @@ int js_dom_install(JsPage *page)
         return -1;
     JSValue global = JS_GetGlobalObject(context);
     int status = JS_SetPropertyFunctionList(context, global, window_functions, COUNT_OF(window_functions));
+    install_handlers(context, page->element_prototype, page->document_prototype, global);
     JSValue event_constructor = JS_NewCFunction2(context, event_construct, "Event", 1, JS_CFUNC_constructor, 0);
     if (JS_IsException(event_constructor) || JS_SetConstructor(context, event_constructor, page->event_prototype) < 0 ||
         JS_SetPropertyStr(context, global, "Event", event_constructor) < 0)

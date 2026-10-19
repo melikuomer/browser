@@ -965,3 +965,19 @@
   them; index.html's only script is main.mjs), then iframes (absent). 14 gaps G1-G14, ~26 d estimated (hypothesis).
   Finding (suspicion, no red test): NewsSite-Next SIGSEGVs the JVM at the default -Xss, clean at -Xss64m.
 - Phase 2 [logs/202837-measure-js-speed.log, *-split.log, *-jitless.log]: tests/measure/js-speed/run.sh 5 (host, gcc -O2, node v24.22.0): QuickJS/V8 geomean 22.3x (Splay 4.9 .. DeltaBlue 79.5), TodoMVC-ES5 logic over a JS fake DOM 8.0x (6.4x without the fake DOMParser); QuickJS/V8-jitless 0.8-2.8x. Report reports/speedometer/js-speed.md, verdict NOTES.md 'Milestone 8 verdict'.
+- 20:35 Phase 3 step 1 (G3+G4 small gaps, done before iframes because each is hours and the warmup suite needs them; iframe lifetime design written first, see gap report). Red [logs/203458-m8-small-gaps-red.log]: web_globals 139 passed 6 failed (speedometer_globals, on_handler_properties, dom_parser, event_constructors, element_click, element_from_point; tests/test_web_globals.c test_speedometer_gaps).
+- Phase 3 step 1 green [logs/204225-host-tests.log]: 23 suites 0 failed 0 skipped (web_globals 145, java 21.0.12.1). Landed:
+  element.click() (js_seam.c js_dom_element_click: tap activation minus focus, link navigation and the microtask checkpoint;
+  per-element click-in-progress set, JsPage.clicking), on<event> handler properties as C accessors (js_dom.c install_handlers,
+  74 types, HandlerSlot in js_page.h), document.elementFromPoint (js_web.c native_hit_test, layout_context shared with
+  native_box), and in the prelude: UIEvent/MouseEvent/WheelEvent/PointerEvent/KeyboardEvent/InputEvent/FocusEvent/
+  CompositionEvent (lazy), DOMParser text/html (lazy), NodeList/HTMLCollection/SVGElement/SVGGraphicsElement/SVGSVGElement
+  globals, document.defaultView, alert/confirm/prompt (console, false, null).
+- Prelude cost A/B (prelude_bench, host gcc -O2, median of 41, 3 rounds alternating) [logs/204218-measure-prelude-m8.log]:
+  example.com navigate 1172-1185 -> 1349-1351 us (+170 us), page arena 524288 -> 589824 B (+64 KB); of that, the C
+  handler accessors are +68 us (navigate without prelude 279 -> 348 us). First version with the handlers as prelude closures
+  cost +700 us / +128 KB [logs/203927-measure-prelude-m8.log, -split.log, -split2.log]: moved to C, event classes and
+  DOMParser made lazy.
+- Probe after [logs/203823-speedometer-probe-after-small-gaps.log]: ES5, ES6-Webpack-CD, React-CD, React-Redux, Backbone,
+  jQuery load with no error as top-level pages; Vue stops at createComment (G6); Perf-Dashboard's alert now says it needs
+  Shadow DOM (G9).

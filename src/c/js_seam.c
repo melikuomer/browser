@@ -623,8 +623,10 @@ static uint32_t activation_target(Document *document, uint32_t node, int *via_la
 
 // Click on control with the spec's pre-activation: a checkbox or radio changes before
 // the click event so listeners read the new state, and goes back if one cancels it.
-// Then the activation behaviour. Runs inside a budget the caller opened.
-static void activate_control(JsPage *page, uint32_t click_target, uint32_t control)
+// Then the activation behaviour. Runs inside a budget the caller opened. from_script
+// (element.click()): no focus moves and no microtask checkpoint, the caller's script is
+// still on the stack.
+static void activate_control(JsPage *page, uint32_t click_target, uint32_t control, int from_script)
 {
     Document *document = page->document;
     FormKind kind = form_kind(document, control);
@@ -640,7 +642,8 @@ static void activate_control(JsPage *page, uint32_t click_target, uint32_t contr
     }
     // Disabled controls get no click at all (browsers drop it).
     int prevented = disabled ? 1 : js_dom_dispatch(page, click_target, "click", 1, 1);
-    js_run_pending_jobs(page);
+    if (!from_script)
+        js_run_pending_jobs(page);
     if (prevented) {
         if (!disabled && kind == FORM_KIND_CHECKBOX)
             form_set_checked(document, control, old_checked);
@@ -657,33 +660,64 @@ static void activate_control(JsPage *page, uint32_t click_target, uint32_t contr
     switch (kind) {
     case FORM_KIND_CHECKBOX:
     case FORM_KIND_RADIO:
-        js_dom_focus(page, control);
+        if (!from_script)
+            js_dom_focus(page, control);
         if (kind == FORM_KIND_CHECKBOX || old_radio != control) {
             js_dom_dispatch(page, control, "input", 1, 0);
             js_dom_dispatch(page, control, "change", 1, 0);
         }
         break;
     case FORM_KIND_SUBMIT:
-        js_dom_focus(page, NODE_NONE);
+        if (!from_script)
+            js_dom_focus(page, NODE_NONE);
         js_dom_submit(page, form_owner(document, control), control, 1);
         break;
     case FORM_KIND_RESET: {
-        js_dom_focus(page, NODE_NONE);
+        if (!from_script)
+            js_dom_focus(page, NODE_NONE);
         uint32_t form = form_owner(document, control);
         if (form != NODE_NONE)
             js_dom_reset(page, form);
         break;
     }
     case FORM_KIND_SELECT:
+        if (from_script)
+            break;
         js_dom_focus(page, control);
         page->open_select = control;
         break;
     default:
         // Text fields take focus (the shell then shows the keyboard); buttons too.
-        js_dom_focus(page, control);
+        if (!from_script)
+            js_dom_focus(page, control);
         break;
     }
-    js_run_pending_jobs(page);
+    if (!from_script)
+        js_run_pending_jobs(page);
+}
+
+void js_dom_element_click(JsPage *page, uint32_t node)
+{
+    Document *document = page->document;
+    for (uint32_t index = 0; index < page->clicking_count; index++) {
+        if (page->clicking[index] == node)
+            return;
+    }
+    // Deeper nesting than the set holds is a script clicking in a loop through listeners;
+    // dropping the click there is what the flag would do a few levels later anyway.
+    if (page->clicking_count == sizeof page->clicking / sizeof page->clicking[0])
+        return;
+    page->clicking[page->clicking_count++] = node;
+    int via_label;
+    uint32_t control = activation_target(document, node, &via_label);
+    if (control != NODE_NONE) {
+        int prevented = via_label ? js_dom_dispatch(page, node, "click", 1, 1) : 0;
+        if (!prevented)
+            activate_control(page, via_label ? control : node, control, 1);
+    } else if (!js_dom_dispatch(page, node, "click", 1, 1)) {
+        js_dom_summary_activate(page, node);
+    }
+    page->clicking_count--;
 }
 
 char *js_tab_click(JsTab *tab, const FontMetrics *metrics, Arena *frame, float width, float x, float y, uint32_t *hit,
@@ -708,7 +742,7 @@ char *js_tab_click(JsTab *tab, const FontMetrics *metrics, Arena *frame, float w
         // A label gets its own click first; its activation then clicks the control.
         int prevented = via_label ? js_dom_dispatch(page, node, "click", 1, 1) : 0;
         if (!prevented)
-            activate_control(page, via_label ? control : node, control);
+            activate_control(page, via_label ? control : node, control, 0);
         js_run_pending_jobs(page);
         js_budget_end(page);
         return NULL;
@@ -810,7 +844,7 @@ void js_tab_enter(JsTab *tab)
         int allowed;
         uint32_t submitter = form_implicit_submitter(document, form, &allowed);
         if (allowed && submitter != NODE_NONE)
-            activate_control(page, submitter, submitter);
+            activate_control(page, submitter, submitter, 0);
         else if (allowed)
             js_dom_submit(page, form, NODE_NONE, 1);
     }

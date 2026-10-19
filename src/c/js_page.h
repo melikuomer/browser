@@ -49,6 +49,14 @@ typedef struct Timer {
 
 #define MISSING_API_MEMORY 32
 
+// One on<type> property that has been set on one target. The slot's listener stays
+// registered for the page's life and calls whatever value the slot holds when it fires.
+typedef struct HandlerSlot {
+    uint32_t target;  // node index or TARGET_WINDOW
+    uint32_t type;    // index into js_dom.c handler_types
+    JSValue value;    // a function, or JS_NULL after `onx = null` / a non-function
+} HandlerSlot;
+
 typedef struct JsPage {
     JsTab *tab;
     // Hashes of the global names already reported as "missing web API" on this page: the
@@ -104,6 +112,15 @@ typedef struct JsPage {
     // Set while 'submit' listeners run: a requestSubmit() from inside one is ignored
     // instead of recursing.
     int firing_submit;
+    // Elements whose click() is running (the spec's "click in progress flag"): a listener
+    // calling click() on the same element again is ignored, another element's click() is
+    // not (TodoMVC's toggle-all label clicks its checkbox from its own click listener).
+    uint32_t clicking[8];
+    uint32_t clicking_count;
+    // on<event> handler properties set on this page (js_dom.c handler_set), page arena.
+    struct HandlerSlot *handlers;
+    uint32_t handler_count;
+    uint32_t handler_capacity;
 
     // Web globals (js_web.c, milestone 5.1).
     char *url;                  // the page's URL (pushState changes it), page arena
@@ -267,5 +284,9 @@ void js_dom_focus(JsPage *page, uint32_t node);
 int js_dom_submit(JsPage *page, uint32_t form, uint32_t submitter, int fire_event);
 // form.reset(): a cancelable 'reset' event, then the controls back to their defaults.
 void js_dom_reset(JsPage *page, uint32_t form);
+// js_seam.c: element.click() from script. The tap's click and activation (checkbox flip,
+// change, submit, label -> control, <summary>), minus what only a real tap does: no focus
+// change, no link navigation, and no microtask checkpoint inside the caller's script.
+void js_dom_element_click(JsPage *page, uint32_t node);
 
 #endif

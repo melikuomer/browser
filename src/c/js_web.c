@@ -850,6 +850,24 @@ static JSValue native_computed(JSContext *context, JSValueConst this_value, int 
     return JS_NewString(context, text);
 }
 
+// The layout a geometry question is answered against: inside a frame the shell's frame
+// context, otherwise its last layout. Each question is a full layout pass with output off
+// (no geometry is cached): fine for a lazy-loader asking once per frame, slow for a script
+// measuring a thousand elements in a loop. Returns 0 before the shell's first layout.
+static int layout_context(JsTab *tab, const FontMetrics **metrics, float *width, Arena **scratch)
+{
+    *metrics = tab->frame_metrics ? tab->frame_metrics : tab->layout_metrics;
+    *width = tab->frame_metrics ? tab->frame_width : tab->layout_width;
+    if (!*metrics)
+        return 0;
+    *scratch = tab->frame_metrics ? tab->frame_arena : tab->box_arena;
+    if (!*scratch) {
+        tab->box_arena = arena_create(64 * 1024);
+        *scratch = tab->box_arena;
+    }
+    return *scratch != NULL;
+}
+
 static JSValue native_box(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
@@ -857,20 +875,11 @@ static JSValue native_box(JSContext *context, JSValueConst this_value, int argum
     JsTab *tab = page ? page->tab : NULL;
     if (!tab || argument_count < 1)
         return JS_NULL;
-    // Inside a frame the shell's frame context; otherwise its last layout. Each call is a
-    // full layout pass with output off (no geometry is cached): fine for a lazy-loader
-    // asking once per frame, slow for a script measuring a thousand elements in a loop.
-    const FontMetrics *metrics = tab->frame_metrics ? tab->frame_metrics : tab->layout_metrics;
-    float width = tab->frame_metrics ? tab->frame_width : tab->layout_width;
-    if (!metrics)
+    const FontMetrics *metrics;
+    float width;
+    Arena *scratch;
+    if (!layout_context(tab, &metrics, &width, &scratch))
         return JS_NULL;
-    Arena *scratch = tab->frame_metrics ? tab->frame_arena : tab->box_arena;
-    if (!scratch) {
-        tab->box_arena = arena_create(64 * 1024);
-        scratch = tab->box_arena;
-        if (!scratch)
-            return JS_NULL;
-    }
     uint32_t node = node_argument(context, page, arguments[0]);
     if (node == NODE_NONE)
         return JS_NULL;
@@ -884,6 +893,29 @@ static JSValue native_box(JSContext *context, JSValueConst this_value, int argum
     for (uint32_t index = 0; index < 4 && !JS_IsException(array); index++)
         JS_SetPropertyUint32(context, array, index, JS_NewFloat64(context, (double)lroundf(box[index] * 1000) / 1000));
     return array;
+}
+
+// document.elementFromPoint: the node a tap at page coordinates (x, y) would hit, null
+// for none. One full layout per call, like native_box.
+static JSValue native_hit_test(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    JsTab *tab = page ? page->tab : NULL;
+    double x;
+    double y;
+    if (!tab || argument_count < 2 || JS_ToFloat64(context, &x, arguments[0]) || JS_ToFloat64(context, &y, arguments[1]))
+        return JS_NULL;
+    const FontMetrics *metrics;
+    float width;
+    Arena *scratch;
+    if (!layout_context(tab, &metrics, &width, &scratch))
+        return JS_NULL;
+    uint32_t node = layout_hit_test(page->document, metrics, width, scratch, (float)x, (float)y);
+    arena_reset(scratch);
+    if (node == NODE_NONE)
+        return JS_NULL;
+    return js_dom_wrap(page, node);
 }
 
 static JSValue native_observing(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
@@ -958,6 +990,7 @@ void js_web_install(JsPage *page)
         {"tagPrototype", native_tag_prototype, 2}, {"random", native_random, 1},
         {"net", native_net, 5},           {"decodeUtf8", native_decode_utf8, 1},
         {"timing", native_timing, 0},
+        {"hitTest", native_hit_test, 2},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
         JS_SetPropertyStr(context, native, functions[index].name,

@@ -328,6 +328,11 @@
         native.reportError(error);
     }
     define(global, 'reportError', reportError);
+    // Modal dialogs are not shown: alert's text goes to the console, confirm says no and
+    // prompt gives nothing, as if the user had dismissed each at once.
+    define(global, 'alert', function (message) { console.log('[alert] ' + (message === undefined ? '' : String(message))); });
+    define(global, 'confirm', function () { return false; });
+    define(global, 'prompt', function () { return null; });
 
     function queueMicrotask(callback) {
         if (typeof callback !== 'function')
@@ -550,6 +555,18 @@
         illegalConstructor('Text', Object.getPrototypeOf(global.document.createTextNode('')));
         illegalConstructor('Document', Object.getPrototypeOf(global.document));
         illegalConstructor('HTMLDocument', Object.getPrototypeOf(global.document));
+        // Collections are arrays with item() (snapshots; see getElementsByTagName). NodeList
+        // and HTMLCollection share that prototype so instanceof and NodeList.prototype.forEach
+        // patches (TodoMVC ES5 helpers.js) work; it gets no constructor property, or every
+        // slice()/map() on a collection would construct through it.
+        var collectionPrototype = Object.getPrototypeOf(global.document.querySelectorAll('html'));
+        illegalConstructor('NodeList', collectionPrototype);
+        illegalConstructor('HTMLCollection', collectionPrototype);
+        // SVG: no element is in the SVG namespace yet, so these only answer instanceof (false).
+        var svgPrototype = Object.create(elementPrototype);
+        illegalConstructor('SVGElement', svgPrototype);
+        illegalConstructor('SVGGraphicsElement', Object.create(svgPrototype));
+        illegalConstructor('SVGSVGElement', Object.create(global.SVGGraphicsElement.prototype));
         // One interface per tag family, each prototype inheriting the element prototype,
         // so `x instanceof HTMLDetailsElement` holds for <details> only (kagi checks it).
         // Tags not listed (section, nav, b...) are plain HTMLElements; tags the tree builder
@@ -737,6 +754,79 @@
         define(global, 'CustomEvent', CustomEventConstructor);
         define(documentPrototype, 'createEvent', function (kind) {
             return /^customevents?$/i.test(String(kind)) ? new CustomEventConstructor('') : new EventConstructor('');
+        });
+        // UIEvent and its family: native Events (dispatch treats them as any other) with the
+        // init dictionary's fields as own properties. The runner builds KeyboardEvent for every
+        // TodoMVC Enter (keyCode/which/key) and MouseEvent/WheelEvent for the chart and editor
+        // steps. Fields only: no default actions (a synthetic keypress types nothing, as in
+        // other browsers).
+        // Built on first use of any of them (measured: eagerly they cost ~150 us per page,
+        // logs/*-measure-prelude-m8-split2.log).
+        var eventClasses = null;
+        var buildEventClasses = function () {
+            if (eventClasses) return eventClasses;
+            eventClasses = {};
+            var modifierFields = { ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
+            var eventClass = function (name, parent, fields) {
+                var constructor = function (type, init) {
+                    if (arguments.length < 1) throw new TypeError(name + ': 1 argument required');
+                    var event = new EventConstructor(type, init);
+                    Object.setPrototypeOf(event, constructor.prototype);
+                    for (var key in fields) {
+                        var value = init && init[key] !== undefined ? init[key] : fields[key];
+                        Object.defineProperty(event, key, { value: value, writable: true, enumerable: true, configurable: true });
+                    }
+                    return event;
+                };
+                Object.defineProperty(constructor, 'name', { value: name });
+                constructor.prototype = Object.create(parent.prototype, { constructor: { value: constructor, writable: true, configurable: true } });
+                constructor.fields = parent.fields ? Object.assign({}, parent.fields, fields) : fields;
+                fields = constructor.fields;
+                eventClasses[name] = constructor;
+                return constructor;
+            };
+            var ui = eventClass('UIEvent', EventConstructor, { view: null, detail: 0, which: 0 });
+            var mouse = eventClass('MouseEvent', ui, Object.assign({
+                screenX: 0, screenY: 0, clientX: 0, clientY: 0, pageX: 0, pageY: 0, offsetX: 0, offsetY: 0, movementX: 0, movementY: 0,
+                button: 0, buttons: 0, relatedTarget: null }, modifierFields));
+            eventClass('WheelEvent', mouse, { deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0 });
+            eventClass('PointerEvent', mouse, { pointerId: 0, width: 1, height: 1, pressure: 0, tiltX: 0, tiltY: 0, pointerType: '', isPrimary: false });
+            eventClass('KeyboardEvent', ui, Object.assign({ key: '', code: '', location: 0, repeat: false, isComposing: false, keyCode: 0, charCode: 0 },
+                                                          modifierFields));
+            eventClass('InputEvent', ui, { data: null, inputType: '', isComposing: false, dataTransfer: null });
+            eventClass('FocusEvent', ui, { relatedTarget: null });
+            eventClass('CompositionEvent', ui, { data: '' });
+            return eventClasses;
+        };
+        ['UIEvent', 'MouseEvent', 'WheelEvent', 'PointerEvent', 'KeyboardEvent', 'InputEvent', 'FocusEvent', 'CompositionEvent'].forEach(function (name) {
+            lazy(global, name, function () { return buildEventClasses()[name]; });
+        });
+        // on<event> handler properties: C accessors (js_dom.c install_handlers).
+        // DOMParser for text/html: a detached document (implementation.createHTMLDocument) with
+        // the markup as its body. Markup with its own <head> loses the head's elements (innerHTML
+        // on a body drops them); XML types are parsed as HTML.
+        lazy(global, 'DOMParser', function () {
+            var DOMParserConstructor = function DOMParser() {
+                if (!(this instanceof DOMParserConstructor)) throw new TypeError("Failed to construct 'DOMParser'");
+            };
+            DOMParserConstructor.prototype.parseFromString = function (markup, type) {
+                var parsed = global.document.implementation.createHTMLDocument('');
+                parsed.body.innerHTML = String(markup);
+                return parsed;
+            };
+            return DOMParserConstructor;
+        });
+        define(documentPrototype, 'elementFromPoint', function (x, y) {
+            x = Number(x);
+            y = Number(y);
+            var viewport = native.viewport();
+            if (!(x >= 0 && y >= 0 && x <= viewport[0] && y <= viewport[1])) return null;
+            var node = native.hitTest(x + viewport[2], y + viewport[3]);
+            while (node && node.nodeType !== 1) node = node.parentNode;
+            return node || this.documentElement;
+        });
+        Object.defineProperty(documentPrototype, 'defaultView', {
+            get: function () { return this === global.document ? global : null; }, configurable: true
         });
         // Reflected attributes (a.href, script.src, el.hidden, ...) are C getters on the
         // element prototype (js_dom.c reflected[]); URL ones resolve through hooks.resolveUrl.

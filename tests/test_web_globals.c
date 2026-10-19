@@ -639,6 +639,59 @@ static void test_intl_and_timing(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// Speedometer 3.1 (milestone 8, reports/speedometer/gap-report.md G3 + G4): what the runner's
+// PageElement helpers and the first errors of the TodoMVC workloads need, each named by the
+// probe line that showed it.
+static void test_speedometer_gaps(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p id=p>hello world</p><ul id=u><li>1</li><li>2</li></ul>"
+                               "<input id=c type=checkbox><button id=b>b</button><label id=l for=c>c</label>",
+                      "https://example.com/");
+    // ES5 helpers.js: NodeList.prototype.forEach = ...; Vue: SVGElement; React router: document.defaultView;
+    // Perf-Dashboard reports a missing feature with alert().
+    EXPECT(tab, "NodeList.prototype.forEach = Array.prototype.forEach; var n = 0; document.querySelectorAll('li').forEach(function () { n++; });"
+                "[typeof NodeList, document.querySelectorAll('li') instanceof NodeList, n, typeof HTMLCollection, typeof SVGElement,"
+                " document.createElement('div') instanceof SVGElement, document.defaultView === window, typeof alert, typeof confirm,"
+                " typeof prompt].join()",
+           "function,true,2,function,function,false,true,function,function,function", "speedometer_globals");
+    // React 16 picks its IE path when 'oninput' in document is false; director (Backbone, jQuery) builds a
+    // history iframe when 'onhashchange' in window is false.
+    EXPECT(tab, "var t = document.getElementById('b'); var n = 0; t.onclick = function (e) { n++; return false; };"
+                "var r = t.dispatchEvent(new Event('click', { cancelable: true })); var same = typeof t.onclick; t.onclick = null;"
+                "t.dispatchEvent(new Event('click', { cancelable: true })); var w = 0; window.onhashchange = function () { w++; };"
+                "window.dispatchEvent(new Event('hashchange'));"
+                "['oninput' in document, 'onhashchange' in window, 'onclick' in t, 'onkeydown' in document.body, n, r, same, t.onclick, w].join()",
+           "true,true,true,true,1,false,function,,1", "on_handler_properties");
+    // ES5 view.js: new DOMParser().parseFromString(html, 'text/html') then replaceChildren(...body.childNodes).
+    EXPECT(tab, "var d = new DOMParser().parseFromString('<li class=a>x</li><li>y</li>', 'text/html'); var u = document.getElementById('u');"
+                "u.replaceChildren.apply(u, d.body.childNodes); [u.children.length, u.firstChild.className, u.textContent].join()",
+           "2,a,xy", "dom_parser");
+    // benchmark-runner.mjs PageElement: enter() is a KeyboardEvent with keyCode/which/key, mouse helpers
+    // build contentWindow.MouseEvent, the warmup suite a WheelEvent.
+    EXPECT(tab, "var seen = []; var b = document.getElementById('b'); document.body.addEventListener('keypress', function (e) { seen.push(e.keyCode + e.key); });"
+                "var k = new KeyboardEvent('keypress', { bubbles: true, cancelable: true, keyCode: 13, which: 13, key: 'Enter' }); b.dispatchEvent(k);"
+                "var m = new MouseEvent('mousedown', { clientX: 5, bubbles: true }); var w = new WheelEvent('wheel', { deltaY: -10 });"
+                "[seen.join(), k instanceof Event, k instanceof KeyboardEvent, k.which, k.bubbles, k.ctrlKey, m.clientX, m.button, m instanceof UIEvent,"
+                " w.deltaY, w instanceof MouseEvent, typeof InputEvent, typeof FocusEvent, new FocusEvent('focus').type].join()",
+           "13Enter,true,true,13,true,false,5,0,true,-10,true,function,function,focus", "event_constructors");
+    // HTMLElement.click(): every TodoMVC toggle and destroy button. A checkbox flips before the click
+    // listeners run and fires change after; nothing runs microtasks in the middle of the caller's script.
+    EXPECT(tab, "var seen = []; var c = document.getElementById('c'); c.addEventListener('click', function (e) { seen.push('click:' + c.checked); });"
+                "c.addEventListener('change', function () { seen.push('change'); });"
+                "document.body.addEventListener('click', function (e) { seen.push('body:' + e.target.id); });"
+                "c.click(); var b = document.getElementById('b'); b.addEventListener('click', function () { Promise.resolve().then(function () { seen.push('micro'); }); });"
+                "b.click(); seen.push('sync'); document.getElementById('l').click(); [seen.join(' '), c.checked].join()",
+           "click:true body:c change body:b sync body:l click:false body:c change,false", "element_click");
+    FontMetrics metrics;
+    test_font_metrics(&metrics);
+    js_tab_set_layout(tab, &metrics, 400);
+    js_tab_set_viewport(tab, 400, 600, 0, 10);
+    // benchmark-runner.mjs Page.layout(): document.elementFromPoint in viewport coordinates.
+    EXPECT(tab, "[document.elementFromPoint(20, 10).id, document.elementFromPoint(20, 500).tagName, document.elementFromPoint(-1, 5)].join()",
+           "p,HTML,", "element_from_point");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -662,6 +715,7 @@ int main(int argc, char **argv)
     test_kagi_gaps(process);
     test_fetch_and_xhr(process);
     test_intl_and_timing(process);
+    test_speedometer_gaps(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }
