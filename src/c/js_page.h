@@ -167,8 +167,18 @@ typedef struct JsPage {
     struct NetRequest *net_requests;
     uint32_t net_request_count;
     uint32_t net_request_capacity;
-    uint32_t next_net_id;
+    uint32_t next_net_id;      // the top page's counter numbers its frames' requests too
+    // Top page only: which realm asked for each request in flight (frames' requests share
+    // the tab's request list in the shell), so an answer goes back to that realm.
+    struct NetRoute *net_routes;
+    uint32_t net_route_count;
+    uint32_t net_route_capacity;
 } JsPage;
+
+typedef struct NetRoute {
+    uint32_t id;
+    uint32_t realm;
+} NetRoute;
 
 typedef struct NetRequest {
     uint32_t id;

@@ -162,6 +162,43 @@ static void test_frame_module(JsProcess *process)
     js_process_set_module_fetch(process, NULL, NULL);
 }
 
+static uint32_t get_u32(const char *bytes)
+{
+    const unsigned char *unsigned_bytes = (const unsigned char *)bytes;
+    return (uint32_t)unsigned_bytes[0] | (uint32_t)unsigned_bytes[1] << 8 | (uint32_t)unsigned_bytes[2] << 16 | (uint32_t)unsigned_bytes[3] << 24;
+}
+
+// fetch() inside a frame (Perf-Dashboard loads its JSON from its frame): the request reaches
+// the shell with the frame's URL as base, and the answer goes back to the frame's realm.
+static void test_frame_fetch(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>runner</p>", "https://example.com/");
+    evaluates_to(tab, "var f = document.createElement('iframe'); document.body.appendChild(f); f.src = 'dash/v3/index.html'; window.parentFetch = 'none'; 'ok'", "ok");
+    char url[256];
+    uint64_t frame = take_frame_load(tab, url, sizeof url);
+    load_frame(tab, frame, "<p>dash</p>", url,
+               "window.got = 'pending'; fetch('../data/manifest.json').then(function (r) { return r.text(); }).then(function (t) { window.got = t; });");
+    size_t length = 0;
+    char *packed = js_tab_take_net_requests(tab, &length);
+    int one = packed && get_u32(packed) == 1;
+    uint32_t id = one ? get_u32(packed + 4) : 0;
+    char seen_url[256] = "";
+    if (one) {
+        size_t at = 12;
+        uint32_t method_length = get_u32(packed + at);
+        at += 4 + method_length;
+        uint32_t url_length = get_u32(packed + at);
+        snprintf(seen_url, sizeof seen_url, "%.*s", (int)url_length, packed + at + 4);
+    }
+    free(packed);
+    check(one && strcmp(seen_url, "https://example.com/dash/data/manifest.json") == 0, "frame_fetch_reaches_shell", seen_url);
+    static const char body[] = "{\"manifest\":1}";
+    js_tab_net_done(tab, js_tab_page_serial(tab), id, 200, seen_url, strlen(seen_url), "content-type: application/json\n", 31, body,
+                    sizeof body - 1, NULL, 0);
+    EXPECT(tab, "f.contentWindow.got + ' ' + window.parentFetch", "{\"manifest\":1} none", "frame_fetch_answered_in_frame");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -169,6 +206,7 @@ int main(int argc, char **argv)
     test_runner_frame(process);
     test_frame_churn(process);
     test_frame_module(process);
+    test_frame_fetch(process);
     js_process_destroy(process);
     return check_summary("js_frames");
 }

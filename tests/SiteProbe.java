@@ -48,6 +48,21 @@ public final class SiteProbe {
             for (int step = 0; step < steps; step++) {
                 JsEngine.tabRunFrame(tab, 412, step * 16.0);
                 JsEngine.tabRunTimers(tab);
+                // fetch()/XMLHttpRequest, answered synchronously here (the app uses a pool).
+                byte[] net = JsEngine.tabTakeNet(tab);
+                if (net != null) {
+                    int serial = JsEngine.tabPageSerial(tab);
+                    for (JsEngine.NetRequest request : JsEngine.unpackNet(net)) {
+                        try {
+                            Page done = Page.fetchForScript(request.method, request.url, request.headers, request.body, page.finalUrl, request.credentials);
+                            JsEngine.tabNetDone(tab, serial, request.id, done.status, done.finalUrl.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                                    done.responseHeaders.getBytes(java.nio.charset.StandardCharsets.UTF_8), done.scriptBody, null);
+                        } catch (java.io.IOException | RuntimeException error) {
+                            JsEngine.tabNetDone(tab, serial, request.id, 0, null, null, null,
+                                    (error.getClass().getSimpleName() + ": " + error.getMessage()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        }
+                    }
+                }
                 JsEngine.Requests requests = JsEngine.takeRequests(tab);
                 // Frame loads synchronously here (the app fetches them off the JS thread).
                 for (int load = 0; requests != null && load < requests.frameLoads.length; load++) {

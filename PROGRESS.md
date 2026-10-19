@@ -1140,3 +1140,8 @@
   Lit-CD 92 ms -- both with shadow-tree styles not applied yet, so their layout is cheaper than it should be). Left:
   CodeMirror, TipTap (getSelection/contenteditable), Stockcharts (crosshair cursor element missing after Render),
   Perf-Dashboard (never starts, no error). Host -O1 -g totals, not phone numbers.
+- 00:14 fetch/XHR from frames: requests were queued on the frame's JsPage and never taken (js_tab_take_net_requests read the
+  top page only). Now ids come from the top page's counter, take walks the frames, and js_tab_net_done routes the answer
+  to the asking realm (js_web.c NetRoute table in the top page). SiteProbe now answers fetch/XHR (synchronously). Red
+  [logs/001304-m8-frame-fetch-red.log]: js_frames 19/2 (test_frame_fetch). Green [logs/001344-host-tests.log]: 24 suites 0
+  failed 0 skipped (js_frames 21).

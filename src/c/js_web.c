@@ -272,7 +272,10 @@ static JSValue native_net(JSContext *context, JSValueConst this_value, int argum
     request->credentials = (uint8_t)JS_ToBool(context, arguments[4]);
     if (!request->method || !request->url)
         return JS_ThrowTypeError(context, "net: method and url are required");
-    request->id = ++page->next_net_id;
+    JsPage *top = page;
+    while (top->parent)
+        top = top->parent;
+    request->id = ++top->next_net_id;
     page->net_request_count++;
     page->requests.wants_frame = 1;  // nudges the shell to look soon
     return JS_NewUint32(context, request->id);
@@ -302,50 +305,110 @@ static void put_bytes(char *output, size_t *at, const void *bytes, uint32_t leng
     *at += length;
 }
 
-char *js_tab_take_net_requests(JsTab *tab, size_t *length)
+static size_t net_requests_size(const JsPage *page)
 {
-    *length = 0;
-    JsPage *page = tab->page;
-    if (!page || page->net_request_count == 0)
-        return NULL;
-    size_t total = 4;
+    size_t total = 0;
     for (uint32_t index = 0; index < page->net_request_count; index++) {
         const NetRequest *request = &page->net_requests[index];
         total += 8 + 16 + (size_t)request->method_length + request->url_length + request->headers_length + request->body_length;
     }
-    char *packed = malloc(total);
-    if (!packed)
-        return NULL;
-    size_t at = 0;
+    for (uint32_t index = 0; index < page->frame_count; index++)
+        total += net_requests_size(page->frames[index]);
+    return total;
+}
+
+static uint32_t net_requests_count(const JsPage *page)
+{
     uint32_t count = page->net_request_count;
-    memcpy(packed, &count, 4);
-    at = 4;
-    for (uint32_t index = 0; index < count; index++) {
+    for (uint32_t index = 0; index < page->frame_count; index++)
+        count += net_requests_count(page->frames[index]);
+    return count;
+}
+
+// Packs page's requests and its frames', recording in top which realm asked for each.
+static void pack_net_requests(JsPage *top, JsPage *page, char *packed, size_t *at)
+{
+    for (uint32_t index = 0; index < page->net_request_count; index++) {
         NetRequest *request = &page->net_requests[index];
         uint32_t credentials = request->credentials;
-        memcpy(packed + at, &request->id, 4);
-        memcpy(packed + at + 4, &credentials, 4);
-        at += 8;
-        put_bytes(packed, &at, request->method, request->method_length);
-        put_bytes(packed, &at, request->url, request->url_length);
-        put_bytes(packed, &at, request->headers, request->headers_length);
-        put_bytes(packed, &at, request->body, request->body_length);
+        memcpy(packed + *at, &request->id, 4);
+        memcpy(packed + *at + 4, &credentials, 4);
+        *at += 8;
+        put_bytes(packed, at, request->method, request->method_length);
+        put_bytes(packed, at, request->url, request->url_length);
+        put_bytes(packed, at, request->headers, request->headers_length);
+        put_bytes(packed, at, request->body, request->body_length);
         Arena *arena = page->document->arena;
         arena_release(arena, request->method);
         arena_release(arena, request->url);
         arena_release(arena, request->headers);
         arena_release(arena, request->body);
+        if (page != top) {
+            if (top->net_route_count == top->net_route_capacity) {
+                uint32_t capacity = top->net_route_capacity ? top->net_route_capacity * 2 : 16;
+                NetRoute *grown = arena_resize(top->document->arena, top->net_routes, (size_t)capacity * sizeof *grown);
+                if (!grown)
+                    continue;  // the answer will find no realm and be dropped
+                top->net_routes = grown;
+                top->net_route_capacity = capacity;
+            }
+            top->net_routes[top->net_route_count++] = (NetRoute){request->id, page->realm_id};
+        }
     }
     page->net_request_count = 0;
+    for (uint32_t index = 0; index < page->frame_count; index++)
+        pack_net_requests(top, page->frames[index], packed, at);
+}
+
+char *js_tab_take_net_requests(JsTab *tab, size_t *length)
+{
+    *length = 0;
+    JsPage *page = tab->page;
+    if (!page)
+        return NULL;
+    uint32_t count = net_requests_count(page);
+    if (count == 0)
+        return NULL;
+    char *packed = malloc(4 + net_requests_size(page));
+    if (!packed)
+        return NULL;
+    memcpy(packed, &count, 4);
+    size_t at = 4;
+    pack_net_requests(page, page, packed, &at);
     *length = at;
     return packed;
+}
+
+static JsPage *realm_page(JsPage *page, uint32_t realm)
+{
+    if (page->realm_id == realm)
+        return page;
+    for (uint32_t index = 0; index < page->frame_count; index++) {
+        JsPage *found = realm_page(page->frames[index], realm);
+        if (found)
+            return found;
+    }
+    return NULL;
 }
 
 void js_tab_net_done(JsTab *tab, uint32_t serial, uint32_t id, int status, const char *url, size_t url_length, const char *headers,
                      size_t headers_length, const char *body, size_t body_length, const char *error, size_t error_length)
 {
     JsPage *page = tab->page;
-    if (!page || serial != js_tab_page_serial(tab) || JS_IsUndefined(page->hooks))
+    if (!page || serial != js_tab_page_serial(tab))
+        return;
+    // A frame's request: answered in that frame's realm, if the frame is still there.
+    for (uint32_t index = 0; index < page->net_route_count; index++) {
+        if (page->net_routes[index].id != id)
+            continue;
+        uint32_t realm = page->net_routes[index].realm;
+        page->net_routes[index] = page->net_routes[--page->net_route_count];
+        page = realm_page(page, realm);
+        if (!page || !page->context)
+            return;
+        break;
+    }
+    if (JS_IsUndefined(page->hooks))
         return;
     JSContext *context = page->context;
     js_budget_begin(page, tab->process->time_budget_ms);
