@@ -39,28 +39,106 @@ final class Page {
     final List<String> stylesheetHrefs = new ArrayList<>();
     final List<byte[]> stylesheets = new ArrayList<>();
     final List<String> stylesheetFailures = new ArrayList<>();
+    // Shown before its external scripts arrived (MainActivity runs them when they do).
+    boolean scriptsPending;
+
+    void fetchStylesheets(List<String> failures) {
+        fetchStylesheets(failures, null);
+    }
 
     // Network thread, after Dom.parsePage: every linked stylesheet, in order. A failed one
-    // is skipped (the page renders without it) and noted in failures.
-    void fetchStylesheets(List<String> failures) {
+    // is skipped (the page renders without it) and noted in failures. They are fetched in
+    // parallel (fetchInParallel) and each distinct URL once: github.com links 28 sheets, 9
+    // of them repeats, and one at a time they were most of its blank seconds.
+    // A sheet linked twice is handed over at its last position only. That is the same
+    // cascade: every rule of the earlier copy is beaten by the same rule in the later one,
+    // which also beats whatever sits between them at equal specificity. It saves parsing
+    // 3.4 MB of repeats on github.com. progress (any thread) hears the count fetched so far.
+    void fetchStylesheets(List<String> failures, java.util.function.IntConsumer progress) {
         String base = baseUrl();
-        for (String href : stylesheetHrefs) {
-            String url = resolveLink(base, href);
-            byte[] text = null;
-            if (url != null) {
-                try {
-                    Page sheet = new Page(url);
-                    sheet.siteUrl = finalUrl;
-                    text = sheet.fetch("text/css,*/*;q=0.1", false);
-                    if (sheet.status >= 400) {
-                        failures.add(href + ": HTTP " + sheet.status);
-                        text = null;
-                    }
-                } catch (IOException | RuntimeException failure) {
-                    failures.add(href + ": " + failure.getMessage());
-                }
+        int count = stylesheetHrefs.size();
+        String[] urls = new String[count];
+        java.util.Map<String, Integer> last = new java.util.HashMap<>();
+        List<Integer> unique = new ArrayList<>();
+        for (int index = 0; index < count; index++) {
+            urls[index] = resolveLink(base, stylesheetHrefs.get(index));
+            if (urls[index] != null && last.put(urls[index], index) == null) {
+                unique.add(index);
             }
-            stylesheets.add(text);
+        }
+        byte[][] texts = new byte[count][];
+        String[] errors = new String[count];
+        java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
+        fetchInParallel(unique.size(), job -> {
+            int index = unique.get(job);
+            try {
+                Page sheet = new Page(urls[index]);
+                sheet.siteUrl = finalUrl;
+                byte[] text = sheet.fetch("text/css,*/*;q=0.1", false);
+                if (sheet.status >= 400) {
+                    errors[index] = stylesheetHrefs.get(index) + ": HTTP " + sheet.status;
+                } else {
+                    texts[index] = text;
+                }
+            } catch (IOException | RuntimeException failure) {
+                errors[index] = stylesheetHrefs.get(index) + ": " + failure.getMessage();
+            }
+            if (progress != null) {
+                progress.accept(done.incrementAndGet());
+            }
+        });
+        java.util.Map<String, Integer> first = new java.util.HashMap<>();
+        for (int index : unique) {
+            first.put(urls[index], index);
+        }
+        for (int index = 0; index < count; index++) {
+            String url = urls[index];
+            if (url == null) {
+                stylesheets.add(null);
+                continue;
+            }
+            int fetched = first.get(url);
+            if (errors[fetched] != null && fetched == index) {
+                failures.add(errors[fetched]);
+            }
+            stylesheets.add(last.get(url) == index ? texts[fetched] : null);
+        }
+    }
+
+    // How many requests one page load has in flight at once: what browsers allow per host.
+    static final int FETCH_PARALLELISM = 6;
+
+    // Runs fetch(0) .. fetch(count - 1) on up to FETCH_PARALLELISM threads and returns when
+    // all are done. The threads are page-load lifetime: made here, gone when this returns.
+    // fetch must catch its own failures. An interrupt (the load was abandoned) stops waiting
+    // and cancels what has not started.
+    static void fetchInParallel(int count, java.util.function.IntConsumer fetch) {
+        if (count <= 1) {
+            for (int index = 0; index < count; index++) {
+                fetch.accept(index);
+            }
+            return;
+        }
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(Math.min(FETCH_PARALLELISM, count), runnable -> {
+            Thread thread = new Thread(runnable, "page-fetch");
+            thread.setDaemon(true);
+            return thread;
+        });
+        try {
+            List<java.util.concurrent.Future<?>> jobs = new ArrayList<>();
+            for (int index = 0; index < count; index++) {
+                int job = index;
+                jobs.add(pool.submit(() -> fetch.accept(job)));
+            }
+            for (java.util.concurrent.Future<?> job : jobs) {
+                job.get();
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException failure) {
+            // fetch catches its own; a RuntimeException here leaves that slot empty.
+        } finally {
+            pool.shutdownNow();
         }
     }
 
@@ -456,6 +534,7 @@ final class Page {
         String current = requestedUrl;
         for (int hop = 0; hop <= MAXIMUM_REDIRECTS; hop++) {
             HttpURLConnection connection = (HttpURLConnection) new URL(current).openConnection();
+            boolean reusable = false;
             try {
                 connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(TIMEOUT_MS);
@@ -507,12 +586,18 @@ final class Page {
                     return new byte[0];
                 }
                 byte[] body = readCapped(stream);
+                // Read to the end and closed, the socket goes back to the platform's pool and
+                // the next request to this host skips the TCP and TLS handshakes (several
+                // round trips each on a phone). disconnect() would close it.
+                reusable = body.length < MAXIMUM_BODY_BYTES;
                 if (charset == null && sniffMeta) {
                     charset = charsetFromMeta(body);
                 }
                 return body;
             } finally {
-                connection.disconnect();
+                if (!reusable) {
+                    connection.disconnect();
+                }
             }
         }
         throw new IOException("more than " + MAXIMUM_REDIRECTS + " redirects");

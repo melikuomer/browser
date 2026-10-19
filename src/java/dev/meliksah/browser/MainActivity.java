@@ -89,6 +89,13 @@ public final class MainActivity extends Activity {
         return thread;
     });
     private static final ExecutorService networkPool = Executors.newFixedThreadPool(2);
+    // A page's external scripts download here while its stylesheets download on the network
+    // thread, so the first paint waits for the sheets only. Threads come and go with use.
+    private static final ExecutorService scriptFetchPool = Executors.newCachedThreadPool(runnable -> {
+        Thread thread = new Thread(runnable, "script-fetch");
+        thread.setDaemon(true);
+        return thread;
+    });
     private static final ExecutorService ioThread = Executors.newSingleThreadExecutor();
     private static long jsProcess;
     // Device px per CSS px, for decode sizes (set once in onCreate).
@@ -118,6 +125,9 @@ public final class MainActivity extends Activity {
     private HorizontalScrollView tabStripScroll;
     private LinearLayout tabStrip;
     private BottomBar bottomBar;
+    // The load bar: a 3 dp strip above the bottom bar; its fill is scaled to the progress.
+    private FrameLayout loadBar;
+    private View loadBarFill;
     private Button backButton;
     private EditText urlField;
     // The one platform text field behind every page field: the focused form control's
@@ -467,6 +477,15 @@ public final class MainActivity extends Activity {
         tabStripScroll.addView(tabStrip);
         root.addView(tabStripScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        loadBar = new FrameLayout(this);
+        loadBar.setBackgroundColor(0xFFF2F2F5);
+        loadBarFill = new View(this);
+        loadBarFill.setBackgroundColor(0xFF1A73E8);
+        loadBarFill.setPivotX(0);
+        loadBar.addView(loadBarFill, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        loadBar.setVisibility(View.INVISIBLE);
+        root.addView(loadBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
+
         bottomBar = new BottomBar(this);
         bottomBar.setOrientation(LinearLayout.HORIZONTAL);
         bottomBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -594,6 +613,28 @@ public final class MainActivity extends Activity {
         backButton.setEnabled(currentTab.historyIndex > 0 || currentTab.historyIndex < currentTab.history.size() - 1);
     }
 
+    // INVISIBLE, not GONE, when idle: the strip keeps its 3 dp so the page does not jump.
+    private void showProgress() {
+        float progress = currentTab == null ? 0 : currentTab.progress;
+        boolean shown = progress > 0 && progress < 1;
+        loadBar.setVisibility(shown ? View.VISIBLE : View.INVISIBLE);
+        loadBarFill.setScaleX(shown ? progress : 0);
+    }
+
+    // Any thread: moves tab's load bar forward for the load `generation` (a stale load's
+    // progress is dropped).
+    private void reportProgress(Tab tab, int generation, float progress) {
+        runOnUiThread(() -> {
+            if (tab.closed || generation != tab.loadGeneration || progress <= tab.progress) {
+                return;
+            }
+            tab.progress = progress;
+            if (tab == currentTab) {
+                showProgress();
+            }
+        });
+    }
+
     private void showStatus() {
         boolean shown = currentTab != null && !currentTab.status.isEmpty();
         statusLine.setVisibility(shown ? View.VISIBLE : View.GONE);
@@ -605,6 +646,7 @@ public final class MainActivity extends Activity {
     private void renderCurrentTab() {
         showAddress();
         showStatus();
+        showProgress();
         Session.Entry entry = currentTab.current();
         pageView.setImages(imagesOf(currentTab).bitmaps);
         pageView.setDisplayList(currentTab.displayList, entry == null ? 0 : entry.scrollY);
@@ -895,7 +937,7 @@ public final class MainActivity extends Activity {
         page.documentHandle = 0;
         float width = layoutWidth();
         String url = page.finalUrl;
-        boolean runScripts = page.error == null;
+        boolean runScripts = page.error == null && !page.scriptsPending;
         List<PageScripts.Script> scripts = new ArrayList<>(page.scripts);
         List<byte[]> stylesheets = new ArrayList<>(page.stylesheets);
         List<String> stylesheetFailures = new ArrayList<>(page.stylesheetFailures);
@@ -930,6 +972,7 @@ public final class MainActivity extends Activity {
             }
             layoutAndShow(tab, width, scrollCssY, generation);
             afterScript(tab);
+            reportProgress(tab, generation, runScripts || page.error != null ? 1f : 0.8f);
         });
     }
 
@@ -1091,10 +1134,13 @@ public final class MainActivity extends Activity {
         tab.status = "";
         tab.loadGeneration++;
         int generation = tab.loadGeneration;
+        tab.progress = 0.05f;
+        tab.scriptsPending = false;
         if (tab == currentTab) {
             // The old page stays on screen until the new one (or its stored copy) is laid out.
             showAddress();
             showStatus();
+            showProgress();
         }
         renderTabStrip();
         saveSession();
@@ -1112,6 +1158,7 @@ public final class MainActivity extends Activity {
                 }
             }
             Page loaded = postBody != null ? Page.load(target, postBody) : Page.load(target);
+            reportProgress(tab, generation, 0.25f);
             // Error log entries from the shell carry the shell's tab number (C's own entries
             // carry C's): both count tabs from 1 in creation order.
             if (loaded.error != null) {
@@ -1141,10 +1188,23 @@ public final class MainActivity extends Activity {
                 page.status = loaded.status;
             }
             Dom.parsePage(page);
+            // Progressive first paint: the page is shown once its HTML and stylesheets are in
+            // (render-blocking, as in every browser); external scripts download meanwhile and
+            // run when they all arrive. github.com was blank 4-5 s waiting for everything.
+            java.util.concurrent.Future<?> scriptFetch = null;
             if (page.error == null) {
+                reportProgress(tab, generation, 0.3f);
                 String scriptSite = page.finalUrl;
-                PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), scriptUrl -> Page.fetchScript(scriptUrl, scriptSite));
-                page.fetchStylesheets(page.stylesheetFailures);
+                Page fetching = page;
+                if (shownStored) {
+                    PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), scriptUrl -> Page.fetchScript(scriptUrl, scriptSite));
+                } else {
+                    scriptFetch = scriptFetchPool.submit(
+                            () -> PageScripts.fetch(fetching.scripts, fetching.finalUrl, fetching.baseUrl(), scriptUrl -> Page.fetchScript(scriptUrl, scriptSite)));
+                }
+                int sheets = Math.max(1, page.stylesheetHrefs.size());
+                page.fetchStylesheets(page.stylesheetFailures, done -> reportProgress(tab, generation, 0.3f + 0.45f * Math.min(1f, done / (float) sheets)));
+                page.scriptsPending = scriptFetch != null;
             }
             // A POST's answer is not what a GET of the same URL returns: never stored.
             if (page == loaded && loaded.status < 400 && postBody == null) {
@@ -1157,6 +1217,38 @@ public final class MainActivity extends Activity {
             Page parsed = page;
             int scroll = shownStored ? PageView.KEEP_SCROLL : scrollCssY;
             runOnUiThread(() -> showPage(tab, generation, parsed, scroll));
+            if (scriptFetch != null) {
+                try {
+                    scriptFetch.get();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (java.util.concurrent.ExecutionException failure) {
+                    // PageScripts.fetch records failures per script; nothing escapes it.
+                }
+                runOnUiThread(() -> runPendingScripts(tab, generation, parsed.scripts));
+            }
+        });
+    }
+
+    // UI thread: the scripts of a page shown before they arrived, if that page is still the
+    // tab's. The JS thread runs tasks in order, so they meet the document adoptPage gave it.
+    private void runPendingScripts(Tab tab, int generation, List<PageScripts.Script> scripts) {
+        if (tab.closed || generation != tab.loadGeneration) {
+            return;
+        }
+        tab.scriptsPending = false;
+        float width = layoutWidth();
+        List<PageScripts.Script> copy = new ArrayList<>(scripts);
+        reportProgress(tab, generation, 0.9f);
+        jsThread.execute(() -> {
+            if (tab.closed || tab.jsHandle == 0) {
+                return;
+            }
+            PageScripts.run(tab.jsHandle, copy);
+            layoutAndShow(tab, width, PageView.KEEP_SCROLL, generation);
+            afterScript(tab);
+            reportProgress(tab, generation, 1f);
         });
     }
 

@@ -1,0 +1,22 @@
+Note: Page.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+Note: Page.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+== live https://github.com/, 7 runs each, alternating (old serial / new progressive)
+old live serial: median of 1: html 6660.5 ms, first paint 10597.0 ms, complete 10597.0 ms
+new live progressive: median of 1: html 6297.9 ms, first paint 12386.3 ms, complete 12392.6 ms
+old live serial: median of 1: html 6315.9 ms, first paint 9754.0 ms, complete 9754.0 ms
+new live progressive: median of 1: html 6375.6 ms, first paint 12438.7 ms, complete 12453.2 ms
+old live serial: median of 1: html 6326.7 ms, first paint 9658.3 ms, complete 9658.3 ms
+new live progressive: median of 1: html 6422.6 ms, first paint 12610.3 ms, complete 12617.4 ms
+old live serial: median of 1: html 6361.8 ms, first paint 9872.7 ms, complete 9872.7 ms
+new live progressive: median of 1: html 6332.8 ms, first paint 12446.6 ms, complete 12453.0 ms
+old live serial: median of 1: html 6378.8 ms, first paint 9708.3 ms, complete 9708.3 ms
+new live progressive: median of 1: html 6355.1 ms, first paint 12454.4 ms, complete 12460.7 ms
+old live serial: median of 1: html 6300.2 ms, first paint 9584.7 ms, complete 9584.7 ms
+new live progressive: median of 1: html 6405.6 ms, first paint 12443.2 ms, complete 12449.8 ms
+old live serial: median of 1: html 6384.7 ms, first paint 9801.9 ms, complete 9801.9 ms
+new live progressive: median of 1: html 6509.0 ms, first paint 12598.9 ms, complete 12607.2 ms
+== offline fixture github (CPU only: parse + cascade + layout), 21 runs each
+offline serial: median of 21: html 1.9 ms, first paint 828.6 ms, complete 828.6 ms
+offline progressive: median of 21: html 1.8 ms, first paint 192.4 ms, complete 192.4 ms

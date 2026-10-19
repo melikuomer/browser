@@ -36,8 +36,66 @@ public final class PageTest {
         check(!Page.userAgent.contains("dev.meliksah"), "no_unknown_browser_token", Page.userAgent);
     }
 
-    public static void main(String[] arguments) {
+    // m7.2 (INBOX 23:15): sheets and scripts fetched in parallel, a repeated sheet once and
+    // handed over at its last position, scripts kept in document order. A local server
+    // answers each request after 300 ms; one at a time, three would take 900 ms.
+    private static void testParallelFetches() throws Exception {
+        java.util.Map<String, java.util.concurrent.atomic.AtomicInteger> hits = new java.util.concurrent.ConcurrentHashMap<>();
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 16);
+        server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(8));
+        server.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            hits.computeIfAbsent(path, key -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+            try {
+                Thread.sleep(path.equals("/s1.js") ? 450 : 300);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            byte[] body = ("/* " + path + " */").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/";
+            Page page = Page.fromHtml(base, "");
+            page.stylesheetHrefs.add("a.css");
+            page.stylesheetHrefs.add("b.css");
+            page.stylesheetHrefs.add("a.css");
+            page.stylesheetHrefs.add("c.css");
+            long start = System.nanoTime();
+            page.fetchStylesheets(new java.util.ArrayList<>());
+            long sheetsMs = (System.nanoTime() - start) / 1000000;
+            String handed = "";
+            for (byte[] sheet : page.stylesheets) {
+                handed += (sheet == null ? "-" : new String(sheet, java.nio.charset.StandardCharsets.UTF_8)) + " ";
+            }
+            check(hits.get("/a.css").get() == 1 && hits.get("/b.css").get() == 1, "repeated_sheet_fetched_once", hits);
+            check(handed.equals("- /* /b.css */ /* /a.css */ /* /c.css */ "), "repeated_sheet_at_last_position", handed);
+            check(sheetsMs < 800, "sheets_fetched_in_parallel", sheetsMs + " ms for 3 x 300 ms");
+            java.util.List<PageScripts.Script> scripts = new java.util.ArrayList<>();
+            scripts.add(new PageScripts.Script(true, false, "s1.js"));
+            scripts.add(new PageScripts.Script(false, false, "inline()"));
+            scripts.add(new PageScripts.Script(true, false, "s2.js"));
+            scripts.add(new PageScripts.Script(true, false, "s3.js"));
+            start = System.nanoTime();
+            PageScripts.fetch(scripts, base, base, Page::fetchScript);
+            long scriptsMs = (System.nanoTime() - start) / 1000000;
+            String order = "";
+            for (PageScripts.Script script : scripts) {
+                order += script.source + " ";
+            }
+            check(order.equals("/* /s1.js */ inline() /* /s2.js */ /* /s3.js */ "), "scripts_keep_document_order", order);
+            check(scriptsMs < 900, "scripts_fetched_in_parallel", scriptsMs + " ms for 450 + 2 x 300 ms");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    public static void main(String[] arguments) throws Exception {
         testUserAgentAndLanguages();
+        testParallelFetches();
         check("https://example.com".equals(Page.normalizeTypedUrl("example.com")), "url_bare_host_gets_https", Page.normalizeTypedUrl("example.com"));
         check("https://example.com/a?b=c".equals(Page.normalizeTypedUrl("  example.com/a?b=c ")), "url_bare_host_with_path", Page.normalizeTypedUrl("example.com/a?b=c"));
         check("http://example.com".equals(Page.normalizeTypedUrl("http://example.com")), "url_explicit_http_kept", null);

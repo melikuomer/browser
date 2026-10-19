@@ -1,0 +1,20 @@
+Note: Page.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+Note: Page.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+== live https://github.com/: 3 JVMs per side, alternating (old serial / new progressive), 6 runs per JVM
+old live serial: cold run: html 6582.8 ms, first paint 10056.1 ms, complete 10056.1 ms
+old live serial: warm median of 5: html 77.7 ms, first paint 2850.8 ms, complete 2850.8 ms
+new live progressive: cold run: html 6319.6 ms, first paint 12353.4 ms, complete 12360.4 ms
+new live progressive: warm median of 5: html 89.9 ms, first paint 738.0 ms, complete 743.9 ms
+old live serial: cold run: html 6406.8 ms, first paint 9791.8 ms, complete 9791.8 ms
+old live serial: warm median of 5: html 77.7 ms, first paint 2790.6 ms, complete 2790.6 ms
+new live progressive: cold run: html 6303.0 ms, first paint 12377.8 ms, complete 12385.7 ms
+new live progressive: warm median of 5: html 82.8 ms, first paint 695.5 ms, complete 701.4 ms
+old live serial: cold run: html 6552.8 ms, first paint 9990.9 ms, complete 9990.9 ms
+old live serial: warm median of 5: html 81.4 ms, first paint 2760.0 ms, complete 2760.0 ms
+new live progressive: cold run: html 6379.1 ms, first paint 12495.9 ms, complete 12502.3 ms
+new live progressive: warm median of 5: html 84.0 ms, first paint 704.0 ms, complete 709.8 ms
+== offline fixture github (CPU only: parse + cascade + layout), warm median of 21 after a cold run
+offline serial: warm median of 21: html 2.1 ms, first paint 821.9 ms, complete 821.9 ms
+offline progressive: warm median of 21: html 1.9 ms, first paint 192.4 ms, complete 192.4 ms

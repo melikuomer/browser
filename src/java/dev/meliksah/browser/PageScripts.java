@@ -65,10 +65,11 @@ final class PageScripts {
         return scripts;
     }
 
-    // Network thread. One at a time, in run order: a page with many scripts is slower to
-    // show, but no fetch outlives a navigation by much and the order is trivially right.
+    // Network thread. Fetched in parallel (Page.fetchInParallel), each into its own slot, so
+    // the run order is still document order. A failure leaves its slot's source null.
     static void fetch(List<Script> scripts, String pageUrl, String baseUrl, Loader loader) {
         int inlineNumber = 0;
+        List<Script> external = new ArrayList<>();
         for (Script script : scripts) {
             if (!script.external) {
                 inlineNumber++;
@@ -82,12 +83,16 @@ final class PageScripts {
                 script.failure = "not an http(s) URL";
                 continue;
             }
+            external.add(script);
+        }
+        Page.fetchInParallel(external.size(), index -> {
+            Script script = external.get(index);
             try {
-                script.source = loader.load(url);
+                script.source = loader.load(script.name);
             } catch (IOException | RuntimeException failure) {
                 script.failure = failure.getClass().getSimpleName() + ": " + failure.getMessage();
             }
-        }
+        });
     }
 
     // JS thread, right after tabNavigate: every script in order (a throwing one does not

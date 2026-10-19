@@ -781,3 +781,19 @@
 - [logs/163536-host-tests.log]: 23 suites 0 failed 0 skipped (layout 113, style 71, others unchanged). After:
   reports/screens/github-after.png [logs/163632-screens-github-after.log]: content 412 x 10820 px, hero, sign-up form and
   sections readable, no black staircase.
+- Read INBOX up to 00:40 (no new entries). (1) blank page / first paint: measured first on the host
+  [logs/164937-measure-first-paint.log, tests/measure/first_paint.sh 2877d23 6]: github.com links 28 sheets (9 repeats,
+  6.1 MB handed to the cascade) and 0 classic scripts; m7.1 fetched them one at a time, closing every connection
+  (HttpURLConnection.disconnect) and parsed every repeat. Red first [logs/165101-m72-fetch-red.log]: PageTest 4 failed
+  (repeat fetched twice, repeat at both positions, 3 x 300 ms sheets took 1498 ms, scripts 1197 ms).
+  Fixes: Page.fetchInParallel (6 per page load, page-load-lifetime threads), fetchStylesheets fetches each distinct URL
+  once and hands a repeated sheet over at its last position only (same cascade), Page.fetch keeps the connection for
+  reuse when the body was read to the end; PageScripts.fetch parallel, order kept. MainActivity: progressive first paint
+  (sheets block, scripts download on scriptFetchPool meanwhile and run with DOMContentLoaded/load when all arrive:
+  runPendingScripts), and a 3 dp load bar above the bottom bar (Tab.progress: 5% go, 25% HTML, 30-75% sheets, 80% first
+  paint, 90-100% scripts). javac against android.jar OK; not run on a device.
+  Measured, host JVM, IPv4 only (this VM's resolver spends 5.1 s per AAAA lookup), 3 JVMs x 6 runs each side alternating:
+  time from Go to first layout, cold JVM 4.5-5.0 s -> 2.26-2.34 s; warm connections median 2.74-2.97 s -> 0.68-0.71 s;
+  CPU part alone (offline fixture: parse + cascade + layout, median of 21) 823 -> 197 ms (the dropped repeats).
+  Not measured on the phone; the phone's network and CPU differ, so the ratio there is a hypothesis.
+  [logs/165208-host-tests.log]: 23 suites 0 failed 0 skipped (PageTest 64).

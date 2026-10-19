@@ -21,6 +21,12 @@ final class Tab {
     // Where relative links on the current page resolve (page URL or its <base href>).
     String baseUrl = "";
     boolean loading;
+    // The load bar (UI thread): 0 hidden, then rising through the load's phases (HTML,
+    // sheets, first paint, scripts) to 1, when it hides again. Never goes back down.
+    float progress;
+    // The page is on screen but its external scripts are still downloading (progressive
+    // first paint); they run, with DOMContentLoaded and load, when they arrive.
+    boolean scriptsPending;
     // False for a tab restored from the session whose page has not been loaded yet: tabs
     // in the background load when first shown, not all at once at startup.
     boolean loaded = true;
