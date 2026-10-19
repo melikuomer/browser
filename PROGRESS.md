@@ -878,7 +878,7 @@
   tests/fixtures/sites/dotnet.* (17 scripts), wikipedia-portal.*, kagi-home.*, and kagi's k_lan.js/k_m_lan.js
   (tests/fixtures/scripts/kagi/, the owner's 0d8ae6c build). With the named errors the dotnet chain was: webpack
   "Automatic publicPath" (script.src), "Array.item is not a function" (NodeList.item), theme-toggle dataset,
-  general.min.js 2:148434 = jQuery's  ("no setter"), so jQuery never defined $ (every
+  general.min.js 2:148434 = jQuery's input.type = "checkbox" ("no setter"), so jQuery never defined $ (every
   "$ is not defined" and recordStepLoaded), document.createEvent, then jQuery's createHTMLDocument and a page selector
   missing its "]". Red [logs/175355-m73-dotnet-red.log] web_globals 6 failed; [logs/175840-m73-kagi-red.log] visualViewport. Landed: Event constructor,
   dispatchEvent (nodes, window), initEvent, isTrusted (js_dom.c event_new/dispatch_event split out of js_dom_dispatch),
