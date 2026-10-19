@@ -784,7 +784,7 @@
 - Read INBOX up to 00:40 (no new entries). (1) blank page / first paint: measured first on the host
   [logs/164937-measure-first-paint.log, tests/measure/first_paint.sh 2877d23 6]: github.com links 28 sheets (9 repeats,
   6.1 MB handed to the cascade) and 0 classic scripts; m7.1 fetched them one at a time, closing every connection
-  (HttpURLConnection.disconnect) and parsed every repeat. Red first [logs/165101-m72-fetch-red.log]: PageTest 4 failed
+  (HttpURLConnection.disconnect) and parsed every repeat. Red first [logs/165157-m72-fetch-red.log]: PageTest 4 failed
   (repeat fetched twice, repeat at both positions, 3 x 300 ms sheets took 1498 ms, scripts 1197 ms).
   Fixes: Page.fetchInParallel (6 per page load, page-load-lifetime threads), fetchStylesheets fetches each distinct URL
   once and hands a repeated sheet over at its last position only (same cascade), Page.fetch keeps the connection for
