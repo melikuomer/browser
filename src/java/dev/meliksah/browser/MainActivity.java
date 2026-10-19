@@ -656,6 +656,7 @@ public final class MainActivity extends Activity {
         showStatus();
         showProgress();
         Session.Entry entry = currentTab.current();
+        pageView.setPageWidth(currentTab.pageWidth);
         pageView.setImages(imagesOf(currentTab).bitmaps);
         pageView.setDisplayList(currentTab.displayList, entry == null ? 0 : entry.scrollY);
         if (Math.abs(currentTab.displayWidth - layoutWidth()) > 0.5f) {
@@ -826,7 +827,8 @@ public final class MainActivity extends Activity {
             return width;
         }
         android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
-        return metrics.widthPixels / metrics.density;
+        float device = metrics.widthPixels / metrics.density;
+        return currentTab != null && currentTab.pageWidth > device ? currentTab.pageWidth : device;
     }
 
     // JS thread only: the tab's document laid out at width. A malformed list (a bug on one
@@ -1279,6 +1281,12 @@ public final class MainActivity extends Activity {
         tab.title = page.title;
         tab.baseUrl = page.baseUrl();
         tab.loading = false;
+        // Before adoptPage reads layoutWidth(): a <meta name=viewport> width is the width the
+        // page is laid out (and its scripts' innerWidth) at, and the view zooms out to fit it.
+        tab.pageWidth = page.viewportWidth;
+        if (tab == currentTab) {
+            pageView.setPageWidth(tab.pageWidth);
+        }
         if (page.fromStore) {
             String time = new SimpleDateFormat("HH:mm", Locale.ROOT).format(new Date(page.fetchedAt));
             tab.status = "Saved copy from " + time + " · updating…";
@@ -1881,8 +1889,8 @@ public final class MainActivity extends Activity {
             }
         }
         if (requests.hasScroll && tab == currentTab) {
-            float density = pageView.density();
-            pageView.scrollTo(Math.round(requests.scrollX * density), Math.round(requests.scrollY * density));
+            float scale = pageView.scale();
+            pageView.scrollTo(Math.round(requests.scrollX * scale), Math.round(requests.scrollY * scale));
         }
     }
 

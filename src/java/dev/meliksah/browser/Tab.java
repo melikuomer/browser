@@ -36,6 +36,9 @@ final class Tab {
     DisplayList displayList = DisplayList.EMPTY;
     // The CSS width displayList was laid out for; a different view width means re-layout.
     float displayWidth;
+    // The shown page's <meta name=viewport> width (Page.viewportWidth), 0 for the device's.
+    // PageView zooms out so that many CSS px fit the screen.
+    float pageWidth;
     // Bumped on every navigation; a page load that finishes for an older generation is
     // dropped, so a slow first page cannot overwrite the one the user went to after it.
     int loadGeneration;

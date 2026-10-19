@@ -172,22 +172,30 @@ public final class Screenshot {
     // Draws a display list the way PageView does, at 2x, into a PNG (SiteProbe uses it too).
     // SiteProbe passes the font directory as -Dprobe.fonts.
     static void draw(DisplayList list, File output) throws java.io.IOException {
+        draw(list, output, 412);
+    }
+
+    // layoutWidth > 412: the page asked for a wider viewport (<meta name=viewport>); the app
+    // zooms out by 412 / layoutWidth, and so does the picture.
+    static void draw(DisplayList list, File output, float layoutWidth) throws java.io.IOException {
+        float zoom = layoutWidth > 412 ? 412 / layoutWidth : 1;
         if (regular == null) {
             loadFonts(System.getProperty("probe.fonts"));
         }
         int scale = 2;
-        int height = (int) Math.min(Math.max(list.contentHeight, 780), 4000);
+        int height = (int) Math.min(Math.max(list.contentHeight, 780 / zoom), 4000);
         // A page wider than the viewport pans sideways on the phone; draw all of it (up to
-        // 3x) with a red line at 412 so the overflow shows instead of being cropped away.
-        int pageWidth = (int) Math.min(Math.max(list.contentWidth, 412), 1236);
-        BufferedImage image = new BufferedImage(pageWidth * scale, height * scale, BufferedImage.TYPE_INT_RGB);
+        // 3x) with a red line at the viewport's edge so the overflow shows instead of being cropped away.
+        float viewportWidth = 412 / zoom;
+        int pageWidth = (int) Math.min(Math.max(list.contentWidth, viewportWidth), 3 * viewportWidth);
+        BufferedImage image = new BufferedImage(Math.round(pageWidth * scale * zoom), Math.round(height * scale * zoom), BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = image.createGraphics();
         graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         graphics.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
         graphics.setColor(Color.WHITE);
         graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
-        graphics.scale(scale, scale);
+        graphics.scale(scale * zoom, scale * zoom);
         ArrayDeque<Shape> clips = new ArrayDeque<>();
         for (int index = 0; index < list.count; index++) {
             int kind = list.kinds[index];
@@ -229,9 +237,9 @@ public final class Screenshot {
             }
             // LAYER: the screenshot is taken at scroll 0, where fixed and scrolling coincide.
         }
-        if (pageWidth > 412) {
+        if (pageWidth > viewportWidth + 0.5f) {
             graphics.setColor(Color.RED);
-            graphics.fill(new java.awt.geom.Rectangle2D.Float(412, 0, 1, height));
+            graphics.fill(new java.awt.geom.Rectangle2D.Float(viewportWidth, 0, 1 / zoom, height));
         }
         graphics.dispose();
         javax.imageio.ImageIO.write(image, "png", output);

@@ -13,7 +13,9 @@ import android.widget.OverScroller;
 // Draws a DisplayList with Canvas and scrolls it. Layout happens in C on the JS thread;
 // this View only replays what it was given, so drawing never waits on layout or JS.
 //
-// Coordinates: the display list is in CSS px; the canvas is scaled by display density, so
+// Coordinates: the display list is in CSS px; the canvas is scaled by display density
+// times zoom (zoom < 1 only when the page's <meta name=viewport> asks for a layout wider
+// than the screen: Speedometer's width=850 on a 412 dp phone draws at 0.48), so at zoom 1
 // 16 CSS px text is 16 dp. Scroll offsets (getScrollX/Y) are in device px, as View wants.
 final class PageView extends View {
     // Every tap goes to the page (click listeners run in C on the JS thread). nearbyHref
@@ -30,6 +32,10 @@ final class PageView extends View {
     private final Paint imagePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private static final int IMAGE_PLACEHOLDER = 0xFFF1F3F4;
     private final float density;
+    // CSS px -> device px: density * zoom. Every conversion in this class goes through it.
+    private float scale;
+    // The width the shown page asked for (Tab.pageWidth), 0 for the view's own width.
+    private float pageWidth;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final OverScroller scroller;
     private final GestureDetector gestures;
@@ -58,6 +64,7 @@ final class PageView extends View {
     PageView(Context context) {
         super(context);
         density = context.getResources().getDisplayMetrics().density;
+        scale = density;
         setBackgroundColor(Color.WHITE);
         setFocusable(true);
         setVerticalScrollBarEnabled(true);
@@ -84,8 +91,8 @@ final class PageView extends View {
 
             @Override
             public boolean onSingleTapUp(MotionEvent event) {
-                float pageX = (event.getX() + getScrollX()) / density;
-                float pageY = (event.getY() + getScrollY()) / density;
+                float pageX = (event.getX() + getScrollX()) / scale;
+                float pageY = (event.getY() + getScrollY()) / scale;
                 String href = list.linkAt(pageX, pageY, 8);
                 if (tapListener != null) {
                     tapListener.onTap(pageX, pageY, href);
@@ -115,19 +122,24 @@ final class PageView extends View {
 
     // CSS px from the top of the page to the top of the view.
     float scrollCssYExact() {
-        return getScrollY() / density;
+        return getScrollY() / scale;
     }
 
     float scrollCssXExact() {
-        return getScrollX() / density;
+        return getScrollX() / scale;
     }
 
     float heightCss() {
-        return getHeight() / density;
+        return getHeight() / scale;
     }
 
     float density() {
         return density;
+    }
+
+    // Device px per CSS px as drawn: density, times the zoom-out of a wide viewport page.
+    float scale() {
+        return scale;
     }
 
     // Called when the view gets shorter (the keyboard came up), so a focused field can be
@@ -139,9 +151,9 @@ final class PageView extends View {
     // Scrolls the least distance that shows CSS px top..bottom with a small margin; the
     // bottom wins when the range is taller than the view.
     void revealCss(float top, float bottom) {
-        int margin = Math.round(16 * density);
-        int topPixels = Math.round(top * density) - margin;
-        int bottomPixels = Math.round(bottom * density) + margin;
+        int margin = Math.round(16 * scale);
+        int topPixels = Math.round(top * scale) - margin;
+        int bottomPixels = Math.round(bottom * scale) + margin;
         int y = getScrollY();
         if (bottomPixels > y + getHeight()) {
             y = bottomPixels - getHeight();
@@ -153,13 +165,27 @@ final class PageView extends View {
         scrollTo(getScrollX(), y);
     }
 
+    // The shown page's requested layout width (0: the view's width). A wider request zooms
+    // the drawing out so the whole width fits; layoutWidth() then answers that width. The
+    // caller re-lays the page out when layoutWidth() changed. No pinch zoom: the page is
+    // shown whole, as a phone browser shows it at its initial scale.
+    void setPageWidth(float width) {
+        pageWidth = width;
+        updateScale();
+    }
+
+    private void updateScale() {
+        float viewCss = getWidth() / density;
+        scale = pageWidth > viewCss && viewCss > 0 ? density * viewCss / pageWidth : density;
+    }
+
     void setWidthListener(Runnable listener) {
         widthListener = listener;
     }
 
     // Width in CSS px that layout should use, or 0 before the first measure.
     float layoutWidth() {
-        return getWidth() / density;
+        return getWidth() / scale;
     }
 
     static final int KEEP_SCROLL = -1;
@@ -178,22 +204,22 @@ final class PageView extends View {
         if (scrollCssY == KEEP_SCROLL) {
             scrollTo(getScrollX(), getScrollY());  // clamped to the new extent
         } else {
-            scrollTo(0, Math.round(scrollCssY * density));
+            scrollTo(0, Math.round(scrollCssY * scale));
         }
         invalidate();
     }
 
     // The scroll position in CSS px, what a history entry keeps.
     int scrollCssY() {
-        return Math.round(getScrollY() / density);
+        return Math.round(getScrollY() / scale);
     }
 
     private int maximumScrollX() {
-        return Math.max(0, Math.round(list.contentWidth * density) - getWidth());
+        return Math.max(0, Math.round(list.contentWidth * scale) - getWidth());
     }
 
     private int maximumScrollY() {
-        return Math.max(0, Math.round(list.contentHeight * density) - getHeight());
+        return Math.max(0, Math.round(list.contentHeight * scale) - getHeight());
     }
 
     @Override
@@ -211,7 +237,7 @@ final class PageView extends View {
 
     @Override
     protected int computeVerticalScrollRange() {
-        return Math.max(getHeight(), Math.round(list.contentHeight * density));
+        return Math.max(getHeight(), Math.round(list.contentHeight * scale));
     }
 
     @Override
@@ -227,6 +253,7 @@ final class PageView extends View {
     @Override
     protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
+        updateScale();
         if (width != oldWidth && widthListener != null) {
             widthListener.run();
         }
@@ -239,10 +266,10 @@ final class PageView extends View {
     protected void onDraw(Canvas canvas) {
         DisplayList current = list;
         // View.draw has already translated by the scroll offset; only draw what shows.
-        float scrolledTop = getScrollY() / density;
-        float viewHeight = getHeight() / density;
+        float scrolledTop = getScrollY() / scale;
+        float viewHeight = getHeight() / scale;
         canvas.save();
-        canvas.scale(density, density);
+        canvas.scale(scale, scale);
         // Inside a fixed layer items are in viewport coordinates: the scroll is undone there,
         // and culling uses the viewport range. Clips nest with save/restore.
         boolean fixed = false;

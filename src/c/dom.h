@@ -203,6 +203,7 @@ uint32_t document_find_first(const Document *document, TagId tag);
 //   base href: raw href of the first <base href>, unresolved (Java resolves URLs).
 char *document_title(const Document *document, size_t *length);
 char *document_base_href(const Document *document, size_t *length);
+float document_viewport_width(const Document *document);
 
 // ---- mutation (milestone 3: what the JS bindings do to the tree) ---------------------
 //

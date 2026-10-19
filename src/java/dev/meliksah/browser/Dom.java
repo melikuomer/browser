@@ -24,6 +24,8 @@ final class Dom {
 
     private static native byte[] scripts(long document);
 
+    private static native float viewportWidth(long document);
+
     private static native byte[] stylesheets(long document);
 
     // The fetched text of link number ordinal (document order), for a document no tab owns
@@ -48,6 +50,7 @@ final class Dom {
         page.title = rawTitle == null ? "" : new String(rawTitle, StandardCharsets.UTF_8);
         byte[] rawBase = baseHref(page.documentHandle);
         page.baseHref = rawBase == null ? null : new String(rawBase, StandardCharsets.UTF_8);
+        page.viewportWidth = viewportWidth(page.documentHandle);
         page.scripts.addAll(PageScripts.unpack(scripts(page.documentHandle)));
         byte[] links = stylesheets(page.documentHandle);
         if (links != null) {

@@ -673,6 +673,16 @@ JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Dom_baseHref(JNIEnv *env,
     return output;
 }
 
+// The layout width <meta name=viewport> asks for, 0 for the device width (dom.c).
+JNIEXPORT jfloat JNICALL Java_dev_meliksah_browser_Dom_viewportWidth(JNIEnv *env, jclass type, jlong document)
+{
+    (void)env;
+    (void)type;
+    if (!document)
+        return 0;
+    return document_viewport_width((const Document *)(intptr_t)document);
+}
+
 // Every classic script in run order, packed as document_scripts describes (dom.h).
 JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Dom_scripts(JNIEnv *env, jclass type, jlong document)
 {

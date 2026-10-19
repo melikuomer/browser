@@ -46,6 +46,11 @@ public final class DomTest {
         check(page.scripts.size() == 3 && !page.scripts.get(0).external && page.scripts.get(1).external
             && "x.js".equals(page.scripts.get(1).text) && page.scripts.get(2).text.equals("var b = '😀';"), "scripts_across_jni", page.scripts.size());
         check("https://example.com/root/".equals(page.baseUrl()), "page_base_url", page.baseUrl());
+        check(page.viewportWidth == 0, "no_meta_viewport_is_device_width", page.viewportWidth);
+        Page wide = Page.fromHtml("https://browserbench.org/Speedometer3.1/", "<meta name=\"viewport\" content=\"width=850\" /><p>x</p>");
+        Dom.parsePage(wide);
+        check(near(wide.viewportWidth, 850), "meta_viewport_width_across_jni", wide.viewportWidth);
+        Dom.destroy(wide.documentHandle);
 
         // Linked sheets handed to a document before any tab owns it (frames load this way).
         Page styled = Page.fromHtml("https://example.com/", "<link rel=stylesheet href=a.css><p>hidden by the sheet</p><div>shown</div>");

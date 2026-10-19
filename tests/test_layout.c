@@ -982,6 +982,26 @@ static void test_negative_margins_and_canvas(void)
     free(parsed.items);
 }
 
+// m8.3: <meta name=viewport content=width=850> (Speedometer) asks for an 850 px layout.
+static void test_meta_viewport(void)
+{
+    const char *cases[][2] = {
+        {"<meta name=viewport content='width=850'>", "850"},
+        {"<meta name='Viewport' content='initial-scale=1, width = 1024 ,user-scalable=no'>", "1024"},
+        {"<meta name=viewport content='width=device-width, initial-scale=1'>", "0"},
+        {"<meta name=description content='width=850'>", "0"},
+        {"<p>no meta</p>", "0"},
+        {"<meta name=viewport content='width=50'>", "0"},
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        Document *document = html_parse(cases[index][0], strlen(cases[index][0]));
+        float width = document_viewport_width(document);
+        snprintf(detail, sizeof detail, "%s -> %.1f, wanted %s", cases[index][0], width, cases[index][1]);
+        check(near(width, (float)atof(cases[index][1])), "meta_viewport_width", detail);
+        document_destroy(document);
+    }
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1003,5 +1023,6 @@ int main(int argument_count, char **arguments)
     test_overflow();
     test_inline_baseline();
     test_negative_margins_and_canvas();
+    test_meta_viewport();
     return check_summary("layout");
 }

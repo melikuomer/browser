@@ -1274,3 +1274,14 @@
   body's) background over max(viewport, page) as the first item, not counted in the page extent. Green
   [logs/022856-m83-layout-green.log] layout 124/0; all suites [logs/022909-host-tests.log]: 24 suites 0 failed 0 skipped
   (layout 124). openjdk version "21.0.12.1" 2026-08-18 LTS.
+- 02:42 <meta name=viewport content=width=N> (owner item 1). dom.c document_viewport_width (width=N >= 200 px, else 0 =
+  device width; pages without the meta keep the device width, no 980 px fallback: decision, no pinch zoom to undo it),
+  JNI Dom.viewportWidth -> Page.viewportWidth -> Tab.pageWidth; PageView.setPageWidth zooms the drawing to
+  412/850 = 0.485 (every CSS<->device conversion in PageView goes through `scale` = density x zoom: taps, scroll,
+  reveal, drawing), so layoutWidth()/innerWidth answer 850 and innerHeight 780/0.485. The overflowing box at 412 px was
+  section#home (width 800px + 2x15 padding + 2x6 border, left:50% margin-left:-421px -> x -215..627); at 850 it is
+  x 4..846. Red: the function did not exist (test_layout meta_viewport_width x6, DomTest meta_viewport_width_across_jni
+  added with it). Green [logs/023337-host-tests.log]: 24 suites 0 failed 0 skipped (layout 130, DomTest 21). Repro
+  [logs/024036-m83-repro-viewport.log, out/phone/speedometer-10.png]: whole section on screen, dark background, light
+  text, tap at ~5 s starts the run. App sources compile against android-36 (javac --release 11). SiteProbe and
+  Screenshot.draw follow the page width (speedometer-suites.sh now lays out at 850, as the phone will).

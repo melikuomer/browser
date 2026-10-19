@@ -53,24 +53,29 @@ public final class SiteProbe {
             }
             PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), Page::fetchScript);
             long tab = JsEngine.tabCreate(process);
+            // As MainActivity: a <meta name=viewport> width wider than the 412 px screen is the
+            // layout width, and the view (780 px tall) zooms out to fit it.
+            float width = page.viewportWidth > 412 ? page.viewportWidth : 412;
+            float height = 780 * width / 412;
+            JsEngine.setLayoutViewport(height, 2.625f);
             JsEngine.tabNavigate(tab, page.documentHandle, page.finalUrl);
-            JsEngine.tabSetViewport(tab, 412, 780, 0, 0);
+            JsEngine.tabSetViewport(tab, width, height, 0, 0);
             JsEngine.tabSetHistoryLength(tab, 1);
             // As the app does before the first paint: lay out once, which also gives the tab
             // its layout metrics (getBoundingClientRect, clientWidth answer from then on).
-            JsEngine.tabLayout(tab, 412);
+            JsEngine.tabLayout(tab, width);
             PageScripts.run(tab, page.scripts);
             int steps = Integer.getInteger("probe.steps", 120);
             for (int step = 0; step < steps; step++) {
                 // The app lays out again when script changed the DOM, once per frame at most.
                 if (JsEngine.tabTakeDirty(tab)) {
-                    JsEngine.tabLayout(tab, 412);
+                    JsEngine.tabLayout(tab, width);
                 }
                 String pngSteps = "," + System.getProperty("probe.pngSteps", "") + ",";
                 if (System.getProperty("probe.png") != null && pngSteps.contains("," + step + ",")) {
-                    DisplayList list = DisplayList.parse(JsEngine.tabLayout(tab, 412));
+                    DisplayList list = DisplayList.parse(JsEngine.tabLayout(tab, width));
                     java.io.File output = new java.io.File(System.getProperty("probe.png") + "-" + step + ".png");
-                    Screenshot.draw(list, output);
+                    Screenshot.draw(list, output, width);
                     System.out.println("  [step " + step + "] png " + output + " (" + list.count + " items, content "
                             + Math.round(list.contentWidth) + "x" + Math.round(list.contentHeight) + ")");
                 }
@@ -81,11 +86,11 @@ public final class SiteProbe {
                     System.out.println("  [step " + step + "] tap " + selector + " centre " + box);
                     if (!box.equals("none")) {
                         String[] parts = box.split(" ");
-                        JsEngine.Click click = JsEngine.click(tab, 412, Float.parseFloat(parts[0]), Float.parseFloat(parts[1]));
+                        JsEngine.Click click = JsEngine.click(tab, width, Float.parseFloat(parts[0]), Float.parseFloat(parts[1]));
                         System.out.println("  [step " + step + "] click outcome " + click.outcome + (click.href != null ? " href " + click.href : ""));
                     }
                 }
-                JsEngine.tabRunFrame(tab, 412, step * 16.0);
+                JsEngine.tabRunFrame(tab, width, step * 16.0);
                 JsEngine.tabRunTimers(tab);
                 // fetch()/XMLHttpRequest, answered synchronously here (the app uses a pool).
                 byte[] net = JsEngine.tabTakeNet(tab);

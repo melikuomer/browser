@@ -28,6 +28,8 @@ final class Page {
     long documentHandle;
     String title = "";
     String baseHref;
+    // CSS px <meta name=viewport content=width=N> asks for; 0 = the device width.
+    float viewportWidth;
     // A stored copy (PageStore) rather than a fresh fetch; fetchedAt is when it was fetched.
     boolean fromStore;
     long fetchedAt;

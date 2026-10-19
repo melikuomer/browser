@@ -332,6 +332,62 @@ static int equals_ignoring_ascii_case(const char *left, size_t left_length, cons
     return 1;
 }
 
+// <meta name="viewport" content="width=850, ...">: the layout width the page asks for in
+// CSS px, or 0 for the device width (no meta, width=device-width, or a value we do not
+// read). Pages built for a fixed width (Speedometer: 850) are laid out at that width and
+// the shell scales the drawing down to the screen, as mobile browsers do. Pages with no
+// meta at all stay at the device width: the 980 px desktop fallback browsers use makes
+// most pages unreadable on a phone without pinch zoom, which this shell does not have.
+float document_viewport_width(const Document *document)
+{
+    for (uint32_t node = DOCUMENT_NODE_INDEX; node != NODE_NONE; node = next_in_tree_order(document, node)) {
+        const Node *current = &document->nodes[node];
+        if (current->kind != NODE_ELEMENT || current->tag != TAG_META)
+            continue;
+        size_t name_length;
+        const char *name = document_attribute(document, node, "name", &name_length);
+        if (!name || !equals_ignoring_ascii_case(name, name_length, "viewport"))
+            continue;
+        size_t content_length;
+        const char *content = document_attribute(document, node, "content", &content_length);
+        if (!content)
+            return 0;
+        size_t at = 0;
+        while (at < content_length) {
+            while (at < content_length && (is_ascii_whitespace(content[at]) || content[at] == ',' || content[at] == ';'))
+                at++;
+            size_t key_start = at;
+            while (at < content_length && content[at] != '=' && content[at] != ',' && content[at] != ';' && !is_ascii_whitespace(content[at]))
+                at++;
+            size_t key_length = at - key_start;
+            while (at < content_length && is_ascii_whitespace(content[at]))
+                at++;
+            if (at >= content_length || content[at] != '=')
+                continue;
+            at++;
+            while (at < content_length && is_ascii_whitespace(content[at]))
+                at++;
+            size_t value_start = at;
+            while (at < content_length && content[at] != ',' && content[at] != ';' && !is_ascii_whitespace(content[at]))
+                at++;
+            if (!equals_ignoring_ascii_case(content + key_start, key_length, "width"))
+                continue;
+            float width = 0;
+            int digits = 0;
+            for (size_t index = value_start; index < at && content[index] >= '0' && content[index] <= '9'; index++) {
+                width = width * 10 + (float)(content[index] - '0');
+                digits++;
+            }
+            // The spec clamps to 1..10000; under 200 is never a real request on a phone.
+            if (digits == 0 || width < 200)
+                return 0;
+            return width > 10000 ? 10000 : width;
+        }
+        return 0;
+    }
+    return 0;
+}
+
 // Classic script per the spec's "JavaScript MIME type essence match", or no type at all.
 // type="module" is the other kind that runs (is_module_script_type); JSON and template
 // types are data, not code.
