@@ -384,6 +384,7 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
     page->text_prototype = JS_UNDEFINED;
     page->comment_prototype = JS_UNDEFINED;
     page->svg_prototype = JS_UNDEFINED;
+    page->shadow_root_prototype = JS_UNDEFINED;
     page->document_prototype = JS_UNDEFINED;
     page->fragment_prototype = JS_UNDEFINED;
     page->node_list_prototype = JS_UNDEFINED;
@@ -503,7 +504,7 @@ static void frame_destroy(JsPage *frame)
         }
         for (uint32_t index = 0; index < frame->handler_count; index++)
             release_value(context, &frame->handlers[index].value);
-        JSValue *prototypes[] = { &frame->node_prototype, &frame->element_prototype, &frame->text_prototype, &frame->comment_prototype, &frame->svg_prototype, &frame->document_prototype,
+        JSValue *prototypes[] = { &frame->node_prototype, &frame->element_prototype, &frame->text_prototype, &frame->comment_prototype, &frame->svg_prototype, &frame->shadow_root_prototype, &frame->document_prototype,
                                   &frame->fragment_prototype, &frame->node_list_prototype, &frame->token_list_prototype,
                                   &frame->style_prototype, &frame->event_prototype, &frame->hooks };
         for (size_t index = 0; index < sizeof prototypes / sizeof prototypes[0]; index++)

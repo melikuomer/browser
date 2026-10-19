@@ -88,6 +88,15 @@ typedef struct Node {
 // tagName is not upper-cased, and the wrapper is an SVGElement. Never laid out: <svg> is
 // display:none here until SVG is drawn.
 #define NODE_FLAG_SVG 2u
+// Shadow DOM (milestone 8). A shadow root is a NODE_DOCUMENT_FRAGMENT with
+// NODE_FLAG_SHADOW_ROOT whose data_offset holds its host's index (fragments have no data);
+// its parent is NODE_NONE, so nothing that walks the document from the top finds it. The
+// host has NODE_FLAG_SHADOW_HOST and finds its root through Document.shadow_roots.
+// Layout and style walk the composed tree: a host's shadow children instead of its own
+// (no <slot> distribution yet: light children are not rendered).
+#define NODE_FLAG_SHADOW_ROOT 4u
+#define NODE_FLAG_SHADOW_CLOSED 8u
+#define NODE_FLAG_SHADOW_HOST 16u
 
 typedef struct Attribute {
     uint32_t name_offset;
@@ -142,6 +151,13 @@ typedef struct Document {
     uint32_t *evicted;         // indices evicted since the shell last asked
     uint32_t evicted_count;
     uint32_t evicted_capacity;
+
+    // Shadow roots by host (pairs at the same index), page arena. Searched linearly, and
+    // only for nodes flagged NODE_FLAG_SHADOW_HOST: a page has tens to hundreds of hosts.
+    uint32_t *shadow_hosts;
+    uint32_t *shadow_roots;
+    uint32_t shadow_count;
+    uint32_t shadow_capacity;
 
     // CSS (style.c, milestone 7): sheets, rule buckets and computed styles, page arena.
     struct StyleSet *style;
@@ -255,6 +271,23 @@ uint32_t document_next_in_subtree(const Document *document, uint32_t root, uint3
 // content (a separate fragment in the DOM spec), never matched by querySelector or
 // getElementById from outside.
 uint32_t document_next_queryable(const Document *document, uint32_t root, uint32_t node);
+
+// ---- shadow DOM ------------------------------------------------------------------------
+// A new shadow root for host (closed: mode "closed"), or NODE_NONE when host already has
+// one or memory ran out.
+uint32_t document_attach_shadow(Document *document, uint32_t host, int closed);
+// host's shadow root, NODE_NONE when it has none (open or closed alike).
+uint32_t document_shadow_root(const Document *document, uint32_t host);
+// root's host, NODE_NONE when root is not a shadow root.
+uint32_t document_shadow_host(const Document *document, uint32_t root);
+// The parent in the composed tree: a shadow root's children have the host above the root.
+uint32_t document_composed_parent(const Document *document, uint32_t node);
+// Whether node is in the document, through any number of shadow roots.
+int document_is_connected(const Document *document, uint32_t node);
+// The composed tree in pre-order from the document: a host's shadow children replace its
+// own. For layout and style, which render what the user sees.
+uint32_t document_composed_first_child(const Document *document, uint32_t node);
+uint32_t document_next_composed(const Document *document, uint32_t node);
 
 // document.title setter: replaces the text of the first <title>, creating one in <head>
 // (or as the first child of <html>) when the page has none.

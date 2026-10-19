@@ -1295,7 +1295,7 @@ static void layout_node(Layout *layout, uint32_t node, const Style *parent_style
 
 static void layout_children(Layout *layout, uint32_t node, const Style *style, ListState *list)
 {
-    for (uint32_t child = layout->document->nodes[node].first_child; child != NODE_NONE; child = layout->document->nodes[child].next_sibling)
+    for (uint32_t child = document_composed_first_child(layout->document, node); child != NODE_NONE; child = layout->document->nodes[child].next_sibling)
         layout_node(layout, child, style, list);
 }
 
@@ -1673,7 +1673,7 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
 {
     const Document *document = layout->document;
     uint32_t count = 0;
-    for (uint32_t child = document->nodes[node].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling)
+    for (uint32_t child = document_composed_first_child(document, node); child != NODE_NONE; child = document->nodes[child].next_sibling)
         count += document->nodes[child].kind == NODE_ELEMENT || document->nodes[child].kind == NODE_TEXT;
     if (count == 0)
         return;
@@ -1698,7 +1698,7 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
     anonymous.align_self = ALIGN_AUTO;
     anonymous.border_box = 0;
     uint32_t used = 0;
-    for (uint32_t child = document->nodes[node].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling) {
+    for (uint32_t child = document_composed_first_child(document, node); child != NODE_NONE; child = document->nodes[child].next_sibling) {
         if (document->nodes[child].kind == NODE_TEXT) {
             uint32_t end = child;
             int blank = 1;
@@ -2191,7 +2191,7 @@ static int table_collect(Layout *layout, uint32_t table, TableGrid *grid)
     const Document *document = layout->document;
     memset(grid, 0, sizeof *grid);
     uint32_t row_capacity = 0;
-    for (uint32_t child = document->nodes[table].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling) {
+    for (uint32_t child = document_composed_first_child(document, table); child != NODE_NONE; child = document->nodes[child].next_sibling) {
         const Node *node = &document->nodes[child];
         if (node->kind == NODE_TEXT) {
             if (!is_blank_text(document, child))
@@ -2626,7 +2626,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     } else if (computed->display == STYLE_DISPLAY_FLEX || computed->display == STYLE_DISPLAY_INLINE_FLEX) {
         layout_flex(layout, node, style, computed);
     } else if (is_table) {
-        for (uint32_t child = layout->document->nodes[node].first_child; child != NODE_NONE; child = layout->document->nodes[child].next_sibling) {
+        for (uint32_t child = document_composed_first_child(layout->document, node); child != NODE_NONE; child = layout->document->nodes[child].next_sibling) {
             if (layout->document->nodes[child].kind == NODE_ELEMENT && layout->document->nodes[child].tag == TAG_CAPTION)
                 layout_node(layout, child, style, NULL);
         }

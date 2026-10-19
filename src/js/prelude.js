@@ -575,6 +575,15 @@
         illegalConstructor('HTMLElement', elementPrototype, true);
         illegalConstructor('Text', Object.getPrototypeOf(global.document.createTextNode('')), true);
         illegalConstructor('Comment', Object.getPrototypeOf(global.document.createComment('')), true);
+        // ShadowRoot's prototype is only reachable through a shadow root: made on first use,
+        // so a page that never names it does not pay for a host and a root.
+        lazy(global, 'ShadowRoot', function () {
+            var prototype = Object.getPrototypeOf(global.document.createElement('div').attachShadow({ mode: 'open' }));
+            var constructor = function ShadowRoot() { throw new TypeError('Illegal constructor'); };
+            constructor.prototype = prototype;
+            prototype[interfaceName] = 'ShadowRoot';
+            return constructor;
+        });
         illegalConstructor('Document', Object.getPrototypeOf(global.document), true);
         illegalConstructor('HTMLDocument', Object.getPrototypeOf(global.document), true);
         // Collections are arrays with item() (snapshots; see getElementsByTagName). NodeList

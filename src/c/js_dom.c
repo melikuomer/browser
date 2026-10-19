@@ -44,6 +44,7 @@ typedef struct EventState {
     uint8_t phase;
     uint8_t trusted;      // made by the browser (taps, load), not by script
     uint8_t dispatching;  // in a dispatch now: dispatchEvent of it again is an error
+    uint8_t composed;     // crosses shadow roots to their hosts (browser events always do)
     double time_stamp;
     // The realm of the document it was last dispatched in (target and currentTarget are
     // node indices there), 0 before any dispatch. An event made in one realm can be
@@ -190,6 +191,8 @@ static JSValue prototype_for(JsPage *page, uint32_t node)
     case NODE_DOCUMENT:
         return page->document_prototype;
     case NODE_DOCUMENT_FRAGMENT:
+        if ((page->document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT) && JS_IsObject(page->shadow_root_prototype))
+            return page->shadow_root_prototype;
         return page->fragment_prototype;
     default:
         return page->node_prototype;
@@ -328,6 +331,9 @@ enum {
     PROPERTY_TITLE,
     PROPERTY_LOCAL_NAME,
     PROPERTY_NAMESPACE_URI,
+    PROPERTY_SHADOW_ROOT,
+    PROPERTY_HOST,
+    PROPERTY_MODE,
 };
 
 static uint32_t first_element_from(const Document *document, uint32_t node, int forward)
@@ -567,7 +573,17 @@ static JSValue node_get(JSContext *context, JSValueConst this_value, int magic)
     case PROPERTY_OWNER_DOCUMENT:
         return node == DOCUMENT_NODE_INDEX ? JS_NULL : js_dom_wrap(page, DOCUMENT_NODE_INDEX);
     case PROPERTY_IS_CONNECTED:
-        return JS_NewBool(context, document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, node));
+        return JS_NewBool(context, document_is_connected(document, node));
+    case PROPERTY_SHADOW_ROOT: {
+        uint32_t root = document_shadow_root(document, node);
+        if (root == NODE_NONE || (document->nodes[root].flags & NODE_FLAG_SHADOW_CLOSED))
+            return JS_NULL;
+        return js_dom_wrap(page, root);
+    }
+    case PROPERTY_HOST:
+        return js_dom_wrap(page, document_shadow_host(document, node));
+    case PROPERTY_MODE:
+        return JS_NewString(context, (current->flags & NODE_FLAG_SHADOW_CLOSED) ? "closed" : "open");
     case PROPERTY_TEXT_CONTENT:
     case PROPERTY_DATA: {
         if (current->kind == NODE_DOCUMENT || current->kind == NODE_DOCTYPE)
@@ -599,6 +615,11 @@ static JSValue node_get(JSContext *context, JSValueConst this_value, int magic)
     }
     default:
         break;
+    }
+    if (magic == PROPERTY_INNER_HTML && (current->flags & NODE_FLAG_SHADOW_ROOT)) {
+        size_t length;
+        char *html = document_serialize_children(document, node, &length);
+        return string_value(page, html, length);
     }
     if (!is_element)
         return JS_UNDEFINED;
@@ -672,7 +693,7 @@ static JSValue node_set(JSContext *context, JSValueConst this_value, JSValueCons
             status = document_set_attribute(document, node, "class", 5, bytes, length);
         break;
     case PROPERTY_INNER_HTML:
-        if (is_element)
+        if (is_element || (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT))
             status = document_set_inner_html(document, node, bytes, length);
         break;
     default:
@@ -1367,6 +1388,62 @@ static JSValue document_create_text_node(JSContext *context, JSValueConst this_v
     JS_FreeCString(context, text);
     if (node == NODE_NONE)
         return throw_status(context, DOM_OUT_OF_MEMORY);
+    return js_dom_wrap(page, node);
+}
+
+// element.attachShadow({ mode }): mode is required; a second call on the same element is a
+// NotSupportedError, as in browsers. Any element may host one here (the spec allows a
+// fixed list of tags plus custom elements; nothing depends on refusing the rest).
+static JSValue element_attach_shadow(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    if (page->document->nodes[node].kind != NODE_ELEMENT)
+        return JS_ThrowTypeError(context, "attachShadow: not an element");
+    if (argument_count < 1 || !JS_IsObject(arguments[0]))
+        return JS_ThrowTypeError(context, "attachShadow: an init dictionary with a mode is required");
+    JSValue mode_value = JS_GetPropertyStr(context, arguments[0], "mode");
+    const char *mode = JS_ToCString(context, mode_value);
+    JS_FreeValue(context, mode_value);
+    if (!mode)
+        return JS_EXCEPTION;
+    int open = strcmp(mode, "open") == 0;
+    int closed = strcmp(mode, "closed") == 0;
+    JS_FreeCString(context, mode);
+    if (!open && !closed)
+        return JS_ThrowTypeError(context, "attachShadow: mode must be 'open' or 'closed'");
+    if (page->document->nodes[node].flags & NODE_FLAG_SHADOW_HOST)
+        return throw_dom_error(context, "NotSupportedError", "this element already hosts a shadow root");
+    uint32_t root = document_attach_shadow(page->document, node, closed);
+    if (root == NODE_NONE)
+        return throw_status(context, DOM_OUT_OF_MEMORY);
+    return js_dom_wrap(page, root);
+}
+
+// node.getRootNode({ composed }): the top of node's tree; composed goes on through hosts.
+static JSValue node_get_root_node(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    int composed = 0;
+    if (argument_count > 0 && JS_IsObject(arguments[0])) {
+        JSValue value = JS_GetPropertyStr(context, arguments[0], "composed");
+        composed = JS_ToBool(context, value);
+        JS_FreeValue(context, value);
+    }
+    const Document *document = page->document;
+    while (1) {
+        uint32_t parent = document->nodes[node].parent;
+        if (parent == NODE_NONE && composed && (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT))
+            parent = document->nodes[node].data_offset;
+        if (parent == NODE_NONE)
+            break;
+        node = parent;
+    }
     return js_dom_wrap(page, node);
 }
 
@@ -2130,6 +2207,7 @@ enum {
     EVENT_DEFAULT_PREVENTED,
     EVENT_TIME_STAMP,
     EVENT_IS_TRUSTED,
+    EVENT_COMPOSED,
 };
 
 // ---- on<event> handler properties ----------------------------------------------------
@@ -2287,6 +2365,8 @@ static JSValue event_get(JSContext *context, JSValueConst this_value, int magic)
         return JS_NewFloat64(context, state->time_stamp);
     case EVENT_IS_TRUSTED:
         return JS_NewBool(context, state->trusted);
+    case EVENT_COMPOSED:
+        return JS_NewBool(context, state->composed);
     default:
         return JS_UNDEFINED;
     }
@@ -2405,18 +2485,35 @@ static int dispatch_event(JsPage *page, uint32_t target, JSValueConst event, Eve
     const Document *document = page->document;
     // path[0] is the target, then its ancestors, then the window when the target is in
     // the document. Computed once up front: listeners that move nodes do not change it.
+    // Shadow roots: a composed event goes on from a root to its host, and from there on
+    // listeners see the host as the target (retargeting); any other event stops at the root.
+    // targets[n] is what event.target reads while path[n]'s listeners run.
     uint32_t path[DOM_MAXIMUM_DEPTH + 4];
+    uint32_t targets[DOM_MAXIMUM_DEPTH + 4];
     uint32_t path_length = 0;
+    int in_shadow_tree = 0;
     if (target == TARGET_WINDOW) {
+        targets[path_length] = TARGET_WINDOW;
         path[path_length++] = TARGET_WINDOW;
     } else {
         uint32_t node = target;
+        uint32_t seen_as = target;
         while (node != NODE_NONE && path_length < DOM_MAXIMUM_DEPTH + 2) {
+            targets[path_length] = seen_as;
             path[path_length++] = node;
-            node = document->nodes[node].parent;
+            uint32_t parent = document->nodes[node].parent;
+            if (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT)
+                in_shadow_tree = 1;
+            if (parent == NODE_NONE && (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT) && state->composed) {
+                parent = document->nodes[node].data_offset;
+                seen_as = parent;
+            }
+            node = parent;
         }
-        if (path[path_length - 1] == DOCUMENT_NODE_INDEX)
+        if (path[path_length - 1] == DOCUMENT_NODE_INDEX) {
+            targets[path_length] = seen_as;
             path[path_length++] = TARGET_WINDOW;
+        }
     }
     state->target = target;
     state->realm = page->realm_id;
@@ -2424,12 +2521,20 @@ static int dispatch_event(JsPage *page, uint32_t target, JSValueConst event, Eve
     state->stop_immediate = 0;
     state->dispatching = 1;
     int status = 0;
-    for (uint32_t index = path_length; index-- > 1 && status == 0 && !state->stop_propagation;)
+    for (uint32_t index = path_length; index-- > 1 && status == 0 && !state->stop_propagation;) {
+        state->target = targets[index];
         status = invoke_listeners(page, event, state, path[index], PHASE_CAPTURING);
+    }
+    state->target = target;
     if (status == 0 && !state->stop_propagation)
         status = invoke_listeners(page, event, state, path[0], PHASE_AT_TARGET);
-    for (uint32_t index = 1; state->bubbles && index < path_length && status == 0 && !state->stop_propagation; index++)
+    for (uint32_t index = 1; state->bubbles && index < path_length && status == 0 && !state->stop_propagation; index++) {
+        state->target = targets[index];
         status = invoke_listeners(page, event, state, path[index], PHASE_BUBBLING);
+    }
+    // After the dispatch an event aimed inside a shadow tree forgets its target (the spec's
+    // "clear targets"), so the shadow node does not leak out through a kept event.
+    state->target = in_shadow_tree ? NODE_NONE : target;
     state->current_target = NODE_NONE;
     state->phase = 0;
     state->dispatching = 0;
@@ -2448,6 +2553,8 @@ int js_dom_dispatch(JsPage *page, uint32_t target, const char *type, int bubbles
         JS_FreeValue(context, discarded);
         return 0;
     }
+    // Events the browser makes (taps, click(), focus, input) are UI events: composed.
+    state->composed = 1;
     int prevented = dispatch_event(page, target, event, state);
     // The state belongs to the event object now; a listener that kept the event keeps it.
     JS_FreeValue(context, event);
@@ -2469,6 +2576,7 @@ static JSValue event_construct(JSContext *context, JSValueConst new_target, int 
         return JS_EXCEPTION;
     int bubbles = 0;
     int cancelable = 0;
+    int composed = 0;
     if (argument_count > 1 && JS_IsObject(arguments[1])) {
         JSValue value = JS_GetPropertyStr(context, arguments[1], "bubbles");
         bubbles = JS_ToBool(context, value);
@@ -2476,10 +2584,15 @@ static JSValue event_construct(JSContext *context, JSValueConst new_target, int 
         value = JS_GetPropertyStr(context, arguments[1], "cancelable");
         cancelable = JS_ToBool(context, value);
         JS_FreeValue(context, value);
+        value = JS_GetPropertyStr(context, arguments[1], "composed");
+        composed = JS_ToBool(context, value);
+        JS_FreeValue(context, value);
     }
     EventState *state = NULL;
     JSValue event = event_new(page, type, bubbles, cancelable, 0, &state);
     JS_FreeAtom(context, type);
+    if (state)
+        state->composed = (uint8_t)composed;
     return event;
 }
 
@@ -3156,6 +3269,7 @@ static JSValue document_get_active_element(JSContext *context, JSValueConst this
 static const JSCFunctionListEntry node_functions[] = {
     JS_CGETSET_MAGIC_DEF("nodeType", node_get, NULL, PROPERTY_NODE_TYPE),
     JS_CGETSET_MAGIC_DEF("nodeName", node_get, NULL, PROPERTY_NODE_NAME),
+    JS_CFUNC_DEF("getRootNode", 0, node_get_root_node),
     JS_CGETSET_MAGIC_DEF("localName", node_get, NULL, PROPERTY_LOCAL_NAME),
     JS_CGETSET_MAGIC_DEF("namespaceURI", node_get, NULL, PROPERTY_NAMESPACE_URI),
     JS_CGETSET_MAGIC_DEF("parentNode", node_get, NULL, PROPERTY_PARENT_NODE),
@@ -3196,7 +3310,15 @@ static JSValue frame_get(JSContext *context, JSValueConst this_value, int magic)
     return magic == 0 ? js_dom_wrap(frame, DOCUMENT_NODE_INDEX) : JS_GetGlobalObject(frame->context);
 }
 
+static const JSCFunctionListEntry shadow_root_functions[] = {
+    JS_CGETSET_MAGIC_DEF("host", node_get, NULL, PROPERTY_HOST),
+    JS_CGETSET_MAGIC_DEF("mode", node_get, NULL, PROPERTY_MODE),
+    JS_CGETSET_MAGIC_DEF("innerHTML", node_get, node_set, PROPERTY_INNER_HTML),
+};
+
 static const JSCFunctionListEntry element_functions[] = {
+    JS_CFUNC_DEF("attachShadow", 1, element_attach_shadow),
+    JS_CGETSET_MAGIC_DEF("shadowRoot", node_get, NULL, PROPERTY_SHADOW_ROOT),
     JS_CGETSET_MAGIC_DEF("contentDocument", frame_get, NULL, 0),
     JS_CGETSET_MAGIC_DEF("contentWindow", frame_get, NULL, 1),
     JS_CGETSET_MAGIC_DEF("tagName", node_get, NULL, PROPERTY_TAG_NAME),
@@ -3305,6 +3427,7 @@ static const JSCFunctionListEntry event_functions[] = {
     JS_CGETSET_MAGIC_DEF("defaultPrevented", event_get, NULL, EVENT_DEFAULT_PREVENTED),
     JS_CGETSET_MAGIC_DEF("timeStamp", event_get, NULL, EVENT_TIME_STAMP),
     JS_CGETSET_MAGIC_DEF("isTrusted", event_get, NULL, EVENT_IS_TRUSTED),
+    JS_CGETSET_MAGIC_DEF("composed", event_get, NULL, EVENT_COMPOSED),
     JS_CGETSET_MAGIC_DEF("srcElement", event_get, NULL, EVENT_TARGET),
     JS_CFUNC_DEF("initEvent", 3, event_init),
     JS_CFUNC_MAGIC_DEF("preventDefault", 0, event_method, EVENT_PREVENT_DEFAULT),
@@ -3351,6 +3474,8 @@ int js_dom_install(JsPage *page)
     page->comment_prototype = new_prototype(context, page->node_prototype, text_functions, COUNT_OF(text_functions));
     page->document_prototype = new_prototype(context, page->node_prototype, document_functions, COUNT_OF(document_functions));
     page->fragment_prototype = new_prototype(context, page->node_prototype, fragment_functions, COUNT_OF(fragment_functions));
+    page->shadow_root_prototype = JS_IsException(page->fragment_prototype) ? JS_EXCEPTION
+                                  : new_prototype(context, page->fragment_prototype, shadow_root_functions, COUNT_OF(shadow_root_functions));
     if (!JS_IsException(page->element_prototype))
         install_reflected(context, page->element_prototype);
     JSValue sample = JS_NewArray(context);
@@ -3362,7 +3487,7 @@ int js_dom_install(JsPage *page)
     page->style_prototype = new_prototype(context, JS_UNDEFINED, style_functions, COUNT_OF(style_functions));
     page->event_prototype = new_prototype(context, JS_UNDEFINED, event_functions, COUNT_OF(event_functions));
     JSValue *prototypes[] = { &page->element_prototype, &page->text_prototype, &page->comment_prototype, &page->document_prototype,
-                              &page->fragment_prototype,
+                              &page->fragment_prototype, &page->shadow_root_prototype,
                               &page->node_list_prototype,
                               &page->token_list_prototype, &page->style_prototype, &page->event_prototype };
     int failed = 0;

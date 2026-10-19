@@ -835,6 +835,42 @@ static void test_event_target_and_style_sheets(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// Shadow DOM core (G9): the tree a host renders instead of its children, closed to queries
+// from outside, events crossing it only when composed (and then retargeted to the host).
+static void test_shadow_dom(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=host><span id=light>light text</span></div><p id=after>after</p>", "https://example.com/");
+    FontMetrics metrics;
+    test_font_metrics(&metrics);
+    js_tab_set_layout(tab, &metrics, 400);
+    EXPECT(tab, "var host = document.getElementById('host'); var root = host.attachShadow({ mode: 'open' });"
+                "var second; try { host.attachShadow({ mode: 'open' }); } catch (e) { second = e.name; }"
+                "var closedHost = document.createElement('div'); var closed = closedHost.attachShadow({ mode: 'closed' });"
+                "[root instanceof ShadowRoot, root instanceof DocumentFragment, host.shadowRoot === root, root.host === host, root.mode, second,"
+                " closedHost.shadowRoot, closed.mode, closed.host === closedHost, Object.prototype.toString.call(root), root.nodeType, root.parentNode].join()",
+           "true,true,true,true,open,NotSupportedError,,closed,true,[object ShadowRoot],11,", "attach_shadow");
+    EXPECT(tab, "root.innerHTML = '<p class=inner id=deep>shadow <b>text</b></p><button id=go>go</button>'; var deep = root.querySelector('.inner');"
+                "[deep.textContent, root.innerHTML.length > 10, document.querySelector('.inner'), host.querySelector('.inner'), document.getElementById('deep'),"
+                " root.getElementById('deep') === deep, deep.isConnected, deep.getRootNode() === root, deep.getRootNode({ composed: true }) === document,"
+                " root.firstChild === deep, root.children.length, host.children.length].join()",
+           "shadow text,true,,,,true,true,true,true,true,2,1", "shadow_tree_scoped_queries");
+    EXPECT(tab, "var detached = document.createElement('div'); var r2 = detached.attachShadow({ mode: 'open' }); r2.innerHTML = '<i>x</i>';"
+                "var before = r2.firstChild.isConnected; document.body.appendChild(detached); [before, r2.firstChild.isConnected].join()",
+           "false,true", "shadow_is_connected_follows_host");
+    EXPECT(tab, "var seen = []; var log = function (where) { return function (e) { seen.push(where + ':' + e.type + ':' + (e.target.id || e.target.nodeName)); }; };"
+                "deep.addEventListener('ping', log('deep')); root.addEventListener('ping', log('root')); host.addEventListener('ping', log('host'));"
+                "document.addEventListener('ping', log('doc')); root.addEventListener('click', log('root')); host.addEventListener('click', log('host'));"
+                "deep.dispatchEvent(new Event('ping', { bubbles: true })); seen.push('|');"
+                "var composed = new Event('ping', { bubbles: true, composed: true }); deep.dispatchEvent(composed); seen.push('|');"
+                "root.getElementById('go').click(); [seen.join(' '), composed.composed, composed.target === null].join(' / ')",
+           "deep:ping:deep root:ping:deep | deep:ping:deep root:ping:deep host:ping:host doc:ping:host | root:click:go host:click:host / true / true",
+           "shadow_event_path_composed_and_retargeted");
+    EXPECT(tab, "var light = document.getElementById('light'); [deep.getBoundingClientRect().width > 0, light.getBoundingClientRect().width,"
+                " document.getElementById('after').getBoundingClientRect().top > deep.getBoundingClientRect().top].join()",
+           "true,0,true", "host_renders_shadow_tree_not_light_children");
+    js_tab_destroy(tab);
+}
+
 static void test_speedometer_gaps(JsProcess *process)
 {
     JsTab *tab = open(process, "<p id=p>hello world</p><ul id=u><li>1</li><li>2</li></ul>"
@@ -928,6 +964,7 @@ int main(int argc, char **argv)
     test_resize_observer(process);
     test_templates_and_tree_walker(process);
     test_event_target_and_style_sheets(process);
+    test_shadow_dom(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

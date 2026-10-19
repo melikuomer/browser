@@ -77,6 +77,7 @@ typedef struct JsPage {
     JSValue text_prototype;
     JSValue comment_prototype;  // data/nodeValue like Text, but not instanceof Text
     JSValue svg_prototype;      // SVG-namespace elements other than <svg> (native.tagPrototype('#svg'))
+    JSValue shadow_root_prototype;  // fragment prototype + host, mode, innerHTML
     JSValue document_prototype;
     JSValue fragment_prototype;
     JSValue node_list_prototype;  // Array.prototype + item(): every node collection's

@@ -415,6 +415,99 @@ uint32_t document_next_queryable(const Document *document, uint32_t root, uint32
     return NODE_NONE;
 }
 
+uint32_t document_attach_shadow(Document *document, uint32_t host, int closed)
+{
+    if (host >= document->node_count || document->nodes[host].kind != NODE_ELEMENT || (document->nodes[host].flags & NODE_FLAG_SHADOW_HOST))
+        return NODE_NONE;
+    if (document->shadow_count == document->shadow_capacity) {
+        uint32_t capacity = document->shadow_capacity ? document->shadow_capacity * 2 : 8;
+        uint32_t *hosts = arena_resize(document->arena, document->shadow_hosts, (size_t)capacity * sizeof *hosts);
+        if (!hosts)
+            return NODE_NONE;
+        document->shadow_hosts = hosts;
+        uint32_t *roots = arena_resize(document->arena, document->shadow_roots, (size_t)capacity * sizeof *roots);
+        if (!roots)
+            return NODE_NONE;
+        document->shadow_roots = roots;
+        document->shadow_capacity = capacity;
+    }
+    uint32_t root = document_add_node(document, NODE_DOCUMENT_FRAGMENT, TAG_UNKNOWN, NULL, 0);
+    if (root == NODE_NONE)
+        return NODE_NONE;
+    document->nodes[root].flags |= NODE_FLAG_SHADOW_ROOT | (closed ? NODE_FLAG_SHADOW_CLOSED : 0);
+    document->nodes[root].data_offset = host;
+    document->nodes[host].flags |= NODE_FLAG_SHADOW_HOST;
+    document->shadow_hosts[document->shadow_count] = host;
+    document->shadow_roots[document->shadow_count] = root;
+    document->shadow_count++;
+    // What renders under host changed.
+    style_invalidate(document);
+    return root;
+}
+
+uint32_t document_shadow_root(const Document *document, uint32_t host)
+{
+    if (host >= document->node_count || !(document->nodes[host].flags & NODE_FLAG_SHADOW_HOST))
+        return NODE_NONE;
+    for (uint32_t index = 0; index < document->shadow_count; index++) {
+        if (document->shadow_hosts[index] == host)
+            return document->shadow_roots[index];
+    }
+    return NODE_NONE;
+}
+
+uint32_t document_shadow_host(const Document *document, uint32_t root)
+{
+    if (root >= document->node_count || !(document->nodes[root].flags & NODE_FLAG_SHADOW_ROOT))
+        return NODE_NONE;
+    return document->nodes[root].data_offset;
+}
+
+uint32_t document_composed_parent(const Document *document, uint32_t node)
+{
+    uint32_t parent = document->nodes[node].parent;
+    if (parent != NODE_NONE && (document->nodes[parent].flags & NODE_FLAG_SHADOW_ROOT))
+        return document->nodes[parent].data_offset;
+    if (parent == NODE_NONE && (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT))
+        return document->nodes[node].data_offset;
+    return parent;
+}
+
+int document_is_connected(const Document *document, uint32_t node)
+{
+    while (node != NODE_NONE && node < document->node_count) {
+        if (node == DOCUMENT_NODE_INDEX)
+            return 1;
+        uint32_t parent = document->nodes[node].parent;
+        if (parent == NODE_NONE && (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT))
+            parent = document->nodes[node].data_offset;
+        node = parent;
+    }
+    return 0;
+}
+
+uint32_t document_composed_first_child(const Document *document, uint32_t node)
+{
+    if (document->nodes[node].flags & NODE_FLAG_SHADOW_HOST) {
+        uint32_t root = document_shadow_root(document, node);
+        return root == NODE_NONE ? NODE_NONE : document->nodes[root].first_child;
+    }
+    return document->nodes[node].first_child;
+}
+
+uint32_t document_next_composed(const Document *document, uint32_t node)
+{
+    uint32_t first = document_composed_first_child(document, node);
+    if (first != NODE_NONE)
+        return first;
+    while (node != NODE_NONE && node != DOCUMENT_NODE_INDEX) {
+        if (document->nodes[node].next_sibling != NODE_NONE)
+            return document->nodes[node].next_sibling;
+        node = document_composed_parent(document, node);
+    }
+    return NODE_NONE;
+}
+
 void document_remove_child(Document *document, uint32_t child)
 {
     // Computed styles depend on the tree (selectors) and attributes: stale from here.
@@ -948,7 +1041,9 @@ int document_set_inner_html(Document *document, uint32_t parent, const char *htm
 {
     // Computed styles depend on the tree (selectors) and attributes: stale from here.
     style_invalidate(document);
-    if (parent >= document->node_count || document->nodes[parent].kind != NODE_ELEMENT)
+    // Elements, and shadow roots (ShadowRoot.innerHTML parses as if into a <div>).
+    if (parent >= document->node_count ||
+        (document->nodes[parent].kind != NODE_ELEMENT && !(document->nodes[parent].flags & NODE_FLAG_SHADOW_ROOT)))
         return DOM_HIERARCHY_ERROR;
     // "<body>" first: without it a leading <script>, <style> or whitespace would be
     // filed under <head> by the document parser and never reach the fragment.

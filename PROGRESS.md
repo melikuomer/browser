@@ -1108,3 +1108,14 @@
   (constructible, puts its prototype under Node.prototype and the window), src/js/stylesheets.js (text split into rules,
   replaceSync/replace/insertRule/deleteRule; not applied to anything yet), document.adoptedStyleSheets stored.
   JS_MODULE_LIMIT 8 -> 16 (9 modules now). Prelude cost measured with the shadow DOM batch (next).
+- 23:50 G9 shadow DOM core. Red [logs/233952-m8-shadow-red.log]: web_globals 178/5 (test_shadow_dom). Green
+  [logs/234859-host-tests.log]: 24 suites 0 failed 0 skipped (web_globals 183). ASan+UBSan [logs/234950-host-tests-asan.log]:
+  22 C suites 0 failed (JsEngineTest/DomTest skipped by design; the SEGV is error_log's crash child). Landed: dom.h
+  NODE_FLAG_SHADOW_ROOT/CLOSED/HOST, shadow root = fragment node with host index in data_offset, Document.shadow_hosts/
+  shadow_roots (dom.c document_attach_shadow, _shadow_root, _shadow_host, _composed_parent, _is_connected,
+  _composed_first_child, _next_composed); attachShadow/shadowRoot/host/mode/getRootNode/ShadowRoot.innerHTML (js_dom.c),
+  isConnected through hosts, events: composed flag (browser events composed), path crosses root->host only when composed,
+  listeners outside see the host as target, target cleared after a shadow dispatch; style_compute walks the composed tree
+  (inheritance from the host), layout lays out a host's shadow children instead of its light children (no slots yet).
+  Not yet: shadow-scoped style sheets (document rules still match inside shadow trees; shadow <style>/adopted sheets
+  ignored), slots, custom elements.

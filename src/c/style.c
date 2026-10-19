@@ -3154,11 +3154,11 @@ void style_compute(Document *document, const MediaEnvironment *environment)
     memset(&everything, 0xFF, sizeof everything);
     AncestorFilter none;
     memset(&none, 0, sizeof none);
-    for (uint32_t node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, DOCUMENT_NODE_INDEX); node != NODE_NONE;
-         node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, node)) {
+    // The composed tree: shadow trees are styled where they render, inheriting from the host.
+    for (uint32_t node = document_next_composed(document, DOCUMENT_NODE_INDEX); node != NODE_NONE; node = document_next_composed(document, node)) {
         if (document->nodes[node].kind != NODE_ELEMENT)
             continue;
-        uint32_t parent = document->nodes[node].parent;
+        uint32_t parent = document_composed_parent(document, node);
         while (depth > 0 && stack[depth - 1].node != parent)
             depth--;
         AncestorFilter ancestors = depth == 0 ? none : stack[depth - 1].with_self;
@@ -3229,7 +3229,7 @@ const ComputedStyle *style_of(const Document *document, uint32_t node)
     if (!set || !set->styles || !set->slot || node >= document->node_count || node >= set->style_capacity)
         return NULL;
     if (document->nodes[node].kind != NODE_ELEMENT) {
-        node = document->nodes[node].parent;
+        node = document_composed_parent(document, node);
         if (node == NODE_NONE || node >= set->style_capacity || document->nodes[node].kind != NODE_ELEMENT)
             return NULL;
     }
