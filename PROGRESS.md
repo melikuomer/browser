@@ -1167,3 +1167,10 @@
   f536a135f7bbdfd3fd681826f887f25b5099754964990e5a4393631376d6c61e); m8 APK kept at snapshots/m8/. check.sh
   [logs/002506-check.log]: 18 passed 0 failed (69 natives == exported). Download page rendered as m8.1
   (download-page/notes-m8.1.html) and verified [logs/002528-download-page.log]; not published. Not run on a device.
+- 00:29 G12 part 1: Range + Selection (src/js/selection.js, lazy): boundary points, compare*, toString, insertNode/
+  deleteContents/extract/clone/surround, approximate geometry (element boxes; one-line text extents measured with the font
+  table), Selection with anchor/focus/direction and coalesced selectionchange, getSelection on window/document,
+  caretRangeFromPoint (element start), Node.compareDocumentPosition + DOCUMENT_POSITION_*. Ranges are not live (documented).
+  Red [logs/002630-m8-selection-red.log]: web_globals 198/8. Green [logs/002923-host-tests.log]: 24 suites 0 failed 0
+  skipped (web_globals 206, JsEngineTest 59). Two expectations in the red test were mine and wrong (toString length 13 not
+  14; caretRangeFromPoint needs a viewport), fixed in the test.

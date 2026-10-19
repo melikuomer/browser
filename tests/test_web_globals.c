@@ -941,6 +941,47 @@ static void test_custom_elements(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// Selection and Range (G12, the part the editor workloads need before any typing):
+// CodeMirror and TipTap read and set the selection while they build their views, and
+// measure text through ranges.
+static void test_selection_and_range(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p id=p>hello <b id=b>bold</b> world</p><p id=q>second</p>", "https://example.com/");
+    FontMetrics metrics;
+    test_font_metrics(&metrics);
+    js_tab_set_layout(tab, &metrics, 400);
+    js_tab_set_viewport(tab, 400, 600, 0, 0);
+    EXPECT(tab, "var p = document.getElementById('p'); var b = document.getElementById('b'); var hello = p.firstChild; var world = p.lastChild;"
+                "var r = document.createRange(); r.setStart(hello, 2); r.setEnd(world, 3);"
+                "[r instanceof Range, r.startContainer === hello, r.startOffset, r.endOffset, r.collapsed, r.commonAncestorContainer === p, r.toString()].join()",
+           "true,true,2,3,false,true,llo bold wo", "range_basics");
+    EXPECT(tab, "var c = r.cloneRange(); c.collapse(true); var all = document.createRange(); all.selectNodeContents(p);"
+                "[c.collapsed, c.endContainer === hello, c.endOffset, all.startOffset, all.endOffset, all.toString(),"
+                " r.compareBoundaryPoints(Range.START_TO_START, all), r.comparePoint(b, 0), r.isPointInRange(world, 5), r.intersectsNode(b)].join()",
+           "true,true,2,0,3,hello bold world,1,0,false,true", "range_clone_compare");
+    EXPECT(tab, "var q = document.getElementById('q'); [p.compareDocumentPosition(q), q.compareDocumentPosition(p), p.compareDocumentPosition(b), b.compareDocumentPosition(p),"
+                " p.compareDocumentPosition(p), Node.DOCUMENT_POSITION_FOLLOWING].join()",
+           "4,2,20,10,0,4", "compare_document_position");
+    EXPECT(tab, "var s = getSelection(); var changes = 0; document.addEventListener('selectionchange', function () { changes++; });"
+                "[s === document.getSelection(), s === window.getSelection(), s.rangeCount, s.type, s instanceof Selection].join()",
+           "true,true,0,None,true", "selection_object");
+    EXPECT(tab, "s.addRange(r); var first = [s.rangeCount, s.anchorNode === hello, s.anchorOffset, s.focusNode === world, s.focusOffset, s.isCollapsed, s.type, s.toString()].join();"
+                "s.collapse(b.firstChild, 2); var second = [s.anchorNode === b.firstChild, s.anchorOffset, s.isCollapsed, s.type].join();"
+                "s.setBaseAndExtent(world, 4, hello, 1); var third = [s.anchorOffset, s.focusOffset, s.getRangeAt(0).startContainer === hello, s.toString().length].join();"
+                "s.removeAllRanges(); [first, second, third, s.rangeCount, changes].join(' | ')",
+           "1,true,2,true,3,false,Range,llo bold wo | true,2,true,Caret | 4,1,true,13 | 0 | 0", "selection_changes");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "changes", "1", "selectionchange_coalesced_async");
+    EXPECT(tab, "var text = document.createRange(); text.setStart(hello, 0); text.setEnd(hello, 5); var rects = text.getClientRects(); var box = text.getBoundingClientRect();"
+                "[rects.length > 0, rects[0].height > 0, box.width > 0, box.width < p.getBoundingClientRect().width,"
+                " document.caretRangeFromPoint(5, 5) instanceof Range].join()",
+           "true,true,true,true,true", "range_geometry");
+    EXPECT(tab, "var place = document.createRange(); place.setStart(q.firstChild, 3); place.collapse(true); place.insertNode(document.createElement('i'));"
+                "var cut = document.createRange(); cut.selectNodeContents(b); cut.deleteContents(); [q.innerHTML, b.innerHTML, p.textContent].join(' | ')",
+           "sec<i></i>ond |  | hello  world", "range_insert_and_delete");
+    js_tab_destroy(tab);
+}
+
 static void test_speedometer_gaps(JsProcess *process)
 {
     JsTab *tab = open(process, "<p id=p>hello world</p><ul id=u><li>1</li><li>2</li></ul>"
@@ -1036,6 +1077,7 @@ int main(int argc, char **argv)
     test_event_target_and_style_sheets(process);
     test_shadow_dom(process);
     test_custom_elements(process);
+    test_selection_and_range(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

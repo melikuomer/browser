@@ -907,23 +907,39 @@
         // document.createRange(): only createContextualFragment does anything (prism parses
         // markup with it); the rest are no-ops so callers do not throw. Selections and
         // ranges over the page are not modelled.
-        define(documentPrototype, 'createRange', function () {
-            var owner = this;
-            var nothing = function () {};
-            return {
-                createContextualFragment: function (markup) {
-                    var holder = owner.createElement('div');
-                    holder.innerHTML = String(markup);
-                    var fragment = owner.createDocumentFragment();
-                    while (holder.firstChild) fragment.appendChild(holder.firstChild);
-                    return fragment;
-                },
-                setStart: nothing, setEnd: nothing, setStartBefore: nothing, setStartAfter: nothing, setEndBefore: nothing,
-                setEndAfter: nothing, selectNode: nothing, selectNodeContents: nothing, collapse: nothing, detach: nothing,
-                getBoundingClientRect: function () { return { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; },
-                getClientRects: function () { return []; },
-                collapsed: true
-            };
+        // Range and Selection: selection.js, read on first use.
+        var selectionExports = null;
+        var selectionModule = function () {
+            if (!selectionExports) selectionExports = native.module('selection')(native, { global: global });
+            return selectionExports;
+        };
+        lazy(global, 'Range', function () { return selectionModule().Range; });
+        lazy(global, 'Selection', function () { return selectionModule().Selection; });
+        define(documentPrototype, 'createRange', function () { return new (selectionModule().Range)(); });
+        define(documentPrototype, 'getSelection', function () { return selectionModule().selectionFor(this); });
+        define(global, 'getSelection', function () { return selectionModule().selectionFor(global.document); });
+        define(documentPrototype, 'caretRangeFromPoint', function (x, y) { return selectionModule().caretRangeFromPoint(this, x, y); });
+        // compareDocumentPosition: the DOCUMENT_POSITION_* bits for this vs other.
+        var positionNames = ['DISCONNECTED', 'PRECEDING', 'FOLLOWING', 'CONTAINS', 'CONTAINED_BY', 'IMPLEMENTATION_SPECIFIC'];
+        positionNames.forEach(function (name, index) { global.Node['DOCUMENT_POSITION_' + name] = 1 << index; });
+        define(nodePrototype, 'compareDocumentPosition', function (other) {
+            if (this === other) return 0;
+            var mine = [];
+            for (var node = this; node; node = node.parentNode) mine.push(node);
+            var theirs = [];
+            for (node = other; node; node = node.parentNode) theirs.push(node);
+            if (mine[mine.length - 1] !== theirs[theirs.length - 1]) return 1 | 32 | 4;
+            if (theirs.length < mine.length && mine[mine.length - theirs.length] === other) return 8 | 2;
+            if (mine.length < theirs.length && theirs[theirs.length - mine.length] === this) return 16 | 4;
+            // Walk down from the shared root to where the chains part, then order those siblings.
+            var at = 1;
+            while (mine[mine.length - 1 - at] === theirs[theirs.length - 1 - at]) at++;
+            var left = mine[mine.length - 1 - at];
+            var right = theirs[theirs.length - 1 - at];
+            for (var sibling = left.nextSibling; sibling; sibling = sibling.nextSibling) {
+                if (sibling === right) return 4;
+            }
+            return 2;
         });
         // CustomEvent: an Event (native, so dispatch and listeners treat it as one) with a
         // detail. document.createEvent('Event' | 'CustomEvent' | 'HTMLEvents' | ...) is the
