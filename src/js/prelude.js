@@ -504,8 +504,28 @@
         function dashed(name) {
             return String(name).replace(/[A-Z]/g, function (letter) { return '-' + letter.toLowerCase(); });
         }
+        // width/height: the used size in px when the element is laid out, as browsers resolve
+        // them (the content box, or the border box under box-sizing: border-box); "auto"
+        // would be NaN to every script that parses it.
+        function value(name) {
+            if ((name === 'width' || name === 'height') && native.box) {
+                var box = native.box(element);
+                if (box) {
+                    var sides = name === 'width' ? ['left', 'right'] : ['top', 'bottom'];
+                    var size = box[name === 'width' ? 2 : 3];
+                    if (native.computed(element, 'box-sizing') !== 'border-box') {
+                        for (var index = 0; index < 2; index++) {
+                            size -= parseFloat(native.computed(element, 'padding-' + sides[index])) || 0;
+                            size -= parseFloat(native.computed(element, 'border-' + sides[index] + '-width')) || 0;
+                        }
+                    }
+                    return Math.max(0, Math.round(size * 1000) / 1000) + 'px';
+                }
+            }
+            return native.computed(element, name);
+        }
         var declaration = {
-            getPropertyValue: function (name) { return native.computed(element, dashed(name)); },
+            getPropertyValue: function (name) { return value(dashed(name)); },
         };
         return new Proxy(declaration, {
             get: function (target, property) {
@@ -513,7 +533,7 @@
                     return target[property];
                 if (typeof property !== 'string')
                     return undefined;
-                return native.computed(element, dashed(property));
+                return value(dashed(property));
             },
         });
     });

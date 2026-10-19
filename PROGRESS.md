@@ -1150,3 +1150,9 @@
   failed 0 skipped (web_globals 195).
 - 00:17 Node.replaceChild was missing (prelude, insertBefore + removeChild). Red [logs/001637-m8-replace-child-red.log]:
   web_globals 195/1. Green [logs/001708-host-tests.log]: 24 suites 0 failed 0 skipped (web_globals 196).
+- 00:20 SiteProbe now lays out like the app (tabLayout after navigate and whenever the DOM is dirty); before this every probe
+  ran with no layout metrics, so getBoundingClientRect/clientWidth answered 0 and forced layouts cost nothing -- earlier host
+  totals exclude layout. getComputedStyle width/height return the used size in px (content box; border box under
+  box-sizing: border-box) instead of "auto" (react-stockcharts' fitWidth parsed NaN and never drew). Red
+  [logs/001928-m8-computed-width-red.log]: web_globals 196/1. Green [logs/002011-host-tests.log]: 24 suites 0 failed 0
+  skipped (web_globals 197).

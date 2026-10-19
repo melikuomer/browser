@@ -43,9 +43,16 @@ public final class SiteProbe {
             JsEngine.tabNavigate(tab, page.documentHandle, page.finalUrl);
             JsEngine.tabSetViewport(tab, 412, 780, 0, 0);
             JsEngine.tabSetHistoryLength(tab, 1);
+            // As the app does before the first paint: lay out once, which also gives the tab
+            // its layout metrics (getBoundingClientRect, clientWidth answer from then on).
+            JsEngine.tabLayout(tab, 412);
             PageScripts.run(tab, page.scripts);
             int steps = Integer.getInteger("probe.steps", 120);
             for (int step = 0; step < steps; step++) {
+                // The app lays out again when script changed the DOM, once per frame at most.
+                if (JsEngine.tabTakeDirty(tab)) {
+                    JsEngine.tabLayout(tab, 412);
+                }
                 JsEngine.tabRunFrame(tab, 412, step * 16.0);
                 JsEngine.tabRunTimers(tab);
                 // fetch()/XMLHttpRequest, answered synchronously here (the app uses a pool).

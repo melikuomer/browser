@@ -782,6 +782,12 @@ static void test_resize_observer(JsProcess *process)
     EXPECT(tab, "box.style.width = '120px'; sizes.join()", "box:200:200:true", "resize_observer_no_change_no_entry");
     js_tab_run_frame(tab, &metrics, frame, 400, 48);
     EXPECT(tab, "observer.unobserve(box); box.style.width = '80px'; sizes.join()", "box:200:200:true,box:120:120:true", "resize_observer_reports_change");
+    // getComputedStyle width/height are the used size in px, not "auto" (react-stockcharts'
+    // fitWidth sizes its chart from them).
+    EXPECT(tab, "var padded = document.createElement('div'); padded.style.cssText = 'padding: 0 10px'; document.body.appendChild(padded);"
+                "var cs = getComputedStyle(padded); [/^[0-9.]+px$/.test(cs.width), cs.paddingLeft,"
+                " parseFloat(cs.width) + 20 === padded.getBoundingClientRect().width, parseFloat(cs.width) > 300].join()",
+           "true,10px,true,true", "computed_width_is_used_size");
     js_tab_run_frame(tab, &metrics, frame, 400, 64);
     EXPECT(tab, "sizes.length", "2", "resize_observer_unobserve");
     arena_destroy(frame);
