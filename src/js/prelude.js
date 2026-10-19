@@ -796,10 +796,31 @@
             eventClass('InputEvent', ui, { data: null, inputType: '', isComposing: false, dataTransfer: null });
             eventClass('FocusEvent', ui, { relatedTarget: null });
             eventClass('CompositionEvent', ui, { data: '' });
+            eventClass('MessageEvent', EventConstructor, { data: null, origin: '', lastEventId: '', source: null, ports: Object.freeze([]) });
             return eventClasses;
         };
-        ['UIEvent', 'MouseEvent', 'WheelEvent', 'PointerEvent', 'KeyboardEvent', 'InputEvent', 'FocusEvent', 'CompositionEvent'].forEach(function (name) {
+        ['UIEvent', 'MouseEvent', 'WheelEvent', 'PointerEvent', 'KeyboardEvent', 'InputEvent', 'FocusEvent', 'CompositionEvent',
+         'MessageEvent'].forEach(function (name) {
             lazy(global, name, function () { return buildEventClasses()[name]; });
+        });
+        // MessageChannel/MessagePort live in messaging.js, read into a page on first use.
+        var messagePorts = null;
+        var buildMessagePorts = function () {
+            if (!messagePorts)
+                messagePorts = native.module('messaging')(native, { global: global, MessageEvent: buildEventClasses().MessageEvent, reportError: reportError });
+            return messagePorts;
+        };
+        lazy(global, 'MessageChannel', function () { return buildMessagePorts().MessageChannel; });
+        lazy(global, 'MessagePort', function () { return buildMessagePorts().MessagePort; });
+        // window.postMessage: a 'message' event at this window, as a task. source is this
+        // window: the caller's realm is not known here, and same-window posting is the common
+        // use. targetOrigin is not checked against anything (one origin per page here).
+        define(global, 'postMessage', function (message) {
+            if (arguments.length < 1) throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required");
+            global.setTimeout(function () {
+                var event = new (buildEventClasses().MessageEvent)('message', { data: message, origin: global.location.origin, source: global });
+                global.dispatchEvent(event);
+            }, 0);
         });
         // on<event> handler properties: C accessors (js_dom.c install_handlers).
         // DOMParser for text/html: a detached document (implementation.createHTMLDocument) with

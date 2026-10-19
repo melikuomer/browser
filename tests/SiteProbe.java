@@ -61,9 +61,20 @@ public final class SiteProbe {
                         System.out.print(frameConsole);
                     }
                 }
-                Thread.sleep(16);
+                // -Dprobe.eval=<js>: the page's state, printed every probe.evalEvery steps and
+                // at the end (the Speedometer runner reports through its UI, not the console).
+                String probeEval = System.getProperty("probe.eval");
+                int evalEvery = Integer.getInteger("probe.evalEvery", 0);
+                if (probeEval != null && evalEvery > 0 && step % evalEvery == 0) {
+                    System.out.print(JsEngine.takeConsole(tab));
+                    System.out.println("  [step " + step + "] " + JsEngine.evaluate(tab, probeEval, "<probe>").text);
+                }
+                Thread.sleep(Long.getLong("probe.sleepMs", 16));
             }
             System.out.println(JsEngine.takeConsole(tab));
+            if (System.getProperty("probe.eval") != null) {
+                System.out.println("  [end] " + JsEngine.evaluate(tab, System.getProperty("probe.eval"), "<probe>").text);
+            }
             JsEngine.tabDestroy(tab);
         }
         JsEngine.processDestroy(process);

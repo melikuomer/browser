@@ -642,6 +642,36 @@ static void test_intl_and_timing(JsProcess *process)
 // Speedometer 3.1 (milestone 8, reports/speedometer/gap-report.md G3 + G4): what the runner's
 // PageElement helpers and the first errors of the TodoMVC workloads need, each named by the
 // probe line that showed it.
+// MessageChannel and window.postMessage (G5): React's scheduler (React x2, NewsSite-Next,
+// Stockcharts) yields with a MessageChannel; Perf-Dashboard posts to its window. A message is
+// a task: after the poster's script and its microtasks, in order, never synchronously.
+static void test_messaging(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>m</p>", "https://example.com/page");
+    EXPECT(tab, "var seen = []; var channel = new MessageChannel();"
+                "channel.port1.onmessage = function (e) { seen.push('port1:' + e.data + ':' + (e instanceof MessageEvent) + ':' + (e.target === channel.port1)); };"
+                "channel.port1.postMessage('lost?'); channel.port2.postMessage('a'); channel.port2.postMessage('b');"
+                "var listened = new MessageChannel(); listened.port2.addEventListener('message', function (e) { seen.push('listener:' + e.data); });"
+                "listened.port1.postMessage('waits for start');"
+                "window.addEventListener('message', function (e) { seen.push('window:' + e.data.n + ':' + e.origin + ':' + (e.source === window)); });"
+                "window.onmessage = function (e) { seen.push('onmessage:' + e.data.n); };"
+                "window.postMessage({ n: 1 }, '*');"
+                "Promise.resolve().then(function () { seen.push('micro'); }); seen.push('sync');"
+                "[typeof MessagePort, channel.port1 instanceof MessagePort, typeof MessageEvent, new MessageEvent('message', { data: 3 }).data].join()",
+           "function,true,function,3", "message_channel_globals");
+    EXPECT(tab, "seen.join(' ')", "sync micro", "messages_not_synchronous");
+    js_tab_run_timers(tab);
+    js_tab_run_timers(tab);
+    EXPECT(tab, "listened.port2.start(); seen.join(' ')", "sync micro port1:a:true:true port1:b:true:true window:1:https://example.com:true onmessage:1",
+           "messages_delivered_as_tasks_in_order");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "channel.port1.close(); channel.port2.postMessage('after close'); seen.slice(6).join(' ')", "listener:waits for start",
+           "add_event_listener_needs_start");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "seen.length", "7", "closed_port_drops_messages");
+    js_tab_destroy(tab);
+}
+
 static void test_speedometer_gaps(JsProcess *process)
 {
     JsTab *tab = open(process, "<p id=p>hello world</p><ul id=u><li>1</li><li>2</li></ul>"
@@ -727,6 +757,7 @@ int main(int argc, char **argv)
     test_fetch_and_xhr(process);
     test_intl_and_timing(process);
     test_speedometer_gaps(process);
+    test_messaging(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

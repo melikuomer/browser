@@ -280,7 +280,7 @@ final class JsEngine {
     static native boolean processAddModule(long process, String name, byte[] source);
 
     // The prelude and the parts pages read on first use: what every caller loads.
-    static final String[] PRELUDE_MODULES = {"url", "observers", "net", "intl"};
+    static final String[] PRELUDE_MODULES = {"url", "observers", "net", "intl", "messaging"};
 
     // fetch()/XMLHttpRequest (m7.3): the page's queued requests and the answers to them.
     static native byte[] tabTakeNet(long tab);

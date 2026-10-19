@@ -1033,3 +1033,21 @@
   (moduleLoader, Page::fetchScript by default), tabRunModule/tabFrameRunModule; PageScripts module flag, inline module
   name = base URL + "#inline-module-N"; MainActivity and SiteProbe install the loader. Also: frames' window.parent/top/
   frameElement now point up the chain (were the frame's own global; js_seam.c install_frame).
+- 22:34 Real runner on the host (index.html?startAutomatically&iterationCount=1&suites=<one>, SiteProbe, -O1 -g library, not
+  phone numbers): tests/measure/speedometer-suites.sh, SiteProbe -Dprobe.eval/-Dprobe.evalEvery/-Dprobe.sleepMs
+  [logs/223412-speedometer-runner-es5.log, logs/223451-speedometer-suites.log, logs/223505-speedometer-suites-all.log].
+  Steps finished with no uncaught error (9/20): ES5 (254 ms), ES6-Webpack-CD (318), React-CD (626), React-Redux (847),
+  Backbone (185), jQuery (4816 -- outlier, look at it), Preact-CD (61), Svelte-CD (42). Steps finished but errors:
+  WebComponents (CSSStyleSheet, shadowRoot), Angular-CD (createComment), Vue (createComment), Lit-CD (createTreeWalker),
+  CodeMirror (getSelection), TipTap (getSelection), Plot (createElementNS), Chartjs (getBoundingClientRect of null),
+  Stockcharts (getContext). Never start (0/3, no error): NewsSite-Next, Perf-Dashboard; Nuxt 0/3 (createElementNS,
+  createComment). "Finished" = the runner's step count; it does not check the workload did its work.
+- 22:36 G5 MessageChannel/postMessage red [logs/223600-m8-messaging-red.log]: web_globals 148/5 (test_messaging).
+- 22:41 G5 green [logs/223940-host-tests.log]: 24 suites 0 failed 0 skipped (web_globals 153, JsEngineTest 52). MessageEvent in
+  the prelude's lazy event classes; window.postMessage (task via 0 ms timer, source = this window); MessageChannel/
+  MessagePort in src/js/messaging.js, read on first use (native.module, PRELUDE_MODULES + js_test_util.h). Data passed by
+  reference, not cloned (comment says so). Prelude cost A/B (prelude_bench gcc -O2, median of 41, 3 alternating rounds)
+  [logs/224035-measure-prelude-messaging-split.log]: example.com navigate old 1491/1455/1464 us, new 1490/1493/1482 us
+  (-2..+38 us; old's own round spread is 37 us, so under the noise floor); page arena 589824 B both. The first version with
+  MessagePort inside prelude.js cost one more 64 KB arena chunk on the location+MutationObserver page
+  [logs/223859-measure-prelude-messaging.log], hence the split.
