@@ -130,3 +130,35 @@ crashes the same way. Counted as a suspicion until a red test reproduces it (ste
   page, which is not the same as inside an iframe driven by the runner.
 - Rendering correctness of the workloads (Speedometer does not check output; it measures time). Layout cost
   inside the frame is counted, so G2's frame layout must be real, not skipped.
+
+## G2 design: iframes as realms in the page's runtime (2026-10-19 20:50, before code)
+
+Facts it rests on (read, `vendor/quickjs-ng/quickjs.c:17903`): a C function runs with the context it was created
+in (`p->u.cfunc.realm`), so a native method from the frame's prototypes, called by the runner's JS, sees the
+frame's context and `JS_GetContextOpaque` gives the frame's JsPage. Objects cannot cross runtimes, so the frame
+must be a second context in the page's runtime, not a page of its own.
+
+- **One JsPage per document**, top or frame. A frame JsPage has `parent` (the JsPage holding the `<iframe>`) and
+  `frame_element` (its node there); the parent lists its frames. Same runtime, its own JSContext (realm: own
+  globals, prototypes, `window.MouseEvent`), own Document.
+- **Wrapper identity:** the wrapper opaque carries a realm id next to the node index (64-bit ABIs only: arm64-v8a,
+  x86_64), so a node from another document passed to `appendChild` is refused instead of read as a node of this one.
+- **Lifetimes:** the frame's Document (DOM, JsPage struct, wrapper/listener/timer arrays) lives in a frame-document
+  arena, made when the frame navigates and destroyed at its next navigation, the iframe's removal, or the page's end.
+  Its JS objects live in the runtime, i.e. the page arena (the runtime has one allocator). So a frame cannot end
+  by dropping an arena: frame teardown frees every JSValue the frame JsPage holds, clears the context opaque (later
+  calls throw "page gone", the existing path), `JS_FreeContext`, runs the GC, then destroys the frame arena. Freed
+  JS memory returns to the page arena's size-class lists and is reused by the next frame; peak, not sum, is what
+  the page arena keeps (to be measured across the 210 frame loads of a run).
+- **Loading:** setting `src` on a connected iframe (or inserting one with `src`) queues a frame navigation in
+  `JsPageRequests`; the shell fetches and parses it like a page, then calls `js_tab_frame_navigate` (creates the
+  frame JsPage + prelude), runs its scripts through `js_frame_run_script`, and `js_frame_dispatch_loaded` fires
+  DOMContentLoaded/load inside and then `load` at the iframe element in the parent. Before the first load,
+  `contentDocument` is an about:blank frame made on insertion.
+- **Event loop:** microtasks are runtime-wide already (one job queue). Timers, rAF callbacks and requests are per
+  JsPage; the tab-level calls (`js_tab_run_timers`, `js_tab_run_frame`, `js_tab_take_requests`) walk the page and
+  its frames.
+- **Layout:** the iframe is an atomic box (CSS width/height, default 300x150); the frame document is laid out at
+  that width for its own geometry (`getBoundingClientRect` inside it, the runner's forced layout). Painting the
+  frame's display list inside the parent's is a later step (Speedometer measures time; the phone should still show
+  the workload, so it is wanted, not required for numbers).
