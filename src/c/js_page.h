@@ -122,6 +122,24 @@ typedef struct JsPage {
     uint32_t handler_count;
     uint32_t handler_capacity;
 
+    // Frames (milestone 8, reports/speedometer/gap-report.md "G2 design"). Every document
+    // is a JsPage: the tab's top page owns the runtime; a frame page shares its parent's
+    // runtime and has its own context (realm), its own Document in a frame arena, and
+    // everything below that. realm_id tells this page's node wrappers from another
+    // document's (wrapper opaque = realm_id << 32 | node + 1).
+    uint32_t realm_id;
+    struct JsPage *parent;      // NULL for the top page
+    uint32_t frame_element;     // the <iframe> in parent; NODE_NONE for the top page
+    float frame_size[2];        // a frame's viewport, CSS px (the iframe's used width, height)
+    struct JsPage **frames;     // this page's live frames, in this page's Document arena
+    uint32_t frame_count;
+    uint32_t frame_capacity;
+    // Frame loads script asked for (src set on a connected iframe) since the shell last
+    // took requests; URLs resolved, arena copies.
+    JsFrameNavigation *frame_navigations;
+    uint32_t frame_navigation_count;
+    uint32_t frame_navigation_capacity;
+
     // Web globals (js_web.c, milestone 5.1).
     char *url;                  // the page's URL (pushState changes it), page arena
     size_t url_length;
@@ -201,6 +219,8 @@ struct JsProcess {
     // threads through JNI (it has its own lock).
     CookieJar cookies;
     int cookies_ready;
+    // Realm ids for pages and frames, never reused within the process.
+    uint32_t next_realm_id;
 };
 
 struct JsTab {
@@ -288,5 +308,14 @@ void js_dom_reset(JsPage *page, uint32_t form);
 // change, submit, label -> control, <summary>), minus what only a real tap does: no focus
 // change, no link navigation, and no microtask checkpoint inside the caller's script.
 void js_dom_element_click(JsPage *page, uint32_t node);
+// js_seam.c, frames. An <iframe> was inserted into page's document (attach: an about:blank
+// frame now, a load request if it has src) or its src changed (a load request).
+void js_dom_frame_attach(JsPage *page, uint32_t element);
+void js_dom_frame_src_changed(JsPage *page, uint32_t element);
+// The live frame of element, NULL for none (or when element left the document; the frame
+// itself is torn down later, outside script).
+JsPage *js_dom_frame_of(JsPage *page, uint32_t element);
+// The page (top or frame) of the tab with that realm id, NULL when it is gone.
+JsPage *js_page_by_realm(JsTab *tab, uint32_t realm);
 
 #endif

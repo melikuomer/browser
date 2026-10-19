@@ -28,7 +28,7 @@ for name in quickjs libregexp libunicode dtoa; do
     fi
 done
 QJS_OBJECTS="$BUILD/quickjs.o $BUILD/libregexp.o $BUILD/libunicode.o $BUILD/dtoa.o"
-JS_SUITES="js_seam js_dom js_lifetime js_timers js_events js_scripts js_forms images web_globals error_log"
+JS_SUITES="js_seam js_dom js_lifetime js_timers js_events js_scripts js_forms js_frames images web_globals error_log"
 for suite in $JS_SUITES; do
     timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/tests" \
         "$ROOT/tests/test_$suite.c" $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_$suite"

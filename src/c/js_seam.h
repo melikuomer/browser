@@ -170,6 +170,14 @@ void js_process_set_environment(JsProcess *process, const char *json, size_t len
 // prelude.js): "url", "observers". Same compile-once rule. Returns 0, or -1.
 int js_process_add_module(JsProcess *process, const char *name, const char *source, size_t length);
 
+// A frame load script asked for: frame names the <iframe> (opaque to the shell, handed back
+// to js_tab_frame_navigate), url is absolute.
+typedef struct JsFrameNavigation {
+    uint64_t frame;
+    char *url;
+    size_t url_length;
+} JsFrameNavigation;
+
 // What script asked of the shell since the last take. Strings are malloc'd copies; free
 // them with js_page_requests_free.
 typedef struct JsPageRequests {
@@ -186,10 +194,25 @@ typedef struct JsPageRequests {
     float scroll_x;
     float scroll_y;
     int wants_frame;         // requestAnimationFrame or a new IntersectionObserver target
+    // <iframe> loads, from the page and its frames; malloc'd array and URLs.
+    JsFrameNavigation *frame_navigations;
+    uint32_t frame_navigation_count;
 } JsPageRequests;
 // Returns 1 when anything was asked.
 int js_tab_take_requests(JsTab *tab, JsPageRequests *requests);
 void js_page_requests_free(JsPageRequests *requests);
+
+// ---- frames (milestone 8) ---------------------------------------------------------------
+// A frame load the shell fetched and parsed for a JsFrameNavigation: ends the frame's old
+// document (its JS objects become unreachable from C; calls into them throw "page gone")
+// and starts document in a new realm of the same page, prelude included. The frame owns
+// document from here on. Returns 0, or -1 when the iframe is gone or not connected (the
+// document is destroyed then).
+int js_tab_frame_navigate(JsTab *tab, uint64_t frame, Document *document, const char *url);
+// js_tab_run_script and js_tab_dispatch_loaded for a frame; the second also fires 'load'
+// at the iframe element in its parent. A frame that is gone is ignored (returns 1).
+int js_tab_frame_run_script(JsTab *tab, uint64_t frame, const char *source, size_t source_length, const char *name);
+void js_tab_frame_dispatch_loaded(JsTab *tab, uint64_t frame);
 
 // The viewport in CSS px (inner size and scroll position) and the tab's history length.
 void js_tab_set_viewport(JsTab *tab, float width, float height, float scroll_x, float scroll_y);

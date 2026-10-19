@@ -760,7 +760,16 @@ static JSValue native_viewport(JSContext *context, JSValueConst this_value, int 
     JsPage *page = page_of(context);
     JSValue array = JS_NewArray(context);
     for (uint32_t index = 0; index < 4 && !JS_IsException(array); index++)
-        JS_SetPropertyUint32(context, array, index, JS_NewFloat64(context, page ? page->tab->viewport[index] : 0));
+    {
+        // A frame's viewport is its iframe's box, never scrolled (scrolling="no" is all the
+        // frames that matter here use).
+        double value = 0;
+        if (page && page->parent)
+            value = index < 2 ? page->frame_size[index] : 0;
+        else if (page)
+            value = page->tab->viewport[index];
+        JS_SetPropertyUint32(context, array, index, JS_NewFloat64(context, value));
+    }
     return array;
 }
 
@@ -842,6 +851,8 @@ static JSValue native_computed(JSContext *context, JSValueConst this_value, int 
     CssProperty property = css_property_lookup(name, length);
     JS_FreeCString(context, name);
     float width = page->tab->layout_width > 0 ? page->tab->layout_width : page->tab->viewport[0];
+    if (page->parent)
+        width = page->frame_size[0];
     layout_compute_styles(page->document, width);
     const ComputedStyle *computed = style_of(page->document, node);
     char text[96];
@@ -851,13 +862,17 @@ static JSValue native_computed(JSContext *context, JSValueConst this_value, int 
 }
 
 // The layout a geometry question is answered against: inside a frame the shell's frame
-// context, otherwise its last layout. Each question is a full layout pass with output off
-// (no geometry is cached): fine for a lazy-loader asking once per frame, slow for a script
-// measuring a thousand elements in a loop. Returns 0 before the shell's first layout.
-static int layout_context(JsTab *tab, const FontMetrics **metrics, float *width, Arena **scratch)
+// context, otherwise its last layout; an <iframe>'s document at the iframe's width. Each
+// question is a full layout pass with output off (no geometry is cached): fine for a
+// lazy-loader asking once per frame, slow for a script measuring a thousand elements in a
+// loop. Returns 0 before the shell's first layout.
+static int layout_context(JsPage *page, const FontMetrics **metrics, float *width, Arena **scratch)
 {
+    JsTab *tab = page->tab;
     *metrics = tab->frame_metrics ? tab->frame_metrics : tab->layout_metrics;
     *width = tab->frame_metrics ? tab->frame_width : tab->layout_width;
+    if (page->parent)
+        *width = page->frame_size[0];
     if (!*metrics)
         return 0;
     *scratch = tab->frame_metrics ? tab->frame_arena : tab->box_arena;
@@ -878,7 +893,7 @@ static JSValue native_box(JSContext *context, JSValueConst this_value, int argum
     const FontMetrics *metrics;
     float width;
     Arena *scratch;
-    if (!layout_context(tab, &metrics, &width, &scratch))
+    if (!layout_context(page, &metrics, &width, &scratch))
         return JS_NULL;
     uint32_t node = node_argument(context, page, arguments[0]);
     if (node == NODE_NONE)
@@ -909,7 +924,7 @@ static JSValue native_hit_test(JSContext *context, JSValueConst this_value, int 
     const FontMetrics *metrics;
     float width;
     Arena *scratch;
-    if (!layout_context(tab, &metrics, &width, &scratch))
+    if (!layout_context(page, &metrics, &width, &scratch))
         return JS_NULL;
     uint32_t node = layout_hit_test(page->document, metrics, width, scratch, (float)x, (float)y);
     arena_reset(scratch);
@@ -1014,6 +1029,8 @@ void js_web_install(JsPage *page)
 
 // ---- requests, viewport, frames, current script --------------------------------------------
 
+static int page_frame_callbacks(JsPage *page, double timestamp);
+
 static char *heap_copy(const char *bytes, size_t length)
 {
     char *copy = malloc(length + 1);
@@ -1024,18 +1041,54 @@ static char *heap_copy(const char *bytes, size_t length)
     return copy;
 }
 
+// Frame loads and frame wishes from page and every frame under it (depth first). A frame's
+// own navigations, history and scrolling are not passed on: frames here are loaded by
+// their parent's src only.
+static void take_frame_requests(JsPage *page, JsPageRequests *requests)
+{
+    for (uint32_t index = 0; index < page->frame_navigation_count; index++) {
+        JsFrameNavigation *grown = realloc(requests->frame_navigations, (requests->frame_navigation_count + 1) * sizeof *grown);
+        if (!grown)
+            break;
+        requests->frame_navigations = grown;
+        JsFrameNavigation *navigation = &page->frame_navigations[index];
+        char *url = heap_copy(navigation->url, navigation->url_length);
+        if (!url)
+            break;
+        requests->frame_navigations[requests->frame_navigation_count++] = (JsFrameNavigation){ navigation->frame, url, navigation->url_length };
+    }
+    for (uint32_t index = 0; index < page->frame_navigation_count; index++)
+        arena_release(page->document->arena, page->frame_navigations[index].url);
+    page->frame_navigation_count = 0;
+    for (uint32_t index = 0; index < page->frame_count; index++) {
+        JsPage *frame = page->frames[index];
+        if (!js_dom_frame_of(page, frame->frame_element))
+            continue;
+        requests->wants_frame |= frame->requests.wants_frame;
+        frame->requests.wants_frame = 0;
+        take_frame_requests(frame, requests);
+    }
+}
+
 int js_tab_take_requests(JsTab *tab, JsPageRequests *requests)
 {
     memset(requests, 0, sizeof *requests);
     JsPage *page = tab->page;
     if (!page)
         return 0;
+    take_frame_requests(page, requests);
     JsPageRequests *pending = &page->requests;
     int any = pending->navigate_url || pending->reload || pending->history_url || pending->has_history_delta || pending->has_scroll ||
               pending->wants_frame;
     if (!any)
-        return 0;
+        return requests->frame_navigation_count > 0 || requests->wants_frame;
+    JsFrameNavigation *frame_navigations = requests->frame_navigations;
+    uint32_t frame_navigation_count = requests->frame_navigation_count;
+    int frame_wants = requests->wants_frame;
     *requests = *pending;
+    requests->frame_navigations = frame_navigations;
+    requests->frame_navigation_count = frame_navigation_count;
+    requests->wants_frame |= frame_wants;
     requests->navigate_url = pending->navigate_url ? heap_copy(pending->navigate_url, pending->navigate_url_length) : NULL;
     requests->history_url = pending->history_url ? heap_copy(pending->history_url, pending->history_url_length) : NULL;
     if (pending->navigate_url)
@@ -1052,6 +1105,11 @@ void js_page_requests_free(JsPageRequests *requests)
     free(requests->history_url);
     requests->navigate_url = NULL;
     requests->history_url = NULL;
+    for (uint32_t index = 0; index < requests->frame_navigation_count; index++)
+        free(requests->frame_navigations[index].url);
+    free(requests->frame_navigations);
+    requests->frame_navigations = NULL;
+    requests->frame_navigation_count = 0;
 }
 
 void js_tab_set_viewport(JsTab *tab, float width, float height, float scroll_x, float scroll_y)
@@ -1073,15 +1131,38 @@ void js_tab_set_layout(JsTab *tab, const FontMetrics *metrics, float width)
     tab->layout_width = width;
 }
 
+// One page's frame callbacks (hooks.frame), then its frames' (depth first).
+static int page_run_frame(JsPage *page, double timestamp)
+{
+    int wants_more = 0;
+    if (!JS_IsUndefined(page->hooks))
+        wants_more = page_frame_callbacks(page, timestamp);
+    for (uint32_t index = 0; index < page->frame_count; index++) {
+        JsPage *child = page->frames[index];
+        if (js_dom_frame_of(page, child->frame_element))
+            wants_more |= page_run_frame(child, timestamp);
+    }
+    return wants_more;
+}
+
 int js_tab_run_frame(JsTab *tab, const FontMetrics *metrics, Arena *frame, float width, double timestamp)
 {
     JsPage *page = tab->page;
-    if (!page || JS_IsUndefined(page->hooks))
+    if (!page)
         return 0;
-    JSContext *context = page->context;
     tab->frame_metrics = metrics;
     tab->frame_arena = frame;
     tab->frame_width = width;
+    int wants_more = page_run_frame(page, timestamp);
+    tab->frame_metrics = NULL;
+    tab->frame_arena = NULL;
+    return wants_more;
+}
+
+static int page_frame_callbacks(JsPage *page, double timestamp)
+{
+    JsTab *tab = page->tab;
+    JSContext *context = page->context;
     js_budget_begin(page, tab->process->time_budget_ms);
     JSValue frame_function = JS_GetPropertyStr(context, page->hooks, "frame");
     JSValue argument = JS_NewFloat64(context, timestamp);
@@ -1095,8 +1176,6 @@ int js_tab_run_frame(JsTab *tab, const FontMetrics *metrics, Arena *frame, float
     JS_FreeValue(context, frame_function);
     js_run_pending_jobs(page);
     js_budget_end(page);
-    tab->frame_metrics = NULL;
-    tab->frame_arena = NULL;
     return wants_more;
 }
 

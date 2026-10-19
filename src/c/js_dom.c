@@ -27,6 +27,7 @@
 static JSClassID node_class_id;
 static JSClassID token_list_class_id;
 static JSClassID style_class_id;
+static const JSClassExoticMethods style_exotic;  // element.style, defined with the style code below
 static JSClassID event_class_id;
 
 // Event state lives in the page's JS heap, owned by the Event object (freed by its
@@ -44,6 +45,11 @@ typedef struct EventState {
     uint8_t trusted;      // made by the browser (taps, load), not by script
     uint8_t dispatching;  // in a dispatch now: dispatchEvent of it again is an error
     double time_stamp;
+    // The realm of the document it was last dispatched in (target and currentTarget are
+    // node indices there), 0 before any dispatch. An event made in one realm can be
+    // dispatched in another: the runner builds Events in its page and dispatches them at
+    // nodes of the workload's frame.
+    uint32_t realm;
 } EventState;
 
 static void event_finalizer(JSRuntime *runtime, JSValueConst value)
@@ -63,7 +69,7 @@ void js_dom_register_classes(JSRuntime *runtime)
     JS_NewClassID(runtime, &event_class_id);
     JSClassDef node_class = { .class_name = "Node" };
     JSClassDef token_list_class = { .class_name = "DOMTokenList" };
-    JSClassDef style_class = { .class_name = "CSSStyleDeclaration" };
+    JSClassDef style_class = { .class_name = "CSSStyleDeclaration", .exotic = (JSClassExoticMethods *)&style_exotic };
     JSClassDef event_class = { .class_name = "Event", .finalizer = event_finalizer };
     JS_NewClass(runtime, node_class_id, &node_class);
     JS_NewClass(runtime, token_list_class_id, &token_list_class);
@@ -104,6 +110,24 @@ static JSValue throw_status(JSContext *context, int status)
     }
 }
 
+// Wrapper opaque: the page's realm id in the high half, node + 1 in the low half (never
+// NULL, which QuickJS reads as "no opaque"). 64-bit ABIs only, which is all the APK ships.
+_Static_assert(sizeof(uintptr_t) == 8, "node wrappers pack a realm id and a node index into a pointer");
+static void *node_opaque(const JsPage *page, uint32_t node)
+{
+    return (void *)(((uintptr_t)page->realm_id << 32) | (uintptr_t)(node + 1u));
+}
+
+static uint32_t opaque_realm(const void *opaque)
+{
+    return (uint32_t)((uintptr_t)opaque >> 32);
+}
+
+static uint32_t opaque_node(const void *opaque)
+{
+    return (uint32_t)(uintptr_t)opaque - 1u;
+}
+
 // The node behind a wrapper of class_id, on a live page. Returns -1 with an exception
 // pending when there is none.
 static int unwrap_as(JSContext *context, JSValueConst value, JSClassID class_id, JsPage **page, uint32_t *node)
@@ -118,7 +142,13 @@ static int unwrap_as(JSContext *context, JSValueConst value, JSClassID class_id,
         JS_ThrowTypeError(context, "not a DOM node");
         return -1;
     }
-    *node = (uint32_t)((uintptr_t)opaque - 1);
+    if (opaque_realm(opaque) != (*page)->realm_id) {
+        // A node of another document (a frame's, or its parent's): adopting nodes across
+        // documents is not modelled, and reading its index here would name a different node.
+        JS_ThrowTypeError(context, "the node belongs to another document");
+        return -1;
+    }
+    *node = opaque_node(opaque);
     if (*node >= (*page)->document->node_count) {
         throw_page_gone(context);
         return -1;
@@ -181,7 +211,7 @@ JSValue js_dom_wrap(JsPage *page, uint32_t node)
         JSValue wrapper = JS_NewObjectProtoClass(context, prototype_for(page, node), node_class_id);
         if (JS_IsException(wrapper))
             return wrapper;
-        JS_SetOpaque(wrapper, (void *)(uintptr_t)(node + 1u));
+        JS_SetOpaque(wrapper, node_opaque(page, node));
         page->wrappers[node] = wrapper;
     }
     return JS_DupValue(context, page->wrappers[node]);
@@ -190,9 +220,9 @@ JSValue js_dom_wrap(JsPage *page, uint32_t node)
 uint32_t js_dom_node_of(JsPage *page, JSValueConst value)
 {
     void *opaque = JS_GetOpaque(value, node_class_id);
-    if (!opaque)
+    if (!opaque || opaque_realm(opaque) != page->realm_id)
         return NODE_NONE;
-    uint32_t node = (uint32_t)((uintptr_t)opaque - 1);
+    uint32_t node = opaque_node(opaque);
     return node < page->document->node_count ? node : NODE_NONE;
 }
 
@@ -203,7 +233,7 @@ static JSValue wrap_view(JsPage *page, uint32_t node, JSClassID class_id, JSValu
     JSValue view = JS_NewObjectProtoClass(page->context, prototype, class_id);
     if (JS_IsException(view))
         return view;
-    JS_SetOpaque(view, (void *)(uintptr_t)(node + 1u));
+    JS_SetOpaque(view, node_opaque(page, node));
     return view;
 }
 
@@ -679,6 +709,11 @@ static int insert_node(JsPage *page, uint32_t parent, uint32_t child, uint32_t r
         report_removal(page, child, place);
         report_insertion(page, child);
         page->dirty = 1;
+        // A script-inserted <iframe> gets its frame (parsed ones and iframes inside an
+        // inserted subtree do not: see NOTES "Milestone 8").
+        if (document->nodes[child].kind == NODE_ELEMENT && document->nodes[child].tag == TAG_IFRAME &&
+            document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, child))
+            js_dom_frame_attach(page, child);
         return DOM_OK;
     }
     if (document_is_inclusive_ancestor(document, child, parent))
@@ -1016,10 +1051,13 @@ static JSValue element_set_attribute(JSContext *context, JSValueConst this_value
         report_attribute(page, node, name, &old);
     else if (old.value)
         arena_release(page->document->arena, old.value);
+    int frame_source = status == DOM_OK && page->document->nodes[node].tag == TAG_IFRAME && name_length == 3 && memcmp(name, "src", 3) == 0;
     arena_release(page->document->arena, name);
     if (status != DOM_OK)
         return throw_status(context, status);
     page->dirty = 1;
+    if (frame_source)
+        js_dom_frame_src_changed(page, node);
     return JS_UNDEFINED;
 }
 
@@ -1462,45 +1500,411 @@ static JSValue class_list_to_string(JSContext *context, JSValueConst this_value,
 
 // ---- style --------------------------------------------------------------------------
 
-static JSValue style_get_display(JSContext *context, JSValueConst this_value)
+// element.style: a CSSStyleDeclaration over the style attribute. Reading a property finds
+// its declaration in the attribute text; writing one edits that text (and so goes through
+// the same cascade path as a parsed style attribute). Values are kept as written, not
+// normalised ("800px" reads back "800px", but so does " 800px " trimmed, and 800 stays
+// "800" where a browser would drop it). display = 'none' also keeps the milestone 3 node
+// flag in step, which layout and the style-sharing key read.
+//
+// The view is an exotic object: every property not on the prototype is looked up by name,
+// so `style.width = ...` reaches C instead of becoming a plain property of a throwaway
+// view. Exotic hooks run in the caller's context, which can be another realm (the runner
+// styles its iframe; a frame's elements are styled from the parent), so the page comes
+// from the view's own realm id.
+
+// The page and node of a style view, from its own realm.
+static int unwrap_style(JSContext *context, JSValueConst value, JsPage **page, uint32_t *node)
 {
-    JsPage *page;
-    uint32_t node;
-    if (unwrap_as(context, this_value, style_class_id, &page, &node) != 0)
-        return JS_EXCEPTION;
-    return JS_NewString(context, (page->document->nodes[node].flags & NODE_FLAG_DISPLAY_NONE) ? "none" : "");
+    JsPage *caller = JS_GetContextOpaque(context);
+    void *opaque = JS_GetOpaque(value, style_class_id);
+    if (!caller || !opaque) {
+        if (!caller)
+            throw_page_gone(context);
+        else
+            JS_ThrowTypeError(context, "not a CSSStyleDeclaration");
+        return -1;
+    }
+    *page = opaque_realm(opaque) == caller->realm_id ? caller : js_page_by_realm(caller->tab, opaque_realm(opaque));
+    *node = opaque_node(opaque);
+    if (!*page || *node >= (*page)->document->node_count) {
+        throw_page_gone(context);
+        return -1;
+    }
+    return 0;
 }
 
-// 'none' hides; anything else ('', 'block', 'flex') shows the element with its default
-// display, the only other display this layout knows.
-static JSValue style_set_display(JSContext *context, JSValueConst this_value, JSValueConst value)
+// The CSS name for a JS property name: kebab-case as is (lowercased), camelCase converted
+// (backgroundColor -> background-color, cssFloat -> float, webkitTransform ->
+// -webkit-transform), custom properties (--x) as is. Returns the length, or 0 when the
+// name is not a property this engine knows (those stay ordinary JS properties).
+static size_t css_name_of(const char *name, size_t length, char *out, size_t capacity)
+{
+    if (length >= 2 && name[0] == '-' && name[1] == '-') {
+        if (length >= capacity)
+            return 0;
+        memcpy(out, name, length);
+        out[length] = 0;
+        return length;
+    }
+    if (length == 8 && memcmp(name, "cssFloat", 8) == 0) {
+        memcpy(out, "float", 6);
+        return 5;
+    }
+    size_t used = 0;
+    int vendor = (length > 6 && memcmp(name, "webkit", 6) == 0 && name[6] >= 'A' && name[6] <= 'Z') ||
+                 (length > 3 && memcmp(name, "moz", 3) == 0 && name[3] >= 'A' && name[3] <= 'Z');
+    if (vendor)
+        out[used++] = '-';
+    for (size_t index = 0; index < length; index++) {
+        char character = name[index];
+        if (used + 2 >= capacity)
+            return 0;
+        if (character >= 'A' && character <= 'Z') {
+            out[used++] = '-';
+            out[used++] = (char)(character - 'A' + 'a');
+        } else if ((character >= 'a' && character <= 'z') || character == '-' || (character >= '0' && character <= '9')) {
+            out[used++] = character;
+        } else {
+            return 0;
+        }
+    }
+    out[used] = 0;
+    return css_property_lookup(out, used) > CSS_CUSTOM ? used : 0;
+}
+
+typedef struct Declaration {
+    size_t start;        // the declaration's first byte (its name)
+    size_t end;          // one past its last byte, before the ';' or the end
+    size_t value_start;
+    size_t value_end;    // trimmed
+} Declaration;
+
+// The next declaration in text from *offset (declarations split at ';' outside quotes and
+// parentheses). Returns 0 at the end. name/name_length: the trimmed property name.
+static int next_declaration(const char *text, size_t length, size_t *offset, Declaration *declaration, const char **name,
+                            size_t *name_length)
+{
+    for (;;) {
+        size_t position = *offset;
+        while (position < length && (is_ascii_whitespace(text[position]) || text[position] == ';'))
+            position++;
+        if (position >= length)
+            return 0;
+        size_t start = position;
+        int depth = 0;
+        char quote = 0;
+        size_t colon = SIZE_MAX;
+        while (position < length) {
+            char character = text[position];
+            if (quote) {
+                if (character == quote)
+                    quote = 0;
+            } else if (character == '"' || character == '\'') {
+                quote = character;
+            } else if (character == '(') {
+                depth++;
+            } else if (character == ')') {
+                depth--;
+            } else if (character == ';' && depth <= 0) {
+                break;
+            } else if (character == ':' && colon == SIZE_MAX) {
+                colon = position;
+            }
+            position++;
+        }
+        *offset = position;
+        if (colon == SIZE_MAX)
+            continue;  // no colon: not a declaration, skipped like the CSS parser does
+        size_t name_end = colon;
+        while (name_end > start && is_ascii_whitespace(text[name_end - 1]))
+            name_end--;
+        size_t value_start = colon + 1;
+        while (value_start < position && is_ascii_whitespace(text[value_start]))
+            value_start++;
+        size_t value_end = position;
+        while (value_end > value_start && is_ascii_whitespace(text[value_end - 1]))
+            value_end--;
+        *declaration = (Declaration){ start, position, value_start, value_end };
+        *name = text + start;
+        *name_length = name_end - start;
+        return 1;
+    }
+}
+
+static int name_matches(const char *name, size_t name_length, const char *css_name, size_t css_length)
+{
+    if (name_length != css_length)
+        return 0;
+    for (size_t index = 0; index < css_length; index++) {
+        if (ascii_lower(name[index]) != css_name[index])
+            return 0;
+    }
+    return 1;
+}
+
+static int find_declaration(const char *text, size_t length, const char *css_name, size_t css_length, Declaration *found)
+{
+    size_t offset = 0;
+    Declaration declaration;
+    const char *name;
+    size_t name_length;
+    int any = 0;
+    while (next_declaration(text, length, &offset, &declaration, &name, &name_length)) {
+        if (name_matches(name, name_length, css_name, css_length)) {
+            *found = declaration;
+            any = 1;  // the last one wins, as in the cascade
+        }
+    }
+    return any;
+}
+
+static JSValue style_value(JSContext *context, JsPage *page, uint32_t node, const char *css_name, size_t css_length)
+{
+    size_t length = 0;
+    const char *text = document_attribute(page->document, node, "style", &length);
+    Declaration declaration;
+    if (text && find_declaration(text, length, css_name, css_length, &declaration))
+        return JS_NewStringLen(context, text + declaration.value_start, declaration.value_end - declaration.value_start);
+    if (css_length == 7 && memcmp(css_name, "display", 7) == 0 && (page->document->nodes[node].flags & NODE_FLAG_DISPLAY_NONE))
+        return JS_NewString(context, "none");
+    return JS_NewString(context, "");
+}
+
+// Replaces the style attribute (an empty text removes it), with the observers, the style
+// cache and the next layout told.
+static int write_style_attribute(JsPage *page, uint32_t node, const char *text, size_t length)
+{
+    OldAttribute old = capture_attribute(page, node, "style");
+    int status = DOM_OK;
+    if (length == 0)
+        document_remove_attribute(page->document, node, "style", 5);
+    else
+        status = document_set_attribute(page->document, node, "style", 5, text, length);
+    if (status == DOM_OK)
+        report_attribute(page, node, "style", &old);
+    else if (old.value)
+        arena_release(page->document->arena, old.value);
+    style_invalidate(page->document);
+    page->dirty = 1;
+    return status;
+}
+
+// Sets (value non-empty) or removes (empty) one declaration: replaced where it was, else
+// appended. Keeps the display flag in step.
+static int set_style_value(JsPage *page, uint32_t node, const char *css_name, size_t css_length, const char *value, size_t value_length,
+                           int important)
+{
+    while (value_length > 0 && is_ascii_whitespace(value[value_length - 1]))
+        value_length--;
+    while (value_length > 0 && is_ascii_whitespace(value[0])) {
+        value++;
+        value_length--;
+    }
+    size_t old_length = 0;
+    const char *old_text = document_attribute(page->document, node, "style", &old_length);
+    // Rebuilt declarations gain at most "; " each and every one is at least 2 bytes ("a:"),
+    // so twice the old text bounds them.
+    size_t capacity = old_length * 2 + css_length + value_length + 16;
+    char *built = arena_alloc(page->document->arena, capacity);
+    if (!built)
+        return DOM_OUT_OF_MEMORY;
+    size_t used = 0;
+    // Every declaration except this property's, in order, then this one (if set).
+    size_t offset = 0;
+    Declaration declaration;
+    const char *name;
+    size_t name_length;
+    while (old_text && next_declaration(old_text, old_length, &offset, &declaration, &name, &name_length)) {
+        if (name_matches(name, name_length, css_name, css_length))
+            continue;
+        if (used > 0) {
+            built[used++] = ';';
+            built[used++] = ' ';
+        }
+        memcpy(built + used, old_text + declaration.start, declaration.end - declaration.start);
+        used += declaration.end - declaration.start;
+        while (used > 0 && is_ascii_whitespace(built[used - 1]))
+            used--;
+    }
+    if (value_length > 0) {
+        if (used > 0) {
+            built[used++] = ';';
+            built[used++] = ' ';
+        }
+        memcpy(built + used, css_name, css_length);
+        used += css_length;
+        built[used++] = ':';
+        built[used++] = ' ';
+        memcpy(built + used, value, value_length);
+        used += value_length;
+        if (important) {
+            static const char suffix[] = " !important";
+            char *grown = arena_resize(page->document->arena, built, used + sizeof suffix + 1);
+            if (grown) {
+                built = grown;
+                memcpy(built + used, suffix, sizeof suffix - 1);
+                used += sizeof suffix - 1;
+            }
+        }
+        built[used++] = ';';
+    } else if (used > 0) {
+        built[used++] = ';';
+    }
+    int status = write_style_attribute(page, node, built, used);
+    arena_release(page->document->arena, built);
+    if (css_length == 7 && memcmp(css_name, "display", 7) == 0) {
+        Node *element = &page->document->nodes[node];
+        int none = value_length == 4 && ascii_lower(value[0]) == 'n' && ascii_lower(value[1]) == 'o' && ascii_lower(value[2]) == 'n' &&
+                   ascii_lower(value[3]) == 'e';
+        element->flags = none ? (uint8_t)(element->flags | NODE_FLAG_DISPLAY_NONE) : (uint8_t)(element->flags & ~NODE_FLAG_DISPLAY_NONE);
+    }
+    return status;
+}
+
+static JSValue set_style_from_values(JSContext *context, JsPage *page, uint32_t node, const char *css_name, size_t css_length,
+                                     JSValueConst value, int important)
+{
+    size_t value_length = 0;
+    const char *value_text = (JS_IsNull(value) || JS_IsUndefined(value)) ? "" : JS_ToCStringLen(context, &value_length, value);
+    if (!value_text)
+        return JS_EXCEPTION;
+    int status = set_style_value(page, node, css_name, css_length, value_text, value_length, important);
+    if (!(JS_IsNull(value) || JS_IsUndefined(value)))
+        JS_FreeCString(context, value_text);
+    return status == DOM_OK ? JS_UNDEFINED : throw_status(context, status);
+}
+
+static JSValue style_exotic_get(JSContext *context, JSValueConst object, JSAtom atom, JSValueConst receiver)
+{
+    (void)receiver;
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_style(context, object, &page, &node) != 0)
+        return JS_EXCEPTION;
+    const char *name = JS_AtomToCString(context, atom);
+    if (!name)
+        return JS_EXCEPTION;
+    size_t length = strlen(name);
+    char css_name[64];
+    size_t css_length = css_name_of(name, length, css_name, sizeof css_name);
+    JSValue result;
+    if (css_length > 0) {
+        result = style_value(context, page, node, css_name, css_length);
+    } else if (strcmp(name, "cssText") == 0) {
+        size_t text_length = 0;
+        const char *text = document_attribute(page->document, node, "style", &text_length);
+        result = JS_NewStringLen(context, text ? text : "", text ? text_length : 0);
+    } else {
+        JSValue prototype = JS_GetPrototype(context, object);
+        result = JS_IsObject(prototype) ? JS_GetProperty(context, prototype, atom) : JS_UNDEFINED;
+        JS_FreeValue(context, prototype);
+    }
+    JS_FreeCString(context, name);
+    return result;
+}
+
+static int style_exotic_set(JSContext *context, JSValueConst object, JSAtom atom, JSValueConst value, JSValueConst receiver, int flags)
+{
+    (void)receiver;
+    (void)flags;
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_style(context, object, &page, &node) != 0)
+        return -1;
+    const char *name = JS_AtomToCString(context, atom);
+    if (!name)
+        return -1;
+    size_t length = strlen(name);
+    char css_name[64];
+    size_t css_length = css_name_of(name, length, css_name, sizeof css_name);
+    int status = 1;
+    if (css_length > 0) {
+        JSValue result = set_style_from_values(context, page, node, css_name, css_length, value, 0);
+        status = JS_IsException(result) ? -1 : 1;
+    } else if (strcmp(name, "cssText") == 0) {
+        size_t text_length = 0;
+        const char *text = JS_ToCStringLen(context, &text_length, value);
+        if (!text) {
+            status = -1;
+        } else {
+            write_style_attribute(page, node, text, text_length);
+            JS_FreeCString(context, text);
+        }
+    } else {
+        // Not a style property: an ordinary own property of this view (gone with it).
+        status = JS_DefinePropertyValue(context, object, atom, JS_DupValue(context, value), JS_PROP_C_W_E) < 0 ? -1 : 1;
+    }
+    JS_FreeCString(context, name);
+    return status;
+}
+
+static int style_exotic_has(JSContext *context, JSValueConst object, JSAtom atom)
+{
+    const char *name = JS_AtomToCString(context, atom);
+    if (!name)
+        return -1;
+    char css_name[64];
+    int found = css_name_of(name, strlen(name), css_name, sizeof css_name) > 0 || strcmp(name, "cssText") == 0;
+    JS_FreeCString(context, name);
+    if (found)
+        return 1;
+    JSValue prototype = JS_GetPrototype(context, object);
+    int has = JS_IsObject(prototype) ? JS_HasProperty(context, prototype, atom) : 0;
+    JS_FreeValue(context, prototype);
+    return has;
+}
+
+static const JSClassExoticMethods style_exotic = {
+    .get_property = style_exotic_get,
+    .set_property = style_exotic_set,
+    .has_property = style_exotic_has,
+};
+
+// magic 0: setProperty(name, value, priority), 1: getPropertyValue(name), 2: removeProperty(name).
+// Names here are CSS names (kebab-case), as the spec has them.
+static JSValue style_method(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int magic)
 {
     JsPage *page;
     uint32_t node;
-    if (unwrap_as(context, this_value, style_class_id, &page, &node) != 0)
+    if (unwrap_style(context, this_value, &page, &node) != 0)
         return JS_EXCEPTION;
     size_t length = 0;
-    const char *text = JS_IsNull(value) ? NULL : JS_ToCStringLen(context, &length, value);
-    if (!JS_IsNull(value) && !text)
+    const char *name = JS_ToCStringLen(context, &length, argument_count > 0 ? arguments[0] : JS_UNDEFINED);
+    if (!name)
         return JS_EXCEPTION;
-    size_t start = 0;
-    while (start < length && is_ascii_whitespace(text[start]))
-        start++;
-    while (length > start && is_ascii_whitespace(text[length - 1]))
-        length--;
-    int none = length - start == 4;
-    for (size_t index = 0; none && index < 4; index++)
-        none = ascii_lower(text[start + index]) == "none"[index];
-    if (text)
-        JS_FreeCString(context, text);
-    Node *element = &page->document->nodes[node];
-    uint8_t flags = none ? (uint8_t)(element->flags | NODE_FLAG_DISPLAY_NONE) : (uint8_t)(element->flags & ~NODE_FLAG_DISPLAY_NONE);
-    style_invalidate(page->document);
-    if (flags != element->flags) {
-        element->flags = flags;
-        page->dirty = 1;
+    char css_name[64];
+    size_t css_length = 0;
+    if (length < sizeof css_name) {
+        for (size_t index = 0; index < length; index++)
+            css_name[index] = (length >= 2 && name[0] == '-' && name[1] == '-') ? name[index] : ascii_lower(name[index]);
+        css_name[length] = 0;
+        css_length = length;
     }
-    return JS_UNDEFINED;
+    JS_FreeCString(context, name);
+    if (css_length == 0)
+        return magic == 0 ? JS_UNDEFINED : JS_NewString(context, "");
+    JSValue result;
+    if (magic == 1) {
+        result = style_value(context, page, node, css_name, css_length);
+    } else if (magic == 2) {
+        result = style_value(context, page, node, css_name, css_length);
+        JSValue removed = set_style_from_values(context, page, node, css_name, css_length, JS_UNDEFINED, 0);
+        if (JS_IsException(removed)) {
+            JS_FreeValue(context, result);
+            return removed;
+        }
+    } else {
+        int important = 0;
+        if (argument_count > 2 && JS_IsString(arguments[2])) {
+            const char *priority = JS_ToCString(context, arguments[2]);
+            important = priority && strcmp(priority, "important") == 0;
+            if (priority)
+                JS_FreeCString(context, priority);
+        }
+        result = set_style_from_values(context, page, node, css_name, css_length, argument_count > 1 ? arguments[1] : JS_UNDEFINED, important);
+    }
+    return result;
 }
 
 // ---- events -------------------------------------------------------------------------
@@ -1775,6 +2179,8 @@ static JSValue event_get(JSContext *context, JSValueConst this_value, int magic)
     if (!state)
         return JS_ThrowTypeError(context, "not an Event");
     JsPage *page = JS_GetContextOpaque(context);
+    if (page && state->realm != 0 && state->realm != page->realm_id)
+        page = js_page_by_realm(page->tab, state->realm);
     switch (magic) {
     case EVENT_TYPE:
         return JS_AtomToString(context, state->type);
@@ -1926,6 +2332,7 @@ static int dispatch_event(JsPage *page, uint32_t target, JSValueConst event, Eve
             path[path_length++] = TARGET_WINDOW;
     }
     state->target = target;
+    state->realm = page->realm_id;
     state->stop_propagation = 0;
     state->stop_immediate = 0;
     state->dispatching = 1;
@@ -2684,7 +3091,25 @@ static const JSCFunctionListEntry node_functions[] = {
     JS_CFUNC_DEF("dispatchEvent", 1, dispatch_event_method),
 };
 
+// iframe.contentDocument / contentWindow: the frame's document and global object (same
+// origin assumed: every frame here is the parent's own load), null without a frame.
+static JSValue frame_get(JSContext *context, JSValueConst this_value, int magic)
+{
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_element(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    if (page->document->nodes[node].tag != TAG_IFRAME)
+        return JS_UNDEFINED;
+    JsPage *frame = js_dom_frame_of(page, node);
+    if (!frame)
+        return JS_NULL;
+    return magic == 0 ? js_dom_wrap(frame, DOCUMENT_NODE_INDEX) : JS_GetGlobalObject(frame->context);
+}
+
 static const JSCFunctionListEntry element_functions[] = {
+    JS_CGETSET_MAGIC_DEF("contentDocument", frame_get, NULL, 0),
+    JS_CGETSET_MAGIC_DEF("contentWindow", frame_get, NULL, 1),
     JS_CGETSET_MAGIC_DEF("tagName", node_get, NULL, PROPERTY_TAG_NAME),
     JS_CGETSET_MAGIC_DEF("id", node_get, node_set, PROPERTY_ID),
     JS_CGETSET_MAGIC_DEF("className", node_get, node_set, PROPERTY_CLASS_NAME),
@@ -2774,7 +3199,9 @@ static const JSCFunctionListEntry token_list_functions[] = {
 };
 
 static const JSCFunctionListEntry style_functions[] = {
-    JS_CGETSET_DEF("display", style_get_display, style_set_display),
+    JS_CFUNC_MAGIC_DEF("setProperty", 3, style_method, 0),
+    JS_CFUNC_MAGIC_DEF("getPropertyValue", 1, style_method, 1),
+    JS_CFUNC_MAGIC_DEF("removeProperty", 1, style_method, 2),
 };
 
 static const JSCFunctionListEntry event_functions[] = {

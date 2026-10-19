@@ -682,6 +682,14 @@ static void test_speedometer_gaps(JsProcess *process)
                 "c.click(); var b = document.getElementById('b'); b.addEventListener('click', function () { Promise.resolve().then(function () { seen.push('micro'); }); });"
                 "b.click(); seen.push('sync'); document.getElementById('l').click(); [seen.join(' '), c.checked].join()",
            "click:true body:c change body:b sync body:l click:false body:c change,false", "element_click");
+    // element.style beyond display (the runner sizes its iframe with style.width/height; React,
+    // Vue and the chart libraries set style properties): edits the style attribute.
+    EXPECT(tab, "var d = document.createElement('div'); document.body.appendChild(d); d.style.width = '800px'; d.style.backgroundColor = 'red';"
+                "d.style.setProperty('--x', '1'); [d.getAttribute('style'), d.style.width, d.style.backgroundColor, d.style.getPropertyValue('background-color'),"
+                " d.style.getPropertyValue('--x'), 'width' in d.style, 'fooBar' in d.style, getComputedStyle(d).width].join('|')",
+           "width: 800px; background-color: red; --x: 1;|800px|red|red|1|true|false|800px", "element_style_properties");
+    EXPECT(tab, "d.style.width = ''; [d.style.removeProperty('--x'), d.getAttribute('style'), d.style.cssText].join('|')",
+           "1|background-color: red;|background-color: red;", "element_style_remove");
     FontMetrics metrics;
     test_font_metrics(&metrics);
     js_tab_set_layout(tab, &metrics, 400);

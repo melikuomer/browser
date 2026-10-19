@@ -175,7 +175,8 @@ static void test_mutation(void)
     check(!layout_shows(document, "Hello"), "display_none_hides_in_layout", NULL);
     check(evaluates_to(tab, "h.style.display = ''; h.style.display", ""), "display_cleared", NULL);
     check(layout_shows(document, "Hello"), "display_cleared_shows", NULL);
-    check(evaluates_to(tab, "h.style.display = ' NONE '; h.style.display = 'block'; h.style.display", ""), "display_other_value_shows", NULL);
+    // m8: element.style keeps what was set (it used to know only 'none'), as browsers do.
+    check(evaluates_to(tab, "h.style.display = ' NONE '; h.style.display = 'block'; h.style.display", "block"), "display_other_value_shows", NULL);
 
     check(tree_is_consistent(document), "tree_consistent_after_mutations", NULL);
     js_tab_destroy(tab);

@@ -981,3 +981,17 @@
 - Probe after [logs/203823-speedometer-probe-after-small-gaps.log]: ES5, ES6-Webpack-CD, React-CD, React-Redux, Backbone,
   jQuery load with no error as top-level pages; Vue stops at createComment (G6); Perf-Dashboard's alert now says it needs
   Shadow DOM (G9).
+- Phase 3 step 2, iframes C core (G2) + element.style: red = tests/test_js_frames.c does not compile against a8d0a37
+  [logs/*-m8-frames-red.log]. Green [logs/205457-host-tests.log]: 24 suites 0 failed 0 skipped (js_frames 17, web_globals 147,
+  js_dom 85). ASan+UBSan [logs/205608-host-tests-asan.log]: 22 C suites 0 failed; JsEngineTest/DomTest skipped (SANITIZE, by
+  design); the one SEGV is error_log's deliberate crash child (test_error_log.c:140). Landed: frame JsPage per <iframe>
+  (js_seam.c "frames": page_create(parent), frame_destroy releases every held JSValue + JS_FreeContext + JS_RunGC, then
+  drops the frame arena; prune_frames only from tab-level calls), realm id in wrapper opaques (js_dom.c node_opaque; a node
+  of another document is refused), EventState.realm (events built in one realm, dispatched in another), contentDocument/
+  contentWindow, iframe src -> JsPageRequests.frame_navigations, js_tab_frame_navigate/_run_script/_dispatch_loaded,
+  frame timers/rAF/requests through the tab calls, frame viewport = iframe's px width/height (default 300x150).
+  element.style is now a CSSStyleDeclaration over the style attribute (exotic class: get/set/has; setProperty,
+  getPropertyValue, removeProperty, cssText); test_js_dom display_other_value_shows now expects "block" (was the old
+  display-only limitation). Frame churn (60 loads, 2000 objects + 200 nodes each): page arena 1769472 B after 10 loads and
+  after 60 (bounded). Decision: only script-inserted iframes get frames (parsed ones still do not load; real sites'
+  ad/embed iframes would cost a page load each).

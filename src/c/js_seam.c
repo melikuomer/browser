@@ -8,6 +8,7 @@
 
 #include "error_log.h"
 #include "js_page.h"
+#include "style.h"
 #include "quickjs.h"
 
 // A page that logs in a loop would otherwise grow this until the process dies. Past the
@@ -338,8 +339,9 @@ void js_run_pending_jobs(JsPage *page)
 }
 
 // A fresh page in document's arena: runtime, context, console, DOM bindings. The page owns
-// document (and so its arena) from here on; on failure the document is destroyed.
-static JsPage *page_create(JsTab *tab, Document *document, const char *url)
+// document (and so its arena) from here on; on failure the document is destroyed. With a
+// parent it is a frame: the parent's runtime, a new context in it.
+static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPage *parent)
 {
     if (!document)
         return NULL;
@@ -352,6 +354,9 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url)
     memset(page, 0, sizeof *page);
     page->tab = tab;
     page->document = document;
+    page->realm_id = ++tab->process->next_realm_id;
+    page->parent = parent;
+    page->frame_element = NODE_NONE;
     page->next_timer_id = 1;
     page->open_select = NODE_NONE;
     page->node_prototype = JS_UNDEFINED;
@@ -365,14 +370,18 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url)
     page->event_prototype = JS_UNDEFINED;
     for (int tag = 0; tag < TAG_COUNT; tag++)
         page->tag_prototypes[tag] = JS_UNDEFINED;
-    page->runtime = JS_NewRuntime2(&page_malloc_functions, arena);
-    if (!page->runtime) {
-        document_destroy(document);
-        return NULL;
+    if (parent) {
+        page->runtime = parent->runtime;
+    } else {
+        page->runtime = JS_NewRuntime2(&page_malloc_functions, arena);
+        if (!page->runtime) {
+            document_destroy(document);
+            return NULL;
+        }
+        JS_SetMemoryLimit(page->runtime, PAGE_JS_MEMORY_LIMIT);
+        JS_SetInterruptHandler(page->runtime, interrupt_when_over_budget, tab->process);
+        js_dom_register_classes(page->runtime);
     }
-    JS_SetMemoryLimit(page->runtime, PAGE_JS_MEMORY_LIMIT);
-    JS_SetInterruptHandler(page->runtime, interrupt_when_over_budget, tab->process);
-    js_dom_register_classes(page->runtime);
     page->context = JS_NewContext(page->runtime);
     if (!page->context) {
         document_destroy(document);
@@ -413,11 +422,250 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url)
 //
 // Measured against JS_FreeRuntime-then-drop (logs/165151-measure-arenas.log): that
 // variant cost 70-90 us more per navigation, all of it walking objects about to vanish.
+//
+// Frames: their JS heap is in this runtime, so it goes with this arena too; their DOM is in
+// frame arenas of their own, dropped here without visiting anything else.
+static void drop_frame_arenas(JsPage *page)
+{
+    for (uint32_t index = 0; index < page->frame_count; index++) {
+        JsPage *frame = page->frames[index];
+        drop_frame_arenas(frame);
+        document_destroy(frame->document);
+    }
+}
+
 static void page_destroy(JsPage *page)
 {
     if (!page)
         return;
+    drop_frame_arenas(page);
     document_destroy(page->document);
+}
+
+// ---- frames -----------------------------------------------------------------------------
+//
+// A frame cannot end the way a page does (one arena drop): its JS objects live in the
+// page's runtime, which outlives it. So it gives back every value it holds, detaches its
+// context (later calls into its functions throw "page gone": console_log, unwrap and
+// page_of all check the opaque), frees the context and lets the GC take what is now
+// unreachable, back into the page arena's free lists for the next frame. Then its own
+// arena (DOM, JsPage, wrapper/listener/timer arrays) goes in one drop.
+
+static void release_value(JSContext *context, JSValue *value)
+{
+    JS_FreeValue(context, *value);
+    *value = JS_UNDEFINED;
+}
+
+static void frame_destroy(JsPage *frame)
+{
+    JSContext *context = frame->context;
+    JSRuntime *runtime = frame->runtime;
+    for (uint32_t index = 0; index < frame->frame_count; index++)
+        frame_destroy(frame->frames[index]);
+    frame->frame_count = 0;
+    if (context) {
+        for (uint32_t index = 0; index < frame->wrapper_capacity; index++)
+            release_value(context, &frame->wrappers[index]);
+        for (uint32_t index = 0; index < frame->listener_count; index++) {
+            release_value(context, &frame->listeners[index].callback);
+            JS_FreeAtom(context, frame->listeners[index].type);
+        }
+        for (uint32_t index = 0; index < frame->timer_count; index++) {
+            Timer *timer = &frame->timers[index];
+            release_value(context, &timer->callback);
+            for (int argument = 0; argument < timer->argument_count; argument++)
+                JS_FreeValue(context, timer->arguments[argument]);
+            free(timer->arguments);
+        }
+        for (uint32_t index = 0; index < frame->handler_count; index++)
+            release_value(context, &frame->handlers[index].value);
+        JSValue *prototypes[] = { &frame->node_prototype, &frame->element_prototype, &frame->text_prototype, &frame->document_prototype,
+                                  &frame->fragment_prototype, &frame->node_list_prototype, &frame->token_list_prototype,
+                                  &frame->style_prototype, &frame->event_prototype, &frame->hooks };
+        for (size_t index = 0; index < sizeof prototypes / sizeof prototypes[0]; index++)
+            release_value(context, prototypes[index]);
+        for (int tag = 0; tag < TAG_COUNT; tag++)
+            release_value(context, &frame->tag_prototypes[tag]);
+        JS_SetContextOpaque(context, NULL);
+        JS_FreeContext(context);
+        JS_RunGC(runtime);
+    }
+    document_destroy(frame->document);
+}
+
+JsPage *js_page_by_realm(JsTab *tab, uint32_t realm)
+{
+    JsPage *stack[64];
+    uint32_t depth = 0;
+    if (tab->page)
+        stack[depth++] = tab->page;
+    while (depth > 0) {
+        JsPage *page = stack[--depth];
+        if (page->realm_id == realm)
+            return page;
+        for (uint32_t index = 0; index < page->frame_count && depth < 64; index++)
+            stack[depth++] = page->frames[index];
+    }
+    return NULL;
+}
+
+// Frames whose iframe is no longer in the document (removeChild, innerHTML, textContent,
+// any path) end here. Only from the tab-level calls (timers, requests, frame loads), never
+// while script runs: a frame's own code may be on the stack when its iframe is removed.
+static void prune_frames(JsPage *page)
+{
+    uint32_t kept = 0;
+    for (uint32_t index = 0; index < page->frame_count; index++) {
+        JsPage *frame = page->frames[index];
+        if (document_is_inclusive_ancestor(page->document, DOCUMENT_NODE_INDEX, frame->frame_element)) {
+            page->frames[kept++] = frame;
+            prune_frames(frame);
+        } else {
+            frame_destroy(frame);
+        }
+    }
+    page->frame_count = kept;
+}
+
+JsPage *js_dom_frame_of(JsPage *page, uint32_t element)
+{
+    if (!document_is_inclusive_ancestor(page->document, DOCUMENT_NODE_INDEX, element))
+        return NULL;
+    for (uint32_t index = 0; index < page->frame_count; index++) {
+        if (page->frames[index]->frame_element == element)
+            return page->frames[index];
+    }
+    return NULL;
+}
+
+// The iframe's used size from its computed style: px widths and heights, else the HTML
+// default of 300 x 150. Percentages are not resolved (the frame would need the parent's
+// layout); none of the frames that matter here use them.
+static void frame_size_of(JsPage *parent, uint32_t element, float size[2])
+{
+    size[0] = 300;
+    size[1] = 150;
+    float width = parent->tab->layout_width > 0 ? parent->tab->layout_width : parent->tab->viewport[0];
+    layout_compute_styles(parent->document, width > 0 ? width : 412);
+    const ComputedStyle *style = style_of(parent->document, element);
+    if (!style)
+        return;
+    if (style->width.kind == LENGTH_FIXED && style->width.percent == 0 && style->width.px > 0)
+        size[0] = style->width.px;
+    if (style->height.kind == LENGTH_FIXED && style->height.percent == 0 && style->height.px > 0)
+        size[1] = style->height.px;
+}
+
+// Puts frame in element's slot of parent (ending the frame that was there). Returns 0, or
+// -1 when the slot list cannot grow (frame is destroyed then).
+static int install_frame(JsPage *parent, uint32_t element, JsPage *frame)
+{
+    frame->frame_element = element;
+    frame_size_of(parent, element, frame->frame_size);
+    for (uint32_t index = 0; index < parent->frame_count; index++) {
+        if (parent->frames[index]->frame_element == element) {
+            frame_destroy(parent->frames[index]);
+            parent->frames[index] = frame;
+            return 0;
+        }
+    }
+    if (parent->frame_count == parent->frame_capacity) {
+        uint32_t capacity = parent->frame_capacity ? parent->frame_capacity * 2 : 4;
+        JsPage **grown = arena_resize(parent->document->arena, parent->frames, (size_t)capacity * sizeof *grown);
+        if (!grown) {
+            frame_destroy(frame);
+            return -1;
+        }
+        parent->frames = grown;
+        parent->frame_capacity = capacity;
+    }
+    parent->frames[parent->frame_count++] = frame;
+    return 0;
+}
+
+// A load request for element's src, resolved by the reflected getter (the prelude's URL
+// parser). An empty src or about:blank needs no load: the frame stays blank.
+static void queue_frame_load(JsPage *page, uint32_t element)
+{
+    JSContext *context = page->context;
+    JSValue wrapper = js_dom_wrap(page, element);
+    JSValue source = JS_GetPropertyStr(context, wrapper, "src");
+    JS_FreeValue(context, wrapper);
+    size_t length = 0;
+    const char *url = JS_IsString(source) ? JS_ToCStringLen(context, &length, source) : NULL;
+    JS_FreeValue(context, source);
+    if (!url)
+        return;
+    if (length > 0 && strcmp(url, "about:blank") != 0) {
+        if (page->frame_navigation_count == page->frame_navigation_capacity) {
+            uint32_t capacity = page->frame_navigation_capacity ? page->frame_navigation_capacity * 2 : 4;
+            JsFrameNavigation *grown = arena_resize(page->document->arena, page->frame_navigations, (size_t)capacity * sizeof *grown);
+            if (grown) {
+                page->frame_navigations = grown;
+                page->frame_navigation_capacity = capacity;
+            }
+        }
+        char *copy = arena_alloc(page->document->arena, length + 1);
+        if (copy && page->frame_navigation_count < page->frame_navigation_capacity) {
+            memcpy(copy, url, length + 1);
+            // A newer load for the same iframe replaces the queued one.
+            uint64_t frame = ((uint64_t)page->realm_id << 32) | element;
+            uint32_t index = 0;
+            while (index < page->frame_navigation_count && page->frame_navigations[index].frame != frame)
+                index++;
+            if (index == page->frame_navigation_count)
+                page->frame_navigation_count++;
+            else
+                arena_release(page->document->arena, page->frame_navigations[index].url);
+            page->frame_navigations[index] = (JsFrameNavigation){ frame, copy, length };
+        }
+    }
+    JS_FreeCString(context, url);
+}
+
+void js_dom_frame_attach(JsPage *page, uint32_t element)
+{
+    if (!js_dom_frame_of(page, element)) {
+        JsPage *frame = page_create(page->tab, html_parse("", 0), "about:blank", page);
+        if (!frame || install_frame(page, element, frame) != 0)
+            return;
+    }
+    if (document_has_attribute(page->document, element, "src"))
+        queue_frame_load(page, element);
+}
+
+void js_dom_frame_src_changed(JsPage *page, uint32_t element)
+{
+    if (document_is_inclusive_ancestor(page->document, DOCUMENT_NODE_INDEX, element))
+        queue_frame_load(page, element);
+}
+
+static JsPage *frame_by_key(JsTab *tab, uint64_t key, JsPage **parent_out)
+{
+    JsPage *parent = js_page_by_realm(tab, (uint32_t)(key >> 32));
+    if (parent_out)
+        *parent_out = parent;
+    return parent ? js_dom_frame_of(parent, (uint32_t)key) : NULL;
+}
+
+int js_tab_frame_navigate(JsTab *tab, uint64_t key, Document *document, const char *url)
+{
+    JsPage *parent = js_page_by_realm(tab, (uint32_t)(key >> 32));
+    uint32_t element = (uint32_t)key;
+    if (!parent || element >= parent->document->node_count || parent->document->nodes[element].kind != NODE_ELEMENT ||
+        parent->document->nodes[element].tag != TAG_IFRAME ||
+        !document_is_inclusive_ancestor(parent->document, DOCUMENT_NODE_INDEX, element)) {
+        document_destroy(document);
+        return -1;
+    }
+    prune_frames(parent);
+    if (!document)
+        document = html_parse("", 0);
+    JsPage *frame = page_create(tab, document, url, parent);
+    if (!frame)
+        return -1;
+    return install_frame(parent, element, frame);
 }
 
 JsTab *js_tab_create(JsProcess *process)
@@ -428,7 +676,7 @@ JsTab *js_tab_create(JsProcess *process)
     static uint32_t next_tab_id;
     tab->id = __atomic_add_fetch(&next_tab_id, 1, __ATOMIC_RELAXED);
     tab->process = process;
-    tab->page = page_create(tab, html_parse("", 0), NULL);
+    tab->page = page_create(tab, html_parse("", 0), NULL, NULL);
     if (!tab->page) {
         free(tab);
         return NULL;
@@ -467,10 +715,10 @@ int js_tab_navigate(JsTab *tab, Document *document, const char *url)
         static const char message[] = "page truncated: DOM node or string limit reached while parsing";
         error_log_add(ERROR_PARSE_LIMIT, tab->id, url, url ? strlen(url) : 0, message, sizeof message - 1, NULL, 0);
     }
-    tab->page = page_create(tab, document, url);
+    tab->page = page_create(tab, document, url, NULL);
     if (tab->page)
         return 0;
-    tab->page = page_create(tab, html_parse("", 0), NULL);
+    tab->page = page_create(tab, html_parse("", 0), NULL, NULL);
     return -1;
 }
 
@@ -546,12 +794,9 @@ JsResult js_tab_evaluate(JsTab *tab, const char *source, size_t source_length, c
     return result;
 }
 
-int js_tab_run_script(JsTab *tab, const char *source, size_t source_length, const char *name)
+static int page_run_script(JsPage *page, const char *source, size_t source_length, const char *name)
 {
-    JsPage *page = tab->page;
-    if (!page)
-        return 1;
-    js_budget_begin(page, tab->process->time_budget_ms);
+    js_budget_begin(page, page->tab->process->time_budget_ms);
     JSValue value = evaluate_budgeted(page, source, source_length, name);
     int threw = JS_IsException(value);
     if (threw)
@@ -565,12 +810,20 @@ int js_tab_run_script(JsTab *tab, const char *source, size_t source_length, cons
     return threw;
 }
 
-void js_tab_dispatch_loaded(JsTab *tab)
+int js_tab_run_script(JsTab *tab, const char *source, size_t source_length, const char *name)
 {
-    JsPage *page = tab->page;
-    if (!page)
-        return;
-    int64_t budget = tab->process->time_budget_ms;
+    return tab->page ? page_run_script(tab->page, source, source_length, name) : 1;
+}
+
+int js_tab_frame_run_script(JsTab *tab, uint64_t frame, const char *source, size_t source_length, const char *name)
+{
+    JsPage *page = frame_by_key(tab, frame, NULL);
+    return page ? page_run_script(page, source, source_length, name) : 1;
+}
+
+static void page_dispatch_loaded(JsPage *page)
+{
+    int64_t budget = page->tab->process->time_budget_ms;
     js_budget_begin(page, budget);
     js_dom_dispatch(page, DOCUMENT_NODE_INDEX, "DOMContentLoaded", 1, 0);
     js_run_pending_jobs(page);
@@ -579,6 +832,29 @@ void js_tab_dispatch_loaded(JsTab *tab)
     js_dom_dispatch(page, TARGET_WINDOW, "load", 0, 0);
     js_run_pending_jobs(page);
     js_budget_end(page);
+}
+
+void js_tab_dispatch_loaded(JsTab *tab)
+{
+    if (tab->page)
+        page_dispatch_loaded(tab->page);
+}
+
+void js_tab_frame_dispatch_loaded(JsTab *tab, uint64_t frame)
+{
+    JsPage *parent;
+    JsPage *page = frame_by_key(tab, frame, &parent);
+    if (!page)
+        return;
+    uint32_t element = page->frame_element;
+    page_dispatch_loaded(page);
+    // The frame's listeners may have removed the iframe; the parent's load event needs it.
+    if (js_dom_frame_of(parent, element) != page)
+        return;
+    js_budget_begin(parent, parent->tab->process->time_budget_ms);
+    js_dom_dispatch(parent, element, "load", 0, 0);
+    js_run_pending_jobs(parent);
+    js_budget_end(parent);
 }
 
 int js_tab_dispatch_click(JsTab *tab, uint32_t node)
@@ -946,11 +1222,24 @@ void js_tab_image_broken(JsTab *tab, uint32_t serial, uint32_t index)
     tab->page->dirty = 1;
 }
 
+// The page's timers, then each frame's (depth first). The soonest next due time wins.
+static int64_t page_run_timers(JsPage *page)
+{
+    int64_t next = js_dom_run_timers(page);
+    prune_frames(page);
+    for (uint32_t index = 0; index < page->frame_count; index++) {
+        int64_t frame_next = page_run_timers(page->frames[index]);
+        if (frame_next >= 0 && (next < 0 || frame_next < next))
+            next = frame_next;
+    }
+    return next;
+}
+
 int64_t js_tab_run_timers(JsTab *tab)
 {
     if (!tab->page)
         return -1;
-    return js_dom_run_timers(tab->page);
+    return page_run_timers(tab->page);
 }
 
 int js_tab_take_dirty(JsTab *tab)
