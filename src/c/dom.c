@@ -401,6 +401,20 @@ uint32_t document_next_in_subtree(const Document *document, uint32_t root, uint3
     return NODE_NONE;
 }
 
+uint32_t document_next_queryable(const Document *document, uint32_t root, uint32_t node)
+{
+    const Node *current = &document->nodes[node];
+    int template_element = current->kind == NODE_ELEMENT && current->tag == TAG_TEMPLATE;
+    if (current->first_child != NODE_NONE && !template_element)
+        return current->first_child;
+    while (node != root && node != NODE_NONE) {
+        if (document->nodes[node].next_sibling != NODE_NONE)
+            return document->nodes[node].next_sibling;
+        node = document->nodes[node].parent;
+    }
+    return NODE_NONE;
+}
+
 void document_remove_child(Document *document, uint32_t child)
 {
     // Computed styles depend on the tree (selectors) and attributes: stale from here.

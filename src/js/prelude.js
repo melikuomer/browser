@@ -722,6 +722,55 @@
         FragmentConstructor.prototype = fragmentPrototype;
         Object.defineProperty(fragmentPrototype, 'constructor', { value: FragmentConstructor, writable: true, configurable: true });
         define(global, 'DocumentFragment', FragmentConstructor);
+        // <template>: content is a DocumentFragment outside the tree. Parsed (or innerHTML'd)
+        // children are moved into it whenever content is read, and querySelector never looks
+        // inside a template (C, document_next_queryable), so the two views agree. A deep
+        // clone of the template element does not clone its content (unlike the spec); Lit,
+        // Vue and Angular import template.content instead.
+        var templateContents = new WeakMap();
+        var innerHTMLDescriptor = Object.getOwnPropertyDescriptor(elementPrototype, 'innerHTML');
+        var contentOf = function (template) {
+            var content = templateContents.get(template);
+            if (!content) {
+                content = template.ownerDocument.createDocumentFragment();
+                templateContents.set(template, content);
+            }
+            while (template.firstChild) content.appendChild(template.firstChild);
+            return content;
+        };
+        var templatePrototype = global.HTMLTemplateElement.prototype;
+        Object.defineProperty(templatePrototype, 'content', { get: function () { return contentOf(this); }, configurable: true });
+        Object.defineProperty(templatePrototype, 'innerHTML', {
+            get: function () {
+                var holder = this.ownerDocument.createElement('div');
+                holder.appendChild(contentOf(this).cloneNode(true));
+                return innerHTMLDescriptor.get.call(holder);
+            },
+            set: function (markup) {
+                var content = contentOf(this);
+                while (content.firstChild) content.removeChild(content.firstChild);
+                innerHTMLDescriptor.set.call(this, markup);
+                contentOf(this);
+            },
+            configurable: true
+        });
+        // One document per realm, so importing is cloning and adopting is detaching.
+        define(documentPrototype, 'importNode', function (node, deep) { return node.cloneNode(!!deep); });
+        define(documentPrototype, 'adoptNode', function (node) {
+            if (node.parentNode) node.parentNode.removeChild(node);
+            return node;
+        });
+        // TreeWalker, NodeIterator, NodeFilter: traversal.js, read on first use.
+        var traversalExports = null;
+        var traversal = function () {
+            if (!traversalExports) traversalExports = native.module('traversal')(native, {});
+            return traversalExports;
+        };
+        lazy(global, 'NodeFilter', function () { return traversal().NodeFilter; });
+        lazy(global, 'TreeWalker', function () { return traversal().TreeWalker; });
+        lazy(global, 'NodeIterator', function () { return traversal().NodeIterator; });
+        define(documentPrototype, 'createTreeWalker', function (root, whatToShow, filter) { return traversal().createTreeWalker(root, whatToShow, filter); });
+        define(documentPrototype, 'createNodeIterator', function (root, whatToShow, filter) { return traversal().createNodeIterator(root, whatToShow, filter); });
         define(fragmentPrototype, 'getElementById', function (id) {
             var found = null;
             this.querySelectorAll('[id]').some(function (element) {

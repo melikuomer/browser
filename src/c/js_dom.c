@@ -1180,7 +1180,7 @@ static JSValue node_query_selector(JSContext *context, JSValueConst this_value, 
         result = node_list_new(page);
         uint32_t count = 0;
         for (uint32_t node = document->nodes[root].first_child; node != NODE_NONE && !JS_IsException(result);
-             node = document_next_in_subtree(document, root, node)) {
+             node = document_next_queryable(document, root, node)) {
             // On the document :scope is the root element, as on a stylesheet.
             if (!selector_matches_scoped(document, &list, node, root == DOCUMENT_NODE_INDEX ? NODE_NONE : root))
                 continue;
@@ -1270,7 +1270,7 @@ static JSValue document_get_element_by_id(JSContext *context, JSValueConst this_
         return JS_EXCEPTION;
     const Document *document = page->document;
     uint32_t found = NODE_NONE;
-    for (uint32_t node = document->nodes[root].first_child; node != NODE_NONE; node = document_next_in_subtree(document, root, node)) {
+    for (uint32_t node = document->nodes[root].first_child; node != NODE_NONE; node = document_next_queryable(document, root, node)) {
         if (document->nodes[node].kind != NODE_ELEMENT)
             continue;
         size_t value_length;

@@ -959,7 +959,7 @@ int selector_matches(const Document *document, const SelectorList *list, uint32_
 
 uint32_t selector_query_first(const Document *document, const SelectorList *list, uint32_t root)
 {
-    for (uint32_t node = document->nodes[root].first_child; node != NODE_NONE; node = document_next_in_subtree(document, root, node)) {
+    for (uint32_t node = document->nodes[root].first_child; node != NODE_NONE; node = document_next_queryable(document, root, node)) {
         if (selector_matches_scoped(document, list, node, root == DOCUMENT_NODE_INDEX ? NODE_NONE : root))
             return node;
     }

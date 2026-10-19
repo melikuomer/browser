@@ -1090,3 +1090,16 @@
   line item; layout.h comment updated), which also fixes getBoundingClientRect/offsetWidth/clientWidth of blocks (the
   runner's page.layout() reads body.getBoundingClientRect()). Green [logs/230932-host-tests.log]: 24 suites 0 failed 0
   skipped (web_globals 172). ResizeObserver in observers.js, checked in the frame hook after IntersectionObserver.
+- 23:23 All 20 again [logs/231239-speedometer-suites-all-2.log]: 14/20 finish with no uncaught error (adds Vue, Angular-CD,
+  News-Next, News-Nuxt, Plot, Chartjs since 22:34). Left: WebComponents (CSSStyleSheet, shadow DOM), Lit-CD
+  (createTreeWalker, then custom elements/shadow), CodeMirror + TipTap (getSelection), Stockcharts (crosshair cursor
+  element missing after Render), Perf-Dashboard (never starts: needs custom elements + shadow DOM). jQuery 4713 ms stays an
+  outlier (host -O1 -g).
+- 23:33 G7 <template> content, importNode/adoptNode, TreeWalker/NodeIterator/NodeFilter. Red against HEAD sources (src
+  stashed) [logs/232143-m8-templates-red.log]: html_tree 58/1 (template_in_head_keeps_content: the tree builder spilled a
+  head <template>'s content into an implied body), web_globals 172/4. Green [logs/232716-host-tests.log]: 24 suites 0
+  failed 0 skipped (html_tree 59, web_globals 176, JsEngineTest 54). Landed: html_tree.c no implied body inside an open
+  template; dom.c document_next_queryable (querySelector*/getElementById skip template insides); prelude template.content
+  (children moved into a fragment on read; innerHTML get/set through content), importNode = cloneNode, adoptNode =
+  detach; src/js/traversal.js (lazy). Prelude A/B vs HEAD [logs/233311-measure-prelude-templates.log]: 1707/1582/1597 ->
+  1630/1623/1618 us (round 1 old is an outlier; rounds 2-3 +21..+41 us); arena 655360 B both.

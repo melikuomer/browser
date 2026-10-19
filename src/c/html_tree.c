@@ -429,7 +429,12 @@ static void handle_start_tag(TreeBuilder *builder, const Token *token)
             ensure_body(builder, token);
         return;
     }
-    if (builder->body == NODE_NONE && is_head_content(tag)) {
+    // Inside a <template> before the body exists (a template in head), everything is the
+    // template's content: no implied body.
+    int in_template = 0;
+    for (uint32_t index = 0; index < builder->open_count && !in_template; index++)
+        in_template = node_tag(builder, builder->open[index]) == TAG_TEMPLATE;
+    if (builder->body == NODE_NONE && is_head_content(tag) && !in_template) {
         ensure_head(builder);
         // After "</head>" but before the body, head content still goes into head.
         if (builder->head_closed && builder->head != NODE_NONE && current_node(builder) != builder->head)
@@ -437,7 +442,8 @@ static void handle_start_tag(TreeBuilder *builder, const Token *token)
         insert_element(builder, tag, token);
         return;
     }
-    ensure_body(builder, NULL);
+    if (!in_template)
+        ensure_body(builder, NULL);
 
     if (closes_paragraph(tag)) {
         if (tag == TAG_LI)

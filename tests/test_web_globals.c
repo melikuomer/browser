@@ -788,6 +788,33 @@ static void test_resize_observer(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// <template> content, importNode and TreeWalker (G7): how Lit (and Angular, Vue) stamp
+// their templates.
+static void test_templates_and_tree_walker(JsProcess *process)
+{
+    JsTab *tab = open(process, "<template id=t><li class=item><!--?lit$1$--><b>x</b></li></template><ul id=u></ul>", "https://example.com/");
+    EXPECT(tab, "var t = document.getElementById('t'); var c = t.content;"
+                "[c instanceof DocumentFragment, c === t.content, t.childNodes.length, c.childNodes.length, c.firstChild.className,"
+                " document.querySelector('.item'), t.innerHTML].join()",
+           "true,true,0,1,item,,<li class=\"item\"><!--?lit$1$--><b>x</b></li>", "template_content_parsed");
+    EXPECT(tab, "var made = document.createElement('template'); made.innerHTML = '<p>a</p><p>b</p>';"
+                "var copy = document.importNode(made.content, true); document.getElementById('u').appendChild(copy);"
+                "[made.content.childNodes.length, copy.childNodes.length, document.querySelectorAll('#u p').length, document.adoptNode(made) === made].join()",
+           "2,0,2,true", "template_import_node");
+    EXPECT(tab, "var fragment = document.importNode(t.content, true); var walker = document.createTreeWalker(document, 129);"
+                "walker.currentNode = fragment; var seen = []; var node; while ((node = walker.nextNode()) !== null) seen.push(node.nodeType + ':' + (node.data || node.nodeName));"
+                "[seen.join(' '), walker.currentNode.nodeName, NodeFilter.SHOW_ELEMENT, NodeFilter.SHOW_COMMENT, NodeFilter.FILTER_SKIP].join()",
+           "1:LI 8:?lit$1$ 1:B,B,1,128,3", "tree_walker_lit_pattern");
+    EXPECT(tab, "var root = document.createElement('div'); root.innerHTML = '<a>1</a><b><i>2</i></b>text<c></c>';"
+                "var names = []; var w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, { acceptNode: function (n) { return n.nodeName === 'B' ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT; } });"
+                "while (w.nextNode()) names.push(w.currentNode.nodeName); var all = []; var w2 = document.createTreeWalker(root, NodeFilter.SHOW_ALL);"
+                "while (w2.nextNode()) all.push(w2.currentNode.nodeName); w2.currentNode = root.lastChild; var back = w2.previousNode().nodeName;"
+                "var it = document.createNodeIterator(root, NodeFilter.SHOW_TEXT); var texts = []; var n2; while ((n2 = it.nextNode())) texts.push(n2.data);"
+                "[names.join(), all.join(), back, w2.parentNode() && w2.currentNode.nodeName, texts.join()].join(' | ')",
+           "A,C | A,#text,B,I,#text,#text,C | #text | DIV | 1,2,text", "tree_walker_filters_and_node_iterator");
+    js_tab_destroy(tab);
+}
+
 static void test_speedometer_gaps(JsProcess *process)
 {
     JsTab *tab = open(process, "<p id=p>hello world</p><ul id=u><li>1</li><li>2</li></ul>"
@@ -879,6 +906,7 @@ int main(int argc, char **argv)
     test_newssite_gaps(process);
     test_canvas(process);
     test_resize_observer(process);
+    test_templates_and_tree_walker(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

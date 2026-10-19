@@ -305,6 +305,10 @@ int main(int argument_count, char **arguments)
            "<html><head><title>\"T\"</title><meta charset=\"utf-8\"></meta></head><body><p>\"x\"</p></body></html>");
     expect("whitespace_between_head_elements_dropped", "  <html> <head> <title>t</title> </head> <body>x",
            "<html><head><title>\"t\"</title></head><body>\"x\"</body></html>");
+    // A template in head keeps its content (Lit-style markup) instead of spilling it into an
+    // implied body.
+    expect("template_in_head_keeps_content", "<template id=t><li class=a><!--m--><b>x</b></li></template><p>y",
+           "<html><head><template id=\"t\"><li class=\"a\"><!--m--><b>\"x\"</b></li></template></head><body><p>\"y\"</p></body></html>");
     expect("head_content_after_head_closed", "<head></head><link rel=a><p>x",
            "<html><head><link rel=\"a\"></link></head><body><p>\"x\"</p></body></html>");
     expect("html_attributes_kept", "<html lang=en><body class=b>x",

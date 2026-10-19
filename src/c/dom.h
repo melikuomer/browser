@@ -251,6 +251,10 @@ uint32_t document_body_element(const Document *document);
 
 // Pre-order successor of node within the subtree rooted at root, or NODE_NONE at its end.
 uint32_t document_next_in_subtree(const Document *document, uint32_t root, uint32_t node);
+// The same walk minus the inside of <template> elements: their children are the template's
+// content (a separate fragment in the DOM spec), never matched by querySelector or
+// getElementById from outside.
+uint32_t document_next_queryable(const Document *document, uint32_t root, uint32_t node);
 
 // document.title setter: replaces the text of the first <title>, creating one in <head>
 // (or as the first child of <html>) when the page has none.
