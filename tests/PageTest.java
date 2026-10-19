@@ -149,7 +149,18 @@ public final class PageTest {
         }
     }
 
+    // #40 (5): the custom search template may hold a token; an exported log never shows it.
+    private static void testCustomSearchRedaction() {
+        String template = "https://kagi.com/search?token=SECRET&q=%s";
+        String text = ErrorReport.format(new java.util.LinkedHashMap<>(), java.util.Arrays.asList("2026 [custom search]"),
+                "... js-uncaught https://kagi.com/search?token=SECRET&q=hello https://kagi.com/asset/k.js:1:2 | x\n", null, null);
+        String redacted = ErrorReport.redact(text, template);
+        check(!redacted.contains("SECRET") && redacted.contains("[custom search] https://kagi.com/asset/k.js:1:2"), "export_redacts_custom_search", redacted);
+        check(ErrorReport.redact(text, "").equals(text), "export_without_template_unchanged", null);
+    }
+
     public static void main(String[] arguments) throws Exception {
+        testCustomSearchRedaction();
         testUserAgentAndLanguages();
         testRedirectWithSpaces();
         testParallelFetches();

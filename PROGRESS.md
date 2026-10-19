@@ -890,3 +890,11 @@
   with no uncaught error; kagi's columns map to closest (8780, 79323, 79925), :has (45803), dataset (14467, k_m_lan 1162),
   visualViewport (30456); wikipedia portal's to matches/closest/getElementsByTagName (all fixed) and XMLHttpRequest (#40 (4)).
   [logs/175907-host-tests.log]: 23 suites 0 failed 0 skipped (selector 58, web_globals 126).
+- #40 (5) custom search engine: red [logs/180027-m73-custom-search-red.log] (SessionTest did not compile: no SEARCH_CUSTOM). Session v3 stores
+  the template (v1/v2 load; custom engine without a valid template is a bad file); Page.searchUrl substitutes the
+  urlencoded query for %s; Page.isSearchTemplate (http(s) + %s); URL-bar long press: "Search with custom engine" and
+  "Set custom search URL..." (AlertDialog; choosing custom without a template asks). Never in the error log: the
+  navigation list records "[custom search]" (Page.redactCustomSearch) and the export (and crash-file export) passes
+  ErrorReport.redact over the whole text (any URL starting with the template's address up to "?"). SessionTest +5,
+  PageTest +2. #40 (6): NOTES.md "Google's unusual traffic page" records that the 429 is per network address.
+  [logs/180202-host-tests.log]: 23 suites 0 failed 0 skipped (PageTest 72, SessionTest 32). Usage 97%.

@@ -1,0 +1,5 @@
+tests/SessionTest.java:93: error: cannot find symbol
+        custom.searchEngine = Session.SEARCH_CUSTOM;
+                                     ^
+  symbol:   variable SEARCH_CUSTOM
+  location: class Session

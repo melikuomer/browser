@@ -91,7 +91,8 @@ echo "== suite PageTest"
 timeout 120 java -cp "$BUILD/java" dev.meliksah.browser.PageTest || failed_suites=$((failed_suites + 1))
 # Session file and page store: plain JDK code, so it runs under SANITIZE too.
 timeout 600 javac -encoding UTF-8 -d "$BUILD/java" "$ROOT/src/java/dev/meliksah/browser/Session.java" \
-    "$ROOT/src/java/dev/meliksah/browser/PageStore.java" "$ROOT/tests/SessionTest.java"
+    "$ROOT/src/java/dev/meliksah/browser/PageStore.java" "$ROOT/src/java/dev/meliksah/browser/Page.java" \
+    "$ROOT/src/java/dev/meliksah/browser/PageScripts.java" "$ROOT/src/java/dev/meliksah/browser/JsEngine.java" "$ROOT/tests/SessionTest.java"
 echo "== suite SessionTest"
 timeout 300 java -cp "$BUILD/java" dev.meliksah.browser.SessionTest || failed_suites=$((failed_suites + 1))
 # The JNI bridge against the host JVM: same C, same JsEngine/Dom/DisplayList Java, a

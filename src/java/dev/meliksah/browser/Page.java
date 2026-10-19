@@ -242,17 +242,43 @@ final class Page {
         return resolved.substring(0, cut) + "?" + encoded;
     }
 
-    static final String[] SEARCH_ENGINE_NAMES = {"Google", "DuckDuckGo"};
+    static final String[] SEARCH_ENGINE_NAMES = {"Google", "DuckDuckGo", "custom engine"};
 
     // The engine's result page for query. DuckDuckGo uses its HTML endpoint, the one made
     // for clients without full JavaScript (its main page needs much more script than this
-    // browser runs).
-    static String searchUrl(int engine, String query) {
+    // browser runs). The custom engine substitutes the encoded query for %s in template.
+    static String searchUrl(int engine, String query, String template) {
         String encoded = urlEncode(query.trim());
         if (engine == Session.SEARCH_DUCKDUCKGO) {
             return "https://html.duckduckgo.com/html/?q=" + encoded;
         }
+        if (engine == Session.SEARCH_CUSTOM && isSearchTemplate(template)) {
+            return template.replace("%s", encoded);
+        }
         return "https://www.google.com/search?q=" + encoded;
+    }
+
+    static String searchUrl(int engine, String query) {
+        return searchUrl(engine, query, null);
+    }
+
+    // A usable custom search template: an http(s) URL with %s where the query goes.
+    static boolean isSearchTemplate(String template) {
+        if (template == null || !template.contains("%s")) {
+            return false;
+        }
+        String lower = template.trim().toLowerCase(Locale.ROOT);
+        return (lower.startsWith("https://") || lower.startsWith("http://")) && template.length() <= 2048;
+    }
+
+    // What the error log may record for a navigation: a custom-engine search URL (the
+    // template may carry a token) becomes "[custom search]".
+    static String redactCustomSearch(String url, String template) {
+        if (!isSearchTemplate(template) || url == null) {
+            return url;
+        }
+        String prefix = template.substring(0, template.indexOf("%s"));
+        return url.startsWith(prefix) ? "[custom search]" : url;
     }
 
     // application/x-www-form-urlencoded with UTF-8, byte for byte the C encoder's rules
@@ -281,6 +307,10 @@ final class Page {
     // spaces), otherwise a search. "merhaba dünya", "1.5" and "foo" search; "example.com",
     // "example.com/a b" (space after the host) and "http://x" navigate.
     static String typedToUrl(String typed, int engine) {
+        return typedToUrl(typed, engine, null);
+    }
+
+    static String typedToUrl(String typed, int engine, String template) {
         String trimmed = typed.trim();
         if (trimmed.isEmpty()) {
             return null;
@@ -291,7 +321,7 @@ final class Page {
                 return url;
             }
         }
-        return searchUrl(engine, trimmed);
+        return searchUrl(engine, trimmed, template);
     }
 
     static boolean looksLikeAddress(String trimmed) {

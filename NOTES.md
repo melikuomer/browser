@@ -269,6 +269,14 @@ scripts, live collections (children and querySelectorAll are snapshots), CSS bey
   nothing (its UI is script-built); overflow-x:clip also clips vertically here.
 - out/browser-m7.2.apk (versionCode 11, 0.7.3-m7.2, sha256 968434fe...), snapshots/m6/browser-m6.apk kept.
 
+## Google's "unusual traffic" page (HTTP 429), recorded 2026-10-19 (#40 (6))
+
+Google answers some searches with /sorry (HTTP 429, a CAPTCHA) on the owner's Turkish mobile network even with m7.1's
+cookies, Chrome-shaped User-Agent and Accept-Language. That decision is Google's, per network address (carrier NAT
+shares addresses between many users); a browser cannot clear it from its side. What the browser can do is done: the
+page is shown, logged once (http-status), and the CAPTCHA's own script fails (it needs iframes). DuckDuckGo or a custom
+engine (URL-bar long press, m7.3) avoid it.
+
 ## Next goal (owner, 2026-10-18 23:20; clarified 23:32)
 
 After the weekly usage reset (2026-10-19 ~21:50), no deadline: run Speedometer 3.1 (https://browserbench.org/Speedometer3.1/)

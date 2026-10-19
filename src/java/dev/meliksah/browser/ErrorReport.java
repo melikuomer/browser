@@ -12,6 +12,20 @@ final class ErrorReport {
 
     static final int NAVIGATIONS_KEPT = 20;
 
+    // Every URL that starts like the custom search template (up to its %s) becomes
+    // "[custom search]": the template may carry an account token (the owner's Kagi URL),
+    // and pages under it are logged with their full address.
+    static String redact(String text, String template) {
+        if (!Page.isSearchTemplate(template)) {
+            return text;
+        }
+        String prefix = template.substring(0, template.indexOf("%s"));
+        int query = prefix.indexOf('?');
+        // From the query on, the token may sit anywhere: match the address up to its "?".
+        String stem = query >= 0 ? prefix.substring(0, query + 1) : prefix;
+        return text.replaceAll(java.util.regex.Pattern.quote(stem) + "\\S*", "[custom search]");
+    }
+
     static String format(Map<String, String> info, List<String> navigations, String log, String crashName, String crashText) {
         StringBuilder text = new StringBuilder(4096 + log.length());
         text.append("dev.meliksah.browser error log\n");

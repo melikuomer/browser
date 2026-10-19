@@ -139,6 +139,9 @@ public final class MainActivity extends Activity {
     private boolean mirrorUpdating;
     // Session.SEARCH_*: what the URL bar searches with; saved in the session file.
     private int searchEngine = Session.SEARCH_GOOGLE;
+    // The custom engine's URL template ("" when none). Static so recordNavigation (static)
+    // can redact it; UI thread writes, any thread reads.
+    private static volatile String customSearchTemplate = "";
     private Button tabsButton;
     private OnBackInvokedCallback backCallback;
 
@@ -209,6 +212,7 @@ public final class MainActivity extends Activity {
         Session saved = Session.load(getFilesDir());
         if (saved != null && !saved.tabs.isEmpty()) {
             searchEngine = saved.searchEngine;
+            customSearchTemplate = saved.customSearchTemplate;
             restoreSession(saved);
         } else {
             openTab();
@@ -770,6 +774,7 @@ public final class MainActivity extends Activity {
         }
         session.active = Math.max(0, tabs.indexOf(currentTab));
         session.searchEngine = searchEngine;
+        session.customSearchTemplate = customSearchTemplate;
         byte[] bytes = Session.encode(session);
         File directory = getFilesDir();
         ioThread.execute(() -> {
@@ -1056,7 +1061,7 @@ public final class MainActivity extends Activity {
     private void navigateFromUrlField() {
         String typed = urlField.getText().toString();
         // An address navigates; anything else is a search with the chosen engine.
-        String url = Page.typedToUrl(typed, searchEngine);
+        String url = Page.typedToUrl(typed, searchEngine, customSearchTemplate);
         hideKeyboard(urlField);
         urlField.clearFocus();
         if (url == null) {
@@ -1571,6 +1576,33 @@ public final class MainActivity extends Activity {
     }
 
     private static final int MENU_CLEAR_COOKIES = 1000;
+    private static final int MENU_SET_CUSTOM_ENGINE = 1001;
+
+    // The custom search engine: a URL with %s for the query (Kagi's "search URL with token",
+    // for one). Choosing the custom engine with no template asks for one first.
+    private void askForSearchTemplate() {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setHint("https://example.com/search?q=%s");
+        input.setText(customSearchTemplate);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Custom search engine")
+                .setMessage("Search URL with %s where the query goes")
+                .setView(input)
+                .setPositiveButton("Use", (dialog, which) -> {
+                    String template = input.getText().toString().trim();
+                    if (!Page.isSearchTemplate(template)) {
+                        android.widget.Toast.makeText(this, "Needs an http(s) address containing %s", android.widget.Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    customSearchTemplate = template;
+                    searchEngine = Session.SEARCH_CUSTOM;
+                    saveSession();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
 
     private void showSearchEngineMenu() {
         PopupMenu menu = new PopupMenu(this, urlField);
@@ -1578,7 +1610,8 @@ public final class MainActivity extends Activity {
             menu.getMenu().add(0, engine, engine, "Search with " + Page.SEARCH_ENGINE_NAMES[engine]).setChecked(engine == searchEngine);
         }
         menu.getMenu().setGroupCheckable(0, true, true);
-        menu.getMenu().add(1, MENU_CLEAR_COOKIES, Session.SEARCH_ENGINE_COUNT, "Clear cookies");
+        menu.getMenu().add(1, MENU_SET_CUSTOM_ENGINE, Session.SEARCH_ENGINE_COUNT, "Set custom search URL…");
+        menu.getMenu().add(1, MENU_CLEAR_COOKIES, Session.SEARCH_ENGINE_COUNT + 1, "Clear cookies");
         menu.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == MENU_CLEAR_COOKIES) {
                 long process = jsProcess;
@@ -1587,6 +1620,11 @@ public final class MainActivity extends Activity {
                     saveCookies();
                     android.widget.Toast.makeText(this, "Cookies cleared", android.widget.Toast.LENGTH_SHORT).show();
                 }
+                return true;
+            }
+            if (item.getItemId() == MENU_SET_CUSTOM_ENGINE
+                    || (item.getItemId() == Session.SEARCH_CUSTOM && !Page.isSearchTemplate(customSearchTemplate))) {
+                askForSearchTemplate();
                 return true;
             }
             searchEngine = item.getItemId();
@@ -2000,7 +2038,8 @@ public final class MainActivity extends Activity {
     private static void recordNavigation(String url) {
         String stamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new Date());
         synchronized (recentNavigations) {
-            recentNavigations.addLast(stamp + " " + url);
+            // A custom engine's search URL may carry its token: the log never sees it.
+            recentNavigations.addLast(stamp + " " + Page.redactCustomSearch(url, customSearchTemplate));
             while (recentNavigations.size() > ErrorReport.NAVIGATIONS_KEPT) {
                 recentNavigations.removeFirst();
             }
@@ -2086,7 +2125,8 @@ public final class MainActivity extends Activity {
                     crashText = "(unreadable: " + unreadable.getMessage() + ")";
                 }
             }
-            String text = ErrorReport.format(info, navigations, JsEngine.errorLog(), crash == null ? null : crash.getName(), crashText);
+            String text = ErrorReport.redact(ErrorReport.format(info, navigations, JsEngine.errorLog(), crash == null ? null : crash.getName(), crashText),
+                    customSearchTemplate);
             exports.mkdirs();
             File[] old = exports.listFiles();
             if (old != null) {

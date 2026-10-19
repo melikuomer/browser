@@ -86,6 +86,33 @@ public final class SessionTest {
     // IOException or returns a session; nothing else may escape.
     // Version 2 adds the search engine; a version 1 file (what milestone 4 wrote) loads
     // with Google; an engine out of range is a bad file.
+    // Version 3 (m7.3, #40 (5)): a custom search engine, a URL template with %s, saved with
+    // the session; versions 1 and 2 still load (no template).
+    static void customEngine() throws IOException {
+        Session custom = sample(1, 2);
+        custom.searchEngine = Session.SEARCH_CUSTOM;
+        custom.customSearchTemplate = "https://kagi.com/search?token=secret&q=%s";
+        Session decoded = Session.decode(Session.encode(custom));
+        check(decoded.searchEngine == Session.SEARCH_CUSTOM && custom.customSearchTemplate.equals(decoded.customSearchTemplate), "v3_custom_engine_round_trip",
+                decoded.customSearchTemplate);
+        Session noTemplate = sample(1, 1);
+        noTemplate.searchEngine = Session.SEARCH_CUSTOM;
+        boolean refused = false;
+        try {
+            Session.decode(Session.encode(noTemplate));
+        } catch (IOException expected) {
+            refused = true;
+        }
+        check(refused, "custom_engine_without_template_refused", null);
+        check("https://kagi.com/search?token=secret&q=a+b%26c".equals(Page.searchUrl(Session.SEARCH_CUSTOM, "a b&c", custom.customSearchTemplate)),
+                "custom_search_url", Page.searchUrl(Session.SEARCH_CUSTOM, "a b&c", custom.customSearchTemplate));
+        check(Page.isSearchTemplate("https://kagi.com/search?token=x&q=%s") && !Page.isSearchTemplate("https://kagi.com/search")
+                && !Page.isSearchTemplate("javascript:%s"), "search_template_validated", null);
+        check(Page.redactCustomSearch("https://kagi.com/search?token=secret&q=hello", custom.customSearchTemplate).equals("[custom search]")
+                && Page.redactCustomSearch("https://example.com/", custom.customSearchTemplate).equals("https://example.com/"),
+                "custom_search_redacted_for_logs", null);
+    }
+
     static void versions() throws IOException {
         Session withEngine = sample(2, 3);
         withEngine.searchEngine = Session.SEARCH_DUCKDUCKGO;
@@ -110,7 +137,7 @@ public final class SessionTest {
         }
         check(refused, "v2_bad_search_engine_refused", null);
         byte[] future = Session.encode(withEngine);
-        java.nio.ByteBuffer.wrap(future).putInt(4, 3);
+        java.nio.ByteBuffer.wrap(future).putInt(4, Session.VERSION + 1);
         boolean futureRefused = false;
         try {
             Session.decode(future);
@@ -292,6 +319,7 @@ public final class SessionTest {
         try {
             roundTrip();
             versions();
+            customEngine();
             fuzz();
             fallbackOnDisk(scratch);
             pageStore(scratch);

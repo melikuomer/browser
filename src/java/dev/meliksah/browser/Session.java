@@ -17,9 +17,10 @@ import java.util.zip.CRC32;
 // the active tab, and each tab's console text. Plain JDK code so the host tests round-trip
 // and fuzz the exact format the app writes.
 //
-// File format, version 2, big-endian (DataOutputStream):
+// File format, version 3, big-endian (DataOutputStream):
 //   int magic 'BRSS', int version, int payload length, int CRC-32 of the payload
-//   payload: int tab count, int active tab, int search engine (SEARCH_*; version 2 only)
+//   payload: int tab count, int active tab, int search engine (SEARCH_*; version 2+),
+//            string custom search template (version 3+; "" unless the engine is custom)
 //            per tab: int entry count, int current index, entries, string console
 //            per entry: string url, string title, int scroll y (CSS px)
 //   string: int byte length + UTF-8 bytes
@@ -28,13 +29,16 @@ import java.util.zip.CRC32;
 // crash and never a half-restored session.
 final class Session {
     static final int MAGIC = 0x42525353;  // "BRSS"
-    static final int VERSION = 2;
+    static final int VERSION = 3;
     // Version 1 files (milestone 4) still load: they have no search engine, so Google.
     static final int OLDEST_READABLE_VERSION = 1;
 
     static final int SEARCH_GOOGLE = 0;
     static final int SEARCH_DUCKDUCKGO = 1;
-    static final int SEARCH_ENGINE_COUNT = 2;
+    // A URL template with %s for the query (owner's Kagi URL with its token). It may hold a
+    // secret: it is kept here and nowhere else (never in the error log or its export).
+    static final int SEARCH_CUSTOM = 2;
+    static final int SEARCH_ENGINE_COUNT = 3;
     static final String FILE_NAME = "session.bin";
     static final String BAD_FILE_NAME = "session.bad";
 
@@ -68,6 +72,7 @@ final class Session {
     final List<TabState> tabs = new ArrayList<>();
     int active;
     int searchEngine = SEARCH_GOOGLE;
+    String customSearchTemplate = "";
 
     static byte[] encode(Session session) {
         ByteArrayOutputStream payloadBytes = new ByteArrayOutputStream(4096);
@@ -75,6 +80,7 @@ final class Session {
             payload.writeInt(session.tabs.size());
             payload.writeInt(session.active);
             payload.writeInt(session.searchEngine);
+            writeString(payload, session.customSearchTemplate);
             for (TabState tab : session.tabs) {
                 payload.writeInt(tab.history.size());
                 payload.writeInt(tab.index);
@@ -140,6 +146,12 @@ final class Session {
             if (session.searchEngine < 0 || session.searchEngine >= SEARCH_ENGINE_COUNT) {
                 throw new IOException("search engine " + session.searchEngine);
             }
+        }
+        if (version >= 3) {
+            session.customSearchTemplate = readString(payload);
+        }
+        if (session.searchEngine == SEARCH_CUSTOM && !Page.isSearchTemplate(session.customSearchTemplate)) {
+            throw new IOException("custom search engine without a template");
         }
         if (tabCount < 0 || tabCount > MAXIMUM_TABS) {
             throw new IOException("tab count " + tabCount);
