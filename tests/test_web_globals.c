@@ -788,6 +788,9 @@ static void test_resize_observer(JsProcess *process)
                 "var cs = getComputedStyle(padded); [/^[0-9.]+px$/.test(cs.width), cs.paddingLeft,"
                 " parseFloat(cs.width) + 20 === padded.getBoundingClientRect().width, parseFloat(cs.width) > 300].join()",
            "true,10px,true,true", "computed_width_is_used_size");
+    // d3's mouse position subtracts clientLeft/clientTop (the border widths).
+    EXPECT(tab, "var bordered = document.createElement('div'); bordered.style.cssText = 'border: 3px solid black'; document.body.appendChild(bordered);"
+                "[bordered.clientLeft, bordered.clientTop, document.createElement('p').clientLeft].join()", "3,3,0", "client_left_top");
     js_tab_run_frame(tab, &metrics, frame, 400, 64);
     EXPECT(tab, "sizes.length", "2", "resize_observer_unobserve");
     arena_destroy(frame);

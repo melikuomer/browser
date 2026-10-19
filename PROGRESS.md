@@ -1156,3 +1156,7 @@
   box-sizing: border-box) instead of "auto" (react-stockcharts' fitWidth parsed NaN and never drew). Red
   [logs/001928-m8-computed-width-red.log]: web_globals 196/1. Green [logs/002011-host-tests.log]: 24 suites 0 failed 0
   skipped (web_globals 197).
+- 00:23 clientLeft/clientTop (border widths; d3's mouse position subtracts them), and getComputedStyle now answers
+  border-*-width and box-sizing (style.c style_value_text; the width/height used-size code read "" for both). Red
+  [logs/002121-m8-client-left-red.log]: web_globals 197/1. Green [logs/002230-host-tests.log]: 24 suites 0 failed 0 skipped
+  (web_globals 198).

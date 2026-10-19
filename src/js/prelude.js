@@ -1154,6 +1154,12 @@
         });
         Object.defineProperty(elementPrototype, 'clientWidth', { get: function () { var box = native.box(this); return box ? box[2] : 0; }, configurable: true });
         Object.defineProperty(elementPrototype, 'clientHeight', { get: function () { var box = native.box(this); return box ? box[3] : 0; }, configurable: true });
+        // The left and top border widths (no scrollbars here to add).
+        [['clientLeft', 'border-left-width'], ['clientTop', 'border-top-width']].forEach(function (pair) {
+            Object.defineProperty(elementPrototype, pair[0], {
+                get: function () { return Math.round(parseFloat(native.computed(this, pair[1])) || 0); }, configurable: true
+            });
+        });
         // Element scrolling is not modelled (overflow boxes do not scroll; the page scrolls as
         // a whole): the methods do nothing and every element sits at scroll position 0.
         var noScroll = function () {};

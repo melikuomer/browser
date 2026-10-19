@@ -3340,6 +3340,15 @@ int style_value_text(const ComputedStyle *style, CssProperty property, char *out
     case CSS_PADDING_LEFT:
         length_text(&style->padding[property - CSS_PADDING_TOP], output, capacity);
         return 1;
+    case CSS_BORDER_TOP_WIDTH:
+    case CSS_BORDER_RIGHT_WIDTH:
+    case CSS_BORDER_BOTTOM_WIDTH:
+    case CSS_BORDER_LEFT_WIDTH:
+        snprintf(output, capacity, "%gpx", style->border_width[property - CSS_BORDER_TOP_WIDTH]);
+        return 1;
+    case CSS_BOX_SIZING:
+        snprintf(output, capacity, "%s", style->border_box ? "border-box" : "content-box");
+        return 1;
     case CSS_LINE_HEIGHT:
         if (style->line_height < 0)
             snprintf(output, capacity, "normal");
