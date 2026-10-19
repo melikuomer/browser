@@ -1241,3 +1241,13 @@
   6f2578e0faa8a587074d760d6b5d486823e5ce57767fa191af0597e67daf2396); m8.1 kept at snapshots/m8.1/. check.sh
   [logs/021423-check.log]: 18 passed 0 failed. Download page m8.2 (download-page/notes-m8.2.html) rendered and verified
   [logs/021435-download-page.log]; not published. Not run on a device. NOTES.md "Milestone 8 verdict" updated.
+- 02:35 Phase split of the slowest four [logs/021503-phases-slowest.log]: jQuery 2017 ms (style 47, layout 1: JS/DOM-call bound), React-Redux 1155
+  (style 5, layout 1: JS bound), Stockcharts 993 (style 12, layout 1: JS bound), Nuxt 1089 (layout 414 ms in 161 forced
+  passes of 2.6 ms between clicks, style 151).
+- 02:36 Hand-off (item #38 recorded done; the owner runs m8.2 on the phone). Next, by expected gain: (1) phone numbers
+  from the owner's m8.2 run decide everything below; (2) split JS time into QuickJS execution vs DOM bindings for the
+  JS-bound four (jQuery, React-Redux, Stockcharts) -- a counter around the C bindings in the timing build; (3) incremental
+  or cheaper layout for forced layouts between DOM changes (Nuxt 414 ms, Next ~360 ms); (4) prelude per-page bytes
+  (bytecode 43.9 KB, arena chunk crossings measured above): move rarely used DOM methods to lazily installed modules;
+  (5) <style> inside shadow roots, <slot>; (6) drawing canvas/SVG (Charts, Stockcharts look blank); (7) module graph
+  prefetch on the network thread (imports are fetched one by one on the JS thread).
