@@ -1222,6 +1222,22 @@
             },
             configurable: true
         });
+        // Attr nodes by name: snapshots like element.attributes' entries.
+        define(elementPrototype, 'getAttributeNode', function (name) { return this.attributes.getNamedItem(name); });
+        define(elementPrototype, 'removeAttributeNode', function (attribute) {
+            if (!attribute || !this.hasAttribute(attribute.name)) {
+                var error = new Error("Failed to execute 'removeAttributeNode' on 'Element': The node provided is owned by another element.");
+                error.name = 'NotFoundError';
+                throw error;
+            }
+            this.removeAttribute(attribute.name);
+            return attribute;
+        });
+        define(elementPrototype, 'setAttributeNode', function (attribute) {
+            var old = this.getAttributeNode(attribute.name);
+            this.setAttribute(attribute.name, attribute.value);
+            return old;
+        });
         // isEqualNode: same type, name, attributes (any order), data and children, recursively.
         var nodesEqual = function (left, right) {
             if (left.nodeType !== right.nodeType || left.nodeName !== right.nodeName) return false;
