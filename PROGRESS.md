@@ -953,3 +953,4 @@
   59f17f9cbf2fccb055a4dc4836b1122404dc042ff2e7933f8572daefab84feff; assets include net.js and intl.js. check.sh
   [logs/183913-check.log]: 18/0 (63 natives == exported). Download page notes-m7.3.html rendered and verified
   [logs/183926-download-page.log]: entry == APK == hash on page. NOT published. Not run on a device. Usage 98%.
+- 18:40 w-d4d7de: #38 (Speedometer) handed out before the weekly reset; released unstarted per INBOX 23:32. Weekly usage 98%.
