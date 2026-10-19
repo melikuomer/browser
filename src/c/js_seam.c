@@ -336,6 +336,57 @@ void js_report_exception(JsPage *page, const char *prefix)
     JS_FreeValue(page->context, exception);
 }
 
+// QuickJS's rejection tracker: a promise rejected with no handler joins the page's list; a
+// handler added before the job run ends takes it off again.
+static void track_rejection(JSContext *context, JSValueConst promise, JSValueConst reason, bool is_handled, void *opaque)
+{
+    (void)opaque;
+    JsPage *page = JS_GetContextOpaque(context);
+    if (!page)
+        return;
+    if (is_handled) {
+        for (uint32_t index = 0; index < page->rejection_count; index += 2) {
+            if (JS_VALUE_GET_PTR(page->rejections[index]) == JS_VALUE_GET_PTR(promise)) {
+                JS_FreeValue(context, page->rejections[index]);
+                JS_FreeValue(context, page->rejections[index + 1]);
+                page->rejections[index] = page->rejections[page->rejection_count - 2];
+                page->rejections[index + 1] = page->rejections[page->rejection_count - 1];
+                page->rejection_count -= 2;
+                return;
+            }
+        }
+        return;
+    }
+    if (page->rejection_count + 2 > page->rejection_capacity) {
+        uint32_t capacity = page->rejection_capacity ? page->rejection_capacity * 2 : 16;
+        JSValue *grown = arena_resize(page->document->arena, page->rejections, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return;
+        page->rejections = grown;
+        page->rejection_capacity = capacity;
+    }
+    page->rejections[page->rejection_count++] = JS_DupValue(context, promise);
+    page->rejections[page->rejection_count++] = JS_DupValue(context, reason);
+}
+
+// Drops promise from the unhandled list (its rejection is reported another way).
+static void forget_rejection(JsPage *page, JSValueConst promise)
+{
+    track_rejection(page->context, promise, JS_UNDEFINED, true, NULL);
+}
+
+static void report_unhandled_rejections(JsPage *page)
+{
+    while (page->rejection_count > 0) {
+        JSValue promise = page->rejections[page->rejection_count - 2];
+        JSValue reason = page->rejections[page->rejection_count - 1];
+        page->rejection_count -= 2;
+        JS_Throw(page->context, reason);
+        js_report_exception(page, "Uncaught (in promise) ");
+        JS_FreeValue(page->context, promise);
+    }
+}
+
 void js_run_pending_jobs(JsPage *page)
 {
     for (int job_count = 0; job_count < PENDING_JOB_LIMIT && JS_IsJobPending(page->runtime); job_count++) {
@@ -351,6 +402,12 @@ void js_run_pending_jobs(JsPage *page)
                 JS_FreeValue(job_context, exception);
             }
         }
+    }
+    // The page's frames share its runtime and so its job queue: each realm reports its own.
+    report_unhandled_rejections(page);
+    for (uint32_t index = 0; index < page->frame_count; index++) {
+        if (page->frames[index]->context)
+            report_unhandled_rejections(page->frames[index]);
     }
 }
 
@@ -404,6 +461,7 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
         JS_SetMemoryLimit(page->runtime, PAGE_JS_MEMORY_LIMIT);
         JS_SetInterruptHandler(page->runtime, interrupt_when_over_budget, tab->process);
         JS_SetModuleLoaderFunc(page->runtime, module_normalize, module_load, tab->process);
+        JS_SetHostPromiseRejectionTracker(page->runtime, track_rejection, NULL);
         js_dom_register_classes(page->runtime);
     }
     page->context = JS_NewContext(page->runtime);
@@ -504,6 +562,9 @@ static void frame_destroy(JsPage *frame)
         }
         for (uint32_t index = 0; index < frame->handler_count; index++)
             release_value(context, &frame->handlers[index].value);
+        for (uint32_t index = 0; index < frame->rejection_count; index++)
+            JS_FreeValue(context, frame->rejections[index]);
+        frame->rejection_count = 0;
         JSValue *prototypes[] = { &frame->node_prototype, &frame->element_prototype, &frame->text_prototype, &frame->comment_prototype, &frame->svg_prototype, &frame->shadow_root_prototype, &frame->document_prototype,
                                   &frame->fragment_prototype, &frame->node_list_prototype, &frame->token_list_prototype,
                                   &frame->style_prototype, &frame->event_prototype, &frame->hooks };
@@ -1065,7 +1126,10 @@ static int page_run_module(JsPage *page, const char *source, size_t source_lengt
             js_report_exception(page, "Uncaught ");
             failed = 1;
         } else {
+            // A rejection of the evaluation is reported below as "Uncaught ...", once.
+            forget_rejection(page, promise);
             js_run_pending_jobs(page);
+            forget_rejection(page, promise);
             if (JS_PromiseState(context, promise) == JS_PROMISE_REJECTED) {
                 JS_Throw(context, JS_PromiseResult(context, promise));
                 js_report_exception(page, "Uncaught ");

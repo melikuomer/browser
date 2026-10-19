@@ -1126,3 +1126,7 @@
   the mutation hook; connected/disconnected/attributeChanged run synchronously from the hook, which C now calls while
   page->custom_reactions is set (observer_count = MutationObservers + custom_reactions; native.customReactions,
   native.shadowRoot for closed roots). Template content is inert (no upgrades inside templates or their content fragments).
+- 00:06 Unhandled promise rejections are reported ("Uncaught (in promise) ...", QuickJS rejection tracker, js_seam.c
+  track_rejection/report_unhandled_rejections at the end of each job run; frames too) -- Lit's update loop was failing
+  silently on a missing element.hasAttributes, now added (js_dom.c). Red [logs/000506-m8-rejections-red.log]: js_seam 41/2,
+  web_globals 190/1. Green [logs/000600-host-tests.log]: 24 suites 0 failed 0 skipped (js_seam 43, web_globals 191).

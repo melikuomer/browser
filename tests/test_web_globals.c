@@ -907,6 +907,9 @@ static void test_custom_elements(JsProcess *process)
                 "customElements.define('x-late', class XLate extends HTMLElement {}); [bad, twice, customElements.get('x-none')].join()",
            "SyntaxError,NotSupportedError,", "define_errors");
     EXPECT(tab, "resolved", "XLate", "when_defined_resolves");
+    // Lit walks template elements with hasAttributes() before reading getAttributeNames().
+    EXPECT(tab, "[document.createElement('p').hasAttributes(), document.getElementById('box').hasAttributes()].join()", "false,true",
+           "has_attributes");
     js_tab_destroy(tab);
 }
 

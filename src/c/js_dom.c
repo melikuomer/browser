@@ -919,6 +919,17 @@ static JSValue element_get_attribute(JSContext *context, JSValueConst this_value
     return value ? JS_NewStringLen(context, value, length) : JS_NULL;
 }
 
+static JSValue element_has_attributes(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)argument_count;
+    (void)arguments;
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_element(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    return JS_NewBool(context, page->document->nodes[node].attribute_count > 0);
+}
+
 // element.getAttributeNames(): the names in attribute order (dataset enumerates with it).
 static JSValue element_get_attribute_names(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
@@ -3337,6 +3348,7 @@ static const JSCFunctionListEntry element_functions[] = {
     JS_CFUNC_DEF("removeAttribute", 1, element_remove_attribute),
     JS_CFUNC_DEF("hasAttribute", 1, element_has_attribute),
     JS_CFUNC_DEF("getAttributeNames", 0, element_get_attribute_names),
+    JS_CFUNC_DEF("hasAttributes", 0, element_has_attributes),
     JS_CFUNC_MAGIC_DEF("querySelector", 1, node_query_selector, 0),
     JS_CFUNC_MAGIC_DEF("querySelectorAll", 1, node_query_selector, 1),
     JS_CFUNC_MAGIC_DEF("matches", 1, element_matches, 0),

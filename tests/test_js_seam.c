@@ -183,6 +183,26 @@ static void test_destroy_with_pending_job(JsProcess *process)
     js_tab_destroy(survivor);
 }
 
+// A rejected promise nobody handles is reported once its jobs have run, as browsers print
+// "Uncaught (in promise)": Lit's update loop failed silently without it. A handler added
+// in the same turn means no report.
+static void test_unhandled_rejections(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    JsResult result = evaluate(tab, "Promise.reject(new Error('nobody handles this')); Promise.reject(1).catch(function () {});"
+                                    "var later = Promise.reject(2); later.then(null, function () {});"
+                                    "Promise.resolve().then(function () { throw new TypeError('thrown in a job'); }); 0");
+    js_result_free(&result);
+    size_t length = 0;
+    char *logged = take_copy(tab, &length);
+    int reported = logged && strstr(logged, "Uncaught (in promise) Error: nobody handles this") != NULL &&
+                   strstr(logged, "Uncaught (in promise) TypeError: thrown in a job") != NULL;
+    check(reported, "unhandled_rejections_reported", logged);
+    check(logged && strstr(logged, "(in promise) 1") == NULL && strstr(logged, "(in promise) 2") == NULL, "handled_rejections_quiet", logged);
+    free(logged);
+    js_tab_destroy(tab);
+}
+
 int main(void)
 {
     JsProcess *process = js_process_create();
@@ -195,6 +215,7 @@ int main(void)
     test_console(process);
     test_time_budget(process);
     test_destroy_with_pending_job(process);
+    test_unhandled_rejections(process);
     js_process_destroy(process);
     printf("passed %d failed %d skipped %d\n", passed_count, failed_count, skipped_count);
     return failed_count == 0 ? 0 : 1;

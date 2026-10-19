@@ -63,6 +63,11 @@ typedef struct JsPage {
     // console and the error log get one line per name per page, not one per throw.
     uint32_t missing_reported[MISSING_API_MEMORY];
     uint32_t missing_reported_count;
+    // Promises rejected with no handler yet, with their reasons (pairs, held references),
+    // reported at the end of the job run that left them unhandled. Page arena.
+    JSValue *rejections;
+    uint32_t rejection_count;  // values, two per promise
+    uint32_t rejection_capacity;
     JSRuntime *runtime;
     JSContext *context;
     Document *document;  // its arena is the page arena; JsPage itself lives in it
