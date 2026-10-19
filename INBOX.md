@@ -330,3 +330,4 @@ note "read inbox up to <time>" in PROGRESS.md.
   reset" entry). Guard is 100% weekly. Do Phase 1 first (gap report) and
   commit it as soon as it is written; commit after every step, since the
   limit can stop you at any moment. Phase 2/3 continue after the reset.
+- 2026-10-19 22:08 — Weekly usage reset. Guard back to 95% (the 99/100% raise was for the old week only). #38 requeued: modules (G1) next.
