@@ -954,3 +954,13 @@
   [logs/183913-check.log]: 18/0 (63 natives == exported). Download page notes-m7.3.html rendered and verified
   [logs/183926-download-page.log]: entry == APK == hash on page. NOT published. Not run on a device. Usage 98%.
 - 18:40 w-d4d7de: #38 (Speedometer) handed out before the weekly reset; released unstarted per INBOX 23:32. Weekly usage 98%.
+- 20:18 w-6d3e3f: #38 claimed; usage 99% weekly (<100% guard, INBOX 19:00 allows start). Phase 1 begins.
+- 20:24 Mirror: scripts/fetch-speedometer.sh -> tests/fixtures/speedometer (gitignored, 343 files, 30.6 MB, commit 1386415b release/3.1, manifest reports/speedometer/mirror-manifest.txt) [logs/*-fetch-speedometer.log]. Baseline [logs/201954-host-tests-baseline.log]: 23 suites 0 failed (java 21.0.12.1).
+
+## Milestone 8 (queue item #38, Speedometer 3.1)
+
+- Phase 1 gap report: reports/speedometer/gap-report.md. Host probe of the runner + 20 workloads over a loopback
+  server [logs/202103-speedometer-probe-workloads.log, logs/202207-speedometer-probe-workloads-xss.log], static scan
+  scripts/speedometer-scan.py [logs/*-speedometer-scan.log]. First blocker: module scripts (src/c/dom.c:336 skips
+  them; index.html's only script is main.mjs), then iframes (absent). 14 gaps G1-G14, ~26 d estimated (hypothesis).
+  Finding (suspicion, no red test): NewsSite-Next SIGSEGVs the JVM at the default -Xss, clean at -Xss64m.

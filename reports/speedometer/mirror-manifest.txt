@@ -1,0 +1,6 @@
+Speedometer 3.1 mirror
+source: https://github.com/WebKit/Speedometer.git branch release/3.1
+commit: 1386415be8fef2f6b6bbdbe1828872471c5d802a (Tue Mar 11 09:16:00 2025 -0700)
+mirrored: 2026-10-19T17:19:38Z
+files: 343
+bytes: 30598935

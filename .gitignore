@@ -4,3 +4,4 @@ snapshots/
 download-page/index.html
 *.tmp
 reports/feed.log
+tests/fixtures/speedometer/
