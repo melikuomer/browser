@@ -690,6 +690,31 @@ static void test_comments(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// createElementNS (G10, the part without drawing): React and Vue create SVG icons with it
+// (NewsSite-Next, NewsSite-Nuxt), Observable Plot and Stockcharts build whole charts.
+static void test_element_ns(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=d></div>", "https://example.com/");
+    EXPECT(tab, "var SVG = 'http://www.w3.org/2000/svg'; var svg = document.createElementNS(SVG, 'svg'); var g = document.createElementNS(SVG, 'linearGradient');"
+                "[svg.tagName, svg.nodeName, svg.localName, svg.namespaceURI === SVG, g.tagName, g.localName, svg instanceof SVGElement,"
+                " svg instanceof SVGSVGElement, g instanceof SVGElement, g instanceof SVGSVGElement, svg instanceof Element].join()",
+           "svg,svg,svg,true,linearGradient,linearGradient,true,true,true,false,true", "create_element_ns_svg");
+    EXPECT(tab, "var h = document.createElementNS('http://www.w3.org/1999/xhtml', 'DIV'); var p = document.createElement('p');"
+                "[h.tagName, h.localName, h.namespaceURI, h instanceof HTMLDivElement, h instanceof SVGElement, p.localName,"
+                " p.namespaceURI, document.createTextNode('').namespaceURI].join()",
+           "DIV,div,http://www.w3.org/1999/xhtml,true,false,p,http://www.w3.org/1999/xhtml,", "create_element_ns_html");
+    EXPECT(tab, "svg.setAttribute('viewBox', '0 0 10 10'); svg.setAttributeNS(null, 'width', '10');"
+                "var use = document.createElementNS(SVG, 'use'); use.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', '#icon');"
+                "svg.appendChild(g); svg.appendChild(use); document.getElementById('d').appendChild(svg);"
+                "[svg.getAttribute('viewBox'), svg.getAttributeNS(null, 'width'), use.getAttributeNS('http://www.w3.org/1999/xlink', 'href'),"
+                " svg.hasAttributeNS(null, 'width'), document.querySelector('#d svg') === svg, svg.childNodes.length,"
+                " document.getElementById('d').innerHTML].join()",
+           "0 0 10 10,10,#icon,true,true,2,<svg viewBox=\"0 0 10 10\" width=\"10\"><linearGradient></linearGradient><use xlink:href=\"#icon\"></use></svg>",
+           "svg_attributes_and_tree");
+    EXPECT(tab, "svg.removeAttributeNS(null, 'width'); [svg.hasAttribute('width'), typeof svg.getBBox].join()", "false,function", "svg_remove_attribute_ns_and_bbox");
+    js_tab_destroy(tab);
+}
+
 static void test_speedometer_gaps(JsProcess *process)
 {
     JsTab *tab = open(process, "<p id=p>hello world</p><ul id=u><li>1</li><li>2</li></ul>"
@@ -777,6 +802,7 @@ int main(int argc, char **argv)
     test_speedometer_gaps(process);
     test_messaging(process);
     test_comments(process);
+    test_element_ns(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

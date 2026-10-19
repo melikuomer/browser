@@ -813,7 +813,8 @@ static JSValue native_display(JSContext *context, JSValueConst this_value, int a
 
 // native.computed(element, "font-size"): the computed value as getComputedStyle reports it,
 // "" for properties we do not compute.
-// native.tagPrototype(name, prototype): elements with that tag ("" = unknown tags) get it.
+// native.tagPrototype(name, prototype): elements with that tag ("" = unknown tags) get it;
+// "#svg" names the prototype of SVG-namespace elements.
 // Only wrappers made afterwards see it; the prelude runs before any page script.
 static JSValue native_tag_prototype(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
@@ -825,6 +826,12 @@ static JSValue native_tag_prototype(JSContext *context, JSValueConst this_value,
     const char *name = JS_ToCStringLen(context, &length, arguments[0]);
     if (!name)
         return JS_EXCEPTION;
+    if (strcmp(name, "#svg") == 0) {
+        JS_FreeCString(context, name);
+        JS_FreeValue(context, page->svg_prototype);
+        page->svg_prototype = JS_DupValue(context, arguments[1]);
+        return JS_UNDEFINED;
+    }
     TagId tag = length ? tag_lookup(name, length) : TAG_UNKNOWN;
     JS_FreeCString(context, name);
     if (length && tag == TAG_UNKNOWN)

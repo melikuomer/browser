@@ -563,11 +563,32 @@
         var collectionPrototype = Object.getPrototypeOf(global.document.querySelectorAll('html'));
         illegalConstructor('NodeList', collectionPrototype);
         illegalConstructor('HTMLCollection', collectionPrototype);
-        // SVG: no element is in the SVG namespace yet, so these only answer instanceof (false).
+        // SVG elements come from createElementNS (parsed <svg> content is not in the SVG
+        // namespace yet). Nothing in SVG is laid out or drawn: getBBox and friends answer
+        // zeros so measuring code runs, and every chart is invisible.
         var svgPrototype = Object.create(elementPrototype);
         illegalConstructor('SVGElement', svgPrototype);
         illegalConstructor('SVGGraphicsElement', Object.create(svgPrototype));
         illegalConstructor('SVGSVGElement', Object.create(global.SVGGraphicsElement.prototype));
+        native.tagPrototype('#svg', global.SVGGraphicsElement.prototype);
+        native.tagPrototype('svg', global.SVGSVGElement.prototype);
+        var zeroBox = function () { return { x: 0, y: 0, width: 0, height: 0 }; };
+        define(svgPrototype, 'getBBox', zeroBox);
+        define(svgPrototype, 'getComputedTextLength', function () { return 0; });
+        define(svgPrototype, 'getTotalLength', function () { return 0; });
+        define(svgPrototype, 'getScreenCTM', function () { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }; });
+        // The *NS attribute methods: the namespace is dropped (xlink:href is stored under its
+        // qualified name, which is what serialization and most readers use).
+        var xlinkSpace = 'http://www.w3.org/1999/xlink';
+        var nsName = function (space, name) {
+            name = String(name);
+            if (space === xlinkSpace && name.indexOf(':') < 0 && this.hasAttribute('xlink:' + name)) return 'xlink:' + name;
+            return name;
+        };
+        define(elementPrototype, 'setAttributeNS', function (space, name, value) { this.setAttribute(String(name), value); });
+        define(elementPrototype, 'getAttributeNS', function (space, name) { return this.getAttribute(nsName.call(this, space, name)); });
+        define(elementPrototype, 'hasAttributeNS', function (space, name) { return this.hasAttribute(nsName.call(this, space, name)); });
+        define(elementPrototype, 'removeAttributeNS', function (space, name) { this.removeAttribute(nsName.call(this, space, name)); });
         // One interface per tag family, each prototype inheriting the element prototype,
         // so `x instanceof HTMLDetailsElement` holds for <details> only (kagi checks it).
         // Tags not listed (section, nav, b...) are plain HTMLElements; tags the tree builder

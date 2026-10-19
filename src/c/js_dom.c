@@ -177,6 +177,8 @@ static JSValue prototype_for(JsPage *page, uint32_t node)
     switch (page->document->nodes[node].kind) {
     case NODE_ELEMENT: {
         uint16_t tag = page->document->nodes[node].tag;
+        if ((page->document->nodes[node].flags & NODE_FLAG_SVG) && tag != TAG_SVG && JS_IsObject(page->svg_prototype))
+            return page->svg_prototype;
         if (tag < TAG_COUNT && JS_IsObject(page->tag_prototypes[tag]))
             return page->tag_prototypes[tag];
         return page->element_prototype;
@@ -324,6 +326,8 @@ enum {
     PROPERTY_BODY,
     PROPERTY_HEAD,
     PROPERTY_TITLE,
+    PROPERTY_LOCAL_NAME,
+    PROPERTY_NAMESPACE_URI,
 };
 
 static uint32_t first_element_from(const Document *document, uint32_t node, int forward)
@@ -385,6 +389,8 @@ static JSValue node_name(JsPage *page, uint32_t node)
     case NODE_ELEMENT: {
         size_t length;
         const char *name = document_element_name(page->document, node, &length);
+        if (current->flags & NODE_FLAG_SVG)
+            return JS_NewStringLen(context, name, length);
         char *upper = arena_alloc(page->document->arena, length + 1);
         if (!upper)
             return JS_ThrowOutOfMemory(context);
@@ -529,6 +535,17 @@ static JSValue node_get(JSContext *context, JSValueConst this_value, int magic)
     case PROPERTY_NODE_NAME:
     case PROPERTY_TAG_NAME:
         return node_name(page, node);
+    case PROPERTY_LOCAL_NAME: {
+        if (!is_element)
+            return JS_NULL;
+        size_t length;
+        const char *name = document_element_name(document, node, &length);
+        return JS_NewStringLen(context, name, length);
+    }
+    case PROPERTY_NAMESPACE_URI:
+        if (!is_element)
+            return JS_NULL;
+        return JS_NewString(context, (current->flags & NODE_FLAG_SVG) ? "http://www.w3.org/2000/svg" : "http://www.w3.org/1999/xhtml");
     case PROPERTY_PARENT_NODE:
         return js_dom_wrap(page, current->parent);
     case PROPERTY_PARENT_ELEMENT:
@@ -832,7 +849,8 @@ static JSValue node_has_child_nodes(JSContext *context, JSValueConst this_value,
 
 // Lowercased attribute name from arguments[0]; validated only for setAttribute (a name
 // that can never be set simply reads as absent). Returns NULL with an exception pending.
-static char *attribute_name_argument(JSContext *context, int argument_count, JSValueConst *arguments, size_t *length, int validate)
+static char *attribute_name_argument(JSContext *context, int argument_count, JSValueConst *arguments, size_t *length, int validate,
+                                     int keep_case)
 {
     if (argument_count < 1) {
         JS_ThrowTypeError(context, "an attribute name is required");
@@ -847,7 +865,17 @@ static char *attribute_name_argument(JSContext *context, int argument_count, JSV
         return NULL;
     }
     JsPage *page = JS_GetContextOpaque(context);
-    char *name = page ? lowercase_copy(page->document->arena, raw, *length) : NULL;
+    // HTML attribute names are case-insensitive (stored lowercase); SVG's are not (viewBox).
+    char *name = NULL;
+    if (page && keep_case) {
+        name = arena_alloc(page->document->arena, *length + 1);
+        if (name) {
+            memcpy(name, raw, *length);
+            name[*length] = 0;
+        }
+    } else if (page) {
+        name = lowercase_copy(page->document->arena, raw, *length);
+    }
     JS_FreeCString(context, raw);
     if (!name)
         JS_ThrowOutOfMemory(context);
@@ -861,7 +889,7 @@ static JSValue element_get_attribute(JSContext *context, JSValueConst this_value
     if (unwrap_element(context, this_value, &page, &node) != 0)
         return JS_EXCEPTION;
     size_t name_length;
-    char *name = attribute_name_argument(context, argument_count, arguments, &name_length, 0);
+    char *name = attribute_name_argument(context, argument_count, arguments, &name_length, 0, (page->document->nodes[node].flags & NODE_FLAG_SVG) != 0);
     if (!name)
         return JS_EXCEPTION;
     size_t length;
@@ -1022,7 +1050,7 @@ static JSValue element_has_attribute(JSContext *context, JSValueConst this_value
     if (unwrap_element(context, this_value, &page, &node) != 0)
         return JS_EXCEPTION;
     size_t name_length;
-    char *name = attribute_name_argument(context, argument_count, arguments, &name_length, 0);
+    char *name = attribute_name_argument(context, argument_count, arguments, &name_length, 0, (page->document->nodes[node].flags & NODE_FLAG_SVG) != 0);
     if (!name)
         return JS_EXCEPTION;
     int present = document_has_attribute(page->document, node, name);
@@ -1037,7 +1065,7 @@ static JSValue element_set_attribute(JSContext *context, JSValueConst this_value
     if (unwrap_element(context, this_value, &page, &node) != 0)
         return JS_EXCEPTION;
     size_t name_length;
-    char *name = attribute_name_argument(context, argument_count, arguments, &name_length, 1);
+    char *name = attribute_name_argument(context, argument_count, arguments, &name_length, 1, (page->document->nodes[node].flags & NODE_FLAG_SVG) != 0);
     if (!name)
         return JS_EXCEPTION;
     size_t value_length = 0;
@@ -1110,7 +1138,7 @@ static JSValue element_remove_attribute(JSContext *context, JSValueConst this_va
     if (unwrap_element(context, this_value, &page, &node) != 0)
         return JS_EXCEPTION;
     size_t name_length;
-    char *name = attribute_name_argument(context, argument_count, arguments, &name_length, 0);
+    char *name = attribute_name_argument(context, argument_count, arguments, &name_length, 0, (page->document->nodes[node].flags & NODE_FLAG_SVG) != 0);
     if (!name)
         return JS_EXCEPTION;
     OldAttribute old = capture_attribute(page, node, name);
@@ -1284,6 +1312,44 @@ static JSValue document_create_element(JSContext *context, JSValueConst this_val
     arena_release(page->document->arena, name);
     if (node == NODE_NONE)
         return throw_status(context, DOM_OUT_OF_MEMORY);
+    return js_dom_wrap(page, node);
+}
+
+// createElementNS(namespace, qualifiedName). XHTML is createElement. SVG elements keep the
+// name as written and get NODE_FLAG_SVG; other namespaces (MathML, null) become plain
+// elements with the name as written, reported as XHTML -- nothing here tells them apart yet.
+static JSValue document_create_element_ns(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t root;
+    if (unwrap(context, this_value, &page, &root) != 0)
+        return JS_EXCEPTION;
+    if (argument_count < 2)
+        return JS_ThrowTypeError(context, "createElementNS needs a namespace and a name");
+    const char *space = JS_IsNull(arguments[0]) || JS_IsUndefined(arguments[0]) ? NULL : JS_ToCString(context, arguments[0]);
+    if (!space && !JS_IsNull(arguments[0]) && !JS_IsUndefined(arguments[0]))
+        return JS_EXCEPTION;
+    int html = space && strcmp(space, "http://www.w3.org/1999/xhtml") == 0;
+    int svg = space && strcmp(space, "http://www.w3.org/2000/svg") == 0;
+    JS_FreeCString(context, space);
+    if (html)
+        return document_create_element(context, this_value, 1, arguments + 1);
+    size_t length;
+    const char *name = JS_ToCStringLen(context, &length, arguments[1]);
+    if (!name)
+        return JS_EXCEPTION;
+    if (!is_valid_name(name, length)) {
+        JS_FreeCString(context, name);
+        return throw_dom_error(context, "InvalidCharacterError", "not a valid tag name");
+    }
+    int root_svg = svg && length == 3 && memcmp(name, "svg", 3) == 0;
+    TagId tag = root_svg ? TAG_SVG : TAG_UNKNOWN;
+    uint32_t node = document_add_node(page->document, NODE_ELEMENT, tag, root_svg ? NULL : name, root_svg ? 0 : length);
+    JS_FreeCString(context, name);
+    if (node == NODE_NONE)
+        return throw_status(context, DOM_OUT_OF_MEMORY);
+    if (svg)
+        page->document->nodes[node].flags |= NODE_FLAG_SVG;
     return js_dom_wrap(page, node);
 }
 
@@ -3090,6 +3156,8 @@ static JSValue document_get_active_element(JSContext *context, JSValueConst this
 static const JSCFunctionListEntry node_functions[] = {
     JS_CGETSET_MAGIC_DEF("nodeType", node_get, NULL, PROPERTY_NODE_TYPE),
     JS_CGETSET_MAGIC_DEF("nodeName", node_get, NULL, PROPERTY_NODE_NAME),
+    JS_CGETSET_MAGIC_DEF("localName", node_get, NULL, PROPERTY_LOCAL_NAME),
+    JS_CGETSET_MAGIC_DEF("namespaceURI", node_get, NULL, PROPERTY_NAMESPACE_URI),
     JS_CGETSET_MAGIC_DEF("parentNode", node_get, NULL, PROPERTY_PARENT_NODE),
     JS_CGETSET_MAGIC_DEF("parentElement", node_get, NULL, PROPERTY_PARENT_ELEMENT),
     JS_CGETSET_MAGIC_DEF("firstChild", node_get, NULL, PROPERTY_FIRST_CHILD),
@@ -3193,6 +3261,7 @@ static const JSCFunctionListEntry document_functions[] = {
     JS_CFUNC_DEF("createElement", 1, document_create_element),
     JS_CFUNC_DEF("createTextNode", 1, document_create_text_node),
     JS_CFUNC_DEF("createComment", 1, document_create_comment),
+    JS_CFUNC_DEF("createElementNS", 2, document_create_element_ns),
     JS_CFUNC_DEF("createDocumentFragment", 0, document_create_fragment),
 };
 

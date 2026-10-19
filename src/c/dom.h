@@ -84,6 +84,10 @@ typedef struct Node {
 // Set by script through element.style.display = 'none' (the only style hook there is);
 // layout skips the element and everything inside it.
 #define NODE_FLAG_DISPLAY_NONE 1u
+// In the SVG namespace (createElementNS): the name is kept as written ("linearGradient"),
+// tagName is not upper-cased, and the wrapper is an SVGElement. Never laid out: <svg> is
+// display:none here until SVG is drawn.
+#define NODE_FLAG_SVG 2u
 
 typedef struct Attribute {
     uint32_t name_offset;

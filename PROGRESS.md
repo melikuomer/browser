@@ -1059,3 +1059,9 @@
   [logs/224535-host-tests.log]: 24 suites 0 failed 0 skipped (web_globals 156). document.createComment (js_dom.c
   document_create_comment), comment_prototype (data/nodeValue, not instanceof Text; released in frame_destroy), Comment
   global; createHTMLDocument's createComment no longer returns a Text node.
+- 22:55 G10 (no drawing) createElementNS. Red [logs/224758-m8-element-ns-red.log]: web_globals 156/4 (test_element_ns). Green
+  [logs/225450-host-tests.log]: 24 suites 0 failed 0 skipped (web_globals 160). NODE_FLAG_SVG (dom.h): name kept as written,
+  tagName not upper-cased, attribute names keep case (js_dom.c attribute_name_argument keep_case); localName and
+  namespaceURI getters on every node; svg_prototype via native.tagPrototype('#svg'); prelude: SVGElement chain registered,
+  getBBox/getComputedTextLength/getTotalLength/getScreenCTM answer zeros (SVG is not laid out or drawn), *AttributeNS
+  methods drop the namespace.
