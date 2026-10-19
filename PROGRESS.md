@@ -869,3 +869,8 @@
   Specificity: :is/:not/:has count as one class, :where as none (CSS takes the most specific argument). test_selector
   +18 (written with the engine change; web_globals has_pseudo_class was the red one). [logs/174317-host-tests.log]:
   23 suites 0 failed 0 skipped (selector 55, web_globals 118).
+- #40 (1) diagnostics: red [logs/174930-m73-diagnostics-red.log] error_log 2 failed (line:column cut off by a 96-byte source field with a long
+  script URL; "not a function" without a name). error_log.c keeps the END of an over-long source ("..." + tail);
+  QuickJS patched to name the method ("Object.missingMethod is not a function", "<class>.<name>" for DOM objects;
+  vendor/quickjs-ng/VENDORED.txt has the patch and both hashes). [logs/175041-host-tests.log]: 23 suites 0 failed 0
+  skipped (error_log 17).

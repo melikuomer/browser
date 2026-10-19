@@ -2,4 +2,16 @@ QuickJS-ng, https://github.com/quickjs-ng/quickjs
 tag v0.17.0, commit 6d46d07d04041b40f4f49eaa7fdebe44c314c699
 Copied: the library sources from CMakeLists qjs_sources (dtoa.c libregexp.c libunicode.c quickjs.c)
 plus the headers they include, LICENSE and README.md. Not copied: quickjs-libc (no OS layer
-wanted inside a browser tab), qjs/qjsc tools, test262, tests, docs. Unmodified.
+wanted inside a browser tab), qjs/qjsc tools, test262, tests, docs.
+
+Local patch (2026-10-19, m7.3, queue item #40 (1)), quickjs.c only, marked "browser patch":
+  "obj.method()" on a method that is not a function throws
+  "<class of obj>.<method> is not a function" instead of "not a function".
+  JS_CallInternal keeps the atom of the last OP_get_field2 in a local (method_atom) and
+  OP_call_method/OP_tail_call_method check the callee before calling; every method call
+  clears it, so a call nested in the arguments leaves the outer call with the plain
+  message rather than a wrong name. JS_ThrowTypeErrorNotAMethod builds the text.
+  Test: tests/test_error_log.c uncaught_keeps_line_column_and_names_method.
+  quickjs.c sha256 before: 9fd0e0e68856d165e2872140ac38889845b53eb1bc55150f8598a53eb86948f5
+  quickjs.c sha256 after:  371b966cf6142f02ddb0a1d0e8e68face7784640a1219a31a6cb2f9489e1f927
+  Unpatched copy: snapshots/m7.2/quickjs.c.v0.17.0

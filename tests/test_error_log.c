@@ -206,6 +206,18 @@ static void test_js_paths(const char *fixtures)
           "console_error_logged_log_not", text);
     check(strstr(text, "missing-web-api https://site.test/page - | SpeechSynthesisUtterance\n") != NULL, "missing_api_logged", text);
     free(text);
+    // m7.3 (#40 (1)): a long script URL must not cost the line:column (the owner's log cut
+    // ".../lite-yt-embed.min.js?v=vNF3IoW4dgYxczKRhApZx5jyOInGbqgRuq" before them), and a
+    // missing method is named.
+    error_log_clear();
+    const char *long_name = "https://dotnet.microsoft.com/static/js/lite-yt-embed.min.js?v=vNF3IoW4dgYxczKRhApZx5jyOInGbqgRuqLZ3NGFGBe8gk";
+    js_tab_run_script(tab, "var o = {};\n  o.missingMethod(1);", 33, long_name);
+    js_tab_run_script(tab, "document.getElementsByTagName('p')[0] || document.notThere()", 60, "inline");
+    text = formatted();
+    check(strstr(text, ":2:") != NULL && strstr(text, "| TypeError: Object.missingMethod is not a function\n") != NULL, "uncaught_keeps_line_column_and_names_method",
+          text);
+    check(strstr(text, ".notThere is not a function") != NULL, "uncaught_names_dom_method", text);
+    free(text);
     free(take_console(tab));
     js_tab_destroy(tab);
     js_process_destroy(process);

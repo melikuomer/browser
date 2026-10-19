@@ -8596,6 +8596,38 @@ static JSValue JS_ThrowTypeErrorNotAFunction(JSContext *ctx)
     return JS_ThrowTypeError(ctx, "not a function");
 }
 
+/* browser patch (dev.meliksah.browser, 2026-10-19): name the method in "not a function"
+   for obj.method() calls, "<class of obj>.<method> is not a function", so error logs
+   from minified page scripts say what was missing. */
+static JSValue JS_ThrowTypeErrorNotAMethod(JSContext *ctx, JSValueConst receiver, JSAtom atom)
+{
+    char method[ATOM_GET_STR_BUF_SIZE];
+    char owner[ATOM_GET_STR_BUF_SIZE];
+    const char *owner_name;
+    switch (JS_VALUE_GET_TAG(receiver)) {
+    case JS_TAG_OBJECT: {
+        JSObject *p = JS_VALUE_GET_OBJ(receiver);
+        owner_name = JS_AtomGetStr(ctx, owner, sizeof(owner), ctx->rt->class_array[p->class_id].class_name);
+        break;
+    }
+    case JS_TAG_STRING:
+    case JS_TAG_STRING_ROPE:
+        owner_name = "String";
+        break;
+    case JS_TAG_INT:
+    case JS_TAG_FLOAT64:
+        owner_name = "Number";
+        break;
+    case JS_TAG_BOOL:
+        owner_name = "Boolean";
+        break;
+    default:
+        owner_name = "value";
+        break;
+    }
+    return JS_ThrowTypeError(ctx, "%s.%s is not a function", owner_name, JS_AtomGetStr(ctx, method, sizeof(method), atom));
+}
+
 static JSValue JS_ThrowTypeErrorNotAnObject(JSContext *ctx)
 {
     return JS_ThrowTypeError(ctx, "not an object");
@@ -18050,6 +18082,9 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
     JSValue *local_buf, *stack_buf, *var_buf, *arg_buf, *sp, ret_val, *pval;
     JSVarRef **var_refs;
     size_t alloca_size;
+    /* browser patch: the property the last OP_get_field2 read (a method about to be
+       called), for JS_ThrowTypeErrorNotAMethod; cleared by every method call. */
+    JSAtom method_atom = JS_ATOM_NULL;
 
 #ifdef ENABLE_DUMPS // JS_DUMP_BYTECODE_STEP
 #define DUMP_BYTECODE_OR_DONT(pc) \
@@ -18573,6 +18608,11 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                 pc += 2;
                 call_argv = sp - call_argc;
                 sf->cur_pc = pc;
+                if (unlikely(method_atom != JS_ATOM_NULL && !JS_IsFunction(ctx, call_argv[-1]))) {
+                    JS_ThrowTypeErrorNotAMethod(ctx, call_argv[-2], method_atom);
+                    goto exception;
+                }
+                method_atom = JS_ATOM_NULL;
                 ret_val = JS_CallInternal(ctx, call_argv[-1], call_argv[-2],
                                           JS_UNDEFINED, call_argc,
                                           vc(call_argv), 0);
@@ -19602,6 +19642,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
 
                 atom = get_u32(pc);
                 pc += 4;
+                method_atom = atom;
 
                 obj = sp[-1];
                 if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {

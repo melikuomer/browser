@@ -70,6 +70,19 @@ void error_log_add(ErrorKind kind, uint32_t tab, const char *url, size_t url_len
     int64_t wall = clock_ms(CLOCK_REALTIME);
     int64_t monotonic = clock_ms(CLOCK_MONOTONIC);
     url_length = clamp_utf8(url, url_length, ERROR_LOG_URL_BYTES);
+    // A source ("<script url>:line:column") keeps its end: the position is what a long
+    // script URL would otherwise push out. The cut start is marked with "...".
+    char source_tail[ERROR_LOG_SOURCE_BYTES];
+    if (source && source_length > ERROR_LOG_SOURCE_BYTES) {
+        size_t keep = ERROR_LOG_SOURCE_BYTES - 3;
+        size_t start = source_length - keep;
+        while (start < source_length && ((unsigned char)source[start] & 0xC0) == 0x80)
+            start++;
+        memcpy(source_tail, "...", 3);
+        memcpy(source_tail + 3, source + start, source_length - start);
+        source_length = 3 + (source_length - start);
+        source = source_tail;
+    }
     source_length = clamp_utf8(source, source_length, ERROR_LOG_SOURCE_BYTES);
     message_length = clamp_utf8(message, message_length, ERROR_LOG_MESSAGE_BYTES);
     pthread_mutex_lock(&lock);
