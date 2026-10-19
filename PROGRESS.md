@@ -945,3 +945,11 @@
   [logs/182032-measure-prelude-m73.log]: 1069-1088 -> 1369-1380 us (+290 us), arena +64 KB, bytecode 30.1 KB. The rest
   is the DOM conveniences, events, fonts, dataset, crypto and performance code (net/intl load only when used).
   [logs/182046-host-tests.log]: 23 suites 0 failed 0 skipped.
+- ASan+UBSan [logs/182130-host-tests-asan.log]: 21 C suites 0 failed, JsEngineTest/DomTest skipped (SANITIZE, by design;
+  the one SEGV is error_log's deliberate crash child). Fuzz 4 x 60 s seed 17 under ASan+UBSan [logs/183028-fuzz.log]:
+  crashes 0.
+- m7.3 APK: snapshots/m7.2/browser-m7.2.apk kept. scripts/build.sh and check.sh name out/browser-m7.3.apk (versionCode
+  12, 0.7.4-m7.3). Clean build [logs/183737-build-clean.log]: 3171156 B, sha256
+  59f17f9cbf2fccb055a4dc4836b1122404dc042ff2e7933f8572daefab84feff; assets include net.js and intl.js. check.sh
+  [logs/183913-check.log]: 18/0 (63 natives == exported). Download page notes-m7.3.html rendered and verified
+  [logs/183926-download-page.log]: entry == APK == hash on page. NOT published. Not run on a device. Usage 98%.

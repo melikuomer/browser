@@ -1,0 +1,10 @@
+<ul>
+  <li><b>Many more sites run their scripts</b> (new in m7.3). Errors in the log now name what was missing ("Object.closest is not a function") and keep their line and column. With that, the pieces sites died on were added: document fragments and cloneNode (jQuery now starts, so every "$ is not defined" is gone), matches/closest, :has() and the other modern selectors, events made by script (CustomEvent, dispatchEvent), dataset, attributes like script.src and a.href, crypto random numbers, fonts, visualViewport.</li>
+  <li><b>fetch and XMLHttpRequest</b>: pages can load data in the background through the same network and cookies as pages. Cross-site reads follow the web's rules (Access-Control-Allow-Origin).</li>
+  <li><b>Intl</b> basics (numbers, dates, plurals) and real page timings, which YouTube's scripts expect. Video still does not play.</li>
+  <li><b>Custom search engine</b>: long-press the address field, "Set custom search URL…", and paste a URL with %s where the query goes (Kagi's URL with your token works). It is kept only in the app's own files and never appears in an exported error log.</li>
+  <li>Console commands: help, clear, reload, cookies, errors, ls.</li>
+  <li>DuckDuckGo's bot check no longer turns the tab into a script file. Google's "unusual traffic" page is decided by Google per network, not something the browser can change.</li>
+  <li>Everything from m7.2 and m6 is included.</li>
+  <li><b>Not yet:</b> GitHub's sign-up page is behind a bot wall that needs its own challenge script; the status-bar overlap you saw on Google's sign-in could not be reproduced here.</li>
+</ul>

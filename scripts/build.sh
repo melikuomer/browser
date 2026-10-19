@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds out/browser-m7.2.apk without Gradle (a Gradle daemon does not fit next to the other
+# Builds out/browser-m7.3.apk without Gradle (a Gradle daemon does not fit next to the other
 # jobs on this 4 GB VM). The steps are the ones Gradle would run, in order:
 #   NDK clang  -> lib/<abi>/libbrowser.so  (QuickJS-ng + src/c), per ABI
 #   javac + d8 -> classes.dex
@@ -21,7 +21,7 @@ NDK=$ANDROID_HOME/ndk/30.0.16248370
 LLVM=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
 MIN_SDK=26
 TARGET_SDK=36
-APK=$OUT/browser-m7.2.apk
+APK=$OUT/browser-m7.3.apk
 QJS=$ROOT/vendor/quickjs-ng
 # Same defines as the host tests (tests/run.sh) so both build the same QuickJS.
 DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
@@ -75,7 +75,7 @@ timeout 600 "$BUILD_TOOLS/aapt2" link \
     --manifest "$ROOT/src/android/AndroidManifest.xml" \
     -I "$ANDROID_JAR" \
     --min-sdk-version "$MIN_SDK" --target-sdk-version "$TARGET_SDK" \
-    --version-code 11 --version-name 0.7.3-m7.2 \
+    --version-code 12 --version-name 0.7.4-m7.3 \
     -A "$ROOT/src/js" \
     -o "$OUT/unaligned.apk"
 

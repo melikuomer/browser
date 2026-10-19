@@ -269,6 +269,25 @@ scripts, live collections (children and querySelectorAll are snapshots), CSS bey
   nothing (its UI is script-built); overflow-x:clip also clips vertically here.
 - out/browser-m7.2.apk (versionCode 11, 0.7.3-m7.2, sha256 968434fe...), snapshots/m6/browser-m6.apk kept.
 
+## Milestone 7.3 status (2026-10-19, queue item #40, INBOX 00:12 + 17:45)
+
+- **Diagnostics**: QuickJS patched (vendor/quickjs-ng/VENDORED.txt) to say "<class>.<method> is not a function"; the
+  error log keeps the end of long sources (line:column). Every remaining error in the dotnet, wikipedia portal and kagi
+  fixtures was mapped to its column and fixed or explained (PROGRESS.md "Milestone 7.3").
+- **DOM/JS added**: DocumentFragment, cloneNode, matches/closest, ParentNode/ChildNode methods, createRange's
+  createContextualFragment, crypto.getRandomValues/randomUUID, Event/CustomEvent/createEvent/dispatchEvent, dataset,
+  reflected attributes (C table), NodeList.item, getAttributeNames, createHTMLDocument (detached shim), document.fonts,
+  visualViewport, fetch/XMLHttpRequest (src/js/net.js through MainActivity.pollNet), minimal Intl (src/js/intl.js),
+  performance.timing with real request times. Selectors: :is/:where/:not(list)/:has, -of-type, :scope,
+  :placeholder-shown, end-of-input closing.
+- **Shell**: custom search engine (Session v3; never in the error log), console commands, frame-targeted forms not
+  submitted (DuckDuckGo's bot check).
+- **Measured**: prelude per page +290 us over m7.2 (logs/182032-measure-prelude-m73.log; the JS reflection table was
+  +520 us before it moved to C).
+- Not done / not confirmed: YouTube not re-checked on a fixture; CORS preflight; synchronous XHR; github signup (DataDome
+  bot wall); marginalia's null is the page's own; google home's other columns not reproduced on this host's HTML.
+- out/browser-m7.3.apk (versionCode 12, 0.7.4-m7.3, sha256 59f17f9c...), snapshots/m7.2/browser-m7.2.apk kept.
+
 ## Google's "unusual traffic" page (HTTP 429), recorded 2026-10-19 (#40 (6))
 
 Google answers some searches with /sorry (HTTP 429, a CAPTCHA) on the owner's Turkish mobile network even with m7.1's
