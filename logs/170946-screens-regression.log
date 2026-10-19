@@ -1,0 +1,7 @@
+wikipedia-m72: https://en.m.wikipedia.org/wiki/Web_browser -> /home/meliksah/projects/browser/reports/screens/wikipedia-m72.png (291 items, content 412x2052 px, 2 sheets, 0 sheet failures, 533 ms)
+hackernews-m72: https://news.ycombinator.com/ -> /home/meliksah/projects/browser/reports/screens/hackernews-m72.png (803 items, content 412x2342 px, 1 sheets, 0 sheet failures, 384 ms)
+kagi-m72: https://kagi.com/ -> /home/meliksah/projects/browser/reports/screens/kagi-m72.png (371 items, content 412x7302 px, 3 sheets, 0 sheet failures, 561 ms)
+duckduckgo-m72: https://duckduckgo.com/ -> /home/meliksah/projects/browser/reports/screens/duckduckgo-m72.png (108 items, content 412x780 px, 0 sheets, 0 sheet failures, 169 ms)
+  console: Uncaught ReferenceError: DocumentFragment is not defined
+  console: missing web API: DocumentFragment
+  console: Uncaught TypeError: not a function

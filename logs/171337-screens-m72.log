@@ -1,0 +1,11 @@
+wikipedia-m72: https://en.m.wikipedia.org/wiki/Web_browser -> /home/meliksah/projects/browser/reports/screens/wikipedia-m72.png (291 items, content 412x2052 px,
+hackernews-m72: https://news.ycombinator.com/ -> /home/meliksah/projects/browser/reports/screens/hackernews-m72.png (752 items, content 412x1772 px, 1 sheets, 0
+kagi-m72: https://kagi.com/ -> /home/meliksah/projects/browser/reports/screens/kagi-m72.png (371 items, content 412x7302 px, 3 sheets, 0 sheet failures, 590 ms)
+duckduckgo-m72: https://duckduckgo.com/ -> /home/meliksah/projects/browser/reports/screens/duckduckgo-m72.png (108 items, content 412x780 px, 0 sheets, 0 sheet 
+  console: Uncaught ReferenceError: DocumentFragment is not defined
+  console: missing web API: DocumentFragment
+  console: Uncaught TypeError: not a function
+google-search-m72: https://www.google.com/search?q=hello -> /home/meliksah/projects/browser/reports/screens/google-search-m72.png (1 items, content 404x16 px, 0
+github-after: https://github.com/ -> /home/meliksah/projects/browser/reports/screens/github-after.png (1547 items, content 412x10860 px, 28 sheets, 0 sheet fail
+google-signin-after: https://accounts.google.com/v3/signin/identifier?flowName=GlifWebSignIn&continue=https%3A%2F%2Fwww.google.com%2F -> /home/meliksah/projects
+  console: Uncaught TypeError: cannot read property 'startsWith' of null

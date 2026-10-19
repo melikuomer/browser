@@ -1,0 +1,23 @@
+Uncaught ReferenceError: DocumentFragment is not defined
+    at <anonymous> (https://duckduckgo.com/ inline script 17:1:14470)
+    at <eval> (https://duckduckgo.com/ inline script 17:1:21040)
+missing web API: DocumentFragment
+Uncaught TypeError: not a function
+    at <anonymous> (https://duckduckgo.com/ inline script 19:1:1338)
+    at <eval> (https://duckduckgo.com/ inline script 19:1:1338)
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/chunks/3njfz5_ln48l-.js: IOException: not in the fixture]
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/chunks/0tofkyxet4kad.js: IOException: not in the fixture]
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/chunks/147atyionsdql.js: IOException: not in the fixture]
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/chunks/0lh15yqpou_nm.js: IOException: not in the fixture]
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/chunks/2jhlmea6-cplt.js: IOException: not in the fixture]
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/chunks/391dcsjid1vhw.js: IOException: not in the fixture]
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/chunks/turbopack-01kthwukey5ts.js: IOException: not in the fixture]
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/chunks/3cvbjf0ntjhcg.js: IOException: not in the fixture]
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/chunks/00jqs-s9dd8g2.js: IOException: not in the fixture]
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/chunks/02_-1msjsdo9z.js: IOException: not in the fixture]
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/chunks/1lis54s8z9wl-.js: IOException: not in the fixture]
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/chunks/0k5gah1i1f1_d.js: IOException: not in the fixture]
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/chunks/turbopack-0hplblg-h1xol.js: IOException: not in the fixture]
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/QMQK2wWfntKIEXe162Fid/_buildManifest.js: IOException: not in the fixture]
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/QMQK2wWfntKIEXe162Fid/_ssgManifest.js: IOException: not in the fixture]
+[script not loaded: https://duckduckgo.com/static-pages/home-mobile/_next/static/QMQK2wWfntKIEXe162Fid/_clientMiddlewareManifest.js: IOException: not in the fixture]

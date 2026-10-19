@@ -906,6 +906,13 @@ static void test_overflow(void)
     snprintf(detail, sizeof detail, "content %.1f", parsed.width);
     check(parsed.width <= 400, "clipped_box_does_not_widen_page", detail);
     free(parsed.items);
+    // A clip only limits the page's width, not what a measure finds: HN's rank cells are
+    // overflow:hidden, and their min-content came out 1 px ("1." broke into "1" and ".").
+    parsed = layout_html("<style>body{margin:0} td{overflow:hidden}</style><table cellspacing=0 cellpadding=0 width=100%><tr><td>1.</td>"
+                         "<td>a long title that wants all the room there is in the row</td></tr></table>", 400);
+    const Item *rank = text_item(&parsed, "1.");
+    check(rank != NULL, "clipped_cell_keeps_min_content", NULL);
+    free(parsed.items);
     parsed = layout_html("<style>body{margin:0}</style><div style='overflow-x:clip;position:relative'><div style='position:absolute;left:300px;width:300px;"
                          "background:#ff0000'>abs</div>x</div>", 400);
     snprintf(detail, sizeof detail, "content %.1f", parsed.width);

@@ -1450,6 +1450,7 @@ static void sublayout_begin(Layout *child, const Layout *parent, float x, float 
     child->depth = parent->depth + 1;
     child->measuring = parent->measuring || measure;
     if (measure) {
+        child->clip_right = UNBOUNDED_WIDTH * 4;  // a measure sees its content whole
         child->hit_testing = 1;  // output off
         child->hit_x = -1e30f;
         child->hit_y = -1e30f;
@@ -2570,7 +2571,8 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     int clips = !is_root && (computed->overflow_x != OVERFLOW_VISIBLE || computed->overflow_y != OVERFLOW_VISIBLE);
     size_t clip_offset = SIZE_MAX;
     float saved_clip_right = layout->clip_right;
-    if (clips && box_left + box_width - border[SIDE_RIGHT] < layout->clip_right)
+    // Not while measuring: a measure wants the content's extent, clipped or not.
+    if (clips && !layout->measuring && box_left + box_width - border[SIDE_RIGHT] < layout->clip_right)
         layout->clip_right = box_left + box_width - border[SIDE_RIGHT];
     if (clips && !layout->hit_testing && !layout->full) {
         clip_offset = layout->length;

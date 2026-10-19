@@ -1,0 +1,2 @@
+[script not loaded: https://kagi.com/_mkt/js/marketing-header.js: IOException: not in the fixture]
+[script not loaded: https://kagi.com/_mkt/js/testimonials-scroll.js: IOException: not in the fixture]

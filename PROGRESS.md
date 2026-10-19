@@ -835,3 +835,9 @@
   restore below a layer's base); a fixed top:0 box is emitted at viewport y 0 inside LAYER_FIXED and PageView.onDraw
   translates it by the scroll only; PageView is a child of the root that pads by systemBars() and clips children. Nothing
   on the host draws above y 0 of the page view. Needs a device look (blocked by the no-emulator rule).
+- Regression pass, all site fixtures offline [logs/171337-screens-m72.log] vs the m7 screenshots: kagi
+  ("Start your journey" button, menu) and duckduckgo (tabs, search field, list labels) gained text that flex containers
+  had dropped; wikipedia unchanged apart from its search button; hackernews first rendered ranks broken "1" / "."
+  (found by looking): clip_right was applied inside measures, so an overflow:hidden cell measured 1 px of min-content.
+  Red [logs/171214-m72-clip-measure-red.log] layout 1 failed; clips no longer cap measures (sublayout_begin resets clip_right for a measure).
+  HN matches m7 again. [logs/171239-host-tests.log]: 23 suites 0 failed 0 skipped (layout 117).
