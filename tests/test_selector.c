@@ -243,8 +243,10 @@ static void test_lang_and_dir(void)
     expect_count(document, "p:lang(EN-us)", 1, "lang_case_insensitive");
     expect_count(document, "p:lang(e)", 0, "lang_not_partial_subtag");
     expect_count(document, "p:lang(fr, \"en\")", 2, "lang_list");
-    expect_count(document, "p:lang(\\*)", 0, "lang_escaped_star_parses");
-    expect_count(document, "p:lang(*)", 2, "lang_star");
+    expect_count(document, "p:lang(\\*)", 2, "lang_escaped_star");
+    expect_count(document, "p:lang(\"*\")", 2, "lang_quoted_star");
+    check(!parses("p:lang(*)"), "lang_bare_star_invalid", NULL);
+    check(!parses("p:lang(de, 0)"), "lang_number_invalid", NULL);
     expect_count(document, "p:dir(rtl)", 1, "dir_rtl");
     expect_count(document, "p:dir(ltr)", 4, "dir_ltr_default");
     check(!parses("p:dir(up)"), "dir_bad_argument_rejected", NULL);

@@ -929,8 +929,11 @@ static void run_inserted_scripts(JsPage *page, uint32_t root)
         if (current->kind == NODE_ELEMENT && (current->tag == TAG_SCRIPT || current->tag == TAG_LINK) && (current->flags & NODE_FLAG_SCRIPT_PENDING))
             found[count++] = node;
     }
-    for (uint32_t index = 0; index < count; index++)
-        js_web_script_inserted(page, found[index]);
+    for (uint32_t index = 0; index < count; index++) {
+        // An earlier script may have removed a later one: only connected ones run.
+        if (document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, found[index]))
+            js_web_script_inserted(page, found[index]);
+    }
 }
 
 // Inserts child (or, for a fragment, each of its children in order) before reference.

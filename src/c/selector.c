@@ -341,6 +341,47 @@ static int parse_pseudo(Parser *parser, int inside_not, uint8_t *pseudo_element)
             return -1;
         if (!lang && !equals_ignoring_case(argument, argument_length, "ltr", 3) && !equals_ignoring_case(argument, argument_length, "rtl", 3))
             return -1;
+        // :lang() takes identifiers or strings, comma separated: "0" or a bare "*" makes
+        // the whole selector invalid (\* and "*" are the wildcard).
+        for (size_t position = 0; lang && position < argument_length;) {
+            while (position < argument_length && (argument[position] == ' ' || argument[position] == '\t' || argument[position] == '\n'))
+                position++;
+            char first = position < argument_length ? argument[position] : 0;
+            if (first == '"' || first == '\'') {
+                size_t close = position + 1;
+                while (close < argument_length && argument[close] != first)
+                    close++;
+                if (close >= argument_length)
+                    return -1;
+                position = close + 1;
+            } else {
+                unsigned char start = (unsigned char)first;
+                int ident_start = ((start | 0x20) >= 'a' && (start | 0x20) <= 'z') || start == '_' || start == '-' || start == '\\' || start >= 0x80;
+                if (!ident_start)
+                    return -1;
+                while (position < argument_length && argument[position] != ',' && argument[position] != ' ') {
+                    unsigned char character = (unsigned char)argument[position];
+                    if (character == '\\') {
+                        position += 2;
+                        continue;
+                    }
+                    int ident = ((character | 0x20) >= 'a' && (character | 0x20) <= 'z') || (character >= '0' && character <= '9') ||
+                                character == '_' || character == '-' || character >= 0x80;
+                    if (!ident)
+                        return -1;
+                    position++;
+                }
+            }
+            while (position < argument_length && (argument[position] == ' ' || argument[position] == '\t' || argument[position] == '\n'))
+                position++;
+            if (position < argument_length) {
+                if (argument[position] != ',')
+                    return -1;
+                position++;
+                if (position >= argument_length)
+                    return -1;
+            }
+        }
         SelectorPart *part = new_part(parser, lang ? SELECTOR_LANG : SELECTOR_DIR);
         if (!part)
             return -1;
@@ -778,6 +819,10 @@ static int lang_matches(const Document *document, uint32_t element, const char *
         if (range_length == 0)
             continue;
         const char *range = ranges + start;
+        if (range_length == 2 && range[0] == '\\') {  // an escaped character: \* is the wildcard
+            range++;
+            range_length = 1;
+        }
         if (range_length == 1 && range[0] == '*') {
             if (language_length > 0)
                 return 1;

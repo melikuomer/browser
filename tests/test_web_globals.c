@@ -1432,6 +1432,10 @@ static void test_inserted_scripts(JsProcess *process)
            ",,", "inner_html_detached_and_data_scripts_do_not_run");
     EXPECT(tab, "var wrapper = document.createElement('div'); var nested = document.createElement('script'); nested.text = 'window.nestedRan = 1';"
                 "wrapper.appendChild(nested); document.body.appendChild(wrapper); window.nestedRan", "1", "inserted_subtree_script_runs");
+    EXPECT(tab, "var pair = document.createElement('div'); var first = document.createElement('script'); var second = document.createElement('script');"
+                "second.id = 'second-script'; first.text = 'document.getElementById(\\'second-script\\').remove()'; second.text = 'window.secondRan = 1';"
+                "pair.appendChild(first); pair.appendChild(second); document.body.appendChild(pair); String(window.secondRan)", "undefined",
+           "script_removed_by_earlier_script_does_not_run");
     EXPECT(tab, "var got = []; fetch('data:text/plain;base64,aGk=').then(function (r) { return r.text(); }).then(function (t) { got.push(t); });"
                 "fetch('data:,a%20b').then(function (r) { got.push(r.headers.get('content-type')); return r.text(); }).then(function (t) { got.push(t); });"
                 "var ext = document.createElement('script'); ext.src = 'data:text/javascript,window.fromData%3D7';"

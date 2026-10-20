@@ -92,12 +92,12 @@ public final class WptRunner {
 
     static long open(String url) throws Exception {
         Page page = Page.load(url);
-        base = page.baseUrl();
         installed.clear();
         if (page.error != null) {
             throw new java.io.IOException("load failed: " + page.error);
         }
         Dom.parsePage(page);
+        base = page.baseUrl();  // after parsing: <base href> counts
         Dom.applyStylesheets(page);
         PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), Page::fetchScript);
         long tab = JsEngine.tabCreate(process);
