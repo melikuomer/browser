@@ -20,6 +20,7 @@
 //     Real fonts differ by a pixel or two.
 //   - sub/sup are smaller but not shifted; q gets no quote marks; text-align is ignored.
 #include "layout.h"
+#include "linebreak.h"
 #include "punctuation.h"
 #include "timing.h"
 
@@ -95,6 +96,8 @@ typedef struct Style {
     float line_height; // px; <0 means normal (LINE_HEIGHT x font size)
     uint8_t nowrap;    // white-space: nowrap / pre: lines never break on their own
     uint8_t transform; // TRANSFORM_* (text-transform)
+    uint8_t word_break;  // WORD_BREAK_*
+    uint8_t line_break;  // LINE_BREAK_*
 } Style;
 
 typedef struct ListState {
@@ -1099,6 +1102,99 @@ __attribute__((noinline)) static size_t feed_first_letter(Layout *layout, const 
     return end;
 }
 
+static uint8_t line_break_class(uint32_t code_point)
+{
+    if (code_point < 0x800)
+        return LINE_BREAK_LOW[code_point];
+    if (code_point >= 0x2000 && code_point < 0x2100)
+        return LINE_BREAK_PUNCTUATION[code_point - 0x2000];
+    if (code_point >= 0x4E00 && code_point <= 0x9FFF)
+        return LB_ID;  // CJK Unified Ideographs, the bulk of Chinese and Japanese text
+    uint32_t low = 0;
+    uint32_t high = sizeof LINE_BREAK_RANGES / sizeof LINE_BREAK_RANGES[0];
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (code_point < LINE_BREAK_RANGES[middle].first)
+            high = middle;
+        else if (code_point > LINE_BREAK_RANGES[middle].last)
+            low = middle + 1;
+        else
+            return (uint8_t)LINE_BREAK_RANGES[middle].kind;
+    }
+    return LB_OTHER;
+}
+
+static int is_ideographic_class(uint8_t kind, uint8_t line_break)
+{
+    return kind == LB_ID || kind == LB_EB || kind == LB_EM || kind == LB_H2 || kind == LB_H3 || kind == LB_JL || kind == LB_JV ||
+           kind == LB_JT || (kind == LB_CJ && line_break != LINE_BREAK_STRICT);
+}
+
+// May a line break between a character of class before and one of class after (no space
+// between them)? A subset of UAX #14 (rules 9-31) with CSS's word-break and line-break:
+// break around ideographs, never before closing punctuation, small kana under strict, or
+// a hyphen, never after opening punctuation, and after a hyphen unless a number follows.
+static int break_between(uint8_t before, uint8_t after, uint8_t word_break, uint8_t line_break)
+{
+    if (after == LB_CM || after == LB_ZWJ)
+        return 0;
+    if (line_break == LINE_BREAK_ANYWHERE)
+        return 1;
+    if (before == LB_ZW)
+        return 1;
+    if (after == LB_WJ || after == LB_GL || before == LB_WJ || before == LB_GL || before == LB_ZWJ)
+        return 0;
+    if (after == LB_CL || after == LB_CP || after == LB_EX || after == LB_IS || after == LB_SY || after == LB_NS || after == LB_IN)
+        return 0;
+    if (after == LB_CJ && line_break == LINE_BREAK_STRICT)
+        return 0;
+    if (before == LB_OP || before == LB_BB || after == LB_BA || after == LB_HY || before == LB_QU || after == LB_QU)
+        return 0;
+    if (before == LB_HY || before == LB_BA)
+        return after != LB_NU;
+    int ideographic_before = is_ideographic_class(before, line_break);
+    int ideographic_after = is_ideographic_class(after, line_break);
+    if (before == LB_PR && ideographic_after)
+        return 0;
+    if (ideographic_before && after == LB_PO)
+        return 0;
+    if (word_break == WORD_BREAK_KEEP_ALL)
+        return 0;
+    if (ideographic_before || ideographic_after)
+        return 1;
+    return word_break == WORD_BREAK_BREAK_ALL;
+}
+
+// A run of non-space text as the pieces a line may break between: each piece goes on the
+// current line if it fits, else starts the next. feed_text sends plain ASCII words without
+// a hyphen straight to place_word: they are one piece. Out of line: feed_text is hot.
+__attribute__((noinline)) static void place_run(Layout *layout, const Style *style, const char *text, size_t length)
+{
+    size_t start = 0;
+    size_t position = 0;
+    uint8_t before = LB_OTHER;
+    int have_before = 0;
+    while (position < length) {
+        uint32_t code_point;
+        size_t step = decode_utf8((const unsigned char *)text + position, length - position, &code_point);
+        if (step == 0)
+            step = 1;
+        uint8_t kind = line_break_class(code_point);
+        if (have_before && break_between(before, kind, style->word_break, style->line_break)) {
+            place_word(layout, style, text + start, position - start);
+            start = position;
+        }
+        // A combining mark takes its base's class (UAX 14 rule 9).
+        if (!(kind == LB_CM || kind == LB_ZWJ) || !have_before) {
+            before = kind;
+            have_before = 1;
+        }
+        position += step;
+    }
+    if (position > start)
+        place_word(layout, style, text + start, position - start);
+}
+
 static void feed_text(Layout *layout, const Style *style, const char *text, size_t length)
 {
     if (layout->first_letter_block != NODE_NONE && !style->preformatted) {
@@ -1120,10 +1216,19 @@ static void feed_text(Layout *layout, const Style *style, const char *text, size
             position++;
             continue;
         }
+        // Found while looking for the word's end: whether it may hold a break (non-ASCII or
+        // a hyphen). Most words cannot, and go straight to place_word.
         size_t end = position;
-        while (end < length && !is_collapsible_space(text[end]))
+        unsigned int breakable = 0;
+        while (end < length && !is_collapsible_space(text[end])) {
+            unsigned char character = (unsigned char)text[end];
+            breakable |= (character >= 0x80) | (character == '-');
             end++;
-        place_word(layout, style, text + position, end - position);
+        }
+        if (breakable || style->word_break != WORD_BREAK_NORMAL || style->line_break == LINE_BREAK_ANYWHERE)
+            place_run(layout, style, text + position, end - position);
+        else
+            place_word(layout, style, text + position, end - position);
         position = end;
     }
 }
@@ -1660,6 +1765,8 @@ static Style style_from_computed(const Layout *layout, uint32_t node, TagId tag,
     style.nowrap = computed->white_space == WHITE_SPACE_NOWRAP || computed->white_space == WHITE_SPACE_PRE;
     style.line_height = computed->line_height;
     style.transform = computed->text_transform;
+    style.word_break = computed->word_break;
+    style.line_break = computed->line_break;
     if (tag == TAG_A && node != NODE_NONE && document_has_attribute(layout->document, node, "href"))
         style.link = node;
     // Nothing hidden is tappable (a visible child of a hidden link loses its link too).
@@ -3749,6 +3856,8 @@ static void layout_pass(Layout *layout)
     root.line_height = -1;
     root.nowrap = 0;
     root.transform = TRANSFORM_NONE;
+    root.word_break = WORD_BREAK_NORMAL;
+    root.line_break = LINE_BREAK_AUTO;
     layout_children(layout, DOCUMENT_NODE_INDEX, &root, NULL);
     finish_line(layout);
     float flow_height = layout->cursor_y;

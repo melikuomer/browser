@@ -460,6 +460,31 @@ static void test_painting_m11(void)
     free(parsed.items);
 }
 
+// m11: break opportunities (UAX #14 subset).
+static void test_line_breaking(void)
+{
+    // Ideographs break anywhere, but a fullwidth comma never starts a line: with room for
+    // three, the third ideograph goes down with it.
+    Parsed parsed = layout_html("<body style='margin:0'>\xe4\xb8\xad\xe4\xb8\xad\xe4\xb8\xad\xef\xbc\x8c\xe6\x96\x87</body>", 48);
+    const Item *first = nth(&parsed, DISPLAY_TEXT, 0);
+    const Item *second = nth(&parsed, DISPLAY_TEXT, 1);
+    check(first && second && strcmp(first->text, "\xe4\xb8\xad\xe4\xb8\xad") == 0 &&
+              strcmp(second->text, "\xe4\xb8\xad\xef\xbc\x8c\xe6\x96\x87") == 0,
+          "cjk_no_break_before_closing_punctuation", NULL);
+    free(parsed.items);
+    // After a hyphen a line may break.
+    parsed = layout_html("<body style='margin:0'>foo-bar</body>", 40);
+    first = nth(&parsed, DISPLAY_TEXT, 0);
+    second = nth(&parsed, DISPLAY_TEXT, 1);
+    check(first && second && strcmp(first->text, "foo-") == 0 && strcmp(second->text, "bar") == 0, "break_after_hyphen", NULL);
+    free(parsed.items);
+    // word-break: break-all breaks between letters; keep-all keeps ideographs together.
+    parsed = layout_html("<body style='margin:0;word-break:break-all'>ab cdefgh</body>", 40);
+    first = nth(&parsed, DISPLAY_TEXT, 0);
+    check(first && strcmp(first->text, "ab cd") == 0, "word_break_break_all", NULL);
+    free(parsed.items);
+}
+
 static void test_fixtures(const char *fixtures)
 {
     char path[1024];
@@ -1118,6 +1143,7 @@ int main(int argument_count, char **arguments)
     test_blocks();
     test_floats();
     test_painting_m11();
+    test_line_breaking();
     test_fixtures(fixtures);
     test_controls();
     test_styled();

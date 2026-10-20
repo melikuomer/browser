@@ -38,7 +38,8 @@ static const char *const property_names[CSS_PROPERTY_COUNT] = {
     [CSS_VERTICAL_ALIGN] = "vertical-align", [CSS_TRANSFORM] = "transform",
     [CSS_BORDER_SPACING] = "border-spacing", [CSS_BACKGROUND_IMAGE] = "background-image",
     [CSS_BACKGROUND_REPEAT] = "background-repeat", [CSS_BACKGROUND_POSITION] = "background-position",
-    [CSS_BACKGROUND_ATTACHMENT] = "background-attachment",
+    [CSS_BACKGROUND_ATTACHMENT] = "background-attachment", [CSS_WORD_BREAK] = "word-break", [CSS_LINE_BREAK] = "line-break",
+    [CSS_OVERFLOW_WRAP] = "overflow-wrap", [CSS_WORD_WRAP] = "word-wrap",
 };
 
 static char lower(char character)

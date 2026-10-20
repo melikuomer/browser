@@ -2125,6 +2125,8 @@ static void inherit_from(ComputedStyle *style, const ComputedStyle *parent)
     // text-decoration is not inherited in CSS, but it propagates to the text inside the
     // box, which is what layout needs: carried down here.
     style->decoration = parent->decoration;
+    style->word_break = parent->word_break;
+    style->line_break = parent->line_break;
 }
 
 // Applies one declaration's (substituted) value.
@@ -2144,7 +2146,8 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
                                  property == CSS_FONT_STYLE || property == CSS_FONT_FAMILY || property == CSS_LINE_HEIGHT ||
                                  property == CSS_TEXT_ALIGN || property == CSS_TEXT_TRANSFORM || property == CSS_WHITE_SPACE ||
                                  property == CSS_LETTER_SPACING || property == CSS_VISIBILITY || property == CSS_LIST_STYLE ||
-                                 property == CSS_LIST_STYLE_TYPE || property == CSS_BORDER_SPACING;
+                                 property == CSS_LIST_STYLE_TYPE || property == CSS_BORDER_SPACING || property == CSS_WORD_BREAK ||
+                                 property == CSS_LINE_BREAK;
         int inherit = keyword(value, length, "inherit") || (inherited_property && !keyword(value, length, "initial"));
         const ComputedStyle *source = inherit ? parent : &initial;
         switch (property) {
@@ -2274,6 +2277,12 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
             break;
         case CSS_CLEAR:
             style->clear_side = source->clear_side;
+            break;
+        case CSS_WORD_BREAK:
+            style->word_break = source->word_break;
+            break;
+        case CSS_LINE_BREAK:
+            style->line_break = source->line_break;
             break;
         case CSS_VERTICAL_ALIGN:
             style->vertical_align = source->vertical_align;
@@ -3003,6 +3012,26 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
             style->float_side = 2;
         else if (keyword(value, length, "none"))
             style->float_side = 0;
+        return;
+    case CSS_WORD_BREAK:
+        // break-word is the legacy spelling of overflow-wrap: anywhere; long words already
+        // break wherever they must here.
+        if (keyword(value, length, "normal") || keyword(value, length, "break-word"))
+            style->word_break = WORD_BREAK_NORMAL;
+        else if (keyword(value, length, "break-all"))
+            style->word_break = WORD_BREAK_BREAK_ALL;
+        else if (keyword(value, length, "keep-all"))
+            style->word_break = WORD_BREAK_KEEP_ALL;
+        return;
+    case CSS_LINE_BREAK:
+        if (keyword(value, length, "auto") || keyword(value, length, "normal"))
+            style->line_break = LINE_BREAK_AUTO;
+        else if (keyword(value, length, "loose"))
+            style->line_break = LINE_BREAK_LOOSE;
+        else if (keyword(value, length, "strict"))
+            style->line_break = LINE_BREAK_STRICT;
+        else if (keyword(value, length, "anywhere"))
+            style->line_break = LINE_BREAK_ANYWHERE;
         return;
     case CSS_CLEAR:
         if (keyword(value, length, "left") || keyword(value, length, "inline-start"))

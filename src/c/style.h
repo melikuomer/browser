@@ -87,6 +87,8 @@ typedef struct ComputedStyle {
     uint8_t float_side;        // 0 none, 1 left, 2 right
     uint8_t clear_side;        // 0 none, 1 left, 2 right, 3 both
     uint8_t display_root;      // display: flow-root or grid: a new block formatting context
+    uint8_t word_break;        // WORD_BREAK_*, inherited
+    uint8_t line_break;        // LINE_BREAK_*, inherited
     uint8_t vertical_align;    // VALIGN_*: only table cells use it
     uint16_t font_weight;      // 100..900
     uint32_t color;            // ARGB
@@ -130,6 +132,9 @@ typedef struct ComputedStyle {
     uint8_t background_fixed;   // background-attachment: fixed (positioned against the viewport)
     Length background_position[2];  // x, y: px + percent of (positioning area - image)
 } ComputedStyle;
+
+enum { WORD_BREAK_NORMAL = 0, WORD_BREAK_BREAK_ALL, WORD_BREAK_KEEP_ALL };
+enum { LINE_BREAK_AUTO = 0, LINE_BREAK_LOOSE, LINE_BREAK_STRICT, LINE_BREAK_ANYWHERE };
 
 #define BACKGROUND_REPEAT_X 1u
 #define BACKGROUND_REPEAT_Y 2u
