@@ -1753,3 +1753,10 @@
   SiteProbe and a local text/event-stream server (whole-body path): three result events rendered
   [logs/172454-c54-eventsource-probe.log]. Kagi itself not checked: its results need the owner's
   logged-in session (the host has none); the app's incremental path runs only on the phone.
+- 18:35 (2) label.control/form + ARIA reflection. Red: test_label_control_and_aria 2 checks [logs/172603-c54-label-aria-red.log]. label,
+  output, meter, data, datalist and time were not tags the tree builder knew (they were HTMLUnknownElement): added to
+  TagId/tag_names in order and to the prelude's interface map (HTMLLabelElement, HTMLOutputElement,
+  HTMLMeterElement, HTMLDataListElement, HTMLTimeElement, HTMLDataElement). HTMLLabelElement.control (for= when
+  labelable, else first labelable descendant) and .form in the prelude; ARIAMixin as 42 nullable reflected
+  attributes on every element (js_dom.c REFLECT_NULLABLE: null when absent, null removes). Green [logs/173039-c54-label-aria-green.log]; all
+  suites [logs/173047-host-tests.log] 0 failed (html5lib unchanged), wpt_fast +1, expectations refreshed.

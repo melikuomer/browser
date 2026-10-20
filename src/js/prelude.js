@@ -792,7 +792,8 @@
             HTMLDetailsElement: 'details', HTMLDialogElement: 'dialog', HTMLDivElement: 'div', HTMLDListElement: 'dl',
             HTMLEmbedElement: 'embed', HTMLFieldSetElement: 'fieldset', HTMLFormElement: 'form',
             HTMLHeadingElement: 'h1 h2 h3 h4 h5 h6', HTMLHeadElement: 'head', HTMLHRElement: 'hr', HTMLHtmlElement: 'html',
-            HTMLIFrameElement: 'iframe', HTMLImageElement: 'img', HTMLInputElement: 'input', HTMLLegendElement: 'legend',
+            HTMLIFrameElement: 'iframe', HTMLImageElement: 'img', HTMLInputElement: 'input', HTMLLabelElement: 'label', HTMLLegendElement: 'legend',
+            HTMLOutputElement: 'output', HTMLMeterElement: 'meter', HTMLDataListElement: 'datalist', HTMLTimeElement: 'time', HTMLDataElement: 'data',
             HTMLLIElement: 'li', HTMLLinkElement: 'link', HTMLMenuElement: 'menu', HTMLMetaElement: 'meta',
             HTMLObjectElement: 'object', HTMLOListElement: 'ol', HTMLOptGroupElement: 'optgroup', HTMLOptionElement: 'option',
             HTMLParagraphElement: 'p', HTMLParamElement: 'param', HTMLPictureElement: 'picture', HTMLPreElement: 'pre listing xmp', HTMLProgressElement: 'progress',
@@ -850,6 +851,30 @@
                 get: function () { var url = hyperlinkUrl(this); return url ? url.origin : ''; }, configurable: true, enumerable: true
             });
             define(prototype, 'toString', function () { return this.href; });
+        });
+        // <label> (#54): control is the element its for= names when that is labelable, else
+        // its first labelable descendant; form is the control's form.
+        var labelable = function (element) {
+            if (!element || element.namespaceURI !== 'http://www.w3.org/1999/xhtml') return false;
+            var name = element.localName;
+            if (name === 'input') return String(element.getAttribute('type') || '').toLowerCase() !== 'hidden';
+            return name === 'button' || name === 'meter' || name === 'output' || name === 'progress' || name === 'select' || name === 'textarea';
+        };
+        Object.defineProperty(global.HTMLLabelElement.prototype, 'control', {
+            get: function () {
+                if (this.hasAttribute('for')) {
+                    var named = this.ownerDocument.getElementById(this.getAttribute('for'));
+                    return labelable(named) ? named : null;
+                }
+                var all = this.getElementsByTagName('*');
+                for (var index = 0; index < all.length; index++) if (labelable(all[index])) return all[index];
+                return null;
+            },
+            configurable: true, enumerable: true
+        });
+        Object.defineProperty(global.HTMLLabelElement.prototype, 'form', {
+            get: function () { var control = this.control; return control && control.form !== undefined ? control.form : null; },
+            configurable: true, enumerable: true
         });
         // <progress>: value and max reflect their attributes (layout paints value / max of
         // the bar). Indeterminate (no value attribute): position -1.

@@ -1166,7 +1166,8 @@ static JSValue element_get_attribute_names(JSContext *context, JSValueConst this
 // it), here they are C functions made with the element prototype. They live on every
 // element, not per interface (img.href reads "" like any absent attribute).
 
-enum { REFLECT_STRING, REFLECT_URL, REFLECT_BOOLEAN, REFLECT_NUMBER };
+// REFLECT_NULLABLE: a DOMString? (ARIA reflection): null when absent, null removes it.
+enum { REFLECT_STRING, REFLECT_URL, REFLECT_BOOLEAN, REFLECT_NUMBER, REFLECT_NULLABLE };
 
 static const struct {
     const char *attribute;
@@ -1190,6 +1191,8 @@ static const struct {
     {"maxlength", REFLECT_NUMBER}, {"size", REFLECT_NUMBER},       {"inputmode", REFLECT_STRING},  {"rows", REFLECT_NUMBER},
     {"cols", REFLECT_NUMBER},     {"wrap", REFLECT_STRING},        {"formaction", REFLECT_URL},    {"colspan", REFLECT_NUMBER},
     {"rowspan", REFLECT_NUMBER},
+    // ARIAMixin (#54): every element, aria-* attributes as nullable strings.
+    {"aria-atomic", REFLECT_NULLABLE}, {"aria-autocomplete", REFLECT_NULLABLE}, {"aria-braillelabel", REFLECT_NULLABLE}, {"aria-brailleroledescription", REFLECT_NULLABLE}, {"aria-busy", REFLECT_NULLABLE}, {"aria-checked", REFLECT_NULLABLE}, {"aria-colcount", REFLECT_NULLABLE}, {"aria-colindex", REFLECT_NULLABLE}, {"aria-colindextext", REFLECT_NULLABLE}, {"aria-colspan", REFLECT_NULLABLE}, {"aria-current", REFLECT_NULLABLE}, {"aria-description", REFLECT_NULLABLE}, {"aria-disabled", REFLECT_NULLABLE}, {"aria-expanded", REFLECT_NULLABLE}, {"aria-haspopup", REFLECT_NULLABLE}, {"aria-hidden", REFLECT_NULLABLE}, {"aria-invalid", REFLECT_NULLABLE}, {"aria-keyshortcuts", REFLECT_NULLABLE}, {"aria-label", REFLECT_NULLABLE}, {"aria-level", REFLECT_NULLABLE}, {"aria-live", REFLECT_NULLABLE}, {"aria-modal", REFLECT_NULLABLE}, {"aria-multiline", REFLECT_NULLABLE}, {"aria-multiselectable", REFLECT_NULLABLE}, {"aria-orientation", REFLECT_NULLABLE}, {"aria-placeholder", REFLECT_NULLABLE}, {"aria-posinset", REFLECT_NULLABLE}, {"aria-pressed", REFLECT_NULLABLE}, {"aria-readonly", REFLECT_NULLABLE}, {"aria-required", REFLECT_NULLABLE}, {"aria-roledescription", REFLECT_NULLABLE}, {"aria-rowcount", REFLECT_NULLABLE}, {"aria-rowindex", REFLECT_NULLABLE}, {"aria-rowindextext", REFLECT_NULLABLE}, {"aria-rowspan", REFLECT_NULLABLE}, {"aria-selected", REFLECT_NULLABLE}, {"aria-setsize", REFLECT_NULLABLE}, {"aria-sort", REFLECT_NULLABLE}, {"aria-valuemax", REFLECT_NULLABLE}, {"aria-valuemin", REFLECT_NULLABLE}, {"aria-valuenow", REFLECT_NULLABLE}, {"aria-valuetext", REFLECT_NULLABLE},
 };
 
 static JSValue reflected_get(JSContext *context, JSValueConst this_value, int magic)
@@ -1204,6 +1207,8 @@ static JSValue reflected_get(JSContext *context, JSValueConst this_value, int ma
     switch (reflected[magic].kind) {
     case REFLECT_BOOLEAN:
         return JS_NewBool(context, value != NULL);
+    case REFLECT_NULLABLE:
+        return value ? JS_NewStringLen(context, value, length) : JS_NULL;
     case REFLECT_NUMBER: {
         char digits[24];
         size_t used = value && length < sizeof digits ? length : 0;
@@ -1253,7 +1258,8 @@ static JSValue reflected_set(JSContext *context, JSValueConst this_value, JSValu
     JSValue arguments[2];
     arguments[0] = JS_NewString(context, reflected[magic].attribute);
     JSValue result;
-    if (reflected[magic].kind == REFLECT_BOOLEAN && !JS_ToBool(context, value)) {
+    if ((reflected[magic].kind == REFLECT_BOOLEAN && !JS_ToBool(context, value)) ||
+        (reflected[magic].kind == REFLECT_NULLABLE && JS_IsNull(value))) {
         result = element_remove_attribute(context, this_value, 1, arguments);
     } else {
         arguments[1] = reflected[magic].kind == REFLECT_BOOLEAN ? JS_NewString(context, "") : JS_ToString(context, value);
@@ -1276,6 +1282,7 @@ static const char *const reflected_names[] = {
     "label", "srclang", "data", "action", "method", "enctype", "noValidate", "autocomplete", "content", "httpEquiv", "htmlFor",
     "open", "start", "reversed", "accept", "required", "readOnly", "multiple", "min", "max", "step", "pattern", "maxLength", "size",
     "inputMode", "rows", "cols", "wrap", "formAction", "colSpan", "rowSpan",
+    "ariaAtomic", "ariaAutoComplete", "ariaBrailleLabel", "ariaBrailleRoleDescription", "ariaBusy", "ariaChecked", "ariaColCount", "ariaColIndex", "ariaColIndexText", "ariaColSpan", "ariaCurrent", "ariaDescription", "ariaDisabled", "ariaExpanded", "ariaHasPopup", "ariaHidden", "ariaInvalid", "ariaKeyShortcuts", "ariaLabel", "ariaLevel", "ariaLive", "ariaModal", "ariaMultiLine", "ariaMultiSelectable", "ariaOrientation", "ariaPlaceholder", "ariaPosInSet", "ariaPressed", "ariaReadOnly", "ariaRequired", "ariaRoleDescription", "ariaRowCount", "ariaRowIndex", "ariaRowIndexText", "ariaRowSpan", "ariaSelected", "ariaSetSize", "ariaSort", "ariaValueMax", "ariaValueMin", "ariaValueNow", "ariaValueText",
 };
 
 // Defines every reflected property the prototype does not already have (id, className,

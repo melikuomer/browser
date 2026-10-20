@@ -409,7 +409,7 @@
  },
  "/custom-elements/builtin-coverage.html": {
   "pass": false,
-  "subtests_passed": 204
+  "subtests_passed": 216
  },
  "/custom-elements/element-internals-shadowroot.html": {
   "pass": false,

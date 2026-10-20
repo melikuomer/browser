@@ -599,6 +599,28 @@ static void test_event_source(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #54 (2): label.control / label.form (Kagi's settings dropdowns set d.control.onclick) and
+// ARIA reflection (the same code sets dropdown.ariaExpanded).
+static void test_label_control_and_aria(JsProcess *process)
+{
+    JsTab *tab = open(process,
+                      "<form id=f><div class=dropdown><label for=t>Theme</label><input id=t type=checkbox></div>"
+                      "<div class=dropdown><label>Lang <span><select id=s></select></span></label></div>"
+                      "<label for=nope>x</label><label for=d>y</label><div id=d></div></form>",
+                      "https://kagi.example/settings");
+    EXPECT(tab, "var labels = document.querySelectorAll('.dropdown > label');"
+                " labels.forEach(function (d) { d.control.onclick = function () {}; });"
+                " [labels[0].control.id, labels[1].control.id, labels[0].form.id, document.querySelectorAll('label')[2].control,"
+                "  document.querySelectorAll('label')[3].control, typeof Object.getOwnPropertyDescriptor(HTMLLabelElement.prototype, 'control').get].join()",
+           "t,s,f,,,function", "label_control_and_form");
+    EXPECT(tab, "var dd = document.querySelector('.dropdown'); var before = dd.ariaExpanded; dd.ariaExpanded = 'true';"
+                " var attribute = dd.getAttribute('aria-expanded'); dd.ariaExpanded = null;"
+                " [String(before), attribute, dd.hasAttribute('aria-expanded'), (dd.setAttribute('aria-label', 'Menu'), dd.ariaLabel),"
+                "  'ariaHidden' in dd, 'ariaValueNow' in document.body].join()",
+           "null,true,false,Menu,true,true", "aria_reflection");
+    js_tab_destroy(tab);
+}
+
 // #40 (4): fetch / XMLHttpRequest through the shell's network stack (here: the test).
 static void test_fetch_and_xhr(JsProcess *process)
 {
@@ -1642,6 +1664,7 @@ int main(int argc, char **argv)
     test_kagi_gaps(process);
     test_fetch_and_xhr(process);
     test_event_source(process);
+    test_label_control_and_aria(process);
     test_intl_and_timing(process);
     test_speedometer_gaps(process);
     test_messaging(process);
