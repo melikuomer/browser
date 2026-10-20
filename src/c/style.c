@@ -463,10 +463,87 @@ void style_collect_inline_sheets(Document *document)
         // (and its comments blanked in place) instead of copied once more and released.
         set->buckets_stale = 1;
         set->styles_stale = 1;
+        set->sheets.parse_sheet_id = STYLE_ELEMENT_SHEET(node);
         css_parse_sheet_in_place(&set->sheets, text, length, CSS_ORIGIN_AUTHOR);
+        set->sheets.parse_sheet_id = 0;
     }
     if (batched)
         css_scratch_commit(&set->sheets);
+}
+
+// A <style> element's rules again, after script changed it (inserted, removed, its text
+// changed): the old ones are killed by their sheet id, and a connected element's text is
+// parsed anew. The new rules go after every other sheet, so a changed <style> cascades
+// last instead of at its place in the document (close enough for the CSS-in-JS case,
+// which appends). Before the first collection there is nothing to do: it reads them all.
+static void refresh_style_element(Document *document, uint32_t node)
+{
+    StyleSet *set = document->style;
+    uint32_t id = STYLE_ELEMENT_SHEET(node);
+    for (uint32_t index = 0; index < set->sheets.rule_count; index++) {
+        if (set->sheets.rules[index].sheet_id == id)
+            set->sheets.rules[index].sheet_id = CSS_SHEET_DEAD;
+    }
+    if (document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, node)) {
+        size_t length;
+        char *text = document_text_content(document, node, &length);
+        if (text) {
+            set->sheets.parse_sheet_id = id;
+            css_parse_sheet_in_place(&set->sheets, text, length, CSS_ORIGIN_AUTHOR);
+            set->sheets.parse_sheet_id = 0;
+        }
+    }
+    set->buckets_stale = 1;
+    set->styles_stale = 1;
+    set->full_restyle = 1;
+    document->layout_generation++;
+}
+
+int style_set_element_sheet(Document *document, uint32_t node, const char *text, size_t length)
+{
+    StyleSet *set = style_set(document);
+    if (!set || node >= document->node_count)
+        return -1;
+    uint32_t id = STYLE_ELEMENT_SHEET(node);
+    for (uint32_t index = 0; index < set->sheets.rule_count; index++) {
+        if (set->sheets.rules[index].sheet_id == id)
+            set->sheets.rules[index].sheet_id = CSS_SHEET_DEAD;
+    }
+    char *copy = arena_alloc(document->arena, length ? length : 1);
+    if (!copy)
+        return -1;
+    memcpy(copy, text, length);
+    set->sheets.parse_sheet_id = id;
+    int status = css_parse_sheet_in_place(&set->sheets, copy, length, CSS_ORIGIN_AUTHOR);
+    set->sheets.parse_sheet_id = 0;
+    set->buckets_stale = 1;
+    set->styles_stale = 1;
+    set->full_restyle = 1;
+    document->layout_generation++;
+    return status;
+}
+
+void style_note_element(Document *document, uint32_t node)
+{
+    if (!document->style || !document->style->collected || node >= document->node_count)
+        return;
+    if (document->nodes[node].kind == NODE_ELEMENT && document->nodes[node].tag == TAG_STYLE)
+        refresh_style_element(document, node);
+}
+
+void style_note_subtree(Document *document, uint32_t root)
+{
+    if (!document->style || !document->style->collected || root >= document->node_count)
+        return;
+    uint32_t parent = document->nodes[root].parent;
+    if (parent != NODE_NONE)
+        style_note_element(document, parent);
+    if (document->nodes[root].kind != NODE_ELEMENT)
+        return;
+    for (uint32_t node = root; node != NODE_NONE; node = document_next_in_subtree(document, root, node)) {
+        if (document->nodes[node].kind == NODE_ELEMENT && document->nodes[node].tag == TAG_STYLE)
+            refresh_style_element(document, node);
+    }
 }
 
 void style_invalidate(Document *document)
@@ -2518,7 +2595,7 @@ static void consider(StyleSet *set, const CssStyle *sheets, int sheet, const Rul
         uint32_t scope = set->element_scope;
         if (id == CSS_SHEET_DEAD)
             return;
-        if (id == 0) {
+        if (id == 0 || STYLE_IS_ELEMENT_SHEET(id)) {
             if (scope != NODE_NONE)
                 return;
         } else if (adopted_in(set, scope == NODE_NONE ? DOCUMENT_NODE_INDEX : scope, id)) {

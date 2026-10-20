@@ -757,6 +757,8 @@ static JSValue node_set(JSContext *context, JSValueConst this_value, JSValueCons
     case PROPERTY_TEXT_CONTENT:
     case PROPERTY_DATA:
         status = document_set_text_content(document, node, bytes, length);
+        if (status == DOM_OK)
+            style_note_subtree(document, node);
         break;
     case PROPERTY_TITLE:
         status = document_set_title(document, bytes, length);
@@ -772,8 +774,10 @@ static JSValue node_set(JSContext *context, JSValueConst this_value, JSValueCons
     case PROPERTY_INNER_HTML:
         if (is_element || (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT)) {
             status = document_set_inner_html(document, node, bytes, length);
-            if (status == DOM_OK)
+            if (status == DOM_OK) {
                 js_dom_attribute_handlers(page, node);
+                style_note_subtree(document, node);
+            }
         }
         break;
     default:
@@ -903,8 +907,8 @@ uint32_t js_dom_adopt(JsPage *target, JsPage *source, uint32_t node)
     return copy;
 }
 
-// Script-inserted scripts (m10): the createElement'd <script>s in a subtree that an
-// insertion connected run now, in tree order (hooks.scriptInserted). Collected first:
+// Script-inserted scripts and links (m10): the createElement'd <script>s and <link>s in a
+// subtree that an insertion connected start now, in tree order (hooks.scriptInserted). Collected first:
 // a script may move the rest. Only for a page with a window (script-made documents
 // do not run scripts).
 static void run_inserted_scripts(JsPage *page, uint32_t root)
@@ -917,7 +921,7 @@ static void run_inserted_scripts(JsPage *page, uint32_t root)
     uint32_t count = 0;
     for (uint32_t node = root; node != NODE_NONE && count < 64; node = document_next_in_subtree(document, root, node)) {
         Node *current = &document->nodes[node];
-        if (current->kind == NODE_ELEMENT && current->tag == TAG_SCRIPT && (current->flags & NODE_FLAG_SCRIPT_PENDING))
+        if (current->kind == NODE_ELEMENT && (current->tag == TAG_SCRIPT || current->tag == TAG_LINK) && (current->flags & NODE_FLAG_SCRIPT_PENDING))
             found[count++] = node;
     }
     for (uint32_t index = 0; index < count; index++)
@@ -941,6 +945,7 @@ static int insert_node(JsPage *page, uint32_t parent, uint32_t child, uint32_t r
         if (document->nodes[child].kind == NODE_ELEMENT && document->nodes[child].tag == TAG_IFRAME &&
             document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, child))
             js_dom_frame_attach(page, child);
+        style_note_subtree(document, child);
         run_inserted_scripts(page, child);
         return DOM_OK;
     }
@@ -1010,6 +1015,8 @@ static JSValue node_remove_child(JSContext *context, JSValueConst this_value, in
     OldPlace place = capture_place(page, child);
     document_remove_child(page->document, child);
     report_removal(page, child, place);
+    style_note_subtree(page->document, child);
+    style_note_element(page->document, parent);
     page->dirty = 1;
     return JS_DupValue(context, arguments[0]);
 }
@@ -1022,10 +1029,13 @@ static JSValue node_remove(JSContext *context, JSValueConst this_value, int argu
     uint32_t node;
     if (unwrap(context, this_value, &page, &node) != 0)
         return JS_EXCEPTION;
-    if (page->document->nodes[node].parent != NODE_NONE) {
+    uint32_t parent = page->document->nodes[node].parent;
+    if (parent != NODE_NONE) {
         OldPlace place = capture_place(page, node);
         document_remove_child(page->document, node);
         report_removal(page, node, place);
+        style_note_subtree(page->document, node);
+        style_note_element(page->document, parent);
         page->dirty = 1;
     }
     return JS_UNDEFINED;
@@ -1540,7 +1550,7 @@ static JSValue document_create_element(JSContext *context, JSValueConst this_val
     arena_release(page->document->arena, name);
     if (node == NODE_NONE)
         return throw_status(context, DOM_OUT_OF_MEMORY);
-    if (tag == TAG_SCRIPT)
+    if (tag == TAG_SCRIPT || tag == TAG_LINK)
         page->document->nodes[node].flags |= NODE_FLAG_SCRIPT_PENDING;
     return js_dom_wrap(page, node);
 }

@@ -1650,6 +1650,19 @@
         define(documentPrototype, 'open', function () { return this; });
         define(documentPrototype, 'close', function () {});
         global.document.addEventListener('DOMContentLoaded', function () { setReadyState('interactive'); }, true);
+        // The parser's stylesheet links were fetched and applied before any script ran:
+        // their load events fire once the document is parsed (a failed fetch is not
+        // told apart here; it fires load too).
+        global.document.addEventListener('DOMContentLoaded', function () {
+            var links = global.document.querySelectorAll('link[href]');
+            for (var index = 0; index < links.length; index++) {
+                var rel = ' ' + String(links[index].getAttribute('rel') || '').toLowerCase().replace(/[ \t\n\f\r]+/g, ' ') + ' ';
+                if (rel.indexOf(' stylesheet ') >= 0 && !linkLoadHandled.has(links[index])) {
+                    linkLoadHandled.add(links[index]);
+                    links[index].dispatchEvent(new global.Event('load'));
+                }
+            }
+        }, true);
         global.addEventListener('load', function () { setReadyState('complete'); }, true);
         // getElementsByName: HTML elements whose name attribute is exactly the value (a
         // snapshot, like the others).
@@ -2212,6 +2225,25 @@
     var importInline = function (script) {
         import('data:text/javascript,' + encodeURIComponent(script.text)).catch(reportError);
     };
+    // A script-inserted <link rel=stylesheet href>: fetched (no-cors, as a browser fetches
+    // style), applied as that element's sheet, then load; error when the fetch fails.
+    // Other rels (preload, icon...) are not fetched; they get nothing, as before.
+    var linkLoadHandled = new WeakSet();  // links whose load/error is someone else's to fire
+    var linkInserted = function (link) {
+        var rel = ' ' + String(link.getAttribute('rel') || '').toLowerCase().replace(/[ \t\n\f\r]+/g, ' ') + ' ';
+        if (rel.indexOf(' stylesheet ') < 0 || rel.indexOf(' alternate ') >= 0 || !link.hasAttribute('href')) return;
+        native.scriptStarted(link);
+        linkLoadHandled.add(link);
+        var fire = function (name) { link.dispatchEvent(new global.Event(name)); };
+        var url = link.href;
+        var arrived = url.slice(0, 5).toLowerCase() === 'data:'
+            ? global.fetch(url).then(function (response) { return response.text(); })
+            : netModule().fetchScriptText(url);
+        arrived.then(function (text) {
+            if (link.isConnected) native.setElementSheet(link, text);
+            fire('load');
+        }, function () { fire('error'); });
+    };
     if (global.HTMLScriptElement) {
         // text: the script's child text (textContent of its Text children only).
         if (!Object.getOwnPropertyDescriptor(global.HTMLScriptElement.prototype, 'text')) {
@@ -2263,6 +2295,10 @@
         // when async was set false, else as they come), then load or error fires. Modules
         // go through import(). nomodule and unknown types do not run.
         scriptInserted: function (script) {
+            if (script.localName === 'link') {
+                linkInserted(script);
+                return;
+            }
             var type = script.getAttribute('type');
             var language = type === null || type.trim() === '' ? 'classic' : type.trim().toLowerCase();
             if (language !== 'classic' && language !== 'module' && javascriptTypes.indexOf(language) < 0)

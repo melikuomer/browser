@@ -1152,6 +1152,26 @@ static JSValue native_script_started(JSContext *context, JSValueConst this_value
     return JS_UNDEFINED;
 }
 
+// native.setElementSheet(link, cssText): a script-inserted stylesheet link's text arrived.
+static JSValue native_set_element_sheet(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 2)
+        return JS_UNDEFINED;
+    uint32_t node = node_argument(context, page, arguments[0]);
+    if (node == NODE_NONE)
+        return JS_UNDEFINED;
+    size_t length;
+    const char *text = JS_ToCStringLen(context, &length, arguments[1]);
+    if (!text)
+        return JS_EXCEPTION;
+    style_set_element_sheet(page->document, node, text, length);
+    JS_FreeCString(context, text);
+    page->dirty = 1;
+    return JS_UNDEFINED;
+}
+
 // native.setCurrentScript(script or null): document.currentScript while the prelude runs
 // a script-inserted classic script.
 static JSValue native_set_current_script(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
@@ -1533,6 +1553,7 @@ void js_web_install(JsPage *page)
         {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1}, {"shadowHosts", native_shadow_hosts, 1},
         {"imageState", native_image_state, 1}, {"requestImage", native_request_image, 1},
         {"scriptStarted", native_script_started, 1}, {"setCurrentScript", native_set_current_script, 1},
+        {"setElementSheet", native_set_element_sheet, 2},
         {"defineSheet", native_define_sheet, 2}, {"adoptSheets", native_adopt_sheets, 2},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)

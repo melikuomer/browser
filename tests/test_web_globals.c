@@ -1513,6 +1513,17 @@ static void test_inner_text(JsProcess *process)
                                "<div id=s translate=no><span id=u>z</span></div>";
     js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://example.com/");
     EXPECT(tab, "JSON.stringify(document.getElementById('t').innerText)", "\"a b\\n\\npara\\n\\nc\\nd\\nx  y\\n1\\t2\\n3\"", "inner_text_rendered");
+    EXPECT(tab, "var p = document.querySelector('p'); var before = getComputedStyle(p).color; var sheet = document.createElement('style');"
+                "sheet.textContent = 'p { color: rgb(1, 2, 3) }'; document.head.appendChild(sheet); var added = getComputedStyle(p).color;"
+                "sheet.textContent = 'p { color: rgb(4, 5, 6) }'; var changed = getComputedStyle(p).color;"
+                "sheet.appendChild(document.createTextNode('p { background-color: rgb(7, 8, 9) }')); var appended = getComputedStyle(p).backgroundColor;"
+                "sheet.remove(); [before, added, changed, appended, getComputedStyle(p).color].join('|')",
+           "rgb(0, 0, 0)|rgb(1, 2, 3)|rgb(4, 5, 6)|rgb(7, 8, 9)|rgb(0, 0, 0)", "script_style_elements_live");
+    EXPECT(tab, "var linkLog = []; var link = document.createElement('link'); link.rel = 'stylesheet';"
+                "link.href = 'data:text/css,p%20%7B%20color%3A%20rgb(9%2C%209%2C%209)%20%7D'; link.onload = function () { linkLog.push('load:' + getComputedStyle(p).color); };"
+                "document.head.appendChild(link); 'queued'", "queued", "inserted_link_queued");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "linkLog.join()", "load:rgb(9, 9, 9)", "inserted_link_stylesheet_applies_and_loads");
     EXPECT(tab, "var u = document.getElementById('u'); u.innerText = 'p\\nq'; [u.innerHTML, u.translate, document.body.translate].join()",
            "p<br>q,false,true", "inner_text_setter_and_translate");
     js_tab_destroy(tab);

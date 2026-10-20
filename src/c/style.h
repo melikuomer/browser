@@ -142,6 +142,18 @@ char *style_link_hrefs(Document *document, size_t *length);
 // The shell fetched link number `ordinal`: its text joins the cascade in that link's place
 // (or at the end, when styles were already computed). Returns 0 or -1.
 int style_set_link_sheet(Document *document, uint32_t ordinal, const char *text, size_t length);
+// The sheet id a document <style> element's rules carry (high bit + node index), so script
+// changes to it can replace exactly its rules. Adopted sheets use small ids, CSS_SHEET_DEAD
+// marks killed rules.
+#define STYLE_ELEMENT_SHEET(node) (0x80000000u | (uint32_t)(node))
+#define STYLE_IS_ELEMENT_SHEET(id) (((id) & 0x80000000u) != 0 && (id) != UINT32_MAX)
+// Script changed the tree: <style> elements in root's subtree, or root's parent when it is
+// one (a text child changed), get their rules redone. style_note_element: node alone.
+void style_note_subtree(Document *document, uint32_t root);
+void style_note_element(Document *document, uint32_t node);
+// A script-inserted <link rel=stylesheet>'s fetched text, as that element's sheet (the
+// same id scheme: a new text replaces the old rules). Cascades after every other sheet.
+int style_set_element_sheet(Document *document, uint32_t node, const char *text, size_t length);
 
 // Computes every element's style for this environment (rebuilding rule buckets when sheets
 // changed). Cheap when nothing is stale and the environment is the same.
