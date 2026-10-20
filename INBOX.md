@@ -331,3 +331,8 @@ note "read inbox up to <time>" in PROGRESS.md.
   commit it as soon as it is written; commit after every step, since the
   limit can stop you at any moment. Phase 2/3 continue after the reset.
 - 2026-10-19 22:08 — Weekly usage reset. Guard back to 95% (the 99/100% raise was for the old week only). #38 requeued: modules (G1) next.
+
+## 2026-10-20 16:10 coordinator
+Four JVM crashes today in the WPT runner, same stack every time (hs_err_pid1413317/1510483/1594971/2123825.log in the repo root, 06:44-15:55):
+SIGSEGV in js_free_value_rt+0x3a <- js_create_module_function+0x194 <- js_create_module_function+0x1d0 (recursing).
+Not recorded in NOTES/PROGRESS. Don't fix it inside m11: name it in wpt-m11.md as a known crash (which test, if the runner log shows it) and move the hs_err files out of the repo root into logs/. It is queued as its own bug item.
