@@ -170,6 +170,9 @@ char *js_tab_take_net_requests(JsTab *tab, size_t *length);
 // The answer to request id of the page with serial: status (0 with error set: a network
 // failure), the final URL, response headers ("name: value\n", names lowercase), the body.
 // Runs the page's callbacks and promise jobs. Ignored when the page has changed since.
+// A piece of a streamed answer (EventSource); js_tab_net_done ends it.
+void js_tab_net_chunk(JsTab *tab, uint32_t serial, uint32_t id, int status, const char *url, size_t url_length, const char *headers,
+                      size_t headers_length, const char *body, size_t body_length);
 void js_tab_net_done(JsTab *tab, uint32_t serial, uint32_t id, int status, const char *url, size_t url_length, const char *headers,
                      size_t headers_length, const char *body, size_t body_length, const char *error, size_t error_length);
 // Collects new <img>s, lays the page out once in image-box mode at width to learn where

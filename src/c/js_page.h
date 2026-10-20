@@ -210,6 +210,10 @@ typedef struct NetRoute {
 typedef struct NetRequest {
     uint32_t id;
     uint8_t credentials;  // send cookies (same-origin, or credentials: 'include')
+    // EventSource (#54): the answer goes back in pieces as they arrive (js_tab_net_chunk)
+    // instead of once; cancel: not a request, the shell stops the stream with this id.
+    uint8_t stream;
+    uint8_t cancel;
     char *method;
     char *url;
     char *headers;        // "Name: value\n" lines

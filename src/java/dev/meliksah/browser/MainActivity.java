@@ -1852,6 +1852,17 @@ public final class MainActivity extends Activity {
         int serial = JsEngine.tabPageSerial(tab.jsHandle);
         String site = tab.baseUrl;
         for (JsEngine.NetRequest request : JsEngine.unpackNet(packed)) {
+            if (request.cancel) {
+                java.util.concurrent.atomic.AtomicBoolean running = openStreams.remove(request.id);
+                if (running != null) {
+                    running.set(false);
+                }
+                continue;
+            }
+            if (request.stream) {
+                startStream(tab, serial, site, request);
+                continue;
+            }
             scriptFetchPool.execute(() -> {
                 Page answer = null;
                 String failure = null;
@@ -1877,6 +1888,62 @@ public final class MainActivity extends Activity {
                 });
             });
         }
+    }
+
+    // Streamed answers (EventSource) by request id: each runs on a thread of its own for as
+    // long as the server keeps it open (the fetch pool's threads must not be held), and stops
+    // when its flag drops (close()), its tab closes or its page changes.
+    private final java.util.concurrent.ConcurrentHashMap<Integer, java.util.concurrent.atomic.AtomicBoolean> openStreams =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private void startStream(Tab tab, int serial, String site, JsEngine.NetRequest request) {
+        java.util.concurrent.atomic.AtomicBoolean running = new java.util.concurrent.atomic.AtomicBoolean(true);
+        openStreams.put(request.id, running);
+        Thread reader = new Thread(() -> {
+            String failure = null;
+            int[] lastStatus = {0};
+            String[] lastUrl = {request.url};
+            String[] lastHeaders = {""};
+            try {
+                Page.streamForScript(request.method, request.url, request.headers, site, request.credentials, (status, finalUrl, headers, bytes) -> {
+                    if (!running.get() || tab.closed) {
+                        return false;
+                    }
+                    lastStatus[0] = status;
+                    lastUrl[0] = finalUrl;
+                    lastHeaders[0] = headers;
+                    jsThread.execute(() -> {
+                        if (tab.closed || tab.jsHandle == 0) {
+                            return;
+                        }
+                        JsEngine.tabNetChunk(tab.jsHandle, serial, request.id, status, finalUrl.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                                headers.getBytes(java.nio.charset.StandardCharsets.UTF_8), bytes);
+                        afterScript(tab);
+                    });
+                    return true;
+                });
+            } catch (IOException | RuntimeException error) {
+                failure = error.getClass().getSimpleName() + ": " + error.getMessage();
+            }
+            openStreams.remove(request.id);
+            if (!running.get()) {
+                return;  // cancelled: the page no longer listens
+            }
+            byte[] error = failure == null ? null : failure.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            int status = lastStatus[0];
+            String url = lastUrl[0];
+            String headers = lastHeaders[0];
+            jsThread.execute(() -> {
+                if (tab.closed || tab.jsHandle == 0) {
+                    return;
+                }
+                JsEngine.tabNetDone(tab.jsHandle, serial, request.id, error == null ? status : 0, url.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        headers.getBytes(java.nio.charset.StandardCharsets.UTF_8), new byte[0], error);
+                afterScript(tab);
+            });
+        }, "event-stream-" + request.id);
+        reader.setDaemon(true);
+        reader.start();
     }
 
     private void pollRequests(Tab tab) {

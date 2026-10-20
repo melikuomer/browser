@@ -89,7 +89,7 @@
             netExports = native.module('net')(native, { define: define, reportError: function (error) { native.reportError(error); } });
         return netExports;
     }
-    ['fetch', 'Headers', 'Request', 'Response', 'XMLHttpRequest', 'AbortController', 'AbortSignal'].forEach(function (name) {
+    ['fetch', 'Headers', 'Request', 'Response', 'XMLHttpRequest', 'AbortController', 'AbortSignal', 'EventSource'].forEach(function (name) {
         lazy(global, name, function () { return netModule()[name]; });
     });
 
@@ -2387,6 +2387,11 @@
         netDone: function (id, status, url, headers, body, error) {
             if (netExports)
                 netExports.done(id, status, url, headers, body, error);
+        },
+        // A piece of a streamed answer (EventSource, js_tab_net_chunk); netDone ends it.
+        netChunk: function (id, status, url, headers, body) {
+            if (netExports)
+                netExports.chunk(id, status, url, headers, body);
         },
         // A createElement'd <script> was connected (js_dom.c): run it as the standard's
         // "prepare the script element" does for script-inserted scripts. Inline classic

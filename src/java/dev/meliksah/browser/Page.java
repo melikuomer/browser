@@ -79,6 +79,30 @@ final class Page {
     }
 
     byte[] scriptBody;
+
+    // A streamed answer (EventSource): the first call carries the status, final URL and
+    // headers; each call one piece of the body as it arrived. Returning false stops reading
+    // (the stream was cancelled or its page went away).
+    interface StreamSink {
+        boolean piece(int status, String finalUrl, String headers, byte[] bytes);
+    }
+
+    private StreamSink streamSink;
+
+    // Network thread, for as long as the server keeps the answer open: fetchForScript's
+    // request, but the body goes to sink piece by piece instead of into scriptBody.
+    static Page streamForScript(String method, String url, String headers, String siteUrl, boolean credentials, StreamSink sink) throws IOException {
+        Page page = new Page(url);
+        page.siteUrl = siteUrl;
+        page.destination = "empty";
+        page.scriptMethod = method.toUpperCase(Locale.ROOT);
+        page.scriptHeaders = headers;
+        page.sendCookies = credentials;
+        page.streamSink = sink;
+        page.scriptBody = page.fetch("text/event-stream", false);
+        return page;
+    }
+
     // Wall clock ms of this load's request: started, first response, last byte (0: not
     // fetched, e.g. a stored copy). performance.timing reads them.
     long fetchStartedAt;
@@ -713,7 +737,9 @@ final class Page {
             try {
                 connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(TIMEOUT_MS);
-                connection.setReadTimeout(TIMEOUT_MS);
+                // A stream may stay quiet between events for minutes: only a much longer silence
+                // counts as broken (EventSource then reconnects).
+                connection.setReadTimeout(streamSink != null ? 300_000 : TIMEOUT_MS);
                 connection.setRequestProperty("User-Agent", userAgent);
                 connection.setRequestProperty("Accept", accept);
                 connection.setRequestProperty("Accept-Language", acceptLanguage);
@@ -807,6 +833,26 @@ final class Page {
                     responseHeaders = headers.toString();
                 }
                 charset = charsetFromContentType(connection.getContentType());
+                if (streamSink != null) {
+                    InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+                    String headerText = responseHeaders == null ? "" : responseHeaders;
+                    // The first piece may be empty: it tells the page the answer started.
+                    boolean wanted = streamSink.piece(status, current, headerText, new byte[0]);
+                    if (stream != null) {
+                        try (InputStream input = stream) {
+                            byte[] chunk = new byte[8192];
+                            int count;
+                            while (wanted && (count = input.read(chunk)) >= 0) {
+                                if (count > 0) {
+                                    wanted = streamSink.piece(status, current, headerText, java.util.Arrays.copyOf(chunk, count));
+                                }
+                            }
+                        }
+                    }
+                    responseEndedAt = System.currentTimeMillis();
+                    connection.disconnect();  // a stream is not reused
+                    return new byte[0];
+                }
                 String mime = connection.getContentType();
                 xhtml = mime != null && mime.toLowerCase(Locale.ROOT).startsWith("application/xhtml+xml");
                 InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();

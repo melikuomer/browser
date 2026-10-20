@@ -287,17 +287,22 @@ final class JsEngine {
     static native int tabPageSerial(long tab);
     static native void tabSetNavigationTiming(long tab, long fetchStart, long responseStart, long responseEnd);
     static native void tabNetDone(long tab, int serial, int id, int status, byte[] url, byte[] headers, byte[] body, byte[] error);
+    // A piece of a streamed answer (EventSource); tabNetDone ends the stream.
+    static native void tabNetChunk(long tab, int serial, int id, int status, byte[] url, byte[] headers, byte[] body);
 
     static final class NetRequest {
         int id;
         boolean credentials;
+        boolean stream;  // answer in pieces as they arrive (tabNetChunk), then tabNetDone
+        boolean cancel;  // not a request: stop the stream with this id
         String method;
         String url;
         String headers;  // "name: value\n" lines
         byte[] body;     // null for none
     }
 
-    // tabTakeNet's packing: u32 count, then per request u32 id, u32 credentials and four
+    // tabTakeNet's packing: u32 count, then per request u32 id, u32 flags (bit 0 credentials,
+    // bit 1 stream, bit 2 cancel) and four
     // u32-length-prefixed byte strings (method, url, headers, body). Little-endian.
     static List<NetRequest> unpackNet(byte[] packed) {
         List<NetRequest> requests = new java.util.ArrayList<>();
@@ -309,7 +314,10 @@ final class JsEngine {
         for (int index = 0; index < count && buffer.remaining() >= 8; index++) {
             NetRequest request = new NetRequest();
             request.id = buffer.getInt();
-            request.credentials = buffer.getInt() != 0;
+            int flags = buffer.getInt();
+            request.credentials = (flags & 1) != 0;
+            request.stream = (flags & 2) != 0;
+            request.cancel = (flags & 4) != 0;
             byte[][] fields = new byte[4][];
             for (int field = 0; field < 4; field++) {
                 int length = buffer.getInt();

@@ -121,6 +121,9 @@ public final class WptRunner {
             if (net != null) {
                 int serial = JsEngine.tabPageSerial(tab);
                 for (JsEngine.NetRequest request : JsEngine.unpackNet(net)) {
+                    if (request.cancel) {
+                        continue;  // streams are read whole here: nothing to stop
+                    }
                     try {
                         Page answer = Page.fetchForScript(request.method, request.url, request.headers, request.body, request.url, request.credentials);
                         JsEngine.tabNetDone(tab, serial, request.id, answer.status, answer.finalUrl.getBytes(StandardCharsets.UTF_8),

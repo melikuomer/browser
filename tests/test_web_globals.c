@@ -553,6 +553,52 @@ static void run_source(JsTab *tab, const char *source)
     js_tab_run_script(tab, source, strlen(source), "inline");
 }
 
+// #54 (1): EventSource over a streamed request (Kagi streams its results this way): pieces
+// parsed as they arrive (a UTF-8 character split between two), named events, id, retry,
+// reconnection with Last-Event-ID, close() cancelling the stream.
+static void test_event_source(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://kagi.example/search?q=a");
+    char method[1024];
+    char url[1024];
+    char headers[1024];
+    int flags = 0;
+    run_source(tab, "var events = []; var es = new EventSource('/stream?q=a', { withCredentials: true });"
+                      " es.onopen = function () { events.push('open:' + es.readyState); };"
+                      " es.onmessage = function (e) { events.push('msg:' + e.data + ':' + e.lastEventId + ':' + e.origin); };"
+                      " es.addEventListener('result', function (e) { events.push('result:' + e.data); });"
+                      " es.onerror = function () { events.push('error:' + es.readyState); };");
+    EXPECT(tab, "typeof EventSource + ' ' + es.readyState + ' ' + EventSource.OPEN + ' ' + es.url", "function 0 1 https://kagi.example/stream?q=a",
+           "event_source_constructed");
+    uint32_t id = take_one(tab, method, url, headers, &flags);
+    check(id != 0 && strcmp(method, "GET") == 0 && (flags & 3) == 3 && strstr(headers, "accept: text/event-stream") != NULL, "event_source_streamed_request",
+          headers);
+    const char *stream_headers = "content-type: text/event-stream; charset=utf-8\n";
+    uint32_t serial = js_tab_page_serial(tab);
+    js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), stream_headers, strlen(stream_headers), "retry: 5\ndata: h\xc3", 17);
+    js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), stream_headers, strlen(stream_headers), "\xa9llo\nid: 7\n\n: comment\nevent: result\ndata: a\ndata: b\n\n",
+                     strlen("\xa9llo\nid: 7\n\n: comment\nevent: result\ndata: a\ndata: b\n\n"));
+    EXPECT(tab, "events.join('|')", "open:1|msg:h\xc3\xa9llo:7:https://kagi.example|result:a\nb", "event_source_messages_in_pieces");
+    // The server ends the stream: an error event, CONNECTING, and a new request after the retry.
+    js_tab_net_done(tab, serial, id, 200, url, strlen(url), stream_headers, strlen(stream_headers), "", 0, NULL, 0);
+    EXPECT(tab, "events[events.length - 1]", "error:0", "event_source_reconnecting");
+    run_source(tab, "var waited = Date.now(); while (Date.now() - waited < 20) {}");
+    js_tab_run_timers(tab);
+    uint32_t again = take_one(tab, method, url, headers, &flags);
+    check(again != 0 && again != id && strstr(headers, "last-event-id: 7") != NULL, "event_source_reconnects_with_last_event_id", headers);
+    run_source(tab, "es.close(); events.push('closed:' + es.readyState);");
+    uint32_t cancelled = take_one(tab, method, url, headers, &flags);
+    check(cancelled == again && (flags & 4) != 0, "event_source_close_cancels_stream", NULL);
+    js_tab_net_chunk(tab, serial, again, 200, url, strlen(url), stream_headers, strlen(stream_headers), "data: late\n\n", 12);
+    EXPECT(tab, "events[events.length - 1]", "closed:2", "event_source_closed_gets_nothing");
+    // A non-event-stream answer fails the connection for good.
+    run_source(tab, "var bad = []; var es2 = new EventSource('/notastream'); es2.onerror = function () { bad.push(es2.readyState); };");
+    uint32_t third = take_one(tab, method, url, headers, &flags);
+    js_tab_net_chunk(tab, serial, third, 200, url, strlen(url), "content-type: text/html\n", 24, "<p>", 3);
+    EXPECT(tab, "bad.join()", "2", "event_source_wrong_type_fails");
+    js_tab_destroy(tab);
+}
+
 // #40 (4): fetch / XMLHttpRequest through the shell's network stack (here: the test).
 static void test_fetch_and_xhr(JsProcess *process)
 {
@@ -1595,6 +1641,7 @@ int main(int argc, char **argv)
     test_dotnet_gaps(process);
     test_kagi_gaps(process);
     test_fetch_and_xhr(process);
+    test_event_source(process);
     test_intl_and_timing(process);
     test_speedometer_gaps(process);
     test_messaging(process);

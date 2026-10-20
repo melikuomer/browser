@@ -110,6 +110,9 @@ public final class SiteProbe {
                 if (net != null) {
                     int serial = JsEngine.tabPageSerial(tab);
                     for (JsEngine.NetRequest request : JsEngine.unpackNet(net)) {
+                        if (request.cancel) {
+                            continue;  // streams are read whole here: nothing to stop
+                        }
                         try {
                             Page done = Page.fetchForScript(request.method, request.url, request.headers, request.body, page.finalUrl, request.credentials);
                             JsEngine.tabNetDone(tab, serial, request.id, done.status, done.finalUrl.getBytes(java.nio.charset.StandardCharsets.UTF_8),

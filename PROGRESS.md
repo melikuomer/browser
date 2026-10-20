@@ -1739,3 +1739,17 @@
 - 17:25 (d) reports/js-engine/m12-split.md written (host measured, phone pending, labelled); faster-than-jit.md item 3
   gained the JS-level profile delivery note. All suites [logs/171432-host-tests.log] 0 failed. Stopping as the item
   says: items 2-5 not started; coordinator asks the peer to publish.
+
+## Site compat #54 (worker w-f187a6): EventSource, label.control + ARIA reflection, structuredClone
+
+- 17:30 Start. Inbox read up to 2026-10-20 16:10. Usage weekly ~31 %.
+- 18:10 (1) EventSource. Red: tests/test_web_globals.c test_event_source, 8 checks failing [logs/172237-c54-eventsource-red.log].
+  Streamed requests end to end: native.net flags (bit 1 stream), native.netCancel; js_web.c deliver_net -> prelude
+  netChunk / netDone hooks; jni tabNetChunk; JsEngine.NetRequest.stream/cancel; Page.streamForScript (pieces as
+  read, 5 min read timeout); MainActivity.startStream (a thread per stream, stopped by close(), tab close); net.js
+  EventSource (HTML 9.2 parsing across pieces incl. split UTF-8, event/data/id/retry, reconnection with
+  Last-Event-ID, CORS like fetch, wrong status/type fails for good). Green 8/8
+  [logs/172328-c54-eventsource-green.log], suites [logs/172507-c54-suites.log]. Host end-to-end through
+  SiteProbe and a local text/event-stream server (whole-body path): three result events rendered
+  [logs/172454-c54-eventsource-probe.log]. Kagi itself not checked: its results need the owner's
+  logged-in session (the host has none); the app's incremental path runs only on the phone.

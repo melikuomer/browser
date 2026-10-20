@@ -271,7 +271,14 @@ static JSValue native_net(JSContext *context, JSValueConst this_value, int argum
     request->url = argument_bytes(page, context, arguments[1], &request->url_length);
     request->headers = argument_bytes(page, context, arguments[2], &request->headers_length);
     request->body = argument_bytes(page, context, arguments[3], &request->body_length);
-    request->credentials = (uint8_t)JS_ToBool(context, arguments[4]);
+    // Flags: bit 0 credentials (a boolean from older callers reads as 1), bit 1 stream.
+    int32_t flags = 0;
+    if (JS_IsBool(arguments[4]))
+        flags = JS_ToBool(context, arguments[4]);
+    else if (JS_ToInt32(context, &flags, arguments[4]) != 0)
+        return JS_EXCEPTION;
+    request->credentials = (uint8_t)(flags & 1);
+    request->stream = (uint8_t)((flags >> 1) & 1);
     if (!request->method || !request->url)
         return JS_ThrowTypeError(context, "net: method and url are required");
     JsPage *top = page;
@@ -416,7 +423,8 @@ static void pack_net_requests(JsPage *top, JsPage *page, char *packed, size_t *a
 {
     for (uint32_t index = 0; index < page->net_request_count; index++) {
         NetRequest *request = &page->net_requests[index];
-        uint32_t credentials = request->credentials;
+        // u32 flags: bit 0 credentials, bit 1 stream, bit 2 cancel (JsEngine.unpackNet).
+        uint32_t credentials = (uint32_t)request->credentials | (uint32_t)request->stream << 1 | (uint32_t)request->cancel << 2;
         memcpy(packed + *at, &request->id, 4);
         memcpy(packed + *at + 4, &credentials, 4);
         *at += 8;
@@ -477,8 +485,9 @@ static JsPage *realm_page(JsPage *page, uint32_t realm)
     return NULL;
 }
 
-void js_tab_net_done(JsTab *tab, uint32_t serial, uint32_t id, int status, const char *url, size_t url_length, const char *headers,
-                     size_t headers_length, const char *body, size_t body_length, const char *error, size_t error_length)
+// One answer (netDone) or one piece of a streamed one (netChunk, the route kept for the rest).
+static void deliver_net(JsTab *tab, uint32_t serial, uint32_t id, int status, const char *url, size_t url_length, const char *headers,
+                        size_t headers_length, const char *body, size_t body_length, const char *error, size_t error_length, int last)
 {
     JsPage *page = tab->page;
     if (!page || serial != js_tab_page_serial(tab))
@@ -488,7 +497,8 @@ void js_tab_net_done(JsTab *tab, uint32_t serial, uint32_t id, int status, const
         if (page->net_routes[index].id != id)
             continue;
         uint32_t realm = page->net_routes[index].realm;
-        page->net_routes[index] = page->net_routes[--page->net_route_count];
+        if (last)
+            page->net_routes[index] = page->net_routes[--page->net_route_count];
         page = realm_page(page, realm);
         if (!page || !page->context)
             return;
@@ -498,7 +508,7 @@ void js_tab_net_done(JsTab *tab, uint32_t serial, uint32_t id, int status, const
         return;
     JSContext *context = page->context;
     js_budget_begin(page, tab->process->time_budget_ms);
-    JSValue hook = JS_GetPropertyStr(context, page->hooks, "netDone");
+    JSValue hook = JS_GetPropertyStr(context, page->hooks, last ? "netDone" : "netChunk");
     JSValue arguments[6];
     arguments[0] = JS_NewUint32(context, id);
     arguments[1] = JS_NewInt32(context, status);
@@ -515,6 +525,42 @@ void js_tab_net_done(JsTab *tab, uint32_t serial, uint32_t id, int status, const
     JS_FreeValue(context, hook);
     js_run_pending_jobs(page);
     js_budget_end(page);
+}
+
+void js_tab_net_done(JsTab *tab, uint32_t serial, uint32_t id, int status, const char *url, size_t url_length, const char *headers,
+                     size_t headers_length, const char *body, size_t body_length, const char *error, size_t error_length)
+{
+    deliver_net(tab, serial, id, status, url, url_length, headers, headers_length, body, body_length, error, error_length, 1);
+}
+
+void js_tab_net_chunk(JsTab *tab, uint32_t serial, uint32_t id, int status, const char *url, size_t url_length, const char *headers,
+                      size_t headers_length, const char *body, size_t body_length)
+{
+    deliver_net(tab, serial, id, status, url, url_length, headers, headers_length, body, body_length, NULL, 0, 0);
+}
+
+// native.netCancel(id): the shell stops a streamed request (EventSource.close()).
+static JSValue native_net_cancel(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    uint32_t id;
+    if (!page || argument_count < 1 || JS_ToUint32(context, &id, arguments[0]) != 0)
+        return JS_UNDEFINED;
+    if (page->net_request_count == page->net_request_capacity) {
+        uint32_t capacity = page->net_request_capacity ? page->net_request_capacity * 2 : 8;
+        NetRequest *grown = arena_resize(page->document->arena, page->net_requests, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return JS_ThrowOutOfMemory(context);
+        page->net_requests = grown;
+        page->net_request_capacity = capacity;
+    }
+    NetRequest *request = &page->net_requests[page->net_request_count++];
+    memset(request, 0, sizeof *request);
+    request->id = id;
+    request->cancel = 1;
+    page->requests.wants_frame = 1;
+    return JS_UNDEFINED;
 }
 
 void js_tab_set_navigation_timing(JsTab *tab, int64_t fetch_start, int64_t response_start, int64_t response_end)
@@ -1548,7 +1594,7 @@ void js_web_install(JsPage *page)
         {"reportError", native_report_error, 1}, {"module", native_module, 1},
         {"computed", native_computed, 2}, {"cookie", native_cookie, 1},
         {"tagPrototype", native_tag_prototype, 2}, {"random", native_random, 1},
-        {"net", native_net, 5},           {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", native_decode_utf8, 1},
+        {"net", native_net, 5},           {"netCancel", native_net_cancel, 1}, {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", native_decode_utf8, 1},
         {"timing", native_timing, 0},
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
         {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1}, {"shadowHosts", native_shadow_hosts, 1},

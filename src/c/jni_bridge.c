@@ -1322,6 +1322,27 @@ JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabNetDone(JNIEnv *env
     }
 }
 
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabNetChunk(JNIEnv *env, jclass type, jlong tab, jint serial, jint id, jint status,
+                                                                      jbyteArray url, jbyteArray headers, jbyteArray body)
+{
+    (void)type;
+    jbyteArray arrays[3] = {url, headers, body};
+    jbyte *bytes[3] = {NULL, NULL, NULL};
+    jsize lengths[3] = {0, 0, 0};
+    for (int index = 0; index < 3; index++) {
+        if (arrays[index]) {
+            bytes[index] = (*env)->GetByteArrayElements(env, arrays[index], NULL);
+            lengths[index] = (*env)->GetArrayLength(env, arrays[index]);
+        }
+    }
+    js_tab_net_chunk((JsTab *)(intptr_t)tab, (uint32_t)serial, (uint32_t)id, (int)status, (const char *)bytes[0], (size_t)lengths[0],
+                     (const char *)bytes[1], (size_t)lengths[1], (const char *)bytes[2], (size_t)lengths[2]);
+    for (int index = 0; index < 3; index++) {
+        if (bytes[index])
+            (*env)->ReleaseByteArrayElements(env, arrays[index], bytes[index], JNI_ABORT);
+    }
+}
+
 JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabSetNavigationTiming(JNIEnv *env, jclass type, jlong tab, jlong fetch_start,
                                                                                  jlong response_start, jlong response_end)
 {

@@ -520,9 +520,187 @@
         configurable: true
     });
 
+    // ---- EventSource (HTML 9.2, #54) ------------------------------------------------------
+    // Over a streamed request: the shell hands the body over in pieces as they arrive
+    // (netChunk) and ends it with netDone. Parsing follows the standard's event stream
+    // interpretation: lines end in CR, LF or CRLF; "field: value"; a blank line dispatches.
+    // Reconnection: after the stream ends or fails once open, CONNECTING, an error event, and
+    // a new request after `retry` ms carrying Last-Event-ID. A non-200 or non-event-stream
+    // answer fails the connection for good. Cross-origin answers need CORS like fetch.
+    var streams = new Map();  // request id -> { chunk(status, url, headers, bytes), done(error) }
+
+    function EventSource(url, init) {
+        if (!(this instanceof EventSource)) throw typeError("Failed to construct 'EventSource': Please use the 'new' operator");
+        global.EventTarget.call(this);
+        var resolved;
+        try {
+            resolved = new URL(String(url), global.location.href).href;
+        } catch (error) {
+            throw domError('SyntaxError', "Failed to construct 'EventSource': The URL '" + url + "' is invalid.");
+        }
+        Object.defineProperty(this, 'url', { value: resolved, enumerable: true });
+        Object.defineProperty(this, 'withCredentials', { value: !!(init && init.withCredentials), enumerable: true });
+        this.readyState = 0;
+        this.onopen = null;
+        this.onmessage = null;
+        this.onerror = null;
+        this._lastEventId = '';
+        this._retry = 3000;
+        this._request = 0;
+        this._timer = 0;
+        eventSourceConnect(this);
+    }
+    function wireEventSource() {
+        if (Object.getPrototypeOf(EventSource.prototype) === Object.prototype && global.EventTarget)
+            Object.setPrototypeOf(EventSource.prototype, global.EventTarget.prototype);
+    }
+    EventSource.CONNECTING = EventSource.prototype.CONNECTING = 0;
+    EventSource.OPEN = EventSource.prototype.OPEN = 1;
+    EventSource.CLOSED = EventSource.prototype.CLOSED = 2;
+    EventSource.prototype.close = function () {
+        if (this.readyState === 2) return;
+        this.readyState = 2;
+        if (this._timer) { clearTimeout(this._timer); this._timer = 0; }
+        if (this._request) {
+            streams['delete'](this._request);
+            native.netCancel(this._request);
+            this._request = 0;
+        }
+    };
+    function eventSourceFire(source, type, init) {
+        var event = init ? new global.MessageEvent(type, init) : new global.Event(type);
+        var handler = source['on' + type];
+        if ((type === 'open' || type === 'message' || type === 'error') && typeof handler === 'function') {
+            try { handler.call(source, event); } catch (error) { shared.reportError(error); }
+        }
+        source.dispatchEvent(event);
+    }
+    function eventSourceReconnect(source) {
+        if (source.readyState === 2) return;
+        source.readyState = 0;
+        eventSourceFire(source, 'error');
+        if (source.readyState === 2) return;  // closed by the error handler
+        source._timer = setTimeout(function () {
+            source._timer = 0;
+            if (source.readyState === 0) eventSourceConnect(source);
+        }, source._retry);
+    }
+    function eventSourceFail(source) {
+        if (source.readyState === 2) return;
+        source.readyState = 2;
+        if (source._request) {
+            streams['delete'](source._request);
+            native.netCancel(source._request);
+            source._request = 0;
+        }
+        eventSourceFire(source, 'error');
+    }
+    function eventSourceConnect(source) {
+        var pageOrigin = global.location.origin;
+        var sameOrigin = originOf(source.url) === pageOrigin;
+        var credentials = sameOrigin || source.withCredentials;
+        var headers = new Headers({ 'Accept': 'text/event-stream', 'Cache-Control': 'no-cache' });
+        if (source._lastEventId !== '') headers.set('Last-Event-ID', source._lastEventId);
+        if (!sameOrigin) headers.set('Origin', pageOrigin);
+        var opened = false;
+        var pendingBytes = [];  // the tail of an unfinished UTF-8 character
+        var text = '';
+        var data = '';
+        var eventType = '';
+        var lastIdSeen = source._lastEventId;
+        function dispatch() {
+            source._lastEventId = lastIdSeen;
+            if (data === '') { eventType = ''; return; }
+            if (data[data.length - 1] === '\n') data = data.slice(0, -1);
+            var type = eventType || 'message';
+            var payload = data;
+            data = '';
+            eventType = '';
+            eventSourceFire(source, type, { data: payload, origin: originOf(source.url), lastEventId: source._lastEventId });
+        }
+        function line(text) {
+            if (text === '') { dispatch(); return; }
+            if (text[0] === ':') return;
+            var colon = text.indexOf(':');
+            var field = colon < 0 ? text : text.slice(0, colon);
+            var value = colon < 0 ? '' : text.slice(colon + 1);
+            if (value[0] === ' ') value = value.slice(1);
+            if (field === 'event') eventType = value;
+            else if (field === 'data') data += value + '\n';
+            else if (field === 'id') { if (value.indexOf('\0') < 0) lastIdSeen = value; }
+            else if (field === 'retry') { if (/^[0-9]+$/.test(value)) source._retry = parseInt(value, 10); }
+        }
+        function feed(bytes) {
+            var view = new Uint8Array(bytes);
+            var all = new Uint8Array(pendingBytes.length + view.length);
+            all.set(pendingBytes, 0);
+            all.set(view, pendingBytes.length);
+            // Keep an incomplete UTF-8 sequence at the end for the next piece.
+            var end = all.length;
+            var back = 0;
+            while (back < 3 && end - back - 1 >= 0 && (all[end - back - 1] & 0xC0) === 0x80) back++;
+            var lead = end - back - 1;
+            if (lead >= 0) {
+                var first = all[lead];
+                var need = first >= 0xF0 ? 4 : first >= 0xE0 ? 3 : first >= 0xC0 ? 2 : 1;
+                if (need > back + 1) end = lead;
+            }
+            pendingBytes = Array.prototype.slice.call(all.subarray(end));
+            text += native.decodeUtf8(all.slice(0, end).buffer);
+            var start = 0;
+            for (var index = 0; index < text.length; index++) {
+                var character = text[index];
+                if (character !== '\n' && character !== '\r') continue;
+                if (character === '\r' && index + 1 === text.length) break;  // maybe CRLF: wait
+                line(text.slice(start, index));
+                if (source.readyState === 2) return;
+                if (character === '\r' && text[index + 1] === '\n') index++;
+                start = index + 1;
+            }
+            text = text.slice(start);
+        }
+        var id = native.net('GET', source.url, headerLines(headers), null, (credentials ? 1 : 0) | 2);
+        source._request = id;
+        streams.set(id, {
+            chunk: function (status, url, headerText, bytes) {
+                if (source.readyState === 2 || source._request !== id) return;
+                if (!opened) {
+                    var response = parseHeaderLines(headerText);
+                    var type = (response.get('content-type') || '').split(';')[0].trim().toLowerCase();
+                    if (status !== 200 || type !== 'text/event-stream' || !readable(response, pageOrigin, url || source.url, credentials)) {
+                        eventSourceFail(source);
+                        return;
+                    }
+                    opened = true;
+                    source.readyState = 1;
+                    eventSourceFire(source, 'open');
+                    if (source.readyState === 2) return;
+                }
+                feed(bytes);
+            },
+            done: function (error, status) {
+                streams['delete'](id);
+                if (source.readyState === 2 || source._request !== id) return;
+                source._request = 0;
+                if (!opened && (error || status !== 200)) {
+                    // Never opened: a network error reconnects, an HTTP answer fails.
+                    if (error) eventSourceReconnect(source); else eventSourceFail(source);
+                    return;
+                }
+                eventSourceReconnect(source);
+            }
+        });
+    }
+
     return {
         fetch: fetch, Headers: Headers, Request: Request, Response: Response, XMLHttpRequest: XMLHttpRequest,
         AbortController: AbortController, AbortSignal: AbortSignal,
+        get EventSource() { wireEventSource(); return EventSource; },
+        // A piece of a streamed answer (EventSource).
+        chunk: function (id, status, url, headerText, bytes) {
+            var stream = streams.get(id);
+            if (stream) stream.chunk(status, url, headerText, bytes);
+        },
         // A script element's fetch (no-cors, the browser reads it for itself): resolves
         // with the text for a 2xx answer, rejects otherwise. Cookies go along as for a
         // parsed <script src>.
@@ -539,6 +717,13 @@
         },
         // The prelude's netDone hook lands here: one answer (status 0 + error: failed).
         done: function (id, status, url, headerText, bytes, error) {
+            var stream = streams.get(id);
+            if (stream) {
+                // A streamed answer that came whole (a short one) arrives here alone.
+                if (!error && bytes && bytes.byteLength) stream.chunk(status, url, headerText, bytes);
+                stream.done(error, status);
+                return;
+            }
             var callback = pending.get(id);
             if (!callback) return;
             pending['delete'](id);
