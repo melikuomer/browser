@@ -78,6 +78,10 @@ typedef struct HtmlTokenizer {
     uint32_t attribute_count;
     uint32_t attribute_capacity;
     int out_of_memory;       // set once; the tokenizer then reports end of file
+    // Set by the html5lib tokenizer tests, which run the tokenizer without a tree builder:
+    // start tags then never switch to RCDATA/RAWTEXT/PLAINTEXT (in the spec that switch is
+    // the tree builder's). Real parsing leaves it 0.
+    int standalone;
     Token token;
 } HtmlTokenizer;
 

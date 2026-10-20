@@ -51,6 +51,8 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tes
     "$ROOT/tests/test_style.c" $CORE -lm -o "$BUILD/test_style"
 
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
+    "$ROOT/tests/html5lib_tool.c" $CORE -lm -o "$BUILD/html5lib_tool"
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_cookies.c" "$ROOT/src/c/cookie.c" "$ROOT/src/c/arena.c" -lpthread -o "$BUILD/test_cookies"
 
 # Every suite runs even if an earlier one fails; the exit status covers all of them.
@@ -73,6 +75,13 @@ echo "== suite forms"
 timeout 120 "$BUILD/test_forms" "$FIXTURES" || failed_suites=$((failed_suites + 1))
 echo "== suite selector"
 timeout 120 "$BUILD/test_selector" "$FIXTURES" || failed_suites=$((failed_suites + 1))
+# html5lib-tests (milestone 9): fail on regressions, not on the known failures listed in
+# tests/html5lib-known/ (tests/html5lib.py --update rewrites those lists).
+for corpus in tokenizer tree; do
+    echo "== suite html5lib_$corpus"
+    timeout 600 python3 "$ROOT/tests/html5lib.py" $corpus "$BUILD/html5lib_tool" "$ROOT/vendor/html5lib-tests" \
+        "$ROOT/tests/html5lib-known/$corpus.txt" | grep -E "REGRESSION|regressions|newly passing|^suite" || failed_suites=$((failed_suites + 1))
+done
 for suite in $JS_SUITES; do
     echo "== suite $suite"
     timeout 120 "$BUILD/test_$suite" "$FIXTURES" || failed_suites=$((failed_suites + 1))

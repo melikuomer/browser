@@ -1359,3 +1359,12 @@
 ## Milestone 9 (queue item #42, worker w-a25ea1; html5lib-tests conformance)
 
 - 03:29 Start. Read inbox up to 2026-10-19 22:08.
+- 03:33 Vendored html5lib-tests at 9329e64 (a72de1d; HEAD c777c408 no longer has tree-construction/, it moved to WPT
+  on 2026-06-26: VENDORED.txt). Harnesses: tests/html5lib_tool.c (C: tokenize / tree dump, length-prefixed cases on
+  stdin) + tests/html5lib.py (JSON/.dat, comparison, known-failure lists tests/html5lib-known/{tokenizer,tree}.txt,
+  --update, --report). html_tokenizer.h gains `standalone` (tests run the tokenizer without the tree builder's
+  RCDATA/RAWTEXT switch). Parse errors are not compared (not tracked). Baseline
+  [reports/conformance/html5lib-baseline.md]: tokenizer 3917 passed 3059 failed 60 skipped (56.1 %; namedEntities
+  alone 2196 failures), tree 926 passed 839 failed 27 skipped (52.5 %). Both suites in tests/run.sh; all
+  [logs/033202-host-tests.log]: 26 suites 0 failed (24 earlier suites 0 failed 0 skipped; html5lib suites 0
+  regressions).

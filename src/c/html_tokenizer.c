@@ -664,7 +664,7 @@ finished:
     const Token *token = emit(tokenizer, is_end_tag ? TOKEN_END_TAG : TOKEN_START_TAG, 0, name_length);
     tokenizer->token.self_closing = self_closing;
     tokenizer->token.attribute_count = tokenizer->attribute_count;
-    if (!is_end_tag) {
+    if (!is_end_tag && !tokenizer->standalone) {
         static const struct {
             const char *name;
             TokenizerState state;
