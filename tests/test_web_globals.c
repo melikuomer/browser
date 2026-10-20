@@ -1485,6 +1485,26 @@ static void test_forms_module(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+static void test_attr_and_lists(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<div id=a title=t class='x y'><p name=n>1</p><p id=q>2</p></div>";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://example.com/");
+    EXPECT(tab, "var a = document.getElementById('a'); var attr = a.getAttributeNode('title');"
+                "var same = attr === a.attributes.getNamedItem('title'); attr.value = 'u';"
+                "var made = document.createAttribute('Data-X'); made.value = 'v'; a.setAttributeNode(made);"
+                "var hierarchy; try { a.appendChild(made); } catch (e) { hierarchy = e.name; }"
+                "var removed = a.removeAttributeNode(attr);"
+                "[same, a.getAttribute('title'), made.name, a.getAttribute('data-x'), made.ownerElement === a, hierarchy, removed.value,"
+                " removed.ownerElement, attr instanceof Attr, attr instanceof Node, attr.nodeType].join()",
+           "true,,data-x,v,true,HierarchyRequestError,u,,true,true,2", "attr_nodes");
+    EXPECT(tab, "var list = a.getElementsByTagName('p'); [list.namedItem('n').textContent, list.namedItem('q').textContent, list.namedItem('z'),"
+                " a.classList.item(1), a.classList.replace('x', 'z'), a.className, Array.from(a.classList).join('+'),"
+                " document.getElementsByTagNameNS('http://www.w3.org/1999/xhtml', 'p').length, a.lookupNamespaceURI(null), a.isDefaultNamespace('')].join()",
+           "1,2,,y,true,z y,z+y,2,http://www.w3.org/1999/xhtml,false", "collections_tokens_namespaces");
+    js_tab_destroy(tab);
+}
+
 static void test_dom_exception(JsProcess *process)
 {
     JsTab *tab = js_tab_create(process);
@@ -1558,6 +1578,7 @@ int main(int argc, char **argv)
     test_image_events(process);
     test_inserted_scripts(process);
     test_forms_module(process);
+    test_attr_and_lists(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

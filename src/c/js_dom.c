@@ -1937,6 +1937,31 @@ static JSValue class_list_value(JSContext *context, JSValueConst this_value, int
     return JS_NewInt32(context, count);
 }
 
+// classList.value = text: the class attribute, as className sets it.
+static JSValue class_list_set_value(JSContext *context, JSValueConst this_value, JSValueConst value, int magic)
+{
+    (void)magic;
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_as(context, this_value, token_list_class_id, &page, &node) != 0)
+        return JS_EXCEPTION;
+    size_t length;
+    const char *text = JS_ToCStringLen(context, &length, value);
+    if (!text)
+        return JS_EXCEPTION;
+    OldAttribute old = capture_attribute(page, node, "class");
+    int status = document_set_attribute(page->document, node, "class", 5, text, length);
+    JS_FreeCString(context, text);
+    if (status != DOM_OK) {
+        if (old.value)
+            arena_release(page->document->arena, old.value);
+        return throw_status(context, status);
+    }
+    report_attribute(page, node, "class", &old);
+    page->dirty = 1;
+    return JS_UNDEFINED;
+}
+
 static JSValue class_list_to_string(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)argument_count;
@@ -3847,7 +3872,7 @@ static const JSCFunctionListEntry token_list_functions[] = {
     JS_CFUNC_MAGIC_DEF("remove", 1, class_list_method, CLASS_LIST_REMOVE),
     JS_CFUNC_MAGIC_DEF("toggle", 1, class_list_method, CLASS_LIST_TOGGLE),
     JS_CFUNC_MAGIC_DEF("contains", 1, class_list_method, CLASS_LIST_CONTAINS),
-    JS_CGETSET_MAGIC_DEF("value", class_list_value, NULL, 0),
+    JS_CGETSET_MAGIC_DEF("value", class_list_value, class_list_set_value, 0),
     JS_CGETSET_MAGIC_DEF("length", class_list_value, NULL, 1),
     JS_CFUNC_DEF("toString", 0, class_list_to_string),
 };

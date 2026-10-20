@@ -1714,41 +1714,232 @@
             }
             return child;
         });
-        // element.attributes: a snapshot of Attr-like records (name, value, ownerElement) with
-        // item() and getNamedItem(); not live, and setting an Attr's value does nothing.
+        // Attr (m10): one object per element and attribute name (so getAttributeNode gives
+        // the same object twice), reading and writing the element's attribute live. A
+        // detached Attr (createAttribute, or removed) keeps its own value. Attrs are not
+        // C nodes: Node methods called on one throw, and inserting one is a
+        // HierarchyRequestError (checked in the prelude's insertion wrappers below).
+        // element.attributes is a snapshot array of them with item() and getNamedItem().
+        var attrSlots = new WeakMap();      // Attr -> {owner, name, value}
+        var attrsByElement = new WeakMap(); // element -> Map(name -> Attr)
+        var attrPrototype = Object.create(nodePrototype);
+        illegalConstructor('Attr', attrPrototype, true);
+        var attrSlot = function (attribute) {
+            var slot = attrSlots.get(attribute);
+            if (!slot) throw new TypeError('Illegal invocation');
+            return slot;
+        };
+        var makeAttr = function (owner, name, value) {
+            var attribute = Object.create(attrPrototype);
+            attrSlots.set(attribute, { owner: owner, name: name, value: value, document: owner ? owner.ownerDocument : global.document });
+            return attribute;
+        };
+        var attrFor = function (element, name) {
+            var map = attrsByElement.get(element);
+            if (!map) attrsByElement.set(element, map = new Map());
+            var attribute = map.get(name);
+            if (!attribute || attrSlot(attribute).owner !== element) {
+                attribute = makeAttr(element, name, null);
+                map.set(name, attribute);
+            }
+            return attribute;
+        };
+        var attrValue = function () {
+            var slot = attrSlot(this);
+            if (slot.owner) {
+                var live = slot.owner.getAttribute(slot.name);
+                return live === null ? (slot.value || '') : live;
+            }
+            return slot.value || '';
+        };
+        var setAttrValue = function (value) {
+            var slot = attrSlot(this);
+            value = value === null ? '' : String(value);
+            if (slot.owner) slot.owner.setAttribute(slot.name, value);
+            else slot.value = value;
+        };
+        [['name', function () { return attrSlot(this).name; }], ['localName', function () { return attrSlot(this).name; }],
+         ['nodeName', function () { return attrSlot(this).name; }], ['namespaceURI', function () { return null; }],
+         ['prefix', function () { return null; }], ['specified', function () { return true; }],
+         ['nodeType', function () { return 2; }], ['ownerElement', function () { return attrSlot(this).owner; }],
+         ['ownerDocument', function () { return attrSlot(this).document; }], ['parentNode', function () { return null; }],
+         ['firstChild', function () { return null; }], ['lastChild', function () { return null; }],
+         ['previousSibling', function () { return null; }], ['nextSibling', function () { return null; }],
+         ['childNodes', function () { return []; }], ['isConnected', function () { return false; }]].forEach(function (entry) {
+            Object.defineProperty(attrPrototype, entry[0], { get: entry[1], configurable: true, enumerable: true });
+        });
+        ['value', 'nodeValue', 'textContent'].forEach(function (name) {
+            Object.defineProperty(attrPrototype, name, { get: attrValue, set: setAttrValue, configurable: true, enumerable: true });
+        });
+        define(attrPrototype, 'hasChildNodes', function () { return false; });
+        define(attrPrototype, 'cloneNode', function () { return makeAttr(null, attrSlot(this).name, attrValue.call(this)); });
+        define(attrPrototype, 'isEqualNode', function (other) {
+            return other != null && other.nodeType === 2 && other.name === this.name && other.value === this.value;
+        });
+        define(attrPrototype, 'isSameNode', function (other) { return this === other; });
         Object.defineProperty(elementPrototype, 'attributes', {
             get: function () {
                 var element = this;
-                var list = this.getAttributeNames().map(function (name) {
-                    return { name: name, localName: name, value: element.getAttribute(name), namespaceURI: null, prefix: null,
-                             specified: true, ownerElement: element, nodeType: 2, nodeName: name };
-                });
+                var list = this.getAttributeNames().map(function (name) { return attrFor(element, name); });
                 Object.defineProperty(list, 'item', { value: function (index) { return list[index] || null; } });
                 Object.defineProperty(list, 'getNamedItem', { value: function (name) {
-                    name = String(name).toLowerCase();
-                    for (var index = 0; index < list.length; index++) {
-                        if (list[index].name.toLowerCase() === name) return list[index];
-                    }
-                    return null;
+                    name = String(name);
+                    if (element.namespaceURI === 'http://www.w3.org/1999/xhtml') name = name.toLowerCase();
+                    return element.hasAttribute(name) ? attrFor(element, name) : null;
                 } });
+                Object.defineProperty(list, 'getNamedItemNS', { value: function (space, name) {
+                    return list.getNamedItem(name);
+                } });
+                Object.defineProperty(list, 'removeNamedItem', { value: function (name) {
+                    var found = list.getNamedItem(name);
+                    if (!found) throw domError('NotFoundError', "Failed to execute 'removeNamedItem': no attribute named '" + name + "'.");
+                    return element.removeAttributeNode(found);
+                } });
+                Object.defineProperty(list, 'setNamedItem', { value: function (attribute) { return element.setAttributeNode(attribute); } });
                 return list;
             },
             configurable: true
         });
-        // Attr nodes by name: snapshots like element.attributes' entries.
         define(elementPrototype, 'getAttributeNode', function (name) { return this.attributes.getNamedItem(name); });
+        define(elementPrototype, 'getAttributeNodeNS', function (space, name) { return this.getAttributeNode(name); });
         define(elementPrototype, 'removeAttributeNode', function (attribute) {
-            if (!attribute || !this.hasAttribute(attribute.name)) {
+            var slot = attribute && attrSlots.get(attribute);
+            if (!slot || slot.owner !== this || !this.hasAttribute(slot.name)) {
                 throw domError('NotFoundError', "Failed to execute 'removeAttributeNode' on 'Element': The node provided is owned by another element.");
             }
-            this.removeAttribute(attribute.name);
+            slot.value = this.getAttribute(slot.name);
+            this.removeAttribute(slot.name);
+            slot.owner = null;
             return attribute;
         });
-        define(elementPrototype, 'setAttributeNode', function (attribute) {
-            var old = this.getAttributeNode(attribute.name);
-            this.setAttribute(attribute.name, attribute.value);
+        var setAttributeNode = function (attribute) {
+            var slot = attribute && attrSlots.get(attribute);
+            if (!slot) {
+                // A plain {name, value} record (what older code builds): set as an attribute.
+                if (attribute && typeof attribute === 'object' && 'name' in attribute) {
+                    var previous = this.hasAttribute(attribute.name) ? this.getAttributeNode(attribute.name) : null;
+                    this.setAttribute(attribute.name, attribute.value);
+                    return previous;
+                }
+                throw new TypeError("Failed to execute 'setAttributeNode' on 'Element': parameter 1 is not of type 'Attr'.");
+            }
+            if (slot.owner && slot.owner !== this)
+                throw domError('InUseAttributeError', "Failed to execute 'setAttributeNode' on 'Element': The node provided is an attribute node that is already an attribute of another Element.");
+            if (slot.owner === this) return attribute;
+            var old = this.hasAttribute(slot.name) ? this.getAttributeNode(slot.name) : null;
+            var value = slot.value || '';
+            if (old) {
+                var oldSlot = attrSlot(old);
+                oldSlot.value = this.getAttribute(slot.name);
+                oldSlot.owner = null;
+            }
+            this.setAttribute(slot.name, value);
+            slot.owner = this;
+            var map = attrsByElement.get(this);
+            if (!map) attrsByElement.set(this, map = new Map());
+            map.set(slot.name, attribute);
             return old;
+        };
+        define(elementPrototype, 'setAttributeNode', setAttributeNode);
+        define(elementPrototype, 'setAttributeNodeNS', setAttributeNode);
+        var createAttribute = function (name) {
+            name = String(name);
+            if (name === '' || /[\t\n\f\r \/>=\0]/.test(name))
+                throw domError('InvalidCharacterError', "Failed to execute 'createAttribute' on 'Document': The localName provided ('" + name + "') contains an invalid character.");
+            if (!xmlDocuments.has(this)) name = name.toLowerCase();
+            var attribute = makeAttr(null, name, '');
+            attrSlot(attribute).document = this;
+            return attribute;
+        };
+        define(documentPrototype, 'createAttribute', createAttribute);
+        define(documentPrototype, 'createAttributeNS', function (space, name) {
+            var attribute = createAttribute.call(xmlDocuments.has(this) ? this : global.document, String(name).split(':').pop());
+            attrSlot(attribute).document = this;
+            return attribute;
         });
+        // Inserting an Attr is a HierarchyRequestError (it is a Node, but never a child).
+        ['appendChild', 'insertBefore', 'replaceChild'].forEach(function (name) {
+            var original = nodePrototype[name];
+            define(nodePrototype, name, function (node) {
+                if (node && attrSlots.has(node))
+                    throw domError('HierarchyRequestError', "Failed to execute '" + name + "' on 'Node': Attr nodes cannot be children.");
+                return original.apply(this, arguments);
+            });
+        });
+        // HTMLCollection.namedItem: the first element whose id, or (for HTML elements) whose
+        // name attribute, is the key. The collections are arrays sharing one prototype.
+        var listPrototype = Object.getPrototypeOf(global.document.getElementsByTagName('html'));
+        define(listPrototype, 'namedItem', function (key) {
+            key = String(key);
+            if (key === '') return null;
+            for (var index = 0; index < this.length; index++) {
+                var element = this[index];
+                if (element && element.nodeType === 1 && (element.id === key || element.getAttribute('name') === key)) return element;
+            }
+            return null;
+        });
+        // Namespace lookups: HTML elements live in the XHTML namespace with no prefixes.
+        var XHTML = 'http://www.w3.org/1999/xhtml';
+        define(nodePrototype, 'lookupNamespaceURI', function (prefix) {
+            if (prefix === 'xml') return 'http://www.w3.org/XML/1998/namespace';
+            if (prefix === 'xmlns') return 'http://www.w3.org/2000/xmlns/';
+            var element = this.nodeType === 9 ? this.documentElement : this.nodeType === 1 ? this : this.parentElement;
+            if (!element || (prefix !== null && prefix !== undefined && prefix !== '')) return null;
+            return element.namespaceURI;
+        });
+        define(nodePrototype, 'isDefaultNamespace', function (space) {
+            if (space === '') space = null;
+            return this.lookupNamespaceURI(null) === space;
+        });
+        define(nodePrototype, 'lookupPrefix', function () { return null; });
+        // getElementsByTagNameNS: by namespace ('*' any) and local name ('*' any).
+        var byTagNameNS = function (space, localName) {
+            space = space === '' || space === undefined ? null : space;
+            localName = String(localName);
+            var all = this.getElementsByTagName('*');
+            var matches = Array.prototype.filter.call(all, function (element) {
+                return (space === '*' || element.namespaceURI === space) && (localName === '*' || element.localName === localName);
+            });
+            Object.setPrototypeOf(matches, listPrototype);
+            return matches;
+        };
+        define(elementPrototype, 'getElementsByTagNameNS', byTagNameNS);
+        define(documentPrototype, 'getElementsByTagNameNS', byTagNameNS);
+        // DOMTokenList extras over the C core (add/remove/toggle/contains/value/length).
+        var tokenListPrototype = Object.getPrototypeOf(global.document.createElement('div').classList);
+        var tokensOf = function (list) { return String(list.value).split(/[ \t\n\f\r]+/).filter(Boolean); };
+        define(tokenListPrototype, 'item', function (index) {
+            var tokens = tokensOf(this);
+            index = index >>> 0;
+            return index < tokens.length ? tokens[index] : null;
+        });
+        define(tokenListPrototype, 'replace', function (token, replacement) {
+            token = String(token);
+            replacement = String(replacement);
+            if (token === '' || replacement === '') throw domError('SyntaxError', "Failed to execute 'replace' on 'DOMTokenList': The token provided must not be empty.");
+            if (/[ \t\n\f\r]/.test(token) || /[ \t\n\f\r]/.test(replacement))
+                throw domError('InvalidCharacterError', "Failed to execute 'replace' on 'DOMTokenList': The token provided contains HTML space characters.");
+            if (!this.contains(token)) return false;
+            var tokens = tokensOf(this);
+            var result = [];
+            tokens.forEach(function (current) {
+                var next = current === token ? replacement : current;
+                if (result.indexOf(next) < 0) result.push(next);
+            });
+            this.value = result.join(' ');
+            return true;
+        });
+        define(tokenListPrototype, 'supports', function () {
+            throw new TypeError("Failed to execute 'supports' on 'DOMTokenList': DOMTokenList has no supported tokens.");
+        });
+        define(tokenListPrototype, 'forEach', function (callback, thisArgument) {
+            var tokens = tokensOf(this);
+            for (var index = 0; index < tokens.length; index++) callback.call(thisArgument, tokens[index], index, this);
+        });
+        define(tokenListPrototype, 'keys', function () { return tokensOf(this).keys(); });
+        define(tokenListPrototype, 'values', function () { return tokensOf(this).values(); });
+        define(tokenListPrototype, 'entries', function () { return tokensOf(this).entries(); });
+        define(tokenListPrototype, Symbol.iterator, function () { return tokensOf(this).values(); });
         // isEqualNode: same type, name, attributes (any order), data and children, recursively.
         var nodesEqual = function (left, right) {
             if (left.nodeType !== right.nodeType || left.nodeName !== right.nodeName) return false;
