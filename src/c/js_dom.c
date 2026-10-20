@@ -903,6 +903,27 @@ uint32_t js_dom_adopt(JsPage *target, JsPage *source, uint32_t node)
     return copy;
 }
 
+// Script-inserted scripts (m10): the createElement'd <script>s in a subtree that an
+// insertion connected run now, in tree order (hooks.scriptInserted). Collected first:
+// a script may move the rest. Only for a page with a window (script-made documents
+// do not run scripts).
+static void run_inserted_scripts(JsPage *page, uint32_t root)
+{
+    Document *document = page->document;
+    if (document->nodes[root].kind != NODE_ELEMENT || JS_IsUndefined(page->hooks) ||
+        !document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, root))
+        return;
+    uint32_t found[64];
+    uint32_t count = 0;
+    for (uint32_t node = root; node != NODE_NONE && count < 64; node = document_next_in_subtree(document, root, node)) {
+        Node *current = &document->nodes[node];
+        if (current->kind == NODE_ELEMENT && current->tag == TAG_SCRIPT && (current->flags & NODE_FLAG_SCRIPT_PENDING))
+            found[count++] = node;
+    }
+    for (uint32_t index = 0; index < count; index++)
+        js_web_script_inserted(page, found[index]);
+}
+
 // Inserts child (or, for a fragment, each of its children in order) before reference.
 static int insert_node(JsPage *page, uint32_t parent, uint32_t child, uint32_t reference)
 {
@@ -920,6 +941,7 @@ static int insert_node(JsPage *page, uint32_t parent, uint32_t child, uint32_t r
         if (document->nodes[child].kind == NODE_ELEMENT && document->nodes[child].tag == TAG_IFRAME &&
             document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, child))
             js_dom_frame_attach(page, child);
+        run_inserted_scripts(page, child);
         return DOM_OK;
     }
     if (document_is_inclusive_ancestor(document, child, parent))
@@ -1518,6 +1540,8 @@ static JSValue document_create_element(JSContext *context, JSValueConst this_val
     arena_release(page->document->arena, name);
     if (node == NODE_NONE)
         return throw_status(context, DOM_OUT_OF_MEMORY);
+    if (tag == TAG_SCRIPT)
+        page->document->nodes[node].flags |= NODE_FLAG_SCRIPT_PENDING;
     return js_dom_wrap(page, node);
 }
 

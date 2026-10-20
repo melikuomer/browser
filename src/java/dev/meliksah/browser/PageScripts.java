@@ -92,7 +92,13 @@ final class PageScripts {
             String url = Page.resolveLink(baseUrl, script.text);
             script.name = url != null ? url : script.text;
             if (url == null) {
-                script.failure = "not an http(s) URL";
+                // A data: script is its own source.
+                byte[] inline = Page.dataUrlBytes(script.text);
+                if (inline != null) {
+                    script.source = new String(inline, java.nio.charset.StandardCharsets.UTF_8);
+                } else {
+                    script.failure = "not an http(s) URL";
+                }
                 continue;
             }
             external.add(script);

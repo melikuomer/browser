@@ -113,6 +113,10 @@ typedef struct Node {
 // In the MathML namespace (the parser's foreign content, m9): name kept as written,
 // never laid out (math is not drawn).
 #define NODE_FLAG_MATHML 32u
+// A <script> made by createElement that has not run (m10). Parser-made scripts and ones
+// from innerHTML never get it: they run by the shell's ordinal list, or never, as the
+// standard has it. Cleared when an insertion connects it and the prelude runs it.
+#define NODE_FLAG_SCRIPT_PENDING 64u
 
 typedef struct Attribute {
     uint32_t name_offset;

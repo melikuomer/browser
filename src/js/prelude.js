@@ -1797,6 +1797,60 @@
         })
     });
 
+    // ---- script-inserted scripts (hooks.scriptInserted) ------------------------------------
+
+    // The JavaScript MIME types a type attribute may name (the standard's list).
+    var javascriptTypes = ['application/ecmascript', 'application/javascript', 'application/x-ecmascript', 'application/x-javascript',
+        'text/ecmascript', 'text/javascript', 'text/javascript1.0', 'text/javascript1.1', 'text/javascript1.2', 'text/javascript1.3',
+        'text/javascript1.4', 'text/javascript1.5', 'text/jscript', 'text/livescript', 'text/x-ecmascript', 'text/x-javascript'];
+    // Scripts whose async was set false before insertion run in insertion order.
+    var orderedScripts = new WeakSet();
+    var orderedChain = Promise.resolve();
+    var queueTask = function (callback) { global.setTimeout(callback, 0); };
+    // A classic script's text, in global scope, as document.currentScript: errors go to
+    // the window's error event, as an uncaught error in a parsed script does.
+    var runInsertedClassic = function (script, text) {
+        var previous = global.document.currentScript;
+        native.setCurrentScript(script);
+        try {
+            (0, eval)(text);
+        } catch (error) {
+            reportError(error);
+        } finally {
+            native.setCurrentScript(previous);
+        }
+    };
+    // An inline module: its text as a data: module (imports resolve against the page only
+    // when absolute, a known gap).
+    var importInline = function (script) {
+        import('data:text/javascript,' + encodeURIComponent(script.text)).catch(reportError);
+    };
+    if (global.HTMLScriptElement) {
+        // text: the script's child text (textContent of its Text children only).
+        if (!Object.getOwnPropertyDescriptor(global.HTMLScriptElement.prototype, 'text')) {
+            Object.defineProperty(global.HTMLScriptElement.prototype, 'text', {
+                get: function () {
+                    var text = '';
+                    for (var child = this.firstChild; child; child = child.nextSibling) if (child.nodeType === 3) text += child.data;
+                    return text;
+                },
+                set: function (value) { this.textContent = value; },
+                configurable: true, enumerable: true
+            });
+        }
+        var asyncDescriptor = Object.getOwnPropertyDescriptor(global.HTMLScriptElement.prototype, 'async') ||
+            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(global.HTMLScriptElement.prototype), 'async');
+        Object.defineProperty(global.HTMLScriptElement.prototype, 'async', {
+            get: function () { return asyncDescriptor && asyncDescriptor.get ? asyncDescriptor.get.call(this) : this.hasAttribute('async'); },
+            set: function (value) {
+                if (value) orderedScripts.delete(this); else orderedScripts.add(this);
+                if (asyncDescriptor && asyncDescriptor.set) asyncDescriptor.set.call(this, value);
+                else if (value) this.setAttribute('async', ''); else this.removeAttribute('async');
+            },
+            configurable: true, enumerable: true
+        });
+    }
+
     // ---- what C calls back ----------------------------------------------------------------
 
     return {
@@ -1815,6 +1869,55 @@
         netDone: function (id, status, url, headers, body, error) {
             if (netExports)
                 netExports.done(id, status, url, headers, body, error);
+        },
+        // A createElement'd <script> was connected (js_dom.c): run it as the standard's
+        // "prepare the script element" does for script-inserted scripts. Inline classic
+        // ones run now; src ones are fetched and run when they arrive (in insertion order
+        // when async was set false, else as they come), then load or error fires. Modules
+        // go through import(). nomodule and unknown types do not run.
+        scriptInserted: function (script) {
+            var type = script.getAttribute('type');
+            var language = type === null || type.trim() === '' ? 'classic' : type.trim().toLowerCase();
+            if (language !== 'classic' && language !== 'module' && javascriptTypes.indexOf(language) < 0)
+                return;
+            var module = language === 'module';
+            if (!module && script.hasAttribute('nomodule'))
+                return;
+            var hasSource = script.hasAttribute('src');
+            if (!hasSource && script.text === '')
+                return;  // runs when it gets text and is inserted again (not modelled further)
+            native.scriptStarted(script);
+            var fire = function (name) { script.dispatchEvent(new global.Event(name)); };
+            if (!hasSource) {
+                if (module) {
+                    importInline(script);
+                    return;
+                }
+                runInsertedClassic(script, script.text);
+                return;
+            }
+            var url = script.src;
+            if (url === '') {
+                queueTask(function () { fire('error'); });
+                return;
+            }
+            if (module) {
+                import(url).then(function () { fire('load'); }, function (error) { reportError(error); fire('error'); });
+                return;
+            }
+            var arrived = url.slice(0, 5).toLowerCase() === 'data:'
+                ? global.fetch(url).then(function (response) { return response.text(); })
+                : netModule().fetchScriptText(url);
+            var settle = function (text) {
+                runInsertedClassic(script, text);
+                fire('load');
+            };
+            var failed = function () { fire('error'); };
+            if (orderedScripts.has(script)) {
+                orderedChain = orderedChain.then(function () { return arrived.then(settle, failed); });
+                return;
+            }
+            arrived.then(settle, failed);
         },
         // C calls this only while observers exist, so the module is already loaded then.
         mutation: function (type, target, name, oldValue, added, removed, previous, next) {

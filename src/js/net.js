@@ -230,6 +230,45 @@
     }
 
     // Sends one request; done(error, status, url, headerText, bytes) runs once.
+    // data:[<type>][;base64],<data> (fetch's data: URL processor, simplified): the bytes
+    // and the type (text/plain;charset=US-ASCII when none). null when there is no comma
+    // or the base64 does not decode.
+    function parseDataUrl(url) {
+        var comma = url.indexOf(',');
+        if (comma < 0) return null;
+        var header = url.slice(5, comma).trim();
+        var payload = url.slice(comma + 1);
+        var base64 = /;\s*base64$/i.test(header);
+        if (base64) header = header.replace(/;\s*base64$/i, '');
+        var bytes;
+        try {
+            if (base64) {
+                var binary = atob(decodeURIComponent(payload).replace(/\s/g, ''));
+                bytes = new Uint8Array(binary.length);
+                for (var index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+            } else {
+                bytes = [];
+                for (var at = 0; at < payload.length; at++) {
+                    var code = payload.charCodeAt(at);
+                    if (payload[at] === '%' && /^[0-9a-fA-F]{2}$/.test(payload.substr(at + 1, 2))) {
+                        bytes.push(parseInt(payload.substr(at + 1, 2), 16));
+                        at += 2;
+                    } else if (code < 0x80) {
+                        bytes.push(code);
+                    } else {
+                        var encoded = new TextEncoder().encode(payload[at]);
+                        for (var part = 0; part < encoded.length; part++) bytes.push(encoded[part]);
+                    }
+                }
+                bytes = new Uint8Array(bytes);
+            }
+        } catch (error) {
+            return null;
+        }
+        var type = header === '' ? 'text/plain;charset=US-ASCII' : header[0] === ';' ? 'text/plain' + header : header;
+        return { bytes: bytes.buffer, type: type };
+    }
+
     function send(method, url, headers, body, credentials, done) {
         var id = native.net(method, url, headerLines(headers), body === null || body === undefined ? null : body, credentials);
         pending.set(id, done);
@@ -252,6 +291,16 @@
         }
         return new Promise(function (resolve, reject) {
             var scheme = request.url.slice(0, request.url.indexOf(':')).toLowerCase();
+            if (scheme === 'data') {
+                var parsed = parseDataUrl(request.url);
+                if (!parsed) {
+                    reject(typeError('Failed to fetch: malformed data: URL'));
+                    return;
+                }
+                resolve(new Response(parsed.bytes, { status: 200, statusText: 'OK', headers: { 'content-type': parsed.type },
+                                                     _url: request.url, _type: 'basic' }));
+                return;
+            }
             if (scheme !== 'http' && scheme !== 'https') {
                 reject(typeError('Failed to fetch: ' + scheme + ': is not supported'));
                 return;
@@ -474,6 +523,20 @@
     return {
         fetch: fetch, Headers: Headers, Request: Request, Response: Response, XMLHttpRequest: XMLHttpRequest,
         AbortController: AbortController, AbortSignal: AbortSignal,
+        // A script element's fetch (no-cors, the browser reads it for itself): resolves
+        // with the text for a 2xx answer, rejects otherwise. Cookies go along as for a
+        // parsed <script src>.
+        fetchScriptText: function (url) {
+            return new Promise(function (resolve, reject) {
+                send('GET', url, new Headers(), null, true, function (error, status, finalUrl, headerText, bytes) {
+                    if (error || status < 200 || status > 299) {
+                        reject(typeError('script load failed: ' + (error || 'HTTP ' + status)));
+                        return;
+                    }
+                    resolve(new TextDecoder().decode(new Uint8Array(bytes)));
+                });
+            });
+        },
         // The prelude's netDone hook lands here: one answer (status 0 + error: failed).
         done: function (id, status, url, headerText, bytes, error) {
             var callback = pending.get(id);

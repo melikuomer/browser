@@ -1411,6 +1411,49 @@ static void test_image_events(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+static void test_inserted_scripts(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<body><div id=host></div></body>";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://example.com/");
+    EXPECT(tab, "var s = document.createElement('script'); s.id = 'dyn'; s.textContent = 'window.ran = (window.ran || 0) + 1; window.seen = document.currentScript.id';"
+                "var before = window.ran; document.body.appendChild(s); document.getElementById('host').appendChild(s);"
+                "[before, window.ran, window.seen, document.currentScript].join()",
+           ",1,dyn,", "inserted_inline_script_runs_once");
+    EXPECT(tab, "document.getElementById('host').innerHTML = '<script>window.fromInner = 1<\\/script>';"
+                "var detached = document.createElement('script'); detached.textContent = 'window.detachedRan = 1';"
+                "var data = document.createElement('script'); data.type = 'text/plain'; data.textContent = 'window.plainRan = 1'; document.body.appendChild(data);"
+                "[window.fromInner, window.detachedRan, window.plainRan].join()",
+           ",,", "inner_html_detached_and_data_scripts_do_not_run");
+    EXPECT(tab, "var wrapper = document.createElement('div'); var nested = document.createElement('script'); nested.text = 'window.nestedRan = 1';"
+                "wrapper.appendChild(nested); document.body.appendChild(wrapper); window.nestedRan", "1", "inserted_subtree_script_runs");
+    EXPECT(tab, "var got = []; fetch('data:text/plain;base64,aGk=').then(function (r) { return r.text(); }).then(function (t) { got.push(t); });"
+                "fetch('data:,a%20b').then(function (r) { got.push(r.headers.get('content-type')); return r.text(); }).then(function (t) { got.push(t); });"
+                "var ext = document.createElement('script'); ext.src = 'data:text/javascript,window.fromData%3D7';"
+                "ext.onload = function () { got.push('load:' + window.fromData); }; document.body.appendChild(ext); 'queued'",
+           "queued", "data_url_fetch_and_script_queued");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "got.sort().join('|')", "a b|hi|load:7|text/plain;charset=US-ASCII", "data_url_fetch_and_script");
+    EXPECT(tab, "var events = []; var remote = document.createElement('script'); remote.src = 'https://cdn.other.test/lib.js';"
+                "remote.onload = function () { events.push('load:' + window.libRan); }; document.body.appendChild(remote);"
+                "var missing = document.createElement('script'); missing.src = '/missing.js'; missing.onerror = function () { events.push('error'); };"
+                "document.body.appendChild(missing); 'queued'", "queued", "external_scripts_queued");
+    size_t net_length;
+    char *packed = js_tab_take_net_requests(tab, &net_length);
+    uint32_t net_count = 0;
+    uint32_t first_id = 0;
+    if (packed) {
+        memcpy(&net_count, packed, 4);
+        memcpy(&first_id, packed + 4, 4);
+    }
+    free(packed);
+    check(net_count == 2, "external_scripts_requested", NULL);
+    js_tab_net_done(tab, js_tab_page_serial(tab), first_id, 200, "https://cdn.other.test/lib.js", 29, "", 0, "window.libRan = 1", 17, NULL, 0);
+    js_tab_net_done(tab, js_tab_page_serial(tab), first_id + 1, 404, "https://example.com/missing.js", 30, "", 0, "", 0, NULL, 0);
+    EXPECT(tab, "events.sort().join()", "error,load:1", "external_scripts_run_cross_origin_and_fail");
+    js_tab_destroy(tab);
+}
+
 static void test_dom_exception(JsProcess *process)
 {
     JsTab *tab = js_tab_create(process);
@@ -1482,6 +1525,7 @@ int main(int argc, char **argv)
     test_custom_element_define_order(process);
     test_processing_instruction_and_cdata(process);
     test_image_events(process);
+    test_inserted_scripts(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

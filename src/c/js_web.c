@@ -1121,6 +1121,50 @@ static JSValue native_shadow_root(JSContext *context, JSValueConst this_value, i
     return js_dom_wrap(page, document_shadow_root(page->document, node));
 }
 
+// A script-inserted <script> was connected (js_dom.c run_inserted_scripts): hooks.script
+// Inserted decides whether and how it runs, and clears its pending flag through
+// native.scriptStarted when it does.
+void js_web_script_inserted(JsPage *page, uint32_t node)
+{
+    JSContext *context = page->context;
+    JSValue hook = JS_GetPropertyStr(context, page->hooks, "scriptInserted");
+    if (JS_IsFunction(context, hook)) {
+        JSValue element = js_dom_wrap(page, node);
+        JSValue result = JS_Call(context, hook, JS_UNDEFINED, 1, (JSValueConst *)&element);
+        if (JS_IsException(result))
+            js_report_exception(page, "Uncaught ");
+        JS_FreeValue(context, result);
+        JS_FreeValue(context, element);
+    }
+    JS_FreeValue(context, hook);
+}
+
+// native.scriptStarted(script): its pending flag goes (it will not run again on a move).
+static JSValue native_script_started(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 1)
+        return JS_UNDEFINED;
+    uint32_t node = node_argument(context, page, arguments[0]);
+    if (node != NODE_NONE)
+        page->document->nodes[node].flags &= (uint8_t)~NODE_FLAG_SCRIPT_PENDING;
+    return JS_UNDEFINED;
+}
+
+// native.setCurrentScript(script or null): document.currentScript while the prelude runs
+// a script-inserted classic script.
+static JSValue native_set_current_script(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page)
+        return JS_UNDEFINED;
+    uint32_t node = argument_count > 0 && !JS_IsNull(arguments[0]) ? node_argument(context, page, arguments[0]) : NODE_NONE;
+    page->current_script = node;
+    return JS_UNDEFINED;
+}
+
 // native.requestImage(img): a detached image's src was set; load it (image.h).
 static JSValue native_request_image(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
@@ -1488,6 +1532,7 @@ void js_web_install(JsPage *page)
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
         {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1}, {"shadowHosts", native_shadow_hosts, 1},
         {"imageState", native_image_state, 1}, {"requestImage", native_request_image, 1},
+        {"scriptStarted", native_script_started, 1}, {"setCurrentScript", native_set_current_script, 1},
         {"defineSheet", native_define_sheet, 2}, {"adoptSheets", native_adopt_sheets, 2},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)

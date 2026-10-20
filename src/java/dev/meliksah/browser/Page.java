@@ -56,6 +56,17 @@ final class Page {
     // cookie jar as everything else. The CORS decision is the page's (src/js/net.js); this
     // only fetches. A failure is an IOException.
     static Page fetchForScript(String method, String url, String headers, byte[] body, String siteUrl, boolean credentials) throws IOException {
+        // data: URLs answer from themselves (fetch('data:...'), XHR, script src=data:).
+        byte[] inline = dataUrlBytes(url);
+        if (inline != null) {
+            Page page = new Page(url);
+            int comma = url.indexOf(',');
+            String type = url.substring(5, comma).replace(";base64", "");
+            page.status = 200;
+            page.responseHeaders = "content-type: " + (type.isEmpty() ? "text/plain;charset=US-ASCII" : type) + "\n";
+            page.scriptBody = inline;
+            return page;
+        }
         Page page = new Page(url);
         page.siteUrl = siteUrl;
         page.destination = "empty";
@@ -498,6 +509,10 @@ final class Page {
 
     // siteUrl: the page the script is for (its cookies; a third-party script gets none).
     static String fetchScript(String url, String siteUrl) throws IOException {
+        byte[] inline = dataUrlBytes(url);
+        if (inline != null) {
+            return new String(inline, StandardCharsets.UTF_8);
+        }
         Page page = new Page(url);
         page.siteUrl = siteUrl;
         page.destination = "script";

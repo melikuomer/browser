@@ -339,6 +339,8 @@ void js_web_child_list(JsPage *page, uint32_t parent, const uint32_t *added, uin
 void js_web_attribute(JsPage *page, uint32_t target, const char *name, size_t name_length, const char *old_value, size_t old_length,
                       int had_old);
 void js_web_character_data(JsPage *page, uint32_t target, const char *old_value, size_t old_length);
+// A script-inserted <script> was connected: hooks.scriptInserted runs it (m10).
+void js_web_script_inserted(JsPage *page, uint32_t node);
 // "missing web API: <name>" when exception is a ReferenceError for an undefined name.
 void js_web_note_missing_api(JsPage *page, JSValueConst exception);
 
