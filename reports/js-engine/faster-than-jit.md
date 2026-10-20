@@ -472,6 +472,11 @@ Ranked by expected gain per effort. Each starts with a red/green measurement, no
    execution. Read quickjs-ng's 2024 IC and its removal first. Success: prop_* rows and Richards/DeltaBlue >= 1.3x
    faster than today's QuickJS (ahead of Ignition), React-Redux and jQuery host times >= 10 % lower, memory per
    page (arena high-water mark) within +10 %. 2-4 weeks.
+   Delivery on Speedometer's fresh-iframe reloads (added m12): every suite runs in a new iframe, so caches that live
+   in one realm start cold each time. The mechanism is a JS-level profile kept per script URL + content hash,
+   structural only -- literal slot indexes, call targets by source position, no shape pointers -- that a new realm
+   loads before running the script; a stale or missing profile means unspecialized ops, and every specialized op
+   stays guarded. Measured there, not assumed.
 4. **Per-URL bytecode cache on disk.** Success: second visit of a page with the CodeMirror/Nuxt bundles spends
    >= 10x less in script compile (measured 15-35x on the host); cache invalidated by engine build id; corrupted
    cache files rejected by checksum before `JS_ReadObject`. Days. Independent of Speedometer.

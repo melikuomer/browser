@@ -5,6 +5,7 @@
 #define BROWSER_TIMING_H
 
 #ifdef BROWSER_TIMING
+#include <stddef.h>
 #include <stdint.h>
 #include <time.h>
 
@@ -44,6 +45,8 @@ void timing_phase_leave(void);
 // The C functions the browser gives QuickJS (a JSCFunctionListEntry array, or one function).
 void timing_register_function_list(const void *list, int count);
 void timing_register_function(const void *function);
+// The split so far as text (the app's error log export appends it). Returns its length.
+size_t timing_report(char *output, size_t capacity);
 #define TIMING_PHASE_ENTER(phase) timing_phase_enter(phase)
 #define TIMING_PHASE_LEAVE() timing_phase_leave()
 #define TIMING_REGISTER_LIST(list, count) timing_register_function_list((list), (count))

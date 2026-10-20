@@ -501,6 +501,13 @@ final class JsEngine {
     static final int ERROR_HTTP_STATUS = 5;
     static final int ERROR_JAVA_CRASH = 8;
 
+    // Build variants (scripts/build.sh --variant): "" for the app, "timing" or "pgo-gen" for the
+    // debug-only measurement builds; sourceId names the sources of a pgo-gen build.
+    static native String buildVariant();
+    static native String sourceId();
+    static native String timingReport();
+    static native boolean writeProfile(String path);
+
     private static native void errorLogAdd(int kind, int tab, byte[] url, byte[] message, byte[] source);
     private static native byte[] errorLogText();
     private static native boolean errorLogInstallCrashHandler(byte[] directory);

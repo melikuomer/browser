@@ -222,6 +222,7 @@ public final class MainActivity extends Activity {
             openTab();
         }
         offerCrashLog();
+        openTrainingTabs();
         if (Build.VERSION.SDK_INT >= 33) {
             // Apps targeting 36 get predictive back: onBackPressed is no longer called.
             backCallback = this::goBack;
@@ -664,6 +665,33 @@ public final class MainActivity extends Activity {
         }
         consoleView.setText(currentTab.console);
         consoleScroll.post(() -> consoleScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    // The pgo-gen build (scripts/build.sh --variant pgo-gen) opens its training set
+    // (scripts/pgo-training.txt, packed as an asset) as tabs on its first start: Speedometer and
+    // real page loads are what its profile should describe.
+    private void openTrainingTabs() {
+        if (!JsEngine.buildVariant().equals("pgo-gen")) {
+            return;
+        }
+        File opened = new File(getFilesDir(), "pgo-training-opened");
+        byte[] list = readAsset("pgo-training.txt");
+        if (opened.exists() || list == null) {
+            return;
+        }
+        for (String line : new String(list, java.nio.charset.StandardCharsets.UTF_8).split("\n")) {
+            String url = line.trim();
+            if (url.isEmpty() || url.startsWith("#")) {
+                continue;
+            }
+            openTab();
+            navigate(currentTab, url, NAVIGATE_NEW);
+        }
+        try {
+            opened.createNewFile();
+        } catch (IOException ignored) {
+            // opens them again next start: harmless
+        }
     }
 
     private Tab newTab() {
@@ -2337,6 +2365,12 @@ public final class MainActivity extends Activity {
             }
             String text = ErrorReport.redact(ErrorReport.format(info, navigations, JsEngine.errorLog(), crash == null ? null : crash.getName(), crashText),
                     customSearchTemplate);
+            // Measurement builds (scripts/build.sh --variant): the engine-time split rides along.
+            String variant = JsEngine.buildVariant();
+            if (!variant.isEmpty()) {
+                text += "\n== build variant " + variant + (JsEngine.sourceId().isEmpty() ? "" : " (sources " + JsEngine.sourceId() + ")") + "\n"
+                        + JsEngine.timingReport();
+            }
             exports.mkdirs();
             File[] old = exports.listFiles();
             if (old != null) {
@@ -2354,10 +2388,31 @@ public final class MainActivity extends Activity {
             if (crash != null) {
                 crash.renameTo(new File(filesDirectory, crash.getName() + ".seen"));
             }
+            // The pgo-gen build shares its profile with the log: the owner's way to get the
+            // .profraw off the phone without adb. Its name carries the source id that
+            // build.sh --pgo-use checks.
+            String profileName = null;
+            if (variant.equals("pgo-gen")) {
+                String candidate = "browser-" + JsEngine.sourceId() + ".profraw";
+                if (JsEngine.writeProfile(new File(exports, candidate).getPath())) {
+                    profileName = candidate;
+                }
+            }
+            String sharedProfile = profileName;
             runOnUiThread(() -> {
-                android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND);
-                send.setType("text/plain");
-                send.putExtra(android.content.Intent.EXTRA_STREAM, LogProvider.exportUri(name));
+                android.content.Intent send;
+                if (sharedProfile == null) {
+                    send = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(android.content.Intent.EXTRA_STREAM, LogProvider.exportUri(name));
+                } else {
+                    send = new android.content.Intent(android.content.Intent.ACTION_SEND_MULTIPLE);
+                    send.setType("*/*");
+                    ArrayList<android.net.Uri> streams = new ArrayList<>();
+                    streams.add(LogProvider.exportUri(name));
+                    streams.add(LogProvider.exportUri(sharedProfile));
+                    send.putParcelableArrayListExtra(android.content.Intent.EXTRA_STREAM, streams);
+                }
                 send.putExtra(android.content.Intent.EXTRA_SUBJECT, "Browser error log " + name);
                 send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 startActivity(android.content.Intent.createChooser(send, "Export error log"));

@@ -85,6 +85,9 @@ public final class LogProvider extends ContentProvider {
         if (path.endsWith(".csv")) {
             return "text/csv";
         }
+        if (path.endsWith(".profraw")) {
+            return "application/octet-stream";  // pgo-gen build's clang profile
+        }
         return "text/plain";
     }
 

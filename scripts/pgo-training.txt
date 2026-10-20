@@ -1,0 +1,16 @@
+# Training set for the pgo-gen APK (scripts/build.sh --variant pgo-gen): the app opens one tab per
+# line on its first start. Run Speedometer 3.1 to the end in the first tab, visit the others,
+# then export the error log (console "Log" button): the .profraw goes along with it.
+# Changing this list changes the profile, so it is part of the build, not of a note.
+https://browserbench.org/Speedometer3.1/
+https://en.wikipedia.org/wiki/Web_browser
+https://github.com/quickjs-ng/quickjs
+https://news.ycombinator.com/
+https://html.duckduckgo.com/html/?q=browser+engine
+https://www.google.com/search?q=hello
+https://developer.mozilla.org/en-US/docs/Web/JavaScript
+https://stackoverflow.com/questions/tagged/javascript
+https://www.bbc.com/news
+https://lite.cnn.com/
+https://text.npr.org/
+https://www.reddit.com/r/programming/

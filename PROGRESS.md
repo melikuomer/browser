@@ -1724,3 +1724,18 @@
   1920 ms; Stockcharts 98.0 / 1.2 / 0.8 / 0.1 % of 1438 ms; Lit-Complex-DOM 21.6 / 7.9 / 66.4 / 4.0 % of 737 ms.
   "js" includes QuickJS's builtins and the JS-implemented web APIs of src/js/prelude.js; "bindings" is only the C
   functions. Whole process (page load + the runner), as phases.sh always measured.
+- 17:20 (c) Phone builds. scripts/build.sh --variant timing | pgo-gen | --pgo-use <profdata> (per-variant object
+  dirs, versionCode 20 / 0.12.0-m12-<variant>); src/c/timing.c holds the phase accounting (empty unless
+  BROWSER_TIMING); jni_bridge.c JsEngine.buildVariant/sourceId/timingReport/writeProfile; MainActivity appends the
+  split to the error-log export, and in pgo-gen writes browser-<source id>.profraw (__llvm_profile_write_file) and
+  shares it with the log (ACTION_SEND_MULTIPLE through LogProvider); pgo-gen opens scripts/pgo-training.txt (packed
+  as an asset) as tabs on first start; scripts/pgo-merge.sh merges exports into out/pgo/<id>.profdata + .source-id;
+  --pgo-use refuses another source id (tested, exit 3) and makes clang's out-of-date warning an error (accept path
+  built with a stand-in host profile, APK deleted) [logs/165841-build-m12-timing.log, logs/170034-build-m12-pgo-gen.log,
+  logs/*-build-m12-pgo-use-*.log]. out/browser-m12-timing.apk 3937751 B sha256 4b7d2d72bd0b...,
+  out/browser-m12-pgo-gen.apk 6415900 B sha256 400ab4e1ed11...; checks 18/0 each [logs/171335-check-m12-timing.log,
+  logs/171336-check-m12-pgo-gen.log]; download pages rendered and verified, not published
+  [logs/171348-download-page-m12.log] (index.html = timing, index-m12-pgo-gen.html = pgo-gen).
+- 17:25 (d) reports/js-engine/m12-split.md written (host measured, phone pending, labelled); faster-than-jit.md item 3
+  gained the JS-level profile delivery note. All suites [logs/171432-host-tests.log] 0 failed. Stopping as the item
+  says: items 2-5 not started; coordinator asks the peer to publish.

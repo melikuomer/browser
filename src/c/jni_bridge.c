@@ -19,6 +19,7 @@
 #include "js_seam.h"
 #include "layout.h"
 #include "style.h"
+#include "timing.h"
 
 // Process lifetime, written once by Dom.setFontMetrics on the JS thread before the first
 // layout and only read after that, on the same thread.
@@ -1327,4 +1328,66 @@ JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabSetNavigationTiming
     (void)env;
     (void)type;
     js_tab_set_navigation_timing((JsTab *)(intptr_t)tab, (int64_t)fetch_start, (int64_t)response_start, (int64_t)response_end);
+}
+
+// ---- build variants (m12, queue item #51 c) --------------------------------------------------
+// scripts/build.sh --variant timing | pgo-gen. Both are debug-only builds for one owner run:
+// the timing build appends the split to the exported error log, the pgo-gen build writes its
+// clang profile next to it. BROWSER_SOURCE_ID names the sources a profile came from, so a
+// profile from another build is refused when it is used (build.sh --pgo-use).
+#ifndef BROWSER_VARIANT
+#define BROWSER_VARIANT ""
+#endif
+#ifndef BROWSER_SOURCE_ID
+#define BROWSER_SOURCE_ID ""
+#endif
+
+JNIEXPORT jstring JNICALL Java_dev_meliksah_browser_JsEngine_buildVariant(JNIEnv *env, jclass type)
+{
+    (void)type;
+    return (*env)->NewStringUTF(env, BROWSER_VARIANT);
+}
+
+JNIEXPORT jstring JNICALL Java_dev_meliksah_browser_JsEngine_sourceId(JNIEnv *env, jclass type)
+{
+    (void)type;
+    return (*env)->NewStringUTF(env, BROWSER_SOURCE_ID);
+}
+
+JNIEXPORT jstring JNICALL Java_dev_meliksah_browser_JsEngine_timingReport(JNIEnv *env, jclass type)
+{
+    (void)type;
+#ifdef BROWSER_TIMING
+    char text[2048];
+    timing_report(text, sizeof text);
+    return (*env)->NewStringUTF(env, text);
+#else
+    return (*env)->NewStringUTF(env, "");
+#endif
+}
+
+#ifdef BROWSER_PGO_GEN
+// The clang profile runtime (the NDK links it for -fprofile-instr-generate).
+void __llvm_profile_set_filename(const char *name);
+int __llvm_profile_write_file(void);
+#endif
+
+// Writes the profile counters gathered so far to path (an app does not exit cleanly, so the
+// runtime's own at-exit write cannot be relied on). JNI_FALSE outside the pgo-gen build.
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_writeProfile(JNIEnv *env, jclass type, jstring path)
+{
+    (void)type;
+#ifdef BROWSER_PGO_GEN
+    const char *name = (*env)->GetStringUTFChars(env, path, NULL);
+    if (!name)
+        return JNI_FALSE;
+    __llvm_profile_set_filename(name);
+    int failed = __llvm_profile_write_file();
+    (*env)->ReleaseStringUTFChars(env, path, name);
+    return failed == 0 ? JNI_TRUE : JNI_FALSE;
+#else
+    (void)env;
+    (void)path;
+    return JNI_FALSE;
+#endif
 }
