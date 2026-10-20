@@ -266,6 +266,9 @@ struct JsProcess {
     // Where module imports come from (js_process_set_module_fetch); NULL: none load.
     JsModuleFetch *module_fetch;
     void *module_fetch_opaque;
+    // Synchronous XMLHttpRequest (js_process_set_sync_fetch); NULL: they fail.
+    JsSyncFetch *sync_fetch;
+    void *sync_fetch_opaque;
 };
 
 struct JsTab {

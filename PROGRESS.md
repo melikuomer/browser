@@ -1474,3 +1474,9 @@
   0 regressions. Speedometer jQuery/Backbone/Nuxt still finish (1659/182/885 ms host -O1, noise-level vs m9).
   Known limits: secondary documents have no prelude (readyState etc. come from the main document's closures),
   mutation observers do not see them, and they live until navigation (jQuery.parseHTML makes one per call).
+- 06:20 ASan+UBSan over the multi-document code [logs/061029-host-tests-asan.log]: C suites 0 failed (the one SEGV
+  line is error_log's crash child), html5lib 0 regressions. FormData (+ multipart bodies in net.js), ProgressEvent,
+  Element.setHTMLUnsafe (innerHTML; no declarative shadow DOM) [logs/061128-m10-formdata.log]; synchronous
+  XMLHttpRequest through a blocking shell call like the module loader (js_seam.h JsSyncFetch, jni_bridge.c
+  jni_sync_fetch -> JsEngine.syncFetch -> Page.fetchForScript; native.syncFetch) [logs/061304-m10-sync-xhr.log]. All
+  [logs/062242-host-tests.log]: 24 suites 0 failed 0 skipped + html5lib 0 regressions.

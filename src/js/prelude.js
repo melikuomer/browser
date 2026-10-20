@@ -1222,12 +1222,97 @@
             eventClass('FocusEvent', ui, { relatedTarget: null });
             eventClass('CompositionEvent', ui, { data: '' });
             eventClass('MessageEvent', EventConstructor, { data: null, origin: '', lastEventId: '', source: null, ports: Object.freeze([]) });
+            eventClass('ProgressEvent', EventConstructor, { lengthComputable: false, loaded: 0, total: 0 });
             return eventClasses;
         };
         ['UIEvent', 'MouseEvent', 'WheelEvent', 'PointerEvent', 'KeyboardEvent', 'InputEvent', 'FocusEvent', 'CompositionEvent',
-         'MessageEvent'].forEach(function (name) {
+         'MessageEvent', 'ProgressEvent'].forEach(function (name) {
             lazy(global, name, function () { return buildEventClasses()[name]; });
         });
+        // FormData: ordered name/value entries (strings, or Files for blobs). new FormData(form)
+        // reads the form's successful controls the way submission does (checked boxes and
+        // radios, selected options, everything with a name that is not disabled; file inputs
+        // contribute nothing here). net.js sends it as multipart/form-data.
+        lazy(global, 'FormData', function () {
+            var entryValue = function (value, filename) {
+                var File = global.File;
+                if (global.Blob && value instanceof global.Blob) {
+                    if (!(value instanceof File) || filename !== undefined)
+                        return new File([value], filename !== undefined ? String(filename) : (value instanceof File ? value.name : 'blob'), { type: value.type });
+                    return value;
+                }
+                return String(value);
+            };
+            var FormData = function FormData(form, submitter) {
+                if (!new.target) throw new TypeError("Failed to construct 'FormData': Please use the 'new' operator");
+                Object.defineProperty(this, '_entries', { value: [] });
+                if (form === undefined || form === null) return;
+                if (!(form instanceof global.HTMLFormElement)) throw new TypeError("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'");
+                var controls = form.querySelectorAll('input, select, textarea, button');
+                for (var index = 0; index < controls.length; index++) {
+                    var control = controls[index];
+                    var name = control.getAttribute('name');
+                    if (!name || control.disabled || control.closest('fieldset[disabled]')) continue;
+                    var tag = control.localName;
+                    var type = (control.getAttribute('type') || '').toLowerCase();
+                    if (tag === 'button' || type === 'submit' || type === 'image' || type === 'reset' || type === 'button') {
+                        if (control === submitter) this._entries.push([name, control.value]);
+                        continue;
+                    }
+                    if ((type === 'checkbox' || type === 'radio') && !control.checked) continue;
+                    if (type === 'file') continue;
+                    if (tag === 'select') {
+                        var options = control.querySelectorAll('option');
+                        for (var option = 0; option < options.length; option++) {
+                            if (options[option].selected) this._entries.push([name, options[option].value]);
+                        }
+                        continue;
+                    }
+                    this._entries.push([name, type === 'checkbox' || type === 'radio' ? (control.getAttribute('value') || 'on') : control.value]);
+                }
+            };
+            var proto = FormData.prototype;
+            proto.append = function (name, value, filename) { this._entries.push([String(name), entryValue(value, filename)]); };
+            proto['delete'] = function (name) {
+                name = String(name);
+                for (var index = this._entries.length - 1; index >= 0; index--) if (this._entries[index][0] === name) this._entries.splice(index, 1);
+            };
+            proto.get = function (name) {
+                name = String(name);
+                for (var index = 0; index < this._entries.length; index++) if (this._entries[index][0] === name) return this._entries[index][1];
+                return null;
+            };
+            proto.getAll = function (name) {
+                name = String(name);
+                return this._entries.filter(function (entry) { return entry[0] === name; }).map(function (entry) { return entry[1]; });
+            };
+            proto.has = function (name) { return this.get(name) !== null; };
+            proto.set = function (name, value, filename) {
+                name = String(name);
+                var replaced = false;
+                var kept = [];
+                var made = [name, entryValue(value, filename)];
+                for (var index = 0; index < this._entries.length; index++) {
+                    if (this._entries[index][0] !== name) kept.push(this._entries[index]);
+                    else if (!replaced) { kept.push(made); replaced = true; }
+                }
+                if (!replaced) kept.push(made);
+                this._entries.length = 0;
+                Array.prototype.push.apply(this._entries, kept);
+            };
+            proto.entries = function () { return this._entries.map(function (entry) { return [entry[0], entry[1]]; })[Symbol.iterator](); };
+            proto.keys = function () { return this._entries.map(function (entry) { return entry[0]; })[Symbol.iterator](); };
+            proto.values = function () { return this._entries.map(function (entry) { return entry[1]; })[Symbol.iterator](); };
+            proto.forEach = function (callback, thisArgument) {
+                var self = this;
+                this._entries.slice().forEach(function (entry) { callback.call(thisArgument, entry[1], entry[0], self); });
+            };
+            proto[Symbol.iterator] = proto.entries;
+            Object.defineProperty(proto, Symbol.toStringTag, { value: 'FormData', configurable: true });
+            return FormData;
+        });
+        // setHTMLUnsafe: innerHTML without the declarative shadow DOM it would also honour.
+        define(elementPrototype, 'setHTMLUnsafe', function (html) { this.innerHTML = String(html); });
         // MessageChannel/MessagePort live in messaging.js, read into a page on first use.
         var messagePorts = null;
         var buildMessagePorts = function () {

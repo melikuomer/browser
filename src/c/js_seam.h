@@ -83,6 +83,14 @@ int js_tab_run_script(JsTab *tab, const char *source, size_t source_length, cons
 typedef char *JsModuleFetch(void *opaque, const char *url, size_t *length);
 void js_process_set_module_fetch(JsProcess *process, JsModuleFetch *fetch, void *opaque);
 
+// Synchronous XMLHttpRequest (m10) blocks the JS thread on the shell's network, the way
+// the module loader does. request: little-endian u32-length-prefixed method, url, header
+// lines, body (length 0xFFFFFFFF: none), then one credentials byte. The answer (malloc'd,
+// freed by the caller): u32 status (0: network error), then u32-length-prefixed final url,
+// header lines and body. NULL: the request could not be made.
+typedef char *JsSyncFetch(void *opaque, const char *request, size_t request_length, size_t *answer_length);
+void js_process_set_sync_fetch(JsProcess *process, JsSyncFetch *fetch, void *opaque);
+
 // A <script type=module> (inline or fetched): compiled as a module, its imports resolved
 // against name and loaded through the fetch callback (each URL once per realm), then
 // evaluated with the promise jobs it queued. For an inline module, name is the base URL

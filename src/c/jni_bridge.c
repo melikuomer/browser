@@ -497,6 +497,40 @@ static char *jni_module_fetch(void *opaque, const char *url, size_t *length)
     return source;
 }
 
+// Synchronous XMLHttpRequest: JsEngine.syncFetch(byte[] request) -> byte[] answer (formats in
+// js_seam.h JsSyncFetch), on the JS thread like the module loader.
+static jmethodID sync_fetch_method;
+
+static char *jni_sync_fetch(void *opaque, const char *request, size_t request_length, size_t *answer_length)
+{
+    (void)opaque;
+    JNIEnv *env = NULL;
+    if (!sync_fetch_method || (*module_vm)->GetEnv(module_vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK || !env)
+        return NULL;
+    jbyteArray bytes = (*env)->NewByteArray(env, (jsize)request_length);
+    if (!bytes) {
+        (*env)->ExceptionClear(env);
+        return NULL;
+    }
+    (*env)->SetByteArrayRegion(env, bytes, 0, (jsize)request_length, (const jbyte *)request);
+    jbyteArray answer = (*env)->CallStaticObjectMethod(env, module_engine_class, sync_fetch_method, bytes);
+    (*env)->DeleteLocalRef(env, bytes);
+    if ((*env)->ExceptionCheck(env)) {
+        (*env)->ExceptionClear(env);
+        return NULL;
+    }
+    if (!answer)
+        return NULL;
+    jsize size = (*env)->GetArrayLength(env, answer);
+    char *copy = malloc((size_t)size + 1);
+    if (copy) {
+        (*env)->GetByteArrayRegion(env, answer, 0, size, (jbyte *)copy);
+        *answer_length = (size_t)size;
+    }
+    (*env)->DeleteLocalRef(env, answer);
+    return copy;
+}
+
 JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_processSetModuleLoader(JNIEnv *env, jclass type, jlong process)
 {
     if (!module_vm) {
@@ -511,6 +545,13 @@ JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_processSetModuleLo
         }
     }
     js_process_set_module_fetch((JsProcess *)(intptr_t)process, jni_module_fetch, NULL);
+    if (!sync_fetch_method) {
+        sync_fetch_method = (*env)->GetStaticMethodID(env, module_engine_class, "syncFetch", "([B)[B");
+        if (!sync_fetch_method)
+            (*env)->ExceptionClear(env);
+    }
+    if (sync_fetch_method)
+        js_process_set_sync_fetch((JsProcess *)(intptr_t)process, jni_sync_fetch, NULL);
     return JNI_TRUE;
 }
 

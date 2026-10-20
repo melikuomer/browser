@@ -281,6 +281,90 @@ static JSValue native_net(JSContext *context, JSValueConst this_value, int argum
     return JS_NewUint32(context, request->id);
 }
 
+static void put_le32(char *output, uint32_t value)
+{
+    output[0] = (char)(value & 0xFF);
+    output[1] = (char)((value >> 8) & 0xFF);
+    output[2] = (char)((value >> 16) & 0xFF);
+    output[3] = (char)((value >> 24) & 0xFF);
+}
+
+static uint32_t get_le32(const char *input)
+{
+    const unsigned char *bytes = (const unsigned char *)input;
+    return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 | (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
+}
+
+// native.syncFetch(method, url, headerLines, body, credentials) -> [status, url, headers,
+// ArrayBuffer] or null on a network error: synchronous XMLHttpRequest through the shell
+// (js_seam.h JsSyncFetch). The JS thread waits; the wait counts against the script budget
+// like a module import does.
+static JSValue native_sync_fetch(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 5)
+        return JS_ThrowTypeError(context, "syncFetch: bad arguments");
+    JsProcess *process = page->tab->process;
+    if (!process->sync_fetch)
+        return JS_NULL;
+    uint32_t lengths[4];
+    char *parts[4];
+    for (int index = 0; index < 4; index++)
+        parts[index] = argument_bytes(page, context, arguments[index], &lengths[index]);
+    int has_body = parts[3] != NULL;
+    size_t total = 1;
+    for (int index = 0; index < 4; index++)
+        total += 4 + (parts[index] ? lengths[index] : 0);
+    char *request = malloc(total);
+    JSValue result = JS_NULL;
+    if (request) {
+        size_t at = 0;
+        for (int index = 0; index < 4; index++) {
+            uint32_t length = parts[index] ? lengths[index] : 0;
+            put_le32(request + at, index == 3 && !has_body ? UINT32_MAX : length);
+            at += 4;
+            if (length)
+                memcpy(request + at, parts[index], length);
+            at += length;
+        }
+        request[at++] = (char)JS_ToBool(context, arguments[4]);
+        size_t answer_length = 0;
+        char *answer = process->sync_fetch(process->sync_fetch_opaque, request, at, &answer_length);
+        free(request);
+        if (answer && answer_length >= 16) {
+            uint32_t status = get_le32(answer);
+            size_t position = 4;
+            JSValue fields[3];
+            int ok = status != 0;
+            for (int index = 0; index < 3; index++) {
+                uint32_t length = position + 4 <= answer_length ? get_le32(answer + position) : 0;
+                position += 4;
+                if (position + length > answer_length)
+                    length = 0, ok = 0;
+                fields[index] = index < 2 ? JS_NewStringLen(context, answer + position, length)
+                                          : JS_NewArrayBufferCopy(context, (const uint8_t *)answer + position, length);
+                position += length;
+            }
+            if (ok) {
+                result = JS_NewArray(context);
+                JS_SetPropertyUint32(context, result, 0, JS_NewUint32(context, status));
+                for (int index = 0; index < 3; index++)
+                    JS_SetPropertyUint32(context, result, (uint32_t)index + 1, fields[index]);
+            } else {
+                for (int index = 0; index < 3; index++)
+                    JS_FreeValue(context, fields[index]);
+            }
+        }
+        free(answer);
+    }
+    for (int index = 0; index < 4; index++) {
+        if (parts[index])
+            arena_release(page->document->arena, parts[index]);
+    }
+    return result;
+}
+
 // native.decodeUtf8(arrayBuffer) -> string (invalid sequences become U+FFFD, as TextDecoder
 // does by default; QuickJS has no TextDecoder).
 static JSValue native_decode_utf8(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
@@ -1321,7 +1405,7 @@ void js_web_install(JsPage *page)
         {"reportError", native_report_error, 1}, {"module", native_module, 1},
         {"computed", native_computed, 2}, {"cookie", native_cookie, 1},
         {"tagPrototype", native_tag_prototype, 2}, {"random", native_random, 1},
-        {"net", native_net, 5},           {"decodeUtf8", native_decode_utf8, 1},
+        {"net", native_net, 5},           {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", native_decode_utf8, 1},
         {"timing", native_timing, 0},
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
         {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1},

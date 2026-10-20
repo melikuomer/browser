@@ -400,6 +400,49 @@ final class JsEngine {
         }
     }
 
+    // Called from C (jni_bridge.c jni_sync_fetch) for a synchronous XMLHttpRequest, on the JS
+    // thread: the request blocks it, as the module loader does. Formats in js_seam.h
+    // JsSyncFetch (little-endian lengths). null: the request could not be made.
+    static byte[] syncFetch(byte[] request) {
+        try {
+            java.nio.ByteBuffer in = java.nio.ByteBuffer.wrap(request).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            String[] text = new String[3];
+            for (int index = 0; index < 3; index++) {
+                int length = in.getInt();
+                text[index] = new String(request, in.position(), length, StandardCharsets.UTF_8);
+                in.position(in.position() + length);
+            }
+            int bodyLength = in.getInt();
+            byte[] body = null;
+            if (bodyLength != -1) {
+                body = java.util.Arrays.copyOfRange(request, in.position(), in.position() + bodyLength);
+                in.position(in.position() + bodyLength);
+            }
+            boolean credentials = in.get() != 0;
+            byte[] url;
+            byte[] headers;
+            byte[] answerBody;
+            int status;
+            try {
+                Page answer = Page.fetchForScript(text[0], text[1], text[2], body, text[1], credentials);
+                status = Math.max(answer.status, 1);
+                url = answer.finalUrl.getBytes(StandardCharsets.UTF_8);
+                headers = answer.responseHeaders.getBytes(StandardCharsets.UTF_8);
+                answerBody = answer.scriptBody != null ? answer.scriptBody : new byte[0];
+            } catch (java.io.IOException failure) {
+                status = 0;
+                url = new byte[0];
+                headers = new byte[0];
+                answerBody = new byte[0];
+            }
+            java.nio.ByteBuffer out = java.nio.ByteBuffer.allocate(16 + url.length + headers.length + answerBody.length).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            out.putInt(status).putInt(url.length).put(url).putInt(headers.length).put(headers).putInt(answerBody.length).put(answerBody);
+            return out.array();
+        } catch (RuntimeException malformed) {
+            return null;
+        }
+    }
+
     static Requests takeRequests(long tab) {
         byte[] raw = tabTakeRequests(tab);
         if (raw == null) {

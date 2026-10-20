@@ -1263,6 +1263,67 @@ static void test_script_made_documents(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// m10 (WPT xhr: "FormData is not defined" x14, "ProgressEvent" x5; shadow-dom setHTMLUnsafe x6).
+static void test_form_data(JsProcess *process)
+{
+    JsTab *tab = open(process, "<form id=f><input name=a value=1><input type=checkbox name=c checked><input type=checkbox name=d>"
+                               "<select name=s><option>x<option selected>y</select><textarea name=t>z</textarea><input name=n disabled value=no></form>",
+                      "https://example.com/");
+    EXPECT(tab, "var fd = new FormData(document.getElementById('f')); Array.from(fd).map(function (e) { return e.join('='); }).join('&')",
+           "a=1&c=on&s=y&t=z", "form_data_from_form");
+    EXPECT(tab, "fd.append('a', 2); fd.set('t', 'w'); fd.delete('c'); [fd.getAll('a').join(), fd.get('t'), fd.has('c'), fd.get('zz')].join('|')",
+           "1,2|w|false|", "form_data_methods");
+    EXPECT(tab, "var e = new ProgressEvent('progress', { loaded: 5, total: 10, lengthComputable: true }); [e.type, e.loaded, e.total, e.lengthComputable, e instanceof Event].join()",
+           "progress,5,10,true,true", "progress_event");
+    EXPECT(tab, "var h = document.createElement('div'); h.setHTMLUnsafe('<b>x</b>'); h.firstChild.tagName", "B", "set_html_unsafe");
+    js_tab_destroy(tab);
+}
+
+// m10 (WPT xhr: 17 tests stopped at "synchronous XMLHttpRequest is not supported").
+static char *canned_sync_fetch(void *opaque, const char *request, size_t request_length, size_t *answer_length)
+{
+    (void)opaque;
+    (void)request_length;
+    uint32_t method_length;
+    memcpy(&method_length, request, 4);
+    static const char url[] = "https://example.com/data.txt";
+    static const char headers[] = "content-type: text/plain\r\n";
+    char body[64];
+    int body_length = snprintf(body, sizeof body, "method=%.*s", (int)method_length, request + 4);
+    size_t total = 16 + sizeof url - 1 + sizeof headers - 1 + (size_t)body_length;
+    char *answer = malloc(total);
+    uint32_t values[4] = {200, sizeof url - 1, sizeof headers - 1, (uint32_t)body_length};
+    size_t at = 0;
+    memcpy(answer + at, &values[0], 4);
+    at += 4;
+    memcpy(answer + at, &values[1], 4);
+    at += 4;
+    memcpy(answer + at, url, sizeof url - 1);
+    at += sizeof url - 1;
+    memcpy(answer + at, &values[2], 4);
+    at += 4;
+    memcpy(answer + at, headers, sizeof headers - 1);
+    at += sizeof headers - 1;
+    memcpy(answer + at, &values[3], 4);
+    at += 4;
+    memcpy(answer + at, body, (size_t)body_length);
+    *answer_length = total;
+    return answer;
+}
+
+static void test_sync_xhr(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x", "https://example.com/");
+    check(throws_with(tab, "var x = new XMLHttpRequest(); x.open('GET', 'data.txt', false); x.send(); 'sent'", "NetworkError"),
+          "sync_xhr_without_network_is_network_error", NULL);
+    js_process_set_sync_fetch(process, canned_sync_fetch, NULL);
+    EXPECT(tab, "var y = new XMLHttpRequest(); var seen = []; y.onreadystatechange = function () { seen.push(y.readyState); };"
+                "y.open('POST', 'data.txt', false); y.send('q'); [y.status, y.responseText, y.getResponseHeader('content-type'), seen[seen.length - 1]].join()",
+           "200,method=POST,text/plain,4", "sync_xhr_answers_before_send_returns");
+    js_process_set_sync_fetch(process, NULL, NULL);
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -1309,6 +1370,8 @@ int main(int argc, char **argv)
     test_doctype_and_ready_state(process);
     test_customized_builtins(process);
     test_script_made_documents(process);
+    test_form_data(process);
+    test_sync_xhr(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

@@ -1042,6 +1042,12 @@ void js_process_set_module_fetch(JsProcess *process, JsModuleFetch *fetch, void 
     process->module_fetch_opaque = opaque;
 }
 
+void js_process_set_sync_fetch(JsProcess *process, JsSyncFetch *fetch, void *opaque)
+{
+    process->sync_fetch = fetch;
+    process->sync_fetch_opaque = opaque;
+}
+
 static int is_url_scheme_character(char character, int first)
 {
     if ((character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z'))

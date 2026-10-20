@@ -11,7 +11,8 @@
 //     origin or "*" (not "*" when cookies were sent), otherwise the fetch fails like a
 //     network error ("Failed to fetch"); mode 'no-cors' gets an opaque response instead;
 //   - no CORS preflight is made (requests with custom headers or methods go out as they
-//     are, which is more permissive than a browser), and no synchronous XMLHttpRequest.
+//     are, which is more permissive than a browser); synchronous XMLHttpRequest blocks the
+//     JS thread on the shell (native.syncFetch), as the module loader does.
 (function (native, shared) {
     'use strict';
     var global = globalThis;
@@ -128,6 +129,30 @@
     var statusTexts = { 200: 'OK', 201: 'Created', 204: 'No Content', 206: 'Partial Content', 301: 'Moved Permanently', 302: 'Found',
                         304: 'Not Modified', 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 429: 'Too Many Requests',
                         500: 'Internal Server Error', 502: 'Bad Gateway', 503: 'Service Unavailable' };
+
+    // multipart/form-data for a FormData body: strings as text parts; Files as their bytes
+    // (read synchronously from the in-memory Blob).
+    function multipart(form) {
+        var boundary = '----browserFormBoundary' + Math.random().toString(16).slice(2) + Math.random().toString(16).slice(2);
+        var parts = [];
+        var quote = function (text) { return String(text).replace(/\r?\n|\r/g, '\r\n').replace(/"/g, '%22'); };
+        form.forEach(function (value, name) {
+            var head = '--' + boundary + '\r\nContent-Disposition: form-data; name="' + quote(name) + '"';
+            if (typeof value === 'string') {
+                parts.push(utf8Buffer(head + '\r\n\r\n' + value.replace(/\r?\n|\r/g, '\r\n') + '\r\n'));
+            } else {
+                parts.push(utf8Buffer(head + '; filename="' + quote(value.name) + '"\r\nContent-Type: ' + (value.type || 'application/octet-stream') + '\r\n\r\n'));
+                parts.push(value._bytes.buffer.slice(value._bytes.byteOffset, value._bytes.byteOffset + value._bytes.byteLength));
+                parts.push(utf8Buffer('\r\n'));
+            }
+        });
+        parts.push(utf8Buffer('--' + boundary + '--\r\n'));
+        var total = parts.reduce(function (sum, part) { return sum + part.byteLength; }, 0);
+        var bytes = new Uint8Array(total);
+        var at = 0;
+        parts.forEach(function (part) { bytes.set(new Uint8Array(part), at); at += part.byteLength; });
+        return { body: bytes.buffer, type: 'multipart/form-data; boundary=' + boundary };
+    }
 
     function bodyBytes(body) {
         if (body === undefined || body === null) return new ArrayBuffer(0);
@@ -320,8 +345,9 @@
         if (index >= 0) list.splice(index, 1);
     };
     XMLHttpRequest.prototype.open = function (method, url, async) {
-        if (async === false) throw domError('InvalidAccessError', 'synchronous XMLHttpRequest is not supported');
         var state = this._state;
+        // async false: send() blocks on native.syncFetch (the shell's network, like imports).
+        state.sync = arguments.length > 2 && !async;
         state.method = String(method).toUpperCase();
         state.url = new URL(String(url), global.location.href).href;
         state.headers = new Headers();
@@ -360,6 +386,11 @@
             return;
         }
         var payload = state.method === 'GET' || state.method === 'HEAD' ? null : body;
+        if (payload && typeof FormData !== 'undefined' && payload instanceof FormData) {
+            var encoded = multipart(payload);
+            payload = encoded.body;
+            if (!state.headers.has('content-type')) state.headers.set('content-type', encoded.type);
+        }
         if (payload !== null && payload !== undefined && typeof payload === 'object' && !(payload instanceof ArrayBuffer) && !ArrayBuffer.isView(payload)) {
             if (typeof URLSearchParams !== 'undefined' && payload instanceof URLSearchParams) {
                 if (!state.headers.has('content-type')) state.headers.set('content-type', 'application/x-www-form-urlencoded;charset=UTF-8');
@@ -367,7 +398,7 @@
             payload = String(payload);
         }
         if (typeof payload === 'string' && !state.headers.has('content-type')) state.headers.set('content-type', 'text/plain;charset=UTF-8');
-        state.id = send(state.method, state.url, state.headers, payload, credentials, function (error, status, url, headerText, bytes) {
+        var finish = function (error, status, url, headerText, bytes) {
             if (state.generation !== generation) return;
             var headers = error ? null : parseHeaderLines(headerText);
             if (error || !readable(headers, pageOrigin, url || state.url, credentials && !sameOrigin)) {
@@ -388,7 +419,18 @@
             fire(xhr, 'readystatechange');
             fire(xhr, 'load');
             fire(xhr, 'loadend');
-        });
+        };
+        if (state.sync) {
+            var answer = native.syncFetch(state.method, state.url, headerLines(state.headers),
+                                          payload === null || payload === undefined ? null : payload, credentials);
+            if (!answer) {
+                fail('error');
+                throw domError('NetworkError', 'Failed to load ' + state.url);
+            }
+            finish(null, answer[0], answer[1], answer[2], answer[3]);
+            return;
+        }
+        state.id = send(state.method, state.url, state.headers, payload, credentials, finish);
     };
     XMLHttpRequest.prototype.abort = function () {
         var state = this._state;
