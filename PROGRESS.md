@@ -1355,3 +1355,7 @@
   (download-page/notes-m8.3.html) rendered and verified [logs/032653-download-page.log]: OK, zip member sha256
   matches, no network calls. Not published (the coordinator asks the publishing session). Not run on a device.
   Read inbox up to 2026-10-19 22:08 (no newer entries).
+
+## Milestone 9 (queue item #42, worker w-a25ea1; html5lib-tests conformance)
+
+- 03:29 Start. Read inbox up to 2026-10-19 22:08.

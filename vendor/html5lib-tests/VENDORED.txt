@@ -1,0 +1,9 @@
+html5lib-tests, vendored for the parser conformance suites (milestone 9, queue item #42).
+source: https://github.com/html5lib/html5lib-tests
+commit: 9329e64694e7835d0dcff9811e22856ef6ad16f9 (2026-06-22, "Add test for AAA step 4.3")
+why this commit: the next one (224991e, 2026-06-26) removed tree-construction/ ("Tree construction tests have
+moved to WPT", html/syntax/parsing there). This is the last commit with both tokenizer/ and tree-construction/.
+HEAD at vendoring time (c777c408, 2026-10-01) only adds tokenizer tests for processing instructions.
+kept: tokenizer/, tree-construction/, LICENSE (MIT), AUTHORS.rst. Dropped: encoding/, serializer/, lint tooling.
+files: 78, bytes: 2111581
+vendored: 2026-10-20T00:28:34Z
