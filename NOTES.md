@@ -421,3 +421,12 @@ measurement first).
 - WPT harness additions: WPT_DUMP=<dir>/ writes one test/ref PNG pair per test; tests/wpt/build-lib.sh rebuilds only
   out/host/libbrowser.so; reports/conformance/m11/*.txt are the red lists of each round; probe800.txt a fixed
   random sample of 800 failing CSS reftests for quick before/after checks.
+- After m11 (build 9730c46): 16211 tests, 6525 passed (m10 3906), subtests 96252 (m10 95584); CSS directories 5333
+  passed vs 2921 -> reports/conformance/wpt-m11.md. Rounds 7-9 after the floats: line breaking (src/c/linebreak.h from
+  ~/tools/unicode-15.1/LineBreak.txt via scripts/gen-linebreak.py), counters/attr()/quotes (layout.c generated_pass,
+  run only when some content has markers), percentage heights and max-height (Layout.containing_height).
+- Final cost against m10: style+layout +9.6 % hackernews, +8.5 % wikipedia, others within noise; parse unchanged.
+- Known: module-instantiation SIGSEGV in QuickJS (js_free_value_rt <- js_create_module_function, recursing), seen on
+  WPT module tests; dumps in logs/hs_err/; queued separately.
+- out/browser-m11.apk (versionCode 19, 0.11.0-m11, 3913175 B, sha256 07e25e12...), checks 18/0, download page m11
+  verified, not published. Speedometer 20/20 on the host.

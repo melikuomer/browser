@@ -1,0 +1,9 @@
+<ul>
+  <li><b>Pages look more like they do in other browsers.</b> This round worked through the web-platform-tests' CSS layout checks, biggest groups first.</li>
+  <li><b>Floats</b>: images and boxes with float:left/right now sit at the side with text flowing around them, clear moves content below them, and boxes with overflow keep their floats inside (Wikipedia infoboxes and thumbnails, old-style two-column sites).</li>
+  <li><b>Background images</b> are drawn (CSS background-image with repeat, position and fixed attachment), including page-wide backgrounds on html/body.</li>
+  <li><b>Line breaking</b> for Chinese and Japanese text follows the Unicode rules (no line starts with a closing comma or bracket), and lines may break after a hyphen; word-break and line-break are supported.</li>
+  <li><b>Generated text</b>: CSS counters (numbered headings, Wikipedia's reference numbers), attr() and quotes in ::before/::after, and ::first-letter drop caps.</li>
+  <li>Smaller fixes: percentage heights and max-height, borders drawn under child boxes, very narrow boxes keep their width, border colors default to the text color, line-height 0, box edges and text drawn on whole pixels (no blurry seams), XHTML pages' style sheets apply.</li>
+  <li><b>Not yet:</b> full table layout, writing modes, right-to-left text, inline box padding/borders, background-size. Style and layout take up to about 10 % longer on some pages (measured on a computer, not a phone): floats, counters and the new line breaking are real work.</li>
+</ul>

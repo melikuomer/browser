@@ -1661,3 +1661,23 @@
   reports/conformance/m11/r9-heights-red.txt (452 failing that use max-height or a percentage height, 2 skipped): 0
   [logs/144919-m11-r9-heights-red.log] -> 87 [logs/144942-m11-r9-heights.log], 0 newly failing; probe set 251 -> 259. All suites [logs/145041-host-tests.log]: 0
   failed, wpt_fast +1 (expectations refreshed). Style+layout A/B against e79e41e [logs/145246-measure-style-ab-r9.log]: within noise.
+- 16:05 Stop rule reached: what is left is a real table layout, the full flex algorithm, writing modes, bidi, an inline
+  box model and absolute-positioning sub-cases -- each a day or days of work for tens of tests. Full WPT run of the
+  19 directories with the build at 9730c46 [logs/145745-wpt-m11-final.log]; the VM was busy (other jobs), so 49 long
+  testharness files cut short by their time limit were re-run alone and merged [logs/160352-wpt-m11-rerun-timeouts.log,
+  logs/160518-wpt-m11-rerun-dropped.log]: 16211 run, 6525 passed, 9686 failed, 1634 skipped; subtests 96252 passed,
+  84715 failed (m10: 3906 passed, subtests 95584). Diff vs m10 [logs/160623-wpt-m11-diff.log]: 3061 newly passing,
+  442 newly failing, classified in reports/conformance/wpt-m11.md (322 XHTML accidental passes, 58 images, 30
+  generated content, 27 floats, 5 not investigated; 2 CSSOM parsing tests lose subtests because the new background
+  properties accept invalid values). wpt_fast expectations refreshed after each round (335 tests, 0 regressions).
+- 16:10 Read inbox up to 2026-10-20 16:10 (coordinator: module-instantiation crash). hs_err_pid*.log moved from the
+  repo root to logs/hs_err/; the crash is named in wpt-m11.md (recorded on dynamic-import/propagate-nonce-inline-module.html),
+  not fixed here.
+- 16:10 Final benches against 31f0d81: parse unchanged [logs/161030-measure-parse-ab-final.log]; style+layout
+  hackernews +9.6 %, wikipedia +8.5 %, kagi/duckduckgo/google-search within noise [logs/160644-measure-style-ab-final.log]
+  (per-round decisions above). Speedometer 3.1 host: 20/20 workloads finish, no errors
+  [logs/161200-speedometer-suites-m11.log].
+- 16:15 APK out/browser-m11.apk (versionCode 19, 0.11.0-m11, 3913175 B, sha256 07e25e12048f...)
+  [logs/161324-build.log]; checks 18 passed 0 failed [logs/161414-check.log]; download page m11
+  (download-page/notes-m11.html) rendered and verified: zip member hash matches, no network calls
+  [logs/*-download-page.log], not published. Item #47 done.
