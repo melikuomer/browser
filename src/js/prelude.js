@@ -630,8 +630,32 @@
         HTMLElementConstructor.prototype = elementPrototype;
         define(global, 'HTMLElement', HTMLElementConstructor);
         elementPrototype[interfaceName] = 'HTMLElement';
-        illegalConstructor('Text', Object.getPrototypeOf(global.document.createTextNode('')), true);
-        illegalConstructor('Comment', Object.getPrototypeOf(global.document.createComment('')), true);
+        // new Text(data) / new Comment(data): a node of this document, as the DOM says.
+        var characterConstructor = function (name, make) {
+            var prototype = Object.getPrototypeOf(make(''));
+            var constructor = function () {
+                if (!new.target) throw new TypeError("Failed to construct '" + name + "': Please use the 'new' operator");
+                return make(arguments.length ? String(arguments[0]) : '');
+            };
+            Object.defineProperty(constructor, 'name', { value: name });
+            constructor.prototype = prototype;
+            define(global, name, constructor);
+            prototype[interfaceName] = name;
+        };
+        characterConstructor('Text', function (data) { return global.document.createTextNode(data); });
+        characterConstructor('Comment', function (data) { return global.document.createComment(data); });
+        // moveBefore: insertBefore that keeps a node's state across the move. Nothing here has
+        // state the move could lose (no animations, focus is kept by index), so it is insertBefore
+        // with moveBefore's extra precondition (both sides connected, or both not).
+        define(nodePrototype, 'moveBefore', function (node, child) {
+            if (arguments.length < 2) throw new TypeError("Failed to execute 'moveBefore' on 'Node': 2 arguments required");
+            if (!node || typeof node.nodeType !== 'number') throw new TypeError("Failed to execute 'moveBefore' on 'Node': parameter 1 is not of type 'Node'");
+            if (this.isConnected !== node.isConnected || (this.getRootNode && node.getRootNode && this.getRootNode() !== node.getRootNode() && node.parentNode))
+                throw domError('HierarchyRequestError', "Failed to execute 'moveBefore' on 'Node': the node and the new parent are not in the same tree");
+            if (node.nodeType !== 1 && node.nodeType !== 3 && node.nodeType !== 8)
+                throw domError('HierarchyRequestError', "Failed to execute 'moveBefore' on 'Node': only elements and character data move");
+            this.insertBefore(node, child);
+        });
         // ShadowRoot's prototype is only reachable through a shadow root: made on first use,
         // so a page that never names it does not pay for a host and a root.
         lazy(global, 'ShadowRoot', function () {
@@ -673,6 +697,41 @@
             if (space === xlinkSpace && name.indexOf(':') < 0 && this.hasAttribute('xlink:' + name)) return 'xlink:' + name;
             return name;
         };
+        // insertAdjacentElement/Text/HTML: one placement rule for the four positions.
+        // (testharness.js's results table uses insertAdjacentText.)
+        var insertAdjacent = function (element, where, node) {
+            var position = String(where).toLowerCase();
+            var parent = element.parentNode;
+            if (position === 'beforebegin') {
+                if (!parent) return null;
+                parent.insertBefore(node, element);
+            } else if (position === 'afterbegin') {
+                element.insertBefore(node, element.firstChild);
+            } else if (position === 'beforeend') {
+                element.appendChild(node);
+            } else if (position === 'afterend') {
+                if (!parent) return null;
+                parent.insertBefore(node, element.nextSibling);
+            } else {
+                throw domError('SyntaxError', "'" + where + "' is not one of beforebegin, afterbegin, beforeend, afterend");
+            }
+            return node;
+        };
+        define(elementPrototype, 'insertAdjacentElement', function (where, element) { return insertAdjacent(this, where, element); });
+        define(elementPrototype, 'insertAdjacentText', function (where, data) {
+            insertAdjacent(this, where, this.ownerDocument.createTextNode(String(data)));
+        });
+        define(elementPrototype, 'insertAdjacentHTML', function (where, html) {
+            // Parsed in the context the spec names: the parent for the outside positions.
+            var position = String(where).toLowerCase();
+            var context = position === 'beforebegin' || position === 'afterend' ? this.parentNode : this;
+            if (!context || context.nodeType !== 1) context = this.ownerDocument.createElement('body');
+            var holder = this.ownerDocument.createElement(context.localName);
+            holder.innerHTML = html;
+            var fragment = this.ownerDocument.createDocumentFragment();
+            while (holder.firstChild) fragment.appendChild(holder.firstChild);
+            insertAdjacent(this, where, fragment);
+        });
         define(elementPrototype, 'setAttributeNS', function (space, name, value) { this.setAttribute(String(name), value); });
         define(elementPrototype, 'getAttributeNS', function (space, name) { return this.getAttribute(nsName.call(this, space, name)); });
         define(elementPrototype, 'hasAttributeNS', function (space, name) { return this.hasAttribute(nsName.call(this, space, name)); });
@@ -701,8 +760,51 @@
         Object.keys(interfaces).forEach(function (name) {
             var prototype = Object.create(elementPrototype);
             illegalConstructor(name, prototype);
+            // The interface constructors are the super() of customized built-ins
+            // (class extends HTMLParagraphElement): illegal to call otherwise.
+            var builtin = function () {
+                if (customConstruct && new.target)
+                    return customConstruct(new.target);
+                throw new TypeError('Illegal constructor');
+            };
+            Object.defineProperty(builtin, 'name', { value: name });
+            builtin.prototype = prototype;
+            define(global, name, builtin);
             Object.defineProperty(prototype, 'constructor', { value: global[name], writable: true, configurable: true });
             interfaces[name].split(' ').forEach(function (tag) { native.tagPrototype(tag, prototype); });
+        });
+        // HTMLHyperlinkElementUtils on <a> and <area>: the URL parts of the href, parsed
+        // against the document; a setter rewrites the href attribute. No href (or one that
+        // does not parse): protocol ":" and every other part "".
+        var hyperlinkUrl = function (element) {
+            var raw = element.getAttribute('href');
+            if (raw === null) return null;
+            try {
+                return new global.URL(raw, global.location.href);
+            } catch (error) {
+                return null;
+            }
+        };
+        [global.HTMLAnchorElement.prototype, global.HTMLAreaElement.prototype].forEach(function (prototype) {
+            ['protocol', 'username', 'password', 'host', 'hostname', 'port', 'pathname', 'search', 'hash'].forEach(function (name) {
+                Object.defineProperty(prototype, name, {
+                    get: function () {
+                        var url = hyperlinkUrl(this);
+                        return url ? url[name] : (name === 'protocol' ? ':' : '');
+                    },
+                    set: function (value) {
+                        var url = hyperlinkUrl(this);
+                        if (!url) return;
+                        url[name] = value;
+                        this.setAttribute('href', url.href);
+                    },
+                    configurable: true, enumerable: true
+                });
+            });
+            Object.defineProperty(prototype, 'origin', {
+                get: function () { var url = hyperlinkUrl(this); return url ? url.origin : ''; }, configurable: true, enumerable: true
+            });
+            define(prototype, 'toString', function () { return this.href; });
         });
         // <progress>: value and max reflect their attributes (layout paints value / max of
         // the bar). Indeterminate (no value attribute): position -1.
@@ -855,6 +957,22 @@
         });
         // customElements (customelements.js), read on first use.
         var nativeCreateElement = documentPrototype.createElement;
+        var customElementsModule = function () {
+            if (!customElementsExports) {
+                customElementsExports = native.module('customelements')(native, {
+                    global: global, nodePrototype: nodePrototype, createElement: nativeCreateElement, reportError: reportError,
+                    isTemplateContent: function (node) { return templateContentSet.has(node); },
+                    setConstruct: function (construct) { customConstruct = construct; }
+                });
+            }
+            return customElementsExports;
+        };
+        lazy(global, 'CustomElementRegistry', function () {
+            var constructor = function CustomElementRegistry() { throw new TypeError('Illegal constructor'); };
+            constructor.prototype = customElementsModule().registryPrototype;
+            Object.defineProperty(constructor.prototype, 'constructor', { value: constructor, writable: true, configurable: true });
+            return constructor;
+        });
         lazy(global, 'customElements', function () {
             if (!customElementsExports) {
                 customElementsExports = native.module('customelements')(native, {
@@ -1235,6 +1353,40 @@
         define(documentPrototype, 'getElementsByTagName', getElementsByTagName);
         define(elementPrototype, 'getElementsByTagName', getElementsByTagName);
         define(documentPrototype, 'getElementsByClassName', getElementsByClassName);
+        // document.doctype; document.readyState and readystatechange, driven by the two
+        // load events (scripts here run after the whole parse, so "loading" is what they see).
+        Object.defineProperty(documentPrototype, 'doctype', {
+            get: function () {
+                for (var node = this.firstChild; node; node = node.nextSibling) {
+                    if (node.nodeType === 10) return node;
+                }
+                return null;
+            }, configurable: true, enumerable: true
+        });
+        // DocumentType: the parsed doctype's wrapper gets its own prototype (name; the
+        // identifiers read "" -- the parser keeps them, nothing exposes them yet).
+        var doctypePrototype = Object.create(nodePrototype);
+        illegalConstructor('DocumentType', doctypePrototype, true);
+        Object.defineProperty(doctypePrototype, 'name', { get: function () { return this.nodeName; }, configurable: true, enumerable: true });
+        Object.defineProperty(doctypePrototype, 'publicId', { get: function () { return ''; }, configurable: true, enumerable: true });
+        Object.defineProperty(doctypePrototype, 'systemId', { get: function () { return ''; }, configurable: true, enumerable: true });
+        if (global.document.doctype) Object.setPrototypeOf(global.document.doctype, doctypePrototype);
+        var readyState = 'loading';
+        Object.defineProperty(documentPrototype, 'readyState', { get: function () { return readyState; }, configurable: true, enumerable: true });
+        var setReadyState = function (state) {
+            readyState = state;
+            global.document.dispatchEvent(new global.Event('readystatechange'));
+        };
+        global.document.addEventListener('DOMContentLoaded', function () { setReadyState('interactive'); }, true);
+        global.addEventListener('load', function () { setReadyState('complete'); }, true);
+        // getElementsByName: HTML elements whose name attribute is exactly the value (a
+        // snapshot, like the others).
+        define(documentPrototype, 'getElementsByName', function (name) {
+            name = String(name);
+            return this.querySelectorAll('[name]').filter(function (element) {
+                return element.getAttribute('name') === name && element.namespaceURI === 'http://www.w3.org/1999/xhtml';
+            });
+        });
         define(elementPrototype, 'getElementsByClassName', getElementsByClassName);
         // Geometry from layout (CSS px). Each call lays the page out once: see native_box.
         define(elementPrototype, 'getBoundingClientRect', function () {

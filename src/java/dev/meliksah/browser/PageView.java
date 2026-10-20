@@ -61,6 +61,21 @@ final class PageView extends View {
     };
     private static final int FONT_TABLE_SIZE = 768;
 
+    // Ahem, the CSS test font (web-platform-tests reftests): loaded from the APK's assets on
+    // the first page that asks for it. Layout gives every glyph 1em, which is what Ahem draws.
+    private Typeface ahemFace;
+
+    private Typeface ahem() {
+        if (ahemFace == null) {
+            try {
+                ahemFace = Typeface.createFromAsset(getContext().getAssets(), "Ahem.ttf");
+            } catch (RuntimeException missing) {
+                ahemFace = Typeface.DEFAULT;
+            }
+        }
+        return ahemFace;
+    }
+
     PageView(Context context) {
         super(context);
         density = context.getResources().getDisplayMetrics().density;
@@ -322,7 +337,11 @@ final class PageView extends View {
                 }
                 int flags = current.flags[index];
                 int face = ((flags & DisplayList.TEXT_BOLD) != 0 ? 1 : 0) + ((flags & DisplayList.TEXT_MONOSPACE) != 0 ? 2 : 0);
-                paint.setTypeface((flags & DisplayList.TEXT_ITALIC) != 0 ? ITALIC_FACES[face] : FACES[face]);
+                if ((flags & DisplayList.TEXT_AHEM) != 0) {
+                    paint.setTypeface(ahem());
+                } else {
+                    paint.setTypeface((flags & DisplayList.TEXT_ITALIC) != 0 ? ITALIC_FACES[face] : FACES[face]);
+                }
                 paint.setTextSize(size);
                 paint.setColor(current.colors[index]);
                 paint.setStyle(Paint.Style.FILL);

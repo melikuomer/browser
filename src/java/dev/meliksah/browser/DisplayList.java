@@ -26,6 +26,7 @@ final class DisplayList {
     static final int TEXT_MONOSPACE = 4;
     static final int TEXT_UNDERLINE = 8;
     static final int TEXT_STRIKE = 16;
+    static final int TEXT_AHEM = 32;  // the CSS test font (src/assets/Ahem.ttf); layout gave every glyph 1em
     static final int RECT_OUTLINE = 1;
     static final int RECT_ROUND = 2;
     static final int RECT_OVAL = 4;

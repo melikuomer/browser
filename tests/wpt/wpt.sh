@@ -10,6 +10,7 @@ mkdir -p "$FONTS"
 for font in RobotoStatic-Regular.ttf DroidSansMono.ttf; do
     [ -f "$FONTS/$font" ] || cp "/var/lib/lxc/redroid/rootfs/system/fonts/$font" "$FONTS/"
 done
+[ -f "$FONTS/Ahem.ttf" ] || cp "$ROOT/src/assets/Ahem.ttf" "$FONTS/"
 printf 'version=1\nallfonts.default=roboto\nfilename.roboto=%s/RobotoStatic-Regular.ttf\nsequence.allfonts=default\n' "$FONTS" > "$FONTS/fontconfig.properties"
 CLASSES=$ROOT/out/host/wpt-java
 mkdir -p "$CLASSES"

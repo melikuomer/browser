@@ -1042,6 +1042,20 @@ static void test_positioned_clip(void)
     free(parsed.items);
 }
 
+// m10 (WPT): reftests are written in Ahem, the CSS test font: every glyph a 1em square,
+// ascent 0.8em, normal line height 1em.
+static void test_ahem(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} p{margin:0;font-family:Ahem;font-size:20px} span{display:inline-block;background:#00ff00}</style>"
+                                "<p><span>XXX</span></p><p>X</p>", 400);
+    const Item *span = nth(&parsed, DISPLAY_RECT, 0);
+    check(rect_is(span, DISPLAY_RECT, 0, 0, 60, 20), "ahem_text_is_one_em_per_glyph", detail);
+    const Item *second = text_item(&parsed, "X");
+    snprintf(detail, sizeof detail, "second line baseline %.2f flags %u", second ? second->y : -1.0f, second ? second->flags : 0);
+    check(second && near(second->y, 36) && (second->flags & 32), "ahem_line_height_one_em_ascent_point_eight", detail);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1066,5 +1080,6 @@ int main(int argument_count, char **arguments)
     test_meta_viewport();
     test_progress_paint();
     test_positioned_clip();
+    test_ahem();
     return check_summary("layout");
 }

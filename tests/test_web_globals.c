@@ -1141,6 +1141,104 @@ static void test_blob_download(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// m10 (WPT): testharness.js's own result table calls insertAdjacentText; 17 of 31 url/ tests
+// never reported before the runner turned that table off.
+static void test_insert_adjacent(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=p><b id=b>x</b></div>", "https://example.com/");
+    EXPECT(tab, "var b = document.getElementById('b'); var p = b.parentNode;"
+                "b.insertAdjacentText('beforebegin', '1'); b.insertAdjacentText('afterbegin', '2'); b.insertAdjacentText('beforeend', '3');"
+                "b.insertAdjacentText('afterend', '4'); p.textContent", "12x34", "insert_adjacent_text_positions");
+    EXPECT(tab, "var i = document.createElement('i'); b.insertAdjacentElement('afterend', i) === i && b.nextSibling === i", "true",
+           "insert_adjacent_element_returns_it");
+    EXPECT(tab, "b.insertAdjacentHTML('beforeend', '<em>e</em>!'); [b.lastChild.nodeValue, b.lastChild.previousSibling.tagName].join()", "!,EM",
+           "insert_adjacent_html");
+    check(throws_with(tab, "b.insertAdjacentText('middle', 'x')", "SyntaxError"), "insert_adjacent_bad_position_throws", NULL);
+    EXPECT(tab, "document.createElement('q').insertAdjacentElement('afterend', document.createElement('s'))", "null", "insert_adjacent_no_parent_null");
+    js_tab_destroy(tab);
+}
+
+// m10 (WPT url/a-element*.html, ~1800 subtests): <a> and <area> expose the URL parts.
+static void test_hyperlink_utils(JsProcess *process)
+{
+    JsTab *tab = open(process, "<a id=a href='/p/q?x=1#h'>a</a><a id=n>none</a><area id=r href='https://u:pw@ex.com:8080/z'>", "https://example.com/d/");
+    EXPECT(tab, "var a = document.getElementById('a'); [a.protocol, a.host, a.hostname, a.port, a.pathname, a.search, a.hash, a.origin].join('|')",
+           "https:|example.com|example.com||/p/q|?x=1|#h|https://example.com", "anchor_url_parts");
+    EXPECT(tab, "var r = document.getElementById('r'); [r.username, r.password, r.host, r.port, String(r)].join('|')",
+           "u|pw|ex.com:8080|8080|https://u:pw@ex.com:8080/z", "area_url_parts_and_stringifier");
+    EXPECT(tab, "a.hash = 'k'; a.search = 'y=2'; a.getAttribute('href')", "https://example.com/p/q?y=2#k", "anchor_setters_rewrite_href");
+    EXPECT(tab, "var n = document.getElementById('n'); [n.protocol, n.host, n.origin].join('|')", ":||", "anchor_without_href");
+    js_tab_destroy(tab);
+}
+
+// m10 (WPT): event handler content attributes. testharness tests start from
+// <iframe onload=...> and <body onload=...> everywhere; 40 of dom/nodes never reported.
+static void test_attribute_handlers(JsProcess *process)
+{
+    JsTab *tab = open(process, "<body onload=\"window.loaded = (window.loaded || 0) + 1\"><form id=f><button id=b name=n "
+                               "onclick=\"window.clicked = event.type + ':' + this.id + ':' + formMarker\">b</button></form>",
+                      "https://example.com/");
+    js_tab_dispatch_loaded(tab);
+    EXPECT(tab, "window.loaded", "1", "body_onload_attribute_on_window");
+    // The form is in scope (an expando: the form IDL properties sit on every element here,
+    // so `elements` itself would resolve on the button first).
+    EXPECT(tab, "document.getElementById('f').formMarker = 'form'; document.getElementById('b').click(); window.clicked", "click:b:form",
+           "onclick_attribute_scope_and_this");
+    EXPECT(tab, "var d = document.createElement('div'); d.setAttribute('onclick', 'return false'); document.body.appendChild(d);"
+                "var e = new MouseEvent('click', {cancelable: true}); d.dispatchEvent(e); e.defaultPrevented + ':' + typeof d.onclick",
+           "true:function", "set_attribute_handler_return_false_prevents");
+    EXPECT(tab, "d.removeAttribute('onclick'); d.onclick", "null", "remove_attribute_clears_handler");
+    EXPECT(tab, "document.body.insertAdjacentHTML('beforeend', '<i id=i onclick=\"window.viaHtml = 1\">i</i>');"
+                "document.getElementById('i').click(); window.viaHtml", "1", "innerhtml_markup_handlers");
+    js_tab_destroy(tab);
+}
+
+// m10 (WPT dom/nodes): Text/Comment constructors and Node.moveBefore.
+static void test_node_constructors_and_move_before(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=a><i id=i></i><b id=b></b></div>", "https://example.com/");
+    EXPECT(tab, "var t = new Text('x'); var c = new Comment(); [t instanceof Text, t.data, c instanceof Comment, c.data, t.ownerDocument === document].join()",
+           "true,x,true,,true", "text_and_comment_constructors");
+    check(throws_with(tab, "Text('x')", "new"), "text_constructor_needs_new", NULL);
+    EXPECT(tab, "var a = document.getElementById('a'); a.moveBefore(document.getElementById('b'), document.getElementById('i'));"
+                "a.firstChild.id + a.lastChild.id", "bi", "move_before_reorders");
+    check(throws_with(tab, "a.moveBefore(document.createElement('p'), null)", "HierarchyRequestError"), "move_before_detached_into_connected_throws", NULL);
+    EXPECT(tab, "a.innerHTML = '<input name=q><p name=q></p><input name=Q>'; document.getElementsByName('q').length", "2", "get_elements_by_name");
+    js_tab_destroy(tab);
+}
+
+// m10 (WPT): document.doctype and document.readyState with readystatechange.
+static void test_doctype_and_ready_state(JsProcess *process)
+{
+    JsTab *tab = open(process, "<!DOCTYPE html><p>x", "https://example.com/");
+    EXPECT(tab, "[document.doctype.nodeType, document.doctype.name, document.doctype.parentNode === document, document.readyState].join()",
+           "10,html,true,loading", "doctype_and_loading");
+    EXPECT(tab, "window.states = []; document.addEventListener('readystatechange', function () { states.push(document.readyState); }); 'ok'", "ok",
+           "ready_state_listener");
+    js_tab_dispatch_loaded(tab);
+    EXPECT(tab, "states.join() + '|' + document.readyState", "interactive,complete|complete", "ready_state_changes_with_load_events");
+    js_tab_destroy(tab);
+}
+
+// m10 (WPT custom-elements, 30 tests stopped at "customized built-in elements are not supported").
+static void test_customized_builtins(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p is=fancy-p id=parsed>x</p>", "https://example.com/");
+    EXPECT(tab, "window.made = 0; class FancyP extends HTMLParagraphElement { constructor() { super(); made++; } connectedCallback() { this.dataset.on = 'yes'; } }"
+                "customElements.define('fancy-p', FancyP, { extends: 'p' });"
+                "var parsed = document.getElementById('parsed'); [parsed instanceof FancyP, parsed.dataset.on, made].join()", "true,yes,1",
+           "parsed_customized_builtin_upgraded");
+    EXPECT(tab, "var p = document.createElement('p', { is: 'fancy-p' }); [p instanceof FancyP, p.localName, p.getAttribute('is'), made].join()",
+           "true,p,,2", "create_element_with_is");
+    EXPECT(tab, "var q = new FancyP(); [q.localName, q instanceof HTMLParagraphElement].join()", "p,true", "new_customized_builtin");
+    check(throws_with(tab, "customElements.define('fancy-x', class extends HTMLElement {}, { extends: 'fancy-y' })", "NotSupportedError"),
+          "extends_must_be_builtin", NULL);
+    check(throws_with(tab, "new HTMLParagraphElement()", "Illegal constructor"), "interface_constructor_still_illegal", NULL);
+    EXPECT(tab, "[customElements instanceof CustomElementRegistry, typeof CustomElementRegistry.prototype.define].join()", "true,function",
+           "custom_element_registry_interface");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -1180,6 +1278,12 @@ int main(int argc, char **argv)
     test_box_cache(process);
     test_progress_element(process);
     test_blob_download(process);
+    test_insert_adjacent(process);
+    test_hyperlink_utils(process);
+    test_attribute_handlers(process);
+    test_node_constructors_and_move_before(process);
+    test_doctype_and_ready_state(process);
+    test_customized_builtins(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

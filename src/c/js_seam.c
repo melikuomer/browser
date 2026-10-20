@@ -505,6 +505,15 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
         page->url_length = url_length;
     }
     js_web_install(page);
+    // onload="..." and friends in the parsed markup, before any script runs.
+    js_dom_attribute_handlers(page, DOCUMENT_NODE_INDEX);
+    // <iframe> elements in the parsed markup get their documents (about:blank at once, a
+    // load request for src): before m10 only iframes inserted by script ever loaded.
+    for (uint32_t node = DOCUMENT_NODE_INDEX; node != NODE_NONE; node = document_next_in_subtree(page->document, DOCUMENT_NODE_INDEX, node)) {
+        if (page->document->nodes[node].kind == NODE_ELEMENT && page->document->nodes[node].tag == TAG_IFRAME &&
+            !(page->document->nodes[node].flags & (NODE_FLAG_SVG | NODE_FLAG_MATHML)) && !JS_IsUndefined(page->hooks))
+            js_dom_frame_attach(page, node);
+    }
     return page;
 }
 

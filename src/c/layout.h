@@ -61,6 +61,7 @@ enum {
     TEXT_MONOSPACE = 4,
     TEXT_UNDERLINE = 8,
     TEXT_STRIKE = 16,
+    TEXT_AHEM = 32,  // drawn in Ahem: every code point a 1em square (style.h FAMILY_AHEM)
 };
 
 enum {

@@ -14,7 +14,8 @@ import java.nio.file.Paths;
 //   testharness <url> <timeout ms>
 //       -> {"test":url,"kind":"testharness","harness":status|null,"message":..,"subtests":[{name,status,message}]}
 //          status numbers are testharness.js's: test 0 PASS 1 FAIL 2 TIMEOUT 3 NOTRUN 4 PRECONDITION_FAILED;
-//          harness 0 OK 1 ERROR 2 TIMEOUT 3 PRECONDITION_FAILED. harness null: the harness never finished.
+//          harness 0 OK 1 ERROR 2 TIMEOUT 3 PRECONDITION_FAILED. harness null: the harness never
+//          finished, even after its timeout() (it never loaded, or a script died before setup).
 //   reftest <url> <match|mismatch> <reference url> <max difference low-high> <total pixels low-high>
 //       -> {"test":url,"kind":"reftest","result":"PASS"|"FAIL","differing":n,"max_difference":d}
 // Images and fonts: drawn as Screenshot draws them (Roboto/Droid metrics, image boxes as
@@ -149,10 +150,15 @@ public final class WptRunner {
             };
             pump(tab, System.nanoTime() + timeoutMs * 1_000_000L, finished);
             if (!finished.check(tab)) {
-                // Out of time: let the harness close (every unfinished test becomes TIMEOUT or
-                // NOTRUN) and collect what it reports.
-                JsEngine.evaluate(tab, "try { if (window.tests && tests.timeout) tests.timeout(); } catch (e) {}", "<wpt>");
+                // Out of time: testharness's global timeout() closes the run (explicit_timeout
+                // is set, so it acts at once): every unfinished test becomes TIMEOUT or NOTRUN,
+                // and the completion callback reports what passed so far.
+                JsEngine.evaluate(tab, "try { if (typeof timeout === 'function') timeout(); } catch (e) {}", "<wpt>");
                 pump(tab, System.nanoTime() + 500_000_000L, finished);
+            }
+            if (DEBUG) {
+                System.err.println("[wpt] " + JsEngine.evaluate(tab, "[typeof add_completion_callback, typeof tests, typeof setup, document.readyState,"
+                        + " (window.tests && tests.phase), (window.tests && tests.tests && tests.tests.length), typeof window.__wptResults].join()", "<wpt>").text);
             }
             JsEngine.Result results = JsEngine.evaluate(tab, "window.__wptResults || ''", "<wpt>");
             if (results.isException || results.text.isEmpty()) {

@@ -45,7 +45,10 @@ def skip_reason(name, source):
         return "manual"
     if ".https." in name or ".h2." in name:
         return "https"
-    if name.endswith((".xhtml", ".xht", ".svg", ".xml")):
+    # .xht/.xhtml (most CSS2-era reftests) go through the HTML parser: there is no XML
+    # parser here, and well-formed XHTML parses the same as HTML except for self-closing
+    # non-void tags. SVG and XML documents need real XML parsing: skipped.
+    if name.endswith((".svg", ".xml")):
         return "xml document"
     if "/resources/testdriver.js" in source:
         return "testdriver (needs automation)"
@@ -117,9 +120,15 @@ def free_port():
 
 
 def run_tests(tests, wpt, port, timeout_ms, progress):
+    # WPT_BUILD: a frozen copy of the library, classes and prelude (a long baseline run must
+    # not pick up edits made while it runs); default: this tree's out/host and src/js.
+    build = os.environ.get("WPT_BUILD")
+    library = build or "%s/out/host" % ROOT
+    classes = os.path.join(build, "wpt-java") if build else "%s/out/host/wpt-java" % ROOT
+    scripts = os.path.join(build, "js") if build else "%s/src/js" % ROOT
     java = [os.path.join(os.path.expanduser("~/tools/jdk"), "bin", "java"), "-Xss64m", "-Djava.awt.headless=true",
-            "-Dsun.awt.fontconfig=%s/out/fonts/fontconfig.properties" % ROOT, "-Djava.library.path=%s/out/host" % ROOT,
-            "-cp", "%s/out/host/wpt-java" % ROOT, "dev.meliksah.browser.WptRunner", "%s/src/js" % ROOT, "%s/out/fonts" % ROOT]
+            "-Dsun.awt.fontconfig=%s/out/fonts/fontconfig.properties" % ROOT, "-Djava.library.path=%s" % library,
+            "-cp", classes, "dev.meliksah.browser.WptRunner", scripts, "%s/out/fonts" % ROOT]
     results = {}
     pending = [test for test in tests if not test.get("skip")]
     position = 0

@@ -334,6 +334,10 @@ uint32_t js_dom_node_of(JsPage *page, JSValueConst value);
 // Dispatches an event of `type` at target along target, its ancestors, document, window.
 // Returns 1 when a listener called preventDefault on a cancelable event.
 int js_dom_dispatch(JsPage *page, uint32_t target, const char *type, int bubbles, int cancelable);
+// Event handler content attributes: one (value NULL: removed) or every on* attribute in
+// root's subtree, compiled into the element's (or for <body>, the window's) handler slot.
+void js_dom_attribute_handler(JsPage *page, uint32_t node, const char *name, size_t name_length, const char *value, size_t value_length);
+void js_dom_attribute_handlers(JsPage *page, uint32_t root);
 int js_dom_summary_activate(JsPage *page, uint32_t node);
 // Runs due timers; returns ms until the next one is due, or -1 when none are pending.
 int64_t js_dom_run_timers(JsPage *page);

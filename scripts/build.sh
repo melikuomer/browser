@@ -76,7 +76,7 @@ timeout 600 "$BUILD_TOOLS/aapt2" link \
     -I "$ANDROID_JAR" \
     --min-sdk-version "$MIN_SDK" --target-sdk-version "$TARGET_SDK" \
     --version-code 17 --version-name 0.9.0-m9 \
-    -A "$ROOT/src/js" \
+    -A "$ROOT/src/js" -A "$ROOT/src/assets" \
     -o "$OUT/unaligned.apk"
 
 step "add dex and native libraries"

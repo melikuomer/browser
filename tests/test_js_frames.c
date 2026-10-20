@@ -314,6 +314,18 @@ static void test_frame_painted(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// m10 (WPT): an <iframe> in the parsed markup gets about:blank at once and a load request.
+static void test_parsed_iframe_loads(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p><iframe id=f src='inner.html'></iframe><iframe id=g></iframe>", "https://example.com/dir/");
+    char url[256];
+    uint64_t frame = take_frame_load(tab, url, sizeof url);
+    check(frame != 0 && strcmp(url, "https://example.com/dir/inner.html") == 0, "parsed_iframe_requests_its_src", url);
+    EXPECT(tab, "[document.getElementById('g').contentDocument !== null, document.getElementById('g').contentWindow.location.href].join()",
+           "true,about:blank", "parsed_iframe_without_src_is_about_blank");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -324,6 +336,7 @@ int main(int argc, char **argv)
     test_frame_fetch(process);
     test_frame_styled_before_load(process);
     test_frame_painted(process);
+    test_parsed_iframe_loads(process);
     js_process_destroy(process);
     return check_summary("js_frames");
 }

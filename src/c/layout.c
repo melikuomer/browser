@@ -38,6 +38,19 @@ static float device_pixel_ratio = 1;
 #define LINE_HEIGHT 1.2f
 #define ASCENT 0.95f
 #define DESCENT (LINE_HEIGHT - ASCENT)
+// Ahem's own metrics: normal line height 1em, ascent 0.8em.
+#define AHEM_LINE_HEIGHT 1.0f
+#define AHEM_ASCENT 0.8f
+
+static float normal_line_ratio(uint32_t flags)
+{
+    return (flags & TEXT_AHEM) ? AHEM_LINE_HEIGHT : LINE_HEIGHT;
+}
+
+static float ascent_ratio(uint32_t flags)
+{
+    return (flags & TEXT_AHEM) ? AHEM_ASCENT : ASCENT;
+}
 #define BASE_FONT_SIZE 16.0f
 #define BODY_MARGIN 8.0f
 #define INDENT 40.0f
@@ -145,6 +158,7 @@ typedef struct Layout {
     float line_left;
     float line_width;
     float strut_size;  // the block's own font size: the minimum line height
+    uint32_t strut_flags;  // the block's text flags (TEXT_AHEM changes the strut's metrics)
     float strut_line_height;  // the block's own line-height (<0 normal)
     uint8_t text_align;       // TEXT_ALIGN_* of the block the line is in
 
@@ -445,6 +459,16 @@ float layout_measure_text(const FontMetrics *metrics, int face, float size, cons
 
 static float measure(const Layout *layout, uint32_t flags, float size, const char *text, size_t length)
 {
+    if (flags & TEXT_AHEM) {
+        // Ahem: every code point is exactly 1em wide (no table needed).
+        size_t count = 0;
+        for (size_t position = 0; position < length;) {
+            uint32_t code_point;
+            position += decode_utf8((const unsigned char *)text + position, length - position, &code_point);
+            count++;
+        }
+        return (float)count * size;
+    }
     return layout_measure_text(layout->metrics, font_face(flags), size, text, length);
 }
 
@@ -491,13 +515,15 @@ static void finish_line(Layout *layout)
         return;
     apply_pending_margin(layout);
     // line-height: the extra (or missing) space is split above and below the glyphs (half-leading).
-    float strut_line = layout->strut_line_height > 0 ? layout->strut_line_height : layout->strut_size * LINE_HEIGHT;
-    float ascent = layout->strut_size * ASCENT + (strut_line - layout->strut_size * LINE_HEIGHT) / 2;
+    float strut_normal = layout->strut_size * normal_line_ratio(layout->strut_flags);
+    float strut_line = layout->strut_line_height > 0 ? layout->strut_line_height : strut_normal;
+    float ascent = layout->strut_size * ascent_ratio(layout->strut_flags) + (strut_line - strut_normal) / 2;
     float descent = strut_line - ascent;
     for (uint32_t index = 0; index < layout->line_item_count; index++) {
         const LineItem *item = &layout->items[index];
-        float item_line = item->is_box == 0 && item->line_height > 0 ? item->line_height : item->font_size * LINE_HEIGHT;
-        float item_ascent = item->is_box >= 2 ? item->ascent : item->font_size * ASCENT + (item_line - item->font_size * LINE_HEIGHT) / 2;
+        float item_normal = item->font_size * normal_line_ratio(item->flags);
+        float item_line = item->is_box == 0 && item->line_height > 0 ? item->line_height : item_normal;
+        float item_ascent = item->is_box >= 2 ? item->ascent : item->font_size * ascent_ratio(item->flags) + (item_line - item_normal) / 2;
         float item_descent = item->is_box >= 2 ? item->descent : item_line - item_ascent;
         if (item_ascent > ascent)
             ascent = item_ascent;
@@ -733,7 +759,7 @@ static void line_break(Layout *layout, const Style *style)
         // An empty line still takes a line's height ("a<br><br>b").
         apply_pending_margin(layout);
         float size = style->font_size > layout->strut_size ? style->font_size : layout->strut_size;
-        layout->cursor_y += size * LINE_HEIGHT;
+        layout->cursor_y += size * normal_line_ratio(style->flags);
         layout->pending_space = 0;
         return;
     }
@@ -1307,6 +1333,8 @@ static Style style_from_computed(const Layout *layout, uint32_t node, TagId tag,
         style.flags |= TEXT_ITALIC;
     if (computed->family == FAMILY_MONOSPACE)
         style.flags |= TEXT_MONOSPACE;
+    if (computed->family == FAMILY_AHEM)
+        style.flags |= TEXT_AHEM;
     if (computed->decoration & DECORATION_UNDERLINE)
         style.flags |= TEXT_UNDERLINE;
     if (computed->decoration & DECORATION_LINE_THROUGH)
@@ -1705,6 +1733,7 @@ static void flex_item_layout(Layout *layout, const FlexItem *item, const Style *
     Layout child;
     sublayout_begin(&child, layout, x, y, width, measure);
     child.strut_size = style->font_size;
+    child.strut_flags = style->flags;
     child.strut_line_height = style->line_height;
     for (uint32_t node = item->node; node != item->end && node != NODE_NONE; node = layout->document->nodes[node].next_sibling)
         layout_node(&child, node, style, NULL);
@@ -2633,6 +2662,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     float saved_left = layout->line_left;
     float saved_width = layout->line_width;
     float saved_strut = layout->strut_size;
+    uint32_t saved_strut_flags = layout->strut_flags;
     float saved_strut_line = layout->strut_line_height;
     uint8_t saved_align = layout->text_align;
 
@@ -2743,6 +2773,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     layout->line_left = box_left + border[SIDE_LEFT] + padding[SIDE_LEFT];
     layout->line_width = content_width;
     layout->strut_size = style->font_size;
+    layout->strut_flags = style->flags;
     layout->strut_line_height = style->line_height;
     // A measure wants the content's extent: alignment inside an unbounded line would put it
     // half a million px out.
@@ -2940,6 +2971,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     layout->line_left = saved_left;
     layout->line_width = saved_width;
     layout->strut_size = saved_strut;
+    layout->strut_flags = saved_strut_flags;
     layout->strut_line_height = saved_strut_line;
     layout->text_align = saved_align;
 }

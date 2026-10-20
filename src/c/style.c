@@ -1764,6 +1764,8 @@ static int family_value(const char *text, size_t length)
             word++;
             word_length -= 2;
         }
+        if (keyword(word, word_length, "ahem"))
+            return FAMILY_AHEM;
         if (keyword(word, word_length, "monospace") || keyword(word, word_length, "ui-monospace") || keyword(word, word_length, "courier") ||
             keyword(word, word_length, "consolas") || keyword(word, word_length, "menlo") || keyword(word, word_length, "monaco"))
             return FAMILY_MONOSPACE;

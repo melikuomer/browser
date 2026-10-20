@@ -696,8 +696,11 @@ static JSValue node_set(JSContext *context, JSValueConst this_value, JSValueCons
             status = document_set_attribute(document, node, "class", 5, bytes, length);
         break;
     case PROPERTY_INNER_HTML:
-        if (is_element || (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT))
+        if (is_element || (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT)) {
             status = document_set_inner_html(document, node, bytes, length);
+            if (status == DOM_OK)
+                js_dom_attribute_handlers(page, node);
+        }
         break;
     default:
         break;
@@ -1111,6 +1114,8 @@ static JSValue element_set_attribute(JSContext *context, JSValueConst this_value
     }
     OldAttribute old = capture_attribute(page, node, name);
     int status = document_set_attribute(page->document, node, name, name_length, value, value_length);
+    if (status == DOM_OK && name_length > 2 && name[0] == 'o' && name[1] == 'n')
+        js_dom_attribute_handler(page, node, name, name_length, value, value_length);
     JS_FreeCString(context, value);
     if (status == DOM_OK)
         report_attribute(page, node, name, &old);
@@ -1177,7 +1182,10 @@ static JSValue element_remove_attribute(JSContext *context, JSValueConst this_va
     if (!name)
         return JS_EXCEPTION;
     OldAttribute old = capture_attribute(page, node, name);
+    int handler_attribute = name_length > 2 && name[0] == 'o' && name[1] == 'n' && document_has_attribute(page->document, node, name);
     document_remove_attribute(page->document, node, name, name_length);
+    if (handler_attribute)
+        js_dom_attribute_handler(page, node, name, name_length, NULL, 0);
     // A removal of an attribute that was not there changes nothing and records nothing.
     if (old.had)
         report_attribute(page, node, name, &old);
@@ -1244,6 +1252,7 @@ static JSValue node_clone(JSContext *context, JSValueConst this_value, int argum
     uint32_t copy = document_clone_node(page->document, node, deep);
     if (copy == NODE_NONE)
         return throw_status(context, DOM_OUT_OF_MEMORY);
+    js_dom_attribute_handlers(page, copy);
     return js_dom_wrap(page, copy);
 }
 
@@ -2330,6 +2339,118 @@ static JSValue handler_set(JSContext *context, JSValueConst this_value, JSValueC
         return added;
     JS_FreeValue(context, added);
     return JS_UNDEFINED;
+}
+
+// Event handler content attributes (onclick="...", <body onload="...">): compiled into a
+// function the way the HTML spec does it -- the attribute text as the body of
+// function(event), with the document, the element's form and the element in scope -- and
+// stored in the same slot `element.onclick = f` uses. <body> and <frameset> forward the
+// window's handlers (load, error, resize, hashchange...) to the window. A broken body is
+// reported as an uncaught error and leaves the handler null. Pages' scripts never see the
+// difference between the two ways in. (m10: WPT relies on onload= everywhere.)
+static int handler_type_index(const char *name, size_t length)
+{
+    for (int index = 0; index < HANDLER_TYPES; index++) {
+        if (strlen(handler_types[index]) == length && memcmp(handler_types[index], name, length) == 0)
+            return index;
+    }
+    return -1;
+}
+
+static int forwarded_to_window(const char *type)
+{
+    static const char *const window_types[] = {"blur", "error", "focus", "load", "resize", "scroll", "hashchange", "popstate", "message",
+                                               "messageerror", "storage", "beforeunload", "unload", "pagehide", "pageshow", "online",
+                                               "offline", "languagechange", "orientationchange"};
+    for (size_t index = 0; index < sizeof window_types / sizeof window_types[0]; index++) {
+        if (strcmp(type, window_types[index]) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+void js_dom_attribute_handler(JsPage *page, uint32_t node, const char *name, size_t name_length, const char *value, size_t value_length)
+{
+    if (name_length < 3 || name[0] != 'o' || name[1] != 'n')
+        return;
+    int type = handler_type_index(name + 2, name_length - 2);
+    if (type < 0)
+        return;
+    JSContext *context = page->context;
+    const Document *document = page->document;
+    TagId tag = (TagId)document->nodes[node].tag;
+    int window = (tag == TAG_BODY || tag == TAG_FRAMESET) && forwarded_to_window(handler_types[type]);
+    if (!window && type >= HANDLER_ELEMENT_TYPES)
+        return;
+    JSValue target = window ? JS_GetGlobalObject(context) : js_dom_wrap(page, node);
+    JSValue function = JS_NULL;
+    if (value) {
+        // A factory evaluated once with this = the element: the with-scopes are the
+        // spec's (document, form owner, element), sloppy mode as the spec requires. The form
+        // owner is approximated by the nearest <form> ancestor when there is no .form.
+        static const char prefix[] = "(function () { with (document) { with (this.form || (this.closest ? this.closest('form') : null) || {}) { with (this) { return function on";
+        static const char middle[] = "(event) {\n";
+        static const char suffix[] = "\n}; } } } })";
+        size_t type_length = strlen(handler_types[type]);
+        size_t total = sizeof prefix - 1 + type_length + sizeof middle - 1 + value_length + sizeof suffix - 1;
+        char *source = arena_alloc(document->arena, total + 1);
+        if (!source) {
+            JS_FreeValue(context, target);
+            return;
+        }
+        size_t at = 0;
+        memcpy(source + at, prefix, sizeof prefix - 1);
+        at += sizeof prefix - 1;
+        memcpy(source + at, handler_types[type], type_length);
+        at += type_length;
+        memcpy(source + at, middle, sizeof middle - 1);
+        at += sizeof middle - 1;
+        memcpy(source + at, value, value_length);
+        at += value_length;
+        memcpy(source + at, suffix, sizeof suffix - 1);
+        at += sizeof suffix - 1;
+        source[at] = 0;
+        JSValue factory = JS_Eval(context, source, at, "<event handler attribute>", JS_EVAL_TYPE_GLOBAL);
+        arena_release(document->arena, source);
+        if (JS_IsException(factory)) {
+            js_report_exception(page, "Uncaught ");
+        } else {
+            JSValue element = js_dom_wrap(page, node);
+            function = JS_Call(context, factory, element, 0, NULL);
+            JS_FreeValue(context, element);
+            if (JS_IsException(function)) {
+                js_report_exception(page, "Uncaught ");
+                function = JS_NULL;
+            }
+        }
+        JS_FreeValue(context, factory);
+    }
+    JSValue result = handler_set(context, target, function, type);
+    if (JS_IsException(result))
+        js_report_exception(page, "Uncaught ");
+    JS_FreeValue(context, result);
+    JS_FreeValue(context, function);
+    JS_FreeValue(context, target);
+}
+
+void js_dom_attribute_handlers(JsPage *page, uint32_t root)
+{
+    const Document *document = page->document;
+    if (JS_IsUndefined(page->hooks))
+        return;  // no prelude (bare test runtimes): nothing to compile against
+    for (uint32_t node = root; node != NODE_NONE; node = document_next_in_subtree(document, root, node)) {
+        document = page->document;
+        if (document->nodes[node].kind != NODE_ELEMENT)
+            continue;
+        uint32_t count = document->nodes[node].attribute_count;
+        for (uint32_t index = 0; index < count; index++) {
+            const Attribute attribute = page->document->attributes[page->document->nodes[node].first_attribute + index];
+            const char *name = page->document->strings + attribute.name_offset;
+            if (attribute.name_length < 3 || name[0] != 'o' || name[1] != 'n')
+                continue;
+            js_dom_attribute_handler(page, node, name, attribute.name_length, page->document->strings + attribute.value_offset, attribute.value_length);
+        }
+    }
 }
 
 // One getter/setter pair per type, shared by the element prototype, the document

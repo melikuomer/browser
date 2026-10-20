@@ -53,7 +53,12 @@ public final class Screenshot {
         JsEngine.processDestroy(process);
     }
 
+    static Font ahem;
+
     static Font face(int flags, float size) {
+        if ((flags & DisplayList.TEXT_AHEM) != 0 && ahem != null) {
+            return ahem.deriveFont(Font.PLAIN, size);
+        }
         Font base = (flags & DisplayList.TEXT_MONOSPACE) != 0 ? monospace : regular;
         int style = ((flags & DisplayList.TEXT_BOLD) != 0 ? Font.BOLD : 0) | ((flags & DisplayList.TEXT_ITALIC) != 0 ? Font.ITALIC : 0);
         return base.deriveFont(style, size);
@@ -164,6 +169,10 @@ public final class Screenshot {
         try {
             regular = Font.createFont(Font.TRUETYPE_FONT, new File(directory, "RobotoStatic-Regular.ttf"));
             monospace = Font.createFont(Font.TRUETYPE_FONT, new File(directory, "DroidSansMono.ttf"));
+            File ahemFile = new File(directory, "Ahem.ttf");
+            if (ahemFile.exists()) {
+                ahem = Font.createFont(Font.TRUETYPE_FONT, ahemFile);
+            }
         } catch (java.awt.FontFormatException error) {
             throw new java.io.IOException(error);
         }

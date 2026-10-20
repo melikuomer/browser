@@ -1442,3 +1442,22 @@
   Smoke run url/ [logs/*-wpt-smoke-url.log]: 31 run, 10 passed, 21 failed, 3 skipped (1 python handler, 2 xml);
   subtests 3024 passed 5639 failed, 17 s. Before output:false, 17 of the 31 never finished: testharness's own
   results table calls Element.insertAdjacentText, which we lack (a real gap, fixed later).
+- 05:50 Baseline run 1 was stopped twice: (a) it read src/js and out/host live, so edits made while it ran leaked
+  into later directories -> runs now use a frozen build (WPT_BUILD=/tmp/w41/wpt-build: libbrowser.so, classes and
+  src/js copied at a72de1d-era state = HEAD before m10 fixes); (b) the runner's deadline called tests.timeout(), but
+  `tests` is not exposed by testharness.js: every unfinished test reported nothing. It now calls the exposed
+  timeout() (unfinished subtests become TIMEOUT/NOTRUN, finished ones count). Baseline run 2 started 05:39
+  [logs/053935-wpt-baseline.log] into reports/conformance/wpt-baseline/; the partial outputs of run 1 are left in
+  reports/conformance/wpt/ (untracked; the delete was refused by the sandbox, not needed).
+- 05:50 Fixes so far (each with its red test in the C suites; the WPT failures themselves are the larger red set,
+  re-measured after the baseline): insertAdjacentElement/Text/HTML [logs/051219 red, 051238 green]; <a>/<area> URL
+  parts (HTMLHyperlinkElementUtils) [051711]; event handler content attributes (onclick=, <body onload=> on the
+  window, setAttribute/removeAttribute, innerHTML, cloneNode) [052319 red, 052600 green]; Text/Comment constructors
+  and Node.moveBefore [052647]; getElementsByName [053723]; document.doctype (DocumentType), document.readyState +
+  readystatechange, <iframe> in parsed markup loads (about:blank or its src; before, only script-inserted iframes
+  loaded) [054039 red, 054213 green]; customized built-in elements (extends/is) [054354]; CustomElementRegistry
+  interface [054410]; Ahem: FAMILY_AHEM/TEXT_AHEM, 1em glyphs, ascent 0.8, normal line height 1em, drawn with
+  src/assets/Ahem.ttf in the app (second aapt2 -A) and on the host [051514 red, 051626 green]. All suites
+  [logs/054422-host-tests.log] (nice 19 while the baseline ran): 24 suites 0 failed 0 skipped + html5lib 0
+  regressions. Note on the handler test: form IDL properties sit on every element here, so `elements` in an
+  onclick= scope resolves on the element first (expando used in the test instead).
