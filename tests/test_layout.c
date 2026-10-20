@@ -485,6 +485,29 @@ static void test_line_breaking(void)
     free(parsed.items);
 }
 
+// m11: counters, counters(), attr() and quotes in generated content.
+static void test_generated_content(void)
+{
+    Parsed parsed = layout_html("<style>body{counter-reset:c 4} p{counter-increment:c} p::before{content:counter(c) '.' counter(c, upper-roman) ' '}"
+                                "</style><p>a</p><p>b</p>", 400);
+    const Item *first = nth(&parsed, DISPLAY_TEXT, 0);
+    const Item *second = nth(&parsed, DISPLAY_TEXT, 1);
+    check(first && second && strncmp(first->text, "5.V", 3) == 0 && strncmp(second->text, "6.VI", 4) == 0, "counter_increment_and_style", NULL);
+    free(parsed.items);
+    parsed = layout_html("<style>ol{counter-reset:item} li{display:block;counter-increment:item} li::before{content:counters(item, '.') ' '}</style>"
+                         "<ol><li>a<ol><li>b</li></ol></li></ol>", 400);
+    second = nth(&parsed, DISPLAY_TEXT, 1);
+    check(second && strncmp(second->text, "1.1 ", 4) == 0, "counters_nested", NULL);
+    free(parsed.items);
+    parsed = layout_html("<style>a::after{content:' (' attr(href) ')'} q::before{content:open-quote} q::after{content:close-quote}</style>"
+                         "<a href=x>l</a> <q>q</q>", 400);
+    int found_attr = 0;
+    for (uint32_t index = 0; index < parsed.count; index++)
+        found_attr |= parsed.items[index].kind == DISPLAY_TEXT && strstr(parsed.items[index].text, "(x)") != NULL;
+    check(found_attr, "attr_in_content", NULL);
+    free(parsed.items);
+}
+
 static void test_fixtures(const char *fixtures)
 {
     char path[1024];
@@ -1144,6 +1167,7 @@ int main(int argument_count, char **arguments)
     test_floats();
     test_painting_m11();
     test_line_breaking();
+    test_generated_content();
     test_fixtures(fixtures);
     test_controls();
     test_styled();

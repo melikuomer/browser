@@ -1640,3 +1640,18 @@
   code point). Tried and kept: the breakability test folded into feed_text's word scan, direct class tables. Decision:
   keep (correct breaking around CJK and hyphens is visible on real pages); the per-token cost is the next thing to
   cut if layout time matters more than this.
+- 14:45 Round 8: counters and generated content. style: counter-reset/-increment/-set (interned text), content_of keeps
+  counter()/counters()/attr()/open-quote/close-quote/no-*-quote as 0x01-marked templates and sets uses_counters.
+  layout.c generated_pass: before a layout (only when some content has markers), a document-order walk with CSS 2.1
+  12.4 scoping (instances die with the parent of the element that made them; pseudos' own counter properties
+  apply) expands every marked ::before/::after into text (frame arena, sorted by node * 2 + after); styles decimal,
+  decimal-leading-zero, roman, alpha/latin (bijective), lower-greek, disc/circle/square/none; quotes default " " ' '
+  by depth. Red list reports/conformance/m11/r8-counters-red.txt (259 failing): 0 [logs/141723-m11-r8-counters-red.log] -> 216 [logs/143943-m11-r8-counters.log];
+  probe set 225 -> 251, 0 newly failing. Layout tests test_generated_content (3). All suites
+  [logs/144030-host-tests.log] 0 failed.
+  Cost [logs/143518-measure-style-ab-r8c.log], against c4a5556: hackernews and kagi unchanged; wikipedia
+  layout 1670 -> 1915 us and style+layout 10980 -> 11667 us (+6 %). Wikipedia uses counter() and attr() for its
+  reference and external-link numbering: those texts were not drawn before (now they are, more to lay out), the walk
+  runs every layout, and elements whose pseudos have content are never style-sharing representatives (gprof: matching
+  +4 %). Tried: the walk's pseudo lookups use a cursor (style_pseudo_walk) instead of a search per element. Decision:
+  keep -- the numbers are part of the page.

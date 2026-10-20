@@ -88,6 +88,11 @@ typedef struct ComputedStyle {
     uint8_t clear_side;        // 0 none, 1 left, 2 right, 3 both
     uint8_t display_root;      // display: flow-root or grid: a new block formatting context
     uint8_t word_break;        // WORD_BREAK_*, inherited
+    // counter-reset / -increment / -set as written ("name [int] ..."), interned in the page
+    // arena like background URLs; NULL for none. layout.c's counter pass reads them.
+    const char *counter_reset;
+    const char *counter_increment;
+    const char *counter_set;
     uint8_t line_break;        // LINE_BREAK_*, inherited
     uint8_t vertical_align;    // VALIGN_*: only table cells use it
     uint16_t font_weight;      // 100..900
@@ -203,6 +208,13 @@ uint32_t style_unique_count(const Document *document);
 const ComputedStyle *style_pseudo(const Document *document, uint32_t element, int after, const char **content, size_t *content_length);
 // Whether any element has a ::first-letter style (layout asks before every block lookup).
 int style_has_first_letter(const Document *document);
+// Whether some ::before/::after content depends on place (counter(), counters(), attr(),
+// quotes): layout's counter pass is needed.
+int style_uses_counters(const Document *document);
+// style_pseudo for a walk in document order: *cursor (start at 0) remembers where the last
+// one was found, so a walk costs about one step per pseudo instead of a search per element.
+const ComputedStyle *style_pseudo_walk(const Document *document, uint32_t element, int after, uint32_t *cursor, const char **content,
+                                       size_t *content_length);
 
 // Evaluates a media query list (a CssMedia text) against an environment. Exposed for tests.
 int style_media_matches(const char *text, size_t length, const MediaEnvironment *environment);

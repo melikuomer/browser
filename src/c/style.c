@@ -12,6 +12,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stddef.h>
 #include <string.h>
 
 #include "layout.h"
@@ -198,6 +199,10 @@ struct StyleSet {
     uint32_t pseudo_count;
     uint32_t pseudo_capacity;
     uint32_t first_letter_count;  // of the pseudos, ::first-letter ones (layout skips the lookup at 0)
+    // Some ::before/::after content has counter()/counters()/attr()/quotes: layout runs its
+    // counter pass (layout.c generated_pass) only then. Counter properties alone do not set
+    // it: nothing shows their values.
+    int uses_counters;
     // <link rel=stylesheet> texts the shell fetched, by link ordinal (document order),
     // waiting to be parsed in their place among the <style> elements.
     char **link_texts;
@@ -2281,6 +2286,15 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         case CSS_WORD_BREAK:
             style->word_break = source->word_break;
             break;
+        case CSS_COUNTER_RESET:
+            style->counter_reset = source->counter_reset;
+            break;
+        case CSS_COUNTER_INCREMENT:
+            style->counter_increment = source->counter_increment;
+            break;
+        case CSS_COUNTER_SET:
+            style->counter_set = source->counter_set;
+            break;
         case CSS_LINE_BREAK:
             style->line_break = source->line_break;
             break;
@@ -3013,6 +3027,18 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         else if (keyword(value, length, "none"))
             style->float_side = 0;
         return;
+    case CSS_COUNTER_RESET:
+    case CSS_COUNTER_INCREMENT:
+    case CSS_COUNTER_SET: {
+        const char *text = keyword(value, length, "none") ? NULL : intern_url(context->set, value, length);
+        if (property == CSS_COUNTER_RESET)
+            style->counter_reset = text;
+        else if (property == CSS_COUNTER_INCREMENT)
+            style->counter_increment = text;
+        else
+            style->counter_set = text;
+        return;
+    }
     case CSS_WORD_BREAK:
         // break-word is the legacy spelling of overflow-wrap: anywhere; long words already
         // break wherever they must here.
@@ -3308,6 +3334,14 @@ static void cascade_pass(StyleSet *set, ApplyContext *context, const Matched *ma
 }
 
 // The pseudo-element's content property, unquoted (and \XXXX escapes decoded) into the arena.
+// Part of a CSS identifier: a function name preceded by one is not that function
+// ("my-counter(" is not counter()).
+static int is_name_character(char character)
+{
+    return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') || (character >= '0' && character <= '9') ||
+           character == '-' || character == '_' || (unsigned char)character >= 0x80;
+}
+
 static int content_of(StyleSet *set, const Matched *matched, uint32_t count, const CustomProperty *customs, const char **content,
                       uint32_t *content_length)
 {
@@ -3334,8 +3368,11 @@ static int content_of(StyleSet *set, const Matched *matched, uint32_t count, con
     }
     if (keyword(value, length, "none") || keyword(value, length, "normal"))
         return 0;
-    // Concatenated strings only ("a" "b"); attr(), counters and images are not supported.
-    char *output = arena_alloc(arena_of(set), length + 1);
+    // Strings are decoded here. counter(), counters(), attr() and the quote keywords depend
+    // on where the element is, so they stay as markers for layout's counter pass:
+    // 0x01, a kind letter (C counter, S counters, A attr, O/Q open/close quote, o/q no-open/
+    // no-close quote), the function's arguments as written, 0x02. Images are dropped.
+    char *output = arena_alloc(arena_of(set), length + 3);
     if (!output)
         return 0;
     size_t written = 0;
@@ -3344,7 +3381,42 @@ static int content_of(StyleSet *set, const Matched *matched, uint32_t count, con
     while (position < length) {
         char quote = value[position];
         if (quote != '"' && quote != '\'') {
-            position++;
+            static const struct {
+                const char *name;
+                char kind;
+            } functions[] = {{"counter(", 'C'}, {"counters(", 'S'}, {"attr(", 'A'}, {"open-quote", 'O'}, {"close-quote", 'Q'},
+                             {"no-open-quote", 'o'}, {"no-close-quote", 'q'}};
+            int matched = 0;
+            for (size_t index = 0; index < sizeof functions / sizeof functions[0] && !matched; index++) {
+                size_t name_length = strlen(functions[index].name);
+                if (position + name_length > length)
+                    continue;
+                int same = 1;
+                for (size_t at = 0; at < name_length && same; at++)
+                    same = lower(value[position + at]) == functions[index].name[at];
+                if (!same || (position > 0 && (is_name_character(value[position - 1]))))
+                    continue;
+                matched = 1;
+                any_string = 1;
+                set->uses_counters = 1;
+                position += name_length;
+                size_t start = position;
+                if (functions[index].name[name_length - 1] == '(') {
+                    while (position < length && value[position] != ')')
+                        position++;
+                }
+                // The marker and its arguments (never longer than the text they replace:
+                // the function name it drops is at least 4 bytes, the marker adds 3).
+                output[written++] = 0x01;
+                output[written++] = functions[index].kind;
+                memcpy(output + written, value + start, position - start);
+                written += position - start;
+                output[written++] = 0x02;
+                if (position < length && value[position] == ')')
+                    position++;
+            }
+            if (!matched)
+                position++;
             continue;
         }
         any_string = 1;
@@ -4264,6 +4336,40 @@ const ComputedStyle *style_of(const Document *document, uint32_t node)
             return NULL;
     }
     return set->slot[node] == UINT32_MAX ? NULL : &set->styles[set->slot[node]];
+}
+
+const ComputedStyle *style_pseudo_walk(const Document *document, uint32_t element, int after, uint32_t *cursor, const char **content,
+                                       size_t *content_length)
+{
+    const StyleSet *set = document->style;
+    if (!set || !set->pseudos)
+        return NULL;
+    uint64_t wanted = (uint64_t)element << 2 | (uint64_t)after;
+    // In document order the next wanted pseudo is at or a little past the cursor. When the
+    // walk is not in node order (a tree scripts built), the entry before the cursor is not
+    // below the wanted key: then search.
+    int ordered = *cursor == 0 || ((uint64_t)set->pseudos[*cursor - 1].element << 2 | set->pseudos[*cursor - 1].after) < wanted;
+    for (uint32_t index = *cursor; ordered && index < set->pseudo_count && index < *cursor + 8; index++) {
+        const PseudoStyle *pseudo = &set->pseudos[index];
+        uint64_t key = (uint64_t)pseudo->element << 2 | pseudo->after;
+        if (key == wanted) {
+            *cursor = index + 1;
+            *content = pseudo->content;
+            *content_length = pseudo->content_length;
+            return &pseudo->style;
+        }
+        if (key > wanted)
+            return NULL;  // none for this element: the cursor stays for the next one
+    }
+    const ComputedStyle *found = style_pseudo(document, element, after, content, content_length);
+    if (found)
+        *cursor = (uint32_t)((const PseudoStyle *)((const char *)found - offsetof(PseudoStyle, style)) - set->pseudos) + 1;
+    return found;
+}
+
+int style_uses_counters(const Document *document)
+{
+    return document->style && document->style->uses_counters;
 }
 
 int style_has_first_letter(const Document *document)

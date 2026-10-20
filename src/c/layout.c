@@ -198,6 +198,12 @@ typedef struct Layout {
     float marker_size;
     uint32_t marker_flags;
 
+    // Generated content resolved by the counter pass (generated_pass): ::before/::after
+    // texts whose content uses counters, attr() or quotes, sorted by node * 2 + after.
+    // NULL when the page has none; read-only, shared with nested Layouts.
+    const struct GeneratedText *generated;
+    uint32_t generated_count;
+
     // ::first-letter waits for the first text of its block's first line: the block that
     // asked (NODE_NONE: nothing waiting) and the style the letter gets.
     uint32_t first_letter_block;
@@ -1783,6 +1789,394 @@ static void layout_children(Layout *layout, uint32_t node, const Style *style, L
         layout_node(layout, child, style, list);
 }
 
+// ---- counters and generated content (CSS 2.1 12.4, 12.2) ------------------------------
+
+static void roman(int32_t value, int upper, char *output, size_t size);
+static void list_marker(uint8_t type, int32_t counter, char *output, size_t size);
+
+typedef struct GeneratedText {
+    uint32_t key;  // node * 2 + after
+    const char *text;
+    uint32_t length;
+} GeneratedText;
+
+typedef struct CounterInstance {
+    const char *name;
+    uint32_t name_length;
+    int32_t value;
+    uint32_t owner;  // dies when the walk leaves this element (the parent of the one that made it)
+} CounterInstance;
+
+typedef struct CounterWalk {
+    Arena *frame;
+    const Document *document;
+    CounterInstance *counters;
+    uint32_t count;
+    uint32_t capacity;
+    GeneratedText *texts;
+    uint32_t text_count;
+    uint32_t text_capacity;
+    int quote_depth;
+    uint32_t pseudo_cursor;  // style_pseudo_walk's
+    char *buffer;  // the text being built
+    size_t buffer_length;
+    size_t buffer_capacity;
+} CounterWalk;
+
+static int walk_append(CounterWalk *walk, const char *bytes, size_t length)
+{
+    if (walk->buffer_length + length > walk->buffer_capacity) {
+        size_t capacity = walk->buffer_capacity ? walk->buffer_capacity * 2 : 256;
+        while (capacity < walk->buffer_length + length)
+            capacity *= 2;
+        char *grown = arena_resize(walk->frame, walk->buffer, capacity);
+        if (!grown)
+            return 0;
+        walk->buffer = grown;
+        walk->buffer_capacity = capacity;
+    }
+    memcpy(walk->buffer + walk->buffer_length, bytes, length);
+    walk->buffer_length += length;
+    return 1;
+}
+
+static CounterInstance *innermost_counter(CounterWalk *walk, const char *name, size_t length)
+{
+    for (uint32_t index = walk->count; index > 0; index--) {
+        CounterInstance *instance = &walk->counters[index - 1];
+        if (instance->name_length == length && memcmp(instance->name, name, length) == 0)
+            return instance;
+    }
+    return NULL;
+}
+
+static CounterInstance *new_counter(CounterWalk *walk, const char *name, size_t length, int32_t value, uint32_t owner)
+{
+    if (walk->count == walk->capacity) {
+        uint32_t capacity = walk->capacity ? walk->capacity * 2 : 16;
+        CounterInstance *grown = arena_resize(walk->frame, walk->counters, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return NULL;
+        walk->counters = grown;
+        walk->capacity = capacity;
+    }
+    CounterInstance *instance = &walk->counters[walk->count++];
+    instance->name = name;
+    instance->name_length = (uint32_t)length;
+    instance->value = value;
+    instance->owner = owner;
+    return instance;
+}
+
+// "name [int] name [int] ..." with each name's default number: kind 0 reset, 1 increment, 2 set.
+static void apply_counter_list(CounterWalk *walk, const char *text, int kind, uint32_t owner)
+{
+    if (!text)
+        return;
+    size_t length = strlen(text);
+    size_t position = 0;
+    while (position < length) {
+        while (position < length && is_collapsible_space(text[position]))
+            position++;
+        size_t start = position;
+        while (position < length && !is_collapsible_space(text[position]))
+            position++;
+        if (position == start)
+            break;
+        const char *name = text + start;
+        size_t name_length = position - start;
+        int32_t number = kind == 1 ? 1 : 0;
+        size_t look = position;
+        while (look < length && is_collapsible_space(text[look]))
+            look++;
+        if (look < length && (text[look] == '-' || text[look] == '+' || (text[look] >= '0' && text[look] <= '9'))) {
+            char *end;
+            long parsed = strtol(text + look, &end, 10);
+            if (end > text + look) {
+                number = (int32_t)parsed;
+                position = (size_t)(end - text);
+            }
+        }
+        if ((name[0] >= '0' && name[0] <= '9') || name[0] == '-')
+            continue;  // a stray number
+        CounterInstance *instance = kind == 0 ? NULL : innermost_counter(walk, name, name_length);
+        if (kind == 0 || !instance)
+            instance = new_counter(walk, name, name_length, 0, owner);
+        if (!instance)
+            return;
+        if (kind == 1)
+            instance->value += number;
+        else
+            instance->value = number;
+    }
+}
+
+static void format_counter(int32_t value, const char *style, size_t style_length, char *output, size_t size)
+{
+    uint8_t type = LIST_DECIMAL;
+    static const struct {
+        const char *name;
+        uint8_t type;
+    } names[] = {{"lower-roman", LIST_LOWER_ROMAN}, {"upper-roman", LIST_UPPER_ROMAN}, {"lower-alpha", LIST_LOWER_ALPHA},
+                 {"lower-latin", LIST_LOWER_ALPHA}, {"upper-alpha", LIST_UPPER_ALPHA}, {"upper-latin", LIST_UPPER_ALPHA},
+                 {"disc", LIST_DISC}, {"circle", LIST_CIRCLE}, {"square", LIST_SQUARE}, {"none", LIST_NONE}};
+    while (style_length && is_collapsible_space(style[0])) {
+        style++;
+        style_length--;
+    }
+    while (style_length && is_collapsible_space(style[style_length - 1]))
+        style_length--;
+    for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
+        if (strlen(names[index].name) == style_length && memcmp(names[index].name, style, style_length) == 0)
+            type = names[index].type;
+    }
+    if (style_length == 20 && memcmp(style, "decimal-leading-zero", 20) == 0) {
+        snprintf(output, size, value >= 0 && value < 10 ? "0%d" : "%d", (int)value);
+        return;
+    }
+    if (style_length == 11 && memcmp(style, "lower-greek", 11) == 0 && value >= 1 && value <= 24) {
+        // α..ω without the final sigma (U+03C2).
+        uint32_t code_point = 0x3B1 + (uint32_t)(value - 1) + (value >= 18 ? 1 : 0);
+        snprintf(output, size, "%c%c", (char)(0xC0 | (code_point >> 6)), (char)(0x80 | (code_point & 63)));
+        return;
+    }
+    if ((type == LIST_LOWER_ALPHA || type == LIST_UPPER_ALPHA) && value >= 1) {
+        // Bijective base 26: z, aa, ab ...
+        char digits[16];
+        int count = 0;
+        int32_t rest = value;
+        while (rest > 0 && count < 15) {
+            rest--;
+            digits[count++] = (char)((type == LIST_LOWER_ALPHA ? 'a' : 'A') + rest % 26);
+            rest /= 26;
+        }
+        size_t at = 0;
+        while (count > 0 && at + 1 < size)
+            output[at++] = digits[--count];
+        output[at] = 0;
+        return;
+    }
+    if ((type == LIST_LOWER_ROMAN || type == LIST_UPPER_ROMAN) && value >= 1 && value <= 3999) {
+        roman(value, type == LIST_UPPER_ROMAN, output, size);
+        return;
+    }
+    if (type == LIST_DISC || type == LIST_CIRCLE || type == LIST_SQUARE || type == LIST_NONE) {
+        list_marker(type, value, output, size);
+        return;
+    }
+    snprintf(output, size, "%d", (int)value);
+}
+
+// Splits "a, b, c" (counter arguments) at top-level commas; strings keep their quotes.
+static int split_arguments(const char *text, size_t length, const char **starts, size_t *lengths, int capacity)
+{
+    int count = 0;
+    size_t start = 0;
+    char quote = 0;
+    for (size_t position = 0; position <= length && count < capacity; position++) {
+        char character = position < length ? text[position] : ',';
+        if (quote) {
+            if (character == quote)
+                quote = 0;
+            continue;
+        }
+        if (character == '"' || character == '\'') {
+            quote = character;
+            continue;
+        }
+        if (character != ',')
+            continue;
+        size_t from = start;
+        size_t to = position;
+        while (from < to && is_collapsible_space(text[from]))
+            from++;
+        while (to > from && is_collapsible_space(text[to - 1]))
+            to--;
+        starts[count] = text + from;
+        lengths[count] = to - from;
+        count++;
+        start = position + 1;
+    }
+    return count;
+}
+
+// A content template (style.c content_of) with its markers filled in at this place.
+static void expand_content(CounterWalk *walk, uint32_t element, uint32_t owner, const char *content, size_t length)
+{
+    static const char *const quotes[] = {"\xE2\x80\x9C", "\xE2\x80\x9D", "\xE2\x80\x98", "\xE2\x80\x99"};
+    walk->buffer_length = 0;
+    size_t position = 0;
+    while (position < length) {
+        if (content[position] != 0x01 || position + 1 >= length) {
+            walk_append(walk, content + position, 1);
+            position++;
+            continue;
+        }
+        char kind = content[position + 1];
+        size_t start = position + 2;
+        size_t end = start;
+        while (end < length && content[end] != 0x02)
+            end++;
+        position = end < length ? end + 1 : end;
+        const char *arguments[3];
+        size_t argument_lengths[3];
+        int count = split_arguments(content + start, end - start, arguments, argument_lengths, 3);
+        char number[64];
+        if (kind == 'C' && count >= 1) {
+            CounterInstance *instance = innermost_counter(walk, arguments[0], argument_lengths[0]);
+            if (!instance)
+                instance = new_counter(walk, arguments[0], argument_lengths[0], 0, owner);
+            format_counter(instance ? instance->value : 0, count >= 2 ? arguments[1] : "", count >= 2 ? argument_lengths[1] : 0, number,
+                           sizeof number);
+            walk_append(walk, number, strlen(number));
+        } else if (kind == 'S' && count >= 2) {
+            // Every instance of the name in scope, outermost first, joined by the string.
+            const char *separator = arguments[1];
+            size_t separator_length = argument_lengths[1];
+            if (separator_length >= 2 && (separator[0] == '"' || separator[0] == '\'')) {
+                separator++;
+                separator_length -= 2;
+            }
+            int any = 0;
+            for (uint32_t index = 0; index < walk->count; index++) {
+                const CounterInstance *instance = &walk->counters[index];
+                if (instance->name_length != argument_lengths[0] || memcmp(instance->name, arguments[0], argument_lengths[0]) != 0)
+                    continue;
+                if (any)
+                    walk_append(walk, separator, separator_length);
+                format_counter(instance->value, count >= 3 ? arguments[2] : "", count >= 3 ? argument_lengths[2] : 0, number, sizeof number);
+                walk_append(walk, number, strlen(number));
+                any = 1;
+            }
+            if (!any) {
+                new_counter(walk, arguments[0], argument_lengths[0], 0, owner);
+                format_counter(0, count >= 3 ? arguments[2] : "", count >= 3 ? argument_lengths[2] : 0, number, sizeof number);
+                walk_append(walk, number, strlen(number));
+            }
+        } else if (kind == 'A' && count >= 1) {
+            char name[64];
+            size_t name_length = argument_lengths[0] < sizeof name - 1 ? argument_lengths[0] : sizeof name - 1;
+            memcpy(name, arguments[0], name_length);
+            name[name_length] = 0;
+            size_t value_length = 0;
+            const char *value = document_attribute(walk->document, element, name, &value_length);
+            if (value)
+                walk_append(walk, value, value_length);
+        } else if (kind == 'O') {
+            const char *mark = quotes[walk->quote_depth > 0 ? 2 : 0];
+            walk_append(walk, mark, strlen(mark));
+            walk->quote_depth++;
+        } else if (kind == 'Q') {
+            if (walk->quote_depth > 0)
+                walk->quote_depth--;
+            const char *mark = quotes[walk->quote_depth > 0 ? 3 : 1];
+            walk_append(walk, mark, strlen(mark));
+        } else if (kind == 'o') {
+            walk->quote_depth++;
+        } else if (kind == 'q') {
+            if (walk->quote_depth > 0)
+                walk->quote_depth--;
+        }
+    }
+}
+
+static void walk_pseudo(CounterWalk *walk, uint32_t element, int after)
+{
+    const char *content;
+    size_t length;
+    const ComputedStyle *pseudo = style_pseudo_walk(walk->document, element, after, &walk->pseudo_cursor, &content, &length);
+    if (!pseudo || pseudo->display == STYLE_DISPLAY_NONE)
+        return;
+    apply_counter_list(walk, pseudo->counter_reset, 0, element);
+    apply_counter_list(walk, pseudo->counter_set, 2, element);
+    apply_counter_list(walk, pseudo->counter_increment, 1, element);
+    if (!memchr(content, 0x01, length))
+        return;
+    expand_content(walk, element, element, content, length);
+    if (walk->text_count == walk->text_capacity) {
+        uint32_t capacity = walk->text_capacity ? walk->text_capacity * 2 : 16;
+        GeneratedText *grown = arena_resize(walk->frame, walk->texts, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return;
+        walk->texts = grown;
+        walk->text_capacity = capacity;
+    }
+    char *copy = arena_alloc(walk->frame, walk->buffer_length + 1);
+    if (!copy)
+        return;
+    memcpy(copy, walk->buffer, walk->buffer_length);
+    GeneratedText *text = &walk->texts[walk->text_count++];
+    text->key = element * 2 + (uint32_t)after;
+    text->text = copy;
+    text->length = (uint32_t)walk->buffer_length;
+}
+
+static void walk_element(CounterWalk *walk, uint32_t element, uint32_t parent, uint32_t depth)
+{
+    const ComputedStyle *computed = style_of(walk->document, element);
+    if (!computed || computed->display == STYLE_DISPLAY_NONE || depth > DOM_MAXIMUM_DEPTH)
+        return;
+    apply_counter_list(walk, computed->counter_reset, 0, parent);
+    apply_counter_list(walk, computed->counter_set, 2, parent);
+    apply_counter_list(walk, computed->counter_increment, 1, parent);
+    walk_pseudo(walk, element, 0);
+    for (uint32_t child = document_composed_first_child(walk->document, element); child != NODE_NONE; child = walk->document->nodes[child].next_sibling) {
+        if (walk->document->nodes[child].kind == NODE_ELEMENT)
+            walk_element(walk, child, element, depth + 1);
+    }
+    walk_pseudo(walk, element, 1);
+    // Instances made by this element's children and pseudos end with it.
+    while (walk->count > 0 && walk->counters[walk->count - 1].owner == element)
+        walk->count--;
+}
+
+// Before layout, in document order: counters and quotes for every ::before/::after whose
+// content needs them. Layout runs elements several times (measures) and out of order
+// (floats, positioned boxes), so the values cannot be taken during layout itself.
+static void generated_pass(Layout *layout)
+{
+    CounterWalk walk;
+    memset(&walk, 0, sizeof walk);
+    walk.frame = layout->frame;
+    walk.document = layout->document;
+    for (uint32_t child = layout->document->nodes[DOCUMENT_NODE_INDEX].first_child; child != NODE_NONE;
+         child = layout->document->nodes[child].next_sibling) {
+        if (layout->document->nodes[child].kind == NODE_ELEMENT)
+            walk_element(&walk, child, DOCUMENT_NODE_INDEX, 0);
+    }
+    arena_release(layout->frame, walk.counters);
+    arena_release(layout->frame, walk.buffer);
+    // Document order is node order for a parsed page, not for one scripts built: sort.
+    for (uint32_t index = 1; index < walk.text_count; index++) {
+        GeneratedText item = walk.texts[index];
+        uint32_t position = index;
+        while (position > 0 && walk.texts[position - 1].key > item.key) {
+            walk.texts[position] = walk.texts[position - 1];
+            position--;
+        }
+        walk.texts[position] = item;
+    }
+    layout->generated = walk.texts;
+    layout->generated_count = walk.text_count;
+}
+
+static const GeneratedText *generated_text(const Layout *layout, uint32_t node, int after)
+{
+    uint32_t key = node * 2 + (uint32_t)after;
+    uint32_t low = 0;
+    uint32_t high = layout->generated_count;
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (layout->generated[middle].key == key)
+            return &layout->generated[middle];
+        if (layout->generated[middle].key < key)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return NULL;
+}
+
 // ::before / ::after content as text in the element's flow.
 static void layout_pseudo(Layout *layout, uint32_t node, TagId tag, const Style *style, int after)
 {
@@ -1791,6 +2185,13 @@ static void layout_pseudo(Layout *layout, uint32_t node, TagId tag, const Style 
     const ComputedStyle *computed = style_pseudo(layout->document, node, after, &content, &length);
     if (!computed || length == 0 || computed->display == STYLE_DISPLAY_NONE)
         return;
+    if (memchr(content, 0x01, length)) {
+        const GeneratedText *generated = generated_text(layout, node, after);
+        if (!generated)
+            return;
+        content = generated->text;
+        length = generated->length;
+    }
     Style pseudo = style_from_computed(layout, node, tag, style, computed);
     pseudo.element = node;
     feed_text(layout, &pseudo, content, length);
@@ -3827,6 +4228,8 @@ static uint32_t canvas_background(const Document *document, uint32_t *color)
 
 static void layout_pass(Layout *layout)
 {
+    if (style_uses_counters(layout->document))
+        generated_pass(layout);
     uint32_t canvas_color;
     layout->canvas_source = canvas_background(layout->document, &canvas_color);
     size_t canvas_offset = SIZE_MAX;

@@ -118,6 +118,9 @@ typedef enum CssProperty {
     CSS_LINE_BREAK,
     CSS_OVERFLOW_WRAP,
     CSS_WORD_WRAP,
+    CSS_COUNTER_RESET,
+    CSS_COUNTER_INCREMENT,
+    CSS_COUNTER_SET,
     CSS_PROPERTY_COUNT,
 } CssProperty;
 
