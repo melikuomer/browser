@@ -108,6 +108,10 @@ PageImage *image_for_node(const Document *document, uint32_t node);
 // requested whatever the viewport, so its load event fires as in a browser. 0 when node is
 // not an <img> or memory ran out.
 int image_collect_detached(Document *document, uint32_t node, float layout_width);
+// Script changed an <img>'s src or srcset: the source is chosen again and the image goes
+// back to IDLE (pixels dropped, the shell's bitmap queued as evicted), so it is fetched
+// anew and fires load/error again. A missing source makes it BROKEN.
+void image_source_changed(Document *document, uint32_t node, float layout_width);
 uint32_t image_index(const Document *document, const PageImage *image);
 
 // The CSS size an <img> draws at: width/height attributes first (one of them plus the

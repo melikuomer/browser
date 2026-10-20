@@ -331,6 +331,8 @@ uint32_t image_index(const Document *document, const PageImage *image)
     return (uint32_t)(image - document->images);
 }
 
+static void queue_evicted(Document *document, uint32_t index);
+
 static PageImage *new_image(Document *document, uint32_t node)
 {
     if (node >= document->node_images_capacity) {
@@ -403,6 +405,44 @@ void image_collect(Document *document, float layout_width)
         if (!collect_one(document, node, layout_width))
             return;
     }
+}
+
+void image_source_changed(Document *document, uint32_t node, float layout_width)
+{
+    PageImage *image = image_for_node(document, node);
+    if (!image)
+        return;  // not collected yet: the next collection reads the new source
+    uint32_t index = image_index(document, image);
+    int shown = image->state == IMAGE_DECODED || image->state == IMAGE_UPLOADED;
+    free(image->pixels);
+    image->pixels = NULL;
+    document->decoded_bytes -= image->decoded_bytes;
+    image->decoded_bytes = 0;
+    if (shown)
+        queue_evicted(document, index);  // the shell drops its bitmap
+    image->natural_width = 0;
+    image->natural_height = 0;
+    image->generation++;
+    size_t srcset_length = 0;
+    size_t src_length = 0;
+    const char *srcset = document_attribute(document, node, "srcset", &srcset_length);
+    const char *src = document_attribute(document, node, "src", &src_length);
+    size_t offset;
+    size_t length;
+    int from_srcset = 0;
+    float density = 1;
+    int chosen = image_choose_source(srcset, srcset_length, src, src_length, pixel_ratio(document), layout_width, &offset, &length,
+                                     &from_srcset, &density);
+    if (!chosen) {
+        image->state = IMAGE_BROKEN;
+        return;
+    }
+    const char *base = from_srcset ? srcset : src;
+    image->source_offset = (uint32_t)((base + offset) - document->strings);
+    image->source_length = (uint32_t)length;
+    image->source_density = density > 0 ? density : 1;
+    // A fetch still out for the old source is refused when it lands (it wants LOADING).
+    image->state = IMAGE_IDLE;
 }
 
 int image_collect_detached(Document *document, uint32_t node, float layout_width)

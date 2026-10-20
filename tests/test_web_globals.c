@@ -1404,6 +1404,11 @@ static void test_image_events(JsProcess *process)
     check(count == 1, "detached_image_requested", NULL);
     js_tab_image_install_platform(tab, serial, requests[0].index, 8, 8, 8, 8);
     EXPECT(tab, "window.detachedLoaded", "8", "detached_image_loads");
+    EXPECT(tab, "window.loaded = ''; i.src = 'd.png'; [i.complete, i.naturalWidth].join()", "false,0", "image_src_change_restarts");
+    count = js_tab_image_requests(tab, &metrics, frame, 400, 0, 600, requests, 4);
+    check(count == 1 && requests[0].index == 0, "image_src_change_requested_again", NULL);
+    js_tab_image_install_platform(tab, serial, requests[0].index, 12, 12, 12, 12);
+    EXPECT(tab, "window.loaded", "true,12", "image_src_change_loads_again");
     EXPECT(tab, "var settled = []; i.decode().then(function () { settled.push('ok'); }); j.decode().catch(function (e) { settled.push(e.name); });"
                 "Promise.resolve().then(function () {}); 'started'", "started", "image_decode_started");
     EXPECT(tab, "settled.join()", "ok,EncodingError", "image_decode_settles");

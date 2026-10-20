@@ -16,6 +16,7 @@
 
 #include "js_page.h"
 #include "selector.h"
+#include "image.h"
 #include "style.h"
 
 // More pending timers than this is a page that schedules faster than it fires; refuse
@@ -1228,6 +1229,18 @@ static JSValue reflected_get(JSContext *context, JSValueConst this_value, int ma
     }
 }
 
+// An <img>'s src or srcset changed: its image is chosen and fetched again (image.c
+// image_source_changed), as a browser restarts "update the image data".
+static void image_source_attribute(JsPage *page, uint32_t node, const char *name, size_t name_length)
+{
+    if (page->document->nodes[node].kind != NODE_ELEMENT || page->document->nodes[node].tag != TAG_IMG)
+        return;
+    if (!((name_length == 3 && memcmp(name, "src", 3) == 0) || (name_length == 6 && memcmp(name, "srcset", 6) == 0)))
+        return;
+    float width = page->tab && page->tab->layout_width > 0 ? page->tab->layout_width : (page->tab ? page->tab->viewport[0] : 0);
+    image_source_changed(page->document, node, width);
+}
+
 static JSValue element_set_attribute(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
 static JSValue element_remove_attribute(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
 
@@ -1320,6 +1333,8 @@ static JSValue element_set_attribute(JSContext *context, JSValueConst this_value
     else if (old.value)
         arena_release(page->document->arena, old.value);
     int frame_source = status == DOM_OK && page->document->nodes[node].tag == TAG_IFRAME && name_length == 3 && memcmp(name, "src", 3) == 0;
+    if (status == DOM_OK)
+        image_source_attribute(page, node, name, name_length);
     arena_release(page->document->arena, name);
     if (status != DOM_OK)
         return throw_status(context, status);
@@ -1382,6 +1397,7 @@ static JSValue element_remove_attribute(JSContext *context, JSValueConst this_va
     OldAttribute old = capture_attribute(page, node, name);
     int handler_attribute = name_length > 2 && name[0] == 'o' && name[1] == 'n' && document_has_attribute(page->document, node, name);
     document_remove_attribute(page->document, node, name, name_length);
+    image_source_attribute(page, node, name, name_length);
     if (handler_attribute)
         js_dom_attribute_handler(page, node, name, name_length, NULL, 0);
     // A removal of an attribute that was not there changes nothing and records nothing.
