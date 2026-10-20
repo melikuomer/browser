@@ -1529,6 +1529,23 @@ static void test_inner_text(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+static void test_slots_and_composed_path(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<div id=host><span slot=a>A</span>text<b>B</b></div>";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://example.com/");
+    EXPECT(tab, "var host = document.getElementById('host'); var root = host.attachShadow({mode: 'open'});"
+                "root.innerHTML = '<slot name=a></slot><slot></slot><slot name=a></slot>'; var slots = root.querySelectorAll('slot');"
+                "[slots[0] instanceof HTMLSlotElement, slots[0].assignedNodes().map(function (n) { return n.textContent; }).join('+'),"
+                " slots[1].assignedNodes().length, slots[2].assignedNodes().length, host.firstChild.assignedSlot === slots[0], slots[1].name === ''].join()",
+           "true,A,2,0,true,true", "named_slot_assignment");
+    EXPECT(tab, "var seen = []; var b = host.querySelector('b'); var event = new Event('ping', {bubbles: true, composed: true});"
+                "host.addEventListener('ping', function (e) { seen = e.composedPath().map(function (n) { return n.nodeName || 'window'; }); });"
+                "b.dispatchEvent(event); [seen.slice(0, 4).join('/'), event.composedPath().length, event.cancelBubble, event.returnValue].join()",
+           "B/DIV/BODY/HTML,0,false,true", "composed_path");
+    js_tab_destroy(tab);
+}
+
 static void test_dom_exception(JsProcess *process)
 {
     JsTab *tab = js_tab_create(process);
@@ -1604,6 +1621,7 @@ int main(int argc, char **argv)
     test_forms_module(process);
     test_attr_and_lists(process);
     test_inner_text(process);
+    test_slots_and_composed_path(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

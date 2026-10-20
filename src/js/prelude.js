@@ -796,7 +796,7 @@
             HTMLLIElement: 'li', HTMLLinkElement: 'link', HTMLMenuElement: 'menu', HTMLMetaElement: 'meta',
             HTMLObjectElement: 'object', HTMLOListElement: 'ol', HTMLOptGroupElement: 'optgroup', HTMLOptionElement: 'option',
             HTMLParagraphElement: 'p', HTMLParamElement: 'param', HTMLPictureElement: 'picture', HTMLPreElement: 'pre listing xmp', HTMLProgressElement: 'progress',
-            HTMLQuoteElement: 'q blockquote', HTMLScriptElement: 'script', HTMLSelectElement: 'select', HTMLSourceElement: 'source',
+            HTMLQuoteElement: 'q blockquote', HTMLScriptElement: 'script', HTMLSelectElement: 'select', HTMLSlotElement: 'slot', HTMLSourceElement: 'source',
             HTMLSpanElement: 'span', HTMLStyleElement: 'style', HTMLTableElement: 'table', HTMLTableSectionElement: 'tbody thead tfoot',
             HTMLTableCellElement: 'td th', HTMLTemplateElement: 'template', HTMLTextAreaElement: 'textarea',
             HTMLTitleElement: 'title', HTMLTableRowElement: 'tr', HTMLTrackElement: 'track', HTMLUListElement: 'ul',
@@ -2157,6 +2157,105 @@
                 return true;
             },
             set: function (value) { this.setAttribute('translate', value ? 'yes' : 'no'); },
+            configurable: true, enumerable: true
+        });
+        // Slots (m10): which of a host's children each <slot> in its shadow root gets, by
+        // the standard's named assignment (or slot.assign() when the root was attached with
+        // slotAssignment: 'manual'). Script-visible only: layout does not distribute light
+        // children into slots yet. No slotchange events.
+        var manualRoots = new WeakSet();
+        var manualAssigned = new WeakMap();  // slot -> nodes given to assign()
+        var nativeAttachShadow = elementPrototype.attachShadow;
+        define(elementPrototype, 'attachShadow', function (init) {
+            var root = nativeAttachShadow.call(this, init);
+            if (init && init.slotAssignment === 'manual') manualRoots.add(root);
+            return root;
+        });
+        var slotName = function (slot) { return slot.getAttribute('name') || ''; };
+        var slottableName = function (node) { return node.nodeType === 1 ? node.getAttribute('slot') || '' : ''; };
+        var shadowRootOf = function (node) {
+            var root = node.getRootNode ? node.getRootNode() : null;
+            return root && root.nodeType === 11 && root.host ? root : null;
+        };
+        var assignedTo = function (slot) {
+            var root = shadowRootOf(slot);
+            if (!root) return [];
+            var host = root.host;
+            var children = Array.prototype.filter.call(host.childNodes, function (child) { return child.nodeType === 1 || child.nodeType === 3; });
+            if (manualRoots.has(root)) {
+                var given = manualAssigned.get(slot) || [];
+                return given.filter(function (node) { return node.parentNode === host && findSlot(node) === slot; });
+            }
+            var name = slotName(slot);
+            var first = Array.prototype.find.call(root.querySelectorAll('slot'), function (candidate) { return slotName(candidate) === name; });
+            if (first !== slot) return [];
+            return children.filter(function (child) { return slottableName(child) === name; });
+        };
+        var findSlot = function (node) {
+            var host = node.parentNode;
+            var root = host && host.nodeType === 1 ? host.shadowRoot || native.shadowRoot(host) : null;
+            if (!root) return null;
+            var slots = root.querySelectorAll('slot');
+            if (manualRoots.has(root)) {
+                for (var index = 0; index < slots.length; index++) {
+                    if ((manualAssigned.get(slots[index]) || []).indexOf(node) >= 0) return slots[index];
+                }
+                return null;
+            }
+            var name = slottableName(node);
+            for (var at = 0; at < slots.length; at++) if (slotName(slots[at]) === name) return slots[at];
+            return null;
+        };
+        var flattened = function (slot) {
+            var nodes = assignedTo(slot);
+            if (nodes.length === 0) nodes = Array.prototype.filter.call(slot.childNodes, function (child) { return child.nodeType === 1 || child.nodeType === 3; });
+            var result = [];
+            nodes.forEach(function (node) {
+                if (node.nodeType === 1 && node.localName === 'slot' && shadowRootOf(node)) result.push.apply(result, flattened(node));
+                else result.push(node);
+            });
+            return result;
+        };
+        if (global.HTMLSlotElement) {
+            var slotPrototype = global.HTMLSlotElement.prototype;
+            define(slotPrototype, 'assignedNodes', function (options) {
+                return options && options.flatten ? (shadowRootOf(this) ? flattened(this) : []) : assignedTo(this);
+            });
+            define(slotPrototype, 'assignedElements', function (options) {
+                return this.assignedNodes(options).filter(function (node) { return node.nodeType === 1; });
+            });
+            define(slotPrototype, 'assign', function () {
+                var nodes = Array.prototype.slice.call(arguments);
+                var self = this;
+                // A node goes to one slot only: assigning it here takes it from any other.
+                nodes.forEach(function (node) {
+                    var previous = findSlot(node);
+                    if (previous && previous !== self) {
+                        manualAssigned.set(previous, (manualAssigned.get(previous) || []).filter(function (other) { return other !== node; }));
+                    }
+                });
+                manualAssigned.set(this, nodes.filter(function (node, index) { return nodes.indexOf(node) === index; }));
+            });
+            Object.defineProperty(slotPrototype, 'name', {
+                get: function () { return slotName(this); },
+                set: function (value) { this.setAttribute('name', value); },
+                configurable: true, enumerable: true
+            });
+        }
+        var assignedSlot = {
+            get: function () {
+                var slot = findSlot(this);
+                if (!slot) return null;
+                var root = shadowRootOf(slot);
+                return root && root.mode === 'closed' ? null : slot;
+            },
+            configurable: true, enumerable: true
+        };
+        Object.defineProperty(elementPrototype, 'assignedSlot', assignedSlot);
+        Object.defineProperty(Object.getPrototypeOf(global.document.createTextNode('')), 'assignedSlot', assignedSlot);
+        Object.defineProperty(elementPrototype, 'slot', {
+            get: function () { return this.getAttribute('slot') || ''; },
+            set: function (value) { this.setAttribute('slot', value); },
             configurable: true, enumerable: true
         });
         // Named access on window (window.foo / bare foo for <div id=foo>): a getter per id

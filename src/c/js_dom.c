@@ -51,6 +51,10 @@ typedef struct EventState {
     // dispatched in another: the runner builds Events in its page and dispatches them at
     // nodes of the workload's frame.
     uint32_t realm;
+    // While dispatching: the path dispatch_event computed (its stack arrays), for
+    // composedPath(). NULL outside a dispatch.
+    const uint32_t *path;
+    uint32_t path_length;
 } EventState;
 
 static void event_finalizer(JSRuntime *runtime, JSValueConst value)
@@ -2808,6 +2812,51 @@ static JSValue event_get(JSContext *context, JSValueConst this_value, int magic)
     }
 }
 
+// composedPath(): the dispatch path, target first, window last; [] outside a dispatch.
+// Nodes of closed shadow trees are not hidden from listeners outside them (a gap).
+static JSValue event_composed_path(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)argument_count;
+    (void)arguments;
+    EventState *state = JS_GetOpaque(this_value, event_class_id);
+    if (!state)
+        return JS_ThrowTypeError(context, "not an Event");
+    JSValue list = JS_NewArray(context);
+    JsPage *page = JS_GetContextOpaque(context);
+    if (page && state->realm != 0 && state->realm != page->realm_id)
+        page = js_page_by_realm(page->tab, state->realm);
+    if (!state->path || !page || JS_IsException(list))
+        return list;
+    for (uint32_t index = 0; index < state->path_length; index++)
+        JS_SetPropertyUint32(context, list, index, target_value(page, state->path[index]));
+    return list;
+}
+
+// cancelBubble (stopPropagation's old name, settable) and returnValue (false is
+// preventDefault).
+static JSValue event_legacy_get(JSContext *context, JSValueConst this_value, int magic)
+{
+    EventState *state = JS_GetOpaque(this_value, event_class_id);
+    if (!state)
+        return JS_ThrowTypeError(context, "not an Event");
+    return JS_NewBool(context, magic == 0 ? state->stop_propagation : !state->default_prevented);
+}
+
+static JSValue event_legacy_set(JSContext *context, JSValueConst this_value, JSValueConst value, int magic)
+{
+    EventState *state = JS_GetOpaque(this_value, event_class_id);
+    if (!state)
+        return JS_ThrowTypeError(context, "not an Event");
+    int flag = JS_ToBool(context, value);
+    if (flag < 0)
+        return JS_EXCEPTION;
+    if (magic == 0 && flag)
+        state->stop_propagation = 1;
+    if (magic == 1 && !flag && state->cancelable)
+        state->default_prevented = 1;
+    return JS_UNDEFINED;
+}
+
 enum { EVENT_PREVENT_DEFAULT, EVENT_STOP_PROPAGATION, EVENT_STOP_IMMEDIATE_PROPAGATION };
 
 static JSValue event_method(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int magic)
@@ -2956,6 +3005,8 @@ static int dispatch_event(JsPage *page, uint32_t target, JSValueConst event, Eve
     state->stop_propagation = 0;
     state->stop_immediate = 0;
     state->dispatching = 1;
+    state->path = path;
+    state->path_length = path_length;
     int status = 0;
     for (uint32_t index = path_length; index-- > 1 && status == 0 && !state->stop_propagation;) {
         state->target = targets[index];
@@ -2974,6 +3025,8 @@ static int dispatch_event(JsPage *page, uint32_t target, JSValueConst event, Eve
     state->current_target = NODE_NONE;
     state->phase = 0;
     state->dispatching = 0;
+    state->path = NULL;
+    state->path_length = 0;
     return state->default_prevented;
 }
 
@@ -3906,6 +3959,9 @@ static const JSCFunctionListEntry event_functions[] = {
     JS_CGETSET_MAGIC_DEF("composed", event_get, NULL, EVENT_COMPOSED),
     JS_CGETSET_MAGIC_DEF("srcElement", event_get, NULL, EVENT_TARGET),
     JS_CFUNC_DEF("initEvent", 3, event_init),
+    JS_CFUNC_DEF("composedPath", 0, event_composed_path),
+    JS_CGETSET_MAGIC_DEF("cancelBubble", event_legacy_get, event_legacy_set, 0),
+    JS_CGETSET_MAGIC_DEF("returnValue", event_legacy_get, event_legacy_set, 1),
     JS_CFUNC_MAGIC_DEF("preventDefault", 0, event_method, EVENT_PREVENT_DEFAULT),
     JS_CFUNC_MAGIC_DEF("stopPropagation", 0, event_method, EVENT_STOP_PROPAGATION),
     JS_CFUNC_MAGIC_DEF("stopImmediatePropagation", 0, event_method, EVENT_STOP_IMMEDIATE_PROPAGATION),
