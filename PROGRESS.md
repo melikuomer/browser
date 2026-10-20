@@ -1518,3 +1518,13 @@
   [logs/082800-wpt-final-a.log, logs/082800-wpt-final-b.log]. Stopping fixes here: what is left in the big groups is
   deep (media playback, frame navigation and form submission into frames, layout of reftests: ~75 % of CSS reftests),
   each group days of work for tens of tests, against minutes per test for the API gaps fixed so far.
+- 09:30 Bench check of all m10 fixes, gcc -O2, median of 21 per run, base = 5dc66c1 (m9 sources) in a worktree.
+  Parse (tests/measure/parse.sh, two interleaved rounds) [logs/093136-measure-parse-ab.log]: no slowdown; wikipedia
+  8034/7673 -> 7513/7664 us, github 11389/11290 -> 10956/11013, google-home 2161/2327 -> 2141/2146, google-search
+  256/336 -> 273/257, hackernews 797/823 -> 798/796. Style+layout (tests/measure/style.sh, width 412): single runs
+  swing +-5 % here, so four interleaved rounds each [logs/094447-measure-style-ab3.log], median of the rounds:
+  wikipedia 10455 -> 10736 us (+2.7 %; style 8883 -> 9137), kagi 4344 -> 4399 (+1.3 %), hackernews 2488 -> 2514
+  (+1.1 %, style unchanged). Cause of most of wikipedia's: its 34 :lang() rules, dropped as never-matching before
+  m10 and evaluated now; turning :lang/:dir back into never-matching gives 10601 [logs/093802-...langexperiment]
+  (one run). A per-element cache of the language lookup took the :lang cost from ~460 to ~280 us; the rest is the
+  correctness cost of the selector, kept. Decision: keep :lang (sites use it for scripts' typography), accept +2.7 %.
