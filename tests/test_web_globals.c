@@ -1456,6 +1456,35 @@ static void test_inserted_scripts(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+static void test_forms_module(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<form id=f><input id=name required><input id=mail type=email value=bad><input id=n type=number min=2 max=8 step=2 value=5>"
+                               "<input id=pat pattern=[a-z]+ value=ABC><input id=h type=hidden required><textarea id=t>hello</textarea>"
+                               "<select id=s required><option value=''>pick</option><option>a</option></select></form><dialog id=d></dialog>";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://example.com/");
+    EXPECT(tab, "var get = function (id) { return document.getElementById(id); };"
+                "[get('name').validity.valueMissing, get('mail').validity.typeMismatch, get('n').validity.stepMismatch, get('n').validity.rangeUnderflow,"
+                " get('pat').validity.patternMismatch, get('h').willValidate, get('s').validity.valueMissing, get('name').validity === get('name').validity].join()",
+           "true,true,true,false,true,false,true,true", "validity_flags");
+    EXPECT(tab, "var invalid = 0; get('name').addEventListener('invalid', function () { invalid++; });"
+                "var before = get('f').checkValidity(); get('name').value = 'x'; get('name').setCustomValidity('no');"
+                "[before, invalid, get('name').validity.customError, get('name').validationMessage, get('name').checkValidity()].join()",
+           "false,1,true,no,false", "check_validity_and_custom");
+    EXPECT(tab, "var t = get('t'); var at = [t.selectionStart, t.selectionEnd]; t.setSelectionRange(1, 3); at.push(t.selectionStart, t.selectionEnd);"
+                "t.setRangeText('EL', 1, 3, 'select'); at.push(t.value, t.selectionStart, t.selectionEnd);"
+                "try { get('n').setSelectionRange(0, 1); } catch (e) { at.push(e.name); } at.push(get('n').selectionStart); at.join()",
+           "5,5,1,3,hELlo,1,3,InvalidStateError,", "text_selection");
+    EXPECT(tab, "var d = get('d'); var log = []; d.addEventListener('close', function () { log.push('close:' + d.returnValue); });"
+                "d.showModal(); log.push(d.open); try { d.show(); } catch (e) { log.push(e.name); } d.close('ok'); log.push(d.open); log.join()",
+           "true,InvalidStateError,false", "dialog_methods");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "log.join()", "true,InvalidStateError,false,close:ok", "dialog_close_event");
+    EXPECT(tab, "var o = new Option('Label', 'v', true); [o.text, o.value, o.defaultSelected, o instanceof HTMLOptionElement].join()",
+           "Label,v,true,true", "option_constructor");
+    js_tab_destroy(tab);
+}
+
 static void test_dom_exception(JsProcess *process)
 {
     JsTab *tab = js_tab_create(process);
@@ -1528,6 +1557,7 @@ int main(int argc, char **argv)
     test_processing_instruction_and_cdata(process);
     test_image_events(process);
     test_inserted_scripts(process);
+    test_forms_module(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

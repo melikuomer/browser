@@ -1774,6 +1774,60 @@
         };
         define(nodePrototype, 'isEqualNode', function (other) { return other != null && nodesEqual(this, other); });
         define(nodePrototype, 'isSameNode', function (other) { return this === other; });
+        // Constraint validation, input/textarea selection, <dialog> and new Option():
+        // forms.js, read on first use; the members here forward to it.
+        var formsExports = null;
+        var formsModule = function () {
+            if (!formsExports) formsExports = native.module('forms')(native, { global: global, domError: domError });
+            return formsExports;
+        };
+        var forward = function (prototype, group, names) {
+            names.forEach(function (name) {
+                var method = ['checkValidity', 'reportValidity', 'setCustomValidity', 'setSelectionRange', 'select', 'setRangeText', 'show',
+                              'showModal', 'close', 'requestClose'].indexOf(name) >= 0;
+                if (method) {
+                    define(prototype, name, function () {
+                        var entry = formsModule()[group][name];
+                        return entry.value.apply(this, arguments);
+                    });
+                } else {
+                    Object.defineProperty(prototype, name, {
+                        get: function () { return formsModule()[group][name].get.call(this); },
+                        set: function (value) {
+                            var entry = formsModule()[group][name];
+                            if (entry.set) entry.set.call(this, value);
+                        },
+                        configurable: true, enumerable: true
+                    });
+                }
+            });
+        };
+        var validationNames = ['willValidate', 'validity', 'validationMessage', 'checkValidity', 'reportValidity', 'setCustomValidity'];
+        ['HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement', 'HTMLButtonElement', 'HTMLFieldSetElement', 'HTMLOutputElement',
+         'HTMLObjectElement'].forEach(function (name) {
+            if (global[name]) forward(global[name].prototype, 'validation', validationNames);
+        });
+        if (global.HTMLFormElement) forward(global.HTMLFormElement.prototype, 'validation', ['checkValidity', 'reportValidity']);
+        ['HTMLInputElement', 'HTMLTextAreaElement'].forEach(function (name) {
+            if (global[name]) forward(global[name].prototype, 'selection', ['selectionStart', 'selectionEnd', 'selectionDirection', 'setSelectionRange', 'select', 'setRangeText']);
+        });
+        if (global.HTMLDialogElement) forward(global.HTMLDialogElement.prototype, 'dialog', ['returnValue', 'show', 'showModal', 'close', 'requestClose']);
+        lazy(global, 'Option', function () { return formsModule().Option; });
+        if (global.HTMLOptionElement) {
+            // text: the option's text with whitespace collapsed (script elements' text left
+            // out, a rare case not handled); defaultSelected reflects the selected attribute.
+            Object.defineProperty(global.HTMLOptionElement.prototype, 'text', {
+                get: function () { return this.textContent.replace(/[ \t\n\f\r]+/g, ' ').trim(); },
+                set: function (value) { this.textContent = value; },
+                configurable: true, enumerable: true
+            });
+            Object.defineProperty(global.HTMLOptionElement.prototype, 'defaultSelected', {
+                get: function () { return this.hasAttribute('selected'); },
+                set: function (value) { if (value) this.setAttribute('selected', ''); else this.removeAttribute('selected'); },
+                configurable: true, enumerable: true
+            });
+        }
+        lazy(global, 'ValidityState', function () { return formsModule().ValidityState; });
         // Named access on window (window.foo / bare foo for <div id=foo>): a getter per id
         // in the parsed document that no global already has, looked up live. Ids that
         // script adds later are not covered (the global object here is not exotic).
