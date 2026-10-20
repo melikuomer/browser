@@ -1558,7 +1558,8 @@ static void build_buckets(StyleSet *set)
                 uint32_t length = 0;
                 if (rule_never_matches(sheet_sets[sheet], rule))
                     continue;
-                uint8_t list = rule->pseudo_element == SELECTOR_PSEUDO_BEFORE ? 1 : rule->pseudo_element == SELECTOR_PSEUDO_AFTER ? 2 : 0;
+                uint8_t list = rule->pseudo_element == SELECTOR_PSEUDO_BEFORE ? 1 : rule->pseudo_element == SELECTOR_PSEUDO_AFTER ? 2
+                               : rule->pseudo_element == SELECTOR_PSEUDO_FIRST_LETTER ? 3 : 0;
                 RuleReference reference = {(uint8_t)sheet, list, index, rule->media, 0, {{NEED_NONE, NEED_NONE, NEED_NONE, NEED_NONE, NEED_NONE, NEED_NONE}}};
                 if (pass == 2) {
                     reference.needs = rule_needs(sheet_sets[sheet], rule);
@@ -2728,10 +2729,10 @@ static void sort_matched(Matched *matched, uint32_t count)
 }
 
 // The rules matching one element, in one candidate pass: the element's own (list 0), its
-// ::before (1) and its ::after (2).
+// ::before (1), its ::after (2) and its ::first-letter (3).
 typedef struct MatchLists {
-    Matched lists[3][MATCHED_LIMIT];
-    uint32_t counts[3];
+    Matched lists[4][MATCHED_LIMIT];
+    uint32_t counts[4];
 } MatchLists;
 
 static void consider(StyleSet *set, const CssStyle *sheets, int sheet, const RuleReference *reference, uint32_t element, MatchLists *matches)
@@ -2797,6 +2798,7 @@ static void match_rules(StyleSet *set, uint32_t element, MatchLists *matches)
     matches->counts[0] = 0;
     matches->counts[1] = 0;
     matches->counts[2] = 0;
+    matches->counts[3] = 0;
     const CssStyle *sheet_sets[2] = {style_user_agent(), &set->sheets};
     {
         size_t name_length;
@@ -2847,7 +2849,7 @@ static void match_rules(StyleSet *set, uint32_t element, MatchLists *matches)
                 consider_bucket(set, BUCKET_CLASS, classes + start, position - start, element, matches);
         }
     }
-    for (int list = 0; list < 3; list++)
+    for (int list = 0; list < 4; list++)
         sort_matched(matches->lists[list], matches->counts[list]);
 }
 
@@ -3386,8 +3388,8 @@ static uint32_t compute_element(StyleSet *set, uint32_t element, uint32_t parent
         // ::before/::after rules are in the key too; an element whose pseudo rules produced
         // content is never stored as a representative (below), since pseudos are per element.
         rules_hash = matched_hash(matched, count) ^ (matched_hash(matches.lists[1], matches.counts[1]) * 3) ^
-                     (matched_hash(matches.lists[2], matches.counts[2]) * 5) ^ ((uint64_t)matches.counts[1] << 40) ^
-                     ((uint64_t)matches.counts[2] << 50);
+                     (matched_hash(matches.lists[2], matches.counts[2]) * 5) ^ (matched_hash(matches.lists[3], matches.counts[3]) * 7) ^
+                     ((uint64_t)matches.counts[1] << 40) ^ ((uint64_t)matches.counts[2] << 50) ^ ((uint64_t)matches.counts[3] << 56);
         uint64_t key = rules_hash ^ ((uint64_t)parent_slot * 0x9E3779B97F4A7C15ull) ^ (hash << 17) ^ display_none;
         share = &share_table[(key ^ (key >> 32)) & (SHARE_TABLE_SIZE - 1)];
         if (share->generation == share_generation && share->rules_hash == rules_hash && share->parent_slot == parent_slot &&
@@ -3424,15 +3426,16 @@ static uint32_t compute_element(StyleSet *set, uint32_t element, uint32_t parent
         return slot;
     }
     uint32_t pseudos_before = set->pseudo_count;
-    // ::before and ::after.
-    for (int after = 0; after < 2; after++) {
-        const Matched *pseudo_matched = matches.lists[after ? 2 : 1];
-        uint32_t pseudo_count = matches.counts[after ? 2 : 1];
+    // ::before and ::after (which exist only with content), and ::first-letter (pseudo
+    // kind 2, no content: layout gives it the first letter of the element's first line).
+    for (int after = 0; after < 3; after++) {
+        const Matched *pseudo_matched = matches.lists[after + 1];
+        uint32_t pseudo_count = matches.counts[after + 1];
         if (pseudo_count == 0)
             continue;
-        const char *content;
-        uint32_t content_length;
-        if (!content_of(set, pseudo_matched, pseudo_count, customs, &content, &content_length))
+        const char *content = NULL;
+        uint32_t content_length = 0;
+        if (after < 2 && !content_of(set, pseudo_matched, pseudo_count, customs, &content, &content_length))
             continue;
         // Scratch during the walk (style_compute copies them out at their exact count).
         if (set->pseudo_count == set->pseudo_capacity) {
@@ -3914,11 +3917,11 @@ const ComputedStyle *style_pseudo(const Document *document, uint32_t element, in
         return NULL;
     uint32_t low = 0;
     uint32_t high = set->pseudo_count;
-    uint64_t wanted = (uint64_t)element << 1 | (after ? 1 : 0);
+    uint64_t wanted = (uint64_t)element << 2 | (uint64_t)after;
     while (low < high) {
         uint32_t middle = low + (high - low) / 2;
         const PseudoStyle *pseudo = &set->pseudos[middle];
-        uint64_t key = (uint64_t)pseudo->element << 1 | pseudo->after;
+        uint64_t key = (uint64_t)pseudo->element << 2 | pseudo->after;
         if (key == wanted) {
             *content = pseudo->content;
             *content_length = pseudo->content_length;

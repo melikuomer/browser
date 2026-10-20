@@ -76,6 +76,7 @@ typedef enum SelectorPartKind {
                                    // matches the shadow host its rule's sheet belongs to
     SELECTOR_LANG,                 // :lang(ranges): value = the argument text
     SELECTOR_DIR,                  // :dir(ltr|rtl): a = 1 for rtl
+    SELECTOR_PSEUDO_FIRST_LETTER,  // ::first-letter (pseudo_element only, never a part)
 } SelectorPartKind;
 
 typedef struct SelectorPart {
@@ -111,7 +112,7 @@ typedef struct SelectorCompound {
 typedef struct SelectorComplex {
     uint32_t first_compound;
     uint16_t compound_count;
-    uint8_t pseudo_element;  // 0, SELECTOR_PSEUDO_BEFORE or SELECTOR_PSEUDO_AFTER (on the last compound)
+    uint8_t pseudo_element;  // 0, SELECTOR_PSEUDO_BEFORE, _AFTER or _FIRST_LETTER (on the last compound)
     uint32_t specificity;    // ids << 20 | classes << 10 | tags
 } SelectorComplex;
 

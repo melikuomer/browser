@@ -589,7 +589,7 @@
  },
  "/dom/nodes/ParentNode-querySelector-All.html": {
   "pass": false,
-  "subtests_passed": 1533
+  "subtests_passed": 1549
  },
  "/dom/nodes/ParentNode-querySelector-hyphen-prefix.html": {
   "pass": false,

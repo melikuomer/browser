@@ -234,6 +234,12 @@ static int parse_pseudo(Parser *parser, int inside_not, uint8_t *pseudo_element)
         *pseudo_element = equals_ignoring_case(name, name_length, "before", 6) ? SELECTOR_PSEUDO_BEFORE : SELECTOR_PSEUDO_AFTER;
         return 0;
     }
+    if (!function && equals_ignoring_case(name, name_length, "first-letter", 12)) {
+        if (inside_not)
+            return -1;
+        *pseudo_element = SELECTOR_PSEUDO_FIRST_LETTER;
+        return 0;
+    }
     if (element)
         return -1;  // other pseudo-elements (::marker, ::placeholder, ...) are not supported
     static const struct {

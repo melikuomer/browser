@@ -20,6 +20,7 @@
 //     Real fonts differ by a pixel or two.
 //   - sub/sup are smaller but not shifted; q gets no quote marks; text-align is ignored.
 #include "layout.h"
+#include "punctuation.h"
 #include "timing.h"
 
 #include "form.h"
@@ -178,6 +179,11 @@ typedef struct Layout {
     float marker_right;
     float marker_size;
     uint32_t marker_flags;
+
+    // ::first-letter waits for the first text of its block's first line: the block that
+    // asked (NODE_NONE: nothing waiting) and the style the letter gets.
+    uint32_t first_letter_block;
+    Style first_letter_style;
 
     // Hit test mode (layout_hit_test): the same pass with output switched off, recording
     // what lies under one point. The deepest line item wins over any block box, and the
@@ -796,8 +802,80 @@ static void feed_preformatted(Layout *layout, const Style *style, const char *te
     }
 }
 
+static int is_punctuation(uint32_t code_point)
+{
+    uint32_t low = 0;
+    uint32_t high = sizeof PUNCTUATION_RANGES / sizeof PUNCTUATION_RANGES[0];
+    while (low < high) {
+        uint32_t middle = low + (high - low) / 2;
+        if (code_point < PUNCTUATION_RANGES[middle][0])
+            high = middle;
+        else if (code_point > PUNCTUATION_RANGES[middle][1])
+            low = middle + 1;
+        else
+            return 1;
+    }
+    return 0;
+}
+
+static void feed_text(Layout *layout, const Style *style, const char *text, size_t length);
+
+// The first text of a block whose ::first-letter is waiting: punctuation, one letter and
+// the punctuation right after it go out in the pseudo's style, the rest in the text's own.
+// Leading white space stays ordinary (it collapses anyway). Anything else on the line first
+// (an image, an inline-block) means there is no first letter.
+static int feed_first_letter(Layout *layout, const Style *style, const char *text, size_t length)
+{
+    if (layout->line_item_count > 0) {
+        layout->first_letter_block = NODE_NONE;
+        return 0;
+    }
+    size_t start = 0;
+    while (start < length && is_collapsible_space(text[start]))
+        start++;
+    if (start == length)
+        return 0;  // white space only: the letter is still to come
+    size_t end = start;
+    int letter = 0;
+    while (end < length) {
+        uint32_t code_point;
+        size_t step = decode_utf8((const unsigned char *)text + end, length - end, &code_point);
+        if (step == 0)
+            break;
+        if (is_punctuation(code_point)) {
+            end += step;
+            continue;
+        }
+        if (letter || is_collapsible_space(text[end]))
+            break;
+        letter = 1;
+        end += step;
+    }
+    layout->first_letter_block = NODE_NONE;
+    if (!letter)
+        return 0;  // punctuation alone is not a first letter
+    Style letter_style = layout->first_letter_style;
+    letter_style.link = style->link;
+    letter_style.element = style->element;
+    // The letter and the rest of its word are one word: no break between them.
+    float width = measure(layout, letter_style.flags, letter_style.font_size, text + start, end - start);
+    add_text(layout, &letter_style, text + start, end - start, width, 0);
+    if (end < length && !is_collapsible_space(text[end])) {
+        size_t word_end = end;
+        while (word_end < length && !is_collapsible_space(text[word_end]))
+            word_end++;
+        float rest = measure(layout, style->flags, style->font_size, text + end, word_end - end);
+        add_text(layout, style, text + end, word_end - end, rest, 0);
+        end = word_end;
+    }
+    feed_text(layout, style, text + end, length - end);
+    return 1;
+}
+
 static void feed_text(Layout *layout, const Style *style, const char *text, size_t length)
 {
+    if (layout->first_letter_block != NODE_NONE && !style->preformatted && feed_first_letter(layout, style, text, length))
+        return;
     if (style->preformatted) {
         feed_preformatted(layout, style, text, length);
         return;
@@ -1507,6 +1585,7 @@ static void sublayout_begin(Layout *child, const Layout *parent, float x, float 
     child->line_x = 0;
     child->pending_space = 0;
     child->marker_pending = 0;
+    child->first_letter_block = NODE_NONE;  // an inline-block or flex item is not its parent's first line
     child->cursor_y = y;
     child->pending_margin = 0;
     child->pending_negative = 0;
@@ -2792,6 +2871,19 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     // half a million px out.
     layout->text_align = layout->measuring ? TEXT_ALIGN_START : computed->text_align;
 
+    // ::first-letter of a block container: the first text of its first line takes it. A
+    // nested block that has its own replaces it (the inner one is the more specific; CSS
+    // would apply both).
+    {
+        const char *unused_content;
+        size_t unused_length;
+        const ComputedStyle *letter = style_pseudo(layout->document, node, 2, &unused_content, &unused_length);
+        if (letter && letter->display != STYLE_DISPLAY_NONE && computed->display != STYLE_DISPLAY_FLEX &&
+            computed->display != STYLE_DISPLAY_INLINE_FLEX && !is_table) {
+            layout->first_letter_block = node;
+            layout->first_letter_style = style_from_computed(layout, node, tag, style, letter);
+        }
+    }
     if (computed->display == STYLE_DISPLAY_LIST_ITEM && computed->list_style != LIST_NONE) {
         int32_t counter = list ? list->counter : 1;
         list_marker(computed->list_style, counter, layout->marker, sizeof layout->marker);
@@ -2849,6 +2941,11 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     finish_line(layout);
     // An empty item shows no marker rather than leaving one to land on later text.
     layout->marker_pending = 0;
+    // A letter this block asked for and never found (no text at all) dies with the block.
+    // An ancestor's still-waiting letter carries on to the next text: a block with no line
+    // box is not the ancestor's first line.
+    if (layout->first_letter_block == node)
+        layout->first_letter_block = NODE_NONE;
 
     // height / min-height (overflow stays visible: content past a fixed height just shows).
     float content_bottom = layout->cursor_y + (padding[SIDE_BOTTOM] > 0 || border[SIDE_BOTTOM] > 0 || has_background ? layout->pending_margin : 0);
@@ -3120,6 +3217,7 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
     layout->hit_block = NODE_NONE;
     layout->strut_line_height = -1;
     layout->forced_node = NODE_NONE;
+    layout->first_letter_block = NODE_NONE;
     layout->containing = UINT32_MAX;
     layout->clip_right = UNBOUNDED_WIDTH * 4;
     // Styles first (a cache: cheap when nothing changed). Computing them fills the page's
