@@ -693,6 +693,9 @@ final class Page {
 
     // null only until fetch() decides; load() falls back to UTF-8.
     private Charset charset;
+    // Served as application/xhtml+xml: Dom.parsePage applies the XML rules that change
+    // rendering (dom.h xhtml_parse).
+    boolean xhtml;
     // A form POST's body for the first request; a 301/302/303 answer turns it into a GET
     // (what browsers do), 307/308 repeat it.
     private byte[] postBody;
@@ -804,6 +807,8 @@ final class Page {
                     responseHeaders = headers.toString();
                 }
                 charset = charsetFromContentType(connection.getContentType());
+                String mime = connection.getContentType();
+                xhtml = mime != null && mime.toLowerCase(Locale.ROOT).startsWith("application/xhtml+xml");
                 InputStream stream = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
                 if (stream == null) {
                     return new byte[0];

@@ -14,7 +14,7 @@ final class Dom {
     private Dom() {
     }
 
-    static native long parse(byte[] utf8);
+    static native long parse(byte[] utf8, boolean xhtml);
 
     static native void destroy(long document);
 
@@ -42,7 +42,7 @@ final class Dom {
     // Parses page.html into a new document and copies out what the shell needs before
     // anyone else can see the document. On failure page.documentHandle stays 0.
     static void parsePage(Page page) {
-        page.documentHandle = parse(page.html.getBytes(StandardCharsets.UTF_8));
+        page.documentHandle = parse(page.html.getBytes(StandardCharsets.UTF_8), page.xhtml);
         if (page.documentHandle == 0) {
             return;
         }

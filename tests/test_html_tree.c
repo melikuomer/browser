@@ -109,9 +109,12 @@ static void render_tree(const Document *document)
     }
 }
 
+// Set around the xhtml_parse cases (m11).
+static int parse_as_xhtml;
+
 static const char *parse_and_render(const char *input)
 {
-    Document *document = html_parse(input, strlen(input));
+    Document *document = parse_as_xhtml ? xhtml_parse(input, strlen(input)) : html_parse(input, strlen(input));
     if (!document)
         return "(null document)";
     render_tree(document);
@@ -315,6 +318,17 @@ int main(int argument_count, char **arguments)
     expect("html_attributes_kept", "<html lang=en><body class=b>x",
            "<html lang=\"en\"><head></head><body class=\"b\">\"x\"</body></html>");
     expect("duplicate_body_ignored", "<body>a<body>b</body></html>c", "<html><head></head><body>\"abc\"</body></html>");
+
+    // m11: documents served as application/xhtml+xml (CSS2's .xht reftests wrap their sheets in CDATA).
+    parse_as_xhtml = 1;
+    expect("xhtml_style_cdata_unwrapped", "<style><![CDATA[ p + p {} ]]></style>",
+           "<html><head><style>\" p + p {} \"</style></head><body></body></html>");
+    expect("xhtml_style_comment_dropped_entities_decoded", "<style><!-- x -->a &gt; b&#65;&#x42;&amp;lt;</style>",
+           "<html><head><style>\"a > bAB&lt;\"</style></head><body></body></html>");
+    expect("xhtml_self_closed_div_is_empty", "<body><div/><p>x</p>", "<html><head></head><body><div></div><p>\"x\"</p></body></html>");
+    expect("xhtml_self_closed_style_then_text", "<head><style/></head><body>x", "<html><head><style></style></head><body>\"x\"</body></html>");
+    parse_as_xhtml = 0;
+    expect("html_style_cdata_kept", "<style><![CDATA[ a ]]></style>", "<html><head><style>\"<![CDATA[ a ]]>\"</style></head><body></body></html>");
 
     expect_body("paragraph_closes_paragraph", "<p>one<p>two", "<p>\"one\"</p><p>\"two\"</p>");
     expect_body("block_closes_paragraph", "<p>one<div>two</div>", "<p>\"one\"</p><div>\"two\"</div>");

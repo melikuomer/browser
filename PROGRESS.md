@@ -1532,3 +1532,22 @@
   18 passed 0 failed [logs/095230-check.log]; download page m10 rendered and verified (zip member hash matches, no
   network calls) [logs/095249-download-page.log], not published. Speedometer: 20/20 workloads finish, no errors, host
   -O1 [logs/095133-speedometer-suites-m10.log]. Item #43 done.
+
+## Milestone 11 (queue item #47, worker w-f187a6; WPT CSS layout rounds)
+
+- 10:00 Start. claude-usage: weekly all-models 20 % (guard 95 %), session 6 %. Read inbox up to 2026-10-19 22:08 (no
+  newer entries). Start point: reports/conformance/wpt-m10.md (3906/16211, corpus ~/tools/wpt 819e9fa), HEAD 31f0d81.
+- 10:05 Ranking (m10 results, CSS reftests: 8261 failing). Grouped by reference file first: 2961 failing tests have an
+  XHTML reference whose <style> is wrapped in <![CDATA[ ]]> (177 more have it in the test). WPT serves .xht as
+  application/xhtml+xml; read as HTML text that sheet is one [ ] block matching nothing, so every such reference drew
+  unstyled. Estimate: hundreds of tests for ~1 h, far ahead of any layout feature. Round 1 = XHTML text rules.
+- 10:30 Round 1 done. dom.h xhtml_parse (html_tree.c parse(..., xhtml), apply_xml_text_rules: CDATA unwrapped,
+  comments dropped, predefined + numeric references decoded in <style>/<script> text; "<div/>" is empty), Page.xhtml
+  from the Content-Type, Dom.parse(bytes, xhtml). Red list reports/conformance/m11/r1-cdata-red.txt (3580 tests):
+  0 passed [logs/101102-m11-r1-red.log] -> 608 passed, 2972 failed [logs/101635-m11-r1-green.log]. Tree tests
+  xhtml_* (5) in tests/test_html_tree.c. All suites [logs/101725-host-tests.log]: 0 failed except wpt_fast 2
+  regressions, both earlier accidental passes (border-conflict-style-104: border-collapse/hidden unsupported, its
+  reference used to draw unstyled too; revert-layer-012: revert-layer unsupported, reference was blank too) +6
+  improved; expectations refreshed [logs/*-wpt-fast-expect.log]. Parse A/B vs 31f0d81 (gcc -O2, 21 runs, 7
+  interleaved rounds) [logs/*-measure-parse-ab-r1*.log]: rounds swing 3-5 % (other jobs on the VM); wikipedia new
+  vs base -2..+4 % by round, github +-1 %: within noise. XHTML path marked cold.

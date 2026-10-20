@@ -79,6 +79,8 @@ typedef struct TreeBuilder {
     uint32_t context;
     // A <selectedcontent> was inserted: the end of the parse copies the selected option in.
     int saw_selectedcontent;
+    // The document came as application/xhtml+xml (xhtml_parse): "<div/>" closes the div.
+    int xhtml;
 } TreeBuilder;
 
 // ---- names -------------------------------------------------------------------------------
@@ -2580,6 +2582,123 @@ static void run(TreeBuilder *builder, HtmlTokenizer *tokenizer)
         process(builder, token);
         if (token->kind == TOKEN_END_OF_FILE)
             break;
+        // XML has no void-element rule: a self-closed element is empty. Foreign content
+        // already honours the flag, and an HTML void element was never pushed.
+        if (__builtin_expect(builder->xhtml, 0) && token->kind == TOKEN_START_TAG && token->self_closing && same_name(builder, current_node(builder), token)) {
+            Token end = *token;
+            end.kind = TOKEN_END_TAG;
+            end.self_closing = 0;
+            end.attribute_count = 0;
+            process(builder, &end);
+            // <style/> or <script/> had switched the tokenizer to raw text for the content
+            // that, here, is not there.
+            tokenizer->state = TOKENIZER_DATA;
+        }
+    }
+}
+
+// The XML parser does not treat <style> and <script> as raw text: a CDATA section is
+// text taken literally (its markers go), a comment is dropped and character references
+// are decoded. CSS2-era tests wrap every style sheet in <![CDATA[ ]]>; read as HTML text
+// the sheet is one bracketed block that matches nothing. Only the predefined entities and
+// numeric references are decoded (no DTD is read). Every rewrite is shorter than its
+// input, so the text is rewritten where it lies.
+__attribute__((cold, noinline)) static void apply_xml_text_rules(Document *document)
+{
+    for (uint32_t node = DOCUMENT_NODE_INDEX; node != NODE_NONE; node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, node)) {
+        Node *element = &document->nodes[node];
+        if (element->kind != NODE_ELEMENT || (element->flags & (NODE_FLAG_SVG | NODE_FLAG_MATHML)) != 0)
+            continue;
+        if (element->tag != TAG_STYLE && element->tag != TAG_SCRIPT)
+            continue;
+        for (uint32_t child = element->first_child; child != NODE_NONE; child = document->nodes[child].next_sibling) {
+            Node *text = &document->nodes[child];
+            if (text->kind != NODE_TEXT)
+                continue;
+            char *data = document->strings + text->data_offset;
+            uint32_t length = text->data_length;
+            uint32_t read = 0;
+            uint32_t write = 0;
+            while (read < length) {
+                if (read + 9 <= length && memcmp(data + read, "<![CDATA[", 9) == 0) {
+                    read += 9;
+                    while (read < length && !(read + 3 <= length && memcmp(data + read, "]]>", 3) == 0))
+                        data[write++] = data[read++];
+                    read = read + 3 <= length ? read + 3 : length;
+                    continue;
+                }
+                if (read + 4 <= length && memcmp(data + read, "<!--", 4) == 0) {
+                    read += 4;
+                    while (read < length && !(read + 3 <= length && memcmp(data + read, "-->", 3) == 0))
+                        read++;
+                    read = read + 3 <= length ? read + 3 : length;
+                    continue;
+                }
+                if (data[read] == '&') {
+                    uint32_t end = read + 1;
+                    while (end < length && end - read < 12 && data[end] != ';')
+                        end++;
+                    if (end < length && data[end] == ';') {
+                        const char *name = data + read + 1;
+                        uint32_t name_length = end - read - 1;
+                        uint32_t code = 0;
+                        if (bytes_equal(name, name_length, "lt"))
+                            code = '<';
+                        else if (bytes_equal(name, name_length, "gt"))
+                            code = '>';
+                        else if (bytes_equal(name, name_length, "amp"))
+                            code = '&';
+                        else if (bytes_equal(name, name_length, "quot"))
+                            code = '"';
+                        else if (bytes_equal(name, name_length, "apos"))
+                            code = '\'';
+                        else if (name_length >= 2 && name[0] == '#') {
+                            int hex = name[1] == 'x' || name[1] == 'X';
+                            for (uint32_t index = hex ? 2 : 1; index < name_length; index++) {
+                                char digit = name[index];
+                                uint32_t value;
+                                if (digit >= '0' && digit <= '9')
+                                    value = (uint32_t)(digit - '0');
+                                else if (hex && digit >= 'a' && digit <= 'f')
+                                    value = (uint32_t)(digit - 'a' + 10);
+                                else if (hex && digit >= 'A' && digit <= 'F')
+                                    value = (uint32_t)(digit - 'A' + 10);
+                                else {
+                                    code = 0;
+                                    break;
+                                }
+                                code = code * (hex ? 16u : 10u) + value;
+                                if (code > 0x10FFFF) {
+                                    code = 0;
+                                    break;
+                                }
+                            }
+                        }
+                        if (code != 0) {
+                            if (code < 0x80) {
+                                data[write++] = (char)code;
+                            } else if (code < 0x800) {
+                                data[write++] = (char)(0xC0 | (code >> 6));
+                                data[write++] = (char)(0x80 | (code & 0x3F));
+                            } else if (code < 0x10000) {
+                                data[write++] = (char)(0xE0 | (code >> 12));
+                                data[write++] = (char)(0x80 | ((code >> 6) & 0x3F));
+                                data[write++] = (char)(0x80 | (code & 0x3F));
+                            } else {
+                                data[write++] = (char)(0xF0 | (code >> 18));
+                                data[write++] = (char)(0x80 | ((code >> 12) & 0x3F));
+                                data[write++] = (char)(0x80 | ((code >> 6) & 0x3F));
+                                data[write++] = (char)(0x80 | (code & 0x3F));
+                            }
+                            read = end + 1;
+                            continue;
+                        }
+                    }
+                }
+                data[write++] = data[read++];
+            }
+            text->data_length = write;
+        }
     }
 }
 
@@ -2635,12 +2754,24 @@ static TreeBuilder *builder_create(HtmlTokenizer *tokenizer, Document *document)
     return builder;
 }
 
+static Document *parse(const char *input, size_t length, const char *context_name, size_t context_length, int context_namespace, int xhtml);
+
 Document *html_parse(const char *input, size_t length)
 {
-    return html_parse_fragment(input, length, NULL, 0, 0);
+    return parse(input, length, NULL, 0, 0, 0);
+}
+
+Document *xhtml_parse(const char *input, size_t length)
+{
+    return parse(input, length, NULL, 0, 0, 1);
 }
 
 Document *html_parse_fragment(const char *input, size_t length, const char *context_name, size_t context_length, int context_namespace)
+{
+    return parse(input, length, context_name, context_length, context_namespace, 0);
+}
+
+static Document *parse(const char *input, size_t length, const char *context_name, size_t context_length, int context_namespace, int xhtml)
 {
     Document *document = document_create();
     if (!document)
@@ -2682,9 +2813,12 @@ Document *html_parse_fragment(const char *input, size_t length, const char *cont
         if (ns == NAMESPACE_HTML && token_is(&context, "form"))
             builder->form = builder->context;
     }
+    builder->xhtml = xhtml;
     run(builder, &tokenizer);
     if (builder->saw_selectedcontent)
         fill_selectedcontent(builder);
+    if (xhtml)
+        apply_xml_text_rules(document);
     html_tokenizer_free(&tokenizer);
     return document;
 }

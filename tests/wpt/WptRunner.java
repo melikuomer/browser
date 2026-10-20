@@ -264,8 +264,10 @@ public final class WptRunner {
         String dump = System.getenv("WPT_DUMP");
         if (dump != null) {
             // WPT_DUMP=<prefix>: both renderings as <prefix>-test.png / -ref.png, for looking.
-            javax.imageio.ImageIO.write(test, "png", new java.io.File(dump + "-test.png"));
-            javax.imageio.ImageIO.write(expected, "png", new java.io.File(dump + "-ref.png"));
+            // A prefix ending in '/' is a directory: one pair per test, named after its path.
+            String prefix = dump.endsWith("/") ? dump + url.replaceAll("^https?://[^/]+/", "").replaceAll("[/?#]", "_") : dump;
+            javax.imageio.ImageIO.write(test, "png", new java.io.File(prefix + "-test.png"));
+            javax.imageio.ImageIO.write(expected, "png", new java.io.File(prefix + "-ref.png"));
         }
         int differing = 0;
         int largest = 0;

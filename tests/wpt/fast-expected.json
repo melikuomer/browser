@@ -4,11 +4,11 @@
   "subtests_passed": 0
  },
  "/css/CSS2/borders/border-conflict-style-104.xht": {
-  "pass": true,
+  "pass": false,
   "subtests_passed": 0
  },
  "/css/CSS2/css1/c5502-mrgn-r-003.xht": {
-  "pass": false,
+  "pass": true,
   "subtests_passed": 0
  },
  "/css/CSS2/generated-content/before-after-images-001.xht": {
@@ -16,7 +16,7 @@
   "subtests_passed": 0
  },
  "/css/CSS2/margin-padding-clear/margin-bottom-109.xht": {
-  "pass": false,
+  "pass": true,
   "subtests_passed": 0
  },
  "/css/CSS2/normal-flow/auto-margins-used-values-with-floats.tentative.html": {
@@ -36,7 +36,7 @@
   "subtests_passed": 0
  },
  "/css/CSS2/text/letter-spacing-028.xht": {
-  "pass": false,
+  "pass": true,
   "subtests_passed": 0
  },
  "/css/css-backgrounds/animations/background-color-animation-custom-property.html": {
@@ -140,7 +140,7 @@
   "subtests_passed": 0
  },
  "/css/css-cascade/revert-layer-012.html": {
-  "pass": true,
+  "pass": false,
   "subtests_passed": 0
  },
  "/css/css-cascade/revert-val-003.html": {
@@ -184,7 +184,7 @@
   "subtests_passed": 0
  },
  "/css/css-display/run-in/run-in-basic-017.xht": {
-  "pass": false,
+  "pass": true,
   "subtests_passed": 0
  },
  "/css/css-display/run-in/run-in-contains-inline-006.xht": {
@@ -192,11 +192,11 @@
   "subtests_passed": 0
  },
  "/css/css-display/run-in/run-in-display-none-between-003.xht": {
-  "pass": false,
+  "pass": true,
   "subtests_passed": 0
  },
  "/css/css-display/run-in/run-in-restyle-001.xht": {
-  "pass": false,
+  "pass": true,
   "subtests_passed": 0
  },
  "/css/css-flexbox/abspos/abspos-autopos-htb-ltr.html": {

@@ -671,14 +671,14 @@ JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_JsEngine_tabTitle(JNIEnv 
 // thread does it); from adoption on, the tab's document belongs to the JS thread, which is
 // the only thread that lays it out or destroys it (MainActivity documents the hand-off).
 
-JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Dom_parse(JNIEnv *env, jclass type, jbyteArray html)
+JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Dom_parse(JNIEnv *env, jclass type, jbyteArray html, jboolean xhtml)
 {
     (void)type;
     jsize length = (*env)->GetArrayLength(env, html);
     jbyte *bytes = (*env)->GetByteArrayElements(env, html, NULL);
     if (!bytes)
         return 0;
-    Document *document = html_parse((const char *)bytes, (size_t)length);
+    Document *document = xhtml ? xhtml_parse((const char *)bytes, (size_t)length) : html_parse((const char *)bytes, (size_t)length);
     (*env)->ReleaseByteArrayElements(env, html, bytes, JNI_ABORT);
     return (jlong)(intptr_t)document;
 }

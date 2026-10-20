@@ -199,6 +199,11 @@ typedef struct Document {
 // Parse UTF-8 HTML into a new document (and its new page arena). NULL only if the first
 // allocations fail.
 Document *html_parse(const char *input, size_t length);
+// A document served as application/xhtml+xml. There is no XML parser: this is the HTML
+// parser plus the XML rules that change what the page looks like -- self-closed elements
+// are empty, and <style>/<script> text loses its CDATA markers and comments and has
+// character references decoded. Namespaces, case and well-formedness are HTML's.
+Document *xhtml_parse(const char *input, size_t length);
 // The fragment parsing algorithm (innerHTML): input parsed as if inside an element named
 // context_name in namespace context_namespace (0 HTML, 1 SVG, 2 MathML). The result is a
 // new document whose <html> root element holds the fragment's nodes.
