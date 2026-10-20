@@ -291,6 +291,15 @@ static void test_css_sizing(void)
     check(ok && width == 80 && height == 60, "css_width_with_natural_ratio_only", NULL);
     ok = first_image_size("<img src=a.png>", &width, &height);
     check(ok && width == 40 && height == 30, "no_css_natural_size", NULL);
+    // CSS 2.1 10.4: both sides auto, the limits keep the ratio where they can.
+    ok = first_image_size("<img src=a.png style='min-width:80px'>", &width, &height);
+    check(ok && width == 80 && height == 60, "min_width_scales_up_with_ratio", NULL);
+    ok = first_image_size("<img src=a.png style='max-height:15px'>", &width, &height);
+    check(ok && width == 20 && height == 15, "max_height_scales_down_with_ratio", NULL);
+    ok = first_image_size("<img src=a.png style='min-width:80px; max-height:40px'>", &width, &height);
+    check(ok && width == 80 && height == 40, "min_width_and_max_height_both_win", NULL);
+    ok = first_image_size("<img src=a.png style='width:100px; height:100px; box-sizing:border-box; padding:10px'>", &width, &height);
+    check(ok && width == 80 && height == 80, "border_box_content_size", NULL);
 }
 
 static void test_reservation(void)

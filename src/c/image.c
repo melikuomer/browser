@@ -458,53 +458,97 @@ int image_css_size(const Document *document, uint32_t node, float available_widt
     else if (attribute_width > 0 && attribute_height > 0)
         ratio = attribute_width / attribute_height;
     const ComputedStyle *style = style_of(document, node);
+    // Content-box sizes: border-box ones lose the padding and borders (percent heights are
+    // not resolved here: no containing block height).
+    float extra_width = 0;
+    float extra_height = 0;
+    if (style && style->border_box) {
+        extra_width = style->padding[SIDE_LEFT].px + style->padding[SIDE_RIGHT].px + style->border_width[SIDE_LEFT] + style->border_width[SIDE_RIGHT];
+        extra_height = style->padding[SIDE_TOP].px + style->padding[SIDE_BOTTOM].px + style->border_width[SIDE_TOP] + style->border_width[SIDE_BOTTOM];
+    }
+#define HORIZONTAL(length) ((length).px + (length).percent * available_width / 100 - extra_width)
+#define VERTICAL(length) ((length).px - extra_height)
     float css_width = 0;
     float css_height = 0;
     if (style && style->width.kind == LENGTH_FIXED)
-        css_width = style->width.px + style->width.percent * available_width / 100;
+        css_width = HORIZONTAL(style->width);
     if (style && style->height.kind == LENGTH_FIXED && style->height.percent == 0)
-        css_height = style->height.px;
+        css_height = VERTICAL(style->height);
     if (!style) {
         css_width = attribute_width;
         css_height = attribute_height;
     }
+    float min_width = style && style->min_width.kind == LENGTH_FIXED ? HORIZONTAL(style->min_width) : 0;
+    float max_width = style && style->max_width.kind == LENGTH_FIXED ? HORIZONTAL(style->max_width) : INFINITY;
+    float min_height = style && style->min_height.kind == LENGTH_FIXED && style->min_height.percent == 0 ? VERTICAL(style->min_height) : 0;
+    float max_height = style && style->max_height.kind == LENGTH_FIXED && style->max_height.percent == 0 ? VERTICAL(style->max_height) : INFINITY;
+#undef HORIZONTAL
+#undef VERTICAL
+    min_width = fmaxf(min_width, 0);
+    min_height = fmaxf(min_height, 0);
+    max_width = fmaxf(max_width, min_width);
+    max_height = fmaxf(max_height, min_height);
     float drawn_width;
     float drawn_height;
     if (css_width > 0 && css_height > 0) {
-        drawn_width = css_width;
-        drawn_height = css_height;
+        drawn_width = fminf(fmaxf(css_width, min_width), max_width);
+        drawn_height = fminf(fmaxf(css_height, min_height), max_height);
     } else if (css_width > 0 && ratio > 0) {
-        drawn_width = css_width;
-        drawn_height = css_width / ratio;
+        drawn_width = fminf(fmaxf(css_width, min_width), max_width);
+        drawn_height = fminf(fmaxf(drawn_width / ratio, min_height), max_height);
     } else if (css_height > 0 && ratio > 0) {
-        drawn_height = css_height;
-        drawn_width = css_height * ratio;
+        drawn_height = fminf(fmaxf(css_height, min_height), max_height);
+        drawn_width = fminf(fmaxf(drawn_height * ratio, min_width), max_width);
     } else if (natural_width > 0 && natural_height > 0) {
-        drawn_width = natural_width;
-        drawn_height = natural_height;
+        // Both auto: CSS 2.1 10.4's table, which keeps the ratio where the limits allow.
+        float w = natural_width;
+        float h = natural_height;
+        drawn_width = w;
+        drawn_height = h;
+        if (w > max_width && h > max_height) {
+            if (max_width / w <= max_height / h) {
+                drawn_width = max_width;
+                drawn_height = fmaxf(min_height, max_width * h / w);
+            } else {
+                drawn_width = fmaxf(min_width, max_height * w / h);
+                drawn_height = max_height;
+            }
+        } else if (w < min_width && h < min_height) {
+            if (min_width / w <= min_height / h) {
+                drawn_width = fminf(max_width, min_height * w / h);
+                drawn_height = min_height;
+            } else {
+                drawn_width = min_width;
+                drawn_height = fminf(max_height, min_width * h / w);
+            }
+        } else if (w < min_width && h > max_height) {
+            drawn_width = min_width;
+            drawn_height = max_height;
+        } else if (w > max_width && h < min_height) {
+            drawn_width = max_width;
+            drawn_height = min_height;
+        } else if (w > max_width) {
+            drawn_width = max_width;
+            drawn_height = fmaxf(max_width * h / w, min_height);
+        } else if (w < min_width) {
+            drawn_width = min_width;
+            drawn_height = fminf(min_width * h / w, max_height);
+        } else if (h > max_height) {
+            drawn_width = fmaxf(max_height * w / h, min_width);
+            drawn_height = max_height;
+        } else if (h < min_height) {
+            drawn_width = fminf(min_height * w / h, max_width);
+            drawn_height = min_height;
+        }
     } else {
         return 0;  // no size and no ratio yet: the alt box until the pixels say
     }
-    int height_explicit = css_height > 0;
-    float maximum = 0;
-    if (style && style->max_width.kind == LENGTH_FIXED)
-        maximum = style->max_width.px + style->max_width.percent * available_width / 100;
     // Narrower than the line, like max-width: 100%: a phone page should not scroll
     // sideways for one wide photo (a choice, not the CSS default).
-    if (available_width > 0 && (maximum <= 0 || maximum > available_width))
-        maximum = available_width;
-    if (maximum > 0 && drawn_width > maximum) {
-        if (!height_explicit)
-            drawn_height = drawn_height * maximum / drawn_width;
-        drawn_width = maximum;
-    }
-    if (style && style->min_width.kind == LENGTH_FIXED) {
-        float minimum = style->min_width.px + style->min_width.percent * available_width / 100;
-        if (drawn_width < minimum) {
-            if (!height_explicit && drawn_width > 0)
-                drawn_height = drawn_height * minimum / drawn_width;
-            drawn_width = minimum;
-        }
+    if (available_width > 0 && drawn_width > available_width) {
+        if (!(css_height > 0))
+            drawn_height = drawn_height * available_width / drawn_width;
+        drawn_width = available_width;
     }
     *width = drawn_width;
     *height = drawn_height;

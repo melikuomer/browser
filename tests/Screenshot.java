@@ -210,6 +210,9 @@ public final class Screenshot {
 
     // The display list painted into a pixelWidth x pixelHeight image, CSS px scaled by
     // factor (WptRunner renders reftests at 1x into 800 x 600). pageWidth/height bound clips.
+    // Image index -> its pixels, for render (null: placeholders). Set by WptRunner per page.
+    static java.util.function.IntFunction<BufferedImage> images;
+
     static BufferedImage render(DisplayList list, int pixelWidth, int pixelHeight, float factor, int pageWidth, int height) {
         BufferedImage image = new BufferedImage(pixelWidth, pixelHeight, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = image.createGraphics();
@@ -253,10 +256,17 @@ public final class Screenshot {
                     graphics.fill(rectangle);
                 }
             } else if (kind == DisplayList.IMAGE) {
-                // Pixels are the shell's (decoded on the phone); the placeholder PageView
-                // draws before they arrive shows where the box is.
-                graphics.setColor(new Color(0xFFF1F3F4, true));
-                graphics.fill(new java.awt.geom.Rectangle2D.Float(list.x[index], list.y[index], list.width[index], list.height[index]));
+                // Pixels when the caller has them (WptRunner keeps what it installed); else
+                // the placeholder PageView draws before an image arrives.
+                BufferedImage pixels = images != null ? images.apply(list.flags[index]) : null;
+                if (pixels != null) {
+                    graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                    graphics.drawImage(pixels, Math.round(list.x[index]), Math.round(list.y[index]), Math.round(list.width[index]),
+                            Math.round(list.height[index]), null);
+                } else {
+                    graphics.setColor(new Color(0xFFF1F3F4, true));
+                    graphics.fill(new java.awt.geom.Rectangle2D.Float(list.x[index], list.y[index], list.width[index], list.height[index]));
+                }
             }
             // LAYER: the screenshot is taken at scroll 0, where fixed and scrolling coincide.
         }

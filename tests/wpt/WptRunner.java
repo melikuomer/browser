@@ -18,8 +18,7 @@ import java.nio.file.Paths;
 //          finished, even after its timeout() (it never loaded, or a script died before setup).
 //   reftest <url> <match|mismatch> <reference url> <max difference low-high> <total pixels low-high>
 //       -> {"test":url,"kind":"reftest","result":"PASS"|"FAIL","differing":n,"max_difference":d}
-// Images load (load/error events, natural sizes) but are drawn as Screenshot draws them:
-// image boxes as placeholders, so reftests that depend on image pixels cannot pass yet.
+// Images load (load/error events, natural sizes) and reftests draw their pixels.
 public final class WptRunner {
     static long process;
     // WPT_CONSOLE=1: the page's console on stderr, for finding why a test does not finish.
@@ -87,9 +86,14 @@ public final class WptRunner {
     // The loaded page's base URL, for resolving image sources (one test at a time).
     static String base;
 
+    // Pixels of the images installed for the page being run, by image index (reftests draw
+    // them: an image test against a reference of coloured boxes needs the real pixels).
+    static final java.util.Map<Integer, BufferedImage> installed = new java.util.HashMap<>();
+
     static long open(String url) throws Exception {
         Page page = Page.load(url);
         base = page.baseUrl();
+        installed.clear();
         if (page.error != null) {
             throw new java.io.IOException("load failed: " + page.error);
         }
@@ -178,12 +182,27 @@ public final class WptRunner {
                     platform = null;
                 }
                 if (platform != null) {
-                    JsEngine.imageInstallPlatform(tab, serial, image, platform.getWidth(), platform.getHeight(), platform.getWidth(), platform.getHeight());
+                    if (JsEngine.imageInstallPlatform(tab, serial, image, platform.getWidth(), platform.getHeight(), platform.getWidth(), platform.getHeight())) {
+                        installed.put(image, platform);
+                    }
                 } else {
                     JsEngine.imageBroken(tab, serial, image);
                 }
             } else if (decoded != 0) {
-                JsEngine.imageInstall(tab, serial, image, decoded);
+                if (JsEngine.imageInstall(tab, serial, image, decoded)) {
+                    int[] size = new int[3];
+                    byte[] rgba = JsEngine.imagePixels(tab, image, size);
+                    if (rgba != null) {
+                        BufferedImage pixels = new BufferedImage(size[0], size[1], BufferedImage.TYPE_INT_ARGB);
+                        for (int y = 0; y < size[1]; y++) {
+                            for (int x = 0; x < size[0]; x++) {
+                                int at = (y * size[0] + x) * 4;
+                                pixels.setRGB(x, y, ((rgba[at + 3] & 255) << 24) | ((rgba[at] & 255) << 16) | ((rgba[at + 1] & 255) << 8) | (rgba[at + 2] & 255));
+                            }
+                        }
+                        installed.put(image, pixels);
+                    }
+                }
             } else {
                 JsEngine.imageBroken(tab, serial, image);
             }
@@ -227,6 +246,7 @@ public final class WptRunner {
             Done ready = page -> JsEngine.evaluate(page, "!document.documentElement.classList.contains('reftest-wait')", "<wpt>").text.equals("true");
             pump(tab, System.nanoTime() + 2_000_000_000L, ready);
             DisplayList list = DisplayList.parse(JsEngine.tabLayout(tab, 800));
+            Screenshot.images = installed::get;
             return Screenshot.render(list, 800, 600, 1, 800, 600);
         } finally {
             JsEngine.tabDestroy(tab);
@@ -241,6 +261,12 @@ public final class WptRunner {
     static String reftest(String url, boolean match, String reference, String maxDifference, String totalPixels) throws Exception {
         BufferedImage test = snapshot(url);
         BufferedImage expected = snapshot(reference);
+        String dump = System.getenv("WPT_DUMP");
+        if (dump != null) {
+            // WPT_DUMP=<prefix>: both renderings as <prefix>-test.png / -ref.png, for looking.
+            javax.imageio.ImageIO.write(test, "png", new java.io.File(dump + "-test.png"));
+            javax.imageio.ImageIO.write(expected, "png", new java.io.File(dump + "-ref.png"));
+        }
         int differing = 0;
         int largest = 0;
         for (int y = 0; y < 600; y++) {
