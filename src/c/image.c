@@ -326,6 +326,13 @@ PageImage *image_for_node(const Document *document, uint32_t node)
     return &document->images[document->node_images[node] - 1];
 }
 
+PageImage *image_for_background(const Document *document, uint32_t node)
+{
+    if (node >= document->node_backgrounds_capacity || !document->node_backgrounds[node])
+        return NULL;
+    return &document->images[document->node_backgrounds[node] - 1];
+}
+
 uint32_t image_index(const Document *document, const PageImage *image)
 {
     return (uint32_t)(image - document->images);
@@ -392,6 +399,64 @@ static int collect_one(Document *document, uint32_t node, float layout_width)
     image->source_offset = source_offset;
     image->source_length = (uint32_t)length;
     image->source_density = density > 0 ? density : 1;
+    return 1;
+}
+
+static void queue_evicted(Document *document, uint32_t index);
+
+int image_collect_backgrounds(Document *document)
+{
+    for (uint32_t node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, DOCUMENT_NODE_INDEX); node != NODE_NONE;
+         node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, node)) {
+        if (document->nodes[node].kind != NODE_ELEMENT)
+            continue;
+        const ComputedStyle *style = style_of(document, node);
+        if (!style || !style->background_image || style->background_image_length == 0)
+            continue;
+        PageImage *image = image_for_background(document, node);
+        if (image && image->source_length == style->background_image_length &&
+            memcmp(document->strings + image->source_offset, style->background_image, image->source_length) == 0)
+            continue;
+        // The URL goes into the document's string pool, where requests point.
+        uint32_t offset = document_store_string(document, style->background_image, style->background_image_length);
+        if (offset == UINT32_MAX)
+            return 0;
+        if (image) {
+            uint32_t index = image_index(document, image);
+            int shown = image->state == IMAGE_DECODED || image->state == IMAGE_UPLOADED;
+            free(image->pixels);
+            image->pixels = NULL;
+            document->decoded_bytes -= image->decoded_bytes;
+            image->decoded_bytes = 0;
+            if (shown)
+                queue_evicted(document, index);
+            image->natural_width = 0;
+            image->natural_height = 0;
+            image->generation++;
+        } else {
+            if (node >= document->node_backgrounds_capacity) {
+                uint32_t capacity = document->node_capacity > node ? document->node_capacity : node + 1;
+                uint32_t *grown = arena_resize(document->arena, document->node_backgrounds, (size_t)capacity * sizeof *grown);
+                if (!grown)
+                    return 0;
+                memset(grown + document->node_backgrounds_capacity, 0, (size_t)(capacity - document->node_backgrounds_capacity) * sizeof *grown);
+                document->node_backgrounds = grown;
+                document->node_backgrounds_capacity = capacity;
+            }
+            // new_image files it under node_images too; put that slot back as it was.
+            uint32_t had_image = node < document->node_images_capacity ? document->node_images[node] : 0;
+            image = new_image(document, node);
+            if (!image)
+                return 0;
+            document->node_images[node] = had_image;
+            image->background = 1;
+            document->node_backgrounds[node] = document->image_count;
+        }
+        image->source_offset = offset;
+        image->source_length = style->background_image_length;
+        image->source_density = 1;
+        image->state = IMAGE_IDLE;
+    }
     return 1;
 }
 
@@ -644,7 +709,7 @@ uint32_t image_requests(Document *document, float layout_width, ImageRequest *ou
         request->index = index;
         request->source_offset = image->source_offset;
         request->source_length = image->source_length;
-        if (image_css_size(document, image->node, layout_width, &width, &height)) {
+        if (!image->background && image_css_size(document, image->node, layout_width, &width, &height)) {
             request->max_width = (uint32_t)ceilf(width * ratio);
             request->max_height = (uint32_t)ceilf(height * ratio);
         } else {

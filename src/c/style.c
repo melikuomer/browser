@@ -187,6 +187,13 @@ struct StyleSet {
     struct ParsedRun *runs;
     uint32_t run_capacity;  // power of two
     uint32_t run_count;
+    // background-image URLs, copied once into the page arena: a declaration's value may sit
+    // in a var() substitution buffer on the stack. Few per page, searched linearly; a
+    // restyle finds its URL again instead of copying it again.
+    const char **urls;
+    uint32_t *url_lengths;
+    uint32_t url_count;
+    uint32_t url_capacity;
     PseudoStyle *pseudos;
     uint32_t pseudo_count;
     uint32_t pseudo_capacity;
@@ -1690,6 +1697,7 @@ typedef struct ApplyContext {
     UnitContext units;
     int font_only;  // first cascade pass: only font-size and font
     const struct Hints *hints;  // presentational attributes, NULL for pseudo-elements
+    struct StyleSet *set;
 } ApplyContext;
 
 typedef struct Hints {
@@ -1908,6 +1916,9 @@ static void initial_style(ComputedStyle *style)
     style->max_width.kind = LENGTH_NONE;
     style->max_height.kind = LENGTH_NONE;
     style->flex_basis.kind = LENGTH_AUTO;
+    style->background_repeat = BACKGROUND_REPEAT_X | BACKGROUND_REPEAT_Y;
+    style->background_position[0].kind = LENGTH_FIXED;
+    style->background_position[1].kind = LENGTH_FIXED;
     style->row_gap.kind = LENGTH_FIXED;
     style->column_gap.kind = LENGTH_FIXED;
 }
@@ -1926,6 +1937,161 @@ static void finish_borders(ComputedStyle *style)
         if (style->border_color[side] == STYLE_CURRENT_COLOR)
             style->border_color[side] = style->color;
     }
+}
+
+// ---- backgrounds -------------------------------------------------------------------------
+
+
+// The page-arena copy of a URL (see StyleSet.urls), NULL when out of memory.
+static const char *intern_url(struct StyleSet *set, const char *text, size_t length)
+{
+    for (uint32_t index = 0; index < set->url_count; index++) {
+        if (set->url_lengths[index] == length && memcmp(set->urls[index], text, length) == 0)
+            return set->urls[index];
+    }
+    if (set->url_count == set->url_capacity) {
+        uint32_t capacity = set->url_capacity ? set->url_capacity * 2 : 8;
+        const char **urls = arena_alloc(arena_of(set), (size_t)capacity * (sizeof *urls + sizeof(uint32_t)));
+        if (!urls)
+            return NULL;
+        uint32_t *lengths = (uint32_t *)(urls + capacity);
+        if (set->url_count) {
+            memcpy(urls, set->urls, (size_t)set->url_count * sizeof *urls);
+            memcpy(lengths, set->url_lengths, (size_t)set->url_count * sizeof *lengths);
+        }
+        set->urls = urls;
+        set->url_lengths = lengths;
+        set->url_capacity = capacity;
+    }
+    char *copy = arena_alloc(arena_of(set), length + 1);
+    if (!copy)
+        return NULL;
+    memcpy(copy, text, length);
+    copy[length] = 0;
+    set->urls[set->url_count] = copy;
+    set->url_lengths[set->url_count] = (uint32_t)length;
+    set->url_count++;
+    return copy;
+}
+
+// A url(...) token: the URL inside, spaces and quotes trimmed. 0 for anything else.
+static int url_value(const char *text, size_t length, const char **url, size_t *url_length)
+{
+    if (length < 5 || lower(text[0]) != 'u' || lower(text[1]) != 'r' || lower(text[2]) != 'l' || text[3] != '(' || text[length - 1] != ')')
+        return 0;
+    const char *start = text + 4;
+    const char *end = text + length - 1;
+    while (start < end && is_space(*start))
+        start++;
+    while (end > start && is_space(end[-1]))
+        end--;
+    if (end - start >= 2 && (*start == '"' || *start == '\'') && end[-1] == *start) {
+        start++;
+        end--;
+    }
+    *url = start;
+    *url_length = (size_t)(end - start);
+    return 1;
+}
+
+// One repeat keyword: X and Y bits, or -1.
+static int repeat_value(const char *text, size_t length)
+{
+    if (keyword(text, length, "repeat") || keyword(text, length, "space") || keyword(text, length, "round"))
+        return BACKGROUND_REPEAT_X | BACKGROUND_REPEAT_Y;
+    if (keyword(text, length, "repeat-x"))
+        return BACKGROUND_REPEAT_X;
+    if (keyword(text, length, "repeat-y"))
+        return BACKGROUND_REPEAT_Y;
+    if (keyword(text, length, "no-repeat"))
+        return 0;
+    return -1;
+}
+
+// A position keyword: its percent and axis (0 x, 1 y, 2 either), or 0 when it is none.
+static int position_keyword(const char *text, size_t length, float *percent, int *axis)
+{
+    static const struct {
+        const char *name;
+        float percent;
+        int axis;
+    } keywords[] = {{"left", 0, 0}, {"right", 100, 0}, {"top", 0, 1}, {"bottom", 100, 1}, {"center", 50, 2}};
+    for (size_t index = 0; index < sizeof keywords / sizeof keywords[0]; index++) {
+        if (keyword(text, length, keywords[index].name)) {
+            *percent = keywords[index].percent;
+            *axis = keywords[index].axis;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// background-position from 1-4 tokens (CSS Backgrounds 3): one or two values in x, y order
+// (keywords may come y first), or keywords each followed by an offset from that edge.
+static int position_value(const char *const *starts, const size_t *lengths, int count, const UnitContext *units, Length position[2])
+{
+    Length result[2];
+    int set[2] = {0, 0};
+    for (int axis = 0; axis < 2; axis++) {
+        result[axis].kind = LENGTH_FIXED;
+        result[axis].px = 0;
+        result[axis].percent = 50;
+    }
+    if (count < 1 || count > 4)
+        return 0;
+    int pending_axis = -1;  // the axis of the last edge keyword, for an offset after it
+    float pending_percent = 0;
+    int centers = 0;
+    int next_plain = 0;     // where a bare length goes: x first, then y
+    for (int index = 0; index < count; index++) {
+        float percent;
+        int axis;
+        Length offset;
+        if (position_keyword(starts[index], lengths[index], &percent, &axis)) {
+            if (axis == 2) {
+                centers++;
+                pending_axis = -1;
+                continue;
+            }
+            if (set[axis])
+                return 0;
+            set[axis] = 1;
+            result[axis].px = 0;
+            result[axis].percent = percent;
+            pending_axis = axis;
+            pending_percent = percent;
+            next_plain = axis == 0 ? 1 : 0;
+            continue;
+        }
+        if (!parse_length(starts[index], lengths[index], units, &offset, 0, 0))
+            return 0;
+        if (count > 2 && pending_axis >= 0) {
+            // "right 10px": 10px in from the right edge.
+            result[pending_axis].px = pending_percent == 100 ? -offset.px : offset.px;
+            result[pending_axis].percent = pending_percent == 100 ? 100 - offset.percent : offset.percent;
+            pending_axis = -1;
+            continue;
+        }
+        int axis_for = set[0] && !set[1] ? 1 : next_plain;
+        if (set[axis_for])
+            return 0;
+        set[axis_for] = 1;
+        result[axis_for] = offset;
+        next_plain = 1;
+        pending_axis = -1;
+    }
+    (void)centers;
+    position[0] = result[0];
+    position[1] = result[1];
+    return 1;
+}
+
+static int is_position_token(const char *text, size_t length, const UnitContext *units)
+{
+    float percent;
+    int axis;
+    Length unused;
+    return position_keyword(text, length, &percent, &axis) || parse_length(text, length, units, &unused, 0, 0);
 }
 
 // Inherited properties come from the parent; the rest start at their initial values.
@@ -1987,8 +2153,30 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
             style->display = source->display;
             return;
         case CSS_BACKGROUND:
+            style->background_color = source->background_color;
+            style->background_image = source->background_image;
+            style->background_image_length = source->background_image_length;
+            style->background_repeat = source->background_repeat;
+            style->background_fixed = source->background_fixed;
+            style->background_position[0] = source->background_position[0];
+            style->background_position[1] = source->background_position[1];
+            return;
         case CSS_BACKGROUND_COLOR:
             style->background_color = source->background_color;
+            return;
+        case CSS_BACKGROUND_IMAGE:
+            style->background_image = source->background_image;
+            style->background_image_length = source->background_image_length;
+            return;
+        case CSS_BACKGROUND_REPEAT:
+            style->background_repeat = source->background_repeat;
+            return;
+        case CSS_BACKGROUND_ATTACHMENT:
+            style->background_fixed = source->background_fixed;
+            return;
+        case CSS_BACKGROUND_POSITION:
+            style->background_position[0] = source->background_position[0];
+            style->background_position[1] = source->background_position[1];
             return;
         case CSS_BOX_SIZING:
             style->border_box = source->border_box;
@@ -2173,21 +2361,128 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
             style->color = color;
         return;
     }
-    case CSS_BACKGROUND_COLOR:
-    case CSS_BACKGROUND: {
-        // The shorthand sets every longhand, so a color it does not name is transparent. Its
-        // images (url(), gradients) are not drawn: the box shows its color or nothing, never
-        // a color stop picked out of a gradient (split_tokens keeps a function as one token).
+    case CSS_BACKGROUND_COLOR: {
         uint32_t color;
         int count = split_tokens(value, length, starts, token_lengths, 8);
-        uint32_t found = property == CSS_BACKGROUND ? 0 : style->background_color;
         for (int index = 0; index < count; index++) {
             if (keyword(starts[index], token_lengths[index], "currentcolor"))
-                found = style->color;
+                style->background_color = style->color;
             else if (style_parse_color(starts[index], token_lengths[index], &color))
-                found = color;
+                style->background_color = color;
         }
-        style->background_color = found;
+        return;
+    }
+    case CSS_BACKGROUND: {
+        // The shorthand sets every longhand, so what it does not name goes back to initial.
+        // Only url() images are drawn; a gradient leaves the box its color (never a color
+        // stop picked out of it: split_tokens keeps a function as one token). With several
+        // layers, the first url() (the top layer) is the one shown.
+        int count = split_tokens(value, length, starts, token_lengths, 8);
+        uint32_t color = 0;
+        const char *image = NULL;
+        size_t image_length = 0;
+        int repeat = BACKGROUND_REPEAT_X | BACKGROUND_REPEAT_Y;
+        int repeat_count = 0;
+        int fixed = 0;
+        const char *position_starts[4];
+        size_t position_lengths[4];
+        int position_count = 0;
+        int invalid = 0;
+        for (int index = 0; index < count; index++) {
+            const char *word = starts[index];
+            size_t word_length = token_lengths[index];
+            uint32_t found_color;
+            const char *url;
+            size_t url_length;
+            int found_repeat = repeat_value(word, word_length);
+            if (word_length >= 1 && word[0] == '/') {
+                // "/ size": background-size is not drawn; skip it and what follows of it.
+                while (index + 1 < count && is_position_token(starts[index + 1], token_lengths[index + 1], units))
+                    index++;
+            } else if (keyword(word, word_length, "currentcolor")) {
+                color = style->color;
+            } else if (style_parse_color(word, word_length, &found_color)) {
+                color = found_color;
+            } else if (url_value(word, word_length, &url, &url_length)) {
+                if (!image) {
+                    image = url;
+                    image_length = url_length;
+                }
+            } else if (found_repeat >= 0) {
+                // "repeat no-repeat": x then y.
+                repeat = repeat_count == 0 ? found_repeat
+                                           : (int)((repeat & BACKGROUND_REPEAT_X) | (found_repeat & BACKGROUND_REPEAT_X ? BACKGROUND_REPEAT_Y : 0));
+                repeat_count++;
+            } else if (keyword(word, word_length, "fixed")) {
+                fixed = 1;
+            } else if (keyword(word, word_length, "scroll") || keyword(word, word_length, "local") || keyword(word, word_length, "none") ||
+                       keyword(word, word_length, "border-box") || keyword(word, word_length, "padding-box") ||
+                       keyword(word, word_length, "content-box") || keyword(word, word_length, "text")) {
+            } else if (is_position_token(word, word_length, units) && position_count < 4) {
+                position_starts[position_count] = word;
+                position_lengths[position_count] = word_length;
+                position_count++;
+            } else if (word_length > 0 && word[word_length - 1] == ')') {
+                // gradients and other image functions: not drawn
+            } else {
+                invalid = 1;
+            }
+        }
+        Length position[2] = {{0, 0, LENGTH_FIXED}, {0, 0, LENGTH_FIXED}};
+        if (position_count > 0 && !position_value(position_starts, position_lengths, position_count, units, position))
+            invalid = 1;
+        if (invalid)
+            return;  // an invalid shorthand changes nothing
+        style->background_color = color;
+        style->background_image = image ? intern_url(context->set, image, image_length) : NULL;
+        style->background_image_length = style->background_image ? (uint32_t)image_length : 0;
+        style->background_repeat = (uint8_t)repeat;
+        style->background_fixed = (uint8_t)fixed;
+        style->background_position[0] = position[0];
+        style->background_position[1] = position[1];
+        return;
+    }
+    case CSS_BACKGROUND_IMAGE: {
+        int count = split_tokens(value, length, starts, token_lengths, 8);
+        const char *url;
+        size_t url_length;
+        if (count >= 1 && url_value(starts[0], token_lengths[0], &url, &url_length)) {
+            style->background_image = intern_url(context->set, url, url_length);
+            style->background_image_length = style->background_image ? (uint32_t)url_length : 0;
+        } else if (count >= 1) {
+            style->background_image = NULL;  // none, or a gradient (not drawn)
+            style->background_image_length = 0;
+        }
+        return;
+    }
+    case CSS_BACKGROUND_REPEAT: {
+        int count = split_tokens(value, length, starts, token_lengths, 2);
+        int first = count >= 1 ? repeat_value(starts[0], token_lengths[0]) : -1;
+        if (first < 0)
+            return;
+        if (count == 2) {
+            int second = repeat_value(starts[1], token_lengths[1]);
+            if (second < 0 || first == BACKGROUND_REPEAT_X || first == BACKGROUND_REPEAT_Y || second == BACKGROUND_REPEAT_X ||
+                second == BACKGROUND_REPEAT_Y)
+                return;
+            first = (first ? BACKGROUND_REPEAT_X : 0) | (second ? BACKGROUND_REPEAT_Y : 0);
+        }
+        style->background_repeat = (uint8_t)first;
+        return;
+    }
+    case CSS_BACKGROUND_ATTACHMENT:
+        if (keyword(value, length, "fixed"))
+            style->background_fixed = 1;
+        else if (keyword(value, length, "scroll") || keyword(value, length, "local"))
+            style->background_fixed = 0;
+        return;
+    case CSS_BACKGROUND_POSITION: {
+        int count = split_tokens(value, length, starts, token_lengths, 5);
+        Length position[2];
+        if (count <= 4 && position_value(starts, token_lengths, count, units, position)) {
+            style->background_position[0] = position[0];
+            style->background_position[1] = position[1];
+        }
         return;
     }
     case CSS_FONT_SIZE: {
@@ -3411,7 +3706,7 @@ static uint32_t compute_element(StyleSet *set, uint32_t element, uint32_t parent
     set->customs[element] = customs;
     ComputedStyle *style = &set->styles[slot];
     inherit_from(style, parent_style);
-    ApplyContext context = {style, parent_style, {parent_style->font_size, root_font_size, set->environment.width, set->environment.height}, 0, NULL};
+    ApplyContext context = {style, parent_style, {parent_style->font_size, root_font_size, set->environment.width, set->environment.height}, 0, NULL, set};
     context.hints = &hints;
     cascade(set, &context, matched, count, inline_declarations, inline_count, customs);
     // The milestone 3 hook: element.style.display = 'none' still wins (it is script's
@@ -3452,7 +3747,7 @@ static uint32_t compute_element(StyleSet *set, uint32_t element, uint32_t parent
         pseudo->content = content;
         pseudo->content_length = content_length;
         inherit_from(&pseudo->style, style);
-        ApplyContext pseudo_context = {&pseudo->style, style, {style->font_size, root_font_size, set->environment.width, set->environment.height}, 0, NULL};
+        ApplyContext pseudo_context = {&pseudo->style, style, {style->font_size, root_font_size, set->environment.width, set->environment.height}, 0, NULL, set};
         cascade(set, &pseudo_context, pseudo_matched, pseudo_count, NULL, 0, customs);
         finish_borders(&pseudo->style);
     }

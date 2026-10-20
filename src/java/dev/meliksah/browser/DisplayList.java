@@ -20,6 +20,12 @@ final class DisplayList {
     static final int CLIP_POP = 6;
     static final int LAYER = 7;
     static final int LAYER_FIXED = 1;
+    // A CSS background-image (m11): x/y/width/height the area painted, flags the image
+    // index, colors its generation, and tiles[4 * ordinal ...] one tile's x, y, width,
+    // height, with the ordinal in fontSize and the repeat bits in texts' place: repeats.
+    static final int PATTERN = 8;
+    static final int REPEAT_X = 1;
+    static final int REPEAT_Y = 2;
 
     static final int TEXT_BOLD = 1;
     static final int TEXT_ITALIC = 2;
@@ -48,6 +54,10 @@ final class DisplayList {
     final int[] colors;
     // TEXT: the run's text. LINK: the raw href.
     final String[] texts;
+    // PATTERN only (few per page, so not one more array per item): tile boxes and repeats.
+    float[] tiles = new float[0];
+    int[] repeats = new int[0];
+    int patternCount;
 
     private DisplayList(int count, float contentWidth, float contentHeight) {
         this.count = count;
@@ -117,6 +127,23 @@ final class DisplayList {
                 list.y[index] = buffer.getFloat();
                 list.width[index] = buffer.getFloat();
                 list.height[index] = buffer.getFloat();
+            } else if (kind == PATTERN) {
+                list.x[index] = buffer.getFloat();
+                list.y[index] = buffer.getFloat();
+                list.width[index] = buffer.getFloat();
+                list.height[index] = buffer.getFloat();
+                int ordinal = list.patternCount++;
+                if (ordinal >= list.repeats.length) {
+                    list.tiles = java.util.Arrays.copyOf(list.tiles, Math.max(16, list.tiles.length * 2));
+                    list.repeats = java.util.Arrays.copyOf(list.repeats, Math.max(4, list.repeats.length * 2));
+                }
+                for (int field = 0; field < 4; field++) {
+                    list.tiles[ordinal * 4 + field] = buffer.getFloat();
+                }
+                list.flags[index] = buffer.getInt();
+                list.colors[index] = buffer.getInt();
+                list.repeats[ordinal] = buffer.getInt();
+                list.fontSize[index] = ordinal;
             } else if (kind == CLIP_POP || kind == LAYER) {
                 list.flags[index] = buffer.getInt();
             } else {

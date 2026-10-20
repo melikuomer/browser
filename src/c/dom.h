@@ -167,6 +167,10 @@ typedef struct Document {
     uint32_t image_capacity;
     uint32_t *node_images;  // node -> image index + 1, 0 for none
     uint32_t node_images_capacity;
+    // CSS background images (m11), node -> image index + 1 like node_images: an element's
+    // background is its own entry even when the element is an <img> too.
+    uint32_t *node_backgrounds;
+    uint32_t node_backgrounds_capacity;
     size_t decoded_bytes;
     size_t decoded_cap;        // 0: IMAGE_DEFAULT_DECODED_CAP
     float device_pixel_ratio;  // 0: 1

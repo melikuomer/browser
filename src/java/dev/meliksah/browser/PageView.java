@@ -30,6 +30,9 @@ final class PageView extends View {
     private android.util.SparseArray<android.graphics.Bitmap> images = new android.util.SparseArray<>();
     private final android.graphics.RectF imageBox = new android.graphics.RectF();
     private final Paint imagePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    // Background images (DisplayList.PATTERN): a shader per draw, the matrix reused.
+    private final Paint patternPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private final android.graphics.Matrix patternMatrix = new android.graphics.Matrix();
     private static final int IMAGE_PLACEHOLDER = 0xFFF1F3F4;
     private final float density;
     // CSS px -> device px: density * zoom. Every conversion in this class goes through it.
@@ -320,6 +323,43 @@ final class PageView extends View {
                 canvas.clipRect(snap(current.x[index]), snap(current.y[index]), snap(current.x[index] + current.width[index]),
                         snap(current.y[index] + current.height[index]));
             } else if (kind == DisplayList.CLIP_POP) {
+                canvas.restore();
+            } else if (kind == DisplayList.PATTERN) {
+                float areaTop = current.y[index];
+                float areaBottom = areaTop + current.height[index];
+                if (areaBottom < top || areaTop > bottom) {
+                    continue;
+                }
+                android.graphics.Bitmap bitmap = images.get(current.flags[index]);
+                if (bitmap == null || bitmap.isRecycled()) {
+                    continue;
+                }
+                int ordinal = (int) current.fontSize[index];
+                int repeat = current.repeats[ordinal];
+                // The tile grid starts on a whole device pixel, like box edges.
+                float tileX = snap(current.tiles[ordinal * 4]);
+                float tileY = snap(current.tiles[ordinal * 4 + 1]);
+                float tileWidth = current.tiles[ordinal * 4 + 2];
+                float tileHeight = current.tiles[ordinal * 4 + 3];
+                float left = current.x[index];
+                float right = left + current.width[index];
+                canvas.save();
+                canvas.clipRect(snap(left), snap(areaTop), snap(right), snap(areaBottom));
+                // A direction that does not repeat shows the one tile's band of the area.
+                if ((repeat & DisplayList.REPEAT_X) == 0) {
+                    canvas.clipRect(snap(tileX), snap(areaTop), snap(tileX + tileWidth), snap(areaBottom));
+                }
+                if ((repeat & DisplayList.REPEAT_Y) == 0) {
+                    canvas.clipRect(snap(left), snap(tileY), snap(right), snap(tileY + tileHeight));
+                }
+                android.graphics.BitmapShader shader = new android.graphics.BitmapShader(bitmap, android.graphics.Shader.TileMode.REPEAT,
+                        android.graphics.Shader.TileMode.REPEAT);
+                patternMatrix.setScale(tileWidth / bitmap.getWidth(), tileHeight / bitmap.getHeight());
+                patternMatrix.postTranslate(tileX, tileY);
+                shader.setLocalMatrix(patternMatrix);
+                patternPaint.setShader(shader);
+                canvas.drawRect(left, areaTop, right, areaBottom, patternPaint);
+                patternPaint.setShader(null);
                 canvas.restore();
             } else if (kind == DisplayList.IMAGE) {
                 float imageTop = current.y[index];

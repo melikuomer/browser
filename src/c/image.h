@@ -68,6 +68,7 @@ typedef struct PageImage {
     float source_density;       // its density (1 for src or "1x"); natural CSS size = pixels / density
     uint8_t state;              // ImageState
     uint8_t unrendered;         // asked for by script while detached (new Image().src): loads unseen
+    uint8_t background;         // a CSS background-image of node (no load/error events, no alt box)
     uint32_t generation;        // bumps whenever the pixels change hands or go: the shell's bitmap key
     uint32_t natural_width;     // CSS px, 0 until decoded
     uint32_t natural_height;
@@ -104,6 +105,12 @@ int image_choose_source(const char *srcset, size_t srcset_length, const char *sr
 
 // The image for an <img> node, or NULL.
 PageImage *image_for_node(const Document *document, uint32_t node);
+// The background-image of an element, or NULL (made by image_collect_backgrounds).
+PageImage *image_for_background(const Document *document, uint32_t node);
+// Makes or updates a PageImage for every element whose last computed style has a
+// background-image: a changed URL sends its entry back to IDLE with the new source.
+// Returns 0 when out of memory.
+int image_collect_backgrounds(Document *document);
 // A detached <img> script gave a source (new Image(); img.src = ...): collected now and
 // requested whatever the viewport, so its load event fires as in a browser. 0 when node is
 // not an <img> or memory ran out.

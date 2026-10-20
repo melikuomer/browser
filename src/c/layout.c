@@ -184,6 +184,12 @@ typedef struct Layout {
     // asked (NODE_NONE: nothing waiting) and the style the letter gets.
     uint32_t first_letter_block;
     Style first_letter_style;
+    // The layout width the pass started with: background-attachment: fixed positions
+    // against the viewport (width x viewport_height).
+    float viewport_width;
+    // The root element's padding box once laid out (width < 0 until then): the canvas
+    // background image is positioned against it.
+    float root_box[4];
 
     // Hit test mode (layout_hit_test): the same pass with output switched off, recording
     // what lies under one point. The deepest line item wins over any block box, and the
@@ -334,6 +340,32 @@ static void emit_rect(Layout *layout, float x, float y, float width, float heigh
     put_u32(output + 24, flags);
     layout->length += 28;
     layout->item_count++;
+}
+
+// PATTERN: emitted with the background (so it paints under the content) and patched by
+// patch_pattern once the box's height is known.
+static void emit_pattern(Layout *layout, uint32_t index, uint32_t generation, uint32_t repeat)
+{
+    if (!reserve(layout, 48))
+        return;
+    char *output = layout->bytes + layout->length;
+    memset(output, 0, 48);
+    put_u32(output, DISPLAY_PATTERN);
+    put_u32(output + 36, index);
+    put_u32(output + 40, generation);
+    put_u32(output + 44, repeat);
+    layout->length += 48;
+    layout->item_count++;
+}
+
+static void patch_pattern(Layout *layout, size_t offset, const float area[4], const float tile[4])
+{
+    if (offset == SIZE_MAX || offset + 48 > layout->length)
+        return;
+    for (int field = 0; field < 4; field++) {
+        put_f32(layout->bytes + offset + 4 + field * 4, area[field]);
+        put_f32(layout->bytes + offset + 20 + field * 4, tile[field]);
+    }
 }
 
 // IMAGE: the page's image `index` (its pixels are in the shell's bitmap for that index and
@@ -2153,6 +2185,14 @@ static void shift_items(Layout *layout, size_t offset, size_t end, float dx, flo
             size = 28;
         } else if (kind == DISPLAY_CLIP_PUSH) {
             size = 20;
+        } else if (kind == DISPLAY_PATTERN) {
+            size = 48;
+            float tile_x;
+            float tile_y;
+            memcpy(&tile_x, layout->bytes + at + 20, 4);
+            memcpy(&tile_y, layout->bytes + at + 24, 4);
+            put_f32(layout->bytes + at + 20, tile_x + dx);
+            put_f32(layout->bytes + at + 24, tile_y + dy);
         } else {
             size = 8;  // CLIP_POP, LAYER: nothing to move
             at += size;
@@ -2244,6 +2284,8 @@ static void paint_frame(Layout *layout, uint32_t node, float x, float y, float w
             size = 28;
         } else if (kind == DISPLAY_CLIP_PUSH) {
             size = 20;
+        } else if (kind == DISPLAY_PATTERN) {
+            size = 48;
         } else {
             size = 8;
         }
@@ -2819,6 +2861,18 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
             background_offset = SIZE_MAX;
     }
     size_t first_offset = background_offset != SIZE_MAX ? background_offset : layout->length;
+    // background-image: one PATTERN op right after the color, sized at the end like it.
+    const PageImage *background_image = computed->background_image && computed->visible && node != layout->canvas_source
+                                            ? image_for_background(layout->document, node) : NULL;
+    size_t pattern_offset = SIZE_MAX;
+    if (background_image && (background_image->state == IMAGE_DECODED || background_image->state == IMAGE_UPLOADED) &&
+        background_image->natural_width > 0 && background_image->natural_height > 0 && !layout->hit_testing && !layout->full) {
+        pattern_offset = layout->length;
+        emit_pattern(layout, image_index(layout->document, background_image), background_image->generation,
+                     computed->background_repeat);
+        if (layout->length == pattern_offset)
+            pattern_offset = SIZE_MAX;
+    }
     // Borders paint right after the background and under the content (CSS 2.1 appendix E):
     // a child pulled over its parent's border by a negative margin covers it. Emitted now
     // with no height, sized once the block's bottom is known.
@@ -2970,6 +3024,36 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     layout->cursor_y += padding[SIDE_BOTTOM] + border[SIDE_BOTTOM];
     float block_bottom = layout->cursor_y;
     patch_rect(layout, background_offset, box_left, block_top, box_width, block_bottom - block_top);
+    if (background_image && layout->image_tops) {
+        uint32_t index = image_index(layout->document, background_image);
+        layout->image_tops[index] = block_top;
+        layout->image_bottoms[index] = block_bottom;
+    }
+    if (is_root && tag == TAG_HTML && !layout->measuring) {
+        layout->root_box[0] = box_left + border[SIDE_LEFT];
+        layout->root_box[1] = block_top + border[SIDE_TOP];
+        layout->root_box[2] = box_width - border[SIDE_LEFT] - border[SIDE_RIGHT];
+        layout->root_box[3] = block_bottom - block_top - border[SIDE_TOP] - border[SIDE_BOTTOM];
+    }
+    if (pattern_offset != SIZE_MAX) {
+        // Painted over the border box, positioned in the padding box (CSS initial
+        // background-clip and -origin), or in the viewport when fixed.
+        float area[4] = {box_left, block_top, box_width, block_bottom - block_top};
+        float origin[4] = {box_left + border[SIDE_LEFT], block_top + border[SIDE_TOP], box_width - border[SIDE_LEFT] - border[SIDE_RIGHT],
+                           block_bottom - block_top - border[SIDE_TOP] - border[SIDE_BOTTOM]};
+        if (computed->background_fixed) {
+            origin[0] = 0;
+            origin[1] = 0;
+            origin[2] = layout->viewport_width;
+            origin[3] = viewport_height;
+        }
+        float tile[4];
+        tile[2] = (float)background_image->natural_width;
+        tile[3] = (float)background_image->natural_height;
+        tile[0] = origin[0] + computed->background_position[0].px + computed->background_position[0].percent / 100 * (origin[2] - tile[2]);
+        tile[1] = origin[1] + computed->background_position[1].px + computed->background_position[1].percent / 100 * (origin[3] - tile[3]);
+        patch_pattern(layout, pattern_offset, area, tile);
+    }
     if (clip_offset != SIZE_MAX) {
         put_f32(layout->bytes + clip_offset + 16, block_bottom - block_top - border[SIDE_TOP] - border[SIDE_BOTTOM]);
         emit_marker_op(layout, DISPLAY_CLIP_POP, 0);
@@ -3211,6 +3295,7 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
     layout->metrics = metrics;
     layout->frame = frame;
     layout->line_width = width > MINIMUM_LINE_WIDTH ? width : MINIMUM_LINE_WIDTH;
+    layout->viewport_width = width;
     layout->strut_size = BASE_FONT_SIZE;
     layout->hit_item = NODE_NONE;
     layout->find_node = NODE_NONE;
@@ -3256,7 +3341,7 @@ static uint32_t canvas_background(const Document *document, uint32_t *color)
     if (root == NODE_NONE || document->nodes[root].tag != TAG_HTML)
         return NODE_NONE;
     const ComputedStyle *computed = style_of(document, root);
-    if (computed && computed->display != STYLE_DISPLAY_NONE && (computed->background_color >> 24) != 0) {
+    if (computed && computed->display != STYLE_DISPLAY_NONE && ((computed->background_color >> 24) != 0 || computed->background_image)) {
         *color = computed->background_color;
         return root;
     }
@@ -3264,7 +3349,7 @@ static uint32_t canvas_background(const Document *document, uint32_t *color)
         if (document->nodes[child].kind != NODE_ELEMENT || document->nodes[child].tag != TAG_BODY)
             continue;
         computed = style_of(document, child);
-        if (computed && computed->display != STYLE_DISPLAY_NONE && (computed->background_color >> 24) != 0) {
+        if (computed && computed->display != STYLE_DISPLAY_NONE && ((computed->background_color >> 24) != 0 || computed->background_image)) {
             *color = computed->background_color;
             return child;
         }
@@ -3278,10 +3363,22 @@ static void layout_pass(Layout *layout)
     uint32_t canvas_color;
     layout->canvas_source = canvas_background(layout->document, &canvas_color);
     size_t canvas_offset = SIZE_MAX;
+    size_t canvas_pattern = SIZE_MAX;
+    const ComputedStyle *canvas_style = layout->canvas_source != NODE_NONE ? style_of(layout->document, layout->canvas_source) : NULL;
+    const PageImage *canvas_image = canvas_style && canvas_style->background_image && canvas_style->visible
+                                        ? image_for_background(layout->document, layout->canvas_source) : NULL;
     if (layout->canvas_source != NODE_NONE && !layout->hit_testing && !layout->full) {
         canvas_offset = layout->length;
         emit_rect(layout, 0, 0, 0, 0, canvas_color, RECT_FILL);
+        if (canvas_image && (canvas_image->state == IMAGE_DECODED || canvas_image->state == IMAGE_UPLOADED) && canvas_image->natural_width > 0 &&
+            canvas_image->natural_height > 0) {
+            canvas_pattern = layout->length;
+            emit_pattern(layout, image_index(layout->document, canvas_image), canvas_image->generation, canvas_style->background_repeat);
+            if (layout->length == canvas_pattern)
+                canvas_pattern = SIZE_MAX;
+        }
     }
+    layout->root_box[2] = -1;
     Style root;
     root.font_size = BASE_FONT_SIZE;
     root.flags = 0;
@@ -3307,6 +3404,27 @@ static void layout_pass(Layout *layout)
     float canvas_width = layout->content_width > layout->line_width ? layout->content_width : layout->line_width;
     float canvas_height = flow_height + flow_margin > viewport_height ? flow_height + flow_margin : viewport_height;
     patch_rect(layout, canvas_offset, 0, 0, canvas_width, canvas_height);
+    if (canvas_image && layout->image_tops) {
+        uint32_t index = image_index(layout->document, canvas_image);
+        layout->image_tops[index] = 0;
+        layout->image_bottoms[index] = canvas_height;
+    }
+    if (canvas_pattern != SIZE_MAX) {
+        // The root's (or body's) image over the whole canvas, positioned against the root
+        // element's padding box (CSS 2.1 14.2), or the viewport when fixed.
+        float area[4] = {0, 0, canvas_width, canvas_height};
+        float origin[4] = {0, 0, layout->viewport_width, viewport_height};
+        if (!canvas_style->background_fixed && layout->root_box[2] >= 0) {
+            for (int field = 0; field < 4; field++)
+                origin[field] = layout->root_box[field];
+        }
+        float tile[4];
+        tile[2] = (float)canvas_image->natural_width;
+        tile[3] = (float)canvas_image->natural_height;
+        tile[0] = origin[0] + canvas_style->background_position[0].px + canvas_style->background_position[0].percent / 100 * (origin[2] - tile[2]);
+        tile[1] = origin[1] + canvas_style->background_position[1].px + canvas_style->background_position[1].percent / 100 * (origin[3] - tile[3]);
+        patch_pattern(layout, canvas_pattern, area, tile);
+    }
 }
 
 char *layout_document(const Document *document, const FontMetrics *metrics, float width, Arena *frame, size_t *length)

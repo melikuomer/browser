@@ -264,6 +264,29 @@ public final class Screenshot {
                 } else {
                     graphics.fill(rectangle);
                 }
+            } else if (kind == DisplayList.PATTERN) {
+                BufferedImage pixels = images != null ? images.apply(list.flags[index]) : null;
+                if (pixels != null) {
+                    int ordinal = (int) list.fontSize[index];
+                    int repeat = list.repeats[ordinal];
+                    // The tile grid starts on a whole device pixel, like box edges.
+                    float tileX = Math.round(list.tiles[ordinal * 4] * factor) / factor;
+                    float tileY = Math.round(list.tiles[ordinal * 4 + 1] * factor) / factor;
+                    float tileWidth = list.tiles[ordinal * 4 + 2];
+                    float tileHeight = list.tiles[ordinal * 4 + 3];
+                    Shape saved = graphics.getClip();
+                    graphics.clip(snapped(list.x[index], list.y[index], list.width[index], list.height[index], factor));
+                    // A direction that does not repeat is clipped to the one tile's band.
+                    if ((repeat & DisplayList.REPEAT_X) == 0) {
+                        graphics.clip(snapped(tileX, list.y[index] - 1e6f, tileWidth, 2e6f, factor));
+                    }
+                    if ((repeat & DisplayList.REPEAT_Y) == 0) {
+                        graphics.clip(snapped(list.x[index] - 1e6f, tileY, 2e6f, tileHeight, factor));
+                    }
+                    graphics.setPaint(new java.awt.TexturePaint(pixels, new java.awt.geom.Rectangle2D.Float(tileX, tileY, tileWidth, tileHeight)));
+                    graphics.fill(snapped(list.x[index], list.y[index], list.width[index], list.height[index], factor));
+                    graphics.setClip(saved);
+                }
             } else if (kind == DisplayList.IMAGE) {
                 // Pixels when the caller has them (WptRunner keeps what it installed); else
                 // the placeholder PageView draws before an image arrives.

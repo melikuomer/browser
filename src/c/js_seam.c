@@ -1689,6 +1689,8 @@ uint32_t js_tab_image_requests(JsTab *tab, const FontMetrics *metrics, Arena *fr
     for (uint32_t index = 0; index < document->image_count; index++)
         broken_before += document->images[index].state == IMAGE_BROKEN;
     image_collect(document, width);
+    // Backgrounds from the styles of the layout the shell just showed (it asks after each).
+    image_collect_backgrounds(document);
     uint32_t broken_after = 0;
     for (uint32_t index = 0; index < document->image_count; index++)
         broken_after += document->images[index].state == IMAGE_BROKEN;
@@ -1714,7 +1716,7 @@ uint32_t js_tab_image_requests(JsTab *tab, const FontMetrics *metrics, Arena *fr
 // on them (onload sizing, testharness's image tests). Not cancelable, does not bubble.
 static void dispatch_image_event(JsPage *page, uint32_t index, const char *type)
 {
-    if (index >= page->document->image_count)
+    if (index >= page->document->image_count || page->document->images[index].background)
         return;
     js_budget_begin(page, page->tab->process->time_budget_ms);
     js_dom_dispatch(page, page->document->images[index].node, type, 0, 0);

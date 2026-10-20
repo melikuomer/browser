@@ -1585,3 +1585,16 @@
   reports/conformance/m11/r4-first-letter-red.txt: 372 failing in the post-round-1 run -> 361 passed, 11 failed
   [logs/114203-m11-r4-first-letter.log]. Probe set 140 -> 174, 0 newly failing. All suites [logs/114232-host-tests.log] 0 failed.
   Not done: ::first-letter floats (laid out inline), ::first-line.
+- 12:20 Round 5: background images. style: background-image/-repeat/-position/-attachment longhands and the full
+  shorthand (url, repeat incl. two-value, position 1-4 values with edge offsets, fixed; size and origin/clip parsed
+  and ignored), URLs interned in the page arena (StyleSet.urls: a var() substitution lives on the stack).
+  image.c image_collect_backgrounds: one PageImage per element background (Document.node_backgrounds; no load/error
+  events; URL change refetches). layout: DISPLAY_PATTERN op (layout.h; 48 bytes) emitted with the background and
+  patched at the block's end, positioned in the padding box (viewport when fixed), painted over the border box;
+  root/body images go to the canvas, positioned against the root's padding box. Renderers tile it (Screenshot
+  TexturePaint, PageView BitmapShader), tile origin snapped to device px. List
+  reports/conformance/m11/r5-background-image-red.txt (623 failing after round 1): 167 pass now (rounds 2-5
+  together) [logs/121654-m11-r5-bgimage.log]; probe set 174 -> 193, 0 newly failing. All suites [logs/121805-host-tests.log]: wpt_fast 1
+  regression, background-repeat-space-1c, an accidental pass (no image drew on either side; its reference needs
+  flex align-content), expectations refreshed. Not done: background-size, -origin, -clip, 'space'/'round' (drawn as
+  repeat), inline-box backgrounds, CSS-relative URLs in linked sheets (resolved against the page).

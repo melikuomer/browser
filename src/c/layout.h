@@ -21,6 +21,10 @@
 //   CLIP_PUSH u32 5, f32 x, f32 y, f32 width, f32 height;  CLIP_POP u32 6, u32 0
 //   LAYER   u32 7, u32 mode (LAYER_FIXED: following items are in viewport coordinates and
 //           do not scroll; LAYER_SCROLLING ends that)
+//   PATTERN u32 8, f32 x, y, width, height (the area painted), f32 tile x, tile y, tile
+//           width, tile height (one tile; the others repeat from it), u32 image index, u32
+//           generation (as IMAGE), u32 repeat (bit 0 across, bit 1 down; a direction that
+//           does not repeat draws the one tile): a CSS background-image
 #ifndef BROWSER_LAYOUT_H
 #define BROWSER_LAYOUT_H
 
@@ -72,6 +76,7 @@ enum {
     DISPLAY_CLIP_PUSH = 5,  // f32 x, y, width, height: clip what follows to this rect (nests)
     DISPLAY_CLIP_POP = 6,   // u32 0: ends the innermost clip
     DISPLAY_LAYER = 7,      // u32 LAYER_*: what follows is drawn fixed to the viewport, or scrolling again
+    DISPLAY_PATTERN = 8,    // a tiled image (see above), 48 bytes
 };
 
 enum {

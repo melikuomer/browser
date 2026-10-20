@@ -103,8 +103,8 @@ static Parsed parse_list(const char *bytes, size_t length)
             text_length = read_u32(bytes + position + 20);
             text = bytes + position + 24;
             position += 24 + ((text_length + 3) & ~(size_t)3);
-        } else if (item->kind == DISPLAY_IMAGE || item->kind == DISPLAY_CLIP_PUSH) {
-            size_t size = item->kind == DISPLAY_IMAGE ? 28 : 20;
+        } else if (item->kind == DISPLAY_IMAGE || item->kind == DISPLAY_CLIP_PUSH || item->kind == DISPLAY_PATTERN) {
+            size_t size = item->kind == DISPLAY_IMAGE ? 28 : item->kind == DISPLAY_PATTERN ? 48 : 20;
             if (position + size > length)
                 return parsed;
             item->x = read_f32(bytes + position + 4);

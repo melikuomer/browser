@@ -120,7 +120,17 @@ typedef struct ComputedStyle {
     // applied by layout as a shift of what the box drew. Other transforms are ignored.
     Length translate_x;
     Length translate_y;
+    // background-image: the url() text as written (quotes and spaces trimmed; the page
+    // resolves it), in the sheet's text in the page arena; NULL for none (gradients too).
+    const char *background_image;
+    uint32_t background_image_length;
+    uint8_t background_repeat;  // BACKGROUND_REPEAT_X | BACKGROUND_REPEAT_Y bits
+    uint8_t background_fixed;   // background-attachment: fixed (positioned against the viewport)
+    Length background_position[2];  // x, y: px + percent of (positioning area - image)
 } ComputedStyle;
+
+#define BACKGROUND_REPEAT_X 1u
+#define BACKGROUND_REPEAT_Y 2u
 
 // What a media query is evaluated against (CSS px).
 typedef struct MediaEnvironment {

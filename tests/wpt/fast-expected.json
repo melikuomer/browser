@@ -52,7 +52,7 @@
   "subtests_passed": 0
  },
  "/css/css-backgrounds/background-repeat-space-1c.html": {
-  "pass": true,
+  "pass": false,
   "subtests_passed": 0
  },
  "/css/css-backgrounds/background-size/vector/background-size-vector-012.html": {

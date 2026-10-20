@@ -139,6 +139,12 @@ int main(int argc, char **argv)
             printf("%s x=%.1f y=%.1f w=%.1f h=%.1f\n", kind == DISPLAY_IMAGE ? "IMAGE" : "CLIP", read_f32(list + at + 4),
                    read_f32(list + at + 8), read_f32(list + at + 12), read_f32(list + at + 16));
             at += kind == DISPLAY_IMAGE ? 28 : 20;
+        } else if (kind == DISPLAY_PATTERN) {
+            printf("PATTERN x=%.1f y=%.1f w=%.1f h=%.1f tile %.1f,%.1f %.1fx%.1f image %u repeat %u\n", read_f32(list + at + 4),
+                   read_f32(list + at + 8), read_f32(list + at + 12), read_f32(list + at + 16), read_f32(list + at + 20),
+                   read_f32(list + at + 24), read_f32(list + at + 28), read_f32(list + at + 32), read_u32(list + at + 36),
+                   read_u32(list + at + 44));
+            at += 48;
         } else if (kind == DISPLAY_CLIP_POP || kind == DISPLAY_LAYER) {
             printf("%s %u\n", kind == DISPLAY_LAYER ? "LAYER" : "POP", read_u32(list + at + 4));
             at += 8;
