@@ -1427,3 +1427,18 @@
   [logs/050219-check.log]: 18 passed 0 failed. Download page m9 (download-page/notes-m9.html) rendered and verified
   [logs/050248-download-page.log]; not published. Not run on a device. Stopping: both corpora at 100 % of the
   compared cases. Left, by decision: parse-error reporting, scripting-off parsing, CDATA as a tokenizer start state.
+
+## Milestone 10 (queue item #43, worker w-a25ea1; web-platform-tests)
+
+- 05:06 Start. Usage weekly 12 % (< 95 %). Read inbox up to 2026-10-19 22:08. WPT at ~/tools/wpt, commit
+  819e9fa2265c0639a4f64b9d125d6424335266a4 (2026-10-20), sparse, 138 MB on disk (du, .git excluded).
+- 05:30 WPT harness: tests/wpt/server.py (static server: .sub. substitution, .any.js/.window.js window wrappers, our
+  testharnessreport.js with wptrunner's settings output:false + explicit_timeout and a completion callback leaving
+  JSON in window.__wptResults, .headers files, .py -> 404), tests/wpt/WptRunner.java (one JVM, the app's load path,
+  frames/net/timers/rAF, 800x600 layout; testharness: polls results, calls tests.timeout() at the deadline; reftest:
+  both pages rendered at 1x with Screenshot.render and compared with WPT's fuzzy rule), tests/wpt/run.py (discovery,
+  skip reasons, crash/hang watchdog with restart, JSON + Markdown reports, --combine, --list/--expect for a fixed
+  subset), tests/wpt/wpt.sh (fonts, classes), scripts/wpt-checkout.sh (recreates ~/tools/wpt at 819e9fa, sparse).
+  Smoke run url/ [logs/*-wpt-smoke-url.log]: 31 run, 10 passed, 21 failed, 3 skipped (1 python handler, 2 xml);
+  subtests 3024 passed 5639 failed, 17 s. Before output:false, 17 of the 31 never finished: testharness's own
+  results table calls Element.insertAdjacentText, which we lack (a real gap, fixed later).

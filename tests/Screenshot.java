@@ -188,14 +188,28 @@ public final class Screenshot {
         // 3x) with a red line at the viewport's edge so the overflow shows instead of being cropped away.
         float viewportWidth = 412 / zoom;
         int pageWidth = (int) Math.min(Math.max(list.contentWidth, viewportWidth), 3 * viewportWidth);
-        BufferedImage image = new BufferedImage(Math.round(pageWidth * scale * zoom), Math.round(height * scale * zoom), BufferedImage.TYPE_INT_RGB);
+        BufferedImage image = render(list, Math.round(pageWidth * scale * zoom), Math.round(height * scale * zoom), scale * zoom, pageWidth, height);
+        Graphics2D graphics = image.createGraphics();
+        graphics.scale(scale * zoom, scale * zoom);
+        if (pageWidth > viewportWidth + 0.5f) {
+            graphics.setColor(Color.RED);
+            graphics.fill(new java.awt.geom.Rectangle2D.Float(viewportWidth, 0, 1 / zoom, height));
+        }
+        graphics.dispose();
+        javax.imageio.ImageIO.write(image, "png", output);
+    }
+
+    // The display list painted into a pixelWidth x pixelHeight image, CSS px scaled by
+    // factor (WptRunner renders reftests at 1x into 800 x 600). pageWidth/height bound clips.
+    static BufferedImage render(DisplayList list, int pixelWidth, int pixelHeight, float factor, int pageWidth, int height) {
+        BufferedImage image = new BufferedImage(pixelWidth, pixelHeight, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = image.createGraphics();
         graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         graphics.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
         graphics.setColor(Color.WHITE);
         graphics.fillRect(0, 0, image.getWidth(), image.getHeight());
-        graphics.scale(scale * zoom, scale * zoom);
+        graphics.scale(factor, factor);
         ArrayDeque<Shape> clips = new ArrayDeque<>();
         for (int index = 0; index < list.count; index++) {
             int kind = list.kinds[index];
@@ -237,11 +251,7 @@ public final class Screenshot {
             }
             // LAYER: the screenshot is taken at scroll 0, where fixed and scrolling coincide.
         }
-        if (pageWidth > viewportWidth + 0.5f) {
-            graphics.setColor(Color.RED);
-            graphics.fill(new java.awt.geom.Rectangle2D.Float(viewportWidth, 0, 1 / zoom, height));
-        }
         graphics.dispose();
-        javax.imageio.ImageIO.write(image, "png", output);
+        return image;
     }
 }
