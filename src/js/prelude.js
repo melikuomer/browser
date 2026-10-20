@@ -1774,6 +1774,21 @@
         };
         define(nodePrototype, 'isEqualNode', function (other) { return other != null && nodesEqual(this, other); });
         define(nodePrototype, 'isSameNode', function (other) { return this === other; });
+        // Named access on window (window.foo / bare foo for <div id=foo>): a getter per id
+        // in the parsed document that no global already has, looked up live. Ids that
+        // script adds later are not covered (the global object here is not exotic).
+        // A page assigning the name replaces the getter with its value.
+        var parsedIds = global.document.querySelectorAll('[id]');
+        for (var named = 0; named < parsedIds.length; named++) {
+            (function (id) {
+                if (id === '' || id in global) return;
+                Object.defineProperty(global, id, {
+                    get: function () { return global.document.getElementById(id) || undefined; },
+                    set: function (value) { Object.defineProperty(global, id, { value: value, writable: true, configurable: true, enumerable: true }); },
+                    configurable: true, enumerable: false
+                });
+            })(parsedIds[named].id);
+        }
     }
 
     // ---- console commands (INBOX 17:45 (5)) --------------------------------------------

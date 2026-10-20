@@ -1434,6 +1434,8 @@ static void test_inserted_scripts(JsProcess *process)
            "queued", "data_url_fetch_and_script_queued");
     js_tab_run_timers(tab);
     EXPECT(tab, "got.sort().join('|')", "a b|hi|load:7|text/plain;charset=US-ASCII", "data_url_fetch_and_script");
+    EXPECT(tab, "[host === document.getElementById('host'), window.host.id, typeof nothere].join()", "true,host,undefined", "window_named_access");
+    EXPECT(tab, "host = 5; host", "5", "window_named_access_assignable");
     EXPECT(tab, "var events = []; var remote = document.createElement('script'); remote.src = 'https://cdn.other.test/lib.js';"
                 "remote.onload = function () { events.push('load:' + window.libRan); }; document.body.appendChild(remote);"
                 "var missing = document.createElement('script'); missing.src = '/missing.js'; missing.onerror = function () { events.push('error'); };"
