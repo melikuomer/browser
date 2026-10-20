@@ -56,7 +56,10 @@ int main(int argc, char **argv)
     int xhtml = (name_length > 4 && strcmp(argv[1] + name_length - 4, ".xht") == 0) || (name_length > 6 && strcmp(argv[1] + name_length - 6, ".xhtml") == 0);
     Document *document = xhtml ? xhtml_parse(html, html_length) : html_parse(html, html_length);
     free(html);
-    JsProcess *process = js_process_create();
+    // The web globals (src/js/prelude.js and its modules) when PROBE_FIXTURES names the
+    // tests/fixtures directory (the prelude is found from there), as the app has them.
+    const char *fixtures_directory = getenv("PROBE_FIXTURES");
+    JsProcess *process = fixtures_directory ? js_test_process_with_prelude(fixtures_directory) : js_process_create();
     JsTab *tab = js_tab_create(process);
     js_tab_navigate(tab, document, argv[1]);
     document = js_tab_document(tab);

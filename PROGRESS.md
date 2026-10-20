@@ -1766,3 +1766,13 @@
   (standard names keep their constructor); functions, DOM wrappers and other non-plain prototypes, symbols, proxies,
   promises, weak collections throw DataCloneError (a DOMException). Prelude defines structuredClone(value); transfer
   is not supported, boxed primitives clone as plain objects. Green [logs/173842-c54-structured-clone-green.log]; ASan+UBSan web_globals 327/0 [logs/174108-c54-web-globals-asan.log].
+- 19:00 Missing-API sweep: tests/probe_page.c now loads the prelude when PROBE_FIXTURES is set (without it every
+  fixture reported navigator/localStorage as missing: a probe artifact). Over the 16 saved site fixtures
+  [logs/174217-c54-missing-api-probe.log] only page-defined globals remain (requireLazy, recordStepLoaded,
+  MPageLoadClientMetrics: from external scripts the probe does not run), one site each. reports/ mention only APIs
+  that exist now (DocumentFragment, HTMLDetailsElement...). No API on 3+ sites: no candidate.
+- 19:05 All suites [logs/174227-host-tests.log] 0 failed. out/browser-m11.1.apk (versionCode 21, 0.11.1-m11.1, above
+  the m12 measurement builds' 20; 3941847 B, sha256 092bef8ae559...) [logs/174356-build.log], checks 18/0
+  [logs/174536-check.log]; download page m11.1 rendered and verified [logs/174544-download-page.log]; the timing
+  build's page moved to download-page/index-m12-timing.html (verified again), pgo-gen's stays in
+  index-m12-pgo-gen.html. Not published.
