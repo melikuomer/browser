@@ -621,6 +621,30 @@ static void test_label_control_and_aria(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #54 (3): structuredClone (Google's homepage calls it in an inserted classic script).
+static void test_structured_clone(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p id=p>x</p>", "https://www.google.example/");
+    EXPECT(tab, "var source = { n: 1, s: 'two', nested: { list: [1, { deep: true }], when: new Date(86400000) }, re: /a+b/gi,"
+                " map: new Map([[1, 'one'], ['k', { v: 2 }]]), set: new Set(['a', 'b']), bytes: new Uint8Array([1, 2, 3]),"
+                " big: 10n, nothing: null, missing: undefined, error: new RangeError('too far') };"
+                " source.self = source; source.nested.back = source.nested;"
+                " var copy = structuredClone(source);"
+                " [copy !== source, copy.n, copy.s, copy.nested.list[1].deep, copy.nested.when instanceof Date, copy.nested.when.getTime(),"
+                "  copy.re instanceof RegExp, copy.re.source, copy.re.flags, copy.map.get('k').v, copy.map.get('k') !== source.map.get('k'),"
+                "  copy.set.has('b'), copy.bytes instanceof Uint8Array, copy.bytes.join('-'), copy.bytes.buffer !== source.bytes.buffer,"
+                "  typeof copy.big, copy.nothing, 'missing' in copy, copy.error instanceof RangeError, copy.error.message,"
+                "  copy.self === copy, copy.nested.back === copy.nested].join()",
+           "true,1,two,true,true,86400000,true,a+b,gi,2,true,true,true,1-2-3,true,bigint,,true,true,too far,true,true",
+           "structured_clone_values_and_cycles");
+    EXPECT(tab, "var failures = [];"
+                " [function () {}, document.getElementById('p'), Symbol('s'), { f: function () {} }].forEach(function (value) {"
+                "   try { structuredClone(value); failures.push('cloned'); } catch (e) { failures.push(e instanceof DOMException ? e.name : String(e)); } });"
+                " failures.join()",
+           "DataCloneError,DataCloneError,DataCloneError,DataCloneError", "structured_clone_data_clone_errors");
+    js_tab_destroy(tab);
+}
+
 // #40 (4): fetch / XMLHttpRequest through the shell's network stack (here: the test).
 static void test_fetch_and_xhr(JsProcess *process)
 {
@@ -1665,6 +1689,7 @@ int main(int argc, char **argv)
     test_fetch_and_xhr(process);
     test_event_source(process);
     test_label_control_and_aria(process);
+    test_structured_clone(process);
     test_intl_and_timing(process);
     test_speedometer_gaps(process);
     test_messaging(process);

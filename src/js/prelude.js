@@ -89,6 +89,11 @@
             netExports = native.module('net')(native, { define: define, reportError: function (error) { native.reportError(error); } });
         return netExports;
     }
+    // structuredClone (#54): the walk is native (js_web.c clone_value); transfer is not supported.
+    define(global, 'structuredClone', function structuredClone(value) {
+        if (arguments.length < 1) throw new TypeError("Failed to execute 'structuredClone' on 'Window': 1 argument required, but only 0 present.");
+        return native.structuredClone(value);
+    });
     ['fetch', 'Headers', 'Request', 'Response', 'XMLHttpRequest', 'AbortController', 'AbortSignal', 'EventSource'].forEach(function (name) {
         lazy(global, name, function () { return netModule()[name]; });
     });

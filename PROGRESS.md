@@ -1760,3 +1760,9 @@
   labelable, else first labelable descendant) and .form in the prelude; ARIAMixin as 42 nullable reflected
   attributes on every element (js_dom.c REFLECT_NULLABLE: null when absent, null removes). Green [logs/173039-c54-label-aria-green.log]; all
   suites [logs/173047-host-tests.log] 0 failed (html5lib unchanged), wpt_fast +1, expectations refreshed.
+- 18:55 (3) structuredClone. Red: test_structured_clone 2 checks (ReferenceError) [logs/173750-c54-structured-clone-red.log]. js_web.c clone_value:
+  one walk against the QuickJS API with an identity-keyed memory (cycles, shared references): primitives, plain
+  objects/arrays (own enumerable string keys), Date, RegExp, Map, Set, ArrayBuffer, typed arrays, DataView, Error
+  (standard names keep their constructor); functions, DOM wrappers and other non-plain prototypes, symbols, proxies,
+  promises, weak collections throw DataCloneError (a DOMException). Prelude defines structuredClone(value); transfer
+  is not supported, boxed primitives clone as plain objects. Green [logs/173842-c54-structured-clone-green.log]; ASan+UBSan web_globals 327/0 [logs/174108-c54-web-globals-asan.log].
