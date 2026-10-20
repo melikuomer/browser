@@ -1324,6 +1324,23 @@ static void test_sync_xhr(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// m10 (WPT html/syntax, html/semantics): document.write from a running page script.
+static void test_document_write(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<div id=a><script>document.write('<b id=w>1</b>'); document.write('<i>2</i><script>window.ran = 1<\\/script>');</script>"
+                               "<span id=after></span></div><script id=second>window.second = document.currentScript && document.currentScript.id</script>";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://example.com/");
+    run_inline_scripts(tab);
+    EXPECT(tab, "Array.prototype.map.call(document.getElementById('a').childNodes, function (n) { return n.nodeName; }).join() + '|' + window.ran",
+           "SCRIPT,B,I,SCRIPT,SPAN|1", "document_write_places_after_script_and_runs_scripts");
+    // The written <script> sits before #second in tree order; ordinals stay the parser's.
+    EXPECT(tab, "window.second", "second", "current_script_after_written_script");
+    js_tab_dispatch_loaded(tab);
+    EXPECT(tab, "document.write('<p>late</p>'); document.querySelectorAll('p').length", "0", "document_write_after_load_dropped");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -1372,6 +1389,7 @@ int main(int argc, char **argv)
     test_script_made_documents(process);
     test_form_data(process);
     test_sync_xhr(process);
+    test_document_write(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

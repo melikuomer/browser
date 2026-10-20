@@ -1503,6 +1503,45 @@
             readyState = state;
             global.document.dispatchEvent(new global.Event('readystatechange'));
         };
+        // document.write while a page script runs (m10). The whole page is parsed before any
+        // script runs here, so the markup cannot go into the parser's input stream: each
+        // write is parsed as a fragment in the script's parent and placed after the script
+        // (after the previous write's nodes), and inline scripts in it run (global scope).
+        // A write split across calls ("<div>" then "</div>") gets each half closed on its
+        // own; a write after the page loaded is dropped (document.open is not modelled).
+        var writePoints = new WeakMap();
+        var documentWrite = function (document, markup) {
+            var script = document === global.document ? document.currentScript : null;
+            if (!script || readyState !== 'loading' || !script.parentNode) return;
+            var parent = script.parentNode;
+            var after = writePoints.get(script) || script;
+            if (after.parentNode !== parent) after = script;
+            var holder = document.createElement(parent.nodeType === 1 ? parent.localName : 'body');
+            holder.innerHTML = markup;
+            var inserted = [];
+            while (holder.firstChild) {
+                var node = holder.firstChild;
+                parent.insertBefore(node, after.nextSibling);
+                after = node;
+                inserted.push(node);
+            }
+            writePoints.set(script, after);
+            inserted.forEach(function (node) {
+                var scripts = node.nodeType === 1 ? (node.localName === 'script' ? [node] : Array.prototype.slice.call(node.querySelectorAll('script'))) : [];
+                scripts.forEach(function (written) {
+                    if (written.hasAttribute('src')) return;
+                    try {
+                        (0, eval)(written.textContent);
+                    } catch (error) {
+                        reportError(error);
+                    }
+                });
+            });
+        };
+        define(documentPrototype, 'write', function () { documentWrite(this, Array.prototype.join.call(arguments, '')); });
+        define(documentPrototype, 'writeln', function () { documentWrite(this, Array.prototype.join.call(arguments, '') + '\n'); });
+        define(documentPrototype, 'open', function () { return this; });
+        define(documentPrototype, 'close', function () {});
         global.document.addEventListener('DOMContentLoaded', function () { setReadyState('interactive'); }, true);
         global.addEventListener('load', function () { setReadyState('complete'); }, true);
         // getElementsByName: HTML elements whose name attribute is exactly the value (a

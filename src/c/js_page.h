@@ -162,6 +162,12 @@ typedef struct JsPage {
     size_t url_length;
     int64_t start_ms;           // performance.now() zero, on the process clock
     uint32_t current_script;    // document.currentScript, NODE_NONE outside a classic script
+    // The parser's scripts by run ordinal, taken on the first js_tab_set_current_script,
+    // before any script ran: scripts inserted later (document.write, appendChild) would
+    // shift a fresh walk's ordinals onto the wrong element. Page arena.
+    uint32_t *script_nodes;
+    uint32_t script_node_count;
+    int script_nodes_taken;
     // Reasons the DOM bindings call hooks.mutation: connected MutationObservers plus 1 while
     // custom element definitions exist (their connected/disconnected/attributeChanged
     // reactions ride on the same hook). 0 = bindings skip the hook.

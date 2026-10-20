@@ -1311,10 +1311,10 @@ static int append_script_entry(Buffer *buffer, int external, int flags, const ch
 }
 
 // The one walk over classic scripts in run order: packs them into buffer when it is not
-// NULL, and returns the node of script number wanted (NODE_NONE past the end or when wanted
-// is UINT32_MAX). document_scripts and document_script_node share it, so the ordinal the
-// shell runs a script under always names the same <script>.
-static uint32_t walk_scripts(const Document *document, Buffer *buffer, uint32_t wanted, uint32_t *count_out)
+// NULL, and stores the first capacity script nodes in nodes. document_scripts and
+// document_script_nodes share it, so the ordinal the shell runs a script under always
+// names the same <script>.
+static void walk_scripts(const Document *document, Buffer *buffer, uint32_t *count_out, uint32_t *nodes, uint32_t capacity)
 {
     uint32_t count = 0;
     // Pass 0: parser-blocking scripts. Pass 1: deferred ones. Same filters both times.
@@ -1348,8 +1348,8 @@ static uint32_t walk_scripts(const Document *document, Buffer *buffer, uint32_t 
                     continue;
                 if (buffer && !append_script_entry(buffer, 1, flags, src, src_length))
                     goto done;
-                if (count == wanted)
-                    return node;
+                if (nodes && count < capacity)
+                    nodes[count] = node;
                 count++;
                 continue;
             }
@@ -1365,8 +1365,8 @@ static uint32_t walk_scripts(const Document *document, Buffer *buffer, uint32_t 
             if (!stored)
                 goto done;
             if (!blank) {
-                if (count == wanted)
-                    return node;
+                if (nodes && count < capacity)
+                    nodes[count] = node;
                 count++;
             }
         }
@@ -1374,12 +1374,13 @@ static uint32_t walk_scripts(const Document *document, Buffer *buffer, uint32_t 
 done:
     if (count_out)
         *count_out = count;
-    return NODE_NONE;
 }
 
-uint32_t document_script_node(const Document *document, uint32_t ordinal)
+uint32_t document_script_nodes(const Document *document, uint32_t *nodes, uint32_t capacity)
 {
-    return walk_scripts(document, NULL, ordinal, NULL);
+    uint32_t count = 0;
+    walk_scripts(document, NULL, &count, nodes, capacity);
+    return count;
 }
 
 char *document_scripts(const Document *document, size_t *length)
@@ -1389,7 +1390,7 @@ char *document_scripts(const Document *document, size_t *length)
     char count_bytes[4] = {0};
     buffer_append(&buffer, count_bytes, 4);
     uint32_t count = 0;
-    walk_scripts(document, &buffer, UINT32_MAX, &count);
+    walk_scripts(document, &buffer, &count, NULL, 0);
     size_t used;
     char *packed = buffer_finish(&buffer, &used);
     if (!packed || count == 0) {

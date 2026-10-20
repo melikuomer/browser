@@ -327,8 +327,9 @@ int document_set_title(Document *document, const char *text, size_t length);
 // in document order (async is treated as defer). nomodule scripts are left out. NULL with
 // *length = 0 when there are none.
 char *document_scripts(const Document *document, size_t *length);
-// The <script> element of entry number ordinal in document_scripts' list (same order, same
-// filters), NODE_NONE past the end: document.currentScript while the shell runs it.
-uint32_t document_script_node(const Document *document, uint32_t ordinal);
+// The <script> elements of document_scripts' list (same order, same filters): the first
+// capacity of them go into nodes, and the count is returned. document.currentScript while
+// the shell runs entry number ordinal.
+uint32_t document_script_nodes(const Document *document, uint32_t *nodes, uint32_t capacity);
 
 #endif

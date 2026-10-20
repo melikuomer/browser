@@ -1607,7 +1607,14 @@ void js_tab_set_current_script(JsTab *tab, int32_t ordinal)
     JsPage *page = tab->page;
     if (!page)
         return;
-    page->current_script = ordinal < 0 ? NODE_NONE : document_script_node(page->document, (uint32_t)ordinal);
+    if (!page->script_nodes_taken) {
+        page->script_nodes_taken = 1;
+        uint32_t count = document_script_nodes(page->document, NULL, 0);
+        page->script_nodes = count ? arena_alloc(page->document->arena, count * sizeof(uint32_t)) : NULL;
+        page->script_node_count = page->script_nodes ? document_script_nodes(page->document, page->script_nodes, count) : 0;
+    }
+    int known = ordinal >= 0 && (uint32_t)ordinal < page->script_node_count;
+    page->current_script = known ? page->script_nodes[ordinal] : NODE_NONE;
 }
 
 // ---- mutation hooks -------------------------------------------------------------------------
