@@ -9,18 +9,19 @@
 #include <string.h>
 
 // Same order as TagId. Lowercase, because the tokenizer lowercases tag names.
+// Sorted by bytes (tag_lookup binary-searches it): keep it so when adding a tag.
 static const char *const tag_names[TAG_COUNT] = {
     "",
     "a", "abbr", "address", "applet", "area", "article", "aside", "audio",
-    "b", "base", "big", "blockquote", "body", "br", "button",
+    "b", "base", "basefont", "bgsound", "big", "blockquote", "body", "br", "button",
     "canvas", "caption", "center", "cite", "code", "col", "colgroup",
     "dd", "del", "details", "dfn", "dialog", "dir", "div", "dl", "dt",
-    "em", "embed", "fieldset", "figcaption", "figure", "footer", "form", "frameset",
+    "em", "embed", "fieldset", "figcaption", "figure", "font", "footer", "form", "frame", "frameset",
     "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hgroup", "hr", "html",
     "i", "iframe", "img", "input", "ins", "kbd", "keygen", "legend", "li", "link",
-    "listing", "main", "mark", "marquee", "menu", "meta", "nav", "noembed", "noframes",
+    "listing", "main", "mark", "marquee", "menu", "meta", "nav", "nobr", "noembed", "noframes",
     "noscript", "object", "ol", "optgroup", "option", "p", "param", "picture", "plaintext",
-    "pre", "progress", "q", "rp", "rt", "s", "samp", "script", "search", "section", "select",
+    "pre", "progress", "q", "rb", "rp", "rt", "rtc", "ruby", "s", "samp", "script", "search", "section", "select",
     "small", "source", "span", "strike", "strong", "style", "sub", "summary", "sup",
     "svg", "table", "tbody", "td", "template", "textarea", "tfoot", "th", "thead",
     "title", "tr", "track", "tt", "u", "ul", "var", "video", "wbr", "xmp",
@@ -28,16 +29,27 @@ static const char *const tag_names[TAG_COUNT] = {
 
 TagId tag_lookup(const char *name, size_t length)
 {
-    // Linear, but the length and first byte reject almost every entry before memcmp. A
-    // perfect hash would be faster and is not worth it until a profile says so.
+    // Binary search: tag_names is sorted by bytes (TAG_UNKNOWN's "" first, skipped). The
+    // parser asks once per tag token, so this sits on the parse's hot path (m9 measured a
+    // linear scan at a third of hackernews' parse time).
     if (length == 0 || length > 10)
         return TAG_UNKNOWN;
-    for (int tag = 1; tag < TAG_COUNT; tag++) {
-        const char *candidate = tag_names[tag];
-        if (candidate[0] != name[0])
-            continue;
-        if (strlen(candidate) == length && memcmp(candidate, name, length) == 0)
-            return (TagId)tag;
+    int low = 1;
+    int high = TAG_COUNT - 1;
+    while (low <= high) {
+        int middle = (low + high) / 2;
+        const char *candidate = tag_names[middle];
+        size_t candidate_length = strlen(candidate);
+        size_t shorter = candidate_length < length ? candidate_length : length;
+        int order = memcmp(candidate, name, shorter);
+        if (order == 0)
+            order = candidate_length < length ? -1 : (candidate_length > length ? 1 : 0);
+        if (order == 0)
+            return (TagId)middle;
+        if (order < 0)
+            low = middle + 1;
+        else
+            high = middle - 1;
     }
     return TAG_UNKNOWN;
 }
@@ -1109,24 +1121,25 @@ int document_set_inner_html(Document *document, uint32_t parent, const char *htm
     if (parent >= document->node_count ||
         (document->nodes[parent].kind != NODE_ELEMENT && !(document->nodes[parent].flags & NODE_FLAG_SHADOW_ROOT)))
         return DOM_HIERARCHY_ERROR;
-    // "<body>" first: without it a leading <script>, <style> or whitespace would be
-    // filed under <head> by the document parser and never reach the fragment.
-    char *prefixed = arena_alloc(document->arena, length + 6);
-    if (!prefixed)
-        return DOM_OUT_OF_MEMORY;
-    memcpy(prefixed, "<body>", 6);
-    if (length > 0)
-        memcpy(prefixed + 6, html, length);
-    // The fragment gets an arena of its own, gone as soon as its nodes are copied over.
-    Document *fragment = html_parse(prefixed, length + 6);
-    arena_release(document->arena, prefixed);
+    // The fragment parsing algorithm with parent as the context element (a shadow root
+    // parses as if into a <div>). The fragment gets an arena of its own, gone as soon as
+    // its nodes are copied over.
+    const Node *context = &document->nodes[parent];
+    size_t context_length = 3;
+    const char *context_name = "div";
+    int context_namespace = 0;
+    if (context->kind == NODE_ELEMENT) {
+        context_name = document_element_name(document, parent, &context_length);
+        context_namespace = (context->flags & NODE_FLAG_SVG) ? 1 : (context->flags & NODE_FLAG_MATHML) ? 2 : 0;
+    }
+    Document *fragment = html_parse_fragment(html, length, context_name, context_length, context_namespace);
     if (!fragment)
         return DOM_OUT_OF_MEMORY;
     if (fragment->out_of_memory) {
         document_destroy(fragment);
         return DOM_OUT_OF_MEMORY;
     }
-    uint32_t body = document_body_element(fragment);
+    uint32_t body = document_html_element(fragment);
     if (body == NODE_NONE) {
         document_destroy(fragment);
         return DOM_OUT_OF_MEMORY;

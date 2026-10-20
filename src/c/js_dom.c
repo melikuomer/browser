@@ -395,7 +395,8 @@ static JSValue node_name(JsPage *page, uint32_t node)
     case NODE_ELEMENT: {
         size_t length;
         const char *name = document_element_name(page->document, node, &length);
-        if (current->flags & NODE_FLAG_SVG)
+        // Foreign elements (svg, math) keep their names as written.
+        if (current->flags & (NODE_FLAG_SVG | NODE_FLAG_MATHML))
             return JS_NewStringLen(context, name, length);
         char *upper = arena_alloc(page->document->arena, length + 1);
         if (!upper)
@@ -551,7 +552,9 @@ static JSValue node_get(JSContext *context, JSValueConst this_value, int magic)
     case PROPERTY_NAMESPACE_URI:
         if (!is_element)
             return JS_NULL;
-        return JS_NewString(context, (current->flags & NODE_FLAG_SVG) ? "http://www.w3.org/2000/svg" : "http://www.w3.org/1999/xhtml");
+        return JS_NewString(context, (current->flags & NODE_FLAG_SVG)      ? "http://www.w3.org/2000/svg"
+                                     : (current->flags & NODE_FLAG_MATHML) ? "http://www.w3.org/1998/Math/MathML"
+                                                                            : "http://www.w3.org/1999/xhtml");
     case PROPERTY_PARENT_NODE:
         return js_dom_wrap(page, current->parent);
     case PROPERTY_PARENT_ELEMENT:

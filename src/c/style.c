@@ -3054,26 +3054,22 @@ static void presentational_hints(const Document *document, uint32_t element, Hin
             hint_declaration(text, "border", border, (size_t)written);
         }
     }
-    if (tag == TAG_UNKNOWN && document->nodes[element].kind == NODE_ELEMENT) {
-        // <font> is not in the tag table: matched by name.
-        const Node *font = &document->nodes[element];
-        if (keyword(document->strings + font->data_offset, font->data_length, "font")) {
-            if ((value = attribute(document, element, "color", &length)))
-                hint_color(text, "color", value, length);
-            if ((value = attribute(document, element, "face", &length)))
-                hint_declaration(text, "font-family", value, length);
-            if ((value = attribute(document, element, "size", &length)) && length > 0) {
-                // size=1..7, or +n / -n from 3: x-small .. xxx-large.
-                static const char *const sizes[] = {"10px", "13px", "16px", "18px", "24px", "32px", "48px"};
-                int relative = value[0] == '+' || value[0] == '-';
-                long number = strtol(value, NULL, 10);
-                long index = relative ? 3 + number : number;
-                if (index < 1)
-                    index = 1;
-                if (index > 7)
-                    index = 7;
-                hint_declaration(text, "font-size", sizes[index - 1], strlen(sizes[index - 1]));
-            }
+    if (tag == TAG_FONT && document->nodes[element].kind == NODE_ELEMENT) {
+        if ((value = attribute(document, element, "color", &length)))
+            hint_color(text, "color", value, length);
+        if ((value = attribute(document, element, "face", &length)))
+            hint_declaration(text, "font-family", value, length);
+        if ((value = attribute(document, element, "size", &length)) && length > 0) {
+            // size=1..7, or +n / -n from 3: x-small .. xxx-large.
+            static const char *const sizes[] = {"10px", "13px", "16px", "18px", "24px", "32px", "48px"};
+            int relative = value[0] == '+' || value[0] == '-';
+            long number = strtol(value, NULL, 10);
+            long index = relative ? 3 + number : number;
+            if (index < 1)
+                index = 1;
+            if (index > 7)
+                index = 7;
+            hint_declaration(text, "font-size", sizes[index - 1], strlen(sizes[index - 1]));
         }
     }
 }

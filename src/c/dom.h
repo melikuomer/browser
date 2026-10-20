@@ -45,19 +45,20 @@ typedef enum NodeKind {
 } NodeKind;
 
 // Every tag the tree builder or layout treats specially. Anything else is TAG_UNKNOWN with
-// its name in the string pool. Order is the order of tag_names in dom.c.
+// its name in the string pool. Order is the order of tag_names in dom.c. (m9 added the
+// ones the spec's tree builder names: basefont, bgsound, font, frame, nobr, rb, rtc, ruby.)
 typedef enum TagId {
     TAG_UNKNOWN = 0,
     TAG_A, TAG_ABBR, TAG_ADDRESS, TAG_APPLET, TAG_AREA, TAG_ARTICLE, TAG_ASIDE, TAG_AUDIO,
-    TAG_B, TAG_BASE, TAG_BIG, TAG_BLOCKQUOTE, TAG_BODY, TAG_BR, TAG_BUTTON,
+    TAG_B, TAG_BASE, TAG_BASEFONT, TAG_BGSOUND, TAG_BIG, TAG_BLOCKQUOTE, TAG_BODY, TAG_BR, TAG_BUTTON,
     TAG_CANVAS, TAG_CAPTION, TAG_CENTER, TAG_CITE, TAG_CODE, TAG_COL, TAG_COLGROUP,
     TAG_DD, TAG_DEL, TAG_DETAILS, TAG_DFN, TAG_DIALOG, TAG_DIR, TAG_DIV, TAG_DL, TAG_DT,
-    TAG_EM, TAG_EMBED, TAG_FIELDSET, TAG_FIGCAPTION, TAG_FIGURE, TAG_FOOTER, TAG_FORM, TAG_FRAMESET,
+    TAG_EM, TAG_EMBED, TAG_FIELDSET, TAG_FIGCAPTION, TAG_FIGURE, TAG_FONT, TAG_FOOTER, TAG_FORM, TAG_FRAME, TAG_FRAMESET,
     TAG_H1, TAG_H2, TAG_H3, TAG_H4, TAG_H5, TAG_H6, TAG_HEAD, TAG_HEADER, TAG_HGROUP, TAG_HR, TAG_HTML,
     TAG_I, TAG_IFRAME, TAG_IMG, TAG_INPUT, TAG_INS, TAG_KBD, TAG_KEYGEN, TAG_LEGEND, TAG_LI, TAG_LINK,
-    TAG_LISTING, TAG_MAIN, TAG_MARK, TAG_MARQUEE, TAG_MENU, TAG_META, TAG_NAV, TAG_NOEMBED, TAG_NOFRAMES,
+    TAG_LISTING, TAG_MAIN, TAG_MARK, TAG_MARQUEE, TAG_MENU, TAG_META, TAG_NAV, TAG_NOBR, TAG_NOEMBED, TAG_NOFRAMES,
     TAG_NOSCRIPT, TAG_OBJECT, TAG_OL, TAG_OPTGROUP, TAG_OPTION, TAG_P, TAG_PARAM, TAG_PICTURE, TAG_PLAINTEXT,
-    TAG_PRE, TAG_PROGRESS, TAG_Q, TAG_RP, TAG_RT, TAG_S, TAG_SAMP, TAG_SCRIPT, TAG_SEARCH, TAG_SECTION, TAG_SELECT,
+    TAG_PRE, TAG_PROGRESS, TAG_Q, TAG_RB, TAG_RP, TAG_RT, TAG_RTC, TAG_RUBY, TAG_S, TAG_SAMP, TAG_SCRIPT, TAG_SEARCH, TAG_SECTION, TAG_SELECT,
     TAG_SMALL, TAG_SOURCE, TAG_SPAN, TAG_STRIKE, TAG_STRONG, TAG_STYLE, TAG_SUB, TAG_SUMMARY, TAG_SUP,
     TAG_SVG, TAG_TABLE, TAG_TBODY, TAG_TD, TAG_TEMPLATE, TAG_TEXTAREA, TAG_TFOOT, TAG_TH, TAG_THEAD,
     TAG_TITLE, TAG_TR, TAG_TRACK, TAG_TT, TAG_U, TAG_UL, TAG_VAR, TAG_VIDEO, TAG_WBR, TAG_XMP,
@@ -97,6 +98,9 @@ typedef struct Node {
 #define NODE_FLAG_SHADOW_ROOT 4u
 #define NODE_FLAG_SHADOW_CLOSED 8u
 #define NODE_FLAG_SHADOW_HOST 16u
+// In the MathML namespace (the parser's foreign content, m9): name kept as written,
+// never laid out (math is not drawn).
+#define NODE_FLAG_MATHML 32u
 
 typedef struct Attribute {
     uint32_t name_offset;
@@ -168,6 +172,9 @@ typedef struct Document {
     // lives in this document's own arena, so it can never outlive it. Layout uses it to find
     // the documents shown in this document's iframes (layout_set_frame_resolver).
     void *script_page;
+    // Quirks mode from the DOCTYPE (tree builder): 1 when the document is in quirks mode.
+    // Only the parser reads it so far (a <table> does not close an open <p> in quirks).
+    uint8_t quirks_mode;
     // Set only while style_compute walks the tree (see selector.h); NULL otherwise.
     const struct SelectorCache *selector_cache;
 } Document;
@@ -175,6 +182,10 @@ typedef struct Document {
 // Parse UTF-8 HTML into a new document (and its new page arena). NULL only if the first
 // allocations fail.
 Document *html_parse(const char *input, size_t length);
+// The fragment parsing algorithm (innerHTML): input parsed as if inside an element named
+// context_name in namespace context_namespace (0 HTML, 1 SVG, 2 MathML). The result is a
+// new document whose <html> root element holds the fragment's nodes.
+Document *html_parse_fragment(const char *input, size_t length, const char *context_name, size_t context_length, int context_namespace);
 // Frees the document's arena: the document and everything else allocated in it.
 void document_destroy(Document *document);
 // Gives back a buffer one of the functions below returned (they allocate in the

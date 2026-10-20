@@ -46,6 +46,7 @@ typedef struct Token {
     TokenKind kind;
     const char *data;     // tag name (ASCII-lowercased), decoded text, comment body, doctype name
     size_t length;
+    uint16_t tag;         // start/end tags: the tree builder's TagId for data, filled in by it once per token
     int self_closing;     // start tags only: "<br/>"
     const char *buffer;   // base for attribute offsets
     const TokenAttribute *attributes;

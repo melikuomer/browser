@@ -212,27 +212,57 @@ static void dump(const Document *document, uint32_t node, int depth)
             continue;
         }
         if (current->kind == NODE_DOCTYPE) {
-            printf("<!DOCTYPE %.*s>\n", (int)current->data_length, data);
+            // Identifiers ride as publicId/systemId attributes (html_tree.c insert_doctype).
+            size_t public_length;
+            size_t system_length;
+            const char *public_id = document_attribute(document, child, "publicId", &public_length);
+            const char *system_id = document_attribute(document, child, "systemId", &system_length);
+            if (public_id || system_id)
+                printf("<!DOCTYPE %.*s \"%.*s\" \"%.*s\">\n", (int)current->data_length, data, (int)public_length, public_id ? public_id : "",
+                       (int)system_length, system_id ? system_id : "");
+            else
+                printf("<!DOCTYPE %.*s>\n", (int)current->data_length, data);
             continue;
         }
         if (current->kind != NODE_ELEMENT)
             continue;
         size_t name_length;
         const char *name = document_element_name(document, child, &name_length);
-        printf("<%s%.*s>\n", (current->flags & NODE_FLAG_SVG) ? "svg " : "", (int)name_length, name);
+        int foreign = (current->flags & (NODE_FLAG_SVG | NODE_FLAG_MATHML)) != 0;
+        printf("<%s%.*s>\n", (current->flags & NODE_FLAG_SVG) ? "svg " : (current->flags & NODE_FLAG_MATHML) ? "math " : "", (int)name_length, name);
+        // Foreign elements' namespaced attributes print as "prefix local" (the spec's adjust
+        // foreign attributes; the DOM keeps the qualified name), and the sort is on the
+        // printed name, as the test files sort.
         SortedAttribute *sorted = calloc(current->attribute_count + 1, sizeof *sorted);
+        char (*shown)[32] = calloc(current->attribute_count + 1, sizeof *shown);
+        static const char *const namespaced[] = {"xlink:actuate", "xlink:arcrole", "xlink:href", "xlink:role", "xlink:show", "xlink:title",
+                                                 "xlink:type",    "xml:lang",      "xml:space",  "xmlns:xlink",   "xmlns"};
         for (uint32_t index = 0; index < current->attribute_count; index++) {
             const Attribute *attribute = &document->attributes[current->first_attribute + index];
             sorted[index].name = document->strings + attribute->name_offset;
             sorted[index].name_length = attribute->name_length;
             sorted[index].value = document->strings + attribute->value_offset;
             sorted[index].value_length = attribute->value_length;
+            for (size_t candidate = 0; foreign && candidate < sizeof namespaced / sizeof namespaced[0]; candidate++) {
+                if (attribute->name_length == strlen(namespaced[candidate]) && memcmp(sorted[index].name, namespaced[candidate], attribute->name_length) == 0) {
+                    if (strcmp(namespaced[candidate], "xmlns") == 0)
+                        snprintf(shown[index], sizeof shown[index], "xmlns xmlns");
+                    else
+                        snprintf(shown[index], sizeof shown[index], "%s", namespaced[candidate]);
+                    char *colon = strchr(shown[index], ':');
+                    if (colon)
+                        *colon = ' ';
+                    sorted[index].name = shown[index];
+                    sorted[index].name_length = strlen(shown[index]);
+                }
+            }
         }
         qsort(sorted, current->attribute_count, sizeof *sorted, attribute_order);
         for (uint32_t index = 0; index < current->attribute_count; index++) {
             indent(depth + 1);
             printf("%.*s=\"%.*s\"\n", (int)sorted[index].name_length, sorted[index].name, (int)sorted[index].value_length, sorted[index].value);
         }
+        free(shown);
         free(sorted);
         if (current->tag == TAG_TEMPLATE && !(current->flags & NODE_FLAG_SVG)) {
             // Template children are its content (a separate fragment in the DOM spec).
@@ -258,12 +288,21 @@ static int run_tree(void)
         if (strcmp(context, "-") == 0) {
             dump(document, DOCUMENT_NODE_INDEX, 0);
         } else {
-            // Fragments the way innerHTML does them today (dom.h document_set_inner_html):
-            // a whole document is parsed and body's children are the fragment. No context
-            // element yet.
-            uint32_t body = document_body_element(document);
-            if (body != NODE_NONE)
-                dump(document, body, 0);
+            document_destroy(document);
+            // "svg+path" / "math+mi": a foreign context; anything else an HTML element.
+            int ns = 0;
+            const char *name = context;
+            if (strncmp(context, "svg+", 4) == 0) {
+                ns = 1;
+                name = context + 4;
+            } else if (strncmp(context, "math+", 5) == 0) {
+                ns = 2;
+                name = context + 5;
+            }
+            document = html_parse_fragment(input, length, name, strlen(name), ns);
+            uint32_t root = document_html_element(document);
+            if (root != NODE_NONE)
+                dump(document, root, 0);
         }
         printf("#end\n");
         document_destroy(document);

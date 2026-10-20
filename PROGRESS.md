@@ -1392,3 +1392,30 @@
   24 suites 0 failed 0 skipped + html5lib 0 regressions. Parse time [logs/034135-measure-parse-tokenizer.log]:
   wikipedia 9312.9 -> 7999.1 us, github 13456.8 -> 11393.3, google-home 4157.5 -> 2285.9, google-search 1566.0 ->
   284.7 (script text copied in runs), hackernews 937.7 -> 869.2.
+- 04:15 Tree builder rewritten to the spec (src/c/html_tree.c, old one at snapshots/html_tree-m8.3.c): insertion
+  modes, open-element stack with the five scopes, active formatting elements + Noah's ark + reconstruction, adoption
+  agency, foster parenting, implied tbody/tr/colgroup/head/body, template contents and template modes, frameset,
+  foreign content (svg/math names and attributes, integration points, breakout tags, CDATA via the tokenizer hook),
+  quirks mode from the DOCTYPE (Document.quirks_mode; identifiers kept as publicId/systemId attributes of the doctype
+  node), fragment parsing with a context element (html_parse_fragment; innerHTML now uses it instead of the
+  "<body>"-prefix trick), and the 2025 select parsing (no in-select modes; select is a scope boundary; nested select,
+  input, option/optgroup/hr rules; <selectedcontent> filled from the selected option at the end of the parse). New
+  TagIds basefont, bgsound, font, frame, nobr, rb, rtc, ruby (style.c <font> hints switch to TAG_FONT);
+  NODE_FLAG_MATHML (namespaceURI/tagName in js_dom.c). Red: the 747 tree cases in tests/html5lib-known/tree.txt at
+  385bb90. Now tree 1765 passed 0 failed 27 skipped (100 % of compared cases). Old html_tree tests that encoded the
+  simplified builder changed to the spec results: whitespace kept in head, implied tbody, adoption agency for
+  "<b><i>x</b>y</i>z" and "<b><div>x</b>y</div>z" (test_html_tree.c, comments say m9). All
+  [logs/041455-host-tests.log]: 24 suites 0 failed 0 skipped + html5lib 0 regressions.
+- 04:16 Parse speed: the first spec builder was slower (wikipedia 12.1 ms, hackernews 1.80 ms
+  [logs/040850-measure-parse-tree.log]; string tag lists: a start tag walked ~150 words). Fixed by switching on TagId
+  (html_tag, is_special_tag, scope_boundary, implied end tags), one tag_lookup per token (Token.tag, filled by the run
+  loop) and a binary-search tag_lookup (dom.c tag_names is sorted; gprof had the linear lookup at 34 % of hackernews).
+  Now [logs/041429-measure-parse-tree3.log] vs the m9 baseline [logs/033350]: wikipedia 9312.9 -> 8208.2 us, github
+  13456.8 -> 11724.6, google-home 4157.5 -> 2236.7, google-search 1566.0 -> 345.5, hackernews 937.7 -> 821.8
+  (median of 21, gcc -O2, load ~4 on 2 cores).
+- 04:55 ASan+UBSan (gcc) [logs/043331-host-tests-asan.log]: all C suites 0 failed 0 skipped, html5lib tokenizer
+  6976/0/60 and tree 1765/0/27, 0 regressions; the one SEGV line is error_log's crash child (expected); JsEngineTest
+  and DomTest skipped by design under SANITIZE. (test_html_tokenizer's failure-detail snprintf bounded to %.1000s:
+  gcc -Werror=format-truncation stopped the sanitized build.) After tidying style.c's <font> block and adding
+  MathML namespaceURI/tagName in js_dom.c: all [logs/045456-host-tests.log] 24 suites 0 failed 0 skipped + html5lib 0
+  regressions.

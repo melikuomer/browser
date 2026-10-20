@@ -303,8 +303,9 @@ int main(int argument_count, char **arguments)
            "<!DOCTYPE html><!--c--><html><head></head><body><p>\"x\"</p></body></html>");
     expect("head_content_goes_to_head", "<title>T</title><meta charset=utf-8><p>x",
            "<html><head><title>\"T\"</title><meta charset=\"utf-8\"></meta></head><body><p>\"x\"</p></body></html>");
-    expect("whitespace_between_head_elements_dropped", "  <html> <head> <title>t</title> </head> <body>x",
-           "<html><head><title>\"t\"</title></head><body>\"x\"</body></html>");
+    // m9 (spec tree builder): whitespace inside head is kept as text there, as browsers do.
+    expect("whitespace_between_head_elements_kept_in_head", "  <html> <head> <title>t</title> </head> <body>x",
+           "<html><head>\" \"<title>\"t\"</title>\" \"</head>\" \"<body>\"x\"</body></html>");
     // A template in head keeps its content (Lit-style markup) instead of spilling it into an
     // implied body.
     expect("template_in_head_keeps_content", "<template id=t><li class=a><!--m--><b>x</b></li></template><p>y",
@@ -324,8 +325,9 @@ int main(int argument_count, char **arguments)
     expect_body("list_item_closes_paragraph", "<ul><li><p>a<li>b</ul>", "<ul><li><p>\"a\"</p></li><li>\"b\"</li></ul>");
     expect_body("definition_list", "<dl><dt>a<dd>b<dt>c</dl>", "<dl><dt>\"a\"</dt><dd>\"b\"</dd><dt>\"c\"</dt></dl>");
     expect_body("options", "<select><option>a<option>b</select>", "<select><option>\"a\"</option><option>\"b\"</option></select>");
+    // m9: rows outside a section get the implied <tbody>.
     expect_body("table_rows_and_cells", "<table><tr><td>a<td>b<tr><th>c</table>",
-                "<table><tr><td>\"a\"</td><td>\"b\"</td></tr><tr><th>\"c\"</th></tr></table>");
+                "<table><tbody><tr><td>\"a\"</td><td>\"b\"</td></tr><tr><th>\"c\"</th></tr></tbody></table>");
     expect_body("table_sections", "<table><thead><tr><td>h<tbody><tr><td>b</table>",
                 "<table><thead><tr><td>\"h\"</td></tr></thead><tbody><tr><td>\"b\"</td></tr></tbody></table>");
     expect_body("void_elements", "<p>a<br>b<img src=x>c<hr>", "<p>\"a\"<br></br>\"b\"<img src=\"x\"></img>\"c\"</p><hr></hr>");
@@ -335,8 +337,10 @@ int main(int argument_count, char **arguments)
     expect_body("stray_end_p_makes_empty_p", "a</p>b", "\"a\"<p></p>\"b\"");
     expect_body("end_br_is_br", "a</br>b", "\"a\"<br></br>\"b\"");
     expect_body("stray_end_tags_ignored", "a</div></span></table></li>b", "\"ab\"");
-    expect_body("misnested_formatting", "<b><i>x</b>y</i>z", "<b><i>\"x\"</i></b>\"yz\"");
-    expect_body("formatting_end_blocked_by_block", "<b><div>x</b>y</div>z", "<b><div>\"xy\"</div>\"z\"</b>");
+    // m9: the adoption agency reopens the <i> after </b> (it used to lose the italics).
+    expect_body("misnested_formatting", "<b><i>x</b>y</i>z", "<b><i>\"x\"</i></b><i>\"y\"</i>\"z\"");
+    // m9: the adoption agency moves the block out of the <b> and wraps its content.
+    expect_body("formatting_end_blocked_by_block", "<b><div>x</b>y</div>z", "<b></b><div><b>\"x\"</b>\"y\"</div>\"z\"");
     expect_body("nested_links_split", "<a href=1>one<a href=2>two</a>", "<a href=\"1\">\"one\"</a><a href=\"2\">\"two\"</a>");
     expect_body("heading_closes_heading", "<h1>a<h2>b", "<h1>\"a\"</h1><h2>\"b\"</h2>");
     expect_body("any_heading_end_closes", "<h1>a</h2>b", "<h1>\"a\"</h1>\"b\"");

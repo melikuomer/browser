@@ -87,7 +87,7 @@ static void expect(const char *name, const char *input, const char *expected)
 {
     const char *got = render_tokens(input, strlen(input));
     char detail[4096];
-    snprintf(detail, sizeof detail, "\n    input    %s\n    expected %s\n    got      %s", input, expected, got);
+    snprintf(detail, sizeof detail, "\n    input    %.1000s\n    expected %.1000s\n    got      %.1000s", input, expected, got);
     check(strcmp(got, expected) == 0, name, detail);
 }
 
