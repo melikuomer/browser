@@ -366,7 +366,39 @@ static void test_tap_after_viewport_change(void)
     arena_destroy(frame);
 }
 
-int main(void)
+// m8.3: Speedometer's Details link is <a href="#details">: a fragment link changes
+// location.hash in place and fires hashchange (the runner switches sections on it); the
+// shell is not asked to load anything.
+static void test_fragment_link_tap(const char *fixtures)
+{
+    JsProcess *saved = process;
+    process = js_test_process_with_prelude(fixtures);
+    static const char html[] = "<style>body{margin:0}</style><p><a id=details href=\"#details\">Details</a></p>";
+    FontMetrics metrics;
+    test_font_metrics(&metrics);
+    Arena *frame = arena_create(64 * 1024);
+    JsTab *tab = js_tab_create(process);
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://bench.example/Speedometer/index.html");
+    run(tab, "var changes = []; window.addEventListener('hashchange', function (e) { changes.push(location.hash + ' ' + e.newURL); });");
+    float x;
+    float y;
+    check(find_text(js_tab_document(tab), &metrics, "Details", &x, &y), "found_details_text", NULL);
+    uint32_t hit;
+    size_t length;
+    char *href = js_tab_click(tab, &metrics, frame, 400, x, y, &hit, &length);
+    check(href == NULL, "fragment_link_not_handed_to_shell", href);
+    if (href)
+        document_release(js_tab_document(tab), href);
+    check(evaluates_to(tab, "location.hash", "#details"), "fragment_link_sets_hash", NULL);
+    js_tab_run_timers(tab);
+    check(evaluates_to(tab, "changes.join()", "#details https://bench.example/Speedometer/index.html#details"), "fragment_link_fires_hashchange", NULL);
+    js_tab_destroy(tab);
+    arena_destroy(frame);
+    js_process_destroy(process);
+    process = saved;
+}
+
+int main(int argc, char **argv)
 {
     process = js_process_create();
     test_propagation_order();
@@ -377,6 +409,7 @@ int main(void)
     test_taps();
     test_details_summary();
     test_tap_after_viewport_change();
+    test_fragment_link_tap(argc > 1 ? argv[1] : "tests/fixtures");
     js_process_destroy(process);
     return check_summary("js_events");
 }

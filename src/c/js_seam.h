@@ -213,6 +213,15 @@ typedef struct JsPageRequests {
     float scroll_x;
     float scroll_y;
     int wants_frame;         // requestAnimationFrame or a new IntersectionObserver target
+    // A file the page offered for download (<a download href=blob:...>): the shell saves it
+    // and opens the share sheet. The newest one wins if several come before the shell looks.
+    int has_download;
+    char *download_name;
+    size_t download_name_length;
+    char *download_type;
+    size_t download_type_length;
+    char *download_bytes;
+    size_t download_length;
     // <iframe> loads, from the page and its frames; malloc'd array and URLs.
     JsFrameNavigation *frame_navigations;
     uint32_t frame_navigation_count;

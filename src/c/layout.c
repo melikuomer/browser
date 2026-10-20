@@ -218,6 +218,10 @@ typedef struct PositionedBox {
     float y;
     float width;
     float height;
+    // overflow other than visible: the padding box its absolute descendants are clipped to
+    // (they are laid out after the flow, outside the clip push/pop of the box itself).
+    int clips;
+    float clip[4];
 } PositionedBox;
 
 typedef struct DeferredBox {
@@ -1995,6 +1999,7 @@ static uint32_t push_positioned(Layout *layout, float x, float y, float width)
     box->y = y;
     box->width = width;
     box->height = 0;
+    box->clips = 0;
     return layout->positioned_count++;
 }
 
@@ -2182,7 +2187,7 @@ static void layout_deferred(Layout *layout, float viewport_width)
         const ComputedStyle *computed = style_of(layout->document, box.node);
         if (!computed)
             continue;
-        PositionedBox containing = {0, 0, viewport_width, viewport_height};
+        PositionedBox containing = {0, 0, viewport_width, viewport_height, 0, {0, 0, 0, 0}};
         if (box.containing != UINT32_MAX && box.containing < layout->positioned_count)
             containing = layout->positioned[box.containing];
         float left_part;
@@ -2215,7 +2220,12 @@ static void layout_deferred(Layout *layout, float viewport_width)
         float page_width = layout->content_width;
         float saved_clip_right = layout->clip_right;
         layout->clip_right = box.clip_right;
+        int clipped = !fixed && containing.clips;
+        if (clipped)
+            emit_clip_push(layout, containing.clip[0], containing.clip[1], containing.clip[2], containing.clip[3]);
         subtree_layout(layout, box.node, &box.style, x, y, outer, content, 0, &height, &right);
+        if (clipped && !layout->hit_testing)
+            emit_marker_op(layout, DISPLAY_CLIP_POP, 0);
         layout->clip_right = saved_clip_right;
         if (fixed) {
             layout->content_width = page_width;
@@ -2713,6 +2723,14 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     // Not while measuring: a measure wants the content's extent, clipped or not.
     if (clips && !layout->measuring && box_left + box_width - border[SIDE_RIGHT] < layout->clip_right)
         layout->clip_right = box_left + box_width - border[SIDE_RIGHT];
+    if (clips && positioned_index != UINT32_MAX) {
+        PositionedBox *positioned = &layout->positioned[positioned_index];
+        positioned->clips = 1;
+        positioned->clip[0] = box_left + border[SIDE_LEFT];
+        positioned->clip[1] = block_top + border[SIDE_TOP];
+        positioned->clip[2] = box_width - border[SIDE_LEFT] - border[SIDE_RIGHT];
+        positioned->clip[3] = 0;
+    }
     if (clips && !layout->hit_testing && !layout->full) {
         clip_offset = layout->length;
         emit_clip_push(layout, box_left + border[SIDE_LEFT], block_top + border[SIDE_TOP], box_width - border[SIDE_LEFT] - border[SIDE_RIGHT], 0);
@@ -2815,8 +2833,10 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         put_f32(layout->bytes + clip_offset + 16, block_bottom - block_top - border[SIDE_TOP] - border[SIDE_BOTTOM]);
         emit_marker_op(layout, DISPLAY_CLIP_POP, 0);
     }
-    if (positioned_index != UINT32_MAX)
+    if (positioned_index != UINT32_MAX) {
         layout->positioned[positioned_index].height = block_bottom - block_top;
+        layout->positioned[positioned_index].clip[3] = block_bottom - block_top - border[SIDE_TOP] - border[SIDE_BOTTOM];
+    }
     layout->containing = saved_containing;
     layout->clip_right = saved_clip_right;
     if (has_border && !layout->hit_testing) {

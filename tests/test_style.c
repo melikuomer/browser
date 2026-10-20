@@ -512,6 +512,25 @@ static void test_incremental_restyle(void)
     document_destroy(document);
 }
 
+// m8.3: Speedometer's details view: --viewport-width: max(800px, 80vw) inside
+// calc(var(--viewport-width) / -2 - 21px). min()/max()/clamp() compare when every argument
+// is absolute; with a percentage the first argument stands in (no layout-time comparison).
+static void test_min_max_clamp(void)
+{
+    Document *document = page("<style>"
+                              "#a { --w: max(800px, 80vw); margin-left: calc(var(--w) / -2 - 21px); width: var(--w) }"
+                              "#b { width: min(100px, 10vw); height: clamp(10px, 50vh, 200px); margin-top: max(1em, 30px) }"
+                              "#c { width: min(50%, 300px); padding-left: calc(10px + max(5px, 2px)) }"
+                              "</style><div id=a></div><div id=b></div><div id=c></div>");
+    const ComputedStyle *a = of(document, "a");
+    const ComputedStyle *b = of(document, "b");
+    const ComputedStyle *c = of(document, "c");
+    check(a && near(a->width.px, 800) && near(a->margin[SIDE_LEFT].px, -421), "max_in_var_in_calc", NULL);
+    check(b && near(b->width.px, 41.2f) && near(b->height.px, 200) && near(b->margin[SIDE_TOP].px, 30), "min_clamp_max_absolute", NULL);
+    check(c && near(c->width.percent, 50) && near(c->padding[SIDE_LEFT].px, 15), "percent_argument_first_and_nested_max", NULL);
+    document_destroy(document);
+}
+
 int main(void)
 {
     test_colors();
@@ -528,5 +547,6 @@ int main(void)
     test_comments_in_place();
     test_presentational_hints();
     test_incremental_restyle();
+    test_min_max_clamp();
     return check_summary("style");
 }

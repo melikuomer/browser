@@ -1013,6 +1013,10 @@ JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_JsEngine_tabTakeRequests(
     size_t total = 4 + navigate_length + 2 + 4 + history_length + 1 + 1 + 4 + 1 + 8 + 1 + 4;
     for (uint32_t index = 0; index < requests.frame_navigation_count; index++)
         total += 8 + 4 + requests.frame_navigations[index].url_length;
+    // Then: u8 has_download; if set, u32 + name, u32 + type, u32 + bytes.
+    total += 1;
+    if (requests.has_download)
+        total += 12 + requests.download_name_length + requests.download_type_length + requests.download_length;
     char *packed = malloc(total);
     jbyteArray output = NULL;
     if (packed) {
@@ -1052,6 +1056,17 @@ JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_JsEngine_tabTakeRequests(
             at += 12;
             memcpy(packed + at, navigation->url, navigation->url_length);
             at += navigation->url_length;
+        }
+        packed[at++] = (char)requests.has_download;
+        if (requests.has_download) {
+            const char *parts[3] = {requests.download_name, requests.download_type, requests.download_bytes};
+            size_t lengths[3] = {requests.download_name_length, requests.download_type_length, requests.download_length};
+            for (int part = 0; part < 3; part++) {
+                put_be32(packed + at, (uint32_t)lengths[part]);
+                at += 4;
+                memcpy(packed + at, parts[part], lengths[part]);
+                at += lengths[part];
+            }
         }
         output = new_byte_array(env, packed, at);
         free(packed);

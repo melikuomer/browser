@@ -1017,6 +1017,31 @@ static void test_progress_paint(void)
     free(parsed.items);
 }
 
+// m8.3: Speedometer's score gauge: an overflow:hidden absolute window clips its absolute
+// needle (400 px tall, rotated in browsers; unrotated here, it must at least stay inside).
+// The window's height would come from top + bottom; this layout sizes absolute boxes by
+// content, so it is 0 tall here and the needle is hidden: the check is that the clip wraps
+// the needle, not its height.
+static void test_positioned_clip(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} .gauge{position:relative;width:300px;height:78px;margin-top:500px}"
+                                " .window{position:absolute;left:0;right:0;top:33px;bottom:0;overflow:hidden}"
+                                " .needle{position:absolute;left:150px;bottom:-88px;width:4px;height:400px;background-color:#f7941d}</style>"
+                                "<div class=gauge><div class=window><div class=needle></div></div></div>", 400);
+    int clipped = 0;
+    for (uint32_t index = 0; index < parsed.count; index++) {
+        const Item *item = &parsed.items[index];
+        if (item->kind == DISPLAY_CLIP_PUSH)
+            clipped = near(item->x, 0) && near(item->y, 533) && near(item->size, 300);
+        if (item->kind == DISPLAY_CLIP_POP)
+            clipped = 0;
+        if (item->kind == DISPLAY_RECT && item->color == 0xFFF7941Du)
+            break;
+    }
+    check(clipped, "absolute_child_clipped_by_positioned_overflow_box", NULL);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1040,5 +1065,6 @@ int main(int argument_count, char **arguments)
     test_negative_margins_and_canvas();
     test_meta_viewport();
     test_progress_paint();
+    test_positioned_clip();
     return check_summary("layout");
 }

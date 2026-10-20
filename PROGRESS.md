@@ -1315,3 +1315,33 @@
   (translated_frame_does_not_widen_page) was added together with its fix, not run red on its own. Render:
   out/phone/speedometer-60.png (Backbone, progress 15/580), -90.png (jQuery 26/580). Visible leftovers: inline-SVG
   <style> text shows inside jQuery's buttons (button labels take all descendant text), icons/SVG not drawn.
+- 03:22 Results screen reachable, readable, exportable (brief: "make sure the results screen is reachable ... add an
+  Export results path"). Host run ES5 only, iterationCount=1 [logs/030731-m83-repro-results.log]: summary shows
+  score 5.131 (out/phone/speedometer-290.png). Found and fixed, red first each:
+  (a) the Details link is <a href="#details">: C returned it to the shell, which drops "#..." links, so the details
+  view was unreachable [logs/031109: click outcome 2 href #details, section stays summary]. Red
+  [logs/030955-m83-fragment-red.log] js_events 42/3. Fix: js_tab_click runs location.assign for fragment links;
+  the prelude queues hashchange (oldURL/newURL) on same-document navigation; MainActivity back/forward between
+  entries of one document that differ only in the fragment uses location.replace instead of a load (Android-only
+  code: compiled, not run). Green [logs/031016-m83-fragment-green.log] js_events 45/0.
+  (b) section#details uses --viewport-width: max(800px, 80vw): min()/max() took their first argument at parse
+  time, but inside calc() they failed the whole value, so the section lost its centring margins. Red
+  [logs/031352-m83-minmax-red.log] style 77/3; fix: calc_primary evaluates min/max/clamp when every argument is
+  absolute (first/preferred argument when a percentage is involved, as before); green
+  [logs/031405-m83-minmax-green.log] style 80/0.
+  (c) the gauge needle (absolute, 400 px, rotate(-70deg) unsupported) escaped its overflow:hidden absolute window:
+  positioned boxes that clip now clip their absolute descendants (PositionedBox.clips). Red
+  [logs/030816-m83-clip-red.log] layout 133/1, green [logs/030909-m83-clip-green.log] 134/0. The window's height
+  from top+bottom is not computed (absolute boxes are content-sized), so the needle is hidden rather than drawn
+  short; noted in the test.
+  (d) Export: the page's own Download JSON/CSV are <a download href=blob:...>. The prelude's window click
+  listener hands blob bytes/type/name to native.download -> JsPageRequests.download_* -> JNI requests packing ->
+  MainActivity.saveDownload (cache/exports, share sheet through LogProvider, which now types .json/.csv). Red
+  [logs/031811-m83-download-red.log]: does not compile (no download fields); green
+  [logs/031852-m83-download-green.log] web_globals 223/0 (my first expectation said 11 bytes for a 13-byte
+  string; fixed in the test). Copy JSON/CSV use navigator.clipboard, kept absent on purpose (INBOX 19:00).
+  End to end through JNI on the host [logs/032135-m83-repro-download.log]: details -> Download JSON 5273 bytes
+  application/json, Download CSV 886 bytes text/csv, contents are the runner's results.
+  All suites [logs/031950-host-tests.log]: 24 suites 0 failed 0 skipped. Details render:
+  out/phone/speedometer-210.png (score table readable; per-test names cut by the legend's rtl ellipsis cell,
+  `direction: rtl` is not supported - the CSV/JSON carry the full names).

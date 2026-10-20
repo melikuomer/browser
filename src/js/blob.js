@@ -127,6 +127,8 @@
     }
     function revokeObjectURL(url) { objectUrls.delete(String(url)); }
 
+    function objectUrlBlob(url) { return objectUrls.get(String(url)) || null; }
+
     return { Blob: Blob, File: File, TextEncoder: TextEncoder, TextDecoder: TextDecoder,
-             createObjectURL: createObjectURL, revokeObjectURL: revokeObjectURL };
+             createObjectURL: createObjectURL, revokeObjectURL: revokeObjectURL, objectUrlBlob: objectUrlBlob };
 })

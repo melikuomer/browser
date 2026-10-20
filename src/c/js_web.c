@@ -803,6 +803,35 @@ static JSValue native_request(JSContext *context, JSValueConst this_value, int a
     return JS_UNDEFINED;
 }
 
+// native.download(name, type, bytes): <a download> on a blob: URL (prelude). Copies kept
+// in the page arena until the shell takes them (js_tab_take_requests).
+static JSValue native_download(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 3)
+        return JS_UNDEFINED;
+    JsPageRequests *requests = &page->requests;
+    if (keep_request_string(page, &requests->download_name, &requests->download_name_length, context, arguments[0]) != 0 ||
+        keep_request_string(page, &requests->download_type, &requests->download_type_length, context, arguments[1]) != 0)
+        return JS_EXCEPTION;
+    size_t length = 0;
+    uint8_t *bytes = JS_GetUint8Array(context, &length, arguments[2]);
+    if (!bytes)
+        return JS_EXCEPTION;
+    char *copy = arena_alloc(page->document->arena, length + 1);
+    if (!copy)
+        return JS_ThrowOutOfMemory(context);
+    memcpy(copy, bytes, length);
+    copy[length] = 0;
+    if (requests->download_bytes)
+        arena_release(page->document->arena, requests->download_bytes);
+    requests->download_bytes = copy;
+    requests->download_length = length;
+    requests->has_download = 1;
+    return JS_UNDEFINED;
+}
+
 static JSValue native_now(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
@@ -1198,7 +1227,7 @@ void js_web_install(JsPage *page)
         int length;
     } functions[] = {
         {"url", native_url, 0},           {"setUrl", native_set_url, 1},
-        {"request", native_request, 4},   {"now", native_now, 0},
+        {"request", native_request, 4},   {"now", native_now, 0}, {"download", native_download, 3},
         {"viewport", native_viewport, 0}, {"historyLength", native_history_length, 0},
         {"storage", native_storage, 5},   {"currentScript", native_current_script, 0},
         {"display", native_display, 1},   {"box", native_box, 1},
@@ -1284,7 +1313,7 @@ int js_tab_take_requests(JsTab *tab, JsPageRequests *requests)
     take_frame_requests(page, requests);
     JsPageRequests *pending = &page->requests;
     int any = pending->navigate_url || pending->reload || pending->history_url || pending->has_history_delta || pending->has_scroll ||
-              pending->wants_frame;
+              pending->wants_frame || pending->has_download;
     if (!any)
         return requests->frame_navigation_count > 0 || requests->wants_frame;
     JsFrameNavigation *frame_navigations = requests->frame_navigations;
@@ -1296,6 +1325,17 @@ int js_tab_take_requests(JsTab *tab, JsPageRequests *requests)
     requests->wants_frame |= frame_wants;
     requests->navigate_url = pending->navigate_url ? heap_copy(pending->navigate_url, pending->navigate_url_length) : NULL;
     requests->history_url = pending->history_url ? heap_copy(pending->history_url, pending->history_url_length) : NULL;
+    requests->download_name = pending->download_name ? heap_copy(pending->download_name, pending->download_name_length) : NULL;
+    requests->download_type = pending->download_type ? heap_copy(pending->download_type, pending->download_type_length) : NULL;
+    requests->download_bytes = pending->download_bytes ? heap_copy(pending->download_bytes, pending->download_length) : NULL;
+    if (pending->download_name)
+        arena_release(page->document->arena, pending->download_name);
+    if (pending->download_type)
+        arena_release(page->document->arena, pending->download_type);
+    if (pending->download_bytes)
+        arena_release(page->document->arena, pending->download_bytes);
+    if (requests->has_download && (!requests->download_name || !requests->download_type || !requests->download_bytes))
+        requests->has_download = 0;  // out of memory copying: dropped rather than half-sent
     if (pending->navigate_url)
         arena_release(page->document->arena, pending->navigate_url);
     if (pending->history_url)
@@ -1308,8 +1348,15 @@ void js_page_requests_free(JsPageRequests *requests)
 {
     free(requests->navigate_url);
     free(requests->history_url);
+    free(requests->download_name);
+    free(requests->download_type);
+    free(requests->download_bytes);
     requests->navigate_url = NULL;
     requests->history_url = NULL;
+    requests->download_name = NULL;
+    requests->download_type = NULL;
+    requests->download_bytes = NULL;
+    requests->has_download = 0;
     for (uint32_t index = 0; index < requests->frame_navigation_count; index++)
         free(requests->frame_navigations[index].url);
     free(requests->frame_navigations);

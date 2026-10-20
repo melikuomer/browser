@@ -1113,6 +1113,34 @@ static void test_progress_element(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// m8.3: Speedometer's "Download JSON" is <a download href=blob:...>. With no download
+// manager, a tap (or click()) on such a link hands the blob's bytes, its type and the file
+// name to the shell, which saves them and opens the share sheet.
+static void test_blob_download(JsProcess *process)
+{
+    JsTab *tab = open(process, "<a id=d download=\"speedometer-3.json\">Download JSON</a><a id=n href=\"/next\">next</a>", "https://bench.example/");
+    JsPageRequests requests;
+    js_tab_take_requests(tab, &requests);
+    js_page_requests_free(&requests);
+    EXPECT(tab, "var d = document.getElementById('d'); d.href = URL.createObjectURL(new Blob(['{\"score\":', '5.1}'], { type: 'application/json' }));"
+                " var seen = 0; d.addEventListener('click', function () { seen++; }); d.click(); seen", "1", "download_link_click_reaches_listeners");
+    js_tab_take_requests(tab, &requests);
+    char detail[256];
+    snprintf(detail, sizeof detail, "has %d name %.*s type %.*s bytes %.*s", requests.has_download, (int)requests.download_name_length,
+             requests.download_name ? requests.download_name : "", (int)requests.download_type_length, requests.download_type ? requests.download_type : "",
+             (int)requests.download_length, requests.download_bytes ? requests.download_bytes : "");
+    check(requests.has_download && requests.download_name_length == 18 && memcmp(requests.download_name, "speedometer-3.json", 18) == 0 &&
+              requests.download_type_length == 16 && memcmp(requests.download_type, "application/json", 16) == 0 && requests.download_length == 13 &&
+              memcmp(requests.download_bytes, "{\"score\":5.1}", 13) == 0 && !requests.navigate_url,
+          "blob_download_handed_to_shell", detail);
+    js_page_requests_free(&requests);
+    EXPECT(tab, "d.addEventListener('click', function (e) { e.preventDefault(); }); d.click(); 'ok'", "ok", "prevented_download_click");
+    js_tab_take_requests(tab, &requests);
+    check(!requests.has_download, "prevented_download_not_saved", NULL);
+    js_page_requests_free(&requests);
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -1151,6 +1179,7 @@ int main(int argc, char **argv)
     test_shadow_styles(process);
     test_box_cache(process);
     test_progress_element(process);
+    test_blob_download(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

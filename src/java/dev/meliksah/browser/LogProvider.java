@@ -77,6 +77,14 @@ public final class LogProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
+        // Page downloads (m8.3) share this directory: Speedometer's JSON and CSV results.
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        if (path.endsWith(".json")) {
+            return "application/json";
+        }
+        if (path.endsWith(".csv")) {
+            return "text/csv";
+        }
         return "text/plain";
     }
 

@@ -1086,13 +1086,65 @@ public final class MainActivity extends Activity {
             moveTaskToBack(true);
             return;
         }
+        if (moveInDocument(currentTab, -1)) {
+            return;
+        }
         navigate(currentTab, null, NAVIGATE_BACK);
     }
 
     private void goForward() {
         if (currentTab != null && currentTab.historyIndex < currentTab.history.size() - 1) {
+            if (moveInDocument(currentTab, 1)) {
+                return;
+            }
             navigate(currentTab, null, NAVIGATE_FORWARD);
         }
+    }
+
+    // Back/forward between entries of one document that differ only in the fragment (an
+    // in-page link, location.hash): no load, the page keeps its state and gets hashchange.
+    // Speedometer's results live only in the page: loading index.html#summary again would
+    // throw them away. Entries made by pushState with another path still load (no popstate).
+    private boolean moveInDocument(Tab tab, int delta) {
+        Session.Entry from = tab.current();
+        int index = tab.historyIndex + delta;
+        if (from == null || index < 0 || index >= tab.history.size() || tab.jsHandle == 0) {
+            return false;
+        }
+        String target = tab.history.get(index).url;
+        int fromHash = from.url.indexOf('#');
+        int targetHash = target.indexOf('#');
+        String fromDocument = fromHash < 0 ? from.url : from.url.substring(0, fromHash);
+        String targetDocument = targetHash < 0 ? target : target.substring(0, targetHash);
+        if (targetHash < 0 || !fromDocument.equals(targetDocument) || from.url.equals(target)) {
+            return false;
+        }
+        rememberScroll(tab);
+        tab.historyIndex = index;
+        StringBuilder quoted = new StringBuilder("\"");
+        for (int at = 0; at < target.length(); at++) {
+            char character = target.charAt(at);
+            if (character == '"' || character == '\\') {
+                quoted.append('\\').append(character);
+            } else if (character < 0x20) {
+                quoted.append(String.format(Locale.ROOT, "\\u%04x", (int) character));
+            } else {
+                quoted.append(character);
+            }
+        }
+        quoted.append('"');
+        // location.replace: the URL changes and hashchange is queued; the replace request it
+        // sends renames the entry we just moved to, to the same URL.
+        String source = "location.replace(" + quoted + ")";
+        jsThread.execute(() -> {
+            if (!tab.closed && tab.jsHandle != 0) {
+                JsEngine.evaluate(tab.jsHandle, source, "<history>");
+                afterScript(tab);
+            }
+        });
+        showAddress();
+        saveSession();
+        return true;
     }
 
     // ---- navigation -----------------------------------------------------------------
@@ -1810,10 +1862,54 @@ public final class MainActivity extends Activity {
         for (int index = 0; index < requests.frameLoads.length; index++) {
             loadFrame(tab, requests.frameLoads[index], requests.frameLoadUrls[index]);
         }
+        if (requests.downloadBytes != null) {
+            saveDownload(tab, requests.downloadName, requests.downloadType, requests.downloadBytes);
+        }
         runOnUiThread(() -> {
             if (!tab.closed) {
                 applyRequests(tab, requests);
             }
+        });
+    }
+
+    // <a download href=blob:...> (m8.3): the bytes go to cache/exports (served read-only by
+    // LogProvider, like the error log) and to the share sheet, from where the owner can send
+    // or save them; Speedometer's "Download JSON"/"Download CSV" go this way. The directory
+    // keeps only the newest export: an error-log export empties it too.
+    private void saveDownload(Tab tab, String name, String type, byte[] bytes) {
+        StringBuilder safe = new StringBuilder();
+        for (int index = 0; index < name.length() && safe.length() < 100; index++) {
+            char character = name.charAt(index);
+            boolean plain = (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') || (character >= '0' && character <= '9')
+                    || character == '.' || character == '-' || character == '_';
+            safe.append(plain ? character : '_');
+        }
+        String fileName = safe.length() == 0 || safe.charAt(0) == '.' ? "download" + safe : safe.toString();
+        String mime = type == null || type.isEmpty() ? "application/octet-stream" : type;
+        File exports = new File(getCacheDir(), "exports");
+        ioThread.execute(() -> {
+            exports.mkdirs();
+            File[] old = exports.listFiles();
+            if (old != null) {
+                for (File file : old) {
+                    file.delete();
+                }
+            }
+            try {
+                java.nio.file.Files.write(new File(exports, fileName).toPath(), bytes);
+            } catch (IOException failure) {
+                runOnUiThread(() -> appendConsole(tab, "[download not saved: " + failure.getMessage() + "]\n"));
+                return;
+            }
+            runOnUiThread(() -> {
+                appendConsole(tab, "[download " + fileName + ": " + bytes.length + " bytes, " + mime + "; share sheet opened]\n");
+                android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                send.setType(mime);
+                send.putExtra(android.content.Intent.EXTRA_STREAM, LogProvider.exportUri(fileName));
+                send.putExtra(android.content.Intent.EXTRA_SUBJECT, fileName);
+                send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(android.content.Intent.createChooser(send, "Save or send " + fileName));
+            });
         });
     }
 

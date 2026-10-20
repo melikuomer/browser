@@ -126,9 +126,18 @@
                            serialize(Object.assign({}, base, { hash: '' })) && record.hash !== '';
         if (sameDocument) {
             // Only the fragment changes: no load, a history entry, and hashchange.
+            var previous = serialize(base);
             native.setUrl(next);
             native.request(replace ? REQUEST_HISTORY_REPLACE : REQUEST_HISTORY_PUSH, next, 0, 0);
-            // No hashchange event yet (there is no window event dispatch from script).
+            // hashchange as a task, when the fragment changed (the spec's rule).
+            if (record.hash !== base.hash) {
+                global.setTimeout(function () {
+                    var event = new global.Event('hashchange');
+                    Object.defineProperty(event, 'oldURL', { value: previous, enumerable: true });
+                    Object.defineProperty(event, 'newURL', { value: next, enumerable: true });
+                    global.dispatchEvent(event);
+                }, 0);
+            }
             return;
         }
         native.request(REQUEST_NAVIGATE, next, replace ? 1 : 0, 0);
@@ -1090,6 +1099,21 @@
                 var event = new (buildEventClasses().MessageEvent)('message', { data: message, origin: global.location.origin, source: global });
                 global.dispatchEvent(event);
             }, 0);
+        });
+        // <a download href="blob:...">: there is no download manager, so the bytes, type and
+        // file name go to the shell (native.download), which saves them and opens the share
+        // sheet. A window listener added before any page script: page listeners on the
+        // link run first and can still preventDefault. Other download links navigate.
+        global.addEventListener('click', function (event) {
+            if (event.defaultPrevented || !blobExports) return;
+            var target = event.target;
+            var anchor = target && target.closest ? target.closest('a[download]') : null;
+            var href = anchor ? anchor.getAttribute('href') || '' : '';
+            var blob = href.slice(0, 5) === 'blob:' ? blobExports.objectUrlBlob(href) : null;
+            if (!blob) return;
+            event.preventDefault();
+            var name = anchor.getAttribute('download') || href.slice(href.lastIndexOf('/') + 1) || 'download';
+            native.download(name, blob.type || 'application/octet-stream', blob._bytes);
         });
         // on<event> handler properties: C accessors (js_dom.c install_handlers).
         // DOMParser for text/html: a detached document (implementation.createHTMLDocument) with

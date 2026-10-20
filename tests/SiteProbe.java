@@ -79,8 +79,15 @@ public final class SiteProbe {
                     System.out.println("  [step " + step + "] png " + output + " (" + list.count + " items, content "
                             + Math.round(list.contentWidth) + "x" + Math.round(list.contentHeight) + ")");
                 }
-                if (step == Integer.getInteger("probe.tapStep", -1)) {
-                    String selector = System.getProperty("probe.tap", ".start-tests-button");
+                // -Dprobe.taps=150:#show-details,180:#download-full-json: several taps in turn.
+                String selector = step == Integer.getInteger("probe.tapStep", -1) ? System.getProperty("probe.tap", ".start-tests-button") : null;
+                for (String planned : System.getProperty("probe.taps", "").split(",")) {
+                    int colon = planned.indexOf(':');
+                    if (colon > 0 && Integer.parseInt(planned.substring(0, colon)) == step) {
+                        selector = planned.substring(colon + 1);
+                    }
+                }
+                if (selector != null) {
                     String box = JsEngine.evaluate(tab, "(function () { var e = document.querySelector('" + selector + "'); if (!e) return 'none';"
                             + " var r = e.getBoundingClientRect(); return (r.left + r.width / 2) + ' ' + (r.top + r.height / 2); })()", "<probe>").text;
                     System.out.println("  [step " + step + "] tap " + selector + " centre " + box);
@@ -108,6 +115,13 @@ public final class SiteProbe {
                     }
                 }
                 JsEngine.Requests requests = JsEngine.takeRequests(tab);
+                if (requests != null && requests.downloadBytes != null) {
+                    // What the app would save and share (MainActivity.saveDownload).
+                    java.nio.file.Path saved = java.nio.file.Paths.get(System.getProperty("java.io.tmpdir"), "probe-download-" + requests.downloadName.replaceAll("[^A-Za-z0-9.-]", "_"));
+                    java.nio.file.Files.write(saved, requests.downloadBytes);
+                    System.out.println("  [step " + step + "] download " + requests.downloadName + " (" + requests.downloadBytes.length + " bytes, "
+                            + requests.downloadType + ") -> " + saved);
+                }
                 // Frame loads synchronously here (the app fetches them off the JS thread).
                 for (int load = 0; requests != null && load < requests.frameLoads.length; load++) {
                     Page frame = Dom.loadFrame(requests.frameLoadUrls[load]);

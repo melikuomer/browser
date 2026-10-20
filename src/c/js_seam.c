@@ -1407,6 +1407,29 @@ char *js_tab_click(JsTab *tab, const FontMetrics *metrics, Arena *frame, float w
         const char *href = document_attribute(document, current, "href", &length);
         if (!href)
             continue;
+        // A fragment link stays in the page: location.assign (the prelude) updates the URL,
+        // pushes a history entry through the shell's requests and queues hashchange. The
+        // shell used to drop "#..." links, so in-page tabs like Speedometer's Details never
+        // opened. Without the prelude (tests), the shell still gets the href.
+        if (length > 0 && href[0] == '#' && !JS_IsUndefined(page->hooks)) {
+            JSContext *context = page->context;
+            JSValue global = JS_GetGlobalObject(context);
+            JSValue location = JS_GetPropertyStr(context, global, "location");
+            JSValue assign = JS_GetPropertyStr(context, location, "assign");
+            JSValue target = JS_NewStringLen(context, href, length);
+            js_budget_begin(page, budget);
+            JSValue result = JS_IsFunction(context, assign) ? JS_Call(context, assign, location, 1, (JSValueConst *)&target) : JS_UNDEFINED;
+            if (JS_IsException(result))
+                js_report_exception(page, "Uncaught ");
+            js_run_pending_jobs(page);
+            js_budget_end(page);
+            JS_FreeValue(context, result);
+            JS_FreeValue(context, target);
+            JS_FreeValue(context, assign);
+            JS_FreeValue(context, location);
+            JS_FreeValue(context, global);
+            return NULL;
+        }
         char *copy = arena_alloc(document->arena, length + 1);
         if (!copy)
             return NULL;

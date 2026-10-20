@@ -836,6 +836,49 @@ static CalcValue calc_primary(CalcParser *parser)
         parser->position += 4;
         return calc_primary(parser);
     }
+    // min()/max()/clamp(): compared here when every argument is absolute (px, em, vw...).
+    // An argument with a percentage cannot be compared before layout; then the first
+    // argument (clamp: the preferred one) stands in, which is what this did before m8.3.
+    int is_min = remaining > 4 && keyword(text, 4, "min(");
+    int is_max = remaining > 4 && keyword(text, 4, "max(");
+    int is_clamp = remaining > 6 && keyword(text, 6, "clamp(");
+    if (is_min || is_max || is_clamp) {
+        parser->position += is_clamp ? 6 : 4;
+        CalcValue arguments[8];
+        int count = 0;
+        int absolute = 1;
+        int numbers = 1;
+        for (;;) {
+            CalcValue argument = calc_sum(parser);
+            if (count < 8)
+                arguments[count++] = argument;
+            absolute = absolute && argument.percent == 0;
+            numbers = numbers && argument.number;
+            calc_skip(parser);
+            if (parser->position < parser->length && parser->text[parser->position] == ',') {
+                parser->position++;
+                continue;
+            }
+            break;
+        }
+        if (parser->position >= parser->length || parser->text[parser->position] != ')' || (is_clamp && count != 3)) {
+            parser->failed = 1;
+            return zero;
+        }
+        parser->position++;
+        CalcValue result = arguments[is_clamp ? 1 : 0];
+        if (absolute) {
+            if (is_clamp) {
+                float value = fminf(arguments[1].px, arguments[2].px);
+                result.px = fmaxf(arguments[0].px, value);
+            } else {
+                for (int index = 1; index < count; index++)
+                    result.px = is_min ? fminf(result.px, arguments[index].px) : fmaxf(result.px, arguments[index].px);
+            }
+        }
+        result.number = numbers;
+        return result;
+    }
     size_t used;
     float number = parse_number_prefix(text, remaining, &used);
     if (used == 0) {
@@ -937,22 +980,6 @@ static int parse_length(const char *text, size_t length, const UnitContext *unit
         return 1;
     }
     CalcParser parser = {text, length, 0, units, 0};
-    int is_calc = length > 5 && (keyword(text, 5, "calc(") || keyword(text, 4, "min(") || keyword(text, 4, "max(") || keyword(text, 6, "clamp("));
-    if (length > 4 && (keyword(text, 4, "min(") || keyword(text, 4, "max(") || (length > 6 && keyword(text, 6, "clamp(")))) {
-        // min()/max()/clamp(): take the first argument (no layout-time comparison yet).
-        size_t open = 0;
-        while (open < length && text[open] != '(')
-            open++;
-        size_t end = open + 1;
-        int depth = 0;
-        while (end < length && !(depth == 0 && (text[end] == ',' || text[end] == ')'))) {
-            depth += text[end] == '(';
-            depth -= text[end] == ')';
-            end++;
-        }
-        return parse_length(text + open + 1, end - open - 1, units, output, allow_auto, allow_none);
-    }
-    (void)is_calc;
     CalcValue value = calc_sum(&parser);
     calc_skip(&parser);
     if (parser.failed || parser.position != length)

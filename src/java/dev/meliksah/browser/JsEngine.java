@@ -354,6 +354,10 @@ final class JsEngine {
         // <iframe> loads: frame handles (opaque, back to tabFrameNavigate) and absolute URLs.
         long[] frameLoads = new long[0];
         String[] frameLoadUrls = new String[0];
+        // <a download href=blob:...> (m8.3): a file to save and share; null when none.
+        String downloadName;
+        String downloadType;
+        byte[] downloadBytes;
     }
 
     // Frames (milestone 8): the shell fetches and parses a frame load like a page, then hands
@@ -430,6 +434,17 @@ final class JsEngine {
             int length = buffer.getInt();
             requests.frameLoadUrls[index] = new String(raw, buffer.position(), length, StandardCharsets.UTF_8);
             buffer.position(buffer.position() + length);
+        }
+        if (buffer.hasRemaining() && buffer.get() != 0) {
+            int nameLength = buffer.getInt();
+            requests.downloadName = new String(raw, buffer.position(), nameLength, StandardCharsets.UTF_8);
+            buffer.position(buffer.position() + nameLength);
+            int typeLength = buffer.getInt();
+            requests.downloadType = new String(raw, buffer.position(), typeLength, StandardCharsets.UTF_8);
+            buffer.position(buffer.position() + typeLength);
+            int byteLength = buffer.getInt();
+            requests.downloadBytes = java.util.Arrays.copyOfRange(raw, buffer.position(), buffer.position() + byteLength);
+            buffer.position(buffer.position() + byteLength);
         }
         return requests;
     }
