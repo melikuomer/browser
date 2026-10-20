@@ -180,8 +180,14 @@ int main(void)
     expect("crlf_normalized", "a\r\nb\rc", "T:\"a\nb\nc\"");
     {
         const char input[] = "a\0b";
-        const char *got = render_tokens(input, 3);
-        check(strcmp(got, "T:\"a\xEF\xBF\xBD" "b\"") == 0, "nul_becomes_replacement", got);
+        // The data state passes NUL through (spec, html5lib test2.test "Null Byte
+        // Replacement"); the tree builder drops it in body. m9 changed this from U+FFFD.
+        // (render_tokens works on C strings, so the token is checked directly.)
+        HtmlTokenizer tokenizer;
+        html_tokenizer_init(&tokenizer, input, 3);
+        const Token *token = html_tokenizer_next(&tokenizer);
+        check(token->kind == TOKEN_TEXT && token->length == 3 && memcmp(token->data, "a\0b", 3) == 0, "nul_kept_in_data_state", NULL);
+        html_tokenizer_free(&tokenizer);
     }
     expect("invalid_utf8_passes_through", "\xFF\xC3(", "T:\"\xFF\xC3(\"");
     expect("eof_inside_tag_drops_it", "a<div class=\"x", "T:\"a\"");

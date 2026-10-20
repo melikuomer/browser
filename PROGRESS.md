@@ -1379,3 +1379,16 @@
   0 failed 0 skipped + html5lib 0 regressions. Parse time [logs/033614-measure-parse-entities.log]: wikipedia 9093.8
   us, github 12448.3, google-home 3875.8, google-search 1566.3, hackernews 901.7 (all within noise of the baseline
   or below).
+- 03:44 Tokenizer to the spec's states where it differed: DOCTYPE (name, public/system identifiers, force-quirks;
+  Token gains public/system offsets, has_*, force_quirks), comment states (start/dash, nested "<!--", "--!>",
+  EOF), script data with the escape / double-escape states (TOKENIZER_SCRIPT_DATA; "<!--<script></script>-->"
+  inside a script no longer ends it), NUL passed through in the data state (tree builder drops it), "</" and
+  "</title" at EOF are text, no end tag is appropriate without a start tag, "<![CDATA[" when the builder allows it
+  (cdata_allowed; foreign content, used once the builder is rewritten). Plain runs are copied in one go. Red: the 855
+  tokenizer cases in tests/html5lib-known/tokenizer.txt at db4a539. Now tokenizer 6976 passed 0 failed 60 skipped
+  (100 % of the compared cases; parse errors not compared), tree 1018/747/27 (57.7 %). Two old tests changed with
+  the spec: test_html_tokenizer nul_kept_in_data_state (was U+FFFD), test_js_scripts empty_src_and_blank_skipped
+  passed length 54 for a 55-byte string (the cut "</script" at EOF is text now). All [logs/034328-host-tests.log]:
+  24 suites 0 failed 0 skipped + html5lib 0 regressions. Parse time [logs/034135-measure-parse-tokenizer.log]:
+  wikipedia 9312.9 -> 7999.1 us, github 13456.8 -> 11393.3, google-home 4157.5 -> 2285.9, google-search 1566.0 ->
+  284.7 (script text copied in runs), hackernews 937.7 -> 869.2.

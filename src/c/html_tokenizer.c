@@ -278,9 +278,19 @@ static int input_starts_with(const HtmlTokenizer *tokenizer, size_t position, co
 
 // Text up to the next '<' that opens real markup (data state), with references decoded.
 // A '<' that opens nothing ("a < b") is text. Returns with position at the '<' that does.
+// Plain runs are copied in one go. NUL stays NUL here (the spec's data state emits it as
+// is; the tree builder drops it in body and turns it into U+FFFD where text is kept).
 static void read_data_text(HtmlTokenizer *tokenizer)
 {
     while (tokenizer->position < tokenizer->length && !tokenizer->out_of_memory) {
+        size_t run_start = tokenizer->position;
+        while (tokenizer->position < tokenizer->length && tokenizer->input[tokenizer->position] != '<' &&
+               tokenizer->input[tokenizer->position] != '&')
+            tokenizer->position++;
+        if (tokenizer->position > run_start)
+            buffer_append(tokenizer, (const char *)tokenizer->input + run_start, tokenizer->position - run_start);
+        if (tokenizer->position >= tokenizer->length)
+            return;
         unsigned char character = tokenizer->input[tokenizer->position];
         if (character == '<') {
             size_t next = tokenizer->position + 1;
@@ -296,18 +306,16 @@ static void read_data_text(HtmlTokenizer *tokenizer)
             tokenizer->position++;
             continue;
         }
-        if (character == '&') {
-            char decoded[8];
-            size_t decoded_length = 0;
-            size_t consumed = html_decode_reference(tokenizer->input + tokenizer->position,
-                                                    tokenizer->length - tokenizer->position, 0, decoded, &decoded_length);
-            if (consumed > 0) {
-                buffer_append(tokenizer, decoded, decoded_length);
-                tokenizer->position += consumed;
-                continue;
-            }
+        char decoded[8];
+        size_t decoded_length = 0;
+        size_t consumed = html_decode_reference(tokenizer->input + tokenizer->position, tokenizer->length - tokenizer->position, 0, decoded,
+                                                &decoded_length);
+        if (consumed > 0) {
+            buffer_append(tokenizer, decoded, decoded_length);
+            tokenizer->position += consumed;
+            continue;
         }
-        buffer_append_input_byte(tokenizer, character);
+        buffer_append(tokenizer, "&", 1);
         tokenizer->position++;
     }
 }
@@ -316,6 +324,9 @@ static void read_data_text(HtmlTokenizer *tokenizer)
 // spec calls this an appropriate end tag; anything else ("</scriptx") is still raw text.
 static int at_raw_end_tag(const HtmlTokenizer *tokenizer, size_t position)
 {
+    // No start tag yet (a tokenizer test starting in RCDATA): no end tag is appropriate.
+    if (tokenizer->raw_end_tag_length == 0)
+        return 0;
     if (position + 2 + tokenizer->raw_end_tag_length > tokenizer->length)
         return 0;
     if (tokenizer->input[position] != '<' || tokenizer->input[position + 1] != '/')
@@ -325,8 +336,9 @@ static int at_raw_end_tag(const HtmlTokenizer *tokenizer, size_t position)
             return 0;
     }
     size_t after = position + 2 + tokenizer->raw_end_tag_length;
+    // "</title" at the end of input is not an end tag (the tag never finished): text.
     if (after >= tokenizer->length)
-        return 1;
+        return 0;
     unsigned char character = tokenizer->input[after];
     return is_html_whitespace(character) || character == '/' || character == '>';
 }
@@ -353,38 +365,272 @@ static void read_raw_text(HtmlTokenizer *tokenizer, int decode_references)
     }
 }
 
-// After "<!--". Handles "<!-->" and "<!--->" (empty comments that close at once), "-->"
-// and "--!>". An unterminated comment runs to the end of input, as in the spec.
+// Script data with the spec's escape states: inside "<!--" a "<script>" opens a nested
+// (double-escaped) region where "</script>" does not end the element, until "</script>"
+// or "-->" closes it again. Everything is text; only an appropriate end tag outside the
+// double-escaped region stops the run (position left at its '<').
+static void read_script_data(HtmlTokenizer *tokenizer)
+{
+    enum {
+        SCRIPT_DATA,
+        ESCAPE_START,
+        ESCAPE_START_DASH,
+        ESCAPED,
+        ESCAPED_DASH,
+        ESCAPED_DASH_DASH,
+        ESCAPED_LESS_THAN,
+        DOUBLE_ESCAPE_START,
+        DOUBLE_ESCAPED,
+        DOUBLE_ESCAPED_DASH,
+        DOUBLE_ESCAPED_DASH_DASH,
+        DOUBLE_ESCAPED_LESS_THAN,
+        DOUBLE_ESCAPE_END,
+    } state = SCRIPT_DATA;
+    // The spec's temporary buffer, only ever compared with "script".
+    char word[8];
+    size_t word_length = 0;
+    while (tokenizer->position < tokenizer->length && !tokenizer->out_of_memory) {
+        size_t position = tokenizer->position;
+        unsigned char character = tokenizer->input[position];
+        if (state == SCRIPT_DATA) {
+            // Fast path: plain script text up to the next '<'.
+            size_t run_end = position;
+            while (run_end < tokenizer->length && tokenizer->input[run_end] != '<' && tokenizer->input[run_end] != 0)
+                run_end++;
+            if (run_end > position) {
+                buffer_append(tokenizer, (const char *)tokenizer->input + position, run_end - position);
+                tokenizer->position = run_end;
+                continue;
+            }
+            if (character == 0) {
+                buffer_append(tokenizer, "\xEF\xBF\xBD", 3);
+                tokenizer->position++;
+                continue;
+            }
+            if (at_raw_end_tag(tokenizer, position))
+                return;
+            buffer_append(tokenizer, "<", 1);
+            tokenizer->position++;
+            if (tokenizer->position < tokenizer->length && tokenizer->input[tokenizer->position] == '!') {
+                buffer_append(tokenizer, "!", 1);
+                tokenizer->position++;
+                state = ESCAPE_START;
+            }
+            continue;
+        }
+        int dash = character == '-';
+        int whitespace = is_html_whitespace(character) || character == '/' || character == '>';
+        switch (state) {
+        case ESCAPE_START:
+        case ESCAPE_START_DASH:
+            if (!dash) {
+                state = SCRIPT_DATA;
+                continue;  // reconsume
+            }
+            state = state == ESCAPE_START ? ESCAPE_START_DASH : ESCAPED_DASH_DASH;
+            break;
+        case ESCAPED:
+        case ESCAPED_DASH:
+        case ESCAPED_DASH_DASH:
+            if (dash) {
+                state = state == ESCAPED ? ESCAPED_DASH : ESCAPED_DASH_DASH;
+            } else if (character == '<') {
+                if (at_raw_end_tag(tokenizer, position))
+                    return;
+                state = ESCAPED_LESS_THAN;
+            } else if (character == '>' && state == ESCAPED_DASH_DASH) {
+                state = SCRIPT_DATA;
+            } else {
+                state = ESCAPED;
+            }
+            break;
+        case ESCAPED_LESS_THAN:
+            if (is_ascii_alpha(character)) {
+                word_length = 0;
+                state = DOUBLE_ESCAPE_START;
+                continue;  // reconsume
+            }
+            state = ESCAPED;
+            continue;  // reconsume ('/' not followed by our end tag is plain text too)
+        case DOUBLE_ESCAPE_START:
+        case DOUBLE_ESCAPE_END:
+            if (whitespace) {
+                int is_script = word_length == 6 && memcmp(word, "script", 6) == 0;
+                if (state == DOUBLE_ESCAPE_START)
+                    state = is_script ? DOUBLE_ESCAPED : ESCAPED;
+                else
+                    state = is_script ? ESCAPED : DOUBLE_ESCAPED;
+            } else if (is_ascii_alpha(character)) {
+                if (word_length < sizeof word)
+                    word[word_length] = (char)ascii_lower(character);
+                word_length++;
+            } else {
+                state = state == DOUBLE_ESCAPE_START ? ESCAPED : DOUBLE_ESCAPED;
+                continue;  // reconsume
+            }
+            break;
+        case DOUBLE_ESCAPED:
+        case DOUBLE_ESCAPED_DASH:
+        case DOUBLE_ESCAPED_DASH_DASH:
+            if (dash) {
+                state = state == DOUBLE_ESCAPED ? DOUBLE_ESCAPED_DASH : DOUBLE_ESCAPED_DASH_DASH;
+            } else if (character == '<') {
+                state = DOUBLE_ESCAPED_LESS_THAN;
+            } else if (character == '>' && state == DOUBLE_ESCAPED_DASH_DASH) {
+                state = SCRIPT_DATA;
+            } else {
+                state = DOUBLE_ESCAPED;
+            }
+            break;
+        case DOUBLE_ESCAPED_LESS_THAN:
+            if (character == '/') {
+                word_length = 0;
+                state = DOUBLE_ESCAPE_END;
+                break;
+            }
+            state = DOUBLE_ESCAPED;
+            continue;  // reconsume
+        case SCRIPT_DATA:
+            break;
+        }
+        if (character == 0)
+            buffer_append(tokenizer, "\xEF\xBF\xBD", 3);
+        else
+            buffer_append(tokenizer, (const char *)&tokenizer->input[position], 1);
+        tokenizer->position++;
+    }
+}
+
+// After "<!--": the spec's comment states, start to end ("<!-->", "<!--->", "--!>",
+// "<!--" nested inside, EOF anywhere). NUL becomes U+FFFD.
 static const Token *read_comment(HtmlTokenizer *tokenizer)
 {
-    size_t position = tokenizer->position;
-    size_t length = tokenizer->length;
-    if (position < length && tokenizer->input[position] == '>') {
-        tokenizer->position = position + 1;
-        return emit(tokenizer, TOKEN_COMMENT, 0, 0);
-    }
-    if (position + 1 < length && tokenizer->input[position] == '-' && tokenizer->input[position + 1] == '>') {
-        tokenizer->position = position + 2;
-        return emit(tokenizer, TOKEN_COMMENT, 0, 0);
-    }
-    size_t end = position;
-    size_t resume = length;
-    while (end < length) {
-        if (tokenizer->input[end] == '-' && end + 2 < length && tokenizer->input[end + 1] == '-') {
-            if (tokenizer->input[end + 2] == '>') {
-                resume = end + 3;
+    enum {
+        START,
+        START_DASH,
+        COMMENT,
+        LESS_THAN,
+        LESS_THAN_BANG,
+        LESS_THAN_BANG_DASH,
+        LESS_THAN_BANG_DASH_DASH,
+        END_DASH,
+        END,
+        END_BANG,
+    } state = START;
+    while (tokenizer->position < tokenizer->length && !tokenizer->out_of_memory) {
+        unsigned char character = tokenizer->input[tokenizer->position];
+        switch (state) {
+        case START:
+            if (character == '-') {
+                state = START_DASH;
                 break;
             }
-            if (end + 3 < length && tokenizer->input[end + 2] == '!' && tokenizer->input[end + 3] == '>') {
-                resume = end + 4;
+            if (character == '>') {
+                tokenizer->position++;
+                return emit(tokenizer, TOKEN_COMMENT, 0, tokenizer->buffer_length);
+            }
+            state = COMMENT;
+            continue;
+        case START_DASH:
+            if (character == '-') {
+                state = END;
                 break;
             }
+            if (character == '>') {
+                tokenizer->position++;
+                return emit(tokenizer, TOKEN_COMMENT, 0, tokenizer->buffer_length);
+            }
+            buffer_append(tokenizer, "-", 1);
+            state = COMMENT;
+            continue;
+        case COMMENT: {
+            // Fast path: a run with no '<', '-' or NUL.
+            size_t run_end = tokenizer->position;
+            while (run_end < tokenizer->length && tokenizer->input[run_end] != '<' && tokenizer->input[run_end] != '-' && tokenizer->input[run_end] != 0)
+                run_end++;
+            if (run_end > tokenizer->position) {
+                buffer_append(tokenizer, (const char *)tokenizer->input + tokenizer->position, run_end - tokenizer->position);
+                tokenizer->position = run_end;
+                continue;
+            }
+            if (character == '<') {
+                buffer_append(tokenizer, "<", 1);
+                state = LESS_THAN;
+            } else if (character == '-') {
+                state = END_DASH;
+            } else {
+                buffer_append_input_byte(tokenizer, character);
+            }
+            break;
         }
-        end++;
+        case LESS_THAN:
+            if (character == '!') {
+                buffer_append(tokenizer, "!", 1);
+                state = LESS_THAN_BANG;
+            } else if (character == '<') {
+                buffer_append(tokenizer, "<", 1);
+            } else {
+                state = COMMENT;
+                continue;
+            }
+            break;
+        case LESS_THAN_BANG:
+            if (character == '-') {
+                state = LESS_THAN_BANG_DASH;
+                break;
+            }
+            state = COMMENT;
+            continue;
+        case LESS_THAN_BANG_DASH:
+            if (character == '-') {
+                state = LESS_THAN_BANG_DASH_DASH;
+                break;
+            }
+            state = END_DASH;
+            continue;
+        case LESS_THAN_BANG_DASH_DASH:
+            state = END;  // '>' ends the comment; anything else is a nested-comment error
+            continue;
+        case END_DASH:
+            if (character == '-') {
+                state = END;
+                break;
+            }
+            buffer_append(tokenizer, "-", 1);
+            state = COMMENT;
+            continue;
+        case END:
+            if (character == '>') {
+                tokenizer->position++;
+                return emit(tokenizer, TOKEN_COMMENT, 0, tokenizer->buffer_length);
+            }
+            if (character == '!') {
+                state = END_BANG;
+                break;
+            }
+            if (character == '-') {
+                buffer_append(tokenizer, "-", 1);
+                break;
+            }
+            buffer_append(tokenizer, "--", 2);
+            state = COMMENT;
+            continue;
+        case END_BANG:
+            if (character == '-') {
+                buffer_append(tokenizer, "--!", 3);
+                state = END_DASH;
+                break;
+            }
+            if (character == '>') {
+                tokenizer->position++;
+                return emit(tokenizer, TOKEN_COMMENT, 0, tokenizer->buffer_length);
+            }
+            buffer_append(tokenizer, "--!", 3);
+            state = COMMENT;
+            continue;
+        }
+        tokenizer->position++;
     }
-    for (size_t index = position; index < end && index < length; index++)
-        buffer_append_input_byte(tokenizer, tokenizer->input[index]);
-    tokenizer->position = resume;
     return emit(tokenizer, TOKEN_COMMENT, 0, tokenizer->buffer_length);
 }
 
@@ -401,25 +647,170 @@ static const Token *read_bogus_comment(HtmlTokenizer *tokenizer)
     return emit(tokenizer, TOKEN_COMMENT, 0, tokenizer->buffer_length);
 }
 
-// After "<!doctype". Keeps the lowercased name; identifiers and quirks are skipped.
+// After "<!doctype": the spec's DOCTYPE states. The name is lowercased; the public and
+// system identifiers follow it in the buffer; force_quirks is set wherever the spec sets
+// it (EOF, missing name, junk), which is what decides quirks mode in the tree builder.
 static const Token *read_doctype(HtmlTokenizer *tokenizer)
 {
-    while (tokenizer->position < tokenizer->length && is_html_whitespace(tokenizer->input[tokenizer->position]))
-        tokenizer->position++;
-    while (tokenizer->position < tokenizer->length) {
+    enum {
+        BEFORE_NAME,
+        NAME,
+        AFTER_NAME,
+        BEFORE_IDENTIFIER,
+        IDENTIFIER_DOUBLE,
+        IDENTIFIER_SINGLE,
+        AFTER_IDENTIFIER,
+        BOGUS,
+    } state = BEFORE_NAME;
+    int reading_system = 0;  // which identifier BEFORE_IDENTIFIER / IDENTIFIER_* / AFTER_IDENTIFIER are about
+    int force_quirks = 0;
+    size_t name_length = 0;
+    uint32_t identifier_offset = 0;
+    Token *token = &tokenizer->token;
+    while (tokenizer->position < tokenizer->length && !tokenizer->out_of_memory) {
         unsigned char character = tokenizer->input[tokenizer->position];
-        if (character == '>' || is_html_whitespace(character))
+        int whitespace = is_html_whitespace(character);
+        switch (state) {
+        case BEFORE_NAME:
+            if (whitespace)
+                break;
+            if (character == '>') {
+                tokenizer->position++;
+                force_quirks = 1;
+                goto done;
+            }
+            state = NAME;
+            continue;
+        case NAME:
+            if (whitespace) {
+                state = AFTER_NAME;
+            } else if (character == '>') {
+                tokenizer->position++;
+                goto done;
+            } else {
+                buffer_append_input_byte(tokenizer, ascii_lower(character));
+                name_length = tokenizer->buffer_length;
+            }
             break;
-        buffer_append_input_byte(tokenizer, ascii_lower(character));
+        case AFTER_NAME:
+            if (whitespace)
+                break;
+            if (character == '>') {
+                tokenizer->position++;
+                goto done;
+            }
+            if (input_starts_with(tokenizer, tokenizer->position, "public") || input_starts_with(tokenizer, tokenizer->position, "system")) {
+                reading_system = ascii_lower(character) == 's';
+                tokenizer->position += 6;
+                // The keyword state: a quote straight after the keyword is an error but
+                // still starts the identifier; whitespace leads to BEFORE_IDENTIFIER.
+                state = BEFORE_IDENTIFIER;
+                continue;
+            }
+            force_quirks = 1;
+            state = BOGUS;
+            continue;
+        case BEFORE_IDENTIFIER:
+            if (whitespace)
+                break;
+            if (character == '"' || character == '\'') {
+                identifier_offset = (uint32_t)tokenizer->buffer_length;
+                if (reading_system)
+                    token->has_system = 1;
+                else
+                    token->has_public = 1;
+                state = character == '"' ? IDENTIFIER_DOUBLE : IDENTIFIER_SINGLE;
+                break;
+            }
+            if (character == '>') {
+                tokenizer->position++;
+                force_quirks = 1;
+                goto done;
+            }
+            force_quirks = 1;
+            state = BOGUS;
+            continue;
+        case IDENTIFIER_DOUBLE:
+        case IDENTIFIER_SINGLE: {
+            unsigned char quote = state == IDENTIFIER_DOUBLE ? '"' : '\'';
+            if (character == quote || character == '>') {
+                uint32_t identifier_length = (uint32_t)tokenizer->buffer_length - identifier_offset;
+                if (reading_system) {
+                    token->system_offset = identifier_offset;
+                    token->system_length = identifier_length;
+                } else {
+                    token->public_offset = identifier_offset;
+                    token->public_length = identifier_length;
+                }
+                if (character == '>') {
+                    tokenizer->position++;
+                    force_quirks = 1;
+                    goto done;
+                }
+                state = AFTER_IDENTIFIER;
+                break;
+            }
+            buffer_append_input_byte(tokenizer, character);
+            break;
+        }
+        case AFTER_IDENTIFIER:
+            if (whitespace) {
+                // After the public identifier: "between public and system" (a quote starts
+                // the system identifier). After the system identifier: only '>' counts.
+                break;
+            }
+            if (character == '>') {
+                tokenizer->position++;
+                goto done;
+            }
+            if (!reading_system && (character == '"' || character == '\'')) {
+                reading_system = 1;
+                state = BEFORE_IDENTIFIER;
+                continue;
+            }
+            if (!reading_system)
+                force_quirks = 1;
+            state = BOGUS;
+            continue;
+        case BOGUS:
+            if (character == '>') {
+                tokenizer->position++;
+                goto done;
+            }
+            break;
+        }
         tokenizer->position++;
     }
-    while (tokenizer->position < tokenizer->length) {
-        unsigned char character = tokenizer->input[tokenizer->position];
-        tokenizer->position++;
-        if (character == '>')
-            break;
+    // End of input inside the doctype: force-quirks, except in the bogus state (the
+    // spec's bogus DOCTYPE state just emits what it has).
+    if (state != BOGUS)
+        force_quirks = 1;
+    if (state == IDENTIFIER_DOUBLE || state == IDENTIFIER_SINGLE) {
+        uint32_t identifier_length = (uint32_t)tokenizer->buffer_length - identifier_offset;
+        if (reading_system) {
+            token->system_offset = identifier_offset;
+            token->system_length = identifier_length;
+        } else {
+            token->public_offset = identifier_offset;
+            token->public_length = identifier_length;
+        }
     }
-    return emit(tokenizer, TOKEN_DOCTYPE, 0, tokenizer->buffer_length);
+done:;
+    uint8_t has_public = token->has_public;
+    uint8_t has_system = token->has_system;
+    uint32_t public_offset = token->public_offset;
+    uint32_t public_length = token->public_length;
+    uint32_t system_offset = token->system_offset;
+    uint32_t system_length = token->system_length;
+    emit(tokenizer, TOKEN_DOCTYPE, 0, name_length);
+    token->has_public = has_public;
+    token->has_system = has_system;
+    token->public_offset = public_offset;
+    token->public_length = public_length;
+    token->system_offset = system_offset;
+    token->system_length = system_length;
+    token->force_quirks = (uint8_t)(force_quirks || name_length == 0);
+    return token;
 }
 
 static int attribute_push(HtmlTokenizer *tokenizer)
@@ -650,7 +1041,7 @@ finished:
             const char *name;
             TokenizerState state;
         } raw_tags[] = {
-            {"title", TOKENIZER_RCDATA},     {"textarea", TOKENIZER_RCDATA}, {"script", TOKENIZER_RAWTEXT},
+            {"title", TOKENIZER_RCDATA},     {"textarea", TOKENIZER_RCDATA}, {"script", TOKENIZER_SCRIPT_DATA},
             {"style", TOKENIZER_RAWTEXT},    {"xmp", TOKENIZER_RAWTEXT},     {"iframe", TOKENIZER_RAWTEXT},
             {"noembed", TOKENIZER_RAWTEXT},  {"noframes", TOKENIZER_RAWTEXT}, {"noscript", TOKENIZER_RAWTEXT},
             {"plaintext", TOKENIZER_PLAINTEXT},
@@ -684,8 +1075,11 @@ const Token *html_tokenizer_next(HtmlTokenizer *tokenizer)
             }
             return emit(tokenizer, TOKEN_TEXT, 0, tokenizer->buffer_length);
         }
-        if (tokenizer->state == TOKENIZER_RCDATA || tokenizer->state == TOKENIZER_RAWTEXT) {
-            read_raw_text(tokenizer, tokenizer->state == TOKENIZER_RCDATA);
+        if (tokenizer->state == TOKENIZER_RCDATA || tokenizer->state == TOKENIZER_RAWTEXT || tokenizer->state == TOKENIZER_SCRIPT_DATA) {
+            if (tokenizer->state == TOKENIZER_SCRIPT_DATA)
+                read_script_data(tokenizer);
+            else
+                read_raw_text(tokenizer, tokenizer->state == TOKENIZER_RCDATA);
             // The end tag that stopped the raw text is read by the data state next call.
             tokenizer->state = TOKENIZER_DATA;
             if (tokenizer->buffer_length > 0)
@@ -707,6 +1101,12 @@ const Token *html_tokenizer_next(HtmlTokenizer *tokenizer)
         }
         if (after == '/') {
             size_t name_start = tokenizer->position + 2;
+            if (name_start >= tokenizer->length) {
+                // "</" at the end of input is text.
+                buffer_append(tokenizer, "</", 2);
+                tokenizer->position = name_start;
+                return emit(tokenizer, TOKEN_TEXT, 0, tokenizer->buffer_length);
+            }
             unsigned char first = name_start < tokenizer->length ? tokenizer->input[name_start] : 0;
             if (is_ascii_alpha(first)) {
                 tokenizer->position = name_start;
@@ -729,6 +1129,20 @@ const Token *html_tokenizer_next(HtmlTokenizer *tokenizer)
             if (input_starts_with(tokenizer, declaration, "doctype")) {
                 tokenizer->position = declaration + 7;
                 return read_doctype(tokenizer);
+            }
+            // "<![CDATA[" (case-sensitive) in svg/math: text up to "]]>" or the end.
+            if (tokenizer->cdata_allowed && declaration + 7 <= tokenizer->length &&
+                memcmp(tokenizer->input + declaration, "[CDATA[", 7) == 0) {
+                size_t start = declaration + 7;
+                size_t end = start;
+                while (end < tokenizer->length && !(end + 2 < tokenizer->length && tokenizer->input[end] == ']' &&
+                                                    tokenizer->input[end + 1] == ']' && tokenizer->input[end + 2] == '>'))
+                    end++;
+                buffer_append(tokenizer, (const char *)tokenizer->input + start, end - start);
+                tokenizer->position = end < tokenizer->length ? end + 3 : end;
+                if (tokenizer->buffer_length > 0)
+                    return emit(tokenizer, TOKEN_TEXT, 0, tokenizer->buffer_length);
+                continue;
             }
             tokenizer->position = declaration;
             return read_bogus_comment(tokenizer);

@@ -50,6 +50,15 @@ typedef struct Token {
     const char *buffer;   // base for attribute offsets
     const TokenAttribute *attributes;
     uint32_t attribute_count;  // duplicates already dropped (first one wins, as in the spec)
+    // DOCTYPE only: the identifiers (offsets into buffer, present only when has_* is set)
+    // and the spec's force-quirks flag. A missing name is length 0.
+    uint32_t public_offset;
+    uint32_t public_length;
+    uint32_t system_offset;
+    uint32_t system_length;
+    uint8_t has_public;
+    uint8_t has_system;
+    uint8_t force_quirks;
 } Token;
 
 typedef enum TokenizerState {
@@ -57,6 +66,7 @@ typedef enum TokenizerState {
     TOKENIZER_RCDATA,     // text with character references, ends at the matching end tag
     TOKENIZER_RAWTEXT,    // text taken literally, ends at the matching end tag
     TOKENIZER_PLAINTEXT,  // everything to the end of input is text
+    TOKENIZER_SCRIPT_DATA,  // RAWTEXT plus the escape states: "<!--<script>" hides a "</script>"
 } TokenizerState;
 
 typedef struct HtmlTokenizer {
@@ -82,6 +92,9 @@ typedef struct HtmlTokenizer {
     // start tags then never switch to RCDATA/RAWTEXT/PLAINTEXT (in the spec that switch is
     // the tree builder's). Real parsing leaves it 0.
     int standalone;
+    // Set by the tree builder while the adjusted current node is foreign (svg, math):
+    // "<![CDATA[...]]>" is then text instead of a bogus comment.
+    int cdata_allowed;
     Token token;
 } HtmlTokenizer;
 

@@ -102,8 +102,10 @@ static int run_tokenize(void)
         tokenizer.standalone = 1;
         if (strcmp(state, "RCDATA") == 0)
             tokenizer.state = TOKENIZER_RCDATA;
-        else if (strcmp(state, "RAWTEXT") == 0 || strcmp(state, "ScriptData") == 0)
+        else if (strcmp(state, "RAWTEXT") == 0)
             tokenizer.state = TOKENIZER_RAWTEXT;
+        else if (strcmp(state, "ScriptData") == 0)
+            tokenizer.state = TOKENIZER_SCRIPT_DATA;
         else if (strcmp(state, "PLAINTEXT") == 0)
             tokenizer.state = TOKENIZER_PLAINTEXT;
         if (strcmp(last, "-") != 0 && strlen(last) < sizeof tokenizer.raw_end_tag) {
@@ -144,14 +146,22 @@ static int run_tokenize(void)
                 json_string(token->data, token->length);
                 putchar(']');
             } else if (token->kind == TOKEN_DOCTYPE) {
-                // Identifiers and force-quirks are not tracked: null, null, and "correct"
-                // whenever there is a name.
                 printf("[\"DOCTYPE\",");
                 if (token->length)
                     json_string(token->data, token->length);
                 else
                     printf("null");
-                printf(",null,null,%s]", token->length ? "true" : "false");
+                putchar(',');
+                if (token->has_public)
+                    json_string(token->buffer + token->public_offset, token->public_length);
+                else
+                    printf("null");
+                putchar(',');
+                if (token->has_system)
+                    json_string(token->buffer + token->system_offset, token->system_length);
+                else
+                    printf("null");
+                printf(",%s]", token->force_quirks ? "false" : "true");
             }
         }
         flush_text();

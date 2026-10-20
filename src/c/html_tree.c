@@ -595,9 +595,20 @@ Document *html_parse(const char *input, size_t length)
         case TOKEN_END_TAG:
             handle_end_tag(builder, token);
             break;
-        case TOKEN_TEXT:
+        case TOKEN_TEXT: {
+            // The data state passes NUL through; in body the spec drops it.
+            if (memchr(token->data, 0, token->length)) {
+                char *text = (char *)token->data;
+                size_t kept = 0;
+                for (size_t index = 0; index < token->length; index++) {
+                    if (text[index] != 0)
+                        text[kept++] = text[index];
+                }
+                ((Token *)token)->length = kept;
+            }
             handle_text(builder, token);
             break;
+        }
         case TOKEN_COMMENT: {
             uint32_t comment = document_add_node(document, NODE_COMMENT, TAG_UNKNOWN, token->data, token->length);
             document_append_child(document, current_node(builder), comment);

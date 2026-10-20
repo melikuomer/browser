@@ -186,7 +186,10 @@ static void test_packed_order(void)
     document_release(document, scripts);
     document_destroy(document);
 
-    Document *none = html_parse("<p>no scripts<script src=''></script><script> </script>", 54);
+    // (The length was 54 until m9, one short: the last "</script" then ended at EOF, which
+    // the spec makes text, not an end tag.)
+    static const char no_scripts[] = "<p>no scripts<script src=''></script><script> </script>";
+    Document *none = html_parse(no_scripts, sizeof no_scripts - 1);
     check(document_scripts(none, &length) == NULL && length == 0, "empty_src_and_blank_skipped", NULL);
     document_destroy(none);
 }
