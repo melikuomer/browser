@@ -271,6 +271,12 @@ void document_remove_attribute(Document *document, uint32_t node, const char *na
 char *document_text_content(const Document *document, uint32_t node, size_t *length);
 int document_set_text_content(Document *document, uint32_t node, const char *text, size_t length);
 
+// Cross-document adoption (m10): a copy of source's subtree at root (a shadow host's
+// shadow tree included) made in target, detached. pairs gets (source node, copy) for every
+// node copied, up to capacity pairs (document_subtree_size says how many there are).
+uint32_t document_subtree_size(const Document *document, uint32_t root);
+uint32_t document_import_subtree(Document *target, const Document *source, uint32_t root, uint32_t *pairs, uint32_t capacity, uint32_t *count);
+
 // innerHTML getter: the children serialized as HTML (document_release it).
 char *document_serialize_children(const Document *document, uint32_t node, size_t *length);
 

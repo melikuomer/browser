@@ -1098,10 +1098,14 @@ uint32_t document_body_element(const Document *document)
 static uint32_t import_node(Document *document, const Document *source, uint32_t node)
 {
     const Node *original = &source->nodes[node];
+    // Shadow roots keep their host index in data_offset: no string to copy.
+    int shadow_root = (original->flags & NODE_FLAG_SHADOW_ROOT) != 0;
     uint32_t copy = document_add_node(document, (NodeKind)original->kind, (TagId)original->tag,
-                                      source->strings + original->data_offset, original->data_length);
+                                      shadow_root ? NULL : source->strings + original->data_offset, shadow_root ? 0 : original->data_length);
     if (copy == NODE_NONE)
         return NODE_NONE;
+    // Namespace flags (svg, math) travel with the node; shadow and display state do not.
+    document->nodes[copy].flags = original->flags & (NODE_FLAG_SVG | NODE_FLAG_MATHML);
     for (uint32_t index = 0; index < original->attribute_count; index++) {
         const Attribute *attribute = &source->attributes[original->first_attribute + index];
         int status = document_set_attribute(document, copy, source->strings + attribute->name_offset, attribute->name_length,
@@ -1110,6 +1114,69 @@ static uint32_t import_node(Document *document, const Document *source, uint32_t
             return NODE_NONE;
     }
     return copy;
+}
+
+uint32_t document_subtree_size(const Document *document, uint32_t root)
+{
+    uint32_t count = 0;
+    for (uint32_t node = root; node != NODE_NONE; node = document_next_in_subtree(document, root, node)) {
+        count++;
+        if (document->nodes[node].flags & NODE_FLAG_SHADOW_HOST) {
+            uint32_t shadow = document_shadow_root(document, node);
+            if (shadow != NODE_NONE)
+                count += document_subtree_size(document, shadow);
+        }
+    }
+    return count;
+}
+
+static uint32_t import_subtree(Document *target, const Document *source, uint32_t node, uint32_t *pairs, uint32_t capacity, uint32_t *count,
+                               uint32_t depth)
+{
+    if (depth > DOM_MAXIMUM_DEPTH)
+        return NODE_NONE;
+    uint32_t copy = import_node(target, source, node);
+    if (copy == NODE_NONE)
+        return NODE_NONE;
+    if (*count < capacity) {
+        pairs[*count * 2] = node;
+        pairs[*count * 2 + 1] = copy;
+        (*count)++;
+    }
+    for (uint32_t child = source->nodes[node].first_child; child != NODE_NONE; child = source->nodes[child].next_sibling) {
+        uint32_t child_copy = import_subtree(target, source, child, pairs, capacity, count, depth + 1);
+        if (child_copy == NODE_NONE)
+            return NODE_NONE;
+        document_append_child(target, copy, child_copy);
+    }
+    if (source->nodes[node].flags & NODE_FLAG_SHADOW_HOST) {
+        uint32_t shadow = document_shadow_root(source, node);
+        if (shadow != NODE_NONE) {
+            uint32_t root = document_attach_shadow(target, copy, (source->nodes[shadow].flags & NODE_FLAG_SHADOW_CLOSED) != 0);
+            if (root != NODE_NONE) {
+                if (*count < capacity) {
+                    pairs[*count * 2] = shadow;
+                    pairs[*count * 2 + 1] = root;
+                    (*count)++;
+                }
+                for (uint32_t child = source->nodes[shadow].first_child; child != NODE_NONE; child = source->nodes[child].next_sibling) {
+                    uint32_t child_copy = import_subtree(target, source, child, pairs, capacity, count, depth + 1);
+                    if (child_copy == NODE_NONE)
+                        return NODE_NONE;
+                    document_append_child(target, root, child_copy);
+                }
+            }
+        }
+    }
+    return copy;
+}
+
+uint32_t document_import_subtree(Document *target, const Document *source, uint32_t root, uint32_t *pairs, uint32_t capacity, uint32_t *count)
+{
+    *count = 0;
+    if (root >= source->node_count || source->nodes[root].kind == NODE_DOCUMENT)
+        return NODE_NONE;
+    return import_subtree(target, source, root, pairs, capacity, count, 0);
 }
 
 int document_set_inner_html(Document *document, uint32_t parent, const char *html, size_t length)

@@ -73,8 +73,9 @@ static void test_runner_frame(JsProcess *process)
                 "input.dispatchEvent(new f.contentWindow.MouseEvent('mousedown', { bubbles: true, clientX: 7 }));"
                 "[f.contentWindow.app.added, f.contentDocument.querySelectorAll('li').length, f.contentDocument.querySelector('li').textContent, seen.join()].join()",
            "3,3,item 0,mousedown:true:7", "events_across_realms");
-    // A node of one document is not a node of the other.
-    check(throws_with(tab, "document.body.appendChild(f.contentDocument.createElement('p'))", "another document"), "cross_document_node_refused", NULL);
+    // A node of the frame's document inserted here is adopted (m10; it used to be refused).
+    EXPECT(tab, "var fp = f.contentDocument.createElement('p'); fp.expando = 1; document.body.appendChild(fp);"
+                "[fp.ownerDocument === document, fp.expando, document.body.lastChild === fp].join()", "true,1,true", "cross_document_node_adopted");
     // Timers and frame callbacks of the frame run through the tab.
     EXPECT(tab, "window.fromFrame = []; f.contentWindow.setTimeout(function () { fromFrame.push('timer'); }, 0);"
                 "f.contentWindow.requestAnimationFrame(function () { fromFrame.push('raf'); }); 'queued'", "queued", "frame_timer_queued");

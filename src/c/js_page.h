@@ -137,6 +137,15 @@ typedef struct JsPage {
     // document's (wrapper opaque = realm_id << 32 | node + 1).
     uint32_t realm_id;
     struct JsPage *parent;      // NULL for the top page
+    // Documents made by script (m10: new Document(), createHTMLDocument, createDocument,
+    // cloneNode of a document): a JsPage each, sharing the realm page's context and
+    // prototypes (realm_page), with their own Document, wrappers and listeners. No prelude,
+    // timers or frames of their own. The realm page keeps them in documents[] and they
+    // live until it does (their arenas are dropped with it).
+    struct JsPage *realm_page;  // NULL for pages with a context of their own
+    struct JsPage **documents;
+    uint32_t document_count;
+    uint32_t document_capacity;
     uint32_t frame_element;     // the <iframe> in parent; NODE_NONE for the top page
     float frame_size[2];        // a frame's viewport, CSS px (the iframe's used width, height)
     struct JsPage **frames;     // this page's live frames, in this page's Document arena
@@ -338,6 +347,16 @@ int js_dom_dispatch(JsPage *page, uint32_t target, const char *type, int bubbles
 // root's subtree, compiled into the element's (or for <body>, the window's) handler slot.
 void js_dom_attribute_handler(JsPage *page, uint32_t node, const char *name, size_t name_length, const char *value, size_t value_length);
 void js_dom_attribute_handlers(JsPage *page, uint32_t root);
+// A script-made document in page's realm (js_seam.c); NULL when out of memory (document is
+// destroyed then).
+JsPage *js_document_page_create(JsPage *page, Document *document);
+// The page whose wrappers carry this realm id: a top page, a frame or a script-made
+// document of any of them.
+JsPage *js_page_by_realm(JsTab *tab, uint32_t realm);
+// Moves node (and its subtree) from source's document into target's, keeping every JS
+// wrapper, listener and handler: the new node index in target, NODE_NONE on failure.
+uint32_t js_dom_adopt(JsPage *target, JsPage *source, uint32_t node);
+JsPage *js_dom_page_of_node(JsPage *page, JSValueConst value);
 int js_dom_summary_activate(JsPage *page, uint32_t node);
 // Runs due timers; returns ms until the next one is due, or -1 when none are pending.
 int64_t js_dom_run_timers(JsPage *page);

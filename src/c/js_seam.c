@@ -530,6 +530,11 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
 // frame arenas of their own, dropped here without visiting anything else.
 static void drop_frame_arenas(JsPage *page)
 {
+    // Script-made documents: their JS objects are in this runtime (gone with the arena);
+    // their DOM arenas are their own.
+    for (uint32_t index = 0; index < page->document_count; index++)
+        document_destroy(page->documents[index]->document);
+    page->document_count = 0;
     for (uint32_t index = 0; index < page->frame_count; index++) {
         JsPage *frame = page->frames[index];
         drop_frame_arenas(frame);
@@ -560,10 +565,32 @@ static void release_value(JSContext *context, JSValue *value)
     *value = JS_UNDEFINED;
 }
 
+// A script-made document's values (its realm stays): wrappers, listeners, handlers.
+static void release_document_page(JsPage *page)
+{
+    JSContext *context = page->context;
+    for (uint32_t index = 0; index < page->wrapper_capacity; index++)
+        release_value(context, &page->wrappers[index]);
+    for (uint32_t index = 0; index < page->listener_count; index++) {
+        release_value(context, &page->listeners[index].callback);
+        JS_FreeAtom(context, page->listeners[index].type);
+    }
+    page->listener_count = 0;
+    for (uint32_t index = 0; index < page->handler_count; index++)
+        release_value(context, &page->handlers[index].value);
+    page->handler_count = 0;
+}
+
 static void frame_destroy(JsPage *frame)
 {
     JSContext *context = frame->context;
     JSRuntime *runtime = frame->runtime;
+    for (uint32_t index = 0; index < frame->document_count; index++) {
+        if (context)
+            release_document_page(frame->documents[index]);
+        document_destroy(frame->documents[index]->document);
+    }
+    frame->document_count = 0;
     for (uint32_t index = 0; index < frame->frame_count; index++)
         frame_destroy(frame->frames[index]);
     frame->frame_count = 0;
@@ -610,10 +637,66 @@ JsPage *js_page_by_realm(JsTab *tab, uint32_t realm)
         JsPage *page = stack[--depth];
         if (page->realm_id == realm)
             return page;
+        for (uint32_t index = 0; index < page->document_count; index++) {
+            if (page->documents[index]->realm_id == realm)
+                return page->documents[index];
+        }
         for (uint32_t index = 0; index < page->frame_count && depth < 64; index++)
             stack[depth++] = page->frames[index];
     }
     return NULL;
+}
+
+JsPage *js_document_page_create(JsPage *page, Document *document)
+{
+    if (!document)
+        return NULL;
+    JsPage *realm = page->realm_page ? page->realm_page : page;
+    if (realm->document_count == realm->document_capacity) {
+        uint32_t capacity = realm->document_capacity ? realm->document_capacity * 2 : 4;
+        JsPage **grown = arena_resize(realm->document->arena, realm->documents, (size_t)capacity * sizeof *grown);
+        if (!grown) {
+            document_destroy(document);
+            return NULL;
+        }
+        realm->documents = grown;
+        realm->document_capacity = capacity;
+    }
+    JsPage *made = arena_push(document->arena, sizeof *made);
+    if (!made) {
+        document_destroy(document);
+        return NULL;
+    }
+    memset(made, 0, sizeof *made);
+    made->tab = realm->tab;
+    made->document = document;
+    document->script_page = made;
+    made->realm_id = ++realm->tab->process->next_realm_id;
+    made->realm_page = realm;
+    made->runtime = realm->runtime;
+    made->context = realm->context;
+    made->frame_element = NODE_NONE;
+    made->next_timer_id = 1;
+    made->open_select = NODE_NONE;
+    made->hooks = JS_UNDEFINED;
+    made->node_prototype = JS_UNDEFINED;
+    made->element_prototype = JS_UNDEFINED;
+    made->text_prototype = JS_UNDEFINED;
+    made->comment_prototype = JS_UNDEFINED;
+    made->svg_prototype = JS_UNDEFINED;
+    made->shadow_root_prototype = JS_UNDEFINED;
+    made->document_prototype = JS_UNDEFINED;
+    made->fragment_prototype = JS_UNDEFINED;
+    made->node_list_prototype = JS_UNDEFINED;
+    made->token_list_prototype = JS_UNDEFINED;
+    made->style_prototype = JS_UNDEFINED;
+    made->event_prototype = JS_UNDEFINED;
+    for (int tag = 0; tag < TAG_COUNT; tag++)
+        made->tag_prototypes[tag] = JS_UNDEFINED;
+    made->url = realm->url;
+    made->url_length = realm->url_length;
+    realm->documents[realm->document_count++] = made;
+    return made;
 }
 
 // Frames whose iframe is no longer in the document (removeChild, innerHTML, textContent,

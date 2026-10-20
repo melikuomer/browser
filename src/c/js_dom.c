@@ -144,10 +144,14 @@ static int unwrap_as(JSContext *context, JSValueConst value, JSClassID class_id,
         return -1;
     }
     if (opaque_realm(opaque) != (*page)->realm_id) {
-        // A node of another document (a frame's, or its parent's): adopting nodes across
-        // documents is not modelled, and reading its index here would name a different node.
-        JS_ThrowTypeError(context, "the node belongs to another document");
-        return -1;
+        // A node of another document: a frame's, its parent's, or a script-made document
+        // (m10). Its own page answers for it; callers that insert it adopt it first.
+        JsPage *other = js_page_by_realm((*page)->tab, opaque_realm(opaque));
+        if (!other) {
+            throw_page_gone(context);
+            return -1;
+        }
+        *page = other;
     }
     *node = opaque_node(opaque);
     if (*node >= (*page)->document->node_count) {
@@ -173,12 +177,14 @@ static int unwrap_element(JSContext *context, JSValueConst value, JsPage **page,
     return 0;
 }
 
-static JSValue prototype_for(JsPage *page, uint32_t node)
+static JSValue prototype_for(JsPage *node_page, uint32_t node)
 {
-    switch (page->document->nodes[node].kind) {
+    // Script-made documents use their realm page's prototypes.
+    JsPage *page = node_page->realm_page ? node_page->realm_page : node_page;
+    switch (node_page->document->nodes[node].kind) {
     case NODE_ELEMENT: {
-        uint16_t tag = page->document->nodes[node].tag;
-        if ((page->document->nodes[node].flags & NODE_FLAG_SVG) && tag != TAG_SVG && JS_IsObject(page->svg_prototype))
+        uint16_t tag = node_page->document->nodes[node].tag;
+        if ((node_page->document->nodes[node].flags & NODE_FLAG_SVG) && tag != TAG_SVG && JS_IsObject(page->svg_prototype))
             return page->svg_prototype;
         if (tag < TAG_COUNT && JS_IsObject(page->tag_prototypes[tag]))
             return page->tag_prototypes[tag];
@@ -191,7 +197,7 @@ static JSValue prototype_for(JsPage *page, uint32_t node)
     case NODE_DOCUMENT:
         return page->document_prototype;
     case NODE_DOCUMENT_FRAGMENT:
-        if ((page->document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT) && JS_IsObject(page->shadow_root_prototype))
+        if ((node_page->document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT) && JS_IsObject(page->shadow_root_prototype))
             return page->shadow_root_prototype;
         return page->fragment_prototype;
     default:
@@ -222,6 +228,15 @@ JSValue js_dom_wrap(JsPage *page, uint32_t node)
         page->wrappers[node] = wrapper;
     }
     return JS_DupValue(context, page->wrappers[node]);
+}
+
+// The page of a document wrapper (any document of this tab), NULL for anything else.
+JsPage *js_dom_page_of_node(JsPage *page, JSValueConst value)
+{
+    void *opaque = JS_GetOpaque(value, node_class_id);
+    if (!opaque || opaque_node(opaque) != DOCUMENT_NODE_INDEX)
+        return NULL;
+    return opaque_realm(opaque) == page->realm_id ? page : js_page_by_realm(page->tab, opaque_realm(opaque));
 }
 
 uint32_t js_dom_node_of(JsPage *page, JSValueConst value)
@@ -733,14 +748,100 @@ static JSValue node_set(JSContext *context, JSValueConst this_value, JSValueCons
 
 // The node a method argument names, on this page. null/undefined give NODE_NONE when
 // allow_null, a TypeError otherwise.
-static int argument_node(JSContext *context, JSValueConst value, int allow_null, uint32_t *node)
+// A node argument for an operation on page's document. A node of another document is
+// adopted into it when adopt is set (insertions), else it reads as NODE_NONE (it cannot be
+// page's child, ancestor or reference).
+static int argument_node(JSContext *context, JSValueConst value, int allow_null, JsPage *page, int adopt, uint32_t *node)
 {
     if (allow_null && (JS_IsNull(value) || JS_IsUndefined(value))) {
         *node = NODE_NONE;
         return 0;
     }
-    JsPage *page;
-    return unwrap(context, value, &page, node);
+    JsPage *owner;
+    if (unwrap(context, value, &owner, node) != 0)
+        return -1;
+    if (owner == page)
+        return 0;
+    if (!adopt) {
+        *node = NODE_NONE;
+        return 0;
+    }
+    if (*node == DOCUMENT_NODE_INDEX) {
+        JS_ThrowTypeError(context, "a document cannot be inserted");
+        return -1;
+    }
+    *node = js_dom_adopt(page, owner, *node);
+    if (*node == NODE_NONE) {
+        JS_ThrowOutOfMemory(context);
+        return -1;
+    }
+    return 0;
+}
+
+// ---- adoption across documents (m10) ---------------------------------------------------
+//
+// A node moving to another document is copied into that document's arena (indexes are per
+// document) and everything script holds on to moves with it: the wrapper object (its
+// opaque now names the new index; identity, expandos and custom-element state survive),
+// listeners and on* handlers. The old nodes stay behind as detached garbage in the old
+// arena, like any removed node. Form control state (typed values) is not carried.
+uint32_t js_dom_adopt(JsPage *target, JsPage *source, uint32_t node)
+{
+    Document *from = source->document;
+    if (from->nodes[node].parent != NODE_NONE) {
+        OldPlace place = capture_place(source, node);
+        document_remove_child(from, node);
+        report_removal(source, node, place);
+        source->dirty = 1;
+    }
+    uint32_t size = document_subtree_size(from, node);
+    uint32_t *pairs = arena_alloc(target->document->arena, (size_t)size * 2 * sizeof *pairs);
+    if (!pairs)
+        return NODE_NONE;
+    uint32_t count;
+    uint32_t copy = document_import_subtree(target->document, from, node, pairs, size, &count);
+    if (copy == NODE_NONE) {
+        arena_release(target->document->arena, pairs);
+        return NODE_NONE;
+    }
+    JSContext *context = target->context;
+    for (uint32_t index = 0; index < count; index++) {
+        uint32_t old_node = pairs[index * 2];
+        uint32_t new_node = pairs[index * 2 + 1];
+        if (old_node < source->wrapper_capacity && !JS_IsUndefined(source->wrappers[old_node])) {
+            JSValue wrapper = source->wrappers[old_node];
+            source->wrappers[old_node] = JS_UNDEFINED;
+            JSValue placeholder = js_dom_wrap(target, new_node);  // grows target->wrappers
+            JS_FreeValue(context, placeholder);
+            JS_FreeValue(context, target->wrappers[new_node]);
+            JS_SetOpaque(wrapper, node_opaque(target, new_node));
+            target->wrappers[new_node] = wrapper;
+        }
+        for (uint32_t listener = 0; listener < source->listener_count; listener++) {
+            Listener *entry = &source->listeners[listener];
+            if (entry->target != old_node || entry->removed)
+                continue;
+            if (target->listener_count == target->listener_capacity) {
+                uint32_t capacity = target->listener_capacity ? target->listener_capacity * 2 : 16;
+                Listener *grown = arena_resize(target->document->arena, target->listeners, (size_t)capacity * sizeof *grown);
+                if (!grown)
+                    break;
+                target->listeners = grown;
+                target->listener_capacity = capacity;
+            }
+            Listener moved = *entry;
+            moved.target = new_node;
+            target->listeners[target->listener_count++] = moved;
+            entry->callback = JS_UNDEFINED;
+            entry->type = JS_DupAtom(context, moved.type);
+            entry->removed = 1;
+        }
+        // on* handler slots stay in source's table: their listener (moved above) finds
+        // them there by realm and index. element.onclick reads null after the move.
+    }
+    arena_release(target->document->arena, pairs);
+    target->dirty = 1;
+    return copy;
 }
 
 // Inserts child (or, for a fragment, each of its children in order) before reference.
@@ -780,7 +881,7 @@ static JSValue node_append_child(JSContext *context, JSValueConst this_value, in
     uint32_t child;
     if (unwrap(context, this_value, &page, &parent) != 0)
         return JS_EXCEPTION;
-    if (argument_count < 1 || argument_node(context, arguments[0], 0, &child) != 0)
+    if (argument_count < 1 || argument_node(context, arguments[0], 0, page, 1, &child) != 0)
         return argument_count < 1 ? JS_ThrowTypeError(context, "appendChild needs a node") : JS_EXCEPTION;
     int status = insert_node(page, parent, child, NODE_NONE);
     if (status != DOM_OK)
@@ -798,12 +899,14 @@ static JSValue node_insert_before(JSContext *context, JSValueConst this_value, i
         return JS_EXCEPTION;
     if (argument_count < 1)
         return JS_ThrowTypeError(context, "insertBefore needs a node");
-    if (argument_node(context, arguments[0], 0, &child) != 0)
+    if (argument_count > 1 && argument_node(context, arguments[1], 1, page, 0, &reference) != 0)
         return JS_EXCEPTION;
-    if (argument_count > 1 && argument_node(context, arguments[1], 1, &reference) != 0)
-        return JS_EXCEPTION;
+    if (argument_count > 1 && !JS_IsNull(arguments[1]) && !JS_IsUndefined(arguments[1]) && reference == NODE_NONE)
+        return throw_status(context, DOM_NOT_FOUND);
     if (reference != NODE_NONE && page->document->nodes[reference].parent != parent)
         return throw_status(context, DOM_NOT_FOUND);
+    if (argument_node(context, arguments[0], 0, page, 1, &child) != 0)
+        return JS_EXCEPTION;
     int status = insert_node(page, parent, child, reference);
     if (status != DOM_OK)
         return throw_status(context, status);
@@ -819,9 +922,9 @@ static JSValue node_remove_child(JSContext *context, JSValueConst this_value, in
         return JS_EXCEPTION;
     if (argument_count < 1)
         return JS_ThrowTypeError(context, "removeChild needs a node");
-    if (argument_node(context, arguments[0], 0, &child) != 0)
+    if (argument_node(context, arguments[0], 0, page, 0, &child) != 0)
         return JS_EXCEPTION;
-    if (page->document->nodes[child].parent != parent)
+    if (child == NODE_NONE || page->document->nodes[child].parent != parent)
         return throw_status(context, DOM_NOT_FOUND);
     OldPlace place = capture_place(page, child);
     document_remove_child(page->document, child);
@@ -854,7 +957,7 @@ static JSValue node_contains(JSContext *context, JSValueConst this_value, int ar
     uint32_t other;
     if (unwrap(context, this_value, &page, &node) != 0)
         return JS_EXCEPTION;
-    if (argument_count < 1 || argument_node(context, arguments[0], 1, &other) != 0)
+    if (argument_count < 1 || argument_node(context, arguments[0], 1, page, 0, &other) != 0)
         return argument_count < 1 ? JS_FALSE : JS_EXCEPTION;
     if (other == NODE_NONE)
         return JS_FALSE;
@@ -2282,7 +2385,14 @@ static JSValue handler_listener(JSContext *context, JSValueConst this_value, int
     (void)magic;
     JsPage *page = JS_GetContextOpaque(context);
     int32_t index;
-    if (!page || JS_ToInt32(context, &index, data[0]) || index < 0 || (uint32_t)index >= page->handler_count)
+    int32_t realm;
+    if (!page || JS_ToInt32(context, &index, data[0]) || JS_ToInt32(context, &realm, data[1]))
+        return JS_UNDEFINED;
+    // The slot lives in the page of the node it was set on (a script-made document's page
+    // shares this context, so the context alone does not say which).
+    if ((uint32_t)realm != page->realm_id)
+        page = js_page_by_realm(page->tab, (uint32_t)realm);
+    if (!page || index < 0 || (uint32_t)index >= page->handler_count)
         return JS_UNDEFINED;
     JSValue handler = JS_DupValue(context, page->handlers[index].value);
     if (!JS_IsFunction(context, handler)) {
@@ -2328,10 +2438,10 @@ static JSValue handler_set(JSContext *context, JSValueConst this_value, JSValueC
     }
     uint32_t index = page->handler_count++;
     page->handlers[index] = (HandlerSlot){ target, (uint32_t)magic, stored };
-    JSValue data = JS_NewInt32(context, (int32_t)index);
+    JSValue data[2] = {JS_NewInt32(context, (int32_t)index), JS_NewInt32(context, (int32_t)page->realm_id)};
     JSValue arguments[2];
     arguments[0] = JS_NewString(context, handler_types[magic]);
-    arguments[1] = JS_NewCFunctionData(context, handler_listener, 1, 0, 1, &data);
+    arguments[1] = JS_NewCFunctionData(context, handler_listener, 1, 0, 2, data);
     JSValue added = event_listener_method(context, this_value, 2, arguments, 0);
     JS_FreeValue(context, arguments[0]);
     JS_FreeValue(context, arguments[1]);

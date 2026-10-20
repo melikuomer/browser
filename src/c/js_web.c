@@ -832,6 +832,91 @@ static JSValue native_download(JSContext *context, JSValueConst this_value, int 
     return JS_UNDEFINED;
 }
 
+// native.createDocument(kind, title): a document made by script (m10), as a new page in
+// this realm (js_document_page_create). kind 0: empty (new Document(), createDocument);
+// 1: createHTMLDocument (doctype, html, head, title when title is a string, body).
+static JSValue native_create_document(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    int32_t kind = 0;
+    if (!page || argument_count < 1 || JS_ToInt32(context, &kind, arguments[0]))
+        return JS_EXCEPTION;
+    Document *document;
+    if (kind == 1) {
+        document = html_parse("<!DOCTYPE html><html><head></head><body></body></html>", 54);
+        if (document && argument_count > 1 && JS_IsString(arguments[1])) {
+            size_t length;
+            const char *title = JS_ToCStringLen(context, &length, arguments[1]);
+            uint32_t head = document_find_first(document, TAG_HEAD);
+            uint32_t element = document_add_node(document, NODE_ELEMENT, TAG_TITLE, NULL, 0);
+            if (title && head != NODE_NONE && element != NODE_NONE) {
+                document_append_child(document, head, element);
+                if (length > 0)
+                    document_append_child(document, element, document_add_node(document, NODE_TEXT, TAG_UNKNOWN, title, length));
+            }
+            JS_FreeCString(context, title);
+        }
+    } else {
+        document = document_create();
+    }
+    if (!document)
+        return JS_ThrowOutOfMemory(context);
+    JsPage *made = js_document_page_create(page, document);
+    if (!made)
+        return JS_ThrowOutOfMemory(context);
+    return js_dom_wrap(made, DOCUMENT_NODE_INDEX);
+}
+
+// native.cloneDocument(document, deep): a new script-made document with copies of the
+// document's children (cloneNode on a document).
+static JSValue native_clone_document(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 2)
+        return JS_EXCEPTION;
+    JsPage *source = js_dom_page_of_node(page, arguments[0]);
+    if (!source)
+        return JS_ThrowTypeError(context, "not a document");
+    Document *document = document_create();
+    if (!document)
+        return JS_ThrowOutOfMemory(context);
+    JsPage *made = js_document_page_create(page, document);
+    if (!made)
+        return JS_ThrowOutOfMemory(context);
+    if (JS_ToBool(context, arguments[1])) {
+        const Document *from = source->document;
+        for (uint32_t child = from->nodes[DOCUMENT_NODE_INDEX].first_child; child != NODE_NONE; child = from->nodes[child].next_sibling) {
+            uint32_t count;
+            uint32_t copy = document_import_subtree(document, from, child, NULL, 0, &count);
+            if (copy == NODE_NONE)
+                return JS_ThrowOutOfMemory(context);
+            document_append_child(document, DOCUMENT_NODE_INDEX, copy);
+        }
+    }
+    document->quirks_mode = source->document->quirks_mode;
+    return js_dom_wrap(made, DOCUMENT_NODE_INDEX);
+}
+
+// native.createDocumentType(name): a detached doctype node in this document.
+static JSValue native_create_document_type(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 1)
+        return JS_EXCEPTION;
+    size_t length;
+    const char *name = JS_ToCStringLen(context, &length, arguments[0]);
+    if (!name)
+        return JS_EXCEPTION;
+    uint32_t node = document_add_node(page->document, NODE_DOCTYPE, TAG_UNKNOWN, name, length);
+    JS_FreeCString(context, name);
+    if (node == NODE_NONE)
+        return JS_ThrowOutOfMemory(context);
+    return js_dom_wrap(page, node);
+}
+
 static JSValue native_now(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
@@ -1227,7 +1312,8 @@ void js_web_install(JsPage *page)
         int length;
     } functions[] = {
         {"url", native_url, 0},           {"setUrl", native_set_url, 1},
-        {"request", native_request, 4},   {"now", native_now, 0}, {"download", native_download, 3},
+        {"request", native_request, 4},   {"now", native_now, 0}, {"download", native_download, 3}, {"createDocument", native_create_document, 2},
+        {"cloneDocument", native_clone_document, 2}, {"createDocumentType", native_create_document_type, 1},
         {"viewport", native_viewport, 0}, {"historyLength", native_history_length, 0},
         {"storage", native_storage, 5},   {"currentScript", native_current_script, 0},
         {"display", native_display, 1},   {"box", native_box, 1},

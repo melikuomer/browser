@@ -635,7 +635,7 @@
             var prototype = Object.getPrototypeOf(make(''));
             var constructor = function () {
                 if (!new.target) throw new TypeError("Failed to construct '" + name + "': Please use the 'new' operator");
-                return make(arguments.length ? String(arguments[0]) : '');
+                return make(arguments[0] === undefined ? '' : String(arguments[0]));
             };
             Object.defineProperty(constructor, 'name', { value: name });
             constructor.prototype = prototype;
@@ -644,6 +644,35 @@
         };
         characterConstructor('Text', function (data) { return global.document.createTextNode(data); });
         characterConstructor('Comment', function (data) { return global.document.createComment(data); });
+        // CharacterData: the interface Text and Comment share, slid in between them and Node,
+        // with the DOM's offset methods over data (offsets in UTF-16 units, as the spec says).
+        var characterDataPrototype = Object.create(nodePrototype);
+        illegalConstructor('CharacterData', characterDataPrototype, true);
+        Object.setPrototypeOf(global.Text.prototype, characterDataPrototype);
+        Object.setPrototypeOf(global.Comment.prototype, characterDataPrototype);
+        var checkOffset = function (node, offset) {
+            offset = offset >>> 0;
+            if (offset > node.data.length) throw domError('IndexSizeError', 'The offset ' + offset + ' is larger than the data (' + node.data.length + ')');
+            return offset;
+        };
+        Object.defineProperty(characterDataPrototype, 'length', { get: function () { return this.data.length; }, configurable: true, enumerable: true });
+        define(characterDataPrototype, 'substringData', function (offset, count) {
+            offset = checkOffset(this, offset);
+            return this.data.substr(offset, count >>> 0);
+        });
+        define(characterDataPrototype, 'appendData', function (data) { this.data = this.data + String(data); });
+        define(characterDataPrototype, 'insertData', function (offset, data) {
+            offset = checkOffset(this, offset);
+            this.data = this.data.slice(0, offset) + String(data) + this.data.slice(offset);
+        });
+        define(characterDataPrototype, 'deleteData', function (offset, count) {
+            offset = checkOffset(this, offset);
+            this.data = this.data.slice(0, offset) + this.data.slice(offset + (count >>> 0));
+        });
+        define(characterDataPrototype, 'replaceData', function (offset, count, data) {
+            offset = checkOffset(this, offset);
+            this.data = this.data.slice(0, offset) + String(data) + this.data.slice(offset + (count >>> 0));
+        });
         // moveBefore: insertBefore that keeps a node's state across the move. Nothing here has
         // state the move could lose (no animations, focus is kept by index), so it is insertBefore
         // with moveBefore's extra precondition (both sides connected, or both not).
@@ -1299,33 +1328,41 @@
             },
             configurable: true
         });
-        // document.implementation.createHTMLDocument(): jQuery's support check and parseHTML
-        // want an inert document to build markup in. This is not a second Document: it is an
-        // object with a detached <html><head><body> made in this one and this document's
-        // factories, enough for building fragments that are then adopted (nothing in it
-        // loads or runs; detached elements never do here).
+        // DOMImplementation (m10): real documents in this realm (native.createDocument makes a
+        // page for each, sharing this context). Their nodes move into this document when
+        // inserted here (adoption keeps the wrappers). They live as long as this page.
+        var doctypeIds = new WeakMap();
         var implementation = {
             hasFeature: function () { return true; },
             createHTMLDocument: function (title) {
-                var owner = global.document;
-                var html = owner.createElement('html');
-                var head = html.appendChild(owner.createElement('head'));
-                var body = html.appendChild(owner.createElement('body'));
-                if (title !== undefined) head.appendChild(owner.createElement('title')).textContent = String(title);
-                return {
-                    nodeType: 9, nodeName: '#document', documentElement: html, head: head, body: body, implementation: implementation,
-                    location: null, defaultView: null,
-                    createElement: function (name) { return owner.createElement(name); },
-                    createTextNode: function (text) { return owner.createTextNode(text); },
-                    createDocumentFragment: function () { return owner.createDocumentFragment(); },
-                    createComment: function (text) { return owner.createComment(text); },
-                    querySelector: function (selector) { return html.querySelector(selector); },
-                    querySelectorAll: function (selector) { return html.querySelectorAll(selector); },
-                    getElementsByTagName: function (name) { return html.getElementsByTagName(name); },
-                    getElementById: function (id) { return html.querySelector('[id="' + String(id).replace(/["\\]/g, '') + '"]'); }
-                };
+                return native.createDocument(1, title === undefined ? undefined : String(title));
+            },
+            createDocument: function (namespace, qualifiedName, doctype) {
+                var made = native.createDocument(0);
+                if (doctype) made.appendChild(doctype);
+                if (qualifiedName !== null && qualifiedName !== undefined && String(qualifiedName) !== '')
+                    made.appendChild(made.createElementNS(namespace === undefined ? null : namespace, String(qualifiedName)));
+                return made;
+            },
+            createDocumentType: function (name, publicId, systemId) {
+                if (arguments.length < 3) throw new TypeError("Failed to execute 'createDocumentType': 3 arguments required");
+                var node = native.createDocumentType(String(name));
+                Object.setPrototypeOf(node, doctypePrototype);
+                doctypeIds.set(node, [String(publicId), String(systemId)]);
+                return node;
             }
         };
+        var DocumentConstructor = function Document() {
+            if (!new.target) throw new TypeError("Failed to construct 'Document': Please use the 'new' operator");
+            return native.createDocument(0);
+        };
+        DocumentConstructor.prototype = documentPrototype;
+        define(global, 'Document', DocumentConstructor);
+        var nativeCloneNode = nodePrototype.cloneNode;
+        define(nodePrototype, 'cloneNode', function (deep) {
+            if (this.nodeType === 9) return native.cloneDocument(this, !!deep);
+            return nativeCloneNode.call(this, deep);
+        });
         define(documentPrototype, 'implementation', implementation);
         // document.fonts: web fonts are not loaded here (text is drawn with the system faces),
         // so every font is "loaded" and load() resolves at once with nothing (google.com's
@@ -1358,7 +1395,11 @@
         Object.defineProperty(documentPrototype, 'doctype', {
             get: function () {
                 for (var node = this.firstChild; node; node = node.nextSibling) {
-                    if (node.nodeType === 10) return node;
+                    if (node.nodeType === 10) {
+                        // Parsed doctypes of script-made documents meet their interface here.
+                        if (Object.getPrototypeOf(node) !== doctypePrototype) Object.setPrototypeOf(node, doctypePrototype);
+                        return node;
+                    }
                 }
                 return null;
             }, configurable: true, enumerable: true
@@ -1368,8 +1409,8 @@
         var doctypePrototype = Object.create(nodePrototype);
         illegalConstructor('DocumentType', doctypePrototype, true);
         Object.defineProperty(doctypePrototype, 'name', { get: function () { return this.nodeName; }, configurable: true, enumerable: true });
-        Object.defineProperty(doctypePrototype, 'publicId', { get: function () { return ''; }, configurable: true, enumerable: true });
-        Object.defineProperty(doctypePrototype, 'systemId', { get: function () { return ''; }, configurable: true, enumerable: true });
+        Object.defineProperty(doctypePrototype, 'publicId', { get: function () { var ids = doctypeIds.get(this); return ids ? ids[0] : ''; }, configurable: true, enumerable: true });
+        Object.defineProperty(doctypePrototype, 'systemId', { get: function () { var ids = doctypeIds.get(this); return ids ? ids[1] : ''; }, configurable: true, enumerable: true });
         if (global.document.doctype) Object.setPrototypeOf(global.document.doctype, doctypePrototype);
         var readyState = 'loading';
         Object.defineProperty(documentPrototype, 'readyState', { get: function () { return readyState; }, configurable: true, enumerable: true });

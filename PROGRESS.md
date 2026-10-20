@@ -1444,7 +1444,7 @@
   results table calls Element.insertAdjacentText, which we lack (a real gap, fixed later).
 - 05:50 Baseline run 1 was stopped twice: (a) it read src/js and out/host live, so edits made while it ran leaked
   into later directories -> runs now use a frozen build (WPT_BUILD=/tmp/w41/wpt-build: libbrowser.so, classes and
-  src/js copied at a72de1d-era state = HEAD before m10 fixes); (b) the runner's deadline called tests.timeout(), but
+  src/js copied from the m9 browser (sources as at 5dc66c1, before any m10 fix)); (b) the runner's deadline called tests.timeout(), but
   `tests` is not exposed by testharness.js: every unfinished test reported nothing. It now calls the exposed
   timeout() (unfinished subtests become TIMEOUT/NOTRUN, finished ones count). Baseline run 2 started 05:39
   [logs/053935-wpt-baseline.log] into reports/conformance/wpt-baseline/; the partial outputs of run 1 are left in
@@ -1461,3 +1461,16 @@
   [logs/054422-host-tests.log] (nice 19 while the baseline ran): 24 suites 0 failed 0 skipped + html5lib 0
   regressions. Note on the handler test: form IDL properties sit on every element here, so `elements` in an
   onclick= scope resolves on the element first (expando used in the test instead).
+- 06:10 Script-made documents (m10): new Document(), implementation.createHTMLDocument/createDocument/
+  createDocumentType and document.cloneNode make real documents -- a JsPage each sharing the realm's context and
+  prototypes (js_seam.c js_document_page_create; JsPage.realm_page/documents) -- and nodes of another document (one
+  of those, or a frame's) inserted here are adopted (js_dom.c js_dom_adopt over dom.c document_import_subtree):
+  the subtree is copied into this document's arena and the wrapper objects (re-pointed with JS_SetOpaque), listeners
+  and expandos come along; on* slots stay readable by realm+index. unwrap resolves a wrapper of another realm's page
+  instead of refusing it. CharacterData interface (+ appendData/insertData/deleteData/replaceData/substringData)
+  [logs/055653]. Two old expectations changed with the spec: web_globals create_html_document (the shim's body
+  belonged to this document; now false) and js_frames cross_document_node_refused -> cross_document_node_adopted.
+  Green [logs/060425-m10-documents.log]; all [logs/060437-host-tests.log]: 24 suites 0 failed 0 skipped + html5lib
+  0 regressions. Speedometer jQuery/Backbone/Nuxt still finish (1659/182/885 ms host -O1, noise-level vs m9).
+  Known limits: secondary documents have no prelude (readyState etc. come from the main document's closures),
+  mutation observers do not see them, and they live until navigation (jQuery.parseHTML makes one per call).

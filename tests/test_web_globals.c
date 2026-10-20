@@ -480,7 +480,7 @@ static void test_dotnet_gaps(JsProcess *process)
     // jQuery (general.min.js): support.createHTMLDocument and parseHTML.
     EXPECT(tab, "var d = document.implementation.createHTMLDocument(''); var b = d.body; b.innerHTML = '<form></form><form></form>';"
                 "[b.childNodes.length, d.createElement('p').tagName, b.ownerDocument === document, document.contains(b)].join()",
-           "2,P,true,false", "create_html_document");
+           "2,P,false,false", "create_html_document");  // m10: a real document (was a shim in this one)
     js_tab_destroy(tab);
 }
 
@@ -1200,6 +1200,10 @@ static void test_node_constructors_and_move_before(JsProcess *process)
     EXPECT(tab, "var t = new Text('x'); var c = new Comment(); [t instanceof Text, t.data, c instanceof Comment, c.data, t.ownerDocument === document].join()",
            "true,x,true,,true", "text_and_comment_constructors");
     check(throws_with(tab, "Text('x')", "new"), "text_constructor_needs_new", NULL);
+    EXPECT(tab, "var u = new Text(undefined); u.appendData('abc'); u.insertData(1, 'X'); u.deleteData(0, 1); u.replaceData(1, 1, 'yz');"
+                "[u.data, u.length, u.substringData(1, 2), u instanceof CharacterData, Object.getPrototypeOf(Text.prototype) === CharacterData.prototype].join()",
+           "Xyzc,4,yz,true,true", "character_data_methods");
+    check(throws_with(tab, "u.substringData(9, 1)", "IndexSizeError"), "character_data_offset_checked", NULL);
     EXPECT(tab, "var a = document.getElementById('a'); a.moveBefore(document.getElementById('b'), document.getElementById('i'));"
                 "a.firstChild.id + a.lastChild.id", "bi", "move_before_reorders");
     check(throws_with(tab, "a.moveBefore(document.createElement('p'), null)", "HierarchyRequestError"), "move_before_detached_into_connected_throws", NULL);
@@ -1236,6 +1240,26 @@ static void test_customized_builtins(JsProcess *process)
     check(throws_with(tab, "new HTMLParagraphElement()", "Illegal constructor"), "interface_constructor_still_illegal", NULL);
     EXPECT(tab, "[customElements instanceof CustomElementRegistry, typeof CustomElementRegistry.prototype.define].join()", "true,function",
            "custom_element_registry_interface");
+    js_tab_destroy(tab);
+}
+
+// m10 (WPT dom, custom-elements): documents made by script are real documents whose nodes
+// move into this one when inserted, keeping their wrappers.
+static void test_script_made_documents(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=host></div>", "https://example.com/");
+    EXPECT(tab, "var d = document.implementation.createHTMLDocument('T'); [d.nodeType, d.title, d.body.nodeName, d !== document, d.doctype.name,"
+                " d.documentElement.ownerDocument === d, d instanceof Document].join()", "9,T,BODY,true,html,true,true", "create_html_document_is_real");
+    EXPECT(tab, "var p = d.createElement('p'); p.id = 'moved'; p.expando = 7; p.addEventListener('click', function () { window.heard = 1; });"
+                "document.getElementById('host').appendChild(p); [p.ownerDocument === document, p.expando, document.getElementById('moved') === p,"
+                " p.parentNode.id].join()", "true,7,true,host", "adopted_node_keeps_wrapper_and_moves");
+    EXPECT(tab, "p.click(); window.heard", "1", "adopted_node_keeps_listeners");
+    EXPECT(tab, "var e = new Document(); [e.nodeType, e.childNodes.length, e.documentElement].join()", "9,0,", "new_document_is_empty");
+    EXPECT(tab, "var x = document.implementation.createDocument(null, 'root', document.implementation.createDocumentType('root', 'p', 's'));"
+                "[x.documentElement.localName, x.doctype.name, x.doctype.publicId, x.doctype.systemId].join()", "root,root,p,s", "create_document_with_doctype");
+    EXPECT(tab, "var c = document.cloneNode(true); [c !== document, c.nodeType, c.getElementById('host') !== null, c.getElementById('host') !== document.getElementById('host')].join()",
+           "true,9,true,true", "clone_document_deep");
+    EXPECT(tab, "d.body.appendChild(d.createElement('span')); document.body.contains(d.body.firstChild)", "false", "other_document_not_contained");
     js_tab_destroy(tab);
 }
 
@@ -1284,6 +1308,7 @@ int main(int argc, char **argv)
     test_node_constructors_and_move_before(process);
     test_doctype_and_ready_state(process);
     test_customized_builtins(process);
+    test_script_made_documents(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }
