@@ -400,3 +400,7 @@ measurement first).
 - out/browser-m10.apk (versionCode 18, 0.10.0-m10, 3827159 B, sha256 7c4a7a9d...), checks 18/0; Speedometer 20/20
   workloads finish on the host [logs/095133-speedometer-suites-m10.log]. Download page m10 rendered and verified,
   not published.
+
+## JS engine: can an interpreter beat a JIT? (2026-10-20, queue item #48)
+
+- Research draft with measurements: reports/js-engine/faster-than-jit.md (benchmarks in reports/js-engine/bench/).

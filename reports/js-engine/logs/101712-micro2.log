@@ -1,0 +1,433 @@
+host: x86_64, 2 cores, load 1.58 2.37 2.10, QuickJS cc clang version 22.1.8, node v24.22.0
+{"engine":"quickjs","name":"prop_monomorphic","cold_ms":0.1998,"cold_eval_ms":0.2645,"warm_us":0.0929,"size":1024000,"check":"97792000"}
+{"engine":"quickjs","name":"prop_polymorphic4","cold_ms":0.1391,"cold_eval_ms":0.2486,"warm_us":0.05999,"size":1024000,"check":"32256000"}
+{"engine":"quickjs","name":"prop_megamorphic","cold_ms":0.1459,"cold_eval_ms":0.2844,"warm_us":0.05751,"size":1024000,"check":"32256000"}
+{"engine":"quickjs","name":"proto_chain_method","cold_ms":0.2563,"cold_eval_ms":0.403,"warm_us":0.1317,"size":512000,"check":"3840000"}
+{"engine":"quickjs","name":"call_small_function","cold_ms":0.141,"cold_eval_ms":0.2083,"warm_us":0.07061,"size":1024000,"check":"301477888"}
+{"engine":"quickjs","name":"closure_counter","cold_ms":0.1618,"cold_eval_ms":0.2448,"warm_us":0.08044,"size":1024000,"check":"256000"}
+{"engine":"quickjs","name":"closure_create","cold_ms":0.2098,"cold_eval_ms":0.2661,"warm_us":0.41638,"size":128000,"check":"8191936000"}
+{"engine":"quickjs","name":"arguments_spread_call","cold_ms":0.3236,"cold_eval_ms":0.3989,"warm_us":0.66072,"size":128000,"check":"768000"}
+{"engine":"quickjs","name":"numeric_int_loop","cold_ms":0.2229,"cold_eval_ms":0.2755,"warm_us":0.04209,"size":1280000,"check":"-552721408"}
+{"engine":"quickjs","name":"numeric_float_loop","cold_ms":0.2118,"cold_eval_ms":0.2834,"warm_us":0.04264,"size":1280000,"check":"1278999.9999999995"}
+{"engine":"quickjs","name":"typed_array_sum","cold_ms":0.3069,"cold_eval_ms":0.4207,"warm_us":0.04735,"size":1280000,"check":"327360000"}
+{"engine":"quickjs","name":"string_concat_plus","cold_ms":0.1847,"cold_eval_ms":0.2987,"warm_us":0.33759,"size":256000,"check":"1536000"}
+{"engine":"quickjs","name":"string_array_join","cold_ms":0.1481,"cold_eval_ms":0.2116,"warm_us":0.32887,"size":256000,"check":"1535999"}
+{"engine":"quickjs","name":"template_literal_html","cold_ms":0.1376,"cold_eval_ms":0.2329,"warm_us":0.7173,"size":102400,"check":"16673780"}
+{"engine":"quickjs","name":"string_replace_regex","cold_ms":2.9993,"cold_eval_ms":3.0471,"warm_us":15.02467,"size":6400,"check":"588800"}
+{"engine":"quickjs","name":"string_index_compare","cold_ms":0.1521,"cold_eval_ms":0.2428,"warm_us":0.30648,"size":256000,"check":"256000"}
+{"engine":"quickjs","name":"array_push_index","cold_ms":0.3127,"cold_eval_ms":0.4875,"warm_us":0.15243,"size":512000,"check":"131071744000"}
+{"engine":"quickjs","name":"array_map_filter_reduce","cold_ms":0.1386,"cold_eval_ms":0.2538,"warm_us":0.21099,"size":256000,"check":"6272000"}
+{"engine":"quickjs","name":"alloc_small_objects","cold_ms":0.7151,"cold_eval_ms":0.7639,"warm_us":0.34348,"size":256000,"check":"32768128000"}
+{"engine":"quickjs","name":"dom_graph_build","cold_ms":0.8023,"cold_eval_ms":0.8554,"warm_us":766.48281,"size":128,"check":"512"}
+{"engine":"quickjs","name":"dom_graph_walk","cold_ms":3.609,"cold_eval_ms":3.4087,"warm_us":335.92434,"size":256,"check":"87296"}
+{"engine":"quickjs","name":"vdom_keyed_diff","cold_ms":0.3359,"cold_eval_ms":1.1487,"warm_us":328.1057,"size":256,"check":"25300"}
+{"engine":"quickjs","name":"json_roundtrip","cold_ms":0.4566,"cold_eval_ms":0.5244,"warm_us":349.76387,"size":256,"check":"25600"}
+{"engine":"v8","name":"prop_monomorphic","cold_ms":2.9681,"cold_eval_ms":1.7935,"warm_us":0.00411,"size":16384000,"check":"1564672000"}
+{"engine":"v8","name":"prop_polymorphic4","cold_ms":0.26,"cold_eval_ms":0.3389,"warm_us":0.00431,"size":16384000,"check":"516096000"}
+{"engine":"v8","name":"prop_megamorphic","cold_ms":2.1709,"cold_eval_ms":2.8212,"warm_us":0.0132,"size":4096000,"check":"129024000"}
+{"engine":"v8","name":"proto_chain_method","cold_ms":0.8181,"cold_eval_ms":0.9581,"warm_us":0.02572,"size":2048000,"check":"15360000"}
+{"engine":"v8","name":"call_small_function","cold_ms":2.1657,"cold_eval_ms":2.4933,"warm_us":0.00516,"size":16384000,"check":"-8192000"}
+{"engine":"v8","name":"closure_counter","cold_ms":1.6715,"cold_eval_ms":1.6993,"warm_us":0.0047,"size":16384000,"check":"4096000"}
+{"engine":"v8","name":"closure_create","cold_ms":0.2728,"cold_eval_ms":0.56,"warm_us":0.00122,"size":65536000,"check":"2147483615232000"}
+{"engine":"v8","name":"arguments_spread_call","cold_ms":0.3353,"cold_eval_ms":0.8463,"warm_us":0.03126,"size":2048000,"check":"12288000"}
+{"engine":"v8","name":"numeric_int_loop","cold_ms":0.8044,"cold_eval_ms":0.589,"warm_us":0.00154,"size":10240000,"check":"105455616"}
+{"engine":"v8","name":"numeric_float_loop","cold_ms":1.5652,"cold_eval_ms":1.1965,"warm_us":0.00295,"size":20480000,"check":"20478999.999999993"}
+{"engine":"v8","name":"typed_array_sum","cold_ms":3.7388,"cold_eval_ms":0.9827,"warm_us":0.00181,"size":40960000,"check":"10475520000"}
+{"engine":"v8","name":"string_concat_plus","cold_ms":0.1314,"cold_eval_ms":0.2932,"warm_us":0.11672,"size":256000,"check":"1536000"}
+{"engine":"v8","name":"string_array_join","cold_ms":0.1895,"cold_eval_ms":0.3742,"warm_us":0.1384,"size":512000,"check":"3071999"}
+{"engine":"v8","name":"template_literal_html","cold_ms":0.129,"cold_eval_ms":0.2815,"warm_us":0.09854,"size":409600,"check":"67361780"}
+{"engine":"v8","name":"string_replace_regex","cold_ms":0.6933,"cold_eval_ms":1.2823,"warm_us":1.77513,"size":51200,"check":"4710400"}
+{"engine":"v8","name":"string_index_compare","cold_ms":0.1843,"cold_eval_ms":0.35,"warm_us":0.0414,"size":1024000,"check":"1024000"}
+{"engine":"v8","name":"array_push_index","cold_ms":2.6562,"cold_eval_ms":1.0623,"warm_us":0.03197,"size":2048000,"check":"2097150976000"}
+{"engine":"v8","name":"array_map_filter_reduce","cold_ms":0.2469,"cold_eval_ms":0.4342,"warm_us":0.04504,"size":512000,"check":"12544000"}
+{"engine":"v8","name":"alloc_small_objects","cold_ms":0.5595,"cold_eval_ms":3.0569,"warm_us":0.00934,"size":8192000,"check":"33554436096000"}
+{"engine":"v8","name":"dom_graph_build","cold_ms":0.3518,"cold_eval_ms":0.7104,"warm_us":38.84322,"size":2048,"check":"8192"}
+{"engine":"v8","name":"dom_graph_walk","cold_ms":0.3743,"cold_eval_ms":0.7566,"warm_us":26.5032,"size":2048,"check":"698368"}
+{"engine":"v8","name":"vdom_keyed_diff","cold_ms":0.3113,"cold_eval_ms":0.5864,"warm_us":18.10313,"size":4096,"check":"405500"}
+{"engine":"v8","name":"json_roundtrip","cold_ms":0.5511,"cold_eval_ms":0.4802,"warm_us":79.25331,"size":1024,"check":"102400"}
+{"engine":"v8-jitless","name":"prop_monomorphic","cold_ms":0.3471,"cold_eval_ms":0.3792,"warm_us":0.07995,"size":1024000,"check":"97792000"}
+{"engine":"v8-jitless","name":"prop_polymorphic4","cold_ms":0.2502,"cold_eval_ms":0.3273,"warm_us":0.05838,"size":1024000,"check":"32256000"}
+{"engine":"v8-jitless","name":"prop_megamorphic","cold_ms":0.2904,"cold_eval_ms":0.7523,"warm_us":0.06183,"size":1024000,"check":"32256000"}
+{"engine":"v8-jitless","name":"proto_chain_method","cold_ms":0.4292,"cold_eval_ms":0.5983,"warm_us":0.1119,"size":512000,"check":"3840000"}
+{"engine":"v8-jitless","name":"call_small_function","cold_ms":0.267,"cold_eval_ms":0.3363,"warm_us":0.06623,"size":1024000,"check":"301477888"}
+{"engine":"v8-jitless","name":"closure_counter","cold_ms":0.2669,"cold_eval_ms":0.4485,"warm_us":0.09176,"size":1024000,"check":"256000"}
+{"engine":"v8-jitless","name":"closure_create","cold_ms":0.13,"cold_eval_ms":0.2952,"warm_us":0.11489,"size":512000,"check":"131071744000"}
+{"engine":"v8-jitless","name":"arguments_spread_call","cold_ms":0.411,"cold_eval_ms":0.293,"warm_us":0.1012,"size":512000,"check":"3072000"}
+{"engine":"v8-jitless","name":"numeric_int_loop","cold_ms":0.3066,"cold_eval_ms":0.4899,"warm_us":0.0509,"size":1280000,"check":"-552721408"}
+{"engine":"v8-jitless","name":"numeric_float_loop","cold_ms":0.3715,"cold_eval_ms":0.9712,"warm_us":0.07378,"size":1280000,"check":"1278999.9999999995"}
+{"engine":"v8-jitless","name":"typed_array_sum","cold_ms":0.4137,"cold_eval_ms":0.5673,"warm_us":0.06734,"size":1280000,"check":"327360000"}
+{"engine":"v8-jitless","name":"string_concat_plus","cold_ms":0.1516,"cold_eval_ms":0.5838,"warm_us":0.22366,"size":256000,"check":"1536000"}
+{"engine":"v8-jitless","name":"string_array_join","cold_ms":0.1588,"cold_eval_ms":0.3424,"warm_us":0.21575,"size":256000,"check":"1535999"}
+{"engine":"v8-jitless","name":"template_literal_html","cold_ms":0.1142,"cold_eval_ms":0.2742,"warm_us":0.32299,"size":102400,"check":"16673780"}
+{"engine":"v8-jitless","name":"string_replace_regex","cold_ms":1.0061,"cold_eval_ms":1.1624,"warm_us":3.93929,"size":25600,"check":"2355200"}
+{"engine":"v8-jitless","name":"string_index_compare","cold_ms":0.2201,"cold_eval_ms":0.3821,"warm_us":0.21356,"size":256000,"check":"256000"}
+{"engine":"v8-jitless","name":"array_push_index","cold_ms":0.2805,"cold_eval_ms":0.4303,"warm_us":0.14157,"size":512000,"check":"131071744000"}
+{"engine":"v8-jitless","name":"array_map_filter_reduce","cold_ms":0.2309,"cold_eval_ms":0.7146,"warm_us":0.08428,"size":1024000,"check":"25088000"}
+{"engine":"v8-jitless","name":"alloc_small_objects","cold_ms":0.319,"cold_eval_ms":0.5668,"warm_us":0.12499,"size":512000,"check":"131072256000"}
+{"engine":"v8-jitless","name":"dom_graph_build","cold_ms":0.2484,"cold_eval_ms":0.6905,"warm_us":199.24325,"size":256,"check":"1024"}
+{"engine":"v8-jitless","name":"dom_graph_walk","cold_ms":1.0384,"cold_eval_ms":1.3203,"warm_us":228.44032,"size":256,"check":"87296"}
+{"engine":"v8-jitless","name":"vdom_keyed_diff","cold_ms":0.2879,"cold_eval_ms":0.5679,"warm_us":90.75013,"size":1024,"check":"101300"}
+{"engine":"v8-jitless","name":"json_roundtrip","cold_ms":0.2971,"cold_eval_ms":0.4685,"warm_us":77.43912,"size":1024,"check":"102400"}
+{"engine":"v8-sparkplug","name":"prop_monomorphic","cold_ms":0.2738,"cold_eval_ms":0.3732,"warm_us":0.068,"size":1024000,"check":"97792000"}
+{"engine":"v8-sparkplug","name":"prop_polymorphic4","cold_ms":0.2548,"cold_eval_ms":0.3086,"warm_us":0.04831,"size":2048000,"check":"64512000"}
+{"engine":"v8-sparkplug","name":"prop_megamorphic","cold_ms":0.2696,"cold_eval_ms":0.7733,"warm_us":0.04923,"size":2048000,"check":"64512000"}
+{"engine":"v8-sparkplug","name":"proto_chain_method","cold_ms":0.4347,"cold_eval_ms":0.6046,"warm_us":0.09013,"size":512000,"check":"3840000"}
+{"engine":"v8-sparkplug","name":"call_small_function","cold_ms":0.1794,"cold_eval_ms":0.3567,"warm_us":0.04169,"size":2048000,"check":"1206935552"}
+{"engine":"v8-sparkplug","name":"closure_counter","cold_ms":0.2767,"cold_eval_ms":0.6275,"warm_us":0.05977,"size":1024000,"check":"256000"}
+{"engine":"v8-sparkplug","name":"closure_create","cold_ms":0.1565,"cold_eval_ms":0.3036,"warm_us":0.0841,"size":1024000,"check":"524287488000"}
+{"engine":"v8-sparkplug","name":"arguments_spread_call","cold_ms":0.1354,"cold_eval_ms":0.3352,"warm_us":0.07135,"size":1024000,"check":"6144000"}
+{"engine":"v8-sparkplug","name":"numeric_int_loop","cold_ms":0.3685,"cold_eval_ms":0.4271,"warm_us":0.04173,"size":1280000,"check":"-552721408"}
+{"engine":"v8-sparkplug","name":"numeric_float_loop","cold_ms":0.5393,"cold_eval_ms":0.4683,"warm_us":0.05764,"size":1280000,"check":"1278999.9999999995"}
+{"engine":"v8-sparkplug","name":"typed_array_sum","cold_ms":0.4616,"cold_eval_ms":0.596,"warm_us":0.05357,"size":1280000,"check":"327360000"}
+{"engine":"v8-sparkplug","name":"string_concat_plus","cold_ms":0.1023,"cold_eval_ms":0.2794,"warm_us":0.17241,"size":256000,"check":"1536000"}
+{"engine":"v8-sparkplug","name":"string_array_join","cold_ms":0.158,"cold_eval_ms":0.3387,"warm_us":0.21664,"size":256000,"check":"1535999"}
+{"engine":"v8-sparkplug","name":"template_literal_html","cold_ms":0.1507,"cold_eval_ms":0.2978,"warm_us":0.28002,"size":102400,"check":"16673780"}
+{"engine":"v8-sparkplug","name":"string_replace_regex","cold_ms":0.6486,"cold_eval_ms":0.9294,"warm_us":2.49338,"size":25600,"check":"2355200"}
+{"engine":"v8-sparkplug","name":"string_index_compare","cold_ms":0.1716,"cold_eval_ms":0.4011,"warm_us":0.18633,"size":512000,"check":"512000"}
+{"engine":"v8-sparkplug","name":"array_push_index","cold_ms":0.2882,"cold_eval_ms":0.5581,"warm_us":0.1247,"size":512000,"check":"131071744000"}
+{"engine":"v8-sparkplug","name":"array_map_filter_reduce","cold_ms":0.2255,"cold_eval_ms":0.4752,"warm_us":0.07133,"size":1024000,"check":"25088000"}
+{"engine":"v8-sparkplug","name":"alloc_small_objects","cold_ms":0.3158,"cold_eval_ms":0.5829,"warm_us":0.09813,"size":1024000,"check":"524288512000"}
+{"engine":"v8-sparkplug","name":"dom_graph_build","cold_ms":0.2392,"cold_eval_ms":0.6937,"warm_us":163.90786,"size":512,"check":"2048"}
+{"engine":"v8-sparkplug","name":"dom_graph_walk","cold_ms":0.8969,"cold_eval_ms":1.1747,"warm_us":170.28485,"size":512,"check":"174592"}
+{"engine":"v8-sparkplug","name":"vdom_keyed_diff","cold_ms":0.3146,"cold_eval_ms":0.6456,"warm_us":78.48422,"size":1024,"check":"101300"}
+{"engine":"v8-sparkplug","name":"json_roundtrip","cold_ms":0.2913,"cold_eval_ms":0.5052,"warm_us":79.32327,"size":1024,"check":"102400"}
+{"engine":"v8-max-lazy","name":"prop_monomorphic","cold_ms":5.0714,"cold_eval_ms":3.4233,"warm_us":0.00415,"size":16384000,"check":"1564672000"}
+{"engine":"v8-max-lazy","name":"prop_polymorphic4","cold_ms":0.33,"cold_eval_ms":0.9478,"warm_us":0.00439,"size":16384000,"check":"516096000"}
+{"engine":"v8-max-lazy","name":"prop_megamorphic","cold_ms":0.3895,"cold_eval_ms":1.4348,"warm_us":0.01301,"size":4096000,"check":"129024000"}
+{"engine":"v8-max-lazy","name":"proto_chain_method","cold_ms":0.4941,"cold_eval_ms":0.9554,"warm_us":0.02568,"size":2048000,"check":"15360000"}
+{"engine":"v8-max-lazy","name":"call_small_function","cold_ms":1.4696,"cold_eval_ms":0.9647,"warm_us":0.00557,"size":16384000,"check":"-8192000"}
+{"engine":"v8-max-lazy","name":"closure_counter","cold_ms":0.4575,"cold_eval_ms":1.2332,"warm_us":0.00481,"size":16384000,"check":"4096000"}
+{"engine":"v8-max-lazy","name":"closure_create","cold_ms":0.2401,"cold_eval_ms":0.6688,"warm_us":0.00333,"size":16384000,"check":"134217719808000"}
+{"engine":"v8-max-lazy","name":"arguments_spread_call","cold_ms":0.1505,"cold_eval_ms":0.5473,"warm_us":0.00172,"size":32768000,"check":"196608000"}
+{"engine":"v8-max-lazy","name":"numeric_int_loop","cold_ms":0.4329,"cold_eval_ms":0.7654,"warm_us":0.00159,"size":20480000,"check":"738344960"}
+{"engine":"v8-max-lazy","name":"numeric_float_loop","cold_ms":1.8098,"cold_eval_ms":1.0741,"warm_us":0.00296,"size":20480000,"check":"20478999.999999993"}
+{"engine":"v8-max-lazy","name":"typed_array_sum","cold_ms":1.2858,"cold_eval_ms":0.7762,"warm_us":0.00183,"size":20480000,"check":"5237760000"}
+{"engine":"v8-max-lazy","name":"string_concat_plus","cold_ms":0.0949,"cold_eval_ms":0.2843,"warm_us":0.11687,"size":256000,"check":"1536000"}
+{"engine":"v8-max-lazy","name":"string_array_join","cold_ms":0.1751,"cold_eval_ms":0.4118,"warm_us":0.15791,"size":512000,"check":"3071999"}
+{"engine":"v8-max-lazy","name":"template_literal_html","cold_ms":0.3858,"cold_eval_ms":0.3421,"warm_us":0.09994,"size":409600,"check":"67361780"}
+{"engine":"v8-max-lazy","name":"string_replace_regex","cold_ms":0.8154,"cold_eval_ms":1.0332,"warm_us":1.81054,"size":51200,"check":"4710400"}
+{"engine":"v8-max-lazy","name":"string_index_compare","cold_ms":0.2004,"cold_eval_ms":0.4181,"warm_us":0.04183,"size":2048000,"check":"2048000"}
+{"engine":"v8-max-lazy","name":"array_push_index","cold_ms":2.8328,"cold_eval_ms":1.1946,"warm_us":0.04568,"size":2048000,"check":"2097150976000"}
+{"engine":"v8-max-lazy","name":"array_map_filter_reduce","cold_ms":0.2207,"cold_eval_ms":0.5019,"warm_us":0.01134,"size":1024000,"check":"25088000"}
+{"engine":"v8-max-lazy","name":"alloc_small_objects","cold_ms":0.4058,"cold_eval_ms":0.7283,"warm_us":0.00987,"size":8192000,"check":"33554436096000"}
+{"engine":"v8-max-lazy","name":"dom_graph_build","cold_ms":0.7165,"cold_eval_ms":0.7619,"warm_us":38.99887,"size":1024,"check":"4096"}
+{"engine":"v8-max-lazy","name":"dom_graph_walk","cold_ms":1.1831,"cold_eval_ms":1.1532,"warm_us":26.88611,"size":2048,"check":"698368"}
+{"engine":"v8-max-lazy","name":"vdom_keyed_diff","cold_ms":0.2928,"cold_eval_ms":0.8407,"warm_us":18.07394,"size":2048,"check":"202700"}
+{"engine":"v8-max-lazy","name":"json_roundtrip","cold_ms":0.2393,"cold_eval_ms":0.4927,"warm_us":76.41321,"size":1024,"check":"102400"}
+{"engine":"quickjs","name":"prop_monomorphic","cold_ms":0.2293,"cold_eval_ms":0.2712,"warm_us":0.08989,"size":512000,"check":"48896000"}
+{"engine":"quickjs","name":"prop_polymorphic4","cold_ms":0.1389,"cold_eval_ms":0.2543,"warm_us":0.05972,"size":1024000,"check":"32256000"}
+{"engine":"quickjs","name":"prop_megamorphic","cold_ms":0.1483,"cold_eval_ms":0.2882,"warm_us":0.05594,"size":1024000,"check":"32256000"}
+{"engine":"quickjs","name":"proto_chain_method","cold_ms":0.2752,"cold_eval_ms":0.3815,"warm_us":0.12412,"size":512000,"check":"3840000"}
+{"engine":"quickjs","name":"call_small_function","cold_ms":0.1415,"cold_eval_ms":0.2113,"warm_us":0.07239,"size":1024000,"check":"301477888"}
+{"engine":"quickjs","name":"closure_counter","cold_ms":0.1621,"cold_eval_ms":0.2497,"warm_us":0.08487,"size":1024000,"check":"256000"}
+{"engine":"quickjs","name":"closure_create","cold_ms":0.1972,"cold_eval_ms":0.2806,"warm_us":0.42766,"size":128000,"check":"8191936000"}
+{"engine":"quickjs","name":"arguments_spread_call","cold_ms":0.3247,"cold_eval_ms":0.4104,"warm_us":0.66542,"size":128000,"check":"768000"}
+{"engine":"quickjs","name":"numeric_int_loop","cold_ms":0.2093,"cold_eval_ms":0.2948,"warm_us":0.04424,"size":1280000,"check":"-552721408"}
+{"engine":"quickjs","name":"numeric_float_loop","cold_ms":0.2293,"cold_eval_ms":0.2845,"warm_us":0.04411,"size":1280000,"check":"1278999.9999999995"}
+{"engine":"quickjs","name":"typed_array_sum","cold_ms":0.3055,"cold_eval_ms":0.4148,"warm_us":0.04994,"size":1280000,"check":"327360000"}
+{"engine":"quickjs","name":"string_concat_plus","cold_ms":0.1872,"cold_eval_ms":0.3428,"warm_us":0.39614,"size":256000,"check":"1536000"}
+{"engine":"quickjs","name":"string_array_join","cold_ms":0.1389,"cold_eval_ms":0.2203,"warm_us":0.3452,"size":256000,"check":"1535999"}
+{"engine":"quickjs","name":"template_literal_html","cold_ms":0.1526,"cold_eval_ms":0.2364,"warm_us":0.71831,"size":102400,"check":"16673780"}
+{"engine":"quickjs","name":"string_replace_regex","cold_ms":2.9358,"cold_eval_ms":3.0582,"warm_us":15.03783,"size":6400,"check":"588800"}
+{"engine":"quickjs","name":"string_index_compare","cold_ms":0.1524,"cold_eval_ms":0.2444,"warm_us":0.31387,"size":256000,"check":"256000"}
+{"engine":"quickjs","name":"array_push_index","cold_ms":0.3064,"cold_eval_ms":0.3898,"warm_us":0.15783,"size":512000,"check":"131071744000"}
+{"engine":"quickjs","name":"array_map_filter_reduce","cold_ms":0.1412,"cold_eval_ms":0.2682,"warm_us":0.22393,"size":256000,"check":"6272000"}
+{"engine":"quickjs","name":"alloc_small_objects","cold_ms":0.6994,"cold_eval_ms":0.8285,"warm_us":0.35864,"size":256000,"check":"32768128000"}
+{"engine":"quickjs","name":"dom_graph_build","cold_ms":0.7869,"cold_eval_ms":0.8757,"warm_us":796.73741,"size":64,"check":"256"}
+{"engine":"quickjs","name":"dom_graph_walk","cold_ms":3.5129,"cold_eval_ms":3.5271,"warm_us":351.58576,"size":256,"check":"87296"}
+{"engine":"quickjs","name":"vdom_keyed_diff","cold_ms":0.3719,"cold_eval_ms":0.5297,"warm_us":347.03434,"size":256,"check":"25300"}
+{"engine":"quickjs","name":"json_roundtrip","cold_ms":0.4287,"cold_eval_ms":0.7334,"warm_us":355.69241,"size":256,"check":"25600"}
+{"engine":"v8","name":"prop_monomorphic","cold_ms":0.7429,"cold_eval_ms":0.6613,"warm_us":0.00425,"size":16384000,"check":"1564672000"}
+{"engine":"v8","name":"prop_polymorphic4","cold_ms":0.2657,"cold_eval_ms":0.4208,"warm_us":0.0044,"size":16384000,"check":"516096000"}
+{"engine":"v8","name":"prop_megamorphic","cold_ms":0.8718,"cold_eval_ms":0.8732,"warm_us":0.01344,"size":4096000,"check":"129024000"}
+{"engine":"v8","name":"proto_chain_method","cold_ms":0.5052,"cold_eval_ms":0.8783,"warm_us":0.02599,"size":2048000,"check":"15360000"}
+{"engine":"v8","name":"call_small_function","cold_ms":0.8341,"cold_eval_ms":2.2586,"warm_us":0.00553,"size":16384000,"check":"-8192000"}
+{"engine":"v8","name":"closure_counter","cold_ms":0.8648,"cold_eval_ms":1.2366,"warm_us":0.0047,"size":16384000,"check":"4096000"}
+{"engine":"v8","name":"closure_create","cold_ms":0.2767,"cold_eval_ms":0.5696,"warm_us":0.00339,"size":16384000,"check":"134217719808000"}
+{"engine":"v8","name":"arguments_spread_call","cold_ms":0.3527,"cold_eval_ms":0.3097,"warm_us":0.00178,"size":32768000,"check":"196608000"}
+{"engine":"v8","name":"numeric_int_loop","cold_ms":0.4581,"cold_eval_ms":0.5329,"warm_us":0.00156,"size":40960000,"check":"-708542464"}
+{"engine":"v8","name":"numeric_float_loop","cold_ms":0.436,"cold_eval_ms":0.806,"warm_us":0.00299,"size":20480000,"check":"20478999.999999993"}
+{"engine":"v8","name":"typed_array_sum","cold_ms":0.6565,"cold_eval_ms":0.9441,"warm_us":0.00184,"size":40960000,"check":"10475520000"}
+{"engine":"v8","name":"string_concat_plus","cold_ms":0.1317,"cold_eval_ms":0.2483,"warm_us":0.15673,"size":256000,"check":"1536000"}
+{"engine":"v8","name":"string_array_join","cold_ms":0.1809,"cold_eval_ms":0.3592,"warm_us":0.13127,"size":256000,"check":"1535999"}
+{"engine":"v8","name":"template_literal_html","cold_ms":0.1156,"cold_eval_ms":0.2988,"warm_us":0.10902,"size":409600,"check":"67361780"}
+{"engine":"v8","name":"string_replace_regex","cold_ms":0.8573,"cold_eval_ms":1.2873,"warm_us":1.84885,"size":51200,"check":"4710400"}
+{"engine":"v8","name":"string_index_compare","cold_ms":0.1797,"cold_eval_ms":0.3883,"warm_us":0.04061,"size":2048000,"check":"2048000"}
+{"engine":"v8","name":"array_push_index","cold_ms":1.9538,"cold_eval_ms":3.0419,"warm_us":0.03403,"size":2048000,"check":"2097150976000"}
+{"engine":"v8","name":"array_map_filter_reduce","cold_ms":0.223,"cold_eval_ms":0.451,"warm_us":0.01014,"size":2048000,"check":"50176000"}
+{"engine":"v8","name":"alloc_small_objects","cold_ms":0.5171,"cold_eval_ms":3.0096,"warm_us":0.01036,"size":8192000,"check":"33554436096000"}
+{"engine":"v8","name":"dom_graph_build","cold_ms":1.0379,"cold_eval_ms":0.7454,"warm_us":40.15118,"size":2048,"check":"8192"}
+{"engine":"v8","name":"dom_graph_walk","cold_ms":0.3036,"cold_eval_ms":1.6356,"warm_us":28.63927,"size":2048,"check":"698368"}
+{"engine":"v8","name":"vdom_keyed_diff","cold_ms":0.299,"cold_eval_ms":0.5922,"warm_us":18.03165,"size":4096,"check":"405500"}
+{"engine":"v8","name":"json_roundtrip","cold_ms":0.257,"cold_eval_ms":0.605,"warm_us":76.24078,"size":1024,"check":"102400"}
+{"engine":"v8-jitless","name":"prop_monomorphic","cold_ms":0.3066,"cold_eval_ms":0.3823,"warm_us":0.07999,"size":1024000,"check":"97792000"}
+{"engine":"v8-jitless","name":"prop_polymorphic4","cold_ms":0.2475,"cold_eval_ms":0.3356,"warm_us":0.05802,"size":1024000,"check":"32256000"}
+{"engine":"v8-jitless","name":"prop_megamorphic","cold_ms":0.2664,"cold_eval_ms":1.1142,"warm_us":0.06046,"size":1024000,"check":"32256000"}
+{"engine":"v8-jitless","name":"proto_chain_method","cold_ms":0.3865,"cold_eval_ms":0.6056,"warm_us":0.11177,"size":512000,"check":"3840000"}
+{"engine":"v8-jitless","name":"call_small_function","cold_ms":0.2941,"cold_eval_ms":0.3491,"warm_us":0.06539,"size":1024000,"check":"301477888"}
+{"engine":"v8-jitless","name":"closure_counter","cold_ms":0.2678,"cold_eval_ms":0.4543,"warm_us":0.09359,"size":1024000,"check":"256000"}
+{"engine":"v8-jitless","name":"closure_create","cold_ms":0.1288,"cold_eval_ms":0.2757,"warm_us":0.11766,"size":512000,"check":"131071744000"}
+{"engine":"v8-jitless","name":"arguments_spread_call","cold_ms":0.1317,"cold_eval_ms":0.2724,"warm_us":0.10299,"size":512000,"check":"3072000"}
+{"engine":"v8-jitless","name":"numeric_int_loop","cold_ms":0.3454,"cold_eval_ms":0.405,"warm_us":0.05124,"size":1280000,"check":"-552721408"}
+{"engine":"v8-jitless","name":"numeric_float_loop","cold_ms":0.4066,"cold_eval_ms":1.1148,"warm_us":0.07337,"size":1280000,"check":"1278999.9999999995"}
+{"engine":"v8-jitless","name":"typed_array_sum","cold_ms":0.4625,"cold_eval_ms":0.606,"warm_us":0.07115,"size":1280000,"check":"327360000"}
+{"engine":"v8-jitless","name":"string_concat_plus","cold_ms":0.1085,"cold_eval_ms":0.2969,"warm_us":0.23926,"size":256000,"check":"1536000"}
+{"engine":"v8-jitless","name":"string_array_join","cold_ms":0.1862,"cold_eval_ms":0.3514,"warm_us":0.22754,"size":256000,"check":"1535999"}
+{"engine":"v8-jitless","name":"template_literal_html","cold_ms":0.115,"cold_eval_ms":0.3396,"warm_us":0.32556,"size":102400,"check":"16673780"}
+{"engine":"v8-jitless","name":"string_replace_regex","cold_ms":0.9334,"cold_eval_ms":1.1256,"warm_us":3.94934,"size":25600,"check":"2355200"}
+{"engine":"v8-jitless","name":"string_index_compare","cold_ms":0.1685,"cold_eval_ms":0.34,"warm_us":0.20632,"size":256000,"check":"256000"}
+{"engine":"v8-jitless","name":"array_push_index","cold_ms":0.3332,"cold_eval_ms":0.4238,"warm_us":0.14681,"size":512000,"check":"131071744000"}
+{"engine":"v8-jitless","name":"array_map_filter_reduce","cold_ms":0.259,"cold_eval_ms":0.4361,"warm_us":0.08397,"size":1024000,"check":"25088000"}
+{"engine":"v8-jitless","name":"alloc_small_objects","cold_ms":0.3081,"cold_eval_ms":0.4843,"warm_us":0.1228,"size":512000,"check":"131072256000"}
+{"engine":"v8-jitless","name":"dom_graph_build","cold_ms":0.2434,"cold_eval_ms":0.7027,"warm_us":196.88251,"size":512,"check":"2048"}
+{"engine":"v8-jitless","name":"dom_graph_walk","cold_ms":1.2227,"cold_eval_ms":1.283,"warm_us":227.37777,"size":256,"check":"87296"}
+{"engine":"v8-jitless","name":"vdom_keyed_diff","cold_ms":0.3098,"cold_eval_ms":0.6159,"warm_us":90.8971,"size":1024,"check":"101300"}
+{"engine":"v8-jitless","name":"json_roundtrip","cold_ms":0.2452,"cold_eval_ms":0.6006,"warm_us":77.20791,"size":1024,"check":"102400"}
+{"engine":"v8-sparkplug","name":"prop_monomorphic","cold_ms":0.2811,"cold_eval_ms":0.4297,"warm_us":0.06792,"size":1024000,"check":"97792000"}
+{"engine":"v8-sparkplug","name":"prop_polymorphic4","cold_ms":0.2669,"cold_eval_ms":0.3268,"warm_us":0.0477,"size":2048000,"check":"64512000"}
+{"engine":"v8-sparkplug","name":"prop_megamorphic","cold_ms":0.2658,"cold_eval_ms":0.7099,"warm_us":0.0504,"size":1024000,"check":"32256000"}
+{"engine":"v8-sparkplug","name":"proto_chain_method","cold_ms":0.4972,"cold_eval_ms":0.6325,"warm_us":0.09125,"size":512000,"check":"3840000"}
+{"engine":"v8-sparkplug","name":"call_small_function","cold_ms":0.1872,"cold_eval_ms":0.3451,"warm_us":0.04286,"size":2048000,"check":"1206935552"}
+{"engine":"v8-sparkplug","name":"closure_counter","cold_ms":0.3014,"cold_eval_ms":0.4841,"warm_us":0.06028,"size":1024000,"check":"256000"}
+{"engine":"v8-sparkplug","name":"closure_create","cold_ms":0.1682,"cold_eval_ms":0.3087,"warm_us":0.07685,"size":1024000,"check":"524287488000"}
+{"engine":"v8-sparkplug","name":"arguments_spread_call","cold_ms":0.1233,"cold_eval_ms":0.2758,"warm_us":0.06848,"size":1024000,"check":"6144000"}
+{"engine":"v8-sparkplug","name":"numeric_int_loop","cold_ms":0.2861,"cold_eval_ms":0.405,"warm_us":0.04068,"size":1280000,"check":"-552721408"}
+{"engine":"v8-sparkplug","name":"numeric_float_loop","cold_ms":0.3937,"cold_eval_ms":0.457,"warm_us":0.05663,"size":1280000,"check":"1278999.9999999995"}
+{"engine":"v8-sparkplug","name":"typed_array_sum","cold_ms":0.4232,"cold_eval_ms":0.5693,"warm_us":0.0534,"size":1280000,"check":"327360000"}
+{"engine":"v8-sparkplug","name":"string_concat_plus","cold_ms":0.1051,"cold_eval_ms":0.3067,"warm_us":0.16938,"size":256000,"check":"1536000"}
+{"engine":"v8-sparkplug","name":"string_array_join","cold_ms":0.1687,"cold_eval_ms":0.3776,"warm_us":0.21967,"size":256000,"check":"1535999"}
+{"engine":"v8-sparkplug","name":"template_literal_html","cold_ms":0.1947,"cold_eval_ms":0.351,"warm_us":0.2888,"size":102400,"check":"16673780"}
+{"engine":"v8-sparkplug","name":"string_replace_regex","cold_ms":0.6926,"cold_eval_ms":0.9948,"warm_us":2.54714,"size":25600,"check":"2355200"}
+{"engine":"v8-sparkplug","name":"string_index_compare","cold_ms":0.1853,"cold_eval_ms":0.3474,"warm_us":0.18308,"size":512000,"check":"512000"}
+{"engine":"v8-sparkplug","name":"array_push_index","cold_ms":0.2881,"cold_eval_ms":0.701,"warm_us":0.12205,"size":512000,"check":"131071744000"}
+{"engine":"v8-sparkplug","name":"array_map_filter_reduce","cold_ms":0.2429,"cold_eval_ms":0.5875,"warm_us":0.06892,"size":1024000,"check":"25088000"}
+{"engine":"v8-sparkplug","name":"alloc_small_objects","cold_ms":0.3123,"cold_eval_ms":0.6031,"warm_us":0.09889,"size":1024000,"check":"524288512000"}
+{"engine":"v8-sparkplug","name":"dom_graph_build","cold_ms":0.2623,"cold_eval_ms":0.9819,"warm_us":168.23079,"size":512,"check":"2048"}
+{"engine":"v8-sparkplug","name":"dom_graph_walk","cold_ms":0.9356,"cold_eval_ms":1.3798,"warm_us":168.84884,"size":512,"check":"174592"}
+{"engine":"v8-sparkplug","name":"vdom_keyed_diff","cold_ms":0.4622,"cold_eval_ms":0.9067,"warm_us":78.12186,"size":1024,"check":"101300"}
+{"engine":"v8-sparkplug","name":"json_roundtrip","cold_ms":0.2528,"cold_eval_ms":0.5057,"warm_us":75.71905,"size":1024,"check":"102400"}
+{"engine":"v8-max-lazy","name":"prop_monomorphic","cold_ms":0.3522,"cold_eval_ms":0.6401,"warm_us":0.0041,"size":16384000,"check":"1564672000"}
+{"engine":"v8-max-lazy","name":"prop_polymorphic4","cold_ms":0.239,"cold_eval_ms":0.3882,"warm_us":0.0046,"size":16384000,"check":"516096000"}
+{"engine":"v8-max-lazy","name":"prop_megamorphic","cold_ms":1.8586,"cold_eval_ms":1.4282,"warm_us":0.01313,"size":4096000,"check":"129024000"}
+{"engine":"v8-max-lazy","name":"proto_chain_method","cold_ms":0.4837,"cold_eval_ms":0.6948,"warm_us":0.02548,"size":2048000,"check":"15360000"}
+{"engine":"v8-max-lazy","name":"call_small_function","cold_ms":0.3419,"cold_eval_ms":0.8036,"warm_us":0.00532,"size":16384000,"check":"-8192000"}
+{"engine":"v8-max-lazy","name":"closure_counter","cold_ms":0.6482,"cold_eval_ms":0.9367,"warm_us":0.00448,"size":16384000,"check":"4096000"}
+{"engine":"v8-max-lazy","name":"closure_create","cold_ms":0.1797,"cold_eval_ms":0.4392,"warm_us":0.00128,"size":65536000,"check":"2147483615232000"}
+{"engine":"v8-max-lazy","name":"arguments_spread_call","cold_ms":0.1773,"cold_eval_ms":0.6009,"warm_us":0.00175,"size":32768000,"check":"196608000"}
+{"engine":"v8-max-lazy","name":"numeric_int_loop","cold_ms":0.3357,"cold_eval_ms":0.5241,"warm_us":0.00508,"size":10240000,"check":"105455616"}
+{"engine":"v8-max-lazy","name":"numeric_float_loop","cold_ms":0.4471,"cold_eval_ms":2.3604,"warm_us":0.00302,"size":20480000,"check":"20478999.999999993"}
+{"engine":"v8-max-lazy","name":"typed_array_sum","cold_ms":2.4679,"cold_eval_ms":1.1496,"warm_us":0.00186,"size":40960000,"check":"10475520000"}
+{"engine":"v8-max-lazy","name":"string_concat_plus","cold_ms":0.097,"cold_eval_ms":0.2896,"warm_us":0.12355,"size":256000,"check":"1536000"}
+{"engine":"v8-max-lazy","name":"string_array_join","cold_ms":0.156,"cold_eval_ms":0.5187,"warm_us":0.14643,"size":512000,"check":"3071999"}
+{"engine":"v8-max-lazy","name":"template_literal_html","cold_ms":0.1305,"cold_eval_ms":0.4684,"warm_us":0.10005,"size":409600,"check":"67361780"}
+{"engine":"v8-max-lazy","name":"string_replace_regex","cold_ms":1.0416,"cold_eval_ms":1.4276,"warm_us":1.77283,"size":51200,"check":"4710400"}
+{"engine":"v8-max-lazy","name":"string_index_compare","cold_ms":0.1623,"cold_eval_ms":0.4814,"warm_us":0.04204,"size":2048000,"check":"2048000"}
+{"engine":"v8-max-lazy","name":"array_push_index","cold_ms":0.7818,"cold_eval_ms":0.5277,"warm_us":0.03504,"size":2048000,"check":"2097150976000"}
+{"engine":"v8-max-lazy","name":"array_map_filter_reduce","cold_ms":0.2149,"cold_eval_ms":0.4639,"warm_us":0.00982,"size":8192000,"check":"200704000"}
+{"engine":"v8-max-lazy","name":"alloc_small_objects","cold_ms":0.3881,"cold_eval_ms":0.7174,"warm_us":0.00898,"size":4096000,"check":"8388610048000"}
+{"engine":"v8-max-lazy","name":"dom_graph_build","cold_ms":0.7216,"cold_eval_ms":1.018,"warm_us":40.35091,"size":2048,"check":"8192"}
+{"engine":"v8-max-lazy","name":"dom_graph_walk","cold_ms":0.3727,"cold_eval_ms":0.7923,"warm_us":26.73334,"size":2048,"check":"698368"}
+{"engine":"v8-max-lazy","name":"vdom_keyed_diff","cold_ms":0.3359,"cold_eval_ms":0.775,"warm_us":18.35918,"size":4096,"check":"405500"}
+{"engine":"v8-max-lazy","name":"json_roundtrip","cold_ms":0.2207,"cold_eval_ms":0.5256,"warm_us":76.09008,"size":512,"check":"51200"}
+{"engine":"quickjs","name":"prop_monomorphic","cold_ms":0.2001,"cold_eval_ms":0.2815,"warm_us":0.09073,"size":1024000,"check":"97792000"}
+{"engine":"quickjs","name":"prop_polymorphic4","cold_ms":0.1393,"cold_eval_ms":0.2492,"warm_us":0.05933,"size":1024000,"check":"32256000"}
+{"engine":"quickjs","name":"prop_megamorphic","cold_ms":0.1624,"cold_eval_ms":0.2842,"warm_us":0.05638,"size":1024000,"check":"32256000"}
+{"engine":"quickjs","name":"proto_chain_method","cold_ms":0.2571,"cold_eval_ms":0.6721,"warm_us":0.12528,"size":512000,"check":"3840000"}
+{"engine":"quickjs","name":"call_small_function","cold_ms":0.1526,"cold_eval_ms":0.2129,"warm_us":0.07672,"size":512000,"check":"-2072242176"}
+{"engine":"quickjs","name":"closure_counter","cold_ms":0.164,"cold_eval_ms":0.2534,"warm_us":0.08487,"size":1024000,"check":"256000"}
+{"engine":"quickjs","name":"closure_create","cold_ms":0.2213,"cold_eval_ms":0.2847,"warm_us":0.43531,"size":128000,"check":"8191936000"}
+{"engine":"quickjs","name":"arguments_spread_call","cold_ms":0.3234,"cold_eval_ms":0.4312,"warm_us":0.69473,"size":128000,"check":"768000"}
+{"engine":"quickjs","name":"numeric_int_loop","cold_ms":0.2091,"cold_eval_ms":0.2944,"warm_us":0.04383,"size":1280000,"check":"-552721408"}
+{"engine":"quickjs","name":"numeric_float_loop","cold_ms":0.2125,"cold_eval_ms":0.2755,"warm_us":0.04437,"size":1280000,"check":"1278999.9999999995"}
+{"engine":"quickjs","name":"typed_array_sum","cold_ms":0.3049,"cold_eval_ms":0.4256,"warm_us":0.04935,"size":1280000,"check":"327360000"}
+{"engine":"quickjs","name":"string_concat_plus","cold_ms":0.1854,"cold_eval_ms":0.6133,"warm_us":0.36055,"size":256000,"check":"1536000"}
+{"engine":"quickjs","name":"string_array_join","cold_ms":0.1553,"cold_eval_ms":0.2203,"warm_us":0.36373,"size":256000,"check":"1535999"}
+{"engine":"quickjs","name":"template_literal_html","cold_ms":0.1379,"cold_eval_ms":0.2394,"warm_us":0.7408,"size":102400,"check":"16673780"}
+{"engine":"quickjs","name":"string_replace_regex","cold_ms":2.9636,"cold_eval_ms":3.1466,"warm_us":15.24824,"size":6400,"check":"588800"}
+{"engine":"quickjs","name":"string_index_compare","cold_ms":0.1635,"cold_eval_ms":0.2443,"warm_us":0.31797,"size":256000,"check":"256000"}
+{"engine":"quickjs","name":"array_push_index","cold_ms":0.3064,"cold_eval_ms":0.3783,"warm_us":0.15808,"size":512000,"check":"131071744000"}
+{"engine":"quickjs","name":"array_map_filter_reduce","cold_ms":0.1396,"cold_eval_ms":0.2614,"warm_us":0.22113,"size":256000,"check":"6272000"}
+{"engine":"quickjs","name":"alloc_small_objects","cold_ms":0.6822,"cold_eval_ms":0.8261,"warm_us":0.37296,"size":256000,"check":"32768128000"}
+{"engine":"quickjs","name":"dom_graph_build","cold_ms":0.7715,"cold_eval_ms":0.8732,"warm_us":824.47237,"size":64,"check":"256"}
+{"engine":"quickjs","name":"dom_graph_walk","cold_ms":3.8952,"cold_eval_ms":3.6177,"warm_us":366.95843,"size":256,"check":"87296"}
+{"engine":"quickjs","name":"vdom_keyed_diff","cold_ms":0.3337,"cold_eval_ms":0.5706,"warm_us":377.32491,"size":128,"check":"12600"}
+{"engine":"quickjs","name":"json_roundtrip","cold_ms":0.4413,"cold_eval_ms":0.5604,"warm_us":359.97085,"size":256,"check":"25600"}
+{"engine":"v8","name":"prop_monomorphic","cold_ms":0.4402,"cold_eval_ms":1.8897,"warm_us":0.0042,"size":16384000,"check":"1564672000"}
+{"engine":"v8","name":"prop_polymorphic4","cold_ms":0.2482,"cold_eval_ms":0.3418,"warm_us":0.00435,"size":16384000,"check":"516096000"}
+{"engine":"v8","name":"prop_megamorphic","cold_ms":1.038,"cold_eval_ms":0.8467,"warm_us":0.0136,"size":4096000,"check":"129024000"}
+{"engine":"v8","name":"proto_chain_method","cold_ms":0.7462,"cold_eval_ms":0.9646,"warm_us":0.02548,"size":2048000,"check":"15360000"}
+{"engine":"v8","name":"call_small_function","cold_ms":2.0853,"cold_eval_ms":0.6314,"warm_us":0.00547,"size":16384000,"check":"-8192000"}
+{"engine":"v8","name":"closure_counter","cold_ms":0.8287,"cold_eval_ms":0.5807,"warm_us":0.00452,"size":16384000,"check":"4096000"}
+{"engine":"v8","name":"closure_create","cold_ms":0.3094,"cold_eval_ms":0.3614,"warm_us":0.00335,"size":16384000,"check":"134217719808000"}
+{"engine":"v8","name":"arguments_spread_call","cold_ms":0.5603,"cold_eval_ms":0.3227,"warm_us":0.00175,"size":32768000,"check":"196608000"}
+{"engine":"v8","name":"numeric_int_loop","cold_ms":1.9315,"cold_eval_ms":0.6559,"warm_us":0.00157,"size":5120000,"check":"-15429632"}
+{"engine":"v8","name":"numeric_float_loop","cold_ms":2.1615,"cold_eval_ms":2.4582,"warm_us":0.00295,"size":20480000,"check":"20478999.999999993"}
+{"engine":"v8","name":"typed_array_sum","cold_ms":0.4825,"cold_eval_ms":0.9506,"warm_us":0.00183,"size":40960000,"check":"10475520000"}
+{"engine":"v8","name":"string_concat_plus","cold_ms":0.1013,"cold_eval_ms":0.2453,"warm_us":0.13408,"size":256000,"check":"1536000"}
+{"engine":"v8","name":"string_array_join","cold_ms":0.1957,"cold_eval_ms":0.3802,"warm_us":0.19431,"size":512000,"check":"3071999"}
+{"engine":"v8","name":"template_literal_html","cold_ms":0.1397,"cold_eval_ms":0.2878,"warm_us":0.10027,"size":204800,"check":"33569780"}
+{"engine":"v8","name":"string_replace_regex","cold_ms":0.8032,"cold_eval_ms":1.0182,"warm_us":1.81382,"size":51200,"check":"4710400"}
+{"engine":"v8","name":"string_index_compare","cold_ms":0.1898,"cold_eval_ms":0.3849,"warm_us":0.0424,"size":2048000,"check":"2048000"}
+{"engine":"v8","name":"array_push_index","cold_ms":0.4474,"cold_eval_ms":0.494,"warm_us":0.03229,"size":2048000,"check":"2097150976000"}
+{"engine":"v8","name":"array_map_filter_reduce","cold_ms":0.2425,"cold_eval_ms":0.4318,"warm_us":0.01011,"size":8192000,"check":"200704000"}
+{"engine":"v8","name":"alloc_small_objects","cold_ms":2.4729,"cold_eval_ms":1.0881,"warm_us":0.00959,"size":4096000,"check":"8388610048000"}
+{"engine":"v8","name":"dom_graph_build","cold_ms":1.08,"cold_eval_ms":0.7592,"warm_us":40.26579,"size":1024,"check":"4096"}
+{"engine":"v8","name":"dom_graph_walk","cold_ms":0.3024,"cold_eval_ms":1.212,"warm_us":27.93656,"size":2048,"check":"698368"}
+{"engine":"v8","name":"vdom_keyed_diff","cold_ms":0.3081,"cold_eval_ms":0.7511,"warm_us":18.81936,"size":2048,"check":"202700"}
+{"engine":"v8","name":"json_roundtrip","cold_ms":0.2201,"cold_eval_ms":0.479,"warm_us":77.78883,"size":1024,"check":"102400"}
+{"engine":"v8-jitless","name":"prop_monomorphic","cold_ms":0.2907,"cold_eval_ms":0.4836,"warm_us":0.08071,"size":1024000,"check":"97792000"}
+{"engine":"v8-jitless","name":"prop_polymorphic4","cold_ms":0.2688,"cold_eval_ms":0.3094,"warm_us":0.05897,"size":1024000,"check":"32256000"}
+{"engine":"v8-jitless","name":"prop_megamorphic","cold_ms":0.2542,"cold_eval_ms":0.7714,"warm_us":0.06205,"size":1024000,"check":"32256000"}
+{"engine":"v8-jitless","name":"proto_chain_method","cold_ms":0.3924,"cold_eval_ms":0.625,"warm_us":0.11314,"size":512000,"check":"3840000"}
+{"engine":"v8-jitless","name":"call_small_function","cold_ms":0.3191,"cold_eval_ms":0.3292,"warm_us":0.06588,"size":1024000,"check":"301477888"}
+{"engine":"v8-jitless","name":"closure_counter","cold_ms":0.2689,"cold_eval_ms":0.4654,"warm_us":0.09385,"size":1024000,"check":"256000"}
+{"engine":"v8-jitless","name":"closure_create","cold_ms":0.1299,"cold_eval_ms":0.2772,"warm_us":0.11759,"size":512000,"check":"131071744000"}
+{"engine":"v8-jitless","name":"arguments_spread_call","cold_ms":0.1261,"cold_eval_ms":0.2821,"warm_us":0.10281,"size":512000,"check":"3072000"}
+{"engine":"v8-jitless","name":"numeric_int_loop","cold_ms":0.3534,"cold_eval_ms":0.4404,"warm_us":0.05267,"size":1280000,"check":"-552721408"}
+{"engine":"v8-jitless","name":"numeric_float_loop","cold_ms":0.3594,"cold_eval_ms":0.4702,"warm_us":0.0807,"size":640000,"check":"638999.9999999998"}
+{"engine":"v8-jitless","name":"typed_array_sum","cold_ms":0.4785,"cold_eval_ms":0.9956,"warm_us":0.06835,"size":1280000,"check":"327360000"}
+{"engine":"v8-jitless","name":"string_concat_plus","cold_ms":0.1036,"cold_eval_ms":0.2744,"warm_us":0.19284,"size":256000,"check":"1536000"}
+{"engine":"v8-jitless","name":"string_array_join","cold_ms":0.1581,"cold_eval_ms":0.3467,"warm_us":0.22417,"size":256000,"check":"1535999"}
+{"engine":"v8-jitless","name":"template_literal_html","cold_ms":0.1142,"cold_eval_ms":0.2822,"warm_us":0.33839,"size":204800,"check":"33569780"}
+{"engine":"v8-jitless","name":"string_replace_regex","cold_ms":0.868,"cold_eval_ms":1.1164,"warm_us":3.83544,"size":12800,"check":"1177600"}
+{"engine":"v8-jitless","name":"string_index_compare","cold_ms":0.1728,"cold_eval_ms":0.6356,"warm_us":0.20413,"size":256000,"check":"256000"}
+{"engine":"v8-jitless","name":"array_push_index","cold_ms":0.2966,"cold_eval_ms":0.8528,"warm_us":0.14575,"size":512000,"check":"131071744000"}
+{"engine":"v8-jitless","name":"array_map_filter_reduce","cold_ms":0.2393,"cold_eval_ms":0.5906,"warm_us":0.0836,"size":1024000,"check":"25088000"}
+{"engine":"v8-jitless","name":"alloc_small_objects","cold_ms":0.3061,"cold_eval_ms":0.6402,"warm_us":0.12193,"size":512000,"check":"131072256000"}
+{"engine":"v8-jitless","name":"dom_graph_build","cold_ms":0.2416,"cold_eval_ms":0.7351,"warm_us":196.04737,"size":256,"check":"1024"}
+{"engine":"v8-jitless","name":"dom_graph_walk","cold_ms":1.0635,"cold_eval_ms":1.5938,"warm_us":227.82773,"size":256,"check":"87296"}
+{"engine":"v8-jitless","name":"vdom_keyed_diff","cold_ms":0.2808,"cold_eval_ms":0.7437,"warm_us":90.93524,"size":1024,"check":"101300"}
+{"engine":"v8-jitless","name":"json_roundtrip","cold_ms":0.2568,"cold_eval_ms":0.6312,"warm_us":78.79775,"size":1024,"check":"102400"}
+{"engine":"v8-sparkplug","name":"prop_monomorphic","cold_ms":0.2813,"cold_eval_ms":0.3892,"warm_us":0.0696,"size":1024000,"check":"97792000"}
+{"engine":"v8-sparkplug","name":"prop_polymorphic4","cold_ms":0.2796,"cold_eval_ms":0.3585,"warm_us":0.04872,"size":1024000,"check":"32256000"}
+{"engine":"v8-sparkplug","name":"prop_megamorphic","cold_ms":0.3619,"cold_eval_ms":0.9664,"warm_us":0.05135,"size":1024000,"check":"32256000"}
+{"engine":"v8-sparkplug","name":"proto_chain_method","cold_ms":0.4185,"cold_eval_ms":0.6274,"warm_us":0.0917,"size":1024000,"check":"7680000"}
+{"engine":"v8-sparkplug","name":"call_small_function","cold_ms":0.1795,"cold_eval_ms":0.3372,"warm_us":0.04238,"size":2048000,"check":"1206935552"}
+{"engine":"v8-sparkplug","name":"closure_counter","cold_ms":0.271,"cold_eval_ms":0.6157,"warm_us":0.05967,"size":1024000,"check":"256000"}
+{"engine":"v8-sparkplug","name":"closure_create","cold_ms":0.2339,"cold_eval_ms":0.3309,"warm_us":0.07757,"size":1024000,"check":"524287488000"}
+{"engine":"v8-sparkplug","name":"arguments_spread_call","cold_ms":0.209,"cold_eval_ms":0.2936,"warm_us":0.06825,"size":1024000,"check":"6144000"}
+{"engine":"v8-sparkplug","name":"numeric_int_loop","cold_ms":0.3121,"cold_eval_ms":0.4083,"warm_us":0.04099,"size":1280000,"check":"-552721408"}
+{"engine":"v8-sparkplug","name":"numeric_float_loop","cold_ms":0.3796,"cold_eval_ms":0.4838,"warm_us":0.05764,"size":1280000,"check":"1278999.9999999995"}
+{"engine":"v8-sparkplug","name":"typed_array_sum","cold_ms":0.4227,"cold_eval_ms":0.6121,"warm_us":0.05407,"size":1280000,"check":"327360000"}
+{"engine":"v8-sparkplug","name":"string_concat_plus","cold_ms":0.1013,"cold_eval_ms":0.2861,"warm_us":0.1739,"size":256000,"check":"1536000"}
+{"engine":"v8-sparkplug","name":"string_array_join","cold_ms":0.2301,"cold_eval_ms":0.3741,"warm_us":0.21942,"size":256000,"check":"1535999"}
+{"engine":"v8-sparkplug","name":"template_literal_html","cold_ms":0.1729,"cold_eval_ms":0.3462,"warm_us":0.28237,"size":102400,"check":"16673780"}
+{"engine":"v8-sparkplug","name":"string_replace_regex","cold_ms":0.6896,"cold_eval_ms":1.0197,"warm_us":2.4683,"size":25600,"check":"2355200"}
+{"engine":"v8-sparkplug","name":"string_index_compare","cold_ms":0.1691,"cold_eval_ms":0.3469,"warm_us":0.19532,"size":512000,"check":"512000"}
+{"engine":"v8-sparkplug","name":"array_push_index","cold_ms":0.2855,"cold_eval_ms":0.4565,"warm_us":0.1277,"size":512000,"check":"131071744000"}
+{"engine":"v8-sparkplug","name":"array_map_filter_reduce","cold_ms":0.238,"cold_eval_ms":0.4668,"warm_us":0.07111,"size":1024000,"check":"25088000"}
+{"engine":"v8-sparkplug","name":"alloc_small_objects","cold_ms":0.3222,"cold_eval_ms":0.5228,"warm_us":0.10025,"size":512000,"check":"131072256000"}
+{"engine":"v8-sparkplug","name":"dom_graph_build","cold_ms":0.2514,"cold_eval_ms":0.7416,"warm_us":167.70508,"size":512,"check":"2048"}
+{"engine":"v8-sparkplug","name":"dom_graph_walk","cold_ms":0.8868,"cold_eval_ms":1.1883,"warm_us":168.65882,"size":512,"check":"174592"}
+{"engine":"v8-sparkplug","name":"vdom_keyed_diff","cold_ms":0.5054,"cold_eval_ms":0.5927,"warm_us":78.48564,"size":1024,"check":"101300"}
+{"engine":"v8-sparkplug","name":"json_roundtrip","cold_ms":0.2273,"cold_eval_ms":0.4837,"warm_us":76.18379,"size":1024,"check":"102400"}
+{"engine":"v8-max-lazy","name":"prop_monomorphic","cold_ms":1.1141,"cold_eval_ms":1.737,"warm_us":0.00423,"size":16384000,"check":"1564672000"}
+{"engine":"v8-max-lazy","name":"prop_polymorphic4","cold_ms":0.2602,"cold_eval_ms":0.402,"warm_us":0.00433,"size":16384000,"check":"516096000"}
+{"engine":"v8-max-lazy","name":"prop_megamorphic","cold_ms":0.3106,"cold_eval_ms":0.8287,"warm_us":0.01387,"size":4096000,"check":"129024000"}
+{"engine":"v8-max-lazy","name":"proto_chain_method","cold_ms":0.5261,"cold_eval_ms":1.1145,"warm_us":0.0256,"size":2048000,"check":"15360000"}
+{"engine":"v8-max-lazy","name":"call_small_function","cold_ms":1.9349,"cold_eval_ms":0.6993,"warm_us":0.00526,"size":16384000,"check":"-8192000"}
+{"engine":"v8-max-lazy","name":"closure_counter","cold_ms":0.5381,"cold_eval_ms":0.6062,"warm_us":0.00451,"size":16384000,"check":"4096000"}
+{"engine":"v8-max-lazy","name":"closure_create","cold_ms":0.226,"cold_eval_ms":1.4022,"warm_us":0.00335,"size":16384000,"check":"134217719808000"}
+{"engine":"v8-max-lazy","name":"arguments_spread_call","cold_ms":0.1674,"cold_eval_ms":0.5511,"warm_us":0.03118,"size":2048000,"check":"12288000"}
+{"engine":"v8-max-lazy","name":"numeric_int_loop","cold_ms":1.8373,"cold_eval_ms":0.5282,"warm_us":0.0018,"size":40960000,"check":"-708542464"}
+{"engine":"v8-max-lazy","name":"numeric_float_loop","cold_ms":1.9461,"cold_eval_ms":0.5794,"warm_us":0.00297,"size":20480000,"check":"20478999.999999993"}
+{"engine":"v8-max-lazy","name":"typed_array_sum","cold_ms":0.7461,"cold_eval_ms":1.0176,"warm_us":0.00184,"size":40960000,"check":"10475520000"}
+{"engine":"v8-max-lazy","name":"string_concat_plus","cold_ms":0.1278,"cold_eval_ms":0.3176,"warm_us":0.12526,"size":256000,"check":"1536000"}
+{"engine":"v8-max-lazy","name":"string_array_join","cold_ms":0.1668,"cold_eval_ms":0.397,"warm_us":0.14616,"size":512000,"check":"3071999"}
+{"engine":"v8-max-lazy","name":"template_literal_html","cold_ms":0.1326,"cold_eval_ms":0.4344,"warm_us":0.10032,"size":409600,"check":"67361780"}
+{"engine":"v8-max-lazy","name":"string_replace_regex","cold_ms":0.8811,"cold_eval_ms":1.0434,"warm_us":1.80342,"size":51200,"check":"4710400"}
+{"engine":"v8-max-lazy","name":"string_index_compare","cold_ms":0.192,"cold_eval_ms":0.8097,"warm_us":0.04201,"size":2048000,"check":"2048000"}
+{"engine":"v8-max-lazy","name":"array_push_index","cold_ms":0.3589,"cold_eval_ms":1.1017,"warm_us":0.03081,"size":2048000,"check":"2097150976000"}
+{"engine":"v8-max-lazy","name":"array_map_filter_reduce","cold_ms":0.238,"cold_eval_ms":0.6615,"warm_us":0.01001,"size":8192000,"check":"200704000"}
+{"engine":"v8-max-lazy","name":"alloc_small_objects","cold_ms":0.916,"cold_eval_ms":2.9897,"warm_us":0.00951,"size":8192000,"check":"33554436096000"}
+{"engine":"v8-max-lazy","name":"dom_graph_build","cold_ms":0.8991,"cold_eval_ms":1.1704,"warm_us":39.73902,"size":2048,"check":"8192"}
+{"engine":"v8-max-lazy","name":"dom_graph_walk","cold_ms":0.2386,"cold_eval_ms":1.2912,"warm_us":26.82265,"size":2048,"check":"698368"}
+{"engine":"v8-max-lazy","name":"vdom_keyed_diff","cold_ms":0.3014,"cold_eval_ms":0.7932,"warm_us":18.19632,"size":4096,"check":"405500"}
+{"engine":"v8-max-lazy","name":"json_roundtrip","cold_ms":0.2173,"cold_eval_ms":0.6256,"warm_us":75.78444,"size":1024,"check":"102400"}
+
+### warm (steady state), us/unit, median of 3 rounds
+
+| benchmark | quickjs | v8 | v8-jitless | v8-sparkplug | v8-max-lazy | QJS / v8 | QJS / v8-jitless | QJS / v8-sparkplug | QJS / v8-max-lazy |
+|---|---|---|---|---|---|---|---|---|---|
+| prop_monomorphic | 0.09073 | 0.0042 | 0.07999 | 0.068 | 0.00415 | 21.60 | 1.13 | 1.33 | 21.86 |
+| prop_polymorphic4 | 0.05972 | 0.00435 | 0.05838 | 0.04831 | 0.00439 | 13.73 | 1.02 | 1.24 | 13.60 |
+| prop_megamorphic | 0.05638 | 0.01344 | 0.06183 | 0.0504 | 0.01313 | 4.19 | 0.91 | 1.12 | 4.29 |
+| proto_chain_method | 0.1253 | 0.02572 | 0.1119 | 0.09125 | 0.0256 | 4.87 | 1.12 | 1.37 | 4.89 |
+| call_small_function | 0.07239 | 0.00547 | 0.06588 | 0.04238 | 0.00532 | 13.23 | 1.10 | 1.71 | 13.61 |
+| closure_counter | 0.08487 | 0.0047 | 0.09359 | 0.05977 | 0.00451 | 18.06 | 0.91 | 1.42 | 18.82 |
+| closure_create | 0.4277 | 0.00335 | 0.1176 | 0.07757 | 0.00333 | 127.66 | 3.64 | 5.51 | 128.43 |
+| arguments_spread_call | 0.6654 | 0.00178 | 0.1028 | 0.06848 | 0.00175 | 373.83 | 6.47 | 9.72 | 380.24 |
+| numeric_int_loop | 0.04383 | 0.00156 | 0.05124 | 0.04099 | 0.0018 | 28.10 | 0.86 | 1.07 | 24.35 |
+| numeric_float_loop | 0.04411 | 0.00295 | 0.07378 | 0.05764 | 0.00297 | 14.95 | 0.60 | 0.77 | 14.85 |
+| typed_array_sum | 0.04935 | 0.00183 | 0.06835 | 0.05357 | 0.00184 | 26.97 | 0.72 | 0.92 | 26.82 |
+| string_concat_plus | 0.3605 | 0.1341 | 0.2237 | 0.1724 | 0.1235 | 2.69 | 1.61 | 2.09 | 2.92 |
+| string_array_join | 0.3452 | 0.1384 | 0.2242 | 0.2194 | 0.1464 | 2.49 | 1.54 | 1.57 | 2.36 |
+| template_literal_html | 0.7183 | 0.1003 | 0.3256 | 0.2824 | 0.1001 | 7.16 | 2.21 | 2.54 | 7.18 |
+| string_replace_regex | 15.04 | 1.814 | 3.939 | 2.493 | 1.803 | 8.29 | 3.82 | 6.03 | 8.34 |
+| string_index_compare | 0.3139 | 0.0414 | 0.2063 | 0.1863 | 0.04201 | 7.58 | 1.52 | 1.68 | 7.47 |
+| array_push_index | 0.1578 | 0.03229 | 0.1457 | 0.1247 | 0.03504 | 4.89 | 1.08 | 1.27 | 4.50 |
+| array_map_filter_reduce | 0.2211 | 0.01014 | 0.08397 | 0.07111 | 0.01001 | 21.81 | 2.63 | 3.11 | 22.09 |
+| alloc_small_objects | 0.3586 | 0.00959 | 0.1228 | 0.09889 | 0.00951 | 37.40 | 2.92 | 3.63 | 37.71 |
+| dom_graph_build | 796.7 | 40.15 | 196.9 | 167.7 | 39.74 | 19.84 | 4.05 | 4.75 | 20.05 |
+| dom_graph_walk | 351.6 | 27.94 | 227.8 | 168.8 | 26.82 | 12.59 | 1.54 | 2.08 | 13.11 |
+| vdom_keyed_diff | 347 | 18.1 | 90.9 | 78.48 | 18.2 | 19.17 | 3.82 | 4.42 | 19.07 |
+| json_roundtrip | 355.7 | 77.79 | 77.44 | 76.18 | 76.09 | 4.57 | 4.59 | 4.67 | 4.67 |
+| geomean |  |  |  |  |  | 13.94 | 1.73 | 2.18 | 13.93 |
+
+### cold (first call, small size, compile excluded for QuickJS), ms, median of 3 rounds
+
+| benchmark | quickjs | v8 | v8-jitless | v8-sparkplug | v8-max-lazy | QJS / v8 | QJS / v8-jitless | QJS / v8-sparkplug | QJS / v8-max-lazy |
+|---|---|---|---|---|---|---|---|---|---|
+| prop_monomorphic | 0.2001 | 0.7429 | 0.3066 | 0.2811 | 1.114 | 0.27 | 0.65 | 0.71 | 0.18 |
+| prop_polymorphic4 | 0.1391 | 0.26 | 0.2502 | 0.2669 | 0.2602 | 0.54 | 0.56 | 0.52 | 0.53 |
+| prop_megamorphic | 0.1483 | 1.038 | 0.2664 | 0.2696 | 0.3895 | 0.14 | 0.56 | 0.55 | 0.38 |
+| proto_chain_method | 0.2571 | 0.7462 | 0.3924 | 0.4347 | 0.4941 | 0.34 | 0.66 | 0.59 | 0.52 |
+| call_small_function | 0.1415 | 2.085 | 0.2941 | 0.1795 | 1.47 | 0.07 | 0.48 | 0.79 | 0.10 |
+| closure_counter | 0.1621 | 0.8648 | 0.2678 | 0.2767 | 0.5381 | 0.19 | 0.61 | 0.59 | 0.30 |
+| closure_create | 0.2098 | 0.2767 | 0.1299 | 0.1682 | 0.226 | 0.76 | 1.62 | 1.25 | 0.93 |
+| arguments_spread_call | 0.3236 | 0.3527 | 0.1317 | 0.1354 | 0.1674 | 0.92 | 2.46 | 2.39 | 1.93 |
+| numeric_int_loop | 0.2093 | 0.8044 | 0.3454 | 0.3121 | 0.4329 | 0.26 | 0.61 | 0.67 | 0.48 |
+| numeric_float_loop | 0.2125 | 1.565 | 0.3715 | 0.3937 | 1.81 | 0.14 | 0.57 | 0.54 | 0.12 |
+| typed_array_sum | 0.3055 | 0.6565 | 0.4625 | 0.4232 | 1.286 | 0.47 | 0.66 | 0.72 | 0.24 |
+| string_concat_plus | 0.1854 | 0.1314 | 0.1085 | 0.1023 | 0.097 | 1.41 | 1.71 | 1.81 | 1.91 |
+| string_array_join | 0.1481 | 0.1895 | 0.1588 | 0.1687 | 0.1668 | 0.78 | 0.93 | 0.88 | 0.89 |
+| template_literal_html | 0.1379 | 0.129 | 0.1142 | 0.1729 | 0.1326 | 1.07 | 1.21 | 0.80 | 1.04 |
+| string_replace_regex | 2.964 | 0.8032 | 0.9334 | 0.6896 | 0.8811 | 3.69 | 3.18 | 4.30 | 3.36 |
+| string_index_compare | 0.1524 | 0.1843 | 0.1728 | 0.1716 | 0.192 | 0.83 | 0.88 | 0.89 | 0.79 |
+| array_push_index | 0.3064 | 1.954 | 0.2966 | 0.2881 | 0.7818 | 0.16 | 1.03 | 1.06 | 0.39 |
+| array_map_filter_reduce | 0.1396 | 0.2425 | 0.2393 | 0.238 | 0.2207 | 0.58 | 0.58 | 0.59 | 0.63 |
+| alloc_small_objects | 0.6994 | 0.5595 | 0.3081 | 0.3158 | 0.4058 | 1.25 | 2.27 | 2.21 | 1.72 |
+| dom_graph_build | 0.7869 | 1.038 | 0.2434 | 0.2514 | 0.7216 | 0.76 | 3.23 | 3.13 | 1.09 |
+| dom_graph_walk | 3.609 | 0.3036 | 1.063 | 0.8969 | 0.3727 | 11.89 | 3.39 | 4.02 | 9.68 |
+| vdom_keyed_diff | 0.3359 | 0.3081 | 0.2879 | 0.4622 | 0.3014 | 1.09 | 1.17 | 0.73 | 1.11 |
+| json_roundtrip | 0.4413 | 0.257 | 0.2568 | 0.2528 | 0.2207 | 1.72 | 1.72 | 1.75 | 2.00 |
+| geomean |  |  |  |  |  | 0.60 | 1.08 | 1.07 | 0.73 |
+
+### cold incl. compile (eval of the source, then first call), ms, median of 3 rounds
+
+| benchmark | quickjs | v8 | v8-jitless | v8-sparkplug | v8-max-lazy | QJS / v8 | QJS / v8-jitless | QJS / v8-sparkplug | QJS / v8-max-lazy |
+|---|---|---|---|---|---|---|---|---|---|
+| prop_monomorphic | 0.2712 | 1.794 | 0.3823 | 0.3892 | 1.737 | 0.15 | 0.71 | 0.70 | 0.16 |
+| prop_polymorphic4 | 0.2492 | 0.3418 | 0.3273 | 0.3268 | 0.402 | 0.73 | 0.76 | 0.76 | 0.62 |
+| prop_megamorphic | 0.2844 | 0.8732 | 0.7714 | 0.7733 | 1.428 | 0.33 | 0.37 | 0.37 | 0.20 |
+| proto_chain_method | 0.403 | 0.9581 | 0.6056 | 0.6274 | 0.9554 | 0.42 | 0.67 | 0.64 | 0.42 |
+| call_small_function | 0.2113 | 2.259 | 0.3363 | 0.3451 | 0.8036 | 0.09 | 0.63 | 0.61 | 0.26 |
+| closure_counter | 0.2497 | 1.237 | 0.4543 | 0.6157 | 0.9367 | 0.20 | 0.55 | 0.41 | 0.27 |
+| closure_create | 0.2806 | 0.56 | 0.2772 | 0.3087 | 0.6688 | 0.50 | 1.01 | 0.91 | 0.42 |
+| arguments_spread_call | 0.4104 | 0.3227 | 0.2821 | 0.2936 | 0.5511 | 1.27 | 1.45 | 1.40 | 0.74 |
+| numeric_int_loop | 0.2944 | 0.589 | 0.4404 | 0.4083 | 0.5282 | 0.50 | 0.67 | 0.72 | 0.56 |
+| numeric_float_loop | 0.2834 | 1.196 | 0.9712 | 0.4683 | 1.074 | 0.24 | 0.29 | 0.61 | 0.26 |
+| typed_array_sum | 0.4207 | 0.9506 | 0.606 | 0.596 | 1.018 | 0.44 | 0.69 | 0.71 | 0.41 |
+| string_concat_plus | 0.3428 | 0.2483 | 0.2969 | 0.2861 | 0.2896 | 1.38 | 1.15 | 1.20 | 1.18 |
+| string_array_join | 0.2203 | 0.3742 | 0.3467 | 0.3741 | 0.4118 | 0.59 | 0.64 | 0.59 | 0.53 |
+| template_literal_html | 0.2364 | 0.2878 | 0.2822 | 0.3462 | 0.4344 | 0.82 | 0.84 | 0.68 | 0.54 |
+| string_replace_regex | 3.058 | 1.282 | 1.126 | 0.9948 | 1.043 | 2.38 | 2.72 | 3.07 | 2.93 |
+| string_index_compare | 0.2443 | 0.3849 | 0.3821 | 0.3474 | 0.4814 | 0.63 | 0.64 | 0.70 | 0.51 |
+| array_push_index | 0.3898 | 1.062 | 0.4303 | 0.5581 | 1.102 | 0.37 | 0.91 | 0.70 | 0.35 |
+| array_map_filter_reduce | 0.2614 | 0.4342 | 0.5906 | 0.4752 | 0.5019 | 0.60 | 0.44 | 0.55 | 0.52 |
+| alloc_small_objects | 0.8261 | 3.01 | 0.5668 | 0.5829 | 0.7283 | 0.27 | 1.46 | 1.42 | 1.13 |
+| dom_graph_build | 0.8732 | 0.7454 | 0.7027 | 0.7416 | 1.018 | 1.17 | 1.24 | 1.18 | 0.86 |
+| dom_graph_walk | 3.527 | 1.212 | 1.32 | 1.188 | 1.153 | 2.91 | 2.67 | 2.97 | 3.06 |
+| vdom_keyed_diff | 0.5706 | 0.5922 | 0.6159 | 0.6456 | 0.7932 | 0.96 | 0.93 | 0.88 | 0.72 |
+| json_roundtrip | 0.5604 | 0.4802 | 0.6006 | 0.5052 | 0.5256 | 1.17 | 0.93 | 1.11 | 1.07 |
+| geomean |  |  |  |  |  | 0.57 | 0.84 | 0.85 | 0.57 |
