@@ -1551,8 +1551,8 @@
   improved; expectations refreshed [logs/*-wpt-fast-expect.log]. Parse A/B vs 31f0d81 (gcc -O2, 21 runs, 7
   interleaved rounds) [logs/*-measure-parse-ab-r1*.log]: rounds swing 3-5 % (other jobs on the VM); wikipedia new
   vs base -2..+4 % by round, github +-1 %: within noise. XHTML path marked cold.
-- 10:55 Full CSS re-run after round 1 (build 6719193) [logs/103122-m11-css-run1.log]: 12494 run, 3205 passed (m10: 2921
-  in the same dirs); --diff vs m10 [logs/*-m11-css-run1-diff.log]: 623 newly passing, 339 newly failing, all 339 with an
+- 10:55 Full CSS re-run after round 1 (build 6719193) [logs/103231-m11-css-run1.log]: 12494 run, 3205 passed (m10: 2921
+  in the same dirs); --diff vs m10 [logs/105047-m11-css-run1-diff.log]: 623 newly passing, 339 newly failing, all 339 with an
   XHTML test or reference whose CDATA sheet used to be dropped (both sides drew unstyled and matched by accident).
   Probe set for quick rounds: reports/conformance/m11/probe800.txt (800 random failing CSS reftests, seed 11).
 - 11:00 Round 2 (found by looking at 120 failing pairs, WPT_DUMP=<dir>/ now writes one pair per test): (a) block borders
@@ -1562,7 +1562,7 @@
   the color at declaration time (style.h STYLE_CURRENT_COLOR, resolved in style.c finish_borders; initial width medium);
   (d) fill edges and text baselines were painted at fractional px, so equal boxes reached by different routes blended
   edge rows differently (max difference 48/64 on ~500 tests): PageView.snap / Screenshot.snapped round to whole
-  device pixels. Probe set: 27 -> 133 passed of 800, 0 newly failing [logs/*-m11-r2-probe800-diff.log]. All suites
+  device pixels. Probe set: 27 -> 133 passed of 800, 0 newly failing [logs/110930-m11-r2-probe800-diff.log]. All suites
   [logs/105524-host-tests.log]: 0 failed; wpt_fast +6, expectations refreshed. Style+layout A/B vs 31f0d81, 3
-  interleaved rounds [logs/*-measure-style-ab-r2.log]: new <= base in every round (wikipedia 11254/10862/11174 vs
+  interleaved rounds [logs/110334-measure-style-ab-r2.log]: new <= base in every round (wikipedia 11254/10862/11174 vs
   12157/11294/11252 us; kagi, hackernews, duckduckgo the same way) -- no cost visible above the noise.
