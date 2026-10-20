@@ -3728,6 +3728,11 @@ int style_value_text(const ComputedStyle *style, CssProperty property, char *out
     case CSS_VISIBILITY:
         snprintf(output, capacity, "%s", style->visible ? "visible" : "hidden");
         return 1;
+    case CSS_WHITE_SPACE: {
+        static const char *const spaces[] = {"normal", "nowrap", "pre", "pre-wrap", "pre-line"};
+        snprintf(output, capacity, "%s", spaces[style->white_space]);
+        return 1;
+    }
     case CSS_COLOR:
         color_text(style->color, output, capacity);
         return 1;

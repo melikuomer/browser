@@ -74,6 +74,8 @@ typedef enum SelectorPartKind {
     SELECTOR_ALWAYS,               // :defined (every element here is defined)
     SELECTOR_HOST,                 // :host (b = 0) or :host(compound list) (a, b = the nested run):
                                    // matches the shadow host its rule's sheet belongs to
+    SELECTOR_LANG,                 // :lang(ranges): value = the argument text
+    SELECTOR_DIR,                  // :dir(ltr|rtl): a = 1 for rtl
 } SelectorPartKind;
 
 typedef struct SelectorPart {

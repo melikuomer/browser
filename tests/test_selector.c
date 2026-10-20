@@ -235,6 +235,22 @@ static void test_selectors_4(void)
     document_destroy(document);
 }
 
+static void test_lang_and_dir(void)
+{
+    const char *html = "<div lang=en-US><p id=a>1</p><p lang=fr>2</p></div><section dir=rtl><p>3</p><p dir=ltr>4</p></section><p>5</p>";
+    Document *document = html_parse(html, strlen(html));
+    expect_count(document, "p:lang(en)", 1, "lang_prefix");
+    expect_count(document, "p:lang(EN-us)", 1, "lang_case_insensitive");
+    expect_count(document, "p:lang(e)", 0, "lang_not_partial_subtag");
+    expect_count(document, "p:lang(fr, \"en\")", 2, "lang_list");
+    expect_count(document, "p:lang(\\*)", 0, "lang_escaped_star_parses");
+    expect_count(document, "p:lang(*)", 2, "lang_star");
+    expect_count(document, "p:dir(rtl)", 1, "dir_rtl");
+    expect_count(document, "p:dir(ltr)", 4, "dir_ltr_default");
+    check(!parses("p:dir(up)"), "dir_bad_argument_rejected", NULL);
+    document_destroy(document);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -243,5 +259,6 @@ int main(int argc, char **argv)
     test_deep_tree();
     test_extended();
     test_selectors_4();
+    test_lang_and_dir();
     return check_summary("selector");
 }

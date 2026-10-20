@@ -2019,6 +2019,133 @@
             });
         }
         lazy(global, 'ValidityState', function () { return formsModule().ValidityState; });
+        // innerText / outerText (m10): the standard's rendered-text steps over computed
+        // display and white-space. Approximations: no text-transform, a dir=auto-free world,
+        // and the line breaking of the layout is not consulted (only required line breaks:
+        // blocks, <br>, <p>, table rows and cells). An element that is not rendered gives
+        // its textContent.
+        var BLOCK_DISPLAYS = ['block', 'flex', 'grid', 'list-item', 'table', 'table-caption', 'flow-root', 'table-row-group'];
+        var renderedText = function (root) {
+            var items = [];  // strings, or numbers (required line break counts)
+            var visit = function (node, whiteSpace) {
+                if (node.nodeType === 3) {
+                    var text = node.data;
+                    if (whiteSpace === 'pre' || whiteSpace === 'pre-wrap') {
+                        items.push(text.replace(/\r\n?/g, '\n'));
+                    } else if (whiteSpace === 'pre-line') {
+                        items.push(text.replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n'));
+                    } else {
+                        items.push(text.replace(/[ \t\n\r\f]+/g, ' '));
+                    }
+                    return;
+                }
+                if (node.nodeType !== 1) return;
+                var display = native.computed(node, 'display') || native.display(node);
+                if (display === 'none' || node.localName === 'script' || node.localName === 'style' || node.localName === 'template' ||
+                    node.localName === 'head' || node.localName === 'title') return;
+                var space = native.computed(node, 'white-space') || whiteSpace;
+                if (node.localName === 'br') {
+                    items.push('\n');
+                    return;
+                }
+                var isBlock = BLOCK_DISPLAYS.indexOf(display) >= 0;
+                var isParagraph = node.localName === 'p';
+                if (isParagraph) items.push(2);
+                else if (isBlock) items.push(1);
+                for (var child = node.firstChild; child; child = child.nextSibling) visit(child, space);
+                if (display === 'table-cell') {
+                    var nextCell = node.nextElementSibling;
+                    while (nextCell && native.computed(nextCell, 'display') !== 'table-cell') nextCell = nextCell.nextElementSibling;
+                    if (nextCell) items.push('\t');
+                } else if (display === 'table-row') {
+                    items.push(1);
+                }
+                if (isParagraph) items.push(2);
+                else if (isBlock) items.push(1);
+            };
+            for (var child = root.firstChild; child; child = child.nextSibling)
+                visit(child, native.computed(root, 'white-space') || 'normal');
+            // Collapse spaces across text items, drop spaces next to line breaks, then turn
+            // runs of required line breaks into the largest count of newlines.
+            var output = '';
+            var pendingBreak = 0;
+            for (var index = 0; index < items.length; index++) {
+                var item = items[index];
+                if (typeof item === 'number') {
+                    if (output !== '') pendingBreak = Math.max(pendingBreak, item);
+                    continue;
+                }
+                if (item === '') continue;
+                if (pendingBreak) {
+                    output = output.replace(/ +$/, '');
+                    item = item.replace(/^ +/, '');
+                    if (item === '') continue;
+                    output += '\n'.repeat(pendingBreak);
+                    pendingBreak = 0;
+                }
+                if ((output === '' || /[ \n]$/.test(output)) && item[0] === ' ' && !/\n$/.test(output)) item = item.slice(1);
+                else if (output === '' && item[0] === ' ') item = item.slice(1);
+                if (/\n$/.test(output) && item[0] === ' ') item = item.replace(/^ +/, '');
+                output += item;
+            }
+            return output.replace(/ +$/, '').replace(/ +\n/g, '\n').replace(/\n +/g, '\n');
+        };
+        var setTextWithBreaks = function (target, value) {
+            var fragment = target.ownerDocument.createDocumentFragment();
+            var lines = String(value).replace(/\r\n?/g, '\n').split('\n');
+            lines.forEach(function (line, index) {
+                if (index > 0) fragment.appendChild(target.ownerDocument.createElement('br'));
+                if (line !== '') fragment.appendChild(target.ownerDocument.createTextNode(line));
+            });
+            return fragment;
+        };
+        Object.defineProperty(elementPrototype, 'innerText', {
+            get: function () {
+                if (!this.isConnected || (native.computed(this, 'display') || native.display(this)) === 'none') return this.textContent;
+                return renderedText(this);
+            },
+            set: function (value) {
+                while (this.firstChild) this.removeChild(this.firstChild);
+                this.appendChild(setTextWithBreaks(this, value === null ? '' : value));
+            },
+            configurable: true, enumerable: true
+        });
+        Object.defineProperty(elementPrototype, 'outerText', {
+            get: function () { return this.innerText; },
+            set: function (value) {
+                if (!this.parentNode) throw domError('NoModificationAllowedError', "Failed to set the 'outerText' property on 'HTMLElement': The element has no parent.");
+                var parent = this.parentNode;
+                var next = this.nextSibling;
+                var previous = this.previousSibling;
+                parent.replaceChild(setTextWithBreaks(this, value === null ? '' : value), this);
+                // Adjacent text nodes merge, as the standard's steps do.
+                [previous, next].forEach(function (edge) {
+                    if (edge && edge.nodeType === 3 && edge.parentNode === parent) {
+                        if (edge.nextSibling && edge.nextSibling.nodeType === 3) {
+                            edge.data += edge.nextSibling.data;
+                            parent.removeChild(edge.nextSibling);
+                        }
+                    }
+                });
+            },
+            configurable: true, enumerable: true
+        });
+        // translate: the attribute, else the parent's, else yes.
+        Object.defineProperty(elementPrototype, 'translate', {
+            get: function () {
+                for (var node = this; node && node.nodeType === 1; node = node.parentNode) {
+                    var value = node.getAttribute('translate');
+                    if (value !== null) {
+                        value = value.toLowerCase();
+                        if (value === '' || value === 'yes') return true;
+                        if (value === 'no') return false;
+                    }
+                }
+                return true;
+            },
+            set: function (value) { this.setAttribute('translate', value ? 'yes' : 'no'); },
+            configurable: true, enumerable: true
+        });
         // Named access on window (window.foo / bare foo for <div id=foo>): a getter per id
         // in the parsed document that no global already has, looked up live. Ids that
         // script adds later are not covered (the global object here is not exotic).

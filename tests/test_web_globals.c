@@ -1505,6 +1505,19 @@ static void test_attr_and_lists(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+static void test_inner_text(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<div id=t>  a  <b> b </b><p>para</p>c<br>d<span style='display:none'>hidden</span>"
+                               "<pre>x  y</pre><table><tr><td>1</td><td>2</td></tr><tr><td>3</td></tr></table></div>"
+                               "<div id=s translate=no><span id=u>z</span></div>";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://example.com/");
+    EXPECT(tab, "JSON.stringify(document.getElementById('t').innerText)", "\"a b\\n\\npara\\n\\nc\\nd\\nx  y\\n1\\t2\\n3\"", "inner_text_rendered");
+    EXPECT(tab, "var u = document.getElementById('u'); u.innerText = 'p\\nq'; [u.innerHTML, u.translate, document.body.translate].join()",
+           "p<br>q,false,true", "inner_text_setter_and_translate");
+    js_tab_destroy(tab);
+}
+
 static void test_dom_exception(JsProcess *process)
 {
     JsTab *tab = js_tab_create(process);
@@ -1579,6 +1592,7 @@ int main(int argc, char **argv)
     test_inserted_scripts(process);
     test_forms_module(process);
     test_attr_and_lists(process);
+    test_inner_text(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

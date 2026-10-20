@@ -321,8 +321,36 @@ static int parse_pseudo(Parser *parser, int inside_not, uint8_t *pseudo_element)
         part->name_length = equals_ignoring_case(name, name_length, "where", 5) ? 0 : 1;
         return 0;
     }
-    if (equals_ignoring_case(name, name_length, "lang", 4) || equals_ignoring_case(name, name_length, "dir", 3) ||
-        equals_ignoring_case(name, name_length, "host-context", 12) || equals_ignoring_case(name, name_length, "state", 5)) {
+    int lang = equals_ignoring_case(name, name_length, "lang", 4);
+    if (lang || equals_ignoring_case(name, name_length, "dir", 3)) {
+        uint32_t start = (uint32_t)parser->position;
+        while (parser->position < parser->length && parser->text[parser->position] != ')')
+            parser->position++;
+        if (parser->position >= parser->length)
+            return -1;
+        const char *argument = parser->text + start;
+        size_t argument_length = parser->position - start;
+        parser->position++;
+        while (argument_length > 0 && (argument[0] == ' ' || argument[0] == '\t' || argument[0] == '\n')) {
+            argument++;
+            argument_length--;
+        }
+        while (argument_length > 0 && (argument[argument_length - 1] == ' ' || argument[argument_length - 1] == '\t' || argument[argument_length - 1] == '\n'))
+            argument_length--;
+        if (argument_length == 0)
+            return -1;
+        if (!lang && !equals_ignoring_case(argument, argument_length, "ltr", 3) && !equals_ignoring_case(argument, argument_length, "rtl", 3))
+            return -1;
+        SelectorPart *part = new_part(parser, lang ? SELECTOR_LANG : SELECTOR_DIR);
+        if (!part)
+            return -1;
+        part->value = argument;
+        part->value_length = (uint32_t)argument_length;
+        part->a = !lang && equals_ignoring_case(argument, argument_length, "rtl", 3);
+        part->name_length = 1;  // specificity: one pseudo-class
+        return 0;
+    }
+    if (equals_ignoring_case(name, name_length, "host-context", 12) || equals_ignoring_case(name, name_length, "state", 5)) {
         // Parsed so a rule using them is not dropped whole; they never match here.
         while (parser->position < parser->length && parser->text[parser->position] != ')')
             parser->position++;
@@ -714,6 +742,71 @@ static int run_matches(const MatchContext *context, const SelectorPart *part, ui
     return 0;
 }
 
+// The language an element is in: its own or its nearest ancestor's lang (xml:lang too).
+// NULL when none says (no Content-Language fallback here).
+static const char *element_language(const Document *document, uint32_t element, size_t *length)
+{
+    for (uint32_t node = element; node != NODE_NONE && node < document->node_count; node = document->nodes[node].parent) {
+        if (document->nodes[node].kind != NODE_ELEMENT)
+            continue;
+        const char *value = document_attribute(document, node, "xml:lang", length);
+        if (!value)
+            value = document_attribute(document, node, "lang", length);
+        if (value)
+            return value;
+    }
+    *length = 0;
+    return NULL;
+}
+
+// :lang(ranges): any comma-separated range (quoted or not) that the language matches
+// (equal, or a prefix followed by '-', ASCII case-insensitive; "*" matches any language).
+static int lang_matches(const Document *document, uint32_t element, const char *ranges, size_t ranges_length)
+{
+    size_t language_length;
+    const char *language = element_language(document, element, &language_length);
+    if (!language)
+        return 0;
+    size_t position = 0;
+    while (position < ranges_length) {
+        while (position < ranges_length && (ranges[position] == ' ' || ranges[position] == ',' || ranges[position] == '"' || ranges[position] == '\''))
+            position++;
+        size_t start = position;
+        while (position < ranges_length && ranges[position] != ',' && ranges[position] != ' ' && ranges[position] != '"' && ranges[position] != '\'')
+            position++;
+        size_t range_length = position - start;
+        if (range_length == 0)
+            continue;
+        const char *range = ranges + start;
+        if (range_length == 1 && range[0] == '*') {
+            if (language_length > 0)
+                return 1;
+            continue;
+        }
+        if (language_length >= range_length && equals_ignoring_case(language, range_length, range, range_length) &&
+            (language_length == range_length || language[range_length] == '-'))
+            return 1;
+    }
+    return 0;
+}
+
+// Directionality for :dir(): the nearest dir="ltr"/"rtl" on the element or above;
+// dir="auto" and no dir at all are taken as ltr (text direction is not measured).
+static int element_is_rtl(const Document *document, uint32_t element)
+{
+    for (uint32_t node = element; node != NODE_NONE && node < document->node_count; node = document->nodes[node].parent) {
+        if (document->nodes[node].kind != NODE_ELEMENT)
+            continue;
+        size_t length;
+        const char *value = document_attribute(document, node, "dir", &length);
+        if (value && equals_ignoring_case(value, length, "rtl", 3))
+            return 1;
+        if (value && (equals_ignoring_case(value, length, "ltr", 3) || equals_ignoring_case(value, length, "auto", 4)))
+            return 0;
+    }
+    return 0;
+}
+
 static int part_matches(const MatchContext *context, const SelectorPart *part, uint32_t element)
 {
     const Document *document = context->document;
@@ -798,6 +891,10 @@ static int part_matches(const MatchContext *context, const SelectorPart *part, u
         return nth_matches(part->a, part->b, type_position(document, element, 1));
     case SELECTOR_ROOT:
         return document->nodes[element].parent == DOCUMENT_NODE_INDEX;
+    case SELECTOR_LANG:
+        return lang_matches(document, element, part->value, part->value_length);
+    case SELECTOR_DIR:
+        return element_is_rtl(document, element) == part->a;
     case SELECTOR_SCOPE:
         return context->scope != NODE_NONE ? element == context->scope : document->nodes[element].parent == DOCUMENT_NODE_INDEX;
     case SELECTOR_EMPTY:
