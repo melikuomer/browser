@@ -682,7 +682,7 @@
             HTMLIFrameElement: 'iframe', HTMLImageElement: 'img', HTMLInputElement: 'input', HTMLLegendElement: 'legend',
             HTMLLIElement: 'li', HTMLLinkElement: 'link', HTMLMenuElement: 'menu', HTMLMetaElement: 'meta',
             HTMLObjectElement: 'object', HTMLOListElement: 'ol', HTMLOptGroupElement: 'optgroup', HTMLOptionElement: 'option',
-            HTMLParagraphElement: 'p', HTMLParamElement: 'param', HTMLPictureElement: 'picture', HTMLPreElement: 'pre listing xmp',
+            HTMLParagraphElement: 'p', HTMLParamElement: 'param', HTMLPictureElement: 'picture', HTMLPreElement: 'pre listing xmp', HTMLProgressElement: 'progress',
             HTMLQuoteElement: 'q blockquote', HTMLScriptElement: 'script', HTMLSelectElement: 'select', HTMLSourceElement: 'source',
             HTMLSpanElement: 'span', HTMLStyleElement: 'style', HTMLTableElement: 'table', HTMLTableSectionElement: 'tbody thead tfoot',
             HTMLTableCellElement: 'td th', HTMLTemplateElement: 'template', HTMLTextAreaElement: 'textarea',
@@ -694,6 +694,31 @@
             illegalConstructor(name, prototype);
             Object.defineProperty(prototype, 'constructor', { value: global[name], writable: true, configurable: true });
             interfaces[name].split(' ').forEach(function (tag) { native.tagPrototype(tag, prototype); });
+        });
+        // <progress>: value and max reflect their attributes (layout paints value / max of
+        // the bar). Indeterminate (no value attribute): position -1.
+        var progressPrototype = global.HTMLProgressElement.prototype;
+        var progressMax = function (element) {
+            var max = parseFloat(element.getAttribute('max'));
+            return max > 0 && isFinite(max) ? max : 1;
+        };
+        Object.defineProperty(progressPrototype, 'max', {
+            get: function () { return progressMax(this); },
+            set: function (value) { if (Number(value) > 0) this.setAttribute('max', String(Number(value))); },
+            configurable: true
+        });
+        Object.defineProperty(progressPrototype, 'value', {
+            get: function () {
+                var value = parseFloat(this.getAttribute('value'));
+                if (!(value > 0) || !isFinite(value)) return 0;
+                return Math.min(value, progressMax(this));
+            },
+            set: function (value) { this.setAttribute('value', String(Number(value))); },
+            configurable: true
+        });
+        Object.defineProperty(progressPrototype, 'position', {
+            get: function () { return this.hasAttribute('value') ? this.value / progressMax(this) : -1; },
+            configurable: true
         });
         // <canvas>: a 2D context without pixels (canvas.js says what is real). Everything but
         // getContext is installed by canvas.js on the first getContext call, so pages without

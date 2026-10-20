@@ -221,6 +221,99 @@ static void test_frame_fetch(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// m8.3 (owner: "after Start Test the screen stays blank except a grey bar"): the runner's
+// test frame is painted inside the parent page, where the iframe's box is (absolute, centred
+// with translate(-50%, -50%)), clipped to it, over the iframe's own background. Links and
+// images inside the frame are not carried over (taps and bitmaps are the top page's).
+typedef struct PaintedItem {
+    uint32_t kind;
+    float x, y, width, height;
+    uint32_t color;
+    char text[64];
+} PaintedItem;
+
+static uint32_t painted_items(const char *list, size_t length, PaintedItem *items, uint32_t capacity)
+{
+    uint32_t count = get_u32(list + 4);
+    size_t at = 16;
+    uint32_t written = 0;
+    for (uint32_t index = 0; index < count && at + 8 <= length && written < capacity; index++) {
+        PaintedItem *item = &items[written++];
+        memset(item, 0, sizeof *item);
+        item->kind = get_u32(list + at);
+        float values[4] = {0, 0, 0, 0};
+        if (item->kind == 1 || item->kind == 2 || item->kind == 3 || item->kind == 4 || item->kind == 5)
+            memcpy(values, list + at + 4, sizeof values);
+        item->x = values[0];
+        item->y = values[1];
+        item->width = values[2];
+        item->height = values[3];
+        if (item->kind == 1) {
+            uint32_t text_length = get_u32(list + at + 24);
+            item->color = get_u32(list + at + 20);
+            snprintf(item->text, sizeof item->text, "%.*s", (int)(text_length < 63 ? text_length : 63), list + at + 28);
+            at += 28 + ((text_length + 3u) & ~3u);
+        } else if (item->kind == 3) {
+            uint32_t href_length = get_u32(list + at + 20);
+            at += 24 + ((href_length + 3u) & ~3u);
+        } else if (item->kind == 2 || item->kind == 4) {
+            item->color = get_u32(list + at + 20);
+            at += 28;
+        } else if (item->kind == 5) {
+            at += 20;
+        } else {
+            at += 8;
+        }
+    }
+    return written;
+}
+
+static void test_frame_painted(JsProcess *process)
+{
+    JsTab *tab = open(process, "<style>body{margin:0}</style><p>runner</p>", "https://example.com/");
+    evaluates_to(tab, "var f = document.createElement('iframe'); f.style.width = '300px'; f.style.height = '200px'; f.style.border = '0px none';"
+                      " f.style.position = 'absolute'; f.style.left = '50%'; f.style.top = '50%'; f.style.transform = 'translate(-50%, -50%)';"
+                      " f.style.background = '#f5f5f5'; document.body.insertBefore(f, document.body.firstChild); f.src = 'w.html'; 'ok'", "ok");
+    char url[256];
+    uint64_t frame = take_frame_load(tab, url, sizeof url);
+    load_frame(tab, frame, "<style>body{margin:0} p{margin:0;color:#102030}</style><p>inside frame</p><p><a href=x>frame link</a></p>", url, NULL);
+    FontMetrics metrics;
+    test_font_metrics(&metrics);
+    Arena *scratch = arena_create(64 * 1024);
+    layout_set_viewport(800, 1);
+    js_tab_set_layout(tab, &metrics, 412);
+    size_t length;
+    char *list = layout_document(js_tab_document(tab), &metrics, 412, scratch, &length);
+    static PaintedItem items[256];
+    uint32_t count = list ? painted_items(list, length, items, 256) : 0;
+    int clip = 0;
+    int background = 0;
+    int inside = 0;
+    int frame_link = 0;
+    char detail[256] = "no 'inside frame' text";
+    for (uint32_t index = 0; index < count; index++) {
+        const PaintedItem *item = &items[index];
+        if (item->kind == 5 && item->x > 55.5f && item->x < 56.5f && item->y > 299.5f && item->y < 300.5f && item->width > 299 && item->height > 199)
+            clip = 1;
+        if (item->kind == 2 && item->color == 0xFFF5F5F5u && item->x > 55.5f && item->x < 56.5f)
+            background = 1;
+        if (item->kind == 1 && strncmp(item->text, "inside", 6) == 0) {
+            snprintf(detail, sizeof detail, "'inside' at %.1f,%.1f color %08x", item->x, item->y, item->color);
+            inside = item->x >= 56 && item->x < 60 && item->y > 300 && item->y < 330 && item->color == 0xFF102030u;
+        }
+        if (item->kind == 3)
+            frame_link = 1;
+    }
+    check(clip, "frame_clipped_to_iframe_box", NULL);
+    check(background, "iframe_background_painted", NULL);
+    check(inside, "frame_text_painted_in_iframe_box", detail);
+    check(!frame_link, "frame_links_not_carried_over", NULL);
+    snprintf(detail, sizeof detail, "page width %.1f", list ? *(const float *)(const void *)(list + 8) : -1.0f);
+    check(list && *(const float *)(const void *)(list + 8) <= 412.5f, "translated_frame_does_not_widen_page", detail);
+    arena_destroy(scratch);
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -230,6 +323,7 @@ int main(int argc, char **argv)
     test_frame_module(process);
     test_frame_fetch(process);
     test_frame_styled_before_load(process);
+    test_frame_painted(process);
     js_process_destroy(process);
     return check_summary("js_frames");
 }

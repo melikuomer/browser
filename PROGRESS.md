@@ -1298,3 +1298,20 @@
   js_tab_click hit-tests at the shown height; PageView.onSizeChanged reports height changes (scrollListener ->
   onPageScrolled). Green [logs/024341-m83-tap-green.log] js_events 41/0; all [logs/024355-host-tests.log]: 24 suites 0
   failed 0 skipped.
+- 03:06 Owner item 4 (running view blank but a grey bar). Facts from the host render before the fix
+  [logs/024804-m83-repro-running.log, out/phone/speedometer-150.png]: the UA sheet made every <iframe> display:none
+  (layout never placed the test frame), and <progress> was an unknown inline element (value/max were JS expandos, so
+  only the author's track background showed: the grey bar). Red [logs/025053-m83-frame-paint-red.log]: js_frames 23/3
+  (test_frame_painted); [logs/025401-m83-progress-red.log]: layout 131/2, web_globals 216/3. Landed: iframe is an
+  atomic inline-block (CSS px size, else 300x150), layout.c paint_frame lays the frame document out at the iframe
+  width through a resolver the JS seam registers (Document.script_page -> js_dom_frame_of) and copies its TEXT/RECT/
+  CLIP items into the parent list moved to the box and clipped to it, over the iframe's background (links, images
+  and fixed layers of the frame are dropped, see the comment there); translate() applies to atomic positioned boxes
+  (the runner centres its frame with translate(-50%,-50%)) and the page extent follows the moved box; TAG_PROGRESS
+  with HTMLProgressElement value/max/position reflecting attributes and the value part painted in the element's
+  color (no ::-webkit-progress-value in this cascade; Speedometer sets both to its foreground). Green
+  [logs/025519-m83-progress-green.log, logs/030338-m83-frame-width.log]; all [logs/030402-host-tests.log]: 24 suites 0
+  failed 0 skipped (layout 133, js_frames 27, web_globals 219). The page-width check
+  (translated_frame_does_not_widen_page) was added together with its fix, not run red on its own. Render:
+  out/phone/speedometer-60.png (Backbone, progress 15/580), -90.png (jQuery 26/580). Visible leftovers: inline-SVG
+  <style> text shows inside jQuery's buttons (button labels take all descendant text), icons/SVG not drawn.

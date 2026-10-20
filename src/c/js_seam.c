@@ -62,8 +62,19 @@ static int interrupt_when_over_budget(JSRuntime *runtime, void *opaque)
     return 1;
 }
 
+// Layout's way to the document an iframe shows (layout.h): the iframe's live frame page.
+static const Document *frame_document_of(const Document *parent, uint32_t iframe)
+{
+    JsPage *page = parent->script_page;
+    if (!page)
+        return NULL;
+    JsPage *frame = js_dom_frame_of(page, iframe);
+    return frame ? frame->document : NULL;
+}
+
 JsProcess *js_process_create(void)
 {
+    layout_set_frame_resolver(frame_document_of);
     JsProcess *process = calloc(1, sizeof *process);
     if (!process)
         return NULL;
@@ -431,6 +442,7 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
     memset(page, 0, sizeof *page);
     page->tab = tab;
     page->document = document;
+    document->script_page = page;
     page->realm_id = ++tab->process->next_realm_id;
     page->parent = parent;
     page->frame_element = NODE_NONE;

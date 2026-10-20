@@ -20,7 +20,7 @@ static const char *const tag_names[TAG_COUNT] = {
     "i", "iframe", "img", "input", "ins", "kbd", "keygen", "legend", "li", "link",
     "listing", "main", "mark", "marquee", "menu", "meta", "nav", "noembed", "noframes",
     "noscript", "object", "ol", "optgroup", "option", "p", "param", "picture", "plaintext",
-    "pre", "q", "rp", "rt", "s", "samp", "script", "search", "section", "select",
+    "pre", "progress", "q", "rp", "rt", "s", "samp", "script", "search", "section", "select",
     "small", "source", "span", "strike", "strong", "style", "sub", "summary", "sup",
     "svg", "table", "tbody", "td", "template", "textarea", "tfoot", "th", "thead",
     "title", "tr", "track", "tt", "u", "ul", "var", "video", "wbr", "xmp",

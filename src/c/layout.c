@@ -91,7 +91,7 @@ typedef struct ListState {
 
 // One piece of the line being built. Text bytes live in Layout.line_text.
 typedef struct LineItem {
-    int is_box;  // 0 text, 1 labelled box (img alt text), 2 form control (draw_control), 3 image, 4 inline-block
+    int is_box;  // 0 text, 1 labelled box (img alt text), 2 form control (draw_control), 3 image, 4 inline-block, 5 iframe
     float x;  // from the line's left edge
     float width;
     float font_size;
@@ -474,6 +474,8 @@ static void note_width(Layout *layout, float right)
 }
 
 static void draw_control(Layout *layout, const LineItem *item, float x, float baseline, const char *text);
+static void paint_frame(Layout *layout, uint32_t node, float x, float y, float width, float height);
+static void shift_items(Layout *layout, size_t offset, size_t end, float dx, float dy);
 static void subtree_layout(Layout *layout, uint32_t node, const Style *parent_style, float x, float y, float width, float forced_content,
                            int measure, float *height, float *right);
 
@@ -522,7 +524,7 @@ static void finish_line(Layout *layout)
         const LineItem *item = &layout->items[index];
         float x = layout->line_left + item->x + shift;
         const char *text = layout->line_text + item->text_offset;
-        const ComputedStyle *item_style = item->is_box == 1 || item->is_box == 2 || item->is_box == 3 ? style_of(layout->document, item->node) : NULL;
+        const ComputedStyle *item_style = item->is_box == 1 || item->is_box == 2 || item->is_box == 3 || item->is_box == 5 ? style_of(layout->document, item->node) : NULL;
         if (item_style && !item_style->visible) {
             // A hidden image or control keeps its place on the line and draws nothing.
         } else if (item->is_box == 4) {
@@ -538,6 +540,8 @@ static void finish_line(Layout *layout)
                 emit_image(layout, x, image_top, item->width, item->ascent, image_index(layout->document, image), image->generation);
             else
                 emit_rect(layout, x, image_top, item->width, item->ascent, IMAGE_PLACEHOLDER_COLOR, RECT_FILL);
+        } else if (item->is_box == 5) {
+            paint_frame(layout, item->node, x, baseline - item->ascent, item->width, item->ascent);
         } else if (item->is_box == 2) {
             draw_control(layout, item, x, baseline, text);
         } else if (item->is_box) {
@@ -564,17 +568,17 @@ static void finish_line(Layout *layout)
         if (layout->hit_testing && !layout->found && item->node == layout->find_node) {
             layout->found = 1;
             layout->found_box[0] = x;
-            layout->found_box[1] = item->is_box == 2 ? baseline - item->ascent : top;
+            layout->found_box[1] = item->is_box == 2 || item->is_box == 5 ? baseline - item->ascent : top;
             layout->found_box[2] = item->width;
-            layout->found_box[3] = item->is_box == 2 ? item->ascent + item->descent : height;
+            layout->found_box[3] = item->is_box == 2 || item->is_box == 5 ? item->ascent + item->descent : height;
         }
         if (layout->all_boxes && item->node < layout->document->node_count && !layout->all_found[item->node]) {
             float *box = layout->all_boxes + (size_t)item->node * 4;
             layout->all_found[item->node] = 1;
             box[0] = x;
-            box[1] = item->is_box == 2 ? baseline - item->ascent : top;
+            box[1] = item->is_box == 2 || item->is_box == 5 ? baseline - item->ascent : top;
             box[2] = item->width;
-            box[3] = item->is_box == 2 ? item->ascent + item->descent : height;
+            box[3] = item->is_box == 2 || item->is_box == 5 ? item->ascent + item->descent : height;
         }
     }
     note_width(layout, layout->line_left + layout->line_x + shift);
@@ -1268,7 +1272,7 @@ static Display tag_display(TagId tag)
     switch (tag) {
     case TAG_HEAD: case TAG_SCRIPT: case TAG_STYLE: case TAG_TEMPLATE: case TAG_TITLE: case TAG_META: case TAG_LINK:
     case TAG_BASE: case TAG_NOSCRIPT: case TAG_NOEMBED: case TAG_NOFRAMES: case TAG_PARAM: case TAG_SOURCE:
-    case TAG_TRACK: case TAG_AREA: case TAG_RP: case TAG_IFRAME: case TAG_OBJECT: case TAG_EMBED: case TAG_VIDEO:
+    case TAG_TRACK: case TAG_AREA: case TAG_RP: case TAG_OBJECT: case TAG_EMBED: case TAG_VIDEO:
     case TAG_AUDIO: case TAG_CANVAS: case TAG_SVG: case TAG_DIALOG: case TAG_FRAMESET: case TAG_COL:
     case TAG_COLGROUP: case TAG_OPTION: case TAG_OPTGROUP:
         return DISPLAY_NONE;
@@ -1544,8 +1548,29 @@ static void subtree_layout(Layout *layout, uint32_t node, const Style *parent_st
         child.line_left = x + margin_left;
         child.line_width = width - margin_left - resolve_length(&computed->margin[SIDE_RIGHT], width);
         child.cursor_y += resolve_length(&computed->margin[SIDE_TOP], width);
+        size_t first_offset = child.length;
+        float atom_top = child.cursor_y;
+        float width_before = child.content_width;
         layout_atomic(&child, node, tag, &style);
         finish_line(&child);
+        // transform: translate() of the atom itself (the Speedometer runner centres its
+        // test iframe with translate(-50%, -50%)); percentages are of the atom's box.
+        if (!child.hit_testing && !measure) {
+            float dx = resolve_length(&computed->translate_x, child.line_width);
+            // The atom's own height when CSS sets it; else its line (an image's line adds
+            // the strut's descent below the baseline, a few px).
+            float atom_height = computed->height.kind == LENGTH_FIXED && computed->height.percent == 0 && computed->height.px > 0
+                                    ? computed->height.px
+                                    : child.cursor_y - atom_top;
+            float dy = resolve_length(&computed->translate_y, atom_height);
+            if (dx != 0 || dy != 0) {
+                shift_items(&child, first_offset, child.length, dx, dy);
+                // The page extent follows the moved box, not where it was before the move
+                // (the runner's frame sits at left:50% first: 425 + 800 px on an 850 px page).
+                float moved = child.content_width + dx;
+                child.content_width = moved > width_before ? moved : width_before;
+            }
+        }
         child.cursor_y += resolve_length(&computed->margin[SIDE_BOTTOM], width);
     } else {
         layout_block(&child, node, tag, &style, computed, NULL);
@@ -2052,6 +2077,85 @@ static void emit_marker_op(Layout *layout, uint32_t kind, uint32_t value)
     put_u32(layout->bytes + layout->length + 4, value);
     layout->length += 8;
     layout->item_count++;
+}
+
+// ---- frames (m8.3) -------------------------------------------------------------------
+//
+// The iframe's background, then its document's own display list, laid out at the iframe's
+// width, moved to the box and clipped to it. What is left out on purpose: LINK items (a
+// tap would navigate the top tab: taps into frames are not routed yet), IMAGE items (their
+// index is the frame document's image table, the shell's bitmaps are the top page's), and
+// LAYER markers (a fixed box in a frame is fixed to the frame, which scrolls with the
+// page). The frame's list costs a layout of its document per paint of the parent; it is
+// not done for hit tests, measures or geometry questions.
+
+static LayoutFrameResolver frame_resolver;
+static int frame_paint_depth;
+
+void layout_set_frame_resolver(LayoutFrameResolver resolver)
+{
+    frame_resolver = resolver;
+}
+
+static void paint_frame(Layout *layout, uint32_t node, float x, float y, float width, float height)
+{
+    if (layout->hit_testing || layout->measuring || layout->full)
+        return;
+    const ComputedStyle *computed = style_of(layout->document, node);
+    if (computed && (computed->background_color >> 24) != 0)
+        emit_rect(layout, x, y, width, height, computed->background_color, RECT_FILL);
+    const Document *child = frame_resolver && frame_paint_depth < 4 ? frame_resolver(layout->document, node) : NULL;
+    if (!child || width <= 0 || height <= 0)
+        return;
+    frame_paint_depth++;
+    size_t child_length;
+    char *list = layout_document(child, layout->metrics, width, layout->frame, &child_length);
+    frame_paint_depth--;
+    if (!list || child_length < 16)
+        return;
+    emit_clip_push(layout, x, y, width, height);
+    size_t at = 16;
+    while (at + 8 <= child_length) {
+        uint32_t kind;
+        memcpy(&kind, list + at, 4);
+        size_t size;
+        if (kind == DISPLAY_TEXT) {
+            uint32_t text_length;
+            memcpy(&text_length, list + at + 24, 4);
+            size = 28 + padded(text_length);
+        } else if (kind == DISPLAY_LINK) {
+            uint32_t href_length;
+            memcpy(&href_length, list + at + 20, 4);
+            size = 24 + padded(href_length);
+        } else if (kind == DISPLAY_RECT || kind == DISPLAY_IMAGE) {
+            size = 28;
+        } else if (kind == DISPLAY_CLIP_PUSH) {
+            size = 20;
+        } else {
+            size = 8;
+        }
+        if (at + size > child_length)
+            break;
+        int keep = kind == DISPLAY_TEXT || kind == DISPLAY_RECT || kind == DISPLAY_CLIP_PUSH || kind == DISPLAY_CLIP_POP;
+        // A clip the frame's list opened and the copy would drop has no pop either: only
+        // whole kinds are dropped, so pushes and pops stay balanced.
+        if (keep && reserve(layout, size)) {
+            memcpy(layout->bytes + layout->length, list + at, size);
+            if (kind != DISPLAY_CLIP_POP) {
+                float item_x;
+                float item_y;
+                memcpy(&item_x, list + at + 4, 4);
+                memcpy(&item_y, list + at + 8, 4);
+                put_f32(layout->bytes + layout->length + 4, item_x + x);
+                put_f32(layout->bytes + layout->length + 8, item_y + y);
+            }
+            layout->length += size;
+            layout->item_count++;
+        }
+        at += size;
+    }
+    arena_release(layout->frame, list);
+    emit_marker_op(layout, DISPLAY_CLIP_POP, 0);
 }
 
 // After the normal flow: absolute and fixed boxes, in z-index order (stable), each against
@@ -2744,6 +2848,38 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
                 box_left, box_width, block_top, computed->display, computed->background_color, computed->visible, computed->position, computed->overflow_x, computed->overflow_y, computed->width.kind, computed->width.px, computed->width.percent, computed->padding[SIDE_LEFT].px, computed->border_box, computed->flex_grow);
     }
 #endif
+    // <progress value max>: the value part over the track (the element's own background),
+    // in the element's color. Browsers style that part with ::-webkit-progress-value /
+    // ::-moz-progress-bar, which this cascade does not have; Speedometer sets both to its
+    // foreground color, the same as `color` in its sheet. No value attribute: indeterminate,
+    // the track alone.
+    if (tag == TAG_PROGRESS && computed->visible && !layout->hit_testing && !layout->measuring) {
+        size_t value_length;
+        const char *value_text = document_attribute(layout->document, node, "value", &value_length);
+        if (value_text && value_length < 32) {
+            char digits[32];
+            memcpy(digits, value_text, value_length);
+            digits[value_length] = 0;
+            float value = strtof(digits, NULL);
+            float maximum = 1;
+            size_t maximum_length;
+            const char *maximum_text = document_attribute(layout->document, node, "max", &maximum_length);
+            if (maximum_text && maximum_length < 32) {
+                memcpy(digits, maximum_text, maximum_length);
+                digits[maximum_length] = 0;
+                float parsed = strtof(digits, NULL);
+                if (parsed > 0)
+                    maximum = parsed;
+            }
+            float fraction = value > 0 ? value / maximum : 0;
+            if (fraction > 1)
+                fraction = 1;
+            float inner_width = box_width - border[SIDE_LEFT] - border[SIDE_RIGHT];
+            float inner_height = block_bottom - block_top - border[SIDE_TOP] - border[SIDE_BOTTOM];
+            if (fraction > 0 && inner_width > 0 && inner_height > 0)
+                emit_rect(layout, box_left + border[SIDE_LEFT], block_top + border[SIDE_TOP], inner_width * fraction, inner_height, computed->color, RECT_FILL);
+        }
+    }
     if (!layout->hit_testing) {
         float dx = 0;
         float dy = 0;
@@ -2790,13 +2926,28 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
 
 static int is_atomic_tag(TagId tag)
 {
-    return tag == TAG_IMG || tag == TAG_INPUT || tag == TAG_TEXTAREA || tag == TAG_SELECT || tag == TAG_BUTTON;
+    return tag == TAG_IMG || tag == TAG_IFRAME || tag == TAG_INPUT || tag == TAG_TEXTAREA || tag == TAG_SELECT || tag == TAG_BUTTON;
 }
 
 // Images and form controls: one box on the current line, never a block with children.
 static void layout_atomic(Layout *layout, uint32_t node, TagId tag, const Style *style)
 {
     const Document *document = layout->document;
+    if (tag == TAG_IFRAME) {
+        // CSS px width/height, else HTML's 300 x 150 (js_seam.c frame_size_of gives the
+        // frame's own viewport the same numbers). Sits on the baseline like an image.
+        const ComputedStyle *computed = style_of(document, node);
+        float width = 300;
+        float height = 150;
+        if (computed && definite_length(&computed->width, layout->line_width))
+            width = resolve_length(&computed->width, layout->line_width);
+        if (computed && computed->height.kind == LENGTH_FIXED && computed->height.percent == 0 && computed->height.px > 0)
+            height = computed->height.px;
+        add_image(layout, style, node, width, height);
+        if (layout->line_item_count > 0)
+            layout->items[layout->line_item_count - 1].is_box = 5;
+        return;
+    }
     if (tag == TAG_IMG) {
         // A known size (attributes, or the decoded image) gets the image box, so the page
         // does not jump when the pixels arrive; otherwise the alt-text box as before.

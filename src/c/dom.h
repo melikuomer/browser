@@ -57,7 +57,7 @@ typedef enum TagId {
     TAG_I, TAG_IFRAME, TAG_IMG, TAG_INPUT, TAG_INS, TAG_KBD, TAG_KEYGEN, TAG_LEGEND, TAG_LI, TAG_LINK,
     TAG_LISTING, TAG_MAIN, TAG_MARK, TAG_MARQUEE, TAG_MENU, TAG_META, TAG_NAV, TAG_NOEMBED, TAG_NOFRAMES,
     TAG_NOSCRIPT, TAG_OBJECT, TAG_OL, TAG_OPTGROUP, TAG_OPTION, TAG_P, TAG_PARAM, TAG_PICTURE, TAG_PLAINTEXT,
-    TAG_PRE, TAG_Q, TAG_RP, TAG_RT, TAG_S, TAG_SAMP, TAG_SCRIPT, TAG_SEARCH, TAG_SECTION, TAG_SELECT,
+    TAG_PRE, TAG_PROGRESS, TAG_Q, TAG_RP, TAG_RT, TAG_S, TAG_SAMP, TAG_SCRIPT, TAG_SEARCH, TAG_SECTION, TAG_SELECT,
     TAG_SMALL, TAG_SOURCE, TAG_SPAN, TAG_STRIKE, TAG_STRONG, TAG_STYLE, TAG_SUB, TAG_SUMMARY, TAG_SUP,
     TAG_SVG, TAG_TABLE, TAG_TBODY, TAG_TD, TAG_TEMPLATE, TAG_TEXTAREA, TAG_TFOOT, TAG_TH, TAG_THEAD,
     TAG_TITLE, TAG_TR, TAG_TRACK, TAG_TT, TAG_U, TAG_UL, TAG_VAR, TAG_VIDEO, TAG_WBR, TAG_XMP,
@@ -164,6 +164,10 @@ typedef struct Document {
 
     // CSS (style.c, milestone 7): sheets, rule buckets and computed styles, page arena.
     struct StyleSet *style;
+    // The script page (js_seam.c JsPage) running this document, NULL when none does. It
+    // lives in this document's own arena, so it can never outlive it. Layout uses it to find
+    // the documents shown in this document's iframes (layout_set_frame_resolver).
+    void *script_page;
     // Set only while style_compute walks the tree (see selector.h); NULL otherwise.
     const struct SelectorCache *selector_cache;
 } Document;

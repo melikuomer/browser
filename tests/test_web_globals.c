@@ -1101,6 +1101,18 @@ static void test_speedometer_gaps(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// m8.3: the Speedometer runner shows progress with <progress>.value/max (main.mjs didRunTest).
+static void test_progress_element(JsProcess *process)
+{
+    JsTab *tab = open(process, "<progress id=p></progress>", "https://example.com/");
+    EXPECT(tab, "var p = document.getElementById('p'); [p instanceof HTMLProgressElement, p.value, p.max, p.position].join()", "true,0,1,-1",
+           "progress_indeterminate_defaults");
+    EXPECT(tab, "p.max = 580; p.value = 145; [p.getAttribute('max'), p.getAttribute('value'), p.value, p.max, p.position].join()",
+           "580,145,145,580,0.25", "progress_value_max_reflect");
+    EXPECT(tab, "p.value = 1000; p.value", "580", "progress_value_clamped_to_max");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -1138,6 +1150,7 @@ int main(int argc, char **argv)
     test_selection_and_range(process);
     test_shadow_styles(process);
     test_box_cache(process);
+    test_progress_element(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

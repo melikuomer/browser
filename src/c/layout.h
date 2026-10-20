@@ -131,6 +131,12 @@ void layout_set_viewport(float height, float pixel_ratio);
 // The height layout_set_viewport last set (CSS px).
 float layout_viewport_height(void);
 
+// Frames (m8.3): an <iframe> is an atomic box, and its document is painted inside it. Layout
+// does not know about script pages, so the JS seam tells it how to find the document shown
+// in a given iframe of a given document (NULL: nothing loaded, drawn as its background).
+typedef const Document *(*LayoutFrameResolver)(const Document *parent, uint32_t iframe);
+void layout_set_frame_resolver(LayoutFrameResolver resolver);
+
 // Computed styles for document at a layout width with the shell's viewport (what layout
 // itself uses), for getComputedStyle before or between layouts.
 void layout_compute_styles(Document *document, float width);

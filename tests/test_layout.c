@@ -1002,6 +1002,21 @@ static void test_meta_viewport(void)
     }
 }
 
+// m8.3: a determinate <progress> paints its value part (in the element's color: there are
+// no ::-webkit-progress-value styles here) over its own background.
+static void test_progress_paint(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} progress{display:block;width:200px;height:6px;background-color:#808080;color:#ebebeb}</style>"
+                                "<progress value=3 max=4></progress>", 400);
+    check(rect_is(nth(&parsed, DISPLAY_RECT, 0), DISPLAY_RECT, 0, 0, 200, 6), "progress_track", detail);
+    const Item *bar = nth(&parsed, DISPLAY_RECT, 1);
+    check(rect_is(bar, DISPLAY_RECT, 0, 0, 150, 6) && bar->color == 0xFFEBEBEBu, "progress_value_part", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><progress></progress>", 400);
+    check(parsed.height > 0 && count_kind(&parsed, DISPLAY_RECT) == 1, "progress_default_box_indeterminate", NULL);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1024,5 +1039,6 @@ int main(int argument_count, char **arguments)
     test_inline_baseline();
     test_negative_margins_and_canvas();
     test_meta_viewport();
+    test_progress_paint();
     return check_summary("layout");
 }
