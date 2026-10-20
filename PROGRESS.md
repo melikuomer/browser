@@ -1345,3 +1345,13 @@
   All suites [logs/031950-host-tests.log]: 24 suites 0 failed 0 skipped. Details render:
   out/phone/speedometer-210.png (score table readable; per-test names cut by the legend's rtl ellipsis cell,
   `direction: rtl` is not supported - the CSV/JSON carry the full names).
+- 03:24 All 20 workloads one at a time at the phone's 850 px layout with frames painted
+  [logs/032233-speedometer-suites-m83.log]: 20/20 finish, no uncaught error. SiteProbe now prints the shell's
+  display-list layouts per run: 5-7 per workload, 3-29 ms total (-O1 -g host, load average ~5 on 2 cores: direction
+  only; this is the frame-painting cost the phone adds, not measured there).
+- 03:27 APK m8.3 from clean [logs/032416-build.log]: out/browser-m8.3.apk (versionCode 16, 0.8.3-m8.3, 3306845 B,
+  sha256 679656b272b0a126b10cd3efdd60f3d31a52a0237dc26252db2e4d2cba462b61); m8.2 kept at snapshots/m8.2/. check.sh
+  [logs/032633-check.log]: 18 passed 0 failed (71 JNI exports == natives). Download page m8.3
+  (download-page/notes-m8.3.html) rendered and verified [logs/032653-download-page.log]: OK, zip member sha256
+  matches, no network calls. Not published (the coordinator asks the publishing session). Not run on a device.
+  Read inbox up to 2026-10-19 22:08 (no newer entries).

@@ -19,7 +19,7 @@ fi
 # tree too (tests/run.sh builds it).
 SRC=$ROOT/src/java/dev/meliksah/browser
 javac -encoding UTF-8 -d "$ROOT/out/host/java" "$SRC/Page.java" "$SRC/PageScripts.java" "$SRC/JsEngine.java" "$SRC/Dom.java" \
-    "$SRC/DisplayList.java" "$SRC/Session.java" "$SRC/PageStore.java" "$ROOT/tests/SiteProbe.java"
+    "$SRC/DisplayList.java" "$SRC/Session.java" "$SRC/PageStore.java" "$ROOT/tests/SiteProbe.java" "$ROOT/tests/Screenshot.java"
 SUITES=("$@")
 if [ ${#SUITES[@]} -eq 0 ]; then
     SUITES=(TodoMVC-JavaScript-ES5 TodoMVC-JavaScript-ES6-Webpack-Complex-DOM TodoMVC-WebComponents TodoMVC-React-Complex-DOM
@@ -41,5 +41,6 @@ for suite in "${SUITES[@]}"; do
     first_error=$(printf '%s\n' "$out" | grep -m1 -E 'Uncaught|Error|missing web API|not loaded' | cut -c1-200)
     [ $status -ne 0 ] && end="exit $status${end:+ $end}"
     echo "== $suite | ${end:-no state} | ${first_error:-no error}"
+    printf "%s\n" "$out" | grep "\[layouts\]" | sed "s/^/   /"
     printf '%s\n' "$out" | grep -E 'Uncaught|Error|missing web API|not loaded' | sort | uniq -c | sort -rn | head -8 | sed 's/^/   /'
 done

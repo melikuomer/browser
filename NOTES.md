@@ -334,3 +334,27 @@ measurement first).
   774 -> 121 ms, Svelte-CD 756 -> 80, ES6-CD 1062 -> 441, CodeMirror 590 -> 341 (host -O1 -g, n=1 per workload, the
   VM's load varies 30 % between runs: treat as direction, not precision). Still JS-bound (interpreter) or not yet
   profiled: React x2, jQuery, Nuxt, Stockcharts. No phone numbers exist yet: the owner's run of m8.2 is the first.
+
+## Milestone 8.3 status (2026-10-20, queue item #41: Speedometer on the phone)
+
+- From the owner's m8.2 screenshots, each reproduced on the host first (tests/speedometer-phone.sh: mirrored runner,
+  SiteProbe with the app's layout path, PNGs and taps) and fixed with a red test (PROGRESS.md "Milestone 8.3").
+- **Layout width**: `<meta name=viewport content=width=N>` (N >= 200) is the layout width; PageView zooms out by
+  screen/N (one `scale` for every CSS<->device conversion). Pages without the meta keep the device width (no 980 px
+  fallback: no pinch zoom to get out of it).
+- **Canvas background** from the root, else body (Speedometer's body is 0 px tall); **negative margins** collapse
+  (CSS: max positive + min negative). The "faded grey" was light text on white, not an animation.
+- **Taps vs stale geometry**: the layout viewport height is process-global; the shell learned new heights without
+  re-laying out, so hit tests used a layout the screen did not show. JsTab now keeps the height of its shown list;
+  hit tests use it and take_dirty reports staleness; PageView reports height changes. (Phone cause inferred from the
+  screenshot: the 556 px keyboard-up height.)
+- **Frames painted**: iframe is an atomic box; layout paints the frame document inside it through a resolver the
+  JS seam registers (Document.script_page). Frame links/images/fixed layers are not carried over. Host cost: 3-29 ms
+  of display-list layout per workload over 5-7 layouts (logs/032233-speedometer-suites-m83.log, -O1 host, not phone).
+- **Results**: <progress> value/max; fragment links (location.assign + hashchange) and fragment-only back/forward
+  without a load; min()/max()/clamp() compared inside calc(); absolute descendants clipped by positioned overflow
+  boxes; `<a download href=blob:>` -> share sheet (MainActivity.saveDownload, LogProvider).
+- Not done: transitions/animations (end state shows at once; no transitionend events), rotate(), direction:rtl
+  ellipsis, author styling of <button> (border/radius/font), SVG/canvas drawing, the logo (off the 850 px page by
+  design), navigator.clipboard (absent on purpose).
+- out/browser-m8.3.apk (versionCode 16, 0.8.3-m8.3, sha256 679656b2...), snapshots/m8.2/browser-m8.2.apk kept.

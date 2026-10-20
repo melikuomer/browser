@@ -66,10 +66,16 @@ public final class SiteProbe {
             JsEngine.tabLayout(tab, width);
             PageScripts.run(tab, page.scripts);
             int steps = Integer.getInteger("probe.steps", 120);
+            // The shell's display-list layouts (since m8.3 they paint the frames inside them).
+            long layoutNanos = 0;
+            int layoutCount = 0;
             for (int step = 0; step < steps; step++) {
                 // The app lays out again when script changed the DOM, once per frame at most.
                 if (JsEngine.tabTakeDirty(tab)) {
+                    long layoutStarted = System.nanoTime();
                     JsEngine.tabLayout(tab, width);
+                    layoutNanos += System.nanoTime() - layoutStarted;
+                    layoutCount++;
                 }
                 String pngSteps = "," + System.getProperty("probe.pngSteps", "") + ",";
                 if (System.getProperty("probe.png") != null && pngSteps.contains("," + step + ",")) {
@@ -145,6 +151,7 @@ public final class SiteProbe {
                 Thread.sleep(Long.getLong("probe.sleepMs", 16));
             }
             System.out.println(JsEngine.takeConsole(tab));
+            System.out.println("  [layouts] " + layoutCount + " display-list layouts, " + layoutNanos / 1000000 + " ms");
             if (System.getProperty("probe.eval") != null) {
                 System.out.println("  [end] " + JsEngine.evaluate(tab, System.getProperty("probe.eval"), "<probe>").text);
             }
