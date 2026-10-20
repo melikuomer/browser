@@ -1368,3 +1368,6 @@
   alone 2196 failures), tree 926 passed 839 failed 27 skipped (52.5 %). Both suites in tests/run.sh; all
   [logs/033202-host-tests.log]: 26 suites 0 failed (24 earlier suites 0 failed 0 skipped; html5lib suites 0
   regressions).
+- 03:34 Parse-time baseline before any parser change (tests/measure/parse.sh, gcc 14 -O2, median of 21, load ~4.4 on 2
+  cores) [logs/033350-measure-parse-baseline.log]: wikipedia 330 KB 9312.9 us (4377 nodes), github 573 KB 13456.8 us
+  (2254), google-home 221 KB 4157.5 us (407), google-search 93 KB 1566.0 us (31), hackernews 35 KB 937.7 us (1307).
