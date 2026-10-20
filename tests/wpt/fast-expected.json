@@ -180,7 +180,7 @@
   "subtests_passed": 3
  },
  "/css/css-display/run-in/max-height-applies-to-011.xht": {
-  "pass": false,
+  "pass": true,
   "subtests_passed": 0
  },
  "/css/css-display/run-in/run-in-basic-017.xht": {

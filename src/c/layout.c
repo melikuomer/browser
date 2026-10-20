@@ -211,6 +211,9 @@ typedef struct Layout {
     // The layout width the pass started with: background-attachment: fixed positions
     // against the viewport (width x viewport_height).
     float viewport_width;
+    // The content height percentages resolve against: the containing block's when definite,
+    // else -1. The root's containing block is the viewport.
+    float containing_height;
     // The root element's padding box once laid out (width < 0 until then): the canvas
     // background image is positioned against it.
     float root_box[4];
@@ -2623,6 +2626,23 @@ __attribute__((noinline)) static void avoid_floats(Layout *layout, const Compute
     }
 }
 
+// A height-like length as a content height: px (box-sizing frame taken off), a percentage
+// of a definite containing block height, or -1 (auto, none, or a percentage of an
+// indefinite height).
+static float definite_height(const Layout *layout, const Length *length, float vertical_frame)
+{
+    if (length->kind != LENGTH_FIXED)
+        return -1;
+    float height = length->px;
+    if (length->percent != 0) {
+        if (layout->containing_height < 0)
+            return -1;
+        height += length->percent / 100 * layout->containing_height;
+    }
+    height -= vertical_frame;
+    return height > 0 ? height : 0;
+}
+
 // A formatting context ends with floats in it: they count in its height and are painted
 // now (over the backgrounds of the blocks they float over). Out of line: layout_block is
 // hot and most contexts have no floats.
@@ -3607,8 +3627,14 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     // (for a background this is stricter than CSS, which lets a child's margin escape).
     // A set height or min-height measures from the content top, so the pending margin must
     // be spent first, or it would be counted inside the height and again above it.
-    int sized = (computed->height.kind == LENGTH_FIXED && computed->height.percent == 0) ||
-                (computed->min_height.kind == LENGTH_FIXED && computed->min_height.percent == 0 && computed->min_height.px > 0);
+    // height, min-height, max-height as content heights (-1: none or not definite). A
+    // percentage is of the containing block's height when that is definite (the root's
+    // is the viewport's), else the property acts as auto (CSS 2.1 10.5).
+    float vertical_frame = computed->border_box ? border[SIDE_TOP] + border[SIDE_BOTTOM] + padding[SIDE_TOP] + padding[SIDE_BOTTOM] : 0;
+    float own_height = definite_height(layout, &computed->height, vertical_frame);
+    float own_min_height = definite_height(layout, &computed->min_height, vertical_frame);
+    float own_max_height = definite_height(layout, &computed->max_height, vertical_frame);
+    int sized = own_height >= 0 || own_min_height > 0;
     if (padding[SIDE_TOP] > 0 || border[SIDE_TOP] > 0 || has_background || sized)
         apply_pending_margin(layout);
     // clear: the border edge goes below the floats on those sides (the clearance takes the
@@ -3774,6 +3800,14 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     layout->cursor_y += border[SIDE_TOP] + padding[SIDE_TOP];
     float content_top = layout->cursor_y + layout->pending_margin;
 
+    // Children's percentage heights resolve against this box's height only when it is
+    // definite (a set height; min/max do not make it so here).
+    float saved_containing_height = layout->containing_height;
+    layout->containing_height = own_height;
+    if (own_height >= 0 && own_max_height >= 0 && layout->containing_height > own_max_height)
+        layout->containing_height = own_max_height;
+    if (own_height >= 0 && own_min_height > layout->containing_height)
+        layout->containing_height = own_min_height;
     layout->line_left = box_left + border[SIDE_LEFT] + padding[SIDE_LEFT];
     layout->line_width = content_width;
     layout->strut_size = style->font_size;
@@ -3869,10 +3903,9 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     float content_bottom = layout->cursor_y + (padding[SIDE_BOTTOM] > 0 || border[SIDE_BOTTOM] > 0 || has_background ? layout->pending_margin : 0);
     if (padding[SIDE_BOTTOM] > 0 || border[SIDE_BOTTOM] > 0 || has_background)
         apply_pending_margin(layout);
-    if (computed->height.kind == LENGTH_FIXED && computed->height.percent == 0) {
-        float height = computed->height.px - (computed->border_box ? border[SIDE_TOP] + border[SIDE_BOTTOM] + padding[SIDE_TOP] + padding[SIDE_BOTTOM] : 0);
-        if (height < 0)
-            height = 0;
+    layout->containing_height = saved_containing_height;
+    if (own_height >= 0) {
+        float height = own_height;
         // A table cell's (or row's) height is a minimum: content taller than it grows it.
         int minimum_only = computed->display == STYLE_DISPLAY_TABLE_CELL || computed->display == STYLE_DISPLAY_TABLE_ROW;
         if (!minimum_only || content_bottom < content_top + height) {
@@ -3880,9 +3913,13 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
             layout->cursor_y = content_bottom;
         }
     }
-    if (computed->min_height.kind == LENGTH_FIXED && computed->min_height.percent == 0 && computed->min_height.px > 0 &&
-        content_bottom < content_top + computed->min_height.px) {
-        content_bottom = content_top + computed->min_height.px;
+    // max-height caps (what does not fit overflows, visibly), then min-height wins over it.
+    if (own_max_height >= 0 && content_bottom > content_top + own_max_height) {
+        content_bottom = content_top + own_max_height;
+        layout->cursor_y = content_bottom;
+    }
+    if (own_min_height > 0 && content_bottom < content_top + own_min_height) {
+        content_bottom = content_top + own_min_height;
         layout->cursor_y = content_bottom;
     }
     layout->cursor_y += padding[SIDE_BOTTOM] + border[SIDE_BOTTOM];
@@ -4164,6 +4201,7 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
     layout->frame = frame;
     layout->line_width = width > MINIMUM_LINE_WIDTH ? width : MINIMUM_LINE_WIDTH;
     layout->viewport_width = width;
+    layout->containing_height = viewport_height;
     layout->strut_size = BASE_FONT_SIZE;
     layout->hit_item = NODE_NONE;
     layout->find_node = NODE_NONE;

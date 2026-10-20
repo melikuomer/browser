@@ -1655,3 +1655,9 @@
   runs every layout, and elements whose pseudos have content are never style-sharing representatives (gprof: matching
   +4 %). Tried: the walk's pseudo lookups use a cursor (style_pseudo_walk) instead of a search per element. Decision:
   keep -- the numbers are part of the page.
+- 14:55 Round 9: percentage heights and max-height (layout.c definite_height, Layout.containing_height: the
+  viewport for the root, a box's own definite height for its children, else -1 and percentages act as auto;
+  max-height caps, min-height wins; box-sizing applies to all three; max-height was ignored before). Red list
+  reports/conformance/m11/r9-heights-red.txt (452 failing that use max-height or a percentage height, 2 skipped): 0
+  [logs/144919-m11-r9-heights-red.log] -> 87 [logs/144942-m11-r9-heights.log], 0 newly failing; probe set 251 -> 259. All suites [logs/145041-host-tests.log]: 0
+  failed, wpt_fast +1 (expectations refreshed). Style+layout A/B against e79e41e [logs/145246-measure-style-ab-r9.log]: within noise.
