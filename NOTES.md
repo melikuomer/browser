@@ -416,7 +416,7 @@ measurement first).
   should paint over a float does not). Not modelled: an ancestor's margin narrowing a BFC beside floats, floats in
   inline formatting beyond "this line or the next", shape-outside.
 - Cost, measured (host gcc -O2, 21 runs, interleaved A/B against 31f0d81, logs/125932-measure-style-ab-r6b.log):
-  layout part +3.4 % hackernews, +4 % kagi, +6 % wikipedia (its floats are now real floats); style+layout totals
+  layout part +3.5 % hackernews, +4 % kagi, +7 % wikipedia (its floats are now real floats); style+layout totals
   +0.5..2.5 %. Kept as the cost of the features; parse unchanged within noise.
 - WPT harness additions: WPT_DUMP=<dir>/ writes one test/ref PNG pair per test; tests/wpt/build-lib.sh rebuilds only
   out/host/libbrowser.so; reports/conformance/m11/*.txt are the red lists of each round; probe800.txt a fixed

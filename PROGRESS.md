@@ -1619,7 +1619,7 @@
   longer inlined (first-letter recursion) and layout_block self time +15 %. Fixes: feed_first_letter out of line
   without recursion, ::first-letter lookup only when the page has such rules (style_has_first_letter), begin_line's
   no-float test inline, float work in layout_block moved to noinline avoid_floats / close_context_floats. After
-  [logs/125932-measure-style-ab-r6b.log and the 3-round exp A/B]: hackernews layout 1646 -> 1702 us (+3.4 %),
-  kagi 481 -> 501 (+4 %), wikipedia 1567 -> 1658 (+6 %: its infobox and thumbnails are floats and are now laid
+  [3-round interleaved A/B, medians of the round medians, base sources vs these; logs/125932-measure-style-ab-r6b.log for the earlier step]: hackernews layout 1645 -> 1702 us (+3.5 %),
+  kagi 476 -> 495 (+4 %), wikipedia 1562 -> 1674 (+7 %: its infobox and thumbnails are floats and are now laid
   out as floats, measured twice). On style+layout totals that is +2.2 % / +0.5 % / +2.5 %. Decision: keep -- the
   cost is the float machinery's per-block checks and real float layout; recorded here and in NOTES.md.
