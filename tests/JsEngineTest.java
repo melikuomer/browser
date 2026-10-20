@@ -126,6 +126,28 @@ public final class JsEngineTest {
         JsEngine.tabDestroy(tab);
     }
 
+    // Parsed <script src>: load after it ran, error when it could not be fetched (m10).
+    private static void scriptElementEvents(long process) {
+        Page page = Page.fromHtml("https://s.example/",
+            "<script>var log = []; function seen(e) { log.push(e.type + ':' + e.target.id); }"
+                + " document.addEventListener('load', seen, true); document.addEventListener('error', seen, true);</script>"
+                + "<script id=good src=good.js></script><script id=bad src=bad.js></script>"
+                + "<script>console.log(log.join())</script>");
+        Dom.parsePage(page);
+        PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), url -> {
+            if (url.endsWith("good.js")) {
+                return "log.push('ran')";
+            }
+            throw new java.io.IOException("404 " + url);
+        });
+        long tab = JsEngine.tabCreate(process);
+        JsEngine.tabNavigate(tab, page.documentHandle, page.finalUrl);
+        PageScripts.run(tab, page.scripts);
+        String console = JsEngine.takeConsole(tab);
+        check(console.contains("ran,load:good,error:bad"), "jni_parsed_script_load_and_error_events", console);
+        JsEngine.tabDestroy(tab);
+    }
+
     // A tap through JNI on a laid-out page, and a timer tick.
     private static void tapsAndTimers(long process) {
         long tab = JsEngine.tabCreate(process);
@@ -320,6 +342,7 @@ public final class JsEngineTest {
         pageLifetime(process);
         pageScriptsWithMapLoader(process);
         moduleScriptsWithMapLoader(process);
+        scriptElementEvents(process);
         tapsAndTimers(process);
         forms(process, arguments.length > 0 ? arguments[0] : "tests/fixtures");
         try {

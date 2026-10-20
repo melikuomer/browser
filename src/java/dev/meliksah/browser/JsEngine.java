@@ -333,6 +333,8 @@ final class JsEngine {
     static native void tabSetHistoryLength(long tab, int length);
     static native boolean tabRunFrame(long tab, float width, double timestamp);
     static native void tabSetCurrentScript(long tab, int ordinal);
+    // A parsed external script's load (it ran) or error (not fetched) event (m10).
+    static native void tabScriptEvent(long tab, int ordinal, boolean failed);
 
     static void setEnvironment(long process, String json) {
         processSetEnvironment(process, json.getBytes(StandardCharsets.UTF_8));

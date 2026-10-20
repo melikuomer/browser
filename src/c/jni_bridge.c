@@ -1149,6 +1149,13 @@ JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabSetCurrentScript(JN
     js_tab_set_current_script((JsTab *)(intptr_t)tab, ordinal);
 }
 
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_JsEngine_tabScriptEvent(JNIEnv *env, jclass type, jlong tab, jint ordinal, jboolean failed)
+{
+    (void)env;
+    (void)type;
+    js_tab_script_event((JsTab *)(intptr_t)tab, ordinal, failed);
+}
+
 // ---- error log (milestone 5.2) -------------------------------------------------------------
 
 static void error_log_add_java(JNIEnv *env, jint kind, jint tab, jbyteArray url, jbyteArray message, jbyteArray source)

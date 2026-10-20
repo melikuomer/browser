@@ -1762,6 +1762,22 @@ void js_tab_set_current_script(JsTab *tab, int32_t ordinal)
     page->current_script = known ? page->script_nodes[ordinal] : NODE_NONE;
 }
 
+void js_tab_script_event(JsTab *tab, int32_t ordinal, int failed)
+{
+    JsPage *page = tab->page;
+    if (!page)
+        return;
+    js_tab_set_current_script(tab, ordinal);
+    uint32_t node = page->current_script;
+    page->current_script = NODE_NONE;
+    if (node == NODE_NONE)
+        return;
+    js_budget_begin(page, tab->process->time_budget_ms);
+    js_dom_dispatch(page, node, failed ? "error" : "load", 0, 0);
+    js_run_pending_jobs(page);
+    js_budget_end(page);
+}
+
 // ---- mutation hooks -------------------------------------------------------------------------
 
 static JSValue node_array(JsPage *page, const uint32_t *nodes, uint32_t count)

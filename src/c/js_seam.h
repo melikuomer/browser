@@ -264,6 +264,9 @@ int js_tab_run_frame(JsTab *tab, const FontMetrics *metrics, Arena *frame, float
 // document.currentScript for the next js_tab_run_script: the script at ordinal in
 // document_scripts' order; -1 for none.
 void js_tab_set_current_script(JsTab *tab, int32_t ordinal);
+// A parsed <script src>'s load (failed = 0: it ran) or error (failed: it could not be
+// fetched) event, at the element of that ordinal (m10).
+void js_tab_script_event(JsTab *tab, int32_t ordinal, int failed);
 
 // Runs every timer that is due. Returns ms until the next timer is due, or -1 when the
 // page has none. Callbacks over the timer budget are stopped and reported.

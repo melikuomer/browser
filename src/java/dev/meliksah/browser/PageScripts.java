@@ -122,6 +122,9 @@ final class PageScripts {
             Script script = scripts.get(ordinal);
             if (script.source == null) {
                 JsEngine.note(tab, "[script not loaded: " + script.name + ": " + script.failure + "]");
+                if (script.external && !script.module) {
+                    JsEngine.tabScriptEvent(tab, ordinal, true);
+                }
                 continue;
             }
             if (script.module) {
@@ -131,6 +134,9 @@ final class PageScripts {
             }
             JsEngine.tabSetCurrentScript(tab, ordinal);
             JsEngine.runScript(tab, script.source, script.name);
+            if (script.external) {
+                JsEngine.tabScriptEvent(tab, ordinal, false);
+            }
         }
         JsEngine.tabDispatchLoaded(tab);
     }
