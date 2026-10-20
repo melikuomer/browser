@@ -1715,3 +1715,12 @@
   held-out: geomean 0.987x (map 0.884x, calls 0.909x, numeric float 1.175x, regex 1.005x). The table the owner was
   shown (1.04-1.19x trained, numeric -6 %, regex -16 % held-out) is not reproduced: here PGO on this training set is a
   wash overall and costs the interpreter's dispatch-heavy loops. Host only; phone numbers need the owner's run (c).
+- 17:45 (b) Three-way split on the host (-O2 timing build, -DBROWSER_TIMING): exclusive time by phase through a
+  phase stack (timing.h TIMING_PHASE_*, tests/measure/profile/onload.c), JS entered through QuickJS's public calls
+  and bindings recognised when QuickJS calls a C function the browser registered (96 of them; quickjs.c hooks inside
+  #ifdef BROWSER_TIMING, VENDORED.txt). Also fixed phases.sh (its javac list missed tests/Screenshot.java, so it had
+  been failing silently). [reports/js-engine/logs/165446-split.log], engine time = js + bindings + style + layout:
+  React-Redux js 96.9 %, bindings 2.3 %, style 0.6 %, layout 0.2 % of 1197 ms; jQuery 80.6 / 17.3 / 2.0 / 0.1 % of
+  1920 ms; Stockcharts 98.0 / 1.2 / 0.8 / 0.1 % of 1438 ms; Lit-Complex-DOM 21.6 / 7.9 / 66.4 / 4.0 % of 737 ms.
+  "js" includes QuickJS's builtins and the JS-implemented web APIs of src/js/prelude.js; "bindings" is only the C
+  functions. Whole process (page load + the runner), as phases.sh always measured.

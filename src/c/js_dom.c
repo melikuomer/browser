@@ -18,6 +18,7 @@
 #include "selector.h"
 #include "image.h"
 #include "style.h"
+#include "timing.h"
 
 // More pending timers than this is a page that schedules faster than it fires; refuse
 // further ones rather than let the array grow until the app dies.
@@ -1286,6 +1287,8 @@ static int install_reflected(JSContext *context, JSValueConst prototype)
         JSAtom atom = JS_NewAtom(context, reflected_names[index]);
         int exists = JS_GetOwnProperty(context, NULL, prototype, atom);
         if (!exists) {
+            TIMING_REGISTER_FUNCTION(reflected_get);
+            TIMING_REGISTER_FUNCTION(reflected_set);
             JSValue getter = JS_NewCFunctionMagic(context, (JSCFunctionMagic *)(void *)reflected_get, reflected_names[index], 0, JS_CFUNC_getter_magic, index);
             JSValue setter = JS_NewCFunctionMagic(context, (JSCFunctionMagic *)(void *)reflected_set, reflected_names[index], 1, JS_CFUNC_setter_magic, index);
             JS_DefinePropertyGetSet(context, prototype, atom, getter, setter, JS_PROP_CONFIGURABLE);
@@ -2655,6 +2658,7 @@ static JSValue handler_set(JSContext *context, JSValueConst this_value, JSValueC
     JSValue data[2] = {JS_NewInt32(context, (int32_t)index), JS_NewInt32(context, (int32_t)page->realm_id)};
     JSValue arguments[2];
     arguments[0] = JS_NewString(context, handler_types[magic]);
+    TIMING_REGISTER_FUNCTION(handler_listener);
     arguments[1] = JS_NewCFunctionData(context, handler_listener, 1, 0, 2, data);
     JSValue added = event_listener_method(context, this_value, 2, arguments, 0);
     JS_FreeValue(context, arguments[0]);
@@ -2785,6 +2789,8 @@ static void install_handlers(JSContext *context, JSValueConst element_prototype,
     for (int index = 0; index < HANDLER_TYPES; index++) {
         snprintf(name, sizeof name, "on%s", handler_types[index]);
         JSAtom atom = JS_NewAtom(context, name);
+        TIMING_REGISTER_FUNCTION(handler_get);
+        TIMING_REGISTER_FUNCTION(handler_set);
         JSValue getter = JS_NewCFunctionMagic(context, (JSCFunctionMagic *)(void *)handler_get, name, 0, JS_CFUNC_getter_magic, index);
         JSValue setter = JS_NewCFunctionMagic(context, (JSCFunctionMagic *)(void *)handler_set, name, 1, JS_CFUNC_setter_magic, index);
         int flags = JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE;
@@ -4005,6 +4011,7 @@ static JSValue new_prototype(JSContext *context, JSValueConst parent, const JSCF
     JSValue prototype = JS_IsUndefined(parent) ? JS_NewObject(context) : JS_NewObjectProto(context, parent);
     if (JS_IsException(prototype))
         return prototype;
+    TIMING_REGISTER_LIST(functions, count);
     if (JS_SetPropertyFunctionList(context, prototype, functions, count) != 0) {
         JS_FreeValue(context, prototype);
         return JS_EXCEPTION;
@@ -4055,8 +4062,10 @@ int js_dom_install(JsPage *page)
     if (failed)
         return -1;
     JSValue global = JS_GetGlobalObject(context);
+    TIMING_REGISTER_LIST(window_functions, (int)COUNT_OF(window_functions));
     int status = JS_SetPropertyFunctionList(context, global, window_functions, COUNT_OF(window_functions));
     install_handlers(context, page->element_prototype, page->document_prototype, global);
+    TIMING_REGISTER_FUNCTION(event_construct);
     JSValue event_constructor = JS_NewCFunction2(context, event_construct, "Event", 1, JS_CFUNC_constructor, 0);
     if (JS_IsException(event_constructor) || JS_SetConstructor(context, event_constructor, page->event_prototype) < 0 ||
         JS_SetPropertyStr(context, global, "Event", event_constructor) < 0)

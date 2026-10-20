@@ -17,6 +17,7 @@
 #include "js_page.h"
 #include "layout.h"
 #include "style.h"
+#include "timing.h"
 
 #define REQUEST_NAVIGATE 1
 #define REQUEST_HISTORY_PUSH 2
@@ -1556,9 +1557,11 @@ void js_web_install(JsPage *page)
         {"setElementSheet", native_set_element_sheet, 2},
         {"defineSheet", native_define_sheet, 2}, {"adoptSheets", native_adopt_sheets, 2},
     };
-    for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
+    for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++) {
+        TIMING_REGISTER_FUNCTION(functions[index].function);
         JS_SetPropertyStr(context, native, functions[index].name,
                           JS_NewCFunction(context, functions[index].function, functions[index].name, functions[index].length));
+    }
     JSValue hooks = JS_Call(context, factory, JS_UNDEFINED, 1, (JSValueConst *)&native);
     JS_FreeValue(context, native);
     JS_FreeValue(context, factory);
@@ -1570,6 +1573,7 @@ void js_web_install(JsPage *page)
     // document.currentScript: an accessor on the document object reading the native.
     JSValue document = js_dom_wrap(page, DOCUMENT_NODE_INDEX);
     JSAtom atom = JS_NewAtom(context, "currentScript");
+    TIMING_REGISTER_FUNCTION(native_current_script);
     JSValue get = JS_NewCFunction(context, native_current_script, "currentScript", 0);
     JS_DefinePropertyGetSet(context, document, atom, get, JS_UNDEFINED, JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE);
     JS_FreeAtom(context, atom);

@@ -3924,8 +3924,10 @@ void style_compute(Document *document, const MediaEnvironment *environment)
     }
 #endif
     TIMING_START(started);
+    TIMING_PHASE_ENTER(TIMING_PHASE_STYLE);
     compute_styles(document, set, environment, partial);
     TIMING_ADD(started, style_ms, style_runs);
+    TIMING_PHASE_LEAVE();
     set->dirty_count = 0;
     set->full_restyle = 0;
 }

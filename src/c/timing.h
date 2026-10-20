@@ -31,9 +31,30 @@ static inline double timing_now_ms(void)
 }
 #define TIMING_START(name) double name = timing_now_ms()
 #define TIMING_ADD(name, total, runs) (phase_times.total += timing_now_ms() - (name), phase_times.runs++)
+
+// Exclusive time by phase (m12, item #51 b): a stack of phases, each switch charging the time
+// since the last one to the phase on top. JS is entered through QuickJS's public calls
+// (JS_Call, JS_Eval, JS_EvalFunction, JS_CallConstructor; quickjs.c, timing build only), a
+// binding when QuickJS calls one of the C functions the browser registered
+// (timing_register_*), style and layout around their passes. Anything else (the Java shell,
+// the JVM, the network) is "outside". QuickJS's own C builtins count as JS.
+enum { TIMING_PHASE_OUTSIDE = 0, TIMING_PHASE_JS, TIMING_PHASE_BINDING, TIMING_PHASE_STYLE, TIMING_PHASE_LAYOUT, TIMING_PHASE_COUNT };
+void timing_phase_enter(int phase);
+void timing_phase_leave(void);
+// The C functions the browser gives QuickJS (a JSCFunctionListEntry array, or one function).
+void timing_register_function_list(const void *list, int count);
+void timing_register_function(const void *function);
+#define TIMING_PHASE_ENTER(phase) timing_phase_enter(phase)
+#define TIMING_PHASE_LEAVE() timing_phase_leave()
+#define TIMING_REGISTER_LIST(list, count) timing_register_function_list((list), (count))
+#define TIMING_REGISTER_FUNCTION(function) timing_register_function((const void *)(function))
 #else
 #define TIMING_START(name) ((void)0)
 #define TIMING_ADD(name, total, runs) ((void)0)
+#define TIMING_PHASE_ENTER(phase) ((void)0)
+#define TIMING_PHASE_LEAVE() ((void)0)
+#define TIMING_REGISTER_LIST(list, count) ((void)0)
+#define TIMING_REGISTER_FUNCTION(function) ((void)0)
 #endif
 
 #endif

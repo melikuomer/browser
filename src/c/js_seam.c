@@ -9,6 +9,7 @@
 #include "error_log.h"
 #include "js_page.h"
 #include "style.h"
+#include "timing.h"
 #include "quickjs.h"
 
 // A page that logs in a loop would otherwise grow this until the process dies. Past the
@@ -518,6 +519,7 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
     static const char *const method_names[] = { "log", "info", "warn", "error", "debug" };
     for (size_t index = 0; index < sizeof method_names / sizeof method_names[0]; index++) {
         int magic = strcmp(method_names[index], "error") == 0;
+        TIMING_REGISTER_FUNCTION(console_log);
         JSValue function = JS_NewCFunctionMagic(page->context, console_log, method_names[index], 1, JS_CFUNC_generic_magic, magic);
         JS_SetPropertyStr(page->context, console, method_names[index], function);
     }

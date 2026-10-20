@@ -4231,8 +4231,10 @@ static void layout_run(Layout *layout)
 {
     layout_passes++;
     TIMING_START(started);
+    TIMING_PHASE_ENTER(TIMING_PHASE_LAYOUT);
     layout_pass(layout);
     TIMING_ADD(started, layout_ms, layout_runs);
+    TIMING_PHASE_LEAVE();
 }
 
 // The canvas background: the root element's, or body's when the root has none. Pages

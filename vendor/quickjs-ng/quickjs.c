@@ -45,6 +45,14 @@
 #include "cutils.h"
 #include "list.h"
 #include "quickjs.h"
+#ifdef BROWSER_TIMING
+/* browser patch (m12 timing build only, tests/measure/profile/): phase accounting hooks
+   defined in the profiling library (tests/measure/profile/onload.c). Compiled out of every
+   other build. */
+int browser_timing_c_call_enter(void *function);
+void browser_timing_js_enter(void);
+void browser_timing_leave(void);
+#endif
 #include "libregexp.h"
 #include "dtoa.h"
 
@@ -6632,7 +6640,14 @@ static JSValue js_call_c_function_data(JSContext *ctx, JSValueConst func_obj,
     sf->is_constructor = (flags & JS_CALL_FLAG_CONSTRUCTOR) != 0;
     sf->cur_func = unsafe_unconst(func_obj);
     sf->arg_count = argc;
+#ifdef BROWSER_TIMING
+    int browser_timed = browser_timing_c_call_enter((void *)s->func);
+#endif
     ret = s->func(ctx, this_val, argc, arg_buf, s->magic, vc(s->data));
+#ifdef BROWSER_TIMING
+    if (browser_timed)
+        browser_timing_leave();
+#endif
     rt->current_stack_frame = sf->prev_frame;
     return ret;
 }
@@ -17924,6 +17939,9 @@ static JSValue js_call_c_function(JSContext *ctx, JSValueConst func_obj,
     sf->arg_buf = (JSValue *)arg_buf;
 
     func = p->u.cfunc.c_function;
+#ifdef BROWSER_TIMING
+    int browser_timed = browser_timing_c_call_enter((void *)func.generic);
+#endif
     switch(cproto) {
     case JS_CFUNC_constructor:
     case JS_CFUNC_constructor_or_func:
@@ -18006,6 +18024,10 @@ static JSValue js_call_c_function(JSContext *ctx, JSValueConst func_obj,
     default:
         abort();
     }
+#ifdef BROWSER_TIMING
+    if (browser_timed)
+        browser_timing_leave();
+#endif
 
     rt->current_stack_frame = sf->prev_frame;
     return ret_val;
@@ -21019,8 +21041,16 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
 JSValue JS_Call(JSContext *ctx, JSValueConst func_obj, JSValueConst this_obj,
                 int argc, JSValueConst *argv)
 {
+#ifdef BROWSER_TIMING
+    browser_timing_js_enter();
+    JSValue browser_result = JS_CallInternal(ctx, func_obj, this_obj, JS_UNDEFINED,
+                                             argc, argv, JS_CALL_FLAG_COPY_ARGV);
+    browser_timing_leave();
+    return browser_result;
+#else
     return JS_CallInternal(ctx, func_obj, this_obj, JS_UNDEFINED,
                            argc, argv, JS_CALL_FLAG_COPY_ARGV);
+#endif
 }
 
 static JSValue JS_CallFree(JSContext *ctx, JSValue func_obj, JSValueConst this_obj,
@@ -21169,9 +21199,16 @@ JSValue JS_CallConstructor2(JSContext *ctx, JSValueConst func_obj,
 JSValue JS_CallConstructor(JSContext *ctx, JSValueConst func_obj,
                            int argc, JSValueConst *argv)
 {
+#ifdef BROWSER_TIMING
+    browser_timing_js_enter();
+    JSValue browser_result = JS_CallConstructorInternal(ctx, func_obj, func_obj, argc, argv, JS_CALL_FLAG_COPY_ARGV);
+    browser_timing_leave();
+    return browser_result;
+#else
     return JS_CallConstructorInternal(ctx, func_obj, func_obj,
                                       argc, argv,
                                       JS_CALL_FLAG_COPY_ARGV);
+#endif
 }
 
 JSValue JS_Invoke(JSContext *ctx, JSValueConst this_val, JSAtom atom,
@@ -38232,7 +38269,14 @@ static JSValue JS_EvalFunctionInternal(JSContext *ctx, JSValue fun_obj,
 
 JSValue JS_EvalFunction(JSContext *ctx, JSValue fun_obj)
 {
+#ifdef BROWSER_TIMING
+    browser_timing_js_enter();
+    JSValue browser_result = JS_EvalFunctionInternal(ctx, fun_obj, ctx->global_obj, NULL, NULL);
+    browser_timing_leave();
+    return browser_result;
+#else
     return JS_EvalFunctionInternal(ctx, fun_obj, ctx->global_obj, NULL, NULL);
+#endif
 }
 
 #ifndef QJS_DISABLE_PARSER
@@ -38445,7 +38489,14 @@ JSValue JS_Eval(JSContext *ctx, const char *input, size_t input_len,
         .line_num = 1,
         .eval_flags = eval_flags
     };
+#ifdef BROWSER_TIMING
+    browser_timing_js_enter();
+    JSValue browser_result = JS_EvalThis2(ctx, ctx->global_obj, input, input_len, &options);
+    browser_timing_leave();
+    return browser_result;
+#else
     return JS_EvalThis2(ctx, ctx->global_obj, input, input_len, &options);
+#endif
 }
 
 JSValue JS_Eval2(JSContext *ctx, const char *input, size_t input_len, JSEvalOptions *options)

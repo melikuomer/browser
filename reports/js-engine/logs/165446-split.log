@@ -1,0 +1,24 @@
+== TodoMVC-React-Redux
+  [end] total 1040.5 (Adding100Items sync 310.3 async 1.4, CompletingAllItems sync 470.4 async 1.3, DeletingAllItems sync 256.8 async 0.3)
+phases: style 7.5 ms in 15 runs, layout 3.1 ms in 17 passes; full restyles: 0 marked all, 0 overflow, 0 :has, 3 rules/environment
+split: outside 2337.6 ms (0 entries), js 1159.7 ms (294088 entries), bindings 27.4 ms (30350 entries), style 7.5 ms (15 entries), layout 2.1 ms (17 entries)
+split of engine time: js 96.9 %, bindings 2.3 %, style 0.6 %, layout 0.2 % of 1196.8 ms (96 registered bindings)
+process wall 3628 ms
+== TodoMVC-jQuery
+  [end] total 1735.4 (Adding100Items sync 413.5 async 6.0, CompletingAllItems sync 827.6 async 16.4, DeletingAllItems sync 457.0 async 14.8)
+phases: style 38.8 ms in 23 runs, layout 3.8 ms in 19 passes; full restyles: 0 marked all, 0 overflow, 0 :has, 3 rules/environment
+split: outside 2349.4 ms (0 entries), js 1547.0 ms (158903 entries), bindings 331.8 ms (155968 entries), style 38.8 ms (23 entries), layout 2.5 ms (19 entries)
+split of engine time: js 80.6 %, bindings 17.3 %, style 2.0 %, layout 0.1 % of 1920.2 ms (96 registered bindings)
+process wall 4371 ms
+== React-Stockcharts-SVG
+  [end] total 886.0 (Render sync 281.5 async 0.6, PanTheChart sync 38.2 async 0.1, ZoomTheChart sync 565.3 async 0.3)
+phases: style 11.3 ms in 40 runs, layout 1.3 ms in 42 passes; full restyles: 0 marked all, 0 overflow, 0 :has, 3 rules/environment
+split: outside 2379.7 ms (0 entries), js 1408.4 ms (311271 entries), bindings 17.0 ms (25409 entries), style 11.3 ms (40 entries), layout 0.8 ms (42 entries)
+split of engine time: js 98.0 %, bindings 1.2 %, style 0.8 %, layout 0.1 % of 1437.5 ms (96 registered bindings)
+process wall 3908 ms
+== TodoMVC-Lit-Complex-DOM
+  [end] total 361.8 (Adding100Items sync 6.1 async 283.7, CompletingAllItems sync 31.4 async 16.2, DeletingAllItems sync 15.5 async 8.9)
+phases: style 489.3 ms in 15 runs, layout 46.2 ms in 17 passes; full restyles: 0 marked all, 0 overflow, 0 :has, 4 rules/environment
+split: outside 2389.5 ms (0 entries), js 159.3 ms (24642 entries), bindings 58.5 ms (24744 entries), style 489.3 ms (15 entries), layout 29.7 ms (17 entries)
+split of engine time: js 21.6 %, bindings 7.9 %, style 66.4 %, layout 4.0 % of 736.8 ms (96 registered bindings)
+process wall 3218 ms

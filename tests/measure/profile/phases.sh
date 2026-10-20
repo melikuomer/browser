@@ -20,7 +20,7 @@ if ! curl -s -o /dev/null "http://127.0.0.1:$PORT/index.html"; then
 fi
 for name in quickjs libregexp libunicode dtoa; do
     if [ ! -f "$B/$name.o" ] || [ "$QJS/$name.c" -nt "$B/$name.o" ]; then
-        timeout 600 gcc -O2 -g -fPIC $D -w -c "$QJS/$name.c" -o "$B/$name.o"
+        timeout 600 gcc -O2 -g -fPIC $D -DBROWSER_TIMING -w -c "$QJS/$name.c" -o "$B/$name.o"
     fi
 done
 C=$ROOT/src/c
@@ -30,10 +30,10 @@ timeout 600 gcc -O2 -g -shared -fPIC $D -DBROWSER_TIMING -I"$QJS" -I"$C" -I"$JAV
     "$C/css.c" "$C/style.c" "$B/quickjs.o" "$B/libregexp.o" "$B/libunicode.o" "$B/dtoa.o" -lm -o "$B/libbrowser.so"
 SRC=$ROOT/src/java/dev/meliksah/browser
 timeout 600 javac -encoding UTF-8 -d "$ROOT/out/host/java" "$SRC/Page.java" "$SRC/PageScripts.java" "$SRC/JsEngine.java" "$SRC/Dom.java" \
-    "$SRC/DisplayList.java" "$SRC/Session.java" "$SRC/PageStore.java" "$ROOT/tests/SiteProbe.java" 2>/dev/null
+    "$SRC/DisplayList.java" "$SRC/Session.java" "$SRC/PageStore.java" "$ROOT/tests/Screenshot.java" "$ROOT/tests/SiteProbe.java" 2>/dev/null
 EVAL='(function () { var c = globalThis.benchmarkClient; var r = c._measuredValuesList[0]; if (!r) return "no result"; var t = r.tests[Object.keys(r.tests)[0]]; return "total " + r.total.toFixed(1) + " (" + Object.keys(t.tests).map(function (k) { return k + " sync " + t.tests[k].tests.Sync.toFixed(1) + " async " + t.tests[k].tests.Async.toFixed(1); }).join(", ") + ")"; })()'
 start=$(date +%s%N)
 timeout 600 java -Xss64m -Dprobe.steps=${STEPS:-400} -Dprobe.sleepMs=5 -Dprobe.eval="$EVAL" \
     -Djava.library.path="$B" -cp "$ROOT/out/host/java" dev.meliksah.browser.SiteProbe "$ROOT/src/js/prelude.js" \
-    "http://127.0.0.1:$PORT/index.html?startAutomatically&iterationCount=1&suites=$1" 2>&1 | grep -E '\[end\]|^phases:|^full restyle'
+    "http://127.0.0.1:$PORT/index.html?startAutomatically&iterationCount=1&suites=$1" 2>&1 | grep -E '\[end\]|^phases:|^full restyle|^split'
 echo "process wall $(( ($(date +%s%N) - start) / 1000000 )) ms"

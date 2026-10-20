@@ -34,3 +34,11 @@ Local patch (2026-10-20, bug #53), quickjs.c only, marked "browser patch (bug #5
   quickjs.c sha256 before: 371b966cf6142f02ddb0a1d0e8e68face7784640a1219a31a6cb2f9489e1f927
   quickjs.c sha256 after:  b5099d1be51ccfbc694bde72924097e05b3f7a7b297b7bc26b1849db8922f864
   Copy before: snapshots/m11/quickjs.c.pre-bug53
+
+Local patch (2026-10-20, m12 item #51 b), quickjs.c only, marked "browser patch (m12 timing build only)",
+everything inside #ifdef BROWSER_TIMING (no effect on the app or test builds): hooks for the profiling
+library's phase accounting (tests/measure/profile/onload.c): js_call_c_function and
+js_call_c_function_data report each C call (the library counts only the browser's registered
+bindings), JS_Call / JS_CallConstructor / JS_EvalFunction / JS_Eval enter the JS phase.
+  quickjs.c sha256 after:  14dd03a9f878c26962f66c9e8e607be2007a2e1f60458cae4899b19c071ba9b0
+  Copy before: snapshots/m11/quickjs.c.pre-timing
