@@ -320,8 +320,11 @@ function measure(entry) {
 }
 
 var only = typeof ONLY === "string" ? ONLY : null;
+// SKIP: names left out (pgo.sh trains without its held-out loops).
+var skip = typeof SKIP === "object" && SKIP ? SKIP : [];
 for (var b = 0; b < BENCHMARKS.length; b++) {
     if (only && BENCHMARKS[b].name !== only) continue;
+    if (skip.indexOf(BENCHMARKS[b].name) >= 0) continue;
     var result = measure(BENCHMARKS[b]);
     print(JSON.stringify({ engine: ENGINE, name: BENCHMARKS[b].name, cold_ms: +result.coldMs.toFixed(4), cold_eval_ms: +result.coldEvalMs.toFixed(4), warm_us: +result.warmUs.toFixed(5), size: result.size, check: String(result.check) }));
 }

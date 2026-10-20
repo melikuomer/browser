@@ -1,0 +1,29 @@
+host: x86_64, 2 cores, load 0.29 0.71 0.88, cc: Android (16134705, +pgo, +bolt, +lto, +mlgo, based on r574158c) clang version 21.0.0 (https://android.googlesource.com/toolchain/llvm-project 9f872551d3c681d06fd303b36f16ed5c274735eb)
+held out of training: ["array_map_filter_reduce","string_replace_regex","call_small_function","numeric_float_loop"]
+training loops run: 19
+loop                       set           plain us       pgo us  speedup
+alloc_small_objects        trained         0.3535       0.3478   1.016x
+arguments_spread_call      trained         0.6589       0.6372   1.034x
+array_push_index           trained         0.1633       0.1852   0.881x
+closure_counter            trained         0.0929       0.1078   0.861x
+closure_create             trained         0.5150       0.4395   1.172x
+dom_graph_build            trained       837.3148     779.5461   1.074x
+dom_graph_walk             trained       363.0759     458.6172   0.792x
+json_roundtrip             trained       341.4519     262.4513   1.301x
+numeric_int_loop           trained         0.0579       0.0576   1.005x
+prop_megamorphic           trained         0.0631       0.0754   0.837x
+prop_monomorphic           trained         0.1041       0.1323   0.786x
+prop_polymorphic4          trained         0.0674       0.0768   0.878x
+proto_chain_method         trained         0.1376       0.1595   0.863x
+string_array_join          trained         0.3752       0.3567   1.052x
+string_concat_plus         trained         0.3621       0.3111   1.164x
+string_index_compare       trained         0.3374       0.3098   1.089x
+template_literal_html      trained         0.7708       0.6772   1.138x
+typed_array_sum            trained         0.0581       0.0556   1.044x
+vdom_keyed_diff            trained       331.9660     258.8512   1.282x
+array_map_filter_reduce    held-out        0.2245       0.2541   0.884x
+call_small_function        held-out        0.0844       0.0929   0.909x
+numeric_float_loop         held-out        0.0611       0.0520   1.175x
+string_replace_regex       held-out       15.2974      15.2175   1.005x
+geomean trained   1.003x over 19 loops (min 0.786, max 1.301)
+geomean held-out  0.987x over 4 loops (min 0.884, max 1.175)

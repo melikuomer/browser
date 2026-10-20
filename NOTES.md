@@ -430,3 +430,13 @@ measurement first).
   WPT module tests; dumps in logs/hs_err/; queued separately.
 - out/browser-m11.apk (versionCode 19, 0.11.0-m11, 3913175 B, sha256 07e25e12...), checks 18/0, download page m11
   verified, not published. Speedometer 20/20 on the host.
+
+## Milestone 12 notes (queue item #51)
+
+- PGO, host reproduction (reports/js-engine/bench/pgo.sh, NDK clang 21, -fprofile-instr-generate/-use, trained on
+  micro.js without 4 held-out loops, min of 3 interleaved rounds; reports/js-engine/logs/*-pgo.log): trained loops
+  geomean 1.003x (range 0.786x-1.301x: property access/proto/closure loops slower, string/JSON/vdom faster), held-out
+  geomean 0.987x (map 0.884x, calls 0.909x, numeric float 1.175x, regex 1.005x). The earlier unverified table
+  (1.04-1.19x trained; numeric -6 %, regex -16 % held out) is refuted on this host. Decision: PGO is not adopted on the
+  strength of micro loops; the phone run on Speedometer + page loads (part c) decides, with the per-loop table as the
+  warning that the interpreter's dispatch loops can lose.

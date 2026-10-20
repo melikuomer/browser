@@ -1702,3 +1702,16 @@
   [logs/162557-host-tests-asan.log] 0 failed (the one SEGV report is error_log's deliberate crash child). WPT module
   directory: no crash, 6 newly passing (the tests after the old crash point), 0 newly failing
   [logs/163905-bug53-module-dir-green.log].
+
+## Milestone 12 part 1 (queue item #51, worker w-f187a6): PGO reproduction and JS time split
+
+- 16:45 Start. Usage weekly 30 %. Inbox read up to 2026-10-20 16:10.
+- 17:15 (a) Host PGO reproduction: reports/js-engine/bench/pgo.sh (NDK clang 21 = the APK's compiler, targeting
+  x86_64-linux-gnu; the NDK's x86_64-android profile runtime linked into the glibc binary through pgo_shim.c's two
+  bionic symbols), trained on micro.js minus 4 held-out loops (array_map_filter_reduce, string_replace_regex,
+  call_small_function, numeric_float_loop), 3 interleaved rounds, min per loop [reports/js-engine/logs/164342-pgo.log, raw
+  jsonl next to it]. Trained loops: geomean 1.003x (0.786x prop_monomorphic .. 1.301x json_roundtrip; property
+  access, proto chain and closure-counter loops 14-21 % SLOWER, string/JSON/vdom/allocation loops 4-30 % faster);
+  held-out: geomean 0.987x (map 0.884x, calls 0.909x, numeric float 1.175x, regex 1.005x). The table the owner was
+  shown (1.04-1.19x trained, numeric -6 %, regex -16 % held-out) is not reproduced: here PGO on this training set is a
+  wash overall and costs the interpreter's dispatch-heavy loops. Host only; phone numbers need the owner's run (c).
