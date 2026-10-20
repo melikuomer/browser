@@ -516,13 +516,13 @@ static void finish_line(Layout *layout)
     apply_pending_margin(layout);
     // line-height: the extra (or missing) space is split above and below the glyphs (half-leading).
     float strut_normal = layout->strut_size * normal_line_ratio(layout->strut_flags);
-    float strut_line = layout->strut_line_height > 0 ? layout->strut_line_height : strut_normal;
+    float strut_line = layout->strut_line_height >= 0 ? layout->strut_line_height : strut_normal;
     float ascent = layout->strut_size * ascent_ratio(layout->strut_flags) + (strut_line - strut_normal) / 2;
     float descent = strut_line - ascent;
     for (uint32_t index = 0; index < layout->line_item_count; index++) {
         const LineItem *item = &layout->items[index];
         float item_normal = item->font_size * normal_line_ratio(item->flags);
-        float item_line = item->is_box == 0 && item->line_height > 0 ? item->line_height : item_normal;
+        float item_line = item->is_box == 0 && item->line_height >= 0 ? item->line_height : item_normal;
         float item_ascent = item->is_box >= 2 ? item->ascent : item->font_size * ascent_ratio(item->flags) + (item_line - item_normal) / 2;
         float item_descent = item->is_box >= 2 ? item->descent : item_line - item_ascent;
         if (item_ascent > ascent)

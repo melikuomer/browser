@@ -92,6 +92,9 @@ typedef struct ComputedStyle {
     uint32_t border_color[4];  // STYLE_CURRENT_COLOR only during the cascade
     float font_size;           // px
     float line_height;         // px; <0: normal (1.2 x font size)
+    // A unitless line-height is inherited as the number, not the px it came to: a child
+    // with another font size gets number x its own size. <0: the line height is not one.
+    float line_height_number;
     float letter_spacing;      // px
     float opacity;
     float border_width[4];     // px (0 when the style is none)

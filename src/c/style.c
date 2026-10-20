@@ -1888,6 +1888,7 @@ static void initial_style(ComputedStyle *style)
     style->color = 0xFF000000u;
     style->font_size = 16;
     style->line_height = -1;
+    style->line_height_number = -1;
     style->opacity = 1;
     style->flex_shrink = 1;
     style->z_index_auto = 1;
@@ -1911,9 +1912,13 @@ static void initial_style(ComputedStyle *style)
 }
 
 // After the cascade: border widths are 0 where the style is none (CSS computed value
-// rule), and currentColor becomes the element's final color.
+// rule), currentColor becomes the element's final color, and a unitless line height
+// meets the final font size.
 static void finish_borders(ComputedStyle *style)
 {
+    // Font size is final now: an inherited unitless line height applies to it.
+    if (style->line_height_number >= 0)
+        style->line_height = style->line_height_number * style->font_size;
     for (int side = 0; side < 4; side++) {
         if (style->border_style[side] == BORDER_NONE)
             style->border_width[side] = 0;
@@ -1937,6 +1942,7 @@ static void inherit_from(ComputedStyle *style, const ComputedStyle *parent)
     style->color = parent->color;
     style->font_size = parent->font_size;
     style->line_height = parent->line_height;
+    style->line_height_number = parent->line_height_number;
     style->letter_spacing = parent->letter_spacing;
     style->border_spacing = parent->border_spacing;
     // text-decoration is not inherited in CSS, but it propagates to the text inside the
@@ -1952,19 +1958,29 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
     UnitContext *units = &context->units;
     // CSS-wide keywords.
     if (keyword(value, length, "inherit") || keyword(value, length, "unset") || keyword(value, length, "revert") ||
-        keyword(value, length, "revert-layer")) {
-        // unset/revert on non-inherited properties go to initial; close enough to treat all
-        // three as inherit for the inherited ones and initial for the rest.
+        keyword(value, length, "revert-layer") || keyword(value, length, "initial")) {
+        // unset/revert (there are no user sheets or layers here, so revert is unset): the
+        // parent's value for inherited properties, the initial value for the rest.
         ComputedStyle initial;
         initial_style(&initial);
-        int inherit = keyword(value, length, "inherit");
+        int inherited_property = property == CSS_COLOR || property == CSS_FONT || property == CSS_FONT_SIZE || property == CSS_FONT_WEIGHT ||
+                                 property == CSS_FONT_STYLE || property == CSS_FONT_FAMILY || property == CSS_LINE_HEIGHT ||
+                                 property == CSS_TEXT_ALIGN || property == CSS_TEXT_TRANSFORM || property == CSS_WHITE_SPACE ||
+                                 property == CSS_LETTER_SPACING || property == CSS_VISIBILITY || property == CSS_LIST_STYLE ||
+                                 property == CSS_LIST_STYLE_TYPE || property == CSS_BORDER_SPACING;
+        int inherit = keyword(value, length, "inherit") || (inherited_property && !keyword(value, length, "initial"));
         const ComputedStyle *source = inherit ? parent : &initial;
         switch (property) {
         case CSS_COLOR:
-            style->color = parent->color;
+            style->color = source->color;
             return;
         case CSS_FONT_SIZE:
-            style->font_size = parent->font_size;
+            style->font_size = source->font_size;
+            units->font_size = style->font_size;
+            return;
+        case CSS_LINE_HEIGHT:
+            style->line_height = source->line_height;
+            style->line_height_number = source->line_height_number;
             return;
         case CSS_DISPLAY:
             style->display = source->display;
@@ -1977,18 +1993,131 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
             style->border_box = source->border_box;
             return;
         default:
-            return;
+            break;
         }
-    }
-    if (keyword(value, length, "initial")) {
-        ComputedStyle initial;
-        initial_style(&initial);
-        if (property == CSS_DISPLAY)
-            style->display = initial.display;
-        else if (property == CSS_COLOR)
-            style->color = initial.color;
-        else if (property == CSS_BACKGROUND_COLOR || property == CSS_BACKGROUND)
-            style->background_color = 0;
+        // The rest: the fields each property owns, from the parent (inherit) or the initial
+        // style (the others). Shorthands copy all their longhands.
+        if (property == CSS_FONT || property == CSS_FONT_STYLE)
+            style->italic = source->italic;
+        if (property == CSS_FONT || property == CSS_FONT_WEIGHT)
+            style->font_weight = source->font_weight;
+        if (property == CSS_FONT || property == CSS_FONT_FAMILY)
+            style->family = source->family;
+        if (property == CSS_FONT) {
+            style->font_size = source->font_size;
+            units->font_size = style->font_size;
+            style->line_height = source->line_height;
+            style->line_height_number = source->line_height_number;
+        }
+        int first_side = 0;
+        int side_count = 4;
+        if (property >= CSS_MARGIN_TOP && property <= CSS_MARGIN_LEFT) {
+            first_side = property - CSS_MARGIN_TOP;
+            side_count = 1;
+        } else if (property >= CSS_PADDING_TOP && property <= CSS_PADDING_LEFT) {
+            first_side = property - CSS_PADDING_TOP;
+            side_count = 1;
+        } else if (property >= CSS_BORDER_TOP && property <= CSS_BORDER_LEFT) {
+            first_side = property - CSS_BORDER_TOP;
+            side_count = 1;
+        } else if (property >= CSS_BORDER_TOP_WIDTH && property <= CSS_BORDER_LEFT_WIDTH) {
+            first_side = property - CSS_BORDER_TOP_WIDTH;
+            side_count = 1;
+        } else if (property >= CSS_BORDER_TOP_STYLE && property <= CSS_BORDER_LEFT_STYLE) {
+            first_side = property - CSS_BORDER_TOP_STYLE;
+            side_count = 1;
+        } else if (property >= CSS_BORDER_TOP_COLOR && property <= CSS_BORDER_LEFT_COLOR) {
+            first_side = property - CSS_BORDER_TOP_COLOR;
+            side_count = 1;
+        } else if (property >= CSS_TOP && property <= CSS_LEFT) {
+            first_side = property - CSS_TOP;
+            side_count = 1;
+        }
+        for (int side = first_side; side < first_side + side_count; side++) {
+            if (property == CSS_MARGIN || (property >= CSS_MARGIN_TOP && property <= CSS_MARGIN_LEFT))
+                style->margin[side] = source->margin[side];
+            if (property == CSS_PADDING || (property >= CSS_PADDING_TOP && property <= CSS_PADDING_LEFT))
+                style->padding[side] = source->padding[side];
+            if (property == CSS_INSET || (property >= CSS_TOP && property <= CSS_LEFT))
+                style->inset[side] = source->inset[side];
+            int border_all = property == CSS_BORDER || (property >= CSS_BORDER_TOP && property <= CSS_BORDER_LEFT);
+            if (border_all || property == CSS_BORDER_WIDTH || (property >= CSS_BORDER_TOP_WIDTH && property <= CSS_BORDER_LEFT_WIDTH))
+                style->border_width[side] = source->border_width[side];
+            if (border_all || property == CSS_BORDER_STYLE || (property >= CSS_BORDER_TOP_STYLE && property <= CSS_BORDER_LEFT_STYLE))
+                style->border_style[side] = source->border_style[side];
+            if (border_all || property == CSS_BORDER_COLOR || (property >= CSS_BORDER_TOP_COLOR && property <= CSS_BORDER_LEFT_COLOR))
+                style->border_color[side] = source->border_color[side];
+        }
+        switch (property) {
+        case CSS_WIDTH:
+            style->width = source->width;
+            break;
+        case CSS_HEIGHT:
+            style->height = source->height;
+            break;
+        case CSS_MIN_WIDTH:
+            style->min_width = source->min_width;
+            break;
+        case CSS_MAX_WIDTH:
+            style->max_width = source->max_width;
+            break;
+        case CSS_MIN_HEIGHT:
+            style->min_height = source->min_height;
+            break;
+        case CSS_MAX_HEIGHT:
+            style->max_height = source->max_height;
+            break;
+        case CSS_POSITION:
+            style->position = source->position;
+            break;
+        case CSS_FLOAT:
+            style->float_side = source->float_side;
+            break;
+        case CSS_VERTICAL_ALIGN:
+            style->vertical_align = source->vertical_align;
+            break;
+        case CSS_ALIGN_SELF:
+            style->align_self = source->align_self;
+            break;
+        case CSS_ALIGN_ITEMS:
+            style->align_items = source->align_items;
+            break;
+        case CSS_JUSTIFY_CONTENT:
+            style->justify_content = source->justify_content;
+            break;
+        case CSS_OVERFLOW:
+            style->overflow_x = source->overflow_x;
+            style->overflow_y = source->overflow_y;
+            break;
+        case CSS_Z_INDEX:
+            style->z_index = source->z_index;
+            style->z_index_auto = source->z_index_auto;
+            break;
+        case CSS_TEXT_ALIGN:
+            style->text_align = source->text_align;
+            break;
+        case CSS_WHITE_SPACE:
+            style->white_space = source->white_space;
+            break;
+        case CSS_LETTER_SPACING:
+            style->letter_spacing = source->letter_spacing;
+            break;
+        case CSS_TEXT_TRANSFORM:
+            style->text_transform = source->text_transform;
+            break;
+        case CSS_VISIBILITY:
+            style->visible = source->visible;
+            break;
+        case CSS_LIST_STYLE:
+        case CSS_LIST_STYLE_TYPE:
+            style->list_style = source->list_style;
+            break;
+        case CSS_OPACITY:
+            style->opacity = source->opacity;
+            break;
+        default:
+            break;
+        }
         return;
     }
     Length lengths[4];
@@ -2087,6 +2216,11 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         // [style] [weight] size[/line-height] family: the size token is the one that parses
         // as a font size and comes before the family.
         int count = split_tokens(value, length, starts, token_lengths, 8);
+        // A shorthand sets every longhand: what the value leaves out goes back to initial.
+        uint8_t saved_italic = style->italic;
+        uint16_t saved_weight = style->font_weight;
+        style->italic = 0;
+        style->font_weight = 400;
         for (int index = 0; index < count; index++) {
             const char *word = starts[index];
             size_t word_length = token_lengths[index];
@@ -2106,30 +2240,45 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
             if (font_size_value(context, word, slash, &size)) {
                 style->font_size = size;
                 units->font_size = size;
-                if (slash < word_length)
+                if (slash < word_length) {
                     apply(context, CSS_LINE_HEIGHT, word + slash + 1, word_length - slash - 1);
+                } else {
+                    style->line_height = -1;
+                    style->line_height_number = -1;
+                }
                 int family = family_value(starts[index + 1 < count ? index + 1 : index], (size_t)(value + length - starts[index + 1 < count ? index + 1 : index]));
                 if (family >= 0)
                     style->family = (uint8_t)family;
                 return;
             }
         }
+        // No size: not a valid font shorthand (or a system font keyword), nothing changes.
+        style->italic = saved_italic;
+        style->font_weight = saved_weight;
         return;
     }
     case CSS_LINE_HEIGHT: {
         if (keyword(value, length, "normal")) {
             style->line_height = -1;
+            style->line_height_number = -1;
             return;
         }
         size_t used;
         float number = parse_number_prefix(value, length, &used);
+        // Negative values are invalid: the declaration is dropped, not read as normal (which
+        // is what the -1 sentinel would make of it). 0 is a valid line height.
         if (used == length && used > 0) {
-            style->line_height = number * style->font_size;
+            if (number >= 0) {
+                style->line_height = number * style->font_size;
+                style->line_height_number = number;
+            }
             return;
         }
         Length line;
-        if (parse_length(value, length, units, &line, 0, 0))
+        if (parse_length(value, length, units, &line, 0, 0) && line.px + line.percent * style->font_size / 100 >= 0) {
             style->line_height = line.px + line.percent * style->font_size / 100;
+            style->line_height_number = -1;
+        }
         return;
     }
     case CSS_TEXT_ALIGN:

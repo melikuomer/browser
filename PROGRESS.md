@@ -1566,3 +1566,16 @@
   [logs/105524-host-tests.log]: 0 failed; wpt_fast +6, expectations refreshed. Style+layout A/B vs 31f0d81, 3
   interleaved rounds [logs/110334-measure-style-ab-r2.log]: new <= base in every round (wikipedia 11254/10862/11174 vs
   12157/11294/11252 us; kagi, hackernews, duckduckgo the same way) -- no cost visible above the noise.
+- 11:35 Round 3 (line height, CSS-wide keywords): line-height 0 was read as normal (layout.c finish_line: >= 0) and
+  negative values as normal instead of invalid; a unitless line-height is inherited as the number (style.h
+  line_height_number, applied after the cascade in finish_borders); the font shorthand resets style/weight/line-height;
+  inherit/initial/unset/revert now work for every property with a field here (only a handful did; 146 failing tests
+  use inherit). Probe set 133 -> 140 [logs/*-m11-r3...: /tmp/m11/probe800-c]. All suites [logs/111939-host-tests.log]
+  0 failed. Style A/B [logs/112310-measure-style-ab-r3.log, logs/*-r3b.log]: not readable -- a daily-learn Gradle build
+  held 1-1.5 cores throughout (load 3.8 on 2 cores), medians swing 50 %, minimums new vs base -1..+6 %. Re-measure
+  every m11 change together against 31f0d81 when the VM is quiet, before the milestone closes.
+- 11:40 Ranking after round 3 (failing CSS reftests from the full run, by what the test uses): ::first-letter 372 fail /
+  14 pass (not implemented; ~200 of them are CSS2 first-letter-punctuation-* with color + size only), background-image
+  url() 623 / 118 (not implemented), float 741 / 117 (laid out as blocks), counter() 138 / 3 (not implemented).
+  Estimates (hypotheses): first-letter ~150-200 tests for ~3 h; counters ~80 for ~2 h; background images ~250 for ~5 h;
+  floats ~300 for 1-2 days. Order: first-letter, counters, background images, floats.
