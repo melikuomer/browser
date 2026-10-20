@@ -1480,3 +1480,30 @@
   XMLHttpRequest through a blocking shell call like the module loader (js_seam.h JsSyncFetch, jni_bridge.c
   jni_sync_fetch -> JsEngine.syncFetch -> Page.fetchForScript; native.syncFetch) [logs/061304-m10-sync-xhr.log]. All
   [logs/062242-host-tests.log]: 24 suites 0 failed 0 skipped + html5lib 0 regressions.
+- 06:27 document.write/writeln while a page script runs (fragments placed after the script, inline scripts in
+  them run; dropped after load). currentScript ordinals are now taken once before any script runs: scripts
+  inserted later shifted a fresh walk onto the wrong element [logs/062725-web-globals.log, 062754-host-tests.log].
+- 06:46 Real DOMExceptions everywhere (QuickJS-ng's intrinsic, with legacy codes; C throw_dom_error and the JS
+  modules; a torn-down frame realm falls back to an Error), DOM name rules of the current standard,
+  customElements.define step by step (TypeError/SyntaxError/NotSupportedError order, definition-running flag, the
+  standard's Get order, shadow-including upgrade order via native.shadowHosts, one whenDefined promise per name)
+  [logs/064628-host-tests.log].
+- 07:07 ProcessingInstruction and CDATASection node kinds, XMLDocument, Node constants, nodeValue, childElementCount,
+  document URL/characterSet/contentType/compatMode; <img> load/error events, complete/naturalWidth/decode(),
+  detached images load. Found by the C suites: style_of read uninitialised slots for nodes made after the last
+  style compute (segfault in client_left_top once node counts shifted); fixed by bounding with slot_valid_count.
+  ASan/UBSan clean apart from the deliberate crash test [logs/070101-host-tests-asan.log, 070731-host-tests.log].
+- 07:21 Script-inserted <script>s run (inline at once; src fetched no-cors, run on arrival, load/error; modules via
+  import(); async=false ordered). Before this, no script-inserted script ever ran on any page. data: URLs for
+  scripts and fetch [logs/072117-host-tests.log]. WPT dom (dev build at 07:14): 191 of 629 pass vs 142 baseline,
+  subtests 39115 vs 2334 [logs/071543-wpt-dev-dom.log].
+- 07:29 Named access on window for parsed ids. 07:32 forms.js (constraint validation, input selection, dialog,
+  Option). 07:36 Attr objects, namedItem, DOMTokenList extras, namespace lookups; WPT html/dom 96 of 354 vs 71
+  [logs/073335-wpt-dev-htmldom.log]. 07:39 :lang()/:dir() selectors, innerText/outerText, translate
+  [logs/073924-host-tests.log].
+- 07:44 Baseline run 2 done: 16562 tests run, 3415 passed, 13147 failed, 1283 skipped; subtests 47499/75040
+  [logs/053935-wpt-baseline.log] -> reports/conformance/wpt-baseline.md + .json.gz (committed, raw per-directory
+  JSON git-ignored). Runner changes after it: XHTML testharness skipped as XML; helper-script Python handlers
+  detected; WebIDLParser alias; checkout + /interfaces/, canvas/aria/web-animations helpers.
+- 07:52 Re-run of all 19 directories with the build at c23d29c (frozen in /tmp/w41/run1), two halves in parallel
+  [logs/075200-wpt-run1-a.log, logs/075200-wpt-run1-b.log].
