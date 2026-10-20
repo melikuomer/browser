@@ -1371,3 +1371,11 @@
 - 03:34 Parse-time baseline before any parser change (tests/measure/parse.sh, gcc 14 -O2, median of 21, load ~4.4 on 2
   cores) [logs/033350-measure-parse-baseline.log]: wikipedia 330 KB 9312.9 us (4377 nodes), github 573 KB 13456.8 us
   (2254), google-home 221 KB 4157.5 us (407), google-search 93 KB 1566.0 us (31), hackernews 35 KB 937.7 us (1307).
+- 03:37 Named character references: the full spec table (2231 keys) generated from the vendored namedEntities.test
+  (scripts/gen-entities.py -> src/c/html_entities.h; no extra download), longest-key match by binary search per
+  length (html_tokenizer.c html_decode_reference). Red: 2196 namedEntities cases + others in
+  tests/html5lib-known/tokenizer.txt at ebf1c4c. Now tokenizer 6121 passed 855 failed 60 skipped (87.7 %, was
+  56.1 %), tree 949/816/27 (53.8 %, was 52.5 %); known lists rewritten. All [logs/033525-host-tests.log]: 24 suites
+  0 failed 0 skipped + html5lib 0 regressions. Parse time [logs/033614-measure-parse-entities.log]: wikipedia 9093.8
+  us, github 12448.3, google-home 3875.8, google-search 1566.3, hackernews 901.7 (all within noise of the baseline
+  or below).

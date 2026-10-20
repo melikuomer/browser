@@ -33,41 +33,10 @@ size_t utf8_encode(uint32_t code_point, char *output)
     return 4;
 }
 
-// The named references real pages use. The full table has 2231 entries; these are the ones
-// that turn up in ordinary text. legacy = the spec also accepts it without the ';'
-// ("&copy 2024"), which old pages rely on.
-typedef struct NamedReference {
-    const char *name;
-    const char *utf8;
-    int legacy;
-} NamedReference;
-
-static const NamedReference named_references[] = {
-    {"amp", "&", 1},
-    {"lt", "<", 1},
-    {"gt", ">", 1},
-    {"quot", "\"", 1},
-    {"apos", "'", 0},
-    {"nbsp", "\xC2\xA0", 1},
-    {"copy", "\xC2\xA9", 1},
-    {"reg", "\xC2\xAE", 1},
-    {"hellip", "\xE2\x80\xA6", 0},
-    {"mdash", "\xE2\x80\x94", 0},
-    {"ndash", "\xE2\x80\x93", 0},
-    {"laquo", "\xC2\xAB", 1},
-    {"raquo", "\xC2\xBB", 1},
-    // Not in the brief's list, but common enough in article text to be worth eight lines.
-    {"lsquo", "\xE2\x80\x98", 0},
-    {"rsquo", "\xE2\x80\x99", 0},
-    {"ldquo", "\xE2\x80\x9C", 0},
-    {"rdquo", "\xE2\x80\x9D", 0},
-    {"bull", "\xE2\x80\xA2", 0},
-    {"middot", "\xC2\xB7", 1},
-    {"times", "\xC3\x97", 1},
-    {"trade", "\xE2\x84\xA2", 0},
-    {"euro", "\xE2\x82\xAC", 0},
-    {"deg", "\xC2\xB0", 1},
-};
+// Named references: the spec's full table (2231 keys), generated from the html5lib corpus
+// (scripts/gen-entities.py). Keys carry their ';' when the spec's do; the ~100 legacy names
+// that also match without it ("&copy 2024") are there a second time without it.
+#include "html_entities.h"
 
 // Numeric references to 0x80..0x9F mean the windows-1252 character, because that is what
 // pages typing "&#150;" meant. Zero entries keep the code point as is.
@@ -154,38 +123,50 @@ size_t html_decode_reference(const unsigned char *input, size_t length, int in_a
     }
     if (!is_ascii_alphanumeric(input[1]))
         return 0;
-    // Longest name that matches; "&laquo;" must not stop at a shorter entry.
-    const NamedReference *best = NULL;
+    // The longest key that the input starts with ("&notit;" is "not" then "it;"): try each
+    // length from the longest possible down, by binary search over the sorted keys. Only
+    // runs at an '&', so the ~32 x 11 compares in the worst case do not show in parse time.
+    size_t run = 0;
+    while (1 + run < length && run < HTML_ENTITY_LONGEST && is_ascii_alphanumeric(input[1 + run]))
+        run++;
+    size_t longest = run + (1 + run < length && input[1 + run] == ';' && run < HTML_ENTITY_LONGEST ? 1 : 0);
+    int found = -1;
     size_t best_length = 0;
-    int best_has_semicolon = 0;
-    size_t count = sizeof named_references / sizeof named_references[0];
-    for (size_t index = 0; index < count; index++) {
-        const NamedReference *reference = &named_references[index];
-        size_t name_length = strlen(reference->name);
-        if (1 + name_length > length)
-            continue;
-        if (memcmp(input + 1, reference->name, name_length) != 0)
-            continue;
-        int has_semicolon = 1 + name_length < length && input[1 + name_length] == ';';
-        if (!has_semicolon && !reference->legacy)
-            continue;
-        if (name_length > best_length) {
-            best = reference;
-            best_length = name_length;
-            best_has_semicolon = has_semicolon;
+    for (size_t candidate = longest; candidate > 0 && found < 0; candidate--) {
+        size_t low = 0;
+        size_t high = HTML_ENTITY_COUNT;
+        while (low < high) {
+            size_t middle = (low + high) / 2;
+            const char *key = html_entities[middle].key;
+            size_t key_length = strlen(key);
+            size_t shorter = key_length < candidate ? key_length : candidate;
+            int order = memcmp(key, input + 1, shorter);
+            if (order == 0)
+                order = key_length < candidate ? -1 : (key_length > candidate ? 1 : 0);
+            if (order == 0) {
+                found = (int)middle;
+                best_length = candidate;
+                break;
+            }
+            if (order < 0)
+                low = middle + 1;
+            else
+                high = middle;
         }
     }
-    if (!best)
+    if (found < 0)
         return 0;
+    int best_has_semicolon = input[best_length] == ';';
     if (!best_has_semicolon && in_attribute) {
         size_t next = 1 + best_length;
         if (next < length && (input[next] == '=' || is_ascii_alphanumeric(input[next])))
             return 0;
     }
-    size_t utf8_length = strlen(best->utf8);
-    memcpy(output, best->utf8, utf8_length);
+    const char *utf8 = html_entities[found].utf8;
+    size_t utf8_length = strlen(utf8);
+    memcpy(output, utf8, utf8_length);
     *output_length = utf8_length;
-    return 1 + best_length + (best_has_semicolon ? 1 : 0);
+    return 1 + best_length;
 }
 
 static int buffer_reserve(HtmlTokenizer *tokenizer, size_t extra)
