@@ -1419,3 +1419,11 @@
   gcc -Werror=format-truncation stopped the sanitized build.) After tidying style.c's <font> block and adding
   MathML namespaceURI/tagName in js_dom.c: all [logs/045456-host-tests.log] 24 suites 0 failed 0 skipped + html5lib 0
   regressions.
+- 05:00 All 20 Speedometer workloads with the new parser [logs/045744-speedometer-suites-m9.log]: 20/20 finish, no
+  error (ES6-CD 641 ms in that run, 464/472 in two reruns: noise). Host screenshots of the hackernews and wikipedia
+  fixtures (reports/screens/hn9.png, wiki9.png) [logs/*-screens-m9.log] look as before.
+- 05:03 APK m9 from clean [logs/050004-build.log]: out/browser-m9.apk (versionCode 17, 0.9.0-m9, 3736925 B, sha256
+  9f89cf5f2021c443c7ff8df7c529785b2bc4afba674989c7378dae3ff5370033); m8.3 kept at snapshots/m8.3/. check.sh
+  [logs/050219-check.log]: 18 passed 0 failed. Download page m9 (download-page/notes-m9.html) rendered and verified
+  [see the newest *-download-page.log]; not published. Not run on a device. Stopping: both corpora at 100 % of the
+  compared cases. Left, by decision: parse-error reporting, scripting-off parsing, CDATA as a tokenizer start state.

@@ -358,3 +358,19 @@ measurement first).
   ellipsis, author styling of <button> (border/radius/font), SVG/canvas drawing, the logo (off the 850 px page by
   design), navigator.clipboard (absent on purpose).
 - out/browser-m8.3.apk (versionCode 16, 0.8.3-m8.3, sha256 679656b2...), snapshots/m8.2/browser-m8.2.apk kept.
+
+## Milestone 9 status (2026-10-20, queue item #42: html5lib-tests conformance)
+
+- Corpus: vendor/html5lib-tests at 9329e64 (last commit with tree-construction/; it moved to WPT). Harnesses:
+  tests/html5lib_tool.c + tests/html5lib.py, suites html5lib_tokenizer / html5lib_tree in tests/run.sh with
+  known-failure lists (tests/html5lib-known/, now empty). Parse errors are not compared (not tracked).
+- Baseline -> now: tokenizer 56.1 % -> 100 % (6976/6976; 60 skipped: CDATA-state starts, xmlViolation), tree
+  52.5 % -> 100 % (1765/1765; 27 #script-off skipped: scripting is always on). reports/conformance/html5lib-baseline.md.
+- What changed: full named-reference table (generated from the corpus), tokenizer states per spec (doctype ids and
+  quirks, comments, script-data escapes, NUL, EOF), a spec tree builder (src/c/html_tree.c: modes, adoption agency,
+  foster parenting, templates, foreign content, fragments for innerHTML, quirks, 2025 select parsing).
+- Parse time (tests/measure/parse.sh, gcc -O2, median of 21), baseline -> now: wikipedia 9313 -> 8208 us, github
+  13457 -> 11725, google-home 4158 -> 2237, google-search 1566 -> 346, hackernews 938 -> 822. The first spec builder
+  was 30-90 % slower until tag tests switched on TagId and tag_lookup became a binary search (PROGRESS.md 04:16).
+- Cost: APK 3.31 -> 3.74 MB (entity table + builder). out/browser-m9.apk (versionCode 17, 0.9.0-m9, sha256
+  9f89cf5f...), snapshots/m8.3/browser-m8.3.apk kept. Download page m9 verified, not published.

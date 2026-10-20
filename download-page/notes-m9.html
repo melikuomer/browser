@@ -1,0 +1,7 @@
+<ul>
+  <li><b>The HTML parser now follows the standard</b> the way Chrome and Firefox do. Checked against the html5lib test suite (the shared browser parser tests): all 6,976 tokenizer cases and all 1,765 tree-building cases that apply pass (before: 56 % and 52 %).</li>
+  <li>What that fixes on real pages: badly nested bold/italic/links no longer lose their formatting; text sitting directly inside tables goes where browsers put it; tables without &lt;tbody&gt; get one; SVG and MathML inside pages keep their structure; all 2,231 named characters like &amp;hellip; or &amp;Auml; decode; innerHTML parses in the right context (table rows, select options, SVG).</li>
+  <li>Parsing got faster too: 12 % to 78 % less parse time on the saved test pages (Wikipedia 9.3 to 8.2 ms on the computer).</li>
+  <li>Everything from m8.3 (Speedometer fixes) is included.</li>
+  <li><b>Not yet:</b> the parser does not report parse errors; the app is about 0.4 MB bigger (the full character-name table and the new parser).</li>
+</ul>
