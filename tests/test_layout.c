@@ -413,6 +413,53 @@ static void test_blocks(void)
     free(parsed.items);
 }
 
+// m11: floats, clearance, borders under content, small widths, ::first-letter.
+static void test_floats(void)
+{
+    // A 100 px left float: the text beside it starts at its right edge; a cleared block
+    // starts below it.
+    Parsed parsed = layout_html("<body style='margin:0'><div style='float:left;width:100px;height:50px;background:#00f'></div>"
+                                "text<div style='clear:left;height:10px;background:#0f0'></div></body>", 400);
+    const Item *float_box = nth(&parsed, DISPLAY_RECT, 1);
+    const Item *text = nth(&parsed, DISPLAY_TEXT, 0);
+    const Item *cleared = nth(&parsed, DISPLAY_RECT, 0);
+    check(text && near(text->x, 100), "float_left_shortens_line", NULL);
+    check(cleared && near(cleared->y, 50), "clear_left_below_float", NULL);
+    check(float_box && near(float_box->x, 0) && near(float_box->y, 0) && near(float_box->size, 100), "float_left_box", NULL);
+    free(parsed.items);
+    // A right float sits at the right edge.
+    parsed = layout_html("<body style='margin:0'><div style='float:right;width:30px;height:30px;background:#00f'></div></body>", 400);
+    float_box = nth(&parsed, DISPLAY_RECT, 0);
+    check(float_box && near(float_box->x, 370), "float_right_edge", NULL);
+    free(parsed.items);
+    // An overflow:hidden block (a new formatting context) contains its floats.
+    parsed = layout_html("<body style='margin:0'><div style='overflow:hidden;background:#f00'><div style='float:left;width:10px;height:40px'></div></div></body>", 400);
+    const Item *container = nth(&parsed, DISPLAY_RECT, 0);
+    check(container && near(container->height, 40), "context_contains_floats", NULL);
+    free(parsed.items);
+}
+
+static void test_painting_m11(void)
+{
+    // A child pulled over its parent's border paints over it.
+    Parsed parsed = layout_html("<body style='margin:0'><div style='border-left:10px solid red'><div style='margin-left:-10px;border-left:10px solid black'>x</div></div></body>", 400);
+    const Item *parent_border = nth(&parsed, DISPLAY_RECT, 0);
+    const Item *child_border = nth(&parsed, DISPLAY_RECT, 1);
+    check(parent_border && child_border && parent_border->color == 0xFFFF0000u && child_border->color == 0xFF000000u, "border_under_child", NULL);
+    free(parsed.items);
+    // An author width under 32 px is the width.
+    parsed = layout_html("<body style='margin:0'><div style='width:5px;height:5px;background:#00f'></div></body>", 400);
+    const Item *small = nth(&parsed, DISPLAY_RECT, 0);
+    check(small && near(small->size, 5), "small_author_width", NULL);
+    free(parsed.items);
+    // ::first-letter takes the first letter (and its punctuation) in its own style.
+    parsed = layout_html("<style>p::first-letter{font-size:32px}</style><p>\"Hello</p>", 400);
+    const Item *letter = nth(&parsed, DISPLAY_TEXT, 0);
+    const Item *rest = nth(&parsed, DISPLAY_TEXT, 1);
+    check(letter && rest && strcmp(letter->text, "\"H") == 0 && near(letter->size, 32) && strcmp(rest->text, "ello") == 0, "first_letter", NULL);
+    free(parsed.items);
+}
+
 static void test_fixtures(const char *fixtures)
 {
     char path[1024];
@@ -1069,6 +1116,8 @@ int main(int argument_count, char **arguments)
     test_basics();
     test_links_and_boxes();
     test_blocks();
+    test_floats();
+    test_painting_m11();
     test_fixtures(fixtures);
     test_controls();
     test_styled();

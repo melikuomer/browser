@@ -131,6 +131,21 @@ typedef struct LineItem {
 } LineItem;
 
 // Frame lifetime: everything it points to is in the caller's frame arena.
+// A float (CSS 2.1 9.5) of the block formatting context being laid out: its margin box,
+// placed when the flow reached it, and painted when that context ends (over the blocks'
+// backgrounds, as CSS paints floats after them).
+typedef struct FloatBox {
+    uint32_t node;
+    uint8_t right;     // float: right
+    uint8_t deferred;  // met mid-line without room: placed when the line ends
+    float x;           // margin box
+    float y;
+    float width;
+    float height;
+    float content;     // the content width it is laid out at
+    Style parent_style;
+} FloatBox;
+
 typedef struct Layout {
     const Document *document;
     const FontMetrics *metrics;
@@ -190,6 +205,19 @@ typedef struct Layout {
     // The root element's padding box once laid out (width < 0 until then): the canvas
     // background image is positioned against it.
     float root_box[4];
+
+    // Floats (frame arena). Those from float_base on belong to the formatting context
+    // being laid out; a context's root drops them when it ends. A nested Layout (an
+    // inline-block, a flex item, a positioned box) is a context of its own with its own
+    // array. While a line is shortened by floats, line_left/line_width are the free span
+    // and the block's own values wait in line_block_left/line_block_width.
+    FloatBox *floats;
+    uint32_t float_count;
+    uint32_t float_capacity;
+    uint32_t float_base;
+    int line_shortened;
+    float line_block_left;
+    float line_block_width;
 
     // Hit test mode (layout_hit_test): the same pass with output switched off, recording
     // what lies under one point. The deepest line item wins over any block box, and the
@@ -545,6 +573,168 @@ static void shift_items(Layout *layout, size_t offset, size_t end, float dx, flo
 static void subtree_layout(Layout *layout, uint32_t node, const Style *parent_style, float x, float y, float width, float forced_content,
                            int measure, float *height, float *right);
 
+// ---- floats -------------------------------------------------------------------------
+
+// The span [*left, *right) of the block's content box free of this context's floats over
+// y .. y + height. Returns 1 when a float narrowed it.
+static int float_span(const Layout *layout, float block_left, float block_width, float y, float height, float *left, float *right)
+{
+    *left = block_left;
+    *right = block_left + block_width;
+    int narrowed = 0;
+    for (uint32_t index = layout->float_base; index < layout->float_count; index++) {
+        const FloatBox *box = &layout->floats[index];
+        if (box->deferred || box->y >= y + (height > 0 ? height : 0.01f) || box->y + box->height <= y)
+            continue;
+        if (box->right) {
+            if (box->x < *right) {
+                *right = box->x;
+                narrowed = 1;
+            }
+        } else if (box->x + box->width > *left) {
+            *left = box->x + box->width;
+            narrowed = 1;
+        }
+    }
+    return narrowed;
+}
+
+// The lowest bottom of this context's floats on the given sides (bit 1 left, 2 right) that
+// reach below y, or y when none does.
+static float float_bottom_after(const Layout *layout, float y, int sides)
+{
+    float bottom = y;
+    for (uint32_t index = layout->float_base; index < layout->float_count; index++) {
+        const FloatBox *box = &layout->floats[index];
+        if (box->deferred || !(sides & (box->right ? 2 : 1)))
+            continue;
+        if (box->y + box->height > bottom)
+            bottom = box->y + box->height;
+    }
+    return bottom;
+}
+
+// The next float bottom below y that frees some room (for moving a line or a float down).
+static float next_float_bottom(const Layout *layout, float y)
+{
+    float next = -1;
+    for (uint32_t index = layout->float_base; index < layout->float_count; index++) {
+        const FloatBox *box = &layout->floats[index];
+        float bottom = box->y + box->height;
+        if (!box->deferred && box->y <= y && bottom > y && (next < 0 || bottom < next))
+            next = bottom;
+    }
+    return next;
+}
+
+// Before the first item of a line: shorten it to the span floats leave, moving it down
+// past floats until `needed` px fit (or no float is in the way). Called for every line, so
+// the no-floats test is inline and the work is not.
+static void begin_line_with_floats(Layout *layout, float needed);
+
+static inline void begin_line(Layout *layout, float needed)
+{
+    if (layout->float_count > layout->float_base && !layout->line_shortened)
+        begin_line_with_floats(layout, needed);
+}
+
+static void begin_line_with_floats(Layout *layout, float needed)
+{
+    apply_pending_margin(layout);
+    float height = layout->strut_size * normal_line_ratio(layout->strut_flags);
+    if (layout->strut_line_height >= 0)
+        height = layout->strut_line_height;
+    for (;;) {
+        float left;
+        float right;
+        if (!float_span(layout, layout->line_left, layout->line_width, layout->cursor_y, height, &left, &right))
+            return;
+        if (right - left >= needed || right - left >= layout->line_width) {
+            layout->line_shortened = 1;
+            layout->line_block_left = layout->line_left;
+            layout->line_block_width = layout->line_width;
+            layout->line_left = left;
+            layout->line_width = right - left > 0 ? right - left : 0;
+            return;
+        }
+        float next = next_float_bottom(layout, layout->cursor_y + height);
+        float here = next_float_bottom(layout, layout->cursor_y);
+        if (here > layout->cursor_y)
+            next = next < 0 || here < next ? here : next;
+        if (next <= layout->cursor_y)
+            return;
+        layout->cursor_y = next;
+    }
+}
+
+static void end_line_shortening(Layout *layout)
+{
+    if (!layout->line_shortened)
+        return;
+    layout->line_left = layout->line_block_left;
+    layout->line_width = layout->line_block_width;
+    layout->line_shortened = 0;
+}
+
+static FloatBox *new_float(Layout *layout)
+{
+    if (layout->float_count == layout->float_capacity) {
+        uint32_t capacity = layout->float_capacity ? layout->float_capacity * 2 : 8;
+        FloatBox *grown = arena_resize(layout->frame, layout->floats, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return NULL;
+        layout->floats = grown;
+        layout->float_capacity = capacity;
+    }
+    FloatBox *box = &layout->floats[layout->float_count++];
+    memset(box, 0, sizeof *box);
+    return box;
+}
+
+// Rules 1-8 of CSS 2.1 9.5.1, simplified: as high as the current line (and no higher than
+// an earlier float), as far left (right) as the floats already there allow, moved down past
+// floats until it fits or nothing is in the way.
+static void position_float(Layout *layout, FloatBox *box, float block_left, float block_width, float top)
+{
+    box->deferred = 1;  // not an obstacle to itself
+    for (uint32_t index = layout->float_base; index < layout->float_count; index++) {
+        const FloatBox *other = &layout->floats[index];
+        if (other != box && !other->deferred && other->y > top && other < box)
+            top = other->y;
+    }
+    for (;;) {
+        float left;
+        float right;
+        float_span(layout, block_left, block_width, top, box->height, &left, &right);
+        if (right - left >= box->width || (left <= block_left && right >= block_left + block_width)) {
+            box->x = box->right ? right - box->width : left;
+            box->y = top;
+            box->deferred = 0;
+            return;
+        }
+        float next = next_float_bottom(layout, top);
+        if (next <= top) {
+            // Overlapping floats that never end above: give up and sit at the edge.
+            box->x = box->right ? right - box->width : left;
+            box->y = top;
+            box->deferred = 0;
+            return;
+        }
+        top = next;
+    }
+}
+
+static void place_deferred_floats(Layout *layout)
+{
+    for (uint32_t index = layout->float_base; index < layout->float_count; index++) {
+        FloatBox *box = &layout->floats[index];
+        if (!box->deferred)
+            continue;
+        box->deferred = 0;
+        position_float(layout, box, layout->line_left, layout->line_width, layout->cursor_y + layout->pending_margin);
+    }
+}
+
 // Writes the finished line to the display list and moves the cursor below it.
 static void finish_line(Layout *layout)
 {
@@ -654,6 +844,9 @@ static void finish_line(Layout *layout)
     layout->line_item_count = 0;
     layout->line_text_length = 0;
     layout->line_x = 0;
+    end_line_shortening(layout);
+    if (layout->float_count > layout->float_base)
+        place_deferred_floats(layout);
 }
 
 static int store_line_text(Layout *layout, const char *text, size_t length)
@@ -761,6 +954,7 @@ static void place_word(Layout *layout, const Style *style, const char *word, siz
         finish_line(layout);
     }
     layout->pending_space = 0;
+    begin_line(layout, width);
     if (width <= layout->line_width || style->nowrap || layout->min_content) {
         add_text(layout, style, word, length, width, 0);
         return;
@@ -813,6 +1007,8 @@ static void feed_preformatted(Layout *layout, const Style *style, const char *te
             end++;
         if (end > start) {
             float width = measure(layout, style->flags, style->font_size, text + start, end - start);
+            if (layout->line_item_count == 0)
+                begin_line(layout, width);
             add_text(layout, style, text + start, end - start, width, 0);
         }
         if (end >= length)
@@ -850,13 +1046,12 @@ static int is_punctuation(uint32_t code_point)
     return 0;
 }
 
-static void feed_text(Layout *layout, const Style *style, const char *text, size_t length);
-
 // The first text of a block whose ::first-letter is waiting: punctuation, one letter and
-// the punctuation right after it go out in the pseudo's style, the rest in the text's own.
-// Leading white space stays ordinary (it collapses anyway). Anything else on the line first
-// (an image, an inline-block) means there is no first letter.
-static int feed_first_letter(Layout *layout, const Style *style, const char *text, size_t length)
+// the punctuation right after it go out in the pseudo's style, the rest of that word in the
+// text's own. Leading white space stays ordinary (it collapses anyway). Anything else on the
+// line first (an image, an inline-block) means there is no first letter. Returns how many
+// bytes it placed (0: none); feed_text goes on from there. Out of line: feed_text is hot.
+__attribute__((noinline)) static size_t feed_first_letter(Layout *layout, const Style *style, const char *text, size_t length)
 {
     if (layout->line_item_count > 0) {
         layout->first_letter_block = NODE_NONE;
@@ -891,6 +1086,7 @@ static int feed_first_letter(Layout *layout, const Style *style, const char *tex
     letter_style.element = style->element;
     // The letter and the rest of its word are one word: no break between them.
     float width = measure(layout, letter_style.flags, letter_style.font_size, text + start, end - start);
+    begin_line(layout, width);
     add_text(layout, &letter_style, text + start, end - start, width, 0);
     if (end < length && !is_collapsible_space(text[end])) {
         size_t word_end = end;
@@ -900,14 +1096,16 @@ static int feed_first_letter(Layout *layout, const Style *style, const char *tex
         add_text(layout, style, text + end, word_end - end, rest, 0);
         end = word_end;
     }
-    feed_text(layout, style, text + end, length - end);
-    return 1;
+    return end;
 }
 
 static void feed_text(Layout *layout, const Style *style, const char *text, size_t length)
 {
-    if (layout->first_letter_block != NODE_NONE && !style->preformatted && feed_first_letter(layout, style, text, length))
-        return;
+    if (layout->first_letter_block != NODE_NONE && !style->preformatted) {
+        size_t placed = feed_first_letter(layout, style, text, length);
+        text += placed;
+        length -= placed;
+    }
     if (style->preformatted) {
         feed_preformatted(layout, style, text, length);
         return;
@@ -950,6 +1148,8 @@ static void add_box(Layout *layout, const Style *style, const char *label, size_
         space = 0;
     }
     layout->pending_space = 0;
+    if (layout->line_item_count == 0)
+        begin_line(layout, width);
     size_t offset = layout->line_text_length;
     if (!store_line_text(layout, label, length))
         return;
@@ -1343,6 +1543,8 @@ static void add_control(Layout *layout, uint32_t node, const Style *style)
         space = 0;
     }
     layout->pending_space = 0;
+    if (layout->line_item_count == 0)
+        begin_line(layout, width);
     size_t offset = layout->line_text_length;
     int stored = store_line_text(layout, shown ? shown : "", shown_length);
     if (shown)
@@ -1381,6 +1583,8 @@ static void add_image(Layout *layout, const Style *style, uint32_t node, float w
         space = 0;
     }
     layout->pending_space = 0;
+    if (layout->line_item_count == 0)
+        begin_line(layout, width);
     LineItem *item = new_line_item(layout);
     if (!item)
         return;
@@ -1618,6 +1822,11 @@ static void sublayout_begin(Layout *child, const Layout *parent, float x, float 
     child->pending_space = 0;
     child->marker_pending = 0;
     child->first_letter_block = NODE_NONE;  // an inline-block or flex item is not its parent's first line
+    child->floats = NULL;  // a formatting context of its own
+    child->float_count = 0;
+    child->float_capacity = 0;
+    child->float_base = 0;
+    child->line_shortened = 0;
     child->cursor_y = y;
     child->pending_margin = 0;
     child->pending_negative = 0;
@@ -1645,6 +1854,7 @@ static void sublayout_end(Layout *parent, Layout *child, int measure)
 {
     arena_release(parent->frame, child->items);
     arena_release(parent->frame, child->line_text);
+    arena_release(parent->frame, child->floats);
     // The shared arrays may have moved; what a measuring child added is dropped.
     parent->positioned = child->positioned;
     parent->positioned_capacity = child->positioned_capacity;
@@ -1786,6 +1996,8 @@ static void add_atom(Layout *layout, uint32_t node, const Style *parent_style, c
         space = 0;
     }
     layout->pending_space = 0;
+    if (layout->line_item_count == 0)
+        begin_line(layout, outer);
     LineItem *item = new_line_item(layout);
     if (!item)
         return;
@@ -1802,6 +2014,118 @@ static void add_atom(Layout *layout, uint32_t node, const Style *parent_style, c
     item->text_inset = content;
     item->atom_style = *parent_style;
     layout->line_x += space + outer;
+}
+
+// A float met in the flow: sized like an inline-block (shrink-to-fit unless it has a
+// width), placed now, painted when its formatting context ends (paint_floats).
+static void layout_float(Layout *layout, uint32_t node, const Style *parent_style, const ComputedStyle *computed)
+{
+    float block_left = layout->line_shortened ? layout->line_block_left : layout->line_left;
+    float block_width = layout->line_shortened ? layout->line_block_width : layout->line_width;
+    float content = content_width_for(layout, node, parent_style, computed, block_width);
+    float left_part;
+    float frame = horizontal_frame(computed, block_width, &left_part);
+    float outer = content + frame;
+    float height;
+    float right;
+    subtree_layout(layout, node, parent_style, 0, 0, outer, content, 1, &height, &right);
+    FloatBox *box = new_float(layout);
+    if (!box)
+        return;
+    box->node = node;
+    box->right = computed->float_side == 2;
+    box->width = outer;
+    box->height = height;
+    box->content = content;
+    box->parent_style = *parent_style;
+    float line_top = layout->cursor_y + layout->pending_margin;
+    if (layout->line_item_count == 0) {
+        position_float(layout, box, block_left, block_width, line_top);
+        return;
+    }
+    // Mid-line: on this line when what is on it still fits beside the float, else below it.
+    if (layout->line_x + outer > layout->line_width) {
+        box->deferred = 1;
+        return;
+    }
+    position_float(layout, box, block_left, block_width, line_top);
+    if (box->y > line_top)
+        return;
+    float line_height = layout->strut_line_height >= 0 ? layout->strut_line_height : layout->strut_size * normal_line_ratio(layout->strut_flags);
+    float left;
+    float span_right;
+    float_span(layout, block_left, block_width, line_top, line_height, &left, &span_right);
+    if (!layout->line_shortened) {
+        layout->line_shortened = 1;
+        layout->line_block_left = block_left;
+        layout->line_block_width = block_width;
+    }
+    layout->line_left = left;
+    layout->line_width = span_right - left > 0 ? span_right - left : 0;
+}
+
+// The floats of a formatting context that is ending, laid out for real at their places.
+static void paint_floats(Layout *layout, uint32_t first)
+{
+    for (uint32_t index = first; index < layout->float_count; index++) {
+        FloatBox *box = &layout->floats[index];
+        if (box->deferred) {
+            box->deferred = 0;
+            position_float(layout, box, layout->line_left, layout->line_width, layout->cursor_y + layout->pending_margin);
+        }
+        FloatBox placed = *box;  // subtree_layout may not touch this array, but keep a copy anyway
+#ifdef LAYOUT_TRACE
+        fprintf(stderr, "FLOAT node %u x=%.1f y=%.1f w=%.1f h=%.1f content=%.1f measuring=%d\n", placed.node, placed.x, placed.y, placed.width, placed.height, placed.content, layout->measuring);
+#endif
+        float height;
+        float right;
+        subtree_layout(layout, placed.node, &placed.parent_style, placed.x, placed.y, placed.width, placed.content, 0, &height, &right);
+        note_width(layout, placed.x + placed.width);
+    }
+}
+
+// A new formatting context in the flow next to floats (CSS 2.1 9.4.1, 9.5): a box with its
+// own width that does not fit beside them goes below them (as far as needed), and so does an
+// auto width that would be squeezed below its padding and borders; otherwise an auto width
+// narrows to the room left and the box starts past the left floats. Out of line: rare.
+__attribute__((noinline)) static void avoid_floats(Layout *layout, const ComputedStyle *computed, float block_left, float block_width,
+                                                   float containing, float frame, int is_table, int left_auto, int right_auto,
+                                                   float margin_left, float margin_right, float *box_left, float *box_width,
+                                                   float *content_width)
+{
+    float free_left;
+    float free_right;
+    int auto_width = !definite_length(&computed->width, containing) && !is_table;
+    while (float_span(layout, block_left, block_width, layout->cursor_y + layout->pending_margin, 1, &free_left, &free_right) &&
+           free_right - free_left - (left_auto ? 0 : margin_left) - (right_auto ? 0 : margin_right) < (auto_width ? frame : *box_width)) {
+        float next = next_float_bottom(layout, layout->cursor_y + layout->pending_margin);
+        if (next <= layout->cursor_y + layout->pending_margin)
+            break;
+        apply_pending_margin(layout);
+        layout->cursor_y = next;
+    }
+    if (float_span(layout, block_left, block_width, layout->cursor_y + layout->pending_margin, 1, &free_left, &free_right)) {
+        if (*box_left < free_left + (left_auto ? 0 : margin_left))
+            *box_left = free_left + (left_auto ? 0 : margin_left);
+        float room = free_right - *box_left - (right_auto ? 0 : margin_right);
+        if (auto_width && room < *box_width) {
+            *content_width = room - frame > 0 ? room - frame : 0;
+            *box_width = *content_width + frame;
+        }
+    }
+}
+
+// A formatting context ends with floats in it: they count in its height and are painted
+// now (over the backgrounds of the blocks they float over). Out of line: layout_block is
+// hot and most contexts have no floats.
+__attribute__((noinline)) static void close_context_floats(Layout *layout)
+{
+    float bottom = float_bottom_after(layout, layout->cursor_y + layout->pending_margin, 3);
+    if (bottom > layout->cursor_y + layout->pending_margin) {
+        apply_pending_margin(layout);
+        layout->cursor_y = bottom;
+    }
+    paint_floats(layout, layout->float_base);
 }
 
 typedef struct FlexItem {
@@ -2779,6 +3103,17 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
                 (computed->min_height.kind == LENGTH_FIXED && computed->min_height.percent == 0 && computed->min_height.px > 0);
     if (padding[SIDE_TOP] > 0 || border[SIDE_TOP] > 0 || has_background || sized)
         apply_pending_margin(layout);
+    // clear: the border edge goes below the floats on those sides (the clearance takes the
+    // collapsed margin's place).
+    if (computed->clear_side && layout->float_count > layout->float_base) {
+        float hypothetical = layout->cursor_y + layout->pending_margin;
+        float bottom = float_bottom_after(layout, hypothetical, computed->clear_side);
+        if (bottom > hypothetical) {
+            layout->cursor_y = bottom;
+            layout->pending_margin = 0;
+            layout->pending_negative = 0;
+        }
+    }
 
     float saved_left = layout->line_left;
     float saved_width = layout->line_width;
@@ -2847,6 +3182,21 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         margin_left = leftover > 0 ? leftover : 0;
     float box_left = saved_left + margin_left;
     float box_width = content_width + frame;
+    // A new formatting context (CSS 2.1 9.4.1): overflow other than visible, a float, an
+    // inline-block, flex item or positioned box (all forced or nested layouts), a table, the
+    // root. Its floats stay inside it and it grows to hold them; in the flow its border box
+    // does not overlap the floats outside it (here: it narrows, it is not moved down).
+    int clips_overflow = computed->overflow_x != OVERFLOW_VISIBLE || computed->overflow_y != OVERFLOW_VISIBLE;
+    int new_context = tag == TAG_HTML || clips_overflow || computed->float_side || forced || is_table || computed->display_root ||
+                      computed->position == POSITION_ABSOLUTE || computed->position == POSITION_FIXED ||
+                      computed->display == STYLE_DISPLAY_INLINE_BLOCK || computed->display == STYLE_DISPLAY_FLEX ||
+                      computed->display == STYLE_DISPLAY_INLINE_FLEX;
+    if (new_context && !forced && tag != TAG_HTML && layout->float_count > layout->float_base)
+        avoid_floats(layout, computed, saved_left, saved_width, containing, frame, is_table, left_auto, right_auto, margin_left, margin_right,
+                     &box_left, &box_width, &content_width);
+    uint32_t saved_float_base = layout->float_base;
+    if (new_context)
+        layout->float_base = layout->float_count;
 
     float block_top = layout->cursor_y + layout->pending_margin;
     size_t background_offset = SIZE_MAX;
@@ -2931,7 +3281,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     {
         const char *unused_content;
         size_t unused_length;
-        const ComputedStyle *letter = style_pseudo(layout->document, node, 2, &unused_content, &unused_length);
+        const ComputedStyle *letter = style_has_first_letter(layout->document) ? style_pseudo(layout->document, node, 2, &unused_content, &unused_length) : NULL;
         if (letter && letter->display != STYLE_DISPLAY_NONE && computed->display != STYLE_DISPLAY_FLEX &&
             computed->display != STYLE_DISPLAY_INLINE_FLEX && !is_table) {
             layout->first_letter_block = node;
@@ -2995,6 +3345,12 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     finish_line(layout);
     // An empty item shows no marker rather than leaving one to land on later text.
     layout->marker_pending = 0;
+    if (new_context) {
+        if (layout->float_count > layout->float_base)
+            close_context_floats(layout);
+        layout->float_count = layout->float_base;
+        layout->float_base = saved_float_base;
+    }
     // A letter this block asked for and never found (no text at all) dies with the block.
     // An ancestor's still-waiting letter carries on to the next text: a block with no line
     // box is not the ancestor's first line.
@@ -3236,6 +3592,10 @@ static void layout_node(Layout *layout, uint32_t node, const Style *parent_style
         return;
     if (computed->position == POSITION_ABSOLUTE || computed->position == POSITION_FIXED) {
         defer_box(layout, node, parent_style, computed);  // laid out after the normal flow
+        return;
+    }
+    if (computed->float_side && tag != TAG_HTML && tag != TAG_BODY) {
+        layout_float(layout, node, parent_style, computed);
         return;
     }
     Style style = style_from_computed(layout, node, tag, parent_style, computed);

@@ -84,7 +84,9 @@ typedef struct ComputedStyle {
     uint8_t align_self;
     uint8_t border_style[4];
     uint8_t z_index_auto;
-    uint8_t float_side;        // 0 none, 1 left, 2 right (parsed; laid out as block)
+    uint8_t float_side;        // 0 none, 1 left, 2 right
+    uint8_t clear_side;        // 0 none, 1 left, 2 right, 3 both
+    uint8_t display_root;      // display: flow-root or grid: a new block formatting context
     uint8_t vertical_align;    // VALIGN_*: only table cells use it
     uint16_t font_weight;      // 100..900
     uint32_t color;            // ARGB
@@ -194,6 +196,8 @@ uint32_t style_unique_count(const Document *document);
 // ::before (after = 0) / ::after (1) of an element: their style and content text, or NULL when
 // there is none. after = 2: its ::first-letter style (content NULL).
 const ComputedStyle *style_pseudo(const Document *document, uint32_t element, int after, const char **content, size_t *content_length);
+// Whether any element has a ::first-letter style (layout asks before every block lookup).
+int style_has_first_letter(const Document *document);
 
 // Evaluates a media query list (a CssMedia text) against an environment. Exposed for tests.
 int style_media_matches(const char *text, size_t length, const MediaEnvironment *environment);

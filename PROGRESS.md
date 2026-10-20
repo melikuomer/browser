@@ -1598,3 +1598,28 @@
   regression, background-repeat-space-1c, an accidental pass (no image drew on either side; its reference needs
   flex align-content), expectations refreshed. Not done: background-size, -origin, -clip, 'space'/'round' (drawn as
   repeat), inline-box backgrounds, CSS-relative URLs in linked sheets (resolved against the page).
+- 13:15 Round 6: floats. layout.c: FloatBox list per block formatting context (frame arena; nested Layouts are
+  contexts of their own), layout_float (shrink-to-fit like an inline-block, CSS 2.1 9.5.1 placement simplified:
+  as high as the current line, past earlier floats, moved down until it fits; mid-line floats go on the line when
+  it has room, else after it), begin_line shortens each line to the span floats leave and moves it down when a word
+  does not fit, clear (clearance replaces the collapsed margin), new formatting contexts (html, overflow, flow-root,
+  grid, floats, inline-blocks, flex items, tables, positioned boxes) contain their floats and paint them at their
+  end, and in the flow avoid floats (move below when they do not fit, narrow when auto). style: clear, float values,
+  display_root (flow-root/grid), width: stretch as 100 %. Red list reports/conformance/m11/r6-floats-red.txt (744
+  float/clear reftests failing after round 1): on fa45809 48 passed [logs/122646-m11-r6-floats-red.log] -> 210 [logs/131049-m11-r6-floats.log]; 166 newly passing,
+  4 newly failing: floats-wrap-bfc-with-margin-008/009.tentative (an ancestor's margin narrows the BFC; not
+  modelled), min-height-106 (a relatively positioned block must paint over a float; floats paint at the context's
+  end, after it), flexbox-writing-mode-016 (accidental pass: test and reference both stacked without writing modes).
+  Probe set 193 -> 205, 0 newly failing. Host tests: tests/test_layout.c test_floats + test_painting_m11 (8 checks;
+  7 red on the m10 sources [logs/131859-m11-layout-tests-on-base.log]). All suites [logs/131151-host-tests.log] 0 failed.
+- 13:15 Bench (style+layout, gcc -O2, 21 runs, base 31f0d81, interleaved; quiet VM, load ~1.1):
+  [logs/123851-measure-style-ab-r6.log] layout part (style+layout minus style) went hackernews 1650 -> 1755 us,
+  wikipedia 1575 -> 1720, kagi 495 -> 525; bisected per commit [logs/124257-measure-layout-bisect.log]: most of it in
+  the floats commit, the rest spread over rounds 2-5 within noise. gprof (hackernews x2000) showed feed_text no
+  longer inlined (first-letter recursion) and layout_block self time +15 %. Fixes: feed_first_letter out of line
+  without recursion, ::first-letter lookup only when the page has such rules (style_has_first_letter), begin_line's
+  no-float test inline, float work in layout_block moved to noinline avoid_floats / close_context_floats. After
+  [logs/125932-measure-style-ab-r6b.log and the 3-round exp A/B]: hackernews layout 1646 -> 1702 us (+3.4 %),
+  kagi 481 -> 501 (+4 %), wikipedia 1567 -> 1658 (+6 %: its infobox and thumbnails are floats and are now laid
+  out as floats, measured twice). On style+layout totals that is +2.2 % / +0.5 % / +2.5 %. Decision: keep -- the
+  cost is the float machinery's per-block checks and real float layout; recorded here and in NOTES.md.

@@ -197,6 +197,7 @@ struct StyleSet {
     PseudoStyle *pseudos;
     uint32_t pseudo_count;
     uint32_t pseudo_capacity;
+    uint32_t first_letter_count;  // of the pseudos, ::first-letter ones (layout skips the lookup at 0)
     // <link rel=stylesheet> texts the shell fetched, by link ordinal (document order),
     // waiting to be parsed in their place among the <style> elements.
     char **link_texts;
@@ -1055,6 +1056,15 @@ static int parse_length(const char *text, size_t length, const UnitContext *unit
         output->kind = LENGTH_NONE;
         output->px = 0;
         output->percent = 0;
+        return 1;
+    }
+    // stretch fills the containing block: as 100 % (its margins are not taken off, a
+    // known simplification).
+    if (allow_auto && (keyword(text, length, "stretch") || keyword(text, length, "-webkit-fill-available") ||
+                       keyword(text, length, "-moz-available"))) {
+        output->kind = LENGTH_FIXED;
+        output->px = 0;
+        output->percent = 100;
         return 1;
     }
     if (keyword(text, length, "fit-content") || keyword(text, length, "max-content") || keyword(text, length, "min-content")) {
@@ -2262,6 +2272,9 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         case CSS_FLOAT:
             style->float_side = source->float_side;
             break;
+        case CSS_CLEAR:
+            style->clear_side = source->clear_side;
+            break;
         case CSS_VERTICAL_ALIGN:
             style->vertical_align = source->vertical_align;
             break;
@@ -2319,6 +2332,8 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         const char *word = starts[count - 1];
         size_t word_length = token_lengths[count - 1];
         int outer_inline = count == 2 && keyword(starts[0], token_lengths[0], "inline");
+        // flow-root and grid (laid out as blocks) start formatting contexts of their own.
+        style->display_root = keyword(word, word_length, "flow-root") || keyword(word, word_length, "grid");
         if (keyword(word, word_length, "none"))
             style->display = STYLE_DISPLAY_NONE;
         else if (keyword(word, word_length, "block") || keyword(word, word_length, "flow-root") || keyword(word, word_length, "grid") ||
@@ -2982,10 +2997,25 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         return;
     }
     case CSS_FLOAT:
-        style->float_side = keyword(value, length, "left") ? 1 : keyword(value, length, "right") ? 2 : 0;
+        if (keyword(value, length, "left") || keyword(value, length, "inline-start"))
+            style->float_side = 1;
+        else if (keyword(value, length, "right") || keyword(value, length, "inline-end"))
+            style->float_side = 2;
+        else if (keyword(value, length, "none"))
+            style->float_side = 0;
+        return;
+    case CSS_CLEAR:
+        if (keyword(value, length, "left") || keyword(value, length, "inline-start"))
+            style->clear_side = 1;
+        else if (keyword(value, length, "right") || keyword(value, length, "inline-end"))
+            style->clear_side = 2;
+        else if (keyword(value, length, "both"))
+            style->clear_side = 3;
+        else if (keyword(value, length, "none"))
+            style->clear_side = 0;
         return;
     default:
-        return;  // content (pseudo-elements, handled by the caller), clear
+        return;  // content (pseudo-elements, handled by the caller)
     }
 }
 
@@ -4161,8 +4191,10 @@ static void compute_styles(Document *document, StyleSet *set, const MediaEnviron
         // pseudos of every element it lays out, and a linear scan made that elements x pseudos.
         // The walk's order is tree order, which is node order for a parsed page, so this
         // insertion sort is near linear; scripts' insertions only cost it a little.
+        set->first_letter_count = 0;
         for (uint32_t index = 0; index < set->pseudo_count; index++) {
             const PseudoStyle *item = &pseudo_scratch[index];
+            set->first_letter_count += item->after == 2;
             uint32_t position = index;
             while (position > 0 && (pseudos[position - 1].element > item->element ||
                                     (pseudos[position - 1].element == item->element && pseudos[position - 1].after > item->after))) {
@@ -4203,6 +4235,11 @@ const ComputedStyle *style_of(const Document *document, uint32_t node)
             return NULL;
     }
     return set->slot[node] == UINT32_MAX ? NULL : &set->styles[set->slot[node]];
+}
+
+int style_has_first_letter(const Document *document)
+{
+    return document->style && document->style->pseudos && document->style->first_letter_count > 0;
 }
 
 const ComputedStyle *style_pseudo(const Document *document, uint32_t element, int after, const char **content, size_t *content_length)
