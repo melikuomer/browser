@@ -1751,7 +1751,7 @@ static void apply_border(ApplyContext *context, const char *text, size_t length,
     int count = split_tokens(text, length, starts, lengths, 6);
     float width = 3;
     int style = BORDER_NONE;
-    uint32_t color = context->style->color;
+    uint32_t color = STYLE_CURRENT_COLOR;
     for (int index = 0; index < count; index++) {
         int found_style = border_style_value(starts[index], lengths[index]);
         uint32_t found_color;
@@ -1761,7 +1761,7 @@ static void apply_border(ApplyContext *context, const char *text, size_t length,
         else if (border_width_value(starts[index], lengths[index], &context->units, &found_width))
             width = found_width;
         else if (keyword(starts[index], lengths[index], "currentcolor"))
-            color = context->style->color;
+            color = STYLE_CURRENT_COLOR;
         else if (style_parse_color(starts[index], lengths[index], &found_color))
             color = found_color;
     }
@@ -1893,6 +1893,8 @@ static void initial_style(ComputedStyle *style)
     style->z_index_auto = 1;
     style->list_style = LIST_DISC;
     for (int side = 0; side < 4; side++) {
+        style->border_width[side] = 3;  // medium; computes to 0 while the style is none
+        style->border_color[side] = STYLE_CURRENT_COLOR;
         style->inset[side].kind = LENGTH_AUTO;
         style->margin[side].kind = LENGTH_FIXED;
         style->padding[side].kind = LENGTH_FIXED;
@@ -1906,6 +1908,18 @@ static void initial_style(ComputedStyle *style)
     style->flex_basis.kind = LENGTH_AUTO;
     style->row_gap.kind = LENGTH_FIXED;
     style->column_gap.kind = LENGTH_FIXED;
+}
+
+// After the cascade: border widths are 0 where the style is none (CSS computed value
+// rule), and currentColor becomes the element's final color.
+static void finish_borders(ComputedStyle *style)
+{
+    for (int side = 0; side < 4; side++) {
+        if (style->border_style[side] == BORDER_NONE)
+            style->border_width[side] = 0;
+        if (style->border_color[side] == STYLE_CURRENT_COLOR)
+            style->border_color[side] = style->color;
+    }
 }
 
 // Inherited properties come from the parent; the rest start at their initial values.
@@ -2243,7 +2257,9 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
                     style->border_style[side] = (uint8_t)found;
             } else {
                 uint32_t color;
-                if (style_parse_color(starts[source], token_lengths[source], &color))
+                if (keyword(starts[source], token_lengths[source], "currentcolor"))
+                    style->border_color[side] = STYLE_CURRENT_COLOR;
+                else if (style_parse_color(starts[source], token_lengths[source], &color))
                     style->border_color[side] = color;
             }
         }
@@ -2269,7 +2285,9 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
     case CSS_BORDER_BOTTOM_COLOR:
     case CSS_BORDER_LEFT_COLOR: {
         uint32_t color;
-        if (style_parse_color(value, length, &color))
+        if (keyword(value, length, "currentcolor"))
+            style->border_color[property - CSS_BORDER_TOP_COLOR] = STYLE_CURRENT_COLOR;
+        else if (style_parse_color(value, length, &color))
             style->border_color[property - CSS_BORDER_TOP_COLOR] = color;
         return;
     }
@@ -3249,11 +3267,7 @@ static uint32_t compute_element(StyleSet *set, uint32_t element, uint32_t parent
     // inline style, kept as a node flag).
     if (display_none)
         style->display = STYLE_DISPLAY_NONE;
-    // Border widths are 0 where the style is none (CSS computed value rule).
-    for (int side = 0; side < 4; side++) {
-        if (style->border_style[side] == BORDER_NONE)
-            style->border_width[side] = 0;
-    }
+    finish_borders(style);
     ShareEntry entry = {rules_hash, parent_customs, customs, hash, parent_slot, count, slot, share_generation, display_none};
     if (style->display == STYLE_DISPLAY_NONE) {
         if (share)
@@ -3288,6 +3302,7 @@ static uint32_t compute_element(StyleSet *set, uint32_t element, uint32_t parent
         inherit_from(&pseudo->style, style);
         ApplyContext pseudo_context = {&pseudo->style, style, {style->font_size, root_font_size, set->environment.width, set->environment.height}, 0, NULL};
         cascade(set, &pseudo_context, pseudo_matched, pseudo_count, NULL, 0, customs);
+        finish_borders(&pseudo->style);
     }
     if (share && set->pseudo_count == pseudos_before)
         *share = entry;

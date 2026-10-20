@@ -284,6 +284,13 @@ final class PageView extends View {
         }
     }
 
+    // Box edges and text baselines land on whole device pixels, as browsers paint them: a
+    // fill edge at y=51.2 would blend a row half-and-half, and two boxes that meet at a
+    // fraction would show a seam. Layout stays fractional; only painting rounds.
+    private float snap(float value) {
+        return Math.round(value * scale) / scale;
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         DisplayList current = list;
@@ -310,8 +317,8 @@ final class PageView extends View {
                 fixed = wantFixed;
             } else if (kind == DisplayList.CLIP_PUSH) {
                 canvas.save();
-                canvas.clipRect(current.x[index], current.y[index], current.x[index] + current.width[index],
-                        current.y[index] + current.height[index]);
+                canvas.clipRect(snap(current.x[index]), snap(current.y[index]), snap(current.x[index] + current.width[index]),
+                        snap(current.y[index] + current.height[index]));
             } else if (kind == DisplayList.CLIP_POP) {
                 canvas.restore();
             } else if (kind == DisplayList.IMAGE) {
@@ -347,7 +354,7 @@ final class PageView extends View {
                 paint.setStyle(Paint.Style.FILL);
                 paint.setUnderlineText((flags & DisplayList.TEXT_UNDERLINE) != 0);
                 paint.setStrikeThruText((flags & DisplayList.TEXT_STRIKE) != 0);
-                canvas.drawText(current.texts[index], current.x[index], baseline, paint);
+                canvas.drawText(current.texts[index], current.x[index], snap(baseline), paint);
             } else if (kind == DisplayList.RECT) {
                 float rectTop = current.y[index];
                 float rectBottom = rectTop + current.height[index];
@@ -371,7 +378,7 @@ final class PageView extends View {
                     }
                     canvas.drawRoundRect(left, rectTop, right, rectBottom, radius, radius, paint);
                 } else {
-                    canvas.drawRect(left, rectTop, right, rectBottom, paint);
+                    canvas.drawRect(snap(left), snap(rectTop), snap(right), snap(rectBottom), paint);
                 }
             }
         }

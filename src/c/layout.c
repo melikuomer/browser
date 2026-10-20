@@ -2709,7 +2709,10 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         if (content_width < minimum)
             content_width = minimum;
     }
-    if (content_width < MINIMUM_LINE_WIDTH && !forced && !is_table)
+    // The floor is for auto widths squeezed by deep indentation; a width the author set,
+    // however small, is the width.
+    int author_width = definite_length(&computed->width, containing) || definite_length(&computed->max_width, containing);
+    if (content_width < MINIMUM_LINE_WIDTH && !forced && !is_table && !author_width)
         content_width = MINIMUM_LINE_WIDTH;
     if (content_width < 0)
         content_width = 0;
@@ -2737,6 +2740,16 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
             background_offset = SIZE_MAX;
     }
     size_t first_offset = background_offset != SIZE_MAX ? background_offset : layout->length;
+    // Borders paint right after the background and under the content (CSS 2.1 appendix E):
+    // a child pulled over its parent's border by a negative margin covers it. Emitted now
+    // with no height, sized once the block's bottom is known.
+    size_t border_offset = layout->length;
+    if (has_border && !layout->hit_testing) {
+        for (int side = 0; side < 4; side++) {
+            if (border[side] > 0)
+                emit_rect(layout, box_left, block_top, 0, 0, computed->border_color[side], RECT_FILL);
+        }
+    }
     uint32_t saved_containing = layout->containing;
     uint32_t positioned_index = UINT32_MAX;
     if (computed->position != POSITION_STATIC) {
@@ -2871,16 +2884,21 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     layout->containing = saved_containing;
     layout->clip_right = saved_clip_right;
     if (has_border && !layout->hit_testing) {
-        // Each side as a filled strip: solid, dashed and dotted all draw solid for now.
-        if (border[SIDE_TOP] > 0)
-            emit_rect(layout, box_left, block_top, box_width, border[SIDE_TOP], computed->border_color[SIDE_TOP], RECT_FILL);
-        if (border[SIDE_BOTTOM] > 0)
-            emit_rect(layout, box_left, block_bottom - border[SIDE_BOTTOM], box_width, border[SIDE_BOTTOM], computed->border_color[SIDE_BOTTOM], RECT_FILL);
-        if (border[SIDE_LEFT] > 0)
-            emit_rect(layout, box_left, block_top, border[SIDE_LEFT], block_bottom - block_top, computed->border_color[SIDE_LEFT], RECT_FILL);
-        if (border[SIDE_RIGHT] > 0)
-            emit_rect(layout, box_left + box_width - border[SIDE_RIGHT], block_top, border[SIDE_RIGHT], block_bottom - block_top,
-                      computed->border_color[SIDE_RIGHT], RECT_FILL);
+        // Each side as a filled strip, in the order they were emitted above (SIDE_* order):
+        // solid, dashed and dotted all draw solid for now.
+        float strips[4][4] = {
+            {box_left, block_top, box_width, border[SIDE_TOP]},
+            {box_left + box_width - border[SIDE_RIGHT], block_top, border[SIDE_RIGHT], block_bottom - block_top},
+            {box_left, block_bottom - border[SIDE_BOTTOM], box_width, border[SIDE_BOTTOM]},
+            {box_left, block_top, border[SIDE_LEFT], block_bottom - block_top},
+        };
+        size_t offset = border_offset;
+        for (int side = 0; side < 4; side++) {
+            if (border[side] <= 0)
+                continue;
+            patch_rect(layout, offset, strips[side][0], strips[side][1], strips[side][2], strips[side][3]);
+            offset += 28;
+        }
     }
     // Content width is what is drawn: a block only counts when it paints its box (and never
     // while measuring: a box's own width is what the measure is trying to find).

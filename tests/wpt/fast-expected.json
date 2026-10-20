@@ -24,7 +24,7 @@
   "subtests_passed": 0
  },
  "/css/CSS2/normal-flow/min-width-070.xht": {
-  "pass": false,
+  "pass": true,
   "subtests_passed": 0
  },
  "/css/CSS2/positioning/right-applies-to-002.xht": {
@@ -44,7 +44,7 @@
   "subtests_passed": 0
  },
  "/css/css-backgrounds/background-clip-002.html": {
-  "pass": false,
+  "pass": true,
   "subtests_passed": 0
  },
  "/css/css-backgrounds/background-color-body-propagation-010.html": {
@@ -160,7 +160,7 @@
   "subtests_passed": 0
  },
  "/css/css-display/display-change-iframe.html": {
-  "pass": false,
+  "pass": true,
   "subtests_passed": 0
  },
  "/css/css-display/display-contents-dynamic-inline-flex-001-inline.html": {
@@ -212,7 +212,7 @@
   "subtests_passed": 0
  },
  "/css/css-flexbox/flex-flow-005.html": {
-  "pass": false,
+  "pass": true,
   "subtests_passed": 0
  },
  "/css/css-flexbox/flexbox-align-self-horiz-003.xhtml": {
@@ -252,7 +252,7 @@
   "subtests_passed": 0
  },
  "/css/css-position/position-absolute-dynamic-relayout-004.html": {
-  "pass": false,
+  "pass": true,
   "subtests_passed": 0
  },
  "/css/css-position/position-absolute-multicol-001.html": {
@@ -284,7 +284,7 @@
   "subtests_passed": 0
  },
  "/css/css-sizing/aspect-ratio/block-aspect-ratio-034.html": {
-  "pass": false,
+  "pass": true,
   "subtests_passed": 0
  },
  "/css/css-sizing/aspect-ratio/flex-aspect-ratio-042.html": {

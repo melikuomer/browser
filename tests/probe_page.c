@@ -51,7 +51,10 @@ int main(int argc, char **argv)
         fprintf(stderr, "cannot read %s\n", argv[1]);
         return 2;
     }
-    Document *document = html_parse(html, html_length);
+    // .xht/.xhtml files are what WPT serves as application/xhtml+xml.
+    size_t name_length = strlen(argv[1]);
+    int xhtml = (name_length > 4 && strcmp(argv[1] + name_length - 4, ".xht") == 0) || (name_length > 6 && strcmp(argv[1] + name_length - 6, ".xhtml") == 0);
+    Document *document = xhtml ? xhtml_parse(html, html_length) : html_parse(html, html_length);
     free(html);
     JsProcess *process = js_process_create();
     JsTab *tab = js_tab_create(process);

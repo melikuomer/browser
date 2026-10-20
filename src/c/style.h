@@ -58,6 +58,11 @@ enum { ALIGN_AUTO = 0, ALIGN_STRETCH, ALIGN_FLEX_START, ALIGN_FLEX_END, ALIGN_CE
 enum { VALIGN_BASELINE = 0, VALIGN_TOP, VALIGN_MIDDLE, VALIGN_BOTTOM };  // table cells only (baseline = top there)
 enum { SIDE_TOP = 0, SIDE_RIGHT, SIDE_BOTTOM, SIDE_LEFT };
 
+// A border color of currentColor while the cascade runs: `color` may still change after
+// the border declaration, so the cascade resolves this once at the end. A transparent
+// ARGB nobody writes on purpose (rgba(254,237,192,0) would read as currentColor).
+#define STYLE_CURRENT_COLOR 0x00FEEDC0u
+
 typedef struct ComputedStyle {
     uint8_t display;           // DisplayKind
     uint8_t visible;           // visibility: visible (1) / hidden or collapse (0)
@@ -84,7 +89,7 @@ typedef struct ComputedStyle {
     uint16_t font_weight;      // 100..900
     uint32_t color;            // ARGB
     uint32_t background_color; // ARGB, 0 = transparent
-    uint32_t border_color[4];
+    uint32_t border_color[4];  // STYLE_CURRENT_COLOR only during the cascade
     float font_size;           // px
     float line_height;         // px; <0: normal (1.2 x font size)
     float letter_spacing;      // px

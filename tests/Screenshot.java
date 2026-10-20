@@ -213,6 +213,13 @@ public final class Screenshot {
     // Image index -> its pixels, for render (null: placeholders). Set by WptRunner per page.
     static java.util.function.IntFunction<BufferedImage> images;
 
+    // A box with its edges on whole device pixels (PageView.snap does the same on the phone).
+    static java.awt.geom.Rectangle2D.Float snapped(float x, float y, float width, float height, float factor) {
+        float left = Math.round(x * factor) / factor;
+        float top = Math.round(y * factor) / factor;
+        return new java.awt.geom.Rectangle2D.Float(left, top, Math.round((x + width) * factor) / factor - left, Math.round((y + height) * factor) / factor - top);
+    }
+
     static BufferedImage render(DisplayList list, int pixelWidth, int pixelHeight, float factor, int pageWidth, int height) {
         BufferedImage image = new BufferedImage(pixelWidth, pixelHeight, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = image.createGraphics();
@@ -227,13 +234,14 @@ public final class Screenshot {
             int kind = list.kinds[index];
             if (kind == DisplayList.CLIP_PUSH) {
                 clips.push(graphics.getClip() == null ? new java.awt.Rectangle(0, 0, pageWidth, height) : graphics.getClip());
-                graphics.clip(new java.awt.geom.Rectangle2D.Float(list.x[index], list.y[index], list.width[index], list.height[index]));
+                graphics.clip(snapped(list.x[index], list.y[index], list.width[index], list.height[index], factor));
             } else if (kind == DisplayList.CLIP_POP) {
                 graphics.setClip(clips.isEmpty() ? null : clips.pop());
             } else if (kind == DisplayList.TEXT) {
                 graphics.setColor(new Color(list.colors[index], true));
                 graphics.setFont(face(list.flags[index], list.fontSize[index]));
-                graphics.drawString(list.texts[index], list.x[index], list.y[index]);
+                // Baselines on whole device pixels, like PageView.snap.
+                graphics.drawString(list.texts[index], list.x[index], Math.round(list.y[index] * factor) / factor);
                 if ((list.flags[index] & (DisplayList.TEXT_UNDERLINE | DisplayList.TEXT_STRIKE)) != 0) {
                     float width = (float) graphics.getFont().getStringBounds(list.texts[index], graphics.getFontRenderContext()).getWidth();
                     float y = list.y[index] + ((list.flags[index] & DisplayList.TEXT_UNDERLINE) != 0 ? 2 : -list.fontSize[index] * 0.3f);
@@ -248,6 +256,7 @@ public final class Screenshot {
                 radius = Math.min(radius, Math.min(list.width[index], list.height[index]) / 2);
                 Shape rectangle = (shape & DisplayList.RECT_OVAL) != 0
                         ? new java.awt.geom.Ellipse2D.Float(list.x[index], list.y[index], list.width[index], list.height[index])
+                        : radius == 0 ? snapped(list.x[index], list.y[index], list.width[index], list.height[index], factor)
                         : new java.awt.geom.RoundRectangle2D.Float(list.x[index], list.y[index], list.width[index], list.height[index], radius * 2, radius * 2);
                 if ((shape & DisplayList.RECT_OUTLINE) != 0) {
                     graphics.setStroke(new BasicStroke(1));
