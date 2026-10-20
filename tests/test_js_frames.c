@@ -164,6 +164,54 @@ static void test_frame_module(JsProcess *process)
     js_process_set_module_fetch(process, NULL, NULL);
 }
 
+// Bug #53 in a frame's realm: a cycle (c -> d -> e -> c) where d also imports a module that
+// cannot be fetched, entered twice (a first, then e). The second entry used to walk into the
+// module the first failure had freed.
+static char *cycle_module_fetch(void *opaque, const char *url, size_t *length)
+{
+    (void)opaque;
+    static const struct {
+        const char *name;
+        const char *source;
+    } modules[] = {
+        {"/w/a.mjs", "import { c } from './c.mjs';"},
+        {"/w/c.mjs", "import { d } from './d.mjs'; export const c = 'c';"},
+        {"/w/d.mjs", "import { e } from './e.mjs'; import './missing.mjs'; export const d = 'd';"},
+        {"/w/e.mjs", "import { c } from './c.mjs'; export const e = 'e';"},
+    };
+    for (size_t index = 0; index < sizeof modules / sizeof modules[0]; index++) {
+        size_t url_length = strlen(url);
+        size_t name_length = strlen(modules[index].name);
+        if (url_length >= name_length && strcmp(url + url_length - name_length, modules[index].name) == 0) {
+            *length = strlen(modules[index].source);
+            char *copy = malloc(*length + 1);
+            memcpy(copy, modules[index].source, *length + 1);
+            return copy;
+        }
+    }
+    return NULL;
+}
+
+static void test_frame_module_cycle_failed_import(JsProcess *process)
+{
+    js_process_set_module_fetch(process, cycle_module_fetch, NULL);
+    JsTab *tab = open(process, "<p>runner</p>", "https://example.com/");
+    evaluates_to(tab, "var f = document.createElement('iframe'); document.body.appendChild(f); f.src = 'w/index.html'; 'ok'", "ok");
+    char url[256];
+    uint64_t frame = take_frame_load(tab, url, sizeof url);
+    static const char html[] = "<p>frame</p>";
+    js_tab_frame_navigate(tab, frame, html_parse(html, sizeof html - 1), url);
+    static const char first[] = "import './a.mjs';";
+    static const char second[] = "import './e.mjs';";
+    int first_threw = js_tab_frame_run_module(tab, frame, first, sizeof first - 1, "https://example.com/w/index.html#inline-module-1");
+    int second_threw = js_tab_frame_run_module(tab, frame, second, sizeof second - 1, "https://example.com/w/index.html#inline-module-2");
+    js_tab_frame_dispatch_loaded(tab, frame);
+    check(first_threw && second_threw, "frame_module_cycle_failed_import_both_fail_no_crash", NULL);
+    EXPECT(tab, "'alive'", "alive", "frame_module_cycle_failed_import_tab_alive");
+    js_tab_destroy(tab);
+    js_process_set_module_fetch(process, NULL, NULL);
+}
+
 static uint32_t get_u32(const char *bytes)
 {
     const unsigned char *unsigned_bytes = (const unsigned char *)bytes;
@@ -334,6 +382,7 @@ int main(int argc, char **argv)
     test_runner_frame(process);
     test_frame_churn(process);
     test_frame_module(process);
+    test_frame_module_cycle_failed_import(process);
     test_frame_fetch(process);
     test_frame_styled_before_load(process);
     test_frame_painted(process);

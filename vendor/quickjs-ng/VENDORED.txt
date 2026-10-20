@@ -15,3 +15,22 @@ Local patch (2026-10-19, m7.3, queue item #40 (1)), quickjs.c only, marked "brow
   quickjs.c sha256 before: 9fd0e0e68856d165e2872140ac38889845b53eb1bc55150f8598a53eb86948f5
   quickjs.c sha256 after:  371b966cf6142f02ddb0a1d0e8e68face7784640a1219a31a6cb2f9489e1f927
   Unpatched copy: snapshots/m7.2/quickjs.c.v0.17.0
+
+Local patch (2026-10-20, bug #53), quickjs.c only, marked "browser patch (bug #53)":
+  A module graph whose resolution fails (an import that cannot be fetched or parsed) freed the
+  module that failed (__JS_EvalInternal fail1) while modules in a cycle with it, loaded during
+  that same resolution, kept raw pointers to it in their req_module_entries. The next graph
+  through them crashed in js_create_module_function (SIGSEGV in js_free_value_rt, recursing;
+  WPT html/semantics/.../module/nested-imports.html). Now such a module is kept, marked
+  load_failed, and the mark spreads to every resolved module that imports a failed one or has
+  an import never resolved; js_resolve_module throws "module '<name>' failed to load" for
+  them. A module that fails to parse is still freed (nothing has looked it up). Failed modules
+  live until the context does.
+  Upstream quickjs-ng master (fetched 2026-10-20) has the same fail1 code ("XXX: should free
+  all the unresolved dependencies"): no upstream fix to take.
+  Test: tests/test_js_scripts.c test_module_cycle_with_failed_import (fixtures
+  tests/fixtures/scripts/modules/cycle/), red (SIGSEGV; ASan use-after-poison in
+  js_create_module_function) before, green after.
+  quickjs.c sha256 before: 371b966cf6142f02ddb0a1d0e8e68face7784640a1219a31a6cb2f9489e1f927
+  quickjs.c sha256 after:  b5099d1be51ccfbc694bde72924097e05b3f7a7b297b7bc26b1849db8922f864
+  Copy before: snapshots/m11/quickjs.c.pre-bug53

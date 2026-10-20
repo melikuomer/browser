@@ -1681,3 +1681,24 @@
   [logs/161324-build.log]; checks 18 passed 0 failed [logs/161414-check.log]; download page m11
   (download-page/notes-m11.html) rendered and verified: zip member hash matches, no network calls
   [logs/*-download-page.log], not published. Item #47 done.
+
+## Bug #53 (queue item #53, worker w-f187a6): QuickJS module-instantiation crash
+
+- 16:20 Start. Inbox read up to 2026-10-20 16:10. Usage weekly 25 %.
+- 16:40 Found: WPT html/semantics/scripting-1/the-script-element/module/nested-imports.html (crashes alone; graph
+  a -> b -> c -> d -> e -> f -> g -> h -> c, d also imports a .py the static server cannot run, second entry e)
+  [logs/162004-bug53-module-dir.log has the run where the dump follows it]. Mechanism (vendor/quickjs-ng/quickjs.c
+  __JS_EvalInternal, fail1): resolution of a's graph fails at d's missing import; each failing module's JS_Eval frees
+  its JSModuleDef (d, c, b, a), but e..h, loaded in the same resolution and still in loaded_modules, point at c; the
+  next entry (e) walks e -> f -> g -> h -> c in js_create_module_function: use after free (ASan use-after-poison at
+  quickjs.c:31499 [logs/*-bug53-red-asan.log]). Upstream master has the same code (fetched 2026-10-20).
+- 16:45 Red: tests/test_js_scripts.c test_module_cycle_with_failed_import (fixtures modules/cycle/*.mjs) SIGSEGV
+  [logs/*-bug53-red.log], ASan use-after-poison [logs/*-bug53-red-asan.log]. Fix (browser patch, VENDORED.txt):
+  a module whose resolution fails is kept and marked load_failed, the mark spreads to every resolved module that
+  imports a failed one or has an unresolved import, js_resolve_module throws for them; parse failures are still freed.
+  Green: js_scripts 34/0 under ASan [logs/*-bug53-green-asan.log]; frame realm: tests/test_js_frames.c
+  test_frame_module_cycle_failed_import green (js_frames 31/0), SIGSEGV with the pre-patch engine
+  [logs/*-bug53-frames-red-prepatch.log]. All suites [logs/162309-host-tests.log] 0 failed; ASan+UBSan
+  [logs/162557-host-tests-asan.log] 0 failed (the one SEGV report is error_log's deliberate crash child). WPT module
+  directory: no crash, 6 newly passing (the tests after the old crash point), 0 newly failing
+  [logs/*-bug53-module-dir-green.log].

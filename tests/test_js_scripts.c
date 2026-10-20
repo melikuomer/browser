@@ -154,6 +154,28 @@ static void test_modules(void)
     js_process_set_module_fetch(process, NULL, NULL);
 }
 
+// Bug #53: WPT nested-imports.html crashed the JVM in js_create_module_function (freeing a
+// value, recursing). Its graph: a -> b -> c -> d -> e -> f -> g -> h -> c (a cycle), d also
+// imports a module that fails to load, and e is a second entry point.
+static void test_module_cycle_with_failed_import(void)
+{
+    char directory[1024];
+    snprintf(directory, sizeof directory, "%s/scripts", fixtures);
+    js_process_set_module_fetch(process, fixture_module_fetch, directory);
+    JsTab *tab = js_tab_create(process);
+    static const char html[] =
+        "<script type=module src=modules/cycle/a.mjs></script>"
+        "<script type=module src=modules/cycle/e.mjs></script>"
+        "<script>console.log('page ran');</script>";
+    run_page(tab, html_parse(html, sizeof html - 1), directory, "https://scripts.example/page.html");
+    char *console = take_console(tab);
+    check(strstr(console, "page ran") != NULL, "module_cycle_failed_import_no_crash", console);
+    check(strstr(console, "missing.mjs") != NULL, "module_cycle_failed_import_reported", console);
+    free(console);
+    js_tab_destroy(tab);
+    js_process_set_module_fetch(process, NULL, NULL);
+}
+
 static void test_packed_order(void)
 {
     Document *document = parse_fixture(fixtures, "scripts/page.html");
@@ -321,6 +343,7 @@ int main(int argc, char **argv)
     test_syntax_error_location();
     test_demo_page();
     test_modules();
+    test_module_cycle_with_failed_import();
     js_process_destroy(process);
     return check_summary("js_scripts");
 }

@@ -1048,6 +1048,10 @@ struct JSModuleDef {
     bool has_tla; /* true if func_obj contains await */
     bool resolved;
     bool func_created;
+    /* browser patch (bug #53): its graph failed to load (an import could not be fetched,
+       parsed or resolved). Such a module stays in loaded_modules -- modules in a cycle with
+       it may already point at it -- and every later resolution through it fails. */
+    bool load_failed;
     JSModuleStatus status : 8;
     /* temp use during js_module_link() & js_module_evaluate() */
     int dfs_index, dfs_ancestor_index;
@@ -31393,6 +31397,12 @@ static int js_resolve_module(JSContext *ctx, JSModuleDef *m)
     int i;
     JSModuleDef *m1;
 
+    /* browser patch (bug #53) */
+    if (m->load_failed) {
+        char buf1[ATOM_GET_STR_BUF_SIZE];
+        JS_ThrowTypeError(ctx, "module '%s' failed to load", JS_AtomGetStr(ctx, buf1, sizeof(buf1), m->module_name));
+        return -1;
+    }
     if (m->resolved)
         return 0;
 #ifdef ENABLE_DUMPS // JS_DUMP_MODULE_RESOLVE
@@ -31487,6 +31497,34 @@ static int js_create_module_bytecode_function(JSContext *ctx, JSModuleDef *m)
  fail:
     JS_FreeValue(ctx, func_obj);
     return -1;
+}
+
+/* browser patch (bug #53): m failed to resolve. Marks it and, to a fixed point, every
+   resolved module that imports a failed module or has an import never resolved (one on
+   the failing path). Nothing is freed: the context frees them with the rest. */
+static void js_mark_module_load_failed(JSContext *ctx, JSModuleDef *m)
+{
+    struct list_head *el;
+    bool changed;
+    int i;
+
+    m->load_failed = true;
+    do {
+        changed = false;
+        list_for_each(el, &ctx->loaded_modules) {
+            JSModuleDef *m1 = list_entry(el, JSModuleDef, link);
+            if (m1->load_failed || !m1->resolved)
+                continue;
+            for(i = 0; i < m1->req_module_entries_count; i++) {
+                JSModuleDef *dep = m1->req_module_entries[i].module;
+                if (!dep || dep->load_failed) {
+                    m1->load_failed = true;
+                    changed = true;
+                    break;
+                }
+            }
+        }
+    } while (changed);
 }
 
 /* must be done before js_link_module() because of cyclic references */
@@ -38298,8 +38336,14 @@ static JSValue __JS_EvalInternal(JSContext *ctx, JSValueConst this_obj,
     /* Could add a flag to avoid resolution if necessary */
     if (m) {
         m->func_obj = fun_obj;
-        if (js_resolve_module(ctx, m) < 0)
-            goto fail1;
+        if (js_resolve_module(ctx, m) < 0) {
+            /* browser patch (bug #53): resolution loaded other modules, and one of them
+               may import this one back (a cycle): freeing it would leave them pointing at
+               freed memory (js_create_module_function crashed on the next graph through
+               them). Keep it, failed, and fail every module that reaches it. */
+            js_mark_module_load_failed(ctx, m);
+            return JS_EXCEPTION;
+        }
         fun_obj = JS_NewModuleValue(ctx, m);
     }
     if (flags & JS_EVAL_FLAG_COMPILE_ONLY) {
@@ -38310,6 +38354,7 @@ static JSValue __JS_EvalInternal(JSContext *ctx, JSValueConst this_obj,
     return ret_val;
  fail1:
     /* XXX: should free all the unresolved dependencies */
+    /* Here the module failed to parse or compile: nothing has looked it up yet. */
     if (m)
         js_free_module_def(ctx, m);
     return JS_EXCEPTION;
