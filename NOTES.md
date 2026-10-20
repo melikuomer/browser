@@ -374,3 +374,17 @@ measurement first).
   was 30-90 % slower until tag tests switched on TagId and tag_lookup became a binary search (PROGRESS.md 04:16).
 - Cost: APK 3.31 -> 3.74 MB (entity table + builder). out/browser-m9.apk (versionCode 17, 0.9.0-m9, sha256
   9f89cf5f...), snapshots/m8.3/browser-m8.3.apk kept. Download page m9 verified, not published.
+
+## Milestone 10 status (2026-10-20, queue item #43: web-platform-tests)
+
+- WPT checkout: ~/tools/wpt, sparse, pinned at 819e9fa2265c0639a4f64b9d125d6424335266a4 (2026-10-20), ~140 MB,
+  outside the repo on purpose. scripts/wpt-checkout.sh recreates it (paths listed there; m10 added /interfaces/,
+  /html/canvas/resources/, /wai-aria/scripts/ and web-animations' helpers after the baseline ran: the canvas and
+  idlharness tests 404'd their helpers in the baseline).
+- Harness: tests/wpt/wpt.sh -> run.py (discovery, skips by reason, report, --combine, --diff, --list/--expect) ->
+  server.py (static, .sub. substitution, .any.js/.window.js wrappers, testharnessreport hook, .headers,
+  WebIDLParser alias) -> WptRunner.java (one JVM; the app's own load path; images pumped like the shell; reftests
+  at 800x600 through Screenshot.render with WPT's fuzzy rule). Ahem is in src/assets and the font table.
+- Baseline (m9 build frozen in /tmp, runner as of 05:39): reports/conformance/wpt-baseline.md and .json.gz (raw
+  per-directory output is git-ignored). XHTML testharness tests are skipped as "xml document" after the baseline
+  (no XML parser; their CDATA scripts never ran), as are tests whose own helper scripts need Python handlers.

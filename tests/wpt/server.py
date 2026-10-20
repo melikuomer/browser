@@ -130,6 +130,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not local.startswith(ROOT):
             self.send_error(403)
             return
+        if path == "/resources/WebIDLParser.js":
+            # wptserve's alias for the vendored webidl2 parser (idlharness.js loads it).
+            path = "/resources/webidl2/lib/webidl2.js"
+            local = os.path.join(ROOT, path.lstrip("/"))
         if path == "/resources/testharnessreport.js":
             with open(local, "rb") as handle:
                 self.send_bytes(handle.read() + REPORT_HOOK, "text/javascript; charset=utf-8")

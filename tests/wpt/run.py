@@ -11,6 +11,7 @@
 #          (the run.sh suite: a fixed list, failing only on tests worse than expected)
 import argparse
 import collections
+import gzip
 import json
 import os
 import re
@@ -38,6 +39,19 @@ def any_js_globals(source):
         if match:
             return [part.strip() for part in match.group(1).split(",")]
     return ["window", "dedicatedworker"]
+
+
+def helper_sources(wpt, path, source):
+    """The test's own helper scripts (same checkout, not the harness): a test whose helper
+    talks to a Python handler needs it as much as one that does so itself."""
+    texts = []
+    for src in re.findall(r"""<script[^>]*\ssrc=["']?([^"' >]+\.js)""", source, re.I):
+        if src.startswith(("/resources/testharness", "http:", "https:", "data:")):
+            continue
+        local = os.path.join(wpt, src.lstrip("/")) if src.startswith("/") else os.path.join(os.path.dirname(path), src)
+        if os.path.isfile(local):
+            texts.append(read(local))
+    return "\n".join(texts)
 
 
 def skip_reason(name, source):
@@ -87,7 +101,10 @@ def discover(wpt, directories):
                     continue
                 source = read(path)
                 if "/resources/testharness.js" in source:
-                    tests.append({"test": relative, "dir": top, "kind": "testharness", "skip": skip_reason(name, source),
+                    # XHTML testharness tests need the XML parser (CDATA in their scripts,
+                    # namespaces): skipped like .svg/.xml. Their reftests still run as HTML.
+                    reason = "xml document" if name.endswith((".xhtml", ".xht")) else skip_reason(name, source + "\n" + helper_sources(wpt, path, source))
+                    tests.append({"test": relative, "dir": top, "kind": "testharness", "skip": reason,
                                   "long": bool(re.search(r'name=["\']?timeout["\']?\s+content=["\']?long', source))})
                     continue
                 match = re.search(r"""<link[^>]*rel=["']?(match|mismatch)["']?[^>]*>""", source, re.I)
@@ -220,8 +237,16 @@ def cause_key(cause):
     return ("%s: %s" % (status, head))[:100]
 
 
+def load_results(path):
+    """A results file as write_reports leaves it (.json.gz) or plain .json."""
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8") as handle:
+        return json.load(handle)["tests"]
+
+
 def write_reports(results, tests, out):
-    with open(out + ".json", "w", encoding="utf-8") as handle:
+    # Gzipped: a full run's JSON is ~23 MB of mostly repeated failure messages, ~1 MB packed.
+    with gzip.open(out + ".json.gz", "wt", encoding="utf-8", compresslevel=9) as handle:
         json.dump({"tests": [results.get(test["test"], test) for test in tests]}, handle, indent=0, sort_keys=True)
     per_dir = collections.OrderedDict()
     causes = collections.Counter()
@@ -272,16 +297,43 @@ def main():
     parser.add_argument("--expect")
     parser.add_argument("--write-expect")
     parser.add_argument("--combine", nargs="*", help="result JSON files from earlier runs, merged into --out")
+    parser.add_argument("--diff", nargs=2, metavar=("BEFORE", "AFTER"), help="compare two results files, per directory and per test")
     parser.add_argument("directories", nargs="*")
     arguments = parser.parse_args()
+    if arguments.diff:
+        before = {record["test"]: record for record in load_results(arguments.diff[0])}
+        after = {record["test"]: record for record in load_results(arguments.diff[1])}
+        rows = collections.OrderedDict()
+        fixed = []
+        broken = []
+        for path in sorted(set(before) | set(after)):
+            old_verdict = classify(before[path]) if path in before else None
+            new_verdict = classify(after[path]) if path in after else None
+            directory = (after.get(path) or before.get(path))["dir"]
+            row = rows.setdefault(directory, [0, 0, 0, 0])
+            row[0] += 1 if old_verdict and old_verdict[0] else 0
+            row[1] += 1 if new_verdict and new_verdict[0] else 0
+            row[2] += old_verdict[1] if old_verdict else 0
+            row[3] += new_verdict[1] if new_verdict else 0
+            if old_verdict and new_verdict and old_verdict[0] != new_verdict[0]:
+                (fixed if new_verdict[0] else broken).append(path)
+        print("| directory | tests passed before | after | subtests passed before | after |")
+        print("|---|---:|---:|---:|---:|")
+        for directory, row in rows.items():
+            print("| %s | %d | %d | %d | %d |" % (directory, row[0], row[1], row[2], row[3]))
+        totals = [sum(row[index] for row in rows.values()) for index in range(4)]
+        print("| **total** | %d | %d | %d | %d |" % tuple(totals))
+        print("\nnewly passing: %d, newly failing: %d" % (len(fixed), len(broken)))
+        for path in broken:
+            print("  newly failing: " + path)
+        return 0
     if arguments.combine:
         results = {}
         tests = []
         for path in arguments.combine:
-            with open(path, encoding="utf-8") as handle:
-                for record in json.load(handle)["tests"]:
-                    tests.append(record)
-                    results[record["test"]] = record
+            for record in load_results(path):
+                tests.append(record)
+                results[record["test"]] = record
         total = write_reports(results, tests, arguments.out)
         print("combined %d files: %d tests run, %d passed, %d failed, %d skipped; subtests %d passed %d failed" % (
             len(arguments.combine), total["tests"], total["passed"], total["failed"], total["skipped"], total["subtests passed"], total["subtests failed"]))

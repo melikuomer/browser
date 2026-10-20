@@ -5,3 +5,8 @@ download-page/index.html
 *.tmp
 reports/feed.log
 tests/fixtures/speedometer/
+# WPT raw run output (m10): per-directory files and unpacked JSON. The committed record is
+# reports/conformance/wpt-*.md plus the .json.gz next to it.
+reports/conformance/wpt/
+reports/conformance/wpt-baseline/
+reports/conformance/*.json
