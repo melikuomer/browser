@@ -125,5 +125,19 @@ echo "== suite JsEngineTest"
 timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.JsEngineTest "$FIXTURES" || failed_suites=$((failed_suites + 1))
 echo "== suite DomTest"
 timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.DomTest "$FIXTURES" || failed_suites=$((failed_suites + 1))
+# web-platform-tests (milestone 10): a fixed subset (tests/wpt/fast-subset.txt, a few
+# hundred tests across the directories) against tests/wpt/fast-expected.json; fails on a
+# test that passed and now fails, or fewer passing subtests, not on known failures.
+# Needs the checkout scripts/wpt-checkout.sh makes; without it the suite is skipped, said so.
+echo "== suite wpt_fast"
+if [ -d "${WPT_ROOT:-$HOME/tools/wpt}/resources" ] && [ -f "$ROOT/tests/wpt/fast-expected.json" ]; then
+    wpt_status=0
+    timeout 900 "$ROOT/tests/wpt/wpt.sh" --list "$ROOT/tests/wpt/fast-subset.txt" --expect "$ROOT/tests/wpt/fast-expected.json" \
+        > "$BUILD/wpt_fast.log" 2>&1 || wpt_status=$?
+    grep -E "REGRESSION|^suite|Traceback|rror:" "$BUILD/wpt_fast.log"
+    [ "$wpt_status" -eq 0 ] || failed_suites=$((failed_suites + 1))
+else
+    echo "suite wpt_fast skipped: no WPT checkout at ${WPT_ROOT:-$HOME/tools/wpt} (scripts/wpt-checkout.sh) or no tests/wpt/fast-expected.json"
+fi
 echo "suites failed $failed_suites"
 exit "$failed_suites"

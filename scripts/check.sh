@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Static checks on out/browser-m9.apk, standing in for a device run (the shared emulator
+# Static checks on out/browser-m10.apk, standing in for a device run (the shared emulator
 # is off limits unless something cannot be checked any other way). Each check prints
 # "CHECK ok|FAIL <name>" and the script ends with "checks passed N failed N".
 #   scripts/check.sh [apk]
 set -uo pipefail
 source "$HOME/tools/env.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-APK=${1:-$ROOT/out/browser-m9.apk}
+APK=${1:-$ROOT/out/browser-m10.apk}
 BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0
 NDK=$ANDROID_HOME/ndk/30.0.16248370
 LLVM=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin

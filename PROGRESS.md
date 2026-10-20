@@ -1507,3 +1507,14 @@
   detected; WebIDLParser alias; checkout + /interfaces/, canvas/aria/web-animations helpers.
 - 07:52 Re-run of all 19 directories with the build at c23d29c (frozen in /tmp/w41/run1), two halves in parallel
   [logs/075200-wpt-run1-a.log, logs/075200-wpt-run1-b.log].
+- 08:00 Live <style> elements (script-inserted/removed/rewritten <style> used to be ignored after the first style
+  pass) and script-inserted stylesheet links (fetched, applied, load/error) [logs/075936-host-tests.log].
+- 08:10 The first re-run showed 16 css-sizing reftests passing in the baseline only because no image ever loaded.
+  Replaced elements now size by CSS 2.1 10.4 (min/max on both axes, border-box), and reftests draw image pixels
+  [logs/081027-host-tests.log, 081254-images.log]. Slots (HTMLSlotElement, assignment API), composedPath,
+  cancelBubble/returnValue [081444]; parsed <script src> load/error events [082502].
+- 08:28 Re-run 1 (build c23d29c) was stopped part way (a background time limit on half a; numbers kept in
+  /tmp/w41/run1-out, superseded). Final run with the build at 2e87a26 (frozen /tmp/w41/final) started, two halves
+  [logs/082800-wpt-final-a.log, logs/082800-wpt-final-b.log]. Stopping fixes here: what is left in the big groups is
+  deep (media playback, frame navigation and form submission into frames, layout of reftests: ~75 % of CSS reftests),
+  each group days of work for tens of tests, against minutes per test for the API gaps fixed so far.
