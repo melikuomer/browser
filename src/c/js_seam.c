@@ -480,6 +480,8 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
     page->element_prototype = JS_UNDEFINED;
     page->text_prototype = JS_UNDEFINED;
     page->comment_prototype = JS_UNDEFINED;
+    page->processing_instruction_prototype = JS_UNDEFINED;
+    page->cdata_prototype = JS_UNDEFINED;
     page->svg_prototype = JS_UNDEFINED;
     page->shadow_root_prototype = JS_UNDEFINED;
     page->document_prototype = JS_UNDEFINED;
@@ -641,7 +643,8 @@ static void frame_destroy(JsPage *frame)
         for (uint32_t index = 0; index < frame->rejection_count; index++)
             JS_FreeValue(context, frame->rejections[index]);
         frame->rejection_count = 0;
-        JSValue *prototypes[] = { &frame->node_prototype, &frame->element_prototype, &frame->text_prototype, &frame->comment_prototype, &frame->svg_prototype, &frame->shadow_root_prototype, &frame->document_prototype,
+        JSValue *prototypes[] = { &frame->node_prototype, &frame->element_prototype, &frame->text_prototype, &frame->comment_prototype,
+                                  &frame->processing_instruction_prototype, &frame->cdata_prototype, &frame->svg_prototype, &frame->shadow_root_prototype, &frame->document_prototype,
                                   &frame->fragment_prototype, &frame->node_list_prototype, &frame->token_list_prototype,
                                   &frame->style_prototype, &frame->event_prototype, &frame->hooks };
         for (size_t index = 0; index < sizeof prototypes / sizeof prototypes[0]; index++)
@@ -711,6 +714,8 @@ JsPage *js_document_page_create(JsPage *page, Document *document)
     made->element_prototype = JS_UNDEFINED;
     made->text_prototype = JS_UNDEFINED;
     made->comment_prototype = JS_UNDEFINED;
+    made->processing_instruction_prototype = JS_UNDEFINED;
+    made->cdata_prototype = JS_UNDEFINED;
     made->svg_prototype = JS_UNDEFINED;
     made->shadow_root_prototype = JS_UNDEFINED;
     made->document_prototype = JS_UNDEFINED;
@@ -1705,6 +1710,18 @@ uint32_t js_tab_image_requests(JsTab *tab, const FontMetrics *metrics, Arena *fr
     return image_requests(document, width, output, capacity);
 }
 
+// An <img>'s load or error event, once its fetch has settled (m10): pages and tests wait
+// on them (onload sizing, testharness's image tests). Not cancelable, does not bubble.
+static void dispatch_image_event(JsPage *page, uint32_t index, const char *type)
+{
+    if (index >= page->document->image_count)
+        return;
+    js_budget_begin(page, page->tab->process->time_budget_ms);
+    js_dom_dispatch(page, page->document->images[index].node, type, 0, 0);
+    js_run_pending_jobs(page);
+    js_budget_end(page);
+}
+
 int js_tab_image_install(JsTab *tab, uint32_t serial, uint32_t index, DecodedImage *decoded)
 {
     if (!tab->page || serial != tab->navigation_count) {
@@ -1714,6 +1731,8 @@ int js_tab_image_install(JsTab *tab, uint32_t serial, uint32_t index, DecodedIma
     int installed = image_install(tab->page->document, index, decoded);
     tab->page->dirty |= installed;
     tab->page->document->layout_generation += installed;
+    if (installed)
+        dispatch_image_event(tab->page, index, "load");
     return installed;
 }
 
@@ -1725,6 +1744,8 @@ int js_tab_image_install_platform(JsTab *tab, uint32_t serial, uint32_t index, u
     int installed = image_install_platform(tab->page->document, index, pixel_width, pixel_height, natural_width, natural_height);
     tab->page->dirty |= installed;
     tab->page->document->layout_generation += installed;
+    if (installed)
+        dispatch_image_event(tab->page, index, "load");
     return installed;
 }
 
@@ -1735,6 +1756,7 @@ void js_tab_image_broken(JsTab *tab, uint32_t serial, uint32_t index)
     image_mark_broken(tab->page->document, index);
     tab->page->dirty = 1;
     tab->page->document->layout_generation++;
+    dispatch_image_event(tab->page, index, "error");
 }
 
 // The page's timers, then each frame's (depth first). The soonest next due time wins.

@@ -76,7 +76,7 @@
     CSSStyleSheet.prototype.insertRule = function (rule, index) {
         index = index === undefined ? 0 : index >>> 0;
         if (index > this._rules.length)
-            throw Object.assign(new Error('The index provided is larger than the number of rules'), { name: 'IndexSizeError' });
+            throw new DOMException('The index provided is larger than the number of rules', 'IndexSizeError');
         var rules = this._rules.slice();
         rules.splice(index, 0, String(rule).trim());
         setRules(this, rules);
@@ -85,7 +85,7 @@
     CSSStyleSheet.prototype.deleteRule = function (index) {
         index = index >>> 0;
         if (index >= this._rules.length)
-            throw Object.assign(new Error('The index provided is out of range'), { name: 'IndexSizeError' });
+            throw new DOMException('The index provided is out of range', 'IndexSizeError');
         var rules = this._rules.slice();
         rules.splice(index, 1);
         setRules(this, rules);

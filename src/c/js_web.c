@@ -13,6 +13,7 @@
 #include <time.h>
 
 #include "error_log.h"
+#include "image.h"
 #include "js_page.h"
 #include "layout.h"
 #include "style.h"
@@ -1120,6 +1121,59 @@ static JSValue native_shadow_root(JSContext *context, JSValueConst this_value, i
     return js_dom_wrap(page, document_shadow_root(page->document, node));
 }
 
+// native.requestImage(img): a detached image's src was set; load it (image.h).
+static JSValue native_request_image(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 1)
+        return JS_UNDEFINED;
+    uint32_t node = node_argument(context, page, arguments[0]);
+    if (node == NODE_NONE)
+        return JS_UNDEFINED;
+    float width = page->tab->layout_width > 0 ? page->tab->layout_width : page->tab->viewport[0];
+    if (image_collect_detached(page->document, node, width))
+        page->dirty = 1;  // the shell asks for images after a layout
+    return JS_UNDEFINED;
+}
+
+// native.imageState(img): [complete, naturalWidth, naturalHeight] for HTMLImageElement's
+// getters. complete: no source, or the fetch has settled (decoded, shown, evicted after
+// showing, or broken). An <img> not collected yet (detached, or before the first layout)
+// with a source is still loading.
+static JSValue native_image_state(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    JSValue state = JS_NewArray(context);
+    if (!page || argument_count < 1 || JS_IsException(state))
+        return state;
+    uint32_t node = node_argument(context, page, arguments[0]);
+    if (node == NODE_NONE)
+        return state;
+    const PageImage *image = image_for_node(page->document, node);
+    int complete;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    if (image) {
+        complete = image->state != IMAGE_IDLE && image->state != IMAGE_LOADING;
+        if (image->state != IMAGE_BROKEN) {
+            width = image->natural_width;
+            height = image->natural_height;
+        }
+    } else {
+        size_t src_length = 0;
+        size_t srcset_length = 0;
+        const char *src = document_attribute(page->document, node, "src", &src_length);
+        const char *srcset = document_attribute(page->document, node, "srcset", &srcset_length);
+        complete = (!src || src_length == 0) && (!srcset || srcset_length == 0);
+    }
+    JS_SetPropertyUint32(context, state, 0, JS_NewBool(context, complete));
+    JS_SetPropertyUint32(context, state, 1, JS_NewUint32(context, width));
+    JS_SetPropertyUint32(context, state, 2, JS_NewUint32(context, height));
+    return state;
+}
+
 // native.shadowHosts(root): the shadow hosts in root's tree (not inside shadow trees under
 // it), in no particular order. Custom element upgrades merge them into tree order to walk
 // the shadow-including tree; a page has tens to hundreds of hosts, so the list is short.
@@ -1433,6 +1487,7 @@ void js_web_install(JsPage *page)
         {"timing", native_timing, 0},
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
         {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1}, {"shadowHosts", native_shadow_hosts, 1},
+        {"imageState", native_image_state, 1}, {"requestImage", native_request_image, 1},
         {"defineSheet", native_define_sheet, 2}, {"adoptSheets", native_adopt_sheets, 2},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)

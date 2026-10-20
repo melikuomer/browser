@@ -1363,6 +1363,54 @@ static void test_custom_element_define_order(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+static void test_processing_instruction_and_cdata(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<div id=d></div>";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://example.com/");
+    EXPECT(tab, "var xml = document.implementation.createDocument(null, null, null); var pi = xml.createProcessingInstruction('xml-stylesheet', 'href=a');"
+                "var cdata = xml.createCDATASection('1<2'); var d = document.getElementById('d'); d.appendChild(pi); d.appendChild(cdata);"
+                "[pi.nodeType, pi.nodeName, pi.target, pi.data, pi instanceof ProcessingInstruction, pi instanceof CharacterData, pi.length,"
+                " cdata.nodeType, cdata.nodeName, cdata instanceof Text, cdata instanceof CDATASection, d.textContent, d.innerHTML,"
+                " xml instanceof XMLDocument, pi.cloneNode().target].join('|')",
+           "7|xml-stylesheet|xml-stylesheet|href=a|true|true|6|4|#cdata-section|true|true|1<2|<?xml-stylesheet href=a>1&lt;2|true|xml-stylesheet",
+           "processing_instruction_and_cdata");
+    EXPECT(tab, "[['createCDATASection', ['x']], ['createProcessingInstruction', ['1x', '']], ['createProcessingInstruction', ['x', '?>']]].map(function (c) {"
+                " try { document[c[0]].apply(document, c[1]); return 'ok'; } catch (e) { return e.name; } }).join()",
+           "NotSupportedError,InvalidCharacterError,InvalidCharacterError", "processing_instruction_and_cdata_errors");
+    js_tab_destroy(tab);
+}
+
+static void test_image_events(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<img id=i src=a.png width=20 height=20 onload=\"window.loaded = [this.complete, this.naturalWidth].join()\">"
+                               "<img id=j src=b.png width=20 height=20 onerror=\"window.failed = this.complete\">";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://example.com/");
+    FontMetrics metrics;
+    test_font_metrics(&metrics);
+    Arena *frame = arena_create(64 * 1024);
+    EXPECT(tab, "var i = document.getElementById('i'); var j = document.getElementById('j'); [i.complete, i.naturalWidth].join()", "false,0", "image_pending_not_complete");
+    ImageRequest requests[4];
+    uint32_t count = js_tab_image_requests(tab, &metrics, frame, 400, 0, 600, requests, 4);
+    check(count == 2, "image_requests_two", NULL);
+    uint32_t serial = js_tab_page_serial(tab);
+    js_tab_image_install_platform(tab, serial, requests[0].index, 30, 30, 30, 30);
+    js_tab_image_broken(tab, serial, requests[1].index);
+    EXPECT(tab, "[window.loaded, window.failed].join()", "true,30,true", "image_load_and_error_events");
+    EXPECT(tab, "var detached = new Image(); detached.onload = function () { window.detachedLoaded = detached.naturalWidth; };"
+                "detached.src = 'c.png'; detached.complete", "false", "detached_image_pending");
+    count = js_tab_image_requests(tab, &metrics, frame, 400, 0, 600, requests, 4);
+    check(count == 1, "detached_image_requested", NULL);
+    js_tab_image_install_platform(tab, serial, requests[0].index, 8, 8, 8, 8);
+    EXPECT(tab, "window.detachedLoaded", "8", "detached_image_loads");
+    EXPECT(tab, "var settled = []; i.decode().then(function () { settled.push('ok'); }); j.decode().catch(function (e) { settled.push(e.name); });"
+                "Promise.resolve().then(function () {}); 'started'", "started", "image_decode_started");
+    EXPECT(tab, "settled.join()", "ok,EncodingError", "image_decode_settles");
+    arena_destroy(frame);
+    js_tab_destroy(tab);
+}
+
 static void test_dom_exception(JsProcess *process)
 {
     JsTab *tab = js_tab_create(process);
@@ -1432,6 +1480,8 @@ int main(int argc, char **argv)
     test_document_write(process);
     test_dom_exception(process);
     test_custom_element_define_order(process);
+    test_processing_instruction_and_cdata(process);
+    test_image_events(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

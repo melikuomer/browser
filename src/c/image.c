@@ -360,6 +360,39 @@ static PageImage *new_image(Document *document, uint32_t node)
     return image;
 }
 
+// Makes the PageImage for one <img> (none when it has one already). Returns 0 when out of
+// memory.
+static int collect_one(Document *document, uint32_t node, float layout_width)
+{
+    if (image_for_node(document, node))
+        return 1;
+    size_t srcset_length = 0;
+    size_t src_length = 0;
+    const char *srcset = document_attribute(document, node, "srcset", &srcset_length);
+    const char *src = document_attribute(document, node, "src", &src_length);
+    size_t offset;
+    size_t length;
+    int from_srcset = 0;
+    float density = 1;
+    int chosen = image_choose_source(srcset, srcset_length, src, src_length, pixel_ratio(document), layout_width, &offset, &length,
+                                     &from_srcset, &density);
+    // Pointers first: new_image may move nothing in the string pool, but read them
+    // before any allocation anyway.
+    const char *base = from_srcset ? srcset : src;
+    uint32_t source_offset = chosen ? (uint32_t)((base + offset) - document->strings) : 0;
+    PageImage *image = new_image(document, node);
+    if (!image)
+        return 0;
+    if (!chosen) {
+        image->state = IMAGE_BROKEN;
+        return 1;
+    }
+    image->source_offset = source_offset;
+    image->source_length = (uint32_t)length;
+    image->source_density = density > 0 ? density : 1;
+    return 1;
+}
+
 void image_collect(Document *document, float layout_width)
 {
     for (uint32_t node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, DOCUMENT_NODE_INDEX); node != NODE_NONE;
@@ -367,31 +400,21 @@ void image_collect(Document *document, float layout_width)
         const Node *current = &document->nodes[node];
         if (current->kind != NODE_ELEMENT || current->tag != TAG_IMG || image_for_node(document, node))
             continue;
-        size_t srcset_length = 0;
-        size_t src_length = 0;
-        const char *srcset = document_attribute(document, node, "srcset", &srcset_length);
-        const char *src = document_attribute(document, node, "src", &src_length);
-        size_t offset;
-        size_t length;
-        int from_srcset = 0;
-        float density = 1;
-        int chosen = image_choose_source(srcset, srcset_length, src, src_length, pixel_ratio(document), layout_width, &offset, &length,
-                                         &from_srcset, &density);
-        // Pointers first: new_image may move nothing in the string pool, but read them
-        // before any allocation anyway.
-        const char *base = from_srcset ? srcset : src;
-        uint32_t source_offset = chosen ? (uint32_t)((base + offset) - document->strings) : 0;
-        PageImage *image = new_image(document, node);
-        if (!image)
+        if (!collect_one(document, node, layout_width))
             return;
-        if (!chosen) {
-            image->state = IMAGE_BROKEN;
-            continue;
-        }
-        image->source_offset = source_offset;
-        image->source_length = (uint32_t)length;
-        image->source_density = density > 0 ? density : 1;
     }
+}
+
+int image_collect_detached(Document *document, uint32_t node, float layout_width)
+{
+    if (node >= document->node_count || document->nodes[node].kind != NODE_ELEMENT || document->nodes[node].tag != TAG_IMG)
+        return 0;
+    if (!collect_one(document, node, layout_width))
+        return 0;
+    PageImage *image = image_for_node(document, node);
+    if (image)
+        image->unrendered = 1;
+    return image != NULL;
 }
 
 // A dimension attribute: leading digits ("100", "100px"); 0 when missing or not a number
@@ -525,9 +548,10 @@ uint32_t image_requests(Document *document, float layout_width, ImageRequest *ou
         PageImage *image = &document->images[index];
         if (image->state != IMAGE_IDLE && image->state != IMAGE_EVICTED)
             continue;
-        if (image->box_bottom < image->box_top)
+        int laid_out = image->box_bottom >= image->box_top;
+        if (!laid_out && !image->unrendered)
             continue;  // not laid out (yet, or hidden): nothing to show it in
-        if (image->box_top > bottom + 2 * screen || image->box_bottom < top - 2 * screen)
+        if (laid_out && (image->box_top > bottom + 2 * screen || image->box_bottom < top - 2 * screen))
             continue;  // lazy: more than two screens away
         float ratio = pixel_ratio(document);
         float width;

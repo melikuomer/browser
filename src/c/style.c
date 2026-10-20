@@ -3384,7 +3384,7 @@ static int plan_restyle(StyleSet *set, Document *document)
             continue;
         if (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT)
             node = document_shadow_host(document, node);
-        else if (document->nodes[node].kind == NODE_TEXT || document->nodes[node].kind == NODE_COMMENT)
+        else if (node_kind_has_data(document->nodes[node].kind))
             node = document->nodes[node].parent;
         if (node == DOCUMENT_NODE_INDEX)
             return -1;
@@ -3654,11 +3654,13 @@ uint32_t style_unique_count(const Document *document)
 const ComputedStyle *style_of(const Document *document, uint32_t node)
 {
     const StyleSet *set = document->style;
-    if (!set || !set->styles || !set->slot || node >= document->node_count || node >= set->style_capacity)
+    // Slots past slot_valid_count belong to nodes made since the last compute (a detached
+    // createElement does not make styles stale): never written, so not read.
+    if (!set || !set->styles || !set->slot || node >= document->node_count || node >= set->slot_valid_count)
         return NULL;
     if (document->nodes[node].kind != NODE_ELEMENT) {
         node = document_composed_parent(document, node);
-        if (node == NODE_NONE || node >= set->style_capacity || document->nodes[node].kind != NODE_ELEMENT)
+        if (node == NODE_NONE || node >= set->slot_valid_count || document->nodes[node].kind != NODE_ELEMENT)
             return NULL;
     }
     return set->slot[node] == UINT32_MAX ? NULL : &set->styles[set->slot[node]];

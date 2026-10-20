@@ -16,7 +16,7 @@
     var global = shared.global;
 
     function isCharacterData(node) {
-        return node.nodeType === 3 || node.nodeType === 8;
+        return node.nodeType === 3 || node.nodeType === 8 || node.nodeType === 4 || node.nodeType === 7;
     }
     function nodeLength(node) {
         return isCharacterData(node) ? node.data.length : node.childNodes.length;

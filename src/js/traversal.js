@@ -19,7 +19,7 @@
 
     function filterNode(walker, node) {
         if (walker._active)
-            throw Object.assign(new Error('Filter is already running'), { name: 'InvalidStateError' });
+            throw new DOMException('Filter is already running', 'InvalidStateError');
         if (!((1 << (node.nodeType - 1)) & walker.whatToShow))
             return SKIP;
         var filter = walker.filter;

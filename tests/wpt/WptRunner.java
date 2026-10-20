@@ -18,8 +18,8 @@ import java.nio.file.Paths;
 //          finished, even after its timeout() (it never loaded, or a script died before setup).
 //   reftest <url> <match|mismatch> <reference url> <max difference low-high> <total pixels low-high>
 //       -> {"test":url,"kind":"reftest","result":"PASS"|"FAIL","differing":n,"max_difference":d}
-// Images and fonts: drawn as Screenshot draws them (Roboto/Droid metrics, image boxes as
-// placeholders), so reftests that depend on image pixels or on Ahem cannot pass yet.
+// Images load (load/error events, natural sizes) but are drawn as Screenshot draws them:
+// image boxes as placeholders, so reftests that depend on image pixels cannot pass yet.
 public final class WptRunner {
     static long process;
     // WPT_CONSOLE=1: the page's console on stderr, for finding why a test does not finish.
@@ -84,8 +84,12 @@ public final class WptRunner {
         boolean check(long tab);
     }
 
+    // The loaded page's base URL, for resolving image sources (one test at a time).
+    static String base;
+
     static long open(String url) throws Exception {
         Page page = Page.load(url);
+        base = page.baseUrl();
         if (page.error != null) {
             throw new java.io.IOException("load failed: " + page.error);
         }
@@ -123,6 +127,7 @@ public final class WptRunner {
                     }
                 }
             }
+            pumpImages(tab);
             JsEngine.Requests requests = JsEngine.takeRequests(tab);
             for (int load = 0; requests != null && load < requests.frameLoads.length; load++) {
                 Page frame = Dom.loadFrame(requests.frameLoadUrls[load]);
@@ -139,6 +144,51 @@ public final class WptRunner {
             }
             Thread.sleep(1);
         }
+    }
+
+    // The shell's image loop (MainActivity.pumpImages), synchronous: fetch, decode, install,
+    // which fires the img's load or error event. The viewport is the whole page, so every
+    // laid-out image loads, not only the first screens as on the phone. Formats the C
+    // decoder hands back (-1) go through ImageIO, as the app's platform decoder.
+    static void pumpImages(long tab) {
+        String[] requests = JsEngine.imageRequests(tab, 800, 0, 1_000_000, 1);
+        if (requests == null) {
+            return;
+        }
+        int serial = Integer.parseInt(requests[0]);
+        for (int index = 1; index < requests.length; index++) {
+            String[] fields = requests[index].split(" ", 4);
+            int image = Integer.parseInt(fields[0]);
+            String raw = fields.length > 3 ? fields[3].trim() : "";
+            byte[] bytes = Page.dataUrlBytes(raw);
+            if (bytes == null) {
+                String resolved = Page.resolveLink(base, raw);
+                try {
+                    bytes = resolved == null ? null : Page.fetchImage(resolved, base);
+                } catch (java.io.IOException | RuntimeException failure) {
+                    bytes = null;
+                }
+            }
+            long decoded = bytes != null ? JsEngine.imageDecode(bytes, Integer.parseInt(fields[1]), Integer.parseInt(fields[2])) : 0;
+            if (decoded == -1) {
+                BufferedImage platform = null;
+                try {
+                    platform = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes));
+                } catch (java.io.IOException | RuntimeException failure) {
+                    platform = null;
+                }
+                if (platform != null) {
+                    JsEngine.imageInstallPlatform(tab, serial, image, platform.getWidth(), platform.getHeight(), platform.getWidth(), platform.getHeight());
+                } else {
+                    JsEngine.imageBroken(tab, serial, image);
+                }
+            } else if (decoded != 0) {
+                JsEngine.imageInstall(tab, serial, image, decoded);
+            } else {
+                JsEngine.imageBroken(tab, serial, image);
+            }
+        }
+        JsEngine.imageEvicted(tab);
     }
 
     static String testharness(String url, long timeoutMs) throws Exception {

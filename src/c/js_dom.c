@@ -204,6 +204,10 @@ static JSValue prototype_for(JsPage *node_page, uint32_t node)
         return page->text_prototype;
     case NODE_COMMENT:
         return page->comment_prototype;
+    case NODE_PROCESSING_INSTRUCTION:
+        return page->processing_instruction_prototype;
+    case NODE_CDATA_SECTION:
+        return page->cdata_prototype;
     case NODE_DOCUMENT:
         return page->document_prototype;
     case NODE_DOCUMENT_FRAGMENT:
@@ -472,6 +476,13 @@ static JSValue node_name(JsPage *page, uint32_t node)
         return JS_NewString(context, "#text");
     case NODE_COMMENT:
         return JS_NewString(context, "#comment");
+    case NODE_CDATA_SECTION:
+        return JS_NewString(context, "#cdata-section");
+    case NODE_PROCESSING_INSTRUCTION: {
+        size_t target_length;
+        const char *target = document_attribute(page->document, node, "target", &target_length);
+        return JS_NewStringLen(context, target ? target : "", target_length);
+    }
     case NODE_DOCUMENT:
         return JS_NewString(context, "#document");
     case NODE_DOCUMENT_FRAGMENT:
@@ -599,8 +610,8 @@ static JSValue node_get(JSContext *context, JSValueConst this_value, int magic)
     int is_element = current->kind == NODE_ELEMENT;
     switch (magic) {
     case PROPERTY_NODE_TYPE: {
-        static const int node_types[] = { 9, 1, 3, 8, 10, 11 };
-        return JS_NewInt32(context, current->kind < 6 ? node_types[current->kind] : 0);
+        static const int node_types[] = { 9, 1, 3, 8, 10, 11, 7, 4 };
+        return JS_NewInt32(context, current->kind < sizeof node_types / sizeof node_types[0] ? node_types[current->kind] : 0);
     }
     case PROPERTY_NODE_NAME:
     case PROPERTY_TAG_NAME:
@@ -724,7 +735,7 @@ static JSValue node_set(JSContext *context, JSValueConst this_value, JSValueCons
     const char *bytes = text ? text : "";
     int status = DOM_OK;
     // MutationObserver: what is about to change, captured only while someone observes.
-    int text_node = document->nodes[node].kind == NODE_TEXT || document->nodes[node].kind == NODE_COMMENT;
+    int text_node = node_kind_has_data(document->nodes[node].kind);
     uint32_t removed_count = 0;
     uint32_t *removed = NULL;
     char *old_data = NULL;
@@ -1635,6 +1646,79 @@ static JSValue document_create_comment(JSContext *context, JSValueConst this_val
         return JS_EXCEPTION;
     uint32_t node = document_add_node(page->document, NODE_COMMENT, TAG_UNKNOWN, text, length);
     JS_FreeCString(context, text);
+    if (node == NODE_NONE)
+        return throw_status(context, DOM_OUT_OF_MEMORY);
+    return js_dom_wrap(page, node);
+}
+
+// createProcessingInstruction(target, data): target must be an XML Name and data must not
+// hold "?>", which would end it early when serialized.
+static JSValue document_create_processing_instruction(JSContext *context, JSValueConst this_value, int argument_count,
+                                                      JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t root;
+    if (unwrap(context, this_value, &page, &root) != 0)
+        return JS_EXCEPTION;
+    if (argument_count < 2)
+        return JS_ThrowTypeError(context, "createProcessingInstruction needs a target and data");
+    size_t target_length;
+    const char *target = JS_ToCStringLen(context, &target_length, arguments[0]);
+    if (!target)
+        return JS_EXCEPTION;
+    size_t data_length;
+    const char *data = JS_ToCStringLen(context, &data_length, arguments[1]);
+    if (!data) {
+        JS_FreeCString(context, target);
+        return JS_EXCEPTION;
+    }
+    // XML's Name, with every non-ASCII code point allowed: a letter, '_' or ':' first, then
+    // letters, digits, '-', '.', ':', '_'.
+    int valid_target = target_length > 0;
+    for (size_t index = 0; index < target_length && valid_target; index++) {
+        unsigned char character = (unsigned char)target[index];
+        int letter = (character | 0x20) >= 'a' && (character | 0x20) <= 'z';
+        int name_start = letter || character == '_' || character == ':' || character >= 0x80;
+        int digit = character >= '0' && character <= '9';
+        valid_target = index == 0 ? name_start : name_start || digit || character == '-' || character == '.';
+    }
+    int closes = 0;
+    for (size_t index = 0; index + 1 < data_length && !closes; index++)
+        closes = data[index] == '?' && data[index + 1] == '>';
+    JSValue result;
+    if (!valid_target || closes) {
+        result = throw_dom_error(context, "InvalidCharacterError", !valid_target ? "not a valid processing instruction target" : "the data contains \"?>\"");
+    } else {
+        uint32_t node = document_add_node(page->document, NODE_PROCESSING_INSTRUCTION, TAG_UNKNOWN, data, data_length);
+        if (node == NODE_NONE || document_set_attribute(page->document, node, "target", 6, target, target_length) != DOM_OK)
+            result = throw_status(context, DOM_OUT_OF_MEMORY);
+        else
+            result = js_dom_wrap(page, node);
+    }
+    JS_FreeCString(context, target);
+    JS_FreeCString(context, data);
+    return result;
+}
+
+// createCDATASection(data). The standard refuses it in HTML documents; which documents are
+// HTML is known to the prelude (it wraps this), not here. "]]>" would end it early.
+static JSValue document_create_cdata_section(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    JsPage *page;
+    uint32_t root;
+    if (unwrap(context, this_value, &page, &root) != 0)
+        return JS_EXCEPTION;
+    size_t length;
+    const char *data = JS_ToCStringLen(context, &length, argument_count > 0 ? arguments[0] : JS_UNDEFINED);
+    if (!data)
+        return JS_EXCEPTION;
+    int closes = 0;
+    for (size_t index = 0; index + 2 < length && !closes; index++)
+        closes = data[index] == ']' && data[index + 1] == ']' && data[index + 2] == '>';
+    uint32_t node = closes ? NODE_NONE : document_add_node(page->document, NODE_CDATA_SECTION, TAG_UNKNOWN, data, length);
+    JS_FreeCString(context, data);
+    if (closes)
+        return throw_dom_error(context, "InvalidCharacterError", "the data contains \"]]>\"");
     if (node == NODE_NONE)
         return throw_status(context, DOM_OUT_OF_MEMORY);
     return js_dom_wrap(page, node);
@@ -3693,7 +3777,15 @@ static const JSCFunctionListEntry text_functions[] = {
     JS_CGETSET_MAGIC_DEF("nodeValue", node_get, node_set, PROPERTY_DATA),
 };
 
+static const JSCFunctionListEntry processing_instruction_functions[] = {
+    JS_CGETSET_MAGIC_DEF("data", node_get, node_set, PROPERTY_DATA),
+    JS_CGETSET_MAGIC_DEF("nodeValue", node_get, node_set, PROPERTY_DATA),
+    JS_CGETSET_MAGIC_DEF("target", node_get, NULL, PROPERTY_NODE_NAME),
+};
+
 static const JSCFunctionListEntry document_functions[] = {
+    JS_CGETSET_MAGIC_DEF("firstElementChild", node_get, NULL, PROPERTY_FIRST_ELEMENT_CHILD),
+    JS_CGETSET_MAGIC_DEF("lastElementChild", node_get, NULL, PROPERTY_LAST_ELEMENT_CHILD),
     JS_CGETSET_MAGIC_DEF("documentElement", node_get, NULL, PROPERTY_DOCUMENT_ELEMENT),
     JS_CGETSET_MAGIC_DEF("body", node_get, NULL, PROPERTY_BODY),
     JS_CGETSET_MAGIC_DEF("head", node_get, NULL, PROPERTY_HEAD),
@@ -3706,6 +3798,8 @@ static const JSCFunctionListEntry document_functions[] = {
     JS_CFUNC_DEF("createElement", 1, document_create_element),
     JS_CFUNC_DEF("createTextNode", 1, document_create_text_node),
     JS_CFUNC_DEF("createComment", 1, document_create_comment),
+    JS_CFUNC_DEF("createProcessingInstruction", 2, document_create_processing_instruction),
+    JS_CFUNC_DEF("createCDATASection", 1, document_create_cdata_section),
     JS_CFUNC_DEF("createElementNS", 2, document_create_element_ns),
     JS_CFUNC_DEF("createDocumentFragment", 0, document_create_fragment),
 };
@@ -3795,6 +3889,9 @@ int js_dom_install(JsPage *page)
     page->element_prototype = new_prototype(context, page->node_prototype, element_functions, COUNT_OF(element_functions));
     page->text_prototype = new_prototype(context, page->node_prototype, text_functions, COUNT_OF(text_functions));
     page->comment_prototype = new_prototype(context, page->node_prototype, text_functions, COUNT_OF(text_functions));
+    page->processing_instruction_prototype = new_prototype(context, page->node_prototype, processing_instruction_functions,
+                                                           COUNT_OF(processing_instruction_functions));
+    page->cdata_prototype = JS_IsException(page->text_prototype) ? JS_EXCEPTION : new_prototype(context, page->text_prototype, NULL, 0);
     page->document_prototype = new_prototype(context, page->node_prototype, document_functions, COUNT_OF(document_functions));
     page->fragment_prototype = new_prototype(context, page->node_prototype, fragment_functions, COUNT_OF(fragment_functions));
     page->shadow_root_prototype = JS_IsException(page->fragment_prototype) ? JS_EXCEPTION
@@ -3809,7 +3906,8 @@ int js_dom_install(JsPage *page)
     page->token_list_prototype = new_prototype(context, JS_UNDEFINED, token_list_functions, COUNT_OF(token_list_functions));
     page->style_prototype = new_prototype(context, JS_UNDEFINED, style_functions, COUNT_OF(style_functions));
     page->event_prototype = new_prototype(context, JS_UNDEFINED, event_functions, COUNT_OF(event_functions));
-    JSValue *prototypes[] = { &page->element_prototype, &page->text_prototype, &page->comment_prototype, &page->document_prototype,
+    JSValue *prototypes[] = { &page->element_prototype, &page->text_prototype, &page->comment_prototype,
+                              &page->processing_instruction_prototype, &page->cdata_prototype, &page->document_prototype,
                               &page->fragment_prototype, &page->shadow_root_prototype,
                               &page->node_list_prototype,
                               &page->token_list_prototype, &page->style_prototype, &page->event_prototype };

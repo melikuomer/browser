@@ -42,7 +42,19 @@ typedef enum NodeKind {
     NODE_COMMENT,
     NODE_DOCTYPE,
     NODE_DOCUMENT_FRAGMENT,  // made by script; never in the tree (inserting one moves its children)
+    // Made by script only (m10; there is no XML parser): never laid out or styled. A
+    // processing instruction's data is its data and its target is its one attribute,
+    // named "target", so clone and import carry it with no special case. A CDATA section
+    // is a Text node to the DOM (data, textContent, serialized escaped in HTML).
+    NODE_PROCESSING_INSTRUCTION,
+    NODE_CDATA_SECTION,
 } NodeKind;
+
+// Text, comment, processing instruction, CDATA: the kinds that hold data (CharacterData).
+static inline int node_kind_has_data(uint8_t kind)
+{
+    return kind == NODE_TEXT || kind == NODE_COMMENT || kind == NODE_PROCESSING_INSTRUCTION || kind == NODE_CDATA_SECTION;
+}
 
 // Every tag the tree builder or layout treats specially. Anything else is TAG_UNKNOWN with
 // its name in the string pool. Order is the order of tag_names in dom.c. (m9 added the

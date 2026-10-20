@@ -774,7 +774,8 @@ static Attribute *find_attribute(Document *document, uint32_t node, const char *
 int document_set_attribute(Document *document, uint32_t node, const char *name, size_t name_length, const char *value,
                            size_t value_length)
 {
-    if (node >= document->node_count || document->nodes[node].kind != NODE_ELEMENT)
+    uint8_t kind = node < document->node_count ? document->nodes[node].kind : NODE_DOCUMENT;
+    if (kind != NODE_ELEMENT && kind != NODE_PROCESSING_INSTRUCTION)
         return DOM_HIERARCHY_ERROR;
     style_invalidate_node(document, node);
     if (name_length > UINT32_MAX || value_length > UINT32_MAX)
@@ -880,13 +881,13 @@ char *document_text_content(const Document *document, uint32_t node, size_t *len
 {
     Buffer buffer = { .arena = document->arena };
     const Node *root = &document->nodes[node];
-    if (root->kind == NODE_TEXT || root->kind == NODE_COMMENT) {
+    if (node_kind_has_data(root->kind)) {
         buffer_append(&buffer, document->strings + root->data_offset, root->data_length);
         return buffer_finish(&buffer, length);
     }
     for (uint32_t current = root->first_child; current != NODE_NONE; current = document_next_in_subtree(document, node, current)) {
         const Node *text = &document->nodes[current];
-        if (text->kind == NODE_TEXT && text->data_length > 0)
+        if ((text->kind == NODE_TEXT || text->kind == NODE_CDATA_SECTION) && text->data_length > 0)
             buffer_append(&buffer, document->strings + text->data_offset, text->data_length);
     }
     return buffer_finish(&buffer, length);
@@ -906,7 +907,7 @@ int document_set_text_content(Document *document, uint32_t node, const char *tex
     // matters to its parent (:empty, and layout).
     style_invalidate_node(document, document->nodes[node].kind == NODE_ELEMENT ? node : document->nodes[node].parent);
     Node *target = &document->nodes[node];
-    if (target->kind == NODE_TEXT || target->kind == NODE_COMMENT) {
+    if (node_kind_has_data(target->kind)) {
         uint32_t offset = length ? document_store_string(document, text, length) : 0;
         if (offset == UINT32_MAX || length > UINT32_MAX)
             return DOM_OUT_OF_MEMORY;
@@ -1019,6 +1020,7 @@ static void append_node_open(Buffer *buffer, const Document *document, uint32_t 
     case NODE_ELEMENT:
         append_start_tag(buffer, document, node);
         break;
+    case NODE_CDATA_SECTION:
     case NODE_TEXT: {
         uint32_t parent = current->parent;
         int raw = parent != NODE_NONE && document->nodes[parent].kind == NODE_ELEMENT &&
@@ -1039,6 +1041,17 @@ static void append_node_open(Buffer *buffer, const Document *document, uint32_t 
         buffer_append(buffer, data, current->data_length);
         buffer_append(buffer, ">", 1);
         break;
+    case NODE_PROCESSING_INSTRUCTION: {
+        size_t target_length;
+        const char *target = document_attribute(document, node, "target", &target_length);
+        buffer_append(buffer, "<?", 2);
+        if (target)
+            buffer_append(buffer, target, target_length);
+        buffer_append(buffer, " ", 1);
+        buffer_append(buffer, data, current->data_length);
+        buffer_append(buffer, ">", 1);
+        break;
+    }
     default:
         break;
     }

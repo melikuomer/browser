@@ -650,6 +650,22 @@
         illegalConstructor('CharacterData', characterDataPrototype, true);
         Object.setPrototypeOf(global.Text.prototype, characterDataPrototype);
         Object.setPrototypeOf(global.Comment.prototype, characterDataPrototype);
+        // ProcessingInstruction and CDATASection (m10): made by script only, for XML
+        // documents (createDocument, new Document()). CDATASection's prototype sits under
+        // Text's already (C made it so); the instruction's goes under CharacterData. The
+        // standard refuses CDATA in HTML documents: xmlDocuments says which are not.
+        var xmlDocuments = new WeakSet();
+        var documentMethods = Object.getPrototypeOf(global.document);
+        var nativeCreateCDATASection = documentMethods.createCDATASection;
+        var instructionPrototype = Object.getPrototypeOf(global.document.createProcessingInstruction('x', ''));
+        Object.setPrototypeOf(instructionPrototype, characterDataPrototype);
+        illegalConstructor('ProcessingInstruction', instructionPrototype, true);
+        illegalConstructor('CDATASection', Object.getPrototypeOf(nativeCreateCDATASection.call(global.document, '')), true);
+        define(documentMethods, 'createCDATASection', function createCDATASection(data) {
+            if (!xmlDocuments.has(this))
+                throw domError('NotSupportedError', "Failed to execute 'createCDATASection' on 'Document': This operation is not supported for HTML documents.");
+            return nativeCreateCDATASection.call(this, data);
+        });
         var checkOffset = function (node, offset) {
             offset = offset >>> 0;
             if (offset > node.data.length) throw domError('IndexSizeError', 'The offset ' + offset + ' is larger than the data (' + node.data.length + ')');
@@ -871,8 +887,9 @@
         };
         lazy(global, 'CanvasRenderingContext2D', function () { return canvasModule().CanvasRenderingContext2D; });
         define(global.HTMLCanvasElement.prototype, 'getContext', function (kind) { return kind === '2d' ? canvasModule().contextFor(this) : null; });
-        // new Image(width, height): an <img> (milestone 6 loads it; until then no load/error
-        // events fire). facebook's inline script builds beacons with it.
+        // new Image(width, height): an <img>. Only images in the document load (the shell asks
+        // for laid-out ones), so a detached Image fires no load/error. facebook's inline
+        // script builds beacons with it.
         var ImageConstructor = function Image(width, height) {
             var image = global.document.createElement('img');
             if (width !== undefined) image.setAttribute('width', String(width));
@@ -881,6 +898,48 @@
         };
         ImageConstructor.prototype = global.HTMLImageElement.prototype;
         define(global, 'Image', ImageConstructor);
+        // The image's fetch as the shell reports it (native.imageState): complete and the
+        // natural size; currentSrc is the resolved src (srcset choice is not exposed).
+        var imagePrototype = global.HTMLImageElement.prototype;
+        Object.defineProperty(imagePrototype, 'complete', { get: function () { return native.imageState(this)[0]; }, configurable: true, enumerable: true });
+        Object.defineProperty(imagePrototype, 'naturalWidth', { get: function () { return native.imageState(this)[1]; }, configurable: true, enumerable: true });
+        Object.defineProperty(imagePrototype, 'naturalHeight', { get: function () { return native.imageState(this)[2]; }, configurable: true, enumerable: true });
+        // A detached image whose src is set still loads (new Image(); img.src = ...; onload).
+        var findDescriptor = function (object, name) {
+            for (; object; object = Object.getPrototypeOf(object)) {
+                var found = Object.getOwnPropertyDescriptor(object, name);
+                if (found) return found;
+            }
+            return undefined;
+        };
+        var srcDescriptor = findDescriptor(imagePrototype, 'src');
+        if (srcDescriptor && srcDescriptor.set) {
+            Object.defineProperty(imagePrototype, 'src', {
+                get: srcDescriptor.get,
+                set: function (value) {
+                    srcDescriptor.set.call(this, value);
+                    if (!this.isConnected) native.requestImage(this);
+                },
+                configurable: true, enumerable: true
+            });
+        }
+        Object.defineProperty(imagePrototype, 'currentSrc', {
+            get: function () { return this.hasAttribute('src') ? this.src : ''; }, configurable: true, enumerable: true
+        });
+        define(imagePrototype, 'decode', function () {
+            var image = this;
+            return new Promise(function (resolve, reject) {
+                var settle = function () {
+                    var state = native.imageState(image);
+                    if (!state[0]) return false;
+                    if (state[1] > 0) resolve(); else reject(domError('EncodingError', 'The source image cannot be decoded.'));
+                    return true;
+                };
+                if (settle()) return;
+                image.addEventListener('load', settle, { once: true });
+                image.addEventListener('error', settle, { once: true });
+            });
+        });
         // crypto: random numbers from the platform CSPRNG (native.random). No crypto.subtle:
         // feature checks for it fail cleanly.
         var quota = function () {
@@ -1114,13 +1173,38 @@
                 parent.insertBefore(node, next && next.parentNode === parent ? next : null);
             }
         };
-        var textPrototype = Object.getPrototypeOf(global.document.createTextNode(''));
         [elementPrototype, documentPrototype, fragmentPrototype].forEach(function (prototype) {
             Object.keys(parentNodeMethods).forEach(function (name) { define(prototype, name, parentNodeMethods[name]); });
         });
-        [elementPrototype, textPrototype].forEach(function (prototype) {
+        [elementPrototype, characterDataPrototype].forEach(function (prototype) {
             Object.keys(childNodeMethods).forEach(function (name) { define(prototype, name, childNodeMethods[name]); });
         });
+        var countElementChildren = function () {
+            var count = 0;
+            for (var child = this.firstElementChild; child; child = child.nextElementSibling) count++;
+            return count;
+        };
+        [elementPrototype, documentPrototype, fragmentPrototype].forEach(function (prototype) {
+            Object.defineProperty(prototype, 'childElementCount', { get: countElementChildren, configurable: true, enumerable: true });
+        });
+        // nodeValue is null but on character data (whose prototypes have their own).
+        Object.defineProperty(nodePrototype, 'nodeValue', { get: function () { return null; }, set: function () {}, configurable: true, enumerable: true });
+        // Document's URL and encoding facts. Script-made documents are about:blank; every
+        // document is UTF-8 here (the shell decodes before parsing). compatMode reads the
+        // doctype, which is close to the parser's quirks decision for real pages.
+        var documentURL = function () { return this === global.document ? global.location.href : 'about:blank'; };
+        var utf8 = function () { return 'UTF-8'; };
+        [['URL', documentURL], ['documentURI', documentURL], ['characterSet', utf8], ['charset', utf8], ['inputEncoding', utf8],
+         ['contentType', function () { return xmlDocuments.has(this) ? 'application/xml' : 'text/html'; }],
+         ['compatMode', function () {
+             if (xmlDocuments.has(this)) return 'CSS1Compat';
+             var doctype = this.doctype;
+             return doctype && doctype.name.toLowerCase() === 'html' ? 'CSS1Compat' : 'BackCompat';
+         }]].forEach(function (entry) {
+            Object.defineProperty(documentPrototype, entry[0], { get: entry[1], configurable: true, enumerable: true });
+        });
+        // Elements made here are HTML, SVG or MathML, none with a prefix.
+        Object.defineProperty(elementPrototype, 'prefix', { get: function () { return null; }, configurable: true, enumerable: true });
         // document.createRange(): only createContextualFragment does anything (prism parses
         // markup with it); the rest are no-ops so callers do not throw. Selections and
         // ranges over the page are not modelled.
@@ -1141,7 +1225,15 @@
         define(documentPrototype, 'hasFocus', function () { return true; });
         // compareDocumentPosition: the DOCUMENT_POSITION_* bits for this vs other.
         var positionNames = ['DISCONNECTED', 'PRECEDING', 'FOLLOWING', 'CONTAINS', 'CONTAINED_BY', 'IMPLEMENTATION_SPECIFIC'];
-        positionNames.forEach(function (name, index) { global.Node['DOCUMENT_POSITION_' + name] = 1 << index; });
+        // The Node constants live on the interface and its prototype (node.ELEMENT_NODE).
+        var nodeConstant = function (name, value) {
+            var constant = { value: value, enumerable: true };
+            Object.defineProperty(global.Node, name, constant);
+            Object.defineProperty(nodePrototype, name, constant);
+        };
+        positionNames.forEach(function (name, index) { nodeConstant('DOCUMENT_POSITION_' + name, 1 << index); });
+        ['ELEMENT', 'ATTRIBUTE', 'TEXT', 'CDATA_SECTION', 'ENTITY_REFERENCE', 'ENTITY', 'PROCESSING_INSTRUCTION', 'COMMENT', 'DOCUMENT',
+         'DOCUMENT_TYPE', 'DOCUMENT_FRAGMENT', 'NOTATION'].forEach(function (name, index) { nodeConstant(name + '_NODE', index + 1); });
         define(nodePrototype, 'compareDocumentPosition', function (other) {
             if (this === other) return 0;
             var mine = [];
@@ -1424,6 +1516,8 @@
             },
             createDocument: function (namespace, qualifiedName, doctype) {
                 var made = native.createDocument(0);
+                xmlDocuments.add(made);
+                Object.setPrototypeOf(made, xmlDocumentPrototype());
                 if (doctype) made.appendChild(doctype);
                 if (qualifiedName !== null && qualifiedName !== undefined && String(qualifiedName) !== '')
                     made.appendChild(made.createElementNS(namespace === undefined ? null : namespace, String(qualifiedName)));
@@ -1439,8 +1533,20 @@
         };
         var DocumentConstructor = function Document() {
             if (!new.target) throw new TypeError("Failed to construct 'Document': Please use the 'new' operator");
-            return native.createDocument(0);
+            var made = native.createDocument(0);
+            xmlDocuments.add(made);
+            return made;
         };
+        // XMLDocument: what createDocument makes; nothing of its own over Document.
+        var xmlPrototype = null;
+        var xmlDocumentPrototype = function () {
+            if (!xmlPrototype) {
+                xmlPrototype = Object.create(documentPrototype);
+                illegalConstructor('XMLDocument', xmlPrototype, true);
+            }
+            return xmlPrototype;
+        };
+        lazy(global, 'XMLDocument', function () { xmlDocumentPrototype(); return global.XMLDocument; });
         DocumentConstructor.prototype = documentPrototype;
         define(global, 'Document', DocumentConstructor);
         var nativeCloneNode = nodePrototype.cloneNode;
@@ -1493,6 +1599,7 @@
         // identifiers read "" -- the parser keeps them, nothing exposes them yet).
         var doctypePrototype = Object.create(nodePrototype);
         illegalConstructor('DocumentType', doctypePrototype, true);
+        Object.keys(childNodeMethods).forEach(function (name) { define(doctypePrototype, name, childNodeMethods[name]); });
         Object.defineProperty(doctypePrototype, 'name', { get: function () { return this.nodeName; }, configurable: true, enumerable: true });
         Object.defineProperty(doctypePrototype, 'publicId', { get: function () { var ids = doctypeIds.get(this); return ids ? ids[0] : ''; }, configurable: true, enumerable: true });
         Object.defineProperty(doctypePrototype, 'systemId', { get: function () { var ids = doctypeIds.get(this); return ids ? ids[1] : ''; }, configurable: true, enumerable: true });
@@ -1645,7 +1752,10 @@
         // isEqualNode: same type, name, attributes (any order), data and children, recursively.
         var nodesEqual = function (left, right) {
             if (left.nodeType !== right.nodeType || left.nodeName !== right.nodeName) return false;
-            if (left.nodeType === 3 || left.nodeType === 8) return left.data === right.data;
+            // nodeName is the target of a processing instruction, so data is all that is left.
+            if (left.nodeType === 3 || left.nodeType === 8 || left.nodeType === 4 || left.nodeType === 7) return left.data === right.data;
+            if (left.nodeType === 10)
+                return left.publicId === right.publicId && left.systemId === right.systemId;
             if (left.nodeType === 1) {
                 var names = left.getAttributeNames();
                 if (names.length !== right.getAttributeNames().length) return false;

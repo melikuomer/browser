@@ -67,6 +67,7 @@ typedef struct PageImage {
     uint32_t source_length;
     float source_density;       // its density (1 for src or "1x"); natural CSS size = pixels / density
     uint8_t state;              // ImageState
+    uint8_t unrendered;         // asked for by script while detached (new Image().src): loads unseen
     uint32_t generation;        // bumps whenever the pixels change hands or go: the shell's bitmap key
     uint32_t natural_width;     // CSS px, 0 until decoded
     uint32_t natural_height;
@@ -103,6 +104,10 @@ int image_choose_source(const char *srcset, size_t srcset_length, const char *sr
 
 // The image for an <img> node, or NULL.
 PageImage *image_for_node(const Document *document, uint32_t node);
+// A detached <img> script gave a source (new Image(); img.src = ...): collected now and
+// requested whatever the viewport, so its load event fires as in a browser. 0 when node is
+// not an <img> or memory ran out.
+int image_collect_detached(Document *document, uint32_t node, float layout_width);
 uint32_t image_index(const Document *document, const PageImage *image);
 
 // The CSS size an <img> draws at: width/height attributes first (one of them plus the
