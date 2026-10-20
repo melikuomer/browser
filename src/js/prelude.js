@@ -45,10 +45,10 @@
             configurable: true, enumerable: false,
         });
     }
+    // DOMException is QuickJS-ng's own (name, message, code, the legacy constants); the
+    // bindings throw it from C too (throw_dom_error in js_dom.c).
     function domError(name, message) {
-        var error = new Error(message);
-        error.name = name;
-        return error;
+        return new global.DOMException(message, name);
     }
 
     // ---- URL and URLSearchParams: src/js/url.js, read into the page on first use ---------
@@ -1599,9 +1599,7 @@
         // replaceChild(new, old): insertBefore + removeChild, so mutation records come as two.
         define(nodePrototype, 'replaceChild', function (node, child) {
             if (!child || child.parentNode !== this) {
-                var error = new Error("Failed to execute 'replaceChild' on 'Node': The node to be replaced is not a child of this node.");
-                error.name = 'NotFoundError';
-                throw error;
+                throw domError('NotFoundError', "Failed to execute 'replaceChild' on 'Node': The node to be replaced is not a child of this node.");
             }
             if (node !== child) {
                 this.insertBefore(node, child);
@@ -1634,9 +1632,7 @@
         define(elementPrototype, 'getAttributeNode', function (name) { return this.attributes.getNamedItem(name); });
         define(elementPrototype, 'removeAttributeNode', function (attribute) {
             if (!attribute || !this.hasAttribute(attribute.name)) {
-                var error = new Error("Failed to execute 'removeAttributeNode' on 'Element': The node provided is owned by another element.");
-                error.name = 'NotFoundError';
-                throw error;
+                throw domError('NotFoundError', "Failed to execute 'removeAttributeNode' on 'Element': The node provided is owned by another element.");
             }
             this.removeAttribute(attribute.name);
             return attribute;

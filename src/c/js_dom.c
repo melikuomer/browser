@@ -80,10 +80,20 @@ void js_dom_register_classes(JSRuntime *runtime)
 
 // ---- errors and unwrapping ----------------------------------------------------------
 
-// DOMException stand-in: an Error whose name is the DOM's exception name, which is what
-// pages test for (`e.name === 'HierarchyRequestError'`).
+// A real DOMException (QuickJS-ng's intrinsic): name, message and the legacy code, which
+// is what pages and testharness's assert_throws_dom check. A realm whose frame was torn
+// down has lost its DOMException prototype (the instance would have none, and print as
+// nothing): there it is an Error with the name set, as before m10.
 static JSValue throw_dom_error(JSContext *context, const char *name, const char *message)
 {
+    JS_ThrowDOMException(context, name, "%s", message);
+    JSValue exception = JS_GetException(context);
+    JSValue prototype = JS_GetPrototype(context, exception);
+    int orphan = JS_IsNull(prototype);
+    JS_FreeValue(context, prototype);
+    if (!orphan)
+        return JS_Throw(context, exception);
+    JS_FreeValue(context, exception);
     JSValue error = JS_NewError(context);
     if (JS_IsException(error))
         return error;
@@ -284,19 +294,57 @@ static int is_ascii_whitespace(char character)
     return character == ' ' || character == '\t' || character == '\n' || character == '\r' || character == '\f';
 }
 
-// Element and attribute names script passes in: non-empty, and none of the bytes that
-// would make the serialized HTML mean something else.
-static int is_valid_name(const char *name, size_t length)
+// Names script passes in, by the DOM standard's current (2025) rules, which follow what the
+// HTML parser can produce rather than XML's Name production. Bytes are UTF-8, so "code
+// point >= 0x80" is "byte >= 0x80".
+// An element local name: starting with an ASCII letter, anything but whitespace, NUL, '/'
+// and '>' after it; otherwise ':', '_' or non-ASCII first, then only ASCII letters and
+// digits, '-', '.', ':', '_' and non-ASCII.
+static int is_valid_element_name(const char *name, size_t length)
+{
+    if (length == 0)
+        return 0;
+    unsigned char first = (unsigned char)name[0];
+    int alpha = (first | 0x20) >= 'a' && (first | 0x20) <= 'z';
+    if (!alpha && first != ':' && first != '_' && first < 0x80)
+        return 0;
+    for (size_t index = 1; index < length; index++) {
+        unsigned char character = (unsigned char)name[index];
+        if (alpha) {
+            if (is_ascii_whitespace((char)character) || character == 0 || character == '/' || character == '>')
+                return 0;
+            continue;
+        }
+        int letter = (character | 0x20) >= 'a' && (character | 0x20) <= 'z';
+        int digit = character >= '0' && character <= '9';
+        if (!letter && !digit && character != '-' && character != '.' && character != ':' && character != '_' && character < 0x80)
+            return 0;
+    }
+    return 1;
+}
+
+// An attribute local name: non-empty, no whitespace, NUL, '/', '=' or '>'. Also used for a
+// namespace prefix, whose rule is the same without '=' (a prefix with '=' is refused here).
+static int is_valid_attribute_name(const char *name, size_t length)
 {
     if (length == 0)
         return 0;
     for (size_t index = 0; index < length; index++) {
         char character = name[index];
-        if (is_ascii_whitespace(character) || character == 0 || character == '<' || character == '>' || character == '/' ||
-            character == '=' || character == '"' || character == '\'')
+        if (is_ascii_whitespace(character) || character == 0 || character == '/' || character == '=' || character == '>')
             return 0;
     }
     return 1;
+}
+
+// A qualified element name for createElementNS: prefix:local, each part checked.
+static int is_valid_qualified_element_name(const char *name, size_t length)
+{
+    const char *colon = memchr(name, ':', length);
+    if (!colon)
+        return is_valid_element_name(name, length);
+    size_t prefix_length = (size_t)(colon - name);
+    return is_valid_attribute_name(name, prefix_length) && is_valid_element_name(colon + 1, length - prefix_length - 1);
 }
 
 // HTML attribute and tag names are ASCII case-insensitive: stored lowercase, looked up
@@ -989,7 +1037,7 @@ static char *attribute_name_argument(JSContext *context, int argument_count, JSV
     const char *raw = JS_ToCStringLen(context, length, arguments[0]);
     if (!raw)
         return NULL;
-    if (validate && !is_valid_name(raw, *length)) {
+    if (validate && !is_valid_attribute_name(raw, *length)) {
         JS_FreeCString(context, raw);
         throw_dom_error(context, "InvalidCharacterError", "not a valid attribute name");
         return NULL;
@@ -1445,7 +1493,7 @@ static JSValue document_create_element(JSContext *context, JSValueConst this_val
     const char *raw = JS_ToCStringLen(context, &length, arguments[0]);
     if (!raw)
         return JS_EXCEPTION;
-    if (!is_valid_name(raw, length)) {
+    if (!is_valid_element_name(raw, length)) {
         JS_FreeCString(context, raw);
         return throw_dom_error(context, "InvalidCharacterError", "not a valid tag name");
     }
@@ -1485,7 +1533,7 @@ static JSValue document_create_element_ns(JSContext *context, JSValueConst this_
     const char *name = JS_ToCStringLen(context, &length, arguments[1]);
     if (!name)
         return JS_EXCEPTION;
-    if (!is_valid_name(name, length)) {
+    if (!is_valid_qualified_element_name(name, length)) {
         JS_FreeCString(context, name);
         return throw_dom_error(context, "InvalidCharacterError", "not a valid tag name");
     }

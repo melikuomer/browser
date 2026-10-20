@@ -1341,6 +1341,46 @@ static void test_document_write(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+static void test_custom_element_define_order(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<body></body>";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://example.com/");
+    EXPECT(tab, "var make = function (id) { var e = document.createElement('some-custom'); e.id = id; return e; };"
+                "var container = document.createElement('div'); var host = document.createElement('div');"
+                "var shadow = host.attachShadow({mode: 'closed'}); var customHost = make('customHost');"
+                "container.appendChild(make('before')); container.appendChild(host); container.appendChild(make('after'));"
+                "host.appendChild(make('child')); shadow.appendChild(make('inShadow')); shadow.appendChild(customHost);"
+                "customHost.attachShadow({mode: 'closed'}).appendChild(make('nested'));"
+                "var calls = []; document.body.appendChild(container);"
+                "try { customElements.define('some-custom', class extends HTMLElement { constructor() { super(); calls.push(this.id); } }); } catch (e) { calls.push(String(e)); }"
+                "calls.join()",
+           "before,inShadow,customHost,nested,child,after", "define_upgrades_in_shadow_including_order");
+    EXPECT(tab, "var calls = []; var proxy = new Proxy(class extends HTMLElement {}, { get: function (target, name) { calls.push(String(name)); return target[name]; } });"
+                "customElements.define('proxy-element', proxy); calls.join()",
+           "prototype,disabledFeatures,formAssociated", "define_reads_in_standard_order");
+    EXPECT(tab, "customElements.whenDefined('later-one') === customElements.whenDefined('later-one')", "true", "when_defined_same_promise");
+    js_tab_destroy(tab);
+}
+
+static void test_dom_exception(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<p>x</p>";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://example.com/");
+    EXPECT(tab, "var e = new DOMException('m', 'NotFoundError'); [e instanceof Error, e.name, e.message, e.code, DOMException.NOT_FOUND_ERR, "
+                "String(e), Object.prototype.hasOwnProperty.call(e, 'name'), new DOMException().name, new DOMException('', 'EncodingError').code].join()",
+           "true,NotFoundError,m,8,8,NotFoundError: m,false,Error,0", "dom_exception_constructor");
+    EXPECT(tab, "try { document.body.appendChild(document.documentElement); 'no throw' } catch (e) { [e.constructor === DOMException, e.name, e.code].join() }",
+           "true,HierarchyRequestError,3", "native_dom_error_is_dom_exception");
+    EXPECT(tab, "try { customElements.define('nodash', class extends HTMLElement {}); 'no throw' } catch (e) { [e instanceof DOMException, e.code].join() }",
+           "true,12", "module_dom_error_is_dom_exception");
+    EXPECT(tab, "['1x', '-x', 'a b', 'a/b', ':x', '_x', '\\u00e9x', 'a<b', 'x:y', '_a!'].map(function (name) {"
+                " try { document.createElement(name); return 'ok'; } catch (e) { return e.name[0]; } }).join()",
+           "I,I,I,I,ok,ok,ok,ok,ok,I", "create_element_name_rules");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -1390,6 +1430,8 @@ int main(int argc, char **argv)
     test_form_data(process);
     test_sync_xhr(process);
     test_document_write(process);
+    test_dom_exception(process);
+    test_custom_element_define_order(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

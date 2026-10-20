@@ -229,10 +229,38 @@ static char *copy_and_release(JSContext *context, Arena *arena, const char *text
 // print raw; plain objects and arrays print as JSON because "[object Object]" tells the
 // user nothing; errors print as "Name: message" then the stack. Returns a block in arena
 // (the page's) that the caller releases, or NULL when even the fallback conversion threw.
+// Errors proper and DOMExceptions. A DOMException is QuickJS-ng's own class, whose id is
+// not exported: it is read once off an instance (class ids are process-wide). By class and
+// not instanceof, so one thrown by another realm (a frame) is still recognised.
+static int is_error_like(JSContext *context, JSValueConst value)
+{
+    static JSClassID dom_exception_class;
+    if (JS_IsError(value))
+        return 1;
+    if (!JS_IsObject(value))
+        return 0;
+    if (dom_exception_class == 0) {
+        JSValue global = JS_GetGlobalObject(context);
+        JSValue constructor = JS_GetPropertyStr(context, global, "DOMException");
+        JS_FreeValue(context, global);
+        JSValue instance = JS_IsConstructor(context, constructor) ? JS_CallConstructor(context, constructor, 0, NULL) : JS_UNDEFINED;
+        JS_FreeValue(context, constructor);
+        if (JS_IsException(instance)) {
+            JSValue discarded = JS_GetException(context);
+            JS_FreeValue(context, discarded);
+        } else if (JS_IsObject(instance)) {
+            dom_exception_class = JS_GetClassID(instance);
+        }
+        JS_FreeValue(context, instance);
+    }
+    return dom_exception_class != 0 && JS_GetClassID(value) == dom_exception_class;
+}
+
 static char *display_string(JSContext *context, Arena *arena, JSValueConst value, size_t *length)
 {
     *length = 0;
-    if (JS_IsObject(value) && !JS_IsFunction(context, value) && !JS_IsError(value)) {
+    int error_like = is_error_like(context, value);
+    if (JS_IsObject(value) && !JS_IsFunction(context, value) && !error_like) {
         JSValue json = JS_JSONStringify(context, value, JS_UNDEFINED, JS_UNDEFINED);
         if (JS_IsString(json)) {
             size_t json_length = 0;
@@ -255,7 +283,7 @@ static char *display_string(JSContext *context, Arena *arena, JSValueConst value
         JS_FreeValue(context, discarded);
         return NULL;
     }
-    if (!JS_IsError(value))
+    if (!error_like)
         return copy_and_release(context, arena, head, head_length, length);
 
     // QuickJS's stack property is only the "    at ..." lines, without the message.

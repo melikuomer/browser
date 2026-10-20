@@ -1120,6 +1120,30 @@ static JSValue native_shadow_root(JSContext *context, JSValueConst this_value, i
     return js_dom_wrap(page, document_shadow_root(page->document, node));
 }
 
+// native.shadowHosts(root): the shadow hosts in root's tree (not inside shadow trees under
+// it), in no particular order. Custom element upgrades merge them into tree order to walk
+// the shadow-including tree; a page has tens to hundreds of hosts, so the list is short.
+static JSValue native_shadow_hosts(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    JSValue list = JS_NewArray(context);
+    if (!page || argument_count < 1 || JS_IsException(list))
+        return list;
+    uint32_t root = node_argument(context, page, arguments[0]);
+    if (root == NODE_NONE)
+        return list;
+    uint32_t found = 0;
+    for (uint32_t index = 0; index < page->document->shadow_count; index++) {
+        uint32_t host = page->document->shadow_hosts[index];
+        if (host == root || !document_is_inclusive_ancestor(page->document, root, host))
+            continue;
+        JS_SetPropertyUint32(context, list, found, js_dom_wrap(page, host));
+        found++;
+    }
+    return list;
+}
+
 static JSValue native_display(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
@@ -1408,7 +1432,7 @@ void js_web_install(JsPage *page)
         {"net", native_net, 5},           {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", native_decode_utf8, 1},
         {"timing", native_timing, 0},
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
-        {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1},
+        {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1}, {"shadowHosts", native_shadow_hosts, 1},
         {"defineSheet", native_define_sheet, 2}, {"adoptSheets", native_adopt_sheets, 2},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)

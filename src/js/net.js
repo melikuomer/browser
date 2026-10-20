@@ -20,9 +20,7 @@
 
     function typeError(message) { return new TypeError(message); }
     function domError(name, message) {
-        var error = new Error(message);
-        error.name = name;
-        return error;
+        return new globalThis.DOMException(message, name);
     }
 
     // ---- Headers ---------------------------------------------------------------------

@@ -45,9 +45,7 @@
         return null;
     }
     function domError(name, message) {
-        var error = new Error(message);
-        error.name = name;
-        return error;
+        return new globalThis.DOMException(message, name);
     }
 
     // -1, 0 or 1: boundary point (a, aOffset) before, equal to or after (b, bOffset).

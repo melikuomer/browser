@@ -16,8 +16,7 @@
 // Customized built-ins (m10): define(name, class extends HTMLParagraphElement, {extends:
 // 'p'}) upgrades <p is="name"> and createElement('p', {is: 'name'}); the is value is kept
 // beside the element (isValues), as the spec keeps it outside the attribute list.
-// Sharp edges: adoptedCallback never fires (one document per realm); order across several
-// names in one subtree is per name, not strict tree order.
+// Sharp edges: adoptedCallback never fires.
 (function (native, shared) {
     'use strict';
     var global = shared.global;
@@ -25,7 +24,7 @@
     var byConstructor = new Map();     // constructor -> definition
     var upgraded = new WeakSet();      // elements whose constructor ran (or failed)
     var upgrading = [];                // elements whose constructor is running now
-    var pending = new Map();           // name -> [resolve] for whenDefined
+    var pending = new Map();           // name -> {promise, resolve} for whenDefined
     var isValues = new WeakMap();      // element -> the "is" value it was created with
     // Selector lists of defined names, 16 per list (the selector engine's cap on a list):
     // ['a-b,c-d,...', ...]. Elements are found list by list, so order across lists is not
@@ -39,9 +38,7 @@
              'font-face-name', 'missing-glyph'].indexOf(name) < 0;
     }
     function domError(name, message) {
-        var error = new Error(message);
-        error.name = name;
-        return error;
+        return new globalThis.DOMException(message, name);
     }
 
     // super() inside a custom element class.
@@ -115,12 +112,26 @@
             else if (native.shadowRoot(root))
                 visit(native.shadowRoot(root), fn);
         }
-        if (nameCount === 0 || (root.nodeType !== 1 && root.nodeType !== 11 && root.nodeType !== 9))
+        if (nameCount === 0 || (root.nodeType !== 1 && root.nodeType !== 11 && root.nodeType !== 9) || !root.firstChild)
             return;
-        for (var list = 0; list < names.length; list++) {
-            var found = root.querySelectorAll(names[list]);
-            for (var index = 0; index < found.length; index++)
-                visitOne(found[index], fn);
+        // Shadow-including tree order: the defined elements and the shadow hosts under root,
+        // merged into tree order, each host's shadow tree walked where the host stands.
+        var found = [];
+        for (var list = 0; list < names.length; list++)
+            Array.prototype.push.apply(found, root.querySelectorAll(names[list]));
+        var hosts = native.shadowHosts(root);
+        if (hosts.length || names.length > 1) {
+            found = Array.from(new Set(found.concat(hosts)));
+            found.sort(function (a, b) {
+                return a === b ? 0 : (a.compareDocumentPosition(b) & 4 ? -1 : 1);
+            });
+        }
+        for (var index = 0; index < found.length; index++) {
+            var element = found[index];
+            if (definitionOf(element))
+                visitOne(element, fn);
+            else if (native.shadowRoot(element))
+                visit(native.shadowRoot(element), fn);
         }
     }
 
@@ -176,30 +187,104 @@
         }
     }
 
+    // IsConstructor without touching the object: a Proxy has [[Construct]] exactly when its
+    // target does, and its construct trap answers without reading constructor.prototype
+    // (which page proxies observe).
+    function isConstructor(value) {
+        if (typeof value !== 'function')
+            return false;
+        try {
+            var probe = new Proxy(value, { construct: function () { return {}; } });
+            new probe();
+            return true;
+        } catch (error) {
+            return false;
+        }
+    }
+    // A lifecycle callback read off the prototype: undefined, or a function (WebIDL's
+    // Function conversion throws TypeError for anything else).
+    function callbackValue(prototype, callbackName) {
+        var value = prototype[callbackName];
+        if (value === undefined)
+            return undefined;
+        if (typeof value !== 'function')
+            throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': " + callbackName + ' is not a function');
+        return value;
+    }
+    // WebIDL sequence<DOMString>: an object, iterated through its Symbol.iterator.
+    function toStringSequence(value) {
+        if (value === null || (typeof value !== 'object' && typeof value !== 'function'))
+            throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': not a sequence");
+        var method = value[Symbol.iterator];
+        if (typeof method !== 'function')
+            throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': not iterable");
+        var list = [];
+        var iterator = method.call(value);
+        for (var step = iterator.next(); !step.done; step = iterator.next())
+            list.push(String(step.value));
+        return list;
+    }
+    var definitionRunning = false;
+
     // The registry's methods live on CustomElementRegistry.prototype (prelude exposes it);
     // customElements is the one instance.
     var registryPrototype = {
+        // The standard's define(), step for step: the checks in its order, then the reads
+        // of the class (each Get happens once, in this order, and anything they throw goes
+        // to the caller), with the "definition is running" flag up while page code can run.
         define: function (name, constructor, options) {
-            name = String(name);
-            if (typeof constructor !== 'function')
+            if (!isConstructor(constructor))
                 throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': parameter 2 is not a constructor");
+            name = String(name);
             if (!isValidName(name))
                 throw domError('SyntaxError', "Failed to execute 'define' on 'CustomElementRegistry': \"" + name + "\" is not a valid custom element name");
-            if (definitions.has(name) || byConstructor.has(constructor))
+            if (definitions.has(name))
                 throw domError('NotSupportedError', "Failed to execute 'define' on 'CustomElementRegistry': the name \"" + name + "\" has already been used with this registry");
+            if (byConstructor.has(constructor))
+                throw domError('NotSupportedError', "Failed to execute 'define' on 'CustomElementRegistry': this constructor has already been used with this registry");
             var localName = name;
-            if (options && options.extends !== undefined) {
-                localName = String(options.extends);
+            var extendsValue = options === undefined || options === null ? undefined : options.extends;
+            if (extendsValue !== undefined && extendsValue !== null) {
+                localName = String(extendsValue);
                 if (isValidName(localName) || global.document.createElement(localName) instanceof global.HTMLUnknownElement)
                     throw domError('NotSupportedError', "Failed to execute 'define' on 'CustomElementRegistry': \"" + localName + "\" is not a built-in element name");
             }
-            var prototype = constructor.prototype;
-            var observed = constructor.observedAttributes;
+            if (definitionRunning)
+                throw domError('NotSupportedError', "Failed to execute 'define' on 'CustomElementRegistry': another definition is being made");
+            definitionRunning = true;
+            var callbacks = {};
+            var observed = [];
+            var formAssociated = false;
+            try {
+                var prototype = constructor.prototype;
+                if (prototype === null || (typeof prototype !== 'object' && typeof prototype !== 'function'))
+                    throw new TypeError("Failed to execute 'define' on 'CustomElementRegistry': the constructor's prototype is not an object");
+                ['connectedCallback', 'disconnectedCallback', 'connectedMoveCallback', 'adoptedCallback', 'attributeChangedCallback'].forEach(function (callbackName) {
+                    callbacks[callbackName] = callbackValue(prototype, callbackName);
+                });
+                if (callbacks.attributeChangedCallback) {
+                    var observedValue = constructor.observedAttributes;
+                    if (observedValue !== undefined)
+                        observed = toStringSequence(observedValue);
+                }
+                var disabledValue = constructor.disabledFeatures;
+                if (disabledValue !== undefined)
+                    toStringSequence(disabledValue);
+                formAssociated = !!constructor.formAssociated;
+                if (formAssociated) {
+                    ['formAssociatedCallback', 'formResetCallback', 'formDisabledCallback', 'formStateRestoreCallback'].forEach(function (callbackName) {
+                        callbacks[callbackName] = callbackValue(prototype, callbackName);
+                    });
+                }
+            } finally {
+                definitionRunning = false;
+            }
             var definition = {
                 name: name, localName: localName, constructor: constructor,
-                connected: prototype.connectedCallback, disconnected: prototype.disconnectedCallback,
-                attributeChanged: prototype.attributeChangedCallback,
-                observed: observed ? Array.prototype.map.call(observed, String) : []
+                connected: callbacks.connectedCallback, disconnected: callbacks.disconnectedCallback,
+                attributeChanged: callbacks.attributeChangedCallback, adopted: callbacks.adoptedCallback,
+                connectedMove: callbacks.connectedMoveCallback, formAssociated: formAssociated, callbacks: callbacks,
+                observed: observed
             };
             definitions.set(name, definition);
             byConstructor.set(constructor, definition);
@@ -215,7 +300,7 @@
             var waiting = pending.get(name);
             if (waiting) {
                 pending.delete(name);
-                waiting.forEach(function (resolve) { resolve(constructor); });
+                waiting.resolve(constructor);
             }
         },
         get: function (name) {
@@ -226,6 +311,8 @@
             var definition = byConstructor.get(constructor);
             return definition ? definition.name : null;
         },
+        // The same promise for a name until it is defined (the standard's when-defined
+        // promise map); after that, a fresh resolved one each time.
         whenDefined: function (name) {
             name = String(name);
             if (!isValidName(name))
@@ -233,11 +320,13 @@
             var definition = definitions.get(name);
             if (definition)
                 return Promise.resolve(definition.constructor);
-            return new Promise(function (resolve) {
-                var list = pending.get(name) || [];
-                list.push(resolve);
-                pending.set(name, list);
-            });
+            var waiting = pending.get(name);
+            if (!waiting) {
+                waiting = {};
+                waiting.promise = new Promise(function (resolve) { waiting.resolve = resolve; });
+                pending.set(name, waiting);
+            }
+            return waiting.promise;
         },
         upgrade: function (root) {
             visit(root, null);
