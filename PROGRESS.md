@@ -1528,3 +1528,7 @@
   m10 and evaluated now; turning :lang/:dir back into never-matching gives 10601 [logs/093802-...langexperiment]
   (one run). A per-element cache of the language lookup took the :lang cost from ~460 to ~280 us; the rest is the
   correctness cost of the selector, kept. Decision: keep :lang (sites use it for scripts' typography), accept +2.7 %.
+- 09:55 APK out/browser-m10.apk (versionCode 18, 3827159 B, sha256 7c4a7a9dd810...) [logs/095138-build.log]; checks
+  18 passed 0 failed [logs/095230-check.log]; download page m10 rendered and verified (zip member hash matches, no
+  network calls) [logs/095249-download-page.log], not published. Speedometer: 20/20 workloads finish, no errors, host
+  -O1 [logs/095133-speedometer-suites-m10.log]. Item #43 done.

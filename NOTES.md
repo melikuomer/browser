@@ -388,3 +388,15 @@ measurement first).
 - Baseline (m9 build frozen in /tmp, runner as of 05:39): reports/conformance/wpt-baseline.md and .json.gz (raw
   per-directory output is git-ignored). XHTML testharness tests are skipped as "xml document" after the baseline
   (no XML parser; their CDATA scripts never ran), as are tests whose own helper scripts need Python handlers.
+- After m10 (build 6c7105f): 16211 tests run, 3906 passed (baseline 3415), subtests 95584 passed (baseline 47499);
+  560 newly passing, 60 newly failing (3 bugs fixed after, the rest earlier accidental passes) -> reports/conformance/
+  wpt-m10.md. tests/run.sh suite wpt_fast: 335 fixed tests (tests/wpt/fast-subset.txt, fast-expected.json; refresh
+  both with tests/wpt/make-subset.py and run.py --write-expect when a change is meant), fails on regressions only.
+- Behaviour changes worth knowing: script-inserted <script>s run (they never did), script-inserted <style> and
+  stylesheet <link>s apply, <img> src changes refetch, image load/error events fire, named access on window,
+  :lang()/:dir() match. Cost: style+layout +2.7 % on wikipedia (its 34 :lang() rules), +1 % elsewhere (PROGRESS 09:30).
+- Left (biggest groups): media elements (no playback), frame navigation and form submission into frames, CSS layout
+  behind ~75 % of reftests, XML documents (no XML parser; XHTML testharness tests skipped), declarative shadow DOM.
+- out/browser-m10.apk (versionCode 18, 0.10.0-m10, 3827159 B, sha256 7c4a7a9d...), checks 18/0; Speedometer 20/20
+  workloads finish on the host [logs/095133-speedometer-suites-m10.log]. Download page m10 rendered and verified,
+  not published.

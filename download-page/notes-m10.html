@@ -1,0 +1,8 @@
+<ul>
+  <li><b>Checked against the web-platform-tests</b>, the shared test suite every browser engine runs: 19 areas (DOM, HTML elements and forms, custom elements, shadow DOM, URLs, fetch, CSS layout and selectors). 3,906 of 16,211 tests now pass, up from 3,415, and passing sub-checks doubled (47,499 to 95,584).</li>
+  <li><b>Scripts that pages add later now run.</b> Before, a script a page inserted itself (analytics, lazy-loaded app code, script loaders) never ran at all. Same for style tags and stylesheet links added by scripts: they now apply.</li>
+  <li>Images: an image whose address changes (lazy loading, carousels) loads again; images fire their "loaded" and "failed" signals; sizes with min/max width and height follow the CSS rules.</li>
+  <li>Forms: required fields, email/URL/number checks, patterns and custom messages work (checkValidity); dialogs open and close; text selection in inputs; new Option().</li>
+  <li>Smaller fixes pages rely on: proper DOM error types, element.innerText, :lang() and :dir() in CSS, &lt;slot&gt; in web components, document.write while the page loads, window.someId for elements with an id.</li>
+  <li><b>Not yet:</b> video and audio playback, CSS layout gaps behind most failing CSS tests, navigation inside frames by forms. Pages with many :lang() rules style about 3 % slower (they are now evaluated instead of ignored). The app is 0.1 MB bigger.</li>
+</ul>
