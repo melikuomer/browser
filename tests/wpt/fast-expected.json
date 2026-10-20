@@ -1,0 +1,1342 @@
+{
+ "/css/CSS2/abspos/abspos-containing-block-initial-001.xht": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/CSS2/borders/border-conflict-style-104.xht": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/CSS2/css1/c5502-mrgn-r-003.xht": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/CSS2/generated-content/before-after-images-001.xht": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/CSS2/margin-padding-clear/margin-bottom-109.xht": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/CSS2/normal-flow/auto-margins-used-values-with-floats.tentative.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/CSS2/normal-flow/min-width-070.xht": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/CSS2/positioning/right-applies-to-002.xht": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/CSS2/syntax/at-charset-043.xht": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/CSS2/text/letter-spacing-028.xht": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-backgrounds/animations/background-color-animation-custom-property.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-backgrounds/background-clip-002.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-backgrounds/background-color-body-propagation-010.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-backgrounds/background-repeat-space-1c.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/css-backgrounds/background-size/vector/background-size-vector-012.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-backgrounds/background-size/vector/tall--cover--percent-width-omitted-height-viewbox.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-backgrounds/background-size/vector/wide--cover--nonpercent-width-nonpercent-height.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-backgrounds/border-image-repeat-round-stretch-001.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-backgrounds/border-top-right-radius-010.xht": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/css-backgrounds/linear-gradient-currentcolor-first-line.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-box/box-chrome-crash-001.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/css/css-box/margin-trim/block-container-block-end-self-collapsing-children-nested-margin-trim.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-box/margin-trim/block-container-block-in-inline-006.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-box/margin-trim/block-container-style-change-triggers-layout-block-end.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-box/margin-trim/computed-margin-values/flexbox-row-block-end.html": {
+  "pass": true,
+  "subtests_passed": 3
+ },
+ "/css/css-box/margin-trim/computed-margin-values/grid-block-start.html": {
+  "pass": false,
+  "subtests_passed": 2
+ },
+ "/css/css-box/margin-trim/flex-column-style-change-triggers-layout-block-end.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/css-box/margin-trim/flex-row-style-change-triggers-layout-inline.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/css-box/margin-trim/multicol-spanner-004.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-box/parsing/margin-computed.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-cascade/all-prop-001.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-cascade/at-scope-relative-syntax.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-cascade/initial-color-background-001.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/css-cascade/layer-rule-invalid-name.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-cascade/presentational-hints-cascade.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-cascade/revert-layer-012.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/css-cascade/revert-val-003.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-cascade/scope-evaluation.html": {
+  "pass": false,
+  "subtests_passed": 9
+ },
+ "/css/css-cascade/scope-import-implicit.html": {
+  "pass": false,
+  "subtests_passed": 1
+ },
+ "/css/css-cascade/scope-part.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-display/display-change-iframe.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-display/display-contents-dynamic-inline-flex-001-inline.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-display/display-contents-inline-001.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/css-display/display-contents-text-inherit-002.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-display/empty-text-baseline-001.html": {
+  "pass": true,
+  "subtests_passed": 3
+ },
+ "/css/css-display/run-in/max-height-applies-to-011.xht": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-display/run-in/run-in-basic-017.xht": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-display/run-in/run-in-contains-inline-006.xht": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-display/run-in/run-in-display-none-between-003.xht": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-display/run-in/run-in-restyle-001.xht": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-flexbox/abspos/abspos-autopos-htb-ltr.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-flexbox/align-self-012.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-flexbox/column-flex-child-center-with-indefinite-height.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/css-flexbox/flex-flow-005.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-flexbox/flexbox-align-self-horiz-003.xhtml": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-flexbox/flexbox-min-height-auto-004.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-flexbox/flexbox_flex-0-N.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-flexbox/flexbox_visibility-collapse.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-flexbox/grid-flex-item-005.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-flexbox/parsing/flex-invalid.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-position/absolute-pos-box-inside-fixed-pos-box-with-changing-height.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/css-position/nested-inline-abspos-child.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-position/parsing/z-index-positioned-computed.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-position/position-absolute-dynamic-relayout-004.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-position/position-absolute-multicol-001.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/css-position/position-relative-010.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/css-position/static-position/inline-level-absolute-in-block-level-context-001.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-position/sticky/position-sticky-bottom-003.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-position/sticky/position-sticky-left-002.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-position/sticky/position-sticky-scrollIntoView.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-sizing/abspos-auto-sizing-fit-content-percentage-001.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-sizing/aspect-ratio/block-aspect-ratio-034.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-sizing/aspect-ratio/flex-aspect-ratio-042.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-sizing/aspect-ratio/intrinsic-size-011.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-sizing/aspect-ratio/replaced-element-dynamic-aspect-ratio.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-sizing/contain-intrinsic-size/contain-intrinsic-size-006.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-sizing/fit-content-length-percentage-004.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-sizing/intrinsic-percent-replaced-020.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-sizing/parsing/width-valid.html": {
+  "pass": false,
+  "subtests_passed": 9
+ },
+ "/css/css-sizing/stretch/flex-item-height-001.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-text/bidi/bidi-lines-001.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/css-text/i18n/css3-text-line-break-baspglwj-105.html": {
+  "pass": false,
+  "subtests_passed": 2
+ },
+ "/css/css-text/i18n/ja/css-text-line-break-ja-cj-normal.html": {
+  "pass": true,
+  "subtests_passed": 51
+ },
+ "/css/css-text/line-break/line-break-normal-018.xht": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-text/overflow-wrap/overflow-wrap-break-word-fit-content-001.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/css-text/text-align/text-align-end-last-end.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-text/text-justify/text-justify-inter-word-001.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-text/white-space/break-spaces-before-first-ideographic-char-018.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-text/white-space/pre-wrap-tab-005.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/css-text/white-space/white-space-pre-wrap-justify-004.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/selectors/attribute-selector-escape.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/selectors/featureless-004.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/selectors/focus-within.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/selectors/i18n/css3-selectors-lang-022.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/css/selectors/invalidation/has-in-adjacent-position.html": {
+  "pass": false,
+  "subtests_passed": 291
+ },
+ "/css/selectors/invalidation/negated-always-matches-negated-first-of-type-when-ancestor-changes.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/css/selectors/invalidation/nth-last-child-of-ids.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/selectors/not-default-ns-002.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/selectors/parsing/invalid-pseudos.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/css/selectors/selector-required.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/custom-elements/CustomElementRegistry-constructor-and-callbacks-are-held-strongly.html": {
+  "pass": false,
+  "subtests_passed": 4
+ },
+ "/custom-elements/ElementInternals-accessibility.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/custom-elements/builtin-coverage.html": {
+  "pass": false,
+  "subtests_passed": 204
+ },
+ "/custom-elements/element-internals-shadowroot.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/custom-elements/form-associated/ElementInternals-setFormValue-nullish-value.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/custom-elements/form-associated/fieldset-elements-during-construction.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/custom-elements/form-associated/form-reset-callback.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/custom-elements/parser/parser-constructs-custom-elements-with-is.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/custom-elements/parser/parser-sets-attributes-and-children.html": {
+  "pass": false,
+  "subtests_passed": 1
+ },
+ "/custom-elements/reactions/Animation.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/custom-elements/reactions/ChildNode.html": {
+  "pass": false,
+  "subtests_passed": 4
+ },
+ "/custom-elements/reactions/NamedNodeMap.html": {
+  "pass": false,
+  "subtests_passed": 7
+ },
+ "/custom-elements/reactions/customized-builtins/HTMLBaseElement.html": {
+  "pass": true,
+  "subtests_passed": 4
+ },
+ "/custom-elements/reactions/customized-builtins/HTMLImageElement.html": {
+  "pass": false,
+  "subtests_passed": 20
+ },
+ "/custom-elements/reactions/customized-builtins/HTMLOListElement.html": {
+  "pass": true,
+  "subtests_passed": 6
+ },
+ "/custom-elements/reactions/customized-builtins/HTMLSourceElement.html": {
+  "pass": true,
+  "subtests_passed": 10
+ },
+ "/custom-elements/registries/CustomElementRegistry-initialize.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/custom-elements/registries/Element-customElementRegistry.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/custom-elements/registries/constructor-direct-call-fallback-registry.window.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/custom-elements/registries/element-mutation.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/abort/AbortSignal.any.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/dom/collections/HTMLCollection-empty-name.html": {
+  "pass": true,
+  "subtests_passed": 7
+ },
+ "/dom/events/AddEventListenerOptions-once.any.html": {
+  "pass": true,
+  "subtests_passed": 4
+ },
+ "/dom/events/Event-dispatch-bubble-canceled.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/events/Event-dispatch-omitted-capture.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/events/Event-init-while-dispatching.html": {
+  "pass": false,
+  "subtests_passed": 1
+ },
+ "/dom/events/Event-type-empty.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/dom/events/EventTarget-dispatchEvent.html": {
+  "pass": false,
+  "subtests_passed": 4
+ },
+ "/dom/events/event-global-is-still-set-when-reporting-exception-onerror.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/events/mouse-event-retarget.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/events/scrolling/scroll-events-fired-once-per-frame-across-display-none.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/lists/DOMTokenList-Iterable.html": {
+  "pass": false,
+  "subtests_passed": 5
+ },
+ "/dom/nodes/CharacterData-insertData.html": {
+  "pass": true,
+  "subtests_passed": 18
+ },
+ "/dom/nodes/DOMImplementation-createDocumentType.html": {
+  "pass": false,
+  "subtests_passed": 1
+ },
+ "/dom/nodes/Document-contentType/contentType/contenttype_css.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/nodes/Document-contentType/contentType/xhr_responseType_document.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/nodes/Document-createTreeWalker.html": {
+  "pass": true,
+  "subtests_passed": 5
+ },
+ "/dom/nodes/DocumentFragment-querySelectorAll-after-modification.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/dom/nodes/Element-closest-null-selectors.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/dom/nodes/Element-insertAdjacentText.html": {
+  "pass": false,
+  "subtests_passed": 5
+ },
+ "/dom/nodes/Element-remove.html": {
+  "pass": true,
+  "subtests_passed": 4
+ },
+ "/dom/nodes/MutationObserver-attributes.html": {
+  "pass": false,
+  "subtests_passed": 39
+ },
+ "/dom/nodes/MutationObserver-transient-registered-observers.window.html": {
+  "pass": false,
+  "subtests_passed": 5
+ },
+ "/dom/nodes/Node-cloneNode-external-stylesheet-no-bc.sub.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/dom/nodes/Node-isEqualNode.html": {
+  "pass": false,
+  "subtests_passed": 6
+ },
+ "/dom/nodes/Node-properties.html": {
+  "pass": false,
+  "subtests_passed": 713
+ },
+ "/dom/nodes/NodeList-static-length-getter-tampered-indexOf-2.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/nodes/ParentNode-querySelector-All.html": {
+  "pass": false,
+  "subtests_passed": 1533
+ },
+ "/dom/nodes/ParentNode-querySelector-hyphen-prefix.html": {
+  "pass": false,
+  "subtests_passed": 2
+ },
+ "/dom/nodes/ParentNode-querySelector-nth-of-type-complex.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/dom/nodes/ParentNode-querySelectorAll-namespace.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/nodes/Text-splitText.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/nodes/getElementById-namespaced-id.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/nodes/getElementsByClassName-12.htm": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/dom/nodes/getElementsByClassName-22.htm": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/nodes/getElementsByClassName-32.html": {
+  "pass": true,
+  "subtests_passed": 4
+ },
+ "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-source-from-fragment.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/nodes/insertion-removing-steps/insertion-removing-steps-iframe.window.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/nodes/moveBefore/fire-focusin-focusout.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/nodes/moveBefore/moveBefore-disconnected-id-map.html": {
+  "pass": false,
+  "subtests_passed": 1
+ },
+ "/dom/nodes/moveBefore/moveBefore-shadow-boundary-id-change.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/nodes/moveBefore/preserve-render-blocking-script.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/dom/nodes/node-creation-realm.html": {
+  "pass": false,
+  "subtests_passed": 6
+ },
+ "/dom/nodes/querySelector-id-nth-child.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/dom/observable/tentative/idlharness.html": {
+  "pass": false,
+  "subtests_passed": 2
+ },
+ "/dom/observable/tentative/observable-first.any.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/observable/tentative/observable-take.any.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/dom/ranges/Range-cloneRange.html": {
+  "pass": false,
+  "subtests_passed": 42
+ },
+ "/dom/ranges/Range-deleteContents-in-ShadowRoot.html": {
+  "pass": true,
+  "subtests_passed": 4
+ },
+ "/dom/ranges/Range-intersectsNode-2.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/fetch/api/abort/request.any.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/fetch/api/basic/response-url.sub.any.html": {
+  "pass": false,
+  "subtests_passed": 2
+ },
+ "/fetch/api/cors/data-url-shared-worker.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/fetch/api/headers/headers-forbidden-override.any.html": {
+  "pass": false,
+  "subtests_passed": 18
+ },
+ "/fetch/api/redirect/redirect-origin.any.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/fetch/api/request/request-cache-no-cache.any.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/fetch/api/request/request-disturbed.any.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/fetch/api/request/request-keepalive.any.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/fetch/api/response/response-error-from-stream.any.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/fetch/api/response/response-static-error.any.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/access-key-label.html": {
+  "pass": false,
+  "subtests_passed": 1
+ },
+ "/html/dom/documents/dom-tree-accessors/document.forms.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/documents/dom-tree-accessors/document.head-01.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/dom/documents/dom-tree-accessors/document.title-09.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/documents/dom-tree-accessors/nameditem-img-name-added-cached-list.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/documents/resource-metadata-management/document-compatmode-03.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/dom/elements/global-attributes/dataset-delete.html": {
+  "pass": false,
+  "subtests_passed": 8
+ },
+ "/html/dom/elements/global-attributes/dir-auto-dynamic-simple-replace.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/elements/global-attributes/dir-shadow-08.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/elements/global-attributes/dir-shadow-19.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/elements/global-attributes/dir-shadow-30.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/elements/global-attributes/dir-shadow-41.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/elements/global-attributes/dir_auto-R.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/html/dom/elements/global-attributes/dir_auto-contained-style-L.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/html/dom/elements/global-attributes/dir_auto-input-N-R.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/html/dom/elements/global-attributes/dir_auto-isolate.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/elements/global-attributes/id-attribute.html": {
+  "pass": false,
+  "subtests_passed": 11
+ },
+ "/html/dom/elements/global-attributes/the-lang-attribute-002.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/elements/global-attributes/the-translate-attribute-008.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/dom/elements/requirements-relating-to-bidirectional-algorithm-formatting-characters/dir-isolation-001c.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/elements/requirements-relating-to-bidirectional-algorithm-formatting-characters/dir-isolation-005b.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/elements/requirements-relating-to-bidirectional-algorithm-formatting-characters/dir-isolation-009a.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/historical.html": {
+  "pass": false,
+  "subtests_passed": 8
+ },
+ "/html/dom/partial-updates/tentative/fragment/sanitize-regular.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/dom/reflection-forms-weekmonth.html": {
+  "pass": false,
+  "subtests_passed": 1021
+ },
+ "/html/dom/render-blocking/element-render-blocking-001.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/dom/render-blocking/element-render-blocking-012.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/dom/render-blocking/element-render-blocking-023.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/render-blocking/element-render-blocking-034.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/dom/render-blocking/parser-blocking-script.html": {
+  "pass": false,
+  "subtests_passed": 1
+ },
+ "/html/semantics/disabled-elements/disabledElement.html": {
+  "pass": true,
+  "subtests_passed": 10
+ },
+ "/html/semantics/document-metadata/the-link-element/no-browsing-context.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/document-metadata/the-meta-element/pragma-directives/http-equiv-lang-whitespace-end.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/media-elements/autoplay-supported-by-permissions-policy.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/media-elements/interfaces/TextTrackCue/onenter.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-move-source-audio.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/media-elements/playing-the-media-resource/pause-move-to-other-document.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/media-elements/track/track-element/track-cue-rendering-transformed-video.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/media-elements/track/track-element/track-webvtt-line-position.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/the-audio-element/audio_002.htm": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/the-iframe-element/content_document_changes_only_after_load_matures.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/the-iframe-element/iframe-loading-lazy-multiple-times.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/the-iframe-element/sandbox_005.htm": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/the-img-element/animated-webp-update.tentative.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/the-img-element/image-loading-lazy-data-url-to-https.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/the-img-element/img-complete-invalid-url.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/the-img-element/sizes/sizes-auto-rendering.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/the-object-element/object-param-url.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/the-video-element/video_dynamic_poster_relative.htm": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/forms/constraints/input-number-validity-dynamic-value-no-change.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/forms/form-submission-target/rel-base-target.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/forms/the-button-element/button-type.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/html/semantics/forms/the-form-element/form-elements-form-owner.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/forms/the-input-element/datetime-weekmonth.html": {
+  "pass": false,
+  "subtests_passed": 10
+ },
+ "/html/semantics/forms/the-input-element/input-type-checkbox.html": {
+  "pass": false,
+  "subtests_passed": 6
+ },
+ "/html/semantics/forms/the-input-element/pattern_attribute.html": {
+  "pass": false,
+  "subtests_passed": 3
+ },
+ "/html/semantics/forms/the-input-element/range.html": {
+  "pass": false,
+  "subtests_passed": 10
+ },
+ "/html/semantics/forms/the-label-element/labels-live-attribute-changes.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/forms/the-output-element/output-validity.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/forms/the-select-element/customizable-select/option-list-wrapped-optgroup.html": {
+  "pass": false,
+  "subtests_passed": 1
+ },
+ "/html/semantics/forms/the-select-element/customizable-select/select-picker-icon-content-none.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/forms/the-select-element/select-add-optgroup.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/forms/the-select-element/select-setcustomvalidity.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/forms/the-textarea-element/wrapping-transformation.window.html": {
+  "pass": false,
+  "subtests_passed": 5
+ },
+ "/html/semantics/grouping-content/the-ol-element/grouping-ol-start-reftest-002.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/interactive-elements/the-dialog-element/backdrop-dynamic-display-none.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/html/semantics/interactive-elements/the-dialog-element/dialog-overlay.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/interactive-elements/the-dialog-element/modal-dialog-scroll-height.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/interactive-elements/the-summary-element/activation-behavior.html": {
+  "pass": false,
+  "subtests_passed": 8
+ },
+ "/html/semantics/links/links-created-by-a-and-area-elements/html-hyperlink-element-utils-href.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/html/semantics/permission-element/camera/idlharness.window.html": {
+  "pass": false,
+  "subtests_passed": 15
+ },
+ "/html/semantics/permission-element/geolocation-element/quirks-mode-no-height-is-still-bounded.tentative.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/html/semantics/permission-element/permission-icon/icon-css-property-height-bounded-reftest.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/html/semantics/popovers/popover-active-document.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/popovers/popover-overlay.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/scripting-1/the-script-element/css-module/import-css-module-dynamic.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/scripting-1/the-script-element/execution-timing/022.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/scripting-1/the-script-element/execution-timing/057.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/scripting-1/the-script-element/execution-timing/088.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/scripting-1/the-script-element/execution-timing/111.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/scripting-1/the-script-element/execution-timing/138.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/scripting-1/the-script-element/json-module/invalid-content-type.any.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/scripting-1/the-script-element/module/dynamic-import/v8-code-cache.html": {
+  "pass": true,
+  "subtests_passed": 10
+ },
+ "/html/semantics/scripting-1/the-script-element/module/instantiation-error-6.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/scripting-1/the-script-element/script-onload-string.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/scripting-1/the-template-element/definitions/template-contents-owner-test-002.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/scripting-1/the-template-element/template-for/template-for-invokes-pagehide-with-end.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/scripting-1/the-template-element/template-for/template-for-shadow.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/selectors/pseudo-classes/inrange-outofrange-time-reversed.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/semantics/tabular-data/the-table-element/tFoot.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/syntax/charset/after-1kb.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/syntax/charset/after-head-in-1kb-crlf.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/syntax/charset/in-noscript-after-template-after-1kb.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/html/syntax/charset/in-svg.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/syntax/charset/meta-charset-no-quotes.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/syntax/charset/meta-http-equiv-no-quotes.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/syntax/charset/with-inheritance.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/syntax/parsing-html-fragments/the-input-byte-stream-001.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/syntax/parsing-html-fragments/the-input-byte-stream-030.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/syntax/parsing-xml-fragments/innerHTML-already-started.html": {
+  "pass": true,
+  "subtests_passed": 5
+ },
+ "/html/syntax/parsing/Element.getElementsByTagName-foreign-01.html": {
+  "pass": false,
+  "subtests_passed": 1
+ },
+ "/html/syntax/parsing/cdata-in-integration-point-fragment.html": {
+  "pass": false,
+  "subtests_passed": 8
+ },
+ "/html/syntax/parsing/html-integration-point.html": {
+  "pass": true,
+  "subtests_passed": 5
+ },
+ "/html/syntax/parsing/insert-into-nonempty-document.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/syntax/parsing/named-character-references.html": {
+  "pass": true,
+  "subtests_passed": 2231
+ },
+ "/html/syntax/parsing/template/additions-to-foster-parenting/template-is-a-foster-parent-element.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/html/syntax/parsing/template/additions-to-the-in-body-insertion-mode/ignore-head-token.html": {
+  "pass": true,
+  "subtests_passed": 6
+ },
+ "/html/syntax/parsing/template/additions-to-the-in-frameset-insertion-mode/end-tag-frameset.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/syntax/parsing/template/clearing-the-stack-back-to-a-given-context/clearing-stack-back-to-a-table-body-context.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/html/syntax/parsing/zero.html": {
+  "pass": true,
+  "subtests_passed": 14
+ },
+ "/shadow-dom/Document-caretPositionFromPoint.tentative.html": {
+  "pass": false,
+  "subtests_passed": 1
+ },
+ "/shadow-dom/HighlightRegistry-highlightsFromPoint.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/shadow-dom/capturing-and-bubbling-event-listeners-across-shadow-trees.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/shadow-dom/declarative/declarative-shadow-dom-serialization.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/shadow-dom/declarative/script-access.html": {
+  "pass": false,
+  "subtests_passed": 1
+ },
+ "/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-async-fetch-mutation-reinsert-swap.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/shadow-dom/declarative/tentative/shadowrootadoptedstylesheets/shadowrootadoptedstylesheets-idl-feature-detection.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/shadow-dom/directionality-001.tentative.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/shadow-dom/event-post-dispatch-listenerless.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/shadow-dom/focus/focus-pseudo-on-shadow-host-1.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/shadow-dom/imperative-slot-api-cross-shadow-root.html": {
+  "pass": false,
+  "subtests_passed": 1
+ },
+ "/shadow-dom/layout-slot-no-longer-assigned.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/shadow-dom/reference-target/tentative/gethtml-serialization.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/shadow-dom/slot-fallback-content-003.html": {
+  "pass": true,
+  "subtests_passed": 0
+ },
+ "/shadow-dom/slots-fallback-in-document.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-attributes/test-009.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/shadow-dom/untriaged/elements-and-dom-objects/shadowroot-object/shadowroot-methods/test-010.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/shadow-dom/untriaged/events/retargeting-relatedtarget/test-003.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/shadow-dom/untriaged/shadow-trees/shadow-root-002.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/test-007.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/url/IdnaTestV2-removed.any.html": {
+  "pass": false,
+  "subtests_passed": 1
+ },
+ "/url/IdnaTestV2.any.html": {
+  "pass": false,
+  "subtests_passed": 1088
+ },
+ "/url/a-element-origin.html": {
+  "pass": false,
+  "subtests_passed": 300
+ },
+ "/url/a-element.html": {
+  "pass": false,
+  "subtests_passed": 416
+ },
+ "/url/failure.html": {
+  "pass": false,
+  "subtests_passed": 351
+ },
+ "/url/historical.any.html": {
+  "pass": false,
+  "subtests_passed": 5
+ },
+ "/url/idlharness.any.html": {
+  "pass": false,
+  "subtests_passed": 36
+ },
+ "/url/toascii.window.html": {
+  "pass": false,
+  "subtests_passed": 208
+ },
+ "/url/url-constructor.any.html": {
+  "pass": false,
+  "subtests_passed": 537
+ },
+ "/url/url-origin.any.html": {
+  "pass": false,
+  "subtests_passed": 375
+ },
+ "/url/url-searchparams.any.html": {
+  "pass": true,
+  "subtests_passed": 4
+ },
+ "/url/url-setters-a-area.window.html": {
+  "pass": false,
+  "subtests_passed": 327
+ },
+ "/url/url-setters-stripping.any.html": {
+  "pass": false,
+  "subtests_passed": 170
+ },
+ "/url/url-setters.any.html": {
+  "pass": false,
+  "subtests_passed": 155
+ },
+ "/url/url-statics-canparse.any.html": {
+  "pass": false,
+  "subtests_passed": 7
+ },
+ "/xhr/abort-after-receive.any.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/xhr/abort-event-listeners.any.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/xhr/event-loadend.any.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/xhr/formdata/delete-formelement.html": {
+  "pass": true,
+  "subtests_passed": 4
+ },
+ "/xhr/formdata/set-formelement.html": {
+  "pass": false,
+  "subtests_passed": 6
+ },
+ "/xhr/open-after-abort.htm": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/xhr/open-send-open.htm": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/xhr/open-url-multi-window-5.htm": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/xhr/responsetype.any.html": {
+  "pass": false,
+  "subtests_passed": 19
+ },
+ "/xhr/setrequestheader-bogus-name.htm": {
+  "pass": false,
+  "subtests_passed": 0
+ }
+}

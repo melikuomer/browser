@@ -4,6 +4,7 @@
 # list, skipping tests that were skipped or that ran into the harness timeout (they would
 # make the suite slow and flaky). Rerun only when the subset should change on purpose.
 #   make-subset.py <out file> <run json>...
+import gzip
 import json
 import sys
 
@@ -13,12 +14,16 @@ CSS_QUOTA = 10
 
 tests = {}
 for path in sys.argv[2:]:
-    with open(path, encoding="utf-8") as handle:
+    opener = gzip.open if path.endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8") as handle:
         for record in json.load(handle)["tests"]:
             if record.get("skip"):
                 continue
             results = record.get("results")
             if record["kind"] == "testharness" and (not results or results.get("status") == 2):
+                continue
+            # A subtest that timed out or never ran depends on timing: flaky in a gate.
+            if results and any(test["status"] in (2, 3) for test in results.get("tests", [])):
                 continue
             if record.get("outcome") in ("CRASH", "HANG") or record.get("error"):
                 continue

@@ -1,3 +1,10 @@
+# WPT baseline (before milestone 10)
+
+The m9 browser (sources as at 5dc66c1, frozen copy) against ~/tools/wpt at 819e9fa, run 2026-10-20 05:39-07:44
+[logs/053935-wpt-baseline.log], 19 directories. Runner as of that morning: XHTML testharness tests still ran (and
+failed: no XML parser), canvas/idlharness helpers were missing from the checkout. Machine-readable:
+wpt-baseline.json.gz. The state after milestone 10 and the comparison: wpt-m10.md.
+
 ## Results
 
 | directory | tests run | passed | failed | skipped | subtests passed | subtests failed |
