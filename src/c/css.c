@@ -40,7 +40,8 @@ static const char *const property_names[CSS_PROPERTY_COUNT] = {
     [CSS_BACKGROUND_REPEAT] = "background-repeat", [CSS_BACKGROUND_POSITION] = "background-position",
     [CSS_BACKGROUND_ATTACHMENT] = "background-attachment", [CSS_WORD_BREAK] = "word-break", [CSS_LINE_BREAK] = "line-break",
     [CSS_OVERFLOW_WRAP] = "overflow-wrap", [CSS_WORD_WRAP] = "word-wrap", [CSS_COUNTER_RESET] = "counter-reset",
-    [CSS_COUNTER_INCREMENT] = "counter-increment", [CSS_COUNTER_SET] = "counter-set",
+    [CSS_COUNTER_INCREMENT] = "counter-increment", [CSS_COUNTER_SET] = "counter-set", [CSS_CLIP] = "clip",
+    [CSS_CLIP_PATH] = "clip-path", [CSS_APPEARANCE] = "appearance", [CSS_WEBKIT_APPEARANCE] = "-webkit-appearance",
 };
 
 static char lower(char character)
@@ -346,6 +347,423 @@ static int contains_ignoring_case(const char *text, size_t length, const char *n
 }
 
 // Declarations of one block (start..end), appended. Returns -1 out of memory.
+// ---- value grammar ------------------------------------------------------------------------
+//
+// Most properties are stored as text and read at cascade time, where a value the style code
+// cannot use is ignored. That is not what the spec does: a declaration whose value does not
+// match the property's grammar is dropped at parse time, so an earlier valid declaration
+// still wins, and element.style refuses the assignment (getPropertyValue reads ""). Grammars
+// are checked here for the properties where that difference was observed (WPT
+// css-backgrounds/parsing, #55); everything else is still accepted as written.
+
+typedef struct ValueToken {
+    const char *text;
+    size_t length;
+} ValueToken;
+
+enum { VALUE_TOKENS_MAXIMUM = 16 };
+
+static int equals_ignoring_case(const char *text, size_t length, const char *word)
+{
+    size_t word_length = strlen(word);
+    if (length != word_length)
+        return 0;
+    for (size_t index = 0; index < length; index++) {
+        if (lower(text[index]) != word[index])
+            return 0;
+    }
+    return 1;
+}
+
+// The next top-level component at *position: a string, a function with all of its
+// arguments, a ',' on its own, or a run of anything else up to a space or ','. 0 at the end.
+static int next_value_token(const char *text, size_t end, size_t *position, ValueToken *token)
+{
+    size_t at = *position;
+    while (at < end && is_space(text[at]))
+        at++;
+    if (at >= end)
+        return 0;
+    size_t start = at;
+    if (text[at] == ',') {
+        at++;
+    } else {
+        int depth = 0;
+        while (at < end) {
+            char character = text[at];
+            if (character == '"' || character == '\'') {
+                at = skip_string(text, at, end);
+                if (at > end)
+                    at = end;
+                continue;
+            }
+            if (depth == 0 && (is_space(character) || character == ','))
+                break;
+            if (character == '(')
+                depth++;
+            if (character == ')' && depth > 0)
+                depth--;
+            at++;
+        }
+    }
+    token->text = text + start;
+    token->length = at - start;
+    *position = at;
+    return 1;
+}
+
+// The comma-separated groups of a value, each up to VALUE_TOKENS_MAXIMUM components, handed
+// one at a time to check(); 0 as soon as one fails, or a group is empty or too long.
+static int each_group(const char *text, size_t length, int (*check)(const ValueToken *tokens, int count, int flags), int flags)
+{
+    ValueToken tokens[VALUE_TOKENS_MAXIMUM];
+    int count = 0;
+    size_t position = 0;
+    ValueToken token;
+    for (;;) {
+        int more = next_value_token(text, length, &position, &token);
+        if (!more || (token.length == 1 && token.text[0] == ',')) {
+            if (count == 0 || !check(tokens, count, flags))
+                return 0;
+            if (!more)
+                return 1;
+            count = 0;
+            continue;
+        }
+        if (count == VALUE_TOKENS_MAXIMUM)
+            return 0;
+        tokens[count++] = token;
+    }
+}
+
+// A function token's name and the text between its parentheses; 0 when it is not one.
+static int function_parts(const ValueToken *token, size_t *name_length, const char **arguments, size_t *arguments_length)
+{
+    if (token->length < 3 || token->text[token->length - 1] != ')')
+        return 0;
+    size_t open = 0;
+    while (open < token->length && token->text[open] != '(')
+        open++;
+    if (open == 0 || open >= token->length)
+        return 0;
+    *name_length = open;
+    *arguments = token->text + open + 1;
+    *arguments_length = token->length - open - 2;
+    return 1;
+}
+
+enum { NUMERIC_NONE = 0, NUMERIC_NUMBER, NUMERIC_PERCENTAGE, NUMERIC_DIMENSION };
+
+// What kind of numeric token this is, with its number. A unit is any run of letters: the
+// grammar checks here care about number versus percentage versus length, not which length.
+static int numeric_kind(const ValueToken *token, double *value)
+{
+    char buffer[40];
+    size_t index = 0;
+    size_t length = token->length;
+    if (length == 0 || length >= sizeof buffer)
+        return NUMERIC_NONE;
+    if (token->text[index] == '+' || token->text[index] == '-')
+        index++;
+    size_t digits = 0;
+    while (index < length && token->text[index] >= '0' && token->text[index] <= '9') {
+        index++;
+        digits++;
+    }
+    if (index < length && token->text[index] == '.') {
+        index++;
+        while (index < length && token->text[index] >= '0' && token->text[index] <= '9') {
+            index++;
+            digits++;
+        }
+    }
+    if (digits == 0)
+        return NUMERIC_NONE;
+    // An exponent only when a digit follows: "1em" is one em, not 1e-something.
+    if (index + 1 < length && lower(token->text[index]) == 'e') {
+        size_t after = index + 1;
+        if (after < length && (token->text[after] == '+' || token->text[after] == '-'))
+            after++;
+        if (after < length && token->text[after] >= '0' && token->text[after] <= '9') {
+            index = after;
+            while (index < length && token->text[index] >= '0' && token->text[index] <= '9')
+                index++;
+        }
+    }
+    memcpy(buffer, token->text, index);
+    buffer[index] = 0;
+    *value = strtod(buffer, NULL);
+    if (index == length)
+        return NUMERIC_NUMBER;
+    if (index + 1 == length && token->text[index] == '%')
+        return NUMERIC_PERCENTAGE;
+    for (size_t unit = index; unit < length; unit++) {
+        if (lower(token->text[unit]) < 'a' || lower(token->text[unit]) > 'z')
+            return NUMERIC_NONE;
+    }
+    return NUMERIC_DIMENSION;
+}
+
+static int is_math_function(const ValueToken *token)
+{
+    size_t name_length;
+    const char *arguments;
+    size_t arguments_length;
+    if (!function_parts(token, &name_length, &arguments, &arguments_length))
+        return 0;
+    return equals_ignoring_case(token->text, name_length, "calc") || equals_ignoring_case(token->text, name_length, "-webkit-calc") ||
+           equals_ignoring_case(token->text, name_length, "min") || equals_ignoring_case(token->text, name_length, "max") ||
+           equals_ignoring_case(token->text, name_length, "clamp");
+}
+
+static int is_length_percentage(const ValueToken *token)
+{
+    double value;
+    int kind = numeric_kind(token, &value);
+    if (kind == NUMERIC_PERCENTAGE || kind == NUMERIC_DIMENSION)
+        return 1;
+    if (kind == NUMERIC_NUMBER)
+        return value == 0;
+    return is_math_function(token);
+}
+
+// ---- background-position (CSS Backgrounds 3, <bg-position>) ----
+
+enum { POSITION_HORIZONTAL = 1, POSITION_VERTICAL, POSITION_CENTER, POSITION_OFFSET };
+
+static int position_class(const ValueToken *token)
+{
+    if (equals_ignoring_case(token->text, token->length, "left") || equals_ignoring_case(token->text, token->length, "right"))
+        return POSITION_HORIZONTAL;
+    if (equals_ignoring_case(token->text, token->length, "top") || equals_ignoring_case(token->text, token->length, "bottom"))
+        return POSITION_VERTICAL;
+    if (equals_ignoring_case(token->text, token->length, "center"))
+        return POSITION_CENTER;
+    return is_length_percentage(token) ? POSITION_OFFSET : 0;
+}
+
+static int position_group_valid(const ValueToken *tokens, int count, int flags)
+{
+    (void)flags;
+    int classes[4];
+    if (count > 4)
+        return 0;
+    for (int index = 0; index < count; index++) {
+        classes[index] = position_class(&tokens[index]);
+        if (!classes[index])
+            return 0;
+    }
+    if (count == 1)
+        return 1;
+    if (count == 2) {
+        // x then y: [left | center | right | <length-percentage>] [top | center | bottom | <length-percentage>]
+        if (classes[0] != POSITION_VERTICAL && classes[1] != POSITION_HORIZONTAL)
+            return 1;
+        // Two keywords in either order ("top left"), never two on one axis.
+        return classes[0] != POSITION_OFFSET && classes[1] != POSITION_OFFSET && classes[0] != classes[1];
+    }
+    // Three or four: two edge groups, "center" or an edge keyword with an optional offset,
+    // one per axis. A leading offset or one after "center" is what makes "1% center 2px" and
+    // "right 7% 50%" invalid.
+    int axes[2];
+    int groups = 0;
+    int index = 0;
+    while (index < count) {
+        if (groups == 2 || classes[index] == POSITION_OFFSET)
+            return 0;
+        axes[groups++] = classes[index];
+        index++;
+        if (axes[groups - 1] != POSITION_CENTER && index < count && classes[index] == POSITION_OFFSET)
+            index++;
+    }
+    return groups == 2 && !(axes[0] == axes[1] && axes[0] != POSITION_CENTER);
+}
+
+// ---- background-image (CSS Backgrounds 3 <bg-image>, CSS Images 4 <image>) ----
+
+enum { IMAGE_ALLOW_LIGHT_DARK = 1 };
+
+static int image_valid(const ValueToken *token, int flags);
+
+static int is_color_token(const ValueToken *token)
+{
+    if (token->length > 1 && token->text[0] == '#')
+        return 1;
+    size_t name_length;
+    const char *arguments;
+    size_t arguments_length;
+    if (function_parts(token, &name_length, &arguments, &arguments_length)) {
+        static const char *const color_functions[] = {"rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "light-dark"};
+        for (size_t index = 0; index < sizeof color_functions / sizeof color_functions[0]; index++) {
+            if (equals_ignoring_case(token->text, name_length, color_functions[index]))
+                return 1;
+        }
+        return 0;
+    }
+    // A named color. The names themselves are the style code's business; here any
+    // identifier that is not one of the keywords a cross-fade() argument could confuse.
+    if (equals_ignoring_case(token->text, token->length, "auto") || equals_ignoring_case(token->text, token->length, "none"))
+        return 0;
+    char first = lower(token->text[0]);
+    return (first >= 'a' && first <= 'z') || first == '-' || first == '_';
+}
+
+// One image-set() option: an image or a string, then optionally a resolution and type().
+static int image_set_option_valid(const ValueToken *tokens, int count, int flags)
+{
+    (void)flags;
+    if (count > 3)
+        return 0;
+    if (!(tokens[0].text[0] == '"' || tokens[0].text[0] == '\'') && !image_valid(&tokens[0], 0))
+        return 0;
+    for (int index = 1; index < count; index++) {
+        double value;
+        size_t name_length;
+        const char *arguments;
+        size_t arguments_length;
+        if (numeric_kind(&tokens[index], &value) == NUMERIC_DIMENSION && value >= 0)
+            continue;
+        if (function_parts(&tokens[index], &name_length, &arguments, &arguments_length) && equals_ignoring_case(tokens[index].text, name_length, "type"))
+            continue;
+        return 0;
+    }
+    return 1;
+}
+
+// One cross-fade() argument: an image or color, with an optional percentage in [0, 100].
+// calc() counts only when it is made of percentages ("calc(1% + 1px)" is not).
+static int cross_fade_argument_valid(const ValueToken *tokens, int count, int flags)
+{
+    (void)flags;
+    if (count > 2)
+        return 0;
+    int images = 0;
+    int percentages = 0;
+    for (int index = 0; index < count; index++) {
+        double value;
+        int kind = numeric_kind(&tokens[index], &value);
+        if (kind == NUMERIC_PERCENTAGE) {
+            if (value < 0 || value > 100)
+                return 0;
+            percentages++;
+            continue;
+        }
+        if (kind != NUMERIC_NONE)
+            return 0;
+        if (is_math_function(&tokens[index])) {
+            size_t open = 0;
+            while (tokens[index].text[open] != '(')
+                open++;
+            for (size_t at = open; at < tokens[index].length; at++) {
+                char character = lower(tokens[index].text[at]);
+                if (character >= 'a' && character <= 'z')
+                    return 0;
+            }
+            percentages++;
+            continue;
+        }
+        if (image_valid(&tokens[index], 0) || is_color_token(&tokens[index])) {
+            images++;
+            continue;
+        }
+        return 0;
+    }
+    return images == 1 && percentages <= 1;
+}
+
+static int light_dark_argument_valid(const ValueToken *tokens, int count, int flags)
+{
+    (void)flags;
+    return count == 1 && (equals_ignoring_case(tokens[0].text, tokens[0].length, "none") || image_valid(&tokens[0], 0));
+}
+
+// A radial gradient's size may not be negative: in its first argument (when that is the
+// shape and size, not a color stop), no negative length before "at".
+static int radial_size_valid(const char *arguments, size_t length)
+{
+    size_t position = 0;
+    ValueToken token;
+    int first = 1;
+    while (next_value_token(arguments, length, &position, &token)) {
+        if (token.length == 1 && token.text[0] == ',')
+            return 1;
+        if (equals_ignoring_case(token.text, token.length, "at"))
+            return 1;
+        double value;
+        int kind = numeric_kind(&token, &value);
+        if (first && kind == NUMERIC_NONE && !equals_ignoring_case(token.text, token.length, "circle") &&
+            !equals_ignoring_case(token.text, token.length, "ellipse") && !equals_ignoring_case(token.text, token.length, "closest-side") &&
+            !equals_ignoring_case(token.text, token.length, "closest-corner") && !equals_ignoring_case(token.text, token.length, "farthest-side") &&
+            !equals_ignoring_case(token.text, token.length, "farthest-corner") && !is_math_function(&token))
+            return 1;  // a color stop: its position may be negative
+        first = 0;
+        if (kind != NUMERIC_NONE && value < 0)
+            return 0;
+    }
+    return 1;
+}
+
+static int image_valid(const ValueToken *token, int flags)
+{
+    size_t name_length;
+    const char *arguments;
+    size_t arguments_length;
+    if (!function_parts(token, &name_length, &arguments, &arguments_length))
+        return 0;
+    const char *name = token->text;
+    if (equals_ignoring_case(name, name_length, "url") || equals_ignoring_case(name, name_length, "src"))
+        return 1;
+    if (equals_ignoring_case(name, name_length, "radial-gradient") || equals_ignoring_case(name, name_length, "repeating-radial-gradient"))
+        return arguments_length > 0 && radial_size_valid(arguments, arguments_length);
+    static const char *const gradients[] = {
+        "linear-gradient", "repeating-linear-gradient", "conic-gradient", "repeating-conic-gradient", "-webkit-linear-gradient",
+        "-webkit-repeating-linear-gradient", "-webkit-radial-gradient", "-webkit-repeating-radial-gradient", "-webkit-gradient",
+        "-webkit-cross-fade", "image", "element", "paint",
+    };
+    for (size_t index = 0; index < sizeof gradients / sizeof gradients[0]; index++) {
+        if (equals_ignoring_case(name, name_length, gradients[index]))
+            return arguments_length > 0;
+    }
+    if (equals_ignoring_case(name, name_length, "image-set") || equals_ignoring_case(name, name_length, "-webkit-image-set"))
+        return each_group(arguments, arguments_length, image_set_option_valid, 0);
+    if (equals_ignoring_case(name, name_length, "cross-fade"))
+        return each_group(arguments, arguments_length, cross_fade_argument_valid, 0);
+    if ((flags & IMAGE_ALLOW_LIGHT_DARK) && equals_ignoring_case(name, name_length, "light-dark")) {
+        size_t position = 0;
+        ValueToken part;
+        int commas = 0;
+        while (next_value_token(arguments, arguments_length, &position, &part))
+            commas += part.length == 1 && part.text[0] == ',';
+        return commas == 1 && each_group(arguments, arguments_length, light_dark_argument_valid, 0);
+    }
+    return 0;
+}
+
+static int image_layer_valid(const ValueToken *tokens, int count, int flags)
+{
+    (void)flags;
+    if (count != 1)
+        return 0;
+    return equals_ignoring_case(tokens[0].text, tokens[0].length, "none") || image_valid(&tokens[0], IMAGE_ALLOW_LIGHT_DARK);
+}
+
+int css_value_valid(CssProperty property, const char *value, size_t length)
+{
+    if (property != CSS_BACKGROUND_IMAGE && property != CSS_BACKGROUND_POSITION)
+        return 1;
+    // var() and env() are substituted at computed-value time; only then can they be invalid.
+    if (contains_ignoring_case(value, length, "var(") || contains_ignoring_case(value, length, "env("))
+        return 1;
+    static const char *const wide_keywords[] = {"inherit", "initial", "unset", "revert", "revert-layer"};
+    for (size_t index = 0; index < sizeof wide_keywords / sizeof wide_keywords[0]; index++) {
+        if (equals_ignoring_case(value, length, wide_keywords[index]))
+            return 1;
+    }
+    if (property == CSS_BACKGROUND_IMAGE)
+        return each_group(value, length, image_layer_valid, 0);
+    return each_group(value, length, position_group_valid, 0);
+}
+
 static int parse_declarations(CssStyle *style, const char *text, size_t start, size_t end)
 {
     size_t position = start;
@@ -383,6 +801,8 @@ static int parse_declarations(CssStyle *style, const char *text, size_t start, s
         }
         if (value_end == value_start && property != CSS_CUSTOM)
             continue;  // "color: ;" is invalid
+        if (!css_value_valid(property, text + value_start, value_end - value_start))
+            continue;
         if (grow(style, (void **)&style->declarations, &style->declaration_capacity, style->declaration_count + 1,
                  sizeof *style->declarations) != 0)
             return -1;

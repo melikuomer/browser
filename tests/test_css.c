@@ -137,6 +137,28 @@ static void test_inline(void)
           "property_lookup", NULL);
 }
 
+// #55: a declaration whose value does not parse is dropped at parse time (CSS Syntax
+// "consume a declaration" then the property grammar), so an earlier valid one still wins in
+// the cascade. Done for the background-* longhands m11 added; var() defers to computed time.
+static void test_invalid_background_values(void)
+{
+    parse("a { background-image: url(x.png); background-image: none, auto; background-position: left right;"
+          " background-position: 1% center 2px; background-image: radial-gradient(20px -30px at center, red, blue);"
+          " background-image: cross-fade(1px red, green); background-image: var(--image); background-position: inherit }");
+    check(style.declaration_count == 3 && value_is(0, CSS_BACKGROUND_IMAGE, "url(x.png)") && value_is(1, CSS_BACKGROUND_IMAGE, "var(--image)") &&
+              value_is(2, CSS_BACKGROUND_POSITION, "inherit"),
+          "invalid_background_values_dropped", NULL);
+    parse("b { background-position: right 11% bottom; background-position: top 17px right 18px; background-position: -2% -3%;"
+          " background-position: 0 0, center; background-image: linear-gradient(red, blue), -webkit-linear-gradient(top, red, blue);"
+          " background-image: cross-fade(red 1%, cross-fade(red 2%, green)); background-image: light-dark(url(a.png), none);"
+          " background-image: image-set(\"a.png\" 1x, url(b.png) 2x); background-image: radial-gradient(red -10px, blue) }");
+    check(style.declaration_count == 9, "valid_background_values_kept", NULL);
+    if (style.declaration_count != 9) {
+        for (uint32_t index = 0; index < style.declaration_count; index++)
+            printf("  kept '%.*s'\n", (int)style.declarations[index].value_length, style.declarations[index].value);
+    }
+}
+
 int main(void)
 {
     test_basics();
@@ -145,6 +167,7 @@ int main(void)
     test_comments_inside();
     test_recovery();
     test_inline();
+    test_invalid_background_values();
     arena_destroy(arena);
     return check_summary("css");
 }

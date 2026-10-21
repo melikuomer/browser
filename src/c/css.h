@@ -121,6 +121,10 @@ typedef enum CssProperty {
     CSS_COUNTER_RESET,
     CSS_COUNTER_INCREMENT,
     CSS_COUNTER_SET,
+    CSS_CLIP,
+    CSS_CLIP_PATH,
+    CSS_APPEARANCE,
+    CSS_WEBKIT_APPEARANCE,
     CSS_PROPERTY_COUNT,
 } CssProperty;
 
@@ -213,5 +217,10 @@ int css_scratch_commit(CssStyle *style);
 
 CssProperty css_property_lookup(const char *name, size_t length);
 const char *css_property_name(CssProperty property);
+
+// 0 when the value does not match the property's grammar, so the declaration is dropped
+// (sheets) or the assignment refused (element.style). Only some properties are checked;
+// the rest, and any value with var(), are accepted.
+int css_value_valid(CssProperty property, const char *value, size_t length);
 
 #endif

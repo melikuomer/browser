@@ -1776,3 +1776,27 @@
   [logs/174536-check.log]; download page m11.1 rendered and verified [logs/174544-download-page.log]; the timing
   build's page moved to download-page/index-m12-timing.html (verified again), pgo-gen's stays in
   index-m12-pgo-gen.html. Not published.
+
+## #55 (worker w-69fd69): Kagi visuals, m11 background-* parse regression, m13 APKs
+
+- Start 2026-10-21. Inbox read up to 2026-10-21 coordinator (next APK is m13). Usage weekly 40 %.
+- Baseline host suites [logs/214546-c55-baseline-host-tests.log]: all 0 failed (layout 150, css 23, style 80, js_dom 85, web_globals 327, html5lib tokenizer 6976/0/60 skip, tree 1765/0/27 skip — skips are the html5lib known-unsupported list).
+- Kagi facts (logged-out search redirects to account.kagi.com login, so the SERP HTML is not fetchable; its CSS is, names from the Wayback CDX of kagi.com/asset/*): saved to tests/fixtures/sites/kagi-serp-*.css (asset 0d8ae6c, the phone's).
+- (2) background-* validation. Red: test_css invalid_background_values_dropped + 6 js_dom checks [logs/214642-c55-bg-validate-red.log].
+  src/c/css.c css_value_valid (grammar checks for background-image <bg-image># incl. gradients' negative radii,
+  cross-fade percentages, image-set options, light-dark only at layer level; background-position <bg-position># 1-4
+  values); dropped at parse (parse_declarations) and refused by element.style (js_dom.c set_style_value). var()/env()
+  and CSS-wide keywords pass. Green [logs/214837-c55-bg-validate-green.log]. WPT css/css-backgrounds re-run
+  [logs/215012-c55-wpt-css-backgrounds.log, reports/conformance/c55/wpt-css-backgrounds.{md,json.gz}]: 847 tests,
+  208 passed (m11 206), subtests 246 (m11 221: +14 image-invalid, +11 position-invalid); --diff vs wpt-m11.json.gz
+  [logs/220106-c55-wpt-diff.log]: newly passing 2, newly failing 0 (other directories not re-run: shown as 0 there).
+- (1a) Kagi hidden inputs. Fact from kagi-serp-m-search-layout.css / kagi-serp-search-layout.css:
+  `.dropdown .dd-toggle{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}`
+  (same for .sr-only and .serp-nav radios); `.k_ui_btn_group input{position:absolute;clip-path:inset(50%)}`; mobile
+  `input[type=checkbox]{width:20px;height:20px;appearance:none}`. We lacked clip, clip-path and appearance, and
+  ignored CSS width/height on checkboxes. Red: test_layout test_hidden_controls 6 checks [logs/215808-c55-hidden-controls-red.log].
+  Added CSS_CLIP/CSS_CLIP_PATH/CSS_APPEARANCE/-webkit-appearance (css.h), ComputedStyle clip_rect*/clip_path*/
+  appearance_none (style.h), parsing in style.c (rect() lengths/auto; inset() 1-4 values, round dropped), layout.c
+  layout_deferred clip push around absolute/fixed boxes (border-box based), add_control/draw_control checkbox CSS size
+  and appearance:none. Green layout 156/0 [logs/215952-c55-hidden-controls-green.log]; all suites 0 failed
+  [logs/220117-c55-host-tests.log]. Not done: clip-path on non-positioned boxes, clip-path shapes other than inset().

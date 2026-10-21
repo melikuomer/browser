@@ -1117,6 +1117,70 @@ static void test_progress_paint(void)
 // The window's height would come from top + bottom; this layout sizes absolute boxes by
 // content, so it is 0 tall here and the needle is hidden: the check is that the clip wraps
 // the needle, not its height.
+// Items of a kind drawn where they can be seen: not inside a clip of zero area (nested
+// clips intersect, so one empty clip hides everything until it is popped).
+static uint32_t count_visible(const Parsed *parsed, uint32_t kind)
+{
+    uint32_t total = 0;
+    int empty_depth = 0;
+    int depth = 0;
+    for (uint32_t index = 0; index < parsed->count; index++) {
+        const Item *item = &parsed->items[index];
+        if (item->kind == DISPLAY_CLIP_PUSH) {
+            depth++;
+            if (empty_depth == 0 && (item->size <= 0 || item->height <= 0))
+                empty_depth = depth;
+        } else if (item->kind == DISPLAY_CLIP_POP) {
+            if (depth == empty_depth)
+                empty_depth = 0;
+            depth--;
+        } else if (item->kind == kind && empty_depth == 0) {
+            total++;
+        }
+    }
+    return total;
+}
+
+// #55, Kagi's search filters: each "Shopping"/"Time" dropdown has a checkbox hidden the
+// visually-hidden way (absolute, 1 x 1 px, clip: rect(0,0,0,0)); m12 drew a 13 px box over
+// the label. Also appearance: none, CSS sizes on checkboxes, and clip-path: inset().
+static void test_hidden_controls(void)
+{
+    Parsed parsed = layout_html("<style>.dropdown{position:relative} .dd-toggle{position:absolute;width:1px;height:1px;padding:0;margin:-1px;"
+                                "overflow:hidden;clip:rect(0,0,0,0);border:0}</style>"
+                                "<div class=dropdown><input type=checkbox class=dd-toggle id=t><label for=t>Shopping</label></div>", 400);
+    check(count_visible(&parsed, DISPLAY_RECT) == 0 && count_visible(&parsed, DISPLAY_TEXT) == 1, "clip_rect_zero_hides_checkbox", NULL);
+    free(parsed.items);
+
+    parsed = layout_html("<p>a<span style='position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap'>Skip to"
+                         " results</span></p>", 400);
+    check(count_visible(&parsed, DISPLAY_TEXT) == 1 && count_text(&parsed, "a") == 1, "clip_rect_zero_hides_sr_only_text", NULL);
+    free(parsed.items);
+
+    parsed = layout_html("<div style='position:relative'><input type=radio style='position:absolute;clip-path:inset(50%)'>Images</div>", 400);
+    check(count_visible(&parsed, DISPLAY_RECT) == 0, "clip_path_inset_half_hides_radio", NULL);
+    free(parsed.items);
+
+    // clip: rect() with auto sides keeps the box; a partial rect clips to it.
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:absolute;left:10px;top:20px;width:100px;height:50px;"
+                         "background-color:#00f;clip:rect(5px,auto,auto,30px)'></div>", 400);
+    const Item *clip = nth(&parsed, DISPLAY_CLIP_PUSH, 0);
+    check(rect_is(clip, DISPLAY_CLIP_PUSH, 40, 25, 70, 45) && count_visible(&parsed, DISPLAY_RECT) == 1, "clip_rect_partial", detail);
+    free(parsed.items);
+
+    // appearance: none: no native box; the page's size holds the place.
+    parsed = layout_html("<input type=checkbox style='appearance:none;width:20px;height:20px'>x", 400);
+    const Item *after = text_item(&parsed, "x");
+    check(count_kind(&parsed, DISPLAY_RECT) == 0 && after && after->x >= 20, "appearance_none_checkbox_draws_nothing", NULL);
+    free(parsed.items);
+
+    // A sized checkbox draws its box at that size (Chrome scales the native box).
+    parsed = layout_html("<input type=checkbox style='width:30px;height:30px'>", 400);
+    const Item *box = nth(&parsed, DISPLAY_RECT, 0);
+    check(box && near(box->size, 30) && near(box->height, 30), "checkbox_css_size", box ? "" : "no rect");
+    free(parsed.items);
+}
+
 static void test_positioned_clip(void)
 {
     Parsed parsed = layout_html("<style>body{margin:0} .gauge{position:relative;width:300px;height:78px;margin-top:500px}"
@@ -1179,6 +1243,7 @@ int main(int argument_count, char **arguments)
     test_meta_viewport();
     test_progress_paint();
     test_positioned_clip();
+    test_hidden_controls();
     test_ahem();
     return check_summary("layout");
 }

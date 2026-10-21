@@ -178,6 +178,24 @@ static void test_mutation(void)
     // m8: element.style keeps what was set (it used to know only 'none'), as browsers do.
     check(evaluates_to(tab, "h.style.display = ' NONE '; h.style.display = 'block'; h.style.display", "block"), "display_other_value_shows", NULL);
 
+    // #55: an invalid value for a known property changes nothing (CSSOM "set a CSS
+    // declaration" parses first); m11 stored whatever background-* it was given.
+    check(evaluates_to(tab, "h.style.backgroundImage = 'url(a.png)'; h.style.backgroundImage = 'none, auto'; h.style.backgroundImage", "url(a.png)"),
+          "background_image_invalid_ignored", NULL);
+    check(evaluates_to(tab, "h.style.backgroundImage = ''; h.style.backgroundImage = 'radial-gradient(circle -10px at center, red, blue)'; "
+                            "h.style.getPropertyValue('background-image')", ""),
+          "background_image_negative_radius_refused", NULL);
+    check(evaluates_to(tab, "h.style.backgroundImage = 'cross-fade(101% red, green)'; h.style.backgroundImage", ""), "background_image_cross_fade_percent_refused",
+          NULL);
+    check(evaluates_to(tab, "h.style.backgroundImage = 'light-dark(\"a.png\", \"b.png\")'; h.style.backgroundImage", ""),
+          "background_image_light_dark_strings_refused", NULL);
+    check(evaluates_to(tab, "h.style.backgroundImage = 'none, url(\"x\")'; h.style.backgroundImage", "none, url(\"x\")"), "background_image_valid_kept", NULL);
+    check(evaluates_to(tab, "h.style.backgroundPosition = 'left right'; h.style.backgroundPosition", ""), "background_position_two_horizontal_refused", NULL);
+    check(evaluates_to(tab, "h.style.backgroundPosition = 'right 7% 50%'; h.style.backgroundPosition", ""), "background_position_three_value_offset_refused",
+          NULL);
+    check(evaluates_to(tab, "h.style.backgroundPosition = 'center right 7%'; h.style.backgroundPosition", "center right 7%"), "background_position_valid_kept",
+          NULL);
+
     check(tree_is_consistent(document), "tree_consistent_after_mutations", NULL);
     js_tab_destroy(tab);
 }

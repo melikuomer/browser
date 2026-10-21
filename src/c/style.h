@@ -136,6 +136,17 @@ typedef struct ComputedStyle {
     uint8_t background_repeat;  // BACKGROUND_REPEAT_X | BACKGROUND_REPEAT_Y bits
     uint8_t background_fixed;   // background-attachment: fixed (positioned against the viewport)
     Length background_position[2];  // x, y: px + percent of (positioning area - image)
+    // clip: rect(top, right, bottom, left), which applies to absolute and fixed boxes only:
+    // offsets from the border box's top-left, an auto side being that border edge. The
+    // visually-hidden idiom (1 x 1 px, clip: rect(0,0,0,0)) is its main use on the web.
+    // clip-path: only inset() (other shapes are not drawn, and leave the box unclipped).
+    // Layout turns both into one clip rect around the box.
+    uint8_t clip_rect;              // clip: rect() is set
+    uint8_t clip_rect_auto;         // a bit per SIDE_* that is auto
+    uint8_t clip_path_inset;        // clip-path: inset() is set
+    uint8_t appearance_none;        // appearance: none: a form control without its native look
+    float clip_rect_edges[4];       // px, SIDE_* order
+    Length clip_path[4];            // inset() per SIDE_*, percent of the border box
 } ComputedStyle;
 
 enum { WORD_BREAK_NORMAL = 0, WORD_BREAK_BREAK_ALL, WORD_BREAK_KEEP_ALL };

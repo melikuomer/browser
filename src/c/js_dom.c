@@ -2215,6 +2215,9 @@ static int set_style_value(JsPage *page, uint32_t node, const char *css_name, si
         value++;
         value_length--;
     }
+    // An invalid value changes nothing (CSSOM "set a CSS declaration" parses it first).
+    if (value_length > 0 && !css_value_valid(css_property_lookup(css_name, css_length), value, value_length))
+        return DOM_OK;
     size_t old_length = 0;
     const char *old_text = document_attribute(page->document, node, "style", &old_length);
     // Rebuilt declarations gain at most "; " each and every one is at least 2 bytes ("a:"),

@@ -1365,19 +1365,35 @@ static void draw_control(Layout *layout, const LineItem *item, float x, float ba
     uint32_t border = focused ? CONTROL_FOCUS_COLOR : CONTROL_BORDER_COLOR;
     float line_height = item->font_size * LINE_HEIGHT;
     if (kind == FORM_KIND_CHECKBOX || kind == FORM_KIND_RADIO) {
+        const ComputedStyle *check_style = style_of(document, item->node);
+        if (check_style && check_style->appearance_none) {
+            // No native look: what the page drew for it (here only a background) is all.
+            if ((check_style->background_color >> 24) != 0)
+                emit_rect(layout, x, top, item->width, height, check_style->background_color, RECT_FILL);
+            return;
+        }
         float box_x = x + 3;
         float box_y = baseline - CHECK_SIZE;
+        float side = CHECK_SIZE;
+        if (item->descent == 0) {
+            // A CSS-sized box (add_control): the native look scaled into it, as Chrome does.
+            side = item->width < height ? item->width : height;
+            box_x = x;
+            box_y = top;
+        }
         // checked travels in the item's flags field (TEXT_* bits are unused for these).
         int checked = item->flags != 0;
         uint32_t shape = kind == FORM_KIND_RADIO ? RECT_OVAL : RECT_ROUND;
         if (kind == FORM_KIND_CHECKBOX && checked) {
-            emit_rect(layout, box_x, box_y, CHECK_SIZE, CHECK_SIZE, CONTROL_FOCUS_COLOR, RECT_FILL | shape);
-            emit_text(layout, box_x + 1.5f, box_y + CHECK_SIZE - 2, 12, TEXT_BOLD, CHECK_MARK_COLOR, "\xE2\x9C\x93", 3);
+            emit_rect(layout, box_x, box_y, side, side, CONTROL_FOCUS_COLOR, RECT_FILL | shape);
+            float mark_size = 12 * side / CHECK_SIZE;
+            emit_text(layout, box_x + 1.5f * side / CHECK_SIZE, box_y + side - 2 * side / CHECK_SIZE, mark_size, TEXT_BOLD, CHECK_MARK_COLOR,
+                      "\xE2\x9C\x93", 3);
         } else {
-            emit_rect(layout, box_x, box_y, CHECK_SIZE, CHECK_SIZE, checked || focused ? CONTROL_FOCUS_COLOR : CONTROL_BORDER_COLOR,
-                      RECT_OUTLINE | shape);
-            if (checked)
-                emit_rect(layout, box_x + 3, box_y + 3, CHECK_SIZE - 6, CHECK_SIZE - 6, CONTROL_FOCUS_COLOR, RECT_FILL | shape);
+            emit_rect(layout, box_x, box_y, side, side, checked || focused ? CONTROL_FOCUS_COLOR : CONTROL_BORDER_COLOR, RECT_OUTLINE | shape);
+            if (checked && side > 6)
+                emit_rect(layout, box_x + 3 * side / CHECK_SIZE, box_y + 3 * side / CHECK_SIZE, side - 6 * side / CHECK_SIZE,
+                          side - 6 * side / CHECK_SIZE, CONTROL_FOCUS_COLOR, RECT_FILL | shape);
         }
         return;
     }
@@ -1480,6 +1496,15 @@ static void add_control(Layout *layout, uint32_t node, const Style *style)
         ascent = CHECK_SIZE + 2;
         descent = 3;
         item_flags = (uint32_t)form_checked(document, node);
+        // The page's width/height replace the native box's (margins included in the 13 px
+        // box's 7 px of room; a sized one sits on the baseline with none).
+        const ComputedStyle *check_style = style_of(document, node);
+        if (check_style && check_style->width.kind == LENGTH_FIXED && check_style->width.percent == 0 && check_style->height.kind == LENGTH_FIXED &&
+            check_style->height.percent == 0) {
+            width = check_style->width.px;
+            ascent = check_style->height.px;
+            descent = 0;
+        }
     } else if (kind == FORM_KIND_SUBMIT || kind == FORM_KIND_RESET || kind == FORM_KIND_BUTTON || kind == FORM_KIND_UNSUPPORTED) {
         size_t label_length = 0;
         const char *label = NULL;
@@ -3225,7 +3250,57 @@ static void layout_deferred(Layout *layout, float viewport_width)
         int clipped = !fixed && containing.clips;
         if (clipped)
             emit_clip_push(layout, containing.clip[0], containing.clip[1], containing.clip[2], containing.clip[3]);
+        // The box's own clip (clip: rect(), clip-path: inset()), against its border box. The
+        // margin-box height is the one measured above; a box that changes height between the
+        // measure and the real pass is clipped by the measured one.
+        int self_clipped = (computed->clip_rect || computed->clip_path_inset) && !layout->hit_testing;
+        if (self_clipped) {
+            float margin_left = resolve_length(&computed->margin[SIDE_LEFT], containing.width);
+            float margin_right = resolve_length(&computed->margin[SIDE_RIGHT], containing.width);
+            float margin_top = resolve_length(&computed->margin[SIDE_TOP], containing.width);
+            float margin_bottom = resolve_length(&computed->margin[SIDE_BOTTOM], containing.width);
+            float border_width = outer - margin_left - margin_right;
+            float border_height = height - margin_top - margin_bottom;
+            float clip_left = x + margin_left;
+            float clip_top = y + margin_top;
+            float clip_right = clip_left + border_width;
+            float clip_bottom = clip_top + border_height;
+            if (computed->clip_rect) {
+                const float *edges = computed->clip_rect_edges;
+                uint8_t automatic = computed->clip_rect_auto;
+                float rect_left = automatic & (1u << SIDE_LEFT) ? clip_left : x + margin_left + edges[SIDE_LEFT];
+                float rect_top = automatic & (1u << SIDE_TOP) ? clip_top : y + margin_top + edges[SIDE_TOP];
+                float rect_right = automatic & (1u << SIDE_RIGHT) ? clip_right : x + margin_left + edges[SIDE_RIGHT];
+                float rect_bottom = automatic & (1u << SIDE_BOTTOM) ? clip_bottom : y + margin_top + edges[SIDE_BOTTOM];
+                // rect() may reach outside the border box: that part is visible too.
+                clip_left = rect_left;
+                clip_top = rect_top;
+                clip_right = rect_right;
+                clip_bottom = rect_bottom;
+            }
+            if (computed->clip_path_inset) {
+                float inset_box_left = x + margin_left;
+                float inset_box_top = y + margin_top;
+                float path_left = inset_box_left + resolve_length(&computed->clip_path[SIDE_LEFT], border_width);
+                float path_top = inset_box_top + resolve_length(&computed->clip_path[SIDE_TOP], border_height);
+                float path_right = inset_box_left + border_width - resolve_length(&computed->clip_path[SIDE_RIGHT], border_width);
+                float path_bottom = inset_box_top + border_height - resolve_length(&computed->clip_path[SIDE_BOTTOM], border_height);
+                if (path_left > clip_left)
+                    clip_left = path_left;
+                if (path_top > clip_top)
+                    clip_top = path_top;
+                if (path_right < clip_right)
+                    clip_right = path_right;
+                if (path_bottom < clip_bottom)
+                    clip_bottom = path_bottom;
+            }
+            float clip_width = clip_right - clip_left;
+            float clip_height = clip_bottom - clip_top;
+            emit_clip_push(layout, clip_left, clip_top, clip_width > 0 ? clip_width : 0, clip_height > 0 ? clip_height : 0);
+        }
         subtree_layout(layout, box.node, &box.style, x, y, outer, content, 0, &height, &right);
+        if (self_clipped)
+            emit_marker_op(layout, DISPLAY_CLIP_POP, 0);
         if (clipped && !layout->hit_testing)
             emit_marker_op(layout, DISPLAY_CLIP_POP, 0);
         layout->clip_right = saved_clip_right;

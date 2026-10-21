@@ -2295,6 +2295,19 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         case CSS_COUNTER_SET:
             style->counter_set = source->counter_set;
             break;
+        case CSS_CLIP:
+            style->clip_rect = source->clip_rect;
+            style->clip_rect_auto = source->clip_rect_auto;
+            memcpy(style->clip_rect_edges, source->clip_rect_edges, sizeof style->clip_rect_edges);
+            break;
+        case CSS_CLIP_PATH:
+            style->clip_path_inset = source->clip_path_inset;
+            memcpy(style->clip_path, source->clip_path, sizeof style->clip_path);
+            break;
+        case CSS_APPEARANCE:
+        case CSS_WEBKIT_APPEARANCE:
+            style->appearance_none = source->appearance_none;
+            break;
         case CSS_LINE_BREAK:
             style->line_break = source->line_break;
             break;
@@ -3039,6 +3052,65 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
             style->counter_set = text;
         return;
     }
+    case CSS_CLIP: {
+        // rect(top, right, bottom, left), commas or (legacy) spaces between; auto, else none.
+        style->clip_rect = 0;
+        if (length < 6 || lower(value[0]) != 'r' || lower(value[1]) != 'e' || lower(value[2]) != 'c' || lower(value[3]) != 't' ||
+            value[4] != '(' || value[length - 1] != ')')
+            return;
+        int count = split_tokens(value + 5, length - 6, starts, token_lengths, 5);
+        if (count != 4)
+            return;
+        uint8_t automatic = 0;
+        float edges[4];
+        for (int side = 0; side < 4; side++) {
+            Length edge;
+            if (keyword(starts[side], token_lengths[side], "auto")) {
+                automatic |= (uint8_t)(1u << side);
+                edges[side] = 0;
+                continue;
+            }
+            if (!parse_length(starts[side], token_lengths[side], units, &edge, 0, 0) || edge.percent != 0)
+                return;  // rect() takes lengths only
+            edges[side] = edge.px;
+        }
+        style->clip_rect = 1;
+        style->clip_rect_auto = automatic;
+        memcpy(style->clip_rect_edges, edges, sizeof edges);
+        return;
+    }
+    case CSS_CLIP_PATH: {
+        // inset(<length-percentage>{1,4} [round ...]?): the box shrunk by the sides, as
+        // margin's 1-4 value shorthand. Rounded corners are dropped (a square clip).
+        style->clip_path_inset = 0;
+        if (length < 7 || !keyword(value, 6, "inset(") || value[length - 1] != ')')
+            return;
+        int count = split_tokens(value + 6, length - 7, starts, token_lengths, 8);
+        Length sides[4];
+        int given = 0;
+        for (int index = 0; index < count && given < 4; index++) {
+            if (keyword(starts[index], token_lengths[index], "round"))
+                break;
+            if (!parse_length(starts[index], token_lengths[index], units, &sides[given], 0, 0))
+                return;
+            given++;
+        }
+        if (given == 0)
+            return;
+        if (given < 2)
+            sides[SIDE_RIGHT] = sides[SIDE_TOP];
+        if (given < 3)
+            sides[SIDE_BOTTOM] = sides[SIDE_TOP];
+        if (given < 4)
+            sides[SIDE_LEFT] = sides[SIDE_RIGHT];
+        style->clip_path_inset = 1;
+        memcpy(style->clip_path, sides, sizeof sides);
+        return;
+    }
+    case CSS_APPEARANCE:
+    case CSS_WEBKIT_APPEARANCE:
+        style->appearance_none = keyword(value, length, "none");
+        return;
     case CSS_WORD_BREAK:
         // break-word is the legacy spelling of overflow-wrap: anywhere; long words already
         // break wherever they must here.
