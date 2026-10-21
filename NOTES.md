@@ -483,3 +483,10 @@ measurement first).
   (the GCC 14 dispatch fix; the A/B and js-speed builds use gcc / clang 22 on the host, the APK NDK clang: phone effect
   not measured). test262 subset (tests/test262/run.sh, new) unchanged: 9/18115, all upstream-known.
 - Behaviour to remember: page JS can no longer catch InternalError (stack overflow, our budget interrupt) or OOM.
+
+## #60 notes: inline caches stopped at gate 1
+
+- A monomorphic, lazily allocated get_field cache measured +0.2 % to +2 % (slower or noise) on React-Redux and
+  Stockcharts medians; gate needed -3 %. Upstream removed its ICs in 2025 for the same mixed results.
+  reports/js-engine/m12-part3.md; patch in reports/js-engine/patches/c60-field-cache-gate1.diff. Opcode space note:
+  only 4 free opcode values remain in this QuickJS build (short opcodes on).

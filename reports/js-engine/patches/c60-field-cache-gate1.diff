@@ -1,0 +1,364 @@
+--- snapshots/c60/quickjs-opcode.h.pre-ic	2026-10-22 00:52:48.813102530 +0300
++++ vendor/quickjs-ng/quickjs-opcode.h	2026-10-22 00:56:27.478481975 +0300
+@@ -269,6 +269,12 @@
+ DEF(using_dispose_merge, 1, 2, 1, none)
+ DEF(  using_dispose_end, 1, 1, 0, none)
+ DEF(        using_check, 2, 1, 2, u8)
++/* browser patch (#60): property-read cache. A get_field/get_field2 site becomes *_ic
++   (operand: index into the function's field cache, which keeps the atom) on its second
++   run. Never serialized: JS_WriteFunctionBytecode writes the plain opcode back. With
++   the short opcodes the 8-bit opcode space had 4 values left; these take two. */
++DEF(   get_field_ic, 5, 1, 1, u32)
++DEF(  get_field2_ic, 5, 1, 2, u32)
+ /* must be the last non short and non temporary opcode */
+ DEF(            nop, 1, 0, 0, none)
+ 
+--- snapshots/c60/quickjs.c.pre-ic	2026-10-22 00:52:48.813102530 +0300
++++ vendor/quickjs-ng/quickjs.c	2026-10-22 01:10:39.383072403 +0300
+@@ -426,6 +426,7 @@
+     int shape_hash_bits;
+     int shape_hash_size;
+     int shape_hash_count; /* number of hashed shapes */
++    uint32_t shape_id_next; /* browser patch (#60): JSShape.id source */
+     JSShape **shape_hash;
+     void *user_opaque;
+     void *libc_opaque;
+@@ -896,8 +897,29 @@
+     int pc2line_len;
+     uint8_t *pc2line_buf;
+     char *source;
++    /* browser patch (#60): one slot per get_field/get_field2 site that ran twice, and a
++       bit per bytecode byte marking the sites that ran once (allocated on first need) */
++    struct JSFieldCache *field_cache;
++    uint32_t field_cache_count;
++    uint32_t field_cache_size;
++    uint8_t *field_seen;
+ } JSFunctionBytecode;
+ 
++/* browser patch (#60): a monomorphic property-read cache entry. Valid while the receiver's
++   shape id is shape_id and, for a hit on the receiver's prototype (depth 1), the
++   prototype's shape id is holder_id: the property is then a plain data property at
++   prop[index] of the receiver or of its prototype. shape_id 0 means empty. */
++typedef struct JSFieldCache {
++    JSAtom atom;        /* owned: the operand the opcode had */
++    uint32_t shape_id;
++    uint32_t holder_id;
++    uint32_t index;
++    uint16_t depth;
++    uint16_t misses;    /* refills; past JS_FIELD_CACHE_MAX_MISSES the site stops refilling */
++} JSFieldCache;
++
++#define JS_FIELD_CACHE_MAX_MISSES 16
++
+ typedef struct JSBoundFunction {
+     JSValue func_obj;
+     JSValue this_val;
+@@ -1131,6 +1153,10 @@
+     int deleted_prop_count;
+     JSShape *shape_hash_next; /* in JSRuntime.shape_hash[h] list */
+     JSObject *proto;
++    /* browser patch (#60): identity for the property-read cache. A new value whenever the
++       shape is created or changed in place, so a cache keyed on it never matches a
++       different layout, even at a reused address. */
++    uint32_t id;
+     uint32_t hash_table[]; /* prop_hash_mask + 1 elements, then prop[prop_size] */
+ };
+ 
+@@ -5644,6 +5670,15 @@
+     return h;
+ }
+ 
++/* browser patch (#60): never 0 (an empty cache slot), wraps after 2^32 - 1 shapes */
++static inline uint32_t js_new_shape_id(JSRuntime *rt)
++{
++    uint32_t id = ++rt->shape_id_next;
++    if (unlikely(id == 0))
++        id = ++rt->shape_id_next;
++    return id;
++}
++
+ static int resize_shape_hash(JSRuntime *rt, int new_shape_hash_bits)
+ {
+     int new_shape_hash_size, i;
+@@ -5718,6 +5753,7 @@
+     sh->prop_count = 0;
+     sh->deleted_prop_count = 0;
+     sh->is_hashed = false;
++    sh->id = js_new_shape_id(rt); /* browser patch (#60) */
+     return sh;
+ }
+ 
+@@ -5805,6 +5841,7 @@
+     JS_REF_COUNT(sh) = 1;
+     add_gc_object(ctx->rt, &sh->header, JS_GC_OBJ_TYPE_SHAPE);
+     sh->is_hashed = false;
++    sh->id = js_new_shape_id(ctx->rt); /* browser patch (#60) */
+     if (sh->proto) {
+         js_dup(JS_MKPTR(JS_TAG_OBJECT, sh->proto));
+     }
+@@ -5939,6 +5976,7 @@
+ 
+     sh = p->shape;
+     assert(!sh->is_hashed);
++    sh->id = js_new_shape_id(ctx->rt); /* browser patch (#60): indices change */
+ 
+     new_size = max_int(JS_PROP_INITIAL_SIZE,
+                        sh->prop_count - sh->deleted_prop_count);
+@@ -6012,6 +6050,8 @@
+     uint32_t hash_mask, new_shape_hash = 0;
+     intptr_t h;
+ 
++    sh->id = js_new_shape_id(rt); /* browser patch (#60): changed in place */
++
+     /* update the shape hash */
+     if (sh->is_hashed) {
+         js_shape_hash_unlink(rt, sh);
+@@ -11255,6 +11295,9 @@
+             sh->is_hashed = false;
+         }
+     }
++    /* browser patch (#60): the caller changes this shape in place (flags, deletion,
++       prototype) */
++    p->shape->id = js_new_shape_id(ctx->rt);
+     return 0;
+ }
+ 
+@@ -18106,6 +18149,116 @@
+ }
+ 
+ /* argv[] is modified if (flags & JS_CALL_FLAG_COPY_ARGV) = 0. */
++/* browser patch (#60): property-read cache helpers (see JSFieldCache) */
++
++/* A receiver or prototype whose own named properties all live in its shape. Arrays qualify
++   for non-index names: their exotic behaviour is indices and 'length' (refused below). */
++static inline bool js_field_cacheable(JSObject *p, JSAtom atom)
++{
++    return !p->is_exotic || (p->class_id == JS_CLASS_ARRAY && !__JS_AtomIsTaggedInt(atom));
++}
++
++/* Looks the property up on p and then its prototype; when it is a plain data property
++   there, fills the slot and returns 1 with the value (a new reference) in *pval. 0: the
++   generic path must run (absent, accessor, exotic, or deeper in the chain). */
++static int js_field_cache_fill(JSFieldCache *c, JSObject *p, JSValue *pval)
++{
++    JSProperty *pr;
++    JSShapeProperty *prs;
++    JSObject *proto;
++
++    if (!js_field_cacheable(p, c->atom))
++        return 0;
++    prs = find_own_property(&pr, p, c->atom);
++    if (prs) {
++        if (prs->flags & (JS_PROP_TMASK | JS_PROP_LENGTH))
++            return 0;
++        c->shape_id = p->shape->id;
++        c->holder_id = 0;
++        c->depth = 0;
++        c->index = pr - p->prop;
++        *pval = js_dup(pr->u.value);
++        return 1;
++    }
++    proto = p->shape->proto;
++    if (!proto || !js_field_cacheable(proto, c->atom))
++        return 0;
++    prs = find_own_property(&pr, proto, c->atom);
++    if (!prs || (prs->flags & (JS_PROP_TMASK | JS_PROP_LENGTH)))
++        return 0;
++    c->shape_id = p->shape->id;
++    c->holder_id = proto->shape->id;
++    c->depth = 1;
++    c->index = pr - proto->prop;
++    *pval = js_dup(pr->u.value);
++    return 1;
++}
++
++/* The get_field/get_field2 at byte offset at has run before: a site runs once (most
++   page code does) without costing a slot. The first call for a function allocates its
++   bitmap (a bit per bytecode byte); out of memory reads as "not yet". */
++static bool js_field_seen_before(JSContext *ctx, JSFunctionBytecode *b, uint32_t at)
++{
++    uint8_t mask = (uint8_t)(1u << (at & 7));
++    if (!b->field_seen) {
++        b->field_seen = js_mallocz_rt(ctx->rt, (b->byte_code_len + 7) / 8);
++        if (!b->field_seen)
++            return false;
++    }
++    if (b->field_seen[at >> 3] & mask)
++        return true;
++    b->field_seen[at >> 3] |= mask;
++    return false;
++}
++
++/* The interpreter's own inline lookup (own property, then the chain, plain data
++   properties only), for sites the cache does not serve. 1 with *pval, 0: generic path. */
++static inline int js_field_walk(JSObject *p, JSAtom atom, JSValue *pval)
++{
++    JSProperty *pr;
++    JSShapeProperty *prs;
++    for(;;) {
++        prs = find_own_property(&pr, p, atom);
++        if (prs) {
++            if (unlikely(prs->flags & JS_PROP_TMASK))
++                return 0;
++            *pval = js_dup(pr->u.value);
++            return 1;
++        }
++        if (unlikely(p->is_exotic))
++            return 0;
++        p = p->shape->proto;
++        if (!p) {
++            *pval = JS_UNDEFINED;
++            return 1;
++        }
++    }
++}
++
++/* A new empty slot owning atom (the opcode operand's reference moves here). */
++static int js_field_cache_new(JSContext *ctx, JSFunctionBytecode *b, JSAtom atom,
++                              uint32_t *pidx)
++{
++    JSFieldCache *c;
++    if (b->field_cache_count == b->field_cache_size) {
++        uint32_t size = b->field_cache_size ? b->field_cache_size * 2 : 4;
++        JSFieldCache *grown = js_realloc_rt(ctx->rt, b->field_cache, sizeof(*grown) * size);
++        if (!grown)
++            return -1;
++        b->field_cache = grown;
++        b->field_cache_size = size;
++    }
++    *pidx = b->field_cache_count;
++    c = &b->field_cache[b->field_cache_count++];
++    c->atom = atom;
++    c->shape_id = 0;
++    c->holder_id = 0;
++    c->index = 0;
++    c->depth = 0;
++    c->misses = 0;
++    return 0;
++}
++
+ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+                                JSValueConst this_obj, JSValueConst new_target,
+                                int argc, JSValueConst *argv, int flags)
+@@ -19667,6 +19820,82 @@
+                 }
+                 JS_FreeValue(ctx, sp[-1]);
+                 sp[-1] = val;
++                /* browser patch (#60): on its second run the site gets a cache slot */
++                if (js_field_seen_before(ctx, b, pc - 5 - b->byte_code_buf)) {
++                    uint32_t idx;
++                    if (js_field_cache_new(ctx, b, atom, &idx) == 0) {
++                        put_u32(pc - 4, idx);
++                        pc[-5] = OP_get_field_ic;
++                    }
++                }
++            }
++            BREAK;
++
++        CASE(OP_get_field_ic):
++            {
++                JSValue val, obj;
++                JSObject *p, *holder;
++                JSFieldCache *c = &b->field_cache[get_u32(pc)];
++                pc += 4;
++                obj = sp[-1];
++                if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {
++                    p = JS_VALUE_GET_OBJ(obj);
++                    if (likely(p->shape->id == c->shape_id)) {
++                        holder = c->depth ? p->shape->proto : p;
++                        if (likely(!c->depth || holder->shape->id == c->holder_id)) {
++                            val = js_dup(holder->prop[c->index].u.value);
++                            goto get_field_ic_done;
++                        }
++                    }
++                    if (c->misses < JS_FIELD_CACHE_MAX_MISSES) {
++                        c->misses++;
++                        if (js_field_cache_fill(c, p, &val))
++                            goto get_field_ic_done;
++                    }
++                    if (js_field_walk(p, c->atom, &val))
++                        goto get_field_ic_done;
++                }
++                sf->cur_pc = pc;
++                val = JS_GetPropertyInternal(ctx, obj, c->atom, sp[-1], false);
++                if (unlikely(JS_IsException(val)))
++                    goto exception;
++            get_field_ic_done:
++                JS_FreeValue(ctx, sp[-1]);
++                sp[-1] = val;
++            }
++            BREAK;
++
++        CASE(OP_get_field2_ic):
++            {
++                JSValue val, obj;
++                JSObject *p, *holder;
++                JSFieldCache *c = &b->field_cache[get_u32(pc)];
++                pc += 4;
++                method_atom = c->atom;
++                obj = sp[-1];
++                if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {
++                    p = JS_VALUE_GET_OBJ(obj);
++                    if (likely(p->shape->id == c->shape_id)) {
++                        holder = c->depth ? p->shape->proto : p;
++                        if (likely(!c->depth || holder->shape->id == c->holder_id)) {
++                            val = js_dup(holder->prop[c->index].u.value);
++                            goto get_field2_ic_done;
++                        }
++                    }
++                    if (c->misses < JS_FIELD_CACHE_MAX_MISSES) {
++                        c->misses++;
++                        if (js_field_cache_fill(c, p, &val))
++                            goto get_field2_ic_done;
++                    }
++                    if (js_field_walk(p, c->atom, &val))
++                        goto get_field2_ic_done;
++                }
++                sf->cur_pc = pc;
++                val = JS_GetPropertyInternal(ctx, obj, c->atom, sp[-1], false);
++                if (unlikely(JS_IsException(val)))
++                    goto exception;
++            get_field2_ic_done:
++                *sp++ = val;
+             }
+             BREAK;
+ 
+@@ -19715,6 +19944,14 @@
+                         goto exception;
+                 }
+                 *sp++ = val;
++                /* browser patch (#60): on its second run the site gets a cache slot */
++                if (js_field_seen_before(ctx, b, pc - 5 - b->byte_code_buf)) {
++                    uint32_t idx;
++                    if (js_field_cache_new(ctx, b, atom, &idx) == 0) {
++                        put_u32(pc - 4, idx);
++                        pc[-5] = OP_get_field2_ic;
++                    }
++                }
+             }
+             BREAK;
+ 
+@@ -37278,6 +37515,11 @@
+ 
+     if (b->byte_code_buf)
+         free_bytecode_atoms(rt, b->byte_code_buf, b->byte_code_len, true);
++    /* browser patch (#60): the *_ic opcodes' atoms live in their cache slots */
++    for(i = 0; i < (int)b->field_cache_count; i++)
++        JS_FreeAtomRT(rt, b->field_cache[i].atom);
++    js_free_rt(rt, b->field_cache);
++    js_free_rt(rt, b->field_seen);
+ 
+     if (b->vardefs) {
+         for(i = 0; i < b->arg_count + b->var_count; i++) {
+@@ -38828,6 +39070,11 @@
+     pos = 0;
+     while (pos < bc_len) {
+         op = bc_buf[pos];
++        /* browser patch (#60): cache opcodes go out as the plain ones */
++        if (op == OP_get_field_ic || op == OP_get_field2_ic) {
++            put_u32(bc_buf + pos + 1, b->field_cache[get_u32(bc_buf + pos + 1)].atom);
++            bc_buf[pos] = op = op == OP_get_field_ic ? OP_get_field : OP_get_field2;
++        }
+         len = short_opcode_info(op).size;
+         switch(short_opcode_info(op).fmt) {
+         case OP_FMT_atom:

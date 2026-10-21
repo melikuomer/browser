@@ -1909,3 +1909,16 @@
   (A/A floor: mins +-0.5 %, medians +-1.5 %). Speedometer 20/20 finish on host [logs/003422-c61-speedometer-suites.log].
 - No APK: page-visible behaviour changes are upstream spec fixes plus uncatchable InternalError/OOM; nothing in the
   shell or the browser's own code changed besides the interrupt handler's signature.
+
+## #60 (worker w-69fd69): JS speed part 3, inline caches (gated)
+
+- Start 2026-10-22 00:47. Inbox read up to 2026-10-21 coordinator. Engine base: master 270b8c974a (#61).
+- Upstream history read: IC added in #120 (2023), reworked #609 (2024), removed #884 (2025-02, "mixed bag ... always
+  more memory hungry"); findings in reports/js-engine/m12-part3.md section 1 before code.
+- Gate 1 prototype (monomorphic get_field/get_field2 cache, slot on a site's second run, JSShape.id guard): host suites
+  identical counts [logs/005627-c60-host-tests-ic.log]; workloads v1 B/A medians React-Redux 1.020 / Stockcharts 1.002
+  [logs/010240-c60-ab-gate1.log], v2 1.011 / 1.002 [logs/011316-c60-ab-gate1-v2.log]: gate (>= 3 % median gain) not met.
+  Micro [logs/011137-c60-micro-ic2.log], Octane [logs/011820-c60-js-speed-ic.log]: Richards -5.3 %, DeltaBlue +6.4 %.
+  Stopped; patch kept as reports/js-engine/patches/c60-field-cache-gate1.diff; vendor reverted (byte-identical to #61).
+  (The Speedometer loopback server had expired between runs: the first gate-1 A/B got "no client" on both sides,
+  logs/005820-c60-ab-gate1.log, and was rerun after restarting it.) No APK (no engine change).
