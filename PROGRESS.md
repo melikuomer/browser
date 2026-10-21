@@ -1815,3 +1815,9 @@
   All suites 0 failed [logs/223821-c55-host-tests.log]; ASan+UBSan 0 failed [logs/224046-c55-asan.log] (its one
   SEGV report is test_error_log's deliberate crash child, present in earlier ASan logs too; JsEngineTest/DomTest skip
   under SANITIZE by design).
+- (3) APKs from HEAD 8ffa950 (+ m13 numbering in scripts/build.sh, scripts/check.sh; versionCode 22 for both, timing
+  keeps the number with a suffix). out/browser-m13.apk 4007383 B sha256 474cae24a6ed... [logs/225532-c55-build-m13.log],
+  checks 18/0 [logs/225709-c55-check-m13.log]; out/browser-m13-timing.apk (0.13.0-m13-timing, -DBROWSER_TIMING) 4031959 B
+  sha256 6665e2f9aee5... [logs/225621-c55-build-m13-timing.log], checks 18/0 [logs/225709-c55-check-m13-timing.log].
+  Download pages rendered and verified, not published [logs/225741-c55-download-page-m13.log]: download-page/index.html
+  (m13, notes-m13.html), download-page/index-m13-timing.html (notes-m13-timing.html). Inbox read up to 2026-10-21 coordinator.

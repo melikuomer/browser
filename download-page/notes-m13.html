@@ -1,0 +1,8 @@
+<ul>
+  <li><b>Kagi search filters</b>: the "Shopping", "International", "Order By" and "Time" filters no longer have empty checkboxes drawn over their names. Kagi hides those checkboxes with a CSS clip (<code>clip: rect(0,0,0,0)</code>), which the browser did not understand; it does now, along with <code>clip-path: inset()</code> and <code>appearance: none</code>.</li>
+  <li><b>Icons</b>: inline SVG pictures are drawn for the first time. Kagi draws its button icons that way, so the empty button next to the search box should now show its icon; the empty button at the top right is most likely the same case, but its markup could not be seen without an account. Logos and icons on other sites appear too (GitHub's and Kagi's logos, for example).</li>
+  <li>Buttons that hold an icon show the icon instead of an empty grey box, and lose the grey box when the site styles its own.</li>
+  <li>Behind the scenes: invalid <code>background-image</code> and <code>background-position</code> values are now ignored the way browsers ignore them.</li>
+  <li>Not checked on the real Kagi results page: it needs a signed-in account, which the test computer does not have. The fix was checked against Kagi's own stylesheets and a stand-in page built from them.</li>
+  <li>Numbering: builds are now numbered in the order they are made, so this one is m13.</li>
+</ul>
