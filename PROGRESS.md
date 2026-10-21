@@ -1787,7 +1787,7 @@
   cross-fade percentages, image-set options, light-dark only at layer level; background-position <bg-position># 1-4
   values); dropped at parse (parse_declarations) and refused by element.style (js_dom.c set_style_value). var()/env()
   and CSS-wide keywords pass. Green [logs/214837-c55-bg-validate-green.log]. WPT css/css-backgrounds re-run
-  [logs/215012-c55-wpt-css-backgrounds.log, reports/conformance/c55/wpt-css-backgrounds.{md,json.gz}]: 847 tests,
+  [logs/215630-c55-wpt-css-backgrounds.log, reports/conformance/c55/wpt-css-backgrounds.{md,json.gz}]: 847 tests,
   208 passed (m11 206), subtests 246 (m11 221: +14 image-invalid, +11 position-invalid); --diff vs wpt-m11.json.gz
   [logs/220106-c55-wpt-diff.log]: newly passing 2, newly failing 0 (other directories not re-run: shown as 0 there).
 - (1a) Kagi hidden inputs. Fact from kagi-serp-m-search-layout.css / kagi-serp-search-layout.css:

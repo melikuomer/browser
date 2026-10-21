@@ -336,3 +336,7 @@ note "read inbox up to <time>" in PROGRESS.md.
 Four JVM crashes today in the WPT runner, same stack every time (hs_err_pid1413317/1510483/1594971/2123825.log in the repo root, 06:44-15:55):
 SIGSEGV in js_free_value_rt+0x3a <- js_create_module_function+0x194 <- js_create_module_function+0x1d0 (recursing).
 Not recorded in NOTES/PROGRESS. Don't fix it inside m11: name it in wpt-m11.md as a known crash (which test, if the runner log shows it) and move the hs_err files out of the repo root into logs/. It is queued as its own bug item.
+
+## 2026-10-21 coordinator
+Release numbering from now on follows build order: the next APK anyone builds is m13, the one after m14, whatever milestone produced it (owner was confused that m12-timing was older than m11.1). Measurement variants keep the same number with a suffix (m13-timing).
+Owner said "keep on working".
