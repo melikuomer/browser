@@ -25,6 +25,11 @@
 //           width, tile height (one tile; the others repeat from it), u32 image index, u32
 //           generation (as IMAGE), u32 repeat (bit 0 across, bit 1 down; a direction that
 //           does not repeat draws the one tile): a CSS background-image
+//   PATH    u32 9, f32 x, f32 y, u32 fill ARGB, u32 stroke ARGB (alpha 0: none), f32 stroke
+//           width (CSS px), u32 flags (bit 0 even-odd fill, bits 1-2 cap butt/round/square,
+//           bits 3-4 join miter/round/bevel), u32 float count, then the floats: commands
+//           0 move x y, 1 line x y, 2 cubic x1 y1 x2 y2 x y, 3 close, every point relative
+//           to (x, y): one shape of an inline <svg> (layout.c paint_svg)
 #ifndef BROWSER_LAYOUT_H
 #define BROWSER_LAYOUT_H
 
@@ -77,6 +82,7 @@ enum {
     DISPLAY_CLIP_POP = 6,   // u32 0: ends the innermost clip
     DISPLAY_LAYER = 7,      // u32 LAYER_*: what follows is drawn fixed to the viewport, or scrolling again
     DISPLAY_PATTERN = 8,    // a tiled image (see above), 48 bytes
+    DISPLAY_PATH = 9,       // an SVG shape (see above), 32 bytes + 4 per float
 };
 
 enum {

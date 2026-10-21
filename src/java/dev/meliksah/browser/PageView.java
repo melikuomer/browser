@@ -34,6 +34,8 @@ final class PageView extends View {
     private final Paint patternPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final android.graphics.Matrix patternMatrix = new android.graphics.Matrix();
     private static final int IMAGE_PLACEHOLDER = 0xFFF1F3F4;
+    // Inline-SVG shapes (DisplayList.PATH): one Path rewound per shape, no allocation per draw.
+    private final android.graphics.Path svgPath = new android.graphics.Path();
     private final float density;
     // CSS px -> device px: density * zoom. Every conversion in this class goes through it.
     private float scale;
@@ -361,6 +363,59 @@ final class PageView extends View {
                 canvas.drawRect(left, areaTop, right, areaBottom, patternPaint);
                 patternPaint.setShader(null);
                 canvas.restore();
+            } else if (kind == DisplayList.PATH) {
+                int ordinal = (int) current.fontSize[index];
+                float originX = current.x[index];
+                float originY = current.y[index];
+                float strokeWidth = current.width[index];
+                if (originY + current.pathExtent[ordinal * 2 + 1] + strokeWidth < top
+                        || originY + current.pathExtent[ordinal * 2] - strokeWidth > bottom) {
+                    continue;
+                }
+                svgPath.rewind();
+                int pathFlags = current.flags[index];
+                svgPath.setFillType((pathFlags & DisplayList.PATH_EVENODD) != 0 ? android.graphics.Path.FillType.EVEN_ODD
+                        : android.graphics.Path.FillType.WINDING);
+                float[] data = current.pathData;
+                int at = current.pathStart[ordinal];
+                int end = at + current.pathLength[ordinal];
+                while (at < end) {
+                    int command = (int) data[at++];
+                    if (command == DisplayList.PATH_MOVE) {
+                        svgPath.moveTo(originX + data[at], originY + data[at + 1]);
+                        at += 2;
+                    } else if (command == DisplayList.PATH_LINE) {
+                        svgPath.lineTo(originX + data[at], originY + data[at + 1]);
+                        at += 2;
+                    } else if (command == DisplayList.PATH_CUBIC) {
+                        svgPath.cubicTo(originX + data[at], originY + data[at + 1], originX + data[at + 2], originY + data[at + 3],
+                                originX + data[at + 4], originY + data[at + 5]);
+                        at += 6;
+                    } else {
+                        svgPath.close();
+                    }
+                }
+                int fill = current.colors[index];
+                if ((fill >>> 24) != 0) {
+                    paint.setStyle(Paint.Style.FILL);
+                    paint.setColor(fill);
+                    canvas.drawPath(svgPath, paint);
+                }
+                int stroke = current.pathStroke[ordinal];
+                if ((stroke >>> 24) != 0) {
+                    int cap = (pathFlags >> 1) & 3;
+                    int join = (pathFlags >> 3) & 3;
+                    paint.setStyle(Paint.Style.STROKE);
+                    paint.setColor(stroke);
+                    paint.setStrokeWidth(strokeWidth);
+                    paint.setStrokeCap(cap == 1 ? Paint.Cap.ROUND : cap == 2 ? Paint.Cap.SQUARE : Paint.Cap.BUTT);
+                    paint.setStrokeJoin(join == 1 ? Paint.Join.ROUND : join == 2 ? Paint.Join.BEVEL : Paint.Join.MITER);
+                    canvas.drawPath(svgPath, paint);
+                    // The shared paint goes back to what the rect and text code expects.
+                    paint.setStrokeCap(Paint.Cap.BUTT);
+                    paint.setStrokeJoin(Paint.Join.MITER);
+                    paint.setStrokeWidth(1);
+                }
             } else if (kind == DisplayList.IMAGE) {
                 float imageTop = current.y[index];
                 float imageBottom = imageTop + current.height[index];

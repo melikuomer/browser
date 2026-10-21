@@ -26,6 +26,16 @@ final class DisplayList {
     static final int PATTERN = 8;
     static final int REPEAT_X = 1;
     static final int REPEAT_Y = 2;
+    // An inline-SVG shape (#55): x/y the origin its points are relative to, colors the fill,
+    // width the stroke width, flags PATH_* bits, fontSize the ordinal into the path arrays
+    // below. Points are already in CSS px (layout.c paint_svg flattened everything into
+    // move/line/cubic/close), so drawing replays them.
+    static final int PATH = 9;
+    static final int PATH_EVENODD = 1;
+    static final int PATH_MOVE = 0;
+    static final int PATH_LINE = 1;
+    static final int PATH_CUBIC = 2;
+    static final int PATH_CLOSE = 3;
 
     static final int TEXT_BOLD = 1;
     static final int TEXT_ITALIC = 2;
@@ -58,6 +68,15 @@ final class DisplayList {
     float[] tiles = new float[0];
     int[] repeats = new int[0];
     int patternCount;
+    // PATH only: per shape its stroke color, where its floats start in pathData and how many,
+    // and its vertical extent (top, bottom, relative to y) for culling.
+    int[] pathStroke = new int[0];
+    int[] pathStart = new int[0];
+    int[] pathLength = new int[0];
+    float[] pathExtent = new float[0];
+    float[] pathData = new float[0];
+    int pathCount;
+    int pathDataUsed;
 
     private DisplayList(int count, float contentWidth, float contentHeight) {
         this.count = count;
@@ -143,6 +162,57 @@ final class DisplayList {
                 list.flags[index] = buffer.getInt();
                 list.colors[index] = buffer.getInt();
                 list.repeats[ordinal] = buffer.getInt();
+                list.fontSize[index] = ordinal;
+            } else if (kind == PATH) {
+                list.x[index] = buffer.getFloat();
+                list.y[index] = buffer.getFloat();
+                list.colors[index] = buffer.getInt();
+                int stroke = buffer.getInt();
+                list.width[index] = buffer.getFloat();
+                list.flags[index] = buffer.getInt();
+                int floatCount = buffer.getInt();
+                if (floatCount < 0 || floatCount > buffer.remaining() / 4) {
+                    throw new IllegalArgumentException("display list path length " + floatCount);
+                }
+                int ordinal = list.pathCount++;
+                if (ordinal >= list.pathStroke.length) {
+                    int capacity = Math.max(8, list.pathStroke.length * 2);
+                    list.pathStroke = java.util.Arrays.copyOf(list.pathStroke, capacity);
+                    list.pathStart = java.util.Arrays.copyOf(list.pathStart, capacity);
+                    list.pathLength = java.util.Arrays.copyOf(list.pathLength, capacity);
+                    list.pathExtent = java.util.Arrays.copyOf(list.pathExtent, capacity * 2);
+                }
+                if (list.pathDataUsed + floatCount > list.pathData.length) {
+                    list.pathData = java.util.Arrays.copyOf(list.pathData, Math.max(list.pathDataUsed + floatCount, list.pathData.length * 2));
+                }
+                list.pathStroke[ordinal] = stroke;
+                list.pathStart[ordinal] = list.pathDataUsed;
+                list.pathLength[ordinal] = floatCount;
+                float extentTop = Float.MAX_VALUE;
+                float extentBottom = -Float.MAX_VALUE;
+                for (int read = 0; read < floatCount; read++) {
+                    list.pathData[list.pathDataUsed + read] = buffer.getFloat();
+                }
+                // The y of every point, walking the commands (control points included: an
+                // extent that is a little too big only draws a little more).
+                int at = list.pathDataUsed;
+                int end = at + floatCount;
+                while (at < end) {
+                    int command = (int) list.pathData[at++];
+                    int points = command == PATH_CUBIC ? 3 : command == PATH_CLOSE ? 0 : 1;
+                    if (command < PATH_MOVE || command > PATH_CLOSE || at + points * 2 > end) {
+                        throw new IllegalArgumentException("display list path command " + command);
+                    }
+                    for (int point = 0; point < points; point++) {
+                        float pointY = list.pathData[at + point * 2 + 1];
+                        extentTop = Math.min(extentTop, pointY);
+                        extentBottom = Math.max(extentBottom, pointY);
+                    }
+                    at += points * 2;
+                }
+                list.pathExtent[ordinal * 2] = extentTop == Float.MAX_VALUE ? 0 : extentTop;
+                list.pathExtent[ordinal * 2 + 1] = extentBottom == -Float.MAX_VALUE ? 0 : extentBottom;
+                list.pathDataUsed += floatCount;
                 list.fontSize[index] = ordinal;
             } else if (kind == CLIP_POP || kind == LAYER) {
                 list.flags[index] = buffer.getInt();

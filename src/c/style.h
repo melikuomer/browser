@@ -57,6 +57,11 @@ enum { ALIGN_AUTO = 0, ALIGN_STRETCH, ALIGN_FLEX_START, ALIGN_FLEX_END, ALIGN_CE
        ALIGN_SPACE_BETWEEN, ALIGN_SPACE_AROUND, ALIGN_SPACE_EVENLY };
 enum { VALIGN_BASELINE = 0, VALIGN_TOP, VALIGN_MIDDLE, VALIGN_BOTTOM };  // table cells only (baseline = top there)
 enum { SIDE_TOP = 0, SIDE_RIGHT, SIDE_BOTTOM, SIDE_LEFT };
+// SVG paint (fill, stroke): none, a color, currentColor (resolved where it is used, against
+// that element's color, as CSS Color 4 has it), or a url(#id) paint server.
+enum { PAINT_NONE = 0, PAINT_COLOR, PAINT_CURRENT_COLOR, PAINT_URL };
+enum { LINECAP_BUTT = 0, LINECAP_ROUND, LINECAP_SQUARE };
+enum { LINEJOIN_MITER = 0, LINEJOIN_ROUND, LINEJOIN_BEVEL };
 
 // A border color of currentColor while the cascade runs: `color` may still change after
 // the border declaration, so the cascade resolves this once at the end. A transparent
@@ -145,8 +150,24 @@ typedef struct ComputedStyle {
     uint8_t clip_rect_auto;         // a bit per SIDE_* that is auto
     uint8_t clip_path_inset;        // clip-path: inset() is set
     uint8_t appearance_none;        // appearance: none: a form control without its native look
+    uint8_t author_box;             // the page set a background, border or appearance (no native look then)
     float clip_rect_edges[4];       // px, SIDE_* order
     Length clip_path[4];            // inset() per SIDE_*, percent of the border box
+    // SVG painting, all inherited as SVG has them: from CSS or from the shapes' presentation
+    // attributes (style.c turns those into zero-specificity declarations). A url() paint
+    // keeps its text (interned like background URLs) and its fallback color.
+    uint8_t fill_kind;              // PAINT_*
+    uint8_t stroke_kind;
+    uint8_t stroke_linecap;         // LINECAP_*
+    uint8_t stroke_linejoin;        // LINEJOIN_*
+    uint8_t fill_evenodd;           // fill-rule: evenodd
+    uint32_t fill_color;            // ARGB (PAINT_COLOR, or PAINT_URL's fallback)
+    uint32_t stroke_color;
+    const char *fill_url;           // PAINT_URL: the url() argument, NUL-terminated
+    const char *stroke_url;
+    float stroke_width;             // user units
+    float fill_opacity;
+    float stroke_opacity;
 } ComputedStyle;
 
 enum { WORD_BREAK_NORMAL = 0, WORD_BREAK_BREAK_ALL, WORD_BREAK_KEEP_ALL };

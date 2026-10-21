@@ -27,7 +27,7 @@ static const char user_agent_sheet[] =
     " plaintext, pre, search, xmp, article, aside, h1, h2, h3, h4, h5, h6, hgroup, nav, section, details, summary, dl, dt, dd,"
     " ol, ul, menu, dir, fieldset, caption, optgroup { display: block }\n"
     "head, script, style, template, title, meta, link, base, noscript, noembed, noframes, param, source, track, area, rp,"
-    " datalist, object, embed, video, audio, canvas, svg, dialog:not([open]), option, col, colgroup { display: none }\n"
+    " datalist, object, embed, video, audio, canvas, dialog:not([open]), option, col, colgroup { display: none }\n"
     "[hidden] { display: none }\n"
     "details:not([open]) > :not(summary) { display: none }\n"
     "summary::before { content: '\\25B8\\00A0' }\n"
@@ -1713,6 +1713,7 @@ typedef struct ApplyContext {
     int font_only;  // first cascade pass: only font-size and font
     const struct Hints *hints;  // presentational attributes, NULL for pseudo-elements
     struct StyleSet *set;
+    int author;     // the declarations being applied are the page's (rules, hints, style attribute)
 } ApplyContext;
 
 typedef struct Hints {
@@ -1916,6 +1917,11 @@ static void initial_style(ComputedStyle *style)
     style->opacity = 1;
     style->flex_shrink = 1;
     style->z_index_auto = 1;
+    style->fill_kind = PAINT_COLOR;
+    style->fill_color = 0xFF000000u;
+    style->stroke_width = 1;
+    style->fill_opacity = 1;
+    style->stroke_opacity = 1;
     style->list_style = LIST_DISC;
     for (int side = 0; side < 4; side++) {
         style->border_width[side] = 3;  // medium; computes to 0 while the style is none
@@ -2109,6 +2115,23 @@ static int is_position_token(const char *text, size_t length, const UnitContext 
     return position_keyword(text, length, &percent, &axis) || parse_length(text, length, units, &unused, 0, 0);
 }
 
+// The SVG paint properties, all inherited: inherit_from and the CSS-wide keywords.
+static void copy_svg_paint(ComputedStyle *style, const ComputedStyle *source)
+{
+    style->fill_kind = source->fill_kind;
+    style->stroke_kind = source->stroke_kind;
+    style->stroke_linecap = source->stroke_linecap;
+    style->stroke_linejoin = source->stroke_linejoin;
+    style->fill_evenodd = source->fill_evenodd;
+    style->fill_color = source->fill_color;
+    style->stroke_color = source->stroke_color;
+    style->fill_url = source->fill_url;
+    style->stroke_url = source->stroke_url;
+    style->stroke_width = source->stroke_width;
+    style->fill_opacity = source->fill_opacity;
+    style->stroke_opacity = source->stroke_opacity;
+}
+
 // Inherited properties come from the parent; the rest start at their initial values.
 static void inherit_from(ComputedStyle *style, const ComputedStyle *parent)
 {
@@ -2132,6 +2155,7 @@ static void inherit_from(ComputedStyle *style, const ComputedStyle *parent)
     style->decoration = parent->decoration;
     style->word_break = parent->word_break;
     style->line_break = parent->line_break;
+    copy_svg_paint(style, parent);
 }
 
 // Applies one declaration's (substituted) value.
@@ -2140,6 +2164,12 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
     ComputedStyle *style = context->style;
     const ComputedStyle *parent = context->parent;
     UnitContext *units = &context->units;
+    // Any page background or border on a control drops its native look, as in browsers
+    // (layout.c draws icon buttons natively only without one).
+    if (context->author && (property == CSS_BACKGROUND || property == CSS_BACKGROUND_COLOR || property == CSS_BACKGROUND_IMAGE ||
+                            (property >= CSS_BORDER && property <= CSS_BORDER_LEFT_COLOR) || property == CSS_APPEARANCE ||
+                            property == CSS_WEBKIT_APPEARANCE))
+        style->author_box = 1;
     // CSS-wide keywords.
     if (keyword(value, length, "inherit") || keyword(value, length, "unset") || keyword(value, length, "revert") ||
         keyword(value, length, "revert-layer") || keyword(value, length, "initial")) {
@@ -2152,7 +2182,7 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
                                  property == CSS_TEXT_ALIGN || property == CSS_TEXT_TRANSFORM || property == CSS_WHITE_SPACE ||
                                  property == CSS_LETTER_SPACING || property == CSS_VISIBILITY || property == CSS_LIST_STYLE ||
                                  property == CSS_LIST_STYLE_TYPE || property == CSS_BORDER_SPACING || property == CSS_WORD_BREAK ||
-                                 property == CSS_LINE_BREAK;
+                                 property == CSS_LINE_BREAK || (property >= CSS_FILL && property <= CSS_STROKE_OPACITY);
         int inherit = keyword(value, length, "inherit") || (inherited_property && !keyword(value, length, "initial"));
         const ComputedStyle *source = inherit ? parent : &initial;
         switch (property) {
@@ -2294,6 +2324,18 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
             break;
         case CSS_COUNTER_SET:
             style->counter_set = source->counter_set;
+            break;
+        case CSS_FILL:
+        case CSS_STROKE:
+        case CSS_STROKE_WIDTH:
+        case CSS_STROKE_LINECAP:
+        case CSS_STROKE_LINEJOIN:
+        case CSS_FILL_RULE:
+        case CSS_FILL_OPACITY:
+        case CSS_STROKE_OPACITY:
+            // One property at a time would be exact; all of them is what inherit means for
+            // the common case (an icon's <g fill="inherit">) and initial is rare here.
+            copy_svg_paint(style, source);
             break;
         case CSS_CLIP:
             style->clip_rect = source->clip_rect;
@@ -3111,6 +3153,89 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
     case CSS_WEBKIT_APPEARANCE:
         style->appearance_none = keyword(value, length, "none");
         return;
+    case CSS_FILL:
+    case CSS_STROKE: {
+        // none | <color> | currentColor | url(#id) [fallback]; context-fill and the like
+        // are not supported and leave the value as it was.
+        uint8_t kind;
+        uint32_t color = 0;
+        const char *url = NULL;
+        if (keyword(value, length, "none")) {
+            kind = PAINT_NONE;
+        } else if (keyword(value, length, "currentcolor")) {
+            kind = PAINT_CURRENT_COLOR;
+        } else if (length > 5 && lower(value[0]) == 'u' && lower(value[1]) == 'r' && lower(value[2]) == 'l' && value[3] == '(') {
+            int count = split_tokens(value, length, starts, token_lengths, 2);
+            const char *inside = value + 4;
+            size_t inside_length = token_lengths[0] > 5 ? token_lengths[0] - 5 : 0;
+            while (inside_length > 0 && (*inside == '"' || *inside == '\'' || is_space(*inside))) {
+                inside++;
+                inside_length--;
+            }
+            while (inside_length > 0 && (inside[inside_length - 1] == '"' || inside[inside_length - 1] == '\'' || is_space(inside[inside_length - 1])))
+                inside_length--;
+            url = inside_length ? intern_url(context->set, inside, inside_length) : NULL;
+            kind = PAINT_URL;
+            if (count == 2) {
+                if (keyword(starts[1], token_lengths[1], "none"))
+                    color = 0;
+                else if (!style_parse_color(starts[1], token_lengths[1], &color))
+                    color = 0;
+            }
+        } else if (style_parse_color(value, length, &color)) {
+            kind = PAINT_COLOR;
+        } else {
+            return;
+        }
+        if (property == CSS_FILL) {
+            style->fill_kind = kind;
+            style->fill_color = color;
+            style->fill_url = url;
+        } else {
+            style->stroke_kind = kind;
+            style->stroke_color = color;
+            style->stroke_url = url;
+        }
+        return;
+    }
+    case CSS_STROKE_WIDTH: {
+        // A number is user units; px the same; other lengths through the usual parser.
+        size_t used;
+        float number = parse_number_prefix(value, length, &used);
+        if (used > 0 && (used == length || keyword(value + used, length - used, "px"))) {
+            if (number >= 0)
+                style->stroke_width = number;
+            return;
+        }
+        Length width;
+        if (parse_length(value, length, units, &width, 0, 0) && width.percent == 0 && width.px >= 0)
+            style->stroke_width = width.px;
+        return;
+    }
+    case CSS_STROKE_LINECAP:
+        style->stroke_linecap = keyword(value, length, "round") ? LINECAP_ROUND : keyword(value, length, "square") ? LINECAP_SQUARE : LINECAP_BUTT;
+        return;
+    case CSS_STROKE_LINEJOIN:
+        style->stroke_linejoin = keyword(value, length, "round") ? LINEJOIN_ROUND : keyword(value, length, "bevel") ? LINEJOIN_BEVEL : LINEJOIN_MITER;
+        return;
+    case CSS_FILL_RULE:
+        style->fill_evenodd = keyword(value, length, "evenodd");
+        return;
+    case CSS_FILL_OPACITY:
+    case CSS_STROKE_OPACITY: {
+        size_t used;
+        float number = parse_number_prefix(value, length, &used);
+        if (used == 0)
+            return;
+        if (used < length && value[used] == '%')
+            number /= 100;
+        number = number < 0 ? 0 : number > 1 ? 1 : number;
+        if (property == CSS_FILL_OPACITY)
+            style->fill_opacity = number;
+        else
+            style->stroke_opacity = number;
+        return;
+    }
     case CSS_WORD_BREAK:
         // break-word is the legacy spelling of overflow-wrap: anywhere; long words already
         // break wherever they must here.
@@ -3383,12 +3508,15 @@ static void cascade_pass(StyleSet *set, ApplyContext *context, const Matched *ma
     int hints_done = !context->hints || context->hints->count == 0;
     for (uint32_t index = 0; index < count; index++) {
         if (!hints_done && matched[index].rule->origin != CSS_ORIGIN_USER_AGENT) {
+            context->author = 1;
             apply_declarations(set, context, context->hints->declarations, context->hints->count, 0, customs);
             hints_done = 1;
         }
+        context->author = matched[index].rule->origin != CSS_ORIGIN_USER_AGENT;
         apply_declarations(set, context, &matched[index].sheets->declarations[matched[index].rule->first_declaration],
                            matched[index].rule->declaration_count, 0, customs);
     }
+    context->author = 1;
     if (!hints_done)
         apply_declarations(set, context, context->hints->declarations, context->hints->count, 0, customs);
     apply_declarations(set, context, inline_declarations, inline_count, 0, customs);
@@ -3398,6 +3526,7 @@ static void cascade_pass(StyleSet *set, ApplyContext *context, const Matched *ma
                                matched[index].rule->declaration_count, 1, customs);
     }
     apply_declarations(set, context, inline_declarations, inline_count, 1, customs);
+    context->author = 0;
     for (uint32_t index = 0; index < count; index++) {
         if (matched[index].rule->origin == CSS_ORIGIN_USER_AGENT)
             apply_declarations(set, context, &matched[index].sheets->declarations[matched[index].rule->first_declaration],
@@ -3726,6 +3855,23 @@ static void presentational_hints(const Document *document, uint32_t element, Hin
     TagId tag = (TagId)document->nodes[element].tag;
     size_t length;
     const char *value;
+    if (document->nodes[element].flags & NODE_FLAG_SVG) {
+        // SVG presentation attributes are the same zero-specificity declarations (SVG 2,
+        // 6.6), named as the properties. <svg>'s own width/height size its box.
+        static const char *const presentation[] = {"fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "fill-rule",
+                                                   "fill-opacity", "stroke-opacity", "color", "display", "visibility", "opacity"};
+        for (size_t index = 0; index < sizeof presentation / sizeof presentation[0]; index++) {
+            if ((value = attribute(document, element, presentation[index], &length)))
+                hint_declaration(text, presentation[index], value, length);
+        }
+        if (tag == TAG_SVG) {
+            if ((value = attribute(document, element, "width", &length)))
+                hint_dimension(text, "width", value, length, 1);
+            if ((value = attribute(document, element, "height", &length)))
+                hint_dimension(text, "height", value, length, 1);
+        }
+        return;
+    }
     int cell = tag == TAG_TD || tag == TAG_TH;
     int row_part = tag == TAG_TR || tag == TAG_THEAD || tag == TAG_TBODY || tag == TAG_TFOOT;
     if (cell || row_part || tag == TAG_TABLE || tag == TAG_BODY) {
@@ -3909,7 +4055,7 @@ static uint32_t compute_element(StyleSet *set, uint32_t element, uint32_t parent
     set->customs[element] = customs;
     ComputedStyle *style = &set->styles[slot];
     inherit_from(style, parent_style);
-    ApplyContext context = {style, parent_style, {parent_style->font_size, root_font_size, set->environment.width, set->environment.height}, 0, NULL, set};
+    ApplyContext context = {style, parent_style, {parent_style->font_size, root_font_size, set->environment.width, set->environment.height}, 0, NULL, set, 0};
     context.hints = &hints;
     cascade(set, &context, matched, count, inline_declarations, inline_count, customs);
     // The milestone 3 hook: element.style.display = 'none' still wins (it is script's
@@ -3950,7 +4096,7 @@ static uint32_t compute_element(StyleSet *set, uint32_t element, uint32_t parent
         pseudo->content = content;
         pseudo->content_length = content_length;
         inherit_from(&pseudo->style, style);
-        ApplyContext pseudo_context = {&pseudo->style, style, {style->font_size, root_font_size, set->environment.width, set->environment.height}, 0, NULL, set};
+        ApplyContext pseudo_context = {&pseudo->style, style, {style->font_size, root_font_size, set->environment.width, set->environment.height}, 0, NULL, set, 0};
         cascade(set, &pseudo_context, pseudo_matched, pseudo_count, NULL, 0, customs);
         finish_borders(&pseudo->style);
     }

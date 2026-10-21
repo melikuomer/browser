@@ -287,6 +287,53 @@ public final class Screenshot {
                     graphics.fill(snapped(list.x[index], list.y[index], list.width[index], list.height[index], factor));
                     graphics.setClip(saved);
                 }
+            } else if (kind == DisplayList.PATH) {
+                // The same replay as PageView, into Java2D.
+                int ordinal = (int) list.fontSize[index];
+                float originX = list.x[index];
+                float originY = list.y[index];
+                int pathFlags = list.flags[index];
+                java.awt.geom.Path2D.Float shape = new java.awt.geom.Path2D.Float(
+                        (pathFlags & DisplayList.PATH_EVENODD) != 0 ? java.awt.geom.Path2D.WIND_EVEN_ODD : java.awt.geom.Path2D.WIND_NON_ZERO);
+                float[] data = list.pathData;
+                int at = list.pathStart[ordinal];
+                int end = at + list.pathLength[ordinal];
+                while (at < end) {
+                    int command = (int) data[at++];
+                    if (command == DisplayList.PATH_MOVE) {
+                        shape.moveTo(originX + data[at], originY + data[at + 1]);
+                        at += 2;
+                    } else if (command == DisplayList.PATH_LINE) {
+                        shape.lineTo(originX + data[at], originY + data[at + 1]);
+                        at += 2;
+                    } else if (command == DisplayList.PATH_CUBIC) {
+                        shape.curveTo(originX + data[at], originY + data[at + 1], originX + data[at + 2], originY + data[at + 3], originX + data[at + 4],
+                                originY + data[at + 5]);
+                        at += 6;
+                    } else {
+                        shape.closePath();
+                    }
+                }
+                Object antialias = graphics.getRenderingHint(RenderingHints.KEY_ANTIALIASING);
+                graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int fill = list.colors[index];
+                if ((fill >>> 24) != 0) {
+                    graphics.setColor(new Color(fill, true));
+                    graphics.fill(shape);
+                }
+                int stroke = list.pathStroke[ordinal];
+                if ((stroke >>> 24) != 0) {
+                    int cap = (pathFlags >> 1) & 3;
+                    int join = (pathFlags >> 3) & 3;
+                    java.awt.Stroke saved = graphics.getStroke();
+                    graphics.setStroke(new java.awt.BasicStroke(list.width[index],
+                            cap == 1 ? java.awt.BasicStroke.CAP_ROUND : cap == 2 ? java.awt.BasicStroke.CAP_SQUARE : java.awt.BasicStroke.CAP_BUTT,
+                            join == 1 ? java.awt.BasicStroke.JOIN_ROUND : join == 2 ? java.awt.BasicStroke.JOIN_BEVEL : java.awt.BasicStroke.JOIN_MITER));
+                    graphics.setColor(new Color(stroke, true));
+                    graphics.draw(shape);
+                    graphics.setStroke(saved);
+                }
+                graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, antialias);
             } else if (kind == DisplayList.IMAGE) {
                 // Pixels when the caller has them (WptRunner keeps what it installed); else
                 // the placeholder PageView draws before an image arrives.

@@ -148,6 +148,11 @@ int main(int argc, char **argv)
                    read_f32(list + at + 24), read_f32(list + at + 28), read_f32(list + at + 32), read_u32(list + at + 36),
                    read_u32(list + at + 44));
             at += 48;
+        } else if (kind == DISPLAY_PATH) {
+            uint32_t float_count = read_u32(list + at + 28);
+            printf("PATH x=%.1f y=%.1f fill=%08x stroke=%08x width=%.2f flags=%u floats=%u\n", read_f32(list + at + 4), read_f32(list + at + 8),
+                   read_u32(list + at + 12), read_u32(list + at + 16), read_f32(list + at + 20), read_u32(list + at + 24), float_count);
+            at += 32 + (size_t)float_count * 4;
         } else if (kind == DISPLAY_CLIP_POP || kind == DISPLAY_LAYER) {
             printf("%s %u\n", kind == DISPLAY_LAYER ? "LAYER" : "POP", read_u32(list + at + 4));
             at += 8;

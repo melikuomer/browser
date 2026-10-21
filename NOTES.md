@@ -440,3 +440,29 @@ measurement first).
   (1.04-1.19x trained; numeric -6 %, regex -16 % held out) is refuted on this host. Decision: PGO is not adopted on the
   strength of micro loops; the phone run on Speedometer + page loads (part c) decides, with the per-loop table as the
   warning that the interpreter's dispatch loops can lose.
+
+## #55 notes: Kagi visuals, background-* validation, inline SVG
+
+- Kagi's logged-out /search redirects to a login, so its SERP HTML is not on disk; its CSS is (asset 0d8ae6c,
+  tests/fixtures/sites/kagi-serp.{0..3}.css and kagi-serp-{search-layout,main-search-results}.css). Facts from it:
+  filter checkboxes are `.dropdown .dd-toggle{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;
+  clip:rect(0,0,0,0);border:0}`; icons are inline <svg> (`#searchFormSubmit svg{width:24px;height:24px}`, ~100 svg
+  selectors, no mask-image, no data: URLs); buttons reset with `button{background-color:unset;border:0}`.
+  kagi-serp.html is a reconstruction (labelled in the file), not Kagi's markup.
+- Decisions: clip: rect() and clip-path: inset() are clip rects around absolute/fixed boxes (other clip-path shapes
+  ignored); appearance:none and CSS width/height reach checkboxes. Inline SVG is a replaced box whose shapes become
+  PATH display items, flattened in C (arcs/quadratics to cubics, transforms applied); the shell only replays them.
+  SVG paint properties are inherited CSS properties fed by presentation attributes (zero-specificity hints), so page
+  CSS reaches icons. A <button> holding an svg/img is laid out from its content; it gets the native fill/outline in
+  layout unless an author declaration set a background, border or appearance (ComputedStyle.author_box). A UA rule
+  `button:has(svg)` was tried first and dropped: a :has() rule in the UA sheet made every attribute change restyle
+  the whole document (test_style change_restyles_only_its_subtree: 805 of 805 elements).
+- Cost, measured (host gcc -O2, style_bench, 21 runs x 3 interleaved rounds against befd996,
+  logs/223724-c55-svg-layout-ab3.log): github style+layout median 35.3 ms -> 38.0-40.7 ms, frame list 49 -> 199 KB
+  (176 paths, 27784 floats); kagi 4.51 -> 4.64-4.92 ms; wikipedia and hackernews unchanged (no inline svg drawn).
+  strtof was most of the first version's svg time: paint_svg 5.1 ms per github layout with strtof, 1.8 ms with the
+  hand-written number parser (logs/223225-c55-svg-layout-ab2.log and the experiment build's counters). paint_svg runs
+  153 times per github layout for 17 <svg> elements: some containers lay their content out more than once outside
+  measure passes. Not chased here.
+- Background validation: css_value_valid drops background-image/position values that fail their grammar at parse and
+  in element.style; WPT css-backgrounds 206 -> 208 tests, 221 -> 246 subtests, newly failing 0.

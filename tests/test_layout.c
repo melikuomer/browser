@@ -22,6 +22,8 @@ typedef struct Item {
     float height;  // RECT/LINK
     uint32_t flags;
     uint32_t color;
+    uint32_t stroke;   // PATH: stroke ARGB (color is the fill)
+    float path[64];    // PATH: the first 64 floats of its commands (height holds the count)
     char text[256];
 } Item;
 
@@ -112,6 +114,22 @@ static Parsed parse_list(const char *bytes, size_t length)
             item->size = read_f32(bytes + position + 12);
             item->height = read_f32(bytes + position + 16);
             position += size;
+        } else if (item->kind == DISPLAY_PATH) {
+            if (position + 32 > length)
+                return parsed;
+            item->x = read_f32(bytes + position + 4);
+            item->y = read_f32(bytes + position + 8);
+            item->color = read_u32(bytes + position + 12);
+            item->stroke = read_u32(bytes + position + 16);
+            item->size = read_f32(bytes + position + 20);
+            item->flags = read_u32(bytes + position + 24);
+            uint32_t float_count = read_u32(bytes + position + 28);
+            item->height = (float)float_count;
+            if (position + 32 + (size_t)float_count * 4 > length)
+                return parsed;
+            for (uint32_t index = 0; index < float_count && index < 64; index++)
+                item->path[index] = read_f32(bytes + position + 32 + index * 4);
+            position += 32 + (size_t)float_count * 4;
         } else if (item->kind == DISPLAY_CLIP_POP || item->kind == DISPLAY_LAYER) {
             if (position + 8 > length)
                 return parsed;
@@ -1181,6 +1199,64 @@ static void test_hidden_controls(void)
     free(parsed.items);
 }
 
+// #55, Kagi's icon buttons: every icon is an inline <svg> (24 x 24 viewBox, stroke or fill
+// currentColor) inside a <button> whose CSS resets the native look (border: 0,
+// background-color: unset). m12 hid every svg and drew buttons as empty native boxes.
+static void test_inline_svg(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style><p style='color:#ff0000;margin:0'><svg width=24 height=24 viewBox='0 0 24 24' fill=none"
+                                " stroke=currentColor stroke-width=1.5 stroke-linecap=round><path d='M4 12H11.5'/></svg></p>", 400);
+    const Item *path = nth(&parsed, DISPLAY_PATH, 0);
+    check(path && (path->color >> 24) == 0 && path->stroke == 0xFFFF0000u && near(path->size, 1.5f) && near(path->height, 6) &&
+              near(path->path[0], 0) && near(path->path[3], 1) && near(path->path[4] - path->path[1], 7.5f) &&
+              ((path->flags >> 1) & 3) == 1,
+          "svg_stroke_current_color", path ? "" : "no path item");
+    snprintf(detail, sizeof detail, "path at %.2f,%.2f first %.2f %.2f %.2f", path ? path->x : -1, path ? path->y : -1, path ? path->path[1] : -1,
+             path ? path->path[2] : -1, path ? path->path[3] : -1);
+    check(path && near(path->x + path->path[1], 4) && near(path->y + path->path[2], 12), "svg_path_position", detail);
+    free(parsed.items);
+
+    // viewBox scales into the CSS box; stroke width scales with it.
+    parsed = layout_html("<style>body{margin:0} svg{width:48px;height:48px}</style><svg viewBox='0 0 24 24'><circle cx=12 cy=12 r=10"
+                         " stroke=#00f stroke-width=2 fill=#0f0 /></svg>", 400);
+    path = nth(&parsed, DISPLAY_PATH, 0);
+    check(path && path->color == 0xFF00FF00u && path->stroke == 0xFF0000FFu && near(path->size, 4), "svg_viewbox_scale",
+          path ? "" : "no path item");
+    free(parsed.items);
+
+    // CSS reaches svg shapes; fill defaults to black; display:none hides.
+    parsed = layout_html("<style>svg .a{fill:#00ff00}</style><svg width=10 height=10><rect class=a width=5 height=5 /><rect x=5 width=5"
+                         " height=5 /><rect style='display:none' width=1 height=1 /></svg><svg style='display:none'><rect width=5 height=5 /></svg>",
+                         400);
+    check(count_kind(&parsed, DISPLAY_PATH) == 2 && nth(&parsed, DISPLAY_PATH, 0)->color == 0xFF00FF00u &&
+              nth(&parsed, DISPLAY_PATH, 1)->color == 0xFF000000u,
+          "svg_css_fill_and_default_black", NULL);
+    free(parsed.items);
+
+    // Compact arc syntax: flags without separators ("01-2.5 2.5"), as Kagi's icons write it.
+    parsed = layout_html("<style>body{margin:0}</style><svg width=24 height=24 style='display:block'><path d='M16.75 14.75l5.5 5.25a1 1 0 01-2.5 2.5z'/></svg>",
+                         400);
+    path = nth(&parsed, DISPLAY_PATH, 0);
+    int ends_right = 0;
+    if (path && path->height >= 15) {
+        // move(3) line(3) cubic(7)...: the last cubic before close ends at (19.75, 22.5).
+        uint32_t count = (uint32_t)path->height;
+        ends_right = count <= 64 && near(path->path[count - 3], 19.75f) && near(path->path[count - 2], 22.5f) && near(path->path[count - 1], 3);
+    }
+    check(ends_right, "svg_compact_arc_flags", NULL);
+    free(parsed.items);
+
+    // A button holding an icon: the icon is drawn, and the page's reset leaves no native box.
+    parsed = layout_html("<button style='border:0;background-color:unset' id=go><svg width=24 height=24 viewBox='0 0 24 24' fill=none"
+                         " stroke=currentColor><path d='M4 12H11.5'/></svg></button>", 400);
+    check(count_kind(&parsed, DISPLAY_PATH) == 1 && count_kind(&parsed, DISPLAY_RECT) == 0, "button_with_svg_icon", NULL);
+    free(parsed.items);
+    // An unstyled one keeps a button look around the icon.
+    parsed = layout_html("<button><svg width=24 height=24><rect width=24 height=24 /></svg></button>", 400);
+    check(count_kind(&parsed, DISPLAY_PATH) == 1 && count_kind(&parsed, DISPLAY_RECT) >= 1, "button_with_svg_keeps_native_look", NULL);
+    free(parsed.items);
+}
+
 static void test_positioned_clip(void)
 {
     Parsed parsed = layout_html("<style>body{margin:0} .gauge{position:relative;width:300px;height:78px;margin-top:500px}"
@@ -1244,6 +1320,7 @@ int main(int argument_count, char **arguments)
     test_progress_paint();
     test_positioned_clip();
     test_hidden_controls();
+    test_inline_svg();
     test_ahem();
     return check_summary("layout");
 }

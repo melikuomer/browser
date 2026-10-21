@@ -1800,3 +1800,18 @@
   layout_deferred clip push around absolute/fixed boxes (border-box based), add_control/draw_control checkbox CSS size
   and appearance:none. Green layout 156/0 [logs/215952-c55-hidden-controls-green.log]; all suites 0 failed
   [logs/220117-c55-host-tests.log]. Not done: clip-path on non-positioned boxes, clip-path shapes other than inset().
+- (1b) Kagi icons. Facts: icons are inline <svg> in buttons (kagi-serp-*.css `#searchFormSubmit svg{width:24px;height:24px}`,
+  ~100 svg selectors, 0 mask-image, 0 data: URLs); `button{background-color:unset;border:0}`. We lacked: any SVG
+  rendering (UA sheet had svg {display:none}) and button content (a <button> was one native box showing its text).
+  Red: test_layout test_inline_svg 7 checks [logs/221131-c55-svg-red.log]. Added: DISPLAY_PATH (layout.h format;
+  layout.c paint_svg/svg_* : path data incl. compact arc flags, rect/circle/ellipse/line/poly*, g/a/use/symbol/nested
+  svg, transforms, viewBox+preserveAspectRatio, url(#gradient) as first stop color), CSS fill/stroke/stroke-*/fill-rule/
+  opacities (inherited; SVG presentation attributes as hints), svg as a replaced box (is_box 6), buttons holding
+  svg/img laid out from content with a native look unless author_box. Java: DisplayList.PATH parse (extent for culling),
+  PageView drawPath with one rewound Path, tests/Screenshot.java Path2D. Fixture tests/fixtures/sites/kagi-serp.html
+  (reconstructed, labelled) -> reports/screens/kagi-serp.png [logs/222956-c55-screenshot-kagi-serp.log; site fixtures re-shot logs/223011-c55-screenshots-sites.log: github and kagi logos now drawn]: send and grid
+  icons drawn, filter labels without boxes. Cost measured [logs/223724-c55-svg-layout-ab3.log]: github style+layout
+  35.3 -> 38.0-40.7 ms, kagi 4.51 -> 4.64-4.92 ms, wikipedia/hackernews unchanged; numbers and decisions in NOTES.md #55.
+  All suites 0 failed [logs/223821-c55-host-tests.log]; ASan+UBSan 0 failed [logs/224046-c55-asan.log] (its one
+  SEGV report is test_error_log's deliberate crash child, present in earlier ASan logs too; JsEngineTest/DomTest skip
+  under SANITIZE by design).

@@ -20,6 +20,8 @@
 //     Real fonts differ by a pixel or two.
 //   - sub/sup are smaller but not shifted; q gets no quote marks; text-align is ignored.
 #include "layout.h"
+
+#include <math.h>
 #include "linebreak.h"
 #include "punctuation.h"
 #include "timing.h"
@@ -108,7 +110,7 @@ typedef struct ListState {
 
 // One piece of the line being built. Text bytes live in Layout.line_text.
 typedef struct LineItem {
-    int is_box;  // 0 text, 1 labelled box (img alt text), 2 form control (draw_control), 3 image, 4 inline-block, 5 iframe
+    int is_box;  // 0 text, 1 labelled box (img alt text), 2 form control (draw_control), 3 image, 4 inline-block, 5 iframe, 6 svg
     float x;  // from the line's left edge
     float width;
     float font_size;
@@ -236,6 +238,7 @@ typedef struct Layout {
     // first block box to finish around the point is the deepest one (children finish
     // before their parents).
     int hit_testing;
+    float svg_viewport[2];  // paint_svg: the outer svg's user-space size, for percentages
     float hit_x;
     float hit_y;
     uint32_t hit_item;
@@ -581,6 +584,8 @@ static void note_width(Layout *layout, float right)
 
 static void draw_control(Layout *layout, const LineItem *item, float x, float baseline, const char *text);
 static void paint_frame(Layout *layout, uint32_t node, float x, float y, float width, float height);
+static void paint_svg(Layout *layout, uint32_t svg, float x, float y, float width, float height);
+static void svg_box_size(Layout *layout, uint32_t svg, float *width, float *height);
 static void shift_items(Layout *layout, size_t offset, size_t end, float dx, float dy);
 static void subtree_layout(Layout *layout, uint32_t node, const Style *parent_style, float x, float y, float width, float forced_content,
                            int measure, float *height, float *right);
@@ -794,7 +799,8 @@ static void finish_line(Layout *layout)
         const LineItem *item = &layout->items[index];
         float x = layout->line_left + item->x + shift;
         const char *text = layout->line_text + item->text_offset;
-        const ComputedStyle *item_style = item->is_box == 1 || item->is_box == 2 || item->is_box == 3 || item->is_box == 5 ? style_of(layout->document, item->node) : NULL;
+        const ComputedStyle *item_style = item->is_box == 1 || item->is_box == 2 || item->is_box == 3 || item->is_box == 5 || item->is_box == 6
+                                              ? style_of(layout->document, item->node) : NULL;
         if (item_style && !item_style->visible) {
             // A hidden image or control keeps its place on the line and draws nothing.
         } else if (item->is_box == 4) {
@@ -812,6 +818,8 @@ static void finish_line(Layout *layout)
                 emit_rect(layout, x, image_top, item->width, item->ascent, IMAGE_PLACEHOLDER_COLOR, RECT_FILL);
         } else if (item->is_box == 5) {
             paint_frame(layout, item->node, x, baseline - item->ascent, item->width, item->ascent);
+        } else if (item->is_box == 6) {
+            paint_svg(layout, item->node, x, baseline - item->ascent, item->width, item->ascent);
         } else if (item->is_box == 2) {
             draw_control(layout, item, x, baseline, text);
         } else if (item->is_box) {
@@ -838,17 +846,17 @@ static void finish_line(Layout *layout)
         if (layout->hit_testing && !layout->found && item->node == layout->find_node) {
             layout->found = 1;
             layout->found_box[0] = x;
-            layout->found_box[1] = item->is_box == 2 || item->is_box == 5 ? baseline - item->ascent : top;
+            layout->found_box[1] = item->is_box == 2 || item->is_box >= 5 ? baseline - item->ascent : top;
             layout->found_box[2] = item->width;
-            layout->found_box[3] = item->is_box == 2 || item->is_box == 5 ? item->ascent + item->descent : height;
+            layout->found_box[3] = item->is_box == 2 || item->is_box >= 5 ? item->ascent + item->descent : height;
         }
         if (layout->all_boxes && item->node < layout->document->node_count && !layout->all_found[item->node]) {
             float *box = layout->all_boxes + (size_t)item->node * 4;
             layout->all_found[item->node] = 1;
             box[0] = x;
-            box[1] = item->is_box == 2 || item->is_box == 5 ? baseline - item->ascent : top;
+            box[1] = item->is_box == 2 || item->is_box >= 5 ? baseline - item->ascent : top;
             box[2] = item->width;
-            box[3] = item->is_box == 2 || item->is_box == 5 ? item->ascent + item->descent : height;
+            box[3] = item->is_box == 2 || item->is_box >= 5 ? item->ascent + item->descent : height;
         }
     }
     note_width(layout, layout->line_left + layout->line_x + shift);
@@ -1756,7 +1764,7 @@ static Display tag_display(TagId tag)
     case TAG_HEAD: case TAG_SCRIPT: case TAG_STYLE: case TAG_TEMPLATE: case TAG_TITLE: case TAG_META: case TAG_LINK:
     case TAG_BASE: case TAG_NOSCRIPT: case TAG_NOEMBED: case TAG_NOFRAMES: case TAG_PARAM: case TAG_SOURCE:
     case TAG_TRACK: case TAG_AREA: case TAG_RP: case TAG_OBJECT: case TAG_EMBED: case TAG_VIDEO:
-    case TAG_AUDIO: case TAG_CANVAS: case TAG_SVG: case TAG_DIALOG: case TAG_FRAMESET: case TAG_COL:
+    case TAG_AUDIO: case TAG_CANVAS: case TAG_DIALOG: case TAG_FRAMESET: case TAG_COL:
     case TAG_COLGROUP: case TAG_OPTION: case TAG_OPTGROUP:
         return DISPLAY_NONE;
     case TAG_HTML: case TAG_BODY: case TAG_ADDRESS: case TAG_ARTICLE: case TAG_ASIDE: case TAG_BLOCKQUOTE:
@@ -2342,7 +2350,7 @@ static void patch_rect(Layout *layout, size_t offset, float x, float y, float wi
 #define LAYOUT_DEPTH_LIMIT 48
 
 static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *style, const ComputedStyle *computed, ListState *list);
-static int is_atomic_tag(TagId tag);
+static int is_atomic(const Document *document, uint32_t node, TagId tag);
 static void layout_atomic(Layout *layout, uint32_t node, TagId tag, const Style *style);
 
 static void sublayout_begin(Layout *child, const Layout *parent, float x, float y, float width, int measure)
@@ -2430,7 +2438,7 @@ static void subtree_layout(Layout *layout, uint32_t node, const Style *parent_st
     TagId tag = (TagId)layout->document->nodes[node].tag;
     Style style = style_from_computed(&child, node, tag, parent_style, computed);
     style.element = node;
-    if (is_atomic_tag(tag)) {
+    if (is_atomic(layout->document, node, tag)) {
         // A control or image placed as a box of its own (a flex item, an absolute box): one
         // line holding it, past its left margin. add_control takes the forced width.
         float margin_left = resolve_length(&computed->margin[SIDE_LEFT], width);
@@ -3062,6 +3070,10 @@ static void shift_items(Layout *layout, size_t offset, size_t end, float dx, flo
             size = 28;
         } else if (kind == DISPLAY_CLIP_PUSH) {
             size = 20;
+        } else if (kind == DISPLAY_PATH) {
+            uint32_t float_count;
+            memcpy(&float_count, layout->bytes + at + 28, 4);
+            size = 32 + (size_t)float_count * 4;  // its points are relative to x, y: they move with them
         } else if (kind == DISPLAY_PATTERN) {
             size = 48;
             float tile_x;
@@ -3111,6 +3123,937 @@ static void emit_marker_op(Layout *layout, uint32_t kind, uint32_t value)
 
 // ---- frames (m8.3) -------------------------------------------------------------------
 //
+// ---- inline SVG (#55) ---------------------------------------------------------------------
+//
+// An <svg> in the page is a replaced box, laid out like an image (is_box 6); its shapes become
+// PATH items, one per shape, in paint order. Path data is flattened here, once: every command
+// becomes move/line/cubic/close in CSS px relative to the svg box (arcs and quadratics turned
+// into cubics, transforms applied), so the shell only replays the floats and the parser lives
+// in C where the host tests reach it.
+//
+// Drawn: path (every command), rect (rx/ry), circle, ellipse, line, polyline, polygon; g, a,
+// switch and nested svg as groups; use (#id, a symbol's viewBox fitted to the use's size);
+// transform attributes; viewBox with preserveAspectRatio; fill, stroke, stroke-width,
+// linecap/linejoin, fill-rule, opacities, from CSS or presentation attributes; currentColor.
+// A url(#gradient) paint is drawn as the gradient's first stop color: not a gradient, but an
+// icon in its main color beats a missing one. Not drawn: text, images, real gradients,
+// patterns, masks, clip paths, markers, filters, dashes.
+
+#define SVG_DEPTH_LIMIT 32
+#define SVG_USE_DEPTH_LIMIT 4
+#define SVG_PATH_FLOAT_LIMIT (1u << 20)  // per shape; past it the shape is dropped
+#define SVG_KAPPA 0.5522847498f          // cubic control distance for a quarter circle
+#define SVG_PI 3.14159265358979f
+
+enum { SVG_MOVE = 0, SVG_LINE = 1, SVG_CUBIC = 2, SVG_CLOSE = 3 };
+// PATH flags: bit 0 even-odd fill, bits 1-2 LINECAP_*, bits 3-4 LINEJOIN_*.
+enum { PATH_EVENODD = 1 };
+
+// x' = a x + c y + e, y' = b x + d y + f.
+typedef struct SvgMatrix {
+    float a, b, c, d, e, f;
+} SvgMatrix;
+
+// One shape's floats while it is built: frame scratch, released after the item is emitted.
+typedef struct SvgPath {
+    Arena *arena;
+    float *data;
+    uint32_t count;
+    uint32_t capacity;
+    int failed;
+    SvgMatrix matrix;
+} SvgPath;
+
+typedef struct SvgWalk {
+    Layout *layout;
+    const Document *document;
+    float origin_x;
+    float origin_y;
+    int use_depth;
+} SvgWalk;
+
+static const SvgMatrix svg_identity = {1, 0, 0, 1, 0, 0};
+
+// m applied after n: points go through n first.
+static SvgMatrix svg_multiply(SvgMatrix m, SvgMatrix n)
+{
+    SvgMatrix result;
+    result.a = m.a * n.a + m.c * n.b;
+    result.b = m.b * n.a + m.d * n.b;
+    result.c = m.a * n.c + m.c * n.d;
+    result.d = m.b * n.c + m.d * n.d;
+    result.e = m.a * n.e + m.c * n.f + m.e;
+    result.f = m.b * n.e + m.d * n.f + m.f;
+    return result;
+}
+
+static int svg_is_space(char character)
+{
+    return character == ' ' || character == '\t' || character == '\n' || character == '\r' || character == '\f';
+}
+
+// Skips spaces and at most one comma between them (the path grammar's comma-wsp).
+static void svg_skip_separator(const char *text, size_t length, size_t *position)
+{
+    while (*position < length && svg_is_space(text[*position]))
+        (*position)++;
+    if (*position < length && text[*position] == ',') {
+        (*position)++;
+        while (*position < length && svg_is_space(text[*position]))
+            (*position)++;
+    }
+}
+
+// One number at *position (after a comma-wsp): "-1.5e3", ".5", and "0.5.5" as two numbers.
+// Decoded by hand, not strtof: path data is mostly numbers, and strtof's locale-aware general
+// path was most of the svg painting time on github's home page (measured, NOTES.md #55).
+// Up to 18 significant digits are kept, which is past float precision.
+static int svg_number(const char *text, size_t length, size_t *position, float *value)
+{
+    static const double powers[] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18};
+    svg_skip_separator(text, length, position);
+    size_t at = *position;
+    int negative = 0;
+    if (at < length && (text[at] == '+' || text[at] == '-')) {
+        negative = text[at] == '-';
+        at++;
+    }
+    uint64_t mantissa = 0;
+    int significant = 0;
+    int scale = 0;  // decimal exponent the mantissa is off by
+    size_t digits = 0;
+    while (at < length && text[at] >= '0' && text[at] <= '9') {
+        if (significant < 18) {
+            mantissa = mantissa * 10 + (uint64_t)(text[at] - '0');
+            significant += mantissa != 0;
+        } else {
+            scale++;
+        }
+        at++;
+        digits++;
+    }
+    if (at < length && text[at] == '.') {
+        at++;
+        while (at < length && text[at] >= '0' && text[at] <= '9') {
+            if (significant < 18) {
+                mantissa = mantissa * 10 + (uint64_t)(text[at] - '0');
+                significant += mantissa != 0;
+                scale--;
+            }
+            at++;
+            digits++;
+        }
+    }
+    if (digits == 0)
+        return 0;
+    if (at < length && (text[at] == 'e' || text[at] == 'E')) {
+        size_t exponent_at = at + 1;
+        int exponent_negative = 0;
+        if (exponent_at < length && (text[exponent_at] == '+' || text[exponent_at] == '-')) {
+            exponent_negative = text[exponent_at] == '-';
+            exponent_at++;
+        }
+        if (exponent_at < length && text[exponent_at] >= '0' && text[exponent_at] <= '9') {
+            int exponent = 0;
+            while (exponent_at < length && text[exponent_at] >= '0' && text[exponent_at] <= '9') {
+                if (exponent < 1000)
+                    exponent = exponent * 10 + (text[exponent_at] - '0');
+                exponent_at++;
+            }
+            scale += exponent_negative ? -exponent : exponent;
+            at = exponent_at;
+        }
+    }
+    double number = (double)mantissa;
+    while (scale > 18) {
+        number *= 1e18;
+        scale -= 18;
+    }
+    while (scale < -18) {
+        number /= 1e18;
+        scale += 18;
+    }
+    number = scale >= 0 ? number * powers[scale] : number / powers[-scale];
+    *value = (float)(negative ? -number : number);
+    *position = at;
+    return 1;
+}
+
+// An arc flag: one '0' or '1', which may run straight into what follows ("01-2.5").
+static int svg_flag(const char *text, size_t length, size_t *position, int *flag)
+{
+    svg_skip_separator(text, length, position);
+    if (*position >= length || (text[*position] != '0' && text[*position] != '1'))
+        return 0;
+    *flag = text[*position] == '1';
+    (*position)++;
+    return 1;
+}
+
+static void svg_push(SvgPath *path, float value)
+{
+    if (path->failed)
+        return;
+    if (path->count == path->capacity) {
+        uint32_t capacity = path->capacity ? path->capacity * 2 : 64;
+        if (capacity > SVG_PATH_FLOAT_LIMIT) {
+            path->failed = 1;
+            return;
+        }
+        float *grown = arena_resize(path->arena, path->data, (size_t)capacity * sizeof *grown);
+        if (!grown) {
+            path->failed = 1;
+            return;
+        }
+        path->data = grown;
+        path->capacity = capacity;
+    }
+    path->data[path->count++] = value;
+}
+
+static void svg_point(SvgPath *path, float x, float y)
+{
+    const SvgMatrix *m = &path->matrix;
+    svg_push(path, m->a * x + m->c * y + m->e);
+    svg_push(path, m->b * x + m->d * y + m->f);
+}
+
+static void svg_move_to(SvgPath *path, float x, float y)
+{
+    svg_push(path, SVG_MOVE);
+    svg_point(path, x, y);
+}
+
+static void svg_line_to(SvgPath *path, float x, float y)
+{
+    svg_push(path, SVG_LINE);
+    svg_point(path, x, y);
+}
+
+static void svg_cubic_to(SvgPath *path, float x1, float y1, float x2, float y2, float x, float y)
+{
+    svg_push(path, SVG_CUBIC);
+    svg_point(path, x1, y1);
+    svg_point(path, x2, y2);
+    svg_point(path, x, y);
+}
+
+static void svg_close(SvgPath *path)
+{
+    svg_push(path, SVG_CLOSE);
+}
+
+static float svg_vector_angle(float ux, float uy, float vx, float vy)
+{
+    return atan2f(ux * vy - uy * vx, ux * vx + uy * vy);
+}
+
+// An elliptical arc from (x1, y1) to (x2, y2) as cubics, at most a quarter turn each
+// (SVG 2 appendix B.2.4: endpoint to center parameterization, radii scaled up if too small).
+static void svg_arc_to(SvgPath *path, float x1, float y1, float rx, float ry, float rotation_degrees, int large, int sweep, float x2, float y2)
+{
+    if (x1 == x2 && y1 == y2)
+        return;
+    rx = fabsf(rx);
+    ry = fabsf(ry);
+    if (rx == 0 || ry == 0) {
+        svg_line_to(path, x2, y2);
+        return;
+    }
+    float phi = rotation_degrees * SVG_PI / 180;
+    float cos_phi = cosf(phi);
+    float sin_phi = sinf(phi);
+    float half_dx = (x1 - x2) / 2;
+    float half_dy = (y1 - y2) / 2;
+    float x1p = cos_phi * half_dx + sin_phi * half_dy;
+    float y1p = -sin_phi * half_dx + cos_phi * half_dy;
+    float lambda = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry);
+    if (lambda > 1) {
+        float scale = sqrtf(lambda);
+        rx *= scale;
+        ry *= scale;
+    }
+    float numerator = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p;
+    float denominator = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
+    float coefficient = denominator > 0 && numerator > 0 ? sqrtf(numerator / denominator) : 0;
+    if (large == sweep)
+        coefficient = -coefficient;
+    float cxp = coefficient * rx * y1p / ry;
+    float cyp = -coefficient * ry * x1p / rx;
+    float cx = cos_phi * cxp - sin_phi * cyp + (x1 + x2) / 2;
+    float cy = sin_phi * cxp + cos_phi * cyp + (y1 + y2) / 2;
+    float ux = (x1p - cxp) / rx;
+    float uy = (y1p - cyp) / ry;
+    float vx = (-x1p - cxp) / rx;
+    float vy = (-y1p - cyp) / ry;
+    float start = svg_vector_angle(1, 0, ux, uy);
+    float delta = svg_vector_angle(ux, uy, vx, vy);
+    if (!sweep && delta > 0)
+        delta -= 2 * SVG_PI;
+    else if (sweep && delta < 0)
+        delta += 2 * SVG_PI;
+    int segments = (int)ceilf(fabsf(delta) / (SVG_PI / 2) - 0.001f);
+    if (segments < 1)
+        segments = 1;
+    float step = delta / (float)segments;
+    float handle = 4.0f / 3.0f * tanf(step / 4);
+    float angle = start;
+    for (int segment = 0; segment < segments; segment++) {
+        float cos1 = cosf(angle);
+        float sin1 = sinf(angle);
+        float cos2 = cosf(angle + step);
+        float sin2 = sinf(angle + step);
+        // Unit-circle control points, then scaled by the radii, rotated and moved to the center.
+        float unit[6] = {cos1 - handle * sin1, sin1 + handle * cos1, cos2 + handle * sin2, sin2 - handle * cos2, cos2, sin2};
+        float point[6];
+        for (int index = 0; index < 6; index += 2) {
+            float ex = rx * unit[index];
+            float ey = ry * unit[index + 1];
+            point[index] = cx + cos_phi * ex - sin_phi * ey;
+            point[index + 1] = cy + sin_phi * ex + cos_phi * ey;
+        }
+        if (segment == segments - 1) {
+            point[4] = x2;  // land exactly on the endpoint the data named
+            point[5] = y2;
+        }
+        svg_cubic_to(path, point[0], point[1], point[2], point[3], point[4], point[5]);
+        angle += step;
+    }
+}
+
+// The d attribute. An error stops the path where it is, keeping what came before (SVG 2,
+// "error handling in path data").
+static void svg_path_data(SvgPath *path, const char *text, size_t length)
+{
+    float x = 0;
+    float y = 0;
+    float start_x = 0;
+    float start_y = 0;
+    float control_x = 0;  // the last cubic's second control point, or the last quadratic's
+    float control_y = 0;
+    char command = 0;
+    char previous = 0;
+    size_t position = 0;
+    for (;;) {
+        svg_skip_separator(text, length, &position);
+        if (position >= length)
+            return;
+        char character = text[position];
+        if ((character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z')) {
+            command = character;
+            position++;
+        } else if (command == 0 || command == 'z' || command == 'Z') {
+            return;  // numbers with no command to repeat
+        }
+        int relative = command >= 'a';
+        char upper = relative ? (char)(command - 32) : command;
+        float base_x = relative ? x : 0;
+        float base_y = relative ? y : 0;
+        float values[7];
+        switch (upper) {
+        case 'M':
+            if (!svg_number(text, length, &position, &values[0]) || !svg_number(text, length, &position, &values[1]))
+                return;
+            x = base_x + values[0];
+            y = base_y + values[1];
+            start_x = x;
+            start_y = y;
+            svg_move_to(path, x, y);
+            command = relative ? 'l' : 'L';  // further pairs are line-tos
+            break;
+        case 'L':
+            if (!svg_number(text, length, &position, &values[0]) || !svg_number(text, length, &position, &values[1]))
+                return;
+            x = base_x + values[0];
+            y = base_y + values[1];
+            svg_line_to(path, x, y);
+            break;
+        case 'H':
+            if (!svg_number(text, length, &position, &values[0]))
+                return;
+            x = base_x + values[0];
+            svg_line_to(path, x, y);
+            break;
+        case 'V':
+            if (!svg_number(text, length, &position, &values[0]))
+                return;
+            y = base_y + values[0];
+            svg_line_to(path, x, y);
+            break;
+        case 'C':
+        case 'S': {
+            int count = upper == 'C' ? 6 : 4;
+            for (int index = 0; index < count; index++) {
+                if (!svg_number(text, length, &position, &values[index]))
+                    return;
+            }
+            float x1;
+            float y1;
+            int offset = 0;
+            if (upper == 'C') {
+                x1 = base_x + values[0];
+                y1 = base_y + values[1];
+                offset = 2;
+            } else if (previous == 'C' || previous == 'S') {
+                x1 = 2 * x - control_x;  // the reflection of the last control point
+                y1 = 2 * y - control_y;
+            } else {
+                x1 = x;
+                y1 = y;
+            }
+            float x2 = base_x + values[offset];
+            float y2 = base_y + values[offset + 1];
+            float end_x = base_x + values[offset + 2];
+            float end_y = base_y + values[offset + 3];
+            svg_cubic_to(path, x1, y1, x2, y2, end_x, end_y);
+            control_x = x2;
+            control_y = y2;
+            x = end_x;
+            y = end_y;
+            break;
+        }
+        case 'Q':
+        case 'T': {
+            int count = upper == 'Q' ? 4 : 2;
+            for (int index = 0; index < count; index++) {
+                if (!svg_number(text, length, &position, &values[index]))
+                    return;
+            }
+            float qx;
+            float qy;
+            int offset = 0;
+            if (upper == 'Q') {
+                qx = base_x + values[0];
+                qy = base_y + values[1];
+                offset = 2;
+            } else if (previous == 'Q' || previous == 'T') {
+                qx = 2 * x - control_x;
+                qy = 2 * y - control_y;
+            } else {
+                qx = x;
+                qy = y;
+            }
+            float end_x = base_x + values[offset];
+            float end_y = base_y + values[offset + 1];
+            // A quadratic is the cubic with controls two thirds of the way to its one control.
+            svg_cubic_to(path, x + 2.0f / 3.0f * (qx - x), y + 2.0f / 3.0f * (qy - y), end_x + 2.0f / 3.0f * (qx - end_x),
+                         end_y + 2.0f / 3.0f * (qy - end_y), end_x, end_y);
+            control_x = qx;
+            control_y = qy;
+            x = end_x;
+            y = end_y;
+            break;
+        }
+        case 'A': {
+            int large;
+            int sweep;
+            if (!svg_number(text, length, &position, &values[0]) || !svg_number(text, length, &position, &values[1]) ||
+                !svg_number(text, length, &position, &values[2]) || !svg_flag(text, length, &position, &large) ||
+                !svg_flag(text, length, &position, &sweep) || !svg_number(text, length, &position, &values[3]) ||
+                !svg_number(text, length, &position, &values[4]))
+                return;
+            float end_x = base_x + values[3];
+            float end_y = base_y + values[4];
+            svg_arc_to(path, x, y, values[0], values[1], values[2], large, sweep, end_x, end_y);
+            x = end_x;
+            y = end_y;
+            break;
+        }
+        case 'Z':
+            svg_close(path);
+            x = start_x;
+            y = start_y;
+            break;
+        default:
+            return;  // an unknown command ends the path
+        }
+        previous = upper;
+        if (path->failed)
+            return;
+    }
+}
+
+// A length attribute in user units: a number, px, or a percentage of reference. fallback
+// when absent or unreadable.
+static float svg_length(const Document *document, uint32_t node, const char *name, float reference, float fallback)
+{
+    size_t length;
+    const char *value = document_attribute(document, node, name, &length);
+    if (!value)
+        return fallback;
+    size_t position = 0;
+    float number;
+    if (!svg_number(value, length, &position, &number))
+        return fallback;
+    while (position < length && svg_is_space(value[position]))
+        position++;
+    if (position < length && value[position] == '%')
+        return number * reference / 100;
+    return number;
+}
+
+// The transform attribute: matrix, translate, scale, rotate, skewX, skewY, applied in order.
+static SvgMatrix svg_transform(const Document *document, uint32_t node, SvgMatrix matrix)
+{
+    size_t length;
+    const char *text = document_attribute(document, node, "transform", &length);
+    if (!text)
+        return matrix;
+    size_t position = 0;
+    while (position < length) {
+        while (position < length && (svg_is_space(text[position]) || text[position] == ','))
+            position++;
+        size_t name_start = position;
+        while (position < length && text[position] != '(')
+            position++;
+        if (position >= length)
+            break;
+        size_t name_end = position;
+        while (name_end > name_start && svg_is_space(text[name_end - 1]))
+            name_end--;
+        position++;  // past '('
+        float values[6];
+        int count = 0;
+        while (count < 6 && svg_number(text, length, &position, &values[count]))
+            count++;
+        while (position < length && text[position] != ')')
+            position++;
+        if (position >= length)
+            break;
+        position++;  // past ')'
+        size_t name_length = name_end - name_start;
+        const char *name = text + name_start;
+        SvgMatrix step = svg_identity;
+        if (name_length == 6 && memcmp(name, "matrix", 6) == 0 && count == 6) {
+            step = (SvgMatrix){values[0], values[1], values[2], values[3], values[4], values[5]};
+        } else if (name_length == 9 && memcmp(name, "translate", 9) == 0 && count >= 1) {
+            step.e = values[0];
+            step.f = count > 1 ? values[1] : 0;
+        } else if (name_length == 5 && memcmp(name, "scale", 5) == 0 && count >= 1) {
+            step.a = values[0];
+            step.d = count > 1 ? values[1] : values[0];
+        } else if (name_length == 6 && memcmp(name, "rotate", 6) == 0 && count >= 1) {
+            float radians = values[0] * SVG_PI / 180;
+            SvgMatrix rotation = {cosf(radians), sinf(radians), -sinf(radians), cosf(radians), 0, 0};
+            if (count >= 3) {
+                SvgMatrix to = {1, 0, 0, 1, values[1], values[2]};
+                SvgMatrix back = {1, 0, 0, 1, -values[1], -values[2]};
+                step = svg_multiply(svg_multiply(to, rotation), back);
+            } else {
+                step = rotation;
+            }
+        } else if (name_length == 5 && memcmp(name, "skewX", 5) == 0 && count >= 1) {
+            step.c = tanf(values[0] * SVG_PI / 180);
+        } else if (name_length == 5 && memcmp(name, "skewY", 5) == 0 && count >= 1) {
+            step.b = tanf(values[0] * SVG_PI / 180);
+        } else {
+            return matrix;  // an invalid list: no transform at all, as SVG says
+        }
+        matrix = svg_multiply(matrix, step);
+    }
+    return matrix;
+}
+
+// viewBox and preserveAspectRatio: user space onto a width x height viewport. 0 when the
+// element has no usable viewBox (user space is then the viewport's px, unscaled).
+static int svg_viewbox(const Document *document, uint32_t node, float width, float height, SvgMatrix *matrix)
+{
+    size_t length;
+    const char *text = document_attribute(document, node, "viewBox", &length);
+    if (!text)
+        return 0;
+    float box[4];
+    size_t position = 0;
+    for (int index = 0; index < 4; index++) {
+        if (!svg_number(text, length, &position, &box[index]))
+            return 0;
+    }
+    if (box[2] <= 0 || box[3] <= 0)
+        return 0;
+    float scale_x = width / box[2];
+    float scale_y = height / box[3];
+    float align_x = 0.5f;
+    float align_y = 0.5f;
+    const char *aspect = document_attribute(document, node, "preserveAspectRatio", &length);
+    int none = 0;
+    int slice = 0;
+    if (aspect) {
+        none = length >= 4 && memcmp(aspect, "none", 4) == 0;
+        for (size_t index = 0; index + 5 <= length; index++) {
+            if (memcmp(aspect + index, "slice", 5) == 0)
+                slice = 1;
+        }
+        if (length >= 8 && aspect[0] == 'x') {
+            align_x = memcmp(aspect + 1, "Min", 3) == 0 ? 0 : memcmp(aspect + 1, "Max", 3) == 0 ? 1 : 0.5f;
+            align_y = memcmp(aspect + 5, "Min", 3) == 0 ? 0 : memcmp(aspect + 5, "Max", 3) == 0 ? 1 : 0.5f;
+        }
+    }
+    if (!none) {
+        float scale = slice ? (scale_x > scale_y ? scale_x : scale_y) : (scale_x < scale_y ? scale_x : scale_y);
+        scale_x = scale;
+        scale_y = scale;
+    }
+    matrix->a = scale_x;
+    matrix->b = 0;
+    matrix->c = 0;
+    matrix->d = scale_y;
+    matrix->e = -box[0] * scale_x + align_x * (width - box[2] * scale_x);
+    matrix->f = -box[1] * scale_y + align_y * (height - box[3] * scale_y);
+    return 1;
+}
+
+static int svg_name_is(const Document *document, uint32_t node, const char *name)
+{
+    size_t length;
+    const char *found = document_element_name(document, node, &length);
+    return found && length == strlen(name) && memcmp(found, name, length) == 0;
+}
+
+// The element whose id is the fragment of a "#id" reference, or NODE_NONE. A linear scan:
+// references are few per page (icons by <use>, gradient fills), the nodes many.
+static uint32_t svg_reference(const Document *document, const char *reference, size_t length)
+{
+    while (length > 0 && svg_is_space(*reference)) {
+        reference++;
+        length--;
+    }
+    if (length < 2 || reference[0] != '#')
+        return NODE_NONE;
+    reference++;
+    length--;
+    while (length > 0 && svg_is_space(reference[length - 1]))
+        length--;
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        if (document->nodes[node].kind != NODE_ELEMENT)
+            continue;
+        size_t id_length;
+        const char *id = document_attribute(document, node, "id", &id_length);
+        if (id && id_length == length && memcmp(id, reference, length) == 0)
+            return node;
+    }
+    return NODE_NONE;
+}
+
+static uint32_t svg_href(const Document *document, uint32_t node)
+{
+    size_t length;
+    const char *href = document_attribute(document, node, "href", &length);
+    if (!href)
+        href = document_attribute(document, node, "xlink:href", &length);
+    return href ? svg_reference(document, href, length) : NODE_NONE;
+}
+
+// A url(#id) paint: the referenced gradient's first stop color (following one href to
+// another gradient's stops), or 0 when there is none.
+static uint32_t svg_server_color(const Document *document, const char *url)
+{
+    uint32_t gradient = svg_reference(document, url, strlen(url));
+    for (int hop = 0; hop < 2 && gradient != NODE_NONE; hop++) {
+        if (!svg_name_is(document, gradient, "linearGradient") && !svg_name_is(document, gradient, "radialGradient"))
+            return 0;
+        for (uint32_t child = document->nodes[gradient].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling) {
+            if (document->nodes[child].kind != NODE_ELEMENT || !svg_name_is(document, child, "stop"))
+                continue;
+            size_t length;
+            const char *value = document_attribute(document, child, "stop-color", &length);
+            uint32_t color = 0xFF000000u;  // stop-color's initial value
+            if (value && !style_parse_color(value, length, &color))
+                color = 0xFF000000u;
+            float opacity = svg_length(document, child, "stop-opacity", 1, 1);
+            if (opacity < 1)
+                color = ((uint32_t)((float)(color >> 24) * (opacity < 0 ? 0 : opacity) + 0.5f) << 24) | (color & 0xFFFFFFu);
+            return color;
+        }
+        gradient = svg_href(document, gradient);
+    }
+    return 0;
+}
+
+static uint32_t svg_paint_color(const Document *document, const ComputedStyle *style, uint8_t kind, uint32_t color, const char *url,
+                                float opacity)
+{
+    uint32_t argb;
+    if (kind == PAINT_NONE)
+        return 0;
+    if (kind == PAINT_CURRENT_COLOR)
+        argb = style->color;
+    else if (kind == PAINT_URL)
+        argb = url ? svg_server_color(document, url) : 0;
+    else
+        argb = color;
+    if (kind == PAINT_URL && (argb >> 24) == 0)
+        argb = color;  // the fallback after the url, transparent when none was given
+    if (opacity < 1) {
+        float alpha = (float)(argb >> 24) * (opacity < 0 ? 0 : opacity);
+        argb = ((uint32_t)(alpha + 0.5f) << 24) | (argb & 0xFFFFFFu);
+    }
+    return argb;
+}
+
+static void emit_path(Layout *layout, float x, float y, uint32_t fill, uint32_t stroke, float stroke_width, uint32_t flags, const float *data,
+                      uint32_t count)
+{
+    size_t total = 32 + (size_t)count * 4;
+    if (!reserve(layout, total))
+        return;
+    char *output = layout->bytes + layout->length;
+    put_u32(output, DISPLAY_PATH);
+    put_f32(output + 4, x);
+    put_f32(output + 8, y);
+    put_u32(output + 12, fill);
+    put_u32(output + 16, stroke);
+    put_f32(output + 20, stroke_width);
+    put_u32(output + 24, flags);
+    put_u32(output + 28, count);
+    for (uint32_t index = 0; index < count; index++)
+        put_f32(output + 32 + index * 4, data[index]);
+    layout->length += total;
+    layout->item_count++;
+}
+
+static void svg_children(SvgWalk *walk, uint32_t parent, SvgMatrix matrix, float opacity, int depth);
+
+// One element of an svg subtree: a group recursed into, a shape emitted, anything else
+// skipped. viewport_width/height resolve percentages.
+static void svg_element(SvgWalk *walk, uint32_t node, SvgMatrix matrix, float opacity, int depth, float viewport_width, float viewport_height)
+{
+    const Document *document = walk->document;
+    const ComputedStyle *style = style_of(document, node);
+    if (!style || style->display == STYLE_DISPLAY_NONE || depth > SVG_DEPTH_LIMIT)
+        return;
+    matrix = svg_multiply(matrix, svg_transform(document, node, svg_identity));
+    opacity *= style->opacity;
+    if (svg_name_is(document, node, "g") || svg_name_is(document, node, "a") || svg_name_is(document, node, "switch")) {
+        svg_children(walk, node, matrix, opacity, depth + 1);
+        return;
+    }
+    if (svg_name_is(document, node, "svg")) {
+        // A nested viewport: placed at x/y, its viewBox fitted to its width/height.
+        float x = svg_length(document, node, "x", viewport_width, 0);
+        float y = svg_length(document, node, "y", viewport_height, 0);
+        float width = svg_length(document, node, "width", viewport_width, viewport_width);
+        float height = svg_length(document, node, "height", viewport_height, viewport_height);
+        SvgMatrix placed = svg_multiply(matrix, (SvgMatrix){1, 0, 0, 1, x, y});
+        SvgMatrix view;
+        if (svg_viewbox(document, node, width, height, &view))
+            placed = svg_multiply(placed, view);
+        svg_children(walk, node, placed, opacity, depth + 1);
+        return;
+    }
+    if (svg_name_is(document, node, "use")) {
+        uint32_t target = svg_href(document, node);
+        if (target == NODE_NONE || walk->use_depth >= SVG_USE_DEPTH_LIMIT || document_is_inclusive_ancestor(document, target, node))
+            return;
+        float x = svg_length(document, node, "x", viewport_width, 0);
+        float y = svg_length(document, node, "y", viewport_height, 0);
+        SvgMatrix placed = svg_multiply(matrix, (SvgMatrix){1, 0, 0, 1, x, y});
+        walk->use_depth++;
+        if (svg_name_is(document, target, "symbol")) {
+            float width = svg_length(document, node, "width", viewport_width, viewport_width);
+            float height = svg_length(document, node, "height", viewport_height, viewport_height);
+            SvgMatrix view;
+            if (svg_viewbox(document, target, width, height, &view))
+                placed = svg_multiply(placed, view);
+            svg_children(walk, target, placed, opacity, depth + 1);
+        } else {
+            svg_element(walk, target, placed, opacity, depth + 1, viewport_width, viewport_height);
+        }
+        walk->use_depth--;
+        return;
+    }
+    // A shape, or nothing drawable.
+    SvgPath path;
+    memset(&path, 0, sizeof path);
+    path.arena = walk->layout->frame;
+    path.matrix = matrix;
+    int closed_shape = 1;  // a line or polyline has no inside to fill
+    float diagonal = sqrtf((viewport_width * viewport_width + viewport_height * viewport_height) / 2);
+    if (svg_name_is(document, node, "path")) {
+        size_t length;
+        const char *data = document_attribute(document, node, "d", &length);
+        if (data)
+            svg_path_data(&path, data, length);
+    } else if (svg_name_is(document, node, "rect")) {
+        float x = svg_length(document, node, "x", viewport_width, 0);
+        float y = svg_length(document, node, "y", viewport_height, 0);
+        float width = svg_length(document, node, "width", viewport_width, 0);
+        float height = svg_length(document, node, "height", viewport_height, 0);
+        float rx = svg_length(document, node, "rx", viewport_width, -1);
+        float ry = svg_length(document, node, "ry", viewport_height, -1);
+        if (rx < 0)
+            rx = ry;  // one radius given: both are it
+        if (ry < 0)
+            ry = rx;
+        if (rx < 0)
+            rx = ry = 0;
+        if (rx > width / 2)
+            rx = width / 2;
+        if (ry > height / 2)
+            ry = height / 2;
+        if (width > 0 && height > 0) {
+            if (rx > 0 && ry > 0) {
+                float kx = rx * SVG_KAPPA;
+                float ky = ry * SVG_KAPPA;
+                svg_move_to(&path, x + rx, y);
+                svg_line_to(&path, x + width - rx, y);
+                svg_cubic_to(&path, x + width - rx + kx, y, x + width, y + ry - ky, x + width, y + ry);
+                svg_line_to(&path, x + width, y + height - ry);
+                svg_cubic_to(&path, x + width, y + height - ry + ky, x + width - rx + kx, y + height, x + width - rx, y + height);
+                svg_line_to(&path, x + rx, y + height);
+                svg_cubic_to(&path, x + rx - kx, y + height, x, y + height - ry + ky, x, y + height - ry);
+                svg_line_to(&path, x, y + ry);
+                svg_cubic_to(&path, x, y + ry - ky, x + rx - kx, y, x + rx, y);
+            } else {
+                svg_move_to(&path, x, y);
+                svg_line_to(&path, x + width, y);
+                svg_line_to(&path, x + width, y + height);
+                svg_line_to(&path, x, y + height);
+            }
+            svg_close(&path);
+        }
+    } else if (svg_name_is(document, node, "circle") || svg_name_is(document, node, "ellipse")) {
+        int circle = svg_name_is(document, node, "circle");
+        float cx = svg_length(document, node, "cx", viewport_width, 0);
+        float cy = svg_length(document, node, "cy", viewport_height, 0);
+        float rx = circle ? svg_length(document, node, "r", diagonal, 0) : svg_length(document, node, "rx", viewport_width, -1);
+        float ry = circle ? rx : svg_length(document, node, "ry", viewport_height, -1);
+        if (!circle && rx < 0)
+            rx = ry;
+        if (!circle && ry < 0)
+            ry = rx;
+        if (rx > 0 && ry > 0) {
+            float kx = rx * SVG_KAPPA;
+            float ky = ry * SVG_KAPPA;
+            svg_move_to(&path, cx + rx, cy);
+            svg_cubic_to(&path, cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry);
+            svg_cubic_to(&path, cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy);
+            svg_cubic_to(&path, cx - rx, cy - ky, cx - kx, cy - ry, cx, cy - ry);
+            svg_cubic_to(&path, cx + kx, cy - ry, cx + rx, cy - ky, cx + rx, cy);
+            svg_close(&path);
+        }
+    } else if (svg_name_is(document, node, "line")) {
+        closed_shape = 0;
+        svg_move_to(&path, svg_length(document, node, "x1", viewport_width, 0), svg_length(document, node, "y1", viewport_height, 0));
+        svg_line_to(&path, svg_length(document, node, "x2", viewport_width, 0), svg_length(document, node, "y2", viewport_height, 0));
+    } else if (svg_name_is(document, node, "polyline") || svg_name_is(document, node, "polygon")) {
+        int polygon = svg_name_is(document, node, "polygon");
+        closed_shape = polygon;
+        size_t length;
+        const char *points = document_attribute(document, node, "points", &length);
+        size_t position = 0;
+        float px;
+        float py;
+        int first = 1;
+        while (points && svg_number(points, length, &position, &px) && svg_number(points, length, &position, &py)) {
+            if (first)
+                svg_move_to(&path, px, py);
+            else
+                svg_line_to(&path, px, py);
+            first = 0;
+        }
+        if (polygon && !first)
+            svg_close(&path);
+    } else {
+        return;  // defs, symbol, gradients, mask, clipPath, text, title...: nothing drawn here
+    }
+    if (!path.failed && path.count > 0 && style->visible) {
+        uint32_t fill = closed_shape || svg_name_is(document, node, "polyline")
+                            ? svg_paint_color(document, style, style->fill_kind, style->fill_color, style->fill_url, opacity * style->fill_opacity)
+                            : 0;
+        uint32_t stroke = svg_paint_color(document, style, style->stroke_kind, style->stroke_color, style->stroke_url, opacity * style->stroke_opacity);
+        float scale = sqrtf(fabsf(matrix.a * matrix.d - matrix.b * matrix.c));
+        float stroke_width = style->stroke_width * scale;
+        if (stroke_width <= 0)
+            stroke = 0;
+        if ((fill >> 24) != 0 || (stroke >> 24) != 0) {
+            uint32_t flags = (style->fill_evenodd ? PATH_EVENODD : 0) | (uint32_t)style->stroke_linecap << 1 | (uint32_t)style->stroke_linejoin << 3;
+            emit_path(walk->layout, walk->origin_x, walk->origin_y, fill, stroke, stroke_width, flags, path.data, path.count);
+        }
+    }
+    arena_release(walk->layout->frame, path.data);
+}
+
+static void svg_children(SvgWalk *walk, uint32_t parent, SvgMatrix matrix, float opacity, int depth)
+{
+    const Document *document = walk->document;
+    // Percentages in shapes resolve against the nearest viewport: the outer box here (the
+    // nested-svg case passes through the same numbers; close enough for icons).
+    float viewport_width = walk->layout->svg_viewport[0];
+    float viewport_height = walk->layout->svg_viewport[1];
+    for (uint32_t child = document->nodes[parent].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling) {
+        if (document->nodes[child].kind == NODE_ELEMENT)
+            svg_element(walk, child, matrix, opacity, depth, viewport_width, viewport_height);
+    }
+}
+
+// The <svg> box at (x, y), width x height CSS px: its shapes, clipped to the box (an inline
+// svg's overflow is hidden by default).
+static void paint_svg(Layout *layout, uint32_t svg, float x, float y, float width, float height)
+{
+    // Measure passes throw their output away: the shapes are built once, in the real pass.
+    if (layout->hit_testing || layout->measuring || layout->full || width <= 0 || height <= 0)
+        return;
+    const Document *document = layout->document;
+    const ComputedStyle *style = style_of(document, svg);
+    if (!style || !style->visible)
+        return;
+    SvgMatrix matrix = svg_identity;
+    float viewport_width = width;
+    float viewport_height = height;
+    size_t length;
+    const char *view_box = document_attribute(document, svg, "viewBox", &length);
+    if (svg_viewbox(document, svg, width, height, &matrix) && view_box) {
+        float box[4];
+        size_t position = 0;
+        for (int index = 0; index < 4; index++)
+            svg_number(view_box, length, &position, &box[index]);
+        viewport_width = box[2];
+        viewport_height = box[3];
+    }
+    layout->svg_viewport[0] = viewport_width;
+    layout->svg_viewport[1] = viewport_height;
+    SvgWalk walk = {layout, document, x, y, 0};
+    emit_clip_push(layout, x, y, width, height);
+    svg_children(&walk, svg, matrix, style->opacity, 0);
+    emit_marker_op(layout, DISPLAY_CLIP_POP, 0);
+}
+
+// The box an <svg> takes: CSS width/height (which the width/height attributes feed as
+// presentational hints), the missing one from the viewBox's ratio, else HTML's 300 x 150
+// for replaced elements. A viewBox and no sizes at all fills the line, as browsers do.
+static void svg_box_size(Layout *layout, uint32_t svg, float *width, float *height)
+{
+    const Document *document = layout->document;
+    const ComputedStyle *computed = style_of(document, svg);
+    int width_set = computed && definite_length(&computed->width, layout->line_width);
+    int height_set = computed && computed->height.kind == LENGTH_FIXED && computed->height.percent == 0;
+    *width = width_set ? resolve_length(&computed->width, layout->line_width) : 300;
+    *height = height_set ? computed->height.px : 150;
+    size_t length;
+    const char *view_box = document_attribute(document, svg, "viewBox", &length);
+    float box[4];
+    size_t position = 0;
+    int ratio = 0;
+    if (view_box) {
+        ratio = 1;
+        for (int index = 0; index < 4; index++)
+            ratio = ratio && svg_number(view_box, length, &position, &box[index]);
+        ratio = ratio && box[2] > 0 && box[3] > 0;
+    }
+    if (ratio && width_set && !height_set)
+        *height = *width * box[3] / box[2];
+    else if (ratio && height_set && !width_set)
+        *width = *height * box[2] / box[3];
+    else if (ratio && !width_set && !height_set) {
+        *width = layout->line_width;
+        *height = *width * box[3] / box[2];
+    }
+    if (*width < 0)
+        *width = 0;
+    if (*height < 0)
+        *height = 0;
+}
+
 // The iframe's background, then its document's own display list, laid out at the iframe's
 // width, moved to the box and clipped to it. What is left out on purpose: LINK items (a
 // tap would navigate the top tab: taps into frames are not routed yet), IMAGE items (their
@@ -3163,12 +4106,16 @@ static void paint_frame(Layout *layout, uint32_t node, float x, float y, float w
             size = 20;
         } else if (kind == DISPLAY_PATTERN) {
             size = 48;
+        } else if (kind == DISPLAY_PATH) {
+            uint32_t float_count;
+            memcpy(&float_count, list + at + 28, 4);
+            size = 32 + (size_t)float_count * 4;
         } else {
             size = 8;
         }
         if (at + size > child_length)
             break;
-        int keep = kind == DISPLAY_TEXT || kind == DISPLAY_RECT || kind == DISPLAY_CLIP_PUSH || kind == DISPLAY_CLIP_POP;
+        int keep = kind == DISPLAY_TEXT || kind == DISPLAY_RECT || kind == DISPLAY_CLIP_PUSH || kind == DISPLAY_CLIP_POP || kind == DISPLAY_PATH;
         // A clip the frame's list opened and the copy would drop has no pop either: only
         // whole kinds are dropped, so pushes and pops stay balanced.
         if (keep && reserve(layout, size)) {
@@ -3695,7 +4642,13 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     }
     // visibility: hidden keeps the box's space and paints none of it (a visible child still
     // paints itself).
-    int has_background = computed->visible && (computed->background_color >> 24) != 0;
+    // An icon button (one not drawn as a native control, see is_atomic) gets the native
+    // fill and outline unless the page styled its box: Kagi's border: 0 and
+    // background-color: unset leave just the icon. The outline sits inside the box and takes
+    // no room, like the native controls' (draw_control).
+    int native_button = tag == TAG_BUTTON && !computed->author_box && computed->visible;
+    uint32_t background_color = native_button ? BUTTON_FILL_COLOR : computed->background_color;
+    int has_background = computed->visible && (background_color >> 24) != 0;
     int has_border = computed->visible && (border[0] > 0 || border[1] > 0 || border[2] > 0 || border[3] > 0);
     collapse_margin(layout, margin_top);
     // A block's own top padding, border or background stops margins collapsing through it
@@ -3815,9 +4768,17 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         uint32_t radius = computed->border_radius > 0 ? (uint32_t)(computed->border_radius * 4 + 0.5f) : 0;
         if (radius > 0xFFFFFF)
             radius = 0xFFFFFF;
-        emit_rect(layout, box_left, block_top, box_width, 0, computed->background_color, RECT_FILL | (radius ? RECT_ROUND | radius << 8 : 0));
+        uint32_t shape = native_button ? RECT_ROUND : radius ? RECT_ROUND | radius << 8 : 0;
+        emit_rect(layout, box_left, block_top, box_width, 0, background_color, RECT_FILL | shape);
         if (layout->length == background_offset)
             background_offset = SIZE_MAX;
+    }
+    size_t native_outline_offset = SIZE_MAX;
+    if (native_button && background_offset != SIZE_MAX) {
+        native_outline_offset = layout->length;
+        emit_rect(layout, box_left, block_top, box_width, 0, CONTROL_BORDER_COLOR, RECT_OUTLINE | RECT_ROUND);
+        if (layout->length == native_outline_offset)
+            native_outline_offset = SIZE_MAX;
     }
     size_t first_offset = background_offset != SIZE_MAX ? background_offset : layout->length;
     // background-image: one PATTERN op right after the color, sized at the end like it.
@@ -4000,6 +4961,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     layout->cursor_y += padding[SIDE_BOTTOM] + border[SIDE_BOTTOM];
     float block_bottom = layout->cursor_y;
     patch_rect(layout, background_offset, box_left, block_top, box_width, block_bottom - block_top);
+    patch_rect(layout, native_outline_offset, box_left, block_top, box_width, block_bottom - block_top);
     if (background_image && layout->image_tops) {
         uint32_t index = image_index(layout->document, background_image);
         layout->image_tops[index] = block_top;
@@ -4151,9 +5113,24 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     layout->text_align = saved_align;
 }
 
-static int is_atomic_tag(TagId tag)
+// Images, svg and form controls are one box each. A <button> is one unless it holds an
+// icon (svg or img anywhere inside): then it is laid out from its content, and the UA
+// sheet's button:has(svg) / button:has(img) rule gives it the button look, which page CSS
+// can reset. A text button, <b> and <span> included, stays one native box with its text
+// as the label.
+static int is_atomic(const Document *document, uint32_t node, TagId tag)
 {
-    return tag == TAG_IMG || tag == TAG_IFRAME || tag == TAG_INPUT || tag == TAG_TEXTAREA || tag == TAG_SELECT || tag == TAG_BUTTON;
+    if (tag == TAG_BUTTON) {
+        uint32_t seen = 0;
+        for (uint32_t inner = document_next_in_subtree(document, node, node); inner != NODE_NONE && seen < 256;
+             inner = document_next_in_subtree(document, node, inner)) {
+            seen++;
+            if (document->nodes[inner].kind == NODE_ELEMENT && (document->nodes[inner].tag == TAG_SVG || document->nodes[inner].tag == TAG_IMG))
+                return 0;
+        }
+        return 1;
+    }
+    return tag == TAG_IMG || tag == TAG_IFRAME || tag == TAG_INPUT || tag == TAG_TEXTAREA || tag == TAG_SELECT || tag == TAG_SVG;
 }
 
 // Images and form controls: one box on the current line, never a block with children.
@@ -4192,6 +5169,15 @@ static void layout_atomic(Layout *layout, uint32_t node, TagId tag, const Style 
             add_box(layout, style, label, label_length, style->link);
         return;
     }
+    if (tag == TAG_SVG) {
+        float width;
+        float height;
+        svg_box_size(layout, node, &width, &height);
+        add_image(layout, style, node, width, height);
+        if (layout->line_item_count > 0)
+            layout->items[layout->line_item_count - 1].is_box = 6;
+        return;
+    }
     // Controls are atomic boxes: a <button>'s children are its label, not page text.
     add_control(layout, node, style);
 }
@@ -4224,7 +5210,7 @@ static void layout_node(Layout *layout, uint32_t node, const Style *parent_style
         line_break(layout, &style);
         return;
     }
-    if (is_atomic_tag(tag)) {
+    if (is_atomic(document, node, tag)) {
         layout_atomic(layout, node, tag, &style);
         return;
     }
