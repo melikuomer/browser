@@ -1,0 +1,136 @@
+# interval_us 250 samples 3564 dropped_outside_js 28298; 3564 samples kept (one phase: BROWSER_SAMPLE_PHASE, default js)
+
+## Self time by function (leaf PC)
+
+| samples | % of kept | name |
+|---:|---:|---|
+| 633 | 17.8 | (outside) memcpy@GLIBC_2.2.5? |
+| 494 | 13.9 | read_tag |
+| 230 | 6.5 | buffer_append_input_byte |
+| 147 | 4.1 | html_tokenizer_init |
+| 142 | 4.0 | document_add_node |
+| 137 | 3.8 | in_body |
+| 110 | 3.1 | html_tokenizer_next |
+| 76 | 2.1 | JS_SetPropertyInternal2 |
+| 71 | 2.0 | js_dom_wrap |
+| 70 | 2.0 | document_set_attribute |
+| 64 | 1.8 | JS_RunGC |
+| 54 | 1.5 | tag_lookup |
+| 53 | 1.5 | document_set_inner_html |
+| 51 | 1.4 | (outside) |
+| 49 | 1.4 | document_next_queryable |
+| 48 | 1.3 | JS_NewObjectFromShape |
+| 47 | 1.3 | import_node |
+| 46 | 1.3 | parse |
+| 45 | 1.3 | insert_text |
+| 42 | 1.2 | document_store_string |
+| 39 | 1.1 | process |
+| 37 | 1.0 | arena_new |
+| 33 | 0.9 | node_get |
+| 32 | 0.9 | selector_matches_scoped |
+| 31 | 0.9 | timing_phase_leave |
+| 30 | 0.8 | ?? |
+| 30 | 0.8 | (outside) __xpg_strerror_r@@GLIBC_2.3.4? |
+| 29 | 0.8 | match_from |
+| 28 | 0.8 | document_attribute |
+| 28 | 0.8 | JS_ToCStringLen2 |
+| 27 | 0.8 | in_body_start_tag |
+| 26 | 0.7 | (outside) __default_morecore@GLIBC_2.2.5? |
+| 26 | 0.7 | store_attributes |
+| 24 | 0.7 | part_matches |
+| 22 | 0.6 | JS_NewObjectProtoClass |
+| 22 | 0.6 | JS_SetPropertyValue |
+| 19 | 0.5 | document_next_in_subtree |
+| 19 | 0.5 | js_dom_attribute_handlers |
+| 18 | 0.5 | document_get_element_by_id |
+| 18 | 0.5 | unwrap_as |
+
+## Inclusive time (function anywhere in the sampled frames, depth <= 6)
+
+| samples | % of kept | name |
+|---:|---:|---|
+| 3130 | 87.8 | js_call_c_function |
+| 2974 | 83.4 | JS_CallInternal |
+| 2332 | 65.4 | document_set_inner_html |
+| 2293 | 64.3 | node_set |
+| 1852 | 52.0 | parse |
+| 1449 | 40.7 | call_setter |
+| 689 | 19.3 | read_tag |
+| 662 | 18.6 | process |
+| 633 | 17.8 | (outside) memcpy@GLIBC_2.2.5? |
+| 585 | 16.4 | node_query_selector |
+| 443 | 12.4 | import_node |
+| 386 | 10.8 | JS_SetPropertyInternal2 |
+| 385 | 10.8 | document_add_node |
+| 336 | 9.4 | js_dom_wrap |
+| 292 | 8.2 | in_body |
+| 230 | 6.5 | buffer_append_input_byte |
+| 224 | 6.3 | insert_element_in |
+| 200 | 5.6 | create_element |
+| 195 | 5.5 | JS_NewObjectProtoClass |
+| 181 | 5.1 | in_body_start_tag |
+| 177 | 5.0 | JS_CallFree |
+| 174 | 4.9 | JS_GetPropertyInternal |
+| 173 | 4.9 | JS_NewObjectFromShape |
+| 147 | 4.1 | html_tokenizer_init |
+| 144 | 4.0 | JS_SetPropertyUint32 |
+| 137 | 3.8 | insert_text |
+| 128 | 3.6 | JS_SetPropertyValue |
+| 127 | 3.6 | (outside) |
+| 122 | 3.4 | document_set_attribute |
+| 113 | 3.2 | store_attributes |
+
+## JS_CallInternal self time by opcode
+
+| samples | % of kept | name |
+|---:|---:|---|
+
+## JS_CallInternal opcode -> helper inlined at the sampled PC
+
+| samples | % of kept | name |
+|---:|---:|---|
+
+## Leaf <- nearest different caller
+
+| samples | % of kept | name |
+|---:|---:|---|
+| 491 | 13.8 | read_tag <- parse |
+| 240 | 6.7 | (outside) memcpy@GLIBC_2.2.5? <- document_add_node |
+| 195 | 5.5 | buffer_append_input_byte <- read_tag |
+| 147 | 4.1 | html_tokenizer_init <- parse |
+| 135 | 3.8 | in_body <- process |
+| 109 | 3.1 | html_tokenizer_next <- parse |
+| 86 | 2.4 | (outside) memcpy@GLIBC_2.2.5? <- parse |
+| 75 | 2.1 | JS_SetPropertyInternal2 <- JS_SetPropertyValue |
+| 74 | 2.1 | (outside) memcpy@GLIBC_2.2.5? <- js_dom_wrap |
+| 68 | 1.9 | document_set_attribute <- import_node |
+| 64 | 1.8 | JS_RunGC <- JS_NewObjectFromShape |
+| 64 | 1.8 | document_add_node <- import_node |
+| 61 | 1.7 | js_dom_wrap <- node_query_selector |
+| 53 | 1.5 | tag_lookup <- parse |
+| 53 | 1.5 | document_set_inner_html <- node_set |
+| 50 | 1.4 | (outside) <- (outside) __clock_gettime |
+| 47 | 1.3 | JS_NewObjectFromShape <- JS_NewObjectProtoClass |
+| 45 | 1.3 | parse <- document_set_inner_html |
+| 45 | 1.3 | document_add_node <- insert_text |
+| 44 | 1.2 | import_node <- document_set_inner_html |
+| 43 | 1.2 | insert_text <- in_body |
+| 41 | 1.2 | (outside) memcpy@GLIBC_2.2.5? <- document_set_attribute |
+| 41 | 1.2 | (outside) memcpy@GLIBC_2.2.5? <- import_node |
+| 40 | 1.1 | (outside) memcpy@GLIBC_2.2.5? <- native_box |
+| 35 | 1.0 | buffer_append_input_byte <- parse |
+| 33 | 0.9 | document_store_string <- store_attributes |
+| 33 | 0.9 | process <- parse |
+| 32 | 0.9 | node_get <- js_call_c_function |
+| 32 | 0.9 | (outside) memcpy@GLIBC_2.2.5? <- store_attributes |
+| 30 | 0.8 | timing_phase_leave <- js_call_c_function |
+| 27 | 0.8 | in_body_start_tag <- process |
+| 26 | 0.7 | (outside) __default_morecore@GLIBC_2.2.5? <- (outside) |
+| 26 | 0.7 | (outside) __xpg_strerror_r@@GLIBC_2.3.4? <- parse |
+| 26 | 0.7 | JS_ToCStringLen2 <- node_set |
+| 25 | 0.7 | selector_matches_scoped <- node_query_selector |
+| 25 | 0.7 | store_attributes <- create_element |
+| 23 | 0.6 | document_attribute <- document_get_element_by_id |
+| 23 | 0.6 | part_matches <- match_from |
+| 21 | 0.6 | JS_SetPropertyValue <- JS_SetPropertyUint32 |
+| 20 | 0.6 | JS_NewObjectProtoClass <- js_dom_wrap |

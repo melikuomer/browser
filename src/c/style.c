@@ -130,14 +130,34 @@ typedef struct Bucket {
     uint32_t count;
 } Bucket;
 
-// A custom property in an element's inherited chain (page arena, shared by descendants).
+// A custom property in an element's inherited chain (page arena, shared by descendants):
+// an element's own entries pushed on top of its parent's chain, nearest first.
+//
+// Design systems declare thousands of these on one ancestor (Spectrum's .spectrum: ~2,300),
+// and every var() below it used to walk the whole list with a memcmp per entry: 74M nodes
+// visited for 67k lookups in TodoMVC-Lit-Complex-DOM, half of its style time (#62). So a
+// chain that has grown CUSTOM_INDEX_RUN entries past the last index gets a hash index at its
+// head, covering that entry and everything below it. A lookup walks the few entries above
+// the nearest index, then probes it. Indexes are built at most once per CUSTOM_INDEX_RUN
+// pushed entries along any chain, so the building cost stays proportional to the pushes.
+typedef struct CustomIndex {
+    const struct CustomProperty **slots;  // open addressing on hash; the nearest entry per name
+    uint32_t mask;                        // capacity - 1
+    uint32_t count;
+} CustomIndex;
+
 typedef struct CustomProperty {
     const char *name;
     uint32_t name_length;
+    uint32_t hash;
     const char *value;
     uint32_t value_length;
+    uint32_t unindexed;  // this entry and those below it down to the nearest index (exclusive)
     struct CustomProperty *next;
+    const CustomIndex *index;  // non-NULL: finds this entry and every one below it
 } CustomProperty;
+
+#define CUSTOM_INDEX_RUN 32
 
 typedef struct PseudoStyle {
     uint32_t element;
@@ -1646,13 +1666,83 @@ static void evaluate_media(StyleSet *set)
 
 // ---- applying declarations -------------------------------------------------------------------
 
+// Custom property names are case-sensitive: hashed as written.
+static uint32_t custom_hash(const char *name, size_t length)
+{
+    uint32_t hash = 2166136261u;
+    for (size_t index = 0; index < length; index++) {
+        hash ^= (unsigned char)name[index];
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
 static const CustomProperty *custom_lookup(const CustomProperty *chain, const char *name, size_t length)
 {
+    TIMING_COUNT(custom_lookups, 1);
+    uint32_t hash = custom_hash(name, length);
     for (; chain; chain = chain->next) {
-        if (chain->name_length == length && memcmp(chain->name, name, length) == 0)
+        TIMING_COUNT(custom_nodes_walked, 1);
+        if (chain->index) {
+            const CustomIndex *index = chain->index;
+            for (uint32_t slot = hash & index->mask;; slot = (slot + 1) & index->mask) {
+                const CustomProperty *entry = index->slots[slot];
+                if (!entry)
+                    return NULL;
+                if (entry->hash == hash && entry->name_length == length && memcmp(entry->name, name, length) == 0)
+                    return entry;
+            }
+        }
+        if (chain->hash == hash && chain->name_length == length && memcmp(chain->name, name, length) == 0)
             return chain;
     }
     return NULL;
+}
+
+// Inserts entry unless its name is already there (callers insert nearest first).
+static void custom_index_insert(CustomIndex *index, const CustomProperty *entry)
+{
+    for (uint32_t slot = entry->hash & index->mask;; slot = (slot + 1) & index->mask) {
+        const CustomProperty *present = index->slots[slot];
+        if (!present) {
+            index->slots[slot] = entry;
+            index->count++;
+            return;
+        }
+        if (present->hash == entry->hash && present->name_length == entry->name_length &&
+            memcmp(present->name, entry->name, entry->name_length) == 0)
+            return;
+    }
+}
+
+// The index for head: its unindexed run, then the next index down copied in under it.
+static void custom_index_build(StyleSet *set, CustomProperty *head)
+{
+    const CustomProperty *below = head;
+    while (below && !below->index)
+        below = below->next;
+    uint32_t total = head->unindexed + (below ? below->index->count : 0);
+    uint32_t capacity = 64;
+    while (capacity < total * 2)
+        capacity *= 2;
+    CustomIndex *index = arena_push(arena_of(set), sizeof *index);
+    const CustomProperty **slots = arena_push(arena_of(set), (size_t)capacity * sizeof *slots);
+    if (!index || !slots)
+        return;  // lookups keep walking: slower, still right
+    memset(slots, 0, (size_t)capacity * sizeof *slots);
+    index->slots = slots;
+    index->mask = capacity - 1;
+    index->count = 0;
+    for (const CustomProperty *entry = head; entry != below; entry = entry->next)
+        custom_index_insert(index, entry);
+    if (below) {
+        const CustomIndex *older = below->index;
+        for (uint32_t slot = 0; slot <= older->mask; slot++) {
+            if (older->slots[slot])
+                custom_index_insert(index, older->slots[slot]);
+        }
+    }
+    head->index = index;
 }
 
 // Substitutes var(--x[, fallback]) into output (bounded). Returns 0 when a var() has no
@@ -3529,15 +3619,21 @@ static CustomProperty *collect_customs(StyleSet *set, const Matched *matched, ui
                 CustomProperty *entry = arena_push(arena_of(set), sizeof *entry);
                 if (!entry)
                     return chain;
+                TIMING_COUNT(custom_pushes, 1);
                 entry->name = declaration->name;
                 entry->name_length = declaration->name_length;
+                entry->hash = custom_hash(declaration->name, declaration->name_length);
                 entry->value = declaration->value;
                 entry->value_length = declaration->value_length;
+                entry->unindexed = 1 + (chain && !chain->index ? chain->unindexed : 0);
                 entry->next = chain;
+                entry->index = NULL;
                 chain = entry;
             }
         }
     }
+    if (chain != parent && chain->unindexed >= CUSTOM_INDEX_RUN)
+        custom_index_build(set, chain);
     return chain;
 }
 

@@ -7,6 +7,7 @@
 #ifdef BROWSER_TIMING
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <time.h>
 
 typedef struct PhaseTimes {
@@ -20,7 +21,12 @@ typedef struct PhaseTimes {
     uint64_t full_overflow;
     uint64_t full_has;
     uint64_t full_rules;
+    // var() lookups, chain nodes they visited, custom-property entries pushed (#62).
+    uint64_t custom_lookups;
+    uint64_t custom_nodes_walked;
+    uint64_t custom_pushes;
 } PhaseTimes;
+#define TIMING_COUNT(field, amount) (phase_times.field += (amount))
 
 extern PhaseTimes phase_times;
 
@@ -48,6 +54,8 @@ void timing_register_function_list(const void *list, int count);
 void timing_register_function(const void *function);
 // The split so far as text (the app's error log export appends it). Returns its length.
 size_t timing_report(char *output, size_t capacity);
+// Per-binding calls, self and inclusive ms, one line each (host profile build; onload.c).
+void timing_write_bindings(FILE *file);
 #define TIMING_PHASE_ENTER(phase) timing_phase_enter(phase)
 #define TIMING_PHASE_LEAVE() timing_phase_leave()
 #define TIMING_REGISTER_LIST(list, count) timing_register_function_list((list), (count))
@@ -55,6 +63,7 @@ size_t timing_report(char *output, size_t capacity);
 #else
 #define TIMING_START(name) ((void)0)
 #define TIMING_ADD(name, total, runs) ((void)0)
+#define TIMING_COUNT(field, amount) ((void)0)
 #define TIMING_PHASE_ENTER(phase) ((void)0)
 #define TIMING_PHASE_LEAVE() ((void)0)
 #define TIMING_REGISTER_LIST(list, count) ((void)0)

@@ -3,6 +3,7 @@
 // properties with var() and fallbacks, the user-agent sheet's defaults, and ::before /
 // ::after content.
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -246,6 +247,36 @@ static void test_custom_properties(void)
           NULL);
     check(of(document, "nested")->color == 0xFFFF0000, "nested_fallback_var", NULL);
     check(of(document, "cycle")->color == 0xFF0000FF || of(document, "cycle")->color == 0xFF000000, "cycle_does_not_hang", NULL);
+    document_destroy(document);
+}
+
+// Chains long enough to be indexed (style.c CUSTOM_INDEX_RUN): 100 names on one ancestor,
+// 40 more plus an override on the child (a second index on top of the first), and a
+// grandchild that adds one. The nearest declaration must win at every depth.
+static void test_custom_property_index(void)
+{
+    static char html[16384];
+    size_t used = 0;
+    used += (size_t)snprintf(html + used, sizeof html - used, "<style>.big {");
+    for (int index = 0; index < 100; index++)
+        used += (size_t)snprintf(html + used, sizeof html - used, " --p%d: %dpx;", index, index);
+    used += (size_t)snprintf(html + used, sizeof html - used, " margin-top: var(--p7) } .mid { --p5: 55px;");
+    for (int index = 0; index < 40; index++)
+        used += (size_t)snprintf(html + used, sizeof html - used, " --q%d: %dpx;", index, 200 + index);
+    used += (size_t)snprintf(html + used, sizeof html - used,
+                             " margin-top: var(--p5) } .leaf { --q3: 9px; margin-top: var(--p5); margin-left: var(--p99);"
+                             " margin-right: var(--q39); margin-bottom: var(--q3); padding-top: var(--nothing, 3px) }"
+                             ".far { margin-top: var(--p1); margin-left: var(--q0) }</style>"
+                             "<div id=big class=big><div id=mid class=mid><p id=leaf class=leaf>x</p></div><p id=far class=far>y</p></div>");
+    Document *document = page(html);
+    check(near(of(document, "big")->margin[SIDE_TOP].px, 7), "custom_index_own_chain", NULL);
+    check(near(of(document, "mid")->margin[SIDE_TOP].px, 55), "custom_index_override_above_index", NULL);
+    const ComputedStyle *leaf = of(document, "leaf");
+    check(near(leaf->margin[SIDE_TOP].px, 55) && near(leaf->margin[SIDE_LEFT].px, 99) && near(leaf->margin[SIDE_RIGHT].px, 239) &&
+              near(leaf->margin[SIDE_BOTTOM].px, 9) && near(leaf->padding[SIDE_TOP].px, 3),
+          "custom_index_nearest_wins_through_two_indexes", NULL);
+    const ComputedStyle *far = of(document, "far");
+    check(near(far->margin[SIDE_TOP].px, 1) && near(far->margin[SIDE_LEFT].px, 0), "custom_index_sibling_does_not_see_cousin", NULL);
     document_destroy(document);
 }
 
@@ -540,6 +571,7 @@ int main(void)
     test_cascade();
     test_inheritance_units_calc();
     test_custom_properties();
+    test_custom_property_index();
     test_user_agent_and_pseudo();
     test_buckets_scale();
     test_link_sheets();

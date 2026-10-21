@@ -1,0 +1,44 @@
+48 bindings called, 467142 calls, 913.7 ms self time in bindings
+
+| calls | self ms | % of binding self | inclusive ms | self ns/call | binding |
+|---:|---:|---:|---:|---:|---|
+| 1873 | 660.0 | 72.2 | 660.7 | 352400 | node_set |
+| 2500 | 160.8 | 17.6 | 160.8 | 64300 | node_query_selector |
+| 423589 | 39.1 | 4.3 | 39.1 | 92 | node_get |
+| 4571 | 18.7 | 2.0 | 18.7 | 4087 | document_get_element_by_id |
+| 16 | 10.6 | 1.2 | 99.0 | 663688 | native_box |
+| 2406 | 7.5 | 0.8 | 3883.3 | 3132 | form_method |
+| 3 | 4.7 | 0.5 | 13.4 | 1576333 | node_insert_before |
+| 1509 | 2.0 | 0.2 | 2.0 | 1313 | form_set |
+| 12630 | 1.5 | 0.2 | 1.5 | 119 | event_get |
+| 8 | 1.1 | 0.1 | 1.1 | 131875 | native_module |
+| 8106 | 1.0 | 0.1 | 1.0 | 125 | handler_get |
+| 2740 | 1.0 | 0.1 | 1.0 | 369 | form_get |
+| 1843 | 1.0 | 0.1 | 1.0 | 539 | element_matches |
+| 1228 | 0.9 | 0.1 | 0.9 | 730 | element_get_attribute |
+| 336 | 0.8 | 0.1 | 1355.5 | 2417 | dispatch_event_method |
+| 336 | 0.7 | 0.1 | 0.7 | 1961 | event_construct |
+| 600 | 0.5 | 0.1 | 0.5 | 883 | element_get_attribute_names |
+| 633 | 0.5 | 0.1 | 0.5 | 742 | frame_get |
+| 903 | 0.3 | 0.0 | 0.3 | 358 | document_get_active_element |
+| 624 | 0.3 | 0.0 | 0.3 | 425 | native_tag_prototype |
+| 108 | 0.1 | 0.0 | 0.1 | 1120 | document_create_element |
+| 48 | 0.1 | 0.0 | 0.1 | 1625 | element_set_attribute |
+| 3 | 0.1 | 0.0 | 0.1 | 20000 | native_create_document |
+| 90 | 0.0 | 0.0 | 0.0 | 500 | event_listener_method |
+| 8 | 0.0 | 0.0 | 0.0 | 5375 | document_create_processing_instruction |
+| 24 | 0.0 | 0.0 | 2.4 | 1708 | native_computed |
+| 8 | 0.0 | 0.0 | 0.0 | 4875 | native_timing |
+| 50 | 0.0 | 0.0 | 0.0 | 620 | node_append_child |
+| 9 | 0.0 | 0.0 | 0.8 | 3333 | reflected_set |
+| 9 | 0.0 | 0.0 | 0.0 | 3111 | handler_set |
+| 36 | 0.0 | 0.0 | 0.0 | 778 | native_now |
+| 29 | 0.0 | 0.0 | 0.0 | 759 | window_set_timer |
+| 45 | 0.0 | 0.0 | 0.0 | 489 | native_url |
+| 35 | 0.0 | 0.0 | 0.0 | 600 | native_request |
+| 7 | 0.0 | 0.0 | 0.0 | 2429 | style_method |
+| 14 | 0.0 | 0.0 | 0.0 | 1214 | native_viewport |
+| 54 | 0.0 | 0.0 | 0.0 | 278 | window_get_self |
+| 24 | 0.0 | 0.0 | 0.0 | 542 | node_remove_child |
+| 11 | 0.0 | 0.0 | 0.0 | 1000 | document_create_fragment |
+| 16 | 0.0 | 0.0 | 0.0 | 625 | document_create_text_node |

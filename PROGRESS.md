@@ -1922,3 +1922,26 @@
   Stopped; patch kept as reports/js-engine/patches/c60-field-cache-gate1.diff; vendor reverted (byte-identical to #61).
   (The Speedometer loopback server had expired between runs: the first gate-1 A/B got "no client" on both sides,
   logs/005820-c60-ab-gate1.log, and was rerun after restarting it.) No APK (no engine change).
+
+## #62 (worker w-16dbc9): Speedometer non-interpreter levers (Lit style, jQuery bindings), gated
+
+- Start 2026-10-21 (VM clock). Inbox read up to "2026-10-21 coordinator" (next APK number follows build order: m14 exists,
+  so this item's APK is m15). Usage guard: weekly all-models 44 % (< 95 %). Base: d2757ed.
+- Profiles before code (reports/speedometer/m15-style-bindings.md section 1): Lit style = var() lookups walking the
+  custom-property chain (66,938 lookups walked 74.07M nodes, substitute 51.8 % of style samples)
+  [logs/012159-c62-sample-lit-style.log, logs/012442-c62-phases-lit-before.log]; jQuery bindings = innerHTML (node_set
+  72.2 % of binding self time, 351 us/call; fragment parse 52 %, import 12 %, node-array growth memcpy 5.4 %)
+  [logs/012638-c62-sample-jquery-binding2.log]. Tools: sample.sh BROWSER_SAMPLE_PHASE, per-binding table
+  (timing.c, tests/measure/profile/bindings.py), libc names via maps copy, customs counters (timing.h).
+- Host suites before (zig cc, tree d2757ed + timing-only edits): all suites failed 0; wpt_fast "passed 98 failed 237
+  skipped 0 (regressions 0, improved 1)"; html5lib 6976/60 skipped, 1765/27 skipped [logs/012837-c62-host-tests-before.log].
+- A (Lit style) fix: src/c/style.c custom-property chain gets a hash index (CustomIndex) at a head once
+  CUSTOM_INDEX_RUN=32 entries sit above the previous index; entries carry an FNV-1a name hash. New test
+  test_custom_property_index (style suite 84/0, ASan+UBSan 84/0) [logs/*-c62-style-suite.log]. Counters: 66,932 lookups
+  walked 716,342 nodes (was 74,070,998), style 704.8 -> 355.1 ms one iteration [logs/013622-c62-phases-lit-after.log].
+  Workload A/B, A = worktree of d2757ed, n=15 processes/side x 5 kept iterations [logs/013642-c62-ab-lit.log]:
+  Lit-Complex-DOM min 445.6 -> 263.2 ms (0.591), median 456.7 -> 267.7 ms (0.586). Gate (-10 %) met.
+- A gates: host suites identical counts except style 80 -> 84 (new test), wpt_fast "passed 98 failed 237 skipped 0
+  (regressions 0, improved 1)" [logs/014630-c62-host-tests-a.log]; Speedometer 20/20 done, no error
+  [logs/014910-c62-speedometer-suites-a.log]; site benches not worse (kagi/duckduckgo faster, others noise), duckduckgo
+  arena +32.8 KB [logs/015028-c62-style-ab-a.log]. Committed as "m15: ..." (A).

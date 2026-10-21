@@ -31,8 +31,9 @@ SRC=$ROOT/src/java/dev/meliksah/browser
 timeout 600 javac -encoding UTF-8 -d "$ROOT/out/host/java" "$SRC/Page.java" "$SRC/PageScripts.java" "$SRC/JsEngine.java" "$SRC/Dom.java" \
     "$SRC/DisplayList.java" "$SRC/Session.java" "$SRC/PageStore.java" "$ROOT/tests/Screenshot.java" "$ROOT/tests/SiteProbe.java" 2>/dev/null
 EVAL='(function () { var c = globalThis.benchmarkClient; var r = c._measuredValuesList[0]; if (!r) return "no result"; var t = r.tests[Object.keys(r.tests)[0]]; return "total " + r.total.toFixed(1) + " (" + Object.keys(t.tests).map(function (k) { return k + " sync " + t.tests[k].tests.Sync.toFixed(1) + " async " + t.tests[k].tests.Async.toFixed(1); }).join(", ") + ")"; })()'
-BROWSER_SAMPLE_OUT="$OUTPUT.samples" timeout 600 java -Xss64m -Dprobe.steps=${STEPS:-400} -Dprobe.sleepMs=5 -Dprobe.eval="$EVAL" \
+BROWSER_BINDING_OUT="$OUTPUT.bindings" BROWSER_SAMPLE_OUT="$OUTPUT.samples" timeout 600 java -Xss64m -Dprobe.steps=${STEPS:-400} -Dprobe.sleepMs=5 -Dprobe.eval="$EVAL" \
     -Djava.library.path="$B" -cp "$ROOT/out/host/java" dev.meliksah.browser.SiteProbe "$ROOT/src/js/prelude.js" \
     "http://127.0.0.1:$PORT/index.html?startAutomatically&iterationCount=${ITERATIONS:-1}&suites=$1" 2>&1 | grep -E '\[end\]|^phases:|^split|^sampler'
 python3 "$ROOT/tests/measure/profile/sample.py" "$B/libbrowser.so" "$OUTPUT.samples" "$QJS/quickjs.c" > "$OUTPUT.txt"
+python3 "$ROOT/tests/measure/profile/bindings.py" "$B/libbrowser.so" "$OUTPUT.bindings" > "$OUTPUT.bindings.txt"
 head -80 "$OUTPUT.txt"

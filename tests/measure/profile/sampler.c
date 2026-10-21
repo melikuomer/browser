@@ -39,11 +39,14 @@ static uintptr_t library_end;
 static uintptr_t stack_low;
 static uintptr_t stack_high;
 
+// Which phase's samples to keep: BROWSER_SAMPLE_PHASE=js (default), binding, style, layout.
+static int kept_phase = TIMING_PHASE_JS;
+
 static void on_sample(int signal_number, siginfo_t *info, void *context)
 {
     (void)signal_number;
     (void)info;
-    if (timing_current_phase() != TIMING_PHASE_JS) {
+    if (timing_current_phase() != kept_phase) {
         dropped_outside_js++;
         return;
     }
@@ -85,14 +88,31 @@ static void write_samples(void)
     for (uint32_t index = 0; index < sample_count; index++) {
         for (int depth = 0; depth <= SAMPLE_DEPTH; depth++) {
             uintptr_t address = samples[index][depth];
+            // Outside the library: the absolute address with an '@', resolved by sample.py
+            // through the maps copy below (libc's memcpy and friends show up by name).
             if (address >= library_base && address < library_end)
                 fprintf(file, depth ? " %lx" : "%lx", (unsigned long)(address - library_base));
+            else if (address)
+                fprintf(file, depth ? " @%lx" : "@%lx", (unsigned long)address);
             else
                 fprintf(file, depth ? " -" : "-");
         }
         fputc('\n', file);
     }
     fclose(file);
+    char maps_path[4096];
+    snprintf(maps_path, sizeof maps_path, "%s.maps", path);
+    FILE *maps = fopen("/proc/self/maps", "r");
+    FILE *copy = fopen(maps_path, "w");
+    if (maps && copy) {
+        char line[1024];
+        while (fgets(line, sizeof line, maps))
+            fputs(line, copy);
+    }
+    if (maps)
+        fclose(maps);
+    if (copy)
+        fclose(copy);
 }
 
 // Called from JNI_OnLoad (onload.c) on the thread that loads the library.
@@ -100,6 +120,13 @@ void sampler_start(void)
 {
     if (!getenv("BROWSER_SAMPLE_OUT"))
         return;
+    const char *phase = getenv("BROWSER_SAMPLE_PHASE");
+    if (phase && strcmp(phase, "binding") == 0)
+        kept_phase = TIMING_PHASE_BINDING;
+    else if (phase && strcmp(phase, "style") == 0)
+        kept_phase = TIMING_PHASE_STYLE;
+    else if (phase && strcmp(phase, "layout") == 0)
+        kept_phase = TIMING_PHASE_LAYOUT;
     Dl_info info;
     if (dladdr((void *)sampler_start, &info) && info.dli_fbase) {
         library_base = (uintptr_t)info.dli_fbase;
