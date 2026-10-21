@@ -69,3 +69,55 @@ drops the first. Summary by workload_ab.py (min and median of the rest).
 Noise floor, A/A (both sides the same quickjs.c, 2 rounds, n = 10 per side, logs/230452-c56-ab-aa.log): React-Redux
 B/A min 0.995, median 1.015; Stockcharts min 1.003, median 0.999. A change under about 1.5 % on medians (0.5 % on
 mins) is not distinguishable here.
+
+### Attempt 1: shape transition cache (reverted)
+
+Each shape kept a reference to the shape its last one-property extension led to (chains up to 16 properties), so
+object literals rebuilt after their previous objects died would find their chain with one compare instead of the
+shape hash, and the chain would stay alive while its root does. Patch kept as
+reports/js-engine/patches/c56-shape-transition-cache.diff (against quickjs.c 14dd03a9).
+
+- Micro (reports/js-engine/bench/micro_ab.sh, min of 5 alternating runs, logs/231425-c56-micro-transition.log):
+  object_for_in_copy 0.953, object_literal_wide 0.977, object_spread_babel 0.992, alloc_small_objects 0.989,
+  prop_megamorphic 1.006 (B/A of warm us per op). The micro A/A on this shared 2-core VM moved one row by 29 %
+  (object_spread_babel, GC-bound), so rows under ~5 % are not evidence either way.
+- Workloads (n = 15 per side, logs/231927-c56-ab-transition.log): Stockcharts B/A min 1.006, median 0.998;
+  React-Redux min 0.998, median 0.992. Within the A/A noise floor.
+- Why, counted in a scratch build (BROWSER_SHAPE_STATS, one iteration): Stockcharts made 1.04M cache hits and 252k
+  hash hits, but also 492k shape clones and 264k in-place additions; React-Redux 387k hits, 309k clones. A cached
+  child carries a second reference, so the next property that is new for it clones the shape where QuickJS used to
+  grow it in place. The saved hash lookups paid for the extra clones and nothing was left.
+
+### Attempt 2: a spare arena per size class (reverted)
+
+QuickJS-ng releases each 4 KB small-block arena the moment its last block is freed; a class whose live block count
+hovers at an arena boundary maps, initializes and releases arenas repeatedly. Keeping one empty arena per class
+(31 x 4 KB at most per runtime): Stockcharts B/A min 0.999, median 1.012; React-Redux min 0.995, median 0.962 (A's
+own spread; n = 15 per side, logs/232930-c56-ab-spare-arena.log). Within noise. Patch kept as
+reports/js-engine/patches/c56-spare-arena.diff.
+
+### Where this leaves item 2 (stopping, per the brief's rule)
+
+The brief stops when the next item is more than two days for under 3 % on these workloads. Two cheap, targeted
+changes at the two biggest runtime-library areas measured at zero within a noise floor of about 0.5 % (mins). What is
+left in those areas is a redesign, not a fix:
+- property addition (7.5 % / 10.6 % self): the cost is spread over hash walks, clones, in-place growth and property
+  array reallocs for objects whose key sets differ (37 % of additions on Stockcharts found no existing shape). A
+  transition tree with slack tracking in V8's manner is days of work in shape lifetime code, for a part of a 10 %
+  area: under 3 % expected (hypothesis).
+- atoms (5.8 % / 6.8 %): string keys that are not atoms (hasOwnProperty(key) is 1.2 % of Stockcharts' JS alone) are
+  hashed and looked up on every use. Internalizing strings in place needs a forwarding representation for JSString:
+  days, a few % at most (hypothesis).
+- allocator (5.8 % / 8.5 %): the remaining self time is misses on the free block's header (quickjs.c js_arena_malloc
+  `ar->first_free_block = b->u.free_next`), which a different free-list layout would not remove.
+
+The profile says where the larger shares are: the interpreter's own dispatch and frame setup (16-19 % of JS samples
+on lines without source, the computed-goto jumps and call entry) and property reads in the interpreter (OP_get_field
+8.6 % on React-Redux, 4.9 % on Stockcharts, plus get_field2/put_field). Those are section 7 item 3 (inline caches)
+and the call path, not runtime-library fixes. My recommendation: item 3 next, with its success criterion as written,
+starting from the find_own_property share measured here.
+
+Host state at the end of #56 (no engine change landed): Speedometer 20/20 workloads finish on the host
+(tests/measure/speedometer-suites.sh, -O1 -g test library, logs/233510-c56-speedometer-suites.log); per-workload
+before/after is the A/A table above, since before = after. test262 subset not re-run: quickjs.c is byte-identical to
+the start of the item (sha256 14dd03a9...).

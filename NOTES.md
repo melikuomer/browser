@@ -466,3 +466,12 @@ measurement first).
   measure passes. Not chased here.
 - Background validation: css_value_valid drops background-image/position values that fail their grammar at parse and
   in element.style; WPT css-backgrounds 206 -> 208 tests, 221 -> 246 subtests, newly failing 0.
+
+## #56 notes: JS speed part 2 (runtime-library fixes) -- stopped by the brief's rule
+
+- Profiled with an in-process sampler (no perf on the VM): reports/js-engine/m12-part2.md. Runtime-library self time:
+  property add 7.5 % / 10.6 %, allocator 5.8 % / 8.5 %, atoms 5.8 % / 6.8 % (React-Redux / Stockcharts); interpreter
+  dispatch + call entry 16-19 %, OP_get_field 8.6 % / 4.9 %.
+- Measured and reverted: shape transition cache (workloads within noise; it turned in-place shape growth into
+  clones: 492k clones on Stockcharts) and a spare arena per size class (within noise). quickjs.c unchanged.
+- Decision: item 2 stops (next items are redesigns, >2 days for <3 % expected); item 3 (inline caches) next.

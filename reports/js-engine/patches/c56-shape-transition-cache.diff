@@ -1,0 +1,155 @@
+--- snapshots/c56/quickjs.c.pre-transition	2026-10-21 23:15:34.005550680 +0300
++++ snapshots/c56/quickjs.c.transition-cache-tried	2026-10-21 23:29:03.795154552 +0300
+@@ -1131,6 +1131,11 @@
+     int deleted_prop_count;
+     JSShape *shape_hash_next; /* in JSRuntime.shape_hash[h] list */
+     JSObject *proto;
++    /* browser patch (#56): one cached transition, this shape + (transition_atom,
++       transition_flags) -> transition, holding a reference to it (see add_property). */
++    JSShape *transition;
++    JSAtom transition_atom;
++    uint8_t transition_flags;
+     uint32_t hash_table[]; /* prop_hash_mask + 1 elements, then prop[prop_size] */
+ };
+ 
+@@ -5718,6 +5723,7 @@
+     sh->prop_count = 0;
+     sh->deleted_prop_count = 0;
+     sh->is_hashed = false;
++    sh->transition = NULL; /* browser patch (#56) */
+     return sh;
+ }
+ 
+@@ -5805,6 +5811,7 @@
+     JS_REF_COUNT(sh) = 1;
+     add_gc_object(ctx->rt, &sh->header, JS_GC_OBJ_TYPE_SHAPE);
+     sh->is_hashed = false;
++    sh->transition = NULL; /* browser patch (#56): the copy's own cache starts empty */
+     if (sh->proto) {
+         js_dup(JS_MKPTR(JS_TAG_OBJECT, sh->proto));
+     }
+@@ -5828,6 +5835,14 @@
+     assert(JS_REF_COUNT(sh) == 0);
+     if (sh->is_hashed)
+         js_shape_hash_unlink(rt, sh);
++    /* browser patch (#56): the cached transition's reference. The chain below is at
++       most JS_SHAPE_TRANSITION_MAX_PROPS long, so this recursion is bounded. */
++    if (sh->transition) {
++        JSShape *child = sh->transition;
++        sh->transition = NULL;
++        if (--JS_REF_COUNT(child) <= 0)
++            js_free_shape0(rt, child);
++    }
+     if (sh->proto != NULL) {
+         JS_FreeValueRT(rt, JS_MKPTR(JS_TAG_OBJECT, sh->proto));
+     }
+@@ -5853,6 +5868,44 @@
+         js_free_shape(rt, sh);
+ }
+ 
++/* browser patch (#56): shape transition cache.
++   Objects built the same way (an object literal's fields, a constructor's this.x = ...)
++   walk the same shape chain. QuickJS finds each next shape in the runtime's shape hash,
++   and once the last object on a chain dies the chain is freed and rebuilt (allocate,
++   resize, rehash) by the next object: on Speedometer's React workloads that was 5-11 % of
++   JS time (reports/js-engine/m12-part2.md). Each shape now keeps a reference to the shape
++   its last observed one-property extension led to. That keeps short chains alive while
++   their root lives and turns the hash walk into one compare. Only shapes up to
++   JS_SHAPE_TRANSITION_MAX_PROPS properties are cached: a dictionary-like object growing
++   past that keeps QuickJS's in-place growth (a cached child would make every step clone
++   it, quadratic in its size). */
++#define JS_SHAPE_TRANSITION_MAX_PROPS 16
++
++static void js_shape_drop_transition(JSRuntime *rt, JSShape *sh)
++{
++    JSShape *child = sh->transition;
++    if (child) {
++        sh->transition = NULL;
++        js_free_shape(rt, child);
++    }
++}
++
++static void js_shape_set_transition(JSRuntime *rt, JSShape *sh, JSShape *child,
++                                    JSAtom atom, int flags)
++{
++    JSShape *old;
++    if (child->prop_count > JS_SHAPE_TRANSITION_MAX_PROPS || child == sh)
++        return;
++    if (sh->transition == child)
++        return;
++    old = sh->transition;
++    sh->transition = js_dup_shape(child);
++    sh->transition_atom = atom; /* the child's last property holds the atom's reference */
++    sh->transition_flags = flags;
++    if (old)
++        js_free_shape(rt, old);
++}
++
+ /* make space to hold at least 'count' properties */
+ static no_inline int resize_properties(JSContext *ctx, JSShape **psh,
+                                        JSObject *p, uint32_t count)
+@@ -6012,6 +6065,10 @@
+     uint32_t hash_mask, new_shape_hash = 0;
+     intptr_t h;
+ 
++    /* browser patch (#56): the shape changes in place, so what it cached as "this shape
++       plus one property" no longer is */
++    js_shape_drop_transition(rt, sh);
++
+     /* update the shape hash */
+     if (sh->is_hashed) {
+         js_shape_hash_unlink(rt, sh);
+@@ -7366,6 +7423,10 @@
+             if (sh->proto != NULL) {
+                 mark_func(rt, &sh->proto->header);
+             }
++            /* browser patch (#56): the cached transition is a reference too */
++            if (sh->transition != NULL) {
++                mark_func(rt, &sh->transition->header);
++            }
+         }
+         break;
+     case JS_GC_OBJ_TYPE_JS_CONTEXT:
+@@ -10213,8 +10274,15 @@
+     }
+     sh = p->shape;
+     if (sh->is_hashed) {
+-        /* try to find an existing shape */
+-        new_sh = find_hashed_shape_prop(ctx->rt, sh, prop, prop_flags);
++        /* browser patch (#56): the cached transition first, then the shape hash */
++        if (sh->transition && sh->transition_atom == prop &&
++            sh->transition_flags == prop_flags) {
++            new_sh = sh->transition;
++        } else {
++            new_sh = find_hashed_shape_prop(ctx->rt, sh, prop, prop_flags);
++            if (new_sh)
++                js_shape_set_transition(ctx->rt, sh, new_sh, prop, prop_flags);
++        }
+         if (new_sh) {
+             /* matching shape found: use it */
+             /*  the property array may need to be resized */
+@@ -10237,8 +10305,15 @@
+             /* hash the cloned shape */
+             new_sh->is_hashed = true;
+             js_shape_hash_link(ctx->rt, new_sh);
+-            js_free_shape(ctx->rt, p->shape);
+             p->shape = new_sh;
++            if (add_shape_property(ctx, &p->shape, p, prop, prop_flags)) {
++                js_free_shape(ctx->rt, sh);
++                return NULL;
++            }
++            /* browser patch (#56): sh is still shared: remember where this led */
++            js_shape_set_transition(ctx->rt, sh, p->shape, prop, prop_flags);
++            js_free_shape(ctx->rt, sh);
++            return &p->prop[p->shape->prop_count - 1];
+         }
+     }
+     assert(JS_REF_COUNT(p->shape) == 1);
+@@ -11241,6 +11316,7 @@
+         } else {
+             js_shape_hash_unlink(ctx->rt, sh);
+             sh->is_hashed = false;
++            js_shape_drop_transition(ctx->rt, sh); /* browser patch (#56) */
+         }
+     }
+     return 0;

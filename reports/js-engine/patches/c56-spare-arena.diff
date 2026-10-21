@@ -1,0 +1,60 @@
+--- snapshots/c56/quickjs.c.pre-transition	2026-10-21 23:15:34.005550680 +0300
++++ snapshots/c56/quickjs.c.spare-arena-tried	2026-10-21 23:35:10.673202434 +0300
+@@ -318,6 +318,8 @@
+ typedef struct JSArenaState {
+     struct list_head arena_list[JS_ARENA_BLOCK_SIZE_COUNT];
+     struct list_head free_arena_list[JS_ARENA_BLOCK_SIZE_COUNT];
++    /* browser patch (#56): one empty arena kept per size class (see js_arena_free) */
++    struct JSArena *spare_arena[JS_ARENA_BLOCK_SIZE_COUNT];
+     _Alignas(JS_ARENA_ALIGN) uint8_t zero_size_block[sizeof(JSMallocBlockHeader)];
+ } JSArenaState;
+ 
+@@ -1749,6 +1751,7 @@
+     for (i = 0; i < JS_ARENA_BLOCK_SIZE_COUNT; i++) {
+         init_list_head(&s->arena_list[i]);
+         init_list_head(&s->free_arena_list[i]);
++        s->spare_arena[i] = NULL;
+     }
+ }
+ 
+@@ -1841,6 +1844,8 @@
+         b = arena_get_block(ar, block_idx, block_size);
+         ar->first_free_block = b->u.free_next;
+         b->u.block_idx = block_idx;
++        if (unlikely(ar->n_used_blocks == 0) && rt->arena_state.spare_arena[block_size_idx] == ar)
++            rt->arena_state.spare_arena[block_size_idx] = NULL; /* browser patch (#56) */
+         ar->n_used_blocks++;
+         if (unlikely(ar->n_used_blocks == ar->n_blocks))
+             list_del(&ar->free_link);
+@@ -1878,9 +1883,20 @@
+                      &rt->arena_state.free_arena_list[block_size_idx]);
+         ar->n_used_blocks--;
+         if (unlikely(ar->n_used_blocks == 0)) {
+-            list_del(&ar->link);
+-            list_del(&ar->free_link);
+-            rt->mf.js_free(rt->malloc_state.opaque, ar);
++            /* browser patch (#56): an arena emptied by the last free is kept as its size
++               class's spare while it has none. QuickJS-ng released every empty arena at
++               once, so a class whose live block count hovers at an arena boundary mapped,
++               initialized and released 4 KB arenas over and over (arena_new was 0.7 % of
++               Stockcharts' JS time, reports/js-engine/m12-part2.md). At most one spare per
++               class: 31 x 4 KB per runtime. */
++            JSArena **spare = &rt->arena_state.spare_arena[block_size_idx];
++            if (*spare == NULL) {
++                *spare = ar;
++            } else {
++                list_del(&ar->link);
++                list_del(&ar->free_link);
++                rt->mf.js_free(rt->malloc_state.opaque, ar);
++            }
+         }
+     }
+ }
+@@ -1985,6 +2001,7 @@
+         }
+         init_list_head(&s->arena_list[i]);
+         init_list_head(&s->free_arena_list[i]);
++        s->spare_arena[i] = NULL;
+     }
+ }
+ 

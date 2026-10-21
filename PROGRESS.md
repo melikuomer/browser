@@ -1831,3 +1831,17 @@
   sample logs reports/js-engine/logs/*-sample-*.txt; raw .samples beside them, not committed). Biggest
   runtime-library areas: property add/shapes 7.5 % / 10.6 %, allocator 5.8 % / 8.5 %, atoms 5.8 % / 6.8 %.
   A/B harness tests/measure/js-speed/workload_ab.sh; A/A noise floor [logs/230452-c56-ab-aa.log]: medians +-1.5 %, mins +-0.5 %.
+- 23:45 Fix attempt 1, shape transition cache (each shape holds a reference to the shape its last one-property
+  extension led to, chains up to 16 props): micro rows -1 % to -5 % [logs/231425-c56-micro-transition.log],
+  workloads within noise (B/A min 1.006 / 0.998, median 0.998 / 0.992, n=15 per side) [logs/231927-c56-ab-transition.log].
+  Counted why (BROWSER_SHAPE_STATS scratch build): Stockcharts 1.04M cache hits but 492k clones, because a cached
+  child has a second reference and so the next new key clones it where QuickJS grew it in place. Reverted; the patch
+  is kept as reports/js-engine/patches/c56-shape-transition-cache.diff.
+- 23:55 Fix attempt 2, one spare 4 KB arena per size class instead of releasing each arena when it empties:
+  workloads within noise (B/A min 0.999 / 0.995; medians 1.012 / 0.962 with A's spread) [logs/232930-c56-ab-spare-arena.log].
+  Reverted (reports/js-engine/patches/c56-spare-arena.diff). vendor/quickjs-ng/quickjs.c is back to 14dd03a9 (unchanged by #56).
+- 00:05 Speedometer 20/20 finish on host [logs/233510-c56-speedometer-suites.log]. Report m12-part2.md sections 2-3
+  written: stopping per the brief's rule (two measured attempts within noise; remaining items are redesigns). No APK:
+  nothing in the app changed since out/browser-m13.apk (quickjs.c byte-identical; only tools and a BROWSER_TIMING-only
+  accessor), so an m14 would be the same app under a new number. Host suites not re-run for the same reason; test262
+  subset not re-run (engine unchanged).

@@ -207,6 +207,53 @@ bench("alloc_small_objects", 2000, function (n) {
     return sum;
 });
 
+// #56: the property-add path the React-Redux and Stockcharts profiles spend 7-11 % in. A
+// wider literal created and dropped at one site (React elements, props objects, actions), and
+// the two ways transpiled code copies props: a for-in copy (Object.assign polyfills, _extends)
+// and Babel's _objectSpread (Object.keys + defineProperty when the key exists).
+bench("object_literal_wide", 2000, function (n) {
+    var sum = 0;
+    for (var k = 0; k < n; k++) {
+        var o = { type: "div", key: null, ref: null, props: k, owner: null, store: k + 1, index: k & 7, flags: 0 };
+        sum += o.store + o.index;
+    }
+    return sum;
+});
+
+bench("object_for_in_copy", 1000, function (n) {
+    var source = { id: 1, title: "t", completed: false, editing: false, order: 3, owner: null };
+    var sum = 0;
+    for (var k = 0; k < n; k++) {
+        var copy = {};
+        for (var key in source) copy[key] = source[key];
+        copy.order = k;
+        sum += copy.order;
+    }
+    return sum;
+});
+
+bench("object_spread_babel", 500, function (n) {
+    function defineProperty(obj, key, value) {
+        if (key in obj) Object.defineProperty(obj, key, { value: value, enumerable: true, configurable: true, writable: true });
+        else obj[key] = value;
+        return obj;
+    }
+    function objectSpread(target) {
+        for (var i = 1; i < arguments.length; i++) {
+            var source = arguments[i];
+            Object.keys(source).forEach(function (key) { defineProperty(target, key, source[key]); });
+        }
+        return target;
+    }
+    var state = { visibilityFilter: "all", todos: null, editing: -1, count: 0 };
+    var sum = 0;
+    for (var k = 0; k < n; k++) {
+        var next = objectSpread({}, state, { count: k });
+        sum += next.count;
+    }
+    return sum;
+});
+
 // A DOM written in JS: nodes with parent/children/attributes, built then walked. Stands in for
 // framework-side object graphs (vnodes, fibers, reactive dependency graphs).
 function Node(tag) {
