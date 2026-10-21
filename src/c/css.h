@@ -133,6 +133,7 @@ typedef enum CssProperty {
     CSS_FILL_RULE,
     CSS_FILL_OPACITY,
     CSS_STROKE_OPACITY,
+    CSS_TEXT_OVERFLOW,
     CSS_PROPERTY_COUNT,
 } CssProperty;
 

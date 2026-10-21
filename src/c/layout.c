@@ -239,6 +239,7 @@ typedef struct Layout {
     // before their parents).
     int hit_testing;
     float svg_viewport[2];  // paint_svg: the outer svg's user-space size, for percentages
+    int ellipsis;           // the current block clips overflow and has text-overflow: ellipsis
     float hit_x;
     float hit_y;
     uint32_t hit_item;
@@ -753,11 +754,62 @@ static void place_deferred_floats(Layout *layout)
 }
 
 // Writes the finished line to the display list and moves the cursor below it.
+static int store_line_text(Layout *layout, const char *text, size_t length);
+static LineItem *new_line_item(Layout *layout);
+
+// text-overflow: ellipsis on a line wider than its clipping block: the line ends at the last
+// code point that leaves room for an ellipsis in the face and size of the text it cuts, and
+// what came after is dropped. Single-line use (Kagi's nowrap result URL) is what this is for;
+// a wrapped paragraph never gets here, since its lines fit.
+static void apply_ellipsis(Layout *layout)
+{
+    static const char mark[] = "\xE2\x80\xA6";
+    for (uint32_t index = 0; index < layout->line_item_count; index++) {
+        LineItem item = layout->items[index];
+        float mark_width = measure(layout, item.flags, item.font_size, mark, 3);
+        float limit = layout->line_width - mark_width;
+        if (item.x + item.width <= limit)
+            continue;
+        float x = item.x;
+        if (item.is_box == 0) {
+            const char *text = layout->line_text + item.text_offset;
+            size_t keep = item.text_length;
+            while (keep > 0 && item.x + measure(layout, item.flags, item.font_size, text, keep) > limit) {
+                keep--;
+                while (keep > 0 && ((unsigned char)text[keep] & 0xC0) == 0x80)
+                    keep--;  // whole code points only
+            }
+            layout->items[index].text_length = keep;
+            layout->items[index].width = measure(layout, item.flags, item.font_size, text, keep);
+            x = item.x + layout->items[index].width;
+            layout->line_item_count = index + 1;
+        } else {
+            layout->line_item_count = index;
+        }
+        size_t offset = layout->line_text_length;
+        if (!store_line_text(layout, mark, 3))
+            return;
+        LineItem *ellipsis = new_line_item(layout);
+        if (!ellipsis)
+            return;
+        *ellipsis = item;
+        ellipsis->is_box = 0;
+        ellipsis->x = x;
+        ellipsis->width = mark_width;
+        ellipsis->text_offset = offset;
+        ellipsis->text_length = 3;
+        layout->line_x = x + mark_width;
+        return;
+    }
+}
+
 static void finish_line(Layout *layout)
 {
     layout->pending_space = 0;
     if (layout->line_item_count == 0)
         return;
+    if (layout->ellipsis && layout->line_x > layout->line_width + 0.5f)
+        apply_ellipsis(layout);
     apply_pending_margin(layout);
     // line-height: the extra (or missing) space is split above and below the glyphs (half-leading).
     float strut_normal = layout->strut_size * normal_line_ratio(layout->strut_flags);
@@ -4719,6 +4771,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     uint32_t saved_strut_flags = layout->strut_flags;
     float saved_strut_line = layout->strut_line_height;
     uint8_t saved_align = layout->text_align;
+    int saved_ellipsis = layout->ellipsis;
 
     // Horizontal box: margins, borders, padding, and width (auto fills the line).
     int left_auto = computed->margin[SIDE_LEFT].kind == LENGTH_AUTO;
@@ -4888,6 +4941,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     // A measure wants the content's extent: alignment inside an unbounded line would put it
     // half a million px out.
     layout->text_align = layout->measuring ? TEXT_ALIGN_START : computed->text_align;
+    layout->ellipsis = !layout->measuring && computed->text_overflow_ellipsis && computed->overflow_x != OVERFLOW_VISIBLE;
 
     // ::first-letter of a block container: the first text of its first line takes it. A
     // nested block that has its own replaces it (the inner one is the more specific; CSS
@@ -5147,6 +5201,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     layout->strut_flags = saved_strut_flags;
     layout->strut_line_height = saved_strut_line;
     layout->text_align = saved_align;
+    layout->ellipsis = saved_ellipsis;
 }
 
 // Images, svg and form controls are one box each. A <button> is one unless it holds an

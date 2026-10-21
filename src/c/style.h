@@ -150,6 +150,7 @@ typedef struct ComputedStyle {
     uint8_t clip_rect_auto;         // a bit per SIDE_* that is auto
     uint8_t clip_path_inset;        // clip-path: inset() is set
     uint8_t appearance_none;        // appearance: none: a form control without its native look
+    uint8_t text_overflow_ellipsis; // text-overflow: ellipsis (drawn only where overflow clips)
     uint8_t author_box;             // the page set a background, border or appearance (no native look then)
     float clip_rect_edges[4];       // px, SIDE_* order
     Length clip_path[4];            // inset() per SIDE_*, percent of the border box

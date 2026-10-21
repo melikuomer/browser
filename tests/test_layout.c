@@ -1258,8 +1258,8 @@ static void test_inline_svg(void)
 }
 
 // #57, Kagi results on m13: the result URL ("my.clevelandclinic.org > health > ... 17871-...")
-// ran past the viewport and widened the page. Kagi's CSS (kagi-serp-main-search-results.css,
-// kagi-serp.3.css): .__sri-url-box{display:flex}, .__sri-url{max-width:calc(100% - 60px);display:flex},
+// ran past the viewport and widened the page. Kagi's CSS (kagi-serp.3.css,
+// kagi-serp.4.css): .__sri-url-box{display:flex}, .__sri-url{max-width:calc(100% - 60px);display:flex},
 // .__sri_url_path_box{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}. Flex items
 // must honour max-width in their hypothetical size, and an overflow:hidden item's automatic
 // minimum is 0 (CSS Flexbox 4.5), so the path box shrinks and clips.
@@ -1288,11 +1288,21 @@ static void test_flex_item_confinement(void)
     }
     snprintf(detail, sizeof detail, "button right edge %.1f", button ? button->x + button->size : -1);
     check(button && near(button->x + button->size, 397), "flex_auto_margin_pushes_to_end", detail);
+    // text-overflow: ellipsis on the clipped path: the cut ends in "\xE2\x80\xA6" inside the box.
+    int ellipsis = 0;
+    for (uint32_t index = 0; index < parsed.count; index++) {
+        const Item *item = &parsed.items[index];
+        size_t length = strlen(item->text);
+        if (item->kind == DISPLAY_TEXT && length >= 3 && strcmp(item->text + length - 3, "\xE2\x80\xA6") == 0)
+            ellipsis = item->x < 15 + 322;
+    }
+    check(ellipsis && text_item(&parsed, "\xE2\x80\xBA health \xE2\x80\xBA diseases \xE2\x80\xBA 17871-subarachnoid-hemorrhage-sah") == NULL,
+          "text_overflow_ellipsis", NULL);
     free(parsed.items);
 }
 
 // #57, Kagi results on m13: the second row of filters ("Order By", "Time", "Options") drew
-// over the result count. Kagi's mobile sheet (kagi-serp.2.css) makes the filter bar one
+// over the result count. Kagi's mobile sheet (kagi-serp.5.css) makes the filter bar one
 // scrolling row: `.sidebar-filter-nav-form{overflow-x:auto;overflow-y:hidden;width:100vw;
 // white-space:nowrap;flex-wrap:unset}` over the desktop sheet's `flex-wrap:wrap`, inside
 // `._0_filters-panel{height:40px;display:flex}`. unset on flex-wrap (not inherited) is nowrap.

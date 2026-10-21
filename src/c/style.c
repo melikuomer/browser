@@ -2374,6 +2374,9 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         case CSS_OVERFLOW_X:
             style->overflow_x = source->overflow_x;
             break;
+        case CSS_TEXT_OVERFLOW:
+            style->text_overflow_ellipsis = source->text_overflow_ellipsis;
+            break;
         case CSS_OVERFLOW_Y:
             style->overflow_y = source->overflow_y;
             break;
@@ -3204,6 +3207,9 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
     case CSS_APPEARANCE:
     case CSS_WEBKIT_APPEARANCE:
         style->appearance_none = keyword(value, length, "none");
+        return;
+    case CSS_TEXT_OVERFLOW:
+        style->text_overflow_ellipsis = keyword(value, length, "ellipsis");
         return;
     case CSS_FILL:
     case CSS_STROKE: {

@@ -1849,7 +1849,7 @@
 ## #57 (worker w-69fd69): Kagi results page layout on m13
 
 - Start 2026-10-22 00:10. Inbox read up to 2026-10-21 coordinator.
-- (1)+(4) Result URL overflow. Facts (kagi-serp-main-search-results.css / kagi-serp.3.css): `.__sri-url-box{align-items:center;display:flex}`,
+- (1)+(4) Result URL overflow. Facts (kagi-serp.3.css / kagi-serp.4.css): `.__sri-url-box{align-items:center;display:flex}`,
   `.__sri-url{max-width:calc(100% - 25px)}` (mobile `calc(100% - 60px)`, display:flex), `.__sri-url .__sri_url_path_box{overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap}`, `.__sri_more_menu_box{display:flex;margin-left:auto}` (the '+' button). We lacked, in row
   flex: max-width clamping the hypothetical size, the zero automatic minimum of overflow!=visible items, and auto margins.
@@ -1857,7 +1857,7 @@
   auto margin red seen in the probe (button right edge 363.7, wanted 397). layout.c layout_flex: FlexItem.maximum, min 0 for
   scroll containers, auto margins take free space before justify-content. Green layout 166/0 [logs/233955-c57-auto-margin.log];
   all suites 0 failed [logs/234011-c57-host-tests.log].
-- (2) Filter rows overlapping the result count. Facts (kagi-serp.2.css, mobile): `.sidebar-filter-nav-form{overflow-x:auto;
+- (2) Filter rows overlapping the result count. Facts (kagi-serp.5.css, mobile): `.sidebar-filter-nav-form{overflow-x:auto;
   overflow-y:hidden;width:100vw;padding-inline:15px;white-space:nowrap;flex-wrap:unset}` over the desktop sheet's
   `.sidebar-filter-nav-form{display:flex;flex-wrap:wrap}`, inside `._0_filters-panel{height:40px;display:flex}`: one
   scrolling row. Our cascade had no CSS-wide-keyword case for flex-wrap, so `unset` kept `wrap` and the second line
@@ -1869,3 +1869,11 @@
 - (3) "Checkbox-like box before Shopping": not determinable from the CSS alone. Every hidden-input rule in Kagi's sheets
   is handled since m13. Shopping's "▾" is filled where the others are SVG chevrons, so it is a different widget (most
   likely a <select> or a lens dropdown), and its markup needs a signed-in page. Left open with a question in the result.
+- (1b) text-overflow: ellipsis (Kagi's `.__sri_url_path_box{text-overflow:ellipsis}`): CSS_TEXT_OVERFLOW, ComputedStyle
+  text_overflow_ellipsis, layout.c apply_ellipsis in finish_line for blocks that clip. Red: text_overflow_ellipsis
+  [logs/235602-c57-ellipsis-red.log]; green layout 169/0 [logs/235804-c57-ellipsis-green.log]; all suites 0 failed
+  [logs/000838-c57-host-tests.log]. Fixture tests/fixtures/sites/kagi-serp.html extended (filter bar + one result, still
+  reconstructed and labelled; sheets renumbered 0-5, each desktop sheet before its mobile override) ->
+  reports/screens/kagi-serp.png [logs/000822-c57-screenshot-kagi-serp.log]: filters in one clipped row, the result count
+  below them, the URL cut with an ellipsis, '+' at the row's end, page 412 px wide. Seen there, not fixed: the ellipsis
+  sits ~10 px after the cut text in the Java2D render (layout's per-code-point advance table vs the drawn string).
