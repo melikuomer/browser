@@ -1874,6 +1874,9 @@
   [logs/235602-c57-ellipsis-red.log]; green layout 169/0 [logs/235804-c57-ellipsis-green.log]; all suites 0 failed
   [logs/000838-c57-host-tests.log]. Fixture tests/fixtures/sites/kagi-serp.html extended (filter bar + one result, still
   reconstructed and labelled; sheets renumbered 0-5, each desktop sheet before its mobile override) ->
-  reports/screens/kagi-serp.png [logs/000822-c57-screenshot-kagi-serp.log]: filters in one clipped row, the result count
+  reports/screens/kagi-serp.png [logs/000820-c57-screenshot-kagi-serp.log]: filters in one clipped row, the result count
   below them, the URL cut with an ellipsis, '+' at the row's end, page 412 px wide. Seen there, not fixed: the ellipsis
   sits ~10 px after the cut text in the Java2D render (layout's per-code-point advance table vs the drawn string).
+- APK: out/browser-m14.apk (0.14.0-m14, versionCode 23, 4011479 B, sha256 c3a85a2cb147...) [logs/001010-c57-build-m14.log],
+  checks 18/0 [logs/001155-c57-check-m14.log]; download page m14 rendered and verified, not published [logs/001218-c57-download-page-m14.log]
+  (download-page/index.html; the m13 page kept as download-page/index-m13.html). Inbox read up to 2026-10-21 coordinator.

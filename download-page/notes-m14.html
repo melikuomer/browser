@@ -1,0 +1,7 @@
+<ul>
+  <li><b>Kagi results no longer scroll sideways</b>: a long result address (like "my.clevelandclinic.org › health › diseases › 17871-…") is now cut to the page width and ends in "…", as Kagi's own styles ask (<code>max-width</code> on a flex item, <code>overflow: hidden</code> items allowed to shrink, <code>text-overflow: ellipsis</code>).</li>
+  <li>The <b>"+" button</b> beside each result sits at the end of the address row instead of over the text (<code>margin-left: auto</code> in flex rows now works).</li>
+  <li>The <b>filter bar</b> (Quick Answer, Shopping, International, Order By, Time, Options) is one row again, as on Kagi's phone layout, instead of a second row drawn over the "relevant results" line. Filters past the right edge are cut off for now: scrolling inside one part of a page is not supported yet.</li>
+  <li>Not fixed yet: the small box before "Shopping". That filter is built differently from the others, and its markup can only be seen on a signed-in page.</li>
+  <li>Checked against Kagi's stylesheets and a stand-in page built from them, not against the real signed-in results page.</li>
+</ul>
