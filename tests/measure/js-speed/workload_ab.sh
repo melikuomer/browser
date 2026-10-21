@@ -5,7 +5,9 @@
 # of the suite; the first is dropped (cold caches, first compile), the rest are printed and
 # summarized as min and median per side. Run it with A = the tree's own quickjs.c (A/A) to see
 # the noise floor.
-#   tests/measure/js-speed/workload_ab.sh <A quickjs.c> <rounds> <suite>...
+#   tests/measure/js-speed/workload_ab.sh <A quickjs.c | A tree> <rounds> <suite>...
+# A tree (a checkout with src/c and vendor/quickjs-ng, e.g. a git worktree of an earlier
+# commit) builds A wholly from it: for engine updates whose headers changed too.
 set -euo pipefail
 source "$HOME/tools/env.sh"
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -17,7 +19,6 @@ ITERATIONS=${ITERATIONS:-6}
 PORT=${PORT:-8031}
 QJS=$ROOT/vendor/quickjs-ng
 D="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
-C=$ROOT/src/c
 if ! curl -s -o /dev/null "http://127.0.0.1:$PORT/index.html"; then
     (cd "$ROOT/tests/fixtures/speedometer" && exec timeout 7200 python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1) &
     sleep 1
@@ -26,10 +27,16 @@ for side in A B; do
     B=$ROOT/out/ab-$side
     mkdir -p "$B/qjs"
     # The A side compiles a copy of the vendor directory with its quickjs.c swapped in, so
-    # headers match the tree.
+    # headers match the tree; or, given a tree, that tree's engine and C sources.
     rm -rf "$B/qjs"
-    cp -r "$QJS" "$B/qjs"
-    [ "$side" = A ] && cp "$A_SOURCE" "$B/qjs/quickjs.c"
+    C=$ROOT/src/c
+    if [ "$side" = A ] && [ -d "$A_SOURCE/src/c" ]; then
+        cp -r "$A_SOURCE/vendor/quickjs-ng" "$B/qjs"
+        C=$A_SOURCE/src/c
+    else
+        cp -r "$QJS" "$B/qjs"
+        [ "$side" = A ] && cp "$A_SOURCE" "$B/qjs/quickjs.c"
+    fi
     for name in quickjs libregexp libunicode dtoa; do
         timeout 600 gcc -O2 -fPIC $D -w -c "$B/qjs/$name.c" -o "$B/$name.o"
     done
@@ -42,7 +49,8 @@ SRC=$ROOT/src/java/dev/meliksah/browser
 timeout 600 javac -encoding UTF-8 -d "$ROOT/out/host/java" "$SRC/Page.java" "$SRC/PageScripts.java" "$SRC/JsEngine.java" "$SRC/Dom.java" \
     "$SRC/DisplayList.java" "$SRC/Session.java" "$SRC/PageStore.java" "$ROOT/tests/Screenshot.java" "$ROOT/tests/SiteProbe.java" 2>/dev/null
 EVAL='(function () { var c = globalThis.benchmarkClient; if (!c) return "no client"; return "totals " + c._measuredValuesList.map(function (r) { return r.total.toFixed(1); }).join(" "); })()'
-echo "A: $A_SOURCE ($(sha256sum "$A_SOURCE" | cut -c1-12)); B: tree quickjs.c ($(sha256sum "$QJS/quickjs.c" | cut -c1-12)); $ROUNDS rounds x $ITERATIONS iterations, first dropped"
+A_HASH=$( [ -d "$A_SOURCE" ] && sha256sum "$A_SOURCE/vendor/quickjs-ng/quickjs.c" | cut -c1-12 || sha256sum "$A_SOURCE" | cut -c1-12)
+echo "A: $A_SOURCE ($A_HASH); B: tree quickjs.c ($(sha256sum "$QJS/quickjs.c" | cut -c1-12)); $ROUNDS rounds x $ITERATIONS iterations, first dropped"
 for suite in "${SUITES[@]}"; do
     for round in $(seq 1 "$ROUNDS"); do
         for side in A B; do

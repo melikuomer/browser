@@ -51,9 +51,10 @@ double js_process_now_precise(JsProcess *process)
     return (double)(microseconds - microseconds % 5) / 1000.0;
 }
 
-static int interrupt_when_over_budget(JSRuntime *runtime, void *opaque)
+// QuickJS-ng after v0.17 (#1802) passes the context, not the runtime; only opaque is used.
+static int interrupt_when_over_budget(JSContext *context, void *opaque)
 {
-    (void)runtime;
+    (void)context;
     JsProcess *process = opaque;
     if (process->deadline_ms == 0)
         return 0;

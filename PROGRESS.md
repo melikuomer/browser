@@ -1880,3 +1880,32 @@
 - APK: out/browser-m14.apk (0.14.0-m14, versionCode 23, 4011479 B, sha256 c3a85a2cb147...) [logs/001010-c57-build-m14.log],
   checks 18/0 [logs/001155-c57-check-m14.log]; download page m14 rendered and verified, not published [logs/001218-c57-download-page-m14.log]
   (download-page/index.html; the m13 page kept as download-page/index-m13.html). Inbox read up to 2026-10-21 coordinator.
+
+## #61 (worker w-69fd69): QuickJS-ng v0.17.0 -> upstream master 270b8c974a
+
+- Start 2026-10-22 00:13. Inbox read up to 2026-10-21 coordinator. Upstream cloned to /tmp/w61/qjs (24 commits after
+  v0.17.0). No test262 harness existed in the repo: tests/test262/run.sh builds upstream's run-test262 (matching
+  commit) around a vendor-style engine dir and runs a pinned subset (test262 5ef1e572, the commit both v0.17.0 and
+  master pin; ~/tools/test262-subset, 18384 files: built-ins Array/Object/String/JSON/Function/Promise/Map/Set/
+  Symbol/Error/RegExp, language template-literal/computed-property-names/object/class/call/for-in/module-code).
+- Before, test262 subset [logs/001708-c61-test262-before.log]: "Result: 9/18115 errors, 113 skipped"; all 9 are in
+  upstream v0.17.0's own test262_errors.txt (reports/js-engine/c61-test262-before.errors). Host suites before:
+  logs/000838-c57-host-tests.log (all 0 failed, same tree).
+- Before (more): js-speed [logs/001903-c61-js-speed-before.log] (TodoMVC-ES5 1083.9 ms, Richards 8.871, DeltaBlue
+  16.372, NavierStokes 161.264, Splay 5.139, RayTrace 98.343; QuickJS/V8 geomean 21.3); micro rows
+  [logs/002008-c61-micro-before.log].
+- Update: master's quickjs.c/.h, quickjs-atom.h, libunicode.c, builtin-iterator-zip*.h; our three patches re-applied
+  as one diff against v0.17.0 (17 hunks, offsets only). Upstream did not touch the bug #53 path: patch kept, no issue
+  filed (note in VENDORED.txt). src/c/js_seam.c interrupt_when_over_budget takes JSContext * (#1802). VENDORED.txt
+  updated (commit, date, files, patches, sha256 899569b0...). snapshots/c61/quickjs.c.pre-update.
+- After: host suites, every count identical to before (diff of the summary lines is empty) [logs/002132-c61-host-tests-after.log];
+  ASan+UBSan 0 failed [logs/003538-c61-asan.log] (the one SEGV report is test_error_log's deliberate crash child);
+  test262 subset "Result: 9/18115 errors, 113 skipped", the same 9 tests (diff empty) [logs/002432-c61-test262-after.log];
+  js-speed [logs/003222-c61-js-speed-after.log]: TodoMVC-ES5 1072.1 (-1.1 %), Richards 8.647 (-2.5 %), DeltaBlue 15.652
+  (-4.4 %), NavierStokes 125.861 (-22.0 %), Splay 5.120 (-0.4 %), RayTrace 98.079 (-0.3 %); micro geomean 0.974
+  [logs/*-c61-micro-compare.log] (template_literal_html 1.053, string_replace_regex 1.022, closure_create 1.035 the
+  slower rows, within this VM's micro noise); workload A/B, A = a worktree of the pre-update commit, n=15 per side
+  [logs/002624-c61-ab-update.log]: Stockcharts B/A min 0.984 median 0.985, React-Redux min 0.982 median 0.975
+  (A/A floor: mins +-0.5 %, medians +-1.5 %). Speedometer 20/20 finish on host [logs/003422-c61-speedometer-suites.log].
+- No APK: page-visible behaviour changes are upstream spec fixes plus uncatchable InternalError/OOM; nothing in the
+  shell or the browser's own code changed besides the interrupt handler's signature.

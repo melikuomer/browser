@@ -1,5 +1,7 @@
 QuickJS-ng, https://github.com/quickjs-ng/quickjs
-tag v0.17.0, commit 6d46d07d04041b40f4f49eaa7fdebe44c314c699
+master, commit 270b8c974a (2026-10-20, "Export all API symbols in the QJS_WASI_REACTOR build (#1804)"),
+24 commits after tag v0.17.0 (6d46d07d04041b40f4f49eaa7fdebe44c314c699); updated 2026-10-22, queue #61.
+No newer release than v0.17.0 existed.
 Copied: the library sources from CMakeLists qjs_sources (dtoa.c libregexp.c libunicode.c quickjs.c)
 plus the headers they include, LICENSE and README.md. Not copied: quickjs-libc (no OS layer
 wanted inside a browser tab), qjs/qjsc tools, test262, tests, docs.
@@ -42,3 +44,19 @@ js_call_c_function_data report each C call (the library counts only the browser'
 bindings), JS_Call / JS_CallConstructor / JS_EvalFunction / JS_Eval enter the JS phase.
   quickjs.c sha256 after:  14dd03a9f878c26962f66c9e8e607be2007a2e1f60458cae4899b19c071ba9b0
   Copy before: snapshots/m11/quickjs.c.pre-timing
+
+Update (2026-10-22, queue item #61): v0.17.0 -> master 270b8c974a. Files that changed upstream:
+quickjs.c, quickjs.h, quickjs-atom.h, libunicode.c, builtin-iterator-zip.h, builtin-iterator-zip-keyed.h
+(builtin-array-fromasync.h byte-identical). All three local patches above re-applied as one diff
+against v0.17.0 (17 hunks, offsets only, no conflicts). Upstream did not touch the failed-module-graph
+code (__JS_EvalInternal fail1 still carries "XXX: should free all the unresolved dependencies"), so
+the bug #53 patch stays; no upstream issue filed (a note for one: a module graph whose resolution
+fails frees the failing module while cycle partners keep raw pointers to it).
+Our side: JSInterruptHandler now takes JSContext * (upstream #1802): src/c/js_seam.c
+interrupt_when_over_budget. Behaviour changes to know about: InternalError (stack overflow,
+interrupted) and out-of-memory exceptions can no longer be caught by page JS (#1810, #1814); template
+literal substitution, computed property assignment order, Reflect.set with undefined receiver,
+Date.parse with Unicode spaces fixed upstream.
+  upstream quickjs.c sha256: c614c77ffd191bc9c3c8364b7ed639036d8b94f7cce66515f20ebe5cf05f90fc
+  quickjs.c sha256 after:   899569b07f2aa82649f5c286f8c2816b0492c2eb53813f5f4cc3eacd22b108f6
+  Copy before: snapshots/c61/quickjs.c.pre-update (the vendor directory before: git history, commit before #61)

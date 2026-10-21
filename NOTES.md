@@ -475,3 +475,11 @@ measurement first).
 - Measured and reverted: shape transition cache (workloads within noise; it turned in-place shape growth into
   clones: 492k clones on Stockcharts) and a spare arena per size class (within noise). quickjs.c unchanged.
 - Decision: item 2 stops (next items are redesigns, >2 days for <3 % expected); item 3 (inline caches) next.
+
+## #61 notes: QuickJS-ng at master 270b8c974a
+
+- Updated from v0.17.0 (24 upstream commits); our three patches re-applied unchanged. Measured: Stockcharts and
+  React-Redux 1.6-2.5 % faster on the host (A/B mins 0.984 / 0.982, beyond the +-0.5 % floor), NavierStokes -22 %
+  (the GCC 14 dispatch fix; the A/B and js-speed builds use gcc / clang 22 on the host, the APK NDK clang: phone effect
+  not measured). test262 subset (tests/test262/run.sh, new) unchanged: 9/18115, all upstream-known.
+- Behaviour to remember: page JS can no longer catch InternalError (stack overflow, our budget interrupt) or OOM.
