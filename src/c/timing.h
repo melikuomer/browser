@@ -42,6 +42,7 @@ static inline double timing_now_ms(void)
 enum { TIMING_PHASE_OUTSIDE = 0, TIMING_PHASE_JS, TIMING_PHASE_BINDING, TIMING_PHASE_STYLE, TIMING_PHASE_LAYOUT, TIMING_PHASE_COUNT };
 void timing_phase_enter(int phase);
 void timing_phase_leave(void);
+int timing_current_phase(void);
 // The C functions the browser gives QuickJS (a JSCFunctionListEntry array, or one function).
 void timing_register_function_list(const void *list, int count);
 void timing_register_function(const void *function);

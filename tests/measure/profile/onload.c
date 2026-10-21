@@ -18,10 +18,17 @@ static void report(void)
     fprintf(stderr, "%s", text);
 }
 
+#ifdef BROWSER_SAMPLER
+void sampler_start(void);
+#endif
+
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
 {
     (void)vm;
     (void)reserved;
     atexit(report);
+#ifdef BROWSER_SAMPLER
+    sampler_start();
+#endif
     return JNI_VERSION_1_6;
 }

@@ -1,0 +1,196 @@
+# interval_us 250 samples 11982 dropped_outside_js 19103; 11982 samples kept (JS phase only)
+
+## Self time by function (leaf PC)
+
+| samples | % of JS | name |
+|---:|---:|---|
+| 6473 | 54.0 | JS_CallInternal |
+| 534 | 4.5 | (outside) |
+| 307 | 2.6 | js_arena_malloc |
+| 226 | 1.9 | __JS_NewAtom |
+| 222 | 1.9 | JS_GetPropertyInternal |
+| 204 | 1.7 | add_property |
+| 203 | 1.7 | JS_GetOwnPropertyNamesInternal |
+| 182 | 1.5 | add_shape_property |
+| 169 | 1.4 | js_realloc_rt |
+| 166 | 1.4 | __JS_AtomToValue |
+| 163 | 1.4 | js_free_rt |
+| 140 | 1.2 | JS_GetOwnPropertyInternal2 |
+| 139 | 1.2 | browser_timing_c_call_enter |
+| 137 | 1.1 | js_call_c_function |
+| 129 | 1.1 | js_strict_eq2 |
+| 127 | 1.1 | js_strict_eq_slow |
+| 126 | 1.1 | JS_NewObjectFromShape |
+| 115 | 1.0 | JS_DefineProperty |
+| 98 | 0.8 | is_num_string |
+| 96 | 0.8 | JS_SetPropertyInternal2 |
+| 71 | 0.6 | next_token |
+| 70 | 0.6 | resize_properties |
+| 70 | 0.6 | free_property |
+| 69 | 0.6 | free_gc_object |
+| 66 | 0.6 | js_eq_slow |
+| 62 | 0.5 | __JS_FindAtom |
+| 59 | 0.5 | browser_timing_js_enter |
+| 58 | 0.5 | JS_GetOwnPropertyNames2 |
+| 58 | 0.5 | JS_ValueToAtomInternal |
+| 56 | 0.5 | JS_ToStringInternal |
+| 54 | 0.5 | js_object_hasOwnProperty |
+| 54 | 0.5 | JS_CreateProperty |
+| 48 | 0.4 | js_function_call |
+| 48 | 0.4 | __JS_FreeAtom |
+| 45 | 0.4 | browser_timing_leave |
+| 41 | 0.3 | JS_DefinePropertyValueValue |
+| 39 | 0.3 | js_free_value_rt |
+| 39 | 0.3 | js_free_shape0 |
+| 39 | 0.3 | js_clone_shape |
+| 37 | 0.3 | JS_GetPropertyValue |
+
+## Inclusive time (function anywhere in the sampled frames, depth <= 6)
+
+| samples | % of JS | name |
+|---:|---:|---|
+| 11204 | 93.5 | JS_CallInternal |
+| 3749 | 31.3 | js_call_bound_function |
+| 3478 | 29.0 | js_call_c_function |
+| 1767 | 14.7 | js_array_every |
+| 933 | 7.8 | add_property |
+| 882 | 7.4 | js_function_call |
+| 574 | 4.8 | JS_CreateProperty |
+| 573 | 4.8 | (outside) |
+| 538 | 4.5 | add_shape_property |
+| 504 | 4.2 | JS_SetPropertyInternal2 |
+| 398 | 3.3 | JS_GetOwnPropertyNames2 |
+| 388 | 3.2 | js_realloc_rt |
+| 361 | 3.0 | js_object_hasOwnProperty |
+| 359 | 3.0 | JS_ValueToAtomInternal |
+| 349 | 2.9 | resize_properties |
+| 341 | 2.8 | js_arena_malloc |
+| 341 | 2.8 | js_free_value_rt |
+| 306 | 2.6 | JS_GetPropertyValue |
+| 280 | 2.3 | JS_GetPropertyInternal |
+| 263 | 2.2 | JS_GetOwnPropertyNamesInternal |
+| 252 | 2.1 | free_gc_object |
+| 234 | 2.0 | __JS_NewAtom |
+| 227 | 1.9 | JS_SetPropertyValue |
+| 225 | 1.9 | next_token |
+| 222 | 1.9 | JS_DefinePropertyValueValue |
+| 218 | 1.8 | js_strict_eq_slow |
+| 204 | 1.7 | js_parse_postfix_expr |
+| 198 | 1.7 | JS_NewObjectFromShape |
+| 195 | 1.6 | js_parse_unary |
+| 188 | 1.6 | js_parse_expr_binary |
+
+## JS_CallInternal self time by opcode
+
+| samples | % of JS | name |
+|---:|---:|---|
+| 2330 | 19.4 | (prologue) |
+| 1033 | 8.6 | OP_get_field |
+| 328 | 2.7 | OP_put_field |
+| 255 | 2.1 | OP_tail_call |
+| 211 | 1.8 | OP_get_field2 |
+| 210 | 1.8 | OP_xor |
+| 195 | 1.6 | OP_if_false8 |
+| 152 | 1.3 | OP_invalid |
+| 146 | 1.2 | OP_dup |
+| 120 | 1.0 | OP_tail_call_method |
+| 98 | 0.8 | OP_drop |
+| 92 | 0.8 | OP_get_array_el |
+| 82 | 0.7 | OP_null |
+| 79 | 0.7 | OP_get_var_ref |
+| 71 | 0.6 | OP_get_arg1 |
+| 65 | 0.5 | OP_get_var |
+| 63 | 0.5 | OP_push_7 |
+| 52 | 0.4 | OP_if_true8 |
+| 52 | 0.4 | OP_get_length |
+| 49 | 0.4 | OP_for_in_start |
+| 49 | 0.4 | OP_if_false |
+| 47 | 0.4 | OP_get_arg0 |
+| 44 | 0.4 | OP_define_field |
+| 43 | 0.4 | OP_push_atom_value |
+| 42 | 0.4 | OP_typeof |
+| 42 | 0.4 | OP_return |
+| 36 | 0.3 | OP_lnot |
+| 32 | 0.3 | OP_for_in_next |
+| 31 | 0.3 | OP_get_arg2 |
+| 28 | 0.2 | OP_get_var_ref_check |
+
+## JS_CallInternal opcode -> helper inlined at the sampled PC
+
+| samples | % of JS | name |
+|---:|---:|---|
+| 308 | 2.6 | OP_get_field <- find_own_property |
+| 155 | 1.3 | OP_get_field <- clz64 |
+| 105 | 0.9 | OP_get_field <- hash_atom |
+| 96 | 0.8 | (prologue) <- set_value |
+| 88 | 0.7 | (prologue) <- js_dup |
+| 78 | 0.7 | OP_put_field <- find_own_property |
+| 62 | 0.5 | OP_drop <- JS_FreeValueRT |
+| 59 | 0.5 | OP_tail_call <- JS_FreeValueRT |
+| 49 | 0.4 | OP_put_field <- set_value |
+| 47 | 0.4 | OP_get_field2 <- find_own_property |
+| 47 | 0.4 | OP_get_field <- get_u32 |
+| 46 | 0.4 | OP_get_field <- prop_hash_end |
+| 39 | 0.3 | OP_get_field2 <- clz64 |
+| 37 | 0.3 | OP_put_field <- clz64 |
+| 36 | 0.3 | OP_invalid <- JS_FreeValueRT |
+| 34 | 0.3 | OP_get_field2 <- hash_atom |
+| 30 | 0.3 | OP_if_false8 <- js_poll_interrupts |
+| 28 | 0.2 | OP_define_field <- JS_DefinePropertyValueConst |
+| 28 | 0.2 | OP_for_in_next <- js_for_in_next |
+| 26 | 0.2 | OP_typeof <- js_operator_typeof |
+| 24 | 0.2 | OP_get_var <- find_own_property |
+| 23 | 0.2 | (prologue) <- JS_FreeValueRT |
+| 21 | 0.2 | OP_tail_call_method <- JS_FreeValueRT |
+| 21 | 0.2 | OP_dup <- js_dup |
+| 20 | 0.2 | OP_put_field <- JS_FreeValueRT |
+| 19 | 0.2 | OP_push_atom_value <- get_u32 |
+| 17 | 0.1 | OP_get_length <- find_own_property |
+| 17 | 0.1 | OP_get_var_ref <- get_u16 |
+| 16 | 0.1 | OP_tail_call_method <- JS_IsFunction |
+| 15 | 0.1 | OP_for_in_start <- build_for_in_iterator |
+
+## Leaf <- nearest different caller
+
+| samples | % of JS | name |
+|---:|---:|---|
+| 3457 | 28.9 | JS_CallInternal <- js_call_bound_function |
+| 2097 | 17.5 | JS_CallInternal <- ? |
+| 568 | 4.7 | JS_CallInternal <- js_array_every |
+| 210 | 1.8 | (outside) <- js_function_call |
+| 207 | 1.7 | __JS_NewAtom <- JS_ValueToAtomInternal |
+| 191 | 1.6 | js_arena_malloc <- js_realloc_rt |
+| 180 | 1.5 | add_shape_property <- add_property |
+| 155 | 1.3 | __JS_AtomToValue <- JS_CallInternal |
+| 150 | 1.3 | JS_CallInternal <- js_function_call |
+| 146 | 1.2 | (outside) <- ? |
+| 143 | 1.2 | JS_GetPropertyInternal <- JS_GetPropertyValue |
+| 136 | 1.1 | js_call_c_function <- JS_CallInternal |
+| 133 | 1.1 | JS_GetOwnPropertyNamesInternal <- JS_CallInternal |
+| 127 | 1.1 | js_strict_eq_slow <- JS_CallInternal |
+| 126 | 1.1 | browser_timing_c_call_enter <- js_call_c_function |
+| 116 | 1.0 | add_property <- JS_CreateProperty |
+| 100 | 0.8 | js_realloc_rt <- resize_properties |
+| 82 | 0.7 | JS_CallInternal <- js_function_apply |
+| 72 | 0.6 | add_property <- JS_SetPropertyInternal2 |
+| 72 | 0.6 | js_strict_eq2 <- js_strict_eq_slow |
+| 71 | 0.6 | JS_GetOwnPropertyInternal2 <- js_object_hasOwnProperty |
+| 68 | 0.6 | JS_NewObjectFromShape <- JS_NewObjectProtoClass |
+| 68 | 0.6 | free_gc_object <- js_free_value_rt |
+| 66 | 0.6 | js_eq_slow <- JS_CallInternal |
+| 65 | 0.5 | resize_properties <- add_shape_property |
+| 65 | 0.5 | free_property <- free_gc_object |
+| 65 | 0.5 | js_free_rt <- free_gc_object |
+| 61 | 0.5 | __JS_FindAtom <- JS_NewAtomLen |
+| 59 | 0.5 | JS_GetOwnPropertyNamesInternal <- JS_GetOwnPropertyNames2 |
+| 58 | 0.5 | JS_DefineProperty <- JS_CallInternal |
+| 58 | 0.5 | JS_GetOwnPropertyNames2 <- js_call_c_function |
+| 56 | 0.5 | JS_GetPropertyInternal <- JS_CallInternal |
+| 50 | 0.4 | (outside) <- js_array_every |
+| 48 | 0.4 | JS_SetPropertyInternal2 <- JS_SetPropertyValue |
+| 47 | 0.4 | is_num_string <- JS_ValueToAtomInternal |
+| 46 | 0.4 | JS_ToStringInternal <- JS_ValueToAtomInternal |
+| 43 | 0.4 | js_free_rt <- js_free_value_rt |
+| 43 | 0.4 | JS_DefineProperty <- JS_DefinePropertyValueValue |
+| 42 | 0.4 | js_object_hasOwnProperty <- js_call_c_function |
+| 40 | 0.3 | browser_timing_js_enter <- js_function_call |

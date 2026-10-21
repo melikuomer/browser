@@ -1821,3 +1821,13 @@
   sha256 6665e2f9aee5... [logs/225621-c55-build-m13-timing.log], checks 18/0 [logs/225709-c55-check-m13-timing.log].
   Download pages rendered and verified, not published [logs/225741-c55-download-page-m13.log]: download-page/index.html
   (m13, notes-m13.html), download-page/index-m13-timing.html (notes-m13-timing.html). Inbox read up to 2026-10-21 coordinator.
+
+## #56 (worker w-69fd69): JS speed part 2 (runtime-library fixes)
+
+- Start 2026-10-21 23:05. Inbox read up to 2026-10-21 coordinator. Usage weekly 41 %. No perf on this VM (not
+  installed, perf_event_paranoid 3, no sudo): profiling by an in-process sampler (thread CPU-time timer, SIGRTMIN
+  signal to the JS thread, PC + frame-pointer callers recorded only while timing.c's phase is JS).
+- 23:10 Profile done: reports/js-engine/m12-part2.md section 1 (sampler + symbolizer in tests/measure/profile/,
+  sample logs reports/js-engine/logs/*-sample-*.txt; raw .samples beside them, not committed). Biggest
+  runtime-library areas: property add/shapes 7.5 % / 10.6 %, allocator 5.8 % / 8.5 %, atoms 5.8 % / 6.8 %.
+  A/B harness tests/measure/js-speed/workload_ab.sh; A/A noise floor [logs/230452-c56-ab-aa.log]: medians +-1.5 %, mins +-0.5 %.

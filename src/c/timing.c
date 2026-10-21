@@ -38,6 +38,13 @@ void timing_phase_enter(int phase)
     phase_entries[phase]++;
 }
 
+// The phase on top right now: the host sampler (tests/measure/profile/sampler.c) reads it
+// from its signal handler to keep only samples taken inside JS. A plain int load.
+int timing_current_phase(void)
+{
+    return phase_stack[phase_depth];
+}
+
 void timing_phase_leave(void)
 {
     phase_charge();
