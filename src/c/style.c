@@ -2369,6 +2369,58 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
             style->overflow_x = source->overflow_x;
             style->overflow_y = source->overflow_y;
             break;
+        // #57: these had no case, so unset/initial/inherit left the earlier value
+        // (Kagi's mobile `flex-wrap: unset` kept the desktop sheet's wrap).
+        case CSS_OVERFLOW_X:
+            style->overflow_x = source->overflow_x;
+            break;
+        case CSS_OVERFLOW_Y:
+            style->overflow_y = source->overflow_y;
+            break;
+        case CSS_FLEX_WRAP:
+            style->flex_wrap = source->flex_wrap;
+            break;
+        case CSS_FLEX_DIRECTION:
+            style->flex_direction = source->flex_direction;
+            break;
+        case CSS_FLEX_FLOW:
+            style->flex_wrap = source->flex_wrap;
+            style->flex_direction = source->flex_direction;
+            break;
+        case CSS_FLEX:
+            style->flex_grow = source->flex_grow;
+            style->flex_shrink = source->flex_shrink;
+            style->flex_basis = source->flex_basis;
+            break;
+        case CSS_FLEX_GROW:
+            style->flex_grow = source->flex_grow;
+            break;
+        case CSS_FLEX_SHRINK:
+            style->flex_shrink = source->flex_shrink;
+            break;
+        case CSS_FLEX_BASIS:
+            style->flex_basis = source->flex_basis;
+            break;
+        case CSS_ORDER:
+            style->order = source->order;
+            break;
+        case CSS_GAP:
+            style->row_gap = source->row_gap;
+            style->column_gap = source->column_gap;
+            break;
+        case CSS_ROW_GAP:
+            style->row_gap = source->row_gap;
+            break;
+        case CSS_COLUMN_GAP:
+            style->column_gap = source->column_gap;
+            break;
+        case CSS_BORDER_RADIUS:
+            style->border_radius = source->border_radius;
+            break;
+        case CSS_TRANSFORM:
+            style->translate_x = source->translate_x;
+            style->translate_y = source->translate_y;
+            break;
         case CSS_Z_INDEX:
             style->z_index = source->z_index;
             style->z_index_auto = source->z_index_auto;

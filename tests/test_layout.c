@@ -1291,6 +1291,26 @@ static void test_flex_item_confinement(void)
     free(parsed.items);
 }
 
+// #57, Kagi results on m13: the second row of filters ("Order By", "Time", "Options") drew
+// over the result count. Kagi's mobile sheet (kagi-serp.2.css) makes the filter bar one
+// scrolling row: `.sidebar-filter-nav-form{overflow-x:auto;overflow-y:hidden;width:100vw;
+// white-space:nowrap;flex-wrap:unset}` over the desktop sheet's `flex-wrap:wrap`, inside
+// `._0_filters-panel{height:40px;display:flex}`. unset on flex-wrap (not inherited) is nowrap.
+static void test_flex_wrap_unset(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} .f{display:flex;flex-wrap:wrap;gap:4px} .f{overflow-x:auto;overflow-y:hidden;"
+                                "white-space:nowrap;flex-wrap:unset} .i{padding:4px 8px}</style>"
+                                "<div class=f><div class=i>Quick Answer</div><div class=i>Shopping</div><div class=i>International</div>"
+                                "<div class=i>Order By</div><div class=i>Time</div><div class=i>Options</div></div><p>19 relevant results</p>", 412);
+    const Item *first = text_item(&parsed, "Quick Answer");
+    const Item *last = text_item(&parsed, "Options");
+    snprintf(detail, sizeof detail, "Quick Answer y %.1f, Options y %.1f", first ? first->y : -1, last ? last->y : -1);
+    check(first && last && near(first->y, last->y), "flex_wrap_unset_is_nowrap", detail);
+    snprintf(detail, sizeof detail, "content width %.1f", parsed.width);
+    check(parsed.width <= 412.01f, "scrolling_flex_row_does_not_widen_page", detail);
+    free(parsed.items);
+}
+
 static void test_positioned_clip(void)
 {
     Parsed parsed = layout_html("<style>body{margin:0} .gauge{position:relative;width:300px;height:78px;margin-top:500px}"
@@ -1356,6 +1376,7 @@ int main(int argument_count, char **arguments)
     test_hidden_controls();
     test_inline_svg();
     test_flex_item_confinement();
+    test_flex_wrap_unset();
     test_ahem();
     return check_summary("layout");
 }

@@ -1857,3 +1857,15 @@
   auto margin red seen in the probe (button right edge 363.7, wanted 397). layout.c layout_flex: FlexItem.maximum, min 0 for
   scroll containers, auto margins take free space before justify-content. Green layout 166/0 [logs/233955-c57-auto-margin.log];
   all suites 0 failed [logs/234011-c57-host-tests.log].
+- (2) Filter rows overlapping the result count. Facts (kagi-serp.2.css, mobile): `.sidebar-filter-nav-form{overflow-x:auto;
+  overflow-y:hidden;width:100vw;padding-inline:15px;white-space:nowrap;flex-wrap:unset}` over the desktop sheet's
+  `.sidebar-filter-nav-form{display:flex;flex-wrap:wrap}`, inside `._0_filters-panel{height:40px;display:flex}`: one
+  scrolling row. Our cascade had no CSS-wide-keyword case for flex-wrap, so `unset` kept `wrap` and the second line
+  spilled out of the 40 px panel. Red: test_flex_wrap_unset (Quick Answer y 19.2, Options y 50.4)
+  [logs/234733-c57-flex-wrap-red.log]. style.c: unset/initial/inherit cases for overflow-x/y, flex-wrap/direction/flow,
+  flex, flex-grow/shrink/basis, order, gap/row-gap/column-gap, border-radius, transform. Green [logs/234756-c57-flex-wrap-green.log];
+  all suites 0 failed [logs/234914-c57-host-tests.log]; WPT css/css-flexbox 278 passed (m11 275), newly failing 0
+  [logs/235420-c57-wpt-flexbox.log, logs/235529-c57-wpt-flexbox-diff.log].
+- (3) "Checkbox-like box before Shopping": not determinable from the CSS alone. Every hidden-input rule in Kagi's sheets
+  is handled since m13. Shopping's "▾" is filled where the others are SVG chevrons, so it is a different widget (most
+  likely a <select> or a lens dropdown), and its markup needs a signed-in page. Left open with a question in the result.
