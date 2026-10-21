@@ -1257,6 +1257,40 @@ static void test_inline_svg(void)
     free(parsed.items);
 }
 
+// #57, Kagi results on m13: the result URL ("my.clevelandclinic.org > health > ... 17871-...")
+// ran past the viewport and widened the page. Kagi's CSS (kagi-serp-main-search-results.css,
+// kagi-serp.3.css): .__sri-url-box{display:flex}, .__sri-url{max-width:calc(100% - 60px);display:flex},
+// .__sri_url_path_box{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}. Flex items
+// must honour max-width in their hypothetical size, and an overflow:hidden item's automatic
+// minimum is 0 (CSS Flexbox 4.5), so the path box shrinks and clips.
+static void test_flex_item_confinement(void)
+{
+    const char *html = "<style>body{margin:0} .r{display:flex;flex-direction:column;padding:15px}"
+                       " .box{align-items:center;display:flex}"
+                       " .url{max-width:calc(100% - 60px);font-size:.9rem;display:flex;align-items:center}"
+                       " .fav{width:14px;height:14px;margin-right:5px}"
+                       " .path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}"
+                       " .more{display:flex;margin-left:auto}</style>"
+                       "<div class=r><div class=box><a class=url href=x><img class=fav width=14 height=14><div class=path><b>my.clevelandclinic.org</b>"
+                       " &#8250; health &#8250; diseases &#8250; 17871-subarachnoid-hemorrhage-sah</div></a><div class=more><button>+</button></div></div></div>";
+    Parsed parsed = layout_html(html, 412);
+    snprintf(detail, sizeof detail, "content width %.1f", parsed.width);
+    check(parsed.width <= 412.01f, "flex_max_width_and_overflow_min_keep_page_in_viewport", detail);
+    const Item *plus = text_item(&parsed, "+");
+    // The url box is at most 382 - 60 = 322 px wide from x = 15; the button sits after it.
+    snprintf(detail, sizeof detail, "+ at %.1f", plus ? plus->x : -1);
+    check(plus && plus->x >= 15 + 322 - 1 && plus->x < 412, "flex_button_after_confined_url", detail);
+    // .more{margin-left:auto}: pushed to the end of the 382 px line (ends at x = 397).
+    const Item *button = NULL;
+    for (uint32_t index = 0; index < parsed.count; index++) {
+        if (parsed.items[index].kind == DISPLAY_RECT && (parsed.items[index].flags & RECT_OUTLINE))
+            button = &parsed.items[index];
+    }
+    snprintf(detail, sizeof detail, "button right edge %.1f", button ? button->x + button->size : -1);
+    check(button && near(button->x + button->size, 397), "flex_auto_margin_pushes_to_end", detail);
+    free(parsed.items);
+}
+
 static void test_positioned_clip(void)
 {
     Parsed parsed = layout_html("<style>body{margin:0} .gauge{position:relative;width:300px;height:78px;margin-top:500px}"
@@ -1321,6 +1355,7 @@ int main(int argument_count, char **arguments)
     test_positioned_clip();
     test_hidden_controls();
     test_inline_svg();
+    test_flex_item_confinement();
     test_ahem();
     return check_summary("layout");
 }

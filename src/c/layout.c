@@ -2699,6 +2699,7 @@ typedef struct FlexItem {
     float frame;         // margins + borders + paddings (row: horizontal)
     float cross;         // outer cross size at the final main size
     float minimum;       // outer min-content size: the floor min-width: auto puts under shrinking
+    float maximum;       // outer size max-width allows (row only), or a huge number
     // An anonymous item (text directly inside the container): the run of sibling nodes from
     // node up to end (exclusive; NODE_NONE: to the last child), laid out as lines in the
     // container's text style.
@@ -2892,10 +2893,28 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
         }
         if (content < 0)
             content = 0;
+        // max-width clamps the hypothetical size (CSS Flexbox 9.2 step 3E), and through it
+        // the content-based minimum below (4.5: "clamped by the max main size"). Kagi's
+        // result URL is max-width: calc(100% - 60px) around a nowrap path.
+        item->maximum = UNBOUNDED_WIDTH * 4;
+        if (definite_length(&item->computed->max_width, available)) {
+            float padding_border = item->frame - resolve_length(&item->computed->margin[SIDE_LEFT], available) -
+                                   resolve_length(&item->computed->margin[SIDE_RIGHT], available);
+            float maximum = resolve_length(&item->computed->max_width, available) - (item->computed->border_box ? padding_border : 0);
+            if (maximum < 0)
+                maximum = 0;
+            item->maximum = maximum + item->frame;
+            if (content > maximum)
+                content = maximum;
+        }
         item->hypothetical = content + item->frame;
         // min-width: auto: never shrink below the longest word (measured at 1 px wide, where
-        // every word is its own line). An explicit width or min-width replaces it.
-        if (item->computed->width.kind == LENGTH_FIXED || item->computed->min_width.px > 0) {
+        // every word is its own line). An explicit width or min-width replaces it. A
+        // scroll container (overflow other than visible) has no content-based minimum: 0.
+        if (item->computed->overflow_x != OVERFLOW_VISIBLE && item->computed->min_width.px <= 0 &&
+            item->computed->min_width.percent <= 0 && !item->anonymous) {
+            item->minimum = item->frame;
+        } else if (item->computed->width.kind == LENGTH_FIXED || item->computed->min_width.px > 0) {
             item->minimum = item->computed->min_width.kind == LENGTH_FIXED ? resolve_length(&item->computed->min_width, available) + item->frame : item->frame;
         } else {
             float height;
@@ -2938,6 +2957,8 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
                 item->outer += free_space * item->computed->flex_grow / grow_sum;
             else if (free_space < 0 && shrink_sum > 0)
                 item->outer += free_space * item->computed->flex_shrink * item->hypothetical / shrink_sum;
+            if (item->outer > item->maximum)
+                item->outer = item->maximum;
             if (item->outer < item->minimum)
                 item->outer = item->minimum;
             if (item->outer < item->frame)
@@ -2958,6 +2979,18 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
         float leftover = available - used_main - main_gap * (float)(n - 1);
         float offset = 0;
         float between = main_gap;
+        // Auto margins take the free space before justify-content does (CSS Flexbox 8.1):
+        // margin-left: auto pushes an item, and those after it, to the end of the line.
+        uint32_t auto_margins = 0;
+        for (uint32_t index = line_start; index < line_end; index++) {
+            auto_margins += items[index].computed->margin[SIDE_LEFT].kind == LENGTH_AUTO;
+            auto_margins += items[index].computed->margin[SIDE_RIGHT].kind == LENGTH_AUTO;
+        }
+        float auto_share = 0;
+        if (leftover > 0 && auto_margins > 0 && !layout->measuring) {
+            auto_share = leftover / (float)auto_margins;
+            leftover = 0;
+        }
         // A measure wants the items' extent, not where they would sit in a million px.
         if (leftover > 0 && !layout->measuring) {
             switch (computed->justify_content) {
@@ -2992,11 +3025,14 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
                 item_y += (line_cross - item->cross) / 2;
             else if (align == ALIGN_FLEX_END)
                 item_y += line_cross - item->cross;
+            float leading = item->computed->margin[reverse ? SIDE_RIGHT : SIDE_LEFT].kind == LENGTH_AUTO ? auto_share : 0;
+            float trailing = item->computed->margin[reverse ? SIDE_LEFT : SIDE_RIGHT].kind == LENGTH_AUTO ? auto_share : 0;
+            x = reverse ? x - leading : x + leading;
             float item_x = reverse ? x - item->outer : x;
             float height;
             float right;
             flex_item_layout(layout, item, style, item_x, item_y, item->outer, item->outer - item->frame, 0, &height, &right);
-            x = reverse ? item_x - between : x + item->outer + between;
+            x = reverse ? item_x - between - trailing : x + item->outer + between + trailing;
         }
         y += line_cross;
         line_start = line_end;

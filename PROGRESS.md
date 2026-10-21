@@ -1845,3 +1845,15 @@
   nothing in the app changed since out/browser-m13.apk (quickjs.c byte-identical; only tools and a BROWSER_TIMING-only
   accessor), so an m14 would be the same app under a new number. Host suites not re-run for the same reason; test262
   subset not re-run (engine unchanged).
+
+## #57 (worker w-69fd69): Kagi results page layout on m13
+
+- Start 2026-10-22 00:10. Inbox read up to 2026-10-21 coordinator.
+- (1)+(4) Result URL overflow. Facts (kagi-serp-main-search-results.css / kagi-serp.3.css): `.__sri-url-box{align-items:center;display:flex}`,
+  `.__sri-url{max-width:calc(100% - 25px)}` (mobile `calc(100% - 60px)`, display:flex), `.__sri-url .__sri_url_path_box{overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}`, `.__sri_more_menu_box{display:flex;margin-left:auto}` (the '+' button). We lacked, in row
+  flex: max-width clamping the hypothetical size, the zero automatic minimum of overflow!=visible items, and auto margins.
+  Red: test_layout test_flex_item_confinement, content width 598.4 > 412, '+' at 591.6 [logs/233832-c57-flex-confine-red.log];
+  auto margin red seen in the probe (button right edge 363.7, wanted 397). layout.c layout_flex: FlexItem.maximum, min 0 for
+  scroll containers, auto margins take free space before justify-content. Green layout 166/0 [logs/233955-c57-auto-margin.log];
+  all suites 0 failed [logs/234011-c57-host-tests.log].
