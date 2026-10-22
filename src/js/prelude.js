@@ -42,6 +42,10 @@
         Object.defineProperty(object, name, {
             get: function () {
                 var value = build();
+                // A constructor built here is a platform interface: structuredClone refuses
+                // its instances (native.platformPrototype; to the engine they are plain objects).
+                if (typeof value === 'function' && value.prototype !== null && typeof value.prototype === 'object')
+                    native.platformPrototype(value.prototype);
                 Object.defineProperty(object, name, { value: value, writable: true, configurable: true, enumerable: false });
                 return value;
             },
@@ -70,6 +74,7 @@
             prototype = Object.create(parent === undefined ? Object.prototype : parent);
             Object.defineProperty(prototype, Symbol.toStringTag, { value: name, configurable: true });
             interfacePrototypes[name] = prototype;
+            native.platformPrototype(prototype);
         }
         return prototype;
     }
@@ -2508,12 +2513,13 @@
     var orderedChain = Promise.resolve();
     var queueTask = function (callback) { global.setTimeout(callback, 0); };
     // A classic script's text, in global scope, as document.currentScript: errors go to
-    // the window's error event, as an uncaught error in a parsed script does.
-    var runInsertedClassic = function (script, text) {
+    // the window's error event, as an uncaught error in a parsed script does. url names it in
+    // stack traces and the error log: the script's own, or the document's for inline text.
+    var runInsertedClassic = function (script, text, url) {
         var previous = global.document.currentScript;
         native.setCurrentScript(script);
         try {
-            (0, eval)(text);
+            native.evalScript(text, url);
         } catch (error) {
             reportError(error);
         } finally {
@@ -2621,7 +2627,7 @@
                     importInline(script);
                     return;
                 }
-                runInsertedClassic(script, script.text);
+                runInsertedClassic(script, script.text, global.document.URL);
                 return;
             }
             var url = script.src;
@@ -2637,7 +2643,7 @@
                 ? global.fetch(url).then(function (response) { return response.text(); })
                 : netModule().fetchScriptText(url);
             var settle = function (text) {
-                runInsertedClassic(script, text);
+                runInsertedClassic(script, text, url);
                 fire('load');
             };
             var failed = function () { fire('error'); };

@@ -662,6 +662,52 @@ script requests (fetch/XHR/EventSource, frames, modules, sync XHR), images, inpu
 SiteProbe; then the Java skin (Browser.java: platform over HttpURLConnection, plain JDK so it runs on the host JVM)
 and MainActivity as a view layer; then the host tools (WptRunner, Screenshot) on the skin; measurements; APK.
 
+## #72 notes: bug hunt m17 part 1, crashes and stalls from page content (branch fix)
+
+Findings from ~/projects/browser-review/bughunt-m17.md, each with a red test that failed first (PROGRESS.md "#72"
+has the logs). The limits below are chosen so real pages never meet them; past them the page loses drawing detail,
+never the process.
+
+- **F20 background-image nesting**: `css_value_valid` rejects a background-image value with more than 32 open
+  parentheses (VALUE_NESTING_LIMIT) after one linear scan, before `image_valid` recurses. Was: SIGSEGV at 5000
+  levels on a 1 MB stack, multi-second stalls below it.
+- **F17 + F9 collapsed table edges**: `grid->collapse` is set only once both edge arrays exist; a failed allocation
+  leaves separate borders (layout_block) or drops the grid (the anonymous-table callers), as before for the latter.
+  TABLE_EDGE_LIMIT = 2 x TABLE_CELL_LIMIT + TABLE_ROW_LIMIT + TABLE_COLUMN_LIMIT edges (what a dense table at the cell
+  limit needs, ~1.8 MB); past it the table keeps separate borders. Frame arena (deterministic): 2000 rows x
+  colspan=1000 reserved 134.7 MB, now 1.77 MB.
+- **F10 + F16 SVG `<use>`**: at most SVG_INSTANCE_LIMIT (100 000) svg elements visited per layout pass, all svgs of
+  the page together (Layout.svg_instances, carried back from nested layouts like `full`). `#id` references go through
+  an id table built on the pass's first reference (Layout.svg_ids, frame arena), keeping the first element in node
+  order, which is what the linear scan answered; F15 (detached/template ids, part 2) is untouched by design.
+  Path count (deterministic): fan-out N = 60 drew 599 185 paths, now 49 164.
+- **F11 ellipsis**: one forward pass summing the same advances measure() sums; the cut point is pinned by tests
+  written against the old code.
+- **F8 custom-property chains**: their own arena (StyleSet.custom_arena), replaced by each full restyle; a partial
+  restyle turns full once the arena's pushes exceed 2 x the last full restyle's + 64 KB. Bytes (deterministic): 1000
+  class toggles on <html> with 200 root customs grew the page arena 13.7 MB; now 10 KB (class strings) + 64 KB held
+  by the chains. Cost, counted: +1 allocator call per first frame on pages with custom properties (the arena: wikipedia
+  9 -> 10, kagi 7 -> 8, google-signin 11 -> 12; hackernews 2 and dotnet 9 unchanged) and 5.8-13.3 KB less page arena
+  [logs/155209-c72-alloc-counts-sites.log, logs/155232-c72-arena-growth-sites.log]. A page that restyles with
+  growing chains gets a full restyle every few partial ones: not measured beyond the first frame.
+- **F14 innerHTML helper nodes**: the holder, context element and html root a fragment parse leaves are retired to
+  Document.spare_nodes and handed out by the next document_add_node. 1000 sets: 4000 -> 1003 nodes.
+- **Test hook**: test_layout links with `-Wl,--wrap=malloc` (run.sh, suite.sh) so a test can fail large mallocs
+  (F17). RLIMIT_AS did not work for this: free heap inside the address space absorbed the allocation.
+- **macOS**: tests/macos_compile.sh (run by tests/run.sh) compiles src/c/*.c except jni_*.c for aarch64-macos.11.0
+  with -Werror; script_cache.c's syscall.h include is under __linux__, st_mtim reads st_mtimespec under __APPLE__
+  (script_cache.c and page_store.c).
+- **A/B, ab-measure shape** (tests/measure/layout_ab.sh: base af903d9 vs efb87a8, gcc -O2, rounds rotating A, B, A2;
+  host under load from the other lanes, load 2.7-3.9; phone not measured). Real pages, 15 rounds x 21 first frames
+  [logs/154820-c72-layout-ab-sites.log, verdict -verdict.log]: style+layout within noise on all five (hackernews -0.4 %,
+  floor +-57.3 %; wikipedia +1.4 %, +-18.8 %; kagi -0.1 %, +-40.4 %; dotnet +1.8 %, +-42.1 %; google-signin -1.9 %,
+  +-19.5 %). Display lists byte-identical to the base on 12 site fixtures (first frame, 412 px,
+  logs/160018-c72-display-lists-base-vs-new.log). Pathological pages,
+  15 rounds x 7 first frames [logs/155411-c72-layout-ab-patho.log, verdict -verdict.log], style+layout medians:
+  svgfan (F10, N = 20) 217.9 -> 63.3 ms, faster by 70.9 % (floor +-23.9 %); icons (F16, 200 uses after 4000 rows)
+  28.4 -> 7.2 ms, 74.6 % (+-13.8 %); ellipsis (F11, 10 KB word) 628.7 -> 0.11 ms, 100.0 % (+-21.9 %); collapse (F9,
+  500 rows x colspan 1000) 134.8 -> 8.8 ms, 93.5 % (+-26.5 %); bgnest (F20, image-set x2000) 117.9 -> 0.28 ms, 99.8 %
+  (+-12.4 %). The red tests' single-run timings (PROGRESS.md) are leads, these are the numbers.
 ## #67 status (2026-10-22): what landed against the design above
 
 - **Files.** Core: src/c/browser.{h,c} (process: inbox, run loop, input, chrome, session), browser_internal.h,
@@ -869,3 +915,36 @@ from this host (never the owner's URL); it reproduces all four errors of the own
   (LENGTH_FIXED 0), so a flex item with min-width: 0 still gets the content-based minimum (WebBloks sets it on every box;
   read in layout_flex, not run against a browser); the login's inputs draw the native fill and border over their
   floating labels although they carry an inline background: transparent.
+
+## #73 notes: bug hunt m17 part 2, wrong results (branch fix)
+
+From ~/projects/browser-review/bughunt-m17.md, each with a red test that failed first (PROGRESS.md "#73").
+
+- **structuredClone (F1-F4, F19)**: the walk holds each source object until it ends (its address is the memory's
+  key). "Ordinary object" is the QuickJS class id (JS_CLASS_OBJECT, read off a probe per call: the ids are internal
+  to quickjs.c), not "prototype is Object.prototype": class instances and Object.create(...) clone as Objects, boxed
+  Number/String/Boolean stay boxed (BigInt objects still throw). The prelude's own interfaces are ordinary objects to
+  the engine, so it records their prototypes (native.platformPrototype from lazy(), interfacePrototype() and every
+  native.module factory's exported constructors; JsPage.platform_prototypes) and an object with one on its chain is a
+  DataCloneError, as a platform object is: WPT /url/historical caught the version without this. A gap: an instance
+  whose interface was never built or exported (none known) clones as a plain object. The walk reads and builds
+  through 24 intrinsics taken in js_web_install before any page script (JsPage.clone_intrinsics): Map/Set forEach,
+  set/add, Date getTime, RegExp/DataView constructors and getters, the error constructors, the boxed valueOfs.
+  Error name/message are read with Get, as the standard reads them. Measured cost: page creation (prelude_bench, C
+  at 87eae30 vs the fix, A/B/A2, 15 rounds, host under load) within noise, floors +-7.7 to +-12.5 %
+  [logs/163943-c73-clone-page-create-ab*.log]; JsPage grows by 24 JSValues (384 B).
+- **EventSource (F5-F7)**: a whole answer from netDone goes through the first piece's header check even when
+  empty; a CR ending a piece is a line end and an LF opening the next piece is skipped; one leading U+FEFF is dropped.
+  **F22**: a frame's cancel record removes its route.
+- **F13 flex**: CSS Flexbox 9.7's freeze-and-redistribute loop, except that flex factors summing below 1 still take
+  all of the free space (the standard gives them that fraction; changing it moves other layouts, not done here).
+- **F15 SVG references**: "#id" resolves in the document's tree, then each shadow root's (template content skipped),
+  first in tree order; removed elements and template content no longer answer.
+- **F18 ellipsis**: past an inline-block the mark takes the block's face, size (strut) and colour
+  (Layout.ellipsis_color). An image wraps to its own line under nowrap (add_atom), so it never reaches this.
+- **F21 / F12 script cache**: a write that finds no directory makes it once more; the writer signals `idle` whenever
+  the job in hand ends and pause_writer signals it too. No failed-write counter was added.
+- **Test helpers**: tests/suite.sh builds script_cache as a JS suite; the web_globals EventSource tests drain queued
+  requests (take_one returns 0 when two are queued).
+- **WPT**: url/ and css/css-flexbox/ (the touched directories in the pinned sparse checkout) before 87eae30 and after
+  97c8716: newly passing 0, newly failing 0 [logs/*-c73-wpt-diff.log]. The F13 loop moved no flexbox WPT result.

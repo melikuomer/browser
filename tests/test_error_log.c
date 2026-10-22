@@ -218,6 +218,30 @@ static void test_js_paths(const char *fixtures)
           text);
     check(strstr(text, ".notThere is not a function") != NULL, "uncaught_names_dom_method", text);
     free(text);
+    // #79 (b): a script-inserted classic script ran through (0, eval), so its errors named
+    // "<input>" and not the script (the owner's Cloudflare log). An external one is named by
+    // its URL, an inline one by the document's, as browsers do.
+    error_log_clear();
+    const char *inline_insert = "var s = document.createElement('script'); s.text = 'var a = 1;\\n null.inlineInserted;'; document.body.appendChild(s);";
+    js_tab_run_script(tab, inline_insert, strlen(inline_insert), "inline");
+    const char *external_insert = "var e = document.createElement('script'); e.src = 'https://site.test/inserted.js'; document.body.appendChild(e);";
+    js_tab_run_script(tab, external_insert, strlen(external_insert), "inline");
+    size_t packed_length;
+    char *packed = js_tab_take_net_requests(tab, &packed_length);
+    uint32_t request = 0;
+    if (packed && packed_length >= 8)
+        memcpy(&request, packed + 4, 4);
+    free(packed);
+    const char *body = "var b = 2;\n  null.externalInserted;";
+    const char *headers = "content-type: text/javascript\n";
+    const char *script_url = "https://site.test/inserted.js";
+    js_tab_net_done(tab, js_tab_page_serial(tab), request, 200, script_url, strlen(script_url), headers, strlen(headers), body, strlen(body), NULL, 0);
+    text = formatted();
+    check(request != 0 && strstr(text, "https://site.test/inserted.js:2:") != NULL && strstr(text, "externalInserted") != NULL,
+          "inserted_external_script_errors_name_its_url", text);
+    check(strstr(text, "https://site.test/page:2:") != NULL && strstr(text, "inlineInserted") != NULL && strstr(text, "<input>") == NULL,
+          "inserted_inline_script_errors_name_the_document", text);
+    free(text);
     free(take_console(tab));
     js_tab_destroy(tab);
     js_process_destroy(process);

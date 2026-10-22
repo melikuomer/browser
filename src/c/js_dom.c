@@ -3032,7 +3032,14 @@ static int dispatch_event(JsPage *page, uint32_t target, JSValueConst event, Eve
             }
             node = parent;
         }
-        if (path[path_length - 1] == DOCUMENT_NODE_INDEX) {
+        // The window comes after the document, except for a load event (DOM: a Document's
+        // "get the parent" is null then). Otherwise every image's or script's load reached
+        // window load listeners, the prelude's capture listener among them, which set
+        // document.readyState to "complete" before DOMContentLoaded (#79).
+        JSAtom load = JS_NewAtom(page->context, "load");
+        int is_load = state->type == load;
+        JS_FreeAtom(page->context, load);
+        if (path[path_length - 1] == DOCUMENT_NODE_INDEX && !is_load) {
             targets[path_length] = seen_as;
             path[path_length++] = TARGET_WINDOW;
         }

@@ -2500,6 +2500,16 @@
   macOS (read-only check of ~/projects/browser/src/c into ~/scratch).
 - macOS full suites [logs/153759-c72-macos-host-tests.log]: all "failed 0", new "suite macos_compile: passed 21 failed 0
   skipped 0"; script_cache 25, session 33 (the Linux branches are the old lines); wpt_fast 99/236 regressions 0.
+- A/B (ab-measure shape; base af903d9 in a detached worktree ~/scratch/w-ad8370/base, new efb87a8): site fixtures
+  [logs/154820-c72-layout-ab-sites.log + -verdict.log] all within noise; pathological pages
+  [logs/155411-c72-layout-ab-patho.log + -verdict.log, reproduction appended] faster by 70.9-100 % outside floors of
+  +-12.4-26.5 %; display lists byte-identical on 12 sites [logs/160018-c72-display-lists-base-vs-new.log]; allocator
+  calls and page-arena growth per first frame [logs/155209-c72-alloc-counts-sites.log,
+  logs/155232-c72-arena-growth-sites.log]. Numbers and decisions in NOTES.md "#72 notes".
+- Full ASan+UBSan of efb87a8 (everything above) from an archive copy [logs/155944-c72-efb87a8-host-tests-asan.log]: all
+  "failed 0" (layout 182, css 29, style 86, html_tree 73, macos_compile 21); JsEngineTest/DomTest skipped (SANITIZE
+  set); one ASan report, test_error_log's deliberate crash child. Inbox re-read (main's copy, up to "13:50
+  coordinator"): the ab-measure rule is why the A/B above exists. Usage 72 % weekly. #72 done.
 
 ## #74 (worker w-85b8cd, branch compat): Facebook login on m18, missing web APIs
 
@@ -2792,6 +2802,93 @@
   network calls False, zip member browser-m21.apk sha256 66ef4e4b... matches, OK [logs/181709-c75-download-page-m21.log].
   Not published. Not run on a device.
 
+## #73 (worker w-ad8370): bug-hunt m17 part 2 — wrong results (branch fix)
+
+- Start 16:25 (VM clock). `git merge --ff-only main` refused (fix carries #72's commits beyond what #77 merged), so
+  main 3194081 was merged in: 87eae30, NOTES.md/PROGRESS.md append conflicts kept both sides, host suites all failed 0
+  [logs/162211-c73-merge-main-host-tests.log]. Usage 73 % weekly. Inbox (~/projects/browser/INBOX.md, the coordinator's
+  working copy) read up to "13:50 coordinator". Order: structuredClone F1-F4 + F19, EventSource F5-F7 + F22, F13, F15,
+  F18, F21 + F12, then WPT for the touched directories.
+- structuredClone F1-F4 + F19 red [logs/163330-c73-clone-red.log]: 11 new EXPECTs in tests/test_web_globals.c
+  test_structured_clone, web_globals 349/11: F1 "A,A,true", F2 DataCloneError for a class instance / Object.create /
+  new Number / new String, F3 "0,1", F4 "cloned", F19 Map size 0 under a page Array.from, Date 0 under a page valueOf,
+  "TypeError: not a function" under a page Map, "false," under a page TypeError. Fix src/c/js_web.c: CloneMemory holds
+  each source (dup'd) until the walk ends (F1); ordinary objects (QuickJS class id read off a probe per call) clone as
+  Objects whatever their prototype, boxed Number/String/Boolean stay boxed (F2); arrays get their length (F3); a
+  detached ArrayBuffer is a DataCloneError with QuickJS's TypeError cleared (F4); 24 intrinsics (JsPage.clone_intrinsics:
+  Map/Set + forEach + set/add, Date getTime, RegExp + source/flags getters, DataView + getters, the 7 error constructors,
+  the 3 boxed valueOfs) are taken in js_web_install before any page script, released in frame_destroy (F19). Green
+  [logs/163627-c73-clone-green.log] web_globals 360/0 (on the way: JS_SetLength returns 1 on success, logs/163612-*).
+  ASan+UBSan web_globals/js_frames [logs/163700-c73-clone-asan.log] 360/0, 31/0. Page creation A/B (C at 87eae30 vs
+  the worktree, prelude_bench, 15 rounds) [logs/163943-c73-clone-page-create-ab.log + -verdict.log]: within noise on both
+  fixtures (floors +-7.7 to +-12.5 %). The first full gate of this [logs/164446-c73-clone-host-tests.log] failed
+  wpt_fast: /url/historical.any.html 7 -> 5 subtests (structuredClone(new URL(...)) and of URLSearchParams must throw):
+  the prelude's JS-implemented interfaces are ordinary objects to the engine. So the prelude now records their
+  prototypes (native.platformPrototype from lazy(), interfacePrototype() and every native.module factory's exported
+  constructors; JsPage.platform_prototypes, held for the realm, released in frame_destroy) and the clone refuses an
+  ordinary object with one on its chain: new test structured_clone_prelude_interfaces_refused (URL, URLSearchParams,
+  Headers, Blob, Event, navigator) [logs/170742-c73-clone-platform.log] web_globals 366/0.
+- Clone family full suites on HEAD 87eae30 + its files [logs/170912-c73-clone-host-tests.log]: all "failed 0",
+  web_globals 361, wpt_fast passed 100 failed 235 regressions 0.
+- EventSource F5-F7 red [logs/164308-c73-eventsource-red.log] (a first run, logs/164214-*, had reds from the test
+  itself: take_one returns 0 when a cancel record is queued too; the tests drain the queue first now): F5 "error:0|0",
+  empty event-stream answer "error:0" (no open), F6 nothing dispatched for "data: x\r\r", F7 nothing for a BOM-led stream.
+  Fix src/js/net.js: a whole answer from netDone goes through the first-piece header check even when empty (a failure
+  there cancels nothing); a CR ending a piece is a line end, an LF opening the next piece is skipped; one U+FEFF at the
+  start of the stream is dropped. Green [logs/164330-c73-eventsource-green.log] web_globals 365/0 (the CRLF-split guard
+  passed before and after).
+- F22 red [logs/164401-c73-f22-red.log]: tests/test_js_frames.c test_frame_event_source_routes: "routes 1 after open,
+  201 after close + done + 100 open/close". Fix src/c/js_web.c pack_net_requests: a frame's cancel record removes the
+  id's route instead of adding one. Green [logs/164417-c73-f22-green.log] js_frames 32/0.
+- F13 red [logs/164534-c73-f13-red.log]: tests/test_layout.c test_flex_clamp_redistributes: "a 50.0 wide at 0.0, b 200.0
+  wide at 50.0" (want b 350); shrinking under a min-width: "a 300.0 wide, b 200.0" (want b 100), layout 182/2. Fix
+  src/c/layout.c layout_flex: the grow/shrink step is the CSS Flexbox 9.7 loop (clamp, freeze the violators by the
+  sign of the total violation, share the free space again; FlexItem.frozen); factors summing below 1 keep taking all
+  the free space as before. Green [logs/164602-c73-f13-green.log] layout 184/0.
+- F15 red [logs/164712-c73-f15-red.log]: test_svg_reference_in_tree: a sprite re-rendered with innerHTML draws "1 ...
+  before, 1 after, 0 after a full restyle" (a partial restyle leaves the detached old symbol its stale style; the
+  first version of the test without the full restyle passed on the old code, logs/164645-*), and a template's copy of
+  the id drew its 9-float path instead of the live 6-float one. Fix: svg_ids_build and the fallback scan walk the
+  document's tree and then each shadow root's (svg_next_in_scopes, template content skipped, as getElementById)
+  instead of the node array. Green [logs/164843-c73-f15-green3.log] layout 187/0, plus svg_use_resolves_inside_shadow_tree
+  (the shadow-root walk was added after a document-only walk would have dropped components' own sprites).
+- F18 red [logs/164940-c73-f18-red.log]: test_ellipsis_after_box, an inline-block cut in a 100 px ellipsis box: "mark
+  missing". Fix: apply_ellipsis builds the mark past a box from the block's face/size (strut) and colour
+  (Layout.ellipsis_color, set and restored with Layout.ellipsis). Green [logs/165150-c73-f18-green.log] layout 188/0.
+  An image case was dropped from the test: an image wraps to its own line even under nowrap here (add_atom, the
+  report's out-of-range note), so it never overflows a line (logs/165004-*, 165126-*).
+- F21 + F12 red [logs/165336-c73-cache-red.log]: tests/test_script_cache.c: "writes 1, hits 0, misses 4, directory
+  exists 0" (F21); F12 flush still waiting 3 s after the pause. Fix src/c/script_cache.c: a temporary file that fails
+  with ENOENT makes the directory and tries once more (F21; no failed-write counter added); the writer broadcasts
+  `idle` whenever the job in hand ends and pause_writer broadcasts it too (F12). F12's test then waits for the job in
+  hand first (the writer runs at nice 10; seconds under load) and gives flush 2 s; that version is red on the old
+  writer [logs/165525-c73-f12-red2.log: "still waiting 2 s after the paused writer finished its job"]. Green
+  [logs/165507-c73-cache-green.log] script_cache 27/0. tests/suite.sh now builds script_cache as a JS suite.
+- Full suites with every part-2 fix (= the tree of the F21/F12 commit) [logs/170912-c73-part2-host-tests.log]: all
+  "failed 0": layout 188, web_globals 366, js_frames 32, script_cache 27, wpt_fast passed 100 failed 235 regressions 0.
+  The F13/F15/F18 commits in between were gated by the layout suite on their exact files
+  [logs/171037-c73-layout-state3.log 184/0, logs/171149-c73-layout-state4.log 187/0], the EventSource one by this run.
+- WPT for the touched directories present in the pinned sparse checkout (url/, css/css-flexbox/; eventsource/, svg/,
+  css/css-overflow/ and html/infrastructure/ are not checked out, and the checkout is shared, so not widened):
+  base 87eae30 [logs/173220-c73-wpt-before.log, -before-summary.md] vs 97c8716 [logs/173220-c73-wpt-after.log,
+  -after-summary.md], both run at the same time: 1425 tests, 294 passed each; --diff [logs/173220-c73-wpt-diff.log]
+  "newly passing: 0, newly failing: 0" (css-flexbox 284 = 284, url 10 = 10, subtests 4287 = 4287). Inbox read up to
+  "16:12 coordinator" (APK numbering; no APK built here).
+- Full ASan+UBSan of 97c8716 from an archive copy [logs/173635-c73-97c8716-host-tests-asan.log]: every suite failed 0
+  except web_globals, which ASan stopped with a global-buffer-overflow in my own F6 test: two js_tab_net_chunk calls
+  passed 14 for a 12-byte literal (tests/test_web_globals.c:630, 633; zig had read the 2 bytes past it and passed).
+  Fixed with strlen(); web_globals ASan+UBSan 366/0 [logs/175712-c73-f6-test-length-asan.log], zig 366/0
+  [logs/175834-c73-f6-test-length.log]. The F6 red is unaffected (its CR-only chunk was 9 bytes, right). The other
+  suites in that run: layout 188, css 29, style 86, html_tree 73, js_frames 32, script_cache 27, macos_compile 27;
+  JsEngineTest/DomTest/BrowserTest/raster_diff skipped under SANITIZE as run.sh says; the other ASan report is
+  test_error_log's deliberate crash child. #73 done.
+- Merged main 3917359 into fix again (#75 streams changed net.js; the coordinator's merge of fix would have
+  conflicted): net.js resolved on main's shape (streamedRequests, done(error, status, url, headerText), the shared done
+  hook chunks only a non-empty whole answer), with the F5 check moved into EventSource's own done() (an empty whole
+  answer is checked there, as main's fetch() does for its own); PROGRESS.md appends kept both sides. web_globals 381/0,
+  js_frames 32/0 [logs/175954-c73-merge2-web-globals.log]; host suites all failed 0, wpt_fast passed 160 failed 247
+  regressions 0 improved 3, kagi_stream 2/0 [logs/180011-c73-merge2-host-tests.log].
+
 ## #78 (worker w-6f1f5c, branch layout): Facebook login renders white: nested flex cost and paint order
 
 - Start 2026-10-22 15:47 (VM clock), worktree ~/projects/browser-wt/layout at 13ddb52 (= main). Inbox read up to
@@ -2972,6 +3069,27 @@
   min-width: 0 stored like the initial value (flex content-based minimum still applied); the login inputs' native box
   drawn over their labels despite inline background: transparent; element 'load' events reaching window capture
   listeners (#74's finding, untouched). Scratch: ~/scratch/w-6f1f5c (exports), out/dev (probes, frozen builds; ignored).
+
+## #79 (worker w-ad8370): two small findings from #74/#76 (branch fix)
+
+- Start 18:04. Inbox (~/projects/browser/INBOX.md) read up to "16:12 coordinator".
+- (a) red [logs/180644-c79-red.log]: tests/test_web_globals.c test_element_load_stays_off_window: an element's load
+  event reached window capture and bubble listeners, its path ran to the window (5) and document.readyState changed
+  ("capture+bubble+ping,5,false"). Fix src/c/js_dom.c dispatch_event: the window joins the path after the document
+  except for a "load" event (DOM: a Document's get-the-parent is null then). The page's own load is dispatched at the
+  window itself (js_seam.c), so it is untouched.
+- (b) red [same log]: tests/test_error_log.c: script-inserted classic scripts logged "<input>:2:2" / "<input>:2:3".
+  Fix: native.evalScript(text, url) (src/c/js_web.c, JS_Eval with url as the file name) used by
+  src/js/prelude.js runInsertedClassic in place of (0, eval): an external script is named by its URL, inline text by
+  document.URL; line and column as the script's own (no wrapper, no offset).
+- Green [logs/180718-c79-green.log]: web_globals 382/0, error_log 19/0, js_events 45/0, js_scripts 34/0.
+- Full suites with both [logs/180753-c79-host-tests.log]: all "failed 0" (web_globals 382, error_log 19, js_events 45,
+  wpt_fast passed 160 failed 247 regressions 0, kagi_stream 2) except two that failed on a full /tmp (a shared 2 GB
+  tmpfs; other sessions' files, not deleted): script_cache's F12 test ("writes then 0": every cache write failed) and
+  BrowserTest session_written_on_close (its file under /tmp). Rerun with space [logs/181412-c79-rerun-tmp-full-suites.log]:
+  script_cache 27/0, BrowserTest 10/0.
+- ASan+UBSan web_globals/error_log/js_events [logs/181437-c79-asan.log]: 382/0, 19/0, 45/0 (the one ASan report is
+  test_error_log's deliberate crash child). #79 done.
 
 ## #80 (worker w-58b4c0): merge layout (#78) and fix (#73 + #79) into main, build m22
 

@@ -1,0 +1,13 @@
+(first-frame display lists at 412 px, base af903d9 vs efb87a8, gcc -O2, tests/measure/style_bench.c copy writing the run-0 list; cmp per site)
+same dotnet.list 23388 bytes
+same duckduckgo.list 16 bytes
+same facebook.list 412 bytes
+same github.list 198948 bytes
+same google-home.list 10476 bytes
+same google-signin.list 1920 bytes
+same hackernews.list 29788 bytes
+same kagi-home.list 23020 bytes
+same kagi.list 23020 bytes
+same marginalia.list 15176 bytes
+same wikipedia.list 106332 bytes
+same wikipedia-portal.list 38300 bytes

@@ -249,6 +249,7 @@ typedef struct Layout {
     struct SvgIds *svg_ids;
     uint32_t svg_instances;  // svg elements visited this pass, up to SVG_INSTANCE_LIMIT
     int ellipsis;           // the current block clips overflow and has text-overflow: ellipsis
+    uint32_t ellipsis_color;  // that block's text colour (its face and size are the strut's)
     float hit_x;
     float hit_y;
     uint32_t hit_item;
@@ -872,7 +873,12 @@ static void apply_ellipsis(Layout *layout)
     static const char mark[] = "\xE2\x80\xA6";
     for (uint32_t index = 0; index < layout->line_item_count; index++) {
         LineItem item = layout->items[index];
-        float mark_width = measure(layout, item.flags, item.font_size, mark, 3);
+        // Past a box (an inline-block, an image) the mark takes the block's face, size and
+        // colour: a box's line item carries no text style (an inline-block's is zeroed), and the
+        // mark copied from it was drawn at size 0 in colour 0 (bug hunt m17 F18).
+        float mark_size = item.is_box == 0 ? item.font_size : layout->strut_size;
+        uint32_t mark_flags = item.is_box == 0 ? item.flags : layout->strut_flags;
+        float mark_width = measure(layout, mark_flags, mark_size, mark, 3);
         float limit = layout->line_width - mark_width;
         if (item.x + item.width <= limit)
             continue;
@@ -909,7 +915,18 @@ static void apply_ellipsis(Layout *layout)
         LineItem *ellipsis = new_line_item(layout);
         if (!ellipsis)
             return;
-        *ellipsis = item;
+        if (item.is_box == 0) {
+            *ellipsis = item;
+        } else {
+            memset(ellipsis, 0, sizeof *ellipsis);
+            ellipsis->font_size = mark_size;
+            ellipsis->flags = mark_flags;
+            ellipsis->color = layout->ellipsis_color;
+            ellipsis->line_height = layout->strut_line_height;
+            ellipsis->link = NODE_NONE;
+            ellipsis->node = NODE_NONE;
+            ellipsis->caret_x = -1;
+        }
         ellipsis->is_box = 0;
         ellipsis->x = x;
         ellipsis->width = mark_width;
@@ -3072,6 +3089,7 @@ typedef struct FlexItem {
     // container's text style.
     int anonymous;
     uint32_t end;
+    int frozen;  // resolving flexible lengths: this item's size is final
 } FlexItem;
 
 static int flex_before(const FlexItem *left, const FlexItem *right)
@@ -3313,26 +3331,68 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
             total += add;
             line_end++;
         }
-        float free_space = available - total;
-        float grow_sum = 0;
-        float shrink_sum = 0;
+        // Resolving flexible lengths (CSS Flexbox 9.7): the free space is shared by grow (or
+        // shrink x hypothetical) factor; an item its max or min clamps is frozen there and the
+        // rest is shared again among the others, until a round clamps nothing. One round gave
+        // a clamped item's leftover to justify-content (bug hunt m17 F13: max-width: 50px next
+        // to a flex: 1 sibling left that sibling 200 of 350 px). Factors that sum below 1 still
+        // take all of the free space, as before (the standard gives them that fraction).
+        int growing = available - total > 0;
         for (uint32_t index = line_start; index < line_end; index++) {
-            grow_sum += items[index].computed->flex_grow;
-            shrink_sum += items[index].computed->flex_shrink * items[index].hypothetical;
+            items[index].outer = items[index].hypothetical;
+            items[index].frozen = 0;
         }
-        for (uint32_t index = line_start; index < line_end; index++) {
-            FlexItem *item = &items[index];
-            item->outer = item->hypothetical;
-            if (free_space > 0 && grow_sum > 0)
-                item->outer += free_space * item->computed->flex_grow / grow_sum;
-            else if (free_space < 0 && shrink_sum > 0)
-                item->outer += free_space * item->computed->flex_shrink * item->hypothetical / shrink_sum;
-            if (item->outer > item->maximum)
-                item->outer = item->maximum;
-            if (item->outer < item->minimum)
-                item->outer = item->minimum;
-            if (item->outer < item->frame)
-                item->outer = item->frame;
+        for (uint32_t round = 0; round <= line_end - line_start; round++) {
+            float free_space = available - total;
+            float factor_sum = 0;
+            for (uint32_t index = line_start; index < line_end; index++) {
+                const FlexItem *item = &items[index];
+                if (item->frozen) {
+                    free_space -= item->outer - item->hypothetical;
+                    continue;
+                }
+                factor_sum += growing ? item->computed->flex_grow : item->computed->flex_shrink * item->hypothetical;
+            }
+            float violation = 0;
+            for (uint32_t index = line_start; index < line_end; index++) {
+                FlexItem *item = &items[index];
+                if (item->frozen)
+                    continue;
+                float target = item->hypothetical;
+                if (growing && free_space > 0 && factor_sum > 0)
+                    target += free_space * item->computed->flex_grow / factor_sum;
+                else if (!growing && free_space < 0 && factor_sum > 0)
+                    target += free_space * item->computed->flex_shrink * item->hypothetical / factor_sum;
+                float clamped = target;
+                if (clamped > item->maximum)
+                    clamped = item->maximum;
+                if (clamped < item->minimum)
+                    clamped = item->minimum;
+                if (clamped < item->frame)
+                    clamped = item->frame;
+                violation += clamped - target;
+                item->outer = clamped;
+                // Kept for this round's freezing decision: which way it was clamped.
+                item->frozen = clamped > target ? -1 : clamped < target ? -2 : 0;
+            }
+            // A positive total violation freezes the items clamped up (min), a negative one
+            // those clamped down (max), none freezes everything: the sizes are final.
+            int done = 1;
+            for (uint32_t index = line_start; index < line_end; index++) {
+                FlexItem *item = &items[index];
+                if (item->frozen > 0)
+                    continue;
+                int clamped_up = item->frozen == -1;
+                int clamped_down = item->frozen == -2;
+                if (violation == 0 || (violation > 0 && clamped_up) || (violation < 0 && clamped_down)) {
+                    item->frozen = 1;
+                } else {
+                    item->frozen = 0;
+                    done = 0;
+                }
+            }
+            if (done)
+                break;
         }
         // Cross sizes at the final widths.
         float line_cross = 0;
@@ -4170,13 +4230,30 @@ static int svg_name_is(const Document *document, uint32_t node, const char *name
     return found && length == strlen(name) && memcmp(found, name, length) == 0;
 }
 
-// Every element with an id, by id, for svg_reference: open addressing on an FNV-1a hash,
-// the first element in node order kept for each id (what the linear scan it replaces found).
+// Every element with an id in the document's trees (svg_next_in_scopes), by id, for
+// svg_reference: open addressing on an FNV-1a hash, the first in tree order kept for each id.
+// The trees, not the node array, which also holds removed elements and the templates' content:
+// a re-rendered sprite's old, detached <symbol> came first in it, so every <use> drew nothing
+// after a full restyle (bug hunt m17 F15).
 typedef struct SvgIds {
     uint32_t *nodes;   // NODE_NONE: empty slot
     uint32_t *hashes;
     uint32_t mask;
 } SvgIds;
+
+// The elements "#id" may name, in order: the document's tree, then each shadow root's (a
+// component's own sprite), template content skipped. Start with node NODE_NONE and *scope 0;
+// *scope is 0 for the document, s + 1 for shadow root s.
+static uint32_t svg_next_in_scopes(const Document *document, uint32_t *scope, uint32_t node)
+{
+    uint32_t root = *scope == 0 ? DOCUMENT_NODE_INDEX : document->shadow_roots[*scope - 1];
+    node = node == NODE_NONE ? document->nodes[root].first_child : document_next_queryable(document, root, node);
+    while (node == NODE_NONE && *scope < document->shadow_count) {
+        (*scope)++;
+        node = document->nodes[document->shadow_roots[*scope - 1]].first_child;
+    }
+    return node;
+}
 
 static uint32_t svg_id_hash(const char *id, size_t length)
 {
@@ -4192,7 +4269,8 @@ static SvgIds *svg_ids_build(Layout *layout)
 {
     const Document *document = layout->document;
     uint32_t count = 0;
-    for (uint32_t node = 0; node < document->node_count; node++) {
+    uint32_t scope = 0;
+    for (uint32_t node = svg_next_in_scopes(document, &scope, NODE_NONE); node != NODE_NONE; node = svg_next_in_scopes(document, &scope, node)) {
         size_t length;
         count += document->nodes[node].kind == NODE_ELEMENT && document_attribute(document, node, "id", &length) && length > 0;
     }
@@ -4208,7 +4286,8 @@ static SvgIds *svg_ids_build(Layout *layout)
     ids->nodes = nodes;
     ids->hashes = hashes;
     ids->mask = capacity - 1;
-    for (uint32_t node = 0; node < document->node_count; node++) {
+    scope = 0;
+    for (uint32_t node = svg_next_in_scopes(document, &scope, NODE_NONE); node != NODE_NONE; node = svg_next_in_scopes(document, &scope, node)) {
         if (document->nodes[node].kind != NODE_ELEMENT)
             continue;
         size_t length;
@@ -4235,7 +4314,7 @@ static SvgIds *svg_ids_build(Layout *layout)
 
 // The element whose id is the fragment of a "#id" reference, or NODE_NONE. Through the
 // pass's id table: a scan of every node per reference cost 343 ms a layout for 1000 icons on
-// a 42 000-node page (bug hunt m17 F16). The scan stays for when the table cannot be had.
+// a 42 000-node page (bug hunt m17 F16). The tree walk stays for when the table cannot be had.
 static uint32_t svg_reference(Layout *layout, const char *reference, size_t length)
 {
     const Document *document = layout->document;
@@ -4264,7 +4343,8 @@ static uint32_t svg_reference(Layout *layout, const char *reference, size_t leng
         }
         return NODE_NONE;
     }
-    for (uint32_t node = 0; node < document->node_count; node++) {
+    uint32_t scope = 0;
+    for (uint32_t node = svg_next_in_scopes(document, &scope, NODE_NONE); node != NODE_NONE; node = svg_next_in_scopes(document, &scope, node)) {
         if (document->nodes[node].kind != NODE_ELEMENT)
             continue;
         size_t id_length;
@@ -6184,6 +6264,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     float saved_strut_line = layout->strut_line_height;
     uint8_t saved_align = layout->text_align;
     int saved_ellipsis = layout->ellipsis;
+    uint32_t saved_ellipsis_color = layout->ellipsis_color;
 
     // Horizontal box: margins, borders, padding, and width (auto fills the line).
     int left_auto = computed->margin[SIDE_LEFT].kind == LENGTH_AUTO;
@@ -6402,6 +6483,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     // half a million px out.
     layout->text_align = layout->measuring ? TEXT_ALIGN_START : computed->text_align;
     layout->ellipsis = !layout->measuring && computed->text_overflow_ellipsis && computed->overflow_x != OVERFLOW_VISIBLE;
+    layout->ellipsis_color = style->color;
 
     // ::first-letter of a block container: the first text of its first line takes it. A
     // nested block that has its own replaces it (the inner one is the more specific; CSS
@@ -6675,6 +6757,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     layout->strut_line_height = saved_strut_line;
     layout->text_align = saved_align;
     layout->ellipsis = saved_ellipsis;
+    layout->ellipsis_color = saved_ellipsis_color;
 }
 
 // Images, svg and form controls are one box each. A <button> is one unless it holds an

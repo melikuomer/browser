@@ -1,0 +1,36 @@
+== suite js_frames
+PASS iframe_about_blank_on_insert
+PASS no_load_without_src
+PASS src_resolved
+PASS frame_load_requested
+PASS frame_loaded_realm
+PASS events_across_realms
+PASS cross_document_node_adopted
+PASS frame_timer_queued
+PASS frame_raf_asks_for_frame
+PASS frame_timers_and_raf_run
+PASS frame_layout_at_iframe_width
+PASS second_src
+PASS frame_replaced
+PASS old_frame_document_gone
+PASS removed_frame_has_no_document
+PASS removed_frame_no_requests
+PASS frame_churn_bounded
+frame churn: page arena 2686976 after 10 loads, 2883584 after 60
+PASS frame_module_ran
+PASS frame_module_imports_in_frame_realm
+PASS frame_module_cycle_failed_import_both_fail_no_crash
+PASS frame_module_cycle_failed_import_tab_alive
+PASS frame_fetch_reaches_shell
+PASS frame_fetch_answered_in_frame
+PASS frame_styled_before_load_event
+PASS frame_clipped_to_iframe_box
+PASS iframe_background_painted
+PASS frame_text_painted_in_iframe_box
+PASS frame_links_not_carried_over
+PASS translated_frame_does_not_widen_page
+PASS parsed_iframe_requests_its_src
+PASS parsed_iframe_without_src_is_about_blank
+PASS frame_event_source_close_leaves_no_routes
+suite js_frames: passed 32 failed 0 skipped 0
+suites failed 0

@@ -522,6 +522,14 @@ static void test_kagi_gaps(JsProcess *process)
 }
 
 // The shell's half, played by the test: take what the page queued, answer it.
+// Drops whatever requests are queued (a failed or closed EventSource queues a cancel record),
+// so the next take_one sees only what the next statement queues.
+static void drain_requests(JsTab *tab)
+{
+    size_t length;
+    free(js_tab_take_net_requests(tab, &length));
+}
+
 static uint32_t take_one(JsTab *tab, char *method, char *url, char *headers, int *credentials)
 {
     size_t length;
@@ -653,6 +661,23 @@ static void test_fetch_streams(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #79 (a): an element's load event did not stop at the document: it reached window capture
+// listeners, and the prelude's own (document.readyState = 'complete' on the window's load)
+// said "complete" before DOMContentLoaded. DOM: a Document's parent in the event path is
+// its window except for a load event. Other events still reach the window.
+static void test_element_load_stays_off_window(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p id=p>x</p>", "https://www.example.com/");
+    EXPECT(tab, "var seen = []; window.addEventListener('load', function (e) { seen.push('capture'); }, true);"
+                " window.addEventListener('load', function (e) { seen.push('bubble'); });"
+                " window.addEventListener('ping', function (e) { seen.push('ping'); }, true);"
+                " var path; var p = document.getElementById('p'); p.addEventListener('load', function (e) { path = e.composedPath().length; });"
+                " var before = document.readyState; p.dispatchEvent(new Event('load', { bubbles: true }));"
+                " p.dispatchEvent(new Event('ping')); [seen.join('+'), path, document.readyState === before].join()",
+           "ping,4,true", "element_load_event_does_not_reach_window");
+    js_tab_destroy(tab);
+}
+
 // #54 (1): EventSource over a streamed request (Kagi streams its results this way): pieces
 // parsed as they arrive (a UTF-8 character split between two), named events, id, retry,
 // reconnection with Last-Event-ID, close() cancelling the stream.
@@ -696,6 +721,39 @@ static void test_event_source(JsProcess *process)
     uint32_t third = take_one(tab, method, url, headers, &flags);
     js_tab_net_chunk(tab, serial, third, 200, url, strlen(url), "content-type: text/html\n", 24, "<p>", 3);
     EXPECT(tab, "bad.join()", "2", "event_source_wrong_type_fails");
+    // Bug hunt m17. F5: a 200 answer with an empty body skipped the content-type check (only a
+    // piece with bytes went through it) and reconnected forever; it must fail the connection.
+    // An empty text/event-stream answer opens, then reconnects.
+    drain_requests(tab);
+    run_source(tab, "var log = []; var e1 = new EventSource('/empty'); e1.onerror = function () { log.push('error:' + e1.readyState); };");
+    uint32_t fifth = take_one(tab, method, url, headers, &flags);
+    js_tab_net_done(tab, serial, fifth, 200, url, strlen(url), "content-type: application/json\n", 31, "", 0, NULL, 0);
+    EXPECT(tab, "log.join() + '|' + e1.readyState", "error:2|2", "event_source_empty_wrong_type_fails");
+    drain_requests(tab);
+    run_source(tab, "var log2 = []; var e2 = new EventSource('/emptystream'); e2.onopen = function () { log2.push('open'); };"
+                    " e2.onerror = function () { log2.push('error:' + e2.readyState); };");
+    uint32_t sixth = take_one(tab, method, url, headers, &flags);
+    js_tab_net_done(tab, serial, sixth, 200, url, strlen(url), stream_headers, strlen(stream_headers), "", 0, NULL, 0);
+    EXPECT(tab, "e2.close(); log2.join()", "open,error:0", "event_source_empty_stream_opens_then_reconnects");
+    // F6: a CR that ends a piece is a line end now (the next piece's LF, if any, is the rest of
+    // a CRLF and is skipped): "data: x\r\r" dispatches without waiting for more bytes.
+    drain_requests(tab);
+    run_source(tab, "var got = []; var e3 = new EventSource('/cr'); e3.onmessage = function (e) { got.push(e.data); };");
+    uint32_t seventh = take_one(tab, method, url, headers, &flags);
+    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "data: x\r\r", 9);
+    EXPECT(tab, "got.join('|')", "x", "event_source_cr_only_event_dispatched");
+    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "data: y\r", 8);
+    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "\ndata: z\r\n\r\n", strlen("\ndata: z\r\n\r\n"));
+    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "data: w\r", 8);
+    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "", 0);
+    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "\ndata: v\r\n\r\n", strlen("\ndata: v\r\n\r\n"));
+    EXPECT(tab, "e3.close(); got.join('|')", "x|y\nz|w\nv", "event_source_crlf_split_across_pieces_is_one_line_end");
+    // F7: a UTF-8 BOM at the start of the stream is not part of the first field name.
+    drain_requests(tab);
+    run_source(tab, "var bom = []; var e4 = new EventSource('/bom'); e4.onmessage = function (e) { bom.push(e.data); };");
+    uint32_t eighth = take_one(tab, method, url, headers, &flags);
+    js_tab_net_chunk(tab, serial, eighth, 200, url, strlen(url), stream_headers, strlen(stream_headers), "\xEF\xBB\xBF" "data: y\n\n", 12);
+    EXPECT(tab, "e4.close(); bom.join('|')", "y", "event_source_bom_skipped");
     js_tab_destroy(tab);
 }
 
@@ -742,6 +800,41 @@ static void test_structured_clone(JsProcess *process)
                 "   try { structuredClone(value); failures.push('cloned'); } catch (e) { failures.push(e instanceof DOMException ? e.name : String(e)); } });"
                 " failures.join()",
            "DataCloneError,DataCloneError,DataCloneError,DataCloneError", "structured_clone_data_clone_errors");
+    // Bug hunt m17. F1: the memory of what was cloned is keyed by object address; a getter
+    // that drops an already-cloned object and makes a new one could get the dead one's clone.
+    EXPECT(tab, "var src = { a: { tag: 'A' } };"
+                " Object.defineProperty(src, 'b', { enumerable: true, get: function () { delete src.a; return { tag: 'B' }; } });"
+                " var out = structuredClone(src); out.a.tag + ',' + out.b.tag + ',' + (out.a === out.b)",
+           "A,B,false", "structured_clone_identity_survives_getter_frees");
+    // F2: any ordinary object clones as an Object (its prototype is not consulted); boxed
+    // primitives stay boxed.
+    EXPECT(tab, "class A { constructor() { this.x = 1; } }; var c = structuredClone(new A());"
+                " [Object.getPrototypeOf(c) === Object.prototype, c.x].join()", "true,1", "structured_clone_class_instance_as_plain");
+    // ...but the interfaces the prelude implements in JS are platform objects (WPT url/historical).
+    EXPECT(tab, "var r = []; [function () { return new URL('https://a.example/'); }, function () { return new URLSearchParams('a=1'); },"
+                " function () { return new Headers(); }, function () { return new Blob(['x']); }, function () { return new Event('x'); },"
+                " function () { return navigator; }].forEach(function (make) {"
+                "   try { structuredClone(make()); r.push('cloned'); } catch (e) { r.push(e.name); } }); r.join()",
+           "DataCloneError,DataCloneError,DataCloneError,DataCloneError,DataCloneError,DataCloneError", "structured_clone_prelude_interfaces_refused");
+    EXPECT(tab, "var o = structuredClone(Object.create({ inherited: 1 }, { own: { value: 2, enumerable: true } })); [o.own, 'inherited' in o].join()",
+           "2,false", "structured_clone_object_create_as_plain");
+    EXPECT(tab, "var b = structuredClone(new Number(5)); [b instanceof Number, +b].join()", "true,5", "structured_clone_boxed_number");
+    EXPECT(tab, "var s = structuredClone(new String('ab')); [typeof s, s instanceof String, s + '', s.length].join()", "object,true,ab,2",
+           "structured_clone_boxed_string");
+    // F3: an array keeps its length (holes, new Array(n)).
+    EXPECT(tab, "[structuredClone(new Array(3)).length, structuredClone([1,,]).length].join()", "3,2", "structured_clone_array_length");
+    // F4: a detached ArrayBuffer is a DataCloneError, not an empty buffer with an exception left pending.
+    EXPECT(tab, "var ab = new ArrayBuffer(8); ab.transfer(); var r; try { r = 'cloned'; structuredClone(ab); } catch (e) { r = e.name; } r",
+           "DataCloneError", "structured_clone_detached_buffer");
+    // F19: the walk reads and rebuilds through the realm's own intrinsics, not the page's globals.
+    EXPECT(tab, "var f = Array.from; Array.from = function () { return []; };"
+                " var m = structuredClone(new Map([[1, 'a']])); Array.from = f; m.size", "1", "structured_clone_map_ignores_page_array_from");
+    EXPECT(tab, "var v = Date.prototype.valueOf; Date.prototype.valueOf = function () { return 0; };"
+                " var d = structuredClone(new Date(5)); Date.prototype.valueOf = v; d.getTime()", "5", "structured_clone_date_ignores_value_of");
+    EXPECT(tab, "var M = Map; Map = function () { this.x = 1; }; var r; try { r = structuredClone(new M([[1, 2]])); r = (r instanceof M) + ':' + r.size; }"
+                " catch (e) { r = String(e); } Map = M; r", "true:1", "structured_clone_map_ignores_page_map_global");
+    EXPECT(tab, "var e = TypeError; TypeError = function () { this.fake = 1; }; var r = structuredClone(new e('m')); TypeError = e;"
+                " [r instanceof e, r.message].join()", "true,m", "structured_clone_error_ignores_page_constructor");
     js_tab_destroy(tab);
 }
 
@@ -1947,6 +2040,7 @@ int main(int argc, char **argv)
     test_fetch_and_xhr(process);
     test_fetch_streams(process);
     test_event_source(process);
+    test_element_load_stays_off_window(process);
     test_label_control_and_aria(process);
     test_structured_clone(process);
     test_intl_and_timing(process);

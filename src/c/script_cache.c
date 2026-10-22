@@ -323,6 +323,12 @@ static void write_job(ScriptCache *cache, WriteJob *job)
     char temporary[1100];
     snprintf(temporary, sizeof temporary, "%s.%ld.%llx.tmp", path, (long)getpid(), (unsigned long long)(uintptr_t)cache);
     int descriptor = open(temporary, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (descriptor < 0 && errno == ENOENT && mkdir(cache->directory, 0700) == 0) {
+        // The directory went while the process ran (Android trimming the app's cache, "Clear
+        // cache"): made once at open, so every later write failed here and each script compiled
+        // on every visit until a restart (bug hunt m17 F21).
+        descriptor = open(temporary, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    }
     int written = descriptor >= 0;
     size_t done = 0;
     while (written && done < size) {
@@ -375,9 +381,11 @@ static void *writer_main(void *argument)
     evict(cache, NULL);
     pthread_mutex_lock(&cache->lock);
     for (;;) {
+        // Every time the job in hand is done, not only when the queue is empty: a flush waits
+        // for "nothing queued that may run, nothing in hand", and a pause during the job makes
+        // that true with jobs still queued (bug hunt m17 F12: flush slept until an unpause).
         cache->busy = 0;
-        if (cache->job_count == 0)
-            pthread_cond_broadcast(&cache->idle);
+        pthread_cond_broadcast(&cache->idle);
         while ((cache->job_count == 0 || cache->paused) && !cache->closing)
             pthread_cond_wait(&cache->wake, &cache->lock);
         if (cache->job_count == 0)
@@ -470,6 +478,7 @@ void script_cache_pause_writer(ScriptCache *cache, int paused)
     pthread_mutex_lock(&cache->lock);
     cache->paused = paused;
     pthread_cond_broadcast(&cache->wake);
+    pthread_cond_broadcast(&cache->idle);  // a flush's condition may hold now
     pthread_mutex_unlock(&cache->lock);
 }
 

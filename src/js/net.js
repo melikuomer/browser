@@ -1191,6 +1191,8 @@
         var opened = false;
         var pendingBytes = [];  // the tail of an unfinished UTF-8 character
         var text = '';
+        var started = false;      // the stream's first character seen (a BOM there is dropped)
+        var lineEndedInCr = false;  // the last piece ended in a CR: an LF first in the next is its CRLF
         var data = '';
         var eventType = '';
         var lastIdSeen = source._lastEventId;
@@ -1232,14 +1234,24 @@
                 if (need > back + 1) end = lead;
             }
             pendingBytes = Array.prototype.slice.call(all.subarray(end));
-            text += native.decodeUtf8(all.slice(0, end).buffer);
+            var decoded = native.decodeUtf8(all.slice(0, end).buffer);
+            if (decoded === '') return;
+            // The standard ignores one U+FEFF at the start of the stream (bug hunt m17 F7).
+            if (!started && decoded[0] === '\uFEFF') decoded = decoded.slice(1);
+            started = true;
+            // A CR that ended the last piece was already a line end; an LF opening this one is
+            // the rest of its CRLF. Waiting for the next byte instead held a complete event back
+            // until the server sent more (bug hunt m17 F6).
+            if (lineEndedInCr && decoded[0] === '\n') decoded = decoded.slice(1);
+            lineEndedInCr = false;
+            text += decoded;
             var start = 0;
             for (var index = 0; index < text.length; index++) {
                 var character = text[index];
                 if (character !== '\n' && character !== '\r') continue;
-                if (character === '\r' && index + 1 === text.length) break;  // maybe CRLF: wait
                 line(text.slice(start, index));
                 if (source.readyState === 2) return;
+                if (character === '\r' && index + 1 === text.length) lineEndedInCr = true;
                 if (character === '\r' && text[index + 1] === '\n') index++;
                 start = index + 1;
             }
@@ -1248,12 +1260,14 @@
         var id = native.net('GET', source.url, headerLines(headers), null, (credentials ? 1 : 0) | 2);
         source._request = id;
         streamedRequests.set(id, {
-            chunk: function (status, url, headerText, bytes) {
+            // last: the whole answer came at once (netDone); a failure then cancels nothing.
+            chunk: function (status, url, headerText, bytes, last) {
                 if (source.readyState === 2 || source._request !== id) return;
                 if (!opened) {
                     var response = parseHeaderLines(headerText);
                     var type = (response.get('content-type') || '').split(';')[0].trim().toLowerCase();
                     if (status !== 200 || type !== 'text/event-stream' || !readable(response, pageOrigin, url || source.url, credentials)) {
+                        if (last) source._request = 0;
                         eventSourceFail(source);
                         return;
                     }
@@ -1264,7 +1278,12 @@
                 }
                 feed(bytes);
             },
-            done: function (error, status) {
+            done: function (error, status, url, headerText) {
+                // An answer that came whole and empty never reached chunk(): its headers are
+                // checked here, as a first piece's are. An empty 200 of the wrong type skipped
+                // the check and reconnected forever (bug hunt m17 F5).
+                if (!opened && !error && source.readyState !== 2 && source._request === id)
+                    this.chunk(status, url, headerText, new ArrayBuffer(0), true);
                 streamedRequests['delete'](id);
                 if (source.readyState === 2 || source._request !== id) return;
                 source._request = 0;
@@ -1311,7 +1330,8 @@
             var stream = streamedRequests.get(id);
             if (stream) {
                 // A streamed answer that came whole arrives here alone (the core hands those
-                // over as head, body and end; this path is for answers made in JS's tests).
+                // over as head, body and end; this path is for answers made in JS's tests). An
+                // empty one reaches only done(), which checks its headers itself.
                 if (!error && bytes && bytes.byteLength)
                     stream.chunk(status, url, headerText, bytes, true);
                 stream.done(error, status, url, headerText);

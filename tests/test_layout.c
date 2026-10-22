@@ -17,6 +17,7 @@
 #include "dom.h"
 #include "form.h"
 #include "layout.h"
+#include "style.h"
 
 typedef struct Item {
     uint32_t kind;
@@ -1922,6 +1923,129 @@ static void test_paint_order(void)
     free(parsed.items);
 }
 
+// Bug hunt m17 F13: a flex item clamped by max-width kept its share of the free space, which
+// then went to justify-content: #a {flex:1; max-width:50px} next to #b {flex:1} in 400 px gave
+// b 200 px. CSS Flexbox 9.7 freezes the clamped item and shares the rest again: b gets 350.
+static void test_flex_clamp_redistributes(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style><div style='display:flex;width:400px'>"
+                                "<div style='flex:1;max-width:50px;background:red;height:10px'></div>"
+                                "<div style='flex:1;background:blue;height:10px'></div></div>", 400);
+    const Item *a = nth(&parsed, DISPLAY_RECT, 0);
+    const Item *b = nth(&parsed, DISPLAY_RECT, 1);
+    snprintf(detail, sizeof detail, "a %.1f wide at %.1f, b %.1f wide at %.1f", a ? a->size : -1, a ? a->x : -1, b ? b->size : -1, b ? b->x : -1);
+    check(a && b && near(a->size, 50) && near(b->x, 50) && near(b->size, 350), "flex_max_width_redistributes_free_space", detail);
+    free(parsed.items);
+    // The same for a min-width floor while shrinking: a can't go under 300, so b takes the cut.
+    parsed = layout_html("<style>body{margin:0}</style><div style='display:flex;width:400px'>"
+                         "<div style='flex:0 1 300px;min-width:300px;background:red;height:10px'></div>"
+                         "<div style='flex:0 1 300px;min-width:0;background:blue;height:10px'></div></div>", 400);
+    a = nth(&parsed, DISPLAY_RECT, 0);
+    b = nth(&parsed, DISPLAY_RECT, 1);
+    snprintf(detail, sizeof detail, "a %.1f wide, b %.1f wide at %.1f", a ? a->size : -1, b ? b->size : -1, b ? b->x : -1);
+    check(a && b && near(a->size, 300) && near(b->size, 100) && near(b->x, 300), "flex_min_width_redistributes_shrink", detail);
+    free(parsed.items);
+}
+
+// The PATH items of a document laid out at 400 px; *floats gets the first one's float count.
+static uint32_t path_count(Document *document, uint32_t *floats)
+{
+    size_t length;
+    char *bytes = layout_document(document, &test_metrics, 400, test_frame, &length);
+    Parsed parsed = parse_list(bytes, length);
+    arena_reset(test_frame);
+    uint32_t count = count_kind(&parsed, DISPLAY_PATH);
+    const Item *first = nth(&parsed, DISPLAY_PATH, 0);
+    *floats = first ? (uint32_t)first->height : 0;
+    free(parsed.items);
+    return count;
+}
+
+// Bug hunt m17 F15: "#id" for <use> and url(#...) found the first element with the id in node
+// order, connected or not: a sprite re-rendered with innerHTML left its old symbol detached at
+// a lower index, every <use> resolved to it and the icon vanished; a <template> holding the
+// same id drew the template's copy. References resolve in the document's tree, as
+// getElementById does.
+static void test_svg_reference_in_tree(void)
+{
+    const char *page = "<div id=sprite><svg width=0 height=0><symbol id=icon viewBox='0 0 10 10'><path d='M0 0L10 10' stroke=black></path></symbol></svg></div>"
+                       "<svg width=10 height=10><use href=#icon></use></svg>";
+    Document *document = html_parse(page, strlen(page));
+    uint32_t floats = 0;
+    uint32_t before = path_count(document, &floats);
+    uint32_t sprite = NODE_NONE;
+    for (uint32_t node = 0; node < document->node_count && sprite == NODE_NONE; node++) {
+        size_t length;
+        const char *id = document_attribute(document, node, "id", &length);
+        if (id && length == 6 && memcmp(id, "sprite", 6) == 0)
+            sprite = node;
+    }
+    const char *markup = "<svg width=0 height=0><symbol id=icon viewBox='0 0 10 10'><path d='M0 0L10 10' stroke=black></path></symbol></svg>";
+    document_set_inner_html(document, sprite, markup, strlen(markup));
+    uint32_t after_partial = path_count(document, &floats);
+    // A partial restyle leaves the detached old symbol its stale style, so it still draws;
+    // after any full restyle (a media change, a new sheet) it has none and the icon vanished.
+    style_invalidate(document);
+    uint32_t after = path_count(document, &floats);
+    snprintf(detail, sizeof detail, "%u path(s) before the sprite was re-rendered, %u after, %u after a full restyle", before, after_partial, after);
+    check(before == 1 && after_partial == 1 && after == 1, "svg_use_resolves_connected_element_after_inner_html", detail);
+    document_destroy(document);
+    // A template earlier in the page with the same id: the live symbol (a 2-point path, 6
+    // floats) is drawn, not the template's (a 3-point path, 9 floats).
+    const char *templated = "<template><svg><symbol id=t viewBox='0 0 10 10'><path d='M0 0L10 10L0 10' stroke=black></path></symbol></svg></template>"
+                            "<svg width=0 height=0><symbol id=t viewBox='0 0 10 10'><path d='M0 0L10 10' stroke=black></path></symbol></svg>"
+                            "<svg width=10 height=10><use href=#t></use></svg>";
+    document = html_parse(templated, strlen(templated));
+    uint32_t count = path_count(document, &floats);
+    snprintf(detail, sizeof detail, "%u path(s), the first %u floats", count, floats);
+    check(count == 1 && floats == 6, "svg_use_skips_template_content", detail);
+    document_destroy(document);
+    // A component's own sprite inside its shadow tree still resolves (the node-array scan
+    // found it; the tree walk must enter shadow roots too).
+    document = html_parse("<div id=host></div>", 19);
+    uint32_t host = NODE_NONE;
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        if (document->nodes[node].kind == NODE_ELEMENT && document->nodes[node].tag == TAG_DIV)
+            host = node;
+    }
+    uint32_t shadow = document_attach_shadow(document, host, 0);
+    const char *component = "<svg width=0 height=0><symbol id=c viewBox='0 0 10 10'><path d='M0 0L10 10' stroke=black></path></symbol></svg>"
+                            "<svg width=10 height=10><use href=#c></use></svg>";
+    document_set_inner_html(document, shadow, component, strlen(component));
+    count = path_count(document, &floats);
+    snprintf(detail, sizeof detail, "%u path(s)", count);
+    check(count == 1, "svg_use_resolves_inside_shadow_tree", detail);
+    document_destroy(document);
+}
+
+// Bug hunt m17 F18: when the box that overflows an ellipsis line is an inline-block, the line is
+// cut before it and the mark copied that box's line item, which carries no text style (an
+// inline-block's is zeroed): the mark was drawn at size 0 in colour 0, so none showed. It takes
+// the block's own face, size and colour (CSS Overflow 3: the block container's style). An image
+// would take the same path, but here it wraps to a line of its own even under nowrap (add_atom,
+// the report's out-of-range note), so it never overflows one.
+static void test_ellipsis_after_box(void)
+{
+    const char *cases[] = {"<span style='display:inline-block;width:300px'>x</span>"};
+    const char *names[] = {"ellipsis_after_inline_block_visible"};
+    for (int which = 0; which < 1; which++) {
+        char html[512];
+        snprintf(html, sizeof html, "<style>body{margin:0}</style><div style='width:100px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
+                                    "color:#123456;font-size:20px'>ab %s</div>", cases[which]);
+        Parsed parsed = layout_html(html, 400);
+        const Item *mark = NULL;
+        for (uint32_t index = 0; index < parsed.count; index++) {
+            const Item *item = &parsed.items[index];
+            size_t length = strlen(item->text);
+            if (item->kind == DISPLAY_TEXT && length >= 3 && strcmp(item->text + length - 3, "\xE2\x80\xA6") == 0)
+                mark = item;
+        }
+        snprintf(detail, sizeof detail, "mark %s: colour %08x size %.1f", mark ? "found" : "missing", mark ? mark->color : 0, mark ? mark->size : 0);
+        check(mark && mark->color == 0xFF123456u && near(mark->size, 20), names[which], detail);
+        free(parsed.items);
+    }
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1963,5 +2087,8 @@ int main(int argument_count, char **arguments)
     test_ellipsis_long_word();
     test_nested_flex_linear();
     test_paint_order();
+    test_flex_clamp_redistributes();
+    test_svg_reference_in_tree();
+    test_ellipsis_after_box();
     return check_summary("layout");
 }

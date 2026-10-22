@@ -6,6 +6,7 @@
 // queue drops the write instead of waiting, a reader never sees half a file, and closing the
 // cache finishes what is queued.
 #include <dirent.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -472,6 +473,99 @@ static void test_function_sources(void)
     js_process_destroy(process);
 }
 
+// Bug hunt m17 F21: the directory is made once, when the cache opens. Removed under a running
+// process (Android clearing the app's cache, "Clear cache"), every later write failed at its
+// temporary file and nothing made the directory again: each script compiled on every visit
+// until a restart. A write that finds no directory makes it and tries once more.
+static void test_directory_removed_while_running(void)
+{
+    empty_directory();
+    JsProcess *process = js_process_create();
+    js_process_set_script_cache(process, directory, "engine-1", 1 << 20);
+    free(visit(process, "https://a.example/a.js", script));
+    empty_directory();
+    rmdir(directory);
+    for (int index = 0; index < 3; index++)
+        free(visit(process, "https://a.example/b.js", script));
+    ScriptCacheStats stats;
+    js_process_script_cache_stats(process, &stats);
+    struct stat info;
+    int exists = stat(directory, &info) == 0;
+    char detail[128];
+    snprintf(detail, sizeof detail, "writes %llu, hits %llu, misses %llu, directory exists %d", (unsigned long long)stats.writes,
+             (unsigned long long)stats.hits, (unsigned long long)stats.misses, exists);
+    check(stats.hits >= 1 && exists, "cache_recovers_after_directory_removed", detail);
+    js_process_destroy(process);
+    mkdir(directory, 0700);  // for the tests after this one, whatever happened above
+}
+
+static ScriptCache *paused_cache;
+static volatile int flush_returned;
+
+static void *flush_in_thread(void *unused)
+{
+    (void)unused;
+    script_cache_flush(paused_cache);
+    flush_returned = 1;
+    return NULL;
+}
+
+// Bug hunt m17 F12: script_cache_flush waits on `idle` for "nothing queued that may run, nothing
+// in hand". Pausing the writer mid-job makes that true once the job ends, but the writer only
+// signalled `idle` with an empty queue, so flush slept until someone unpaused. Three scripts big
+// enough that each write takes far longer than the few ms between the flush and the pause.
+static void test_flush_returns_when_paused_mid_job(void)
+{
+    empty_directory();
+    JsProcess *process = js_process_create();
+    js_process_set_script_cache(process, directory, "engine-1", 256u << 20);
+    script_cache_flush(process->script_cache);
+    size_t size = (size_t)2 << 20;
+    char *body = malloc(size);
+    for (int which = 0; which < 3; which++) {
+        size_t at = 0;
+        for (int index = 0; at + 120 < size; index++)
+            at += (size_t)snprintf(body + at, size - at, "function f%d_%d(a) { return [a, %d].map(function (v) { return v + a; }); }\n", which, index, index);
+        char url[64];
+        snprintf(url, sizeof url, "https://a.example/big%d.js", which);
+        free(run_page(process, url, body));
+    }
+    free(body);
+    paused_cache = process->script_cache;
+    ScriptCacheStats stats;
+    for (int wait = 0; wait < 500; wait++) {
+        js_process_script_cache_stats(process, &stats);
+        if (stats.queued <= 2)
+            break;  // the writer has taken the first one
+        usleep(10000);
+    }
+    flush_returned = 0;
+    pthread_t thread;
+    pthread_create(&thread, NULL, flush_in_thread, NULL);
+    usleep(10000);
+    script_cache_pause_writer(paused_cache, 1);
+    // The job in hand finishes (the writer runs at nice 10: seconds on a loaded machine), then
+    // flush has nothing left to wait for.
+    uint64_t written = 0;
+    for (int wait = 0; wait < 6000 && written == 0; wait++) {
+        js_process_script_cache_stats(process, &stats);
+        written = stats.writes;
+        if (written == 0)
+            usleep(10000);
+    }
+    for (int wait = 0; wait < 200 && !flush_returned; wait++)
+        usleep(10000);
+    int returned = flush_returned;
+    script_cache_pause_writer(paused_cache, 0);
+    pthread_join(thread, NULL);
+    js_process_script_cache_stats(process, &stats);
+    char detail[160];
+    snprintf(detail, sizeof detail, "flush %s 2 s after the paused writer finished its job (writes then %llu, at the end %llu)",
+             returned ? "returned" : "still waiting", (unsigned long long)written, (unsigned long long)stats.writes);
+    check(written == 1 && returned, "flush_returns_when_paused_mid_job", detail);
+    js_process_destroy(process);
+}
+
 int main(void)
 {
     snprintf(directory, sizeof directory, "/tmp/script-cache-test-XXXXXX");
@@ -490,6 +584,8 @@ int main(void)
     test_leftover_temporary_removed();
     test_concurrent_write_and_read();
     test_function_sources();
+    test_directory_removed_while_running();
+    test_flush_returns_when_paused_mid_job();
     empty_directory();
     rmdir(directory);
     return check_summary("script_cache");

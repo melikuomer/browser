@@ -665,6 +665,11 @@ static void frame_destroy(JsPage *frame)
                                   &frame->style_prototype, &frame->event_prototype, &frame->hooks };
         for (size_t index = 0; index < sizeof prototypes / sizeof prototypes[0]; index++)
             release_value(context, prototypes[index]);
+        for (size_t index = 0; index < sizeof frame->clone_intrinsics / sizeof frame->clone_intrinsics[0]; index++)
+            release_value(context, &frame->clone_intrinsics[index]);
+        for (uint32_t index = 0; index < frame->platform_prototype_count; index++)
+            release_value(context, &frame->platform_prototypes[index]);
+        frame->platform_prototype_count = 0;
         for (int tag = 0; tag < TAG_COUNT; tag++)
             release_value(context, &frame->tag_prototypes[tag]);
         JS_SetContextOpaque(context, NULL);
