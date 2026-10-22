@@ -1,0 +1,14 @@
+/home/meliksah/projects/browser-wt/fix/src/c/page_store.c:171:42: error: no member named 'st_mtim' in 'struct stat'
+  171 |         file->modified = (int64_t)status.st_mtim.tv_sec * 1000 + status.st_mtim.tv_nsec / 1000000;
+      |                                   ~~~~~~ ^
+/home/meliksah/projects/browser-wt/fix/src/c/page_store.c:171:73: error: no member named 'st_mtim' in 'struct stat'
+  171 |         file->modified = (int64_t)status.st_mtim.tv_sec * 1000 + status.st_mtim.tv_nsec / 1000000;
+      |                                                                  ~~~~~~ ^
+2 errors generated.
+FAIL page_store.c
+/home/meliksah/projects/browser-wt/fix/src/c/script_cache.c:39:10: fatal error: 'sys/syscall.h' file not found
+   39 | #include <sys/syscall.h>
+      |          ^~~~~~~~~~~~~~~
+1 error generated.
+FAIL script_cache.c
+suite macos_compile: passed 19 failed 2 skipped 0

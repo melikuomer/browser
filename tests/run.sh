@@ -96,6 +96,8 @@ echo "== suite forms"
 timeout 120 "$BUILD/test_forms" "$FIXTURES" || failed_suites=$((failed_suites + 1))
 echo "== suite selector"
 timeout 120 "$BUILD/test_selector" "$FIXTURES" || failed_suites=$((failed_suites + 1))
+echo "== suite macos_compile"
+timeout 900 "$ROOT/tests/macos_compile.sh" || failed_suites=$((failed_suites + 1))
 # html5lib-tests (milestone 9): fail on regressions, not on the known failures listed in
 # tests/html5lib-known/ (tests/html5lib.py --update rewrites those lists).
 for corpus in tokenizer tree; do

@@ -135,11 +135,11 @@ uint32_t document_add_node(Document *document, NodeKind kind, TagId tag, const c
         return NODE_NONE;
     // Script can create nodes forever (setInterval + innerHTML). Past the cap the page
     // gets "out of memory" exceptions instead of taking the whole app down.
-    if (document->node_count >= DOM_MAXIMUM_NODES) {
+    if (document->spare_count == 0 && document->node_count >= DOM_MAXIMUM_NODES) {
         document->out_of_memory = 1;
         return NODE_NONE;
     }
-    if (document->node_count == document->node_capacity) {
+    if (document->spare_count == 0 && document->node_count == document->node_capacity) {
         if (document->node_capacity >= UINT32_MAX / 2) {
             document->out_of_memory = 1;
             return NODE_NONE;
@@ -160,6 +160,12 @@ uint32_t document_add_node(Document *document, NodeKind kind, TagId tag, const c
             return NODE_NONE;
     }
     uint32_t index = document->node_count;
+    if (document->spare_count > 0) {
+        document->spare_count--;
+        index = document->spare_nodes[document->spare_count];
+    } else {
+        document->node_count++;
+    }
     Node *node = &document->nodes[index];
     node->parent = NODE_NONE;
     node->first_child = NODE_NONE;
@@ -173,7 +179,6 @@ uint32_t document_add_node(Document *document, NodeKind kind, TagId tag, const c
     node->data_length = (uint32_t)data_length;
     node->first_attribute = 0;
     node->attribute_count = 0;
-    document->node_count++;
     return index;
 }
 
@@ -1214,7 +1219,8 @@ int document_set_inner_html(Document *document, uint32_t parent, const char *htm
         context_name = document_element_name(document, parent, &context_length);
         context_namespace = (context->flags & NODE_FLAG_SVG) ? 1 : (context->flags & NODE_FLAG_MATHML) ? 2 : 0;
     }
-    uint32_t root = html_parse_fragment_into(document, html, length, context_name, context_length, context_namespace);
+    uint32_t context_element;
+    uint32_t root = html_parse_fragment_into(document, html, length, context_name, context_length, context_namespace, &context_element);
     if (root == NODE_NONE)
         return DOM_OUT_OF_MEMORY;
     if (document_depth(document, parent) + subtree_height(document, root) > DOM_MAXIMUM_DEPTH)
@@ -1229,6 +1235,21 @@ int document_set_inner_html(Document *document, uint32_t parent, const char *htm
     document->nodes[root].last_child = NODE_NONE;
     document->nodes[parent].first_child = first;
     document->nodes[parent].last_child = last;
+    // The holder, the context element and the root are dead now (nothing outside the parse
+    // ever saw their indices); unlinked, they are the next nodes anything makes.
+    uint32_t dead[3] = {document->nodes[root].parent, context_element, root};
+    for (int index = 0; index < 3; index++) {
+        if (dead[index] == NODE_NONE || document->spare_count == 3)
+            continue;
+        Node *node = &document->nodes[dead[index]];
+        node->parent = NODE_NONE;
+        node->first_child = NODE_NONE;
+        node->last_child = NODE_NONE;
+        node->next_sibling = NODE_NONE;
+        node->previous_sibling = NODE_NONE;
+        document->spare_nodes[document->spare_count] = dead[index];
+        document->spare_count++;
+    }
     return DOM_OK;
 }
 

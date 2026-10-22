@@ -36,7 +36,9 @@
 #include <string.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
+#if defined(__linux__)
+#include <sys/syscall.h>  // SYS_gettid for the writer's nice value; macOS has neither
+#endif
 #include <unistd.h>
 
 #include "timing.h"
@@ -216,7 +218,11 @@ static void evict(ScriptCache *cache, const char *keep)
         }
         snprintf(files[count].name, sizeof files[count].name, "%s", entry->d_name);
         files[count].size = (uint64_t)info.st_size;
+#if defined(__APPLE__)
+        files[count].modified = info.st_mtimespec;  // the same timespec under Darwin's name
+#else
         files[count].modified = info.st_mtim;
+#endif
         total += (uint64_t)info.st_size;
         count++;
     }

@@ -2482,6 +2482,24 @@
 - Full ASan+UBSan of 9711598 (F20, F17+F9, F10+F16) from an archive copy [logs/143724-c72-9711598-host-tests-asan.log]: all
   "failed 0" (layout 179, css 29); JsEngineTest/DomTest skipped (SANITIZE set); one ASan report, test_error_log's
   deliberate crash child.
+- F14 red [logs/150030-c72-f14-red.log]: tests/test_html_tree.c test_inner_html_node_cost, 1000 x
+  document_set_inner_html(div, "tick"): "4000 nodes for 1000 sets", html_tree 72/1. Fix: Document.spare_nodes[3] (dom.h);
+  document_set_inner_html retires the holder, the context element (html_parse_fragment_into now hands it back through
+  an out-parameter) and the html root after moving the content out (links cleared), and document_add_node takes a spare
+  before growing the array. Green [logs/150052-c72-f14-green.log] "1003 nodes for 1000 sets" (the first set's three
+  stay counted), html_tree 73/0, plus reuse checks (other contexts, a node made after, the rendered tree). ASan+UBSan
+  html_tree/js_dom/js_lifetime [logs/150704-c72-f14-asan.log] 73/0, 93/0, 20/0.
+- F14 full suites on HEAD 4f4b4b0 + the F14 files [logs/152400-c72-f14-host-tests.log]: all "failed 0", html_tree 73,
+  wpt_fast passed 99 failed 236 regressions 0.
+- macOS [logs/151105-c72-macos-red.log]: tests/macos_compile.sh (new; run.sh runs it after selector) compiles every
+  src/c/*.c but jni_*.c with zig cc -target aarch64-macos.11.0 -c -O0 -Werror: "passed 19 failed 2" (script_cache.c:39
+  sys/syscall.h not found; page_store.c:171 no st_mtim). Fix: the include under __linux__ (its only use, SYS_gettid at
+  script_cache.c:355, already was), st_mtimespec under __APPLE__ at script_cache.c:219 and page_store.c:171 (page_store.c
+  is #67's: one line). Green [logs/151221-c72-macos-green2.log] "passed 21 failed 0". Main at 1e36112 also has
+  jni_browser.c (needs jni.h), hence jni_*.c rather than jni_bridge.c only; every other #67 file there compiles for
+  macOS (read-only check of ~/projects/browser/src/c into ~/scratch).
+- macOS full suites [logs/153759-c72-macos-host-tests.log]: all "failed 0", new "suite macos_compile: passed 21 failed 0
+  skipped 0"; script_cache 25, session 33 (the Linux branches are the old lines); wpt_fast 99/236 regressions 0.
 
 ## #74 (worker w-85b8cd, branch compat): Facebook login on m18, missing web APIs
 
@@ -2680,3 +2698,7 @@
   checks 18/0 [logs/154805-c77-check-m20.log]; download page m20 (download-page/notes-m20.html, covering m19's C core, which
   was never published) rendered and verified: network calls False, zip member sha256 matches, not published
   [logs/154823-c77-download-page-m20.log]. m19 APK kept as snapshots/m19/browser-m19.apk.
+- Merged fix again (#72 at efb87a8: F14, and tests/macos_compile.sh): page_store.c conflict was the same st_mtimespec
+  fix on both sides (kept one); #72 PROGRESS lines moved into its section. Host suites [logs/154916-c77-host-tests-fix2.log]: all failed 0, macos_compile
+  27 (every src/c file but jni_*.c compiles for aarch64-macos), html_tree 73, browser 46, wpt_fast "passed 100 failed 235
+  skipped 0 (regressions 0, improved 0)". compat has a later commit for #76 (another item): not merged.
