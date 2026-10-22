@@ -2039,3 +2039,5 @@
   failing the same 8 (lang-002 order-dependent: passes alone) [logs/080940-c64-wpt-css-r4.log]; host suites failed 0;
   Speedometer 20/20; screens: wikipedia-portal back to identical. wpt_fast expectations refreshed
   [logs/082948-c64-wpt-fast-expect.log]. Report reports/conformance/wpt-tables.md (stop rule reached).
+- APK: out/browser-m17.apk (0.17.0-m17, versionCode 26, 4048343 B, sha256 33bb32e118a0...) [logs/083138-c64-build-m17.log];
+  checks 18/0 [logs/083225-c64-check-m17.log]; download page m17 rendered and verified, not published [logs/083239-c64-download-page-m17.log].

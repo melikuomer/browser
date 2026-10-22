@@ -522,3 +522,15 @@ measurement first).
 - Page scripts now always compile then JS_EvalFunction (what JS_Eval does for a global script); every suite unchanged.
 - out/browser-m16.apk (versionCode 25, 0.16.0-m16, 4015575 B, sha256 0137d7b6...), checks 18/0, download page m16
   verified, not published.
+
+## #64 notes: CSS table layout round (reports/conformance/wpt-tables.md)
+
+- layout.c's table model: box tree from sibling ranges with anonymous rows/cells and anonymous (inline-)tables
+  (CSS 2.1 17.2.1); inline-table, header/footer groups, captions outside the table box with caption-side;
+  table-layout: fixed and <col>/<colgroup> widths; the collapsing border model (grid-line conflict resolution, half
+  borders, lines painted by the table); empty-cells: hide; first-row baseline. Not done: rowspan, row height
+  distribution from the table's height, cell baseline alignment, background layers, visibility: collapse.
+- WPT css/CSS2/tables 92 -> 267 of 374; all css 5584 -> 5878 of 12494 (corpus 819e9fa). Cost: hackernews layout
+  +5-7 % (per-cell overhead, kept), other sites within noise.
+- out/browser-m17.apk (versionCode 26, 0.17.0-m17, 4048343 B, sha256 33bb32e1...), checks 18/0, download page m17
+  verified, not published.

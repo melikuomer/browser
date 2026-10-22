@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds out/browser-m16.apk without Gradle (a Gradle daemon does not fit next to the other
+# Builds out/browser-m17.apk without Gradle (a Gradle daemon does not fit next to the other
 # jobs on this 4 GB VM). The steps are the ones Gradle would run, in order:
 #   NDK clang  -> lib/<abi>/libbrowser.so  (QuickJS-ng + src/c), per ABI
 #   javac + d8 -> classes.dex
@@ -7,12 +7,12 @@
 #
 #   scripts/build.sh           incremental (QuickJS objects are reused when unchanged)
 #   scripts/build.sh --clean   rm -rf out/ first
-#   scripts/build.sh --variant timing    out/browser-m16-timing.apk: -DBROWSER_TIMING, the exported
+#   scripts/build.sh --variant timing    out/browser-m17-timing.apk: -DBROWSER_TIMING, the exported
 #                                        error log carries the js/bindings/style/layout split
-#   scripts/build.sh --variant pgo-gen   out/browser-m16-pgo-gen.apk: -fprofile-instr-generate; opens
+#   scripts/build.sh --variant pgo-gen   out/browser-m17-pgo-gen.apk: -fprofile-instr-generate; opens
 #                                        scripts/pgo-training.txt as tabs on first start; the error
 #                                        log export shares browser-<source id>.profraw with the log
-#   scripts/build.sh --pgo-use out/pgo/<id>.profdata   out/browser-m16-pgo.apk, built with that
+#   scripts/build.sh --pgo-use out/pgo/<id>.profdata   out/browser-m17-pgo.apk, built with that
 #                                        profile; refused unless <file>.source-id (scripts/pgo-merge.sh
 #                                        writes it) names these sources
 # The two measurement variants are debug-only builds for one owner run, never the app.
@@ -49,9 +49,9 @@ NDK=$ANDROID_HOME/ndk/30.0.16248370
 LLVM=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
 MIN_SDK=26
 TARGET_SDK=36
-APK=$OUT/browser-m16.apk
-VERSION_CODE=25
-VERSION_NAME=0.16.0-m16
+APK=$OUT/browser-m17.apk
+VERSION_CODE=26
+VERSION_NAME=0.17.0-m17
 QJS=$ROOT/vendor/quickjs-ng
 # Same defines as the host tests (tests/run.sh) so both build the same QuickJS.
 DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
@@ -69,9 +69,9 @@ CFLAGS="$CFLAGS -DBROWSER_ENGINE_ID=\"$SOURCE_ID\""
 OBJ=$OUT/obj
 EXTRA_ASSETS=
 if [ -n "$VARIANT" ]; then
-    APK=$OUT/browser-m16-$VARIANT.apk
-    VERSION_CODE=25
-    VERSION_NAME=0.16.0-m16-$VARIANT
+    APK=$OUT/browser-m17-$VARIANT.apk
+    VERSION_CODE=26
+    VERSION_NAME=0.17.0-m17-$VARIANT
     OBJ=$OUT/obj-$VARIANT
 fi
 case $VARIANT in
@@ -89,9 +89,9 @@ if [ -n "$PGO_USE" ]; then
         echo "refusing $PGO_USE: it was gathered from sources $(cat "$PGO_USE.source-id" 2>/dev/null || echo '(unknown)'), these are $SOURCE_ID" >&2
         exit 3
     fi
-    APK=$OUT/browser-m16-pgo.apk
-    VERSION_CODE=25
-    VERSION_NAME=0.16.0-m16-pgo
+    APK=$OUT/browser-m17-pgo.apk
+    VERSION_CODE=26
+    VERSION_NAME=0.17.0-m17-pgo
     OBJ=$OUT/obj-pgo
     rm -rf "$OBJ"  # the profile is an input the timestamps below cannot see
     CFLAGS="$CFLAGS -fprofile-instr-use=$PGO_USE -Werror=profile-instr-out-of-date -Wno-profile-instr-unprofiled"

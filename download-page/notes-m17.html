@@ -1,0 +1,6 @@
+<ul>
+  <li><b>Tables built from CSS now lay out as tables.</b> Sites that use <code>display: table</code>, <code>table-row</code> or <code>table-cell</code> on ordinary elements (common for side-by-side layouts and centring tricks) get real table layout. Before, those pieces fell back to plain blocks or text.</li>
+  <li><b>Table borders drawn as browsers draw them.</b> <code>border-collapse: collapse</code> now merges cell borders into single lines. Fixed-width tables (<code>table-layout: fixed</code>) and column widths set with <code>&lt;col&gt;</code> are honoured.</li>
+  <li>Table captions can sit below the table. Wikipedia's image captions use this.</li>
+  <li>On the web's own conformance tests for CSS 2.1 tables, 267 of 374 now pass, up from 92. Hacker News renders exactly as before. All of this was checked on a computer, not on a phone.</li>
+</ul>
