@@ -2784,3 +2784,8 @@
   document's tree and then each shadow root's (svg_next_in_scopes, template content skipped, as getElementById)
   instead of the node array. Green [logs/164843-c73-f15-green3.log] layout 187/0, plus svg_use_resolves_inside_shadow_tree
   (the shadow-root walk was added after a document-only walk would have dropped components' own sprites).
+- F18 red [logs/164940-c73-f18-red.log]: test_ellipsis_after_box, an inline-block cut in a 100 px ellipsis box: "mark
+  missing". Fix: apply_ellipsis builds the mark past a box from the block's face/size (strut) and colour
+  (Layout.ellipsis_color, set and restored with Layout.ellipsis). Green [logs/165150-c73-f18-green.log] layout 188/0.
+  An image case was dropped from the test: an image wraps to its own line even under nowrap here (add_atom, the
+  report's out-of-range note), so it never overflows a line (logs/165004-*, 165126-*).

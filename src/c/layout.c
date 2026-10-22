@@ -248,6 +248,7 @@ typedef struct Layout {
     struct SvgIds *svg_ids;
     uint32_t svg_instances;  // svg elements visited this pass, up to SVG_INSTANCE_LIMIT
     int ellipsis;           // the current block clips overflow and has text-overflow: ellipsis
+    uint32_t ellipsis_color;  // that block's text colour (its face and size are the strut's)
     float hit_x;
     float hit_y;
     uint32_t hit_item;
@@ -780,7 +781,12 @@ static void apply_ellipsis(Layout *layout)
     static const char mark[] = "\xE2\x80\xA6";
     for (uint32_t index = 0; index < layout->line_item_count; index++) {
         LineItem item = layout->items[index];
-        float mark_width = measure(layout, item.flags, item.font_size, mark, 3);
+        // Past a box (an inline-block, an image) the mark takes the block's face, size and
+        // colour: a box's line item carries no text style (an inline-block's is zeroed), and the
+        // mark copied from it was drawn at size 0 in colour 0 (bug hunt m17 F18).
+        float mark_size = item.is_box == 0 ? item.font_size : layout->strut_size;
+        uint32_t mark_flags = item.is_box == 0 ? item.flags : layout->strut_flags;
+        float mark_width = measure(layout, mark_flags, mark_size, mark, 3);
         float limit = layout->line_width - mark_width;
         if (item.x + item.width <= limit)
             continue;
@@ -817,7 +823,18 @@ static void apply_ellipsis(Layout *layout)
         LineItem *ellipsis = new_line_item(layout);
         if (!ellipsis)
             return;
-        *ellipsis = item;
+        if (item.is_box == 0) {
+            *ellipsis = item;
+        } else {
+            memset(ellipsis, 0, sizeof *ellipsis);
+            ellipsis->font_size = mark_size;
+            ellipsis->flags = mark_flags;
+            ellipsis->color = layout->ellipsis_color;
+            ellipsis->line_height = layout->strut_line_height;
+            ellipsis->link = NODE_NONE;
+            ellipsis->node = NODE_NONE;
+            ellipsis->caret_x = -1;
+        }
         ellipsis->is_box = 0;
         ellipsis->x = x;
         ellipsis->width = mark_width;
@@ -5970,6 +5987,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     float saved_strut_line = layout->strut_line_height;
     uint8_t saved_align = layout->text_align;
     int saved_ellipsis = layout->ellipsis;
+    uint32_t saved_ellipsis_color = layout->ellipsis_color;
 
     // Horizontal box: margins, borders, padding, and width (auto fills the line).
     int left_auto = computed->margin[SIDE_LEFT].kind == LENGTH_AUTO;
@@ -6164,6 +6182,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     // half a million px out.
     layout->text_align = layout->measuring ? TEXT_ALIGN_START : computed->text_align;
     layout->ellipsis = !layout->measuring && computed->text_overflow_ellipsis && computed->overflow_x != OVERFLOW_VISIBLE;
+    layout->ellipsis_color = style->color;
 
     // ::first-letter of a block container: the first text of its first line takes it. A
     // nested block that has its own replaces it (the inner one is the more specific; CSS
@@ -6426,6 +6445,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     layout->strut_line_height = saved_strut_line;
     layout->text_align = saved_align;
     layout->ellipsis = saved_ellipsis;
+    layout->ellipsis_color = saved_ellipsis_color;
 }
 
 // Images, svg and form controls are one box each. A <button> is one unless it holds an

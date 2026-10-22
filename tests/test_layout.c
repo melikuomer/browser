@@ -1728,6 +1728,34 @@ static void test_svg_reference_in_tree(void)
     document_destroy(document);
 }
 
+// Bug hunt m17 F18: when the box that overflows an ellipsis line is an inline-block, the line is
+// cut before it and the mark copied that box's line item, which carries no text style (an
+// inline-block's is zeroed): the mark was drawn at size 0 in colour 0, so none showed. It takes
+// the block's own face, size and colour (CSS Overflow 3: the block container's style). An image
+// would take the same path, but here it wraps to a line of its own even under nowrap (add_atom,
+// the report's out-of-range note), so it never overflows one.
+static void test_ellipsis_after_box(void)
+{
+    const char *cases[] = {"<span style='display:inline-block;width:300px'>x</span>"};
+    const char *names[] = {"ellipsis_after_inline_block_visible"};
+    for (int which = 0; which < 1; which++) {
+        char html[512];
+        snprintf(html, sizeof html, "<style>body{margin:0}</style><div style='width:100px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
+                                    "color:#123456;font-size:20px'>ab %s</div>", cases[which]);
+        Parsed parsed = layout_html(html, 400);
+        const Item *mark = NULL;
+        for (uint32_t index = 0; index < parsed.count; index++) {
+            const Item *item = &parsed.items[index];
+            size_t length = strlen(item->text);
+            if (item->kind == DISPLAY_TEXT && length >= 3 && strcmp(item->text + length - 3, "\xE2\x80\xA6") == 0)
+                mark = item;
+        }
+        snprintf(detail, sizeof detail, "mark %s: colour %08x size %.1f", mark ? "found" : "missing", mark ? mark->color : 0, mark ? mark->size : 0);
+        check(mark && mark->color == 0xFF123456u && near(mark->size, 20), names[which], detail);
+        free(parsed.items);
+    }
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1769,5 +1797,6 @@ int main(int argument_count, char **arguments)
     test_ellipsis_long_word();
     test_flex_clamp_redistributes();
     test_svg_reference_in_tree();
+    test_ellipsis_after_box();
     return check_summary("layout");
 }
