@@ -2715,6 +2715,6 @@
   next APK is m21. Restoring the published m20 file (sha 31d34e57) by rebuilding 4f53a6d in a worktree, if the build is
   reproducible.
 - The published m20 (sha 31d34e57...) was overwritten on disk by my 16:09 rebuild, and the build is not bit-reproducible: the
-  same commit 4f53a6d rebuilt in a worktree gives sha 486dd8ec... [logs/161219-c75-rebuild-published-m20.log] (signing or zip
+  same commit 4f53a6d rebuilt in a worktree gives sha 486dd8ec... [logs/161101-c75-rebuild-published-m20.log] (signing or zip
   metadata differ run to run; not chased). The 16:09 rebuild (fe443c0a...) moved out of the m20 name to
   snapshots/m20-rebuild/browser-m20-rebuild-f6d4997.apk; out/ has no browser-m20.apk now. The next APK is m21 (versionCode 30).
