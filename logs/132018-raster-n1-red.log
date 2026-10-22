@@ -1,0 +1,6 @@
+== zig cc -O1
+FAIL path_denormal_height_edge: child status 139
+/bin/bash: line 43: 3279133 Segmentation fault      timeout 300 out/host/test_raster
+     3279134 Done                    | grep -v "^PASS"
+== gcc ASan+UBSan+float-cast-overflow
+src/c/raster.c:194:5: runtime error: nan is outside the range of representable values of type 'int'

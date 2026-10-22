@@ -1,0 +1,15 @@
+== raster.c without the fix: no_chord
+/tmp/w7c5518-red/raster_no_chord.c:885:11: error: '&&' within '||' [-Werror,-Wlogical-op-parentheses]
+  885 |     if (0 && (x0 < clip_left && x1 < clip_left && x2 < clip_left && x3 < clip_left) ||
+      |         ~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ~~
+/tmp/w7c5518-red/raster_no_chord.c:885:11: note: place parentheses around the '&&' expression to silence this warning
+  885 |     if (0 && (x0 < clip_left && x1 < clip_left && x2 < clip_left && x3 < clip_left) ||
+      |           ^
+      |         (                                                                          )
+/tmp/w7c5518-red/raster_no_chord.c:888:88: error: extraneous ')' after condition, expected a statement
+  888 |         (y0 > clip_bottom && y1 > clip_bottom && y2 > clip_bottom && y3 > clip_bottom)))
+      |                                                                                        ^
+2 errors generated.
+== raster.c without the fix: no_budget
+FAIL shape_over_edge_budget_dropped: whole 1, dropped 0, scratch 159383552 B
+suite raster: passed 105 failed 1 skipped 0

@@ -1,0 +1,8 @@
+== without the chord rule
+FAIL offscreen_cubics_flatten_to_chords: scratch 32505856 B, dropped 1
+suite raster: passed 105 failed 1 skipped 0
+== with it (zig cc)
+suite raster: passed 106 failed 0 skipped 0
+PASS offscreen_cubics_flatten_to_chords
+== with it (gcc ASan+UBSan+float-cast-overflow)
+suite raster: passed 106 failed 0 skipped 0

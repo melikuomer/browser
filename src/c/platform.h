@@ -1,0 +1,130 @@
+// What a skin (Android, Win32, the host test harness) gives the browser core, and what the
+// core shows through it (#67; the design and its reasons are in NOTES.md "#67").
+//
+// Every function pointer is called on the core thread (the thread that calls browser_run),
+// except wake (any thread) and decode_image (the core's decode worker thread). Pointers the
+// skin does not provide may be NULL: the core then does without (no frames presented, no
+// field mirror, images the core cannot decode stay broken...). fetch_start may not be NULL.
+//
+// Strings passed out are valid during the call only; the skin copies what it keeps.
+#ifndef BROWSER_PLATFORM_H
+#define BROWSER_PLATFORM_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+// One HTTP exchange. The platform sends exactly these header lines plus transport headers
+// (Host, Content-Length, Connection, and Accept-Encoding if it decompresses transparently),
+// follows no redirect, and answers with browser_post_fetch_complete (or, when stream is set,
+// browser_post_fetch_head / _body / _end) carrying the same id.
+typedef struct PlatformRequest {
+    uint32_t id;
+    const char *method;
+    const char *url;               // request form: already percent-encoded for the wire
+    const char *headers;           // "Name: value\n" lines
+    size_t headers_length;
+    const uint8_t *body;           // NULL: no body
+    size_t body_length;
+    uint32_t maximum_body_bytes;   // read no more than this; a longer answer is cut (and its connection not reused)
+    uint32_t timeout_ms;           // connect and read timeout (a stream's: between pieces)
+    int stream;
+} PlatformRequest;
+
+#define PLATFORM_KEEP_SCROLL INT32_MIN
+
+// A tab's page laid out for the screen (display list format in layout.h).
+typedef struct PlatformFrame {
+    uint32_t tab;
+    const char *display_list;
+    size_t length;
+    float layout_width;            // CSS px the list was laid out at
+    float page_width;              // <meta name=viewport> width, 0 for the device's: zoom to fit it
+    int32_t scroll_y;              // PLATFORM_KEEP_SCROLL, or CSS px to show from (a new page, back/forward)
+    int32_t scroll_x;              // PLATFORM_KEEP_SCROLL unless script scrolled sideways (scrollTo)
+} PlatformFrame;
+
+typedef struct PlatformTabLabel {
+    uint32_t id;
+    const char *label;             // title, else the URL without scheme, else "New tab"; at most 18 characters
+} PlatformTabLabel;
+
+// The browser chrome the skin draws around the page: sent after anything in it changed, at
+// most once per browser_run.
+typedef struct PlatformChrome {
+    const PlatformTabLabel *tabs;
+    uint32_t tab_count;
+    uint32_t active;               // index into tabs
+    const char *url;               // the active tab's URL ("" before its first navigation)
+    const char *title;
+    const char *status;            // "Saved copy from 17:05 · updating…", or ""
+    float progress;                // load bar: 0 hidden, rising to 1 (hidden again)
+    int loading;
+    int can_go_back;
+    int can_go_forward;
+    int search_engine;             // SEARCH_* (url.h)
+    const char *search_template;   // the custom engine's URL with %s, or ""
+} PlatformChrome;
+
+// The focused text field, for the platform's text input (IME, composition, autocorrect stay
+// the platform's; every change comes back as browser_post_edit).
+typedef struct PlatformField {
+    uint32_t tab;
+    int hint;                      // FIELD_HINT_* (browser.h)
+    const char *value;             // UTF-8
+    size_t value_length;
+    int32_t caret;                 // UTF-16 units
+    int32_t maximum_length;        // -1: none
+    float box[4];                  // CSS px x, y, width, height on the page; height 0: unknown
+} PlatformField;
+
+typedef struct PlatformSelect {
+    uint32_t tab;
+    uint32_t select;               // the <select>, for browser_post_choose_option
+    const char *const *labels;
+    const uint8_t *disabled;
+    uint32_t count;
+    int32_t selected;
+} PlatformSelect;
+
+// A picture the platform decoded (WebP, AVIF): the skin keeps it under handle and shows it
+// when image_ready names that handle; image_discard drops one that will never be shown.
+typedef struct PlatformImage {
+    uint32_t pixel_width;
+    uint32_t pixel_height;
+    uint32_t natural_width;
+    uint32_t natural_height;
+    uint64_t handle;
+} PlatformImage;
+
+typedef struct Platform {
+    void *context;
+    void (*fetch_start)(void *context, const PlatformRequest *request);
+    void (*fetch_cancel)(void *context, uint32_t id);
+    // Any thread: call browser_run on the core thread soon. Used by the core's own threads;
+    // the skin's posts get "wake me" from their return value instead.
+    void (*wake)(void *context);
+    // At the next display refresh, post browser_post_frame once.
+    void (*request_frame)(void *context);
+    int64_t (*monotonic_ms)(void *context);
+    int64_t (*wall_ms)(void *context);
+    void (*present)(void *context, const PlatformFrame *frame);
+    void (*chrome)(void *context, const PlatformChrome *chrome);
+    // The active tab's whole console text, while the skin has said its panel is open.
+    void (*console)(void *context, uint32_t tab, const char *text, size_t length);
+    // field NULL: no text field has focus any more (hide the keyboard).
+    void (*field)(void *context, const PlatformField *field);
+    void (*select)(void *context, const PlatformSelect *select);
+    void (*download)(void *context, uint32_t tab, const char *name, const char *type, const uint8_t *bytes, size_t length);
+    // rgba premultiplied (pixels from C), or handle (pixels the platform decoded); generation
+    // as in the display list's IMAGE items.
+    void (*image_ready)(void *context, uint32_t tab, uint32_t index, const uint8_t *rgba, uint32_t width, uint32_t height, uint64_t handle);
+    // indices NULL: every image of the tab's page goes (navigation).
+    void (*images_dropped)(void *context, uint32_t tab, const uint32_t *indices, uint32_t count);
+    // Decode worker thread. 0 and *image on success.
+    int (*decode_image)(void *context, const uint8_t *bytes, size_t length, uint32_t maximum_width, uint32_t maximum_height, PlatformImage *image);
+    void (*image_discard)(void *context, uint64_t handle);
+    // Core thread. Legacy multi-byte charsets (text_decode.h): utf8 malloc'd, 0 on success.
+    int (*decode_text)(void *context, const char *label, const uint8_t *bytes, size_t length, char **utf8, size_t *utf8_length);
+} Platform;
+
+#endif

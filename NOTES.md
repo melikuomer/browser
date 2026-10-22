@@ -560,6 +560,44 @@ measurement first).
 - out/browser-m17.apk (versionCode 26, 0.17.0-m17, 4048343 B, sha256 33bb32e1...), checks 18/0, download page m17
   verified, not published.
 
+## #71 notes: macOS toolchain spike (reports/mac/toolchain.md, branch mac)
+
+- Built on Linux with zig 0.17 only: links libSystem (zig's libSystem.tbd); AppKit, Foundation, CoreGraphics,
+  CoreText and libobjc by dlopen/dlsym with our own declarations, Objective-C through objc_msgSend cast per
+  call. Hand-written .tbd stubs also link (tested); kept dlopen because a missing symbol then prints its name
+  instead of failing inside dyld on a machine we cannot test. Minimum macOS 11.0 (zig's default is 15.0).
+- `scripts/build-macos.sh` -> out/mac/BrowserProbe.app (universal) + out/browser-mac-probe.zip; `scripts/macos-tool.py`
+  replaces lipo/otool/codesign checks. arm64 gets the linker's ad-hoc signature (verified page by page); no bundle
+  signature yet: the owner's checklist step 7 decides whether one is needed.
+- Nothing has run. The probe's `--self-check` compares its 71 message casts with the runtime's type encodings on
+  the Mac; the owner's checklist is reports/mac/run-checklist.md.
+- Core feasibility: QuickJS-ng + src/c compile and link for arm64 macOS except two lines in script_cache.c
+  (:39 unconditional <sys/syscall.h>, :219 st_mtim). Durability on macOS needs F_FULLFSYNC, not fsync.
+## #70 notes: raster.c, the software renderer for the Windows skin (reports/windows/raster.md)
+
+- src/c/raster.{h,c}: display list -> premultiplied BGRA (0xAARRGGBB words, a Win32 32-bpp DIB's layout). No OS call,
+  no allocator call: all scratch is pushed into the caller's frame arena (RasterStats.scratch_bytes says how much, so
+  the skin sizes its first chunk and resets with no malloc per frame). Text comes through a glyph callback (coverage
+  mask per code point, size, face flags and a quarter-pixel pen offset), images through an image callback that
+  returns image.c's own RGBA premultiplied pixels. Thread-free: no globals, so a skin may paint off its UI thread.
+- Painting rules follow the phone's painter (PageView.java), not Java2D: snapped rect edges/clips/baselines/tile
+  origins, anti-aliased rounded rects, ovals, paths and placeholders at their real coordinates, radii scaled to fit.
+- One scanline rasterizer for every non-rect shape: signed-area accumulation per row (exact for one contour; where
+  contours of opposite winding share a pixel, an approximation), ranges of touched cells per row and span fills in
+  between, fill rule applied to the sum. Strokes are per-segment quads + joins + caps wound one way and filled
+  non-zero in one pass (no seams, overlaps never darken twice). Curves flattened to 0.05 px.
+- Format additions in layout.h, drawn by raster.c but NOT emitted by layout.c: DISPLAY_BORDER (per-side widths,
+  colours, styles, elliptical radii) and DISPLAY_OPACITY / OPACITY_END (groups). Emitting them needs DisplayList.java
+  and PageView to learn them first (DisplayList.parse throws on an unknown kind). Until then borders are 4 RECTs and
+  CSS opacity is not painted (layout applies opacity only inside SVG).
+- Hostile input (bug hunt m17 N1): every coordinate clamped to +-2^24 device px (NaN -> empty) before any int
+  conversion; edges with a non-finite slope dropped; at most 2^19 points and 2^19 edges per shape (over it the shape
+  is dropped and counted); cubics wholly outside the clip flatten to their chord; glyphs over 16384 device px skipped.
+- Pixel diff against the Java2D reference (tests/raster-diff.sh; run.sh suite raster_diff on three fixtures): text and
+  strokes are compared apart (different glyph rasterizers; Java2D's default stroke control moves strokes half a
+  pixel), everything else must match within 16/255 for 99.99 % of pixels (Marlin's 8 sub-rows per pixel bound).
+- Compiler note: gcc -O2 leaves the translucent span loop scalar (4.2 ns/px), clang -O2 vectorizes it (1.25 ns/px);
+  the Windows and macOS builds are clang (zig cc), so clang's numbers are the ones that matter.
 ## #67: the core is C, the skin is thin (owner 2026-10-22; design written before code)
 
 Goal: page-load orchestration, fetches, tabs, history, session and page store live in src/c, grouped by lifetime with
@@ -670,3 +708,98 @@ never the process.
   28.4 -> 7.2 ms, 74.6 % (+-13.8 %); ellipsis (F11, 10 KB word) 628.7 -> 0.11 ms, 100.0 % (+-21.9 %); collapse (F9,
   500 rows x colspan 1000) 134.8 -> 8.8 ms, 93.5 % (+-26.5 %); bgnest (F20, image-set x2000) 117.9 -> 0.28 ms, 99.8 %
   (+-12.4 %). The red tests' single-run timings (PROGRESS.md) are leads, these are the numbers.
+## #67 status (2026-10-22): what landed against the design above
+
+- **Files.** Core: src/c/browser.{h,c} (process: inbox, run loop, input, chrome, session), browser_internal.h,
+  browser_fetch.c, browser_load.c, browser_tab.c, url.{h,c}, session.{h,c}, page_store.{h,c}, file_io.{h,c},
+  text_decode.{h,c} + charsets.h (scripts/GenCharsets.java), platform.h. Skins: src/c/jni_browser.c +
+  Browser.java (Android, also the host JVM), src/host/host_platform.{h,c} (C, the test harness). MainActivity.java
+  2515 -> ~900 lines (views and Android services only); Page, PageScripts, Session, PageStore, Tab, Dom .java are gone
+  (copies of the m18 shell in snapshots/c67/, and in git at ab1cfa3); JsEngine.java and jni_bridge.c keep only the error
+  log, crash handlers and build info.
+- **Changes from the design, and why.** The restored tab's first load runs in the first browser_run, not inside
+  browser_create (Java stores the handle answers carry only after create returns: an answer before that was lost).
+  Navigations that script, links and forms ask for go through the inbox (EVENT_TAB_NAVIGATE) instead of running
+  inline: a navigation ends the page whose script is still on the stack, and every caller up that stack (a load showing
+  its page, a timer, a tap) would hold a dead page. Image answers carry the image's generation from request time and
+  are dropped when script changed the source meanwhile (found by WPT image-loading-lazy-data-url-to-https: the old
+  data: URL's "broken" answer marked the new PNG broken; the same race existed in m18 on the phone, where decoding was
+  async too; the m18 host runner decoded synchronously and never saw it). Tools-only hooks: BrowserConfig
+  load_all_images (WPT loads every laid-out image, as its m18 runner did), browser_tab_busy, Browser.fixtureNetwork
+  and Browser.recorder (saved-fixture network and fixture saving for host tools; never set in the app).
+- **Platform services, with reasons.** TLS/HTTP: HttpURLConnection (the NDK has no public TLS). WebP and AVIF decoding:
+  ImageDecoder, called from the core's decode worker thread (no C decoder exists here; VP8/VP8L is ~3k lines to write
+  and AV1 is a codec project; image.c routes exactly these two, PNG/JPEG/GIF/BMP stay in C via stb). Legacy multi-byte
+  charsets (Shift_JIS, EUC-JP, GBK/GB18030, Big5, EUC-KR, unknown labels): Java's Charset (tables are hundreds of KB);
+  UTF-8, UTF-16 and 24 single-byte charsets are C. Fonts: measured by the skin once (PageView.measureFontMetrics).
+  Frames: Choreographer. Everything else is C.
+- **Tools.** tests/test_browser.c (C, host platform, loopback HTTP server written in the test), tests/site_probe.c
+  (C twin of SiteProbe; Speedometer runs through it), tests/BrowserTest.java + DomTest.java + ShellTest.java (the Java
+  skin half), tests/HostSkin.java (the skin WptRunner, Screenshot and SiteProbe use: they now load through the core).
+  Fixtures are maps (tests/fixtures/loads/<name>.map, URL -> file); Screenshot saves new ones as <name>.<n>.bin + map.
+  m18-only measurement scripts (first_paint, script_cache*, error_log_ab, the Java page-store/restore benches) refuse to
+  run without the m18 classes and say to use a checkout of ab1cfa3.
+- **Measured** (tests/measure/load_bench.{sh,py}, ab-measure method, logs/142334-c67-load-ab.log + .verdict.txt; host
+  JVM, gcc -O2, 12 site fixtures, 15 rounds of A = m18 Java path / B = core behind Browser.java / A2 = A, VM under load
+  3.5-5.8 from other lanes, phone not measured): first paint geomean B/A 0.702 [95 %: 0.660-0.769] against an A/A of
+  1.025 [0.956-1.159]: faster by 30 %, every site B < A. Complete (scripts, load events, layout): 0.880 [0.820-0.962]
+  against A/A 1.023 [0.955-1.157]: within noise. JNI transitions per load (settled): lower on 8 of 12 sites
+  (example 35 -> 15, google-signin 82 -> 33, wikipedia-portal 46 -> 26), about even on the image-heavy ones (facebook
+  150 -> 153, kagi 64 -> 65): per request the core costs fetchStart + postFetchComplete, the m18 per-script and per-poll
+  calls are gone. Kept: the design's point is ownership (one C core for three skins), and it costs no speed here.
+- out/browser-m19.apk (versionCode 28, 0.19.0-m19, 4224471 B, sha256 0d47db43...), checks 18/0, download page m19 verified,
+  not published. Not run on a device. #77 merged raster (#70), mac (#71), fix (#72 at 4f4b4b0) and compat (#74) on top:
+  out/browser-m20.apk (versionCode 29, 0.20.0-m20, 4228567 B, sha256 fe443c0a...; includes #72 up to efb87a8: F14 and the
+  macOS compile check, suite macos_compile), checks 18/0, download page m20 verified, not published.
+- **Known gaps.** The core thread blocks the UI thread while browser_create runs once per process (session read,
+  prelude and module compile; host: a few ms, phone: not measured, hypothesis tens of ms). Parsing moved from a network
+  thread to the core thread (it was off the JS thread in m18): a big page's parse now delays other tabs' scripts by its
+  parse time (host wikipedia ~8 ms, NOTES m9). The session is written by the C writer thread at the end of a run that
+  changed it, not on every UI event. Win32 needs file_io.c/page_store.c/host-style threads ported (POSIX calls today).
+## #74 notes: Facebook login (m.facebook.com/unified/login_via/app) on m18, branch compat
+
+Fixture: tests/fixtures/sites/facebook-login.* and tests/fixtures/loads/facebook-login.map, the logged-out page fetched
+from this host (never the owner's URL); it reproduces all four errors of the owner's console at the same positions.
+
+- **Interface objects (1).** A missing interface is a TypeError on `x instanceof window.Y`, which kills the whole script
+  (facebook's bootloader scan died on DOMStringMap and never learnt what the HTML had already loaded). Added only
+  interfaces whose objects exist here, so `'Y' in window` feature checks stay truthful: Window (the global's
+  prototype), DOMStringMap (dataset), HTMLMediaElement, five legacy element interfaces, DOMTokenList,
+  CSSStyleDeclaration, Location, History, Navigator, Screen, Performance, Storage, MediaQueryList, VisualViewport,
+  DOMImplementation and fourteen Event subclasses. Constructors are lazy (built when named); prototypes exist from
+  the first instance. Prelude A/B vs c3ca5e6 (tests/measure/prelude_ab.{sh,py}, 15 rounds A/B/A2, 21 navigations per
+  process, host under load 4-6 from other lanes) [logs/143542-c74-prelude-ab-item1.log in the compat worktree]:
+  navigate example.com -1.0 %, google-home +2.1 %, with a location+MutationObserver script -0.8 % / +1.5 %, all within
+  noise (floors +-10.1 / +-9.4 / +-8.3 / +-4.2 %); page arena +64 KB reserved (one more chunk: 917504 -> 983040 B).
+  Cost accepted: the chunk is reserved, not touched, and the alternative is pages dying on instanceof.
+  Side effect on WPT: idlharness.js decides what to check by `'Window' in self`; before this every [Exposed=Window]
+  check was skipped and some "must not exist" subtests passed vacuously. permission-element/camera/idlharness went
+  15 -> 12 subtests for that reason (fast-expected.json updated, with two real improvements).
+- **<style>.sheet (3).** WebBloks (the login UI) builds its styles with insertRule into a `<style data-styled>`; without
+  a sheet it threw and nothing rendered. The sheet is a CSSStyleSheet (stylesheets.js) over the element's text; each
+  change hands the whole text to C (style_set_element_sheet), at once, so getComputedStyle right after insertRule sees
+  it. Quadratic in the rule count by design: facebook inserts 134 rules, 44 ms of insertRule in all on the host; a
+  microtask-batched variant did not change the page's load time in a single run, because the cost is elsewhere: once
+  styled, the page has 26 nested flex containers and one layout takes ~1.6 s here (layout.c's flex is exponential in
+  row nesting depth; PROGRESS.md "#74" has the repro). Not here: <link>.sheet, document.styleSheets, CSSOM rule types.
+- **8H9JaCQIU3P.js:71:4234 (2): no browser change.** The undefined value is not a DOM property: it is MViewport's module
+  variable N (its cached document.body), assigned only in MViewport.init(), which nothing on this page or in its 24
+  scripts calls. AddressBar.setupLoadListener (a pre_display_requires entry) adds a window load listener that calls
+  MViewport.scrollToHeader, whose scry(N, ...) throws. Load waits for async scripts, so in a browser too the listener is
+  in place before load fires; my inference (no Chrome here to check) is that Chrome throws the same error from that
+  listener, and it is harmless: it is the last statement of a load handler. document.head, template.content and
+  iframe.contentDocument exist here.
+- **navigator.sendBeacon (4).** A fire-and-forget POST built in net.js on the same queue as fetch(): credentials
+  included, the answer dropped, true when queued, false past keepalive's 64 KiB of beacon bodies in flight per page.
+  Outliving the page is what every queued request already does here (drained right after the script returns, completed
+  even if the page is gone); what is not done: pagehide/visibilitychange are not dispatched on navigation, so beacons
+  that pages send from those handlers never get the chance. WPT url/failure.html lost 102 vacuous passes (sendBeacon
+  used to throw "not a function"); it now throws exactly where our URL parser does. Prelude A/B: google-home within
+  noise; example.com +4.5..+6.6 % in two runs, mechanism not found (no eager work added; bytecode +117 B).
+- **What the login page does on the host after (1)-(4)** (reports/screens/c74/facebook-login-{before,after}.png): no
+  error but (2)'s; WebBloks mounts its root and the DOM holds the whole form (email, password, Log in, Forgotten password,
+  Create new account), laid out at sensible places. The picture is still white: layout.c paints every absolute box after
+  the normal flow, relative boxes included in the flow, so an earlier absolute white panel covers the form, which sits in
+  twenty position:relative flex boxes (CSS paints those in tree order with the absolute ones). And each layout of it
+  takes ~0.9-1.6 s on the host (exponential nested row flex). Both are layout.c items of their own, with repros in
+  PROGRESS.md "#74".

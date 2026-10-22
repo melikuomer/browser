@@ -1,0 +1,12 @@
+== link 20 objects (all of src/c except jni_bridge.c and script_cache.c, plus QuickJS) into a dylib; imports must resolve in libSystem.tbd
+error: undefined symbol: _script_cache_close
+    note: referenced by /tmp/macspike/core/js_seam.o:_js_process_destroy
+    note: referenced by /tmp/macspike/core/js_seam.o:_js_process_set_script_cache
+error: undefined symbol: _script_cache_compile
+    note: referenced by /tmp/macspike/core/js_seam.o:_page_run_script
+    note: referenced by /tmp/macspike/core/js_seam.o:_page_run_module
+    note: referenced by /tmp/macspike/core/js_seam.o:_module_load
+error: undefined symbol: _script_cache_open
+    note: referenced by /tmp/macspike/core/js_seam.o:_js_process_set_script_cache
+error: undefined symbol: _script_cache_stats
+    note: referenced by /tmp/macspike/core/js_seam.o:_js_process_script_cache_stats

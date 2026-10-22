@@ -1,0 +1,8 @@
+== script_cache.c with a shim sys/syscall.h (SYS_gettid 0), to see what else it needs
+src/c/script_cache.c:219:38: error: no member named 'st_mtim' in 'struct stat'
+  219 |         files[count].modified = info.st_mtim;
+      |                                 ~~~~ ^
+1 error generated.
+== link 21 objects into a dylib; imports must resolve in libSystem.tbd
+error: failed to parse TBD file: NotLibStub
+    note: while parsing /tmp/macspike/core/script_cache.o

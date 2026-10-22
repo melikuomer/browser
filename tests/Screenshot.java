@@ -17,15 +17,20 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 
-// Host screenshots (milestone 7): each page goes through the app's own path - Page.load
-// with the app's headers, Dom.parsePage, scripts and <link> stylesheets fetched, the
-// web-globals prelude, JsEngine layout at 412 CSS px - and the display list is drawn with
-// Java2D the way PageView draws it, at 2x, into a PNG. Fonts are Android's own Roboto and
-// Droid Sans Mono (out/fonts, copied from the redroid rootfs), and layout measures with
-// the same fonts, so line breaks match what is drawn. The HTML and every fetched sheet are
-// saved as fixtures for the style/layout measurement.
+// Host screenshots (milestone 7; #67: through the browser core): each page loads through the
+// app's own path -- the C core's fetches (with the app's headers), sheets, scripts, the
+// web-globals prelude, layout at 412 CSS px -- behind Browser.java, and the display list is
+// drawn with Java2D the way PageView draws it, at 2x, into a PNG. Fonts are Android's own Roboto
+// and Droid Sans Mono (out/fonts, copied from the redroid rootfs), and layout measures with the
+// same fonts, so line breaks match what is drawn.
+//   name=url               live: every response the page fetched is saved as a fixture
+//                          (<fixture dir>/<name>.<n>.bin) with <fixture dir>/../loads/<name>.map
+//   name=fixture:<f>@<url> offline: the saved fixture <f> (its tests/fixtures/loads/<f>.map),
+//                          URLs not in the map answer 404
 //   java -Dsun.awt.fontconfig=out/fonts/fontconfig.properties -Djava.library.path=out/host \
 //        -cp <classes> dev.meliksah.browser.Screenshot <src/js> <fonts dir> <png dir> <fixture dir> name=url...
+// (m18 drove the Java shell classes, and saved fixtures by sheet/script ordinal:
+// snapshots/c67/Screenshot-m18.java.)
 public final class Screenshot {
     static Font regular;
     static Font monospace;
@@ -35,22 +40,105 @@ public final class Screenshot {
         loadFonts(arguments[1]);
         Files.createDirectories(Paths.get(arguments[2]));
         Files.createDirectories(Paths.get(arguments[3]));
-        Dom.setFontMetrics(measureFonts());
-        long process = JsEngine.processCreate();
-        JsEngine.processSetPrelude(process, Files.readAllBytes(js.resolve("prelude.js")));
-        for (String module : JsEngine.PRELUDE_MODULES) {
-            JsEngine.processAddModule(process, module, Files.readAllBytes(js.resolve(module + ".js")));
-        }
-        JsEngine.setEnvironment(process, "{\"userAgent\":\"" + Page.userAgent + "\",\"languages\":[\"tr-TR\",\"tr\",\"en-US\"],"
-                + "\"platform\":\"Linux aarch64\",\"vendor\":\"\",\"hardwareConcurrency\":8,\"deviceMemory\":8,\"maxTouchPoints\":5,"
-                + "\"screenWidth\":412,\"screenHeight\":915,\"devicePixelRatio\":2.625}");
-        JsEngine.setLayoutViewport(780, 2.625f);
+        HostSkin skin = new HostSkin();
+        Browser browser = new Browser(skin, HostSkin.config(js, 412, 780, 2.625f, measureFonts(), "[\"tr-TR\",\"tr\",\"en-US\"]"));
+        skin.browser = browser;
         for (int index = 4; index < arguments.length; index++) {
             String name = arguments[index].substring(0, arguments[index].indexOf('='));
             String url = arguments[index].substring(arguments[index].indexOf('=') + 1);
-            shoot(process, name, url, arguments[2], arguments[3]);
+            shoot(browser, skin, name, url, arguments[2], arguments[3]);
         }
-        JsEngine.processDestroy(process);
+        browser.close();
+        System.exit(0);
+    }
+
+    // URL -> file lines (tests/fixtures/loads/<name>.map), files relative to the fixtures root.
+    static java.util.Map<String, Path> readMap(Path map, Path root) throws java.io.IOException {
+        java.util.Map<String, Path> files = new java.util.HashMap<>();
+        for (String line : Files.readAllLines(map, StandardCharsets.UTF_8)) {
+            int tab = line.indexOf('\t');
+            if (tab > 0) {
+                files.put(line.substring(0, tab), root.resolve(line.substring(tab + 1)));
+            }
+        }
+        return files;
+    }
+
+    static void shoot(Browser browser, HostSkin skin, String name, String url, String pngDirectory, String fixtureDirectory) throws Exception {
+        long started = System.nanoTime();
+        boolean offline = url.startsWith("fixture:");
+        Path fixtures = Paths.get(fixtureDirectory);
+        Path root = fixtures.getParent();
+        java.util.Map<String, Path> map = new java.util.HashMap<>();
+        java.util.Map<String, String> recorded = new java.util.concurrent.ConcurrentHashMap<>();
+        if (offline) {
+            String fixture = url.substring(8, url.indexOf('@'));
+            url = url.substring(url.indexOf('@') + 1);
+            map = readMap(root.resolve("loads").resolve(fixture + ".map"), root);
+            java.util.Map<String, Path> answers = map;
+            Browser.fixtureNetwork = requested -> {
+                // The map holds URLs as written; requests come percent-encoded and "/"-rooted.
+                Path file = answers.get(requested);
+                if (file == null && requested.endsWith("/")) {
+                    file = answers.get(requested.substring(0, requested.length() - 1));
+                }
+                try {
+                    return file != null && Files.exists(file) ? Files.readAllBytes(file) : null;
+                } catch (java.io.IOException unreadable) {
+                    return null;
+                }
+            };
+        } else {
+            Browser.fixtureNetwork = null;
+            String fixtureName = name;
+            java.util.concurrent.atomic.AtomicInteger saved = new java.util.concurrent.atomic.AtomicInteger();
+            Browser.recorder = (requested, status, body, length) -> {
+                if (status >= 400 || recorded.containsKey(requested)) {
+                    return;
+                }
+                String file = fixtures.getFileName() + "/" + fixtureName + "." + saved.getAndIncrement() + ".bin";
+                try {
+                    Files.write(root.resolve(file), java.util.Arrays.copyOf(body, length));
+                    recorded.put(requested, file);
+                } catch (java.io.IOException failure) {
+                    System.out.println("  fixture not saved: " + failure.getMessage());
+                }
+            };
+        }
+        int tab = HostSkin.freshTab(browser);
+        browser.navigate(url);
+        HostSkin.waitLoaded(browser, 60000);
+        tab = browser.activeTab();
+        // As the m18 tool: 30 frames' worth of the page's own timers and frames.
+        Thread.sleep(500);
+        HostSkin.waitQuiet(browser, Browser.BUSY_IMAGES | Browser.BUSY_FRAMES | Browser.BUSY_LAYOUT, 3000);
+        DisplayList list = DisplayList.parse(browser.layout(tab, 412));
+        String console = browser.console(tab);
+        // The whole console (stacks included) beside the PNG, for finding where a page dies.
+        Files.write(Paths.get(pngDirectory, name + ".console.txt"), console.getBytes(StandardCharsets.UTF_8));
+        File output = new File(pngDirectory, name + ".png");
+        java.util.Map<Integer, BufferedImage> installed = skin.images.getOrDefault(tab, new java.util.HashMap<>());
+        images = installed::get;
+        draw(list, output);
+        images = null;
+        Browser.fixtureNetwork = null;
+        Browser.recorder = null;
+        if (!offline && !recorded.isEmpty()) {
+            StringBuilder lines = new StringBuilder();
+            for (java.util.Map.Entry<String, String> entry : recorded.entrySet()) {
+                lines.append(entry.getKey()).append('\t').append(entry.getValue()).append('\n');
+            }
+            Files.createDirectories(root.resolve("loads"));
+            Files.write(root.resolve("loads").resolve(name + ".map"), lines.toString().getBytes(StandardCharsets.UTF_8));
+            System.out.println("  saved " + recorded.size() + " responses as fixture " + name + " (loads/" + name + ".map)");
+        }
+        System.out.println(name + ": " + browser.url(tab) + " -> " + output + " (" + list.count + " items, content " + Math.round(list.contentWidth) + "x"
+                + Math.round(list.contentHeight) + " px, " + (System.nanoTime() - started) / 1000000 + " ms)");
+        for (String line : console.split("\n")) {
+            if (line.startsWith("Uncaught") || line.startsWith("missing web API") || line.startsWith("[stylesheet not loaded")) {
+                System.out.println("  console: " + (line.length() > 160 ? line.substring(0, 160) : line));
+            }
+        }
     }
 
     static Font ahem;
@@ -83,86 +171,6 @@ public final class Screenshot {
         advances[4 * table + 4] = 1.0f;
         graphics.dispose();
         return advances;
-    }
-
-    static void shoot(long process, String name, String url, String pngDirectory, String fixtureDirectory) throws Exception {
-        long started = System.nanoTime();
-        // "fixture:<name>@<url>" replays a saved page offline: its HTML, sheets and external
-        // scripts from the fixture directory, so before/after screenshots see the same bytes.
-        String fixture = url.startsWith("fixture:") ? url.substring(8, url.indexOf('@')) : null;
-        Page page;
-        if (fixture != null) {
-            page = Page.fromHtml(url.substring(url.indexOf('@') + 1), new String(Files.readAllBytes(Paths.get(fixtureDirectory, fixture + ".html")), StandardCharsets.UTF_8));
-        } else {
-            page = Page.load(url);
-            if (page.error != null) {
-                System.out.println(name + ": load failed: " + page.error);
-                return;
-            }
-            fixture = name;
-            Files.write(Paths.get(fixtureDirectory, name + ".html"), page.html.getBytes(StandardCharsets.UTF_8));
-        }
-        Dom.parsePage(page);
-        List<String> failures = new ArrayList<>();
-        final String fixtureName = fixture;
-        final boolean offline = url.startsWith("fixture:");
-        int[] scriptOrdinal = {0};
-        PageScripts.fetch(page.scripts, page.finalUrl, page.baseUrl(), scriptUrl -> {
-            Path saved = Paths.get(fixtureDirectory, fixtureName + ".script." + scriptOrdinal[0]++ + ".js");
-            if (offline) {
-                if (!Files.exists(saved)) {
-                    throw new java.io.IOException("not in the fixture");
-                }
-                return new String(Files.readAllBytes(saved), StandardCharsets.UTF_8);
-            }
-            String text = Page.fetchScript(scriptUrl);
-            Files.write(saved, text.getBytes(StandardCharsets.UTF_8));
-            return text;
-        });
-        if (offline) {
-            for (int ordinal = 0; ordinal < page.stylesheetHrefs.size(); ordinal++) {
-                Path saved = Paths.get(fixtureDirectory, fixture + "." + ordinal + ".css");
-                page.stylesheets.add(Files.exists(saved) ? Files.readAllBytes(saved) : null);
-            }
-        } else {
-            page.fetchStylesheets(failures);
-        }
-        long tab = JsEngine.tabCreate(process);
-        JsEngine.tabNavigate(tab, page.documentHandle, page.finalUrl);
-        JsEngine.tabSetViewport(tab, 412, 780, 0, 0);
-        for (int ordinal = 0; ordinal < page.stylesheets.size(); ordinal++) {
-            byte[] sheet = page.stylesheets.get(ordinal);
-            if (sheet != null) {
-                JsEngine.tabSetLinkSheet(tab, ordinal, sheet);
-                if (!offline) {
-                    Files.write(Paths.get(fixtureDirectory, name + "." + ordinal + ".css"), sheet);
-                }
-            }
-        }
-        PageScripts.run(tab, page.scripts);
-        for (int step = 0; step < 30; step++) {
-            JsEngine.tabRunFrame(tab, 412, step * 16.0);
-            JsEngine.tabRunTimers(tab);
-            JsEngine.takeRequests(tab);
-        }
-        DisplayList list = DisplayList.parse(JsEngine.tabLayout(tab, 412));
-        String console = JsEngine.takeConsole(tab);
-        // The whole console (stacks included) beside the PNG, for finding where a page dies.
-        Files.write(Paths.get(pngDirectory, name + ".console.txt"), console.getBytes(StandardCharsets.UTF_8));
-        JsEngine.tabDestroy(tab);
-        File output = new File(pngDirectory, name + ".png");
-        draw(list, output);
-        System.out.println(name + ": " + page.finalUrl + " -> " + output + " (" + list.count + " items, content " + Math.round(list.contentWidth) + "x" + Math.round(list.contentHeight)
-                + " px, " + page.stylesheets.size() + " sheets, " + failures.size() + " sheet failures, "
-                + (System.nanoTime() - started) / 1000000 + " ms)");
-        for (String failure : failures) {
-            System.out.println("  sheet failed: " + failure);
-        }
-        for (String line : console.split("\n")) {
-            if (line.startsWith("Uncaught") || line.startsWith("missing web API")) {
-                System.out.println("  console: " + (line.length() > 160 ? line.substring(0, 160) : line));
-            }
-        }
     }
 
     static void loadFonts(String directory) throws java.io.IOException {

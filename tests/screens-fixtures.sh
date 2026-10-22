@@ -12,8 +12,8 @@ FONTS=$ROOT/out/fonts
 CLASSES=$ROOT/out/host/screenshot-java
 mkdir -p "$CLASSES"
 J=$ROOT/src/java/dev/meliksah/browser
-timeout 300 javac -encoding UTF-8 -nowarn -d "$CLASSES" "$J/JsEngine.java" "$J/Page.java" "$J/Dom.java" "$J/DisplayList.java" "$J/PageScripts.java" \
-    "$J/Session.java" "$J/PageStore.java" "$ROOT/tests/Screenshot.java" 2>&1 | grep -v '^Note:' || true
+timeout 300 javac -encoding UTF-8 -nowarn -d "$CLASSES" "$J/Browser.java" "$J/DisplayList.java" "$ROOT/tests/HostSkin.java" \
+    "$ROOT/tests/SiteProbe.java" "$ROOT/tests/Screenshot.java" 2>&1 | grep -v '^Note:' || true
 PAGES=(hackernews=fixture:hackernews@https://news.ycombinator.com/ github=fixture:github@https://github.com/
        wikipedia=fixture:wikipedia@https://en.m.wikipedia.org/wiki/Web_browser dotnet=fixture:dotnet@https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro
        google-home=fixture:google-home@https://www.google.com/ kagi=fixture:kagi@https://kagi.com/ kagi-serp=fixture:kagi-serp@https://kagi.com/search?q=browser

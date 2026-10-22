@@ -1,0 +1,461 @@
+// The browser core's own structs, shared by browser.c (process: inbox, run loop, input,
+// session), browser_fetch.c (requests: redirects, cookies, blocking waits), browser_load.c
+// (page loads and frames) and browser_tab.c (tabs: history, console, script requests,
+// images, forms). Not for skins: they use browser.h.
+//
+// Ownership in one place:
+//   Browser      process. Owns the tabs, the fetch slots, the inbox, the writer thread, the
+//                decode worker, the JS process.
+//   BrowserTab   tab. Owns its history and console (tab arena), its JsTab (which owns the
+//                shown page and its document), and its PageLoads.
+//   PageLoad     page load. Owns its arena (response bytes, decoded text, sheet and script
+//                bodies) and, until it is shown, its Document; dies when its scripts have run
+//                or a newer navigation of the tab replaces it.
+//   FetchSlot    request. Owns its arena (URLs, headers, body to send), reset for reuse.
+//                Points at its owner by (tab id, generation, index), never by pointer: a late
+//                answer for a dead owner finds nothing and is dropped.
+#ifndef BROWSER_BROWSER_INTERNAL_H
+#define BROWSER_BROWSER_INTERNAL_H
+
+#include <pthread.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "arena.h"
+#include "browser.h"
+#include "cookie.h"
+#include "file_io.h"
+#include "image.h"
+#include "page_store.h"
+
+// ---- inbox ---------------------------------------------------------------------------------
+
+typedef struct ByteBuffer {
+    uint8_t *bytes;
+    size_t length;
+    size_t capacity;
+} ByteBuffer;
+
+enum {
+    EVENT_WAKE = 1,
+    EVENT_FETCH_COMPLETE,
+    EVENT_FETCH_HEAD,
+    EVENT_FETCH_BODY,
+    EVENT_FETCH_END,
+    EVENT_FRAME,
+    EVENT_VIEWPORT,
+    EVENT_TAP,
+    EVENT_TYPED,
+    EVENT_NAVIGATE,
+    EVENT_BACK,
+    EVENT_FORWARD,
+    EVENT_RELOAD,
+    EVENT_TAB_OPEN,
+    EVENT_TAB_CLOSE,
+    EVENT_TAB_SWITCH,
+    EVENT_EDIT,
+    EVENT_ENTER,
+    EVENT_BLUR,
+    EVENT_CHOOSE_OPTION,
+    EVENT_CONSOLE_LINE,
+    EVENT_CONSOLE_OPEN,
+    EVENT_SEARCH_ENGINE,
+    EVENT_CLEAR_COOKIES,
+    EVENT_PAUSE,
+    EVENT_IMAGE_DECODED,
+    EVENT_TAB_NAVIGATE,   // a navigation script, a link or a form asked for (never run inline)
+};
+
+// Every record: this header, then length payload bytes, padded to 8.
+typedef struct EventHeader {
+    uint32_t kind;
+    uint32_t length;
+} EventHeader;
+
+typedef struct Inbox {
+    pthread_mutex_t lock;
+    pthread_cond_t posted;
+    ByteBuffer back;      // posts land here, under the lock
+    ByteBuffer front;     // browser_run's batch (core thread only)
+    ByteBuffer deferred;  // what a blocking wait set aside, run after front (core thread only)
+    ByteBuffer nested;    // a blocking wait's batch (core thread only)
+} Inbox;
+
+// ---- fetches -------------------------------------------------------------------------------
+
+enum {
+    OWNER_NONE = 0,       // orphaned: its owner died; the answer is dropped
+    OWNER_DOCUMENT,
+    OWNER_SHEET,
+    OWNER_SCRIPT,
+    OWNER_FRAME_DOCUMENT,
+    OWNER_FRAME_SHEET,
+    OWNER_FRAME_SCRIPT,
+    OWNER_IMAGE,
+    OWNER_NET,
+    OWNER_STREAM,
+    OWNER_BLOCKING,       // a module import or synchronous XHR waiting on the core thread
+};
+
+enum {
+    DESTINATION_DOCUMENT = 0,
+    DESTINATION_STYLE,
+    DESTINATION_SCRIPT,
+    DESTINATION_IMAGE,
+    DESTINATION_EMPTY,    // fetch() / XMLHttpRequest / EventSource
+};
+
+#define FETCH_MAXIMUM_BODY_BYTES (5u * 1024u * 1024u)
+#define FETCH_MAXIMUM_REDIRECTS 10
+#define FETCH_TIMEOUT_MS 15000
+#define FETCH_STREAM_TIMEOUT_MS 300000
+// Requests one page load keeps in flight per kind (sheets, scripts): what browsers allow per host.
+#define FETCH_PARALLELISM 6
+#define IMAGE_FETCH_PARALLELISM 4
+
+typedef struct FetchSlot {
+    Arena *arena;          // request lifetime; reset (not freed) when the slot is released
+    uint32_t serial;
+    uint32_t platform_id;  // the hop in flight: (slot index + 1) | serial << 16
+    uint8_t in_use;
+    uint8_t owner;
+    uint8_t destination;
+    uint8_t send_cookies;
+    uint8_t stream;
+    uint8_t started_answer;// a stream's head was delivered
+    uint8_t done;          // OWNER_BLOCKING: the answer is in result_*
+    uint8_t unsafe_method;
+    uint32_t tab;
+    uint32_t generation;
+    uint32_t index;
+    uint64_t frame;
+    uint32_t version;      // images: the PageImage generation the request was made for
+    uint32_t hops;
+    char *url;
+    char *site;            // the page the request is for; NULL for a navigation
+    char *method;
+    char *accept;
+    char *page_headers;    // fetch()/XHR's own header lines, filtered when sent
+    size_t page_headers_length;
+    uint8_t *body;
+    size_t body_length;
+    int64_t started_ms;    // wall clock (performance.timing)
+    int64_t response_ms;
+    int64_t ended_ms;
+    // OWNER_BLOCKING's answer, in the slot arena.
+    int result_status;
+    char *result_url;
+    char *result_headers;
+    size_t result_headers_length;
+    uint8_t *result_body;
+    size_t result_body_length;
+    char *result_error;
+} FetchSlot;
+
+// What an owner hears when its request is over (redirects already followed). body and
+// headers point into the inbox batch: valid during the call only.
+typedef struct FetchAnswer {
+    int status;            // 0 with error set: no answer
+    const char *final_url;
+    const char *headers;
+    size_t headers_length;
+    const uint8_t *body;
+    size_t body_length;
+    const char *error;
+    int64_t started_ms;
+    int64_t response_ms;
+    int64_t ended_ms;
+} FetchAnswer;
+
+typedef struct FetchSpec {
+    uint8_t owner;
+    uint8_t destination;
+    uint8_t send_cookies;
+    uint8_t stream;
+    uint32_t tab;
+    uint32_t generation;
+    uint32_t index;
+    uint64_t frame;
+    uint32_t version;
+    const char *url;       // absolute http(s)
+    const char *site;      // NULL: a navigation
+    const char *method;    // NULL: GET (POST when body is set)
+    const char *accept;
+    const char *page_headers;
+    size_t page_headers_length;
+    const uint8_t *body;
+    size_t body_length;
+} FetchSpec;
+
+// ---- page loads --------------------------------------------------------------------------------
+
+// How a navigation moves through the tab's history (MainActivity's NAVIGATE_* in m18).
+enum {
+    NAVIGATE_NEW = 0,      // pushes the URL, dropping forward entries
+    NAVIGATE_BACK = 1,
+    NAVIGATE_FORWARD = 2,
+    NAVIGATE_RESTORE = 3,  // loads the current entry of a restored tab (or a history.go)
+    NAVIGATE_REPLACE = 4,  // location.replace(), reload: takes the current entry's place
+};
+
+enum {
+    LOAD_NETWORK = 0,
+    LOAD_STORED,           // the page store's copy, shown while the network is asked
+    LOAD_FRAME,            // an <iframe>'s document
+};
+
+enum {
+    PHASE_DOCUMENT = 0,    // waiting for the HTML
+    PHASE_SUBRESOURCES,    // parsed; sheets (and, when not progressive, scripts) outstanding
+    PHASE_SHOWN,           // the tab shows it; scripts outstanding
+    PHASE_DONE,
+};
+
+typedef struct LoadSheet {
+    char *href;            // raw, for failure notes
+    char *url;             // resolved; NULL when it is not http(s)
+    const char *text;      // bytes as received (the CSS parser reads UTF-8)
+    size_t length;
+    char *failure;
+    uint8_t fetch;         // this position fetches its URL (the first of a repeated one)
+    uint8_t handed;        // this position gets the text (the last of a repeated one)
+    uint8_t pending;
+    uint32_t source;       // for a repeat: the position that fetched it
+} LoadSheet;
+
+typedef struct LoadScript {
+    uint8_t external;
+    uint8_t deferred;
+    uint8_t module;
+    uint8_t pending;
+    const char *text;      // inline source or raw src
+    size_t text_length;
+    char *name;            // URL, or "<page> inline script N"
+    const char *source;    // NULL: not loaded
+    size_t source_length;
+    char *failure;
+} LoadScript;
+
+typedef struct PageLoad {
+    Arena *arena;
+    uint32_t tab;
+    uint32_t generation;
+    uint8_t kind;
+    uint8_t phase;
+    uint8_t progressive;   // show after the sheets, run scripts when they arrive (a fresh navigation)
+    uint8_t shown_stored;  // a stored copy is on screen: keep it if this load fails
+    uint8_t xhtml;
+    uint8_t store;         // save the answer in the page store
+    uint8_t navigation_kind;
+    char *url;
+    char *final_url;
+    char *base_url;
+    char *title;
+    const uint8_t *post_body;
+    size_t post_body_length;
+    int status;
+    char *error;
+    Document *document;    // owned until shown
+    float viewport_width;
+    const char *html;
+    size_t html_length;
+    int64_t fetched_at;
+    int64_t fetch_started;
+    int64_t response_started;
+    int64_t response_ended;
+    LoadSheet *sheets;
+    uint32_t sheet_count;
+    uint32_t sheets_pending;
+    uint32_t sheets_in_flight;
+    uint32_t next_sheet;
+    LoadScript *scripts;
+    uint32_t script_count;
+    uint32_t scripts_pending;
+    uint32_t scripts_in_flight;
+    uint32_t next_script;
+    uint32_t inline_count;
+    int32_t scroll_y;
+    uint64_t frame;
+    struct PageLoad *next; // the tab's list of frame loads
+} PageLoad;
+
+// ---- tabs ------------------------------------------------------------------------------------------
+
+typedef struct HistoryEntry {
+    char *url;             // tab arena block
+    char *title;
+    int32_t scroll_y;
+} HistoryEntry;
+
+#define TAB_HISTORY_LIMIT 100
+#define TAB_CONSOLE_LIMIT 200000
+
+typedef struct BrowserTab {
+    uint32_t id;
+    Arena *arena;
+    JsTab *js;
+    HistoryEntry *history;
+    uint32_t history_count;
+    uint32_t history_capacity;
+    int32_t history_index;
+    char *title;
+    char *base_url;
+    char *status;
+    float progress;
+    uint8_t loading;
+    uint8_t loaded;        // 0: restored from the session, loads when first shown
+    uint8_t scripts_pending;
+    uint8_t relayout_pending;
+    uint8_t script_frame_pending;
+    uint8_t has_scroll_request;
+    uint8_t console_dirty;
+    uint32_t load_generation;
+    PageLoad *load;        // the navigation in progress
+    PageLoad *frame_loads;
+    char *console;
+    uint32_t console_length;
+    uint32_t console_capacity;
+    uint32_t last_line_start;
+    uint32_t last_line_length;
+    uint32_t last_line_repeats;
+    uint8_t has_last_line;
+    float page_width;      // <meta name=viewport> width of the shown page, 0 none
+    float display_width;   // width the last presented list was laid out at
+    float scroll_request_x;
+    float scroll_request_y;
+    int32_t pending_scroll_y; // scroll for the next present (PLATFORM_KEEP_SCROLL: none)
+    int64_t timer_due;     // monotonic ms, -1: no timer
+    int32_t focus_generation;
+    float view_top;
+    float view_bottom;
+    float last_image_pump_top;
+    uint32_t images_in_flight;
+    uint32_t image_serial;
+    // Image requests waiting for a free fetch (IMAGE_FETCH_PARALLELISM), FIFO.
+    ImageRequest *image_queue;
+    uint32_t image_queue_count;
+    uint32_t image_queue_capacity;
+} BrowserTab;
+
+// ---- decode worker ----------------------------------------------------------------------------------
+
+typedef struct DecodeJob DecodeJob;
+
+typedef struct DecodeWorker {
+    pthread_t thread;
+    pthread_mutex_t lock;
+    pthread_cond_t wake;
+    DecodeJob *head;
+    DecodeJob *tail;
+    int stopping;
+    int started;
+} DecodeWorker;
+
+// ---- the process -------------------------------------------------------------------------------------
+
+#define RECENT_NAVIGATIONS 20
+
+struct Browser {
+    Platform platform;
+    JsProcess *js;
+    FontMetrics metrics;
+    Arena *arena;          // process lifetime strings (directories, headers' values)
+    Arena *frame;          // layout scratch, reset after each layout
+    Arena *scratch;        // per event scratch, reset after each event
+    char *files_directory;
+    char *user_agent;
+    char *accept_language;
+    BrowserTab **tabs;
+    uint32_t tab_count;
+    uint32_t tab_capacity;
+    uint32_t active;       // index into tabs
+    uint32_t next_tab_id;
+    FetchSlot **fetches;   // each slot malloc'd once and reused: pointers stay valid as the table grows
+    uint32_t fetch_count;
+    uint32_t fetch_capacity;
+    Inbox inbox;
+    FileWriter writer;
+    int writer_started;
+    PageStore store;
+    int store_ready;
+    DecodeWorker decoder;
+    int search_engine;
+    char search_template[2100];
+    float view_width;      // CSS px of the page view (unzoomed)
+    float view_height;
+    float scroll_x;
+    float scroll_y;
+    float density;
+    uint8_t console_open;
+    uint8_t chrome_dirty;
+    uint8_t session_dirty;
+    uint8_t frame_requested;
+    uint8_t in_run;
+    uint8_t start_pending; // the restored active tab loads in the first browser_run
+    uint8_t load_all_images;
+    int blocking_depth;
+    char recent[RECENT_NAVIGATIONS][320];
+    uint32_t recent_count;
+    uint32_t recent_next;
+    BrowserCounters counters;
+};
+
+// browser.c
+int64_t browser_now(Browser *browser);
+int64_t browser_wall(Browser *browser);
+BrowserTab *browser_find_tab(Browser *browser, uint32_t id);
+BrowserTab *browser_active(Browser *browser);
+void browser_request_frame(Browser *browser);
+void browser_mark_chrome(Browser *browser);
+void browser_mark_session(Browser *browser);
+void browser_record_navigation(Browser *browser, const char *url);
+void browser_present(Browser *browser, BrowserTab *tab, int32_t scroll_y);
+float browser_layout_width(Browser *browser, BrowserTab *tab);
+float browser_layout_height(Browser *browser, BrowserTab *tab);
+void inbox_post_internal(Browser *browser, uint32_t kind, const void *head, size_t head_length, const void *tail, size_t tail_length);
+int inbox_wait_nested(Browser *browser, int64_t timeout_ms, int (*handle)(Browser *, uint32_t, const uint8_t *, size_t, void *), void *opaque);
+
+// browser_fetch.c
+uint32_t fetch_start(Browser *browser, const FetchSpec *spec);  // slot index + 1, 0 on failure
+void fetch_orphan(Browser *browser, uint32_t tab, uint32_t generation, int owner_kinds_mask);
+void fetch_handle_event(Browser *browser, uint32_t kind, const uint8_t *payload, size_t length);
+int fetch_blocking(Browser *browser, const FetchSpec *spec, FetchSlot **result); // waits on the core thread
+void fetch_release(Browser *browser, FetchSlot *slot);
+int fetch_owner_mask(int owner);
+void fetch_free_all(Browser *browser);
+// The first header named name (case-insensitive) in "Name: value\n" lines, or NULL.
+const char *fetch_header_value(const char *headers, size_t length, const char *name, size_t *value_length);
+
+// browser_load.c
+void load_navigate(Browser *browser, BrowserTab *tab, const char *url, int kind, const uint8_t *post_body, size_t post_length);
+void load_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answer);
+void load_destroy(PageLoad *load);
+void load_frame(Browser *browser, BrowserTab *tab, uint64_t frame, const char *url, size_t length);
+void load_cancel_all(Browser *browser, BrowserTab *tab);
+
+// browser_tab.c
+BrowserTab *tab_create(Browser *browser);
+void tab_destroy(Browser *browser, BrowserTab *tab);
+void tab_after_script(Browser *browser, BrowserTab *tab);
+void tab_console_append(BrowserTab *tab, const char *text, size_t length);
+void tab_console_clear(BrowserTab *tab);
+void tab_set_text(BrowserTab *tab, char **field, const char *text, size_t length);
+HistoryEntry *tab_current(BrowserTab *tab);
+void tab_history_push(BrowserTab *tab, const char *url, size_t length, const char *title, size_t title_length);
+void tab_history_trim_forward(BrowserTab *tab);
+void tab_run_frame(Browser *browser, BrowserTab *tab, double time_ms);
+void tab_pump_images(Browser *browser, BrowserTab *tab, float width);
+void tab_image_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answer);
+void tab_image_decoded(Browser *browser, const uint8_t *payload, size_t length);
+void tab_net_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answer);
+void tab_stream_piece(Browser *browser, FetchSlot *slot, int status, const char *headers, size_t headers_length, const uint8_t *body,
+                      size_t body_length);
+void tab_tap(Browser *browser, BrowserTab *tab, float x, float y, const char *nearby_href);
+void tab_poll_forms(Browser *browser, BrowserTab *tab);
+void tab_reset_images(Browser *browser, BrowserTab *tab);
+void tab_console_command(Browser *browser, BrowserTab *tab, const char *text, size_t length);
+void tab_navigate_event(Browser *browser, const uint8_t *payload, size_t length);
+int decode_worker_start(Browser *browser);
+void decode_worker_stop(Browser *browser);
+
+#endif

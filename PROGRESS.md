@@ -2157,6 +2157,128 @@
 - Report: reports/conformance/wpt-tables.md "Follow-up #66"; NOTES.md "#66 notes". Inbox re-read: no entries after
   "2026-10-22 owner (via coordinator)". Worker exits after #66 (coordinator).
 
+## #71 (worker w-f215b0): macOS toolchain spike (branch mac, worktree ~/projects/browser-wt/mac)
+
+- 12:45 start. claude-usage: weekly all-models 57 % (guard 95 %), session 8 %. Read JOB-RULES.md, NOTES.md,
+  INBOX.md (worktree copy, then the main tree's newer copy up to "2026-10-22 12:45 coordinator: lane browser-mac").
+- Toolchain facts checked by hand (no log, interactive): zig 0.17.0 `-target aarch64-macos.11.0` and
+  `x86_64-macos.11.0` link plain C against zig's libSystem.tbd (SDKSettings "27.0"); default minos is 15.0, 11.0 is
+  accepted for both, aarch64 10.15 is not (no arm64 headers before 11). Predefined: `__OBJC_BOOL_IS_BOOL` 1 on arm64,
+  0 on x86_64 (BOOL is bool vs signed char); `__BLOCKS__` on both. libSystem.tbd exports dlopen/dlsym, libdispatch,
+  _Block_copy/_NSConcrete*Block but not libobjc. aarch64 output carries LC_CODE_SIGNATURE (256 B for a 50 KB hello);
+  x86_64 output has none. NDK r30 has llvm-objdump/llvm-nm/llvm-readobj (Mach-O capable), no lipo/otool/codesign.
+- 12:55 probe written: src/platform/macos/probe.c (window + CoreText into our BGRA pixels + key/mouse/scroll +
+  NSURLSession fetch, everything above libSystem by dlopen/dlsym, objc_msgSend cast per call, no blocks created).
+  First compile, both archs, -Wall -Wextra -Werror: ok, imports only libSystem (llvm-nm -u: dlopen, dlsym,
+  pthread_*, malloc, snprintf, ...) [logs/125501-c71-probe-compile-first.log]. A symbol missing from
+  libSystem.tbd fails the link (checked by hand with an undefined function: "error: undefined symbol").
+- libobjc prototypes (OBJC_FUNCTIONS, 7) + BOOL/NSInteger/NSUInteger vs zig's objc headers: _Static_assert TU,
+  both archs ok [logs/125625-c71-objc-prototype-check.log; 125620 is my first attempt, missing an include].
+- Alternative checked: hand-written .tbd stubs (libobjc + AppKit.framework) link with zig, LC_LOAD_DYLIB
+  entries appear for both archs (interactive, /tmp/macspike/tbd). Kept dlopen; reasons in reports/mac/toolchain.md.
+- scripts/macos-tool.py (lipo / check / zip / plist; Linux has no lipo, otool, codesign) and
+  scripts/build-macos.sh. Build [logs/130231-c71-build-macos.log]: arm64 70,704 B, x86_64 45,267 B, universal
+  136,240 B, zip out/browser-mac-probe.zip 34,475 B sha256 acd0dfd5...; arm64 slice: LC_CODE_SIGNATURE present,
+  CodeDirectory v0x20400 flags adhoc|linker-signed, sha256, 16 KB pages, 5/5 page hashes re-computed and
+  matching, identifier 'browser-probe', no special slots (Info.plist not bound), no CMS blob; x86_64 unsigned.
+  minos 11.0, sdk 27.0, classic dyld binding, only /usr/lib/libSystem.B.dylib. `file` and llvm-objdump
+  --universal-headers agree on the fat header.
+- Checker negative test [logs/130021-c71-checker-negative.log]: one flipped byte in page 1 -> "4/5 match",
+  FAILED, exit 1; an unsigned slice marked required -> FAILED, exit 1.
+- Determinism: two builds in a row give byte-identical zip and universal binary
+  [logs/130139-c71-build-macos.log, 130142-c71-build-macos-repeat.log]. Then found the binaries carried the
+  debug map (stabs with /home/meliksah/... and zig cache paths); build now links with -Wl,-S (symbols kept,
+  116 in arm64) and fails if $HOME appears in a binary [logs/130231-c71-build-macos.log].
+- Nothing has run: there is no macOS here. Owner checklist: reports/mac/run-checklist.md (also in the zip).
+- 13:08 probe hardening (desk review, nothing can run): framework dlopen falls back to the versioned install name
+  (Versions/A or C) with a stderr line; glyph path caches the last CoreText fallback font (counter shown on screen)
+  so the render time is not dominated by CTFontCreateForString; runtime self-check: 71 message casts (every
+  selector the probe sends, cross-checked by script: 0 sent-but-missing, 0 extra) compared with
+  method_getTypeEncoding on the Mac, run quietly before the window and verbosely with `--self-check`. Three more
+  libobjc functions (class_getInstanceMethod, class_getClassMethod, method_getTypeEncoding) are in the header check:
+  10/10 match [logs/130820-c71-build-macos.log]. Encoding normalizer host test, both BOOL flavours: 11 passed,
+  0 failed each (gcc 14.2 host; runtime strings written in method_getTypeEncoding's shape, not captured from a Mac;
+  test source appended to the log) [logs/130755-c71-normalize-encoding-host-test.log].
+- Build [logs/130820-c71-build-macos.log]: arm64 71,152 B, x86_64 49,768 B, universal 153,072 B, zip 38,547 B
+  sha256 2a44e0e5...; arm64 signature 5/5 page hashes. Checklist step 4 now starts with --self-check.
+- 13:14 feasibility of the real skin's core, aarch64-macos.11.0, -O1, zig cc, objects in /tmp/macspike/core
+  [logs/130932-c71-core-compile-aarch64-macos.log]: QuickJS-ng (4 files) and 18 of 19 src/c files (jni_bridge.c
+  skipped: JNI) compile unchanged. script_cache.c fails: src/c/script_cache.c:39 includes <sys/syscall.h>
+  unconditionally (its only use, :355, is already under #ifdef __linux__), and :219 reads stat.st_mtim (macOS:
+  st_mtimespec). With a throwaway shim for both (not committed) the 21 objects link into a 1,915,160 B dylib whose
+  103 imports all resolve in libSystem.tbd [logs/131341-c71-core-link-aarch64-macos.log; 131319 and 131331 are the
+  attempts that found the two gaps]. Not fixed here (core code, other lanes edit src/c): listed for the skin item.
+- 13:16 reports/mac/toolchain.md written (what works, what is believed + which checklist step settles it, signing,
+  platform-interface -> macOS API table for the skin, order of work, sharp edges); NOTES.md "#71 notes". Final build
+  [logs/131537-c71-build-macos-final.log]: 0.7 s warm, zip 38,547 B sha256 2a44e0e5..., same bytes as 130820.
+  Inbox re-read (main tree copy): nothing after "2026-10-22 12:45 coordinator: lane browser-mac added".
+## #70 raster: C software renderer for the display list (worker w-7c5518, branch raster, 2026-10-22)
+
+- 12:42 start. Worktree ~/projects/browser-wt/raster at 9fd4c37, clean; nothing on disk from the earlier worker (no
+  raster.c, no reports/windows), so fresh start. claude-usage: weekly 57 % (guard 95 %). Inbox read up to the main
+  checkout's "2026-10-22 coordinator: parallel lanes" (this worktree's INBOX.md stops at 2026-10-21; the 2026-10-22
+  entries are uncommitted in ~/projects/browser/INBOX.md). VM 2 cores, other lanes running: benches state the A/A floor.
+- Plan: src/c/raster.{h,c} (list -> premultiplied BGRA, frame arena scratch, glyph/image callbacks); tests/test_raster.c
+  (units); tests/raster_fixtures.c + tests/RasterReference.java (new test-only file; no existing Java touched) for the
+  Java2D pixel diff; tests/measure/raster_bench.c; reports/windows/raster.md.
+- 12:55 src/c/raster.{h,c} first version compiles clean (zig cc and gcc, -Wall -Wextra -Werror). Format additions in
+  src/c/layout.h: DISPLAY_BORDER (10, styles + radii per side) and DISPLAY_OPACITY / OPACITY_END (11/12), drawn by
+  raster.c, NOT emitted by layout.c (DisplayList.java throws on unknown kinds; Java is out of scope for #70).
+- 12:56 tests/test_raster.c: first run 87/13/0 [logs/125513-raster-units-first.log]: curve areas 0.4 % short (inscribed
+  chords at 0.2 px flatness) + 5 wrong expectations of mine; after flatness 0.05 for arcs, area-preserving circle
+  polygons and fixed expectations: passed 100 failed 0 skipped 0 [logs/125639-raster-units.log]; gcc ASan+UBSan
+  100/0/0 [logs/125645-raster-units-asan.log], + float-cast-overflow 100/0/0 [logs/125655-raster-units-asan-floatcast.log].
+- 13:00 pixel diff vs Java2D (tests/raster-diff.sh: tests/raster_fixtures.c lays out 11 site fixtures, HTML + saved
+  sheets, no scripts; tests/RasterReference.java paints the same .bdl with Screenshot.render). Finding: every large
+  difference on hackernews was a 1 px RECT_OUTLINE; Java2D's default stroke control moves strokes half a pixel
+  (verified: 2 px line at 2x = 127/0/128 default vs 0/0 with STROKE_PURE, which is what raster.c and Skia draw).
+  Strokes now a separate bucket. Octocat edge pixels 9-25/255 off: cubic flatness 0.1 -> 0.05 px. Remaining
+  differences: Marlin's 8 sub-rows per pixel (edge at y 783.3125: exact 175, Java2D 191) and one pixel at a
+  self-crossing path (github-1920 192,1165: 14 vs 79; the area-accumulation approximation). All 22 fixture/width
+  runs pass at 8/255 for 99.9 % of non-text, non-stroke pixels [logs/130701-raster-diff-all.log]; default set to
+  16/255 for 99.99 % (the Marlin quantization bound).
+- 13:13 full host suite (zig cc) all suites failed 0: raster 100/0/0, layout 174, html5lib tokenizer 6976/0/60 and tree
+  1765/0/27 skipped (the existing CDATA/xmlViolation/script-off cases), wpt_fast 99 passed / 236 known / 0 regressions,
+  PageTest 73, SessionTest 32, JsEngineTest 61, DomTest 21 [logs/125715-host-tests.log]. Committing "#70: raster.c ...".
+- 13:14-13:17 optimization pass (measured, tests/measure/raster_bench.c, 3 runs, load ~0.8-2, direction only): cells
+  between a row's edge ranges filled as spans; fast_floor/fast_ceil (floorf is a libm call on SSE2 x86-64); per-column
+  sample tables + packed bilinear; bevel instead of a circle where a join's round/miter part is < 1/50 px. gcc -O2,
+  per item before -> after: round rect 100x40 30.0 -> 15.2 us, image 64->100x100 324 -> 125 us, pattern 16 px over
+  200x100 138 -> 55 us, border 100x40 53 -> 24 us, 24 px icon 2 px stroke 109 -> 71 us. Translucent fill: gcc -O2 4.17
+  ns/px (blend_span left scalar by gcc's very-cheap vectorizer model), clang -O2 1.25 ns/px. Units 100/0/0
+  [logs/131614-raster-units.log].
+- 13:18 coordinator message (bug hunt m17 note N1: PATH items carry inf; raster.c must reject/clamp before scan
+  conversion, no float->int overflow, no giant edge tables, red test). N1's own cases (inf from 1e39, scale(1e30)) were
+  already clamped (tests path_with_inf_point, path_scaled_past_float_range pass on the old code too). Found and fixed:
+  (1) an edge with a denormal height and a large width: dx/dy = inf, x = 0 * inf = NaN, (int)NaN indexes cells[] —
+  RED: SIGSEGV in a forked child (zig cc), UBSan "nan is outside the range of int" at fast_floor (gcc)
+  [logs/132018-raster-n1-red.log]; fix: slope stored per edge at add_edge, non-finite slope -> edge dropped (its
+  height < 1e-31 px), x clamped to the edge's x range. (2) No bound on edge tables: RASTER_MAXIMUM_EDGES 2^19 points
+  and edges per shape, over it the shape is dropped and counted (RasterStats.dropped) — RED without it: dropped 0,
+  159 MB scratch [logs/132319-raster-n1-red-variants.log]. (3) Cubics whose hull misses the clip (grown by 4 stroke
+  half-widths: a miter tip's reach) flatten to their chord — RED without it: 32.5 MB scratch, stroke dropped
+  [logs/132404-raster-n1-chord-red-green.log]. Also caught by the sanitizer: my fast_floor change had made the hostile
+  text item (x NaN) a NaN->int cast; text with a non-finite pen or a glyph over 16384 device px is now skipped (never
+  committed). Green: raster 106/0/0 zig cc and gcc ASan+UBSan+float-cast-overflow [logs/132404-raster-n1-chord-red-green.log].
+- 13:24 pixel diff after both: 22/22 PASS at 16/255 for 99.99 % (worst kagi-1920 99.9998 %; exact-match shares equal to
+  before the optimizations) [logs/132427-raster-diff-all.log]. Committing "#70: raster speed pass; N1 ...".
+- 13:26 bench [logs/132629-measure-raster.log] (21 runs, gcc and clang -O2, two passes each, load 2.4-3.1): per-frame and
+  per-item tables in reports/windows/raster.md; clang pass 2 disturbed (frames up to 2x pass 1), disregarded. Bench bug
+  found and fixed: the scroll sweep overwrote the top frame's stats (glyph/culled/paths/scratch columns of that log
+  are the sweep's last frame; ms columns are right).
+- 13:30 covering-rect skip (the last opaque, unclipped, ungrouped rect covering the whole target hides every earlier item
+  and the background fill). Units 113/0/0 zig cc and gcc ASan+UBSan+float-cast [logs/133022-raster-units-covering.log];
+  red on bd9170c: covering_rect_skips_what_it_hides, fixed_layer_rect_covers [logs/133042-raster-covering-red.log].
+  A/B clang -O2, A B A B x 21 runs [logs/133103-measure-raster-covering-ab.log, .verdict.txt]: A/A floor up to 80 %
+  under load, so the claim is conservative: in all 27 rows the slowest B median beats the fastest A median, by 15.7 %
+  (wikipedia-portal @2.625x) to 73.5 % (github @1920). Pixel diff unchanged, 22/22 PASS [logs/133348-raster-diff-all.log].
+- 13:35 tests/run.sh gains suite raster_diff (hackernews, github, kagi at both sizes; skipped without the fonts or under
+  SANITIZE). Full host suite failed 0: raster 113/0/0, raster_diff 6/0/0, layout 174, html5lib 6976/0/60 and 1765/0/27
+  skipped (existing), wpt_fast 99/236 known/0 regressions, js_seam 43, PageTest 73, SessionTest 32, JsEngineTest 61,
+  DomTest 21; clang 22.1.8, OpenJDK 21.0.12.1 [logs/133539-host-tests.log].
+- 13:40 reports/windows/raster.md written (+ two crops in reports/windows/raster/), NOTES.md "#70 notes". Inbox re-read
+  (main checkout): 12:45 entry adds lane browser-mac (#71) building on raster.c after #70; no change to this item.
+  Committing "#70: covering-rect skip, raster_diff suite, report".
 ## #67 (worker w-58b4c0): page-load orchestration from Java into C
 
 - Start 2026-10-22 12:48 (VM clock). Inbox read up to "2026-10-22 12:45 coordinator" (lane browser-mac). Usage 57 % weekly
@@ -2194,6 +2316,90 @@
   20000-variant fuzz, plus golden files from the m18 Java writers in tests/fixtures/session/ via
   tests/MakeSessionFixtures.java: C reads them and writes the same bytes). Both also under gcc ASan+UBSan: same counts.
   Wired into tests/run.sh.
+- Step 2, the core and the host platform: src/c/platform.h (the interface NOTES.md "#67" describes), src/c/browser.h
+  (skin API: create/run/destroy, browser_post_* from any thread, core-thread queries, crossing counters),
+  src/c/browser_internal.h, browser.c (inbox with front/back/deferred buffers, run loop, input events, chrome, session
+  save/restore through the writer thread, present), browser_fetch.c (headers incl. Sec-Fetch-*, cookies stored on every
+  hop, redirects followed in C, blocking waits for module imports and sync XHR), browser_load.c (navigate, document,
+  parallel sheets with dedup at the last position, scripts in parallel, progressive first paint, stored copy first,
+  error/HTTP pages, iframes), browser_tab.c (history, console "(xN)", forms, script requests through the inbox, fetch()/
+  XHR/EventSource, taps, console commands, images with a C decode worker), text_decode.{h,c} + charsets.h (UTF-8 repair,
+  UTF-16, 24 single-byte tables from the JDK via scripts/GenCharsets.java; multi-byte via Platform.decode_text),
+  src/host/host_platform.{h,c} (fixture maps, HTTP/1.1 client, virtual clock, iconv). Navigations script/links/forms ask
+  for go through the inbox (EVENT_TAB_NAVIGATE), never inline: a navigation ends the page whose script is on the stack.
+- tests/test_browser.c "suite browser: passed 35 failed 0 skipped 0" (PageTest's network cases on a loopback server in C,
+  fixture loads, progressive paint, parallel/dedup sheets, script order, cookies across a 302, windows-1254 by header and
+  meta, script navigation, form POST, console collapse, pushState/back, tabs, session restore with the stored copy first);
+  same count under gcc ASan+UBSan (no leak report). All host suites [logs/134254-c67-host-tests-step2.log]: every suite
+  failed 0, browser 35, url 87, session 33, wpt_fast "passed 99 failed 236 skipped 0 (regressions 0, improved 0)", JDK
+  21.0.12.1, exit 0. Inbox read up to "2026-10-22 13:42 coordinator" (raster/mac merge is #68's first step, not #67's).
+- tests/site_probe.c (+ tests/build-site-probe.sh): the C twin of SiteProbe.java on the host platform; Speedometer's
+  tests/measure/speedometer-suites.sh now drives it (m18 version kept as tests/measure/speedometer-suites-m18.sh).
+  TodoMVC-JavaScript-ES5 "finished 3/3 done true" through the core [logs/134519-c67-speedometer-one.log].
+- Speedometer through the C core (site_probe, real clock, -O1 -g) [logs/134529-c67-speedometer-suites.log]: 20/20 workloads "done true", every one "no
+  error" (the script's final exit 1 is its last empty error grep under pipefail, as before). Totals are n=1 on a loaded
+  VM (direction only; m18 Java path for reference in logs/124326-c66-speedometer-suites.log, same order of magnitude).
+- Step 3, the Android skin: src/c/jni_browser.c (Browser.java's natives, one per browser.h call; the Platform functions
+  call back into the Browser object; C threads attach as daemons and detach through a pthread key), Browser.java
+  (plain JDK: core thread with 16 MB stack, HttpURLConnection exchanges with no redirects/cookies of its own, Charset for
+  multi-byte text, a Skin interface, JNI transition counter, a fixture-network hook for host tools), MainActivity.java
+  rewritten as a view layer (2515 -> ~900 lines: presents, chrome, console, field mirror, select, downloads, bitmaps per
+  tab incl. ImageDecoder for WebP/AVIF, Choreographer frames, viewport posts once per frame); the core is process
+  lifetime (rotation keeps tabs and pages alive). The first navigation of a restored session moved to the first
+  browser_run (Java stores the handle answers carry only after create returns). m18 Java shell kept in snapshots/c67/.
+  scripts/build.sh compiles the core into libbrowser.so. NDK aarch64/x86_64 compile -Werror and javac against
+  android-36 ok [logs/135642-c67-ndk-java-compile-check.log]. tests/BrowserTest.java (host JVM, JDK HttpServer)
+  "passed 10 failed 0 skipped 0". All host suites failed 0 [logs/135823-c67-host-tests-step3.log], wpt_fast "passed 99
+  failed 236 skipped 0 (regressions 0, improved 0)". Not run on a device (no emulator, owner rule).
+- Step 4, tools on the core and the m18 Java shell removed: WptRunner, Screenshot, SiteProbe (Java) now load through
+  Browser.java + the core (tests/HostSkin.java; m18 copies in snapshots/c67/), DomTest rewritten on the core (17 cases),
+  ShellTest (11, plain JDK: UA, Accept-Language, ErrorReport), PageTest/SessionTest/JsEngineTest/Replay deleted (their
+  cases live in test_url/test_session/test_browser or were JNI wrappers that are gone); Page, PageScripts, Session,
+  PageStore, Tab, Dom .java deleted; JsEngine.java + jni_bridge.c trimmed to the error log, crash handlers and build info
+  (1449 -> 149 lines). m18-only measurement scripts guarded (they say to use a checkout of ab1cfa3). New C cases:
+  EventSource pieces, synchronous XHR, platform field focus/edit, Tab.appendConsole's cases (suite browser 45).
+- Bug found by WPT image-loading-lazy-data-url-to-https.html (red with the core runner, PASS with m18's synchronous runner):
+  an old image answer (the data: SVG nobody decodes -> "broken") arriving after script changed the src marked the new
+  PNG broken. Answers now carry the image generation from request time and are dropped when it changed (browser_tab.c
+  image_current). The race was the phone's too (async decode in m18). Green after [WptRunner one-test run above].
+- Flaky restore test (1 in ~4 runs, traced with a host ring): the restored tab's first load ran before the inbox swap, so
+  a fast network answer was processed in the same browser_run and the "Saved copy" chrome never went out. The first load
+  now starts after the swap (browser.c browser_run); 25/25 runs green.
+- WPT url/failure.html and url/a-element.html fail under VM load 6-10 (5 s script budget around thousands of subtests in
+  one promise job): url/failure "Loading data..." TIMEOUT for the m18 runner too at the same load (A/B above, both sides
+  status 2); a-element at load 4.8 passes 416/897 (= expected) with the core runner.
+- Page-load A/B per tests/measure/load_bench.{sh,py} (ab-measure method: A = m18 Java path from ab1cfa3, B = core behind
+  Browser.java, A2 = A again; 15 rounds, 5 loads/site/process after 1 warm-up, gcc -O2 both, JDK 21.0.12.1; host under
+  load 3.5-5.8 from other lanes; phone not measured) [logs/142334-c67-load-ab.log, .verdict.txt]. Across 12 sites,
+  geomean of per-site median ratios with 95 % bootstrap over rounds: first paint B/A 0.702 [0.660, 0.769] vs A/A 1.025
+  [0.956, 1.159] -> faster by 30 % (12/12 sites B < A; A2 < A on 4/12); complete (scripts + load events + layout) B/A
+  0.880 [0.820, 0.962] vs A/A 1.023 [0.955, 1.157] -> within noise (the intervals touch at 0.955-0.962). Per site the
+  A/A floors are 10-54 %; outside them: hackernews first paint -44.6 % (floor 15.5) and complete -17.1 % (13.6),
+  google-signin first paint -30.2 % (10.0). Why first paint: m18 saved the page store (temp file + fsync + rename) on the
+  network thread before showPage (median 0.6-19.5 ms), and hopped network -> UI -> JS thread; the core shows the page on
+  the core thread right after the sheets and writes the store on its writer thread. Hypothesis, not separated by a
+  variant run: how much each of the two contributes.
+- JNI transitions per load (counted at every native call and callback; m18: in LoadBench at each JsEngine/Dom call + one
+  cookieHeader per request; core: Browser.transitions), before -> after, first paint / complete / settled (+300 ms):
+  example 16/35/35 -> 10/15/15; hackernews 19/69/101 -> 14/26/93; wikipedia 20/53/59 -> 18/31/42; github 70/95/102 ->
+  72/85/98; google-home 18/61/62 -> 12/27/36; kagi 33/54/64 -> 24/36/65; dotnet 41/126/128 -> 48/74/95; marginalia
+  22/50/50 -> 23/29/31; wikipedia-portal 18/45/46 -> 12/22/26; facebook 37/145/150 -> 52/75/153; google-signin
+  16/81/82 -> 10/27/33; kagi-home 24/56/66 -> 20/32/60. Per request the core costs 2 (fetchStart, postFetchComplete) +
+  a coalesced run; the m18 shell's 3 per script (setCurrentScript, runScript, scriptEvent) and its per-poll calls are
+  gone. Image-heavy pages (facebook, kagi, hackernews) stay about even: each image is a fetch either way.
+- Correction to step 3's line: rotation never recreated the Activity (the manifest's configChanges), so "rotation keeps
+  tabs alive" was not a change; a recreated Activity (system-initiated) is what now finds the tabs alive.
+- All host suites [logs/150129-c67-host-tests-step4b.log]: every suite failed 0; browser 45, url 87, session 33, ShellTest 11, DomTest 17, BrowserTest 10,
+  wpt_fast "passed 99 failed 236 skipped 0 (regressions 0, improved 0)" at load 4.7; JDK 21.0.12.1; exit 0.
+- Safety net after step 4: Speedometer 20/20 workloads "done true", all "no error", through tests/site_probe.c
+  [logs/150503-c67-speedometer-suites-step4.log] (totals inflated: an ASan build ran alongside, load 4.7; not a speed
+  number). Core C suites under gcc ASan+UBSan: browser 45, session 33, url 87, all failed 0 [logs/150511-c67-asan-core.log].
+  (The step 4 commit message names logs/150208-...; the run is logs/150129-c67-host-tests-step4b.log.)
+- APK: out/browser-m19.apk (0.19.0-m19, versionCode 28, 4224471 B, sha256 0d47db43a5942794...; sources 793775166ac43cb8)
+  [logs/150723-c67-build-m19.log]; checks 18/0 incl. "exported JNI symbols match the natives in the dex" on both ABIs
+  [logs/150914-c67-check-m19.log]; download page m19 (download-page/notes-m19.html) rendered and verified: network calls
+  False, zip member sha256 matches, not published [logs/150924-c67-download-page-m19.log]. m18 APK kept as
+  snapshots/m18/browser-m18.apk. Usage 68 % weekly. Inbox read up to "2026-10-22 13:50 coordinator" (ab-measure, followed).
 
 ## #72 (worker w-ad8370): bug-hunt m17 part 1 — crashes and DoS from page content (branch fix)
 
@@ -2304,3 +2510,226 @@
   "failed 0" (layout 182, css 29, style 86, html_tree 73, macos_compile 21); JsEngineTest/DomTest skipped (SANITIZE
   set); one ASan report, test_error_log's deliberate crash child. Inbox re-read (main's copy, up to "13:50
   coordinator"): the ab-measure rule is why the A/B above exists. Usage 72 % weekly. #72 done.
+
+## #74 (worker w-85b8cd, branch compat): Facebook login on m18, missing web APIs
+
+- Start 2026-10-22 13:53 (VM clock), worktree ~/projects/browser-wt/compat at c3ca5e6. Inbox read up to "2026-10-22
+  13:50 coordinator" (main tree copy; ab-measure skill line). Usage 63 % weekly (claude-usage), under the 95 % guard.
+  Read JOB-RULES.md, INBOX.md, NOTES.md. Input: ~/projects/browser/reports/phone/2026-10-22/facebook-console-m18.txt
+  (4 errors: instanceof inline 4:5:247; getElementsByTagName of undefined 8H9JaCQIU3P.js:71:4234; WebBloks null;
+  sendBeacon in the fbsbx pixel iframe). QuickJS objects copied from the main tree's out/host (same vendor commit,
+  same flags) to skip the rebuild.
+- Fixtures (logged-out, fetched from this host 13:55 with Chrome-for-Android headers; never the owner's URL):
+  m.facebook.com/ -> 302 -> /unified/login_via/app/?<fresh anonymous ids> 200, 174 KB, same script list and the same
+  inline script 4 as the owner's log. Saved as tests/fixtures/sites/facebook-login.html, facebook-login-pixel.html (the
+  www.fbsbx.com/paid_ads_pixel/iframe/ page in the HTML's sem_pixel_iframe), facebook-login.script.0-11.js (12 new:
+  7 in the HTML, 5 named only in its JSON for the Bootloader), facebook-login.0.css; 9 byte-identical files reuse the
+  existing facebook.* fixtures. Map: tests/fixtures/loads/facebook-login.map (page URL without the query).
+- Read, not yet run: (1) inline script 4:5:247 is `e.dataset instanceof window.DOMStringMap` (bootloader's script/link
+  scan); we have no DOMStringMap and dataset is a Proxy over a plain {} (src/js/prelude.js:1511-1535). (2) 8H9JaCQIU3P.js
+  71:4234 F is MDOM.scry: `e.getElementsByTagName(t)` with e = MViewport's module variable N, set only by MViewport.init()
+  (`N=nullthrows(document.body)`), reached from scrollToHeader (83:4496) <- AddressBar's window 'load' listener
+  (zLtag6cmZlx.js:11). No script in the 24 files calls MViewport.init; to be checked on the host what order differs.
+  (4) facebook-login-pixel.html inline script 3 col 17 is `window.navigator.sendBeacon(...)`.
+- Repro on the host, before any change [logs/140741-c74-facebook-login-before.log]: out/host/site_probe (C core, host
+  platform) on the fixture map, --fixtures-only, 5 s: the owner's four errors at the owner's positions (inline script
+  4:5:247; 8H9JaCQIU3P.js:71:4234 <- 83:4496 <- zLtag6cmZlx.js:11:268/482; WebBloks null at OPli_KsFP1G.js:3:353 <- 54:4038 <-
+  51:653; Object.sendBeacon in the pixel frame's inline script 3:1:17). Body text 8 chars, 138 elements.
+- (3) read: OPli_KsFP1G.js 51:653 is WebBloksStyle's insertRule path: it appends a <style data-styled> to document.head
+  and nullthrows(style.sheet); HTMLStyleElement.sheet does not exist here. Its own missing API, not downstream of 1-2.
+- (1) red [logs/141147-c74-dataset-red.log]: tests/test_web_globals.c test_facebook_dataset (dataset instanceof
+  DOMStringMap, SameObject, toString tag, not constructible) and test_instanceof_interfaces (the sweep below): "suite
+  web_globals: passed 328 failed 8 skipped 0" (built alone by out/scratch/build-web-globals.sh, same flags as run.sh).
+- Sweep census (read, not a Chrome run): Window-exposed interfaces from ~/tools/wpt/interfaces/*.idl (1063, a superset of
+  Chrome's), present on a page here 126, missing 937 (out/scratch/census.js). Commonly tested with instanceof, from the
+  `instanceof X` right operands in tests/fixtures/sites (82 names) and the Speedometer fixtures (166 files): of the
+  missing ones DOMStringMap, TouchEvent, MediaSource, ManagedMediaSource, OffscreenCanvas, PerformanceResourceTiming
+  occur; all but DOMStringMap sit behind a typeof/existence guard or a loop over an empty list (read at each site). Chosen to add: the
+  interfaces whose objects already exist here (so a feature check stays truthful) plus Event subclasses.
+- Baseline host suites at c3ca5e6 (+ the new fixtures, unused by them) [logs/135330-c74-host-tests-baseline.log]: every
+  suite "failed 0": arena 18, html_tokenizer 64, html_tree 69, layout 174, css 25, style 84, cookies 27, url 87, session 33,
+  forms 62, selector 69, html5lib_tokenizer 6976 (skipped 60), html5lib_tree 1765 (skipped 27), js_seam 43, js_dom 93,
+  js_lifetime 20, js_timers 30, js_events 45, js_scripts 34, js_forms 43, js_frames 31, images 73, web_globals 327,
+  error_log 17, script_cache 25, browser 35, PageTest 73, SessionTest 32, JsEngineTest 61, DomTest 21, wpt_fast "passed 99
+  failed 236 skipped 0 (regressions 0, improved 0)"; JDK 21.0.12.1, clang 22.1.8; "suites failed 0", exit 0.
+- (1) green [logs/142451-c74-dataset-green.log]: "suite web_globals: passed 336 failed 0 skipped 0" (the red run's sweep list
+  also named BeforeUnloadEvent; dropped, since Chrome's is not constructible). src/js/prelude.js: interfacePrototype /
+  exposeInterface (lazy illegal constructors; instances inherit a toStringTag'd prototype); dataset = one DOMStringMap Proxy
+  per element (WeakMap), names without an attribute fall through to DOMStringMap.prototype; Window.prototype under the
+  global (and QuickJS's own "global" toStringTag deleted), EventTarget.prototype under Window.prototype
+  (src/js/eventtarget.js); Location/History/Navigator/Screen/Performance/Storage/MediaQueryList/VisualViewport/
+  DOMImplementation prototypes on the objects made here; DOMTokenList/CSSStyleDeclaration over the C prototypes;
+  HTMLMediaElement under <audio>/<video>; HTMLFontElement/Marquee/Frame/FrameSet/Directory for font/marquee/frame/frameset/
+  dir; ErrorEvent, PromiseRejectionEvent, PopStateEvent, HashChangeEvent (now what hashchange dispatches),
+  PageTransitionEvent, StorageEvent, SubmitEvent, AnimationEvent, TransitionEvent, ClipboardEvent, DragEvent, CloseEvent,
+  ToggleEvent, TouchEvent (lazy, with the other event classes).
+  Not added, and why: HTMLMapElement (<map> is not a tag the tree builder knows: dom.c tag_names); NamedNodeMap,
+  HTMLFormControlsCollection/HTMLOptionsCollection/RadioNodeList/HTMLAllCollection (those objects are plain arrays made in C;
+  a prototype swap is a C change); DOMRect/DOMRectReadOnly (getBoundingClientRect returns a literal; constructible rects are
+  more than an interface object); BeforeUnloadEvent (not constructible in Chrome); Touch/TouchList; and every interface whose
+  feature is absent here (WebSocket, Worker, ReadableStream, OffscreenCanvas, PerformanceObserver, MediaSource, FileReader,
+  XMLSerializer...): exposing them would make `'X' in window` feature checks lie.
+- Site probe with the item-1 prelude (staged copy, out/stage/js): the instanceof error is gone; the other three remain.
+- (2) on the host: instrumented copy of the fixture (out/instr, a head script logging load listeners): AddressBar adds its
+  window 'load' listener at 896 ms, load fires at 959 ms, the listener runs u() -> MViewport.getScrollTop() (pageYOffset 0)
+  < 60 -> scrollToHeader -> ue -> MDOM.scry(N, "*", "MAppTopBanner") with N undefined. N is MViewport's module variable,
+  assigned only in MViewport.init() (`N=nullthrows(document.body)`); no call of MViewport.init exists in the page or any of
+  its 24 scripts (grep of `"MViewport").init`, of every MViewport reference, and of the pre_display_requires list:
+  AddressBar.setupLoadListener, MobileBigPipeStratcomProxy.init, Stratcom.init, ViewportDimensions.init, onSyncTTI.run,
+  MLiteInit.init (-> WebLite.init, Kite.init)). document.head, template.content, iframe.contentDocument all exist here.
+- (1) all host suites [logs/142501-c74-host-tests-item1.log]: every suite failed 0 with the counts of the baseline except
+  web_globals 336 (was 327); wpt_fast "passed 100 failed 235 skipped 0 (regressions 1, improved 2)": the regression is
+  permission-element/camera/idlharness.window.html 15 -> 12 subtests. Cause, read and re-run: idlharness.js exposed_in()
+  checks `'Window' in self`; without Window every [Exposed=Window] interface counted as not exposed and its "must not
+  have property" subtests passed vacuously (the camera test alone: 28 subtests, 12 passed [logs/142801-c74-wpt-camera-idl.log];
+  with HEAD's prelude it runs 19 subtests, 15 passed). The four changed tests alone with HEAD's prelude
+  [logs/143733-c74-wpt-four-head-prelude.log] and with this one [logs/143750-c74-wpt-four-item1-prelude.log]: camera 15 ->
+  12, Node-appendChild-script-and-source-from-fragment 0 -> 1 (and pass), html/dom/historical 8 -> 9, url/failure 351 ->
+  351. A full subset run with --write-expect [logs/142920-c74-wpt-fast-item1-write.log] had shown url/failure 302: load
+  noise. tests/wpt/fast-expected.json: those three entries only. wpt_fast again [logs/143321-c74-wpt-fast-item1.log]:
+  "passed 100 failed 235 skipped 0 (regressions 0, improved 0)".
+- (1) prelude A/B vs c3ca5e6 [logs/143542-c74-prelude-ab-item1.log]: within noise on all four rows (NOTES.md "#74");
+  page arena +1 chunk (917504 -> 983040 B reserved).
+- Logs of this job live in ~/projects/browser-wt/compat/logs/ (untracked, as #67's are in the main tree).
+- (3) red [logs/143851-c74-style-sheet-red.log]: test_style_element_sheet (WebBloks' path: <style data-styled> appended
+  to the head, style.sheet, insertRule(rule, cssRules.length), computed style follows; deleteRule; new text -> new sheet):
+  "suite web_globals: passed 336 failed 2 skipped 0".
+- (3) staged fix on the page (site_probe, staged prelude): the WebBloks error is gone and the login form renders (body text
+  "Facebook / Get Facebook for Android and browse faster. / English (UK) / Mobile number or email address / Password /
+  Log in / Forgotten password? / Create new account", 268 elements; was 8 chars, 138 elements). But load went from ~1.4-1.6 s
+  to 5-7.5 s (single runs, loaded host). Split by JS-level timers around the layout reads (out/instr2, head script wrapping
+  getBoundingClientRect/offset*/client*/getComputedStyle/insertRule): with the sheet applied, 2 getBoundingClientRect
+  took 1697 ms and 4 clientHeight 1517 ms; 134 insertRule calls 44 ms; with the same rules not handed to C, those reads
+  take 0.35 ms. One relayout of the rendered page: 1622 ms; it has 26 nested flex containers.
+- FINDING (not this item's to fix: src/c/layout.c, flex): nested flex layout is exponential in depth. site_probe on a blank
+  fixture, one getBoundingClientRect after appending N nested divs [logs/144401-c74-nested-flex-repro.log,
+  logs/145431-c74-nested-flex-row.log]: `display:flex` only, depth 8 -> 20.4 ms, depth 10 -> 621 ms; WebBloks' .wbloks_1
+  shape (flex 0 1 auto, row, min-height/min-width 0) depth 8 -> 26.1 ms, 10 -> 654 ms, 12 -> 9484 ms; alternating
+  row/column 12 -> 8.1 ms, 16 -> 105 ms; all column 16 -> 0.2 ms. Roughly x4-5 per row level: each row flex item seems to
+  be laid out again per measuring pass of every ancestor, with no cache of intrinsic sizes. This is what makes the
+  rendered facebook login take seconds per layout; queue it as its own layout item.
+- (3) green [logs/145500-c74-style-sheet-green.log]: "suite web_globals: passed 338 failed 0 skipped 0". src/js/prelude.js:
+  HTMLStyleElement.prototype.sheet (a CSSStyleSheet over the element's text, kept per element while the text stays, null
+  when disconnected, ownerNode); styleSheetChanged hands an owned sheet's text to C (native.setElementSheet) on every
+  change, at once (a microtask-batched variant kept 4.7 s of the load in one run: the cost is the layout, not the calls).
+  All host suites [logs/145508-c74-host-tests-item3.log]: every suite failed 0, web_globals 338, other counts as the
+  baseline; wpt_fast "passed 100 failed 235 skipped 0 (regressions 0, improved 1)"; the improvement is
+  css/css-cascade/layer-rule-invalid-name.html 0 -> 1 subtests [logs/145822-c74-wpt-fast-item3-write.log];
+  fast-expected.json updated for it. Prelude A/B vs 6c41171 [logs/145742-c74-prelude-ab-item3.log]: the host was so loaded
+  that the A/A floors were +-46..103 %; medians say nothing, min(B)/min(A) -3.5 / -2.8 / -1.1 / +3.1 %; page arena unchanged.
+- (2) result: no browser change; the undefined is MViewport's private N (NOTES.md "#74" has the chain). My inference,
+  not checked on Chrome: Chrome throws the same from that load listener.
+- FINDING (not fixed, not this brief's; a red repro is one line): an element's 'load' event reaches window capture
+  listeners, and the prelude's own capture listener (src/js/prelude.js `global.addEventListener('load', ..., true)` ->
+  setReadyState('complete')) then flips document.readyState to "complete" while the page is still loading. On the
+  login fixture readyState reads "complete" at 156 ms, DOMContentLoaded fires at 1211 ms (out/instr probe). Browsers
+  leave Window out of the path of 'load' events dispatched at nodes (HTML: a Document's get-the-parent returns null for
+  "load"). Repro (out/scratch/eval_page.c): `window.addEventListener('load', f, true); p.dispatchEvent(new Event('load'))`
+  -> f runs, readyState "complete".
+- (4) red [logs/145630-c74-send-beacon-red.log]: test_send_beacon (POST, cookies flag, text/plain and Origin headers,
+  Blob type and bytes, URLSearchParams body, 64 KiB quota and its release, TypeErrors, answer ignored): "suite
+  web_globals: passed 340 failed 9 skipped 0".
+- (4) green [logs/150036-c74-send-beacon-green.log]: "suite web_globals: passed 349 failed 0 skipped 0"; the m5.1 check
+  navigator_absent_features no longer lists sendBeacon. src/js/net.js sendBeacon; src/js/prelude.js
+  Navigator.prototype.sendBeacon -> net.js; the header comment no longer calls fetch/XHR absent.
+- Login fixture after (1), (3), (4) [logs/150053-c74-facebook-login-after.log]: only (2)'s error is left; the form renders
+  (191 chars, 268 elements; before: 8 chars, 138 elements); load 6277 ms (the nested-flex layouts).
+- (4) all host suites [logs/150112-c74-host-tests-item4.log]: every suite failed 0, web_globals 349, the rest as the
+  baseline; wpt_fast "passed 100 failed 235 skipped 0 (regressions 1, improved 0)": /url/failure.html 351 -> 249. Alone,
+  twice, 249 with this prelude and 351 with 2fff52f's [logs/150348-c74-wpt-url-failure-item4.log]: the 102 lost subtests
+  are all "sendBeacon(): <bad URL> should throw"; before, sendBeacon did not exist and the call threw "not a function"
+  (vacuous pass). Each of the 102 inputs also fails this file's URL-constructor subtest: our URL parser (src/js/url.js)
+  accepts them, and sendBeacon parses with it (XHR, Location and window.open rows of the same file: 0 of 190 before and
+  after). fast-expected.json /url/failure.html -> 249; wpt_fast again [logs/150453-c74-wpt-fast-item4.log]: "passed 100
+  failed 235 skipped 0 (regressions 0, improved 0)".
+- (4) prelude A/B vs 2fff52f, twice [logs/150620-c74-prelude-ab-item4.log, logs/150647-c74-prelude-ab-item4-again.log]:
+  google-home rows within noise both times; example.com rows +6.5/+6.0 % (run 1: navigate within noise, touched "slower
+  by 6.0 %") and +4.5/+6.6 % (run 2: within noise), mins +3.4..+6.1 %. An identical-sides run of the harness
+  [logs/150726-c74-prelude-ab-aa-check.log] shows no side bias (medians -1.1..+0.9 %). Mechanism not found: (4) adds no
+  eager work (the sendBeacon define runs inside the lazy navigator build, net.js loads on first use); prelude bytecode
+  83752 -> 83869 B. Recorded as a possible ~5 % on example.com's navigate, unexplained.
+- Host screenshot, m18 Java path (JsEngine/PageScripts, Screenshot.draw), offline from the fixture map
+  [logs/151100-c74-screens-facebook-login.log]: tests/Screenshot.java's own fixture mode could not be used (it maps
+  external scripts to files by call order, and the parallel script fetch scrambles that: "__d is not defined" in the first
+  script), so out/scratch/java/FixtureShot.java answers scripts, sheets, fetch()/XHR and the pixel frame from the map by
+  URL (404 for the rest, no network). reports/screens/c74/facebook-login-before.png (c3ca5e6's src/js: the four errors,
+  body text "Facebook", 18 items) and facebook-login-after.png (this branch: only (2)'s error; the DOM holds the whole
+  form; WebBloks logs ROOT_MOUNTED at 4052 ms; 60 steps 9622 ms, final layout 939 ms; 106 items, 412x798). The after
+  PNG is still white: see the next finding.
+- FINDING (not fixed, src/c/layout.c paint order): position:relative boxes are painted with the normal flow, and every
+  absolute/fixed box after it (layout_deferred, layout.c:4301). CSS paints positioned descendants with z-index auto in
+  tree order, relative ones included (CSS 2.1 Appendix E, step 8). On the login page an absolute white box
+  (div.wbloks_119 in div.wbloks_116, 412x780 at y 18) comes before the form in tree order, and the form sits inside
+  twenty position:relative .wbloks_1 boxes: browsers paint the form over the white box, we paint the white box over the
+  form, so the rendered login looks blank. Together with the nested-flex cost this is what stands between this branch
+  and a usable login on the phone.
+- Main moved under this branch: 125f7f5 (#67 step 3), 193befb (#67 step 4: m18 Java orchestration deleted), da73040 (m19
+  APK), 1e36112 (#77 start; its tree is mid-merge). Per the brief no APK from here. `git merge-tree --write-tree main
+  compat`: conflicts only in NOTES.md and PROGRESS.md (appends). The net.js comment was reworded (amend of (4)) so it stays
+  true after #67 step 4.
+- Merge check (not a merge: a detached worktree of main 1e36112, `git merge --no-ff compat`, NOTES.md/PROGRESS.md taken
+  as the union of both sides, then removed) [logs/151317-c74-merge-check-host-tests.log]: every suite failed 0 (web_globals
+  349, browser 45, ShellTest 11, DomTest 17, BrowserTest 10, the rest as the baseline; html5lib skipped 60/27 as always:
+  CDATA-state and xmlViolation tokenizer cases, #script-off tree cases, by design in tests/html5lib.py), wpt_fast "passed
+  100 failed 235 skipped 0 (regressions 0, improved 0)"; JDK 21.0.12.1. The coordinator's merge has only the two append
+  conflicts to resolve.
+- Done 2026-10-22 15:35. Branch compat: 6c41171 (1), 2fff52f (3), c1a3b97 (2, notes), b1dc3f1 (4), and this wrap-up.
+  No APK (main moved). Open, not this item's: layout.c paint order of relative vs absolute boxes, exponential nested row
+  flex, element 'load' events reaching window capture listeners (readyState "complete" early).
+
+## #77 (worker w-58b4c0): merge raster, mac, fix (compat skipped: #74 still running) and build m20
+
+- Start 15:10. Inbox read up to "2026-10-22 13:50 coordinator". Usage 68 % weekly. #74 status running -> compat not merged
+  (brief: merge only if done). #72 running -> fix merged at its current tip.
+- Merged raster (#70, 3 commits): conflicts in NOTES.md/PROGRESS.md (appends, both kept: #70 after #66) and tests/run.sh (both
+  SANITIZE skip lines kept). Ported tests/raster-diff.sh to the post-#67 classes (it compiled Page/Dom/PageScripts; only
+  Screenshot.render is used) [logs/151135-c77-raster-diff-after-merge.log: suite raster_diff passed 6 failed 0]. Host
+  suites [logs/151248-c77-host-tests-raster.log]: all failed 0, raster 113, raster_diff 6, wpt_fast "passed 99 failed 236 skipped 0 (regressions 0, improved
+  0)", JDK 21.0.12.1.
+- Merged mac (#71, 4 commits): NOTES.md/PROGRESS.md append conflicts, both kept (#71 after #66). scripts/build-macos.sh builds
+  out/browser-mac-probe.zip after the merge [logs/152452-c77-build-macos-probe.log]. Core compile for aarch64-macos.11.0
+  with zig [logs/152516-c77-core-compile-aarch64-macos.log]: 25 of 27 src/c files (JNI ones skipped) compile; fail:
+  page_store.c:171 st_mtim (#67 code, macOS st_mtimespec) and script_cache.c:39 sys/syscall.h (the gap #71 listed).
+  Host suites [logs/152621-c77-host-tests-mac.log]: all failed 0, wpt_fast "passed 99 failed 236 skipped 0 (regressions 0, improved 0)".
+- page_store.c reads Darwin's st_mtimespec on __APPLE__ (#67 code; zig aarch64-macos -Wall -Werror compiles it; suite
+  session passed 33 failed 0). script_cache.c's two macOS gaps stay for the macOS skin item (#71 listed them).
+- Merged fix (#72 at its tip 4f4b4b0, 5 commits: F20, F17+F9, F10+F16, F11, F8; #72 still running, later commits merge
+  later): PROGRESS.md append conflict (both kept, #72 before #77); run.sh/suite.sh (layout --wrap=malloc) merged cleanly.
+  Host suites [logs/153039-c77-host-tests-fix.log]: all failed 0, layout 182, css 29, style 86, raster 113, raster_diff 6, wpt_fast "passed 99 failed 236
+  skipped 0 (regressions 0, improved 0)". Coordinator 15:3x: #74 done, merge compat too.
+- Merged compat (#74 done 15:32, 6 commits; it had checked a merge against 1e36112): NOTES.md/PROGRESS.md appends, both
+  kept. JS-only changes (prelude.js, net.js, eventtarget.js), a fixture map in the #67 format. Host suites [logs/154303-c77-host-tests-compat.log]: all
+  failed 0, web_globals 349, browser 45, wpt_fast "passed 100 failed 235 skipped 0 (regressions 0, improved 0)".
+- tests/test_browser.c send_beacon_posts_through_core: #74's navigator.sendBeacon goes through the core's fetch path
+  (loopback server counts the POST); suite browser passed 46 failed 0.
+- After all four merges: Speedometer 20/20 "done true", no error, through the core [logs/154609-c77-speedometer-suites.log];
+  raster_diff 6/0 inside the suites above; macOS: probe builds, core compiles except script_cache.c (known).
+- APK: out/browser-m20.apk (0.20.0-m20, versionCode 29, 4228567 B, sha256 31d34e57a1d49362...) [logs/154709-c77-build-m20.log];
+  checks 18/0 [logs/154805-c77-check-m20.log]; download page m20 (download-page/notes-m20.html, covering m19's C core, which
+  was never published) rendered and verified: network calls False, zip member sha256 matches, not published
+  [logs/154823-c77-download-page-m20.log]. m19 APK kept as snapshots/m19/browser-m19.apk.
+- Merged fix again (#72 at efb87a8: F14, and tests/macos_compile.sh): page_store.c conflict was the same st_mtimespec
+  fix on both sides (kept one); #72 PROGRESS lines moved into its section. Host suites [logs/154916-c77-host-tests-fix2.log]: all failed 0, macos_compile
+  27 (every src/c file but jni_*.c compiles for aarch64-macos), html_tree 73, browser 46, wpt_fast "passed 100 failed 235
+  skipped 0 (regressions 0, improved 0)". compat has a later commit for #76 (another item): not merged.
+- After the second fix merge: Speedometer 20/20 "done true", no error [logs/160742-c77-speedometer-suites-2.log]. m20 rebuilt
+  from the merged tree (it supersedes the 15:48 build, which lacked F14 and the macOS check): out/browser-m20.apk
+  (0.20.0-m20, versionCode 29, 4228567 B, sha256 fe443c0a9ccbaf4a...) [logs/160845-c77-build-m20b.log]; checks 18/0
+  [logs/160946-c77-check-m20b.log]; download page m20 re-rendered and verified (network calls False, zip member sha256
+  matches), not published [logs/160952-c77-download-page-m20b.log].
+
+## #75 (worker w-58b4c0): Streams (Response.body as a ReadableStream)
+
+- Start 16:10. Inbox read up to "2026-10-22 13:50 coordinator". Usage checked (see line below).
+- Usage 72 % weekly. Inbox 16:12 coordinator: the 16:09 rebuild should have been m21 (a built number is never reused); the
+  next APK is m21. Restoring the published m20 file (sha 31d34e57) by rebuilding 4f53a6d in a worktree, if the build is
+  reproducible.
+- The published m20 (sha 31d34e57...) was overwritten on disk by my 16:09 rebuild, and the build is not bit-reproducible: the
+  same commit 4f53a6d rebuilt in a worktree gives sha 486dd8ec... [logs/161101-c75-rebuild-published-m20.log] (signing or zip
+  metadata differ run to run; not chased). The 16:09 rebuild (fe443c0a...) moved out of the m20 name to
+  snapshots/m20-rebuild/browser-m20-rebuild-f6d4997.apk; out/ has no browser-m20.apk now. The next APK is m21 (versionCode 30).
+- WPT checkout: /streams/, /encoding/streams/, /encoding/resources/ added to scripts/wpt-checkout.sh's sparse set (corpus still
+  819e9fa; 127 + 18 files, 1.2 MB + 220 KB) [logs/162248-c75-wpt-checkout.log].
+- Baseline [logs/162258-c75-wpt-streams-baseline.log, reports/conformance/wpt-streams-baseline.{md,json.gz}]: streams,
+  encoding/streams, fetch/api/response: "ran 127 tests: 0 passed, 127 failed, 7 skipped; subtests 71 passed 1670 failed".
+  Causes: ReadableStream not defined (70 tests), WritableStream (23), TransformStream (15), getReader of undefined (6).

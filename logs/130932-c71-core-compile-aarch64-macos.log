@@ -1,0 +1,31 @@
+target aarch64-macos.11.0, -O1, objects in /tmp/macspike/core
+ok   vendor/quickjs-ng/quickjs.c
+ok   vendor/quickjs-ng/libregexp.c
+ok   vendor/quickjs-ng/libunicode.c
+ok   vendor/quickjs-ng/dtoa.c
+ok   src/c/arena.c
+ok   src/c/cookie.c
+ok   src/c/css.c
+ok   src/c/dom.c
+ok   src/c/error_log.c
+ok   src/c/form.c
+ok   src/c/html_tokenizer.c
+ok   src/c/html_tree.c
+ok   src/c/image.c
+skip src/c/jni_bridge.c (JNI, Android skin)
+ok   src/c/js_dom.c
+ok   src/c/js_seam.c
+ok   src/c/js_web.c
+ok   src/c/layout.c
+src/c/script_cache.c:39:10: fatal error: 'sys/syscall.h' file not found
+   39 | #include <sys/syscall.h>
+      |          ^~~~~~~~~~~~~~~
+1 error generated.
+FAIL src/c/script_cache.c
+ok   src/c/selector.c
+ok   src/c/style.c
+ok   src/c/timing.c
+compile failures: 1
+== link all objects into a dylib (every import must resolve in libSystem.tbd)
+error: failed to parse TBD file: NotLibStub
+    note: while parsing /tmp/macspike/core/script_cache.o

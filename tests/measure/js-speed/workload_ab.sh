@@ -41,13 +41,13 @@ for side in A B; do
         timeout 600 gcc -O2 -fPIC $D -w -c "$B/qjs/$name.c" -o "$B/$name.o"
     done
     timeout 600 gcc -O2 -shared -fPIC $D -I"$B/qjs" -I"$C" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
-        "$C/timing.c" "$C/jni_bridge.c" "$C/js_seam.c" "$C/js_dom.c" "$C/js_web.c" "$C/error_log.c" "$C/cookie.c" $( [ -f "$C/script_cache.c" ] && echo "$C/script_cache.c") "$C/arena.c" \
+        "$C/timing.c" "$C/jni_bridge.c" "$C/jni_browser.c" "$C/browser.c" "$C/browser_fetch.c" "$C/browser_load.c" "$C/browser_tab.c" "$C/url.c" "$C/session.c" "$C/page_store.c" "$C/file_io.c" "$C/text_decode.c" "$C/js_seam.c" "$C/js_dom.c" "$C/js_web.c" "$C/error_log.c" "$C/cookie.c" $( [ -f "$C/script_cache.c" ] && echo "$C/script_cache.c") "$C/arena.c" \
         "$C/html_tokenizer.c" "$C/html_tree.c" "$C/dom.c" "$C/layout.c" "$C/selector.c" "$C/form.c" "$C/image.c" "$C/css.c" "$C/style.c" \
-        "$B/quickjs.o" "$B/libregexp.o" "$B/libunicode.o" "$B/dtoa.o" -lm -o "$B/libbrowser.so"
+        "$B/quickjs.o" "$B/libregexp.o" "$B/libunicode.o" "$B/dtoa.o" -lm -lpthread -o "$B/libbrowser.so"
 done
 SRC=$ROOT/src/java/dev/meliksah/browser
-timeout 600 javac -encoding UTF-8 -d "$ROOT/out/host/java" "$SRC/Page.java" "$SRC/PageScripts.java" "$SRC/JsEngine.java" "$SRC/Dom.java" \
-    "$SRC/DisplayList.java" "$SRC/Session.java" "$SRC/PageStore.java" "$ROOT/tests/Screenshot.java" "$ROOT/tests/SiteProbe.java" 2>/dev/null
+timeout 600 javac -encoding UTF-8 -d "$ROOT/out/host/java" "$SRC/Browser.java" "$SRC/DisplayList.java" "$ROOT/tests/HostSkin.java" \
+    "$ROOT/tests/SiteProbe.java" "$ROOT/tests/Screenshot.java"
 EVAL='(function () { var c = globalThis.benchmarkClient; if (!c) return "no client"; return "totals " + c._measuredValuesList.map(function (r) { return r.total.toFixed(1); }).join(" "); })()'
 A_HASH=$( [ -d "$A_SOURCE" ] && sha256sum "$A_SOURCE/vendor/quickjs-ng/quickjs.c" | cut -c1-12 || sha256sum "$A_SOURCE" | cut -c1-12)
 echo "A: $A_SOURCE ($A_HASH); B: tree quickjs.c ($(sha256sum "$QJS/quickjs.c" | cut -c1-12)); $ROUNDS rounds x $ITERATIONS iterations, first dropped"

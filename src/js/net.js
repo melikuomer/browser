@@ -348,6 +348,65 @@
         });
     }
 
+    // ---- navigator.sendBeacon (#74 (4)) ------------------------------------------------------
+    //
+    // A POST the page neither waits for nor reads: credentials 'include', the answer dropped.
+    // Keepalive's quota is kept: at most 64 KiB of beacon bodies in flight per page; past it
+    // sendBeacon answers false and sends nothing, as browsers do. Outliving the page is what
+    // every request here already does: the queue is taken right after the script that filled
+    // it returns (browser_tab.c tab_after_script -> poll_net; m18's MainActivity.afterScript ->
+    // pollNet did the same), and a request handed to the network completes even if its page
+    // is gone (only the answer is dropped, by page serial). A beacon queued by a script whose
+    // page is torn down before that script returns is lost with the queue.
+    var BEACON_QUOTA = 65536;
+    var beaconBytesInFlight = 0;
+    var safelistedTypes = ['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain'];
+    function sendBeacon(url, data) {
+        if (arguments.length < 1)
+            throw typeError("Failed to execute 'sendBeacon' on 'Navigator': 1 argument required, but only 0 present.");
+        var target;
+        try {
+            target = new URL(String(url), global.location.href);
+        } catch (error) {
+            throw typeError("Failed to execute 'sendBeacon' on 'Navigator': The URL argument is ill-formed or unsupported.");
+        }
+        if (target.protocol !== 'http:' && target.protocol !== 'https:')
+            throw typeError("Failed to execute 'sendBeacon' on 'Navigator': Beacons are only supported over HTTP(S).");
+        // The body and its type, as fetch's "extract a body" gives them.
+        var body = new ArrayBuffer(0);
+        var type = null;
+        if (data !== undefined && data !== null) {
+            if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
+                body = bodyBytes(data);
+            } else if (typeof data === 'object' && data instanceof global.Blob) {
+                body = data._bytes.slice().buffer;
+                type = data.type || null;
+            } else if (typeof data === 'object' && data instanceof global.FormData) {
+                var encoded = multipart(data);
+                body = encoded.body;
+                type = encoded.type;
+            } else if (typeof data === 'object' && data instanceof global.URLSearchParams) {
+                body = utf8Buffer(String(data));
+                type = 'application/x-www-form-urlencoded;charset=UTF-8';
+            } else {
+                body = utf8Buffer(String(data));
+                type = 'text/plain;charset=UTF-8';
+            }
+        }
+        if (beaconBytesInFlight + body.byteLength > BEACON_QUOTA)
+            return false;
+        var headers = new Headers();
+        if (type !== null)
+            headers.set('content-type', type);
+        // A POST carries its Origin whatever the mode; a non-safelisted type makes the request
+        // CORS in browsers, which changes nothing here since the answer is never read.
+        headers.set('origin', global.location.origin);
+        var size = body.byteLength;
+        beaconBytesInFlight += size;
+        send('POST', target.href, headers, body, true, function () { beaconBytesInFlight -= size; });
+        return true;
+    }
+
     // ---- XMLHttpRequest ---------------------------------------------------------------------
 
     var XHR_EVENTS = ['readystatechange', 'loadstart', 'progress', 'load', 'error', 'abort', 'timeout', 'loadend'];
@@ -694,7 +753,7 @@
 
     return {
         fetch: fetch, Headers: Headers, Request: Request, Response: Response, XMLHttpRequest: XMLHttpRequest,
-        AbortController: AbortController, AbortSignal: AbortSignal,
+        AbortController: AbortController, AbortSignal: AbortSignal, sendBeacon: sendBeacon,
         get EventSource() { wireEventSource(); return EventSource; },
         // A piece of a streamed answer (EventSource).
         chunk: function (id, status, url, headerText, bytes) {

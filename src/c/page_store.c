@@ -41,7 +41,7 @@ static uint32_t encoded_size(const StoredPage *page)
 
 static uint8_t *put_text(uint8_t *at, const char *text, uint32_t length)
 {
-    put_be32(at, length);
+    write_be32(at, length);
     if (length)
         memcpy(at + 4, text, length);
     return at + 4 + length;
@@ -58,10 +58,10 @@ uint8_t *page_store_encode(const StoredPage *page, size_t *length)
     at = put_text(at, page->final_url, page->final_url_length);
     at = put_text(at, page->title, page->title_length);
     put_text(at, page->html, page->html_length);
-    put_be32(bytes, PAGE_STORE_MAGIC);
-    put_be32(bytes + 4, PAGE_STORE_VERSION);
-    put_be64(bytes + 8, (uint64_t)page->fetched_at);
-    put_be32(bytes + 16, crc32_bytes(bytes + 20, size - 20));
+    write_be32(bytes, PAGE_STORE_MAGIC);
+    write_be32(bytes + 4, PAGE_STORE_VERSION);
+    write_be64(bytes + 8, (uint64_t)page->fetched_at);
+    write_be32(bytes + 16, crc32_bytes(bytes + 20, size - 20));
     *length = size;
     return bytes;
 }
@@ -70,7 +70,7 @@ static int read_text(const uint8_t **at, const uint8_t *end, Arena *arena, const
 {
     if (end - *at < 4)
         return -1;
-    uint32_t size = get_be32(*at);
+    uint32_t size = read_be32(*at);
     *at += 4;
     if (size > (uint64_t)(end - *at))
         return -1;
@@ -88,11 +88,11 @@ static int read_text(const uint8_t **at, const uint8_t *end, Arena *arena, const
 int page_store_decode(Arena *arena, const uint8_t *bytes, size_t length, StoredPage *page)
 {
     memset(page, 0, sizeof *page);
-    if (length < 20 || get_be32(bytes) != PAGE_STORE_MAGIC || get_be32(bytes + 4) != PAGE_STORE_VERSION)
+    if (length < 20 || read_be32(bytes) != PAGE_STORE_MAGIC || read_be32(bytes + 4) != PAGE_STORE_VERSION)
         return -1;
-    if (crc32_bytes(bytes + 20, length - 20) != get_be32(bytes + 16))
+    if (crc32_bytes(bytes + 20, length - 20) != read_be32(bytes + 16))
         return -1;
-    page->fetched_at = (int64_t)get_be64(bytes + 8);
+    page->fetched_at = (int64_t)read_be64(bytes + 8);
     const uint8_t *at = bytes + 20;
     const uint8_t *end = bytes + length;
     if (read_text(&at, end, arena, &page->url, &page->url_length) != 0 || read_text(&at, end, arena, &page->final_url, &page->final_url_length) != 0
@@ -168,8 +168,9 @@ static PageFile *list_pages(const char *directory, uint32_t *count)
         }
         PageFile *file = &files[*count];
         memcpy(file->name, item->d_name, name_length + 1);
-#if defined(__APPLE__)
-        file->modified = (int64_t)status.st_mtimespec.tv_sec * 1000 + status.st_mtimespec.tv_nsec / 1000000;  // Darwin's name
+        // The same field under Darwin's name: the core also builds for the macOS skin.
+#ifdef __APPLE__
+        file->modified = (int64_t)status.st_mtimespec.tv_sec * 1000 + status.st_mtimespec.tv_nsec / 1000000;
 #else
         file->modified = (int64_t)status.st_mtim.tv_sec * 1000 + status.st_mtim.tv_nsec / 1000000;
 #endif

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds out/browser-m18.apk without Gradle (a Gradle daemon does not fit next to the other
+# Builds out/browser-m20.apk without Gradle (a Gradle daemon does not fit next to the other
 # jobs on this 4 GB VM). The steps are the ones Gradle would run, in order:
 #   NDK clang  -> lib/<abi>/libbrowser.so  (QuickJS-ng + src/c), per ABI
 #   javac + d8 -> classes.dex
@@ -7,12 +7,12 @@
 #
 #   scripts/build.sh           incremental (QuickJS objects are reused when unchanged)
 #   scripts/build.sh --clean   rm -rf out/ first
-#   scripts/build.sh --variant timing    out/browser-m18-timing.apk: -DBROWSER_TIMING, the exported
+#   scripts/build.sh --variant timing    out/browser-m20-timing.apk: -DBROWSER_TIMING, the exported
 #                                        error log carries the js/bindings/style/layout split
-#   scripts/build.sh --variant pgo-gen   out/browser-m18-pgo-gen.apk: -fprofile-instr-generate; opens
+#   scripts/build.sh --variant pgo-gen   out/browser-m20-pgo-gen.apk: -fprofile-instr-generate; opens
 #                                        scripts/pgo-training.txt as tabs on first start; the error
 #                                        log export shares browser-<source id>.profraw with the log
-#   scripts/build.sh --pgo-use out/pgo/<id>.profdata   out/browser-m18-pgo.apk, built with that
+#   scripts/build.sh --pgo-use out/pgo/<id>.profdata   out/browser-m20-pgo.apk, built with that
 #                                        profile; refused unless <file>.source-id (scripts/pgo-merge.sh
 #                                        writes it) names these sources
 # The two measurement variants are debug-only builds for one owner run, never the app.
@@ -49,9 +49,9 @@ NDK=$ANDROID_HOME/ndk/30.0.16248370
 LLVM=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
 MIN_SDK=26
 TARGET_SDK=36
-APK=$OUT/browser-m18.apk
-VERSION_CODE=27
-VERSION_NAME=0.18.0-m18
+APK=$OUT/browser-m20.apk
+VERSION_CODE=29
+VERSION_NAME=0.20.0-m20
 QJS=$ROOT/vendor/quickjs-ng
 # Same defines as the host tests (tests/run.sh) so both build the same QuickJS.
 DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
@@ -69,9 +69,9 @@ CFLAGS="$CFLAGS -DBROWSER_ENGINE_ID=\"$SOURCE_ID\""
 OBJ=$OUT/obj
 EXTRA_ASSETS=
 if [ -n "$VARIANT" ]; then
-    APK=$OUT/browser-m18-$VARIANT.apk
-    VERSION_CODE=27
-    VERSION_NAME=0.18.0-m18-$VARIANT
+    APK=$OUT/browser-m20-$VARIANT.apk
+    VERSION_CODE=29
+    VERSION_NAME=0.20.0-m20-$VARIANT
     OBJ=$OUT/obj-$VARIANT
 fi
 case $VARIANT in
@@ -89,9 +89,9 @@ if [ -n "$PGO_USE" ]; then
         echo "refusing $PGO_USE: it was gathered from sources $(cat "$PGO_USE.source-id" 2>/dev/null || echo '(unknown)'), these are $SOURCE_ID" >&2
         exit 3
     fi
-    APK=$OUT/browser-m18-pgo.apk
-    VERSION_CODE=27
-    VERSION_NAME=0.18.0-m18-pgo
+    APK=$OUT/browser-m20-pgo.apk
+    VERSION_CODE=29
+    VERSION_NAME=0.20.0-m20-pgo
     OBJ=$OUT/obj-pgo
     rm -rf "$OBJ"  # the profile is an input the timestamps below cannot see
     CFLAGS="$CFLAGS -fprofile-instr-use=$PGO_USE -Werror=profile-instr-out-of-date -Wno-profile-instr-unprofiled"
@@ -114,13 +114,17 @@ for abi in arm64-v8a x86_64; do
         fi
     done
     step "$abi: compile src/c and link libbrowser.so"
-    for name in arena error_log cookie script_cache js_seam js_dom js_web selector css style jni_bridge html_tokenizer html_tree dom layout form image timing; do
+    # The C core (#67: browser*.c and what it uses) and the two JNI faces: jni_browser.c is the
+    # skin's, jni_bridge.c the error log, build info and the host tools' lower-level calls.
+    C_NAMES="arena error_log cookie script_cache js_seam js_dom js_web selector css style jni_bridge jni_browser html_tokenizer html_tree dom layout form image timing
+             browser browser_fetch browser_load browser_tab url session page_store file_io text_decode"
+    C_OBJECTS=""
+    for name in $C_NAMES; do
         timeout 600 "$LLVM/clang" --target="$triple" $CFLAGS -Wall -Wextra -Werror -I"$QJS" -I"$ROOT/src/c" \
             -c "$ROOT/src/c/$name.c" -o "$objects/$name.o"
+        C_OBJECTS="$C_OBJECTS $objects/$name.o"
     done
-    timeout 600 "$LLVM/clang" --target="$triple" $LDFLAGS \
-        "$objects/arena.o" "$objects/error_log.o" "$objects/cookie.o" "$objects/script_cache.o" "$objects/css.o" "$objects/style.o" "$objects/js_seam.o" "$objects/js_dom.o" "$objects/js_web.o" "$objects/selector.o" "$objects/jni_bridge.o" \
-        "$objects/html_tokenizer.o" "$objects/html_tree.o" "$objects/dom.o" "$objects/layout.o" "$objects/form.o" "$objects/image.o" "$objects/timing.o" \
+    timeout 600 "$LLVM/clang" --target="$triple" $LDFLAGS $C_OBJECTS \
         "$objects/quickjs.o" "$objects/libregexp.o" "$objects/libunicode.o" "$objects/dtoa.o" \
         -lm -o "$objects/libbrowser.so"
     # The unstripped copy stays in out/obj for symbolizing native crashes.

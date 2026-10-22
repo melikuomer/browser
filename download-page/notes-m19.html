@@ -1,0 +1,7 @@
+<ul>
+  <li><b>The browser's insides moved from Java into its own C core.</b> Loading pages, following redirects, cookies, tabs, history, the saved session and the saved copies of pages are now all done by the same C code that already parsed and laid out pages. The Android app is a thin layer that draws what the core shows and passes on taps, typing and scrolling. This is the groundwork for a Windows version that shares the same core.</li>
+  <li><b>Your tabs, history and saved pages carry over.</b> The new core reads and writes the same files the old app did, byte for byte.</li>
+  <li><b>Pages appear sooner.</b> Saving a copy of each page for offline use no longer holds up the first picture of the page. On a computer, across twelve saved sites, the first picture came about 30 % sooner; the whole load finished in about the same time. Not measured on a phone yet.</li>
+  <li><b>Fixed:</b> an image whose address a page changes while the first picture is still loading no longer shows as broken.</li>
+  <li>All of this was checked on a computer, not on a phone. Please try: opening and switching tabs, back and forward (with and without a network connection), typing in a search box, a site that needs signing in, and closing the app from the recent-apps screen and opening it again (your tabs should come back).</li>
+</ul>

@@ -1,0 +1,835 @@
+package dev.meliksah.browser;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.ByteBuffer;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+
+// The Java half of the platform interface (src/c/platform.h) for the browser core in C (#67):
+// the core thread, HTTP exchanges over HttpURLConnection (the NDK has no public TLS), text in
+// charsets the core leaves to the platform, and a Skin that draws what the core presents.
+// Everything about pages -- tabs, history, loads, redirects, cookies, the session file, the
+// page store -- is the core's; this class only carries bytes between it and the platform.
+//
+// Plain JDK (no android.*), so the host JVM runs exactly this code in tests and tools; the
+// Android parts (views, ImageDecoder, the share sheet) live in the Skin MainActivity provides.
+//
+// Threads:
+//   core      one thread, owned here: every call into the core (run, the queries) and every
+//             Skin callback except decodeImage happens on it. 16 MB stack: QuickJS recurses on
+//             the native stack for deep expressions.
+//   network   HTTP exchanges, one per request, threads come and go with use; a request's
+//             answer goes back into the core's inbox from here.
+//   any       post* may be called from any thread (the UI thread mostly).
+final class Browser {
+    static {
+        // The JDK's HttpURLConnection silently drops Sec-* request headers unless this is set
+        // before its first use; Android's does not filter them. Set here so the host tools
+        // send what the phone sends.
+        System.setProperty("sun.net.http.allowRestrictedHeaders", "true");
+    }
+
+    // What a skin shows, and the platform services only it can give. Core thread unless noted.
+    interface Skin {
+        // scrollY/scrollX: Integer.MIN_VALUE keeps the scroll position; else CSS px to show from.
+        void present(int tab, DisplayList list, float layoutWidth, float pageWidth, int scrollY, int scrollX);
+
+        void chrome(Chrome chrome);
+
+        void console(int tab, String text);
+
+        // null: no text field has focus.
+        void field(Field field);
+
+        void select(Select select);
+
+        void download(int tab, String name, String type, byte[] bytes);
+
+        // rgba premultiplied (pixels decoded in C), or null and the handle of a decodeImage result.
+        void imageReady(int tab, int index, byte[] rgba, int width, int height, long handle);
+
+        // indices null: every image of the tab's page.
+        void imagesDropped(int tab, int[] indices);
+
+        // At the next display refresh call Browser.frame once.
+        void requestFrame();
+
+        // Decode worker thread (a C thread). WebP/AVIF: a handle for imageReady, sizes = pixel
+        // width, height, natural width, height; 0 when the platform cannot read it either.
+        long decodeImage(byte[] bytes, int maximumWidth, int maximumHeight, int[] sizes);
+
+        void imageDiscard(long handle);
+    }
+
+    static final class Chrome {
+        int[] tabIds;
+        String[] tabLabels;
+        int active;
+        String url;
+        String title;
+        String status;
+        float progress;
+        boolean loading;
+        boolean canGoBack;
+        boolean canGoForward;
+        int searchEngine;
+        String searchTemplate;
+    }
+
+    static final class Field {
+        int tab;
+        int hint;
+        String value;
+        int caret;
+        int maximumLength;
+        float[] box = new float[4];
+    }
+
+    static final class Select {
+        int tab;
+        int select;
+        int selected;
+        String[] labels;
+        boolean[] disabled;
+    }
+
+    // FIELD_HINT_* (browser.h), in order.
+    static final int FIELD_HINT_TEXT = 0;
+    static final int FIELD_HINT_SEARCH = 1;
+    static final int FIELD_HINT_EMAIL = 2;
+    static final int FIELD_HINT_URL = 3;
+    static final int FIELD_HINT_TEL = 4;
+    static final int FIELD_HINT_NUMBER = 5;
+    static final int FIELD_HINT_PASSWORD = 6;
+    static final int FIELD_HINT_TEXTAREA = 7;
+
+    // SEARCH_* (url.h).
+    static final int SEARCH_GOOGLE = 0;
+    static final int SEARCH_DUCKDUCKGO = 1;
+    static final int SEARCH_CUSTOM = 2;
+    static final String[] SEARCH_ENGINE_NAMES = {"Google", "DuckDuckGo", "custom engine"};
+
+    // The prelude's lazily loaded parts (browser.h browser_prelude_modules), read by the skin.
+    static final String[] PRELUDE_MODULES = {"url", "observers", "net", "intl", "messaging", "canvas", "traversal", "eventtarget", "stylesheets",
+        "customelements", "blob", "selection", "forms"};
+
+    // ---- request identity the skin decides once per process ------------------------------------
+
+    // Chrome's stable major in 2026-10, counted from the 4-week release train (not looked up:
+    // no network check here). It goes stale: sites gate features on it, and a Chrome too old
+    // for them is what a stale number looks like. Sites (Google first) treat an unknown UA as a
+    // bot: "dev.meliksah.browser/0.5" got the owner the unusual-traffic CAPTCHA page (m7.1).
+    static final int CHROME_MAJOR = 153;
+
+    static String chromeUserAgent(String release, String model) {
+        String cleanModel = model == null || model.isEmpty() ? "K" : model.replace(';', ' ').replace(')', ' ').trim();
+        return "Mozilla/5.0 (Linux; Android " + release + "; " + cleanModel + ") AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + CHROME_MAJOR
+                + ".0.0.0 Mobile Safari/537.36";
+    }
+
+    // From the device's locale list, the same list navigator.languages gives:
+    // "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7".
+    static String acceptLanguageFrom(java.util.List<String> tags) {
+        StringBuilder header = new StringBuilder();
+        int quality = 10;
+        for (String tag : tags) {
+            if (tag == null || tag.isEmpty() || tag.indexOf(',') >= 0 || tag.indexOf(';') >= 0) {
+                continue;
+            }
+            if (header.length() > 0) {
+                header.append(',');
+            }
+            header.append(tag);
+            if (quality < 10) {
+                header.append(";q=0.").append(quality);
+            }
+            if (quality > 1) {
+                quality--;
+            }
+        }
+        return header.length() > 0 ? header.toString() : "en-US,en;q=0.9";
+    }
+
+    // A usable custom search template (url.h url_is_search_template's rule, for the dialog's
+    // own check before it posts): an http(s) URL with %s where the query goes.
+    static boolean isSearchTemplate(String template) {
+        if (template == null || !template.contains("%s") || template.length() > 2048) {
+            return false;
+        }
+        String lower = template.trim().toLowerCase(java.util.Locale.ROOT);
+        return lower.startsWith("https://") || lower.startsWith("http://");
+    }
+
+    // Every JNI transition this object makes or takes, both ways (the #67 measurement).
+    final AtomicLong transitions = new AtomicLong();
+
+    private final Skin skin;
+    private long handle;
+    private final ScheduledExecutorService core = Executors.newSingleThreadScheduledExecutor(runnable -> {
+        Thread thread = new Thread(null, runnable, "core", 16L * 1024 * 1024);
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final ExecutorService network = Executors.newCachedThreadPool(runnable -> {
+        Thread thread = new Thread(runnable, "fetch");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final AtomicBoolean runQueued = new AtomicBoolean();
+    // Set by close(): network threads stop posting into a core that is going away.
+    private volatile boolean closing;
+    // Core thread only: the pending timer run and when it is due (ms, nanoTime clock).
+    private ScheduledFuture<?> timer;
+    private long timerDue;
+    private final ConcurrentHashMap<Integer, HttpURLConnection> open = new ConcurrentHashMap<>();
+    // Host tools only: a saved-fixture network (URL -> bytes, null for 404) answering instead of
+    // HttpURLConnection, so a bench measures the same bytes on every run. Never set in the app.
+    static volatile java.util.function.Function<String, byte[]> fixtureNetwork;
+    // Host tools only: hears every answer read whole (URL, status, body), to save fixtures.
+    static volatile Recorder recorder;
+
+    interface Recorder {
+        void answered(String url, int status, byte[] body, int length);
+    }
+    private final java.util.Set<Integer> cancelled = ConcurrentHashMap.newKeySet();
+
+    static final class Config {
+        String filesDirectory;
+        String cacheDirectory;
+        long scriptCacheBytes = 64L << 20;
+        float[] fontMetrics;
+        String userAgent;
+        String acceptLanguage;
+        String environmentJson = "{}";
+        byte[] prelude;
+        String[] moduleNames = new String[0];
+        byte[][] moduleSources = new byte[0][];
+        boolean restoreSession = true;
+        float width = 412;
+        float height = 780;
+        float density = 1;
+        // Host tools only (WPT): every laid-out image loads, whatever the viewport.
+        boolean loadAllImages;
+    }
+
+    // Starts the core on its thread and waits for it. Throws when the core could not start.
+    Browser(Skin skin, Config config) {
+        // Loaded here rather than in a static block: the static helpers below (user agent,
+        // templates) are used by code that runs without the native library (host unit tests).
+        System.loadLibrary("browser");
+        this.skin = skin;
+        long made;
+        try {
+            made = core.submit(() -> {
+                transitions.incrementAndGet();
+                return create(this, config.filesDirectory, config.cacheDirectory, config.scriptCacheBytes, config.fontMetrics, config.userAgent,
+                        config.acceptLanguage, config.environmentJson.getBytes(StandardCharsets.UTF_8), config.prelude, config.moduleNames,
+                        config.moduleSources, config.restoreSession, config.width, config.height, config.density, config.loadAllImages);
+            }).get();
+        } catch (InterruptedException | java.util.concurrent.ExecutionException failure) {
+            throw new IllegalStateException(failure);
+        }
+        if (made == 0) {
+            throw new IllegalStateException("the browser core did not start");
+        }
+        handle = made;
+        wake();
+    }
+
+    // Writes the session and cookies, then frees the core. The object is dead afterwards.
+    void close() {
+        closing = true;
+        network.shutdownNow();
+        try {
+            network.awaitTermination(2, TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+        try {
+            core.submit(() -> {
+                transitions.incrementAndGet();
+                destroy(handle);
+                handle = 0;
+            }).get();
+        } catch (InterruptedException | java.util.concurrent.ExecutionException ignored) {
+            // the process is going anyway
+        }
+        core.shutdownNow();
+    }
+
+    // ---- the core thread --------------------------------------------------------------------
+
+    void wake() {
+        if (runQueued.compareAndSet(false, true)) {
+            core.execute(this::runOnce);
+        }
+    }
+
+    private void runOnce() {
+        runQueued.set(false);
+        if (handle == 0) {
+            return;
+        }
+        transitions.incrementAndGet();
+        long delay = run(handle);
+        if (delay == 0) {
+            wake();
+        } else if (delay > 0) {
+            long due = System.nanoTime() / 1000000 + delay;
+            if (timer != null && !timer.isDone() && timerDue <= due) {
+                return;
+            }
+            if (timer != null) {
+                timer.cancel(false);
+            }
+            timerDue = due;
+            timer = core.schedule(this::runOnce, delay, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    // Runs task on the core thread with the core's handle and waits for its result (tools).
+    <T> T onCore(java.util.function.LongFunction<T> task) {
+        try {
+            return core.submit(() -> task.apply(handle)).get();
+        } catch (InterruptedException | java.util.concurrent.ExecutionException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    // ---- input, from any thread ---------------------------------------------------------------
+
+    private static byte[] utf8(String text) {
+        return text == null ? null : text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private void posted(boolean wasEmpty) {
+        transitions.incrementAndGet();
+        if (wasEmpty) {
+            wake();
+        }
+    }
+
+    void frame(double timeMs) {
+        posted(postFrame(handle, timeMs));
+    }
+
+    void viewport(float width, float height, float scrollX, float scrollY, float density) {
+        posted(postViewport(handle, width, height, scrollX, scrollY, density));
+    }
+
+    void tap(float x, float y, String nearbyHref) {
+        posted(postTap(handle, x, y, utf8(nearbyHref)));
+    }
+
+    void typed(String text) {
+        posted(postTyped(handle, utf8(text)));
+    }
+
+    void navigate(String url) {
+        posted(postNavigate(handle, utf8(url)));
+    }
+
+    void back() {
+        posted(postSimple(handle, 0, 0));
+    }
+
+    void forward() {
+        posted(postSimple(handle, 1, 0));
+    }
+
+    void reload() {
+        posted(postSimple(handle, 2, 0));
+    }
+
+    void openTab() {
+        posted(postSimple(handle, 3, 0));
+    }
+
+    void closeTab(int tab) {
+        posted(postSimple(handle, 4, tab));
+    }
+
+    void switchTab(int tab) {
+        posted(postSimple(handle, 5, tab));
+    }
+
+    void enter() {
+        posted(postSimple(handle, 6, 0));
+    }
+
+    void blur() {
+        posted(postSimple(handle, 7, 0));
+    }
+
+    void consoleOpen(boolean open) {
+        posted(postSimple(handle, 8, open ? 1 : 0));
+    }
+
+    void clearCookies() {
+        posted(postSimple(handle, 9, 0));
+    }
+
+    void pause() {
+        posted(postSimple(handle, 10, 0));
+    }
+
+    void edit(String text, int caret, int compositionStart, int compositionEnd) {
+        posted(postEdit(handle, text, caret, compositionStart, compositionEnd));
+    }
+
+    void chooseOption(int select, int index) {
+        posted(postChooseOption(handle, select, index));
+    }
+
+    void consoleLine(String text) {
+        posted(postConsoleLine(handle, utf8(text)));
+    }
+
+    void searchEngine(int engine, String template) {
+        posted(postSearchEngine(handle, engine, utf8(template == null ? "" : template)));
+    }
+
+    // ---- core-thread queries for tools (they hop to the core thread themselves) ----------------
+
+    static final class Result {
+        final boolean isException;
+        final String text;
+
+        Result(boolean isException, String text) {
+            this.isException = isException;
+            this.text = text;
+        }
+    }
+
+    Result evaluate(int tab, String source, String name) {
+        byte[] packed = onCore(core -> {
+            transitions.incrementAndGet();
+            return evaluate(core, tab, utf8(source), name);
+        });
+        if (packed == null || packed.length == 0) {
+            return new Result(true, "");
+        }
+        return new Result(packed[0] != 0, new String(packed, 1, packed.length - 1, StandardCharsets.UTF_8));
+    }
+
+    int activeTab() {
+        return onCore(core -> {
+            transitions.incrementAndGet();
+            return activeTab(core);
+        });
+    }
+
+    boolean loading(int tab) {
+        return onCore(core -> {
+            transitions.incrementAndGet();
+            return tabLoading(core, tab);
+        });
+    }
+
+    // BROWSER_BUSY_* bits (browser.h): 1 load, 2 images, 4 fetch()/XHR, 8 frames, 16 a layout
+    // waiting for the next frame; 0 when quiet.
+    static final int BUSY_LOAD = 1;
+    static final int BUSY_IMAGES = 2;
+    static final int BUSY_REQUESTS = 4;
+    static final int BUSY_FRAMES = 8;
+    static final int BUSY_LAYOUT = 16;
+
+    int busy(int tab) {
+        return onCore(core -> {
+            transitions.incrementAndGet();
+            return tabBusy(core, tab);
+        });
+    }
+
+    byte[] layout(int tab, float width) {
+        return onCore(core -> {
+            transitions.incrementAndGet();
+            return layout(core, tab, width);
+        });
+    }
+
+    private String text(int what, int tab) {
+        byte[] bytes = onCore(core -> {
+            transitions.incrementAndGet();
+            return text(core, what, tab);
+        });
+        return bytes == null ? "" : new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    String console(int tab) {
+        return text(0, tab);
+    }
+
+    String url(int tab) {
+        return text(1, tab);
+    }
+
+    String title(int tab) {
+        return text(2, tab);
+    }
+
+    // "YYYY-MM-DD HH:MM:SS url" lines, oldest first, custom searches redacted (the error export).
+    java.util.List<String> recentNavigations() {
+        java.util.List<String> lines = new java.util.ArrayList<>();
+        for (String line : text(3, 0).split("\n")) {
+            if (!line.isEmpty()) {
+                lines.add(line);
+            }
+        }
+        return lines;
+    }
+
+    // posts, runs, platform calls, fetches, presents, chromes (browser.h BrowserCounters).
+    long[] counters() {
+        return onCore(core -> {
+            transitions.incrementAndGet();
+            return counters(core);
+        });
+    }
+
+    // ---- the platform, called by the core ---------------------------------------------------------
+
+    void fetchStart(int id, String method, String url, byte[] headers, byte[] body, int maximumBytes, int timeoutMs, boolean stream) {
+        transitions.incrementAndGet();
+        network.execute(() -> exchange(id, method, url, headers, body, maximumBytes, timeoutMs, stream));
+    }
+
+    void fetchCancel(int id) {
+        transitions.incrementAndGet();
+        cancelled.add(id);
+        HttpURLConnection connection = open.remove(id);
+        if (connection != null) {
+            network.execute(connection::disconnect);
+        }
+    }
+
+    // From the core's own C threads (decode worker).
+    void wakeFromCore() {
+        transitions.incrementAndGet();
+        wake();
+    }
+
+    void requestFrame() {
+        transitions.incrementAndGet();
+        skin.requestFrame();
+    }
+
+    void present(int tab, byte[] list, float layoutWidth, float pageWidth, int scrollY, int scrollX) {
+        transitions.incrementAndGet();
+        DisplayList parsed;
+        try {
+            parsed = DisplayList.parse(list);
+        } catch (IllegalArgumentException malformed) {
+            // A bug on one side of the seam shows as a blank page rather than a crash.
+            parsed = DisplayList.EMPTY;
+        }
+        skin.present(tab, parsed, layoutWidth, pageWidth, scrollY, scrollX);
+    }
+
+    void chrome(byte[] packed) {
+        transitions.incrementAndGet();
+        ByteBuffer buffer = ByteBuffer.wrap(packed);
+        Chrome chrome = new Chrome();
+        int count = buffer.getInt();
+        chrome.tabIds = new int[count];
+        chrome.tabLabels = new String[count];
+        for (int index = 0; index < count; index++) {
+            chrome.tabIds[index] = buffer.getInt();
+            chrome.tabLabels[index] = readText(buffer);
+        }
+        chrome.active = buffer.getInt();
+        chrome.url = readText(buffer);
+        chrome.title = readText(buffer);
+        chrome.status = readText(buffer);
+        chrome.progress = buffer.getFloat();
+        chrome.loading = buffer.get() != 0;
+        chrome.canGoBack = buffer.get() != 0;
+        chrome.canGoForward = buffer.get() != 0;
+        chrome.searchEngine = buffer.getInt();
+        chrome.searchTemplate = readText(buffer);
+        skin.chrome(chrome);
+    }
+
+    private static String readText(ByteBuffer buffer) {
+        int length = buffer.getInt();
+        String text = new String(buffer.array(), buffer.position(), length, StandardCharsets.UTF_8);
+        buffer.position(buffer.position() + length);
+        return text;
+    }
+
+    void console(int tab, byte[] text) {
+        transitions.incrementAndGet();
+        skin.console(tab, new String(text, StandardCharsets.UTF_8));
+    }
+
+    void field(byte[] packed) {
+        transitions.incrementAndGet();
+        if (packed == null) {
+            skin.field(null);
+            return;
+        }
+        ByteBuffer buffer = ByteBuffer.wrap(packed);
+        Field field = new Field();
+        field.tab = buffer.getInt();
+        field.hint = buffer.get();
+        field.caret = buffer.getInt();
+        field.maximumLength = buffer.getInt();
+        for (int index = 0; index < 4; index++) {
+            field.box[index] = buffer.getFloat();
+        }
+        field.value = new String(packed, buffer.position(), packed.length - buffer.position(), StandardCharsets.UTF_8);
+        skin.field(field);
+    }
+
+    void select(byte[] packed) {
+        transitions.incrementAndGet();
+        ByteBuffer buffer = ByteBuffer.wrap(packed);
+        Select select = new Select();
+        select.tab = buffer.getInt();
+        select.select = buffer.getInt();
+        select.selected = buffer.getInt();
+        int count = buffer.getInt();
+        select.labels = new String[count];
+        select.disabled = new boolean[count];
+        for (int index = 0; index < count; index++) {
+            select.disabled[index] = buffer.get() != 0;
+            select.labels[index] = readText(buffer);
+        }
+        skin.select(select);
+    }
+
+    void download(int tab, byte[] name, byte[] type, byte[] bytes) {
+        transitions.incrementAndGet();
+        skin.download(tab, new String(name, StandardCharsets.UTF_8), new String(type, StandardCharsets.UTF_8), bytes);
+    }
+
+    void imageReady(int tab, int index, byte[] rgba, int width, int height, long handle) {
+        transitions.incrementAndGet();
+        skin.imageReady(tab, index, rgba, width, height, handle);
+    }
+
+    void imagesDropped(int tab, int[] indices) {
+        transitions.incrementAndGet();
+        skin.imagesDropped(tab, indices);
+    }
+
+    long decodeImage(byte[] bytes, int maximumWidth, int maximumHeight, int[] sizes) {
+        transitions.incrementAndGet();
+        return skin.decodeImage(bytes, maximumWidth, maximumHeight, sizes);
+    }
+
+    void imageDiscard(long handle) {
+        transitions.incrementAndGet();
+        skin.imageDiscard(handle);
+    }
+
+    // Charsets the core leaves to the platform (Shift_JIS, GBK, Big5, ...): Java has them all.
+    byte[] decodeText(String label, byte[] bytes) {
+        transitions.incrementAndGet();
+        try {
+            return new String(bytes, Charset.forName(label)).getBytes(StandardCharsets.UTF_8);
+        } catch (RuntimeException unknown) {
+            return null;
+        }
+    }
+
+    // ---- one HTTP exchange (a network thread) -------------------------------------------------------
+
+    // Header lines as the server sent them: Java reads header bytes as ISO-8859-1 chars, so
+    // writing them back as ISO-8859-1 gives the core the server's bytes (a UTF-8 Location stays
+    // UTF-8).
+    private static byte[] headerLines(HttpURLConnection connection) {
+        StringBuilder lines = new StringBuilder();
+        for (java.util.Map.Entry<String, java.util.List<String>> field : connection.getHeaderFields().entrySet()) {
+            if (field.getKey() == null) {
+                continue;  // the status line
+            }
+            for (String value : field.getValue()) {
+                lines.append(field.getKey()).append(": ").append(value).append('\n');
+            }
+        }
+        return lines.toString().getBytes(StandardCharsets.ISO_8859_1);
+    }
+
+    private void exchange(int id, String method, String url, byte[] headers, byte[] body, int maximumBytes, int timeoutMs, boolean stream) {
+        if (cancelled.remove(id) || closing) {
+            return;
+        }
+        java.util.function.Function<String, byte[]> fixtures = fixtureNetwork;
+        if (fixtures != null) {
+            byte[] answer = fixtures.apply(url);
+            transitions.incrementAndGet();
+            boolean wasEmpty = answer != null ? postFetchComplete(handle, id, 200, new byte[0], answer, answer.length, null)
+                    : postFetchComplete(handle, id, 404, new byte[0], new byte[0], 0, null);
+            if (wasEmpty) {
+                wake();
+            }
+            return;
+        }
+        HttpURLConnection connection = null;
+        boolean reusable = false;
+        try {
+            connection = (HttpURLConnection) new URL(url).openConnection();
+            open.put(id, connection);
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(timeoutMs);
+            connection.setReadTimeout(timeoutMs);
+            String lines = new String(headers, StandardCharsets.UTF_8);
+            for (String line : lines.split("\n")) {
+                int colon = line.indexOf(':');
+                if (colon > 0) {
+                    connection.setRequestProperty(line.substring(0, colon).trim(), line.substring(colon + 1).trim());
+                }
+            }
+            if (!method.equals("GET")) {
+                connection.setRequestMethod(method);
+            }
+            if (body != null) {
+                connection.setDoOutput(true);
+                connection.setFixedLengthStreamingMode(body.length);
+                try (java.io.OutputStream output = connection.getOutputStream()) {
+                    output.write(body);
+                }
+            }
+            int status = connection.getResponseCode();
+            byte[] answerHeaders = headerLines(connection);
+            InputStream input = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
+            if (stream) {
+                transitions.incrementAndGet();
+                if (postFetchHead(handle, id, status, answerHeaders)) {
+                    wake();
+                }
+                if (input != null) {
+                    try (InputStream reading = input) {
+                        byte[] chunk = new byte[8192];
+                        int count;
+                        while (!cancelled.contains(id) && (count = reading.read(chunk)) >= 0) {
+                            if (count > 0) {
+                                transitions.incrementAndGet();
+                                if (postFetchBody(handle, id, chunk, count)) {
+                                    wake();
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!cancelled.remove(id)) {
+                    transitions.incrementAndGet();
+                    if (postFetchEnd(handle, id, null)) {
+                        wake();
+                    }
+                }
+                return;  // a stream is not reused
+            }
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            if (input != null) {
+                try (InputStream reading = input) {
+                    byte[] chunk = new byte[16384];
+                    while (output.size() < maximumBytes) {
+                        int count = reading.read(chunk);
+                        if (count < 0) {
+                            break;
+                        }
+                        output.write(chunk, 0, count);
+                    }
+                }
+            }
+            int length = Math.min(output.size(), maximumBytes);
+            // Read to the end and closed, the socket goes back to the platform's pool and the
+            // next request to this host skips the TCP and TLS handshakes (several round trips
+            // each on a phone). disconnect() would close it.
+            reusable = output.size() < maximumBytes;
+            Recorder listening = recorder;
+            if (listening != null) {
+                listening.answered(url, status, output.toByteArray(), length);
+            }
+            if (!cancelled.remove(id) && !closing) {
+                transitions.incrementAndGet();
+                if (postFetchComplete(handle, id, status, answerHeaders, output.toByteArray(), length, null)) {
+                    wake();
+                }
+            }
+        } catch (IOException | RuntimeException failure) {
+            if (!cancelled.remove(id) && !closing) {
+                byte[] error = utf8(failure.getClass().getSimpleName() + ": " + failure.getMessage());
+                transitions.incrementAndGet();
+                boolean wasEmpty = stream ? postFetchEnd(handle, id, error) : postFetchComplete(handle, id, 0, null, null, 0, error);
+                if (wasEmpty) {
+                    wake();
+                }
+            }
+        } finally {
+            open.remove(id);
+            if (connection != null && !reusable) {
+                connection.disconnect();
+            }
+        }
+    }
+
+    // ---- natives (src/c/jni_browser.c) ---------------------------------------------------------------
+
+    private static native long create(Browser self, String filesDirectory, String cacheDirectory, long scriptCacheBytes, float[] fontMetrics,
+            String userAgent, String acceptLanguage, byte[] environmentJson, byte[] prelude, String[] moduleNames, byte[][] moduleSources,
+            boolean restoreSession, float width, float height, float density, boolean loadAllImages);
+
+    private static native void destroy(long handle);
+
+    private static native long run(long handle);
+
+    private static native boolean postFetchComplete(long handle, int id, int status, byte[] headers, byte[] body, int bodyLength, byte[] error);
+
+    private static native boolean postFetchHead(long handle, int id, int status, byte[] headers);
+
+    private static native boolean postFetchBody(long handle, int id, byte[] bytes, int length);
+
+    private static native boolean postFetchEnd(long handle, int id, byte[] error);
+
+    private static native boolean postFrame(long handle, double timeMs);
+
+    private static native boolean postViewport(long handle, float width, float height, float scrollX, float scrollY, float density);
+
+    private static native boolean postTap(long handle, float x, float y, byte[] nearbyHref);
+
+    private static native boolean postTyped(long handle, byte[] text);
+
+    private static native boolean postNavigate(long handle, byte[] url);
+
+    private static native boolean postConsoleLine(long handle, byte[] text);
+
+    // 0 back, 1 forward, 2 reload, 3 open tab, 4 close tab, 5 switch tab, 6 enter, 7 blur,
+    // 8 console open (argument 1/0), 9 clear cookies, 10 pause.
+    private static native boolean postSimple(long handle, int what, int argument);
+
+    private static native boolean postEdit(long handle, String text, int caret, int compositionStart, int compositionEnd);
+
+    private static native boolean postChooseOption(long handle, int select, int index);
+
+    private static native boolean postSearchEngine(long handle, int engine, byte[] template);
+
+    private static native int activeTab(long handle);
+
+    private static native boolean tabLoading(long handle, int tab);
+
+    private static native int tabBusy(long handle, int tab);
+
+    private static native byte[] evaluate(long handle, int tab, byte[] source, String name);
+
+    private static native byte[] layout(long handle, int tab, float width);
+
+    // 0 console, 1 URL, 2 title, 3 recent navigations.
+    private static native byte[] text(long handle, int what, int tab);
+
+    private static native long[] counters(long handle);
+}

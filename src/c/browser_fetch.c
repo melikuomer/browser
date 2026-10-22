@@ -1,0 +1,644 @@
+// Requests (#67, moved from Page.fetch): the headers a request carries, cookies sent and
+// stored on every hop, redirects followed here (the platform does one exchange), the body
+// cap, and the blocking wait module imports and synchronous XHR need. See browser_internal.h.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "browser_internal.h"
+#include "url.h"
+
+static FetchSlot *slot_of_id(Browser *browser, uint32_t id)
+{
+    uint32_t index = (id & 0xFFFF);
+    if (index == 0 || index > browser->fetch_count)
+        return NULL;
+    FetchSlot *slot = browser->fetches[index - 1];
+    return slot->in_use && slot->platform_id == id ? slot : NULL;
+}
+
+static uint32_t slot_index(Browser *browser, FetchSlot *slot)
+{
+    for (uint32_t index = 0; index < browser->fetch_count; index++) {
+        if (browser->fetches[index] == slot)
+            return index;
+    }
+    return UINT32_MAX;
+}
+
+static FetchSlot *slot_acquire(Browser *browser)
+{
+    for (uint32_t index = 0; index < browser->fetch_count; index++) {
+        if (!browser->fetches[index]->in_use)
+            return browser->fetches[index];
+    }
+    if (browser->fetch_count >= 0xFFFF)
+        return NULL;
+    if (browser->fetch_count == browser->fetch_capacity) {
+        uint32_t capacity = browser->fetch_capacity ? browser->fetch_capacity * 2 : 32;
+        FetchSlot **grown = realloc(browser->fetches, capacity * sizeof *grown);
+        if (!grown)
+            return NULL;
+        browser->fetches = grown;
+        browser->fetch_capacity = capacity;
+    }
+    FetchSlot *slot = calloc(1, sizeof *slot);
+    if (!slot)
+        return NULL;
+    slot->arena = arena_create(4096);
+    if (!slot->arena) {
+        free(slot);
+        return NULL;
+    }
+    browser->fetches[browser->fetch_count++] = slot;
+    return slot;
+}
+
+void fetch_release(Browser *browser, FetchSlot *slot)
+{
+    (void)browser;
+    Arena *arena = slot->arena;
+    uint32_t serial = slot->serial;
+    arena_reset(arena);
+    memset(slot, 0, sizeof *slot);
+    slot->arena = arena;
+    slot->serial = serial;
+}
+
+void fetch_free_all(Browser *browser)
+{
+    for (uint32_t index = 0; index < browser->fetch_count; index++) {
+        arena_destroy(browser->fetches[index]->arena);
+        free(browser->fetches[index]);
+    }
+    free(browser->fetches);
+    browser->fetches = NULL;
+    browser->fetch_count = 0;
+    browser->fetch_capacity = 0;
+}
+
+static char *slot_copy(FetchSlot *slot, const char *text, size_t length)
+{
+    char *copy = arena_push(slot->arena, length + 1);
+    if (copy) {
+        memcpy(copy, text, length);
+        copy[length] = 0;
+    }
+    return copy;
+}
+
+// ---- request headers --------------------------------------------------------------------------
+
+typedef struct HeaderList {
+    const char *names[48];
+    size_t name_lengths[48];
+    const char *values[48];
+    size_t value_lengths[48];
+    uint32_t count;
+} HeaderList;
+
+static int same_name(const char *left, size_t left_length, const char *right, size_t right_length)
+{
+    if (left_length != right_length)
+        return 0;
+    for (size_t index = 0; index < left_length; index++) {
+        char a = left[index];
+        char b = right[index];
+        if (a >= 'A' && a <= 'Z')
+            a = (char)(a + 32);
+        if (b >= 'A' && b <= 'Z')
+            b = (char)(b + 32);
+        if (a != b)
+            return 0;
+    }
+    return 1;
+}
+
+// setRequestProperty's rule: a name set again replaces the earlier value.
+static void header_set(HeaderList *list, const char *name, size_t name_length, const char *value, size_t value_length)
+{
+    for (uint32_t index = 0; index < list->count; index++) {
+        if (same_name(list->names[index], list->name_lengths[index], name, name_length)) {
+            list->values[index] = value;
+            list->value_lengths[index] = value_length;
+            return;
+        }
+    }
+    if (list->count >= 48)
+        return;
+    list->names[list->count] = name;
+    list->name_lengths[list->count] = name_length;
+    list->values[list->count] = value;
+    list->value_lengths[list->count] = value_length;
+    list->count++;
+}
+
+static void header_set_text(HeaderList *list, const char *name, const char *value)
+{
+    header_set(list, name, strlen(name), value, strlen(value));
+}
+
+static int starts_with_lowercase(const char *name, size_t length, const char *prefix)
+{
+    size_t prefix_length = strlen(prefix);
+    return length >= prefix_length && same_name(name, prefix_length, prefix, prefix_length);
+}
+
+// The page's own header lines (fetch()/XHR) minus the ones a page may not set: the browser
+// owns those.
+static void add_page_headers(HeaderList *list, const char *text, size_t length)
+{
+    size_t start = 0;
+    while (start < length) {
+        size_t end = start;
+        while (end < length && text[end] != '\n')
+            end++;
+        size_t colon = start;
+        while (colon < end && text[colon] != ':')
+            colon++;
+        if (colon < end && colon > start) {
+            const char *name = text + start;
+            size_t name_length = colon - start;
+            while (name_length > 0 && (name[name_length - 1] == ' ' || name[name_length - 1] == '\t'))
+                name_length--;
+            while (name_length > 0 && (name[0] == ' ' || name[0] == '\t')) {
+                name++;
+                name_length--;
+            }
+            const char *value = text + colon + 1;
+            size_t value_length = end - colon - 1;
+            while (value_length > 0 && (value[0] == ' ' || value[0] == '\t')) {
+                value++;
+                value_length--;
+            }
+            while (value_length > 0 && (value[value_length - 1] == ' ' || value[value_length - 1] == '\t' || value[value_length - 1] == '\r'))
+                value_length--;
+            int forbidden = same_name(name, name_length, "host", 4) || same_name(name, name_length, "cookie", 6)
+                            || same_name(name, name_length, "content-length", 14) || same_name(name, name_length, "connection", 10)
+                            || starts_with_lowercase(name, name_length, "sec-") || starts_with_lowercase(name, name_length, "proxy-")
+                            || same_name(name, name_length, "user-agent", 10) || same_name(name, name_length, "referer", 7);
+            if (name_length > 0 && !forbidden)
+                header_set(list, name, name_length, value, value_length);
+        }
+        start = end + 1;
+    }
+}
+
+static const char *destination_name(int destination)
+{
+    switch (destination) {
+    case DESTINATION_DOCUMENT:
+        return "document";
+    case DESTINATION_STYLE:
+        return "style";
+    case DESTINATION_SCRIPT:
+        return "script";
+    case DESTINATION_IMAGE:
+        return "image";
+    default:
+        return "empty";
+    }
+}
+
+static void post_failure(Browser *browser, uint32_t id, const char *error)
+{
+    // Through the inbox, so the owner hears it the way it hears any answer: later, never
+    // inside the call that started the request.
+    browser_post_fetch_complete(browser, id, 0, NULL, 0, NULL, 0, error);
+}
+
+// Sends the slot's current hop.
+static void send_hop(Browser *browser, FetchSlot *slot)
+{
+    uint32_t index = slot_index(browser, slot);
+    slot->serial = (slot->serial + 1) & 0xFFFF;
+    slot->platform_id = (index + 1) | (slot->serial << 16);
+    if (!url_is_http(slot->url, strlen(slot->url))) {
+        post_failure(browser, slot->platform_id, "not an http(s) URL");
+        return;
+    }
+    HeaderList headers;
+    headers.count = 0;
+    header_set_text(&headers, "User-Agent", browser->user_agent);
+    header_set_text(&headers, "Accept", slot->accept ? slot->accept : "*/*");
+    header_set_text(&headers, "Accept-Language", browser->accept_language);
+    // Chrome's fetch metadata. Some sites refuse a navigation without it (m.facebook.com
+    // answers 400). Navigations are "none" (the core does not track which page started
+    // them); subresources are judged against their page.
+    header_set_text(&headers, "Sec-Fetch-Dest", destination_name(slot->destination));
+    if (slot->destination == DESTINATION_DOCUMENT) {
+        header_set_text(&headers, "Sec-Fetch-Mode", "navigate");
+        header_set_text(&headers, "Sec-Fetch-Site", "none");
+        header_set_text(&headers, "Sec-Fetch-User", "?1");
+        header_set_text(&headers, "Upgrade-Insecure-Requests", "1");
+    } else {
+        header_set_text(&headers, "Sec-Fetch-Mode", slot->destination == DESTINATION_EMPTY ? "cors" : "no-cors");
+        header_set_text(&headers, "Sec-Fetch-Site", url_fetch_site(slot->url, slot->site));
+    }
+    if (slot->page_headers)
+        add_page_headers(&headers, slot->page_headers, slot->page_headers_length);
+    CookieJar *jar = slot->send_cookies ? js_process_cookies(browser->js) : NULL;
+    char cookie_buffer[8192];
+    char *cookies = NULL;
+    if (jar) {
+        int flags = slot->unsafe_method ? COOKIE_UNSAFE_METHOD : 0;
+        size_t length = cookie_header(jar, slot->url, slot->site, flags, browser_wall(browser), cookie_buffer, sizeof cookie_buffer);
+        if (length >= sizeof cookie_buffer) {
+            cookies = arena_push(slot->arena, length + 1);
+            if (cookies)
+                cookie_header(jar, slot->url, slot->site, flags, browser_wall(browser), cookies, length + 1);
+        } else if (length > 0) {
+            cookies = cookie_buffer;
+        }
+        if (cookies)
+            header_set_text(&headers, "Cookie", cookies);
+    }
+    const char *method = slot->method ? slot->method : (slot->body ? "POST" : "GET");
+    if (slot->body && !slot->method)
+        header_set_text(&headers, "Content-Type", "application/x-www-form-urlencoded");
+    size_t total = 0;
+    for (uint32_t header = 0; header < headers.count; header++)
+        total += headers.name_lengths[header] + 2 + headers.value_lengths[header] + 1;
+    char *lines = arena_push(browser->scratch, total + 1);
+    char *wire = url_request_form(browser->scratch, slot->url, strlen(slot->url));
+    if (!lines || !wire) {
+        post_failure(browser, slot->platform_id, "out of memory");
+        return;
+    }
+    size_t written = 0;
+    for (uint32_t header = 0; header < headers.count; header++) {
+        memcpy(lines + written, headers.names[header], headers.name_lengths[header]);
+        written += headers.name_lengths[header];
+        lines[written++] = ':';
+        lines[written++] = ' ';
+        memcpy(lines + written, headers.values[header], headers.value_lengths[header]);
+        written += headers.value_lengths[header];
+        lines[written++] = '\n';
+    }
+    lines[written] = 0;
+    PlatformRequest request;
+    request.id = slot->platform_id;
+    request.method = method;
+    request.url = wire;
+    request.headers = lines;
+    request.headers_length = written;
+    request.body = slot->body;
+    request.body_length = slot->body ? slot->body_length : 0;
+    request.maximum_body_bytes = FETCH_MAXIMUM_BODY_BYTES;
+    request.timeout_ms = slot->stream ? FETCH_STREAM_TIMEOUT_MS : FETCH_TIMEOUT_MS;
+    request.stream = slot->stream;
+    browser->counters.platform_calls++;
+    browser->counters.fetches++;
+    browser->platform.fetch_start(browser->platform.context, &request);
+}
+
+uint32_t fetch_start(Browser *browser, const FetchSpec *spec)
+{
+    FetchSlot *slot = slot_acquire(browser);
+    if (!slot)
+        return 0;
+    slot->in_use = 1;
+    slot->owner = spec->owner;
+    slot->destination = spec->destination;
+    slot->send_cookies = spec->send_cookies;
+    slot->stream = spec->stream;
+    slot->tab = spec->tab;
+    slot->generation = spec->generation;
+    slot->index = spec->index;
+    slot->frame = spec->frame;
+    slot->version = spec->version;
+    slot->url = slot_copy(slot, spec->url, strlen(spec->url));
+    slot->site = spec->site ? slot_copy(slot, spec->site, strlen(spec->site)) : NULL;
+    slot->method = spec->method ? slot_copy(slot, spec->method, strlen(spec->method)) : NULL;
+    slot->accept = spec->accept ? slot_copy(slot, spec->accept, strlen(spec->accept)) : NULL;
+    if (spec->page_headers) {
+        slot->page_headers = slot_copy(slot, spec->page_headers, spec->page_headers_length);
+        slot->page_headers_length = spec->page_headers_length;
+    }
+    if (spec->body) {
+        slot->body = arena_push(slot->arena, spec->body_length + 1);
+        if (slot->body)
+            memcpy(slot->body, spec->body, spec->body_length);
+        slot->body_length = spec->body_length;
+    }
+    slot->unsafe_method = spec->body != NULL || (spec->method && strcmp(spec->method, "GET") != 0 && strcmp(spec->method, "HEAD") != 0);
+    if (!slot->url) {
+        fetch_release(browser, slot);
+        return 0;
+    }
+    slot->started_ms = browser_wall(browser);
+    send_hop(browser, slot);
+    return slot_index(browser, slot) + 1;
+}
+
+int fetch_owner_mask(int owner)
+{
+    return 1 << owner;
+}
+
+void fetch_orphan(Browser *browser, uint32_t tab, uint32_t generation, int owner_kinds_mask)
+{
+    for (uint32_t index = 0; index < browser->fetch_count; index++) {
+        FetchSlot *slot = browser->fetches[index];
+        if (!slot->in_use || slot->tab != tab || !(owner_kinds_mask & (1 << slot->owner)))
+            continue;
+        if (generation != UINT32_MAX && slot->generation != generation)
+            continue;
+        slot->owner = OWNER_NONE;
+        if (browser->platform.fetch_cancel) {
+            browser->counters.platform_calls++;
+            browser->platform.fetch_cancel(browser->platform.context, slot->platform_id);
+        }
+    }
+}
+
+// ---- answers --------------------------------------------------------------------------------------
+
+// Every "set-cookie:" line of a hop's headers goes to the jar, redirects included: sign-in
+// flows set their state on the 302 that sends you on (why redirects are followed here).
+static void store_cookies(Browser *browser, FetchSlot *slot, const char *headers, size_t length)
+{
+    CookieJar *jar = slot->send_cookies ? js_process_cookies(browser->js) : NULL;
+    if (!jar)
+        return;
+    size_t start = 0;
+    while (start < length) {
+        size_t end = start;
+        while (end < length && headers[end] != '\n')
+            end++;
+        if (end - start > 11 && same_name(headers + start, 11, "set-cookie:", 11)) {
+            size_t value = start + 11;
+            while (value < end && headers[value] == ' ')
+                value++;
+            size_t value_end = end;
+            if (value_end > value && headers[value_end - 1] == '\r')
+                value_end--;
+            cookie_store(jar, slot->url, slot->site, headers + value, value_end - value, 0, browser_wall(browser));
+        }
+        start = end + 1;
+    }
+}
+
+// The value of the first header named name (case-insensitive), or NULL.
+static const char *header_value(const char *headers, size_t length, const char *name, size_t *value_length)
+{
+    size_t name_length = strlen(name);
+    size_t start = 0;
+    while (start < length) {
+        size_t end = start;
+        while (end < length && headers[end] != '\n')
+            end++;
+        if (end - start > name_length && headers[start + name_length] == ':' && same_name(headers + start, name_length, name, name_length)) {
+            size_t value = start + name_length + 1;
+            while (value < end && (headers[value] == ' ' || headers[value] == '\t'))
+                value++;
+            size_t value_end = end;
+            while (value_end > value && (headers[value_end - 1] == '\r' || headers[value_end - 1] == ' '))
+                value_end--;
+            *value_length = value_end - value;
+            return headers + value;
+        }
+        start = end + 1;
+    }
+    return NULL;
+}
+
+const char *fetch_header_value(const char *headers, size_t length, const char *name, size_t *value_length)
+{
+    return header_value(headers, length, name, value_length);
+}
+
+static void deliver(Browser *browser, FetchSlot *slot, const FetchAnswer *answer)
+{
+    switch (slot->owner) {
+    case OWNER_DOCUMENT:
+    case OWNER_SHEET:
+    case OWNER_SCRIPT:
+    case OWNER_FRAME_DOCUMENT:
+    case OWNER_FRAME_SHEET:
+    case OWNER_FRAME_SCRIPT:
+        load_answer(browser, slot, answer);
+        break;
+    case OWNER_IMAGE:
+        tab_image_answer(browser, slot, answer);
+        break;
+    case OWNER_NET:
+    case OWNER_STREAM:
+        tab_net_answer(browser, slot, answer);
+        break;
+    case OWNER_BLOCKING:
+        slot->done = 1;
+        slot->result_status = answer->status;
+        slot->result_url = slot_copy(slot, answer->final_url, strlen(answer->final_url));
+        if (answer->headers)
+            slot->result_headers = slot_copy(slot, answer->headers, answer->headers_length);
+        slot->result_headers_length = answer->headers ? answer->headers_length : 0;
+        if (answer->body) {
+            slot->result_body = (uint8_t *)slot_copy(slot, (const char *)answer->body, answer->body_length);
+            slot->result_body_length = answer->body_length;
+        }
+        if (answer->error)
+            slot->result_error = slot_copy(slot, answer->error, strlen(answer->error));
+        return;  // the waiter releases it
+    default:
+        break;
+    }
+    fetch_release(browser, slot);
+}
+
+// Lowercase header names, Set-Cookie left out: what a page's fetch()/XHR may read.
+static char *page_visible_headers(Browser *browser, const char *headers, size_t length, size_t *output_length)
+{
+    char *output = arena_push(browser->scratch, length + 1);
+    if (!output)
+        return NULL;
+    size_t written = 0;
+    size_t start = 0;
+    while (start < length) {
+        size_t end = start;
+        while (end < length && headers[end] != '\n')
+            end++;
+        int cookie = end - start >= 11 && same_name(headers + start, 11, "set-cookie:", 11);
+        if (!cookie && end > start) {
+            size_t colon = start;
+            while (colon < end && headers[colon] != ':')
+                colon++;
+            for (size_t at = start; at < end; at++) {
+                char character = headers[at];
+                if (at < colon && character >= 'A' && character <= 'Z')
+                    character = (char)(character + 32);
+                if (character != '\r')
+                    output[written++] = character;
+            }
+            output[written++] = '\n';
+        }
+        start = end + 1;
+    }
+    output[written] = 0;
+    *output_length = written;
+    return output;
+}
+
+// A hop's answer: cookies, then a redirect (a new hop from the same slot) or the end.
+// Returns 1 when the slot moved on to another hop.
+static int follow_redirect(Browser *browser, FetchSlot *slot, int status, const char *headers, size_t headers_length)
+{
+    if (status < 300 || status >= 400)
+        return 0;
+    size_t location_length = 0;
+    const char *location = header_value(headers, headers_length, "location", &location_length);
+    if (!location)
+        return 0;
+    if (slot->hops >= FETCH_MAXIMUM_REDIRECTS) {
+        FetchAnswer failure;
+        memset(&failure, 0, sizeof failure);
+        failure.final_url = slot->url;
+        failure.error = "IOException: more than 10 redirects";
+        failure.started_ms = slot->started_ms;
+        deliver(browser, slot, &failure);
+        return 1;
+    }
+    char *next = url_resolve(slot->arena, slot->url, location, location_length);
+    if (!next) {
+        FetchAnswer failure;
+        memset(&failure, 0, sizeof failure);
+        failure.final_url = slot->url;
+        failure.error = "IOException: redirect to a URL that is not http(s)";
+        failure.started_ms = slot->started_ms;
+        deliver(browser, slot, &failure);
+        return 1;
+    }
+    // 301/302/303 turn a POST into a GET (what browsers do); 307/308 repeat it.
+    if (status != 307 && status != 308) {
+        slot->body = NULL;
+        slot->body_length = 0;
+        slot->unsafe_method = 0;
+        if (slot->method && strcmp(slot->method, "HEAD") != 0)
+            slot->method = NULL;
+    }
+    slot->url = next;
+    slot->hops++;
+    send_hop(browser, slot);
+    return 1;
+}
+
+void fetch_handle_event(Browser *browser, uint32_t kind, const uint8_t *payload, size_t length)
+{
+    (void)length;
+    uint32_t id;
+    int32_t status;
+    uint32_t headers_length;
+    uint32_t body_length;
+    uint32_t error_length;
+    memcpy(&id, payload, 4);
+    memcpy(&status, payload + 4, 4);
+    memcpy(&headers_length, payload + 8, 4);
+    memcpy(&body_length, payload + 12, 4);
+    memcpy(&error_length, payload + 16, 4);
+    const char *headers = (const char *)payload + 20;
+    const uint8_t *body = payload + 20 + headers_length;
+    const char *error = NULL;
+    if (error_length != UINT32_MAX) {
+        char *copy = arena_push(browser->scratch, error_length + 1);
+        if (copy) {
+            memcpy(copy, payload + 20 + headers_length + body_length, error_length);
+            copy[error_length] = 0;
+        }
+        error = copy ? copy : "error";
+    }
+    FetchSlot *slot = slot_of_id(browser, id);
+    if (!slot)
+        return;
+    if (slot->owner == OWNER_NONE) {
+        // Its owner died; a stream's earlier pieces may still come, but the slot is gone.
+        if (kind == EVENT_FETCH_COMPLETE || kind == EVENT_FETCH_END)
+            fetch_release(browser, slot);
+        return;
+    }
+    if (kind == EVENT_FETCH_COMPLETE || kind == EVENT_FETCH_HEAD) {
+        if (!error) {
+            store_cookies(browser, slot, headers, headers_length);
+            if (slot->response_ms == 0)
+                slot->response_ms = browser_wall(browser);
+            if (follow_redirect(browser, slot, status, headers, headers_length))
+                return;
+        }
+    }
+    if (kind == EVENT_FETCH_HEAD || kind == EVENT_FETCH_BODY) {
+        if (slot->owner == OWNER_STREAM) {
+            size_t visible_length = 0;
+            char *visible = kind == EVENT_FETCH_HEAD ? page_visible_headers(browser, headers, headers_length, &visible_length) : NULL;
+            if (kind == EVENT_FETCH_HEAD)
+                slot->result_status = status;
+            tab_stream_piece(browser, slot, slot->result_status, visible, visible_length, kind == EVENT_FETCH_BODY ? body : NULL,
+                             kind == EVENT_FETCH_BODY ? body_length : 0);
+        }
+        return;
+    }
+    FetchAnswer answer;
+    memset(&answer, 0, sizeof answer);
+    answer.status = error ? 0 : (kind == EVENT_FETCH_END ? slot->result_status : status);
+    answer.final_url = slot->url;
+    answer.error = error;
+    answer.started_ms = slot->started_ms;
+    answer.response_ms = slot->response_ms;
+    answer.ended_ms = browser_wall(browser);
+    if (kind == EVENT_FETCH_COMPLETE && !error) {
+        // Owners of script requests read the page-visible header form.
+        if (slot->owner == OWNER_NET || slot->owner == OWNER_BLOCKING) {
+            answer.headers = page_visible_headers(browser, headers, headers_length, &answer.headers_length);
+        } else {
+            answer.headers = headers;
+            answer.headers_length = headers_length;
+        }
+        answer.body = body;
+        answer.body_length = body_length;
+    }
+    deliver(browser, slot, &answer);
+}
+
+// ---- blocking waits --------------------------------------------------------------------------------
+
+static int handle_blocking(Browser *browser, uint32_t kind, const uint8_t *payload, size_t length, void *opaque)
+{
+    (void)opaque;
+    if (kind != EVENT_FETCH_COMPLETE && kind != EVENT_FETCH_HEAD && kind != EVENT_FETCH_BODY && kind != EVENT_FETCH_END)
+        return 0;
+    uint32_t id;
+    memcpy(&id, payload, 4);
+    FetchSlot *slot = slot_of_id(browser, id);
+    if (!slot || slot->owner != OWNER_BLOCKING)
+        return 0;
+    fetch_handle_event(browser, kind, payload, length);
+    return 1;
+}
+
+int fetch_blocking(Browser *browser, const FetchSpec *spec, FetchSlot **result)
+{
+    *result = NULL;
+    uint32_t number = fetch_start(browser, spec);
+    if (number == 0)
+        return -1;
+    FetchSlot *slot = browser->fetches[number - 1];
+    // A hard ceiling on top of the platform's timeouts: a platform that never answers must
+    // not wedge the core thread for good.
+    int64_t deadline = browser_now(browser) + 4 * (int64_t)FETCH_TIMEOUT_MS;
+    browser->blocking_depth++;
+    while (!slot->done) {
+        int64_t left = deadline - browser_now(browser);
+        if (left <= 0)
+            break;
+        inbox_wait_nested(browser, left < 1000 ? left : 1000, handle_blocking, NULL);
+    }
+    browser->blocking_depth--;
+    if (!slot->done) {
+        slot->owner = OWNER_NONE;
+        if (browser->platform.fetch_cancel) {
+            browser->counters.platform_calls++;
+            browser->platform.fetch_cancel(browser->platform.context, slot->platform_id);
+        }
+        return -1;
+    }
+    *result = slot;
+    return 0;
+}

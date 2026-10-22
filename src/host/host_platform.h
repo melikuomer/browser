@@ -1,0 +1,97 @@
+// The host test harness as a platform of the browser core (#67): plain C on Linux, no JVM.
+// Network: a fixture map (URL -> saved file, answered at once; tests/fixtures/loads/*.map) and
+// a small HTTP/1.1 client over sockets for http:// (loopback test servers, the Speedometer
+// mirror). https is not available here: TLS is the platform's job and this platform has none.
+// Clock: real, or virtual (timers fast-forward when nothing else is due, so a 2 s page timer
+// costs no real time). Frames: requested frames arrive every 16 ms of (real or virtual) time.
+// Output: the last display list, chrome and console are kept for the test to read.
+#ifndef BROWSER_HOST_PLATFORM_H
+#define BROWSER_HOST_PLATFORM_H
+
+#include <pthread.h>
+#include <stdint.h>
+
+#include "browser.h"
+
+typedef struct HostFixture {
+    char *url;    // request form
+    char *path;   // file
+} HostFixture;
+
+typedef struct HostCounters {
+    uint64_t fetch_starts;
+    uint64_t fetch_cancels;
+    uint64_t wakes;
+    uint64_t frame_requests;
+    uint64_t presents;
+    uint64_t chromes;
+    uint64_t consoles;
+    uint64_t fields;
+    uint64_t selects;
+    uint64_t downloads;
+    uint64_t images_ready;
+    uint64_t images_dropped;
+    uint64_t posts;            // browser_post_* calls this platform made
+} HostCounters;
+
+typedef struct HostPlatform {
+    Browser *browser;
+    pthread_mutex_t lock;
+    pthread_cond_t changed;
+    int pending_wake;
+    int virtual_clock;
+    int64_t virtual_now;
+    int64_t real_start;
+    int frame_requested;
+    int64_t next_frame;
+    int threads_running;
+    // Fixtures (process lifetime for the harness).
+    HostFixture *fixtures;
+    uint32_t fixture_count;
+    uint32_t fixture_capacity;
+    int fixtures_only;         // URLs outside the map answer 404 (no network at all)
+    uint32_t fixture_latency_ms;
+    // What the core showed last.
+    char *display_list;
+    size_t display_list_length;
+    uint32_t display_tab;
+    int32_t last_scroll_y;
+    char url[2048];
+    char title[512];
+    char status[256];
+    char last_status_shown[256];   // the last non-empty status line (it may be gone by the time a test looks)
+    char trace[4096];              // the last chromes and presents, one short line each (tests print it on failure)
+    size_t trace_length;
+    float progress;
+    int loading;
+    uint32_t tab_count;
+    char *console;
+    size_t console_length;
+    int field_shown;
+    char field_value[1024];
+    char download_name[256];
+    size_t download_length;
+    // Cancelled request ids the HTTP threads check between reads.
+    uint32_t cancelled[64];
+    uint32_t cancelled_count;
+    HostCounters counters;
+} HostPlatform;
+
+void host_platform_init(HostPlatform *host, int virtual_clock);
+void host_platform_destroy(HostPlatform *host);
+// The Platform for browser_create; context is host.
+Platform host_platform_interface(HostPlatform *host);
+// URL<TAB>file lines; files relative to fixtures_directory. 0, or -1 when unreadable.
+int host_platform_load_map(HostPlatform *host, const char *map_file, const char *fixtures_directory);
+void host_platform_add_fixture(HostPlatform *host, const char *url, const char *path);
+
+// Runs the browser (browser_run, frames, timers) until done(opaque) answers 1 or timeout_ms of
+// the host clock (virtual or real) passed. Returns 1 when done.
+int host_run_until(HostPlatform *host, int (*done)(HostPlatform *, void *), void *opaque, int64_t timeout_ms);
+// Runs for duration_ms of the host clock.
+void host_run_for(HostPlatform *host, int64_t duration_ms);
+// Until the active tab's load has finished (document, sheets, scripts) and nothing is in flight.
+int host_run_until_loaded(HostPlatform *host, int64_t timeout_ms);
+int64_t host_now(HostPlatform *host);
+
+#endif

@@ -16,10 +16,10 @@
 uint32_t crc32_bytes(const uint8_t *bytes, size_t length);
 
 // Big-endian fields, as Java's DataOutputStream wrote them (session.bin, *.page).
-void put_be32(uint8_t *at, uint32_t value);
-void put_be64(uint8_t *at, uint64_t value);
-uint32_t get_be32(const uint8_t *at);
-uint64_t get_be64(const uint8_t *at);
+void write_be32(uint8_t *at, uint32_t value);
+void write_be64(uint8_t *at, uint64_t value);
+uint32_t read_be32(const uint8_t *at);
+uint64_t read_be64(const uint8_t *at);
 
 // The whole file, malloc'd with a NUL after it (callers may treat text as a string). NULL
 // when it does not exist, cannot be read, or is larger than maximum (*too_large set then).

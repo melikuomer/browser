@@ -1,0 +1,2 @@
+== raster.c without the fix: no_chord (margin 1e30: no curve is ever off screen)
+suite raster: passed 106 failed 0 skipped 0

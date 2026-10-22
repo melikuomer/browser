@@ -21,7 +21,7 @@
             android:authorities="dev.meliksah.browser.logs"
             android:exported="false"
             android:grantUriPermissions="true" />
-        <!-- configChanges: tabs live in the Activity; recreating it on rotation would drop them. -->
+        <!-- configChanges: rotation and the like keep the views. (Tabs live in the C core, process lifetime, since #67.) -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -15,6 +15,6 @@ printf 'version=1\nallfonts.default=roboto\nfilename.roboto=%s/RobotoStatic-Regu
 CLASSES=$ROOT/out/host/wpt-java
 mkdir -p "$CLASSES"
 J=$ROOT/src/java/dev/meliksah/browser
-timeout 300 javac -encoding UTF-8 -nowarn -d "$CLASSES" "$J/JsEngine.java" "$J/Page.java" "$J/Dom.java" "$J/DisplayList.java" "$J/PageScripts.java" \
-    "$J/Session.java" "$J/PageStore.java" "$ROOT/tests/Screenshot.java" "$ROOT/tests/wpt/WptRunner.java" 2>&1 | grep -v '^Note:' || true
+timeout 300 javac -encoding UTF-8 -nowarn -d "$CLASSES" "$J/Browser.java" "$J/DisplayList.java" "$ROOT/tests/HostSkin.java" \
+    "$ROOT/tests/Screenshot.java" "$ROOT/tests/wpt/WptRunner.java" 2>&1 | grep -v '^Note:' || true
 exec python3 "$ROOT/tests/wpt/run.py" --root "${WPT_ROOT:-$HOME/tools/wpt}" "$@"
