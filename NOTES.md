@@ -650,3 +650,10 @@ from this host (never the owner's URL); it reproduces all four errors of the own
   microtask-batched variant did not change the page's load time in a single run, because the cost is elsewhere: once
   styled, the page has 26 nested flex containers and one layout takes ~1.6 s here (layout.c's flex is exponential in
   row nesting depth; PROGRESS.md "#74" has the repro). Not here: <link>.sheet, document.styleSheets, CSSOM rule types.
+- **8H9JaCQIU3P.js:71:4234 (2): no browser change.** The undefined value is not a DOM property: it is MViewport's module
+  variable N (its cached document.body), assigned only in MViewport.init(), which nothing on this page or in its 24
+  scripts calls. AddressBar.setupLoadListener (a pre_display_requires entry) adds a window load listener that calls
+  MViewport.scrollToHeader, whose scry(N, ...) throws. Load waits for async scripts, so in a browser too the listener is
+  in place before load fires; my inference (no Chrome here to check) is that Chrome throws the same error from that
+  listener, and it is harmless: it is the last statement of a load handler. document.head, template.content and
+  iframe.contentDocument exist here.

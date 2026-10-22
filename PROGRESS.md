@@ -2324,3 +2324,12 @@
   css/css-cascade/layer-rule-invalid-name.html 0 -> 1 subtests [logs/145822-c74-wpt-fast-item3-write.log];
   fast-expected.json updated for it. Prelude A/B vs 6c41171 [logs/145742-c74-prelude-ab-item3.log]: the host was so loaded
   that the A/A floors were +-46..103 %; medians say nothing, min(B)/min(A) -3.5 / -2.8 / -1.1 / +3.1 %; page arena unchanged.
+- (2) result: no browser change; the undefined is MViewport's private N (NOTES.md "#74" has the chain). My inference,
+  not checked on Chrome: Chrome throws the same from that load listener.
+- FINDING (not fixed, not this brief's; a red repro is one line): an element's 'load' event reaches window capture
+  listeners, and the prelude's own capture listener (src/js/prelude.js `global.addEventListener('load', ..., true)` ->
+  setReadyState('complete')) then flips document.readyState to "complete" while the page is still loading. On the
+  login fixture readyState reads "complete" at 156 ms, DOMContentLoaded fires at 1211 ms (out/instr probe). Browsers
+  leave Window out of the path of 'load' events dispatched at nodes (HTML: a Document's get-the-parent returns null for
+  "load"). Repro (out/scratch/eval_page.c): `window.addEventListener('load', f, true); p.dispatchEvent(new Event('load'))`
+  -> f runs, readyState "complete".
