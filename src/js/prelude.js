@@ -11,8 +11,9 @@
 // (localStorage per origin, sessionStorage per tab).
 //
 // Deliberately absent, so `'x' in navigator` style feature checks fail cleanly instead of
-// half-working: fetch, XMLHttpRequest, navigator.serviceWorker/clipboard/sendBeacon/
-// userAgentData, WebSocket.
+// half-working: navigator.serviceWorker/clipboard/userAgentData, WebSocket. (fetch,
+// XMLHttpRequest and EventSource exist since m7.3, src/js/net.js; navigator.sendBeacon
+// since #74, on the same path.)
 (function (native) {
     'use strict';
     var global = globalThis;
@@ -282,6 +283,10 @@
         Object.defineProperty(navigator, name, { value: navigatorValues[name], enumerable: true });
     });
     define(navigator, 'javaEnabled', function () { return false; });
+    // On the prototype, as in browsers (Navigator.prototype.sendBeacon); net.js does the work.
+    define(Object.getPrototypeOf(navigator), 'sendBeacon', function sendBeacon(url, data) {
+        return netModule().sendBeacon.apply(undefined, arguments);
+    });
     return Object.freeze(navigator);
     }
 

@@ -657,3 +657,10 @@ from this host (never the owner's URL); it reproduces all four errors of the own
   in place before load fires; my inference (no Chrome here to check) is that Chrome throws the same error from that
   listener, and it is harmless: it is the last statement of a load handler. document.head, template.content and
   iframe.contentDocument exist here.
+- **navigator.sendBeacon (4).** A fire-and-forget POST built in net.js on the same queue as fetch(): credentials
+  included, the answer dropped, true when queued, false past keepalive's 64 KiB of beacon bodies in flight per page.
+  Outliving the page is what every queued request already does here (drained right after the script returns, completed
+  even if the page is gone); what is not done: pagehide/visibilitychange are not dispatched on navigation, so beacons
+  that pages send from those handlers never get the chance. WPT url/failure.html lost 102 vacuous passes (sendBeacon
+  used to throw "not a function"); it now throws exactly where our URL parser does. Prelude A/B: google-home within
+  noise; example.com +4.5..+6.6 % in two runs, mechanism not found (no eager work added; bytecode +117 B).

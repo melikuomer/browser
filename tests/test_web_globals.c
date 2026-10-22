@@ -75,7 +75,8 @@ static void test_window_and_navigator(JsProcess *process)
     EXPECT(tab, "[navigator.platform, navigator.vendor, navigator.onLine, navigator.cookieEnabled, navigator.maxTouchPoints, "
                 "navigator.hardwareConcurrency, navigator.deviceMemory, navigator.webdriver].join()",
            "Linux aarch64,,true,false,5,8,8,false", "navigator_values");
-    EXPECT(tab, "['serviceWorker','clipboard','sendBeacon','userAgentData','geolocation'].filter(function(k){return k in navigator}).length",
+    // sendBeacon left this list in #74 (the owner asked for it: facebook's ad-pixel frame calls it).
+    EXPECT(tab, "['serviceWorker','clipboard','userAgentData','geolocation'].filter(function(k){return k in navigator}).length",
            "0", "navigator_absent_features");
     // m7.3: fetch and XMLHttpRequest exist (src/js/net.js); WebSocket still does not.
     EXPECT(tab, "typeof fetch + typeof XMLHttpRequest + typeof WebSocket", "functionfunctionundefined", "fetch_and_xhr_no_websocket");
@@ -1731,6 +1732,84 @@ static void test_style_element_sheet(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// The shell's half for one queued request, body included: method, URL, header lines and body
+// as C strings (truncated to 1023 bytes), the flags word; 0 unless exactly one was queued.
+static uint32_t take_request(JsTab *tab, char fields[4][1024], uint32_t *flags, uint32_t *body_length)
+{
+    size_t length;
+    char *packed = js_tab_take_net_requests(tab, &length);
+    if (!packed)
+        return 0;
+    uint32_t count;
+    uint32_t id;
+    memcpy(&count, packed, 4);
+    memcpy(&id, packed + 4, 4);
+    memcpy(flags, packed + 8, 4);
+    size_t at = 12;
+    for (int field = 0; field < 4; field++) {
+        uint32_t field_length;
+        memcpy(&field_length, packed + at, 4);
+        at += 4;
+        uint32_t kept = field_length < 1023 ? field_length : 1023;
+        memcpy(fields[field], packed + at, kept);
+        fields[field][kept] = 0;
+        if (field == 3)
+            *body_length = field_length;
+        at += field_length;
+    }
+    free(packed);
+    return count == 1 ? id : 0;
+}
+
+// #74 (4): the www.fbsbx.com ad-pixel frame on the login page (fixture
+// sites/facebook-login-pixel.html, inline script 3:1:17) calls window.navigator.sendBeacon(url, ''):
+// "Object.sendBeacon is not a function". A fire-and-forget POST with cookies, the answer
+// ignored, true when queued, false past keepalive's 64 KiB in flight.
+static void test_send_beacon(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://www.fbsbx.com/paid_ads_pixel/iframe/");
+    char fields[4][1024];
+    uint32_t flags = 0;
+    uint32_t body_length = 0;
+    EXPECT(tab, "[typeof navigator.sendBeacon, 'sendBeacon' in navigator, Navigator.prototype.hasOwnProperty('sendBeacon'),"
+                " window.navigator.sendBeacon('https://www.fbsbx.com/paid_ads_pixel/logging/?caller=bloks', '')].join()",
+           "function,true,true,true", "send_beacon_returns_true");
+    uint32_t id = take_request(tab, fields, &flags, &body_length);
+    check(id != 0 && strcmp(fields[0], "POST") == 0 && strcmp(fields[1], "https://www.fbsbx.com/paid_ads_pixel/logging/?caller=bloks") == 0 &&
+              strstr(fields[2], "content-type: text/plain;charset=UTF-8") != NULL && strstr(fields[2], "origin: https://www.fbsbx.com") != NULL &&
+              (flags & 1) && body_length == 0,
+          "send_beacon_posts_with_cookies", fields[2]);
+    // The answer is nobody's: delivering it must not throw or log.
+    js_tab_net_done(tab, js_tab_page_serial(tab), id, 204, fields[1], strlen(fields[1]), "", 0, "", 0, NULL, 0);
+    char *console = take_console(tab);
+    check(console && console[0] == 0, "send_beacon_answer_ignored", console);
+    free(console);
+    EXPECT(tab, "navigator.sendBeacon('/collect', new Blob(['{\"a\":1}'], { type: 'application/json' }))", "true", "send_beacon_blob");
+    id = take_request(tab, fields, &flags, &body_length);
+    check(id != 0 && strcmp(fields[1], "https://www.fbsbx.com/collect") == 0 && strstr(fields[2], "content-type: application/json") != NULL &&
+              strcmp(fields[3], "{\"a\":1}") == 0,
+          "send_beacon_blob_body_and_type", fields[2]);
+    js_tab_net_done(tab, js_tab_page_serial(tab), id, 200, "", 0, "", 0, "", 0, NULL, 0);
+    EXPECT(tab, "var params = new URLSearchParams(); params.set('q', 'a b'); navigator.sendBeacon('/p', params)", "true", "send_beacon_params");
+    id = take_request(tab, fields, &flags, &body_length);
+    check(id != 0 && strstr(fields[2], "content-type: application/x-www-form-urlencoded;charset=UTF-8") != NULL && strcmp(fields[3], "q=a+b") == 0,
+          "send_beacon_params_body", fields[3]);
+    js_tab_net_done(tab, js_tab_page_serial(tab), id, 200, "", 0, "", 0, "", 0, NULL, 0);
+    // Keepalive's quota: 64 KiB in flight; the full quota fits, one byte more does not
+    // until the first answer comes back.
+    EXPECT(tab, "var big = new Array(65537).join('x'); [navigator.sendBeacon('/big', big), navigator.sendBeacon('/one', 'y')].join()", "true,false",
+           "send_beacon_quota");
+    id = take_request(tab, fields, &flags, &body_length);
+    check(id != 0 && body_length == 65536, "send_beacon_quota_only_first_queued", NULL);
+    js_tab_net_done(tab, js_tab_page_serial(tab), id, 200, "", 0, "", 0, "", 0, NULL, 0);
+    EXPECT(tab, "navigator.sendBeacon('/one', 'y')", "true", "send_beacon_quota_released");
+    take_request(tab, fields, &flags, &body_length);
+    EXPECT(tab, "['ftp://example.com/x', 'http://[', ''].map(function (url, index) {"
+                " try { return index === 2 ? navigator.sendBeacon() : navigator.sendBeacon(url); } catch (e) { return e.name; } }).join()",
+           "TypeError,TypeError,TypeError", "send_beacon_bad_arguments");
+    js_tab_destroy(tab);
+}
+
 static void test_dom_exception(JsProcess *process)
 {
     JsTab *tab = js_tab_create(process);
@@ -1813,6 +1892,7 @@ int main(int argc, char **argv)
     test_facebook_dataset(process);
     test_instanceof_interfaces(process);
     test_style_element_sheet(process);
+    test_send_beacon(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

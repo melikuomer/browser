@@ -2333,3 +2333,25 @@
   leave Window out of the path of 'load' events dispatched at nodes (HTML: a Document's get-the-parent returns null for
   "load"). Repro (out/scratch/eval_page.c): `window.addEventListener('load', f, true); p.dispatchEvent(new Event('load'))`
   -> f runs, readyState "complete".
+- (4) red [logs/145630-c74-send-beacon-red.log]: test_send_beacon (POST, cookies flag, text/plain and Origin headers,
+  Blob type and bytes, URLSearchParams body, 64 KiB quota and its release, TypeErrors, answer ignored): "suite
+  web_globals: passed 340 failed 9 skipped 0".
+- (4) green [logs/150036-c74-send-beacon-green.log]: "suite web_globals: passed 349 failed 0 skipped 0"; the m5.1 check
+  navigator_absent_features no longer lists sendBeacon. src/js/net.js sendBeacon; src/js/prelude.js
+  Navigator.prototype.sendBeacon -> net.js; the header comment no longer calls fetch/XHR absent.
+- Login fixture after (1), (3), (4) [logs/150053-c74-facebook-login-after.log]: only (2)'s error is left; the form renders
+  (191 chars, 268 elements; before: 8 chars, 138 elements); load 6277 ms (the nested-flex layouts).
+- (4) all host suites [logs/150112-c74-host-tests-item4.log]: every suite failed 0, web_globals 349, the rest as the
+  baseline; wpt_fast "passed 100 failed 235 skipped 0 (regressions 1, improved 0)": /url/failure.html 351 -> 249. Alone,
+  twice, 249 with this prelude and 351 with 2fff52f's [logs/150348-c74-wpt-url-failure-item4.log]: the 102 lost subtests
+  are all "sendBeacon(): <bad URL> should throw"; before, sendBeacon did not exist and the call threw "not a function"
+  (vacuous pass). Each of the 102 inputs also fails this file's URL-constructor subtest: our URL parser (src/js/url.js)
+  accepts them, and sendBeacon parses with it (XHR, Location and window.open rows of the same file: 0 of 190 before and
+  after). fast-expected.json /url/failure.html -> 249; wpt_fast again [logs/150453-c74-wpt-fast-item4.log]: "passed 100
+  failed 235 skipped 0 (regressions 0, improved 0)".
+- (4) prelude A/B vs 2fff52f, twice [logs/150620-c74-prelude-ab-item4.log, logs/150647-c74-prelude-ab-item4-again.log]:
+  google-home rows within noise both times; example.com rows +6.5/+6.0 % (run 1: navigate within noise, touched "slower
+  by 6.0 %") and +4.5/+6.6 % (run 2: within noise), mins +3.4..+6.1 %. An identical-sides run of the harness
+  [logs/150726-c74-prelude-ab-aa-check.log] shows no side bias (medians -1.1..+0.9 %). Mechanism not found: (4) adds no
+  eager work (the sendBeacon define runs inside the lazy navigator build, net.js loads on first use); prelude bytecode
+  83752 -> 83869 B. Recorded as a possible ~5 % on example.com's navigate, unexplained.
