@@ -1720,6 +1720,200 @@ static void test_nested_flex_linear(void)
     }
 }
 
+// #78 paint order: the position of the first RECT of each colour (UINT32_MAX: none).
+static uint32_t rect_position(const Parsed *parsed, uint32_t color)
+{
+    for (uint32_t index = 0; index < parsed->count; index++) {
+        if (parsed->items[index].kind == DISPLAY_RECT && parsed->items[index].color == color)
+            return index;
+    }
+    return UINT32_MAX;
+}
+
+static uint32_t text_position(const Parsed *parsed, const char *text)
+{
+    for (uint32_t index = 0; index < parsed->count; index++) {
+        if (parsed->items[index].kind == DISPLAY_TEXT && strcmp(parsed->items[index].text, text) == 0)
+            return index;
+    }
+    return UINT32_MAX;
+}
+
+// The rects of these colours are all there, in this order.
+static int rects_in_order(const Parsed *parsed, const uint32_t *colors, int count)
+{
+    char *end = detail;
+    end += snprintf(end, sizeof detail, "positions:");
+    int ordered = 1;
+    uint32_t previous = 0;
+    for (int index = 0; index < count; index++) {
+        uint32_t position = rect_position(parsed, colors[index]);
+        if (end < detail + sizeof detail - 32)
+            end += snprintf(end, (size_t)(detail + sizeof detail - end), " %08x@%d", colors[index], position == UINT32_MAX ? -1 : (int)position);
+        if (position == UINT32_MAX || (index > 0 && position < previous))
+            ordered = 0;
+        previous = position;
+    }
+    return ordered && parsed->valid;
+}
+
+// Clip pushes open at item `position`, and the innermost one's width (-1: none).
+static int clip_depth_at(const Parsed *parsed, uint32_t position, float *innermost_width)
+{
+    float widths[64];
+    int depth = 0;
+    for (uint32_t index = 0; index < position && index < parsed->count; index++) {
+        if (parsed->items[index].kind == DISPLAY_CLIP_PUSH && depth < 64)
+            widths[depth++] = parsed->items[index].size;
+        else if (parsed->items[index].kind == DISPLAY_CLIP_POP && depth > 0)
+            depth--;
+    }
+    *innermost_width = depth > 0 ? widths[depth - 1] : -1;
+    return depth;
+}
+
+// Whether item `position` is drawn in a fixed layer.
+static int in_fixed_layer(const Parsed *parsed, uint32_t position)
+{
+    int fixed = 0;
+    for (uint32_t index = 0; index < position && index < parsed->count; index++) {
+        if (parsed->items[index].kind == DISPLAY_LAYER)
+            fixed = parsed->items[index].flags == LAYER_FIXED;
+    }
+    return position < parsed->count && fixed;
+}
+
+// Whether every clip push has its pop and every fixed layer ends, in order.
+static int list_balanced(const Parsed *parsed)
+{
+    int clips = 0;
+    int fixed = 0;
+    for (uint32_t index = 0; index < parsed->count; index++) {
+        const Item *item = &parsed->items[index];
+        clips += item->kind == DISPLAY_CLIP_PUSH;
+        clips -= item->kind == DISPLAY_CLIP_POP;
+        if (item->kind == DISPLAY_LAYER)
+            fixed += item->flags == LAYER_FIXED ? 1 : -1;
+        if (clips < 0 || fixed < 0 || fixed > 1)
+            return 0;
+    }
+    return clips == 0 && fixed == 0;
+}
+
+// #78: CSS 2.1 Appendix E. Facebook's login drew an absolutely positioned white sheet over
+// the form because positioned boxes painted in two groups: relative ones in the flow, absolute
+// and fixed ones after it. Browsers paint all positioned boxes with z-index auto/0 in tree
+// order after the flow, negative z-index ones under it, and positive ones over everything.
+static void test_paint_order(void)
+{
+    // The login page's shape: an absolute white box first in tree order, then the form inside
+    // nested position: relative boxes. The form paints over the white box.
+    Parsed parsed = layout_html("<style>body{margin:0}</style><div style='position:relative'>"
+                                "<div style='position:absolute;left:0;top:0;width:300px;height:200px;background:#fefefe'></div>"
+                                "<div style='position:relative'><div style='position:relative'><div style='position:relative;background:#0000ff'>"
+                                "form</div></div></div></div>",
+                                400);
+    uint32_t sheet = rect_position(&parsed, 0xFFFEFEFEu);
+    uint32_t form = text_position(&parsed, "form");
+    check(rects_in_order(&parsed, (const uint32_t[]){0xFFFEFEFEu, 0xFF0000FFu}, 2) && form != UINT32_MAX && form > sheet,
+          "paint_order_absolute_before_later_relative", detail);
+    free(parsed.items);
+
+    // Negative z-index paints under the flow's block backgrounds (step 2 before step 3).
+    parsed = layout_html("<style>body{margin:0}</style><div style='background:#ff0000;height:50px'>flow</div>"
+                         "<div style='position:absolute;top:0;left:0;width:100px;height:100px;z-index:-1;background:#00ff00'></div>",
+                         400);
+    check(rects_in_order(&parsed, (const uint32_t[]){0xFF00FF00u, 0xFFFF0000u}, 2), "paint_order_negative_z_under_flow", detail);
+    free(parsed.items);
+
+    // A positive z-index paints over a later z-index: auto box.
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;z-index:1;background:#00ff00'>a</div>"
+                         "<div style='position:absolute;top:0;left:0;width:50px;height:50px;background:#0000ff'></div>",
+                         400);
+    check(rects_in_order(&parsed, (const uint32_t[]){0xFF0000FFu, 0xFF00FF00u}, 2), "paint_order_positive_z_over_auto", detail);
+    free(parsed.items);
+
+    // z-index makes a stacking context: its z-index:-5 child paints over the context's own
+    // background, and the whole context (z 2) over a z 1 sibling that comes later.
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;z-index:2;background:#111111'>p"
+                         "<div style='position:absolute;z-index:-5;top:0;left:0;width:10px;height:10px;background:#222222'></div></div>"
+                         "<div style='position:relative;z-index:1;background:#333333'>q</div>",
+                         400);
+    int contained = rects_in_order(&parsed, (const uint32_t[]){0xFF333333u, 0xFF111111u, 0xFF222222u}, 3);
+    uint32_t inner_text = text_position(&parsed, "p");
+    check(contained && inner_text != UINT32_MAX && inner_text > rect_position(&parsed, 0xFF222222u), "paint_order_context_contains_negative_child",
+          detail);
+    free(parsed.items);
+
+    // A z-index: auto box is no context: what it holds with z-index 3 paints over a later
+    // sibling's z-index 2.
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;background:#111111'>r"
+                         "<div style='position:absolute;z-index:3;top:0;left:0;width:10px;height:10px;background:#222222'></div></div>"
+                         "<div style='position:relative;z-index:2;background:#333333'>s</div>",
+                         400);
+    check(rects_in_order(&parsed, (const uint32_t[]){0xFF111111u, 0xFF333333u, 0xFF222222u}, 3), "paint_order_auto_is_not_a_context", detail);
+    free(parsed.items);
+
+    // opacity < 1 makes a context too: its z-index 5 child stays under a later z-index 1.
+    parsed = layout_html("<style>body{margin:0}</style><div style='opacity:0.5;background:#111111'>o"
+                         "<div style='position:absolute;z-index:5;top:0;left:0;width:10px;height:10px;background:#222222'></div></div>"
+                         "<div style='position:relative;z-index:1;background:#333333'>s</div>",
+                         400);
+    check(rects_in_order(&parsed, (const uint32_t[]){0xFF111111u, 0xFF222222u, 0xFF333333u}, 3), "paint_order_opacity_context", detail);
+    free(parsed.items);
+
+    // A relative box painted after the flow keeps the clip of the overflow: hidden box around it.
+    parsed = layout_html("<style>body{margin:0}</style><div style='overflow:hidden;width:100px;height:40px;background:#111111'>"
+                         "<div style='position:relative;background:#0000ff;width:300px'>x</div><div>after</div></div>",
+                         400);
+    float clip_width = -1;
+    uint32_t blue = rect_position(&parsed, 0xFF0000FFu);
+    int depth = blue != UINT32_MAX ? clip_depth_at(&parsed, blue, &clip_width) : 0;
+    uint32_t after = text_position(&parsed, "after");
+    snprintf(detail, sizeof detail, "blue at %d, 'after' at %d, clip depth %d, innermost clip width %.1f, balanced %d", (int)blue, (int)after, depth,
+             clip_width, list_balanced(&parsed));
+    check(parsed.valid && blue != UINT32_MAX && after < blue && depth == 1 && near(clip_width, 100) && list_balanced(&parsed),
+          "paint_order_moved_box_keeps_clip", detail);
+    free(parsed.items);
+
+    // An absolute box inside a fixed one paints in the fixed layer (it does not scroll away),
+    // and a fixed box in a fixed box leaves one layer, not two.
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:fixed;top:0;left:0;width:100px;height:30px;background:#111111'>"
+                         "<div style='position:absolute;top:5px;left:5px;width:10px;height:10px;background:#222222'></div>"
+                         "<div style='position:fixed;top:40px;left:0;width:10px;height:10px;background:#333333'></div></div><p>page</p>",
+                         400);
+    uint32_t inner = rect_position(&parsed, 0xFF222222u);
+    uint32_t nested = rect_position(&parsed, 0xFF333333u);
+    snprintf(detail, sizeof detail, "absolute child at %d (fixed %d), nested fixed at %d (fixed %d), layers %u, balanced %d", (int)inner,
+             in_fixed_layer(&parsed, inner), (int)nested, in_fixed_layer(&parsed, nested), count_kind(&parsed, DISPLAY_LAYER), list_balanced(&parsed));
+    check(parsed.valid && in_fixed_layer(&parsed, inner) && in_fixed_layer(&parsed, nested) && count_kind(&parsed, DISPLAY_LAYER) == 2 &&
+              list_balanced(&parsed),
+          "paint_order_fixed_layer_holds_its_descendants", detail);
+    free(parsed.items);
+
+    // A float in a positioned box paints with the box, over its background (WPT
+    // inline-level-absolute-in-block-level-context-004: the float was left in the flow and the
+    // box's background, now painted after the flow, covered it).
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;background:#ff0000;width:100px;height:100px'>"
+                         "<div style='float:right;width:50px;height:50px;background:#00ff00'></div></div>",
+                         400);
+    check(rects_in_order(&parsed, (const uint32_t[]){0xFFFF0000u, 0xFF00FF00u}, 2), "paint_order_float_paints_with_its_positioned_box", detail);
+    free(parsed.items);
+
+    // A fixed box is not clipped by the overflow of a fixed box around it: its containing block
+    // is the viewport (WPT position-fixed-scroll-nested-fixed).
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:fixed;top:0;left:0;width:100px;height:100px;overflow:hidden;"
+                         "background:#ff0000'><div style='position:fixed;top:0;left:0;width:200px;height:50px;background:#00ff00'></div></div>",
+                         400);
+    uint32_t green = rect_position(&parsed, 0xFF00FF00u);
+    depth = green != UINT32_MAX ? clip_depth_at(&parsed, green, &clip_width) : -1;
+    int ordered = rects_in_order(&parsed, (const uint32_t[]){0xFFFF0000u, 0xFF00FF00u}, 2);
+    snprintf(detail, sizeof detail, "green at %d, clip depth %d (innermost width %.1f), red before green %d, balanced %d", (int)green, depth, clip_width,
+             ordered, list_balanced(&parsed));
+    check(ordered && depth == 0 && list_balanced(&parsed), "paint_order_fixed_escapes_fixed_parent_clip", detail);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1760,5 +1954,6 @@ int main(int argument_count, char **arguments)
     test_svg_reference_lookup_not_linear();
     test_ellipsis_long_word();
     test_nested_flex_linear();
+    test_paint_order();
     return check_summary("layout");
 }

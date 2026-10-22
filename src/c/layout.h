@@ -8,6 +8,10 @@
 //
 // Units are CSS pixels; the shell scales by display density when drawing.
 //
+// Items are in paint order: a skin draws them first to last. Positioned boxes, z-index, opacity < 1
+// and translate are already sorted into CSS 2.1 Appendix E stacking order by layout (#78), so
+// a fixed layer can open anywhere in the list, not only at its end.
+//
 // Display list format (little-endian, every field 4 bytes, strings UTF-8 padded to 4):
 //   header  u32 magic DISPLAY_LIST_MAGIC, u32 item count, f32 content width, f32 content height
 //   TEXT    u32 1, f32 x, f32 baseline y, f32 font size, u32 flags (TEXT_*), u32 ARGB colour,

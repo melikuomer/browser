@@ -2786,3 +2786,41 @@
   kept, main's first). Full suites on the exported merge index [logs/162827-c78-host-tests-merge.log]: every suite failed 0 (html_tree 73,
   macos_compile 27, web_globals 349, browser 46, layout 188, the rest as above), wpt_fast "passed 100 failed 235 skipped
   0 (regressions 0, improved 0)", raster_diff 6, JDK 21.0.12.1; "suites failed 0", exit 0.
+- (2) WPT first pass [logs/163105-c78-wpt-paint-ab.log], frozen builds (out/dev/build-frozen.sh; base = merge index with the
+  cache-only layout.c, new = + paint order): css/CSS2/{zindex,zorder,stacking-context,abspos,positioning} + css/css-position,
+  963 tests: 458 -> 473 passed, 20 newly passing, 5 newly failing. Causes, read from the tests: (a) floats inside a
+  position:relative box that is no formatting context were painted at the outer context's end, outside the box's
+  segment, i.e. under its background once the box moved to step 8 (static-position/inline-level-absolute-in-block-level-
+  context-004/009/010, position-absolute-dynamic-static-position-floats-004); (b) a fixed box inside a clipping fixed box
+  was painted inside the parent's overflow clip (position-fixed-scroll-nested-fixed). Fixed: floats placed inside a
+  segment's box paint before its tail (FloatBox.painted, layout_block); deferred (absolute/fixed) segments paint outside
+  every clip still open and reopen them after (their own ops already hold their containing block's clip). Guards:
+  test_paint_order float_paints_with_its_positioned_box, fixed_escapes_fixed_parent_clip (both pass on the base: they
+  guard this change's own regressions, the WPT failures above were their red).
+- (2) WPT again [logs/164012-c78-wpt-paint-new2.log]: 458 -> 478 passed, newly passing 20, newly failing 0 (zindex 19 -> 21,
+  positioning 313 -> 328, abspos 20 -> 21, css-position 101 -> 103; names in out/dev/wpt/newly-passing.txt, copied to
+  reports/conformance/wpt-c78-paint-order.md).
+- (2) cost split (out/dev/layout_time.c, gcc -O2, 7 rounds x 41 runs, min of mins; variants cache / segments recorded but
+  no reorder / full) [logs/170125-c78-reorder-split2.log]: first version's reorder pass ~100 us on github and wikipedia
+  (two op walks + op-by-op copy + a fresh 200 KB buffer); rewritten with clip records kept at layout time (ClipRecord,
+  emit_clip_push / CLIP_POP) and whole-region copies (regions between a box's clip push and pop are balanced; only a
+  context's edges go op by op): reorder pass github 35.6 us, wikipedia 37.4, hackernews 2.8, kagi 8.5. Output byte-identical
+  to the walking version on all 60 fixture lists [logs/170011-c78-paint-order-list-check4.log]; header item counts match.
+- (2) clip-chain sharing: consecutive segments re-open only the part of their clip chain that differs (facebook login:
+  29 -> 338 clip pushes with per-segment wrapping, see census below; shared chains fix most of that).
+- (2) ASan+UBSan [logs/170153-c78-layout-asan2.log]: "suite layout: passed 198 failed 0 skipped 0"; the 20 site fixtures
+  x 3 widths under ASan: no report (the probe's own unreleased frame arena aside), hashes equal to the plain build.
+- (2) facebook login on the host, frozen builds, Screenshot fixture mode [logs/170534-c78-facebook-login-census.log and
+  logs/163227-c78-facebook-login-shots.log]: main 3194081 105 items, load 9.5 s, white; cache only 105 items, 2.2 s, still
+  white (byte-identical PNG to main's); + paint order 117 items (clip pushes 29 -> 35), 2.4 s, the form shows (email and
+  password fields, Log in, Forgotten password?, Create new account). reports/screens/c78/facebook-login-{before,
+  cache-only,after}.png. Left: the field labels sit under the inputs' native box: the inputs carry inline
+  "background: transparent" and we still draw the native fill and border (control styling, not this item; not chased).
+- (2) full host suites on the final tree (git stash create 87ed2d9 exported to ~/scratch/w-6f1f5c/c78-final)
+  [logs/170802-c78-host-tests-final.log]: every suite failed 0: arena 18, raster 113, html_tokenizer 64, html_tree 73, layout 198, css 29, style 86,
+  cookies 27, url 87, session 33, forms 62, selector 69, macos_compile 27, html5lib_tokenizer 6976 (skipped 60),
+  html5lib_tree 1765 (skipped 27), js_seam 43, js_dom 93, js_lifetime 20, js_timers 30, js_events 45, js_scripts 34,
+  js_forms 43, js_frames 31, images 73, web_globals 349, error_log 17, script_cache 25, browser 46, ShellTest 11, DomTest
+  17, BrowserTest 10, wpt_fast "passed 100 failed 235 skipped 0 (regressions 0, improved 0)", raster_diff 6; JDK
+  21.0.12.1, clang 22.1.8 (zig cc); "suites failed 0", exit 0. html5lib skips: CDATA-state/xmlViolation and #script-off
+  cases, by design (tests/html5lib.py).
