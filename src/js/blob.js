@@ -94,24 +94,188 @@
         return { read: String(text).length, written: written };
     };
 
-    // UTF-8 only (labels utf-8/utf8/unicode-1-1-utf-8); anything else is a RangeError, as
-    // for an unknown label in a browser.
+    // UTF-8 and UTF-16 (the Encoding standard's labels for them); any other label is a
+    // RangeError, as for an unknown label in a browser (the legacy single- and multi-byte
+    // encodings are decoded in C for documents, but not offered to script). decode(bytes,
+    // {stream: true}) keeps an unfinished sequence at the end for the next call: pages decode
+    // fetch bodies piece by piece (#75, Kagi's search stream), and a character split across two
+    // pieces must come out whole.
+    var encodingLabels = {
+        'utf-8': 'utf-8', 'utf8': 'utf-8', 'unicode-1-1-utf-8': 'utf-8', 'unicode11utf8': 'utf-8', 'unicode20utf8': 'utf-8',
+        'x-unicode20utf8': 'utf-8',
+        'utf-16le': 'utf-16le', 'utf-16': 'utf-16le', 'ucs-2': 'utf-16le', 'unicode': 'utf-16le', 'csunicode': 'utf-16le',
+        'iso-10646-ucs-2': 'utf-16le', 'unicodefeff': 'utf-16le',
+        'utf-16be': 'utf-16be', 'unicodefffe': 'utf-16be'
+    };
     function TextDecoder(label, options) {
         if (!(this instanceof TextDecoder))
             throw new TypeError("Failed to construct 'TextDecoder': Please use the 'new' operator");
-        label = label === undefined ? 'utf-8' : String(label).trim().toLowerCase();
-        if (label !== 'utf-8' && label !== 'utf8' && label !== 'unicode-1-1-utf-8')
+        label = label === undefined ? 'utf-8' : String(label).replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '').toLowerCase();
+        if (!Object.prototype.hasOwnProperty.call(encodingLabels, label))
             throw new RangeError("Failed to construct 'TextDecoder': The encoding label provided ('" + label + "') is invalid.");
-        this.encoding = 'utf-8';
+        this.encoding = encodingLabels[label];
         this.fatal = !!(options && options.fatal);
         this.ignoreBOM = !!(options && options.ignoreBOM);
+        Object.defineProperty(this, '_pending', { value: null, writable: true });
+        Object.defineProperty(this, '_started', { value: false, writable: true });
     }
-    TextDecoder.prototype.decode = function (input) {
+    // How much of bytes decodes now: all of it, less an unfinished sequence at the end that
+    // could still become valid (one that cannot is an error now, and decodes as one).
+    function completeLength(bytes) {
+        var length = bytes.length;
+        var start = length - 1;
+        while (start >= 0 && length - start <= 3 && (bytes[start] & 0xC0) === 0x80)
+            start--;
+        if (start < 0)
+            return length;
+        var lead = bytes[start];
+        var need = lead >= 0xC2 && lead <= 0xDF ? 2 : lead >= 0xE0 && lead <= 0xEF ? 3 : lead >= 0xF0 && lead <= 0xF4 ? 4 : 0;
+        if (need === 0 || length - start >= need)
+            return length;
+        if (length - start >= 2) {
+            var second = bytes[start + 1];
+            var lower = lead === 0xE0 ? 0xA0 : lead === 0xF0 ? 0x90 : 0x80;
+            var upper = lead === 0xED ? 0x9F : lead === 0xF4 ? 0x8F : 0xBF;
+            if (second < lower || second > upper)
+                return length;
+        }
+        return start;
+    }
+    // The Encoding standard's UTF-8 decoder finds no error (fatal mode only: a JS walk).
+    function validUtf8(bytes) {
+        var index = 0;
+        while (index < bytes.length) {
+            var lead = bytes[index];
+            if (lead < 0x80) {
+                index++;
+                continue;
+            }
+            var need = 0;
+            var lower = 0x80;
+            var upper = 0xBF;
+            if (lead >= 0xC2 && lead <= 0xDF) {
+                need = 1;
+            } else if (lead >= 0xE0 && lead <= 0xEF) {
+                need = 2;
+                lower = lead === 0xE0 ? 0xA0 : 0x80;
+                upper = lead === 0xED ? 0x9F : 0xBF;
+            } else if (lead >= 0xF0 && lead <= 0xF4) {
+                need = 3;
+                lower = lead === 0xF0 ? 0x90 : 0x80;
+                upper = lead === 0xF4 ? 0x8F : 0xBF;
+            } else {
+                return false;
+            }
+            if (index + need >= bytes.length)
+                return false;
+            if (bytes[index + 1] < lower || bytes[index + 1] > upper)
+                return false;
+            for (var follow = 2; follow <= need; follow++) {
+                if ((bytes[index + follow] & 0xC0) !== 0x80)
+                    return false;
+            }
+            index += need + 1;
+        }
+        return true;
+    }
+    // UTF-16 code units to text, lone surrogates as U+FFFD (fatal: null). The caller has
+    // already held back an odd byte and a lead surrogate that may still find its trail.
+    function utf16Text(bytes, end, bigEndian, fatal) {
+        var units = [];
+        var text = '';
+        for (var index = 0; index + 1 < end; index += 2) {
+            var unit = bigEndian ? (bytes[index] << 8) | bytes[index + 1] : bytes[index] | (bytes[index + 1] << 8);
+            if (unit >= 0xD800 && unit <= 0xDBFF) {
+                var next = index + 3 < end ? (bigEndian ? (bytes[index + 2] << 8) | bytes[index + 3] : bytes[index + 2] | (bytes[index + 3] << 8)) : -1;
+                if (next >= 0xDC00 && next <= 0xDFFF) {
+                    units.push(unit, next);
+                    index += 2;
+                } else {
+                    if (fatal)
+                        return null;
+                    units.push(0xFFFD);
+                }
+            } else if (unit >= 0xDC00 && unit <= 0xDFFF) {
+                if (fatal)
+                    return null;
+                units.push(0xFFFD);
+            } else {
+                units.push(unit);
+            }
+            if (units.length >= 8192) {
+                text += String.fromCharCode.apply(null, units);
+                units = [];
+            }
+        }
+        return text + String.fromCharCode.apply(null, units);
+    }
+    function utf16CompleteLength(bytes, bigEndian) {
+        var end = bytes.length - (bytes.length % 2);
+        if (end >= 2) {
+            var last = bigEndian ? (bytes[end - 2] << 8) | bytes[end - 1] : bytes[end - 2] | (bytes[end - 1] << 8);
+            if (last >= 0xD800 && last <= 0xDBFF)
+                end -= 2;
+        }
+        return end;
+    }
+    var noBytes = new Uint8Array(0);
+    TextDecoder.prototype.decode = function (input, options) {
+        if (options !== undefined && options !== null && typeof options !== 'object' && typeof options !== 'function')
+            throw new TypeError("Failed to execute 'decode' on 'TextDecoder': The provided value is not of type 'TextDecodeOptions'.");
+        var stream = !!(options && options.stream);
+        var bytes;
         if (input === undefined)
-            return '';
-        var bytes = input instanceof ArrayBuffer ? new Uint8Array(input) : new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
-        var text = decode(bytes);
-        return !this.ignoreBOM && text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text;
+            bytes = noBytes;
+        else if (input instanceof ArrayBuffer || (typeof SharedArrayBuffer !== 'undefined' && input instanceof SharedArrayBuffer))
+            bytes = new Uint8Array(input);
+        else if (ArrayBuffer.isView(input))
+            bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+        else
+            throw new TypeError("Failed to execute 'decode' on 'TextDecoder': The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.");
+        if (this._pending !== null) {
+            var joined = new Uint8Array(this._pending.length + bytes.length);
+            joined.set(this._pending, 0);
+            joined.set(bytes, this._pending.length);
+            bytes = joined;
+            this._pending = null;
+        }
+        var text;
+        if (this.encoding === 'utf-8') {
+            var end = stream ? completeLength(bytes) : bytes.length;
+            if (end < bytes.length)
+                this._pending = bytes.slice(end);
+            var part = end === bytes.length ? bytes : bytes.subarray(0, end);
+            if (this.fatal && !validUtf8(part)) {
+                this._pending = null;
+                this._started = false;
+                throw new TypeError("Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid.");
+            }
+            text = part.length > 0 ? decode(part) : '';
+        } else {
+            var bigEndian = this.encoding === 'utf-16be';
+            var unitsEnd = stream ? utf16CompleteLength(bytes, bigEndian) : bytes.length;
+            if (unitsEnd < bytes.length && stream)
+                this._pending = bytes.slice(unitsEnd);
+            text = utf16Text(bytes, unitsEnd, bigEndian, this.fatal);
+            // At the end of the stream, a byte left over is an error (U+FFFD).
+            if (text !== null && !stream && unitsEnd % 2 === 1)
+                text = this.fatal ? null : text + '\uFFFD';
+            if (text === null) {
+                this._pending = null;
+                this._started = false;
+                throw new TypeError("Failed to execute 'decode' on 'TextDecoder': The encoded data was not valid.");
+            }
+        }
+        if (!this._started && text.length > 0) {
+            this._started = true;
+            if (!this.ignoreBOM && text.charCodeAt(0) === 0xFEFF)
+                text = text.slice(1);
+        }
+        if (!stream) {
+            this._started = false;
+            this._pending = null;
+        }
+        return text;
     };
 
     var objectUrls = new Map();

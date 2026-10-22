@@ -18,7 +18,7 @@
 #define COOKIE_FILE_NAME "cookies.bin"
 
 const char *const browser_prelude_modules[BROWSER_PRELUDE_MODULE_COUNT] = {
-    "url", "observers", "net", "intl", "messaging", "canvas", "traversal", "eventtarget", "stylesheets", "customelements", "blob", "selection", "forms",
+    "url", "observers", "net", "intl", "messaging", "canvas", "traversal", "eventtarget", "stylesheets", "customelements", "blob", "selection", "forms", "streams",
 };
 
 // ---- clocks ------------------------------------------------------------------------------------

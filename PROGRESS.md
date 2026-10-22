@@ -2719,7 +2719,38 @@
   metadata differ run to run; not chased). The 16:09 rebuild (fe443c0a...) moved out of the m20 name to
   snapshots/m20-rebuild/browser-m20-rebuild-f6d4997.apk; out/ has no browser-m20.apk now. The next APK is m21 (versionCode 30).
 - WPT checkout: /streams/, /encoding/streams/, /encoding/resources/ added to scripts/wpt-checkout.sh's sparse set (corpus still
-  819e9fa; 127 + 18 files, 1.2 MB + 220 KB) [logs/162248-c75-wpt-checkout.log].
-- Baseline [logs/162258-c75-wpt-streams-baseline.log, reports/conformance/wpt-streams-baseline.{md,json.gz}]: streams,
+  819e9fa; 127 + 18 files, 1.2 MB + 220 KB) [logs/161300-c75-wpt-checkout.log].
+- Baseline [logs/161330-c75-wpt-streams-baseline.log, reports/conformance/wpt-streams-baseline.{md,json.gz}]: streams,
   encoding/streams, fetch/api/response: "ran 127 tests: 0 passed, 127 failed, 7 skipped; subtests 71 passed 1670 failed".
   Causes: ReadableStream not defined (70 tests), WritableStream (23), TransformStream (15), getReader of undefined (6).
+- Round 1 (16:34) [logs/163433-c75-wpt-streams-r1.log, reports/conformance/wpt-streams-r1.{md,json.gz}]: src/js/streams.js (new
+  lazy prelude module "streams": ReadableStream + default reader/controller, tee, pipeTo/pipeThrough, async iteration, from(),
+  WritableStream, TransformStream, both queuing strategies, TextEncoderStream/TextDecoderStream) -> "ran 127 tests: 64 passed,
+  63 failed, 7 skipped; subtests 1325 passed 496 failed".
+- Round 2 (16:42) [logs/164205-c75-wpt-streams-r2.log, reports/conformance/wpt-streams-r2.{md,json.gz}]: "a promise resolved
+  with" is a new promise (start order of TransformStream vs an early cancel), pipeTo writes a microtask after the read,
+  from() rejects primitives, AbortSignal brand check; Response/Request bodies rewritten in src/js/net.js (body record: memory
+  bytes / network pieces / stream made on first .body; bodyUsed, clone via tee, blob/formData/bytes, Response.redirect);
+  fetch() over the streamed request path (resolves at the head, Response.body streams the pieces; HWM 0 pull source, so a
+  piece sits in one place) -> "ran 127 tests: 88 passed, 39 failed, 7 skipped; subtests 1482 passed 339 failed". --diff vs
+  baseline: newly passing 88, newly failing 0; subtest level: 0 subtests that passed before fail now (/tmp script, same JSON).
+- C: browser_fetch.c fetch_handle_event hands a streamed request answered whole (fixture networks) to the owner as head, body,
+  end; browser_tab.c poll_net Accept "*/*" for every script request (EventSource sends its own text/event-stream), body pieces
+  carry no headers (tab_stream_piece); host_platform.c stream path takes off chunked framing, honours Content-Length, drops
+  consumed bytes, reports a cut or timed-out stream as an error. Module lists: browser.h count 14, browser.c, Browser.java,
+  tests/js_test_util.h.
+- TextDecoder (blob.js): {stream: true} keeps an unfinished UTF-8 sequence for the next call; fatal mode; UTF-16LE/BE labels
+  (TextDecoderStream decodes what TextDecoder does).
+- Kagi check (red first): tests/kagi_stream/{server.py,check.py,check.sh}, Kagi's public k_serp.js saved as
+  tests/fixtures/sites/kagi-k_serp-8de782a.js (sha256 485c556d...). Base JS (3194081) on both platforms [logs/164945-c75-kagi-
+  stream-red.log]: "fetchStream failed: TypeError: cannot read property 'getReader' of undefined" (the phone's error). This tree
+  [logs/165011-c75-kagi-stream-green.log]: "SiteProbe (Java platform): PASS (7 events, first message 1254 ms before close,
+  abort -> AbortError)", "site_probe (host C platform): PASS (7 events, first message 1252 ms before close, abort ->
+  AbortError)".
+- Host suites [logs/164526-c75-host-tests.log]: web_globals 346/3 failed (tests assumed one queued entry per fetch; an abort
+  or a CORS-blocked stream now also queues its cancel) -> test_web_globals.c finds requests by URL; fetch skips the cancel for
+  an answer that came whole. Re-run [logs/165111-c75-host-tests-2.log]: every suite failed 0 except wpt_fast "passed 101 failed
+  234 skipped 0 (regressions 1, improved 5)": /url/failure.html 0 subtests (expected 249). Alone it passes 249; A/B base JS vs
+  this JS, 5 rounds A,B,A2 [logs/165636-c75-url-failure-ab.log]: wall medians A 36.2 s, B 31.0 s, A2 32.8 s, all 249 passed:
+  within noise, the load-induced flake #67 already recorded. wpt_fast alone [logs/170453-c75-wpt-fast.log]: "passed 101
+  failed 234 skipped 0 (regressions 0, improved 5)". JDK 21.0.12.1, host cc clang 22.1.8.

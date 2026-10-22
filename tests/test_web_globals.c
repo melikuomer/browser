@@ -549,6 +549,39 @@ static uint32_t take_one(JsTab *tab, char *method, char *url, char *headers, int
     return count == 1 ? id : 0;
 }
 
+// The id of the queued request whose URL ends in suffix (cancel entries skipped), 0 if none.
+static uint32_t request_id_for(const char *packed, size_t length, const char *suffix)
+{
+    if (!packed || length < 4)
+        return 0;
+    uint32_t count;
+    memcpy(&count, packed, 4);
+    size_t at = 4;
+    for (uint32_t index = 0; index < count && at + 8 <= length; index++) {
+        uint32_t id;
+        uint32_t flags;
+        memcpy(&id, packed + at, 4);
+        memcpy(&flags, packed + at + 4, 4);
+        at += 8;
+        const char *url = NULL;
+        uint32_t url_length = 0;
+        for (int field = 0; field < 4 && at + 4 <= length; field++) {
+            uint32_t field_length;
+            memcpy(&field_length, packed + at, 4);
+            at += 4;
+            if (field == 1) {
+                url = packed + at;
+                url_length = field_length;
+            }
+            at += field_length;
+        }
+        size_t suffix_length = strlen(suffix);
+        if (!(flags & 4) && url && url_length >= suffix_length && memcmp(url + url_length - suffix_length, suffix, suffix_length) == 0)
+            return id;
+    }
+    return 0;
+}
+
 static void run_source(JsTab *tab, const char *source)
 {
     js_tab_run_script(tab, source, strlen(source), "inline");
@@ -691,14 +724,10 @@ static void test_fetch_and_xhr(JsProcess *process)
     // Abort and network failure.
     run_source(tab, "var outcomes = []; var c = new AbortController(); fetch('/slow', { signal: c.signal }).catch(function (e) { outcomes.push(e.name); });"
                       " c.abort(); fetch('/down').catch(function (e) { outcomes.push(e.message); });");
+    // The aborted one was queued too, and its cancel after it (#75: fetch is a streamed
+    // request, and an abort stops the stream).
     packed = js_tab_take_net_requests(tab, &length);
-    uint32_t down_id = 0;
-    if (packed) {
-        memcpy(&count, packed, 4);
-        // The aborted one was queued too; the second is the last id.
-        memcpy(&down_id, packed + 4, 4);
-        down_id += count - 1;
-    }
+    uint32_t down_id = request_id_for(packed, length, "/down");
     free(packed);
     js_tab_net_done(tab, js_tab_page_serial(tab), down_id, 0, "", 0, "", 0, "", 0, "timeout", 7);
     EXPECT(tab, "outcomes.join()", "AbortError,Failed to fetch: timeout", "fetch_abort_and_failure");

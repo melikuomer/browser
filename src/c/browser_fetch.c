@@ -564,6 +564,16 @@ void fetch_handle_event(Browser *browser, uint32_t kind, const uint8_t *payload,
                 return;
         }
     }
+    if (kind == EVENT_FETCH_COMPLETE && slot->owner == OWNER_STREAM && !error) {
+        // A streamed request answered whole (fixture networks, a platform that read it all):
+        // the owner hears head, body and end all the same, so fetch() has one path.
+        size_t visible_length = 0;
+        char *visible = page_visible_headers(browser, headers, headers_length, &visible_length);
+        slot->result_status = status;
+        tab_stream_piece(browser, slot, status, visible ? visible : "", visible ? visible_length : 0, NULL, 0);
+        if (body_length > 0 && slot->owner == OWNER_STREAM)
+            tab_stream_piece(browser, slot, status, NULL, 0, body, body_length);
+    }
     if (kind == EVENT_FETCH_HEAD || kind == EVENT_FETCH_BODY) {
         if (slot->owner == OWNER_STREAM) {
             size_t visible_length = 0;
