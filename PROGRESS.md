@@ -3224,3 +3224,10 @@
   #script-off tree cases), wpt_fast "passed 160 failed 247 skipped 0 (regressions 0, improved 3)" (as before), kagi_stream
   2/0/0, raster_diff 6/0/0. JDK 21.0.12.1, host cc clang 22.1.8. Side effect seen in kagi_stream: site_probe's Kagi load
   1529 ms (was 11529 ms in out/host/kagi-stream before: the aborted silent stream held the C host until the server's 10 s).
+- Speedometer through the core [logs/210932-c81-speedometer-suites.log]: 20 of 20 workloads "done true", "no error" (the
+  script's trailing grep exits 1, as in #77/#80).
+- Tests print round two's slot count too; rerun [logs/211016-c81-browser-suites-rerun.log]: test_browser "passed 51
+  failed 0 skipped 0", slots made 60 after round one and 60 after round two; BrowserTest "passed 12 failed 0 skipped 0",
+  36 and 36. ASan+UBSan (gcc 14.2.0) of test_browser [logs/211043-c81-browser-asan.log]: "suite browser: passed 51 failed 0
+  skipped 0", no sanitizer report.
+- NOTES.md "#81" written (rule, per-platform fix and why, slot table bound and what a page sees, Win32 suspicion).

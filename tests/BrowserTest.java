@@ -312,7 +312,8 @@ public final class BrowserTest {
             // of the two rounds differs by timing only.
             check(second[7] == 0 && second[6] < first[6] + CANCEL_COUNT, "second_round_reuses_slots",
                     second[7] + " of " + second[6] + " slots in use, " + first[6] + " made after round one");
-            System.out.println("  (round one made " + first[6] + " slots; the server saw " + hits("/drip-now") + " of " + 2 * CANCEL_COUNT
+            System.out.println("  (slots made: " + first[6] + " after round one, " + second[6] + " after round two; the server saw "
+                    + hits("/drip-now") + " of " + 2 * CANCEL_COUNT
                     + " fetches and " + hits("/drip-close-now") + " of " + 2 * CANCEL_COUNT + " EventSources cancelled in their own turn)");
             browser.typed("merhaba dünya");
             Thread.sleep(50);

@@ -791,10 +791,10 @@ static void cancel_cases(void)
     // A leak makes a slot per cancelled request (more than 80 a round); the in-flight peak of
     // the two rounds differs by timing only.
     check(second.fetch_slots_in_use == 0 && second.fetch_slots < first.fetch_slots + CANCEL_COUNT, "second_round_reuses_slots", detail);
-    printf("  (round one made %llu slots; the server saw %d of %d fetches and %d of %d EventSources cancelled in their own turn,"
-           " %llu platform cancels in all)\n",
-           (unsigned long long)first.fetch_slots, hits("/drip-now"), 2 * CANCEL_COUNT, hits("/drip-close-now"), 2 * CANCEL_COUNT,
-           (unsigned long long)host.counters.fetch_cancels);
+    printf("  (slots made: %llu after round one, %llu after round two; the server saw %d of %d fetches and %d of %d EventSources"
+           " cancelled in their own turn, %llu platform cancels in all)\n",
+           (unsigned long long)first.fetch_slots, (unsigned long long)second.fetch_slots, hits("/drip-now"), 2 * CANCEL_COUNT,
+           hits("/drip-close-now"), 2 * CANCEL_COUNT, (unsigned long long)host.counters.fetch_cancels);
     stop(&host);
 }
 

@@ -992,3 +992,56 @@ From ~/projects/browser-review/bughunt-m17.md, each with a red test that failed 
   path posts nothing when cancelled before it starts): the core then keeps that fetch slot (FetchSlot + 4 KB arena) for
   the process lifetime. #75 made cancels common (fetch abort, Kagi aborting the previous search's stream). The fix is
   one line per path (post end/complete with an error when cancelled); platform.h should say every request ends with one.
+  (Fixed in #81, below; it was every path, not only these two, and one line per path was not enough on OpenJDK.)
+
+## #81: every request ends once, cancelled ones too (2026-10-22)
+
+- **The rule** (src/c/platform.h, at PlatformRequest): every request ends with exactly one browser_post_fetch_complete or
+  browser_post_fetch_end, cancelled ones included (with an error nobody reads). fetch_cancel asks the exchange to stop;
+  it is not an answer, may come after the answer (then it does nothing) or before the exchange began. The core frees a
+  slot only on that answer (browser_fetch.c fetch_handle_event, OWNER_NONE branch), so a platform that skips it keeps
+  the slot for the process lifetime. Why not have the core free the slot at the cancel: the platform may still post
+  pieces under that id, and the id comes back to a new request once the slot's 16-bit serial wraps; a slot that waits
+  for its answer can never be talking to two requests.
+- **What leaked, since m19** (Browser.java at 125f7f5): exchange() posted nothing for a cancelled request on every path:
+  before the thread started, the stream's end, the whole answer, the failure. Cancels come from fetch() abort and
+  EventSource.close (browser_tab.c poll_net), a navigation (browser_load.c load_cancel_all: document, sheets, scripts,
+  frames), the next page's first paint (tab_reset_images), a tab closing (tab_destroy: images, fetch/XHR, streams) and
+  a timed-out blocking fetch. Since #75 (m21, m22) every Kagi search after the first adds one. Per slot: FetchSlot 200 B
+  + a 4136 B arena chunk (malloc_usable_size, x86_64 host, out/c81/slot_size.c), more if its arena held a POST body.
+- **Browser.java now**: one Exchange record per request (stream flag, `answered`, `cancelled`, the connection) from
+  fetchStart until the answer, replacing the `open` map and the `cancelled` id set (which kept an id forever when the
+  cancel came after the answer, and would have dropped the next request to get that id). fetchCancel removes the record
+  and answers at once through the inbox, then asks disconnect(); the exchange's final post happens only if it wins
+  `answered`; later pieces carry an id the core already ended and are dropped by number. Why answer at the cancel and
+  not when the thread stops: on OpenJDK, HttpURLConnection.disconnect() from another thread waits for the lock the
+  reader holds while blocked in a socket read (thread dump, out/c81/jstack.txt), so a silent stream would hold the slot
+  until the 300 s stream timeout; the first fix (thread posts with an error) stayed red, 36 of 48 slots. On Android the
+  HttpURLConnection is OkHttp-based and its disconnect() is said to close the socket: not checked on a device, and the
+  fix does not depend on it (only how long the fetch thread lingers does).
+- **Host C platform now**: the 64-id cancel ring (past 64 cancels every id overwrote entry 0) is the list of jobs in
+  flight; a cancel marks the job and shutdown()s its socket, a job cancelled before connecting never connects, cancelled
+  jobs end with "IOException: Canceled" (never with a partial body as a success). site_probe's Kagi check loaded in
+  1529 ms instead of 11529 ms: the aborted silent stream had held the host until the test server's 10 s.
+- **Win32**: already one answer on every path (win32_platform.c fetch_main, "done:"), cancel closes the WinHTTP handle.
+  Suspicion, no test (no Wine): fetch_main stores job->request with a plain write and then reads job->cancelled, while
+  platform_fetch_cancel writes cancelled and then swaps request; the plain store can sit in the store buffer, both sides
+  miss, and the cancel does not stop the transfer (the request still ends once, when the server stops). Storing the
+  handle with InterlockedExchangePointer would close it.
+- **The slot table is bounded**: FETCH_SLOT_LIMIT 0xFFFF (browser_internal.h; the id keeps the index in 16 bits), made
+  on demand and never freed, about 286 MB at the limit (65535 x the per-slot bytes above; arithmetic, not measured).
+  With this fix the limit means 65535 requests in flight at once, and every platform here runs one thread per request
+  (Java cached pool, one pthread on the host, CreateThread on Win32), so threads run out first: not measured. What a
+  page sees with the table full (test_browser slot_table_full_cases, limit lowered to 4 by four held streams): fetch()
+  rejects "TypeError: Failed to fetch: out of memory", XHR fires error with status 0, an inserted script and an Image
+  fire error; a navigation pushes history and shows the new URL, then stays loading (progress 0.05, empty title, no
+  console line) until a later navigation once slots are free (start_network drops the load but leaves tab->loading
+  set). Not fixed: unreachable without a leak now.
+- **Measured**: nothing about speed (no speed claim made; the change adds one map entry per request in Java, a list
+  insert under the existing lock on the host). Counts (one run each, the tests' own output): BrowserTest made 36 slots in
+  round one and none more in round two, 0 in use after each; before the fix 93 of 93 stayed in use and round two made 93
+  more [logs/210007-c81-browsertest-red.log, logs/211016-c81-browser-suites-rerun.log]. test_browser: 60 slots after
+  both rounds, 0 in use; before, 34 of 60 in use and round two made 61 more [logs/205721-c81-test-browser-red.log,
+  logs/211016-c81-browser-suites-rerun.log]. Own-turn aborts the server never saw (cancelled before the exchange):
+  Java 20 of 24 fetches and 24 of 24 EventSources, host C 24 of 24 and 24 of 24 in that run (it varies with thread
+  start-up).
