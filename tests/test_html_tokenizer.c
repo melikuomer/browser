@@ -178,6 +178,7 @@ int main(void)
 
     // Input preprocessing and odd bytes.
     expect("crlf_normalized", "a\r\nb\rc", "T:\"a\nb\nc\"");
+    expect("cr_at_ends_and_doubled", "\r\r\nx\r\n\r", "T:\"\n\nx\n\n\"");
     {
         const char input[] = "a\0b";
         // The data state passes NUL through (spec, html5lib test2.test "Null Byte

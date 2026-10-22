@@ -77,6 +77,10 @@ typedef struct TreeBuilder {
     // Fragment parsing: the context element (in this document, never inserted), or
     // NODE_NONE for a whole document.
     uint32_t context;
+    // What stands in for the Document node: DOCUMENT_NODE_INDEX, or for a fragment parsed
+    // straight into a live page (html_parse_fragment_into) a detached holder node, so
+    // nothing the parse makes is ever attached to the page's own Document node.
+    uint32_t root;
     // A <selectedcontent> was inserted: the end of the parse copies the selected option in.
     int saw_selectedcontent;
     // The document came as application/xhtml+xml (xhtml_parse): "<div/>" closes the div.
@@ -1256,7 +1260,7 @@ static void insert_doctype(TreeBuilder *builder, const Token *token)
     uint32_t node = document_add_node(document, NODE_DOCTYPE, TAG_UNKNOWN, token->data, token->length);
     if (node == NODE_NONE)
         return;
-    document_append_child(document, DOCUMENT_NODE_INDEX, node);
+    document_append_child(document, builder->root, node);
     // The identifiers ride as attributes of the doctype node (publicId, systemId): no other
     // node kind needs them, and Node stays 40 bytes. Written as a token's attributes would
     // be (document_set_attribute only takes elements).
@@ -1327,7 +1331,7 @@ static void initial(TreeBuilder *builder, const Token *token)
         return;
     }
     if (token->kind == TOKEN_COMMENT) {
-        insert_comment_at(builder, (Place){DOCUMENT_NODE_INDEX, NODE_NONE}, token);
+        insert_comment_at(builder, (Place){builder->root, NODE_NONE}, token);
         return;
     }
     if (token->kind == TOKEN_DOCTYPE) {
@@ -1348,7 +1352,7 @@ static void insert_html_root(TreeBuilder *builder, const Token *token)
     uint32_t html = create_element(builder, token, NAMESPACE_HTML, "html", 4);
     if (html == NODE_NONE)
         return;
-    document_append_child(builder->document, DOCUMENT_NODE_INDEX, html);
+    document_append_child(builder->document, builder->root, html);
     push(builder, html);
 }
 
@@ -1357,7 +1361,7 @@ static void before_html(TreeBuilder *builder, const Token *token)
     if (token->kind == TOKEN_DOCTYPE)
         return;
     if (token->kind == TOKEN_COMMENT) {
-        insert_comment_at(builder, (Place){DOCUMENT_NODE_INDEX, NODE_NONE}, token);
+        insert_comment_at(builder, (Place){builder->root, NODE_NONE}, token);
         return;
     }
     if (token->kind == TOKEN_TEXT) {
@@ -2371,7 +2375,7 @@ static void after_body(TreeBuilder *builder, const Token *token)
         return;
     }
     if (token->kind == TOKEN_COMMENT) {
-        insert_comment_at(builder, (Place){builder->open_count ? builder->open[0] : DOCUMENT_NODE_INDEX, NODE_NONE}, token);
+        insert_comment_at(builder, (Place){builder->open_count ? builder->open[0] : builder->root, NODE_NONE}, token);
         return;
     }
     if (token->kind == TOKEN_DOCTYPE || token->kind == TOKEN_END_OF_FILE)
@@ -2446,7 +2450,7 @@ static void after_frameset(TreeBuilder *builder, const Token *token)
 static void after_after_body(TreeBuilder *builder, const Token *token)
 {
     if (token->kind == TOKEN_COMMENT) {
-        insert_comment_at(builder, (Place){DOCUMENT_NODE_INDEX, NODE_NONE}, token);
+        insert_comment_at(builder, (Place){builder->root, NODE_NONE}, token);
         return;
     }
     if (token->kind == TOKEN_DOCTYPE || (token->kind == TOKEN_START_TAG && token_is(token, "html"))) {
@@ -2475,7 +2479,7 @@ static void after_after_body(TreeBuilder *builder, const Token *token)
 static void after_after_frameset(TreeBuilder *builder, const Token *token)
 {
     if (token->kind == TOKEN_COMMENT) {
-        insert_comment_at(builder, (Place){DOCUMENT_NODE_INDEX, NODE_NONE}, token);
+        insert_comment_at(builder, (Place){builder->root, NODE_NONE}, token);
         return;
     }
     if (token->kind == TOKEN_DOCTYPE || (token->kind == TOKEN_START_TAG && token_is(token, "html"))) {
@@ -2708,7 +2712,7 @@ __attribute__((cold, noinline)) static void apply_xml_text_rules(Document *docum
 static void fill_selectedcontent(TreeBuilder *builder)
 {
     Document *document = builder->document;
-    for (uint32_t select = DOCUMENT_NODE_INDEX; select != NODE_NONE; select = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, select)) {
+    for (uint32_t select = builder->root; select != NODE_NONE; select = document_next_in_subtree(document, builder->root, select)) {
         if (!node_is(builder, select, TAG_SELECT))
             continue;
         uint32_t target = NODE_NONE;
@@ -2748,6 +2752,7 @@ static TreeBuilder *builder_create(HtmlTokenizer *tokenizer, Document *document)
     builder->head = NODE_NONE;
     builder->form = NODE_NONE;
     builder->context = NODE_NONE;
+    builder->root = DOCUMENT_NODE_INDEX;
     builder->frameset_ok = 1;
     builder->mode = MODE_INITIAL;
     tokenizer->standalone = 1;  // raw text states are this builder's call
@@ -2771,6 +2776,36 @@ Document *html_parse_fragment(const char *input, size_t length, const char *cont
     return parse(input, length, context_name, context_length, context_namespace, 0);
 }
 
+// The fragment parsing algorithm's setup for a context element: the tokenizer state its
+// content starts in, the html root, the template mode, the form pointer.
+static void start_fragment(TreeBuilder *builder, HtmlTokenizer *tokenizer, const char *context_name, size_t context_length, int context_namespace)
+{
+    Namespace ns = context_namespace == 1 ? NAMESPACE_SVG : context_namespace == 2 ? NAMESPACE_MATHML : NAMESPACE_HTML;
+    Token context = text_token(context_name, context_length);
+    context.kind = TOKEN_START_TAG;
+    context.tag = (uint16_t)(ns == NAMESPACE_HTML ? tag_lookup(context_name, context_length) : TAG_UNKNOWN);
+    // The context element lives in this document but is never inserted.
+    builder->context = create_element(builder, &context, ns, context_name, context_length);
+    if (ns == NAMESPACE_HTML) {
+        if (token_in(&context, "title textarea"))
+            tokenizer->state = TOKENIZER_RCDATA;
+        else if (token_in(&context, "style xmp iframe noembed noframes noscript"))
+            tokenizer->state = TOKENIZER_RAWTEXT;
+        else if (token_is(&context, "script"))
+            tokenizer->state = TOKENIZER_SCRIPT_DATA;
+        else if (token_is(&context, "plaintext"))
+            tokenizer->state = TOKENIZER_PLAINTEXT;
+        // No start tag has been emitted, so no end tag is appropriate: the whole input
+        // is the element's text (raw_end_tag stays empty).
+    }
+    insert_html_root(builder, NULL);
+    if (ns == NAMESPACE_HTML && token_is(&context, "template"))
+        push_template_mode(builder, MODE_IN_TEMPLATE);
+    reset_insertion_mode(builder);
+    if (ns == NAMESPACE_HTML && token_is(&context, "form"))
+        builder->form = builder->context;
+}
+
 static Document *parse(const char *input, size_t length, const char *context_name, size_t context_length, int context_namespace, int xhtml)
 {
     Document *document = document_create();
@@ -2787,32 +2822,8 @@ static Document *parse(const char *input, size_t length, const char *context_nam
         document->out_of_memory = 1;
         return document;
     }
-    if (context_name) {
-        Namespace ns = context_namespace == 1 ? NAMESPACE_SVG : context_namespace == 2 ? NAMESPACE_MATHML : NAMESPACE_HTML;
-        Token context = text_token(context_name, context_length);
-        context.kind = TOKEN_START_TAG;
-        context.tag = (uint16_t)(ns == NAMESPACE_HTML ? tag_lookup(context_name, context_length) : TAG_UNKNOWN);
-        // The context element lives in this document but is never inserted.
-        builder->context = create_element(builder, &context, ns, context_name, context_length);
-        if (ns == NAMESPACE_HTML) {
-            if (token_in(&context, "title textarea"))
-                tokenizer.state = TOKENIZER_RCDATA;
-            else if (token_in(&context, "style xmp iframe noembed noframes noscript"))
-                tokenizer.state = TOKENIZER_RAWTEXT;
-            else if (token_is(&context, "script"))
-                tokenizer.state = TOKENIZER_SCRIPT_DATA;
-            else if (token_is(&context, "plaintext"))
-                tokenizer.state = TOKENIZER_PLAINTEXT;
-            // No start tag has been emitted, so no end tag is appropriate: the whole input
-            // is the element's text (raw_end_tag stays empty).
-        }
-        insert_html_root(builder, NULL);
-        if (ns == NAMESPACE_HTML && token_is(&context, "template"))
-            push_template_mode(builder, MODE_IN_TEMPLATE);
-        reset_insertion_mode(builder);
-        if (ns == NAMESPACE_HTML && token_is(&context, "form"))
-            builder->form = builder->context;
-    }
+    if (context_name)
+        start_fragment(builder, &tokenizer, context_name, context_length, context_namespace);
     builder->xhtml = xhtml;
     run(builder, &tokenizer);
     if (builder->saw_selectedcontent)
@@ -2821,4 +2832,38 @@ static Document *parse(const char *input, size_t length, const char *context_nam
         apply_xml_text_rules(document);
     html_tokenizer_free(&tokenizer);
     return document;
+}
+
+// innerHTML's parse (#62): the fragment is built in the page's own document, under a detached
+// holder, instead of in a fresh Document whose nodes were then copied over one by one with
+// every string and attribute stored twice (the copy was 12 % of TodoMVC-jQuery's binding
+// time, the extra document's arenas more). What the parse makes before a failure stays as
+// detached garbage in the page arena, as the copy's half-built nodes did.
+uint32_t html_parse_fragment_into(Document *document, const char *input, size_t length, const char *context_name, size_t context_length,
+                                  int context_namespace)
+{
+    if (document->out_of_memory)
+        return NODE_NONE;
+    HtmlTokenizer tokenizer;
+    if (html_tokenizer_init(&tokenizer, input, length) != 0)
+        return NODE_NONE;
+    // The context name usually points into the page's string pool, which the parse may move.
+    char *name = arena_push(tokenizer.arena, context_length ? context_length : 1);
+    TreeBuilder *builder = name ? builder_create(&tokenizer, document) : NULL;
+    uint32_t holder = builder ? document_add_node(document, NODE_DOCUMENT_FRAGMENT, TAG_UNKNOWN, NULL, 0) : NODE_NONE;
+    if (holder == NODE_NONE) {
+        html_tokenizer_free(&tokenizer);
+        return NODE_NONE;
+    }
+    memcpy(name, context_name, context_length);
+    builder->root = holder;
+    start_fragment(builder, &tokenizer, name, context_length, context_namespace);
+    run(builder, &tokenizer);
+    if (builder->saw_selectedcontent)
+        fill_selectedcontent(builder);
+    html_tokenizer_free(&tokenizer);
+    uint32_t html = document->nodes[holder].first_child;
+    if (document->out_of_memory || html == NODE_NONE)
+        return NODE_NONE;
+    return html;
 }

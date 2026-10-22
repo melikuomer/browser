@@ -16,6 +16,7 @@ static void report(void)
             (unsigned long long)phase_times.full_rules);
     fprintf(stderr, "customs: %llu var() lookups walked %llu chain nodes; %llu entries pushed\n", (unsigned long long)phase_times.custom_lookups,
             (unsigned long long)phase_times.custom_nodes_walked, (unsigned long long)phase_times.custom_pushes);
+    fprintf(stderr, "innerHTML: %llu sets, %llu bytes\n", (unsigned long long)phase_times.inner_html_sets, (unsigned long long)phase_times.inner_html_bytes);
     char text[2048];
     timing_report(text, sizeof text);
     fprintf(stderr, "%s", text);

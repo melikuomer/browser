@@ -1202,8 +1202,9 @@ int document_set_inner_html(Document *document, uint32_t parent, const char *htm
         (document->nodes[parent].kind != NODE_ELEMENT && !(document->nodes[parent].flags & NODE_FLAG_SHADOW_ROOT)))
         return DOM_HIERARCHY_ERROR;
     // The fragment parsing algorithm with parent as the context element (a shadow root
-    // parses as if into a <div>). The fragment gets an arena of its own, gone as soon as
-    // its nodes are copied over.
+    // parses as if into a <div>), built in this document under a detached root: the parent
+    // is untouched until the parse has succeeded, and a failure leaves only detached
+    // garbage in the arena.
     const Node *context = &document->nodes[parent];
     size_t context_length = 3;
     const char *context_name = "div";
@@ -1212,83 +1213,21 @@ int document_set_inner_html(Document *document, uint32_t parent, const char *htm
         context_name = document_element_name(document, parent, &context_length);
         context_namespace = (context->flags & NODE_FLAG_SVG) ? 1 : (context->flags & NODE_FLAG_MATHML) ? 2 : 0;
     }
-    Document *fragment = html_parse_fragment(html, length, context_name, context_length, context_namespace);
-    if (!fragment)
+    uint32_t root = html_parse_fragment_into(document, html, length, context_name, context_length, context_namespace);
+    if (root == NODE_NONE)
         return DOM_OUT_OF_MEMORY;
-    if (fragment->out_of_memory) {
-        document_destroy(fragment);
-        return DOM_OUT_OF_MEMORY;
-    }
-    uint32_t body = document_html_element(fragment);
-    if (body == NODE_NONE) {
-        document_destroy(fragment);
-        return DOM_OUT_OF_MEMORY;
-    }
-    if (document_depth(document, parent) + subtree_height(fragment, body) > DOM_MAXIMUM_DEPTH) {
-        document_destroy(fragment);
+    if (document_depth(document, parent) + subtree_height(document, root) > DOM_MAXIMUM_DEPTH)
         return DOM_TOO_DEEP;
-    }
-    // Copy into detached nodes first, so a failure halfway leaves the parent untouched
-    // (the half-built copy is arena garbage). copied_parent[level] is the copy that the
-    // walk's current source parent became: one slot per level, bounded by the depth cap.
-    uint32_t copied_parent[DOM_MAXIMUM_DEPTH + 2];
-    uint32_t level = 0;
-    uint32_t first_copy = NODE_NONE;
-    uint32_t last_copy = NODE_NONE;
-    int status = DOM_OK;
-    copied_parent[0] = NODE_NONE;
-    uint32_t node = fragment->nodes[body].first_child;
-    while (node != NODE_NONE) {
-        uint32_t copy = import_node(document, fragment, node);
-        if (copy == NODE_NONE) {
-            status = DOM_OUT_OF_MEMORY;
-            break;
-        }
-        if (level == 0) {
-            // Top-level copies are chained as detached siblings, linked below.
-            if (last_copy != NODE_NONE) {
-                document->nodes[last_copy].next_sibling = copy;
-                document->nodes[copy].previous_sibling = last_copy;
-            } else {
-                first_copy = copy;
-            }
-            last_copy = copy;
-        } else {
-            document_append_child(document, copied_parent[level], copy);
-        }
-        if (fragment->nodes[node].first_child != NODE_NONE) {
-            level++;
-            copied_parent[level] = copy;
-            node = fragment->nodes[node].first_child;
-            continue;
-        }
-        while (node != body && fragment->nodes[node].next_sibling == NODE_NONE) {
-            node = fragment->nodes[node].parent;
-            level--;
-        }
-        if (node == body)
-            break;
-        node = fragment->nodes[node].next_sibling;
-    }
-    document_destroy(fragment);
-    if (status != DOM_OK) {
-        // Unchain the detached top-level copies so none claims a sibling it does not have.
-        for (uint32_t copy = first_copy; copy != NODE_NONE;) {
-            uint32_t next = document->nodes[copy].next_sibling;
-            document->nodes[copy].next_sibling = NODE_NONE;
-            document->nodes[copy].previous_sibling = NODE_NONE;
-            copy = next;
-        }
-        return status;
-    }
     remove_all_children(document, parent);
-    for (uint32_t copy = first_copy; copy != NODE_NONE;) {
-        uint32_t next = document->nodes[copy].next_sibling;
-        document->nodes[copy].next_sibling = NODE_NONE;
-        document->nodes[copy].previous_sibling = NODE_NONE;
-        document_append_child(document, parent, copy);
-        copy = next;
-    }
+    // The root's children move over as one sibling list.
+    uint32_t first = document->nodes[root].first_child;
+    uint32_t last = document->nodes[root].last_child;
+    for (uint32_t child = first; child != NODE_NONE; child = document->nodes[child].next_sibling)
+        document->nodes[child].parent = parent;
+    document->nodes[root].first_child = NODE_NONE;
+    document->nodes[root].last_child = NODE_NONE;
+    document->nodes[parent].first_child = first;
+    document->nodes[parent].last_child = last;
     return DOM_OK;
 }
 

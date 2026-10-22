@@ -213,6 +213,10 @@ Document *xhtml_parse(const char *input, size_t length);
 // context_name in namespace context_namespace (0 HTML, 1 SVG, 2 MathML). The result is a
 // new document whose <html> root element holds the fragment's nodes.
 Document *html_parse_fragment(const char *input, size_t length, const char *context_name, size_t context_length, int context_namespace);
+// The same parse built straight into document, under a detached holder: returns the html
+// root whose children are the fragment, or NODE_NONE (out of memory). innerHTML's parse.
+uint32_t html_parse_fragment_into(Document *document, const char *input, size_t length, const char *context_name, size_t context_length,
+                                  int context_namespace);
 // Frees the document's arena: the document and everything else allocated in it.
 void document_destroy(Document *document);
 // Gives back a buffer one of the functions below returned (they allocate in the

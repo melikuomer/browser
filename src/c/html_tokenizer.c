@@ -220,18 +220,23 @@ int html_tokenizer_init(HtmlTokenizer *tokenizer, const char *input, size_t leng
         tokenizer->arena = NULL;
         return -1;
     }
+    // CR and CRLF become LF. Copied in runs between CRs (most input has none): the byte loop
+    // this replaced was 4 % of innerHTML's time on TodoMVC-jQuery (#62).
     size_t written = 0;
-    for (size_t index = 0; index < length; index++) {
-        unsigned char character = (unsigned char)input[index];
-        if (character == '\r') {
-            tokenizer->input[written] = '\n';
-            written++;
-            if (index + 1 < length && input[index + 1] == '\n')
-                index++;
-            continue;
-        }
-        tokenizer->input[written] = character;
+    size_t index = 0;
+    while (index < length) {
+        const char *carriage = memchr(input + index, '\r', length - index);
+        size_t run = carriage ? (size_t)(carriage - (input + index)) : length - index;
+        memcpy(tokenizer->input + written, input + index, run);
+        written += run;
+        index += run;
+        if (!carriage)
+            break;
+        tokenizer->input[written] = '\n';
         written++;
+        index++;
+        if (index < length && input[index] == '\n')
+            index++;
     }
     tokenizer->length = written;
     return 0;
@@ -853,6 +858,53 @@ static void attribute_finish(HtmlTokenizer *tokenizer)
     }
 }
 
+// Name and value runs inside a tag, appended in one go instead of a byte per trip through
+// read_tag's state switch (each byte paid the switch, a reserve check and a call: read_tag was
+// 18 % of TodoMVC-jQuery's innerHTML time, #62). Each takes the run from the current position
+// up to the first byte its state has to look at, which is left for the switch.
+static int ends_name(unsigned char character, int stop_at_equals)
+{
+    return is_html_whitespace(character) || character == '/' || character == '>' || character == 0 || (stop_at_equals && character == '=');
+}
+
+// A tag or attribute name run, lowercased. Returns its length.
+static size_t append_name_run(HtmlTokenizer *tokenizer, int stop_at_equals)
+{
+    size_t start = tokenizer->position;
+    size_t end = start;
+    while (end < tokenizer->length && !ends_name(tokenizer->input[end], stop_at_equals))
+        end++;
+    size_t run = end - start;
+    if (run == 0 || !buffer_reserve(tokenizer, run))
+        return 0;
+    char *output = tokenizer->buffer + tokenizer->buffer_length;
+    for (size_t index = 0; index < run; index++)
+        output[index] = (char)ascii_lower(tokenizer->input[start + index]);
+    tokenizer->buffer_length += run;
+    tokenizer->position = end;
+    return run;
+}
+
+// An attribute value run as written: up to the quote (0 for unquoted values, which also stop
+// at whitespace and '>'), a character reference or a NUL. Returns its length.
+static size_t append_value_run(HtmlTokenizer *tokenizer, unsigned char quote)
+{
+    size_t start = tokenizer->position;
+    size_t end = start;
+    while (end < tokenizer->length) {
+        unsigned char character = tokenizer->input[end];
+        if (character == '&' || character == 0 || (quote ? character == quote : (is_html_whitespace(character) || character == '>')))
+            break;
+        end++;
+    }
+    size_t run = end - start;
+    if (run == 0)
+        return 0;
+    buffer_append(tokenizer, (const char *)tokenizer->input + start, run);
+    tokenizer->position = end;
+    return run;
+}
+
 // Starts at the first character of the tag name (after "<" or "</"). Runs the tag name
 // and attribute states as one loop. Input ending inside a tag drops the tag, per spec.
 static const Token *read_tag(HtmlTokenizer *tokenizer, int is_end_tag)
@@ -886,6 +938,10 @@ static const Token *read_tag(HtmlTokenizer *tokenizer, int is_end_tag)
                 state = SELF_CLOSING_START_TAG;
             } else if (character == '>') {
                 goto finished;
+            } else if (character != 0) {
+                tokenizer->position--;
+                append_name_run(tokenizer, 0);
+                name_length = tokenizer->buffer_length;
             } else {
                 buffer_append_input_byte(tokenizer, ascii_lower(character));
                 name_length = tokenizer->buffer_length;
@@ -916,6 +972,8 @@ static const Token *read_tag(HtmlTokenizer *tokenizer, int is_end_tag)
                 tokenizer->position++;
                 attribute->value_offset = (uint32_t)tokenizer->buffer_length;
                 state = BEFORE_ATTRIBUTE_VALUE;
+            } else if (character != 0) {
+                attribute->name_length += (uint32_t)append_name_run(tokenizer, 1);
             } else {
                 tokenizer->position++;
                 size_t before = tokenizer->buffer_length;
@@ -981,6 +1039,10 @@ static const Token *read_tag(HtmlTokenizer *tokenizer, int is_end_tag)
                 tokenizer->position++;
                 attribute_finish(tokenizer);
                 goto finished;
+            }
+            if (character != '&' && character != 0) {
+                attribute->value_length += (uint32_t)append_value_run(tokenizer, quote);
+                break;
             }
             size_t before = tokenizer->buffer_length;
             if (character == '&') {

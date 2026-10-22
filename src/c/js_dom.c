@@ -779,6 +779,8 @@ static JSValue node_set(JSContext *context, JSValueConst this_value, JSValueCons
         break;
     case PROPERTY_INNER_HTML:
         if (is_element || (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT)) {
+            TIMING_COUNT(inner_html_sets, 1);
+            TIMING_COUNT(inner_html_bytes, length);
             status = document_set_inner_html(document, node, bytes, length);
             if (status == DOM_OK) {
                 js_dom_attribute_handlers(page, node);

@@ -25,6 +25,9 @@ typedef struct PhaseTimes {
     uint64_t custom_lookups;
     uint64_t custom_nodes_walked;
     uint64_t custom_pushes;
+    // innerHTML sets and their input bytes (#62).
+    uint64_t inner_html_sets;
+    uint64_t inner_html_bytes;
 } PhaseTimes;
 #define TIMING_COUNT(field, amount) (phase_times.field += (amount))
 

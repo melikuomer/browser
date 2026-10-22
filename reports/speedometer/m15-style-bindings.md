@@ -89,5 +89,59 @@ d2757ed, logs/015028-c62-style-ab-a.log), style+layout medians base -> new: hack
 google-search 44.7-49.2 -> 42.5-44.4. Page arena: duckduckgo +32.8 KB (340,688 -> 373,520 B: its sheets declare many
 custom properties and now carry indexes), kagi and wikipedia +4 KB, others unchanged.
 
-What is left in Lit's style time after this (not chased: one fix per part): selector matching and the cascade itself
+What is left in Lit's style time after this (hypothesis, not re-profiled; one fix per part): selector matching and the cascade itself
 over 13k elements on each of the 4 full restyles ("rules/environment": a sheet added or the environment changed).
+
+## 3. B: innerHTML (gate not met; changes kept, see decision)
+
+The profile (section 1 B) points at innerHTML, so the fix family is innerHTML's own work, measured step by step
+(A/B: A = d2757ed, B = the tree, which also has the Lit fix; that fix does not touch
+jQuery: jQuery's style phase is 1.7 % and runs 504 var() lookups).
+
+| step | change | jQuery B/A min | median | log |
+|---|---|---:|---:|---|
+| 1 | innerHTML parses straight into the page document (html_parse_fragment_into: the tree builder's "document node" is a detached holder; children spliced over as one list) instead of a fresh Document copied node by node | 0.982 | 0.976 | logs/021022-c62-ab-jquery-b1.log |
+| 1+2 | read_tag appends name and value runs in one go (append_name_run, append_value_run) | 0.986 | 0.994 | logs/023446-c62-ab-jquery-b2.log (VM under load, see below) |
+| 1+2+3 | html_tokenizer_init copies runs between CRs (memchr) instead of byte by byte | 0.983 | 0.967 | logs/025928-c62-ab-jquery-b3.log |
+
+n = 15 processes x 5 kept iterations per side. From step 2 on, daily-learn's Gradle unit tests were running on the
+same 2-core VM (load average 4); A and B alternate per process, so both sides share the load, but the spread is
+wider. A/A under that same load right after (logs/025928-c62-ab-jquery-aa.log): jQuery min 0.995, median 1.004; Lit
+min 1.032, median 0.988. So jQuery's -1.7 % (min) / -3.3 % (median) is outside the floor, and short of the -5 % gate.
+
+Why it stops short (measured, then my reading): innerHTML's input is large (612 sets, 8.47 MB in one iteration, 13.8
+KB per set: the whole list re-rendered on every change) and was ~12.7 % of engine time; the re-profile after step 2
+(logs/025528-c62-sample-jquery-binding-b2.log) puts most of what is left in the page's append-only storage growing:
+the node array (dom.c document_add_node -> arena_resize, 7.3 % of binding samples), the wrapper array that follows
+node_capacity (js_dom_wrap, 3.0 %) and the string pool (2.7 %). Removed nodes are never reused, so every re-render
+adds ~14 KB of nodes and strings for good, and every doubling copies all of it. Reusing removed nodes needs to know
+that no wrapper (or descendant's wrapper) still names them, which is a lifetime redesign (wrappers, GC), not a
+binding fix. The rest of the binding time is querySelector (17-23 %) and the JS-side object creation for wrappers.
+JS itself is 80-84 % of jQuery's engine time; no binding change can move the workload more than its share.
+
+Decision (mine): stop B at the gate, as the brief says, but keep the three steps. They are outside the A/A floor in
+the right direction, every suite count is unchanged, and they also make whole-page parsing faster (below). They are
+one commit, separate from A, so `git revert` takes them out alone if the owner wants the gate read strictly.
+
+Side effect, measured (tests/measure/parse.sh, 21 runs, rounds 1-3 interleaved with d2757ed under the same load,
+logs/034019-c62-style-parse-ab-b.log), html_parse medians base -> new: wikipedia 8216-9747 -> 4988-5174 us, github
+11542-12152 -> 5509-5876, google-home 2253-2395 -> 1677-1781, google-search 336-340 -> 153, hackernews 821-836 ->
+509-514. Steps 2 and 3 are the tokenizer's; step 1 does not touch html_parse.
+
+Guards: host suites every count identical, plus html_tree 64 -> 69 (test_inner_html_in_place: result in place and
+nothing on the Document node, a row context, a 256 KB parse moving the string pool while a custom element's name is
+the context, a too-deep result refused with the parent kept; it passes on the old code too, it guards behaviour) and
+html_tokenizer 63 -> 64 (cr_at_ends_and_doubled); html5lib tokenizer 6976 passed 60 skipped, tree 1765 passed 27
+skipped, wpt_fast "passed 98 failed 237 skipped 0 (regressions 0, improved 1)" [logs/025713-c62-host-tests-b3.log];
+html_tree and html_tokenizer suites under ASan+UBSan 69/0 and 64/0. Speedometer 20/20 done, no error
+[logs/033848-c62-speedometer-suites-b.log]. Style+layout: wikipedia/hackernews/kagi against the A commit, 5
+interleaved rounds under load (logs/034834-c62-style-ab-b-wiki.log): wikipedia medians 12093-12783 (A) vs
+12353-12857 us (new), hackernews 2889-3140 vs 2859-2960, kagi 4649-5004 vs 4788-5361: overlapping ranges, within
+this load's noise. The first 3-round run (logs/034019-) had wikipedia +10 % in two rounds and equal in the third;
+the 5-round rerun does not reproduce it.
+
+## 4. Noise floor
+
+A/A, both sides the final tree, n = 15 x 5 per side, under the daily-learn load (logs/025928-c62-ab-jquery-aa.log):
+jQuery min 0.995 median 1.004; Lit min 1.032 median 0.988. Earlier quiet-VM A/A (#61): mins +-0.5 %, medians +-1.5 %.
+Lit's measured change (0.59) is far outside either; jQuery's (0.983 / 0.967) is outside the jQuery floor.

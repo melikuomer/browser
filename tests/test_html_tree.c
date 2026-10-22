@@ -185,6 +185,59 @@ static uint32_t read_u32(const char *bytes)
            ((uint32_t)unsigned_bytes[3] << 24);
 }
 
+static uint32_t element_with_id(const Document *document, const char *id)
+{
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        size_t length;
+        const char *value = document->nodes[node].kind == NODE_ELEMENT ? document_attribute(document, node, "id", &length) : NULL;
+        if (value && text_equals(value, length, id))
+            return node;
+    }
+    return NODE_NONE;
+}
+
+// innerHTML parses straight into the page's document (#62): nothing it builds may reach the
+// Document node, the context element's name may live in the string pool the parse grows,
+// and a refused result (too deep) leaves the parent as it was.
+static void test_inner_html_in_place(void)
+{
+    const char *html = "<div id=a>old</div><x-a-rather-long-custom-element-name id=b></x-a-rather-long-custom-element-name>"
+                       "<table><tbody><tr id=r></tr></tbody></table>";
+    Document *document = html_parse(html, strlen(html));
+    uint32_t a = element_with_id(document, "a");
+    const char *fragment = "<!--c--><p>1</p>t<table><tr><td>x</table><select><option>o</select>";
+    check(document_set_inner_html(document, a, fragment, strlen(fragment)) == DOM_OK, "inner_html_ok", NULL);
+    uint32_t r = element_with_id(document, "r");
+    check(document_set_inner_html(document, r, "<td>1</td><td>2</td>", 20) == DOM_OK, "inner_html_row_context_ok", NULL);
+    render_tree(document);
+    const char *expected = "<html><head></head><body><div id=\"a\"><!--c--><p>\"1\"</p>\"t\"<table><tbody><tr><td>\"x\"</td></tr></tbody></table>"
+                           "<select><option>\"o\"</option></select></div>"
+                           "<x-a-rather-long-custom-element-name id=\"b\"></x-a-rather-long-custom-element-name>"
+                           "<table><tbody><tr id=\"r\"><td>\"1\"</td><td>\"2\"</td></tr></tbody></table></body></html>";
+    check(strcmp(rendered, expected) == 0, "inner_html_result_in_place_and_nothing_on_document_node", rendered);
+    // 256 KB of text: the string pool moves while the custom element's name is the context.
+    size_t big_length = 256 * 1024;
+    char *big = malloc(big_length);
+    memset(big, 'y', big_length);
+    uint32_t b = element_with_id(document, "b");
+    check(document_set_inner_html(document, b, big, big_length) == DOM_OK && document->nodes[b].first_child != NODE_NONE &&
+              document->nodes[document->nodes[b].first_child].data_length == big_length,
+          "inner_html_context_name_survives_pool_growth", NULL);
+    free(big);
+    // A parent already at the depth cap refuses any element child, and keeps its children.
+    uint32_t parent = a;
+    for (int level = 0; level < DOM_MAXIMUM_DEPTH; level++) {
+        uint32_t child = document_add_node(document, NODE_ELEMENT, TAG_DIV, NULL, 0);
+        document_append_child(document, parent, child);
+        parent = child;
+    }
+    document_set_text_content(document, parent, "kept", 4);
+    int status = document_set_inner_html(document, parent, "<i>deeper</i>", 13);
+    uint32_t kept = document->nodes[parent].first_child;
+    check(status == DOM_TOO_DEEP && kept != NODE_NONE && document->nodes[kept].kind == NODE_TEXT, "inner_html_too_deep_leaves_parent", NULL);
+    document_destroy(document);
+}
+
 static void test_page_queries(void)
 {
     const char *html = "<head><title>\n  Two   words \t</title><base href=\"/root/\"><base href=\"/ignored/\">"
@@ -391,6 +444,7 @@ int main(int argument_count, char **arguments)
     }
 
     test_page_queries();
+    test_inner_html_in_place();
     test_fixtures(fixtures);
     free(rendered);
     return check_summary("html_tree");

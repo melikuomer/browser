@@ -1945,3 +1945,15 @@
   (regressions 0, improved 1)" [logs/014630-c62-host-tests-a.log]; Speedometer 20/20 done, no error
   [logs/014910-c62-speedometer-suites-a.log]; site benches not worse (kagi/duckduckgo faster, others noise), duckduckgo
   arena +32.8 KB [logs/015028-c62-style-ab-a.log]. Committed as "m15: ..." (A).
+- B step 1 (innerHTML parses into the page document, html_parse_fragment_into; test inner_html_in_place, html_tree 69/0 under ASan, passes on old code too): jQuery A/B min 1751.4 -> 1719.3 (0.982), median 1869.6 -> 1824.1 (0.976) [logs/021022-c62-ab-jquery-b1.log]; host suites identical counts [logs/015806-c62-host-tests-b1.log]. Below the 5 % gate alone; step 2 = run-based name/value appends in read_tag.
+- B step 2 (read_tag name/value runs, append_name_run/append_value_run): host suites identical [logs/023127-c62-host-tests-b2.log];
+  A/B under load (daily-learn Gradle tests, load avg ~4 on 2 cores) min 0.986 median 0.994 [logs/*-c62-ab-jquery-b2.log]:
+  inconclusive under that load. Re-profile: node_set 351 -> 315 us/call under load [logs/025528-c62-sample-jquery-binding-b2.log].
+- B step 3 (html_tokenizer_init copies runs between CRs with memchr; test cr_at_ends_and_doubled): host suites all
+  failed 0, html_tokenizer 64 [logs/025713-c62-host-tests-b3.log]. Next: A/B + A/A for jQuery on B1+B2+B3.
+- B steps 1+2+3 jQuery A/B vs d2757ed: min 1744.0 -> 1714.0 (0.983), median 1881.5 -> 1819.5 (0.967)
+  [logs/025928-c62-ab-jquery-b3.log]; A/A same load: jQuery 0.995/1.004, Lit 1.032/0.988 [logs/025928-c62-ab-jquery-aa.log].
+  Gate (-5 %) NOT met: B stops here; steps kept (outside the floor, suites identical), as their own commit.
+  Speedometer 20/20 [logs/033848-c62-speedometer-suites-b.log]; html_parse 1.6-2.2x faster on site fixtures
+  [logs/034019-c62-style-parse-ab-b.log]; style+layout vs A commit within noise [logs/034834-c62-style-ab-b-wiki.log].
+  Report: reports/speedometer/m15-style-bindings.md sections 3-4.
