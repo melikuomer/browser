@@ -39,7 +39,17 @@ Expected:
   but not Info.plist; nothing seals the bundle). Copy whatever it prints.
 - `spctl`: "rejected" is expected (not notarized). It only matters for quarantined launches.
 
-## 4. Network only, no window
+## 4. Self-check and network, no window
+
+```
+./BrowserProbe.app/Contents/MacOS/browser-probe --self-check ; echo "exit $?"
+```
+
+Expected: one `probe: self-check ok ...` line per method, then
+`probe: self-check: 71 methods, 71 match, 0 MISMATCH, 0 not found` and `exit 0`. This compares
+how the probe calls each macOS method with how macOS says the method is declared. A `MISMATCH`
+line is a bug in the probe (send it); a few `NOT FOUND` lines for NSURLSession classes may be
+harmless (macOS can implement those on hidden subclasses).
 
 ```
 ./BrowserProbe.app/Contents/MacOS/browser-probe --fetch-only ; echo "exit $?"
@@ -127,7 +137,8 @@ Rosetta if it is missing; skip this step if you would rather not.
 ## What to send back
 
 - chip and macOS version (step 1)
-- the Terminal output of steps 3, 4 and 5 (every line starting with `probe:` matters)
+- the Terminal output of steps 3, 4 and 5 (every line starting with `probe:` matters, the
+  `self-check` lines most of all)
 - a screenshot of the window after step 5.6 (Cmd+Shift+4, Space, click the window)
 - the render/blit numbers at full screen (step 5.8)
 - which launch path worked in step 6, and whether step 7 was needed

@@ -2151,3 +2151,14 @@
   debug map (stabs with /home/meliksah/... and zig cache paths); build now links with -Wl,-S (symbols kept,
   116 in arm64) and fails if $HOME appears in a binary [logs/130231-c71-build-macos.log].
 - Nothing has run: there is no macOS here. Owner checklist: reports/mac/run-checklist.md (also in the zip).
+- 13:08 probe hardening (desk review, nothing can run): framework dlopen falls back to the versioned install name
+  (Versions/A or C) with a stderr line; glyph path caches the last CoreText fallback font (counter shown on screen)
+  so the render time is not dominated by CTFontCreateForString; runtime self-check: 71 message casts (every
+  selector the probe sends, cross-checked by script: 0 sent-but-missing, 0 extra) compared with
+  method_getTypeEncoding on the Mac, run quietly before the window and verbosely with `--self-check`. Three more
+  libobjc functions (class_getInstanceMethod, class_getClassMethod, method_getTypeEncoding) are in the header check:
+  10/10 match [logs/130820-c71-build-macos.log]. Encoding normalizer host test, both BOOL flavours: 11 passed,
+  0 failed each (gcc 14.2 host; runtime strings written in method_getTypeEncoding's shape, not captured from a Mac;
+  test source appended to the log) [logs/130755-c71-normalize-encoding-host-test.log].
+- Build [logs/130820-c71-build-macos.log]: arm64 71,152 B, x86_64 49,768 B, universal 153,072 B, zip 38,547 B
+  sha256 2a44e0e5...; arm64 signature 5/5 page hashes. Checklist step 4 now starts with --self-check.

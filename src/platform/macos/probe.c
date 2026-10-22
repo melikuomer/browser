@@ -39,6 +39,7 @@
 //
 // Usage:
 //   browser-probe                       the window, and a fetch of https://example.com/
+//   browser-probe --self-check          compare every message cast with the runtime, print, exit
 //   browser-probe --fetch-only [url]    no AppKit at all: fetch, print one line, exit 0 on 2xx
 
 #include <dlfcn.h>
@@ -58,6 +59,7 @@ typedef struct objc_object *id;
 typedef struct objc_class *Class;
 typedef struct objc_selector *SEL;
 typedef void (*IMP)(void);
+typedef struct objc_method *Method;
 
 #if defined(__aarch64__)
 typedef bool BOOL;
@@ -175,7 +177,10 @@ typedef const struct __CTLine *CTLineRef;
     X(void, objc_registerClassPair, (Class class_pair))                                    \
     X(BOOL, class_addMethod, (Class target, SEL name, IMP implementation, const char *types)) \
     X(void *, objc_autoreleasePoolPush, (void))                                            \
-    X(void, objc_autoreleasePoolPop, (void *pool))
+    X(void, objc_autoreleasePoolPop, (void *pool))                                         \
+    X(Method, class_getInstanceMethod, (Class target, SEL name))                           \
+    X(Method, class_getClassMethod, (Class target, SEL name))                              \
+    X(const char *, method_getTypeEncoding, (Method method))
 
 #define COREFOUNDATION_FUNCTIONS(X)                                                                    \
     X(void, CFRelease, (CFTypeRef object))                                                             \
@@ -302,6 +307,8 @@ typedef struct Surface {
     CGContextRef text_context;  // CoreGraphics over `pixels`, so CTLineDraw writes our memory
     double scale;               // backing scale the fonts were made for
     CTFontRef font;             // system UI font, 13 pt at `scale`
+    CTFontRef fallback_font;    // the last font CoreText found for a code point `font` lacks
+    unsigned long fallback_searches;
     CGFloat ascent;
     CGFloat descent;
     CGContextRef mask_context;  // 8-bit gray over `mask`: one glyph's coverage at a time
@@ -450,8 +457,17 @@ static int utf16_encode(uint32_t code_point, UniChar *units) {
 
 // ---- Loading ----
 
-static void *open_library(const char *path) {
+// The frameworks' binaries are not on disk since macOS 11; they live in the dyld shared cache,
+// and dlopen of the documented path finds them there. The cache records each framework under
+// its versioned install name, and (as far as known, unverified here) the short alias too: the
+// versioned name is the fallback, so one wrong guess costs a line on stderr, not the run.
+static void *open_library(const char *path, const char *versioned_path) {
     void *library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (library == NULL && versioned_path != NULL) {
+        fprintf(stderr, "probe: dlopen %s failed (%s), trying %s\n", path, dlerror(), versioned_path);
+        path = versioned_path;
+        library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    }
     if (library == NULL) {
         fprintf(stderr, "probe: dlopen %s failed: %s\n", path, dlerror());
         exit(2);
@@ -470,40 +486,43 @@ static void *load_symbol(void *library, const char *name) {
 
 #define LOAD_FUNCTION(ReturnType, name, parameters) name = (ReturnType(*) parameters)load_symbol(library, #name);
 
-// The frameworks' binaries are not on disk since macOS 11 (they live in the dyld shared cache);
-// dlopen with the documented path still finds them there.
 static void load_libraries(bool gui) {
-    void *library = open_library("/usr/lib/libobjc.A.dylib");
+    void *library = open_library("/usr/lib/libobjc.A.dylib", NULL);
     OBJC_FUNCTIONS(LOAD_FUNCTION)
     objc_msgSend = (void (*)(void))load_symbol(library, "objc_msgSend");
 #if defined(__x86_64__)
     objc_msgSend_stret = (void (*)(void))load_symbol(library, "objc_msgSend_stret");
 #endif
 
-    library = open_library("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation");
+    library = open_library("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+                           "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation");
     COREFOUNDATION_FUNCTIONS(LOAD_FUNCTION)
     kCFBooleanTrue = *(CFBooleanRef *)load_symbol(library, "kCFBooleanTrue");
     kCFTypeDictionaryKeyCallBacks = load_symbol(library, "kCFTypeDictionaryKeyCallBacks");
     kCFTypeDictionaryValueCallBacks = load_symbol(library, "kCFTypeDictionaryValueCallBacks");
 
     // Foundation registers NSString, NSURLSession and friends with the runtime when loaded.
-    library = open_library("/System/Library/Frameworks/Foundation.framework/Foundation");
+    library = open_library("/System/Library/Frameworks/Foundation.framework/Foundation",
+                           "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation");
     NSDefaultRunLoopMode = *(CFStringRef *)load_symbol(library, "NSDefaultRunLoopMode");
     if (!gui) {
         return;
     }
 
-    library = open_library("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics");
+    library = open_library("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics",
+                           "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics");
     COREGRAPHICS_FUNCTIONS(LOAD_FUNCTION)
     kCGColorSpaceSRGB = *(CFStringRef *)load_symbol(library, "kCGColorSpaceSRGB");
 
-    library = open_library("/System/Library/Frameworks/CoreText.framework/CoreText");
+    library = open_library("/System/Library/Frameworks/CoreText.framework/CoreText",
+                           "/System/Library/Frameworks/CoreText.framework/Versions/A/CoreText");
     CORETEXT_FUNCTIONS(LOAD_FUNCTION)
     kCTFontAttributeName = *(CFStringRef *)load_symbol(library, "kCTFontAttributeName");
     kCTForegroundColorFromContextAttributeName =
         *(CFStringRef *)load_symbol(library, "kCTForegroundColorFromContextAttributeName");
 
-    open_library("/System/Library/Frameworks/AppKit.framework/AppKit");
+    open_library("/System/Library/Frameworks/AppKit.framework/AppKit",
+                 "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit");
 }
 
 // ---- Fetch: NSURLSession with a delegate, no blocks of our own ----
@@ -751,6 +770,10 @@ static void surface_prepare(Surface *surface, int32_t width, int32_t height, dou
         if (surface->font != NULL) {
             CFRelease(surface->font);
         }
+        if (surface->fallback_font != NULL) {
+            CFRelease(surface->fallback_font);
+            surface->fallback_font = NULL;
+        }
         surface->font = CTFontCreateUIFontForLanguage(FONT_UI_SYSTEM, 13.0 * scale, NULL);
         surface->ascent = CTFontGetAscent(surface->font);
         surface->descent = CTFontGetDescent(surface->font);
@@ -815,20 +838,31 @@ static void draw_line_coretext(Surface *surface, const char *text, double x, dou
 
 // The glyph source the core's renderer wants (raster.h RasterGlyphFunction): one code point's
 // coverage at a quarter-pixel pen fraction, bearings relative to the pen and the baseline.
-// Fallback for unmapped code points asks CoreText for a font that has them; the real skin
-// would cache that font per script instead of creating one per glyph.
+// A code point the UI font lacks goes to the last fallback font CoreText picked, and only if
+// that one lacks it too, to CTFontCreateForString (slow: a font cascade search). One cached
+// font is enough for a page of one foreign script; the real skin wants one per script.
 static bool glyph_mask(Surface *surface, uint32_t code_point, float subpixel, GlyphMask *mask) {
     UniChar units[2];
     int unit_count = utf16_encode(code_point, units);
     CGGlyph glyphs[2] = {0, 0};
     CTFontRef font = surface->font;
-    CTFontRef fallback = NULL;
-    if (!CTFontGetGlyphsForCharacters(font, units, glyphs, unit_count) || glyphs[0] == 0) {
+    bool mapped = CTFontGetGlyphsForCharacters(font, units, glyphs, unit_count) && glyphs[0] != 0;
+    if (!mapped && surface->fallback_font != NULL) {
+        glyphs[0] = 0;
+        mapped = CTFontGetGlyphsForCharacters(surface->fallback_font, units, glyphs, unit_count) && glyphs[0] != 0;
+        font = mapped ? surface->fallback_font : font;
+    }
+    if (!mapped) {
         CFStringRef string = CFStringCreateWithCharacters(NULL, units, unit_count);
         CFRange range = {0, unit_count};
-        fallback = CTFontCreateForString(font, string, range);
+        CTFontRef fallback = CTFontCreateForString(surface->font, string, range);
         CFRelease(string);
         if (fallback != NULL) {
+            if (surface->fallback_font != NULL) {
+                CFRelease(surface->fallback_font);
+            }
+            surface->fallback_font = fallback;
+            surface->fallback_searches += 1;
             font = fallback;
             glyphs[0] = 0;
             CTFontGetGlyphsForCharacters(font, units, glyphs, unit_count);
@@ -867,9 +901,6 @@ static bool glyph_mask(Surface *surface, uint32_t code_point, float subpixel, Gl
             mask->top = -top;
             drawn = true;
         }
-    }
-    if (fallback != NULL) {
-        CFRelease(fallback);
     }
     return drawn;
 }
@@ -967,7 +998,8 @@ static void render_frame(Surface *surface) {
     fetch_describe(text, sizeof text);
     draw_line_coretext(surface, text, margin, baseline, ink);
     baseline += line_height;
-    snprintf(text, sizeof text, "previous frame: render %.2f ms, blit %.2f ms", probe.render_ms, probe.blit_ms);
+    snprintf(text, sizeof text, "previous frame: render %.2f ms, blit %.2f ms; fallback font searches so far %lu",
+             probe.render_ms, probe.blit_ms, surface->fallback_searches);
     draw_line_coretext(surface, text, margin, baseline, quiet);
     baseline += line_height;
     FontTable *table = &probe.font_table;
@@ -1238,6 +1270,167 @@ static void create_window(void) {
     MSG(void, id, SEL, BOOL)(probe.application, sel("activateIgnoringOtherApps:"), YES);
 }
 
+// ---- Self-check: our casts against the runtime's own type encodings ----
+//
+// Every objc_msgSend cast in this file is a claim about a method's C signature that nothing on
+// Linux can test. The Objective-C runtime on the Mac knows each method's real signature as a
+// type encoding string, so the probe compares: one run reports every wrong prototype, instead
+// of crashing on the first. Encodings: @ object, : selector, # class, v void, B bool, c signed
+// char (BOOL on x86_64), q/Q 64-bit signed/unsigned, s/S short, d double, * C string,
+// ^{CGContext=} pointer to that struct, {CGRect=...} struct by value. Written with B for BOOL;
+// x86_64 compares it as c.
+//
+// The table repeats the call sites' casts by hand, so it can drift from them; it lives next to
+// a probe, not the skin. A method not found on the public class is reported, not failed: class
+// clusters (NSURLSessionConfiguration and friends) may implement it on a private subclass.
+
+typedef struct MessageSignature {
+    const char *class_name;
+    const char *selector;
+    bool class_method;
+    const char *encoding;
+} MessageSignature;
+
+#define RECT_ENCODING "{CGRect={CGPoint=dd}{CGSize=dd}}"
+
+static const MessageSignature message_signatures[] = {
+    {"NSObject", "alloc", true, "@@:"},
+    {"NSObject", "init", false, "@@:"},
+    {"NSObject", "isKindOfClass:", false, "B@:#"},
+    {"NSObject", "respondsToSelector:", false, "B@::"},
+    {"NSString", "stringWithUTF8String:", true, "@@:*"},
+    {"NSString", "UTF8String", false, "*@:"},
+    {"NSProcessInfo", "processInfo", true, "@@:"},
+    {"NSProcessInfo", "operatingSystemVersionString", false, "@@:"},
+    {"NSDate", "distantFuture", true, "@@:"},
+    {"NSURLSessionConfiguration", "ephemeralSessionConfiguration", true, "@@:"},
+    {"NSURLSessionConfiguration", "setHTTPCookieStorage:", false, "v@:@"},
+    {"NSURLSessionConfiguration", "setHTTPShouldSetCookies:", false, "v@:B"},
+    {"NSURLSessionConfiguration", "setURLCache:", false, "v@:@"},
+    {"NSURLSession", "sessionWithConfiguration:delegate:delegateQueue:", true, "@@:@@@"},
+    {"NSURLSession", "dataTaskWithRequest:", false, "@@:@"},
+    {"NSURLSession", "finishTasksAndInvalidate", false, "v@:"},
+    {"NSURLSessionTask", "resume", false, "v@:"},
+    {"NSURL", "URLWithString:", true, "@@:@"},
+    {"NSMutableURLRequest", "requestWithURL:", true, "@@:@"},
+    {"NSURLResponse", "MIMEType", false, "@@:"},
+    {"NSHTTPURLResponse", "statusCode", false, "q@:"},
+    {"NSData", "length", false, "Q@:"},
+    {"NSURLSessionTaskMetrics", "transactionMetrics", false, "@@:"},
+    {"NSArray", "lastObject", false, "@@:"},
+    {"NSURLSessionTaskTransactionMetrics", "networkProtocolName", false, "@@:"},
+    {"NSURLSessionTaskTransactionMetrics", "negotiatedTLSProtocolVersion", false, "@@:"},
+    {"NSNumber", "unsignedShortValue", false, "S@:"},
+    {"NSError", "code", false, "q@:"},
+    {"NSError", "localizedDescription", false, "@@:"},
+    {"NSApplication", "sharedApplication", true, "@@:"},
+    {"NSApplication", "setActivationPolicy:", false, "B@:q"},
+    {"NSApplication", "setDelegate:", false, "v@:@"},
+    {"NSApplication", "setMainMenu:", false, "v@:@"},
+    {"NSApplication", "run", false, "v@:"},
+    {"NSApplication", "stop:", false, "v@:@"},
+    {"NSApplication", "activateIgnoringOtherApps:", false, "v@:B"},
+    {"NSApplication", "nextEventMatchingMask:untilDate:inMode:dequeue:", false, "@@:Q@@B"},
+    {"NSApplication", "sendEvent:", false, "v@:@"},
+    {"NSApplication", "postEvent:atStart:", false, "v@:@B"},
+    {"NSMenu", "addItem:", false, "v@:@"},
+    {"NSMenuItem", "initWithTitle:action:keyEquivalent:", false, "@@:@:@"},
+    {"NSMenuItem", "setSubmenu:", false, "v@:@"},
+    {"NSWindow", "initWithContentRect:styleMask:backing:defer:", false, "@@:" RECT_ENCODING "QQB"},
+    {"NSWindow", "setReleasedWhenClosed:", false, "v@:B"},
+    {"NSWindow", "setDelegate:", false, "v@:@"},
+    {"NSWindow", "setTitle:", false, "v@:@"},
+    {"NSWindow", "setContentView:", false, "v@:@"},
+    {"NSWindow", "setAcceptsMouseMovedEvents:", false, "v@:B"},
+    {"NSWindow", "makeFirstResponder:", false, "B@:@"},
+    {"NSWindow", "center", false, "v@:"},
+    {"NSWindow", "makeKeyAndOrderFront:", false, "v@:@"},
+    {"NSWindow", "backingScaleFactor", false, "d@:"},
+    {"NSView", "initWithFrame:", false, "@@:" RECT_ENCODING},
+    {"NSView", "bounds", false, RECT_ENCODING "@:"},
+    {"NSView", "window", false, "@@:"},
+    {"NSView", "setNeedsDisplay:", false, "v@:B"},
+    {"NSView", "convertPoint:fromView:", false, "{CGPoint=dd}@:{CGPoint=dd}@"},
+    {"NSGraphicsContext", "currentContext", true, "@@:"},
+    {"NSGraphicsContext", "CGContext", false, "^{CGContext=}@:"},
+    {"NSEvent", "otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:", true,
+     "@@:Q{CGPoint=dd}Qdq@sqq"},
+    {"NSEvent", "type", false, "Q@:"},
+    {"NSEvent", "modifierFlags", false, "Q@:"},
+    {"NSEvent", "keyCode", false, "S@:"},
+    {"NSEvent", "characters", false, "@@:"},
+    {"NSEvent", "isARepeat", false, "B@:"},
+    {"NSEvent", "locationInWindow", false, "{CGPoint=dd}@:"},
+    {"NSEvent", "scrollingDeltaX", false, "d@:"},
+    {"NSEvent", "scrollingDeltaY", false, "d@:"},
+    {"NSEvent", "hasPreciseScrollingDeltas", false, "B@:"},
+    {"NSEvent", "clickCount", false, "q@:"},
+    {"NSEvent", "buttonNumber", false, "q@:"},
+};
+
+// Drops frame offsets (digits) and the const/in/out qualifiers the runtime adds outside structs.
+static void normalize_encoding(const char *encoding, char *out, size_t size, bool expected) {
+    size_t length = 0;
+    int depth = 0;
+    for (const char *cursor = encoding; *cursor != 0 && length + 1 < size; cursor++) {
+        char symbol = *cursor;
+        depth += symbol == '{' ? 1 : 0;
+        depth -= symbol == '}' ? 1 : 0;
+        if (depth == 0 && symbol >= '0' && symbol <= '9') {
+            continue;
+        }
+        if (depth == 0 && strchr("rnNoORV", symbol) != NULL) {
+            continue;
+        }
+        if (expected && depth == 0 && symbol == 'B') {
+            symbol = BOOL_ENCODING[0];
+        }
+        out[length] = symbol;
+        length += 1;
+    }
+    out[length] = 0;
+}
+
+// Returns the number of mismatches; `verbose` prints every row, otherwise only the bad ones.
+static int self_check(bool verbose) {
+    int count = (int)(sizeof message_signatures / sizeof message_signatures[0]);
+    int matched = 0;
+    int mismatched = 0;
+    int not_found = 0;
+    for (int index = 0; index < count; index++) {
+        const MessageSignature *signature = &message_signatures[index];
+        Class target = objc_getClass(signature->class_name);
+        Method method = NULL;
+        if (target != NULL) {
+            SEL selector = sel(signature->selector);
+            method = signature->class_method ? class_getClassMethod(target, selector)
+                                             : class_getInstanceMethod(target, selector);
+        }
+        char expected[160];
+        normalize_encoding(signature->encoding, expected, sizeof expected, true);
+        if (method == NULL) {
+            not_found += 1;
+            fprintf(stderr, "probe: self-check NOT FOUND %c[%s %s] (%s)\n", signature->class_method ? '+' : '-',
+                    signature->class_name, signature->selector, target == NULL ? "no such class" : "no such method");
+            continue;
+        }
+        const char *raw = method_getTypeEncoding(method);
+        char actual[160];
+        normalize_encoding(raw != NULL ? raw : "", actual, sizeof actual, false);
+        bool same = strcmp(expected, actual) == 0;
+        matched += same ? 1 : 0;
+        mismatched += same ? 0 : 1;
+        if (!same || verbose) {
+            fprintf(stderr, "probe: self-check %s %c[%s %s] ours %s, runtime %s\n", same ? "ok      " : "MISMATCH",
+                    signature->class_method ? '+' : '-', signature->class_name, signature->selector, expected,
+                    raw != NULL ? raw : "(none)");
+        }
+    }
+    fprintf(stderr, "probe: self-check: %d methods, %d match, %d MISMATCH, %d not found\n", count, matched, mismatched,
+            not_found);
+    return mismatched;
+}
+
 static int run_window(void) {
     void *pool = objc_autoreleasePoolPush();
     probe.application = MSG(id, id, SEL)(class_named("NSApplication"), sel("sharedApplication"));
@@ -1294,8 +1487,9 @@ static int run_window(void) {
 
 int main(int argument_count, char **arguments) {
     bool fetch_only_mode = argument_count >= 2 && strcmp(arguments[1], "--fetch-only") == 0;
-    if (argument_count >= 2 && !fetch_only_mode) {
-        fprintf(stderr, "usage: %s [--fetch-only [url]]\n", arguments[0]);
+    bool self_check_mode = argument_count == 2 && strcmp(arguments[1], "--self-check") == 0;
+    if (argument_count >= 2 && !fetch_only_mode && !self_check_mode) {
+        fprintf(stderr, "usage: %s [--self-check | --fetch-only [url]]\n", arguments[0]);
         return 64;
     }
     load_libraries(!fetch_only_mode);
@@ -1303,5 +1497,10 @@ int main(int argument_count, char **arguments) {
     if (fetch_only_mode) {
         return fetch_only(argument_count >= 3 ? arguments[2] : "https://example.com/");
     }
+    if (self_check_mode) {
+        return self_check(true) == 0 ? 0 : 1;
+    }
+    // Before anything is called: a wrong cast below may crash, and this line says which.
+    self_check(false);
     return run_window();
 }
