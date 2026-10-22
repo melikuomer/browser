@@ -757,3 +757,43 @@ from this host (never the owner's URL); it reproduces all four errors of the own
   twenty position:relative flex boxes (CSS paints those in tree order with the absolute ones). And each layout of it
   takes ~0.9-1.6 s on the host (exponential nested row flex). Both are layout.c items of their own, with repros in
   PROGRESS.md "#74".
+
+## #78 notes: nested flex cost and paint order (the Facebook login rendered white)
+
+- **Measures are remembered per pass** (layout.c MeasureKey/MeasureCache, subtree_layout). A row flex item was laid out
+  four times by its container (max-content, min-content, cross size, final) and each of those laid its own items out four
+  times: 4^depth (depth 10: 1398100 node visits, 644 ms; WebBloks' box shape at depth 12: 9.5 s, #74's repro). A nested
+  layout with output off is now looked up by everything it reads that differs between two calls for one node (node,
+  depth, min-content mode, position, width, forced width, containing height, collapsed-border halves, parent text style)
+  and its height, right edge and baseline reused. Frame arena, released when the pass ends; at most 16 keys per node;
+  atomic boxes are not cached (they read the parent's strut). Depth 20: 136 visits, 0.08 ms; depth 40: 256. Proof it
+  changes no output: display list bytes and every node's box identical on all 18 site fixtures at 320/412/1024 px.
+  Gate in test_layout.c test_nested_flex_linear: visits, not time.
+- **Paint order** (layout.c PaintSegment, ClipRecord, paint_reorder): CSS 2.1 Appendix E for positioned boxes, z-index,
+  opacity < 1 and translate. Per stacking context: its own box, negative z-index, the flow, z-index auto/0 in tree order,
+  positive z-index; a positioned box with z-index auto is no context. Layout still writes in flow order with absolute and
+  fixed boxes after the flow; a segment per out-of-order box records its byte range, made where the box sits in the tree
+  (defer_box for absolute/fixed) so index order is tree order, and one copy at the end of the pass puts the list in
+  order. A moved box keeps the overflow clips open around it (clip records kept at layout time are written again around
+  it, sharing what consecutive boxes share). Absolute and fixed boxes paint outside every inherited clip and carry their
+  containing block's clip in their own ops, as before. Floats inside a positioned box paint with that box. Fixed and
+  sticky boxes are stacking contexts (as in browsers): an absolute box inside a fixed one now paints in the fixed layer
+  (it scrolled away before), a fixed box in a fixed box folds into one layer.
+- Proof and effect: every op survives (order-independent hash of the non-clip ops identical on all 60 fixture lists,
+  clips and layers balanced, header counts right); WPT css/CSS2/{zindex,zorder,stacking-context,abspos,positioning} +
+  css/css-position 458 -> 478, 0 newly failing (reports/conformance/wpt-c78-paint-order.md); the login fixture shows its
+  form, and loads in 2.4 s instead of 9.5 s on the host (reports/screens/c78/).
+- **Cost, measured** (ab-measure, style_bench -O2, A = main 3194081, B = 5b7161d, 15 rounds A/B/A2 x 21 runs, host loaded by
+  other lanes, logs/173147-c78-layout-ab-final.log): median floors +-71..98 % on layout, so medians say nothing; min of
+  per-process medians: hackernews layout -26.0 % (A/A +1.9 %, its table cells' measures are cached now); wikipedia
+  -2.4 % (A/A +2.7 %), github +1.0 % (A/A -3.9 %), kagi -1.6 % (A/A -0.2 %). The reorder pass alone (variant split,
+  min of 7 x 41 runs, logs/170125-c78-reorder-split2.log): github +36 us, wikipedia +37 us of ~2 ms layouts; the first
+  version walked the list twice and copied op by op (~100 us) and was rewritten. Kept: the cost is the copy of a list
+  that has positioned boxes, and the alternative is pages painting wrong. Phone not measured.
+- Not modelled: z-index on flex items that are not positioned; an absolute child of a flex container is deferred before
+  the container's items (it sorts before items that precede it); a float whose formatting root is outside a z-index
+  context but whose box is inside it paints with the nearest positioned box only; hit testing does not follow paint
+  order (a pass of its own, the deepest line item wins). Found, not fixed: min-width: 0 is stored like the initial value
+  (LENGTH_FIXED 0), so a flex item with min-width: 0 still gets the content-based minimum (WebBloks sets it on every box;
+  read in layout_flex, not run against a browser); the login's inputs draw the native fill and border over their
+  floating labels although they carry an inline background: transparent.

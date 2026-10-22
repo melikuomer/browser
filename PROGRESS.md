@@ -2824,3 +2824,19 @@
   17, BrowserTest 10, wpt_fast "passed 100 failed 235 skipped 0 (regressions 0, improved 0)", raster_diff 6; JDK
   21.0.12.1, clang 22.1.8 (zig cc); "suites failed 0", exit 0. html5lib skips: CDATA-state/xmlViolation and #script-off
   cases, by design (tests/html5lib.py).
+- Speedometer 3.1 through site_probe (-O1 -g, this tree at 5b7161d, PORT 8531, fixtures linked read-only from the main
+  tree) [logs/173039-c78-speedometer-suites.log]: 20 of 20 workloads "finished N/N done true", "no error" on every one
+  (CodeMirror and TipTap 2/2, the rest 3/3). The log's trailing "exit 1" is the script's last grep finding no error
+  lines under pipefail, not a failed workload.
+- Benches per ab-measure, style_bench at -O2 (gcc 14), A = main 3194081, B = layout 5b7161d, A2 = A, 15 rounds x 21 runs,
+  hackernews/wikipedia/github/kagi [logs/173147-c78-layout-ab-final.log, .verdict.txt]; host under load from other lanes
+  (load 2.2-3.5 on 2 vCPUs): medians all within noise, the floors are +-71..98 % on layout (useless as evidence either
+  way). Min of per-process medians: hackernews layout -26.0 % (A/A +1.9 %), style+layout -21.6 % (A/A -3.2 %): faster;
+  wikipedia layout -2.4 % (A/A +2.7 %), github +1.0 % (A/A -3.9 %), kagi -1.6 % (A/A -0.2 %): within noise except kagi's
+  -1.6 %, which a single min pair does not establish. The reorder pass alone, by the variant split above: github +36 us,
+  wikipedia +37 us, hackernews +3, kagi +9 (min of 7 x 41, not an A/A-floored number: a hypothesis-grade split).
+- Inbox re-read 17:36 up to "2026-10-22 16:12 coordinator" (main tree copy): nothing for this item. NOTES.md "#78 notes"
+  written (decisions with the numbers above).
+- WPT all of css/, A = main 3194081 (frozen-main), B = 5b7161d (frozen-new): A [logs/173522-c78-wpt-css-all.log] 12494
+  tests, 5882 passed, 6612 failed, 91 skipped. B's first run was cut by my job's 30-min background limit (no result);
+  re-run in logs/<HHMMSS>-c78-wpt-css-all-new.log.
