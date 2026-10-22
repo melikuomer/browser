@@ -5872,6 +5872,17 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     if (new_context)
         layout->float_base = layout->float_count;
 
+    // A table's captions sit outside its box (CSS 2.1 17.4, the table wrapper): the box's
+    // background and borders cover the rows only. Top captions go first, as wide as the box.
+    int table_has_captions = is_table && grid.has_captions;
+    uint32_t table_first_child = is_table ? document_composed_first_child(layout->document, node) : NODE_NONE;
+    if (table_has_captions) {
+        layout->line_left = box_left;
+        layout->line_width = box_width;
+        table_captions(layout, table_first_child, NODE_NONE, style, 0);
+        layout->line_left = saved_left;
+        layout->line_width = saved_width;
+    }
     float block_top = layout->cursor_y + layout->pending_margin;
     size_t background_offset = SIZE_MAX;
     if (has_background && node != layout->canvas_source && !layout->hit_testing && !layout->full) {
@@ -6010,17 +6021,11 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     } else if (computed->display == STYLE_DISPLAY_FLEX || computed->display == STYLE_DISPLAY_INLINE_FLEX) {
         layout_flex(layout, node, style, computed);
     } else if (is_table) {
-        uint32_t first_child = document_composed_first_child(layout->document, node);
-        int has_captions = grid.has_captions;
-        if (has_captions)
-            table_captions(layout, first_child, NODE_NONE, style, 0);
         if (!fixed_table)
             table_distribute(&grid, content_width);
         table_rows(layout, &grid, style);
         table_out_of_flow(layout, &grid, style);
         table_grid_release(layout, &grid);
-        if (has_captions)
-            table_captions(layout, first_child, NODE_NONE, style, 1);
     } else if (computed->display == STYLE_DISPLAY_TABLE_ROW) {
         // A table row outside a table: its cells side by side, each as wide as its content (a nowrap flex
         // row). Columns do not line up across rows: there is no table layout yet.
@@ -6219,6 +6224,11 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         layout->found_box[1] = block_top;
         layout->found_box[2] = box_width;
         layout->found_box[3] = block_bottom - block_top;
+    }
+    if (table_has_captions) {
+        layout->line_left = box_left;
+        layout->line_width = box_width;
+        table_captions(layout, table_first_child, NODE_NONE, style, 1);
     }
     collapse_margin(layout, margin_bottom);
     layout->line_left = saved_left;

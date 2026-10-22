@@ -4,7 +4,7 @@
   "subtests_passed": 0
  },
  "/css/CSS2/borders/border-conflict-style-104.xht": {
-  "pass": false,
+  "pass": true,
   "subtests_passed": 0
  },
  "/css/CSS2/css1/c5502-mrgn-r-003.xht": {
@@ -1261,7 +1261,7 @@
  },
  "/url/historical.any.html": {
   "pass": false,
-  "subtests_passed": 5
+  "subtests_passed": 7
  },
  "/url/idlharness.any.html": {
   "pass": false,

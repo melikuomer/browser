@@ -2035,3 +2035,7 @@
   changed (to inspect next). Style+layout: hackernews layout +5-7 % (~+110 us, call counts identical: per-cell overhead
   of the table model), others within noise [logs/073437-c64-style-ab-r3.log, logs/080051-c64-style-ab-r3b.log].
   default.profraw (untracked artifact) moved to logs/artifacts/.
+- Round 4 (captions outside the table box, 17.4): CSS2/tables 257 -> 267; all css 5878 passed (before 5584), newly
+  failing the same 8 (lang-002 order-dependent: passes alone) [logs/080940-c64-wpt-css-r4.log]; host suites failed 0;
+  Speedometer 20/20; screens: wikipedia-portal back to identical. wpt_fast expectations refreshed
+  [logs/082948-c64-wpt-fast-expect.log]. Report reports/conformance/wpt-tables.md (stop rule reached).
