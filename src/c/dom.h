@@ -133,6 +133,13 @@ typedef struct Document {
     Node *nodes;
     uint32_t node_count;
     uint32_t node_capacity;
+    // Dead nodes document_add_node hands out again before it grows the array: the holder,
+    // context element and html root an innerHTML parse leaves behind (document_set_inner_html),
+    // which nothing can reach once the content has moved out. Without this every innerHTML
+    // set cost three nodes more than its content, and the sticky node cap (DOM_MAXIMUM_NODES)
+    // came four times sooner for a ticker (bug hunt m17 F14).
+    uint32_t spare_nodes[3];
+    uint32_t spare_count;
     Attribute *attributes;
     uint32_t attribute_count;
     uint32_t attribute_capacity;
@@ -215,8 +222,9 @@ Document *xhtml_parse(const char *input, size_t length);
 Document *html_parse_fragment(const char *input, size_t length, const char *context_name, size_t context_length, int context_namespace);
 // The same parse built straight into document, under a detached holder: returns the html
 // root whose children are the fragment, or NODE_NONE (out of memory). innerHTML's parse.
+// *context gets the context element the parse made (never inserted), for the caller to retire.
 uint32_t html_parse_fragment_into(Document *document, const char *input, size_t length, const char *context_name, size_t context_length,
-                                  int context_namespace);
+                                  int context_namespace, uint32_t *context);
 // Frees the document's arena: the document and everything else allocated in it.
 void document_destroy(Document *document);
 // Gives back a buffer one of the functions below returned (they allocate in the

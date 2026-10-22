@@ -238,6 +238,34 @@ static void test_inner_html_in_place(void)
     document_destroy(document);
 }
 
+// F14 (bug hunt m17): innerHTML's parse into the page (#62) left its holder, the context
+// element and the fragment's html root behind on every call: four nodes per "tick" instead of
+// one, so the sticky node cap (DOM_MAXIMUM_NODES) arrived four times sooner for a ticker. The
+// three are reused by the next node made; the first call's three stay counted.
+static void test_inner_html_node_cost(void)
+{
+    const char *html = "<div id=a>old</div><p id=b>p</p>";
+    Document *document = html_parse(html, strlen(html));
+    uint32_t a = element_with_id(document, "a");
+    uint32_t before = document->node_count;
+    for (int tick = 0; tick < 1000; tick++)
+        document_set_inner_html(document, a, "tick", 4);
+    char detail[64];
+    snprintf(detail, sizeof detail, "%u nodes for 1000 sets", document->node_count - before);
+    check(document->node_count - before <= 1000 + 3, "inner_html_costs_only_its_content_nodes", detail);
+    printf("  (%s)\n", detail);
+    // The reused slots make sound nodes: other contexts, elements, and the tree around them.
+    check(document_set_inner_html(document, a, "<i>x</i><b>y</b>", 16) == DOM_OK, "inner_html_after_reuse_ok", NULL);
+    uint32_t b = element_with_id(document, "b");
+    check(document_set_inner_html(document, b, "<span>z</span>", 14) == DOM_OK, "inner_html_other_context_after_reuse_ok", NULL);
+    uint32_t made = document_add_node(document, NODE_ELEMENT, TAG_EM, NULL, 0);
+    document_append_child(document, a, made);
+    render_tree(document);
+    const char *expected = "<html><head></head><body><div id=\"a\"><i>\"x\"</i><b>\"y\"</b><em></em></div><p id=\"b\"><span>\"z\"</span></p></body></html>";
+    check(strcmp(rendered, expected) == 0, "inner_html_reused_nodes_tree", rendered);
+    document_destroy(document);
+}
+
 static void test_page_queries(void)
 {
     const char *html = "<head><title>\n  Two   words \t</title><base href=\"/root/\"><base href=\"/ignored/\">"
@@ -445,6 +473,7 @@ int main(int argument_count, char **arguments)
 
     test_page_queries();
     test_inner_html_in_place();
+    test_inner_html_node_cost();
     test_fixtures(fixtures);
     free(rendered);
     return check_summary("html_tree");

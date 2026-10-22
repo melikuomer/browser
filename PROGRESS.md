@@ -2276,3 +2276,12 @@
 - Full ASan+UBSan of 9711598 (F20, F17+F9, F10+F16) from an archive copy [logs/143724-c72-9711598-host-tests-asan.log]: all
   "failed 0" (layout 179, css 29); JsEngineTest/DomTest skipped (SANITIZE set); one ASan report, test_error_log's
   deliberate crash child.
+- F14 red [logs/150030-c72-f14-red.log]: tests/test_html_tree.c test_inner_html_node_cost, 1000 x
+  document_set_inner_html(div, "tick"): "4000 nodes for 1000 sets", html_tree 72/1. Fix: Document.spare_nodes[3] (dom.h);
+  document_set_inner_html retires the holder, the context element (html_parse_fragment_into now hands it back through
+  an out-parameter) and the html root after moving the content out (links cleared), and document_add_node takes a spare
+  before growing the array. Green [logs/150052-c72-f14-green.log] "1003 nodes for 1000 sets" (the first set's three
+  stay counted), html_tree 73/0, plus reuse checks (other contexts, a node made after, the rendered tree). ASan+UBSan
+  html_tree/js_dom/js_lifetime [logs/150704-c72-f14-asan.log] 73/0, 93/0, 20/0.
+- F14 full suites on HEAD 4f4b4b0 + the F14 files [logs/152400-c72-f14-host-tests.log]: all "failed 0", html_tree 73,
+  wpt_fast passed 99 failed 236 regressions 0.
