@@ -2718,3 +2718,8 @@
   same commit 4f53a6d rebuilt in a worktree gives sha 486dd8ec... [logs/161101-c75-rebuild-published-m20.log] (signing or zip
   metadata differ run to run; not chased). The 16:09 rebuild (fe443c0a...) moved out of the m20 name to
   snapshots/m20-rebuild/browser-m20-rebuild-f6d4997.apk; out/ has no browser-m20.apk now. The next APK is m21 (versionCode 30).
+- WPT checkout: /streams/, /encoding/streams/, /encoding/resources/ added to scripts/wpt-checkout.sh's sparse set (corpus still
+  819e9fa; 127 + 18 files, 1.2 MB + 220 KB) [logs/162248-c75-wpt-checkout.log].
+- Baseline [logs/162258-c75-wpt-streams-baseline.log, reports/conformance/wpt-streams-baseline.{md,json.gz}]: streams,
+  encoding/streams, fetch/api/response: "ran 127 tests: 0 passed, 127 failed, 7 skipped; subtests 71 passed 1670 failed".
+  Causes: ReadableStream not defined (70 tests), WritableStream (23), TransformStream (15), getReader of undefined (6).

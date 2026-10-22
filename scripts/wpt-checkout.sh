@@ -14,6 +14,7 @@ git sparse-checkout set /resources/ /common/ /fonts/Ahem.ttf /fonts/ahem.css /do
     /html/resources/ /css/support/ /css/reference/ /css/CSS2/ /css/css-flexbox/ /css/css-display/ /css/selectors/ /css/css-cascade/ \
     /css/css-backgrounds/ /css/css-text/ /css/css-position/ /css/css-box/ /css/css-sizing/ /custom-elements/ /shadow-dom/ /url/ \
     /fetch/api/ /xhr/ /images/ \
-    /interfaces/ /html/canvas/resources/ /wai-aria/scripts/ /web-animations/testcommon.js /web-animations/resources/
+    /interfaces/ /html/canvas/resources/ /wai-aria/scripts/ /web-animations/testcommon.js /web-animations/resources/ \
+    /streams/ /encoding/streams/ /encoding/resources/
 timeout 1800 git checkout "$COMMIT"
 git log -1 --format='%H %cd'
