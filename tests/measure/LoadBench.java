@@ -60,10 +60,10 @@ public final class LoadBench {
     static void writeMaps(Path fixtures, Path output, String[] specs) throws Exception {
         Files.createDirectories(output);
         for (String spec : specs) {
-            String[] parts = spec.split("=", 3);
-            String name = parts[0];
-            String url = parts[1];
-            String htmlFile = parts[2];
+            // name=url=file: the URL may hold '=' itself (a query), so the file is after the last one.
+            String name = spec.substring(0, spec.indexOf('='));
+            String htmlFile = spec.substring(spec.lastIndexOf('=') + 1);
+            String url = spec.substring(spec.indexOf('=') + 1, spec.lastIndexOf('='));
             Page page = Page.fromHtml(url, new String(Files.readAllBytes(fixtures.resolve(htmlFile)), StandardCharsets.UTF_8));
             Dom.parsePage(page);
             StringBuilder lines = new StringBuilder();

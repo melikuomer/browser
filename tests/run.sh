@@ -112,7 +112,7 @@ timeout 600 javac -encoding UTF-8 -d "$BUILD/java" "$ROOT/src/java/dev/meliksah/
     "$ROOT/src/java/dev/meliksah/browser/PageScripts.java" "$ROOT/src/java/dev/meliksah/browser/JsEngine.java" \
     "$ROOT/src/java/dev/meliksah/browser/PageStore.java" "$ROOT/src/java/dev/meliksah/browser/Session.java" \
     "$ROOT/src/java/dev/meliksah/browser/Tab.java" "$ROOT/src/java/dev/meliksah/browser/DisplayList.java" \
-    "$ROOT/src/java/dev/meliksah/browser/ErrorReport.java" "$ROOT/tests/PageTest.java"
+    "$ROOT/src/java/dev/meliksah/browser/ErrorReport.java" "$ROOT/src/java/dev/meliksah/browser/Browser.java" "$ROOT/tests/PageTest.java"
 echo "== suite PageTest"
 timeout 120 java -cp "$BUILD/java" dev.meliksah.browser.PageTest || failed_suites=$((failed_suites + 1))
 # Session file and page store: plain JDK code, so it runs under SANITIZE too.
@@ -132,7 +132,7 @@ if [ -n "$SANITIZE" ]; then
 fi
 timeout 600 $CC -O1 -g -shared -fPIC $DEFINES $WARNINGS \
     -I"$QJS" -I"$ROOT/src/c" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
-    "$ROOT/src/c/jni_bridge.c" $JS $CORE $QJS_OBJECTS -lm -o "$BUILD/libbrowser.so"
+    "$ROOT/src/c/jni_bridge.c" "$ROOT/src/c/jni_browser.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/libbrowser.so"
 timeout 600 javac -encoding UTF-8 -d "$BUILD/java" "$ROOT/src/java/dev/meliksah/browser/JsEngine.java" \
     "$ROOT/src/java/dev/meliksah/browser/Page.java" "$ROOT/src/java/dev/meliksah/browser/Dom.java" \
     "$ROOT/src/java/dev/meliksah/browser/DisplayList.java" "$ROOT/src/java/dev/meliksah/browser/PageScripts.java" \
@@ -142,6 +142,11 @@ echo "== suite JsEngineTest"
 timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.JsEngineTest "$FIXTURES" || failed_suites=$((failed_suites + 1))
 echo "== suite DomTest"
 timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.DomTest "$FIXTURES" || failed_suites=$((failed_suites + 1))
+# The Android skin's platform half (Browser.java + jni_browser.c) on the host JVM (#67).
+timeout 600 javac -encoding UTF-8 -d "$BUILD/java" "$ROOT/src/java/dev/meliksah/browser/Browser.java" \
+    "$ROOT/src/java/dev/meliksah/browser/DisplayList.java" "$ROOT/tests/BrowserTest.java"
+echo "== suite BrowserTest"
+timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.BrowserTest "$ROOT/src/js" || failed_suites=$((failed_suites + 1))
 # web-platform-tests (milestone 10): a fixed subset (tests/wpt/fast-subset.txt, a few
 # hundred tests across the directories) against tests/wpt/fast-expected.json; fails on a
 # test that passed and now fails, or fewer passing subtests, not on known failures.

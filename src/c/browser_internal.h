@@ -390,6 +390,7 @@ struct Browser {
     uint8_t session_dirty;
     uint8_t frame_requested;
     uint8_t in_run;
+    uint8_t start_pending; // the restored active tab loads in the first browser_run
     int blocking_depth;
     char recent[RECENT_NAVIGATIONS][320];
     uint32_t recent_count;

@@ -16,7 +16,7 @@ final class ErrorReport {
     // "[custom search]": the template may carry an account token (the owner's Kagi URL),
     // and pages under it are logged with their full address.
     static String redact(String text, String template) {
-        if (!Page.isSearchTemplate(template)) {
+        if (!Browser.isSearchTemplate(template)) {
             return text;
         }
         String prefix = template.substring(0, template.indexOf("%s"));

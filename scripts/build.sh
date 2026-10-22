@@ -114,13 +114,17 @@ for abi in arm64-v8a x86_64; do
         fi
     done
     step "$abi: compile src/c and link libbrowser.so"
-    for name in arena error_log cookie script_cache js_seam js_dom js_web selector css style jni_bridge html_tokenizer html_tree dom layout form image timing; do
+    # The C core (#67: browser*.c and what it uses) and the two JNI faces: jni_browser.c is the
+    # skin's, jni_bridge.c the error log, build info and the host tools' lower-level calls.
+    C_NAMES="arena error_log cookie script_cache js_seam js_dom js_web selector css style jni_bridge jni_browser html_tokenizer html_tree dom layout form image timing
+             browser browser_fetch browser_load browser_tab url session page_store file_io text_decode"
+    C_OBJECTS=""
+    for name in $C_NAMES; do
         timeout 600 "$LLVM/clang" --target="$triple" $CFLAGS -Wall -Wextra -Werror -I"$QJS" -I"$ROOT/src/c" \
             -c "$ROOT/src/c/$name.c" -o "$objects/$name.o"
+        C_OBJECTS="$C_OBJECTS $objects/$name.o"
     done
-    timeout 600 "$LLVM/clang" --target="$triple" $LDFLAGS \
-        "$objects/arena.o" "$objects/error_log.o" "$objects/cookie.o" "$objects/script_cache.o" "$objects/css.o" "$objects/style.o" "$objects/js_seam.o" "$objects/js_dom.o" "$objects/js_web.o" "$objects/selector.o" "$objects/jni_bridge.o" \
-        "$objects/html_tokenizer.o" "$objects/html_tree.o" "$objects/dom.o" "$objects/layout.o" "$objects/form.o" "$objects/image.o" "$objects/timing.o" \
+    timeout 600 "$LLVM/clang" --target="$triple" $LDFLAGS $C_OBJECTS \
         "$objects/quickjs.o" "$objects/libregexp.o" "$objects/libunicode.o" "$objects/dtoa.o" \
         -lm -o "$objects/libbrowser.so"
     # The unstripped copy stays in out/obj for symbolizing native crashes.

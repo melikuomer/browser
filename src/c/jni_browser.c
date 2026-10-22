@@ -1,0 +1,910 @@
+// The Android skin's half of the browser core (#67): dev.meliksah.browser.Browser's natives
+// (browser.h, one call each) and the Platform functions that call back into that Browser
+// object. Every crossing here is one JNI transition; browser.h's counters count them.
+//
+// Threads: Browser.java owns the core thread (a Java thread), so the Platform functions the
+// core calls there find their JNIEnv with GetEnv. The two exceptions run on C threads the core
+// started: wake (from the decode worker) and decode_image (on it). Those attach to the VM on
+// first use as daemons and detach when the thread ends (a pthread key's destructor), which is
+// what the VM requires of a native thread that called into Java.
+//
+// Text crosses as UTF-8 byte arrays, as in jni_bridge.c: JNI's "UTF" is modified UTF-8.
+#include <jni.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "browser.h"
+#include "error_log.h"
+
+#ifndef BROWSER_ENGINE_ID
+#define BROWSER_ENGINE_ID "unversioned"
+#endif
+
+typedef struct JavaSkin {
+    JavaVM *vm;
+    jobject self;  // the Browser object, a global reference
+    jmethodID fetch_start;
+    jmethodID fetch_cancel;
+    jmethodID wake;
+    jmethodID request_frame;
+    jmethodID present;
+    jmethodID chrome;
+    jmethodID console;
+    jmethodID field;
+    jmethodID select;
+    jmethodID download;
+    jmethodID image_ready;
+    jmethodID images_dropped;
+    jmethodID decode_image;
+    jmethodID image_discard;
+    jmethodID decode_text;
+} JavaSkin;
+
+static pthread_key_t attached_key;
+static pthread_once_t attached_once = PTHREAD_ONCE_INIT;
+
+static void detach_thread(void *vm)
+{
+    (*(JavaVM *)vm)->DetachCurrentThread((JavaVM *)vm);
+}
+
+static void make_attached_key(void)
+{
+    pthread_key_create(&attached_key, detach_thread);
+}
+
+// The JNIEnv of this thread, attaching a C thread on its first call into Java.
+static JNIEnv *environment(JavaSkin *skin)
+{
+    JNIEnv *env = NULL;
+    if ((*skin->vm)->GetEnv(skin->vm, (void **)&env, JNI_VERSION_1_6) == JNI_OK)
+        return env;
+    pthread_once(&attached_once, make_attached_key);
+    // The NDK's jni.h takes JNIEnv **, the JDK's void **: same pointer, different spelling.
+#ifdef __ANDROID__
+    if ((*skin->vm)->AttachCurrentThreadAsDaemon(skin->vm, &env, NULL) != JNI_OK)
+        return NULL;
+#else
+    if ((*skin->vm)->AttachCurrentThreadAsDaemon(skin->vm, (void **)&env, NULL) != JNI_OK)
+        return NULL;
+#endif
+    pthread_setspecific(attached_key, skin->vm);
+    return env;
+}
+
+static jbyteArray bytes_of(JNIEnv *env, const void *bytes, size_t length)
+{
+    if (length > 0x7FFFFFFF)
+        return NULL;
+    jbyteArray array = (*env)->NewByteArray(env, (jsize)length);
+    if (array && length)
+        (*env)->SetByteArrayRegion(env, array, 0, (jsize)length, (const jbyte *)bytes);
+    return array;
+}
+
+static void clear_exception(JNIEnv *env)
+{
+    if ((*env)->ExceptionCheck(env))
+        (*env)->ExceptionClear(env);
+}
+
+// ---- the Platform, in Java -----------------------------------------------------------------------
+
+static void skin_fetch_start(void *context, const PlatformRequest *request)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    jstring method = (*env)->NewStringUTF(env, request->method);
+    jstring url = (*env)->NewStringUTF(env, request->url);  // request form: ASCII
+    jbyteArray headers = bytes_of(env, request->headers, request->headers_length);
+    jbyteArray body = request->body ? bytes_of(env, request->body, request->body_length) : NULL;
+    (*env)->CallVoidMethod(env, skin->self, skin->fetch_start, (jint)request->id, method, url, headers, body, (jint)request->maximum_body_bytes,
+                           (jint)request->timeout_ms, (jboolean)(request->stream != 0));
+    clear_exception(env);
+    (*env)->DeleteLocalRef(env, method);
+    (*env)->DeleteLocalRef(env, url);
+    (*env)->DeleteLocalRef(env, headers);
+    if (body)
+        (*env)->DeleteLocalRef(env, body);
+}
+
+static void skin_fetch_cancel(void *context, uint32_t id)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    (*env)->CallVoidMethod(env, skin->self, skin->fetch_cancel, (jint)id);
+    clear_exception(env);
+}
+
+static void skin_wake(void *context)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    (*env)->CallVoidMethod(env, skin->self, skin->wake);
+    clear_exception(env);
+}
+
+static void skin_request_frame(void *context)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    (*env)->CallVoidMethod(env, skin->self, skin->request_frame);
+    clear_exception(env);
+}
+
+static void skin_present(void *context, const PlatformFrame *frame)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    jbyteArray list = bytes_of(env, frame->display_list, frame->length);
+    if (!list) {
+        clear_exception(env);
+        return;
+    }
+    (*env)->CallVoidMethod(env, skin->self, skin->present, (jint)frame->tab, list, (jfloat)frame->layout_width, (jfloat)frame->page_width,
+                           (jint)frame->scroll_y);
+    clear_exception(env);
+    (*env)->DeleteLocalRef(env, list);
+}
+
+static void put_be32(uint8_t *at, uint32_t value)
+{
+    at[0] = (uint8_t)(value >> 24);
+    at[1] = (uint8_t)(value >> 16);
+    at[2] = (uint8_t)(value >> 8);
+    at[3] = (uint8_t)value;
+}
+
+static size_t put_text(uint8_t *at, const char *text)
+{
+    size_t length = text ? strlen(text) : 0;
+    put_be32(at, (uint32_t)length);
+    if (length)
+        memcpy(at + 4, text, length);
+    return 4 + length;
+}
+
+// Big-endian: i32 tab count, then per tab i32 id + text label; i32 active, then texts url,
+// title, status; f32 progress; u8 loading, back, forward; i32 search engine; text template.
+static void skin_chrome(void *context, const PlatformChrome *chrome)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    size_t size = 4 + 4 + 4 + 16 + 4 + 3 + 4 + 4;
+    for (uint32_t index = 0; index < chrome->tab_count; index++)
+        size += 8 + strlen(chrome->tabs[index].label);
+    size += strlen(chrome->url) + strlen(chrome->title) + strlen(chrome->status) + strlen(chrome->search_template);
+    uint8_t *packed = malloc(size);
+    if (!packed)
+        return;
+    size_t at = 0;
+    put_be32(packed + at, chrome->tab_count);
+    at += 4;
+    for (uint32_t index = 0; index < chrome->tab_count; index++) {
+        put_be32(packed + at, chrome->tabs[index].id);
+        at += 4;
+        at += put_text(packed + at, chrome->tabs[index].label);
+    }
+    put_be32(packed + at, chrome->active);
+    at += 4;
+    at += put_text(packed + at, chrome->url);
+    at += put_text(packed + at, chrome->title);
+    at += put_text(packed + at, chrome->status);
+    uint32_t bits;
+    memcpy(&bits, &chrome->progress, 4);
+    put_be32(packed + at, bits);
+    at += 4;
+    packed[at++] = (uint8_t)chrome->loading;
+    packed[at++] = (uint8_t)chrome->can_go_back;
+    packed[at++] = (uint8_t)chrome->can_go_forward;
+    put_be32(packed + at, (uint32_t)chrome->search_engine);
+    at += 4;
+    at += put_text(packed + at, chrome->search_template);
+    jbyteArray array = bytes_of(env, packed, at);
+    free(packed);
+    if (!array) {
+        clear_exception(env);
+        return;
+    }
+    (*env)->CallVoidMethod(env, skin->self, skin->chrome, array);
+    clear_exception(env);
+    (*env)->DeleteLocalRef(env, array);
+}
+
+static void skin_console(void *context, uint32_t tab, const char *text, size_t length)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    jbyteArray array = bytes_of(env, text, length);
+    if (!array) {
+        clear_exception(env);
+        return;
+    }
+    (*env)->CallVoidMethod(env, skin->self, skin->console, (jint)tab, array);
+    clear_exception(env);
+    (*env)->DeleteLocalRef(env, array);
+}
+
+// Big-endian: i32 tab, u8 hint, i32 caret, i32 maximum length, 4 x f32 box, then the value.
+static void skin_field(void *context, const PlatformField *field)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    jbyteArray array = NULL;
+    if (field) {
+        size_t size = 29 + field->value_length;
+        uint8_t *packed = malloc(size);
+        if (!packed)
+            return;
+        put_be32(packed, field->tab);
+        packed[4] = (uint8_t)field->hint;
+        put_be32(packed + 5, (uint32_t)field->caret);
+        put_be32(packed + 9, (uint32_t)field->maximum_length);
+        for (int index = 0; index < 4; index++) {
+            uint32_t bits;
+            memcpy(&bits, &field->box[index], 4);
+            put_be32(packed + 13 + index * 4, bits);
+        }
+        if (field->value_length)
+            memcpy(packed + 29, field->value, field->value_length);
+        array = bytes_of(env, packed, size);
+        free(packed);
+    }
+    (*env)->CallVoidMethod(env, skin->self, skin->field, array);
+    clear_exception(env);
+    if (array)
+        (*env)->DeleteLocalRef(env, array);
+}
+
+// Big-endian: i32 tab, i32 select, i32 selected, i32 count, then per option u8 disabled + text.
+static void skin_select(void *context, const PlatformSelect *select)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    size_t size = 16;
+    for (uint32_t index = 0; index < select->count; index++)
+        size += 5 + strlen(select->labels[index]);
+    uint8_t *packed = malloc(size);
+    if (!packed)
+        return;
+    put_be32(packed, select->tab);
+    put_be32(packed + 4, select->select);
+    put_be32(packed + 8, (uint32_t)select->selected);
+    put_be32(packed + 12, select->count);
+    size_t at = 16;
+    for (uint32_t index = 0; index < select->count; index++) {
+        packed[at++] = select->disabled[index];
+        at += put_text(packed + at, select->labels[index]);
+    }
+    jbyteArray array = bytes_of(env, packed, at);
+    free(packed);
+    (*env)->CallVoidMethod(env, skin->self, skin->select, array);
+    clear_exception(env);
+    if (array)
+        (*env)->DeleteLocalRef(env, array);
+}
+
+static void skin_download(void *context, uint32_t tab, const char *name, const char *type, const uint8_t *bytes, size_t length)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    jbyteArray name_array = bytes_of(env, name, strlen(name));
+    jbyteArray type_array = bytes_of(env, type, strlen(type));
+    jbyteArray content = bytes_of(env, bytes, length);
+    (*env)->CallVoidMethod(env, skin->self, skin->download, (jint)tab, name_array, type_array, content);
+    clear_exception(env);
+    (*env)->DeleteLocalRef(env, name_array);
+    (*env)->DeleteLocalRef(env, type_array);
+    if (content)
+        (*env)->DeleteLocalRef(env, content);
+}
+
+static void skin_image_ready(void *context, uint32_t tab, uint32_t index, const uint8_t *rgba, uint32_t width, uint32_t height, uint64_t handle)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    jbyteArray pixels = rgba ? bytes_of(env, rgba, (size_t)width * height * 4) : NULL;
+    (*env)->CallVoidMethod(env, skin->self, skin->image_ready, (jint)tab, (jint)index, pixels, (jint)width, (jint)height, (jlong)handle);
+    clear_exception(env);
+    if (pixels)
+        (*env)->DeleteLocalRef(env, pixels);
+}
+
+static void skin_images_dropped(void *context, uint32_t tab, const uint32_t *indices, uint32_t count)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    jintArray array = NULL;
+    if (indices) {
+        array = (*env)->NewIntArray(env, (jsize)count);
+        if (array)
+            (*env)->SetIntArrayRegion(env, array, 0, (jsize)count, (const jint *)indices);
+    }
+    (*env)->CallVoidMethod(env, skin->self, skin->images_dropped, (jint)tab, array);
+    clear_exception(env);
+    if (array)
+        (*env)->DeleteLocalRef(env, array);
+}
+
+// Decode worker thread: WebP/AVIF through the skin (Android's ImageDecoder).
+static int skin_decode_image(void *context, const uint8_t *bytes, size_t length, uint32_t maximum_width, uint32_t maximum_height,
+                             PlatformImage *image)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return -1;
+    jbyteArray array = bytes_of(env, bytes, length);
+    jintArray sizes = (*env)->NewIntArray(env, 4);
+    if (!array || !sizes) {
+        clear_exception(env);
+        return -1;
+    }
+    jlong handle = (*env)->CallLongMethod(env, skin->self, skin->decode_image, array, (jint)maximum_width, (jint)maximum_height, sizes);
+    clear_exception(env);
+    jint values[4] = {0, 0, 0, 0};
+    (*env)->GetIntArrayRegion(env, sizes, 0, 4, values);
+    (*env)->DeleteLocalRef(env, array);
+    (*env)->DeleteLocalRef(env, sizes);
+    if (handle == 0)
+        return -1;
+    image->pixel_width = (uint32_t)values[0];
+    image->pixel_height = (uint32_t)values[1];
+    image->natural_width = (uint32_t)values[2];
+    image->natural_height = (uint32_t)values[3];
+    image->handle = (uint64_t)handle;
+    return 0;
+}
+
+static void skin_image_discard(void *context, uint64_t handle)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    (*env)->CallVoidMethod(env, skin->self, skin->image_discard, (jlong)handle);
+    clear_exception(env);
+}
+
+static int skin_decode_text(void *context, const char *label, const uint8_t *bytes, size_t length, char **utf8, size_t *utf8_length)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return -1;
+    jstring name = (*env)->NewStringUTF(env, label);
+    jbyteArray array = bytes_of(env, bytes, length);
+    jbyteArray decoded = name && array ? (*env)->CallObjectMethod(env, skin->self, skin->decode_text, name, array) : NULL;
+    clear_exception(env);
+    if (name)
+        (*env)->DeleteLocalRef(env, name);
+    if (array)
+        (*env)->DeleteLocalRef(env, array);
+    if (!decoded)
+        return -1;
+    jsize size = (*env)->GetArrayLength(env, decoded);
+    char *copy = malloc((size_t)size + 1);
+    if (copy) {
+        (*env)->GetByteArrayRegion(env, decoded, 0, size, (jbyte *)copy);
+        copy[size] = 0;
+    }
+    (*env)->DeleteLocalRef(env, decoded);
+    if (!copy)
+        return -1;
+    *utf8 = copy;
+    *utf8_length = (size_t)size;
+    return 0;
+}
+
+// ---- natives --------------------------------------------------------------------------------------------
+
+typedef struct JavaBrowser {
+    Browser *browser;
+    JavaSkin skin;
+} JavaBrowser;
+
+static Browser *core(jlong handle)
+{
+    return handle ? ((JavaBrowser *)(intptr_t)handle)->browser : NULL;
+}
+
+static char *copy_utf(JNIEnv *env, jstring text)
+{
+    if (!text)
+        return NULL;
+    const char *chars = (*env)->GetStringUTFChars(env, text, NULL);
+    if (!chars)
+        return NULL;
+    char *copy = strdup(chars);
+    (*env)->ReleaseStringUTFChars(env, text, chars);
+    return copy;
+}
+
+static char *copy_bytes(JNIEnv *env, jbyteArray array, size_t *length)
+{
+    *length = 0;
+    if (!array)
+        return NULL;
+    jsize size = (*env)->GetArrayLength(env, array);
+    char *copy = malloc((size_t)size + 1);
+    if (!copy)
+        return NULL;
+    (*env)->GetByteArrayRegion(env, array, 0, size, (jbyte *)copy);
+    copy[size] = 0;
+    *length = (size_t)size;
+    return copy;
+}
+
+#define METHOD(field, name, signature)                                                     \
+    do {                                                                                   \
+        skin->field = (*env)->GetMethodID(env, type, name, signature);                    \
+        if (!skin->field) {                                                                \
+            clear_exception(env);                                                          \
+            return -1;                                                                     \
+        }                                                                                  \
+    } while (0)
+
+static int find_methods(JNIEnv *env, jclass type, JavaSkin *skin)
+{
+    METHOD(fetch_start, "fetchStart", "(ILjava/lang/String;Ljava/lang/String;[B[BIIZ)V");
+    METHOD(fetch_cancel, "fetchCancel", "(I)V");
+    METHOD(wake, "wakeFromCore", "()V");
+    METHOD(request_frame, "requestFrame", "()V");
+    METHOD(present, "present", "(I[BFFI)V");
+    METHOD(chrome, "chrome", "([B)V");
+    METHOD(console, "console", "(I[B)V");
+    METHOD(field, "field", "([B)V");
+    METHOD(select, "select", "([B)V");
+    METHOD(download, "download", "(I[B[B[B)V");
+    METHOD(image_ready, "imageReady", "(II[BIIJ)V");
+    METHOD(images_dropped, "imagesDropped", "(I[I)V");
+    METHOD(decode_image, "decodeImage", "([BII[I)J");
+    METHOD(image_discard, "imageDiscard", "(J)V");
+    METHOD(decode_text, "decodeText", "(Ljava/lang/String;[B)[B");
+    return 0;
+}
+
+JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jclass type, jobject self, jstring files_directory,
+                                                                 jstring cache_directory, jlong script_cache_bytes, jfloatArray font_metrics,
+                                                                 jstring user_agent, jstring accept_language, jbyteArray environment_json,
+                                                                 jbyteArray prelude, jobjectArray module_names, jobjectArray module_sources,
+                                                                 jboolean restore_session, jfloat width, jfloat height, jfloat density)
+{
+    JavaBrowser *java = calloc(1, sizeof *java);
+    if (!java)
+        return 0;
+    JavaSkin *skin = &java->skin;
+    jclass object_class = (*env)->GetObjectClass(env, self);
+    if ((*env)->GetJavaVM(env, &skin->vm) != 0 || find_methods(env, object_class, skin) != 0) {
+        free(java);
+        return 0;
+    }
+    (void)type;
+    skin->self = (*env)->NewGlobalRef(env, self);
+    FontMetrics metrics;
+    int have_metrics = 0;
+    jsize expected = FONT_FACE_COUNT * FONT_TABLE_SIZE + FONT_FACE_COUNT + 1;
+    if (font_metrics && (*env)->GetArrayLength(env, font_metrics) >= expected) {
+        jfloat *values = (*env)->GetFloatArrayElements(env, font_metrics, NULL);
+        if (values) {
+            for (int face = 0; face < FONT_FACE_COUNT; face++) {
+                for (int code_point = 0; code_point < FONT_TABLE_SIZE; code_point++)
+                    metrics.advance[face][code_point] = values[face * FONT_TABLE_SIZE + code_point];
+                metrics.fallback_advance[face] = values[FONT_FACE_COUNT * FONT_TABLE_SIZE + face];
+            }
+            metrics.wide_advance = values[FONT_FACE_COUNT * FONT_TABLE_SIZE + FONT_FACE_COUNT];
+            (*env)->ReleaseFloatArrayElements(env, font_metrics, values, JNI_ABORT);
+            have_metrics = 1;
+        }
+    }
+    char *files = copy_utf(env, files_directory);
+    char *cache = copy_utf(env, cache_directory);
+    char *agent = copy_utf(env, user_agent);
+    char *language = copy_utf(env, accept_language);
+    size_t environment_length = 0;
+    char *environment_text = copy_bytes(env, environment_json, &environment_length);
+    size_t prelude_length = 0;
+    char *prelude_text = copy_bytes(env, prelude, &prelude_length);
+    jsize module_count = module_names ? (*env)->GetArrayLength(env, module_names) : 0;
+    BrowserModule *modules = calloc((size_t)(module_count > 0 ? module_count : 1), sizeof *modules);
+    for (jsize index = 0; modules && index < module_count; index++) {
+        jstring name = (*env)->GetObjectArrayElement(env, module_names, index);
+        jbyteArray source = (*env)->GetObjectArrayElement(env, module_sources, index);
+        modules[index].name = copy_utf(env, name);
+        modules[index].source = copy_bytes(env, source, &modules[index].length);
+        (*env)->DeleteLocalRef(env, name);
+        (*env)->DeleteLocalRef(env, source);
+    }
+    Platform platform;
+    memset(&platform, 0, sizeof platform);
+    platform.context = skin;
+    platform.fetch_start = skin_fetch_start;
+    platform.fetch_cancel = skin_fetch_cancel;
+    platform.wake = skin_wake;
+    platform.request_frame = skin_request_frame;
+    platform.present = skin_present;
+    platform.chrome = skin_chrome;
+    platform.console = skin_console;
+    platform.field = skin_field;
+    platform.select = skin_select;
+    platform.download = skin_download;
+    platform.image_ready = skin_image_ready;
+    platform.images_dropped = skin_images_dropped;
+    platform.decode_image = skin_decode_image;
+    platform.image_discard = skin_image_discard;
+    platform.decode_text = skin_decode_text;
+    BrowserConfig config;
+    memset(&config, 0, sizeof config);
+    config.platform = platform;
+    config.files_directory = files;
+    config.cache_directory = cache;
+    config.script_cache_bytes = (uint64_t)script_cache_bytes;
+    config.engine_id = BROWSER_ENGINE_ID;
+    config.font_metrics = have_metrics ? &metrics : NULL;
+    config.user_agent = agent;
+    config.accept_language = language;
+    config.environment_json = environment_text;
+    config.environment_length = environment_length;
+    config.prelude = prelude_text;
+    config.prelude_length = prelude_length;
+    config.modules = modules;
+    config.module_count = modules ? (uint32_t)module_count : 0;
+    config.restore_session = restore_session;
+    config.open_tab = 1;
+    config.viewport_width = width;
+    config.viewport_height = height;
+    config.device_pixel_ratio = density;
+    java->browser = browser_create(&config);
+    free(files);
+    free(cache);
+    free(agent);
+    free(language);
+    free(environment_text);
+    free(prelude_text);
+    for (jsize index = 0; modules && index < module_count; index++) {
+        free((char *)modules[index].name);
+        free((char *)modules[index].source);
+    }
+    free(modules);
+    if (!java->browser) {
+        (*env)->DeleteGlobalRef(env, skin->self);
+        free(java);
+        return 0;
+    }
+    return (jlong)(intptr_t)java;
+}
+
+JNIEXPORT void JNICALL Java_dev_meliksah_browser_Browser_destroy(JNIEnv *env, jclass type, jlong handle)
+{
+    (void)type;
+    JavaBrowser *java = (JavaBrowser *)(intptr_t)handle;
+    if (!java)
+        return;
+    browser_destroy(java->browser);
+    (*env)->DeleteGlobalRef(env, java->skin.self);
+    free(java);
+}
+
+JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_run(JNIEnv *env, jclass type, jlong handle)
+{
+    (void)env;
+    (void)type;
+    Browser *browser = core(handle);
+    return browser ? (jlong)browser_run(browser) : -1;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postFetchComplete(JNIEnv *env, jclass type, jlong handle, jint id, jint status,
+                                                                                 jbyteArray headers, jbyteArray body, jint body_length,
+                                                                                 jbyteArray error)
+{
+    (void)type;
+    Browser *browser = core(handle);
+    if (!browser)
+        return JNI_FALSE;
+    // Everything that is a JNI call happens before the critical section: no JNI inside it.
+    size_t error_length = 0;
+    char *error_text = copy_bytes(env, error, &error_length);
+    jbyte *header_bytes = headers ? (*env)->GetByteArrayElements(env, headers, NULL) : NULL;
+    jsize header_length = headers ? (*env)->GetArrayLength(env, headers) : 0;
+    jbyte *body_bytes = body ? (*env)->GetPrimitiveArrayCritical(env, body, NULL) : NULL;
+    int was_empty = browser_post_fetch_complete(browser, (uint32_t)id, status, (const char *)header_bytes, (size_t)header_length,
+                                                (const uint8_t *)body_bytes, body_bytes ? (size_t)body_length : 0, error_text);
+    if (body_bytes)
+        (*env)->ReleasePrimitiveArrayCritical(env, body, body_bytes, JNI_ABORT);
+    if (header_bytes)
+        (*env)->ReleaseByteArrayElements(env, headers, header_bytes, JNI_ABORT);
+    free(error_text);
+    return was_empty ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postFetchHead(JNIEnv *env, jclass type, jlong handle, jint id, jint status,
+                                                                             jbyteArray headers)
+{
+    (void)type;
+    if (!core(handle))
+        return JNI_FALSE;
+    size_t length = 0;
+    char *text = copy_bytes(env, headers, &length);
+    int was_empty = browser_post_fetch_head(core(handle), (uint32_t)id, status, text, length);
+    free(text);
+    return was_empty ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postFetchBody(JNIEnv *env, jclass type, jlong handle, jint id, jbyteArray bytes,
+                                                                             jint length)
+{
+    (void)type;
+    if (!core(handle))
+        return JNI_FALSE;
+    jbyte *data = (*env)->GetPrimitiveArrayCritical(env, bytes, NULL);
+    if (!data)
+        return JNI_FALSE;
+    int was_empty = browser_post_fetch_body(core(handle), (uint32_t)id, (const uint8_t *)data, (size_t)length);
+    (*env)->ReleasePrimitiveArrayCritical(env, bytes, data, JNI_ABORT);
+    return was_empty ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postFetchEnd(JNIEnv *env, jclass type, jlong handle, jint id, jbyteArray error)
+{
+    (void)type;
+    if (!core(handle))
+        return JNI_FALSE;
+    size_t length = 0;
+    char *text = copy_bytes(env, error, &length);
+    int was_empty = browser_post_fetch_end(core(handle), (uint32_t)id, text);
+    free(text);
+    return was_empty ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postFrame(JNIEnv *env, jclass type, jlong handle, jdouble time_ms)
+{
+    (void)env;
+    (void)type;
+    return core(handle) && browser_post_frame(core(handle), time_ms) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postViewport(JNIEnv *env, jclass type, jlong handle, jfloat width, jfloat height,
+                                                                            jfloat scroll_x, jfloat scroll_y, jfloat density)
+{
+    (void)env;
+    (void)type;
+    return core(handle) && browser_post_viewport(core(handle), width, height, scroll_x, scroll_y, density) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postTap(JNIEnv *env, jclass type, jlong handle, jfloat x, jfloat y, jbyteArray href)
+{
+    (void)type;
+    if (!core(handle))
+        return JNI_FALSE;
+    size_t length = 0;
+    char *text = copy_bytes(env, href, &length);
+    int was_empty = browser_post_tap(core(handle), x, y, text);
+    free(text);
+    return was_empty ? JNI_TRUE : JNI_FALSE;
+}
+
+typedef int TextPost(Browser *browser, const char *text, size_t length);
+
+static jboolean post_bytes(JNIEnv *env, jlong handle, jbyteArray bytes, TextPost *post)
+{
+    size_t length = 0;
+    if (!core(handle))
+        return JNI_FALSE;
+    char *text = copy_bytes(env, bytes, &length);
+    if (!text)
+        return JNI_FALSE;
+    int was_empty = post(core(handle), text, length);
+    free(text);
+    return was_empty ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postTyped(JNIEnv *env, jclass type, jlong handle, jbyteArray text)
+{
+    (void)type;
+    return post_bytes(env, handle, text, browser_post_typed);
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postNavigate(JNIEnv *env, jclass type, jlong handle, jbyteArray url)
+{
+    (void)type;
+    return post_bytes(env, handle, url, browser_post_navigate);
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postConsoleLine(JNIEnv *env, jclass type, jlong handle, jbyteArray text)
+{
+    (void)type;
+    return post_bytes(env, handle, text, browser_post_console_line);
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postSimple(JNIEnv *env, jclass type, jlong handle, jint what, jint argument)
+{
+    (void)env;
+    (void)type;
+    Browser *browser = core(handle);
+    int was_empty = 0;
+    if (!browser)
+        return JNI_FALSE;
+    switch (what) {
+    case 0:
+        was_empty = browser_post_back(browser);
+        break;
+    case 1:
+        was_empty = browser_post_forward(browser);
+        break;
+    case 2:
+        was_empty = browser_post_reload(browser);
+        break;
+    case 3:
+        was_empty = browser_post_tab_open(browser);
+        break;
+    case 4:
+        was_empty = browser_post_tab_close(browser, (uint32_t)argument);
+        break;
+    case 5:
+        was_empty = browser_post_tab_switch(browser, (uint32_t)argument);
+        break;
+    case 6:
+        was_empty = browser_post_enter(browser);
+        break;
+    case 7:
+        was_empty = browser_post_blur(browser);
+        break;
+    case 8:
+        was_empty = browser_post_console_open(browser, argument);
+        break;
+    case 9:
+        was_empty = browser_post_clear_cookies(browser);
+        break;
+    case 10:
+        was_empty = browser_post_pause(browser);
+        break;
+    default:
+        break;
+    }
+    return was_empty ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postEdit(JNIEnv *env, jclass type, jlong handle, jstring text, jint caret,
+                                                                        jint composition_start, jint composition_end)
+{
+    (void)type;
+    if (!core(handle))
+        return JNI_FALSE;
+    jsize units = (*env)->GetStringLength(env, text);
+    const jchar *chars = (*env)->GetStringChars(env, text, NULL);
+    if (!chars)
+        return JNI_FALSE;
+    int was_empty = browser_post_edit(core(handle), (const uint16_t *)chars, (size_t)units, caret, composition_start, composition_end);
+    (*env)->ReleaseStringChars(env, text, chars);
+    return was_empty ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postChooseOption(JNIEnv *env, jclass type, jlong handle, jint select, jint index)
+{
+    (void)env;
+    (void)type;
+    return core(handle) && browser_post_choose_option(core(handle), (uint32_t)select, index) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postSearchEngine(JNIEnv *env, jclass type, jlong handle, jint engine,
+                                                                                jbyteArray search_template)
+{
+    (void)type;
+    if (!core(handle))
+        return JNI_FALSE;
+    size_t length = 0;
+    char *text = copy_bytes(env, search_template, &length);
+    int was_empty = browser_post_search_engine(core(handle), engine, text ? text : "");
+    free(text);
+    return was_empty ? JNI_TRUE : JNI_FALSE;
+}
+
+// ---- core-thread queries (tools and the export) -------------------------------------------------------
+
+JNIEXPORT jint JNICALL Java_dev_meliksah_browser_Browser_activeTab(JNIEnv *env, jclass type, jlong handle)
+{
+    (void)env;
+    (void)type;
+    return (jint)browser_active_tab(core(handle));
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_tabLoading(JNIEnv *env, jclass type, jlong handle, jint tab)
+{
+    (void)env;
+    (void)type;
+    return browser_tab_loading(core(handle), (uint32_t)tab) ? JNI_TRUE : JNI_FALSE;
+}
+
+// [u8 is_exception] + UTF-8 text.
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_evaluate(JNIEnv *env, jclass type, jlong handle, jint tab, jbyteArray source,
+                                                                          jstring name)
+{
+    (void)type;
+    size_t length = 0;
+    char *text = copy_bytes(env, source, &length);
+    char *label = copy_utf(env, name);
+    JsResult result = browser_evaluate(core(handle), (uint32_t)tab, text ? text : "", length, label ? label : "<eval>");
+    free(text);
+    free(label);
+    size_t total = 1 + result.length;
+    uint8_t *packed = malloc(total);
+    jbyteArray output = NULL;
+    if (packed) {
+        packed[0] = (uint8_t)(result.is_exception != 0);
+        if (result.length)
+            memcpy(packed + 1, result.text, result.length);
+        output = bytes_of(env, packed, total);
+        free(packed);
+    }
+    js_result_free(&result);
+    return output;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_layout(JNIEnv *env, jclass type, jlong handle, jint tab, jfloat width)
+{
+    (void)type;
+    size_t length = 0;
+    const char *list = browser_layout(core(handle), (uint32_t)tab, width, &length);
+    return list ? bytes_of(env, list, length) : NULL;
+}
+
+// 0 console, 1 URL, 2 title, 3 recent navigations.
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_text(JNIEnv *env, jclass type, jlong handle, jint what, jint tab)
+{
+    (void)type;
+    Browser *browser = core(handle);
+    if (what == 0) {
+        size_t length = 0;
+        const char *console = browser_tab_console(browser, (uint32_t)tab, &length);
+        return bytes_of(env, console, length);
+    }
+    if (what == 1) {
+        const char *url = browser_tab_url(browser, (uint32_t)tab);
+        return bytes_of(env, url, strlen(url));
+    }
+    if (what == 2) {
+        const char *title = browser_tab_title(browser, (uint32_t)tab);
+        return bytes_of(env, title, strlen(title));
+    }
+    char recent[8192];
+    size_t length = browser_recent_navigations(browser, recent, sizeof recent);
+    return bytes_of(env, recent, length);
+}
+
+JNIEXPORT jlongArray JNICALL Java_dev_meliksah_browser_Browser_counters(JNIEnv *env, jclass type, jlong handle)
+{
+    (void)type;
+    BrowserCounters counters;
+    browser_counters(core(handle), &counters);
+    jlong values[6] = {(jlong)counters.posts, (jlong)counters.runs, (jlong)counters.platform_calls, (jlong)counters.fetches, (jlong)counters.presents,
+                       (jlong)counters.chromes};
+    jlongArray array = (*env)->NewLongArray(env, 6);
+    if (array)
+        (*env)->SetLongArrayRegion(env, array, 0, 6, values);
+    return array;
+}

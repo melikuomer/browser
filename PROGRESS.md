@@ -2217,3 +2217,15 @@
 - Speedometer through the C core (site_probe, real clock, -O1 -g) [logs/134529-c67-speedometer-suites.log]: 20/20 workloads "done true", every one "no
   error" (the script's final exit 1 is its last empty error grep under pipefail, as before). Totals are n=1 on a loaded
   VM (direction only; m18 Java path for reference in logs/124326-c66-speedometer-suites.log, same order of magnitude).
+- Step 3, the Android skin: src/c/jni_browser.c (Browser.java's natives, one per browser.h call; the Platform functions
+  call back into the Browser object; C threads attach as daemons and detach through a pthread key), Browser.java
+  (plain JDK: core thread with 16 MB stack, HttpURLConnection exchanges with no redirects/cookies of its own, Charset for
+  multi-byte text, a Skin interface, JNI transition counter, a fixture-network hook for host tools), MainActivity.java
+  rewritten as a view layer (2515 -> ~900 lines: presents, chrome, console, field mirror, select, downloads, bitmaps per
+  tab incl. ImageDecoder for WebP/AVIF, Choreographer frames, viewport posts once per frame); the core is process
+  lifetime (rotation keeps tabs and pages alive). The first navigation of a restored session moved to the first
+  browser_run (Java stores the handle answers carry only after create returns). m18 Java shell kept in snapshots/c67/.
+  scripts/build.sh compiles the core into libbrowser.so. NDK aarch64/x86_64 compile -Werror and javac against
+  android-36 ok [logs/135642-c67-ndk-java-compile-check.log]. tests/BrowserTest.java (host JVM, JDK HttpServer)
+  "passed 10 failed 0 skipped 0". All host suites failed 0 [logs/135823-c67-host-tests-step3.log], wpt_fast "passed 99
+  failed 236 skipped 0 (regressions 0, improved 0)". Not run on a device (no emulator, owner rule).

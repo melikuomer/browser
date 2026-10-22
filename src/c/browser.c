@@ -1035,6 +1035,12 @@ int64_t browser_run(Browser *browser)
 {
     browser->counters.runs++;
     browser->in_run = 1;
+    if (browser->start_pending) {
+        browser->start_pending = 0;
+        BrowserTab *active = browser_active(browser);
+        if (active && !active->loaded && tab_current(active))
+            load_navigate(browser, active, NULL, NAVIGATE_RESTORE, NULL, 0);
+    }
     Inbox *inbox = &browser->inbox;
     pthread_mutex_lock(&inbox->lock);
     ByteBuffer taken = inbox->back;
@@ -1311,9 +1317,9 @@ Browser *browser_create(const BrowserConfig *config)
     if (browser->tab_count == 0 && config->open_tab)
         open_tab(browser);
     browser_mark_chrome(browser);
-    BrowserTab *active = browser_active(browser);
-    if (active && !active->loaded && tab_current(active))
-        load_navigate(browser, active, NULL, NAVIGATE_RESTORE, NULL, 0);
+    // The restored tab loads in the first browser_run, not here: a skin may not be ready for
+    // answers until browser_create has returned (Java stores the handle the answers carry).
+    browser->start_pending = 1;
     return browser;
 }
 
