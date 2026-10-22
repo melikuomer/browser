@@ -708,6 +708,27 @@ static void platform_prototype_add(JsPage *page, JSContext *context, JSValueCons
     page->platform_prototypes[page->platform_prototype_count++] = JS_DupValue(context, prototype);
 }
 
+// native.evalScript(text, url): a script-inserted classic script, in global scope, named by url
+// in errors and stack traces; what it throws is thrown. (0, eval) named every one "<input>",
+// which is all the owner's Cloudflare challenge log said (#79).
+static JSValue native_eval_script(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    if (argument_count < 2)
+        return JS_UNDEFINED;
+    size_t length;
+    const char *text = JS_ToCStringLen(context, &length, arguments[0]);
+    const char *url = text ? JS_ToCString(context, arguments[1]) : NULL;
+    if (!text || !url) {
+        JS_FreeCString(context, text);
+        return JS_EXCEPTION;
+    }
+    JSValue result = JS_Eval(context, text, length, url, JS_EVAL_TYPE_GLOBAL);
+    JS_FreeCString(context, text);
+    JS_FreeCString(context, url);
+    return result;
+}
+
 // native.platformPrototype(prototype): the prelude records an interface it implements in JS.
 static JSValue native_platform_prototype(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
@@ -2172,7 +2193,7 @@ void js_web_install(JsPage *page)
         {"scriptStarted", native_script_started, 1}, {"setCurrentScript", native_set_current_script, 1},
         {"setElementSheet", native_set_element_sheet, 2},
         {"defineSheet", native_define_sheet, 2}, {"adoptSheets", native_adopt_sheets, 2},
-        {"platformPrototype", native_platform_prototype, 1},
+        {"platformPrototype", native_platform_prototype, 1}, {"evalScript", native_eval_script, 2},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++) {
         TIMING_REGISTER_FUNCTION(functions[index].function);

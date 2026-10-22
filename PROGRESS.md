@@ -2876,3 +2876,22 @@
   answer is checked there, as main's fetch() does for its own); PROGRESS.md appends kept both sides. web_globals 381/0,
   js_frames 32/0 [logs/175954-c73-merge2-web-globals.log]; host suites all failed 0, wpt_fast passed 160 failed 247
   regressions 0 improved 3, kagi_stream 2/0 [logs/180011-c73-merge2-host-tests.log].
+
+## #79 (worker w-ad8370): two small findings from #74/#76 (branch fix)
+
+- Start 18:04. Inbox (~/projects/browser/INBOX.md) read up to "16:12 coordinator".
+- (a) red [logs/180644-c79-red.log]: tests/test_web_globals.c test_element_load_stays_off_window: an element's load
+  event reached window capture and bubble listeners, its path ran to the window (5) and document.readyState changed
+  ("capture+bubble+ping,5,false"). Fix src/c/js_dom.c dispatch_event: the window joins the path after the document
+  except for a "load" event (DOM: a Document's get-the-parent is null then). The page's own load is dispatched at the
+  window itself (js_seam.c), so it is untouched.
+- (b) red [same log]: tests/test_error_log.c: script-inserted classic scripts logged "<input>:2:2" / "<input>:2:3".
+  Fix: native.evalScript(text, url) (src/c/js_web.c, JS_Eval with url as the file name) used by
+  src/js/prelude.js runInsertedClassic in place of (0, eval): an external script is named by its URL, inline text by
+  document.URL; line and column as the script's own (no wrapper, no offset).
+- Green [logs/180718-c79-green.log]: web_globals 382/0, error_log 19/0, js_events 45/0, js_scripts 34/0.
+- Full suites with both [logs/180753-c79-host-tests.log]: all "failed 0" (web_globals 382, error_log 19, js_events 45,
+  wpt_fast passed 160 failed 247 regressions 0, kagi_stream 2) except two that failed on a full /tmp (a shared 2 GB
+  tmpfs; other sessions' files, not deleted): script_cache's F12 test ("writes then 0": every cache write failed) and
+  BrowserTest session_written_on_close (its file under /tmp). Rerun with space [logs/181412-c79-rerun-tmp-full-suites.log]:
+  script_cache 27/0, BrowserTest 10/0.
