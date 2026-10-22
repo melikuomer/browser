@@ -105,6 +105,9 @@ int main(int argc, char **argv)
         }
         double *times = calloc((size_t)runs, sizeof *times);
         double *style_times = calloc((size_t)runs, sizeof *style_times);
+        // Per run, the layout part alone (total minus that run's style): its median is not
+        // the difference of the two medians.
+        double *layout_times = calloc((size_t)runs, sizeof *layout_times);
         AllocCounts counted = { 0 };
         size_t arena_growth = 0;
         size_t list_bytes = 0;
@@ -133,6 +136,7 @@ int main(int argc, char **argv)
             struct timespec end;
             clock_gettime(CLOCK_MONOTONIC, &end);
             times[run] = (double)(end.tv_sec - begin.tv_sec) * 1e6 + (double)(end.tv_nsec - begin.tv_nsec) / 1e3;
+            layout_times[run] = times[run] - style_times[run];
             if (run == 1) {
                 if (read_counts) {
                     AllocCounts after;
@@ -151,17 +155,19 @@ int main(int argc, char **argv)
         }
         qsort(times, (size_t)runs, sizeof *times, compare_doubles);
         qsort(style_times, (size_t)runs, sizeof *style_times, compare_doubles);
+        qsort(layout_times, (size_t)runs, sizeof *layout_times, compare_doubles);
         uint64_t calls = counted.malloc_calls + counted.calloc_calls + counted.realloc_calls + counted.aligned_calls;
         printf("%-14s html %7zu B, %d sheets %7zu B, %5u nodes | style+layout median %9.1f us (min %9.1f max %9.1f) | page arena +%8zu B | frame list %7zu B",
                name, html_length, sheet_count, sheet_bytes, nodes, times[runs / 2], times[0], times[runs - 1], arena_growth, list_bytes);
         if (read_counts)
             printf(" | alloc calls %llu", (unsigned long long)calls);
 #ifdef HAVE_STYLE
-        printf(" | of which style median %9.1f us", style_times[runs / 2]);
+        printf(" | of which style median %9.1f us | layout median %9.1f us", style_times[runs / 2], layout_times[runs / 2]);
 #endif
         printf("\n");
         free(times);
         free(style_times);
+        free(layout_times);
         for (int sheet = 0; sheet < sheet_count; sheet++)
             free(sheets[sheet]);
         free(html);

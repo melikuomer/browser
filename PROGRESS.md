@@ -2117,3 +2117,36 @@
 - test262 subset on the patched engine (tests/test262/run.sh, upstream 270b8c974a checked out to /tmp/c65/qjs)
   [logs/120734-c65-test262.log, .out, .errors]: error lines 9, identical to #61's (reports/js-engine/c61-test262-after.errors).
   Result: 9/18115 errors, 113 skipped
+
+## #66 (worker w-91a9f9): Hacker News layout cost from table layout (#64)
+
+- Start 2026-10-22 12:2x (VM clock). Inbox read up to "2026-10-22 owner (via coordinator)". Usage 56 % weekly.
+- Harness: tests/measure/layout_ab.{sh,py} (style_bench per process, 21 first frames per site; 15 rounds rotating base /
+  new / base again for an A/A floor; style_bench now also prints a per-run layout median). Base = /tmp/c66/base (git
+  worktree at ada8d8c = f2cc186~1).
+- Red [logs/121113-c66-layout-ab-before.log + .verdict.txt]: hackernews layout 1847.8 -> 1953.2 us (+5.7 %, A/A +0.1 %,
+  floor +-0.9 %): SLOWER; style +0.2 % (noise); wikipedia layout +1.7 % (floor 1.8), kagi +2.4 % (floor 2.6).
+- Profiling: gprof (10 ms ticks, mcount) too coarse; wrote tests/measure/profile/pc_sampler.{c,py} (LD_PRELOAD,
+  100 us CLOCK_MONOTONIC timer, PCs symbolized with addr2line -i so inlined code is charged to itself; --lines for
+  per-source-line). Top-level table phases (instrumented copies, /tmp): base measure 1.21-1.23 ms + rows 0.62-0.64 per
+  frame, new +75 / +40 us: the whole HN layout is inside one outer table.
+- Fix 1: layout_block zeroed a TableGrid (80 -> 184 bytes in #64) for every block, ~2300 a frame; sampled 32.6 us/frame
+  at layout.c:5730 (base: 4.8 us). table_collect zeroes it already; removed (src/c/layout.c layout_block). A/B
+  [logs/122729-c66-layout-ab-memset.log]: hackernews layout +5.7 % -> +2.0 % (floor +-1.1 %), still SLOWER.
+- Tried: cell_layout split into an inlinable fast path for element cells in the separate model. A/B
+  [logs/123259-c66-layout-ab-cellpath.log]: hackernews layout +2.5 % (floor +-1.1 %), no gain over fix 1 within
+  run-to-run drift; reverted (smallest diff). Sampled remainder (pc_sampler, 4 interleaved runs x 2000 frames each side):
+  spread over the table model's per-element and per-cell steps: layout_children/layout_element split + table-part
+  check ~+15 us, table_part/collect ~+7, Layout 24 bytes bigger (collapsed_node/border) copied by sublayout_begin
+  ~+6, table_rows ~+5, cell wrappers ~+5; no single item over ~10 us.
+- Coordinator (mid-item): finish #66 as briefed, then exit the worker loop (no next claim).
+- Final A/B (memset fix only) [logs/123739-c66-layout-ab-final.log + .verdict.txt]: hackernews layout 1885.0 -> 1936.2 us
+  +2.7 % (A/A -0.0 %, floor +-1.5 %): SLOWER (gate not met; before the fix +5.7 %). Other rows within noise: hackernews
+  style +0.6 %, total +2.3 % (floor 2.7); wikipedia layout -0.3 %; kagi layout +1.2 % (floor 1.4).
+- Validation: host suites failed 0 (layout 174, DomTest 21 incl. the hostile nesting fixture, wpt_fast "passed 99 failed
+  236 skipped 0 (regressions 0, improved 0)"), JDK 21.0.12.1 [logs/123906-c66-host-tests.log]; WPT css/CSS2/tables "ran
+  374 tests: 267 passed, 107 failed, 0 skipped" [logs/124213-c66-wpt-tables.log], --diff vs #64 after: newly passing 0,
+  newly failing 0 [logs/124245-c66-wpt-tables-diff.log]; Speedometer 20/20 done, no error
+  [logs/124326-c66-speedometer-suites.log] (the script's exit 1 is its last iteration's empty error grep under
+  pipefail, not a failure); stack per nesting level unchanged: zig -O1 frames layout_block 1296, subtree_layout 640,
+  layout_element 144, layout_children 128 B before and after (objdump prologues, /tmp/c66/frames.py).

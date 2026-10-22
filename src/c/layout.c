@@ -5726,8 +5726,10 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     }
     // A table collects its rows and cells first: in the collapsing model its own border is
     // half of the outer grid lines, and it has no padding (CSS 2.1 17.6.2).
+    // Not zeroed here: table_collect does that, and every use below is behind is_table (or
+    // is_table_box, after table_collect ran). Zeroing it for every block cost HN ~30 us a
+    // frame (#66: the grid grew to 184 bytes in #64, and HN lays out ~2300 blocks a frame).
     TableGrid grid;
-    memset(&grid, 0, sizeof grid);
     int is_table = is_table_box(computed->display) && table_collect(layout, node, document_composed_first_child(layout->document, node), NODE_NONE, &grid);
     int table_collapsed = 0;
     if (is_table && computed->border_collapse) {
