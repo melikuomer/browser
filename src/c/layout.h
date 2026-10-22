@@ -140,6 +140,11 @@ int layout_all_boxes(const Document *document, const FontMetrics *metrics, float
 // Layout passes run so far in this process (every display list, hit test and geometry
 // question is one). For tests and measurements.
 uint32_t layout_pass_count(void);
+// Nodes layout has visited so far in this process: each node met in the flow, and each nested
+// layout of an element (a flex item measured three times and placed once counts four). For
+// tests and measurements: work that grows faster than the page shows here before it shows as
+// time.
+uint64_t layout_node_visits(void);
 
 // Where every image's box lands at width (CSS px), written to tops/bottoms indexed like
 // Document.images (bottom < top: not laid out, e.g. hidden). One pass with output off.

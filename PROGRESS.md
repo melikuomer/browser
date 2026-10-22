@@ -2503,3 +2503,62 @@
   later): PROGRESS.md append conflict (both kept, #72 before #77); run.sh/suite.sh (layout --wrap=malloc) merged cleanly.
   Host suites [logs/153039-c77-host-tests-fix.log]: all failed 0, layout 182, css 29, style 86, raster 113, raster_diff 6, wpt_fast "passed 99 failed 236
   skipped 0 (regressions 0, improved 0)". Coordinator 15:3x: #74 done, merge compat too.
+
+## #78 (worker w-6f1f5c, branch layout): Facebook login renders white: nested flex cost and paint order
+
+- Start 2026-10-22 15:47 (VM clock), worktree ~/projects/browser-wt/layout at 13ddb52 (= main). Inbox read up to
+  "2026-10-22 13:50 coordinator" (main tree copy; worktree copy ends at 2026-10-21). Usage 71 % weekly (claude-usage),
+  under the 95 % guard. Read JOB-RULES.md, INBOX.md, NOTES.md, ab-measure SKILL.md, compat PROGRESS.md "#74".
+- main does not contain compat yet (#77 mid-merge in the main tree: NOTES/PROGRESS conflicts unresolved, 15:47). The
+  layout work does not need compat; the facebook-login fixture and its prelude changes do: merge main again once #77
+  commits. QuickJS objects copied from the main tree's out/host (same vendor commit, same flags), touched.
+- (1) counter: layout_node_visits() (layout.h; layout.c layout_node and subtree_layout count). Probe out/dev/flex_depth.c
+  (untracked) before any fix [logs/155332-c78-nested-flex-depth-before.log]: plain display:flex depth 2/4/6/8/10 ->
+  20/340/5460/87380/1398100 visits (x4 per level), 644 ms at 10; WebBloks .wbloks_1 shape the same counts, 636 ms;
+  row/column(align-items:center) alternating x8 per two levels, 56172 visits at 10.
+- (1) red [logs/155153-c78-nested-flex-red.log]: tests/test_layout.c test_nested_flex_linear (depth 10 and 20 in a forked
+  child with alarm(10); gate: visits(20) <= 800 and <= 3 x visits(10); sanity: < 200 ms): "suite layout: passed 182
+  failed 6 skipped 0", all three shapes killed by SIGALRM at depth 20.
+- Cause, read (layout.c layout_flex, row branch): each item gets flex_item_max_content (a measure at UNBOUNDED_WIDTH),
+  a min-content measure (min-width auto: layout at 1 px), a cross-size measure at its final width, then the real layout;
+  each of those lays the item's own items out four times. Nothing remembers a measure: 4^depth.
+- (1) fix: layout.c MeasureKey/MeasureEntry/MeasureCache + subtree_layout: a nested layout with output off (measure, or
+  anything inside one) is looked up per node by (node, depth, min_content, x, y, width, forced content width, containing
+  height, collapsed-border halves, parent text style) and stored after computing (frame arena, per-node list capped at
+  16 keys, released at the end of layout_run). Atomic boxes not cached (they read the parent's strut). A hit for a placed
+  subtree inside a measure widens the parent's content_width as sublayout_end would.
+- (1) identity check [logs/155825-c78-cache-list-identity.log]: out/dev/list_dump.c (untracked) hashes the display list
+  and every node's box (layout_all_boxes) for all 18 site fixtures at 320/412/1024 px, base 13ddb52 (+ the counter
+  only, out/base/13ddb52) vs this tree: 54 of 54 identical. Visits per layout fall on pages with nested measures:
+  google-home 4071 -> 326, google-signin 4647 -> 528, hackernews 5670 -> 3805 (table cells), wikipedia 3713 -> 2763,
+  kagi 1024 px 3868 -> 1594; flat pages unchanged.
+- (1) green [logs/155844-c78-nested-flex-green.log]: "suite layout: passed 188 failed 0 skipped 0"; depth 20: plain 136
+  visits 0.08 ms, webbloks 136 / 0.07 ms, alternating 123 / 0.06 ms. Depth probe after
+  [logs/155907-c78-nested-flex-depth-after.log]: 76/88/136/256 visits at depth 10/12/20/40 (12 + 6 per level).
+- Baseline: my first full run (logs/154808-c78-host-tests-baseline.log) was stopped: it compiled from the worktree while I
+  edited layout.c, so it was no baseline. Base counts are #77's on this same commit 13ddb52 (main tree
+  logs/153039-c77-host-tests-fix.log): all failed 0, layout 182, css 29, style 86, raster 113, raster_diff 6, wpt_fast
+  "passed 99 failed 236 skipped 0". From here every full run is on a frozen copy (git checkout-index into
+  ~/scratch/w-6f1f5c/), never the live tree.
+- (1) staged for its own commit: index holds layout.c = HEAD + counter + cache only (out/dev/cache-only/layout.c,
+  identity re-checked 54/54 [logs/161252-c78-cache-only-list-identity.log]), layout.h, test_layout.c (nested flex tests).
+  Full suites on the exported index running: logs/<HHMMSS>-c78-host-tests-cache.log (~/scratch/w-6f1f5c/c78-cache).
+- (2) paint order, red [logs/161442-c78-paint-order-red.log]: test_layout.c test_paint_order (8 checks: facebook's shape
+  absolute-before-later-relative, negative z under flow, positive z over auto, z-index context holding its negative
+  child, auto is not a context, opacity context, moved box keeps its overflow clip, fixed layer holds its descendants)
+  against the cache-only build: "suite layout: passed 189 failed 7 skipped 0" (auto-is-not-a-context passes today).
+- (2) fix (working tree, unstaged): layout.c PaintSegment per box painted out of flow order (positioned, opacity < 1,
+  translate; deferred boxes always), made where the box sits in the tree (layout_block; defer_box for absolute/fixed, so
+  index order = tree order), start/content/tail/end offsets, paint parent = the open segment. paint_reorder at the end of
+  layout_pass: range tree of segments, clip chains from one scan, per stacking context own box -> negative z -> flow ->
+  auto/0 in tree order -> positive z; moved segments get the CLIP_PUSHes opened inside their context written again around
+  them; nested fixed layers fold to the outermost. op_size() shared by shift_items, paint_frame and the reorder.
+- (2) green [logs/161456-c78-paint-order-green.log]: "suite layout: passed 196 failed 0 skipped 0".
+- (1) full host suites on the exported index (cache only) [logs/161306-c78-host-tests-cache.log]: every suite failed 0:
+  arena 18, raster 113, html_tokenizer 64, html_tree 69, layout 188, css 29, style 86, cookies 27, url 87, session 33,
+  forms 62, selector 69, html5lib_tokenizer 6976 (skipped 60), html5lib_tree 1765 (skipped 27), js_seam 43, js_dom 93,
+  js_lifetime 20, js_timers 30, js_events 45, js_scripts 34, js_forms 43, js_frames 31, images 73, web_globals 327,
+  error_log 17, script_cache 25, browser 45, ShellTest 11, DomTest 17, BrowserTest 10, wpt_fast "passed 99 failed 236
+  skipped 0 (regressions 0, improved 0)", raster_diff 6; JDK 21.0.12.1, clang 22.1.8 (zig cc); "suites failed 0", exit 0.
+  html5lib skips are the usual CDATA-state/xmlViolation and #script-off cases (tests/html5lib.py, by design).
+  ASan+UBSan layout suite with (1)+(2) [logs/161515-c78-layout-asan.log]: "passed 196 failed 0 skipped 0", no report.

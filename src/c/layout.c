@@ -294,6 +294,9 @@ typedef struct Layout {
     // An inline-block sits on its last line's baseline.
     float last_baseline;
     float subtree_baseline;
+    // Measures already taken this pass (subtree_layout, #78). Frame arena, shared by nested
+    // layouts; NULL until the pass takes its first measure.
+    struct MeasureCache *measures;
 } Layout;
 
 typedef struct PositionedBox {
@@ -2489,6 +2492,51 @@ static void patch_rect(Layout *layout, size_t offset, float x, float y, float wi
 
 #define LAYOUT_DEPTH_LIMIT 48
 
+// layout_node_visits(): process lifetime, layout runs on one thread (the core's).
+static uint64_t node_visits;
+
+// What a measure of a node found (#78), remembered for the rest of the pass. A row flex item
+// is laid out four times by its container (max-content, min-content, cross size, final) and
+// each of those lays its own items out four times again: without this, nested row flex boxes
+// cost 4^depth (facebook's login: ~20 levels, seconds per layout). With output off, a nested
+// layout's whole result is its height, right edge and baseline, and the key holds everything
+// it reads that two calls for one node can differ in: sublayout_begin resets the rest, or it is
+// constant for the pass (document, styles, viewport, clip_right: unbounded in every measure).
+// Atomic boxes (images, controls) are not cached: they read the parent's strut and are cheap.
+// Every field is 4 bytes, so a key has no padding and compares with memcmp.
+typedef struct MeasureKey {
+    uint32_t node;
+    int32_t depth;        // nested layouts deep: the depth limit can cut a subtree short
+    int32_t min_content;  // inside a min-content measure, words are not split
+    float x;              // right edges come back absolute, so the position is part of it
+    float y;
+    float width;
+    float forced_content;
+    float containing_height;
+    float collapsed_border[4];  // a collapsed-borders cell's half grid lines; -1s otherwise
+    Style parent_style;
+} MeasureKey;
+
+typedef struct MeasureEntry {
+    MeasureKey key;
+    uint32_t next;  // the node's next entry; UINT32_MAX ends the list
+    float height;
+    float right;
+    float baseline;
+} MeasureEntry;
+
+// A node measured under more keys than this is measured again past them: the list is walked
+// on every lookup, and a node with that many distinct inputs is not the nested-flex case.
+#define MEASURES_PER_NODE 16
+
+typedef struct MeasureCache {
+    uint32_t *first;  // per node: its newest entry, UINT32_MAX: none
+    uint32_t node_count;
+    MeasureEntry *entries;
+    uint32_t count;
+    uint32_t capacity;
+} MeasureCache;
+
 static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *style, const ComputedStyle *computed, ListState *list);
 static int is_atomic(const Document *document, uint32_t node, TagId tag);
 static void layout_atomic(Layout *layout, uint32_t node, TagId tag, const Style *style);
@@ -2541,6 +2589,7 @@ static void sublayout_end(Layout *parent, Layout *child, int measure)
     arena_release(parent->frame, child->floats);
     // The shared arrays may have moved; what a measuring child added is dropped.
     parent->svg_ids = child->svg_ids;
+    parent->measures = child->measures;
     parent->positioned = child->positioned;
     parent->positioned_capacity = child->positioned_capacity;
     parent->deferred = child->deferred;
@@ -2573,14 +2622,70 @@ static void subtree_layout(Layout *layout, uint32_t node, const Style *parent_st
     const ComputedStyle *computed = style_of(layout->document, node);
     if (!computed || layout->depth >= LAYOUT_DEPTH_LIMIT)
         return;
+    TagId tag = (TagId)layout->document->nodes[node].tag;
+    int atomic = is_atomic(layout->document, node, tag);
+    // With output off (a measure, or anything inside one) the result is all there is: look
+    // for the same measure taken earlier in this pass.
+    MeasureCache *cache = NULL;
+    MeasureKey key;
+    uint32_t walked = 0;
+    if ((measure || layout->measuring) && !atomic) {
+        cache = layout->measures;
+        if (!cache) {
+            cache = arena_alloc(layout->frame, sizeof *cache);
+            uint32_t *first = cache ? arena_alloc(layout->frame, (size_t)layout->document->node_count * sizeof *first) : NULL;
+            if (first) {
+                memset(first, 0xFF, (size_t)layout->document->node_count * sizeof *first);
+                cache->first = first;
+                cache->node_count = layout->document->node_count;
+                cache->entries = NULL;
+                cache->count = 0;
+                cache->capacity = 0;
+                layout->measures = cache;
+            } else {
+                arena_release(layout->frame, cache);
+                cache = NULL;
+            }
+        }
+        if (cache && node < cache->node_count) {
+            memset(&key, 0, sizeof key);
+            key.node = node;
+            key.depth = layout->depth;
+            key.min_content = layout->min_content;
+            key.x = x;
+            key.y = y;
+            key.width = width;
+            key.forced_content = forced_content;
+            key.containing_height = layout->containing_height;
+            for (int side = 0; side < 4; side++)
+                key.collapsed_border[side] = layout->collapsed_node == node ? layout->collapsed_border[side] : -1;
+            key.parent_style = *parent_style;
+            for (uint32_t index = cache->first[node]; index != UINT32_MAX; index = cache->entries[index].next) {
+                const MeasureEntry *entry = &cache->entries[index];
+                walked++;
+                if (memcmp(&entry->key, &key, sizeof key) != 0)
+                    continue;
+                *height = entry->height;
+                *right = entry->right;
+                layout->subtree_baseline = entry->baseline;
+                // What sublayout_end would have done for a placed (not measured) subtree
+                // inside a measure: its extent is the measuring ancestor's result.
+                if (!measure && entry->right > layout->content_width)
+                    layout->content_width = entry->right;
+                return;
+            }
+        } else {
+            cache = NULL;
+        }
+    }
+    node_visits++;
     Layout child;
     sublayout_begin(&child, layout, x, y, width, measure);
     child.forced_node = forced_content >= 0 ? node : NODE_NONE;
     child.forced_width = forced_content;
-    TagId tag = (TagId)layout->document->nodes[node].tag;
     Style style = style_from_computed(&child, node, tag, parent_style, computed);
     style.element = node;
-    if (is_atomic(layout->document, node, tag)) {
+    if (atomic) {
         // A control or image placed as a box of its own (a flex item, an absolute box): one
         // line holding it, past its left margin. add_control takes the forced width.
         float margin_left = resolve_length(&computed->margin[SIDE_LEFT], width);
@@ -2620,6 +2725,26 @@ static void subtree_layout(Layout *layout, uint32_t node, const Style *parent_st
     float baseline = child.last_baseline >= 0 ? child.last_baseline - y : -1;
     sublayout_end(layout, &child, measure);
     layout->subtree_baseline = baseline;
+    // The child may have grown the entries array (it is shared): the cache pointer is stable,
+    // its fields are re-read here.
+    if (cache && walked < MEASURES_PER_NODE) {
+        if (cache->count == cache->capacity) {
+            uint32_t capacity = cache->capacity ? cache->capacity * 2 : 64;
+            MeasureEntry *grown = arena_resize(layout->frame, cache->entries, (size_t)capacity * sizeof *grown);
+            if (!grown)
+                return;
+            cache->entries = grown;
+            cache->capacity = capacity;
+        }
+        MeasureEntry *entry = &cache->entries[cache->count];
+        memcpy(&entry->key, &key, sizeof key);
+        entry->height = *height;
+        entry->right = *right;
+        entry->baseline = baseline;
+        entry->next = cache->first[node];
+        cache->first[node] = cache->count;
+        cache->count++;
+    }
 }
 
 // The horizontal frame of a box: margins + borders + paddings (left and right summed).
@@ -6436,6 +6561,7 @@ static void layout_atomic(Layout *layout, uint32_t node, TagId tag, const Style 
 
 static void layout_node(Layout *layout, uint32_t node, const Style *parent_style, ListState *list)
 {
+    node_visits++;
     const Document *document = layout->document;
     const Node *current = &document->nodes[node];
     if (current->kind == NODE_TEXT) {
@@ -6555,6 +6681,11 @@ uint32_t layout_pass_count(void)
     return layout_passes;
 }
 
+uint64_t layout_node_visits(void)
+{
+    return node_visits;
+}
+
 // Every layout pass (display list, hit test, geometry question) goes through here.
 static void layout_run(Layout *layout)
 {
@@ -6562,6 +6693,12 @@ static void layout_run(Layout *layout)
     TIMING_START(started);
     TIMING_PHASE_ENTER(TIMING_PHASE_LAYOUT);
     layout_pass(layout);
+    if (layout->measures) {
+        arena_release(layout->frame, layout->measures->entries);
+        arena_release(layout->frame, layout->measures->first);
+        arena_release(layout->frame, layout->measures);
+        layout->measures = NULL;
+    }
     TIMING_ADD(started, layout_ms, layout_runs);
     TIMING_PHASE_LEAVE();
 }

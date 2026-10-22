@@ -6,6 +6,7 @@
 // 1.2 x size tall with the baseline 0.95 x size below its top (16 px text: 19.2 tall,
 // baseline +15.2); <p> margins are 16 px and collapse with body's 8.
 #include <math.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -1632,6 +1633,93 @@ static void test_ellipsis_long_word(void)
     free(parsed.items);
 }
 
+// #78: a row flex item was laid out four times by its container (max-content, min-content,
+// cross size, final), and each of those laid out its own items four times: 4^depth. Facebook's
+// login (WebBloks: ~20 nested row flex boxes) took seconds per layout; depth 12 of its box
+// shape took 9.5 s. Measured in a child with an alarm, so the exponential case fails this
+// check instead of hanging the suite. The count is the gate; the time is a sanity bound.
+typedef struct NestedFlexCost {
+    uint64_t visits;
+    double milliseconds;
+} NestedFlexCost;
+
+static int nested_flex_cost(const char *outer_style, const char *inner_style, int depth, NestedFlexCost *cost)
+{
+    size_t size = strlen(outer_style) + strlen(inner_style) + (size_t)depth * 32 + 256;
+    char *html = malloc(size);
+    size_t used = (size_t)sprintf(html, "<style>body{margin:0} .a{%s} .b{%s}</style>", outer_style, inner_style);
+    for (int level = 0; level < depth; level++)
+        used += (size_t)sprintf(html + used, "<div class=%s>", level % 2 ? "b" : "a");
+    used += (size_t)sprintf(html + used, "x");
+    for (int level = 0; level < depth; level++)
+        used += (size_t)sprintf(html + used, "</div>");
+    int pipe_ends[2];
+    if (pipe(pipe_ends) != 0) {
+        free(html);
+        return 0;
+    }
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        close(pipe_ends[0]);
+        alarm(10);
+        Document *document = html_parse(html, used);
+        size_t length;
+        layout_document(document, &test_metrics, 400, test_frame, &length);  // styles computed here, not counted below
+        arena_reset(test_frame);
+        NestedFlexCost result;
+        uint64_t before = layout_node_visits();
+        double started = now_ms();
+        layout_document(document, &test_metrics, 400, test_frame, &length);
+        result.milliseconds = now_ms() - started;
+        result.visits = layout_node_visits() - before;
+        _exit(write(pipe_ends[1], &result, sizeof result) == (ssize_t)sizeof result ? 0 : 1);
+    }
+    close(pipe_ends[1]);
+    free(html);
+    ssize_t got = read(pipe_ends[0], cost, sizeof *cost);
+    close(pipe_ends[0]);
+    int status = 0;
+    waitpid(child, &status, 0);
+    if (WIFSIGNALED(status)) {
+        snprintf(detail, sizeof detail, "depth %d: child killed by signal %d (%s)", depth, WTERMSIG(status),
+                 WTERMSIG(status) == SIGALRM ? "over 10 s" : "crash");
+        return 0;
+    }
+    return got == (ssize_t)sizeof *cost && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+static void test_nested_flex_linear(void)
+{
+    static const struct {
+        const char *name;
+        const char *outer;
+        const char *inner;
+    } shapes[] = {
+        {"plain", "display:flex", "display:flex"},
+        // WebBloks' .wbloks_1, as facebook's login sheet has it.
+        {"webbloks", "box-sizing:border-box;display:flex;flex:0 1 auto;flex-direction:row;position:relative;min-height:0;min-width:0",
+         "box-sizing:border-box;display:flex;flex:0 1 auto;flex-direction:row;position:relative;min-height:0;min-width:0"},
+        {"alternating", "display:flex", "display:flex;flex-direction:column;align-items:center"},
+    };
+    for (size_t shape = 0; shape < sizeof shapes / sizeof shapes[0]; shape++) {
+        char name[96];
+        NestedFlexCost shallow = {0, 0};
+        NestedFlexCost deep = {0, 0};
+        int ran = nested_flex_cost(shapes[shape].outer, shapes[shape].inner, 10, &shallow) &&
+                  nested_flex_cost(shapes[shape].outer, shapes[shape].inner, 20, &deep);
+        if (ran)
+            snprintf(detail, sizeof detail, "depth 10: %llu visits %.2f ms; depth 20: %llu visits %.2f ms", (unsigned long long)shallow.visits,
+                     shallow.milliseconds, (unsigned long long)deep.visits, deep.milliseconds);
+        // Linear: twice the depth, about twice the visits, and a small constant per level.
+        snprintf(name, sizeof name, "nested_flex_%s_visits_linear", shapes[shape].name);
+        check(ran && deep.visits <= 20 * 20 && deep.visits <= 3 * shallow.visits, name, detail);
+        snprintf(name, sizeof name, "nested_flex_%s_time_bounded", shapes[shape].name);
+        check(ran && deep.milliseconds < 200, name, detail);
+        printf("  (%s: %s)\n", shapes[shape].name, detail);
+    }
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1671,5 +1759,6 @@ int main(int argument_count, char **arguments)
     test_svg_use_fan_out_bounded();
     test_svg_reference_lookup_not_linear();
     test_ellipsis_long_word();
+    test_nested_flex_linear();
     return check_summary("layout");
 }
