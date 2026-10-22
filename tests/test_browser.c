@@ -330,6 +330,11 @@ static void *serve_connection(void *argument)
         const char *page = "<title>sync</title><script>var x = new XMLHttpRequest(); x.open('POST', '/echo', false); x.setRequestHeader('X-Custom', 's');"
                            " x.send('body'); window.sync = x.status + ' ' + x.responseText;</script>";
         respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/beacon") == 0) {
+        respond(connection, 204, "", "", 0);
+    } else if (strcmp(path, "/beacon-page") == 0) {
+        const char *page = "<title>beacon</title><script>window.queued = navigator.sendBeacon('/beacon', 'payload');</script>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
     } else if (strcmp(path, "/field-page") == 0) {
         const char *page = "<title>field</title><input id=q value=hi style='display:block;width:200px;height:30px'>"
                            "<script>document.getElementById('q').addEventListener('input', function (e) { window.typed = e.target.value; });</script>";
@@ -507,6 +512,13 @@ static void request_and_input_cases(void)
     go(&host, "/sync-page");
     char *sync = evaluate(browser, "window.sync");
     check(strcmp(sync, "200 POST s cors body cookie=null") == 0, "synchronous_xhr_waits_for_its_fetch", sync);
+    // #74's navigator.sendBeacon rides the page's fetch path, which #67 moved into the core.
+    int beacons = hits("/beacon");
+    go(&host, "/beacon-page");
+    until = wall_ms() + 3000;
+    while (wall_ms() < until && hits("/beacon") == beacons)
+        host_run_for(&host, 20);
+    check(strcmp(evaluate(browser, "window.queued"), "true") == 0 && hits("/beacon") == beacons + 1, "send_beacon_posts_through_core", NULL);
     go(&host, "/field-page");
     char *box = evaluate(browser, "var r = document.getElementById('q').getBoundingClientRect(); (r.left + r.width / 2) + ' ' + (r.top + r.height / 2)");
     float x = 0;

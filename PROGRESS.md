@@ -2672,3 +2672,5 @@
 - Merged compat (#74 done 15:32, 6 commits; it had checked a merge against 1e36112): NOTES.md/PROGRESS.md appends, both
   kept. JS-only changes (prelude.js, net.js, eventtarget.js), a fixture map in the #67 format. Host suites [logs/154303-c77-host-tests-compat.log]: all
   failed 0, web_globals 349, browser 45, wpt_fast "passed 100 failed 235 skipped 0 (regressions 0, improved 0)".
+- tests/test_browser.c send_beacon_posts_through_core: #74's navigator.sendBeacon goes through the core's fetch path
+  (loopback server counts the POST); suite browser passed 46 failed 0.
