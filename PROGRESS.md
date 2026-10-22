@@ -2707,3 +2707,14 @@
   (0.20.0-m20, versionCode 29, 4228567 B, sha256 fe443c0a9ccbaf4a...) [logs/160845-c77-build-m20b.log]; checks 18/0
   [logs/160946-c77-check-m20b.log]; download page m20 re-rendered and verified (network calls False, zip member sha256
   matches), not published [logs/160952-c77-download-page-m20b.log].
+
+## #75 (worker w-58b4c0): Streams (Response.body as a ReadableStream)
+
+- Start 16:10. Inbox read up to "2026-10-22 13:50 coordinator". Usage checked (see line below).
+- Usage 72 % weekly. Inbox 16:12 coordinator: the 16:09 rebuild should have been m21 (a built number is never reused); the
+  next APK is m21. Restoring the published m20 file (sha 31d34e57) by rebuilding 4f53a6d in a worktree, if the build is
+  reproducible.
+- The published m20 (sha 31d34e57...) was overwritten on disk by my 16:09 rebuild, and the build is not bit-reproducible: the
+  same commit 4f53a6d rebuilt in a worktree gives sha 486dd8ec... [logs/161219-c75-rebuild-published-m20.log] (signing or zip
+  metadata differ run to run; not chased). The 16:09 rebuild (fe443c0a...) moved out of the m20 name to
+  snapshots/m20-rebuild/browser-m20-rebuild-f6d4997.apk; out/ has no browser-m20.apk now. The next APK is m21 (versionCode 30).
