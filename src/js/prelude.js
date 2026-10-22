@@ -17,6 +17,11 @@
 (function (native) {
     'use strict';
     var global = globalThis;
+    // Promise and friends as they are before any page script runs: streams.js must not see a
+    // page's patched Promise.prototype.then (the Streams standard says so, and WPT checks it).
+    var intrinsics = {
+        Promise: Promise, then: Promise.prototype.then, resolve: Promise.resolve, reject: Promise.reject, apply: Reflect.apply
+    };
     // Parsed on first use (navigator, screen, devicePixelRatio).
     var parsedEnvironment = null;
     function env() {
@@ -129,9 +134,42 @@
     var netExports = null;
     function netModule() {
         if (!netExports)
-            netExports = native.module('net')(native, { define: define, reportError: function (error) { native.reportError(error); } });
+            netExports = native.module('net')(native, { define: define, reportError: function (error) { native.reportError(error); }, streams: streamsModule,
+                                                        blob: blobModule });
         return netExports;
     }
+    // ReadableStream, WritableStream, TransformStream and friends (#75): streams.js, read on
+    // first use (a page that names none of them, or reads no fetch body as a stream, never pays
+    // for it).
+    var streamsExports = null;
+    var streamNames = ['ReadableStream', 'ReadableStreamDefaultReader', 'ReadableStreamDefaultController', 'WritableStream',
+                       'WritableStreamDefaultWriter', 'WritableStreamDefaultController', 'TransformStream', 'TransformStreamDefaultController',
+                       'ByteLengthQueuingStrategy', 'CountQueuingStrategy', 'TextEncoderStream', 'TextDecoderStream'];
+    var streamGetters = Object.create(null);
+    function streamsModule() {
+        if (!streamsExports) {
+            streamsExports = native.module('streams')(native, {
+                intrinsics: intrinsics,
+                isAbortSignal: function (value) { return netModule().isAbortSignal(value); },
+                abortController: function () { return new (netModule().AbortController)(); },
+                TextEncoder: function () { return blobModule().TextEncoder; },
+                TextDecoder: function () { return blobModule().TextDecoder; }
+            });
+            // Once read, every name it defines is a plain value on the global, as interface
+            // objects are, not only the name that was asked for (a page that compares
+            // property descriptors sees no getter).
+            streamNames.forEach(function (name) {
+                var descriptor = Object.getOwnPropertyDescriptor(global, name);
+                if (descriptor && descriptor.get === streamGetters[name])
+                    define(global, name, streamsExports[name]);
+            });
+        }
+        return streamsExports;
+    }
+    streamNames.forEach(function (name) {
+        lazy(global, name, function () { return streamsModule()[name]; });
+        streamGetters[name] = Object.getOwnPropertyDescriptor(global, name).get;
+    });
     // structuredClone (#54): the walk is native (js_web.c clone_value); transfer is not supported.
     define(global, 'structuredClone', function structuredClone(value) {
         if (arguments.length < 1) throw new TypeError("Failed to execute 'structuredClone' on 'Window': 1 argument required, but only 0 present.");

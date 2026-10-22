@@ -8,6 +8,9 @@
 # tests/measure/load_bench.py <log>.
 #   tests/measure/load_bench.sh [rounds, default 15] [runs per site, default 5] [site ...]
 #   MAPS=1 ...   also rewrites tests/fixtures/loads/*.map first (needs the m18 tree's resolver)
+#   A_KIND=core BEFORE_REV=<rev> ...   A is the browser core at <rev> instead (LoadBenchCore over
+#                that revision's src/c, src/java and src/js; the harness is this tree's): a core
+#                change measured against the core before it (#75)
 set -euo pipefail
 source "$HOME/tools/env.sh"
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -15,6 +18,7 @@ ROUNDS=${1:-15}
 RUNS=${2:-5}
 shift 2 || shift $# || true
 BEFORE_REV=${BEFORE_REV:-ab1cfa3}
+A_KIND=${A_KIND:-m18}
 B=$ROOT/out/load-bench
 QJS=$ROOT/vendor/quickjs-ng
 D="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
@@ -26,17 +30,26 @@ for name in quickjs libregexp libunicode dtoa; do
 done
 QJS_OBJECTS="$B/quickjs.o $B/libregexp.o $B/libunicode.o $B/dtoa.o"
 COMMON="arena html_tokenizer html_tree dom layout selector form image css style js_seam js_dom js_web error_log cookie script_cache timing"
-# A: the m18 tree, from git (never a binary built earlier).
+# A: the m18 tree (or with A_KIND=core the core at BEFORE_REV), from git (never a binary built earlier).
 rm -rf "$B/m18" && mkdir -p "$B/m18" "$B/a"
 git -C "$ROOT" archive "$BEFORE_REV" src | tar -x -C "$B/m18"
 A_SOURCES=""
-for name in $COMMON jni_bridge; do A_SOURCES="$A_SOURCES $B/m18/src/c/$name.c"; done
+A_NAMES="$COMMON jni_bridge"
+[ "$A_KIND" = core ] && A_NAMES="$COMMON jni_bridge jni_browser browser browser_fetch browser_load browser_tab url session page_store file_io text_decode"
+for name in $A_NAMES; do A_SOURCES="$A_SOURCES $B/m18/src/c/$name.c"; done
 timeout 600 gcc -O2 -shared -fPIC $D -I"$QJS" -I"$B/m18/src/c" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
     $A_SOURCES $QJS_OBJECTS -lm -lpthread -o "$B/a/libbrowser.so"
 M18=$B/m18/src/java/dev/meliksah/browser
 rm -rf "$B/a/java"
-timeout 600 javac -encoding UTF-8 -nowarn -d "$B/a/java" "$M18/Page.java" "$M18/PageScripts.java" "$M18/JsEngine.java" "$M18/Dom.java" \
-    "$M18/DisplayList.java" "$M18/Session.java" "$M18/PageStore.java" "$ROOT/tests/measure/LoadBench.java" 2>&1 | grep -v '^Note:' || true
+if [ "$A_KIND" = core ]; then
+    # A module this tree's harness lists that BEFORE_REV has not got is never read by its
+    # prelude; Browser.java there lists its own modules, so nothing to add.
+    timeout 600 javac -encoding UTF-8 -nowarn -d "$B/a/java" "$M18/Browser.java" "$M18/DisplayList.java" "$ROOT/tests/HostSkin.java" \
+        "$ROOT/tests/measure/LoadBenchCore.java" 2>&1 | grep -v '^Note:' || true
+else
+    timeout 600 javac -encoding UTF-8 -nowarn -d "$B/a/java" "$M18/Page.java" "$M18/PageScripts.java" "$M18/JsEngine.java" "$M18/Dom.java" \
+        "$M18/DisplayList.java" "$M18/Session.java" "$M18/PageStore.java" "$ROOT/tests/measure/LoadBench.java" 2>&1 | grep -v '^Note:' || true
+fi
 # B: this tree.
 mkdir -p "$B/b"
 B_SOURCES=""
@@ -71,12 +84,12 @@ if [ ${#NAMES[@]} -eq 0 ]; then
         NAMES+=("${site%%=*}")
     done
 fi
-echo "(gcc $(gcc -dumpversion) -O2 both sides; $(java -version 2>&1 | head -1); A = $BEFORE_REV, B = $(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet || echo +dirty);"
+echo "(gcc $(gcc -dumpversion) -O2 both sides; $(java -version 2>&1 | head -1); A = $BEFORE_REV ($A_KIND), B = $(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet || echo +dirty);"
 echo " $ROUNDS rounds x A,B,A2, $RUNS loads per site per process after 1 warm-up; load at start $(cut -d' ' -f1-3 /proc/loadavg))"
 side() {
     case $1 in
-        A|A2) timeout 1800 java -Xss16m -Djava.library.path="$B/a" -cp "$B/a/java" dev.meliksah.browser.LoadBench bench "$B/m18/src/js" "$FIXTURES" \
-                  "$FIXTURES/loads" "$RUNS" "${NAMES[@]}" ;;
+        A|A2) timeout 1800 java -Xss16m -Djava.library.path="$B/a" -cp "$B/a/java" dev.meliksah.browser.$([ "$A_KIND" = core ] && echo LoadBenchCore || echo LoadBench) \
+                  bench "$B/m18/src/js" "$FIXTURES" "$FIXTURES/loads" "$RUNS" "${NAMES[@]}" ;;
         B) timeout 1800 java -Xss16m -Djava.library.path="$B/b" -cp "$B/b/java" dev.meliksah.browser.LoadBenchCore bench "$ROOT/src/js" "$FIXTURES" \
                 "$FIXTURES/loads" "$RUNS" "${NAMES[@]}" ;;
     esac

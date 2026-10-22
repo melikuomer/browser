@@ -306,22 +306,74 @@ static void *http_main(void *argument)
         host->counters.posts++;
         browser_post_fetch_head(host->browser, job->id, status_code, lines, lines_length);
         wake_loop(host);
-        size_t sent_up_to = body_start;
+        // The body as it arrives, framing taken off: chunked pieces, else up to Content-Length,
+        // else until the server closes. Consumed bytes are dropped from the buffer as they go,
+        // so a long stream does not pile up here.
+        enum { STREAM_SIZE_LINE, STREAM_DATA, STREAM_DATA_END, STREAM_DONE } state = no_body ? STREAM_DONE : chunked ? STREAM_SIZE_LINE : STREAM_DATA;
+        size_t chunk_left = 0;
+        long length_left = content_length;
+        size_t consumed = body_start;
+        const char *stream_error = NULL;
         for (;;) {
-            if (received.length > sent_up_to) {
-                host->counters.posts++;
-                browser_post_fetch_body(host->browser, job->id, received.bytes + sent_up_to, received.length - sent_up_to);
-                wake_loop(host);
-                sent_up_to = received.length;
+            int progress = 1;
+            while (progress && state != STREAM_DONE) {
+                progress = 0;
+                size_t available = received.length - consumed;
+                if (state == STREAM_SIZE_LINE) {
+                    const uint8_t *line_end = available >= 2 ? memmem(received.bytes + consumed, available, "\r\n", 2) : NULL;
+                    if (line_end) {
+                        chunk_left = strtoul((const char *)received.bytes + consumed, NULL, 16);
+                        consumed = (size_t)(line_end - received.bytes) + 2;
+                        state = chunk_left == 0 ? STREAM_DONE : STREAM_DATA;
+                        progress = 1;
+                    }
+                } else if (state == STREAM_DATA && available > 0) {
+                    size_t take = available;
+                    if (chunked && take > chunk_left)
+                        take = chunk_left;
+                    if (!chunked && length_left >= 0 && take > (size_t)length_left)
+                        take = (size_t)length_left;
+                    if (take > 0) {
+                        host->counters.posts++;
+                        browser_post_fetch_body(host->browser, job->id, received.bytes + consumed, take);
+                        wake_loop(host);
+                        consumed += take;
+                    }
+                    if (chunked) {
+                        chunk_left -= take;
+                        if (chunk_left == 0)
+                            state = STREAM_DATA_END;
+                    } else if (length_left >= 0) {
+                        length_left -= (long)take;
+                        if (length_left == 0)
+                            state = STREAM_DONE;
+                    }
+                    progress = 1;
+                } else if (state == STREAM_DATA_END && available >= 2) {
+                    consumed += 2;
+                    state = STREAM_SIZE_LINE;
+                    progress = 1;
+                } else if (state == STREAM_DATA && !chunked && length_left == 0) {
+                    state = STREAM_DONE;
+                }
             }
-            if (no_body || is_cancelled(host, job->id))
+            memmove(received.bytes, received.bytes + consumed, received.length - consumed);
+            received.length -= consumed;
+            consumed = 0;
+            if (state == STREAM_DONE || is_cancelled(host, job->id))
                 break;
             int more = receive_more(socket_descriptor, &received);
-            if (more <= 0)
+            if (more == -2)
+                stream_error = "SocketTimeoutException: Read timed out";
+            if (more <= 0) {
+                // A close before a promised end is a cut answer, as Java's reader reports it.
+                if (more == 0 && (chunked || length_left > 0))
+                    stream_error = "IOException: unexpected end of stream";
                 break;
+            }
         }
         host->counters.posts++;
-        browser_post_fetch_end(host->browser, job->id, NULL);
+        browser_post_fetch_end(host->browser, job->id, stream_error);
         wake_loop(host);
         free(lines);
         goto finish;

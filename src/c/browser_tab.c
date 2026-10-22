@@ -588,7 +588,8 @@ static void poll_net(Browser *browser, BrowserTab *tab)
         spec.url = url;
         spec.site = site;
         spec.method = method;
-        spec.accept = stream ? "text/event-stream" : "*/*";
+        // fetch() streams too (#75); EventSource sends its own Accept: text/event-stream.
+        spec.accept = "*/*";
         spec.page_headers = fields[2];
         spec.page_headers_length = lengths[2];
         spec.body = has_body ? (const uint8_t *)fields[3] : NULL;
@@ -666,7 +667,8 @@ void tab_stream_piece(Browser *browser, FetchSlot *slot, int status, const char 
             slot->result_headers_length = headers_length;
         }
     }
-    const char *kept = slot->result_headers ? slot->result_headers : "";
+    // The headers go with the head only: a body piece carries none (script reads them once).
+    const char *kept = headers && slot->result_headers ? slot->result_headers : "";
     js_tab_net_chunk(tab->js, slot->generation, slot->index, status, slot->url, strlen(slot->url), kept, strlen(kept), (const char *)body,
                      body ? body_length : 0);
     tab_after_script(browser, tab);

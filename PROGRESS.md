@@ -2729,8 +2729,8 @@
   metadata differ run to run; not chased). The 16:09 rebuild (fe443c0a...) moved out of the m20 name to
   snapshots/m20-rebuild/browser-m20-rebuild-f6d4997.apk; out/ has no browser-m20.apk now. The next APK is m21 (versionCode 30).
 - WPT checkout: /streams/, /encoding/streams/, /encoding/resources/ added to scripts/wpt-checkout.sh's sparse set (corpus still
-  819e9fa; 127 + 18 files, 1.2 MB + 220 KB) [logs/162248-c75-wpt-checkout.log].
-- Baseline [logs/162258-c75-wpt-streams-baseline.log, reports/conformance/wpt-streams-baseline.{md,json.gz}]: streams,
+  819e9fa; 127 + 18 files, 1.2 MB + 220 KB) [logs/161300-c75-wpt-checkout.log].
+- Baseline [logs/161330-c75-wpt-streams-baseline.log, reports/conformance/wpt-streams-baseline.{md,json.gz}]: streams,
   encoding/streams, fetch/api/response: "ran 127 tests: 0 passed, 127 failed, 7 skipped; subtests 71 passed 1670 failed".
   Causes: ReadableStream not defined (70 tests), WritableStream (23), TransformStream (15), getReader of undefined (6).
 
@@ -2814,3 +2814,65 @@
   suites in that run: layout 188, css 29, style 86, html_tree 73, js_frames 32, script_cache 27, macos_compile 27;
   JsEngineTest/DomTest/BrowserTest/raster_diff skipped under SANITIZE as run.sh says; the other ASan report is
   test_error_log's deliberate crash child. #73 done.
+- Round 1 (16:34) [logs/163433-c75-wpt-streams-r1.log, reports/conformance/wpt-streams-r1.{md,json.gz}]: src/js/streams.js (new
+  lazy prelude module "streams": ReadableStream + default reader/controller, tee, pipeTo/pipeThrough, async iteration, from(),
+  WritableStream, TransformStream, both queuing strategies, TextEncoderStream/TextDecoderStream) -> "ran 127 tests: 64 passed,
+  63 failed, 7 skipped; subtests 1325 passed 496 failed".
+- Round 2 (16:42) [logs/164205-c75-wpt-streams-r2.log, reports/conformance/wpt-streams-r2.{md,json.gz}]: "a promise resolved
+  with" is a new promise (start order of TransformStream vs an early cancel), pipeTo writes a microtask after the read,
+  from() rejects primitives, AbortSignal brand check; Response/Request bodies rewritten in src/js/net.js (body record: memory
+  bytes / network pieces / stream made on first .body; bodyUsed, clone via tee, blob/formData/bytes, Response.redirect);
+  fetch() over the streamed request path (resolves at the head, Response.body streams the pieces; HWM 0 pull source, so a
+  piece sits in one place) -> "ran 127 tests: 88 passed, 39 failed, 7 skipped; subtests 1482 passed 339 failed". --diff vs
+  baseline: newly passing 88, newly failing 0; subtest level: 0 subtests that passed before fail now (/tmp script, same JSON).
+- C: browser_fetch.c fetch_handle_event hands a streamed request answered whole (fixture networks) to the owner as head, body,
+  end; browser_tab.c poll_net Accept "*/*" for every script request (EventSource sends its own text/event-stream), body pieces
+  carry no headers (tab_stream_piece); host_platform.c stream path takes off chunked framing, honours Content-Length, drops
+  consumed bytes, reports a cut or timed-out stream as an error. Module lists: browser.h count 14, browser.c, Browser.java,
+  tests/js_test_util.h.
+- TextDecoder (blob.js): {stream: true} keeps an unfinished UTF-8 sequence for the next call; fatal mode; UTF-16LE/BE labels
+  (TextDecoderStream decodes what TextDecoder does).
+- Kagi check (red first): tests/kagi_stream/{server.py,check.py,check.sh}, Kagi's public k_serp.js saved as
+  tests/fixtures/sites/kagi-k_serp-8de782a.js (sha256 485c556d...). Base JS (3194081) on both platforms [logs/164945-c75-kagi-
+  stream-red.log]: "fetchStream failed: TypeError: cannot read property 'getReader' of undefined" (the phone's error). This tree
+  [logs/165011-c75-kagi-stream-green.log]: "SiteProbe (Java platform): PASS (7 events, first message 1254 ms before close,
+  abort -> AbortError)", "site_probe (host C platform): PASS (7 events, first message 1252 ms before close, abort ->
+  AbortError)".
+- Host suites [logs/164526-c75-host-tests.log]: web_globals 346/3 failed (tests assumed one queued entry per fetch; an abort
+  or a CORS-blocked stream now also queues its cancel) -> test_web_globals.c finds requests by URL; fetch skips the cancel for
+  an answer that came whole. Re-run [logs/165111-c75-host-tests-2.log]: every suite failed 0 except wpt_fast "passed 101 failed
+  234 skipped 0 (regressions 1, improved 5)": /url/failure.html 0 subtests (expected 249). Alone it passes 249; A/B base JS vs
+  this JS, 5 rounds A,B,A2 [logs/165636-c75-url-failure-ab.log]: wall medians A 36.2 s, B 31.0 s, A2 32.8 s, all 249 passed:
+  within noise, the load-induced flake #67 already recorded. wpt_fast alone [logs/170453-c75-wpt-fast.log]: "passed 101
+  failed 234 skipped 0 (regressions 0, improved 5)". JDK 21.0.12.1, host cc clang 22.1.8.
+- Round 3 (17:07) [logs/170708-c75-wpt-streams-r3.log]: stream interface globals become data properties once streams.js is
+  read (idlharness), UTF-16 in TextDecoder, body bytes passed by callback (a page's Object.prototype.then cannot intercept:
+  response-stream-with-broken-then), formData() needs the closing delimiter -> "ran 127 tests: 90 passed, 37 failed, 7
+  skipped; subtests 1510 passed 311 failed". Newly failing 1: response-form-data "Empty form data" (an empty FormData had
+  become an empty body for response-consume-empty; the two WPT files disagree, the HTML standard says "--boundary--":
+  restored).
+- Round 4 (17:10) [logs/171039-c75-wpt-streams-r4.log, reports/conformance/wpt-streams-r4.{md,json.gz}]: Headers guard
+  'immutable' for fetched responses, Response.error/redirect -> "ran 127 tests: 92 passed, 35 failed, 7 skipped; subtests
+  1512 passed 309 failed". vs baseline: 0 subtests that passed before fail now. Left failing: byte streams (BYOB reader,
+  ReadableByteStreamController), transferable streams, owning type (tentative), cross-realm/iframe realms, legacy encodings
+  in TextDecoder(Stream), response-consume-empty's empty FormData (conflicts with response-form-data).
+- web_globals: test_fetch_streams (17 checks: resolves at head, each piece read as it arrived with its own boundaries, text()
+  after getReader rejects, text waits for the end, clone + json, abort after head -> AbortError + cancel queued, Response
+  from a ReadableStream, stream body rules) [logs/171006-c75-suite-web-globals-3.log]: "passed 364 failed 0 skipped 0".
+- Gate: 72 tests added to tests/wpt/fast-subset.txt (11 encoding/streams, 21 fetch/api/response, 42 streams: every other
+  passing-or-stable one), expectations from 3 identical runs [logs/171208-c75-wpt-gate-stability.log: 74 entries, 0
+  unstable]; red when one expectation is raised [logs/171326-c75-wpt-gate-red-proof.log: "REGRESSION
+  /streams/piping/abort.any.html ... exit 1"]. kagi_stream is a run.sh suite now.
+- Prelude A/B base 3194081 vs this JS, 15 rounds, host under load ~4 from other lanes [logs/171347-c75-prelude-ab.log,
+  .verdict.txt]: example.com navigate +0.4 % (A/A -2.1 %, floor +-9.3 %), google-home-tr navigate +0.8 % (floor +-8.3 %),
+  touched variants -0.7 % / +0.1 %: within noise. Page arena reserved: example.com touched 983040 -> 1048576 B (one growth
+  step), the rest unchanged.
+- Host suites [logs/171642-c75-host-tests-3.log]: "suites failed 0"; web_globals 364/0/0, browser 46/0/0, wpt_fast "passed
+  160 failed 247 skipped 0 (regressions 0, improved 3)", kagi_stream "passed 2 failed 0 skipped 0", raster_diff 6/0/0,
+  macos_compile 27/0/0. JDK 21.0.12.1, host cc clang 22.1.8.
+- Merged main 3917359 into fix again (#75 streams changed net.js; the coordinator's merge of fix would have
+  conflicted): net.js resolved on main's shape (streamedRequests, done(error, status, url, headerText), the shared done
+  hook chunks only a non-empty whole answer), with the F5 check moved into EventSource's own done() (an empty whole
+  answer is checked there, as main's fetch() does for its own); PROGRESS.md appends kept both sides. web_globals 381/0,
+  js_frames 32/0 [logs/175954-c73-merge2-web-globals.log]; host suites all failed 0, wpt_fast passed 160 failed 247
+  regressions 0 improved 3, kagi_stream 2/0 [logs/180011-c73-merge2-host-tests.log].
