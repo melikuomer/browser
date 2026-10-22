@@ -11,6 +11,7 @@
 
 #include "browser_internal.h"
 #include "error_log.h"
+#include "os.h"
 #include "session.h"
 #include "style.h"
 #include "url.h"
@@ -368,7 +369,7 @@ void browser_record_navigation(Browser *browser, const char *url)
 {
     time_t now = (time_t)(browser_wall(browser) / 1000);
     struct tm local;
-    localtime_r(&now, &local);
+    os_local_time(now, &local);
     char stamp[32];
     strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M:%S", &local);
     // A custom engine's search URL may carry its token: the log never sees it.
@@ -1282,7 +1283,7 @@ Browser *browser_create(const BrowserConfig *config)
     layout_set_viewport(browser->view_height, browser->density);
     if (config->files_directory) {
         browser->files_directory = copy_string(browser->arena, config->files_directory);
-        mkdir(browser->files_directory, 0700);
+        os_make_directory(browser->files_directory);
         char pages[1100];
         if (snprintf(pages, sizeof pages, "%s/pages", browser->files_directory) < (int)sizeof pages
             && page_store_init(&browser->store, pages, PAGE_STORE_DEFAULT_MAXIMUM_PAGES, PAGE_STORE_DEFAULT_MAXIMUM_BYTES) == 0)
@@ -1304,7 +1305,7 @@ Browser *browser_create(const BrowserConfig *config)
     if (config->cache_directory) {
         char scripts[1100];
         if (snprintf(scripts, sizeof scripts, "%s/scripts", config->cache_directory) < (int)sizeof scripts) {
-            mkdir(config->cache_directory, 0700);
+            os_make_directory(config->cache_directory);
             js_process_set_script_cache(browser->js, scripts, config->engine_id ? config->engine_id : "unversioned",
                                         config->script_cache_bytes ? config->script_cache_bytes : (64ull << 20));
         }

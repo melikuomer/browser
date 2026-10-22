@@ -3119,3 +3119,25 @@
   check.sh "checks passed 19 failed 0" [logs/200530-c80-check-m22.log]. Download page from download-page/notes-m22.html:
   network calls False, zip member sha256 9678cd92... matches, OK [logs/200549-c80-download-page-m22.log]. Not published.
   Not run on a device.
+
+## #68 (worker w-58b4c0): Windows exe, a thin Win32 skin over the C core
+
+- Claimed 20:08. Inbox read (nothing after 16:12). Usage: weekly 12 % (claude-usage), under the 95 % guard.
+- Wine sizing (apt-get -s on Debian 13, wine 10.0~repack-6): "apt-get install wine" 245 packages, 252.3 MB download,
+  1357.4 MB installed; the least, "apt-get install --no-install-recommends wine64", 126 packages, 163.5 MB download,
+  924.5 MB installed. Over the ~100 MB line: running the exe waits for the owner's yes (the item blocks on it at the end,
+  after everything that needs no Wine). Disk: / 17 GB free.
+- Toolchain: zig 0.17.0 cc -target x86_64-windows-gnu (mingw-w64 headers, winpthreads, import libs): a pthread +
+  clock_gettime + dirent test links (out/win-probe/t/p.exe, PE32+ x86-64).
+- Core for Windows: 20 of 28 src/c files (jni_* excluded) compiled as they were; 8 used POSIX-only calls. New src/c/os.h
+  (POSIX: static inline wrappers; Windows: declarations) + src/c/os_windows.c (the one core file that includes
+  windows.h): os_make_directory, os_sync (fsync/_commit), os_replace_file (rename / MoveFileEx REPLACE_EXISTING |
+  WRITE_THROUGH), os_local_time (localtime_r/localtime_s), os_random_bytes (arc4random_buf/BCryptGenRandom),
+  os_set_modified + os_touch (utimes/utimensat / _utime), os_find_bytes (memmem / a loop), OS_OPEN_FLAGS (O_CLOEXEC /
+  O_BINARY: the CRT would turn \n into \r\n). Call sites: browser.c, browser_load.c, page_store.c, file_io.c,
+  js_web.c, selector.c, session.c, script_cache.c (sys/resource.h now Linux-only), error_log.c (signal crash handler
+  POSIX-only; on Windows the skin's exception filter calls error_log_write_crash_file). All 28 + os_windows.c and
+  QuickJS (quickjs, libregexp, libunicode, dtoa) compile for x86_64-windows-gnu.
+- Host suites after the change [logs/201938-c68-host-tests-os.log]: "suites failed 0"; selector 69, session 33, browser 46, script_cache 27, error_log 19,
+  web_globals 382, layout 205, macos_compile 28 (os_windows.c compiles empty there), wpt_fast "passed 160 failed 247
+  skipped 0 (regressions 0, improved 3)", kagi_stream 2/0, raster_diff 6/0. JDK 21.0.12.1.

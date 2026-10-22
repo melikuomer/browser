@@ -1,12 +1,13 @@
 // See page_store.h.
 #include "page_store.h"
 
+#include "os.h"
+
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/time.h>
 #include <unistd.h>
 
 static const char suffix[] = ".page";
@@ -20,7 +21,7 @@ int page_store_init(PageStore *store, const char *directory, uint32_t maximum_pa
     memcpy(store->directory, directory, length + 1);
     store->maximum_pages = maximum_pages;
     store->maximum_bytes = maximum_bytes;
-    mkdir(directory, 0700);
+    os_make_directory(directory);
     return 0;
 }
 
@@ -171,6 +172,8 @@ static PageFile *list_pages(const char *directory, uint32_t *count)
         // The same field under Darwin's name: the core also builds for the macOS skin.
 #ifdef __APPLE__
         file->modified = (int64_t)status.st_mtimespec.tv_sec * 1000 + status.st_mtimespec.tv_nsec / 1000000;
+#elif defined(_WIN32)
+        file->modified = (int64_t)status.st_mtime * 1000;  // whole seconds: all Windows' stat keeps
 #else
         file->modified = (int64_t)status.st_mtim.tv_sec * 1000 + status.st_mtim.tv_nsec / 1000000;
 #endif
@@ -194,11 +197,7 @@ static void finish_save(void *opaque, const char *directory, const char *name, i
     if (status == 0) {
         char path[1200];
         if (file_path(path, sizeof path, directory, name) == 0) {
-            struct timeval times[2];
-            times[0].tv_sec = (time_t)(job->fetched_at / 1000);
-            times[0].tv_usec = (suseconds_t)(job->fetched_at % 1000) * 1000;
-            times[1] = times[0];
-            utimes(path, times);
+            os_set_modified(path, job->fetched_at);
         }
         uint32_t count = 0;
         PageFile *files = list_pages(directory, &count);

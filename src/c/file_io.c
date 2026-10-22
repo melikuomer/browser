@@ -1,5 +1,6 @@
 // See file_io.h.
 #include "file_io.h"
+#include "os.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -56,7 +57,7 @@ uint8_t *file_read_all(const char *path, size_t maximum, size_t *length, int *to
 {
     if (too_large)
         *too_large = 0;
-    int descriptor = open(path, O_RDONLY | O_CLOEXEC);
+    int descriptor = open(path, O_RDONLY | OS_OPEN_FLAGS);
     if (descriptor < 0)
         return NULL;
     struct stat status;
@@ -103,7 +104,7 @@ int file_write_atomically(const char *directory, const char *name, const uint8_t
         return -1;
     if (snprintf(temporary, sizeof temporary, "%s.tmp", path) >= (int)sizeof temporary)
         return -1;
-    int descriptor = open(temporary, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    int descriptor = open(temporary, O_WRONLY | O_CREAT | O_TRUNC | OS_OPEN_FLAGS, 0600);
     if (descriptor < 0)
         return -1;
     size_t done = 0;
@@ -115,16 +116,16 @@ int file_write_atomically(const char *directory, const char *name, const uint8_t
             break;
         done += (size_t)count;
     }
-    int synced = fsync(descriptor) == 0;
+    int synced = os_sync(descriptor) == 0;
     close(descriptor);
-    if (done != length || !synced || rename(temporary, path) != 0) {
+    if (done != length || !synced || os_replace_file(temporary, path) != 0) {
         unlink(temporary);
         return -1;
     }
     // Some filesystems refuse to open or sync a directory; the rename is atomic regardless.
-    int directory_descriptor = open(directory, O_RDONLY | O_CLOEXEC);
+    int directory_descriptor = open(directory, O_RDONLY | OS_OPEN_FLAGS);
     if (directory_descriptor >= 0) {
-        fsync(directory_descriptor);
+        os_sync(directory_descriptor);
         close(directory_descriptor);
     }
     return 0;

@@ -12,6 +12,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "os.h"
+
 // One slot. sequence is 0 while empty or being written; the writer stores it last.
 typedef struct ErrorSlot {
     uint64_t sequence;
@@ -260,12 +262,16 @@ size_t error_log_format(char *output, size_t capacity)
 
 static char crash_directory[512];
 static size_t crash_directory_length;
+#ifndef _WIN32
 static struct sigaction previous_actions[32];
 static const int crash_signals[] = {SIGSEGV, SIGABRT, SIGBUS, SIGFPE};
+#endif
 // The formatted ring for the crash file. Static: the handler may not allocate, and 256
 // entries of at most ~1.1 KB of text each fit.
 static char crash_text[ERROR_LOG_SLOTS * (ERROR_LOG_SLOT_BYTES + 128)];
+#ifndef _WIN32
 static char alternate_stack[64 * 1024];
+#endif
 
 static void write_all(int file, const char *bytes, size_t length)
 {
@@ -296,7 +302,7 @@ static int write_crash(const char *reason, size_t reason_length, int signal_numb
     if (name.length >= sizeof path)
         return -1;
     path[name.length] = 0;
-    int file = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    int file = open(path, O_WRONLY | O_CREAT | O_TRUNC | OS_OPEN_FLAGS, 0600);
     if (file < 0)
         return -1;
     write_all(file, reason, reason_length);
@@ -313,6 +319,7 @@ int error_log_write_crash_file(const char *reason, size_t reason_length)
     return write_crash(reason, reason_length, 0);
 }
 
+#ifndef _WIN32
 static void on_crash_signal(int signal_number, siginfo_t *information, void *context)
 {
     (void)information;
@@ -328,6 +335,7 @@ static void on_crash_signal(int signal_number, siginfo_t *information, void *con
         sigaction(signal_number, &previous_actions[signal_number], NULL);
     raise(signal_number);
 }
+#endif
 
 int error_log_install_crash_handler(const char *directory)
 {
@@ -336,6 +344,11 @@ int error_log_install_crash_handler(const char *directory)
         return -1;
     memcpy(crash_directory, directory, length + 1);
     crash_directory_length = length;
+#ifdef _WIN32
+    // Windows has no signals for these: the skin's unhandled-exception filter calls
+    // error_log_write_crash_file (win32_main.c), with the directory recorded here.
+    return 0;
+#else
     stack_t stack;
     memset(&stack, 0, sizeof stack);
     stack.ss_sp = alternate_stack;
@@ -350,6 +363,7 @@ int error_log_install_crash_handler(const char *directory)
         sigaction(crash_signals[index], &action, &previous_actions[crash_signals[index]]);
     }
     return 0;
+#endif
 }
 
 #endif

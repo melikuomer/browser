@@ -11,6 +11,7 @@
 #include <time.h>
 
 #include "browser_internal.h"
+#include "os.h"
 #include "error_log.h"
 #include "style.h"
 #include "text_decode.h"
@@ -329,7 +330,7 @@ static void format_saved_status(Browser *browser, BrowserTab *tab, int64_t fetch
     (void)browser;
     time_t seconds = (time_t)(fetched_at / 1000);
     struct tm local;
-    localtime_r(&seconds, &local);
+    os_local_time(seconds, &local);
     char text[96];
     snprintf(text, sizeof text, "Saved copy from %02d:%02d \xC2\xB7 updating\xE2\x80\xA6", local.tm_hour, local.tm_min);
     tab_set_text(tab, &tab->status, text, strlen(text));

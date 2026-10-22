@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "form.h"
+#include "os.h"
 
 static int is_whitespace(char character)
 {
@@ -641,7 +642,7 @@ static int has_word(const char *list, size_t length, const char *word, size_t wo
     const char *end = list + length;
     const char *at = list;
     while ((size_t)(end - at) >= word_length) {
-        const char *found = memmem(at, (size_t)(end - at), word, word_length);
+        const char *found = os_find_bytes(at, (size_t)(end - at), word, word_length);
         if (!found)
             return 0;
         int starts_word = found == list || is_whitespace(found[-1]);
@@ -935,7 +936,7 @@ static int part_matches(const MatchContext *context, const SelectorPart *part, u
         if (part->kind == SELECTOR_ATTRIBUTE_SUFFIX)
             return length >= wanted && memcmp(value + length - wanted, part->value, wanted) == 0;
         if (part->kind == SELECTOR_ATTRIBUTE_SUBSTRING)
-            return length >= wanted && memmem(value, length, part->value, wanted) != NULL;
+            return length >= wanted && os_find_bytes(value, length, part->value, wanted) != NULL;
         if (part->kind == SELECTOR_ATTRIBUTE_WORD)
             return has_word(value, length, part->value, wanted);
         return (length == wanted && memcmp(value, part->value, wanted) == 0) ||

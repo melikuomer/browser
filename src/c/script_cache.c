@@ -34,13 +34,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/resource.h>
 #include <sys/stat.h>
 #if defined(__linux__)
+#include <sys/resource.h>
 #include <sys/syscall.h>  // SYS_gettid for the writer's nice value; macOS has neither
 #endif
 #include <unistd.h>
 
+#include "os.h"
 #include "timing.h"
 
 #define FILE_MAGIC "BRSC"
@@ -220,6 +221,9 @@ static void evict(ScriptCache *cache, const char *keep)
         files[count].size = (uint64_t)info.st_size;
 #if defined(__APPLE__)
         files[count].modified = info.st_mtimespec;  // the same timespec under Darwin's name
+#elif defined(_WIN32)
+        files[count].modified.tv_sec = info.st_mtime;  // whole seconds: all Windows' stat keeps
+        files[count].modified.tv_nsec = 0;
 #else
         files[count].modified = info.st_mtim;
 #endif
@@ -322,12 +326,12 @@ static void write_job(ScriptCache *cache, WriteJob *job)
     path_for(cache, job->name_hash, path, sizeof path);
     char temporary[1100];
     snprintf(temporary, sizeof temporary, "%s.%ld.%llx.tmp", path, (long)getpid(), (unsigned long long)(uintptr_t)cache);
-    int descriptor = open(temporary, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    if (descriptor < 0 && errno == ENOENT && mkdir(cache->directory, 0700) == 0) {
+    int descriptor = open(temporary, O_WRONLY | O_CREAT | O_TRUNC | OS_OPEN_FLAGS, 0600);
+    if (descriptor < 0 && errno == ENOENT && os_make_directory(cache->directory) == 0) {
         // The directory went while the process ran (Android trimming the app's cache, "Clear
         // cache"): made once at open, so every later write failed here and each script compiled
         // on every visit until a restart (bug hunt m17 F21).
-        descriptor = open(temporary, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+        descriptor = open(temporary, O_WRONLY | O_CREAT | O_TRUNC | OS_OPEN_FLAGS, 0600);
     }
     int written = descriptor >= 0;
     size_t done = 0;
@@ -345,7 +349,7 @@ static void write_job(ScriptCache *cache, WriteJob *job)
     free(bytes);
     struct stat old;
     uint64_t old_size = stat(path, &old) == 0 ? (uint64_t)old.st_size : 0;
-    if (!written || rename(temporary, path) != 0) {
+    if (!written || os_replace_file(temporary, path) != 0) {
         unlink(temporary);
         return;
     }
@@ -418,7 +422,7 @@ ScriptCache *script_cache_open(const char *directory, const char *engine_id, uin
     memcpy(cache->engine_id, engine_id, engine_id_length + 1);
     cache->engine_id_length = (uint32_t)engine_id_length;
     cache->capacity = capacity_bytes;
-    if (mkdir(directory, 0700) != 0 && errno != EEXIST) {
+    if (os_make_directory(directory) != 0 && errno != EEXIST) {
         free(cache);
         return NULL;
     }
@@ -516,7 +520,7 @@ static JSValue read_entry(ScriptCache *cache, Arena *scratch, JSContext *context
 {
     *state = ENTRY_MISSING;
     *file_size = 0;
-    int descriptor = open(path, O_RDONLY | O_CLOEXEC);
+    int descriptor = open(path, O_RDONLY | OS_OPEN_FLAGS);
     if (descriptor < 0)
         return JS_UNDEFINED;
     struct stat info;
@@ -645,7 +649,7 @@ JSValue script_cache_compile(ScriptCache *cache, Arena *scratch, JSContext *cont
     JSValue cached = read_entry(cache, scratch, context, path, url, source, length, eval_type, &state, &file_size);
     if (state == ENTRY_HIT) {
         // Least recently used goes first when the directory is over its cap.
-        utimensat(AT_FDCWD, path, NULL, 0);
+        os_touch(path);
         pthread_mutex_lock(&cache->lock);
         cache->stats.hits++;
         pthread_mutex_unlock(&cache->lock);

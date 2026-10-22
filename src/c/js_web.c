@@ -15,6 +15,7 @@
 #include "error_log.h"
 #include "image.h"
 #include "js_page.h"
+#include "os.h"
 #include "layout.h"
 #include "style.h"
 #include "timing.h"
@@ -1195,7 +1196,7 @@ static JSValue native_random(JSContext *context, JSValueConst this_value, int ar
     JS_FreeValue(context, buffer);
     if (!bytes || offset > size || length > size - offset)
         return JS_ThrowTypeError(context, "detached buffer");
-    arc4random_buf(bytes + offset, length);
+    os_random_bytes(bytes + offset, length);
     return JS_DupValue(context, arguments[0]);
 }
 

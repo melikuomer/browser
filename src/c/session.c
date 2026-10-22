@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "file_io.h"
+#include "os.h"
 #include "url.h"
 
 // The longest prefix of text no longer than limit that does not cut a UTF-8 sequence.
@@ -258,7 +259,7 @@ int session_load(Arena *arena, const char *directory, Session *session)
     }
     free(bytes);
     remove(bad_path);
-    if (rename(path, bad_path) != 0)
+    if (os_replace_file(path, bad_path) != 0)
         remove(path);
     return -1;
 }
