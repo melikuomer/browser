@@ -133,7 +133,7 @@
  },
  "/css/css-cascade/layer-rule-invalid-name.html": {
   "pass": false,
-  "subtests_passed": 0
+  "subtests_passed": 1
  },
  "/css/css-cascade/presentational-hints-cascade.html": {
   "pass": false,

@@ -2298,3 +2298,29 @@
 - (1) prelude A/B vs c3ca5e6 [logs/143542-c74-prelude-ab-item1.log]: within noise on all four rows (NOTES.md "#74");
   page arena +1 chunk (917504 -> 983040 B reserved).
 - Logs of this job live in ~/projects/browser-wt/compat/logs/ (untracked, as #67's are in the main tree).
+- (3) red [logs/143851-c74-style-sheet-red.log]: test_style_element_sheet (WebBloks' path: <style data-styled> appended
+  to the head, style.sheet, insertRule(rule, cssRules.length), computed style follows; deleteRule; new text -> new sheet):
+  "suite web_globals: passed 336 failed 2 skipped 0".
+- (3) staged fix on the page (site_probe, staged prelude): the WebBloks error is gone and the login form renders (body text
+  "Facebook / Get Facebook for Android and browse faster. / English (UK) / Mobile number or email address / Password /
+  Log in / Forgotten password? / Create new account", 268 elements; was 8 chars, 138 elements). But load went from ~1.4-1.6 s
+  to 5-7.5 s (single runs, loaded host). Split by JS-level timers around the layout reads (out/instr2, head script wrapping
+  getBoundingClientRect/offset*/client*/getComputedStyle/insertRule): with the sheet applied, 2 getBoundingClientRect
+  took 1697 ms and 4 clientHeight 1517 ms; 134 insertRule calls 44 ms; with the same rules not handed to C, those reads
+  take 0.35 ms. One relayout of the rendered page: 1622 ms; it has 26 nested flex containers.
+- FINDING (not this item's to fix: src/c/layout.c, flex): nested flex layout is exponential in depth. site_probe on a blank
+  fixture, one getBoundingClientRect after appending N nested divs [logs/144401-c74-nested-flex-repro.log,
+  logs/145431-c74-nested-flex-row.log]: `display:flex` only, depth 8 -> 20.4 ms, depth 10 -> 621 ms; WebBloks' .wbloks_1
+  shape (flex 0 1 auto, row, min-height/min-width 0) depth 8 -> 26.1 ms, 10 -> 654 ms, 12 -> 9484 ms; alternating
+  row/column 12 -> 8.1 ms, 16 -> 105 ms; all column 16 -> 0.2 ms. Roughly x4-5 per row level: each row flex item seems to
+  be laid out again per measuring pass of every ancestor, with no cache of intrinsic sizes. This is what makes the
+  rendered facebook login take seconds per layout; queue it as its own layout item.
+- (3) green [logs/145500-c74-style-sheet-green.log]: "suite web_globals: passed 338 failed 0 skipped 0". src/js/prelude.js:
+  HTMLStyleElement.prototype.sheet (a CSSStyleSheet over the element's text, kept per element while the text stays, null
+  when disconnected, ownerNode); styleSheetChanged hands an owned sheet's text to C (native.setElementSheet) on every
+  change, at once (a microtask-batched variant kept 4.7 s of the load in one run: the cost is the layout, not the calls).
+  All host suites [logs/145508-c74-host-tests-item3.log]: every suite failed 0, web_globals 338, other counts as the
+  baseline; wpt_fast "passed 100 failed 235 skipped 0 (regressions 0, improved 1)"; the improvement is
+  css/css-cascade/layer-rule-invalid-name.html 0 -> 1 subtests [logs/145822-c74-wpt-fast-item3-write.log];
+  fast-expected.json updated for it. Prelude A/B vs 6c41171 [logs/145742-c74-prelude-ab-item3.log]: the host was so loaded
+  that the A/A floors were +-46..103 %; medians say nothing, min(B)/min(A) -3.5 / -2.8 / -1.1 / +3.1 %; page arena unchanged.

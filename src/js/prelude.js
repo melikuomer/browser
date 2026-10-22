@@ -1201,9 +1201,43 @@
             var id = sheetIds.get(sheet);
             if (id)
                 native.defineSheet(id, sheet._text());
+            var owner = sheetOwners && sheetOwners.get(sheet);
+            if (owner && owner.isConnected)
+                native.setElementSheet(owner, sheet._text());
         };
         lazy(global, 'CSSStyleSheet', function () {
             return native.module('stylesheets')(native, { changed: function (sheet) { styleSheetChanged(sheet); } });
+        });
+        // <style>.sheet (#74 (3)): WebBloks (facebook's login UI) appends a <style data-styled>
+        // and feeds it rules with sheet.insertRule; with no sheet its nullthrows threw and the
+        // UI never rendered. The sheet is a CSSStyleSheet over the element's text, made on the
+        // first read and kept while that text stays the same; insertRule/deleteRule hand the
+        // whole new text to the style system (native.setElementSheet, the path a script-inserted
+        // <link> takes). A new text makes a new sheet, dropping rules inserted into the old one,
+        // as in browsers. null while the element is not in a document.
+        // Sharp edge: every insertRule re-parses the whole sheet in C (quadratic in the rule
+        // count); measured for facebook in PROGRESS.md "#74 (3)".
+        var sheetOwners = null;
+        var elementSheets = null;
+        Object.defineProperty(global.HTMLStyleElement.prototype, 'sheet', {
+            get: function () {
+                if (!this.isConnected) return null;
+                if (!elementSheets) {
+                    elementSheets = new WeakMap();
+                    sheetOwners = new WeakMap();
+                }
+                var text = this.textContent;
+                var made = elementSheets.get(this);
+                if (made && made.text === text) return made.sheet;
+                var sheet = new global.CSSStyleSheet();
+                sheet.replaceSync(text);
+                Object.defineProperty(sheet, 'ownerNode', { value: this, configurable: true });
+                if (made) sheetOwners['delete'](made.sheet);
+                sheetOwners.set(sheet, this);
+                elementSheets.set(this, { text: text, sheet: sheet });
+                return sheet;
+            },
+            configurable: true, enumerable: true
         });
         Object.defineProperty(documentPrototype, 'adoptedStyleSheets', {
             get: function () { return getAdopted(this); },

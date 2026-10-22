@@ -643,3 +643,10 @@ from this host (never the owner's URL); it reproduces all four errors of the own
   Side effect on WPT: idlharness.js decides what to check by `'Window' in self`; before this every [Exposed=Window]
   check was skipped and some "must not exist" subtests passed vacuously. permission-element/camera/idlharness went
   15 -> 12 subtests for that reason (fast-expected.json updated, with two real improvements).
+- **<style>.sheet (3).** WebBloks (the login UI) builds its styles with insertRule into a `<style data-styled>`; without
+  a sheet it threw and nothing rendered. The sheet is a CSSStyleSheet (stylesheets.js) over the element's text; each
+  change hands the whole text to C (style_set_element_sheet), at once, so getComputedStyle right after insertRule sees
+  it. Quadratic in the rule count by design: facebook inserts 134 rules, 44 ms of insertRule in all on the host; a
+  microtask-batched variant did not change the page's load time in a single run, because the cost is elsewhere: once
+  styled, the page has 26 nested flex containers and one layout takes ~1.6 s here (layout.c's flex is exponential in
+  row nesting depth; PROGRESS.md "#74" has the repro). Not here: <link>.sheet, document.styleSheets, CSSOM rule types.

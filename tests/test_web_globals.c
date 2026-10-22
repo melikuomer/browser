@@ -1709,6 +1709,28 @@ static void test_instanceof_interfaces(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #74 (3): WebBloksStyle (OPli_KsFP1G.js 51:653, facebook's login UI) appends a
+// <style data-styled> to the head, nullthrows(style.sheet), then feeds it rules with
+// sheet.insertRule(rule, sheet.cssRules.length). No sheet: "[WebBloks] Got unexpected null
+// or undefined" and the login form never rendered.
+static void test_style_element_sheet(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<p id=p>x</p>";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://m.facebook.com/");
+    EXPECT(tab, "var style = document.createElement('style'); style.setAttribute('data-styled', 'true'); var detached = style.sheet;"
+                "document.head.appendChild(style); var sheet = style.sheet;"
+                "sheet.insertRule('#p { color: rgb(1, 2, 3) }', sheet.cssRules.length);"
+                "sheet.insertRule('#p { background-color: rgb(4, 5, 6) }', sheet.cssRules.length); var p = document.getElementById('p');"
+                "[detached, sheet instanceof CSSStyleSheet, style.sheet === sheet, sheet.ownerNode === style, sheet.cssRules.length,"
+                " getComputedStyle(p).color, getComputedStyle(p).backgroundColor, style.textContent].join('|')",
+           "|true|true|true|2|rgb(1, 2, 3)|rgb(4, 5, 6)|", "style_sheet_insert_rule_applies");
+    EXPECT(tab, "sheet.deleteRule(0); var afterDelete = getComputedStyle(p).color; style.textContent = '#p { color: rgb(7, 8, 9) }';"
+                "[afterDelete, style.sheet !== sheet, style.sheet.cssRules.length, getComputedStyle(p).color, getComputedStyle(p).backgroundColor].join('|')",
+           "rgb(0, 0, 0)|true|1|rgb(7, 8, 9)|rgba(0, 0, 0, 0)", "style_sheet_follows_text");
+    js_tab_destroy(tab);
+}
+
 static void test_dom_exception(JsProcess *process)
 {
     JsTab *tab = js_tab_create(process);
@@ -1790,6 +1812,7 @@ int main(int argc, char **argv)
     test_slots_and_composed_path(process);
     test_facebook_dataset(process);
     test_instanceof_interfaces(process);
+    test_style_element_sheet(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }
