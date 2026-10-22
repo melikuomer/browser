@@ -3141,3 +3141,24 @@
 - Host suites after the change [logs/201938-c68-host-tests-os.log]: "suites failed 0"; selector 69, session 33, browser 46, script_cache 27, error_log 19,
   web_globals 382, layout 205, macos_compile 28 (os_windows.c compiles empty there), wpt_fast "passed 160 failed 247
   skipped 0 (regressions 0, improved 3)", kagi_stream 2/0, raster_diff 6/0. JDK 21.0.12.1.
+- Win32 skin written: src/win32/win32_skin.h (App: UI-thread, core-thread and shared fields), win32_platform.c (core
+  thread, Platform callbacks, WinHTTP one thread per exchange, Downloads, legacy code pages), win32_text.c (GDI advance
+  table and glyph masks with a cache and fallback fonts), win32_main.c (window, DIB, chrome as a display list with hit
+  regions, URL/console/field editors, clipboard, wheel/keys, select overlay, crash filter); browser.manifest + browser.rc
+  (UTF-8 code page, per-monitor DPI v2). scripts/build-windows.sh (zig cc, JS embedded as C data, engine id = source
+  hash), scripts/check-windows.sh (static checks), tests/windows_compile.sh (run.sh suite).
+- Builds [logs/203240-c68-build-windows-1.log .. logs/204034-c68-build-windows-4.log]: two compile errors fixed (UNICODE
+  for IDC_* names; __DATE__ engine id -> source hash), then clean with -Wall -Wextra -Werror.
+- out/browser-m23.exe [logs/204242-c68-build-windows-m23.log]: 2909184 B, sha256
+  254766584b8a507e14e08df440fa06b2a2c5b5828a64c3ba3c0bdbdf160fb5be (the next build number after m22). Static checks
+  [logs/204242-c68-check-windows-m23.log... see logs/*-c68-check-windows-m23.log]: "checks passed 6 failed 0" (AMD64, GUI
+  subsystem, imports only KERNEL32 USER32 GDI32 WINHTTP bcrypt + UCRT api sets, manifest 1125 B, prelude + 14 modules
+  embedded).
+- Renderer against the Java2D reference, all eleven fixtures at both sizes [logs/204122-c68-raster-diff-all.log]: "suite
+  raster_diff: passed 22 failed 0 skipped 0", tolerance 16/255 for 0.9999 of non-text pixels.
+- Host suites [logs/204252-c68-host-tests-skin.log]: "suites failed 0"; windows_compile 31/0/0 (new), macos_compile 28/0/0, layout 205, web_globals 382,
+  browser 46, wpt_fast "passed 160 failed 247 skipped 0 (regressions 0, improved 3)", kagi_stream 2/0, raster_diff 6/0.
+  JDK 21.0.12.1.
+- Not run: no Wine. Blocking for the owner's yes on: sudo apt-get install --no-install-recommends wine64 (Debian 13,
+  wine 10.0~repack-6: 126 packages, 163.5 MB download, 924.5 MB installed). NOTES.md "#68" has the design, the gaps, and
+  a finding about Browser.java (cancelled requests never answered: their fetch slots stay for the process lifetime).

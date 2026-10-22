@@ -1,0 +1,901 @@
+// The platform half of the Win32 skin (#68): the core thread, platform.h's callbacks, and HTTP
+// over WinHTTP. Everything here except the fetch threads runs on the core thread; what the core
+// shows is copied into App's shared fields under app->lock and the window is told to repaint.
+#include "win32_skin.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+// Which engine build wrote a bytecode cache entry (script_cache.h): scripts/build-windows.sh
+// passes a hash of the sources, as scripts/build.sh does for Android.
+#ifndef BROWSER_ENGINE_ID
+#define BROWSER_ENGINE_ID "unversioned"
+#endif
+
+// The prelude and its modules, embedded by scripts/build-windows.sh (out/windows/embedded_js.c):
+// one exe, nothing beside it.
+typedef struct EmbeddedFile {
+    const char *name;
+    const char *bytes;
+    size_t length;
+} EmbeddedFile;
+extern const EmbeddedFile embedded_js[];
+extern const size_t embedded_js_count;
+
+static const EmbeddedFile *embedded(const char *name)
+{
+    for (size_t index = 0; index < embedded_js_count; index++) {
+        if (strcmp(embedded_js[index].name, name) == 0)
+            return &embedded_js[index];
+    }
+    return NULL;
+}
+
+// ---- clocks ----------------------------------------------------------------------------------
+
+int64_t platform_now_ms(void)
+{
+    static LARGE_INTEGER frequency;
+    if (frequency.QuadPart == 0)
+        QueryPerformanceFrequency(&frequency);
+    LARGE_INTEGER counter;
+    QueryPerformanceCounter(&counter);
+    return (int64_t)(counter.QuadPart * 1000 / frequency.QuadPart);
+}
+
+static int64_t platform_monotonic(void *context)
+{
+    (void)context;
+    return platform_now_ms();
+}
+
+static int64_t platform_wall(void *context)
+{
+    (void)context;
+    FILETIME time;
+    GetSystemTimePreciseAsFileTime(&time);
+    uint64_t ticks = ((uint64_t)time.dwHighDateTime << 32) | time.dwLowDateTime;
+    // 100 ns ticks since 1601 -> ms since 1970.
+    return (int64_t)(ticks / 10000) - 11644473600000LL;
+}
+
+void platform_wake(App *app)
+{
+    SetEvent(app->wake);
+}
+
+static void platform_wake_callback(void *context)
+{
+    platform_wake(context);
+}
+
+static void platform_request_frame(void *context)
+{
+    App *app = context;
+    app->frame_requested = 1;
+}
+
+static void tell_window(App *app)
+{
+    if (app->window)
+        PostMessageW(app->window, MESSAGE_SHOW, 0, 0);
+}
+
+// ---- what the core shows (core thread, under the lock) ------------------------------------------
+
+static ShownTab *shown_tab(App *app, uint32_t tab, int create)
+{
+    for (uint32_t index = 0; index < app->tab_count; index++) {
+        if (app->tabs[index].tab == tab)
+            return &app->tabs[index];
+    }
+    if (!create || app->tab_count == SKIN_TABS)
+        return NULL;
+    ShownTab *shown = &app->tabs[app->tab_count++];
+    memset(shown, 0, sizeof *shown);
+    shown->tab = tab;
+    shown->scroll_y = PLATFORM_KEEP_SCROLL;
+    shown->scroll_x = PLATFORM_KEEP_SCROLL;
+    return shown;
+}
+
+static void drop_images(ShownTab *shown)
+{
+    for (uint32_t index = 0; index < shown->image_count; index++)
+        free(shown->images[index].pixels);
+    free(shown->images);
+    shown->images = NULL;
+    shown->image_count = 0;
+}
+
+static void platform_present(void *context, const PlatformFrame *frame)
+{
+    App *app = context;
+    AcquireSRWLockExclusive(&app->lock);
+    ShownTab *shown = shown_tab(app, frame->tab, 1);
+    if (shown) {
+        if (frame->length > shown->capacity) {
+            char *grown = realloc(shown->list, frame->length);
+            if (grown) {
+                shown->list = grown;
+                shown->capacity = frame->length;
+            }
+        }
+        if (frame->length <= shown->capacity) {
+            memcpy(shown->list, frame->display_list, frame->length);
+            shown->length = frame->length;
+        }
+        shown->layout_width = frame->layout_width;
+        if (frame->scroll_y != PLATFORM_KEEP_SCROLL) {
+            shown->scroll_y = frame->scroll_y;
+            shown->scroll_x = frame->scroll_x;
+            shown->scroll_pending = 1;
+        }
+    }
+    ReleaseSRWLockExclusive(&app->lock);
+    tell_window(app);
+}
+
+static void copy_text(char *destination, size_t capacity, const char *text)
+{
+    size_t length = text ? strlen(text) : 0;
+    if (length >= capacity)
+        length = capacity - 1;
+    memcpy(destination, text ? text : "", length);
+    destination[length] = 0;
+}
+
+static void platform_chrome(void *context, const PlatformChrome *chrome)
+{
+    App *app = context;
+    AcquireSRWLockExclusive(&app->lock);
+    ShownChrome *shown = &app->chrome;
+    shown->tab_count = chrome->tab_count < SKIN_TABS ? chrome->tab_count : SKIN_TABS;
+    for (uint32_t index = 0; index < shown->tab_count; index++) {
+        shown->tab_ids[index] = chrome->tabs[index].id;
+        copy_text(shown->tab_labels[index], sizeof shown->tab_labels[index], chrome->tabs[index].label);
+    }
+    shown->active = chrome->active;
+    copy_text(shown->url, sizeof shown->url, chrome->url);
+    copy_text(shown->title, sizeof shown->title, chrome->title);
+    copy_text(shown->status, sizeof shown->status, chrome->status);
+    shown->progress = chrome->progress;
+    shown->loading = chrome->loading;
+    shown->can_go_back = chrome->can_go_back;
+    shown->can_go_forward = chrome->can_go_forward;
+    // A closed tab's copies go with it.
+    for (uint32_t index = 0; index < app->tab_count;) {
+        int open = 0;
+        for (uint32_t tab = 0; tab < shown->tab_count; tab++)
+            open |= shown->tab_ids[tab] == app->tabs[index].tab;
+        if (open) {
+            index++;
+            continue;
+        }
+        drop_images(&app->tabs[index]);
+        free(app->tabs[index].list);
+        app->tabs[index] = app->tabs[--app->tab_count];
+    }
+    ReleaseSRWLockExclusive(&app->lock);
+    tell_window(app);
+}
+
+static void platform_console(void *context, uint32_t tab, const char *text, size_t length)
+{
+    (void)tab;
+    App *app = context;
+    AcquireSRWLockExclusive(&app->lock);
+    char *copy = realloc(app->console, length + 1);
+    if (copy) {
+        memcpy(copy, text, length);
+        copy[length] = 0;
+        app->console = copy;
+        app->console_length = length;
+    }
+    ReleaseSRWLockExclusive(&app->lock);
+    tell_window(app);
+}
+
+static void platform_field(void *context, const PlatformField *field)
+{
+    App *app = context;
+    AcquireSRWLockExclusive(&app->lock);
+    ShownField *shown = &app->field;
+    shown->serial++;
+    shown->active = field != NULL;
+    if (field) {
+        char *copy = realloc(shown->value, field->value_length + 1);
+        if (copy) {
+            memcpy(copy, field->value, field->value_length);
+            copy[field->value_length] = 0;
+            shown->value = copy;
+            shown->value_length = field->value_length;
+        }
+        shown->tab = field->tab;
+        shown->hint = field->hint;
+        shown->caret = field->caret;
+        shown->maximum_length = field->maximum_length;
+        memcpy(shown->box, field->box, sizeof shown->box);
+    }
+    ReleaseSRWLockExclusive(&app->lock);
+    tell_window(app);
+}
+
+static void platform_select(void *context, const PlatformSelect *select)
+{
+    App *app = context;
+    AcquireSRWLockExclusive(&app->lock);
+    ShownSelect *shown = &app->select;
+    for (uint32_t index = 0; index < shown->count; index++)
+        free(shown->labels[index]);
+    free(shown->labels);
+    free(shown->disabled);
+    shown->labels = calloc(select->count ? select->count : 1, sizeof *shown->labels);
+    shown->disabled = calloc(select->count ? select->count : 1, 1);
+    shown->count = shown->labels && shown->disabled ? select->count : 0;
+    for (uint32_t index = 0; index < shown->count; index++) {
+        size_t length = strlen(select->labels[index]);
+        shown->labels[index] = malloc(length + 1);
+        if (shown->labels[index])
+            memcpy(shown->labels[index], select->labels[index], length + 1);
+        shown->disabled[index] = select->disabled ? select->disabled[index] : 0;
+    }
+    shown->select = select->select;
+    shown->selected = select->selected;
+    shown->active = 1;
+    ReleaseSRWLockExclusive(&app->lock);
+    tell_window(app);
+}
+
+// A download goes to the user's Downloads folder under its own name; an existing file of that
+// name is kept and the new one gets " (2)", " (3)"... before the extension.
+static void platform_download(void *context, uint32_t tab, const char *name, const char *type, const uint8_t *bytes, size_t length)
+{
+    (void)tab;
+    (void)type;
+    (void)context;
+    wchar_t folder[MAX_PATH];
+    DWORD folder_length = GetEnvironmentVariableW(L"USERPROFILE", folder, MAX_PATH);
+    if (folder_length == 0 || folder_length >= MAX_PATH - 16)
+        return;
+    wcscat(folder, L"\\Downloads");
+    CreateDirectoryW(folder, NULL);
+    wchar_t *wide_name = utf8_to_wide(name && *name ? name : "download", strlen(name && *name ? name : "download"));
+    if (!wide_name)
+        return;
+    // Path separators and reserved characters a page may put in a name.
+    for (wchar_t *character = wide_name; *character; character++) {
+        if (wcschr(L"\\/:*?\"<>|", *character) || *character < 32)
+            *character = L'_';
+    }
+    wchar_t path[MAX_PATH * 2];
+    const wchar_t *dot = wcsrchr(wide_name, L'.');
+    size_t stem = dot ? (size_t)(dot - wide_name) : wcslen(wide_name);
+    HANDLE file = INVALID_HANDLE_VALUE;
+    for (int attempt = 1; attempt < 100 && file == INVALID_HANDLE_VALUE; attempt++) {
+        if (attempt == 1)
+            _snwprintf(path, MAX_PATH * 2, L"%ls\\%ls", folder, wide_name);
+        else
+            _snwprintf(path, MAX_PATH * 2, L"%ls\\%.*ls (%d)%ls", folder, (int)stem, wide_name, attempt, dot ? dot : L"");
+        path[MAX_PATH * 2 - 1] = 0;
+        file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (file == INVALID_HANDLE_VALUE && GetLastError() != ERROR_FILE_EXISTS)
+            break;
+    }
+    free(wide_name);
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    DWORD written = 0;
+    WriteFile(file, bytes, (DWORD)length, &written, NULL);
+    CloseHandle(file);
+}
+
+static void platform_image_ready(void *context, uint32_t tab, uint32_t index, const uint8_t *rgba, uint32_t width, uint32_t height,
+                                 uint64_t handle)
+{
+    (void)handle;  // no platform decoder on this skin, so every image arrives as pixels
+    App *app = context;
+    if (!rgba || width == 0 || height == 0)
+        return;
+    size_t bytes = (size_t)width * height * 4;
+    uint8_t *pixels = malloc(bytes);
+    if (!pixels)
+        return;
+    memcpy(pixels, rgba, bytes);
+    AcquireSRWLockExclusive(&app->lock);
+    ShownTab *shown = shown_tab(app, tab, 1);
+    if (shown && index >= shown->image_count) {
+        uint32_t count = index + 1;
+        ShownImage *grown = realloc(shown->images, count * sizeof *grown);
+        if (grown) {
+            memset(grown + shown->image_count, 0, (count - shown->image_count) * sizeof *grown);
+            shown->images = grown;
+            shown->image_count = count;
+        }
+    }
+    if (shown && index < shown->image_count) {
+        free(shown->images[index].pixels);
+        shown->images[index].pixels = pixels;
+        shown->images[index].width = (int32_t)width;
+        shown->images[index].height = (int32_t)height;
+        pixels = NULL;
+    }
+    ReleaseSRWLockExclusive(&app->lock);
+    free(pixels);
+    tell_window(app);
+}
+
+static void platform_images_dropped(void *context, uint32_t tab, const uint32_t *indices, uint32_t count)
+{
+    App *app = context;
+    AcquireSRWLockExclusive(&app->lock);
+    ShownTab *shown = shown_tab(app, tab, 0);
+    if (shown && !indices) {
+        drop_images(shown);
+    } else if (shown) {
+        for (uint32_t at = 0; at < count; at++) {
+            if (indices[at] < shown->image_count) {
+                free(shown->images[indices[at]].pixels);
+                shown->images[indices[at]].pixels = NULL;
+            }
+        }
+    }
+    ReleaseSRWLockExclusive(&app->lock);
+}
+
+// Legacy multi-byte charsets through Windows' own code pages (text_decode.h sends only these).
+static int platform_decode_text(void *context, const char *label, const uint8_t *bytes, size_t length, char **utf8, size_t *utf8_length)
+{
+    (void)context;
+    static const struct {
+        const char *label;
+        UINT code_page;
+    } pages[] = {
+        {"shift_jis", 932}, {"sjis", 932}, {"ms_kanji", 932}, {"windows-31j", 932}, {"x-sjis", 932}, {"csshiftjis", 932},
+        {"euc-jp", 20932}, {"x-euc-jp", 20932}, {"cseucpkdfmtjapanese", 20932}, {"iso-2022-jp", 50220}, {"csiso2022jp", 50220},
+        {"gbk", 936}, {"gb2312", 936}, {"x-gbk", 936}, {"chinese", 936}, {"csgb2312", 936}, {"iso-ir-58", 936}, {"gb_2312-80", 936},
+        {"gb18030", 54936}, {"big5", 950}, {"big5-hkscs", 950}, {"cn-big5", 950}, {"csbig5", 950}, {"x-x-big5", 950},
+        {"euc-kr", 949}, {"ks_c_5601-1987", 949}, {"windows-949", 949}, {"cseuckr", 949}, {"korean", 949}, {"ksc5601", 949},
+    };
+    UINT code_page = 0;
+    for (size_t index = 0; index < sizeof pages / sizeof pages[0]; index++) {
+        if (_stricmp(label, pages[index].label) == 0)
+            code_page = pages[index].code_page;
+    }
+    if (code_page == 0 || length > 0x7FFFFFFF)
+        return -1;
+    int units = MultiByteToWideChar(code_page, 0, (const char *)bytes, (int)length, NULL, 0);
+    if (units <= 0 && length > 0)
+        return -1;
+    wchar_t *wide = malloc(((size_t)units + 1) * sizeof *wide);
+    if (!wide)
+        return -1;
+    MultiByteToWideChar(code_page, 0, (const char *)bytes, (int)length, wide, units);
+    *utf8 = wide_to_utf8(wide, (size_t)units, utf8_length);
+    free(wide);
+    return *utf8 ? 0 : -1;
+}
+
+// ---- HTTP over WinHTTP ------------------------------------------------------------------------------
+
+static void forget_job(App *app, FetchJob *job)
+{
+    EnterCriticalSection(&app->jobs_lock);
+    for (FetchJob **link = &app->jobs; *link; link = &(*link)->next) {
+        if (*link == job) {
+            *link = job->next;
+            break;
+        }
+    }
+    LeaveCriticalSection(&app->jobs_lock);
+}
+
+static void close_request(FetchJob *job)
+{
+    HINTERNET request = InterlockedExchangePointer((void *volatile *)&job->request, NULL);
+    if (request)
+        WinHttpCloseHandle(request);
+}
+
+// The error text the core shows (and pages see as fetch's message), in the words Java's
+// exceptions use on Android, so error pages read the same on both skins.
+static const char *fetch_error(DWORD code, char *buffer, size_t capacity)
+{
+    switch (code) {
+    case ERROR_WINHTTP_TIMEOUT:
+        return "SocketTimeoutException: Read timed out";
+    case ERROR_WINHTTP_NAME_NOT_RESOLVED:
+        return "UnknownHostException: Unable to resolve host";
+    case ERROR_WINHTTP_CANNOT_CONNECT:
+    case ERROR_WINHTTP_CONNECTION_ERROR:
+        return "ConnectException: Failed to connect";
+    case ERROR_WINHTTP_SECURE_FAILURE:
+        return "SSLHandshakeException: The certificate or the TLS handshake failed";
+    case ERROR_WINHTTP_OPERATION_CANCELLED:
+        return "IOException: Canceled";
+    default:
+        snprintf(buffer, capacity, "IOException: WinHTTP error %lu", (unsigned long)code);
+        return buffer;
+    }
+}
+
+// The answer's header lines as the core wants them: "Name: value\n", no status line. WinHTTP
+// hands them widened; each header byte came through as one unit below 256.
+static char *answer_headers(HINTERNET request, size_t *length)
+{
+    *length = 0;
+    DWORD size = 0;
+    WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, NULL, &size, WINHTTP_NO_HEADER_INDEX);
+    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || size == 0)
+        return NULL;
+    wchar_t *wide = malloc(size + sizeof(wchar_t));
+    char *lines = malloc(size / sizeof(wchar_t) + 1);
+    if (!wide || !lines || !WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX, wide, &size,
+                                               WINHTTP_NO_HEADER_INDEX)) {
+        free(wide);
+        free(lines);
+        return NULL;
+    }
+    size_t units = size / sizeof(wchar_t);
+    size_t at = 0;
+    // Past the status line.
+    while (at < units && wide[at] != L'\n')
+        at++;
+    at++;
+    size_t written = 0;
+    for (; at < units; at++) {
+        wchar_t unit = wide[at];
+        if (unit == L'\r' || unit == 0)
+            continue;
+        lines[written++] = unit < 256 ? (char)unit : '?';
+    }
+    // A blank line ends the block: drop trailing newlines.
+    while (written > 0 && lines[written - 1] == '\n')
+        written--;
+    if (written > 0)
+        lines[written++] = '\n';
+    lines[written] = 0;
+    free(wide);
+    *length = written;
+    return lines;
+}
+
+static DWORD WINAPI fetch_main(void *argument)
+{
+    FetchJob *job = argument;
+    App *app = job->app;
+    Browser *browser = app->browser;
+    char error_buffer[96];
+    const char *error = NULL;
+    uint8_t *body = NULL;
+    size_t body_length = 0;
+    char *headers = NULL;
+    size_t headers_length = 0;
+    DWORD status = 0;
+    int head_posted = 0;
+    HINTERNET connection = NULL;
+
+    URL_COMPONENTS parts;
+    memset(&parts, 0, sizeof parts);
+    parts.dwStructSize = sizeof parts;
+    wchar_t host[256];
+    wchar_t path[8192];
+    wchar_t extra[8192];
+    parts.lpszHostName = host;
+    parts.dwHostNameLength = sizeof host / sizeof host[0];
+    parts.lpszUrlPath = path;
+    parts.dwUrlPathLength = sizeof path / sizeof path[0];
+    parts.lpszExtraInfo = extra;
+    parts.dwExtraInfoLength = sizeof extra / sizeof extra[0];
+    if (!WinHttpCrackUrl(job->url, 0, 0, &parts)) {
+        error = "MalformedURLException: the URL does not parse";
+        goto done;
+    }
+    // The path and query go out as they are; a fragment never does.
+    wchar_t *fragment = wcschr(extra, L'#');
+    if (fragment)
+        *fragment = 0;
+    size_t path_length = wcslen(path);
+    size_t extra_length = wcslen(extra);
+    if (path_length + extra_length + 2 > sizeof path / sizeof path[0]) {
+        error = "MalformedURLException: the URL is too long";
+        goto done;
+    }
+    memcpy(path + path_length, extra, (extra_length + 1) * sizeof(wchar_t));
+    if (path[0] == 0)
+        wcscpy(path, L"/");
+    connection = WinHttpConnect(app->session, host, parts.nPort, 0);
+    HINTERNET request = connection ? WinHttpOpenRequest(connection, job->method, path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                         parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)
+                                    : NULL;
+    if (!request) {
+        error = fetch_error(GetLastError(), error_buffer, sizeof error_buffer);
+        goto done;
+    }
+    job->request = request;
+    if (job->cancelled) {
+        close_request(job);
+        error = "IOException: Canceled";
+        goto done;
+    }
+    // Redirects and cookies are the core's policy (platform.h): WinHTTP does neither.
+    DWORD features = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS;
+    WinHttpSetOption(request, WINHTTP_OPTION_DISABLE_FEATURE, &features, sizeof features);
+    // Transparent gzip/deflate, as HttpURLConnection does on Android (Windows 8.1 and later;
+    // older ones refuse the option and get the bytes as sent, which the server only compresses
+    // when asked).
+    DWORD decompression = WINHTTP_DECOMPRESSION_FLAG_ALL;
+    WinHttpSetOption(request, WINHTTP_OPTION_DECOMPRESSION, &decompression, sizeof decompression);
+    int timeout = (int)job->timeout_ms;
+    WinHttpSetTimeouts(request, timeout, timeout, timeout, timeout);
+    if (!WinHttpSendRequest(request, job->headers, (DWORD)-1L, job->body ? job->body : WINHTTP_NO_REQUEST_DATA, (DWORD)job->body_length,
+                            (DWORD)job->body_length, 0) ||
+        !WinHttpReceiveResponse(request, NULL)) {
+        error = job->cancelled ? "IOException: Canceled" : fetch_error(GetLastError(), error_buffer, sizeof error_buffer);
+        goto done;
+    }
+    DWORD status_size = sizeof status;
+    WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &status_size,
+                        WINHTTP_NO_HEADER_INDEX);
+    headers = answer_headers(request, &headers_length);
+    if (job->stream) {
+        if (browser_post_fetch_head(browser, job->id, (int)status, headers ? headers : "", headers_length))
+            platform_wake(app);
+        head_posted = 1;
+    }
+    size_t capacity = 0;
+    uint8_t piece[16384];
+    for (;;) {
+        if (job->cancelled) {
+            error = "IOException: Canceled";
+            break;
+        }
+        DWORD available = 0;
+        if (!WinHttpQueryDataAvailable(request, &available)) {
+            error = job->cancelled ? "IOException: Canceled" : fetch_error(GetLastError(), error_buffer, sizeof error_buffer);
+            break;
+        }
+        if (available == 0)
+            break;
+        if (available > sizeof piece)
+            available = sizeof piece;
+        DWORD read = 0;
+        if (!WinHttpReadData(request, piece, available, &read)) {
+            error = job->cancelled ? "IOException: Canceled" : fetch_error(GetLastError(), error_buffer, sizeof error_buffer);
+            break;
+        }
+        if (read == 0)
+            break;
+        if (job->stream) {
+            if (browser_post_fetch_body(browser, job->id, piece, read))
+                platform_wake(app);
+            continue;
+        }
+        size_t keep = read;
+        if (body_length + keep > job->maximum_body_bytes)
+            keep = job->maximum_body_bytes - body_length;
+        if (body_length + keep > capacity) {
+            size_t grown_capacity = capacity ? capacity * 2 : 65536;
+            while (grown_capacity < body_length + keep)
+                grown_capacity *= 2;
+            uint8_t *grown = realloc(body, grown_capacity);
+            if (!grown) {
+                error = "IOException: out of memory";
+                break;
+            }
+            body = grown;
+            capacity = grown_capacity;
+        }
+        memcpy(body + body_length, piece, keep);
+        body_length += keep;
+        // A longer answer is cut, as platform.h allows (its connection is not reused).
+        if (body_length >= job->maximum_body_bytes)
+            break;
+    }
+done:
+    close_request(job);
+    if (connection)
+        WinHttpCloseHandle(connection);
+    // Every request ends with exactly one complete or end, cancelled ones too: the core keeps
+    // a cancelled request's slot until its platform says it is over.
+    int empty;
+    if (job->stream && head_posted)
+        empty = browser_post_fetch_end(browser, job->id, error);
+    else if (job->stream)
+        empty = browser_post_fetch_end(browser, job->id, error ? error : "IOException: no answer");
+    else
+        empty = browser_post_fetch_complete(browser, job->id, error ? 0 : (int)status, error ? NULL : headers, error ? 0 : headers_length,
+                                            error ? NULL : body, error ? 0 : body_length, error);
+    if (empty)
+        platform_wake(app);
+    forget_job(app, job);
+    free(headers);
+    free(body);
+    free(job->method);
+    free(job->url);
+    free(job->headers);
+    free(job->body);
+    free(job);
+    return 0;
+}
+
+// "Name: value\n" lines -> "Name: value\r\n", widened.
+static wchar_t *request_headers(const char *lines, size_t length)
+{
+    size_t newlines = 0;
+    for (size_t index = 0; index < length; index++)
+        newlines += lines[index] == '\n';
+    char *crlf = malloc(length + newlines + 1);
+    if (!crlf)
+        return NULL;
+    size_t written = 0;
+    for (size_t index = 0; index < length; index++) {
+        if (lines[index] == '\n')
+            crlf[written++] = '\r';
+        crlf[written++] = lines[index];
+    }
+    crlf[written] = 0;
+    wchar_t *wide = utf8_to_wide(crlf, written);
+    free(crlf);
+    return wide;
+}
+
+static void platform_fetch_start(void *context, const PlatformRequest *request)
+{
+    App *app = context;
+    FetchJob *job = calloc(1, sizeof *job);
+    if (job) {
+        job->app = app;
+        job->id = request->id;
+        job->method = utf8_to_wide(request->method, strlen(request->method));
+        job->url = utf8_to_wide(request->url, strlen(request->url));
+        job->headers = request_headers(request->headers, request->headers_length);
+        job->maximum_body_bytes = request->maximum_body_bytes;
+        job->timeout_ms = request->timeout_ms;
+        job->stream = request->stream;
+        if (request->body) {
+            job->body = malloc(request->body_length ? request->body_length : 1);
+            if (job->body)
+                memcpy(job->body, request->body, request->body_length);
+            job->body_length = request->body_length;
+        }
+    }
+    if (!job || !job->method || !job->url || !job->headers || (request->body && !job->body)) {
+        if (job) {
+            free(job->method);
+            free(job->url);
+            free(job->headers);
+            free(job->body);
+            free(job);
+        }
+        if (request->stream)
+            browser_post_fetch_end(app->browser, request->id, "IOException: out of memory");
+        else
+            browser_post_fetch_complete(app->browser, request->id, 0, NULL, 0, NULL, 0, "IOException: out of memory");
+        return;
+    }
+    EnterCriticalSection(&app->jobs_lock);
+    job->next = app->jobs;
+    app->jobs = job;
+    LeaveCriticalSection(&app->jobs_lock);
+    // A small stack: the thread only moves bytes.
+    HANDLE thread = CreateThread(NULL, 256 * 1024, fetch_main, job, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+    if (thread) {
+        CloseHandle(thread);
+        return;
+    }
+    forget_job(app, job);
+    free(job->method);
+    free(job->url);
+    free(job->headers);
+    free(job->body);
+    free(job);
+    if (request->stream)
+        browser_post_fetch_end(app->browser, request->id, "IOException: no thread");
+    else
+        browser_post_fetch_complete(app->browser, request->id, 0, NULL, 0, NULL, 0, "IOException: no thread");
+}
+
+static void platform_fetch_cancel(void *context, uint32_t id)
+{
+    App *app = context;
+    EnterCriticalSection(&app->jobs_lock);
+    for (FetchJob *job = app->jobs; job; job = job->next) {
+        if (job->id == id) {
+            job->cancelled = 1;
+            // Closing the handle makes a WinHTTP call blocked on it in the fetch thread return.
+            close_request(job);
+        }
+    }
+    LeaveCriticalSection(&app->jobs_lock);
+}
+
+// ---- the core thread -----------------------------------------------------------------------------------
+
+static Platform platform_interface(App *app)
+{
+    Platform platform;
+    memset(&platform, 0, sizeof platform);
+    platform.context = app;
+    platform.fetch_start = platform_fetch_start;
+    platform.fetch_cancel = platform_fetch_cancel;
+    platform.wake = platform_wake_callback;
+    platform.request_frame = platform_request_frame;
+    platform.monotonic_ms = platform_monotonic;
+    platform.wall_ms = platform_wall;
+    platform.present = platform_present;
+    platform.chrome = platform_chrome;
+    platform.console = platform_console;
+    platform.field = platform_field;
+    platform.select = platform_select;
+    platform.download = platform_download;
+    platform.image_ready = platform_image_ready;
+    platform.images_dropped = platform_images_dropped;
+    // decode_image stays NULL: no WebP or AVIF decoder on this skin yet (those images stay
+    // broken); image_discard goes with it.
+    platform.decode_text = platform_decode_text;
+    return platform;
+}
+
+static DWORD WINAPI core_main(void *argument)
+{
+    App *app = argument;
+    BrowserModule modules[BROWSER_PRELUDE_MODULE_COUNT];
+    uint32_t module_count = 0;
+    for (uint32_t index = 0; index < BROWSER_PRELUDE_MODULE_COUNT; index++) {
+        const EmbeddedFile *file = embedded(browser_prelude_modules[index]);
+        if (!file)
+            continue;
+        modules[module_count].name = file->name;
+        modules[module_count].source = file->bytes;
+        modules[module_count].length = file->length;
+        module_count++;
+    }
+    const EmbeddedFile *prelude = embedded("prelude");
+    BrowserConfig config;
+    memset(&config, 0, sizeof config);
+    config.platform = platform_interface(app);
+    config.files_directory = app->files_directory;
+    config.cache_directory = app->cache_directory;
+    config.script_cache_bytes = 64ull * 1024 * 1024;
+    config.engine_id = BROWSER_ENGINE_ID;
+    config.font_metrics = &app->metrics;
+    config.user_agent = app->user_agent;
+    config.accept_language = "en-US,en;q=0.9";
+    config.environment_json = app->environment;
+    config.environment_length = strlen(app->environment);
+    config.prelude = prelude ? prelude->bytes : NULL;
+    config.prelude_length = prelude ? prelude->length : 0;
+    config.modules = modules;
+    config.module_count = module_count;
+    config.restore_session = 1;
+    config.open_tab = 1;
+    config.viewport_width = app->width > 0 ? (float)app->width / app->density : 1024;
+    config.viewport_height = app->height > 0 ? (float)app->height / app->density : 768;
+    config.device_pixel_ratio = app->density;
+    app->browser = browser_create(&config);
+    SetEvent(app->core_ready);
+    if (!app->browser)
+        return 1;
+    int64_t deadline = 0;
+    while (!app->quitting) {
+        int64_t now = platform_now_ms();
+        int64_t wait = deadline;
+        if (app->frame_requested) {
+            // Frames at most every 16 ms: requestAnimationFrame, layout after DOM changes.
+            int64_t frame_in = app->last_frame_ms + 16 - now;
+            if (frame_in < 0)
+                frame_in = 0;
+            if (wait < 0 || frame_in < wait)
+                wait = frame_in;
+        }
+        WaitForSingleObject(app->wake, wait < 0 ? INFINITE : (DWORD)wait);
+        if (app->quitting)
+            break;
+        now = platform_now_ms();
+        if (app->frame_requested && now >= app->last_frame_ms + 16) {
+            app->frame_requested = 0;
+            app->last_frame_ms = now;
+            browser_post_frame(app->browser, (double)now);
+        }
+        deadline = browser_run(app->browser);
+    }
+    // Fetch threads post into the core: stop them and let them finish before it goes. Each
+    // ends within one WinHTTP call of its handle closing.
+    EnterCriticalSection(&app->jobs_lock);
+    for (FetchJob *job = app->jobs; job; job = job->next) {
+        job->cancelled = 1;
+        close_request(job);
+    }
+    LeaveCriticalSection(&app->jobs_lock);
+    for (int waited = 0; waited < 300; waited++) {
+        EnterCriticalSection(&app->jobs_lock);
+        int running = app->jobs != NULL;
+        LeaveCriticalSection(&app->jobs_lock);
+        if (!running)
+            break;
+        Sleep(10);
+    }
+    browser_destroy(app->browser);
+    return 0;
+}
+
+// %LOCALAPPDATA%\Browser (session, cookies, stored pages) and its cache\ (bytecode), in the
+// code page the C library's narrow file calls use (UTF-8 under this exe's manifest).
+static int app_directories(App *app)
+{
+    wchar_t base[MAX_PATH];
+    DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH - 32)
+        return -1;
+    wcscat(base, L"\\Browser");
+    CreateDirectoryW(base, NULL);
+    if (!WideCharToMultiByte(CP_ACP, 0, base, -1, app->files_directory, sizeof app->files_directory, NULL, NULL))
+        return -1;
+    snprintf(app->cache_directory, sizeof app->cache_directory, "%s\\cache", app->files_directory);
+    return 0;
+}
+
+int platform_start(App *app)
+{
+    InitializeSRWLock(&app->lock);
+    InitializeCriticalSection(&app->jobs_lock);
+    if (app_directories(app) != 0)
+        return -1;
+    // Chrome's desktop UA on Windows (Browser.java's CHROME_MAJOR: sites gate features on it).
+    snprintf(app->user_agent, sizeof app->user_agent,
+             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36");
+    SYSTEM_INFO system;
+    GetSystemInfo(&system);
+    MEMORYSTATUSEX memory;
+    memory.dwLength = sizeof memory;
+    GlobalMemoryStatusEx(&memory);
+    unsigned gigabytes = (unsigned)(memory.ullTotalPhys >> 30);
+    int screen_width = GetSystemMetrics(SM_CXSCREEN);
+    int screen_height = GetSystemMetrics(SM_CYSCREEN);
+    snprintf(app->environment, sizeof app->environment,
+             "{\"userAgent\":\"%s\",\"languages\":[\"en-US\",\"en\"],\"platform\":\"Win32\",\"vendor\":\"Google Inc.\","
+             "\"hardwareConcurrency\":%lu,\"deviceMemory\":%u,\"maxTouchPoints\":0,\"screenWidth\":%d,\"screenHeight\":%d,"
+             "\"devicePixelRatio\":%.3f}",
+             app->user_agent, (unsigned long)system.dwNumberOfProcessors, gigabytes >= 8 ? 8 : gigabytes >= 4 ? 4 : gigabytes >= 2 ? 2 : 1,
+             (int)(screen_width / app->density), (int)(screen_height / app->density), app->density);
+    // The session's agent string is the core's User-Agent too: WinHTTP sends the session's when
+    // a request carries none, and the core's request lines always do.
+    wchar_t *agent = utf8_to_wide(app->user_agent, strlen(app->user_agent));
+    app->session = WinHttpOpen(agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!app->session)  // before Windows 8.1: no automatic proxy
+        app->session = WinHttpOpen(agent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    free(agent);
+    if (!app->session)
+        return -1;
+    // HTTP/2 where the system's WinHTTP has it (Windows 10 1607 and later); refused quietly before.
+    DWORD protocol = 0x1 /* WINHTTP_PROTOCOL_FLAG_HTTP2 */;
+    WinHttpSetOption(app->session, 133 /* WINHTTP_OPTION_ENABLE_HTTP_PROTOCOL */, &protocol, sizeof protocol);
+    // TLS 1.2 and 1.3 where the system has them.
+    DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | 0x00002000 /* WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3 */;
+    if (!WinHttpSetOption(app->session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols)) {
+        protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+        WinHttpSetOption(app->session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols);
+    }
+    app->wake = CreateEventW(NULL, FALSE, FALSE, NULL);
+    app->core_ready = CreateEventW(NULL, TRUE, FALSE, NULL);
+    // The core runs QuickJS and the parsers: Android gives its core thread 16 MB of stack too.
+    app->core_thread = CreateThread(NULL, 16 * 1024 * 1024, core_main, app, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+    if (!app->wake || !app->core_ready || !app->core_thread)
+        return -1;
+    WaitForSingleObject(app->core_ready, INFINITE);
+    return app->browser ? 0 : -1;
+}
+
+void platform_stop(App *app)
+{
+    if (app->browser && browser_post_pause(app->browser))
+        platform_wake(app);
+    InterlockedExchange(&app->quitting, 1);
+    platform_wake(app);
+    // browser_destroy writes the session and cookies: give it time, not forever.
+    WaitForSingleObject(app->core_thread, 10000);
+    // Fetch threads still running hold the session: closing it fails their calls.
+    WinHttpCloseHandle(app->session);
+}

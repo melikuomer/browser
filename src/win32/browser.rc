@@ -1,0 +1,2 @@
+// The exe's one resource: its manifest (resource type 24 = RT_MANIFEST, id 1 = the process's).
+1 24 "browser.manifest"

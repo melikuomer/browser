@@ -948,3 +948,47 @@ From ~/projects/browser-review/bughunt-m17.md, each with a red test that failed 
   requests (take_one returns 0 when two are queued).
 - **WPT**: url/ and css/css-flexbox/ (the touched directories in the pinned sparse checkout) before 87eae30 and after
   97c8716: newly passing 0, newly failing 0 [logs/*-c73-wpt-diff.log]. The F13 loop moved no flexbox WPT result.
+
+## #68: the Windows exe, a thin Win32 skin (design and status, 2026-10-22)
+
+- **Shape.** out/browser-<number>.exe, one file: the core (src/c), QuickJS, raster.c and the skin (src/win32: main,
+  platform, text; ~2700 lines), the prelude's JS embedded as data and a manifest as the one resource. Built by
+  scripts/build-windows.sh with zig cc -target x86_64-windows-gnu (mingw-w64 headers, winpthreads linked in). Imports
+  only KERNEL32, USER32, GDI32, WINHTTP, bcrypt and the Universal CRT's api sets (scripts/check-windows.sh), so it needs
+  Windows 10 (the UCRT ships with it; 7/8.1 need the UCRT update). 2.9 MB stripped at -O2.
+- **Threads** as platform.h has them: the UI thread owns the window, input and painting; the core thread owns the
+  Browser and every Platform callback (it never touches the window: it copies what it shows into App's shared fields
+  under an SRW lock and posts MESSAGE_SHOW); one thread per HTTP exchange. browser_run's deadline and the frame request
+  (at most every 16 ms) are the core thread's wait timeout; posts set an auto-reset event.
+- **Drawing.** Everything on screen is raster.c into one top-down 32-bpp DIB section, then BitBlt: the page with the
+  active tab's last display list, and the chrome (tab strip, back/forward/reload, URL bar, console panel, a <select>'s
+  options) as a display list the skin builds in layout.h's format, with its hit regions kept beside it. One painter and
+  one glyph source for both, no native controls (the owner's default). Scale = the window's DPI / 96, per-monitor v2.
+- **Text.** GDI: the advance table layout measures with comes from Segoe UI / Consolas at a 2048 px em
+  (GetCharABCWidthsFloatW), and glyph coverage from GetGlyphOutlineW (GGO_GRAY8, 65 levels scaled to 255), cached per
+  code point, face and pixel size. raster.c moves the pen by the table's advance times the size, not GDI's hinted
+  whole-pixel advance, so drawn text stays on the lines layout broke. A code point the face lacks comes from the first
+  fallback font that has it (Segoe UI Symbol, Microsoft YaHei, Yu Gothic, Malgun Gothic, Nirmala UI...).
+- **Network.** WinHTTP (the OS's TLS), synchronous, one exchange per thread: redirects and cookies disabled (the core's
+  policy), transparent gzip/deflate, HTTP/2 where the system has it, TLS 1.2/1.3, automatic proxy. Streams post head,
+  pieces and end; a cancel closes the request handle, which makes the blocked WinHTTP call return. Every request ends
+  with one complete or end, cancelled ones too: the core keeps a cancelled request's slot until its platform says it is
+  over.
+- **Files.** %LOCALAPPDATA%\Browser (session, cookies, pages) and \cache (bytecode, engine id = a hash of the sources,
+  as on Android). The manifest makes UTF-8 the process code page (Windows 10 1903+), so the core's narrow paths work
+  with a non-ASCII user name. Crash files: an unhandled-exception filter calls error_log_write_crash_file.
+- **The core's part** (src/c/os.h, os_windows.c): the few calls POSIX and Windows spell differently; Windows' real
+  functions live in os_windows.c, the one core file that includes windows.h. tests/windows_compile.sh (a run.sh suite)
+  compiles src/c and src/win32 for Windows with -Werror, as macos_compile does for the Mac.
+- **Not done, with reasons.** Running it: Wine is 163-252 MB to download and 0.9-1.4 GB installed (apt-get -s), over the
+  owner's ~100 MB line, so the item waits for a yes (the command is in PROGRESS "#68"). WebP and AVIF stay broken
+  (decode_image is NULL: Windows has no built-in WebP decoder before the Store extension; WIC would do it where present).
+  Emoji and other code points past the BMP are not drawn (GetGlyphOutlineW takes one UTF-16 unit; colour emoji need
+  DirectWrite). The pen's quarter-pixel offset is dropped (GDI draws on whole pixels). Pages get no key events from the
+  skin (the core has no key post yet: shortcuts like GitHub's "s" do nothing), no text selection or find, no IME
+  composition shown inline (committed text arrives as WM_CHAR, so IME input works without the underline). Downloads
+  are saved to %USERPROFILE%\Downloads silently. Not measured: anything on Windows; raster.c's numbers are #70's.
+- **Found on the way, not fixed here.** Browser.java's stream path posts no end for a cancelled request (and its whole
+  path posts nothing when cancelled before it starts): the core then keeps that fetch slot (FetchSlot + 4 KB arena) for
+  the process lifetime. #75 made cancels common (fetch abort, Kagi aborting the previous search's stream). The fix is
+  one line per path (post end/complete with an error when cancelled); platform.h should say every request ends with one.
