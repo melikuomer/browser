@@ -88,3 +88,41 @@ distribution, baseline alignment, background layering), so the round stops here.
 After round 4 (logs/080940-c64-*): host suites all failed 0, layout 174; wpt_fast "passed 99 failed 236 skipped 0
 (regressions 0, improved 2)", expectations refreshed (2 tests now pass) [logs/082948-c64-wpt-fast-expect.log];
 Speedometer 20/20 done, no error. Screens before/after: reports/conformance/tables/screens-{before,after}/.
+
+## Follow-up #66: the Hacker News layout cost
+
+Host, gcc -O2, tests/measure/layout_ab.sh (style_bench, 21 first frames per process, 15 rounds rotating the pre-#64
+tree ada8d8c, this tree and the pre-#64 tree again for an A/A floor), tests/measure/layout_ab.py for the verdict.
+
+| hackernews layout | pre-#64 | this tree | change | floor (A/A 95 %) | log |
+|---|---:|---:|---:|---:|---|
+| before #66 | 1847.8 us | 1953.2 us | +5.7 % | 0.9 % | logs/121113-c66-layout-ab-before.log |
+| after #66 | 1885.0 us | 1936.2 us | +2.7 % | 1.5 % | logs/123739-c66-layout-ab-final.log |
+
+Gate (within noise of pre-#64): not met. Stopped here.
+
+- What was found and fixed: layout_block zeroed a TableGrid for every block, table or not. #64 grew it from 80 to 184
+  bytes, and HN lays out about 2300 blocks a frame. The sampler put 32.6 us a frame on that memset line, against 4.8 us
+  before #64. table_collect zeroes the grid itself, so the memset is gone.
+- Where the rest is: tests/measure/profile/pc_sampler (100 us samples, inline-aware), four interleaved runs of 2000
+  frames per side. No single item is over about 10 us; together they come to about 40 us:
+  - the layout_children / layout_element split and the table-part check on every element: about +15 us;
+  - table_part and the cell and row collection: about +7 us;
+  - Layout is 24 bytes bigger (collapsed_node and collapsed_border), and sublayout_begin copies it about 1400 times a
+    frame: about +6 us;
+  - table_rows: about +5 us;
+  - the cell_frame / cell_borders / cell_layout wrappers: about +5 us.
+- Tried and dropped: a fast path that inlines cell_layout for element cells in the separate-borders model. It gave
+  +2.5 % against +2.0 % without it, which is within drift between runs.
+- What would close the gap, my estimate, not measured:
+  - sublayout_begin copies the whole 488-byte Layout per subtree. That was about 50 us a frame before #64 too.
+    Splitting Layout into shared state and per-context state would remove more than the table model added. It touches
+    most of layout.c, so it is its own item.
+  - Nested tables are measured again in every pass of their outer cells. HN's whole layout sits inside one outer
+    table: 1.2 ms of measuring out of 1.9 ms. Caching a table's column measures by node is not safe as things stand.
+    Under an outer min-content pass, content_width_for inherits min_content, so an inner table measures differently
+    in each pass.
+- Checks after #66: CSS2/tables still 267/107/0, with --diff 0 newly passing and 0 newly failing
+  (logs/124245-c66-wpt-tables-diff.log). wpt_fast has 0 regressions, and every host suite reports 0 failures
+  (logs/123906-c66-host-tests.log). Speedometer runs 20/20. The zig -O1 frame sizes of the layout recursion did not
+  change: layout_block 1296 B, subtree_layout 640, layout_element 144, layout_children 128.

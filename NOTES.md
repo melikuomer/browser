@@ -523,6 +523,17 @@ measurement first).
 - out/browser-m16.apk (versionCode 25, 0.16.0-m16, 4015575 B, sha256 0137d7b6...), checks 18/0, download page m16
   verified, not published.
 
+## #66 notes: Hacker News layout cost from the table model (reports/conformance/wpt-tables.md, "Follow-up #66")
+
+- layout_block no longer zeroes a TableGrid (184 B) for every block; table_collect does it. HN layout vs pre-#64:
+  +5.7 % -> +2.7 % (A/B n=15 rounds, A/A floor 1.5 %): gate not met, stopped. The rest is spread over the table model's
+  per-element and per-cell steps (each <= ~10 us). The big lever is sublayout_begin's 488-byte Layout copy per subtree
+  (~50 us a frame, older than #64).
+- Tools: tests/measure/layout_ab.{sh,py}; tests/measure/profile/pc_sampler.{c,py} (LD_PRELOAD sampler for host C
+  benches, addr2line -i attribution, --lines for per-line).
+- out/browser-m18.apk (versionCode 27, 0.18.0-m18, 4068823 B, sha256 078a3e65...; includes #65 and #66), checks 18/0,
+  download page m18 verified, not published.
+
 ## #65 notes: bytecode cache writes off the JS thread (reports/js-engine/bytecode-cache.md, "#65")
 
 - On a miss the JS thread copies the source into a bounded queue (32 scripts / 32 MB, drop when full, never wait); the

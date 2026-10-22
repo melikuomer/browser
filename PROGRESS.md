@@ -2150,3 +2150,9 @@
   [logs/124326-c66-speedometer-suites.log] (the script's exit 1 is its last iteration's empty error grep under
   pipefail, not a failure); stack per nesting level unchanged: zig -O1 frames layout_block 1296, subtree_layout 640,
   layout_element 144, layout_children 128 B before and after (objdump prologues, /tmp/c66/frames.py).
+- APK: out/browser-m18.apk (0.18.0-m18, versionCode 27, 4068823 B, sha256 078a3e65b4af...; sources c6da149c34bb30a0;
+  includes #65's cache writer and engine patch 3, and #66) [logs/124524-c66-build-m18.log]; checks 18/0
+  [logs/124718-c66-check-m18.log]; download page m18 (download-page/notes-m18.html) rendered and verified (network
+  calls False, zip member sha256 matches), not published [logs/124727-c66-download-page-m18.log].
+- Report: reports/conformance/wpt-tables.md "Follow-up #66"; NOTES.md "#66 notes". Inbox re-read: no entries after
+  "2026-10-22 owner (via coordinator)". Worker exits after #66 (coordinator).
