@@ -1,7 +1,7 @@
 // EventTarget as a constructible base class for plain JS objects (Lit's todo store extends
 // it), read into a page the first time it names EventTarget. Called with (native, shared);
-// returns the constructor, and puts its prototype under Node.prototype and the window so
-// `node instanceof EventTarget` holds (their own add/remove/dispatch, in C, come first).
+// returns the constructor, and puts its prototype under Node.prototype and Window.prototype
+// so `node instanceof EventTarget` holds (their own add/remove/dispatch, in C, come first).
 //
 // Dispatch on a plain object has one target and no path: listeners run in order, once and
 // handleEvent are honoured, the event's target/currentTarget/eventPhase are shadowed by own
@@ -81,6 +81,6 @@
     };
     if (shared.nodePrototype)
         Object.setPrototypeOf(shared.nodePrototype, EventTarget.prototype);
-    Object.setPrototypeOf(shared.global, EventTarget.prototype);
+    Object.setPrototypeOf(shared.windowPrototype || shared.global, EventTarget.prototype);
     return EventTarget;
 })
