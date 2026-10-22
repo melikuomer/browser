@@ -168,7 +168,11 @@ static PageFile *list_pages(const char *directory, uint32_t *count)
         }
         PageFile *file = &files[*count];
         memcpy(file->name, item->d_name, name_length + 1);
+#if defined(__APPLE__)
+        file->modified = (int64_t)status.st_mtimespec.tv_sec * 1000 + status.st_mtimespec.tv_nsec / 1000000;  // Darwin's name
+#else
         file->modified = (int64_t)status.st_mtim.tv_sec * 1000 + status.st_mtim.tv_nsec / 1000000;
+#endif
         file->bytes = (uint64_t)status.st_size;
         (*count)++;
     }

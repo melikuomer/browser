@@ -2285,3 +2285,12 @@
   html_tree/js_dom/js_lifetime [logs/150704-c72-f14-asan.log] 73/0, 93/0, 20/0.
 - F14 full suites on HEAD 4f4b4b0 + the F14 files [logs/152400-c72-f14-host-tests.log]: all "failed 0", html_tree 73,
   wpt_fast passed 99 failed 236 regressions 0.
+- macOS [logs/151105-c72-macos-red.log]: tests/macos_compile.sh (new; run.sh runs it after selector) compiles every
+  src/c/*.c but jni_*.c with zig cc -target aarch64-macos.11.0 -c -O0 -Werror: "passed 19 failed 2" (script_cache.c:39
+  sys/syscall.h not found; page_store.c:171 no st_mtim). Fix: the include under __linux__ (its only use, SYS_gettid at
+  script_cache.c:355, already was), st_mtimespec under __APPLE__ at script_cache.c:219 and page_store.c:171 (page_store.c
+  is #67's: one line). Green [logs/151221-c72-macos-green2.log] "passed 21 failed 0". Main at 1e36112 also has
+  jni_browser.c (needs jni.h), hence jni_*.c rather than jni_bridge.c only; every other #67 file there compiles for
+  macOS (read-only check of ~/projects/browser/src/c into ~/scratch).
+- macOS full suites [logs/153759-c72-macos-host-tests.log]: all "failed 0", new "suite macos_compile: passed 21 failed 0
+  skipped 0"; script_cache 25, session 33 (the Linux branches are the old lines); wpt_fast 99/236 regressions 0.
