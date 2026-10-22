@@ -2278,3 +2278,8 @@
   [logs/150914-c67-check-m19.log]; download page m19 (download-page/notes-m19.html) rendered and verified: network calls
   False, zip member sha256 matches, not published [logs/150924-c67-download-page-m19.log]. m18 APK kept as
   snapshots/m18/browser-m18.apk. Usage 68 % weekly. Inbox read up to "2026-10-22 13:50 coordinator" (ab-measure, followed).
+
+## #77 (worker w-58b4c0): merge raster, mac, fix (compat skipped: #74 still running) and build m20
+
+- Start 15:10. Inbox read up to "2026-10-22 13:50 coordinator". Usage 68 % weekly. #74 status running -> compat not merged
+  (brief: merge only if done). #72 running -> fix merged at its current tip.
