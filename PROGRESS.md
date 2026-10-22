@@ -2733,3 +2733,32 @@
 - Baseline [logs/162258-c75-wpt-streams-baseline.log, reports/conformance/wpt-streams-baseline.{md,json.gz}]: streams,
   encoding/streams, fetch/api/response: "ran 127 tests: 0 passed, 127 failed, 7 skipped; subtests 71 passed 1670 failed".
   Causes: ReadableStream not defined (70 tests), WritableStream (23), TransformStream (15), getReader of undefined (6).
+
+## #73 (worker w-ad8370): bug-hunt m17 part 2 — wrong results (branch fix)
+
+- Start 16:25 (VM clock). `git merge --ff-only main` refused (fix carries #72's commits beyond what #77 merged), so
+  main 3194081 was merged in: 87eae30, NOTES.md/PROGRESS.md append conflicts kept both sides, host suites all failed 0
+  [logs/162211-c73-merge-main-host-tests.log]. Usage 73 % weekly. Inbox (~/projects/browser/INBOX.md, the coordinator's
+  working copy) read up to "13:50 coordinator". Order: structuredClone F1-F4 + F19, EventSource F5-F7 + F22, F13, F15,
+  F18, F21 + F12, then WPT for the touched directories.
+- structuredClone F1-F4 + F19 red [logs/163330-c73-clone-red.log]: 11 new EXPECTs in tests/test_web_globals.c
+  test_structured_clone, web_globals 349/11: F1 "A,A,true", F2 DataCloneError for a class instance / Object.create /
+  new Number / new String, F3 "0,1", F4 "cloned", F19 Map size 0 under a page Array.from, Date 0 under a page valueOf,
+  "TypeError: not a function" under a page Map, "false," under a page TypeError. Fix src/c/js_web.c: CloneMemory holds
+  each source (dup'd) until the walk ends (F1); ordinary objects (QuickJS class id read off a probe per call) clone as
+  Objects whatever their prototype, boxed Number/String/Boolean stay boxed (F2); arrays get their length (F3); a
+  detached ArrayBuffer is a DataCloneError with QuickJS's TypeError cleared (F4); 24 intrinsics (JsPage.clone_intrinsics:
+  Map/Set + forEach + set/add, Date getTime, RegExp + source/flags getters, DataView + getters, the 7 error constructors,
+  the 3 boxed valueOfs) are taken in js_web_install before any page script, released in frame_destroy (F19). Green
+  [logs/163627-c73-clone-green.log] web_globals 360/0 (on the way: JS_SetLength returns 1 on success, logs/163612-*).
+  ASan+UBSan web_globals/js_frames [logs/163700-c73-clone-asan.log] 360/0, 31/0. Page creation A/B (C at 87eae30 vs
+  the worktree, prelude_bench, 15 rounds) [logs/163943-c73-clone-page-create-ab.log + -verdict.log]: within noise on both
+  fixtures (floors +-7.7 to +-12.5 %). The first full gate of this [logs/164446-c73-clone-host-tests.log] failed
+  wpt_fast: /url/historical.any.html 7 -> 5 subtests (structuredClone(new URL(...)) and of URLSearchParams must throw):
+  the prelude's JS-implemented interfaces are ordinary objects to the engine. So the prelude now records their
+  prototypes (native.platformPrototype from lazy(), interfacePrototype() and every native.module factory's exported
+  constructors; JsPage.platform_prototypes, held for the realm, released in frame_destroy) and the clone refuses an
+  ordinary object with one on its chain: new test structured_clone_prelude_interfaces_refused (URL, URLSearchParams,
+  Headers, Blob, Event, navigator) [logs/170742-c73-clone-platform.log] web_globals 366/0.
+- Clone family full suites on HEAD 87eae30 + its files [logs/170912-c73-clone-host-tests.log]: all "failed 0",
+  web_globals 361, wpt_fast passed 100 failed 235 regressions 0.

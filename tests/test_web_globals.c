@@ -643,6 +643,41 @@ static void test_structured_clone(JsProcess *process)
                 "   try { structuredClone(value); failures.push('cloned'); } catch (e) { failures.push(e instanceof DOMException ? e.name : String(e)); } });"
                 " failures.join()",
            "DataCloneError,DataCloneError,DataCloneError,DataCloneError", "structured_clone_data_clone_errors");
+    // Bug hunt m17. F1: the memory of what was cloned is keyed by object address; a getter
+    // that drops an already-cloned object and makes a new one could get the dead one's clone.
+    EXPECT(tab, "var src = { a: { tag: 'A' } };"
+                " Object.defineProperty(src, 'b', { enumerable: true, get: function () { delete src.a; return { tag: 'B' }; } });"
+                " var out = structuredClone(src); out.a.tag + ',' + out.b.tag + ',' + (out.a === out.b)",
+           "A,B,false", "structured_clone_identity_survives_getter_frees");
+    // F2: any ordinary object clones as an Object (its prototype is not consulted); boxed
+    // primitives stay boxed.
+    EXPECT(tab, "class A { constructor() { this.x = 1; } }; var c = structuredClone(new A());"
+                " [Object.getPrototypeOf(c) === Object.prototype, c.x].join()", "true,1", "structured_clone_class_instance_as_plain");
+    // ...but the interfaces the prelude implements in JS are platform objects (WPT url/historical).
+    EXPECT(tab, "var r = []; [function () { return new URL('https://a.example/'); }, function () { return new URLSearchParams('a=1'); },"
+                " function () { return new Headers(); }, function () { return new Blob(['x']); }, function () { return new Event('x'); },"
+                " function () { return navigator; }].forEach(function (make) {"
+                "   try { structuredClone(make()); r.push('cloned'); } catch (e) { r.push(e.name); } }); r.join()",
+           "DataCloneError,DataCloneError,DataCloneError,DataCloneError,DataCloneError,DataCloneError", "structured_clone_prelude_interfaces_refused");
+    EXPECT(tab, "var o = structuredClone(Object.create({ inherited: 1 }, { own: { value: 2, enumerable: true } })); [o.own, 'inherited' in o].join()",
+           "2,false", "structured_clone_object_create_as_plain");
+    EXPECT(tab, "var b = structuredClone(new Number(5)); [b instanceof Number, +b].join()", "true,5", "structured_clone_boxed_number");
+    EXPECT(tab, "var s = structuredClone(new String('ab')); [typeof s, s instanceof String, s + '', s.length].join()", "object,true,ab,2",
+           "structured_clone_boxed_string");
+    // F3: an array keeps its length (holes, new Array(n)).
+    EXPECT(tab, "[structuredClone(new Array(3)).length, structuredClone([1,,]).length].join()", "3,2", "structured_clone_array_length");
+    // F4: a detached ArrayBuffer is a DataCloneError, not an empty buffer with an exception left pending.
+    EXPECT(tab, "var ab = new ArrayBuffer(8); ab.transfer(); var r; try { r = 'cloned'; structuredClone(ab); } catch (e) { r = e.name; } r",
+           "DataCloneError", "structured_clone_detached_buffer");
+    // F19: the walk reads and rebuilds through the realm's own intrinsics, not the page's globals.
+    EXPECT(tab, "var f = Array.from; Array.from = function () { return []; };"
+                " var m = structuredClone(new Map([[1, 'a']])); Array.from = f; m.size", "1", "structured_clone_map_ignores_page_array_from");
+    EXPECT(tab, "var v = Date.prototype.valueOf; Date.prototype.valueOf = function () { return 0; };"
+                " var d = structuredClone(new Date(5)); Date.prototype.valueOf = v; d.getTime()", "5", "structured_clone_date_ignores_value_of");
+    EXPECT(tab, "var M = Map; Map = function () { this.x = 1; }; var r; try { r = structuredClone(new M([[1, 2]])); r = (r instanceof M) + ':' + r.size; }"
+                " catch (e) { r = String(e); } Map = M; r", "true:1", "structured_clone_map_ignores_page_map_global");
+    EXPECT(tab, "var e = TypeError; TypeError = function () { this.fake = 1; }; var r = structuredClone(new e('m')); TypeError = e;"
+                " [r instanceof e, r.message].join()", "true,m", "structured_clone_error_ignores_page_constructor");
     js_tab_destroy(tab);
 }
 

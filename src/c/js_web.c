@@ -132,6 +132,48 @@ int js_process_add_module(JsProcess *process, const char *name, const char *sour
 }
 
 // native.module(name): the module's function, read from its bytecode into this page.
+static void platform_prototype_add(JsPage *page, JSContext *context, JSValueConst prototype);
+
+// A prelude module's factory, called: its exports, the prototypes of the constructors among
+// them recorded as platform interfaces (data properties only: an accessor export runs when a
+// page asks for it, not here).
+static void record_constructor(JsPage *page, JSContext *context, JSValueConst value)
+{
+    if (!JS_IsConstructor(context, value))
+        return;
+    JSValue prototype = JS_GetPropertyStr(context, value, "prototype");
+    platform_prototype_add(page, context, prototype);
+    JS_FreeValue(context, prototype);
+}
+
+static JSValue module_factory_call(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int magic,
+                                   JSValueConst *data)
+{
+    (void)magic;
+    JSValue exports = JS_Call(context, data[0], this_value, argument_count, arguments);
+    if (!JS_IsObject(exports))
+        return exports;
+    JsPage *page = JS_GetContextOpaque(context);
+    record_constructor(page, context, exports);
+    JSPropertyEnum *properties;
+    uint32_t count;
+    if (JS_GetOwnPropertyNames(context, &properties, &count, exports, JS_GPN_STRING_MASK) != 0) {
+        JS_FreeValue(context, JS_GetException(context));
+        return exports;
+    }
+    for (uint32_t index = 0; index < count; index++) {
+        JSPropertyDescriptor descriptor;
+        if (JS_GetOwnProperty(context, &descriptor, exports, properties[index].atom) != 1)
+            continue;
+        record_constructor(page, context, descriptor.value);
+        JS_FreeValue(context, descriptor.value);
+        JS_FreeValue(context, descriptor.getter);
+        JS_FreeValue(context, descriptor.setter);
+    }
+    JS_FreePropertyEnum(context, properties, count);
+    return exports;
+}
+
 static JSValue native_module(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
@@ -151,6 +193,11 @@ static JSValue native_module(JSContext *context, JSValueConst this_value, int ar
     } else {
         JSValue function = JS_ReadObject(context, process->module_bytecode[slot], process->module_bytecode_length[slot], JS_READ_OBJ_BYTECODE);
         result = JS_IsException(function) ? function : JS_EvalFunction(context, function);
+        if (!JS_IsException(result)) {
+            JSValue factory = result;
+            result = JS_NewCFunctionData(context, module_factory_call, 2, 0, 1, (JSValueConst *)&factory);
+            JS_FreeValue(context, factory);
+        }
     }
     JS_FreeCString(context, name);
     return result;
@@ -541,18 +588,156 @@ void js_tab_net_chunk(JsTab *tab, uint32_t serial, uint32_t id, int status, cons
 
 // ---- structuredClone (HTML 2.7, #54) ---------------------------------------------------------
 // Serialize and deserialize in one walk, against QuickJS directly (not a JSON round trip):
-// primitives but symbols, plain objects and arrays (own enumerable string keys), Date,
-// RegExp, Map, Set, ArrayBuffer, typed arrays, DataView, Error, cycles and shared references
-// (a memory of what was cloned, keyed by object identity). Anything else -- functions, DOM
-// nodes and other platform objects, symbols, proxies, promises, weak collections -- throws
-// a DataCloneError. Boxed primitives (new Number(1)) are cloned as plain objects. transfer is
-// not supported.
+// primitives but symbols, ordinary objects and arrays (own enumerable string keys; an
+// object's prototype is not consulted), boxed primitives, Date, RegExp, Map, Set,
+// ArrayBuffer, typed arrays, DataView, Error, cycles and shared references (a memory of what
+// was cloned, keyed by object identity). Anything else -- functions, DOM nodes and other
+// native platform objects, symbols, proxies, promises, weak collections, detached buffers --
+// throws a DataCloneError. transfer is not supported. A sharp edge: the prelude's own
+// interfaces (URL, Headers, Blob...) are ordinary JS objects here, so they clone as plain
+// objects instead of throwing; telling them apart needs a brand on each.
+//
+// The walk reads [[MapData]], [[DateValue]], ... and builds through the realm's intrinsics,
+// taken in js_web_install before any page script runs (bug hunt m17 F19: it used the page's
+// current globals, so Prototype.js's Array.from emptied every cloned Map).
+enum {
+    CLONE_MAP, CLONE_MAP_FOR_EACH, CLONE_MAP_SET, CLONE_SET, CLONE_SET_FOR_EACH, CLONE_SET_ADD, CLONE_DATE_GET_TIME,
+    CLONE_REGEXP, CLONE_REGEXP_SOURCE, CLONE_REGEXP_FLAGS, CLONE_DATA_VIEW, CLONE_DATA_VIEW_BUFFER, CLONE_DATA_VIEW_OFFSET,
+    CLONE_DATA_VIEW_LENGTH, CLONE_ERROR, CLONE_EVAL_ERROR, CLONE_RANGE_ERROR, CLONE_REFERENCE_ERROR, CLONE_SYNTAX_ERROR,
+    CLONE_TYPE_ERROR, CLONE_URI_ERROR, CLONE_NUMBER_VALUE, CLONE_STRING_VALUE, CLONE_BOOLEAN_VALUE, CLONE_INTRINSIC_COUNT
+};
+
+// object (a global constructor) or its prototype's member; getter: the accessor's get function.
+static JSValue clone_intrinsic(JSContext *context, const char *object, const char *member, int getter)
+{
+    JSValue global = JS_GetGlobalObject(context);
+    JSValue holder = JS_GetPropertyStr(context, global, object);
+    JS_FreeValue(context, global);
+    if (!member)
+        return holder;
+    JSValue prototype = JS_GetPropertyStr(context, holder, "prototype");
+    JS_FreeValue(context, holder);
+    JSValue value = JS_UNDEFINED;
+    if (!getter) {
+        value = JS_GetPropertyStr(context, prototype, member);
+    } else {
+        JSAtom atom = JS_NewAtom(context, member);
+        JSPropertyDescriptor descriptor;
+        if (JS_GetOwnProperty(context, &descriptor, prototype, atom) == 1) {
+            value = JS_DupValue(context, descriptor.getter);
+            JS_FreeValue(context, descriptor.getter);
+            JS_FreeValue(context, descriptor.setter);
+            JS_FreeValue(context, descriptor.value);
+        }
+        JS_FreeAtom(context, atom);
+    }
+    JS_FreeValue(context, prototype);
+    return value;
+}
+
+static void clone_take_intrinsics(JsPage *page)
+{
+    static const struct {
+        const char *object;
+        const char *member;
+        int getter;
+    } sources[CLONE_INTRINSIC_COUNT] = {
+        [CLONE_MAP] = {"Map", NULL, 0},
+        [CLONE_MAP_FOR_EACH] = {"Map", "forEach", 0},
+        [CLONE_MAP_SET] = {"Map", "set", 0},
+        [CLONE_SET] = {"Set", NULL, 0},
+        [CLONE_SET_FOR_EACH] = {"Set", "forEach", 0},
+        [CLONE_SET_ADD] = {"Set", "add", 0},
+        [CLONE_DATE_GET_TIME] = {"Date", "getTime", 0},
+        [CLONE_REGEXP] = {"RegExp", NULL, 0},
+        [CLONE_REGEXP_SOURCE] = {"RegExp", "source", 1},
+        [CLONE_REGEXP_FLAGS] = {"RegExp", "flags", 1},
+        [CLONE_DATA_VIEW] = {"DataView", NULL, 0},
+        [CLONE_DATA_VIEW_BUFFER] = {"DataView", "buffer", 1},
+        [CLONE_DATA_VIEW_OFFSET] = {"DataView", "byteOffset", 1},
+        [CLONE_DATA_VIEW_LENGTH] = {"DataView", "byteLength", 1},
+        [CLONE_ERROR] = {"Error", NULL, 0},
+        [CLONE_EVAL_ERROR] = {"EvalError", NULL, 0},
+        [CLONE_RANGE_ERROR] = {"RangeError", NULL, 0},
+        [CLONE_REFERENCE_ERROR] = {"ReferenceError", NULL, 0},
+        [CLONE_SYNTAX_ERROR] = {"SyntaxError", NULL, 0},
+        [CLONE_TYPE_ERROR] = {"TypeError", NULL, 0},
+        [CLONE_URI_ERROR] = {"URIError", NULL, 0},
+        [CLONE_NUMBER_VALUE] = {"Number", "valueOf", 0},
+        [CLONE_STRING_VALUE] = {"String", "valueOf", 0},
+        [CLONE_BOOLEAN_VALUE] = {"Boolean", "valueOf", 0},
+    };
+    _Static_assert(CLONE_INTRINSIC_COUNT <= sizeof page->clone_intrinsics / sizeof page->clone_intrinsics[0], "JsPage.clone_intrinsics");
+    for (int index = 0; index < CLONE_INTRINSIC_COUNT; index++) {
+        JSValue value = clone_intrinsic(page->context, sources[index].object, sources[index].member, sources[index].getter);
+        if (JS_IsException(value)) {
+            JS_FreeValue(page->context, JS_GetException(page->context));
+            value = JS_UNDEFINED;
+        }
+        page->clone_intrinsics[index] = value;
+    }
+}
+
+static void platform_prototype_add(JsPage *page, JSContext *context, JSValueConst prototype)
+{
+    if (!page || !JS_IsObject(prototype))
+        return;
+    for (uint32_t index = 0; index < page->platform_prototype_count; index++) {
+        if (JS_VALUE_GET_PTR(page->platform_prototypes[index]) == JS_VALUE_GET_PTR(prototype))
+            return;
+    }
+    if (page->platform_prototype_count == page->platform_prototype_capacity) {
+        uint32_t capacity = page->platform_prototype_capacity ? page->platform_prototype_capacity * 2 : 64;
+        JSValue *grown = arena_resize(page->document->arena, page->platform_prototypes, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return;  // that interface's instances clone as plain objects
+        page->platform_prototypes = grown;
+        page->platform_prototype_capacity = capacity;
+    }
+    page->platform_prototypes[page->platform_prototype_count++] = JS_DupValue(context, prototype);
+}
+
+// native.platformPrototype(prototype): the prelude records an interface it implements in JS.
+static JSValue native_platform_prototype(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    if (argument_count > 0)
+        platform_prototype_add(JS_GetContextOpaque(context), context, arguments[0]);
+    return JS_UNDEFINED;
+}
+
+// An instance of one of those interfaces: one of their prototypes is on its chain.
+static int platform_instance(JsPage *page, JSContext *context, JSValueConst value)
+{
+    if (!page || page->platform_prototype_count == 0)
+        return 0;
+    JSValue prototype = JS_GetPrototype(context, value);
+    int found = 0;
+    for (int depth = 0; depth < 64 && JS_IsObject(prototype) && !found; depth++) {
+        for (uint32_t index = 0; index < page->platform_prototype_count && !found; index++)
+            found = JS_VALUE_GET_PTR(page->platform_prototypes[index]) == JS_VALUE_GET_PTR(prototype);
+        JSValue next = JS_GetPrototype(context, prototype);
+        JS_FreeValue(context, prototype);
+        prototype = next;
+    }
+    JS_FreeValue(context, prototype);
+    return found;
+}
 
 typedef struct CloneMemory {
+    JsPage *page;
     void **keys;
     JSValue *values;
+    // The source objects, held until the walk ends: an address is the key, and an object a
+    // getter drops mid-walk must not be freed and its address handed to a new object, which
+    // would then be "found" with the dead one's clone (bug hunt m17 F1).
+    JSValue *sources;
     uint32_t capacity;  // power of two
     uint32_t count;
+    JSClassID object_class;
+    JSClassID number_class;
+    JSClassID string_class;
+    JSClassID boolean_class;
 } CloneMemory;
 
 static uint32_t clone_slot(const CloneMemory *memory, void *key)
@@ -563,35 +748,85 @@ static uint32_t clone_slot(const CloneMemory *memory, void *key)
     return slot;
 }
 
-static int clone_remember(JSContext *context, CloneMemory *memory, void *key, JSValueConst clone)
+static int clone_remember(JSContext *context, CloneMemory *memory, JSValueConst source, JSValueConst clone)
 {
     if ((memory->count + 1) * 2 > memory->capacity) {
         uint32_t capacity = memory->capacity ? memory->capacity * 2 : 64;
         void **keys = js_mallocz(context, capacity * sizeof *keys);
         JSValue *values = js_malloc(context, capacity * sizeof *values);
-        if (!keys || !values) {
+        JSValue *sources = js_malloc(context, capacity * sizeof *sources);
+        if (!keys || !values || !sources) {
             js_free(context, keys);
             js_free(context, values);
+            js_free(context, sources);
             return -1;
         }
-        CloneMemory grown = {keys, values, capacity, 0};
+        CloneMemory grown = *memory;
+        grown.keys = keys;
+        grown.values = values;
+        grown.sources = sources;
+        grown.capacity = capacity;
+        grown.count = 0;
         for (uint32_t index = 0; index < memory->capacity; index++) {
             if (!memory->keys[index])
                 continue;
             uint32_t slot = clone_slot(&grown, memory->keys[index]);
             grown.keys[slot] = memory->keys[index];
             grown.values[slot] = memory->values[index];
+            grown.sources[slot] = memory->sources[index];
             grown.count++;
         }
         js_free(context, memory->keys);
         js_free(context, memory->values);
+        js_free(context, memory->sources);
         *memory = grown;
     }
+    void *key = JS_VALUE_GET_PTR(source);
     uint32_t slot = clone_slot(memory, key);
     memory->keys[slot] = key;
     memory->values[slot] = JS_DupValue(context, clone);
+    memory->sources[slot] = JS_DupValue(context, source);
     memory->count++;
     return 0;
+}
+
+// Calls a taken intrinsic; DataCloneError when the page had none to take.
+static JSValue clone_call(JSContext *context, const CloneMemory *memory, int intrinsic, JSValueConst this_value, int argument_count,
+                          JSValueConst *arguments)
+{
+    JSValue function = memory->page ? memory->page->clone_intrinsics[intrinsic] : JS_UNDEFINED;
+    if (!JS_IsFunction(context, function))
+        return JS_ThrowDOMException(context, "DataCloneError", "The object could not be cloned.");
+    return JS_Call(context, function, this_value, argument_count, arguments);
+}
+
+static JSValue clone_construct(JSContext *context, const CloneMemory *memory, int intrinsic, int argument_count, JSValueConst *arguments)
+{
+    JSValue constructor = memory->page ? memory->page->clone_intrinsics[intrinsic] : JS_UNDEFINED;
+    if (!JS_IsConstructor(context, constructor))
+        return JS_ThrowDOMException(context, "DataCloneError", "The object could not be cloned.");
+    return JS_CallConstructor(context, constructor, argument_count, arguments);
+}
+
+// Map/Set forEach's callback: (value, key) appended to the array in data[0], keys first.
+static JSValue clone_collect_entry(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int magic,
+                                   JSValueConst *data)
+{
+    (void)this_value;
+    int64_t length = 0;
+    if (JS_GetLength(context, data[0], &length) != 0)
+        return JS_EXCEPTION;
+    JSValue key = argument_count > 1 ? JS_DupValue(context, arguments[1]) : JS_UNDEFINED;
+    JSValue value = argument_count > 0 ? JS_DupValue(context, arguments[0]) : JS_UNDEFINED;
+    if (magic && JS_SetPropertyInt64(context, data[0], length++, key) < 0) {
+        JS_FreeValue(context, value);
+        return JS_EXCEPTION;
+    }
+    if (!magic)
+        JS_FreeValue(context, key);
+    if (JS_SetPropertyInt64(context, data[0], length, value) < 0)
+        return JS_EXCEPTION;
+    return JS_UNDEFINED;
 }
 
 static JSValue clone_error(JSContext *context)
@@ -624,18 +859,6 @@ static int clone_properties(JSContext *context, CloneMemory *memory, JSValueCons
     return failed ? -1 : 0;
 }
 
-static JSValue global_member(JSContext *context, const char *object, const char *member)
-{
-    JSValue global = JS_GetGlobalObject(context);
-    JSValue holder = JS_GetPropertyStr(context, global, object);
-    JS_FreeValue(context, global);
-    if (!member)
-        return holder;
-    JSValue value = JS_GetPropertyStr(context, holder, member);
-    JS_FreeValue(context, holder);
-    return value;
-}
-
 static JSValue clone_value(JSContext *context, CloneMemory *memory, JSValueConst value, int depth)
 {
     if (!JS_IsObject(value)) {
@@ -656,48 +879,74 @@ static JSValue clone_value(JSContext *context, CloneMemory *memory, JSValueConst
         return clone_error(context);
     JSValue clone;
     if (JS_IsArray(value)) {
+        // ArrayCreate(length): trailing holes are no own properties, the length keeps them
+        // (bug hunt m17 F3). An array's length is its own data property: reading it runs no page code.
+        int64_t length = 0;
+        if (JS_GetLength(context, value, &length) != 0)
+            return JS_EXCEPTION;
         clone = JS_NewArray(context);
-        if (JS_IsException(clone) || clone_remember(context, memory, key, clone) != 0 || clone_properties(context, memory, value, clone, depth) != 0) {
+        if (JS_IsException(clone) || JS_SetLength(context, clone, length) < 0 || clone_remember(context, memory, value, clone) != 0 ||
+            clone_properties(context, memory, value, clone, depth) != 0) {
             JS_FreeValue(context, clone);
             return JS_EXCEPTION;
         }
         return clone;
     }
     if (JS_IsDate(value)) {
-        double time;
-        if (JS_ToFloat64(context, &time, value) != 0)
+        JSValue time = clone_call(context, memory, CLONE_DATE_GET_TIME, value, 0, NULL);
+        if (JS_IsException(time))
             return JS_EXCEPTION;
-        clone = JS_NewDate(context, time);
+        double milliseconds = 0;
+        JS_ToFloat64(context, &milliseconds, time);  // a number already: no page code runs
+        JS_FreeValue(context, time);
+        clone = JS_NewDate(context, milliseconds);
     } else if (JS_IsRegExp(value)) {
-        JSValue constructor = global_member(context, "RegExp", NULL);
-        JSValue arguments[2] = {JS_GetPropertyStr(context, value, "source"), JS_GetPropertyStr(context, value, "flags")};
-        clone = JS_CallConstructor(context, constructor, 2, (JSValueConst *)arguments);
+        JSValue arguments[2];
+        arguments[0] = clone_call(context, memory, CLONE_REGEXP_SOURCE, value, 0, NULL);
+        if (JS_IsException(arguments[0]))
+            return JS_EXCEPTION;
+        arguments[1] = clone_call(context, memory, CLONE_REGEXP_FLAGS, value, 0, NULL);
+        if (JS_IsException(arguments[1])) {
+            JS_FreeValue(context, arguments[0]);
+            return JS_EXCEPTION;
+        }
+        clone = clone_construct(context, memory, CLONE_REGEXP, 2, (JSValueConst *)arguments);
         JS_FreeValue(context, arguments[0]);
         JS_FreeValue(context, arguments[1]);
-        JS_FreeValue(context, constructor);
     } else if (JS_IsArrayBuffer(value)) {
         size_t size;
         uint8_t *bytes = JS_GetArrayBuffer(context, &size, value);
-        if (!bytes && size != 0)
-            return JS_EXCEPTION;
+        if (!bytes && JS_HasException(context)) {
+            // Detached: QuickJS threw a TypeError and returned no bytes; the standard's answer
+            // is a DataCloneError, not an empty buffer with that TypeError left pending (bug
+            // hunt m17 F4). A zero-length buffer that is not detached returns no exception.
+            JS_FreeValue(context, JS_GetException(context));
+            return clone_error(context);
+        }
         clone = JS_NewArrayBufferCopy(context, bytes ? bytes : (const uint8_t *)"", size);
     } else if (JS_GetTypedArrayType(value) >= 0 || JS_IsDataView(value)) {
-        size_t offset;
-        size_t length;
-        size_t element_size;
+        size_t offset = 0;
+        size_t length = 0;
+        size_t element_size = 1;
         JSValue buffer;
-        if (JS_IsDataView(value)) {
-            buffer = JS_GetPropertyStr(context, value, "buffer");
-            JSValue offset_value = JS_GetPropertyStr(context, value, "byteOffset");
-            JSValue length_value = JS_GetPropertyStr(context, value, "byteLength");
+        int data_view = JS_IsDataView(value);
+        if (data_view) {
+            buffer = clone_call(context, memory, CLONE_DATA_VIEW_BUFFER, value, 0, NULL);
+            if (JS_IsException(buffer))
+                return JS_EXCEPTION;
+            JSValue offset_value = clone_call(context, memory, CLONE_DATA_VIEW_OFFSET, value, 0, NULL);
+            JSValue length_value = JS_IsException(offset_value) ? JS_EXCEPTION : clone_call(context, memory, CLONE_DATA_VIEW_LENGTH, value, 0, NULL);
             double numbers[2] = {0, 0};
             JS_ToFloat64(context, &numbers[0], offset_value);
             JS_ToFloat64(context, &numbers[1], length_value);
             JS_FreeValue(context, offset_value);
             JS_FreeValue(context, length_value);
+            if (JS_IsException(length_value)) {
+                JS_FreeValue(context, buffer);
+                return JS_EXCEPTION;
+            }
             offset = (size_t)numbers[0];
             length = (size_t)numbers[1];
-            element_size = 1;
         } else {
             buffer = JS_GetTypedArrayBuffer(context, value, &offset, &length, &element_size);
         }
@@ -708,61 +957,45 @@ static JSValue clone_value(JSContext *context, CloneMemory *memory, JSValueConst
         if (JS_IsException(buffer_copy))
             return JS_EXCEPTION;
         JSValue arguments[3] = {buffer_copy, JS_NewInt64(context, (int64_t)offset), JS_NewInt64(context, (int64_t)(length / (element_size ? element_size : 1)))};
-        if (JS_IsDataView(value)) {
-            JSValue constructor = global_member(context, "DataView", NULL);
-            arguments[2] = JS_NewInt64(context, (int64_t)length);
-            clone = JS_CallConstructor(context, constructor, 3, (JSValueConst *)arguments);
-            JS_FreeValue(context, constructor);
-        } else {
+        if (data_view)
+            clone = clone_construct(context, memory, CLONE_DATA_VIEW, 3, (JSValueConst *)arguments);
+        else
             clone = JS_NewTypedArray(context, 3, (JSValueConst *)arguments, (JSTypedArrayEnum)JS_GetTypedArrayType(value));
-        }
         JS_FreeValue(context, buffer_copy);
     } else if (JS_IsMap(value) || JS_IsSet(value)) {
         int is_map = JS_IsMap(value);
-        JSValue constructor = global_member(context, is_map ? "Map" : "Set", NULL);
-        clone = JS_CallConstructor(context, constructor, 0, NULL);
-        JS_FreeValue(context, constructor);
-        if (JS_IsException(clone) || clone_remember(context, memory, key, clone) != 0) {
+        clone = clone_construct(context, memory, is_map ? CLONE_MAP : CLONE_SET, 0, NULL);
+        if (JS_IsException(clone) || clone_remember(context, memory, value, clone) != 0) {
             JS_FreeValue(context, clone);
             return JS_EXCEPTION;
         }
-        // Array.from(collection): [key, value] pairs for a Map, values for a Set.
-        JSValue from = global_member(context, "Array", "from");
-        JSValue entries = JS_Call(context, from, JS_UNDEFINED, 1, &value);
-        JS_FreeValue(context, from);
-        if (JS_IsException(entries)) {
-            JS_FreeValue(context, clone);
-            return JS_EXCEPTION;
-        }
+        // The entries first, through the realm's own forEach (which walks the collection's
+        // data, no iterator a page could replace), then each one cloned.
+        JSValue entries = JS_NewArray(context);
+        JSValue collect = JS_NewCFunctionData(context, clone_collect_entry, 2, is_map, 1, (JSValueConst *)&entries);
+        JSValue walked = JS_IsException(collect) ? JS_EXCEPTION : clone_call(context, memory, is_map ? CLONE_MAP_FOR_EACH : CLONE_SET_FOR_EACH, value, 1,
+                                                                             (JSValueConst *)&collect);
+        JS_FreeValue(context, collect);
         int64_t count = 0;
-        JS_GetLength(context, entries, &count);
-        JSValue adder = JS_GetPropertyStr(context, clone, is_map ? "set" : "add");
-        int failed = 0;
-        for (int64_t index = 0; index < count && !failed; index++) {
-            JSValue entry = JS_GetPropertyInt64(context, entries, index);
+        int failed = JS_IsException(walked) || JS_GetLength(context, entries, &count) != 0;
+        JS_FreeValue(context, walked);
+        int step = is_map ? 2 : 1;
+        for (int64_t index = 0; index + step <= count && !failed; index += step) {
             JSValue arguments[2] = {JS_UNDEFINED, JS_UNDEFINED};
-            if (is_map) {
-                JSValue entry_key = JS_GetPropertyInt64(context, entry, 0);
-                JSValue entry_value = JS_GetPropertyInt64(context, entry, 1);
-                arguments[0] = clone_value(context, memory, entry_key, depth + 1);
-                arguments[1] = JS_IsException(arguments[0]) ? JS_UNDEFINED : clone_value(context, memory, entry_value, depth + 1);
-                JS_FreeValue(context, entry_key);
-                JS_FreeValue(context, entry_value);
-            } else {
-                arguments[0] = clone_value(context, memory, entry, depth + 1);
+            for (int part = 0; part < step && !failed; part++) {
+                JSValue entry = JS_GetPropertyInt64(context, entries, index + part);
+                arguments[part] = clone_value(context, memory, entry, depth + 1);
+                JS_FreeValue(context, entry);
+                failed = JS_IsException(arguments[part]);
             }
-            JS_FreeValue(context, entry);
-            if (JS_IsException(arguments[0]) || JS_IsException(arguments[1])) {
-                failed = 1;
-            } else {
-                JSValue result = JS_Call(context, adder, clone, is_map ? 2 : 1, (JSValueConst *)arguments);
+            if (!failed) {
+                JSValue result = clone_call(context, memory, is_map ? CLONE_MAP_SET : CLONE_SET_ADD, clone, step, (JSValueConst *)arguments);
                 failed = JS_IsException(result);
                 JS_FreeValue(context, result);
             }
             JS_FreeValue(context, arguments[0]);
             JS_FreeValue(context, arguments[1]);
         }
-        JS_FreeValue(context, adder);
         JS_FreeValue(context, entries);
         if (failed) {
             JS_FreeValue(context, clone);
@@ -770,23 +1003,26 @@ static JSValue clone_value(JSContext *context, CloneMemory *memory, JSValueConst
         }
         return clone;
     } else if (JS_IsError(value)) {
-        // The standard's error names keep their constructor; anything else is an Error.
-        static const char *const names[] = {"EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError"};
+        // The standard's error names keep their constructor; anything else is an Error. name
+        // and message are read as the standard reads them (Get), the constructor is the realm's.
+        static const struct {
+            const char *name;
+            int intrinsic;
+        } names[] = {{"EvalError", CLONE_EVAL_ERROR}, {"RangeError", CLONE_RANGE_ERROR}, {"ReferenceError", CLONE_REFERENCE_ERROR},
+                     {"SyntaxError", CLONE_SYNTAX_ERROR}, {"TypeError", CLONE_TYPE_ERROR}, {"URIError", CLONE_URI_ERROR}};
         JSValue name = JS_GetPropertyStr(context, value, "name");
         const char *text = JS_ToCString(context, name);
-        const char *constructor_name = "Error";
+        int intrinsic = CLONE_ERROR;
         for (size_t index = 0; text && index < sizeof names / sizeof names[0]; index++) {
-            if (strcmp(text, names[index]) == 0)
-                constructor_name = names[index];
+            if (strcmp(text, names[index].name) == 0)
+                intrinsic = names[index].intrinsic;
         }
         JS_FreeCString(context, text);
         JS_FreeValue(context, name);
-        JSValue constructor = global_member(context, constructor_name, NULL);
         JSValue message = JS_GetPropertyStr(context, value, "message");
-        clone = JS_IsUndefined(message) ? JS_CallConstructor(context, constructor, 0, NULL)
-                                       : JS_CallConstructor(context, constructor, 1, (JSValueConst *)&message);
+        clone = JS_IsUndefined(message) ? clone_construct(context, memory, intrinsic, 0, NULL)
+                                       : clone_construct(context, memory, intrinsic, 1, (JSValueConst *)&message);
         JS_FreeValue(context, message);
-        JS_FreeValue(context, constructor);
         if (!JS_IsException(clone)) {
             JSValue stack = JS_GetPropertyStr(context, value, "stack");
             if (JS_IsString(stack))
@@ -794,17 +1030,26 @@ static JSValue clone_value(JSContext *context, CloneMemory *memory, JSValueConst
             else
                 JS_FreeValue(context, stack);
         }
+    } else if (JS_GetClassID(value) == memory->number_class || JS_GetClassID(value) == memory->string_class ||
+               JS_GetClassID(value) == memory->boolean_class) {
+        // A boxed primitive stays boxed (new Number(5) clones to a Number object), its value
+        // read through the realm's valueOf, which reads the internal slot (bug hunt m17 F2).
+        JSClassID class_id = JS_GetClassID(value);
+        int intrinsic = class_id == memory->number_class ? CLONE_NUMBER_VALUE : class_id == memory->string_class ? CLONE_STRING_VALUE : CLONE_BOOLEAN_VALUE;
+        JSValue primitive = clone_call(context, memory, intrinsic, value, 0, NULL);
+        if (JS_IsException(primitive))
+            return JS_EXCEPTION;
+        clone = JS_ToObject(context, primitive);
+        JS_FreeValue(context, primitive);
     } else {
-        // A plain object: one whose prototype chain is just Object.prototype (or null).
-        JSValue prototype = JS_GetPrototype(context, value);
-        JSValue object_prototype = global_member(context, "Object", "prototype");
-        int plain = JS_IsNull(prototype) || (JS_IsObject(prototype) && JS_VALUE_GET_PTR(prototype) == JS_VALUE_GET_PTR(object_prototype));
-        JS_FreeValue(context, prototype);
-        JS_FreeValue(context, object_prototype);
-        if (!plain)
+        // An ordinary object, whatever its prototype (a class instance, Object.create(...)):
+        // the clone is an Object with the own enumerable properties (bug hunt m17 F2: anything
+        // whose prototype was not Object.prototype threw). Objects of any other class (DOM
+        // wrappers and the engine's exotic objects) are platform objects: DataCloneError.
+        if (JS_GetClassID(value) != memory->object_class || platform_instance(memory->page, context, value))
             return clone_error(context);
         clone = JS_NewObject(context);
-        if (JS_IsException(clone) || clone_remember(context, memory, key, clone) != 0 || clone_properties(context, memory, value, clone, depth) != 0) {
+        if (JS_IsException(clone) || clone_remember(context, memory, value, clone) != 0 || clone_properties(context, memory, value, clone, depth) != 0) {
             JS_FreeValue(context, clone);
             return JS_EXCEPTION;
         }
@@ -812,7 +1057,7 @@ static JSValue clone_value(JSContext *context, CloneMemory *memory, JSValueConst
     }
     if (JS_IsException(clone))
         return JS_EXCEPTION;
-    if (clone_remember(context, memory, key, clone) != 0) {
+    if (clone_remember(context, memory, value, clone) != 0) {
         JS_FreeValue(context, clone);
         return JS_EXCEPTION;
     }
@@ -823,14 +1068,30 @@ static JSValue clone_value(JSContext *context, CloneMemory *memory, JSValueConst
 static JSValue native_structured_clone(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
-    CloneMemory memory = {NULL, NULL, 0, 0};
+    CloneMemory memory;
+    memset(&memory, 0, sizeof memory);
+    memory.page = page_of(context);
+    // The engine's class ids for ordinary and boxed objects, read off one of each (they are
+    // internal to quickjs.c and may move between versions).
+    JSValue empty = JS_NewString(context, "");
+    JSValue probes[4] = {JS_NewObject(context), JS_ToObject(context, JS_NewInt32(context, 0)), JS_ToObject(context, empty), JS_ToObject(context, JS_FALSE)};
+    JS_FreeValue(context, empty);
+    memory.object_class = JS_GetClassID(probes[0]);
+    memory.number_class = JS_GetClassID(probes[1]);
+    memory.string_class = JS_GetClassID(probes[2]);
+    memory.boolean_class = JS_GetClassID(probes[3]);
+    for (int index = 0; index < 4; index++)
+        JS_FreeValue(context, probes[index]);
     JSValue result = clone_value(context, &memory, argument_count > 0 ? arguments[0] : JS_UNDEFINED, 0);
     for (uint32_t index = 0; index < memory.capacity; index++) {
-        if (memory.keys[index])
+        if (memory.keys[index]) {
             JS_FreeValue(context, memory.values[index]);
+            JS_FreeValue(context, memory.sources[index]);
+        }
     }
     js_free(context, memory.keys);
     js_free(context, memory.values);
+    js_free(context, memory.sources);
     return result;
 }
 
@@ -1860,11 +2121,14 @@ void js_web_install(JsPage *page)
 {
     JsProcess *process = page->tab->process;
     page->hooks = JS_UNDEFINED;
+    for (size_t index = 0; index < sizeof page->clone_intrinsics / sizeof page->clone_intrinsics[0]; index++)
+        page->clone_intrinsics[index] = JS_UNDEFINED;
     page->current_script = NODE_NONE;
     page->start_ms = js_process_now(process);
     if (!process->prelude_bytecode)
         return;
     JSContext *context = page->context;
+    clone_take_intrinsics(page);
     JSValue function = JS_ReadObject(context, process->prelude_bytecode, process->prelude_bytecode_length, JS_READ_OBJ_BYTECODE);
     JSValue factory = JS_IsException(function) ? function : JS_EvalFunction(context, function);
     if (JS_IsException(factory)) {
@@ -1897,6 +2161,7 @@ void js_web_install(JsPage *page)
         {"scriptStarted", native_script_started, 1}, {"setCurrentScript", native_set_current_script, 1},
         {"setElementSheet", native_set_element_sheet, 2},
         {"defineSheet", native_define_sheet, 2}, {"adoptSheets", native_adopt_sheets, 2},
+        {"platformPrototype", native_platform_prototype, 1},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++) {
         TIMING_REGISTER_FUNCTION(functions[index].function);

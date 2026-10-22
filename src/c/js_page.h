@@ -178,6 +178,15 @@ typedef struct JsPage {
     int mutation_observer_count;
     int custom_reactions;
     JSValue hooks;              // the prelude's {mutation, frame}, JS_UNDEFINED without a prelude
+    // structuredClone's intrinsics (js_web.c CLONE_*), taken before any page script runs;
+    // JS_UNDEFINED when one could not be had (the clone then throws DataCloneError for it).
+    JSValue clone_intrinsics[24];
+    // Prototypes of the interfaces the prelude implements in JS (URL, Headers, Blob, Event...):
+    // to the engine their instances are ordinary objects, and structuredClone must refuse
+    // them as platform objects. Held for the realm's life; page arena array.
+    JSValue *platform_prototypes;
+    uint32_t platform_prototype_count;
+    uint32_t platform_prototype_capacity;
     JsPageRequests requests;    // for the shell, taken with js_tab_take_requests
     // fetch() and XMLHttpRequest (m7.3): requests waiting for the shell, page arena; strings
     // are arena copies released when the shell takes them. Answers come back through
