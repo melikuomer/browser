@@ -1,0 +1,8 @@
+<ul>
+  <li><b>Facebook's login page shows its form.</b> Boxes are now painted in the order CSS says (a later positioned panel no longer covers the form), and pages built from many nested flexible boxes (Facebook's login is about twenty deep) lay out in a fraction of the time: deep nesting no longer multiplies the work at every level. On a computer the form appears with the email and password fields, Log in, Forgotten password? and Create new account; the field labels still sit under the input boxes.</li>
+  <li><b>Kagi search results through Kagi's other setting</b> (fetch stream off, the older way of streaming) are steadier: a stream that ends in an awkward place no longer holds the last result back, and a byte-order mark at the start is ignored.</li>
+  <li><b>Fixed:</b> flexible boxes with a maximum width now hand their unused space to their neighbours; icons and pictures that refer to an SVG by name find the right one; the "…" after cut text inside a box takes that box's colour; a page's "loaded" state no longer flips early when an image inside it finishes; errors from scripts a page adds by itself now name the script's address in the console.</li>
+  <li><b>Fixed:</b> copying data between parts of a page (structuredClone) keeps array lengths and plain objects, and refuses data that cannot be copied instead of copying it wrongly.</li>
+  <li>Everything from m21 (streams, Kagi with fetch stream on) is included. All of this was checked on a computer, not on a phone.</li>
+  <li>Please try: the Facebook login page (does the form show, can you type in both fields), a Kagi search with the fetch stream setting on and then off, and a few sites heavy on flexible layouts (Facebook, Google sign-in, GitHub, dotnet.microsoft.com).</li>
+</ul>

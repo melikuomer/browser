@@ -3097,3 +3097,25 @@
   heartbeat; /tmp/c80-wait.sh) instead of releasing. Inbox read: nothing after 16:12. Read-only meanwhile: fix has 13
   commits not in main (it merged main 3917359 in dced3d9, net.js #75 conflict already resolved there: EventSource F5-F7,
   F22 on top of the streams code); layout has 4 (42f2eec flex depth, 5b7161d paint order, 5406cc1 notes).
+- 19:31 #78 done. Merge 1, layout (f850236): NOTES/PROGRESS appends only. Host suites on the merged tree
+  [logs/193450-c80-host-tests-layout.log]: "suites failed 0"; layout 199/0/0, web_globals 364/0/0, wpt_fast "passed 160
+  failed 247 skipped 0 (regressions 0, improved 3)", kagi_stream 2/0/0, raster_diff 6/0/0, macos_compile 27/0/0.
+- Merge 2, fix (c393be0): tests/test_layout.c (both sides added tests + calls; both kept), NOTES/PROGRESS appends (#73's
+  PROGRESS section moved whole after #75's; its 17:59 merge entry put back inside it). src/c/layout.c auto-merged (#73 F13
+  and #78's measure cache in layout_flex): WPT css/css-flexbox, layout branch e722c01 built from git archive vs the merged
+  tree [logs/195143-c80-wpt-flexbox.log, logs/200152-c80-wpt-flexbox-ref.log]: both "ran 1394 tests: 318 passed, 1076
+  failed, 0 skipped; subtests 285 passed 3708 failed", newly passing 0, newly failing 0. (The first reference run crashed
+  every test: main's Browser.java lists the streams module the layout tree lacks; rebuilt its classes from its own source.)
+  Host suites [logs/194417-c80-host-tests-fix.log]: "suites failed 0"; layout 205/0/0, web_globals 382/0/0, error_log
+  19/0/0, script_cache 27/0/0, js_frames 32/0/0, wpt_fast "passed 160 failed 247 skipped 0 (regressions 0, improved 3)",
+  kagi_stream 2/0/0, raster_diff 6/0/0, macos_compile 27/0/0, js_seam 43, ShellTest 11, DomTest 17, BrowserTest 10. JDK
+  21.0.12.1. /tmp (shared tmpfs) at 98 % with 47 MB free throughout (others' files; I removed 20 MB of my own scratch).
+- After both: Speedometer through the core [logs/200320-c80-speedometer-suites.log]: 20 of 20 workloads "done true", "no
+  error" (the script's trailing grep exits 1, as in #77). Facebook login fixture (Screenshot fixture mode, merged tree)
+  [logs/200414-c80-facebook-login.log]: 117 items, 1844 ms, PNG byte-identical to reports/screens/c78/facebook-login-after.png:
+  the form shows (email, password, Log in, Forgotten password?, Create new account; labels under the inputs, known).
+- APK m22 (versionCode 31, 0.22.0-m22) [logs/200439-c80-build-m22.log]: out/browser-m22.apk 4277782 B, sha256
+  9678cd921b7eb894f5a17e3d07afb31e2bc7ed41b3eba4e5c1f551ffdad4081a (carries #79's evalScript native and #73's net.js).
+  check.sh "checks passed 19 failed 0" [logs/200530-c80-check-m22.log]. Download page from download-page/notes-m22.html:
+  network calls False, zip member sha256 9678cd92... matches, OK [logs/200549-c80-download-page-m22.log]. Not published.
+  Not run on a device.
