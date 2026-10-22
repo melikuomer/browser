@@ -24,7 +24,8 @@ Newly failing after round 3 (8, each with its reason; per-round lists checked im
 - css/CSS2/linebox/vertical-align-baseline-009: a table holding only a caption is now as wide as the caption's
   min-content, and the min-content measure breaks between "XXXXX" and a following <span>XXXXX</span> with no space
   between them (a line-breaking gap at inline element boundaries, not a table one).
-- css/selectors/i18n/css3-selectors-lang-002: flaky. It failed in the full run and passed 3 of 3 alone.
+- css/selectors/i18n/css3-selectors-lang-002: failed in both full runs after rounds 3 and 4, passed 3 of 3 alone:
+  order-dependent in the shared JVM, not investigated. Subtests 6562 -> 6560: not traced.
 
 Cases that passed before only because the feature was missing, and were fixed rather than accepted: border-*-applies-to-005/006
 (column groups were inline boxes drawing their own border), float-applies-to-005/006/015, inline-table-*,
@@ -54,8 +55,7 @@ Red lists are the failing WPT cases of each group (reports/conformance/tables/r1
 hackernews, github, dotnet, google-home, kagi, kagi-serp: pixel-identical before and after. wikipedia: its thumbnail
 figures are display: table with a figcaption caption-side: bottom, and now render as tables. Offline the image is a
 broken alt box, so the figure is narrow. On the phone the image loads at its 250 px and the caption takes that width.
-marginalia: its keyword table has border-collapse, so it lost its 2 px spacing. wikipedia-portal: a small change in one
-region. Both look as the CSS asks.
+marginalia: its keyword table has border-collapse, so it lost its 2 px spacing. wikipedia-portal: identical after round 4. The marginalia change looks as the CSS asks.
 
 ## Cost (host gcc -O2, tests/measure/style.sh, 21 runs, rounds interleaved with the before tree)
 
