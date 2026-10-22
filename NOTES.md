@@ -671,3 +671,28 @@ from this host (never the owner's URL); it reproduces all four errors of the own
   twenty position:relative flex boxes (CSS paints those in tree order with the absolute ones). And each layout of it
   takes ~0.9-1.6 s on the host (exponential nested row flex). Both are layout.c items of their own, with repros in
   PROGRESS.md "#74".
+
+## #76 notes: Cloudflare managed challenge on sahibinden.com (branch compat)
+
+Fixture: tests/fixtures/sites/sahibinden-challenge.* (the 403 "Just a moment..." page and its orchestrate script, fetched
+once from this host). Rules kept: standard APIs only, no spoofing, nothing that targets the challenge's checks; the
+diagnostic stubs used to find its requirements lived in a throwaway page copy under out/ and never in src/.
+
+- **PerformanceObserver.** The challenge's first call that failed here (and, by its shape, the owner's "not a function"
+  at <input>:3:62652 in an older build; inference) is `new PerformanceObserver(cb).observe({entryTypes: ['resource',
+  'navigation']})`. Implemented per the Performance Timeline spec over the one entry this page timeline has, the
+  navigation entry: supportedEntryTypes is ['navigation'] because there are no resource entries (fetches are timed by the
+  shell, not recorded here), so a feature check reading supportedEntryTypes is told the truth.
+- **What the challenge does now:** it runs without an error and answers "Browser not supported", on the host offline and
+  live once through the app's load path, before it sends anything to Cloudflare. Its support gate wants dedicated Workers
+  from blob: URLs and the Streams API (ReadableStream.prototype.pipeTo, hence WritableStream). Neither is cheap: a Worker is
+  a second global scope with its own event loop (a separate QuickJS context at least), Streams are three interlocking
+  interfaces; half of either would make feature checks lie. The owner's second error ("querySelector of undefined" at
+  <input>:3:60460) did not occur with this build of the script.
+- **What passing would likely depend on next** (inference, not tested; the gate stops before): after the gate the script
+  makes its next request (seen offline as a 404) and, by the page's CSP frame-src and the script's own config naming
+  challenges.cloudflare.com, probably a framed challenge with checks of its own.
+  The server asks for UA client hints (critical-ch: Sec-CH-UA*) that we never send; Firefox and Safari do not send them
+  either, so that alone should not reject a browser, but a Chrome User-Agent string from an engine that is not Blink, with
+  no Sec-CH-UA headers and no navigator.userAgentData, is an inconsistency such checks are built to notice. Owner's call
+  whether the User-Agent should keep claiming Chrome.

@@ -1810,6 +1810,39 @@ static void test_send_beacon(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #76: Cloudflare's managed challenge (fixture sites/sahibinden-challenge.*, its orchestrate
+// script at 2:9263) does `new PerformanceObserver(cb).observe({entryTypes: ['resource',
+// 'navigation']})` and died with "not a function". The navigation entry is the one this page
+// timeline has: queued to observers after the load event, replayed for type + buffered.
+static void test_performance_observer(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<p>x</p>";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://www.sahibinden.com/cs/checkLoading");
+    EXPECT(tab, "var seen = []; var observer = new PerformanceObserver(function (list, self) {"
+                " seen.push(list.getEntries().map(function (e) { return e.entryType; }).join('+'), self === observer, list instanceof PerformanceObserverEntryList); });"
+                "observer.observe({ entryTypes: ['resource', 'navigation'] });"
+                "[typeof PerformanceObserver, PerformanceObserver.supportedEntryTypes.join(), observer.takeRecords().length, seen.length].join()",
+           "function,navigation,0,0", "performance_observer_observes");
+    run_source(tab, "window.dispatchEvent(new Event('load'))");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "seen.join()", "navigation,true,true", "performance_observer_gets_navigation_after_load");
+    EXPECT(tab, "var late = []; new PerformanceObserver(function (list) { var entry = list.getEntriesByType('navigation')[0];"
+                " late.push(list.getEntries().length, entry instanceof PerformanceNavigationTiming, entry instanceof PerformanceResourceTiming, entry instanceof PerformanceEntry,"
+                " list.getEntriesByName(location.href).length); }).observe({ type: 'navigation', buffered: true });"
+                "var unbuffered = []; new PerformanceObserver(function () { unbuffered.push(1); }).observe({ type: 'navigation' }); late.length",
+           "0", "performance_observer_buffered_is_a_task");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "[late.join(), unbuffered.length, performance.getEntriesByType('navigation')[0] instanceof PerformanceNavigationTiming].join('|')",
+           "1,true,true,true,1|0|true", "performance_observer_buffered_replay");
+    EXPECT(tab, "var o = new PerformanceObserver(function () {}); var names = [];"
+                "[function () { new PerformanceObserver(); }, function () { o.observe({}); }, function () { o.observe({ entryTypes: ['navigation'], type: 'navigation' }); },"
+                " function () { o.observe({ type: 'navigation' }); o.observe({ entryTypes: ['navigation'] }); }].forEach(function (f) {"
+                " try { f(); names.push('none'); } catch (e) { names.push(e.name); } }); o.disconnect(); names.join()",
+           "TypeError,TypeError,TypeError,InvalidModificationError", "performance_observer_errors");
+    js_tab_destroy(tab);
+}
+
 static void test_dom_exception(JsProcess *process)
 {
     JsTab *tab = js_tab_create(process);
@@ -1893,6 +1926,7 @@ int main(int argc, char **argv)
     test_instanceof_interfaces(process);
     test_style_element_sheet(process);
     test_send_beacon(process);
+    test_performance_observer(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

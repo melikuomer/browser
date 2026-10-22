@@ -68,9 +68,9 @@
         }
         return prototype;
     }
-    function exposeInterface(name) {
+    function exposeInterface(name, prototypeOf) {
         lazy(global, name, function () {
-            var prototype = interfacePrototype(name);
+            var prototype = prototypeOf ? prototypeOf() : interfacePrototype(name);
             var constructor = function () { throw new TypeError('Illegal constructor'); };
             Object.defineProperty(constructor, 'name', { value: name });
             constructor.prototype = prototype;
@@ -79,7 +79,7 @@
         });
     }
     ['Location', 'History', 'Navigator', 'Screen', 'Performance', 'Storage', 'MediaQueryList', 'VisualViewport', 'DOMStringMap',
-     'DOMImplementation'].forEach(exposeInterface);
+     'DOMImplementation'].forEach(function (name) { exposeInterface(name); });
     // window is a Window: the global's prototype (EventTarget's goes under it once a page
     // names EventTarget, eventtarget.js).
     // QuickJS tags its global object "global" with an own Symbol.toStringTag; browsers say
@@ -366,17 +366,26 @@
             redirectStart: 0, redirectEnd: 0, unloadEventStart: 0, unloadEventEnd: 0
         };
     }
+    // The navigation entry is a PerformanceNavigationTiming, under PerformanceResourceTiming
+    // and PerformanceEntry as in browsers.
+    function navigationTimingPrototype() {
+        var entry = interfacePrototype('PerformanceEntry');
+        return interfacePrototype('PerformanceNavigationTiming', interfacePrototype('PerformanceResourceTiming', entry));
+    }
+    exposeInterface('PerformanceEntry');
+    exposeInterface('PerformanceResourceTiming', function () { return Object.getPrototypeOf(navigationTimingPrototype()); });
+    exposeInterface('PerformanceNavigationTiming', navigationTimingPrototype);
     function navigationEntry() {
         var timing = navigationTiming();
         var relative = function (value) { return value ? value - timeOrigin : 0; };
-        return {
+        return Object.setPrototypeOf({
             name: native.url(), entryType: 'navigation', startTime: 0, initiatorType: 'navigation', type: 'navigate',
             duration: relative(timing.loadEventEnd), fetchStart: 0, requestStart: 0, responseStart: relative(timing.responseStart),
             responseEnd: relative(timing.responseEnd), domInteractive: relative(timing.domInteractive),
             domContentLoadedEventStart: relative(timing.domContentLoadedEventStart), domContentLoadedEventEnd: relative(timing.domContentLoadedEventEnd),
             domComplete: relative(timing.domComplete), loadEventStart: relative(timing.loadEventStart), loadEventEnd: relative(timing.loadEventEnd),
             redirectCount: 0, transferSize: 0, encodedBodySize: 0, decodedBodySize: 0, toJSON: function () { return this; }
-        };
+        }, navigationTimingPrototype());
     }
     var performance = {
         now: function () { return native.now() + (pageStart - timeOrigin); },
@@ -396,8 +405,117 @@
     define(global, 'performance', performance);
     if (global.document) {
         global.document.addEventListener('DOMContentLoaded', function () { lifecycle.contentLoaded = Date.now(); lifecycle.contentLoadedEnd = Date.now(); });
-        global.addEventListener('load', function () { lifecycle.load = Date.now(); lifecycle.loadEnd = Date.now(); });
+        global.addEventListener('load', function () {
+            lifecycle.load = Date.now();
+            lifecycle.loadEnd = Date.now();
+            if (performanceObservers.length) {
+                var entry = navigationEntry();
+                performanceObservers.forEach(function (observer) { queuePerformanceEntries(observer, [entry]); });
+            }
+        });
     }
+
+    // PerformanceObserver (#76): Cloudflare's challenge observes entryTypes ['resource',
+    // 'navigation'] and died on `new PerformanceObserver` ("not a function"). This page
+    // timeline has one entry, the navigation one (fetches are timed by the shell, not here:
+    // no resource entries yet), so 'navigation' is the supported type. It is queued to the
+    // observers registered by the end of the load event, as browsers do, and replayed to
+    // observe({type: 'navigation', buffered: true}). Callbacks run as a task, with the
+    // entries in a PerformanceObserverEntryList.
+    var performanceObservers = [];
+    var supportedEntryTypes = Object.freeze(['navigation']);
+    var entryListPrototype = null;
+    function entryList(entries) {
+        if (!entryListPrototype) {
+            entryListPrototype = interfacePrototype('PerformanceObserverEntryList');
+            define(entryListPrototype, 'getEntries', function () { return this._entries.slice(); });
+            define(entryListPrototype, 'getEntriesByType', function (type) {
+                return this._entries.filter(function (entry) { return entry.entryType === String(type); });
+            });
+            define(entryListPrototype, 'getEntriesByName', function (name, type) {
+                return this._entries.filter(function (entry) { return entry.name === String(name) && (type === undefined || entry.entryType === String(type)); });
+            });
+        }
+        var list = Object.create(entryListPrototype);
+        Object.defineProperty(list, '_entries', { value: entries });
+        return list;
+    }
+    function queuePerformanceEntries(observer, entries) {
+        entries = entries.filter(function (entry) { return observer._types.indexOf(entry.entryType) >= 0; });
+        if (!entries.length) return;
+        observer._buffer = observer._buffer.concat(entries);
+        if (observer._queued) return;
+        observer._queued = true;
+        global.setTimeout(function () {
+            observer._queued = false;
+            if (!observer._buffer.length) return;
+            var delivered = observer._buffer;
+            observer._buffer = [];
+            try {
+                observer._callback.call(observer, entryList(delivered), observer, { droppedEntriesCount: 0 });
+            } catch (error) {
+                reportError(error);
+            }
+        }, 0);
+    }
+    exposeInterface('PerformanceObserverEntryList');
+    lazy(global, 'PerformanceObserver', function () {
+        var PerformanceObserver = function PerformanceObserver(callback) {
+            if (!new.target) throw new TypeError("Failed to construct 'PerformanceObserver': Please use the 'new' operator");
+            if (typeof callback !== 'function') throw new TypeError("Failed to construct 'PerformanceObserver': parameter 1 is not of type 'Function'.");
+            Object.defineProperty(this, '_callback', { value: callback });
+            Object.defineProperty(this, '_types', { value: [], writable: true });
+            Object.defineProperty(this, '_buffer', { value: [], writable: true });
+            Object.defineProperty(this, '_mode', { value: null, writable: true });
+            Object.defineProperty(this, '_queued', { value: false, writable: true });
+        };
+        var prototype = interfacePrototype('PerformanceObserver');
+        PerformanceObserver.prototype = prototype;
+        define(prototype, 'constructor', PerformanceObserver);
+        Object.defineProperty(PerformanceObserver, 'supportedEntryTypes', { get: function () { return supportedEntryTypes; }, configurable: true, enumerable: true });
+        define(prototype, 'observe', function observe(options) {
+            options = options || {};
+            var hasList = options.entryTypes !== undefined;
+            var hasType = options.type !== undefined;
+            if (!hasList && !hasType)
+                throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': either an 'entryTypes' or a 'type' member must be present.");
+            if (hasList && (hasType || options.buffered !== undefined))
+                throw new TypeError("Failed to execute 'observe' on 'PerformanceObserver': An observe() call must not include both entryTypes and type arguments.");
+            var mode = hasList ? 'multiple' : 'single';
+            if (this._mode && this._mode !== mode)
+                throw domError('InvalidModificationError', "Failed to execute 'observe' on 'PerformanceObserver': This observer has already been called with " +
+                               (this._mode === 'multiple' ? 'entryTypes' : 'type') + '.');
+            var types = (hasList ? Array.prototype.slice.call(options.entryTypes) : [options.type]).map(String).filter(function (type) {
+                return supportedEntryTypes.indexOf(type) >= 0;
+            });
+            if (!types.length) {
+                global.console.warn('PerformanceObserver.observe: no supported entry type in ' + (hasList ? '[' + options.entryTypes + ']' : options.type) + '; ignored.');
+                return;
+            }
+            this._mode = mode;
+            if (hasList) {
+                this._types = types;
+            } else if (this._types.indexOf(types[0]) < 0) {
+                this._types = this._types.concat(types);
+            }
+            if (performanceObservers.indexOf(this) < 0) performanceObservers.push(this);
+            // The navigation entry exists once the load event ended (lifecycle.loadEnd).
+            if (hasType && options.buffered && lifecycle.loadEnd) queuePerformanceEntries(this, [navigationEntry()]);
+        });
+        define(prototype, 'disconnect', function disconnect() {
+            var index = performanceObservers.indexOf(this);
+            if (index >= 0) performanceObservers.splice(index, 1);
+            this._buffer = [];
+            this._types = [];
+            this._mode = null;
+        });
+        define(prototype, 'takeRecords', function takeRecords() {
+            var records = this._buffer;
+            this._buffer = [];
+            return records;
+        });
+        return PerformanceObserver;
+    });
 
     function reportError(error) {
         native.reportError(error);
