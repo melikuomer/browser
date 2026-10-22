@@ -8,6 +8,10 @@
 //
 // Units are CSS pixels; the shell scales by display density when drawing.
 //
+// Items are in paint order: a skin draws them first to last. Positioned boxes, z-index, opacity < 1
+// and translate are already sorted into CSS 2.1 Appendix E stacking order by layout (#78), so
+// a fixed layer can open anywhere in the list, not only at its end.
+//
 // Display list format (little-endian, every field 4 bytes, strings UTF-8 padded to 4):
 //   header  u32 magic DISPLAY_LIST_MAGIC, u32 item count, f32 content width, f32 content height
 //   TEXT    u32 1, f32 x, f32 baseline y, f32 font size, u32 flags (TEXT_*), u32 ARGB colour,
@@ -140,6 +144,11 @@ int layout_all_boxes(const Document *document, const FontMetrics *metrics, float
 // Layout passes run so far in this process (every display list, hit test and geometry
 // question is one). For tests and measurements.
 uint32_t layout_pass_count(void);
+// Nodes layout has visited so far in this process: each node met in the flow, and each nested
+// layout of an element (a flex item measured three times and placed once counts four). For
+// tests and measurements: work that grows faster than the page shows here before it shows as
+// time.
+uint64_t layout_node_visits(void);
 
 // Where every image's box lands at width (CSS px), written to tops/bottoms indexed like
 // Document.images (bottom < top: not laid out, e.g. hidden). One pass with output off.

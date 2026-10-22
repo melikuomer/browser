@@ -2792,6 +2792,187 @@
   network calls False, zip member browser-m21.apk sha256 66ef4e4b... matches, OK [logs/181709-c75-download-page-m21.log].
   Not published. Not run on a device.
 
+## #78 (worker w-6f1f5c, branch layout): Facebook login renders white: nested flex cost and paint order
+
+- Start 2026-10-22 15:47 (VM clock), worktree ~/projects/browser-wt/layout at 13ddb52 (= main). Inbox read up to
+  "2026-10-22 13:50 coordinator" (main tree copy; worktree copy ends at 2026-10-21). Usage 71 % weekly (claude-usage),
+  under the 95 % guard. Read JOB-RULES.md, INBOX.md, NOTES.md, ab-measure SKILL.md, compat PROGRESS.md "#74".
+- main does not contain compat yet (#77 mid-merge in the main tree: NOTES/PROGRESS conflicts unresolved, 15:47). The
+  layout work does not need compat; the facebook-login fixture and its prelude changes do: merge main again once #77
+  commits. QuickJS objects copied from the main tree's out/host (same vendor commit, same flags), touched.
+- (1) counter: layout_node_visits() (layout.h; layout.c layout_node and subtree_layout count). Probe out/dev/flex_depth.c
+  (untracked) before any fix [logs/155332-c78-nested-flex-depth-before.log]: plain display:flex depth 2/4/6/8/10 ->
+  20/340/5460/87380/1398100 visits (x4 per level), 644 ms at 10; WebBloks .wbloks_1 shape the same counts, 636 ms;
+  row/column(align-items:center) alternating x8 per two levels, 56172 visits at 10.
+- (1) red [logs/155153-c78-nested-flex-red.log]: tests/test_layout.c test_nested_flex_linear (depth 10 and 20 in a forked
+  child with alarm(10); gate: visits(20) <= 800 and <= 3 x visits(10); sanity: < 200 ms): "suite layout: passed 182
+  failed 6 skipped 0", all three shapes killed by SIGALRM at depth 20.
+- Cause, read (layout.c layout_flex, row branch): each item gets flex_item_max_content (a measure at UNBOUNDED_WIDTH),
+  a min-content measure (min-width auto: layout at 1 px), a cross-size measure at its final width, then the real layout;
+  each of those lays the item's own items out four times. Nothing remembers a measure: 4^depth.
+- (1) fix: layout.c MeasureKey/MeasureEntry/MeasureCache + subtree_layout: a nested layout with output off (measure, or
+  anything inside one) is looked up per node by (node, depth, min_content, x, y, width, forced content width, containing
+  height, collapsed-border halves, parent text style) and stored after computing (frame arena, per-node list capped at
+  16 keys, released at the end of layout_run). Atomic boxes not cached (they read the parent's strut). A hit for a placed
+  subtree inside a measure widens the parent's content_width as sublayout_end would.
+- (1) identity check [logs/155825-c78-cache-list-identity.log]: out/dev/list_dump.c (untracked) hashes the display list
+  and every node's box (layout_all_boxes) for all 18 site fixtures at 320/412/1024 px, base 13ddb52 (+ the counter
+  only, out/base/13ddb52) vs this tree: 54 of 54 identical. Visits per layout fall on pages with nested measures:
+  google-home 4071 -> 326, google-signin 4647 -> 528, hackernews 5670 -> 3805 (table cells), wikipedia 3713 -> 2763,
+  kagi 1024 px 3868 -> 1594; flat pages unchanged.
+- (1) green [logs/155844-c78-nested-flex-green.log]: "suite layout: passed 188 failed 0 skipped 0"; depth 20: plain 136
+  visits 0.08 ms, webbloks 136 / 0.07 ms, alternating 123 / 0.06 ms. Depth probe after
+  [logs/155907-c78-nested-flex-depth-after.log]: 76/88/136/256 visits at depth 10/12/20/40 (12 + 6 per level).
+- Baseline: my first full run (logs/154808-c78-host-tests-baseline.log) was stopped: it compiled from the worktree while I
+  edited layout.c, so it was no baseline. Base counts are #77's on this same commit 13ddb52 (main tree
+  logs/153039-c77-host-tests-fix.log): all failed 0, layout 182, css 29, style 86, raster 113, raster_diff 6, wpt_fast
+  "passed 99 failed 236 skipped 0". From here every full run is on a frozen copy (git checkout-index into
+  ~/scratch/w-6f1f5c/), never the live tree.
+- (1) staged for its own commit: index holds layout.c = HEAD + counter + cache only (out/dev/cache-only/layout.c,
+  identity re-checked 54/54 [logs/161252-c78-cache-only-list-identity.log]), layout.h, test_layout.c (nested flex tests).
+  Full suites on the exported index running: logs/161306-c78-host-tests-cache.log (~/scratch/w-6f1f5c/c78-cache).
+- (2) paint order, red [logs/161442-c78-paint-order-red.log]: test_layout.c test_paint_order (8 checks: facebook's shape
+  absolute-before-later-relative, negative z under flow, positive z over auto, z-index context holding its negative
+  child, auto is not a context, opacity context, moved box keeps its overflow clip, fixed layer holds its descendants)
+  against the cache-only build: "suite layout: passed 189 failed 7 skipped 0" (auto-is-not-a-context passes today).
+- (2) fix (working tree, unstaged): layout.c PaintSegment per box painted out of flow order (positioned, opacity < 1,
+  translate; deferred boxes always), made where the box sits in the tree (layout_block; defer_box for absolute/fixed, so
+  index order = tree order), start/content/tail/end offsets, paint parent = the open segment. paint_reorder at the end of
+  layout_pass: range tree of segments, clip chains from one scan, per stacking context own box -> negative z -> flow ->
+  auto/0 in tree order -> positive z; moved segments get the CLIP_PUSHes opened inside their context written again around
+  them; nested fixed layers fold to the outermost. op_size() shared by shift_items, paint_frame and the reorder.
+- (2) green [logs/161456-c78-paint-order-green.log]: "suite layout: passed 196 failed 0 skipped 0".
+- (1) full host suites on the exported index (cache only) [logs/161306-c78-host-tests-cache.log]: every suite failed 0:
+  arena 18, raster 113, html_tokenizer 64, html_tree 69, layout 188, css 29, style 86, cookies 27, url 87, session 33,
+  forms 62, selector 69, html5lib_tokenizer 6976 (skipped 60), html5lib_tree 1765 (skipped 27), js_seam 43, js_dom 93,
+  js_lifetime 20, js_timers 30, js_events 45, js_scripts 34, js_forms 43, js_frames 31, images 73, web_globals 327,
+  error_log 17, script_cache 25, browser 45, ShellTest 11, DomTest 17, BrowserTest 10, wpt_fast "passed 99 failed 236
+  skipped 0 (regressions 0, improved 0)", raster_diff 6; JDK 21.0.12.1, clang 22.1.8 (zig cc); "suites failed 0", exit 0.
+  html5lib skips are the usual CDATA-state/xmlViolation and #script-off cases (tests/html5lib.py, by design).
+  ASan+UBSan layout suite with (1)+(2) [logs/161515-c78-layout-asan.log]: "passed 196 failed 0 skipped 0", no report.
+- Merged main 3194081 (#74 compat via 632ca57, #72 F14, m20, #75 start) into layout: PROGRESS.md append conflict (both
+  kept, main's first). Full suites on the exported merge index [logs/162827-c78-host-tests-merge.log]: every suite failed 0 (html_tree 73,
+  macos_compile 27, web_globals 349, browser 46, layout 188, the rest as above), wpt_fast "passed 100 failed 235 skipped
+  0 (regressions 0, improved 0)", raster_diff 6, JDK 21.0.12.1; "suites failed 0", exit 0.
+- (2) WPT first pass [logs/163105-c78-wpt-paint-ab.log], frozen builds (out/dev/build-frozen.sh; base = merge index with the
+  cache-only layout.c, new = + paint order): css/CSS2/{zindex,zorder,stacking-context,abspos,positioning} + css/css-position,
+  963 tests: 458 -> 473 passed, 20 newly passing, 5 newly failing. Causes, read from the tests: (a) floats inside a
+  position:relative box that is no formatting context were painted at the outer context's end, outside the box's
+  segment, i.e. under its background once the box moved to step 8 (static-position/inline-level-absolute-in-block-level-
+  context-004/009/010, position-absolute-dynamic-static-position-floats-004); (b) a fixed box inside a clipping fixed box
+  was painted inside the parent's overflow clip (position-fixed-scroll-nested-fixed). Fixed: floats placed inside a
+  segment's box paint before its tail (FloatBox.painted, layout_block); deferred (absolute/fixed) segments paint outside
+  every clip still open and reopen them after (their own ops already hold their containing block's clip). Guards:
+  test_paint_order float_paints_with_its_positioned_box, fixed_escapes_fixed_parent_clip (both pass on the base: they
+  guard this change's own regressions, the WPT failures above were their red).
+- (2) WPT again [logs/164012-c78-wpt-paint-new2.log]: 458 -> 478 passed, newly passing 20, newly failing 0 (zindex 19 -> 21,
+  positioning 313 -> 328, abspos 20 -> 21, css-position 101 -> 103; names in out/dev/wpt/newly-passing.txt, copied to
+  reports/conformance/wpt-c78-paint-order.md).
+- (2) cost split (out/dev/layout_time.c, gcc -O2, 7 rounds x 41 runs, min of mins; variants cache / segments recorded but
+  no reorder / full) [logs/170125-c78-reorder-split2.log]: first version's reorder pass ~100 us on github and wikipedia
+  (two op walks + op-by-op copy + a fresh 200 KB buffer); rewritten with clip records kept at layout time (ClipRecord,
+  emit_clip_push / CLIP_POP) and whole-region copies (regions between a box's clip push and pop are balanced; only a
+  context's edges go op by op): reorder pass github 35.6 us, wikipedia 37.4, hackernews 2.8, kagi 8.5. Output byte-identical
+  to the walking version on all 60 fixture lists [logs/170011-c78-paint-order-list-check4.log]; header item counts match.
+- (2) clip-chain sharing: consecutive segments re-open only the part of their clip chain that differs (facebook login:
+  29 -> 338 clip pushes with per-segment wrapping, see census below; shared chains fix most of that).
+- (2) ASan+UBSan [logs/170153-c78-layout-asan2.log]: "suite layout: passed 198 failed 0 skipped 0"; the 20 site fixtures
+  x 3 widths under ASan: no report (the probe's own unreleased frame arena aside), hashes equal to the plain build.
+- (2) facebook login on the host, frozen builds, Screenshot fixture mode [logs/170534-c78-facebook-login-census.log and
+  logs/163227-c78-facebook-login-shots.log]: main 3194081 105 items, load 9.5 s, white; cache only 105 items, 2.2 s, still
+  white (byte-identical PNG to main's); + paint order 117 items (clip pushes 29 -> 35), 2.4 s, the form shows (email and
+  password fields, Log in, Forgotten password?, Create new account). reports/screens/c78/facebook-login-{before,
+  cache-only,after}.png. Left: the field labels sit under the inputs' native box: the inputs carry inline
+  "background: transparent" and we still draw the native fill and border (control styling, not this item; not chased).
+- (2) full host suites on the final tree (git stash create 87ed2d9 exported to ~/scratch/w-6f1f5c/c78-final)
+  [logs/170802-c78-host-tests-final.log]: every suite failed 0: arena 18, raster 113, html_tokenizer 64, html_tree 73, layout 198, css 29, style 86,
+  cookies 27, url 87, session 33, forms 62, selector 69, macos_compile 27, html5lib_tokenizer 6976 (skipped 60),
+  html5lib_tree 1765 (skipped 27), js_seam 43, js_dom 93, js_lifetime 20, js_timers 30, js_events 45, js_scripts 34,
+  js_forms 43, js_frames 31, images 73, web_globals 349, error_log 17, script_cache 25, browser 46, ShellTest 11, DomTest
+  17, BrowserTest 10, wpt_fast "passed 100 failed 235 skipped 0 (regressions 0, improved 0)", raster_diff 6; JDK
+  21.0.12.1, clang 22.1.8 (zig cc); "suites failed 0", exit 0. html5lib skips: CDATA-state/xmlViolation and #script-off
+  cases, by design (tests/html5lib.py).
+- Speedometer 3.1 through site_probe (-O1 -g, this tree at 5b7161d, PORT 8531, fixtures linked read-only from the main
+  tree) [logs/173039-c78-speedometer-suites.log]: 20 of 20 workloads "finished N/N done true", "no error" on every one
+  (CodeMirror and TipTap 2/2, the rest 3/3). The log's trailing "exit 1" is the script's last grep finding no error
+  lines under pipefail, not a failed workload.
+- Benches per ab-measure, style_bench at -O2 (gcc 14), A = main 3194081, B = layout 5b7161d, A2 = A, 15 rounds x 21 runs,
+  hackernews/wikipedia/github/kagi [logs/173147-c78-layout-ab-final.log, .verdict.txt]; host under load from other lanes
+  (load 2.2-3.5 on 2 vCPUs): medians all within noise, the floors are +-71..98 % on layout (useless as evidence either
+  way). Min of per-process medians: hackernews layout -26.0 % (A/A +1.9 %), style+layout -21.6 % (A/A -3.2 %): faster;
+  wikipedia layout -2.4 % (A/A +2.7 %), github +1.0 % (A/A -3.9 %), kagi -1.6 % (A/A -0.2 %): within noise except kagi's
+  -1.6 %, which a single min pair does not establish. The reorder pass alone, by the variant split above: github +36 us,
+  wikipedia +37 us, hackernews +3, kagi +9 (min of 7 x 41, not an A/A-floored number: a hypothesis-grade split).
+- Inbox re-read 17:36 up to "2026-10-22 16:12 coordinator" (main tree copy): nothing for this item. NOTES.md "#78 notes"
+  written (decisions with the numbers above).
+- WPT all of css/, A = main 3194081 (frozen-main), B = 5b7161d (frozen-new): A [logs/173522-c78-wpt-css-all.log] 12494
+  tests, 5882 passed, 6612 failed, 91 skipped. B's first run was cut by my job's 30-min background limit (no result);
+  re-run in logs/180628-c78-wpt-css-all-new.log.
+- WPT all of css/, B = 5b7161d [logs/180628-c78-wpt-css-all-new.log]: 12494 tests, 5882 -> 6006 passed, 127 newly
+  passing, 3 newly failing. Read and re-run alone with WPT_DUMP PNGs [logs/182540-c78-wpt-three.log]:
+  css-flexbox/flexbox-items-as-stacking-contexts-001 and flexbox-paint-ordering-002 put z-index on flex items that are
+  not positioned; their references use position: relative + z-index, which now paints in stacking order, while the
+  tests' flex items did not (z-index on flex items was not modelled): both passed before only because test and
+  reference were painted the same wrong way. CSS2/margin-padding-clear/margin-collapse-004: the reference is a
+  relative z-index:-1 box now painted under the text (right); the test is a later non-positioned block pulled up over
+  the text by a negative margin, which we paint over the text (CSS paints all block backgrounds of a context before its
+  inline content, steps 3 and 5; layout paints them in tree order). Same story: it passed because both sides were
+  wrong; the test side is a pre-existing gap (NOTES.md #78), not touched here.
+- Flex items with z-index are stacking contexts now (Layout.flex_item set by flex_item_layout; paint_segment_open).
+  Red against 5b7161d's layout.c [logs/182725-c78-flex-z-red.log]: "passed 198 failed 1" (paint_order_flex_item_z_index);
+  green [logs/182740-c78-flex-z-green.log]: "suite layout: passed 199 failed 0 skipped 0". Fixture lists: multiset,
+  balance and counts still 60/60 [logs/182758-c78-paint-order-list-check5.log]. The three tests again: 2 pass, 1 fails
+  (margin-collapse-004, above). Full css/ re-run on this build: logs/182839-c78-wpt-css-all-new2.log.
+- WPT all of css/ on the flex-item z-index build [logs/182839-c78-wpt-css-all-new2.log]: 5882 -> 6008 passed, newly passing
+  128, newly failing 2: margin-collapse-004 (as above: the reference is right now, the test side is the steps 3/5 gap)
+  and cascade-import-dynamic-002, which fails alone on main and on this build 3 of 3 runs each
+  [logs/184547-c78-wpt-cascade-import.log] (order-dependent in full runs; not this change). Report:
+  reports/conformance/wpt-c78-paint-order.md; NOTES.md #78 updated.
+- Full host suites on the final tree (git stash create 7664df0, ~/scratch/w-6f1f5c/c78-final) running:
+  logs/184630-c78-host-tests-final2.log.
+- Full host suites on the final tree [logs/184630-c78-host-tests-final2.log]: every suite failed 0, layout 199 (182 at
+  13ddb52 + 17 from this item), the rest as the merge run (html_tree 73, macos_compile 27, web_globals 349, browser 46,
+  js_seam 43, ShellTest 11, DomTest 17, BrowserTest 10...), wpt_fast "passed 100 failed 235 skipped 0 (regressions 0,
+  improved 0)", raster_diff 6; JDK 21.0.12.1; "suites failed 0", exit 0.
+- Final ab-measure on a quiet host (load ~1.0) [logs/185859-c78-layout-ab-final2.log, .verdict.txt], A = main 3194081,
+  B = eb6d450, 15 rounds A/B/A2 x 21: hackernews layout faster by 25.7 % (floor +-1.4 %), style+layout faster by 17.2 %
+  (+-3.1 %); wikipedia and kagi within noise on every row (floors +-0.9..3.3 %); github layout SLOWER by 8.0 % (floor
+  +-3.5 %), style+layout within noise (-1.0 %, +-2.2 %). (layout_ab.py prints only SLOWER or "within noise": a drop
+  past the floor reads "within noise" there; the wording above is ab-measure's.)
+- github's +8 % chased (style_bench variants main / cache-only / B, 12 interleaved rounds, logs/190244-c78-github-split-
+  stylebench.log): the cache costs nothing there, the reorder ~210 us a layout. Timers inside paint_reorder: 186 us of it
+  was writing the new list into a fresh 200 KB buffer (page faults; the same copy took ~30 us in a harness that reused
+  memory). Rewritten: the pass plans the new order as pieces of the old list (PaintPiece) and moves bytes once, in place,
+  from the first piece that moves, with a scratch copy of every moving piece except the largest (memmoved): github moves
+  61 KB aside instead of 199 KB, wikipedia 5 KB; a list whose boxes all stay put is not touched. Output byte-identical
+  on all 60 fixture lists [logs/190825-c78-paint-order-list-check7.log]; style_bench github layout cache-only 2450.9 ->
+  B 2539.2 us median (+3.6 %), wikipedia 1462.5 -> 1508.0 (+3.1 %; main 1676.3) [logs/190847-c78-github-split-
+  stylebench3.log]: in-harness splits, no A/A floor; the A/B with floors is redone below.
+- ASan+UBSan [logs/191023-c78-layout-asan3.log]: layout "passed 199 failed 0 skipped 0"; 60 fixture lists under ASan, no
+  report, hashes equal to the plain build. WPT css/CSS2/{zindex,zorder,stacking-context,abspos,positioning},
+  css/css-position, css/css-flexbox on this build [logs/191206-c78-wpt-paint-new3.log]: 2360 tests, newly failing vs main
+  none, results identical to the css-wide run of eb6d450 for every one of them.
+- Full host suites on this tree (git stash create 20d5e10) running: logs/191507-c78-host-tests-final3.log.
+- Full host suites on 20d5e10 [logs/191507-c78-host-tests-final3.log]: every suite failed 0 with the counts of
+  logs/184630-c78-host-tests-final2.log (layout 199, wpt_fast "passed 100 failed 235 skipped 0 (regressions 0, improved
+  0)", raster_diff 6, js_seam 43, ShellTest 11, DomTest 17, BrowserTest 10); JDK 21.0.12.1; "suites failed 0", exit 0.
+- Final ab-measure, quiet host (load 1.0-1.2) [logs/192731-c78-layout-ab-final3.log, .verdict.txt], A = main 3194081,
+  B = 20d5e10: hackernews layout faster by 24.8 % (floor +-2.6 %), style+layout faster by 16.6 % (+-4.0 %); wikipedia
+  layout faster by 5.8 % (+-3.4 %), style+layout within noise (-1.9 %, +-4.3 %); github layout slower by 5.6 % (+-2.8 %),
+  style+layout within noise (-0.1 %, +-1.1 %); kagi layout within noise (+0.7 %, +-0.9 %), style +0.8 % (+-0.6 %) and
+  style+layout +0.7 % (+-0.6 %) with style.c identical on both sides. NOTES.md "#78" holds the decision.
+- Speedometer again on 20d5e10 [logs/192929-c78-speedometer-suites-final.log]: 20 of 20 "done true", no error.
+  Facebook login on 20d5e10 [logs/193015-c78-facebook-login-final.log]: PNG byte-identical to
+  reports/screens/c78/facebook-login-after.png, 117 items, 35 clip pushes, 1.7 s.
+- Done 2026-10-22 19:35. Branch layout: 42f2eec (1) measure cache, a0e3597 merge of main 3194081, 5b7161d (2) paint
+  order, 5406cc1 notes, eb6d450 (3) flex-item z-index, 8655d64 (4) in-place reorder, and this line. `git merge-tree
+  --write-tree main layout` against main 17574da (#75 m21, #80 start): conflicts only in NOTES.md and PROGRESS.md
+  (appends); main has not touched layout.c/layout.h/test_layout.c since 3194081. No APK (coordinator merges and builds).
+  Open, not this item's: block backgrounds vs inline content within a context (CSS steps 3/5, WPT margin-collapse-004);
+  min-width: 0 stored like the initial value (flex content-based minimum still applied); the login inputs' native box
+  drawn over their labels despite inline background: transparent; element 'load' events reaching window capture
+  listeners (#74's finding, untouched). Scratch: ~/scratch/w-6f1f5c (exports), out/dev (probes, frozen builds; ignored).
+
 ## #80 (worker w-58b4c0): merge layout (#78) and fix (#73 + #79) into main, build m22
 
 - Claimed 18:18. #73 done, #79 done, #78 running (w-6f1f5c): per the item's follow-up I wait (q.py show 78 every 5 min,

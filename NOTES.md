@@ -815,3 +815,57 @@ from this host (never the owner's URL); it reproduces all four errors of the own
   about 2 % may be there and this machine cannot resolve it; not chased. Kept: the feature is what Kagi needs, and
   nothing measured here is outside the floor. url/failure.html (two fetches of 230 KB JSON, then 1175 subtests), base
   JS vs this, 5 rounds (logs/165636-c75-url-failure-ab.log): wall medians A 36.2 s, B 31.0 s, A2 32.8 s: within noise.
+
+## #78 notes: nested flex cost and paint order (the Facebook login rendered white)
+
+- **Measures are remembered per pass** (layout.c MeasureKey/MeasureCache, subtree_layout). A row flex item was laid out
+  four times by its container (max-content, min-content, cross size, final) and each of those laid its own items out four
+  times: 4^depth (depth 10: 1398100 node visits, 644 ms; WebBloks' box shape at depth 12: 9.5 s, #74's repro). A nested
+  layout with output off is now looked up by everything it reads that differs between two calls for one node (node,
+  depth, min-content mode, position, width, forced width, containing height, collapsed-border halves, parent text style)
+  and its height, right edge and baseline reused. Frame arena, released when the pass ends; at most 16 keys per node;
+  atomic boxes are not cached (they read the parent's strut). Depth 20: 136 visits, 0.08 ms; depth 40: 256. Proof it
+  changes no output: display list bytes and every node's box identical on all 18 site fixtures at 320/412/1024 px.
+  Gate in test_layout.c test_nested_flex_linear: visits, not time.
+- **Paint order** (layout.c PaintSegment, ClipRecord, paint_reorder): CSS 2.1 Appendix E for positioned boxes, z-index,
+  opacity < 1 and translate. Per stacking context: its own box, negative z-index, the flow, z-index auto/0 in tree order,
+  positive z-index; a positioned box with z-index auto is no context. Layout still writes in flow order with absolute and
+  fixed boxes after the flow; a segment per out-of-order box records its byte range, made where the box sits in the tree
+  (defer_box for absolute/fixed) so index order is tree order, and one copy at the end of the pass puts the list in
+  order. A moved box keeps the overflow clips open around it (clip records kept at layout time are written again around
+  it, sharing what consecutive boxes share). Absolute and fixed boxes paint outside every inherited clip and carry their
+  containing block's clip in their own ops, as before. Floats inside a positioned box paint with that box. Fixed and
+  sticky boxes are stacking contexts (as in browsers): an absolute box inside a fixed one now paints in the fixed layer
+  (it scrolled away before), a fixed box in a fixed box folds into one layer.
+- Proof and effect: every op survives (order-independent hash of the non-clip ops identical on all 60 fixture lists,
+  clips and layers balanced, header counts right); WPT css/CSS2/{zindex,zorder,stacking-context,abspos,positioning} +
+  css/css-position 458 -> 478, 0 newly failing (reports/conformance/wpt-c78-paint-order.md); the login fixture shows its
+  form, and loads in 2.4 s instead of 9.5 s on the host (reports/screens/c78/).
+- **Cost, measured** (ab-measure: tests/measure/layout_ab.sh, style_bench gcc -O2, A = main 3194081, B = this branch,
+  15 rounds A/B/A2 x 21 runs, quiet host at load ~1.0, logs/192731-c78-layout-ab-final3.log + .verdict.txt):
+  hackernews layout faster by 24.8 % (floor +-2.6 %; its table cells' measures are cached now), style+layout faster by
+  16.6 % (+-4.0 %); wikipedia layout faster by 5.8 % (+-3.4 %), style+layout within noise; github layout slower by
+  5.6 % (+-2.8 %), style+layout within noise (-0.1 %, +-1.1 %); kagi layout within noise (+0.7 %, +-0.9 %), style and
+  style+layout +0.8 / +0.7 % over +-0.6 % floors although style.c is the same on both sides (my reading: code placement
+  in the binary, not work). Phone not measured.
+- Where github's 5.6 % goes: the paint reorder (the measure cache costs nothing there; variant split, logs/190244-c78-
+  github-split-stylebench.log). Its first version copied the whole list into a fresh buffer: 186 us of page faults on a
+  200 KB list in this harness. Now the pass plans the order as pieces of the old list and moves bytes in place, only
+  from the first piece that moves, with a scratch copy of the moving pieces except the largest (github: 61 KB aside of
+  199 KB; a list where nothing moves is not touched): ~90 us left on github, ~12 us on wikipedia. Kept: the remaining
+  cost is moving the bytes of pages whose boxes do move, and the alternative is painting them in the wrong order.
+- z-index applies to flex items, positioned or not (Layout.flex_item). WPT all of css/ (12494 tests, A = main 3194081,
+  B = this tree with flex-item z-index; logs/173522-c78-wpt-css-all.log, logs/182839-c78-wpt-css-all-new2.log):
+  5882 -> 6008 passed, 128 newly passing, 2 newly failing, both read: CSS2/margin-padding-clear/margin-collapse-004
+  passed because test and reference were painted the same wrong way (the reference's relative z-index:-1 box now paints
+  under the text as it should; the test's later block pulled over the text by a negative margin still paints over it,
+  the steps 3/5 gap below); cascade-import-dynamic-002 fails alone on main too (3 of 3 runs each side), passes or fails
+  in full runs by order: not this change.
+- Not modelled: inside one context, block backgrounds paint in tree order with the inline content, not all before it
+  (CSS steps 3 and 5); an absolute child of a flex container is deferred before the container's items (it sorts before
+  items that precede it); a float whose formatting root is outside a z-index
+  context but whose box is inside it paints with the nearest positioned box only; hit testing does not follow paint
+  order (a pass of its own, the deepest line item wins). Found, not fixed: min-width: 0 is stored like the initial value
+  (LENGTH_FIXED 0), so a flex item with min-width: 0 still gets the content-based minimum (WebBloks sets it on every box;
+  read in layout_flex, not run against a browser); the login's inputs draw the native fill and border over their
+  floating labels although they carry an inline background: transparent.

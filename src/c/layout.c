@@ -147,6 +147,7 @@ typedef struct FloatBox {
     uint32_t node;
     uint8_t right;     // float: right
     uint8_t deferred;  // met mid-line without room: placed when the line ends
+    uint8_t painted;   // painted early, with the positioned box it is in (#78): not again
     float x;           // margin box
     float y;
     float width;
@@ -294,7 +295,57 @@ typedef struct Layout {
     // An inline-block sits on its last line's baseline.
     float last_baseline;
     float subtree_baseline;
+    // Measures already taken this pass (subtree_layout, #78). Frame arena, shared by nested
+    // layouts; NULL until the pass takes its first measure.
+    struct MeasureCache *measures;
+    // Paint order (#78): boxes that CSS paints out of flow order (positioned, opacity < 1,
+    // translated) are segments of the display list, written in flow order like the rest and
+    // put in stacking order by paint_reorder when the pass ends. Frame arena, shared by nested
+    // layouts. open_segment is the innermost one being written (UINT32_MAX: none, the root's
+    // stacking context); a box it contains that is deferred (absolute, fixed) belongs to it.
+    struct PaintSegment *segments;
+    uint32_t segment_count;
+    uint32_t segment_capacity;
+    uint32_t open_segment;
+    // Every CLIP_PUSH written (offset, and the clip open around it), and the innermost one
+    // open now (UINT32_MAX: none): a segment moved by paint_reorder is wrapped in the clips
+    // open at its start. Frame arena, shared by nested layouts.
+    struct ClipRecord *clip_records;
+    uint32_t clip_record_count;
+    uint32_t clip_record_capacity;
+    uint32_t clip_top;
+    int clip_records_lost;
+    // The element flex_item_layout is laying out as a flex item (NODE_NONE: none): z-index
+    // applies to flex items whether they are positioned or not (CSS Flexbox 5.4).
+    uint32_t flex_item;
 } Layout;
+
+typedef struct ClipRecord {
+    size_t offset;
+    uint32_t parent;
+} ClipRecord;
+
+// One box's ops in the display list, [start, end), and where its children go when it is
+// painted as a stacking context: negative z-index ones at content (after its own background
+// and borders and inside its own clip), the rest at tail (before its clip pop and, for a
+// fixed box, before the fixed layer ends). A segment's paint parent is the segment that was
+// open when it was met in the tree: for absolute and fixed boxes that is where they were
+// deferred, not where they were laid out (after the flow). Offsets are SIZE_MAX until known.
+typedef struct PaintSegment {
+    size_t start;
+    size_t content;
+    size_t tail;
+    size_t end;
+    uint32_t parent;
+    uint32_t node;
+    int32_t z;        // z-index of a positioned box; 0 for auto and for the others
+    uint32_t clip;    // the innermost ClipRecord open at start, UINT32_MAX: none
+    uint8_t context;  // a stacking context: what it contains paints inside it
+    // An absolute or fixed box: laid out against its containing block, with that block's clip
+    // in its own ops (layout_deferred). It paints outside every other clip, as it did when
+    // all of them came after the flow.
+    uint8_t deferred;
+} PaintSegment;
 
 typedef struct PositionedBox {
     float x;
@@ -314,6 +365,7 @@ typedef struct DeferredBox {
     float static_y;
     Style style;          // the parent's text style, for inheritance in the sublayout
     float clip_right;     // Layout.clip_right where it was met: an ancestor's clip still applies
+    uint32_t segment;     // its PaintSegment, made where it was met (tree order); UINT32_MAX: none
 } DeferredBox;
 
 // ---- output -------------------------------------------------------------------------
@@ -359,6 +411,46 @@ static void put_f32(char *output, float value)
 static size_t padded(size_t length)
 {
     return (length + 3) & ~(size_t)3;
+}
+
+// Bytes of the op at `at` in a list of `end` bytes (layout.h), or 0 when it would run past
+// the end. Lists are only ever read back from what this file wrote: a kind it does not know is
+// an 8-byte marker.
+static size_t op_size(const char *bytes, size_t at, size_t end)
+{
+    if (at + 8 > end)
+        return 0;
+    uint32_t kind;
+    memcpy(&kind, bytes + at, 4);
+    size_t size = 8;
+    if (kind == DISPLAY_TEXT) {
+        if (at + 28 > end)
+            return 0;
+        uint32_t text_length;
+        memcpy(&text_length, bytes + at + 24, 4);
+        size = 28 + padded(text_length);
+    } else if (kind == DISPLAY_LINK) {
+        if (at + 24 > end)
+            return 0;
+        uint32_t href_length;
+        memcpy(&href_length, bytes + at + 20, 4);
+        size = 24 + padded(href_length);
+    } else if (kind == DISPLAY_RECT || kind == DISPLAY_IMAGE) {
+        size = 28;
+    } else if (kind == DISPLAY_CLIP_PUSH) {
+        size = 20;
+    } else if (kind == DISPLAY_PATTERN) {
+        size = 48;
+    } else if (kind == DISPLAY_BORDER) {
+        size = 88;
+    } else if (kind == DISPLAY_PATH) {
+        if (at + 32 > end)
+            return 0;
+        uint32_t float_count;
+        memcpy(&float_count, bytes + at + 28, 4);
+        size = 32 + (size_t)float_count * 4;
+    }
+    return at + size <= end ? size : 0;
 }
 
 static void emit_text(Layout *layout, float x, float baseline, float size, uint32_t flags, uint32_t color, const char *text,
@@ -2489,6 +2581,51 @@ static void patch_rect(Layout *layout, size_t offset, float x, float y, float wi
 
 #define LAYOUT_DEPTH_LIMIT 48
 
+// layout_node_visits(): process lifetime, layout runs on one thread (the core's).
+static uint64_t node_visits;
+
+// What a measure of a node found (#78), remembered for the rest of the pass. A row flex item
+// is laid out four times by its container (max-content, min-content, cross size, final) and
+// each of those lays its own items out four times again: without this, nested row flex boxes
+// cost 4^depth (facebook's login: ~20 levels, seconds per layout). With output off, a nested
+// layout's whole result is its height, right edge and baseline, and the key holds everything
+// it reads that two calls for one node can differ in: sublayout_begin resets the rest, or it is
+// constant for the pass (document, styles, viewport, clip_right: unbounded in every measure).
+// Atomic boxes (images, controls) are not cached: they read the parent's strut and are cheap.
+// Every field is 4 bytes, so a key has no padding and compares with memcmp.
+typedef struct MeasureKey {
+    uint32_t node;
+    int32_t depth;        // nested layouts deep: the depth limit can cut a subtree short
+    int32_t min_content;  // inside a min-content measure, words are not split
+    float x;              // right edges come back absolute, so the position is part of it
+    float y;
+    float width;
+    float forced_content;
+    float containing_height;
+    float collapsed_border[4];  // a collapsed-borders cell's half grid lines; -1s otherwise
+    Style parent_style;
+} MeasureKey;
+
+typedef struct MeasureEntry {
+    MeasureKey key;
+    uint32_t next;  // the node's next entry; UINT32_MAX ends the list
+    float height;
+    float right;
+    float baseline;
+} MeasureEntry;
+
+// A node measured under more keys than this is measured again past them: the list is walked
+// on every lookup, and a node with that many distinct inputs is not the nested-flex case.
+#define MEASURES_PER_NODE 16
+
+typedef struct MeasureCache {
+    uint32_t *first;  // per node: its newest entry, UINT32_MAX: none
+    uint32_t node_count;
+    MeasureEntry *entries;
+    uint32_t count;
+    uint32_t capacity;
+} MeasureCache;
+
 static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *style, const ComputedStyle *computed, ListState *list);
 static int is_atomic(const Document *document, uint32_t node, TagId tag);
 static void layout_atomic(Layout *layout, uint32_t node, TagId tag, const Style *style);
@@ -2541,6 +2678,11 @@ static void sublayout_end(Layout *parent, Layout *child, int measure)
     arena_release(parent->frame, child->floats);
     // The shared arrays may have moved; what a measuring child added is dropped.
     parent->svg_ids = child->svg_ids;
+    parent->measures = child->measures;
+    parent->segments = child->segments;
+    parent->segment_capacity = child->segment_capacity;
+    parent->clip_records = child->clip_records;
+    parent->clip_record_capacity = child->clip_record_capacity;
     parent->positioned = child->positioned;
     parent->positioned_capacity = child->positioned_capacity;
     parent->deferred = child->deferred;
@@ -2549,6 +2691,10 @@ static void sublayout_end(Layout *parent, Layout *child, int measure)
         return;
     parent->positioned_count = child->positioned_count;
     parent->deferred_count = child->deferred_count;
+    parent->segment_count = child->segment_count;
+    parent->clip_record_count = child->clip_record_count;
+    parent->clip_top = child->clip_top;
+    parent->clip_records_lost = child->clip_records_lost;
     parent->bytes = child->bytes;
     parent->length = child->length;
     parent->capacity = child->capacity;
@@ -2573,14 +2719,70 @@ static void subtree_layout(Layout *layout, uint32_t node, const Style *parent_st
     const ComputedStyle *computed = style_of(layout->document, node);
     if (!computed || layout->depth >= LAYOUT_DEPTH_LIMIT)
         return;
+    TagId tag = (TagId)layout->document->nodes[node].tag;
+    int atomic = is_atomic(layout->document, node, tag);
+    // With output off (a measure, or anything inside one) the result is all there is: look
+    // for the same measure taken earlier in this pass.
+    MeasureCache *cache = NULL;
+    MeasureKey key;
+    uint32_t walked = 0;
+    if ((measure || layout->measuring) && !atomic) {
+        cache = layout->measures;
+        if (!cache) {
+            cache = arena_alloc(layout->frame, sizeof *cache);
+            uint32_t *first = cache ? arena_alloc(layout->frame, (size_t)layout->document->node_count * sizeof *first) : NULL;
+            if (first) {
+                memset(first, 0xFF, (size_t)layout->document->node_count * sizeof *first);
+                cache->first = first;
+                cache->node_count = layout->document->node_count;
+                cache->entries = NULL;
+                cache->count = 0;
+                cache->capacity = 0;
+                layout->measures = cache;
+            } else {
+                arena_release(layout->frame, cache);
+                cache = NULL;
+            }
+        }
+        if (cache && node < cache->node_count) {
+            memset(&key, 0, sizeof key);
+            key.node = node;
+            key.depth = layout->depth;
+            key.min_content = layout->min_content;
+            key.x = x;
+            key.y = y;
+            key.width = width;
+            key.forced_content = forced_content;
+            key.containing_height = layout->containing_height;
+            for (int side = 0; side < 4; side++)
+                key.collapsed_border[side] = layout->collapsed_node == node ? layout->collapsed_border[side] : -1;
+            key.parent_style = *parent_style;
+            for (uint32_t index = cache->first[node]; index != UINT32_MAX; index = cache->entries[index].next) {
+                const MeasureEntry *entry = &cache->entries[index];
+                walked++;
+                if (memcmp(&entry->key, &key, sizeof key) != 0)
+                    continue;
+                *height = entry->height;
+                *right = entry->right;
+                layout->subtree_baseline = entry->baseline;
+                // What sublayout_end would have done for a placed (not measured) subtree
+                // inside a measure: its extent is the measuring ancestor's result.
+                if (!measure && entry->right > layout->content_width)
+                    layout->content_width = entry->right;
+                return;
+            }
+        } else {
+            cache = NULL;
+        }
+    }
+    node_visits++;
     Layout child;
     sublayout_begin(&child, layout, x, y, width, measure);
     child.forced_node = forced_content >= 0 ? node : NODE_NONE;
     child.forced_width = forced_content;
-    TagId tag = (TagId)layout->document->nodes[node].tag;
     Style style = style_from_computed(&child, node, tag, parent_style, computed);
     style.element = node;
-    if (is_atomic(layout->document, node, tag)) {
+    if (atomic) {
         // A control or image placed as a box of its own (a flex item, an absolute box): one
         // line holding it, past its left margin. add_control takes the forced width.
         float margin_left = resolve_length(&computed->margin[SIDE_LEFT], width);
@@ -2620,6 +2822,26 @@ static void subtree_layout(Layout *layout, uint32_t node, const Style *parent_st
     float baseline = child.last_baseline >= 0 ? child.last_baseline - y : -1;
     sublayout_end(layout, &child, measure);
     layout->subtree_baseline = baseline;
+    // The child may have grown the entries array (it is shared): the cache pointer is stable,
+    // its fields are re-read here.
+    if (cache && walked < MEASURES_PER_NODE) {
+        if (cache->count == cache->capacity) {
+            uint32_t capacity = cache->capacity ? cache->capacity * 2 : 64;
+            MeasureEntry *grown = arena_resize(layout->frame, cache->entries, (size_t)capacity * sizeof *grown);
+            if (!grown)
+                return;
+            cache->entries = grown;
+            cache->capacity = capacity;
+        }
+        MeasureEntry *entry = &cache->entries[cache->count];
+        memcpy(&entry->key, &key, sizeof key);
+        entry->height = *height;
+        entry->right = *right;
+        entry->baseline = baseline;
+        entry->next = cache->first[node];
+        cache->first[node] = cache->count;
+        cache->count++;
+    }
 }
 
 // The horizontal frame of a box: margins + borders + paddings (left and right summed).
@@ -2755,6 +2977,9 @@ static void paint_floats(Layout *layout, uint32_t first)
 {
     for (uint32_t index = first; index < layout->float_count; index++) {
         FloatBox *box = &layout->floats[index];
+        if (box->painted)
+            continue;
+        box->painted = 1;
         if (box->deferred) {
             box->deferred = 0;
             position_float(layout, box, layout->line_left, layout->line_width, layout->cursor_y + layout->pending_margin);
@@ -2862,7 +3087,10 @@ static void flex_item_layout(Layout *layout, const FlexItem *item, const Style *
                              int measure, float *height, float *right)
 {
     if (!item->anonymous) {
+        uint32_t saved_flex_item = layout->flex_item;
+        layout->flex_item = item->node;
         subtree_layout(layout, item->node, style, x, y, width, forced_content, measure, height, right);
+        layout->flex_item = saved_flex_item;
         return;
     }
     *height = 0;
@@ -3206,6 +3434,50 @@ static uint32_t push_positioned(Layout *layout, float x, float y, float width)
     return layout->positioned_count++;
 }
 
+// More boxes than this paint in flow order past it: 56 bytes of frame arena each.
+#define PAINT_SEGMENT_LIMIT 65536u
+
+// A PaintSegment for node, a child of the open one, when CSS paints the box out of flow order
+// (or always: a deferred box is laid out after the flow and needs one to get back to its place).
+// UINT32_MAX when output is off (a measure or a hit test: nothing to order), when the box paints
+// in flow order, or past the limit (it then paints where layout wrote it).
+static uint32_t paint_segment_open(Layout *layout, uint32_t node, const ComputedStyle *computed, int always)
+{
+    if (layout->hit_testing)
+        return UINT32_MAX;
+    int positioned = computed->position != POSITION_STATIC;
+    int translated = computed->translate_x.px != 0 || computed->translate_x.percent != 0 || computed->translate_y.px != 0 ||
+                     computed->translate_y.percent != 0;
+    // z-index applies to positioned boxes and to flex items.
+    int stacked = (positioned || layout->flex_item == node) && !computed->z_index_auto;
+    if (!always && !positioned && !stacked && computed->opacity >= 1 && !translated)
+        return UINT32_MAX;
+    if (layout->segment_count >= PAINT_SEGMENT_LIMIT)
+        return UINT32_MAX;
+    if (layout->segment_count == layout->segment_capacity) {
+        uint32_t capacity = layout->segment_capacity ? layout->segment_capacity * 2 : 64;
+        PaintSegment *grown = arena_resize(layout->frame, layout->segments, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return UINT32_MAX;
+        layout->segments = grown;
+        layout->segment_capacity = capacity;
+    }
+    PaintSegment *segment = &layout->segments[layout->segment_count];
+    segment->start = SIZE_MAX;
+    segment->clip = UINT32_MAX;
+    segment->content = SIZE_MAX;
+    segment->tail = SIZE_MAX;
+    segment->end = SIZE_MAX;
+    segment->parent = layout->open_segment;
+    segment->node = node;
+    segment->z = stacked ? computed->z_index : 0;
+    // Fixed and sticky boxes form stacking contexts whatever their z-index, as browsers do.
+    segment->context = stacked || computed->position == POSITION_FIXED || computed->position == POSITION_STICKY || computed->opacity < 1 ||
+                       translated;
+    segment->deferred = (uint8_t)always;
+    return layout->segment_count++;
+}
+
 static void defer_box(Layout *layout, uint32_t node, const Style *parent_style, const ComputedStyle *computed)
 {
     if (layout->deferred_count == layout->deferred_capacity) {
@@ -3223,6 +3495,8 @@ static void defer_box(Layout *layout, uint32_t node, const Style *parent_style, 
     box->static_y = layout->cursor_y + layout->pending_margin;
     box->style = *parent_style;
     box->clip_right = layout->clip_right;
+    // Made here, where the box sits in the tree, so tree order among segments is index order.
+    box->segment = paint_segment_open(layout, node, computed, 1);
 }
 
 // Moves every display item written from offset on by (dx, dy): position: relative.
@@ -3235,34 +3509,20 @@ static void shift_items(Layout *layout, size_t offset, size_t end, float dx, flo
     while (at + 8 <= end) {
         uint32_t kind;
         memcpy(&kind, layout->bytes + at, 4);
-        size_t size;
-        if (kind == DISPLAY_TEXT) {
-            uint32_t text_length;
-            memcpy(&text_length, layout->bytes + at + 24, 4);
-            size = 28 + padded(text_length);
-        } else if (kind == DISPLAY_LINK) {
-            uint32_t href_length;
-            memcpy(&href_length, layout->bytes + at + 20, 4);
-            size = 24 + padded(href_length);
-        } else if (kind == DISPLAY_RECT || kind == DISPLAY_IMAGE) {
-            size = 28;
-        } else if (kind == DISPLAY_CLIP_PUSH) {
-            size = 20;
-        } else if (kind == DISPLAY_PATH) {
-            uint32_t float_count;
-            memcpy(&float_count, layout->bytes + at + 28, 4);
-            size = 32 + (size_t)float_count * 4;  // its points are relative to x, y: they move with them
-        } else if (kind == DISPLAY_PATTERN) {
-            size = 48;
+        size_t size = op_size(layout->bytes, at, end);
+        if (size == 0)
+            break;
+        // A PATH's points are relative to its x, y: they move with them.
+        if (kind == DISPLAY_PATTERN) {
             float tile_x;
             float tile_y;
             memcpy(&tile_x, layout->bytes + at + 20, 4);
             memcpy(&tile_y, layout->bytes + at + 24, 4);
             put_f32(layout->bytes + at + 20, tile_x + dx);
             put_f32(layout->bytes + at + 24, tile_y + dy);
-        } else {
-            size = 8;  // CLIP_POP, LAYER: nothing to move
-            at += size;
+        } else if (kind != DISPLAY_TEXT && kind != DISPLAY_LINK && kind != DISPLAY_RECT && kind != DISPLAY_IMAGE && kind != DISPLAY_CLIP_PUSH &&
+                   kind != DISPLAY_PATH) {
+            at += size;  // CLIP_POP, LAYER: nothing to move
             continue;
         }
         float x;
@@ -3279,6 +3539,22 @@ static void emit_clip_push(Layout *layout, float x, float y, float width, float 
 {
     if (!reserve(layout, 20))
         return;
+    if (layout->clip_record_count == layout->clip_record_capacity) {
+        uint32_t capacity = layout->clip_record_capacity ? layout->clip_record_capacity * 2 : 64;
+        ClipRecord *grown = arena_resize(layout->frame, layout->clip_records, (size_t)capacity * sizeof *grown);
+        if (grown) {
+            layout->clip_records = grown;
+            layout->clip_record_capacity = capacity;
+        }
+    }
+    if (layout->clip_record_count < layout->clip_record_capacity) {
+        ClipRecord *record = &layout->clip_records[layout->clip_record_count];
+        record->offset = layout->length;
+        record->parent = layout->clip_top;
+        layout->clip_top = layout->clip_record_count++;
+    } else {
+        layout->clip_records_lost = 1;  // out of memory: paint_reorder leaves the list in flow order
+    }
     char *output = layout->bytes + layout->length;
     put_u32(output, DISPLAY_CLIP_PUSH);
     put_f32(output + 4, x);
@@ -3293,6 +3569,8 @@ static void emit_marker_op(Layout *layout, uint32_t kind, uint32_t value)
 {
     if (!reserve(layout, 8))
         return;
+    if (kind == DISPLAY_CLIP_POP && layout->clip_top != UINT32_MAX)
+        layout->clip_top = layout->clip_records[layout->clip_top].parent;
     put_u32(layout->bytes + layout->length, kind);
     put_u32(layout->bytes + layout->length + 4, value);
     layout->length += 8;
@@ -4357,29 +4635,8 @@ static void paint_frame(Layout *layout, uint32_t node, float x, float y, float w
     while (at + 8 <= child_length) {
         uint32_t kind;
         memcpy(&kind, list + at, 4);
-        size_t size;
-        if (kind == DISPLAY_TEXT) {
-            uint32_t text_length;
-            memcpy(&text_length, list + at + 24, 4);
-            size = 28 + padded(text_length);
-        } else if (kind == DISPLAY_LINK) {
-            uint32_t href_length;
-            memcpy(&href_length, list + at + 20, 4);
-            size = 24 + padded(href_length);
-        } else if (kind == DISPLAY_RECT || kind == DISPLAY_IMAGE) {
-            size = 28;
-        } else if (kind == DISPLAY_CLIP_PUSH) {
-            size = 20;
-        } else if (kind == DISPLAY_PATTERN) {
-            size = 48;
-        } else if (kind == DISPLAY_PATH) {
-            uint32_t float_count;
-            memcpy(&float_count, list + at + 28, 4);
-            size = 32 + (size_t)float_count * 4;
-        } else {
-            size = 8;
-        }
-        if (at + size > child_length)
+        size_t size = op_size(list, at, child_length);
+        if (size == 0)
             break;
         int keep = kind == DISPLAY_TEXT || kind == DISPLAY_RECT || kind == DISPLAY_CLIP_PUSH || kind == DISPLAY_CLIP_POP || kind == DISPLAY_PATH;
         // A clip the frame's list opened and the copy would drop has no pop either: only
@@ -4454,6 +4711,14 @@ static void layout_deferred(Layout *layout, float viewport_width)
         subtree_layout(layout, box.node, &box.style, 0, 0, outer, content, 1, &height, &right);
         float y = top_set ? containing.y + inset_top : bottom_set ? containing.y + containing.height - inset_bottom - height : box.static_y;
         int fixed = computed->position == POSITION_FIXED;
+        // The box's segment (made where it was deferred) covers its layer and clip wrappers;
+        // positioned boxes inside it belong to it.
+        uint32_t saved_segment = layout->open_segment;
+        if (box.segment != UINT32_MAX && box.segment < layout->segment_count) {
+            layout->segments[box.segment].start = layout->length;
+            layout->segments[box.segment].clip = layout->clip_top;
+            layout->open_segment = box.segment;
+        }
         if (fixed)
             emit_marker_op(layout, DISPLAY_LAYER, LAYER_FIXED);
         // A fixed box stays on screen whatever the scroll: it never widens the page.
@@ -4511,7 +4776,9 @@ static void layout_deferred(Layout *layout, float viewport_width)
             float clip_height = clip_bottom - clip_top;
             emit_clip_push(layout, clip_left, clip_top, clip_width > 0 ? clip_width : 0, clip_height > 0 ? clip_height : 0);
         }
+        size_t inner_start = layout->length;
         subtree_layout(layout, box.node, &box.style, x, y, outer, content, 0, &height, &right);
+        size_t inner_end = layout->length;
         if (self_clipped)
             emit_marker_op(layout, DISPLAY_CLIP_POP, 0);
         if (clipped && !layout->hit_testing)
@@ -4521,6 +4788,16 @@ static void layout_deferred(Layout *layout, float viewport_width)
             layout->content_width = page_width;
             emit_marker_op(layout, DISPLAY_LAYER, LAYER_SCROLLING);
         }
+        if (box.segment != UINT32_MAX && box.segment < layout->segment_count) {
+            // An image or control (no block of its own) leaves content and tail to us.
+            PaintSegment *segment = &layout->segments[box.segment];
+            if (segment->content == SIZE_MAX)
+                segment->content = inner_start;
+            if (segment->tail == SIZE_MAX)
+                segment->tail = inner_end;
+            segment->end = layout->length;
+        }
+        layout->open_segment = saved_segment;
     }
 }
 
@@ -6009,6 +6286,28 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         layout->line_width = saved_width;
     }
     float block_top = layout->cursor_y + layout->pending_margin;
+    // A box painted out of flow order is a segment from its background on. A deferred box
+    // laid out here already has one (layout_deferred opened it around its wrappers): this
+    // block fills in its content and tail only.
+    uint32_t saved_segment = layout->open_segment;
+    uint32_t segment_index = UINT32_MAX;
+    int owns_segment = 0;
+    uint32_t float_mark = 0;
+    if (!layout->hit_testing) {
+        if (saved_segment != UINT32_MAX && layout->segments[saved_segment].node == node && layout->segments[saved_segment].content == SIZE_MAX) {
+            segment_index = saved_segment;
+        } else {
+            segment_index = paint_segment_open(layout, node, computed, 0);
+            owns_segment = segment_index != UINT32_MAX;
+            if (owns_segment) {
+                layout->segments[segment_index].start = layout->length;
+                layout->segments[segment_index].clip = layout->clip_top;
+            }
+            float_mark = layout->float_count;
+        }
+        if (segment_index != UINT32_MAX)
+            layout->open_segment = segment_index;
+    }
     size_t background_offset = SIZE_MAX;
     if (has_background && node != layout->canvas_source && !layout->hit_testing && !layout->full) {
         background_offset = layout->length;
@@ -6083,6 +6382,8 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     }
     layout->cursor_y += border[SIDE_TOP] + padding[SIDE_TOP];
     float content_top = layout->cursor_y + layout->pending_margin;
+    if (segment_index != UINT32_MAX)
+        layout->segments[segment_index].content = layout->length;
 
     // Children's percentage heights resolve against this box's height only when it is
     // definite (a set height; min/max do not make it so here).
@@ -6238,6 +6539,14 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         tile[1] = origin[1] + computed->background_position[1].px + computed->background_position[1].percent / 100 * (origin[3] - tile[3]);
         patch_pattern(layout, pattern_offset, area, tile);
     }
+    // Floats inside a positioned box that is no formatting context of its own would be painted
+    // when the outer context ends, outside the box's segment: in the flow, under the box once
+    // it is painted in stacking order. They paint with the box instead (CSS paints them in its
+    // pseudo stacking context). Placement is unchanged: they still shape the outer lines.
+    if (owns_segment && !new_context && layout->float_count > float_mark && float_mark >= layout->float_base)
+        paint_floats(layout, float_mark);
+    if (segment_index != UINT32_MAX)
+        layout->segments[segment_index].tail = layout->length;
     if (clip_offset != SIZE_MAX) {
         put_f32(layout->bytes + clip_offset + 16, block_bottom - block_top - border[SIDE_TOP] - border[SIDE_BOTTOM]);
         emit_marker_op(layout, DISPLAY_CLIP_POP, 0);
@@ -6330,6 +6639,9 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         if (dx != 0 || dy != 0)
             shift_items(layout, first_offset, layout->length, dx, dy);
     }
+    if (owns_segment)
+        layout->segments[segment_index].end = layout->length;
+    layout->open_segment = saved_segment;
     if (layout->hit_testing && layout->hit_block == NODE_NONE && layout->hit_y >= block_top && layout->hit_y < block_bottom &&
         layout->hit_x >= box_left && layout->hit_x < box_left + box_width)
         layout->hit_block = node;
@@ -6436,6 +6748,7 @@ static void layout_atomic(Layout *layout, uint32_t node, TagId tag, const Style 
 
 static void layout_node(Layout *layout, uint32_t node, const Style *parent_style, ListState *list)
 {
+    node_visits++;
     const Document *document = layout->document;
     const Node *current = &document->nodes[node];
     if (current->kind == NODE_TEXT) {
@@ -6539,11 +6852,536 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
     layout->collapsed_node = NODE_NONE;
     layout->first_letter_block = NODE_NONE;
     layout->containing = UINT32_MAX;
+    layout->open_segment = UINT32_MAX;
+    layout->clip_top = UINT32_MAX;
+    layout->flex_item = NODE_NONE;
     layout->clip_right = UNBOUNDED_WIDTH * 4;
     // Styles first (a cache: cheap when nothing changed). Computing them fills the page's
     // style set, which is why the const goes here: it is the document's own derived data.
     MediaEnvironment environment = {width, viewport_height, device_pixel_ratio};
     style_compute((Document *)document, &environment);
+}
+
+// ---- paint order (#78) -------------------------------------------------------------------
+//
+// CSS 2.1 Appendix E, as far as layout models it. A stacking context paints its own box
+// (background, borders), its children with negative z-index (by z, then tree order), its flow
+// content, then in tree order its positioned descendants with z-index auto or 0 and the boxes
+// that form stacking contexts of their own (opacity < 1, translate), then its children with
+// positive z-index (by z). A positioned box with z-index auto is not a context: what it
+// contains that is positioned paints in its parent's context, after it.
+//
+// Layout writes the flow in tree order and deferred boxes after it, recording a PaintSegment
+// per such box and a ClipRecord per clip it opens. This pass copies the list once into that
+// order. A segment moved out of a box that clips keeps the clip: the CLIP_PUSH ops open at its
+// start, pushed inside the context it paints in, are written again around it. Floats in a
+// positioned box paint with it (layout_block); other floats stay where layout put them.
+//
+// z-index applies to flex items too (Layout.flex_item), positioned or not.
+//
+// Not modelled: inside one context, block backgrounds paint in tree order with the inline
+// content rather than all before it (CSS steps 3 and 5): a later block pulled up over earlier
+// text by a negative margin covers it. Abs children of a flex container are deferred before
+// its items (they sort before items that precede them). Hit testing is a pass of its own and
+// does not read paint order.
+//
+// Cost: no walk over the list. Clip chains come from the records, and every region copied
+// whole is balanced (a box's content between its own clip push and pop), so only the few ops
+// at a context's edges (its layer and clip ops) are looked at one by one.
+
+// One run of the new order: `size` bytes of the old list from `source`, or (source SIZE_MAX) a
+// CLIP_POP written again. The pass plans the order as pieces first and moves bytes once at
+// the end, and only from the first byte that moves: a list whose boxes all stay put is not
+// copied at all, and one whose fixed boxes go to the end copies just its tail.
+typedef struct PaintPiece {
+    size_t source;
+    size_t size;
+} PaintPiece;
+
+typedef struct PaintWriter {
+    Arena *frame;
+    const char *source;  // the old list (op kinds are read from it)
+    PaintPiece *pieces;
+    uint32_t piece_count;
+    uint32_t piece_capacity;
+    size_t length;         // of the new list so far
+    uint32_t inserted;     // clip ops written again
+    uint32_t folded;       // LAYER ops dropped (a fixed layer inside a fixed layer)
+    uint32_t fixed_depth;  // fixed layers nested in this one: only the outermost writes its LAYER ops
+    // The CLIP_PUSH ops still open, as offsets in the old list (every push written is one of
+    // its ops), outermost first. Kept from the edges of contexts and the ops written again;
+    // the regions copied whole are balanced.
+    size_t *clips;
+    uint32_t clip_depth;
+    uint32_t clip_capacity;
+    int failed;
+} PaintWriter;
+
+typedef struct PaintOrder {
+    const char *bytes;  // the list as layout wrote it
+    size_t length;
+    const PaintSegment *segments;
+    uint32_t count;       // segments; index count stands for the root context
+    size_t root_content;  // after the canvas background: where the root's negative z-index children go
+    const ClipRecord *clip_records;
+    // The range tree: each segment's directly enclosed segments by start, the root's at count.
+    uint32_t *range_first;
+    uint32_t *range_next;
+    // The paint tree in tree order: children of a segment (or of the root, at count).
+    uint32_t *paint_first;
+    uint32_t *paint_last;
+    uint32_t *paint_next;
+    uint32_t *contexts;  // per segment: 1 when it paints as a stacking context (depth-limited)
+    uint32_t *chain;     // scratch: one segment's clip chain at a time, innermost first
+    uint32_t *open;      // the clips written again and still open, outermost first; each context
+    uint32_t open_top;   // uses the part above where it started
+    uint32_t *list;      // per context, its paint list; nested contexts stack theirs above
+    uint32_t list_top;
+    uint32_t *stack;     // scratch for building one paint list
+} PaintOrder;
+
+// Bytes [source, source + size) of the old list next, or a CLIP_POP (source SIZE_MAX, 8 bytes).
+static void paint_piece(PaintWriter *writer, size_t source, size_t size)
+{
+    if (writer->failed || size == 0)
+        return;
+    writer->length += size;
+    if (source != SIZE_MAX && writer->piece_count > 0) {
+        PaintPiece *last = &writer->pieces[writer->piece_count - 1];
+        if (last->source != SIZE_MAX && last->source + last->size == source) {
+            last->size += size;
+            return;
+        }
+    }
+    if (writer->piece_count == writer->piece_capacity) {
+        uint32_t capacity = writer->piece_capacity ? writer->piece_capacity * 2 : 64;
+        PaintPiece *grown = arena_resize(writer->frame, writer->pieces, (size_t)capacity * sizeof *grown);
+        if (!grown) {
+            writer->failed = 1;
+            return;
+        }
+        writer->pieces = grown;
+        writer->piece_capacity = capacity;
+    }
+    writer->pieces[writer->piece_count].source = source;
+    writer->pieces[writer->piece_count].size = size;
+    writer->piece_count++;
+}
+
+// One op of the old list, with the clip stack and layer folding kept.
+static void paint_op(PaintWriter *writer, size_t source, size_t size)
+{
+    uint32_t kind;
+    memcpy(&kind, writer->source + source, 4);
+    if (kind == DISPLAY_LAYER) {
+        uint32_t mode;
+        memcpy(&mode, writer->source + source + 4, 4);
+        int keep = mode == LAYER_FIXED ? writer->fixed_depth++ == 0 : writer->fixed_depth > 0 && --writer->fixed_depth == 0;
+        if (!keep) {
+            writer->folded++;
+            return;
+        }
+    }
+    if (kind == DISPLAY_CLIP_PUSH) {
+        if (writer->clip_depth == writer->clip_capacity) {
+            writer->failed = 1;
+            return;
+        }
+        writer->clips[writer->clip_depth++] = source;
+    } else if (kind == DISPLAY_CLIP_POP && writer->clip_depth > 0) {
+        writer->clip_depth--;
+    }
+    paint_piece(writer, source, size);
+}
+
+static void paint_pop(PaintWriter *writer)
+{
+    if (writer->clip_depth > 0)
+        writer->clip_depth--;
+    paint_piece(writer, SIZE_MAX, 8);
+    writer->inserted++;
+}
+
+// [start, end) of the old list, op by op (a context's edges: its layer and clip ops).
+static void paint_ops(PaintWriter *writer, const PaintOrder *order, size_t start, size_t end)
+{
+    size_t at = start;
+    while (at < end) {
+        size_t size = op_size(order->bytes, at, end);
+        if (size == 0)
+            return;
+        paint_op(writer, at, size);
+        at += size;
+    }
+}
+
+// The bytes of [from, to) that belong to `owner` itself (a segment, or the root at count):
+// everything but the ranges of the segments it encloses, which are written where they paint.
+// `edge`: the region holds unbalanced clip or layer ops and is copied op by op.
+static void paint_own(PaintWriter *writer, const PaintOrder *order, uint32_t owner, size_t from, size_t to, int edge)
+{
+    size_t cursor = from;
+    for (uint32_t child = order->range_first[owner]; child != UINT32_MAX && cursor < to; child = order->range_next[child]) {
+        const PaintSegment *inner = &order->segments[child];
+        if (inner->end <= cursor || inner->start >= to)
+            continue;
+        if (inner->start > cursor) {
+            if (edge)
+                paint_ops(writer, order, cursor, inner->start);
+            else
+                paint_piece(writer, cursor, inner->start - cursor);
+        }
+        cursor = inner->end;
+    }
+    if (cursor < to) {
+        if (edge)
+            paint_ops(writer, order, cursor, to);
+        else
+            paint_piece(writer, cursor, to - cursor);
+    }
+}
+
+typedef struct PaintRank {
+    uint32_t segment;
+    uint32_t position;  // in tree order
+    int32_t bucket;     // 0 negative z-index, 1 auto or 0, 2 positive
+    int32_t z;
+} PaintRank;
+
+static int paint_rank_before(const void *left_pointer, const void *right_pointer)
+{
+    const PaintRank *left = left_pointer;
+    const PaintRank *right = right_pointer;
+    if (left->bucket != right->bucket)
+        return left->bucket < right->bucket ? -1 : 1;
+    if (left->z != right->z)
+        return left->z < right->z ? -1 : 1;
+    return left->position < right->position ? -1 : left->position > right->position;
+}
+
+// Closes the clips this context wrote again, down to `base` of the shared stack.
+static void paint_unwind(PaintWriter *writer, PaintOrder *order, uint32_t base)
+{
+    while (order->open_top > base) {
+        paint_pop(writer);
+        order->open_top--;
+    }
+}
+
+static void paint_context(PaintWriter *writer, PaintOrder *order, uint32_t context);
+
+// One segment of a context's list, inside the clips it had where layout wrote it: those
+// pushed inside the context (before it, the context's own are open). Consecutive segments
+// share what their chains share (a WebBloks form is twenty nested boxes under the same
+// clips): only the part that differs is closed and opened again.
+static void paint_segment(PaintWriter *writer, PaintOrder *order, uint32_t index, size_t context_content, uint32_t base)
+{
+    const PaintSegment *segment = &order->segments[index];
+    uint32_t length = 0;
+    for (uint32_t clip = segment->clip; clip != UINT32_MAX && order->clip_records[clip].offset >= context_content; clip = order->clip_records[clip].parent)
+        order->chain[length++] = clip;
+    // chain is innermost first; the open stack outermost first.
+    uint32_t common = 0;
+    while (common < length && base + common < order->open_top && order->open[base + common] == order->chain[length - 1 - common])
+        common++;
+    paint_unwind(writer, order, base + common);
+    for (uint32_t position = common; position < length; position++) {
+        uint32_t clip = order->chain[length - 1 - position];
+        paint_op(writer, order->clip_records[clip].offset, 20);
+        writer->inserted++;
+        order->open[order->open_top++] = clip;
+    }
+    if (!segment->deferred) {
+        if (order->contexts[index])
+            paint_context(writer, order, index);
+        else
+            paint_own(writer, order, index, segment->start, segment->end, 0);
+        return;
+    }
+    // An absolute or fixed box: out of every clip still open (the context's own and its
+    // ancestors'), and back in after. Its own ops hold its containing block's clip.
+    uint32_t depth = writer->clip_depth;
+    size_t *reopen = depth ? arena_alloc(writer->frame, (size_t)depth * sizeof *reopen) : NULL;
+    if (depth && !reopen) {
+        writer->failed = 1;
+        return;
+    }
+    if (depth)
+        memcpy(reopen, writer->clips, (size_t)depth * sizeof *reopen);
+    for (uint32_t level = 0; level < depth; level++)
+        paint_pop(writer);
+    if (order->contexts[index])
+        paint_context(writer, order, index);
+    else
+        paint_own(writer, order, index, segment->start, segment->end, 0);
+    for (uint32_t level = 0; level < depth && !writer->failed; level++) {
+        paint_op(writer, reopen[level], 20);
+        writer->inserted++;
+    }
+    arena_release(writer->frame, reopen);
+}
+
+// A stacking context (a segment, or the root at count): its own box, negative z-index, its
+// flow, auto/0 in tree order, positive z-index.
+static void paint_context(PaintWriter *writer, PaintOrder *order, uint32_t context)
+{
+    size_t start = 16;
+    size_t content = order->root_content;
+    size_t tail = order->length;
+    size_t end = order->length;
+    if (context != order->count) {
+        start = order->segments[context].start;
+        content = order->segments[context].content;
+        tail = order->segments[context].tail;
+        end = order->segments[context].end;
+    }
+    // Its list: the paint tree below it in tree order, not entering nested contexts.
+    uint32_t list_base = order->list_top;
+    uint32_t depth = 0;
+    if (order->paint_first[context] != UINT32_MAX)
+        order->stack[depth++] = order->paint_first[context];
+    while (depth > 0) {
+        uint32_t index = order->stack[--depth];
+        order->list[order->list_top++] = index;
+        if (order->paint_next[index] != UINT32_MAX)
+            order->stack[depth++] = order->paint_next[index];
+        if (!order->contexts[index] && order->paint_first[index] != UINT32_MAX)
+            order->stack[depth++] = order->paint_first[index];
+    }
+    uint32_t count = order->list_top - list_base;
+    PaintRank *ranks = count ? arena_alloc(writer->frame, (size_t)count * sizeof *ranks) : NULL;
+    if (count && !ranks) {
+        writer->failed = 1;
+        return;
+    }
+    for (uint32_t position = 0; position < count; position++) {
+        const PaintSegment *segment = &order->segments[order->list[list_base + position]];
+        ranks[position].segment = order->list[list_base + position];
+        ranks[position].position = position;
+        ranks[position].bucket = segment->z < 0 ? 0 : segment->z > 0 ? 2 : 1;
+        ranks[position].z = segment->z;
+    }
+    order->list_top = list_base;
+    if (count > 1)
+        qsort(ranks, count, sizeof *ranks, paint_rank_before);
+    uint32_t next = 0;
+    uint32_t clip_base = order->open_top;
+    paint_own(writer, order, context, start, content, context != order->count);
+    for (; next < count && ranks[next].bucket == 0; next++)
+        paint_segment(writer, order, ranks[next].segment, content, clip_base);
+    paint_unwind(writer, order, clip_base);
+    paint_own(writer, order, context, content, tail, 0);
+    for (; next < count; next++)
+        paint_segment(writer, order, ranks[next].segment, content, clip_base);
+    paint_unwind(writer, order, clip_base);
+    paint_own(writer, order, context, tail, end, context != order->count);
+    arena_release(writer->frame, ranks);
+}
+
+typedef struct PaintRange {
+    size_t start;
+    size_t end;
+    uint32_t segment;
+} PaintRange;
+
+// By start, the longer of two that start together first (it encloses the other).
+static int paint_range_before(const void *left_pointer, const void *right_pointer)
+{
+    const PaintRange *left = left_pointer;
+    const PaintRange *right = right_pointer;
+    if (left->start != right->start)
+        return left->start < right->start ? -1 : 1;
+    if (left->end != right->end)
+        return left->end > right->end ? -1 : 1;
+    return left->segment < right->segment ? -1 : left->segment > right->segment;
+}
+
+// Puts the display list in stacking order (see above). Out of memory: the list stays in flow
+// order, which is what it was before #78.
+static void paint_reorder(Layout *layout, size_t root_content)
+{
+    uint32_t count = layout->segment_count;
+    if (count == 0 || layout->hit_testing || layout->length <= 16 || layout->clip_records_lost)
+        return;
+    // Segments never laid out (a deferred box past the limit) or cut short: empty, at the start.
+    for (uint32_t index = 0; index < count; index++) {
+        PaintSegment *segment = &layout->segments[index];
+        if (segment->start == SIZE_MAX || segment->end == SIZE_MAX || segment->start > segment->end || segment->end > layout->length) {
+            segment->start = 16;
+            segment->end = 16;
+            segment->clip = UINT32_MAX;
+        }
+        if (segment->content == SIZE_MAX || segment->content < segment->start || segment->content > segment->end)
+            segment->content = segment->start;
+        if (segment->tail == SIZE_MAX || segment->tail < segment->content || segment->tail > segment->end)
+            segment->tail = segment->end;
+        if (segment->clip != UINT32_MAX && segment->clip >= layout->clip_record_count)
+            segment->clip = UINT32_MAX;
+    }
+    PaintOrder order;
+    memset(&order, 0, sizeof order);
+    order.bytes = layout->bytes;
+    order.length = layout->length;
+    order.segments = layout->segments;
+    order.count = count;
+    order.root_content = root_content;
+    order.clip_records = layout->clip_records;
+    uint32_t clips = layout->clip_record_count;
+    size_t words = (size_t)(count + 1) * 5 + (size_t)count * 4 + (size_t)clips * 2 + 2;
+    uint32_t *scratch = arena_alloc(layout->frame, words * sizeof(uint32_t));
+    PaintRange *sorted = arena_alloc(layout->frame, (size_t)count * sizeof *sorted);
+    PaintWriter writer;
+    memset(&writer, 0, sizeof writer);
+    writer.frame = layout->frame;
+    writer.source = layout->bytes;
+    writer.length = 16;
+    writer.clip_capacity = clips + 1;
+    writer.clips = arena_alloc(layout->frame, (size_t)writer.clip_capacity * sizeof *writer.clips);
+    if (!scratch || !sorted || !writer.clips) {
+        arena_release(layout->frame, scratch);
+        arena_release(layout->frame, sorted);
+        arena_release(layout->frame, writer.clips);
+        return;
+    }
+    order.range_first = scratch;
+    order.range_next = order.range_first + count + 1;
+    order.paint_first = order.range_next + count + 1;
+    order.paint_last = order.paint_first + count + 1;
+    order.paint_next = order.paint_last + count + 1;
+    order.contexts = order.paint_next + count + 1;
+    order.list = order.contexts + count;
+    order.stack = order.list + count;
+    uint32_t *open_ranges = order.stack + count;
+    order.chain = open_ranges + count;
+    order.open = order.chain + clips + 1;
+    for (uint32_t index = 0; index <= count; index++) {
+        order.range_first[index] = UINT32_MAX;
+        order.range_next[index] = UINT32_MAX;
+        order.paint_first[index] = UINT32_MAX;
+        order.paint_last[index] = UINT32_MAX;
+        order.paint_next[index] = UINT32_MAX;
+    }
+    // The paint tree: index order is tree order (segments are made where their box sits).
+    // Contexts nest at most 64 deep; deeper ones paint as part of their parent's (the
+    // recursion is bounded, like nested layouts are).
+    for (uint32_t index = 0; index < count; index++) {
+        uint32_t parent = layout->segments[index].parent < index ? layout->segments[index].parent : count;
+        if (order.paint_last[parent] == UINT32_MAX)
+            order.paint_first[parent] = index;
+        else
+            order.paint_next[order.paint_last[parent]] = index;
+        order.paint_last[parent] = index;
+        uint32_t depth = parent < count ? order.list[parent] : 0;  // list doubles as context depth here
+        order.contexts[index] = layout->segments[index].context && depth < 64;
+        order.list[index] = depth + order.contexts[index];
+    }
+    // The range tree: by start, longer first; a stack of open ranges gives each its enclosing
+    // one. An empty segment where a longer one starts is inside it; at its end, after it.
+    for (uint32_t index = 0; index < count; index++) {
+        sorted[index].start = layout->segments[index].start;
+        sorted[index].end = layout->segments[index].end;
+        sorted[index].segment = index;
+    }
+    qsort(sorted, count, sizeof *sorted, paint_range_before);
+    uint32_t open_count = 0;
+    uint32_t *last_child = order.stack;  // free until the paint lists are built
+    for (uint32_t index = 0; index < count; index++)
+        last_child[index] = UINT32_MAX;
+    uint32_t root_last = UINT32_MAX;
+    for (uint32_t position = 0; position < count; position++) {
+        uint32_t index = sorted[position].segment;
+        while (open_count > 0 && layout->segments[open_ranges[open_count - 1]].end <= sorted[position].start)
+            open_count--;
+        uint32_t owner = open_count > 0 ? open_ranges[open_count - 1] : count;
+        uint32_t *owner_last = owner == count ? &root_last : &last_child[owner];
+        if (*owner_last == UINT32_MAX)
+            order.range_first[owner] = index;
+        else
+            order.range_next[*owner_last] = index;
+        *owner_last = index;
+        open_ranges[open_count++] = index;
+    }
+    arena_release(layout->frame, sorted);
+    paint_context(&writer, &order, count);
+    arena_release(layout->frame, scratch);
+    arena_release(layout->frame, writer.clips);
+    // Bytes move from the first piece that is not where it already is; before it, nothing does.
+    size_t unmoved = 16;
+    uint32_t first_moved = 0;
+    while (first_moved < writer.piece_count && writer.pieces[first_moved].source == unmoved) {
+        unmoved += writer.pieces[first_moved].size;
+        first_moved++;
+    }
+    size_t total = writer.length;
+    if (writer.failed || (first_moved == writer.piece_count && total == layout->length)) {
+        arena_release(layout->frame, writer.pieces);
+        return;
+    }
+    // Clip ops written again can make the list longer than its block.
+    if (total > layout->capacity) {
+        char *grown = arena_resize(layout->frame, layout->bytes, total);
+        if (!grown) {
+            arena_release(layout->frame, writer.pieces);
+            return;
+        }
+        layout->bytes = grown;
+        layout->capacity = total;
+    }
+    // In place, with a scratch copy of everything that moves except its largest run: on a
+    // long page that run is most of the flow and only shifts, and a fresh buffer the size of the
+    // list costs page faults that were measured at ~10x the copy (github: 203 us a layout).
+    // 1. note where each piece lands and pick the largest from the old list; 2. copy the others
+    // aside (every source is still intact); 3. memmove the largest into place; 4. the others.
+    uint32_t largest = UINT32_MAX;
+    size_t aside = 0;
+    for (uint32_t index = first_moved; index < writer.piece_count; index++) {
+        const PaintPiece *piece = &writer.pieces[index];
+        aside += piece->size;
+        if (piece->source != SIZE_MAX && (largest == UINT32_MAX || piece->size > writer.pieces[largest].size))
+            largest = index;
+    }
+    if (largest != UINT32_MAX)
+        aside -= writer.pieces[largest].size;
+    char *scratch_bytes = aside ? arena_alloc(layout->frame, aside) : NULL;
+    if (aside && !scratch_bytes) {
+        arena_release(layout->frame, writer.pieces);
+        return;
+    }
+    size_t at = 0;
+    for (uint32_t index = first_moved; index < writer.piece_count; index++) {
+        const PaintPiece *piece = &writer.pieces[index];
+        if (index == largest)
+            continue;
+        if (piece->source == SIZE_MAX) {
+            put_u32(scratch_bytes + at, DISPLAY_CLIP_POP);
+            put_u32(scratch_bytes + at + 4, 0);
+        } else {
+            memcpy(scratch_bytes + at, layout->bytes + piece->source, piece->size);
+        }
+        at += piece->size;
+    }
+    size_t output = unmoved;
+    for (uint32_t index = first_moved; index < writer.piece_count && largest != UINT32_MAX; index++) {
+        if (index == largest) {
+            memmove(layout->bytes + output, layout->bytes + writer.pieces[index].source, writer.pieces[index].size);
+            break;
+        }
+        output += writer.pieces[index].size;
+    }
+    output = unmoved;
+    at = 0;
+    for (uint32_t index = first_moved; index < writer.piece_count; index++) {
+        size_t size = writer.pieces[index].size;
+        if (index != largest) {
+            memcpy(layout->bytes + output, scratch_bytes + at, size);
+            at += size;
+        }
+        output += size;
+    }
+    arena_release(layout->frame, scratch_bytes);
+    arena_release(layout->frame, writer.pieces);
+    layout->length = total;
+    layout->item_count = layout->item_count + writer.inserted - writer.folded;
 }
 
 static void layout_pass(Layout *layout);
@@ -6555,6 +7393,11 @@ uint32_t layout_pass_count(void)
     return layout_passes;
 }
 
+uint64_t layout_node_visits(void)
+{
+    return node_visits;
+}
+
 // Every layout pass (display list, hit test, geometry question) goes through here.
 static void layout_run(Layout *layout)
 {
@@ -6562,6 +7405,20 @@ static void layout_run(Layout *layout)
     TIMING_START(started);
     TIMING_PHASE_ENTER(TIMING_PHASE_LAYOUT);
     layout_pass(layout);
+    if (layout->measures) {
+        arena_release(layout->frame, layout->measures->entries);
+        arena_release(layout->frame, layout->measures->first);
+        arena_release(layout->frame, layout->measures);
+        layout->measures = NULL;
+    }
+    arena_release(layout->frame, layout->segments);
+    layout->segments = NULL;
+    layout->segment_count = 0;
+    layout->segment_capacity = 0;
+    arena_release(layout->frame, layout->clip_records);
+    layout->clip_records = NULL;
+    layout->clip_record_count = 0;
+    layout->clip_record_capacity = 0;
     TIMING_ADD(started, layout_ms, layout_runs);
     TIMING_PHASE_LEAVE();
 }
@@ -6618,6 +7475,8 @@ static void layout_pass(Layout *layout)
         }
     }
     layout->root_box[2] = -1;
+    // The root context's own box is the canvas: its negative z-index children paint after it.
+    size_t root_content = layout->length;
     Style root;
     root.font_size = BASE_FONT_SIZE;
     root.flags = 0;
@@ -6666,6 +7525,8 @@ static void layout_pass(Layout *layout)
         tile[1] = origin[1] + canvas_style->background_position[1].px + canvas_style->background_position[1].percent / 100 * (origin[3] - tile[3]);
         patch_pattern(layout, canvas_pattern, area, tile);
     }
+    // Last: every offset patched above is into the list as layout wrote it.
+    paint_reorder(layout, root_content);
 }
 
 char *layout_document(const Document *document, const FontMetrics *metrics, float width, Arena *frame, size_t *length)
