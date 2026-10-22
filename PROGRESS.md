@@ -2250,3 +2250,11 @@
 - F10+F16 full suites [logs/142909-c72-f10f16-host-tests.log]: all "failed 0", layout 179, wpt_fast passed 99 failed 236
   regressions 0. (The archive ASan run of 4a88dd5 died at link: /tmp, a shared 2 GB tmpfs, was full,
   logs/142331-c72-f17f9-host-tests-asan.log; scratch builds moved to ~/scratch/w-ad8370, rerun below.)
+- F11 red [logs/143727-c72-f11-red.log]: tests/test_layout.c test_ellipsis_long_word, a 40000-byte unbreakable word in a
+  200 px nowrap/overflow:hidden/text-overflow:ellipsis box: "ellipsis 2832.4 ms, clip 1.6 ms", layout 181/1; the cut
+  checks (24 code points of 8 px then the mark at x 192; 48 bytes for two-byte code points) pass on the old code and pin
+  its answer. Fix src/c/layout.c apply_ellipsis: one forward pass summing code_point_advance (Ahem: 1 em each) in the
+  order measure() sums, keeping the longest prefix that fits. Green [logs/143752-c72-f11-green.log] "ellipsis 0.1 ms,
+  clip 0.1 ms", layout 182/0, cut checks unchanged; ASan+UBSan layout [logs/143823-c72-f11-asan-layout.log] 182/0.
+- F11 full suites [logs/143937-c72-f11-host-tests.log]: all "failed 0", layout 182, wpt_fast passed 99 failed 236
+  regressions 0.

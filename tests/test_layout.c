@@ -1581,6 +1581,57 @@ static void test_svg_reference_lookup_not_linear(void)
     printf("  (%s)\n", detail);
 }
 
+// F11 (bug hunt m17): text-overflow: ellipsis trimmed an overflowing word one code point at a
+// time, measuring the whole prefix again each time: 40 000 bytes took 1.1 s per layout. The
+// cut is found in one pass; it must land where it did (24 code points of 8 px in a 200 px
+// box, leaving room for the 8 px mark).
+static double layout_long_word(const char *unit, size_t count, const char *overflow, Parsed *parsed)
+{
+    size_t unit_length = strlen(unit);
+    char *html = malloc(count * unit_length + 256);
+    size_t used = (size_t)sprintf(html, "<style>body{margin:0}</style><div style='width:200px;white-space:nowrap;overflow:hidden;text-overflow:%s'>",
+                                  overflow);
+    for (size_t index = 0; index < count; index++) {
+        memcpy(html + used, unit, unit_length);
+        used += unit_length;
+    }
+    used += (size_t)sprintf(html + used, "</div>");
+    Document *document = html_parse(html, used);
+    free(html);
+    size_t length;
+    layout_document(document, &test_metrics, 400, test_frame, &length);  // styles computed here, not timed below
+    arena_reset(test_frame);
+    double started = now_ms();
+    char *bytes = layout_document(document, &test_metrics, 400, test_frame, &length);
+    double elapsed = now_ms() - started;
+    *parsed = parse_list(bytes, length);
+    arena_reset(test_frame);
+    document_destroy(document);
+    return elapsed;
+}
+
+static void test_ellipsis_long_word(void)
+{
+    Parsed clip;
+    double clip_ms = layout_long_word("a", 40000, "clip", &clip);
+    free(clip.items);
+    Parsed parsed;
+    double ellipsis_ms = layout_long_word("a", 40000, "ellipsis", &parsed);
+    snprintf(detail, sizeof detail, "ellipsis %.1f ms, clip %.1f ms", ellipsis_ms, clip_ms);
+    check(ellipsis_ms < 10 * clip_ms + 20, "ellipsis_long_word_linear", detail);
+    printf("  (%s)\n", detail);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "aaaaaaaaaaaaaaaaaaaaaaaa", 0, 15.2f, 16, 0) &&
+              text_is(nth(&parsed, DISPLAY_TEXT, 1), "\xE2\x80\xA6", 192, 15.2f, 16, 0),
+          "ellipsis_long_word_cut", detail);
+    free(parsed.items);
+    // Two-byte code points: the cut counts code points, not bytes.
+    layout_long_word("\xC3\xA9", 20000, "ellipsis", &parsed);
+    const Item *first = nth(&parsed, DISPLAY_TEXT, 0);
+    snprintf(detail, sizeof detail, "first item %zu bytes", first ? strlen(first->text) : (size_t)0);
+    check(first && strlen(first->text) == 48, "ellipsis_cut_on_code_points", detail);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1619,5 +1670,6 @@ int main(int argument_count, char **arguments)
     test_collapsed_table_edges_bounded();
     test_svg_use_fan_out_bounded();
     test_svg_reference_lookup_not_linear();
+    test_ellipsis_long_word();
     return check_summary("layout");
 }

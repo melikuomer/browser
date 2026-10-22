@@ -786,12 +786,23 @@ static void apply_ellipsis(Layout *layout)
             continue;
         float x = item.x;
         if (item.is_box == 0) {
+            // The longest prefix of whole code points that fits, in one pass forward: the
+            // running sum is the sum measure() takes over the same prefix, in the same order,
+            // so the cut is where re-measuring every prefix from the end put it, which was
+            // quadratic (bug hunt m17 F11: 7 s per layout for a 100 KB unbreakable word).
             const char *text = layout->line_text + item.text_offset;
-            size_t keep = item.text_length;
-            while (keep > 0 && item.x + measure(layout, item.flags, item.font_size, text, keep) > limit) {
-                keep--;
-                while (keep > 0 && ((unsigned char)text[keep] & 0xC0) == 0x80)
-                    keep--;  // whole code points only
+            int ahem = (item.flags & TEXT_AHEM) != 0;
+            int face = font_face(item.flags);
+            float advances = 0;
+            size_t keep = 0;
+            while (keep < item.text_length) {
+                uint32_t code_point;
+                size_t step = decode_utf8((const unsigned char *)text + keep, item.text_length - keep, &code_point);
+                float next = advances + (ahem ? 1.0f : code_point_advance(layout->metrics, face, code_point));
+                if (item.x + next * item.font_size > limit)
+                    break;
+                advances = next;
+                keep += step;
             }
             layout->items[index].text_length = keep;
             layout->items[index].width = measure(layout, item.flags, item.font_size, text, keep);
