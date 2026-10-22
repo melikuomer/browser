@@ -552,17 +552,18 @@ JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_processSetScriptCa
     return status == 0 ? JNI_TRUE : JNI_FALSE;
 }
 
-// hits, misses, rejected corrupt, rejected engine, writes, evictions, bytes on disk.
+// hits, misses, rejected corrupt, rejected engine, writes, evictions, bytes on disk, writes
+// dropped (queue full), writes queued now.
 JNIEXPORT jlongArray JNICALL Java_dev_meliksah_browser_JsEngine_processScriptCacheStats(JNIEnv *env, jclass type, jlong process)
 {
     (void)type;
     ScriptCacheStats stats;
     js_process_script_cache_stats((JsProcess *)(intptr_t)process, &stats);
-    jlong values[7] = {(jlong)stats.hits, (jlong)stats.misses, (jlong)stats.rejected_corrupt, (jlong)stats.rejected_engine, (jlong)stats.writes,
-                       (jlong)stats.evictions, (jlong)stats.bytes};
-    jlongArray array = (*env)->NewLongArray(env, 7);
+    jlong values[9] = {(jlong)stats.hits,      (jlong)stats.misses, (jlong)stats.rejected_corrupt, (jlong)stats.rejected_engine, (jlong)stats.writes,
+                       (jlong)stats.evictions, (jlong)stats.bytes,  (jlong)stats.dropped,          (jlong)stats.queued};
+    jlongArray array = (*env)->NewLongArray(env, 9);
     if (array)
-        (*env)->SetLongArrayRegion(env, array, 0, 7, values);
+        (*env)->SetLongArrayRegion(env, array, 0, 9, values);
     return array;
 }
 

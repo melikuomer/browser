@@ -8,6 +8,12 @@
 // QuickJS build is never read). Every file carries a checksum over everything after it,
 // verified before JS_ReadObject sees a byte: QuickJS trusts bytecode it reads.
 //
+// Files are made by the cache's own writer thread (#65): on a miss the JS thread compiles as
+// it would without a cache and queues a copy of the source; the writer compiles it again in a
+// runtime of its own, serializes it, checksums, writes, renames and evicts. The queue is
+// bounded (SCRIPT_CACHE_QUEUE_JOBS scripts, SCRIPT_CACHE_QUEUE_BYTES of source); when it is
+// full the write is dropped, never waited for, and the next visit compiles and tries again.
+//
 // Process lifetime, one per JsProcess. Not cached: inline scripts (their name is the page's
 // URL plus an ordinal, so every search-results page would write new entries), sources under
 // SCRIPT_CACHE_MINIMUM_SOURCE bytes (reading a file costs more than compiling them), and
@@ -23,14 +29,25 @@
 #include "script_cache_stats.h"
 
 #define SCRIPT_CACHE_MINIMUM_SOURCE 2048
+// The writer thread's queue. 32 scripts holds every cacheable script of any one fixture page
+// measured (the most: facebook, 19) even if the writer had not started on any. 32 MB of source
+// is 16 copies of the largest Speedometer script (CodeMirror, 1.9 MB); transient, freed as
+// each is written.
+#define SCRIPT_CACHE_QUEUE_JOBS 32
+#define SCRIPT_CACHE_QUEUE_BYTES ((size_t)32 << 20)
 
 typedef struct ScriptCache ScriptCache;
 
-// Creates directory if needed, deletes leftover temporary files, totals what is there and
-// evicts down to the cap. NULL when the directory cannot be used (scripts then compile as
-// before).
+// Creates directory if needed and starts the writer thread, which first deletes leftover
+// temporary files, totals what is there and evicts down to the cap. NULL when the directory
+// cannot be used or no thread can be started (scripts then compile as before).
 ScriptCache *script_cache_open(const char *directory, const char *engine_id, uint64_t capacity_bytes);
+// Finishes the queued writes (at most SCRIPT_CACHE_QUEUE_BYTES), then stops the writer.
 void script_cache_close(ScriptCache *cache);
+// Waits until the writer thread has nothing queued or in hand. For tests and benches.
+void script_cache_flush(ScriptCache *cache);
+// Holds (1) or releases (0) the writer thread between files, so tests can see a queue fill.
+void script_cache_pause_writer(ScriptCache *cache, int paused);
 
 // What JS_Eval(source, url, eval_type | JS_EVAL_FLAG_COMPILE_ONLY) returns (a function, or
 // a module whose imports are resolved), from the cache when it can. source has a NUL at

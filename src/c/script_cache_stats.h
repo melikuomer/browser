@@ -13,6 +13,8 @@ typedef struct ScriptCacheStats {
     uint64_t writes;
     uint64_t evictions;
     uint64_t bytes;             // cache files on disk now
+    uint64_t dropped;           // writes not queued: the writer thread's queue was full (#65)
+    uint64_t queued;            // files waiting for the writer thread now
 } ScriptCacheStats;
 
 #endif

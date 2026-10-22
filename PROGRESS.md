@@ -2041,3 +2041,61 @@
   [logs/082948-c64-wpt-fast-expect.log]. Report reports/conformance/wpt-tables.md (stop rule reached).
 - APK: out/browser-m17.apk (0.17.0-m17, versionCode 26, 4048343 B, sha256 33bb32e118a0...) [logs/083138-c64-build-m17.log];
   checks 18/0 [logs/083225-c64-check-m17.log]; download page m17 rendered and verified, not published [logs/083239-c64-download-page-m17.log].
+
+## #65 (worker w-91a9f9): bytecode cache writes off the JS thread
+
+- Start 2026-10-22 10:35 (VM clock). Inbox read up to "2026-10-21 coordinator" (next APK m18; brief: no APK unless #66 is
+  cancelled). Usage 54 % weekly.
+- Write-path pieces, host gcc -O2, medians of 15 (tests/measure/script_cache_write_bench.c) [logs/103732-c65-write-bench.log]:
+  google-signin 1.2 MB: compile 131.1 ms; JS_WriteObject with source 8.42 ms (3.5 MB) / stripped 4.72 ms (1.17 MB); copy
+  1.58; source hash 0.30; checksum 0.91; file write + rename 2.78; read with source 8.34 / stripped 5.94. facebook 1.1 MB:
+  compile 136.5; write 10.06 / 5.06; copy 2.07; checksum 0.88; file 2.64; read 9.22 / 6.88. Nuxt entry: 100.8; 3.83 / 3.28;
+  read 3.19 / 2.85. So JS_WriteObject alone is 3-8 % of compile; the checksum + file write another 2-3 %.
+- Red harness: tests/measure/script_cache_first_visit.{sh,py} (A/A no-cache sides give the noise floor, n=15/side,
+  rotating order; JS-thread compile + cache read + cache write from the timing build). Smoke 1 round
+  [logs/103926-c65-first-visit-smoke.log]. Baseline (tree 733032f) running: logs/104048-c65-first-visit-before.log.
+- Baseline (red) [logs/104048-c65-first-visit-before.log, verdict .verdict.txt]: JS-thread script ms medians n=15/side,
+  no-cache a / no-cache b / visit 1 / visit 2: CodeMirror 172.0 / 170.8 / 217.8 (write 35.5) / 19.6 -> first visit
+  +26.6 %, floor +-5.8 %: FAIL; Nuxt 190.0 / 189.5 / 204.5 (write 12.0) / 10.8 -> +7.6 %, floor +-4.0 %: FAIL; sites
+  655.7 / 667.4 / 740.6 (write 90.4) / 208.1 -> +12.9 %, floor +-3.0 %: FAIL. Workloads failed 3 of 3.
+- Red unit tests: tests/test_script_cache.c new cases (queued write, pending key not queued twice, full queue drops,
+  close finishes queue, leftover .tmp removed, concurrent write vs read of one key) do not compile against the old cache
+  (no flush/pause API, no queued/dropped stats) [logs/104944-c65-red-script-cache.log]. The concurrent case is a guard
+  for the new design (old writes were synchronous), not a reproduction.
+- Writer thread: src/c/script_cache.c queue_write (JS thread: JS_WriteObject, source hash, copy into a malloc'd file
+  buffer, queue) / writer_main + write_job + evict (writer: checksum, write to a per-cache .tmp, rename, eviction, startup
+  .tmp cleanup and scan; nice 10). Lock never held across I/O, hashing or JS_ReadObject. Queue 16 files / 32 MB, drop on
+  full. Stats dropped + queued (JNI array 7 -> 9). No fsync (reason in the file header). Suite script_cache 23/0, run
+  3x [logs/105027-c65-script-cache-suite.log].
+- v1 measured (JS_WriteObject + copy + source hash still on the JS thread; checksum, file write, eviction on the writer)
+  [logs/105038-c65-first-visit-writer.log + .verdict.txt]: CodeMirror visit 1 write 28.7 ms (was 35.5), +17.1 % vs
+  floor +-5.4 %: FAIL; Nuxt write 8.7 (was 12.0), +2.5 % vs +-7.3 %: PASS; sites write 73.1 (was 90.4), +8.5 % vs
+  +-2.9 %: FAIL. So JS_WriteObject is not cheap on the JS thread (in the app it costs more than in the micro-bench:
+  28.7 ms for CodeMirror's 4.1 MB). v1 kept as snapshots/script_cache.c.c65-v1-serialize-on-js-thread.
+- v2: the JS thread queues a copy of the source; the writer compiles it again in a runtime of its own (imports are empty
+  stub modules: a module's bytes name imports by specifier), JS_WriteObject, checksum, write, rename, evict. Writer stack
+  4 MB (QuickJS stops at 1 MB). Queue 32 scripts / 32 MB of source.
+- v2 measured, GREEN [logs/110013-c65-first-visit-v2.log + .verdict.txt]: JS-thread script ms medians n=15/side,
+  no-cache a / b / visit 1 (write = the source copy) / visit 2: CodeMirror 171.9 / 168.7 / 175.9 (2.3) / 19.5 -> +2.3 %,
+  floor +-5.1 %: PASS; Nuxt 186.9 / 186.4 / 193.1 (0.9) / 11.2 -> +3.3 %, floor +-5.0 %: PASS; sites 663.8 / 662.9 /
+  652.4 (3.9) / 198.1 -> -1.7 %, floor +-2.5 %: PASS. Workloads failed 0 of 3. Second visit unchanged (before: 19.6 /
+  10.8 / 208.1). End to end per fixture (PageScripts.run, visit 1 vs no-cache a): dotnet 409.6 vs 407.1 (before 434.4
+  vs 405.8), facebook 448.9 vs 443.3 (before 482.4 vs 442.9), google-signin 212.3 vs 232.3 (before 245.2 vs 229.4).
+  Suite script_cache 23/0 x3 [logs/110002-c65-script-cache-suite-v2.log].
+- Source-text decision, measured with a stripped variant (JS_WRITE_OBJ_STRIP_SOURCE: toString broken, measurement only)
+  [logs/110948-c65-first-visit-v2-stripped.log + .verdict.txt], visit 2 JS-thread ms with source -> stripped:
+  CodeMirror 19.5 -> 16.2 (read 19.4 -> 16.1), Nuxt 11.2 -> 9.5, sites 198.1 -> 164.4 (read 71.0 -> 45.9); cache on disk
+  stripped: CodeMirror 2,870,599 B (11 files), Nuxt 927,286 B, sites 4.36-4.58 MB (with source, #63: 4.1 MB / 1.3 MB /
+  14.49 MB). Decision: drop the copies, keep toString: engine patch #65 (quickjs.c/h) JS_WriteObjectWithSourceOffsets
+  writes each function's source as offset+1 into the script (memcmp-checked, else the text inline);
+  JS_ReadObjectWithSource points every function's source into one refcounted copy of the script (JSSharedSource; the
+  reader holds a ref until done, each function one). Cache FORMAT_VERSION 2.
+- Red: function_sources test (toString of nested/class/getter/static/arrow/method/async/generator/anonymous equal across a
+  cached visit; no function text in the file) FAILS on v2 (cache_file_holds_no_function_text)
+  [logs/112433-c65-function-sources-v2.log], passes with the patch: suite 25/0 [logs/112434-c65-function-sources-new.log].
+- Validation: host suites all failed 0, script_cache 25 (others as #64: layout 174, web_globals 327, html5lib tokenizer
+  6976/0/60 and tree 1765/0/27 skipped = the pre-existing CDATA/xmlViolation/script-off cases, wpt_fast 99/236/0
+  regressions 0), Java JDK 21.0.12.1 [logs/112447-c65-host-tests.log]; ASan+UBSan (gcc) all failed 0, script_cache 25,
+  JsEngineTest/DomTest skipped (SANITIZE set, as always), the one SEGV report is test_error_log's deliberate crash child
+  [logs/112729-c65-asan.log]; NDK aarch64 compile of script_cache/js_seam/jni_bridge (-Werror) and quickjs.c ok
+  [logs/114305-c65-ndk-compile-check.log]. VENDORED.txt patch 3 notes. Committing "#65: ...".

@@ -1294,6 +1294,14 @@ JS_EXTERN JSValue JS_EvalFunction(JSContext *ctx, JSValue fun_obj);
 JS_EXTERN int JS_ResolveModule(JSContext *ctx, JSValueConst obj);
 /* browser patch (#63): as JS_ResolveModule, but a failed module is kept and marked failed. */
 JS_EXTERN int JS_ResolveModuleKeepFailed(JSContext *ctx, JSValueConst obj);
+/* browser patch (#65): JS_WriteObject that writes each function's source text as an offset
+   into script (the source obj was compiled from) where the text is found there, and
+   JS_ReadObject for such bytes given the same script: one shared copy of the script backs
+   every function's source (Function.prototype.toString) instead of a copy per function. */
+JS_EXTERN uint8_t *JS_WriteObjectWithSourceOffsets(JSContext *ctx, size_t *psize, JSValueConst obj,
+                                                   int flags, const char *script, size_t script_len);
+JS_EXTERN JSValue JS_ReadObjectWithSource(JSContext *ctx, const uint8_t *buf, size_t buf_len,
+                                          int flags, const char *script, size_t script_len);
 
 /* only exported for os.Worker() */
 JS_EXTERN JSAtom JS_GetScriptOrModuleName(JSContext *ctx, int n_stack_levels);

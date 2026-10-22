@@ -65,5 +65,7 @@ public final class ScriptCacheBench {
             System.out.printf("RESULT %s scripts %.2f ms load %.2f ms (%d scripts run; cache so far: %d hits %d misses %d writes)%n", name,
                     (finished - scriptsStarted) / 1e6, (finished - started) / 1e6, count, stats[0], stats[1], stats[4]);
         }
+        // Closing the cache finishes its queued file writes (#65): the next JVM is the second visit.
+        JsEngine.processDestroy(process);
     }
 }

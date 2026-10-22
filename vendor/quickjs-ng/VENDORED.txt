@@ -78,3 +78,24 @@ Local patches (2026-10-22, queue item #63, bytecode cache), quickjs.c and quickj
   quickjs.h sha256 before: f0cd8a010deed94bf147bfd95cc68c99e5e4838d2d8f57492a7702bd31baf80a
   quickjs.h sha256 after:  cf2ca8f1e080e4071189dd726792dafa0a63d2e1dc0deb65779c652d2064c777
   Copies before: snapshots/c63/quickjs.c.pre-c63, snapshots/c63/quickjs.h.pre-c63
+
+Local patch (2026-10-22, queue item #65, bytecode cache), quickjs.c and quickjs.h, marked "browser patch (#65)":
+  3. Function source text as offsets into the script. JSFunctionDef/JSFunctionBytecode carry
+     source_offset (the byte offset of a function's source in the parsed input, set where the parser
+     sets fd->source). JS_WriteObjectWithSourceOffsets(ctx, psize, obj, flags, script, script_len)
+     writes, after each function's source_len, offset + 1 when script[offset, offset + len) equals
+     the function's text (memcmp-checked), else 0 and the text. JS_ReadObjectWithSource(ctx, buf,
+     len, flags, script, script_len) reads that form: the first function with an offset makes one
+     refcounted copy of the script (JSSharedSource; the reader holds a reference until it is done,
+     each function one, free_function_bytecode drops it), and b->source points into it (not NUL-
+     terminated per function: every reader of b->source uses source_len; the ENABLE_DUMPS printers
+     stop at the script's own NUL). Offsets are bounds-checked on read. The plain JS_WriteObject /
+     JS_ReadObject format is unchanged. Why: with the text, cache files were 1.3-4.6x bigger and the
+     second visit's reads 15-35 % slower (reports/js-engine/bytecode-cache.md).
+  Tests: tests/test_script_cache.c every_function_source_survives_a_cached_visit,
+  cache_file_holds_no_function_text (under ASan+UBSan too).
+  quickjs.c sha256 before: 4c39c2765759ecc59322bfc708db0ff7ea33402a8029e79bbd0b6d7d351e617a
+  quickjs.c sha256 after:  642f4ce0d619b711b7daaffe8f6a43b19e4af702ae3b81e6dc6dab3b27355656
+  quickjs.h sha256 before: cf2ca8f1e080e4071189dd726792dafa0a63d2e1dc0deb65779c652d2064c777
+  quickjs.h sha256 after:  887476c3b73946c5379789aee7a088b47e2d92e734942dbd08ea1123bfa74c40
+  Copies before: snapshots/c65/quickjs.c.pre-c65, snapshots/c65/quickjs.h.pre-c65

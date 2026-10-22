@@ -896,7 +896,19 @@ typedef struct JSFunctionBytecode {
     int pc2line_len;
     uint8_t *pc2line_buf;
     char *source;
+    /* browser patch (#65): where source starts in the script it was compiled from, and, for a
+       function read back with JS_ReadObjectWithSource, the shared copy of that script which
+       source points into (source is then not freed on its own). */
+    int source_offset;
+    struct JSSharedSource *shared_source;
 } JSFunctionBytecode;
+
+/* browser patch (#65): one script's text, shared by every function read back from it. */
+typedef struct JSSharedSource {
+    int ref_count;
+    size_t length;
+    char text[];
+} JSSharedSource;
 
 typedef struct JSBoundFunction {
     JSValue func_obj;
@@ -22473,6 +22485,7 @@ typedef struct JSFunctionDef {
 
     char *source;  /* raw source, utf-8 encoded */
     int source_len;
+    int source_offset;  /* browser patch (#65): source's byte offset in the parsed input */
 
     JSModuleDef *module; /* != NULL when parsing a module */
 } JSFunctionDef;
@@ -26063,6 +26076,7 @@ static __exception int js_parse_class(JSParseState *s, bool is_class_expr,
     /* store the class source code in the constructor. */
     js_free(ctx, ctor_fd->source);
     ctor_fd->source_len = s->buf_ptr - class_start_ptr;
+    ctor_fd->source_offset = class_start_ptr - s->buf_start;
     ctor_fd->source = js_strndup(ctx, (const char *)class_start_ptr, ctor_fd->source_len);
     if (!ctor_fd->source)
         goto fail;
@@ -37225,6 +37239,7 @@ static JSValue js_create_function(JSContext *ctx, JSFunctionDef *fd)
     b->pc2line_len = fd->pc2line.size;
     b->source = fd->source;
     b->source_len = fd->source_len;
+    b->source_offset = fd->source_offset;
 
     if (fd->scopes != fd->def_scope_array)
         js_free(ctx, fd->scopes);
@@ -37297,7 +37312,12 @@ static void free_function_bytecode(JSRuntime *rt, JSFunctionBytecode *b)
     JS_FreeAtomRT(rt, b->func_name);
     JS_FreeAtomRT(rt, b->filename);
     js_free_rt(rt, b->pc2line_buf);
-    js_free_rt(rt, b->source);
+    if (b->shared_source) {
+        if (--b->shared_source->ref_count == 0)
+            js_free_rt(rt, b->shared_source);
+    } else {
+        js_free_rt(rt, b->source);
+    }
 
     remove_gc_object(&b->header);
     if (rt->gc_phase == JS_GC_PHASE_REMOVE_CYCLES && JS_REF_COUNT(b) != 0) {
@@ -37897,6 +37917,7 @@ static __exception int js_parse_function_decl2(JSParseState *s,
             /* the end of the function source code is after the last
                 token of the function source stored into s->last_ptr */
             fd->source_len = s->last_ptr - ptr;
+            fd->source_offset = ptr - s->buf_start;
             fd->source = js_strndup(ctx, (const char *)ptr, fd->source_len);
             if (!fd->source)
                 goto fail;
@@ -37935,6 +37956,7 @@ static __exception int js_parse_function_decl2(JSParseState *s,
 
         /* save the function source code */
         fd->source_len = s->buf_ptr - ptr;
+        fd->source_offset = ptr - s->buf_start;
         fd->source = js_strndup(ctx, (const char *)ptr, fd->source_len);
         if (!fd->source)
             goto fail;
@@ -38661,6 +38683,9 @@ typedef struct BCWriterState {
     bool allow_reference;
     bool allow_source;
     bool allow_debug;
+    /* browser patch (#65): JS_WriteObjectWithSourceOffsets' script */
+    const char *script;
+    size_t script_len;
     uint32_t first_atom;
     uint32_t *atom_to_idx;
     int atom_to_idx_size;
@@ -39015,7 +39040,20 @@ static int JS_WriteFunctionTag(BCWriterState *s, JSValueConst obj)
         dbuf_put(&s->dbuf, b->pc2line_buf, b->pc2line_len);
         if (s->allow_source && b->source) {
             bc_put_leb128(s, b->source_len);
-            dbuf_put(&s->dbuf, b->source, b->source_len);
+            if (s->script) {
+                /* browser patch (#65): offset + 1 into the script when the text is there
+                   (checked, not trusted: source_offset is only meaningful for a function
+                   compiled from this script), else 0 and the text itself. */
+                if ((size_t)b->source_offset + b->source_len <= s->script_len &&
+                    memcmp(s->script + b->source_offset, b->source, b->source_len) == 0) {
+                    bc_put_leb128(s, (uint32_t)b->source_offset + 1);
+                } else {
+                    bc_put_leb128(s, 0);
+                    dbuf_put(&s->dbuf, b->source, b->source_len);
+                }
+            } else {
+                dbuf_put(&s->dbuf, b->source, b->source_len);
+            }
         } else {
             bc_put_leb128(s, 0);
         }
@@ -39488,6 +39526,50 @@ uint8_t *JS_WriteObject(JSContext *ctx, size_t *psize, JSValueConst obj,
     return JS_WriteObject2(ctx, psize, obj, flags, NULL);
 }
 
+/* browser patch (#65) */
+uint8_t *JS_WriteObjectWithSourceOffsets(JSContext *ctx, size_t *psize, JSValueConst obj,
+                                         int flags, const char *script, size_t script_len)
+{
+    BCWriterState ss, *s = &ss;
+    uint32_t h;
+    DynBuf *d;
+
+    memset(s, 0, sizeof(*s));
+    s->ctx = ctx;
+    s->allow_bytecode = ((flags & JS_WRITE_OBJ_BYTECODE) != 0);
+    s->allow_sab = false;
+    s->allow_reference = ((flags & JS_WRITE_OBJ_REFERENCE) != 0);
+    s->allow_source = ((flags & JS_WRITE_OBJ_STRIP_SOURCE) == 0);
+    s->allow_debug = ((flags & JS_WRITE_OBJ_STRIP_DEBUG) == 0);
+    s->script = script;
+    s->script_len = script_len;
+    if (s->allow_bytecode)
+        s->first_atom = JS_ATOM_END;
+    else
+        s->first_atom = 1;
+    js_dbuf_init(ctx, &s->dbuf);
+    js_object_list_init(&s->object_list);
+
+    if (JS_WriteObjectRec(s, obj) || JS_WriteObjectAtoms(s)) {
+        js_object_list_end(ctx, &s->object_list);
+        js_free(ctx, s->atom_to_idx);
+        js_free(ctx, s->idx_to_atom);
+        js_free(ctx, s->sab_tab);
+        dbuf_free(&s->dbuf);
+        *psize = 0;
+        return NULL;
+    }
+    js_object_list_end(ctx, &s->object_list);
+    js_free(ctx, s->atom_to_idx);
+    js_free(ctx, s->idx_to_atom);
+    js_free(ctx, s->sab_tab);
+    *psize = s->dbuf.size;
+    d = &s->dbuf;
+    h = bc_csum(&d->buf[5], d->size - 5);
+    put_u32(&d->buf[1], h);
+    return d->buf;
+}
+
 typedef struct BCReaderState {
     JSContext *ctx;
     const uint8_t *buf_start, *ptr, *buf_end;
@@ -39509,6 +39591,11 @@ typedef struct BCReaderState {
     /* used for JS_DUMP_READ_OBJECT */
     const uint8_t *ptr_last;
     int level;
+    /* browser patch (#65): JS_ReadObjectWithSource's script, and its shared copy once a
+       function needed it (the reader holds one reference until it is done). */
+    const char *script;
+    size_t script_len;
+    JSSharedSource *shared_source;
 } BCReaderState;
 
 #ifdef ENABLE_DUMPS // JS_DUMP_READ_OBJECT
@@ -40070,6 +40157,32 @@ static JSValue JS_ReadFunctionTag(BCReaderState *s)
     }
     if (bc_get_leb128_int(s, &b->source_len))
         goto fail;
+    if (b->source_len && s->script) {
+        /* browser patch (#65): offset + 1 into the script, or 0 and the text */
+        uint32_t offset_plus_one;
+        if (bc_get_leb128(s, &offset_plus_one))
+            goto fail;
+        if (offset_plus_one) {
+            if ((size_t)offset_plus_one - 1 + (size_t)b->source_len > s->script_len) {
+                JS_ThrowSyntaxError(ctx, "invalid source offset");
+                goto fail;
+            }
+            if (!s->shared_source) {
+                s->shared_source = js_malloc(ctx, sizeof(JSSharedSource) + s->script_len + 1);
+                if (!s->shared_source)
+                    goto fail;
+                s->shared_source->ref_count = 1;
+                s->shared_source->length = s->script_len;
+                memcpy(s->shared_source->text, s->script, s->script_len);
+                s->shared_source->text[s->script_len] = '\0';
+            }
+            s->shared_source->ref_count++;
+            b->shared_source = s->shared_source;
+            b->source_offset = offset_plus_one - 1;
+            b->source = s->shared_source->text + b->source_offset;
+            goto source_done;
+        }
+    }
     if (b->source_len) {
         bc_read_trace(s, "source: %d bytes\n", b->source_len);
         if (s->ptr_last)
@@ -40081,6 +40194,7 @@ static JSValue JS_ReadFunctionTag(BCReaderState *s)
         if (bc_get_buf(s, b->source, b->source_len))
             goto fail;
     }
+ source_done:
     bc_read_trace(s, "}\n");
 
  nodebug:
@@ -40720,6 +40834,9 @@ static int JS_ReadObjectAtoms(BCReaderState *s)
 
 static void bc_reader_free(BCReaderState *s)
 {
+    /* browser patch (#65): the reader's own reference */
+    if (s->shared_source && --s->shared_source->ref_count == 0)
+        js_free(s->ctx, s->shared_source);
     int i;
     if (s->idx_to_atom) {
         for(i = 0; i < s->idx_to_atom_count; i++) {
@@ -40770,6 +40887,40 @@ JSValue JS_ReadObject(JSContext *ctx, const uint8_t *buf, size_t buf_len,
                       int flags)
 {
     return JS_ReadObject2(ctx, buf, buf_len, flags, NULL);
+}
+
+/* browser patch (#65) */
+JSValue JS_ReadObjectWithSource(JSContext *ctx, const uint8_t *buf, size_t buf_len,
+                                int flags, const char *script, size_t script_len)
+{
+    BCReaderState ss, *s = &ss;
+    JSValue obj;
+
+    ctx->binary_object_count += 1;
+    ctx->binary_object_size += buf_len;
+
+    memset(s, 0, sizeof(*s));
+    s->ctx = ctx;
+    s->buf_start = buf;
+    s->buf_end = buf + buf_len;
+    s->ptr = buf;
+    s->allow_bytecode = ((flags & JS_READ_OBJ_BYTECODE) != 0);
+    s->allow_sab = false;
+    s->allow_reference = ((flags & JS_READ_OBJ_REFERENCE) != 0);
+    s->script = script;
+    s->script_len = script_len;
+    if (s->allow_bytecode)
+        s->first_atom = JS_ATOM_END;
+    else
+        s->first_atom = 1;
+    if (JS_ReadObjectAtoms(s)) {
+        obj = JS_EXCEPTION;
+    } else {
+        obj = JS_ReadObjectRec(s);
+    }
+    js_free(ctx, s->sab_tab);
+    bc_reader_free(s);
+    return obj;
 }
 
 /*******************************************************************/

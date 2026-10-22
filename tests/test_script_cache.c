@@ -2,7 +2,11 @@
 // cache directory instead of compiling it; a changed script, a corrupted or truncated file,
 // or a file from another engine build is compiled again; inline and small scripts are left
 // alone; modules and their imports are cached too; the directory stays under its cap.
+// Files are written by the cache's writer thread (#65): the JS thread only queues them, a full
+// queue drops the write instead of waiting, a reader never sees half a file, and closing the
+// cache finishes what is queued.
 #include <dirent.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -71,7 +75,8 @@ static void empty_directory(void)
         closedir(listing);
 }
 
-static char *visit(JsProcess *process, const char *script_url, const char *body)
+// One page running one script; returns as soon as the page is done, writes may still be queued.
+static char *run_page(JsProcess *process, const char *script_url, const char *body)
 {
     JsTab *tab = js_tab_create(process);
     js_tab_navigate(tab, html_parse("<p>x</p>", 8), "https://a.example/page.html");
@@ -81,6 +86,14 @@ static char *visit(JsProcess *process, const char *script_url, const char *body)
     free(source);
     char *console = take_console(tab);
     js_tab_destroy(tab);
+    return console;
+}
+
+// run_page, then wait for the writer thread to finish what the page queued.
+static char *visit(JsProcess *process, const char *script_url, const char *body)
+{
+    char *console = run_page(process, script_url, body);
+    script_cache_flush(process->script_cache);
     return console;
 }
 
@@ -202,6 +215,7 @@ static char *module_visit(JsProcess *process)
     free(source);
     char *console = take_console(tab);
     js_tab_destroy(tab);
+    script_cache_flush(process->script_cache);
     return console;
 }
 
@@ -275,6 +289,189 @@ static void test_cap(void)
     js_process_destroy(process);
 }
 
+// The JS thread queues the file and returns; the writer thread writes it.
+static void test_write_is_queued(void)
+{
+    empty_directory();
+    JsProcess *process = js_process_create();
+    js_process_set_script_cache(process, directory, "engine-1", 1 << 20);
+    script_cache_pause_writer(process->script_cache, 1);
+    char *first = run_page(process, "https://a.example/app.js", script);
+    ScriptCacheStats stats;
+    js_process_script_cache_stats(process, &stats);
+    check(stats.misses == 1 && stats.queued == 1 && stats.writes == 0 && cache_files() == 0 && strstr(first, "ran 42") != NULL,
+          "miss_queues_the_write_and_returns", first);
+    free(first);
+    // The same script again before the file exists: compiled (a miss), not queued twice.
+    char *again = run_page(process, "https://a.example/app.js", script);
+    js_process_script_cache_stats(process, &stats);
+    check(stats.misses == 2 && stats.queued == 1 && stats.hits == 0 && strstr(again, "ran 42") != NULL, "pending_key_not_queued_twice", again);
+    free(again);
+    script_cache_pause_writer(process->script_cache, 0);
+    script_cache_flush(process->script_cache);
+    js_process_script_cache_stats(process, &stats);
+    check(stats.queued == 0 && stats.writes == 1 && cache_files() == 1, "writer_thread_writes_it", NULL);
+    char *hit = visit(process, "https://a.example/app.js", script);
+    js_process_script_cache_stats(process, &stats);
+    check(stats.hits == 1 && strstr(hit, "ran 42") != NULL, "written_file_is_read_back", hit);
+    free(hit);
+    js_process_destroy(process);
+}
+
+// A writer that cannot keep up costs the JS thread nothing: past the queue's bound, writes
+// are dropped (the next visit compiles and queues again).
+static void test_full_queue_drops(void)
+{
+    empty_directory();
+    JsProcess *process = js_process_create();
+    js_process_set_script_cache(process, directory, "engine-1", 1 << 20);
+    script_cache_pause_writer(process->script_cache, 1);
+    for (int index = 0; index < SCRIPT_CACHE_QUEUE_JOBS + 5; index++) {
+        char url[64];
+        snprintf(url, sizeof url, "https://a.example/q%d.js", index);
+        free(run_page(process, url, script));
+    }
+    ScriptCacheStats stats;
+    js_process_script_cache_stats(process, &stats);
+    char detail[128];
+    snprintf(detail, sizeof detail, "queued %llu dropped %llu", (unsigned long long)stats.queued, (unsigned long long)stats.dropped);
+    check(stats.queued == SCRIPT_CACHE_QUEUE_JOBS && stats.dropped == 5 && cache_files() == 0, "full_queue_drops_writes", detail);
+    script_cache_pause_writer(process->script_cache, 0);
+    script_cache_flush(process->script_cache);
+    js_process_script_cache_stats(process, &stats);
+    check(stats.writes == SCRIPT_CACHE_QUEUE_JOBS && cache_files() == SCRIPT_CACHE_QUEUE_JOBS, "queued_writes_land_after_resume", NULL);
+    js_process_destroy(process);
+}
+
+// Destroying the process finishes the queued writes: the next process reads them.
+static void test_close_finishes_queue(void)
+{
+    empty_directory();
+    JsProcess *process = js_process_create();
+    js_process_set_script_cache(process, directory, "engine-1", 1 << 20);
+    script_cache_pause_writer(process->script_cache, 1);
+    free(run_page(process, "https://a.example/app.js", script));
+    js_process_destroy(process);
+    JsProcess *next = js_process_create();
+    js_process_set_script_cache(next, directory, "engine-1", 1 << 20);
+    char *hit = visit(next, "https://a.example/app.js", script);
+    ScriptCacheStats stats;
+    js_process_script_cache_stats(next, &stats);
+    check(stats.hits == 1 && strstr(hit, "ran 42") != NULL, "close_finishes_queued_writes", hit);
+    free(hit);
+    js_process_destroy(next);
+}
+
+// A temporary file from a killed process is deleted at startup (by the writer thread).
+static void test_leftover_temporary_removed(void)
+{
+    empty_directory();
+    char path[512];
+    snprintf(path, sizeof path, "%s/0123456789abcdef.bc.1.1.tmp", directory);
+    FILE *file = fopen(path, "wb");
+    if (file) {
+        fputs("half a file", file);
+        fclose(file);
+    }
+    JsProcess *process = js_process_create();
+    js_process_set_script_cache(process, directory, "engine-1", 1 << 20);
+    script_cache_flush(process->script_cache);
+    check(access(path, F_OK) != 0, "leftover_temporary_file_removed", NULL);
+    js_process_destroy(process);
+}
+
+// Two processes on one directory, one key: the writer flips the entry between two sources
+// every page while the reader reads it with the first. Every read sees a whole file, the
+// first source (a hit) or the second (a miss), never a torn one: no corrupt rejections, and
+// every page runs its script.
+static void test_concurrent_write_and_read(void)
+{
+    empty_directory();
+    JsProcess *writer = js_process_create();
+    JsProcess *reader = js_process_create();
+    js_process_set_script_cache(writer, directory, "engine-1", 1 << 20);
+    js_process_set_script_cache(reader, directory, "engine-1", 1 << 20);
+    int pages_ok = 0;
+    int rounds = 150;
+    for (int round = 0; round < rounds; round++) {
+        char body[160];
+        snprintf(body, sizeof body, "function w(a) { return a + %d }\nconsole.log('w', w(0));", round % 2);
+        char *written = run_page(writer, "https://a.example/shared.js", body);
+        char *read = run_page(reader, "https://a.example/shared.js", "function w(a) { return a + 0 }\nconsole.log('w', w(0));");
+        char expected[32];
+        snprintf(expected, sizeof expected, "w %d", round % 2);
+        pages_ok += strstr(written, expected) != NULL && strstr(read, "w 0") != NULL;
+        free(written);
+        free(read);
+    }
+    script_cache_flush(writer->script_cache);
+    script_cache_flush(reader->script_cache);
+    ScriptCacheStats writer_stats;
+    ScriptCacheStats reader_stats;
+    js_process_script_cache_stats(writer, &writer_stats);
+    js_process_script_cache_stats(reader, &reader_stats);
+    char detail[200];
+    snprintf(detail, sizeof detail, "pages ok %d/%d; writer: writes %llu corrupt %llu; reader: hits %llu misses %llu writes %llu corrupt %llu", pages_ok,
+             rounds, (unsigned long long)writer_stats.writes, (unsigned long long)writer_stats.rejected_corrupt, (unsigned long long)reader_stats.hits,
+             (unsigned long long)reader_stats.misses, (unsigned long long)reader_stats.writes, (unsigned long long)reader_stats.rejected_corrupt);
+    check(pages_ok == rounds && writer_stats.rejected_corrupt == 0 && reader_stats.rejected_corrupt == 0 && writer_stats.writes > 0,
+          "concurrent_write_and_read_never_torn", detail);
+    printf("  (%s)\n", detail);
+    js_process_destroy(writer);
+    js_process_destroy(reader);
+}
+
+// Every kind of function keeps its source text across a cached visit (Function.prototype
+// .toString is read back from the script itself, #65), and the cache file holds no copy of
+// any function's text: the marker comment inside inner's body (comments compile to nothing)
+// is in the script, not in the file.
+static const char shapes[] =
+    "function outer(a) { function inner(b) { /* zqxj_marker */ return b + 1 } return inner(a) }\n"
+    "class Point { constructor(x) { this.x = x } get double() { return this.x * 2 } static make() { return new Point(1) } }\n"
+    "const arrow = (a, b) => a + b;\n"
+    "const object = { method() { return 1 }, async later() { return 2 }, *steps() { yield 3 } };\n"
+    "console.log([String(outer), String(outer(1)), String(Point), String(Object.getOwnPropertyDescriptor(Point.prototype, 'double').get),\n"
+    "  String(Point.make), String(arrow), String(object.method), String(object.later), String(object.steps),\n"
+    "  String(function () { return 'anonymous' })].join(' | '));";
+
+static int file_contains(const char *path, const char *needle)
+{
+    FILE *file = fopen(path, "rb");
+    if (!file)
+        return -1;
+    fseek(file, 0, SEEK_END);
+    long size = ftell(file);
+    fseek(file, 0, SEEK_SET);
+    char *bytes = malloc((size_t)size + 1);
+    size_t got = fread(bytes, 1, (size_t)size, file);
+    fclose(file);
+    bytes[got] = 0;
+    int found = memmem(bytes, got, needle, strlen(needle)) != NULL;
+    free(bytes);
+    return found;
+}
+
+static void test_function_sources(void)
+{
+    empty_directory();
+    JsProcess *process = js_process_create();
+    js_process_set_script_cache(process, directory, "engine-1", 1 << 20);
+    char *first = visit(process, "https://a.example/shapes.js", shapes);
+    char *second = visit(process, "https://a.example/shapes.js", shapes);
+    ScriptCacheStats stats;
+    js_process_script_cache_stats(process, &stats);
+    check(stats.hits == 1 && strcmp(first, second) == 0 && strstr(second, "class Point { constructor(x)") != NULL &&
+              strstr(second, "get double() { return this.x * 2 }") != NULL && strstr(second, "(a, b) => a + b") != NULL &&
+              strstr(second, "async later() { return 2 }") != NULL && strstr(second, "function inner") != NULL,
+          "every_function_source_survives_a_cached_visit", second);
+    free(first);
+    free(second);
+    char path[512];
+    cache_file_path(path, sizeof path);
+    check(file_contains(path, "zqxj_marker") == 0, "cache_file_holds_no_function_text", path);
+    js_process_destroy(process);
+}
+
 int main(void)
 {
     snprintf(directory, sizeof directory, "/tmp/script-cache-test-XXXXXX");
@@ -287,6 +484,12 @@ int main(void)
     test_not_cached();
     test_modules();
     test_cap();
+    test_write_is_queued();
+    test_full_queue_drops();
+    test_close_finishes_queue();
+    test_leftover_temporary_removed();
+    test_concurrent_write_and_read();
+    test_function_sources();
     empty_directory();
     rmdir(directory);
     return check_summary("script_cache");

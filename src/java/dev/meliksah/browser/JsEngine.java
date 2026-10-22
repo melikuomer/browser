@@ -391,7 +391,7 @@ final class JsEngine {
     // used; scripts then compile on every visit.
     static native boolean processSetScriptCache(long process, String directory, long capacityBytes);
     // The cache's counters: hits, misses, rejected corrupt, rejected engine, writes,
-    // evictions, bytes on disk.
+    // evictions, bytes on disk, writes dropped (writer queue full), writes queued now.
     static native long[] processScriptCacheStats(long process);
 
     static boolean runModule(long tab, String source, String name) {
