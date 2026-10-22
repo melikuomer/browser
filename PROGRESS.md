@@ -2162,3 +2162,10 @@
   test source appended to the log) [logs/130755-c71-normalize-encoding-host-test.log].
 - Build [logs/130820-c71-build-macos.log]: arm64 71,152 B, x86_64 49,768 B, universal 153,072 B, zip 38,547 B
   sha256 2a44e0e5...; arm64 signature 5/5 page hashes. Checklist step 4 now starts with --self-check.
+- 13:14 feasibility of the real skin's core, aarch64-macos.11.0, -O1, zig cc, objects in /tmp/macspike/core
+  [logs/130932-c71-core-compile-aarch64-macos.log]: QuickJS-ng (4 files) and 18 of 19 src/c files (jni_bridge.c
+  skipped: JNI) compile unchanged. script_cache.c fails: src/c/script_cache.c:39 includes <sys/syscall.h>
+  unconditionally (its only use, :355, is already under #ifdef __linux__), and :219 reads stat.st_mtim (macOS:
+  st_mtimespec). With a throwaway shim for both (not committed) the 21 objects link into a 1,915,160 B dylib whose
+  103 imports all resolve in libSystem.tbd [logs/131341-c71-core-link-aarch64-macos.log; 131319 and 131331 are the
+  attempts that found the two gaps]. Not fixed here (core code, other lanes edit src/c): listed for the skin item.
