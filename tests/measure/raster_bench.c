@@ -492,10 +492,11 @@ int main(int argc, char **argv)
             for (float scroll = 0; frames < 40 && (frames == 0 || scroll + height <= content_height + height / 2); scroll += height / 2) {
                 RasterView scrolled = { scale, 0, scroll, 0xFFFFFFFFu };
                 double best = 1e30;
+                RasterStats sweep_stats;
                 for (int repeat = 0; repeat < 3; repeat++) {
                     arena_reset(frame);
                     double start = now_ns();
-                    raster_draw(&target, &scrolled, &platform, list, length, frame, &stats);
+                    raster_draw(&target, &scrolled, &platform, list, length, frame, &sweep_stats);
                     double spent = now_ns() - start;
                     if (spent < best)
                         best = spent;

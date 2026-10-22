@@ -1,0 +1,298 @@
+(tree bd9170c+dirty; runs 21; 2 cores; load 2.36 1.97 1.91)
+==== gcc -O2 (gcc (Debian 14.2.0-19) 14.2.0), pass 1, load 2.36 1.97 1.91
+---- per frame: ms, median of 21 (min-max); glyph cache warm; text off = no glyph callback; sweep = median frame scrolling down by half viewports
+== viewport 412x915 CSS px at 1x = 412x915 device px
+hackernews           752 items, page   1772 px | top frame   1.618 ms (1.548-2.792), text off   0.666 ms,  1629 glyphs,  220 culled,   3 paths, scratch   5632 B | sweep  3 frames median   1.562 ms, max   1.635 ms
+                  by kind: text 409 0.932 ms; rect 3 0.231 ms; round/oval 1 0.001 ms; outline 3 -0.001 ms; markers only 0.403 ms
+github              1921 items, page  11188 px | top frame   2.294 ms (2.214-3.087), text off   2.028 ms,   180 glyphs, 1280 culled,  18 paths, scratch  21760 B | sweep 24 frames median   2.693 ms, max   4.053 ms
+                  by kind: text 959 0.223 ms; rect 160 1.156 ms; round/oval 32 0.231 ms; outline 20 0.013 ms; path 176 0.155 ms; markers only 0.416 ms
+wikipedia           2153 items, page    915 px | top frame   1.783 ms (1.692-2.447), text off   1.171 ms,   961 glyphs, 1421 culled,   0 paths, scratch   1024 B | sweep  2 frames median   1.754 ms, max   1.754 ms
+                  by kind: text 1314 0.544 ms; rect 212 0.707 ms; round/oval 3 0.011 ms; outline 12 0.052 ms; markers only 0.403 ms
+dotnet               271 items, page   3846 px | top frame   0.792 ms (0.767-1.268), text off   0.652 ms,   223 glyphs,  104 culled,  16 paths, scratch  44800 B | sweep  8 frames median   1.080 ms, max   1.745 ms
+                  by kind: text 109 0.137 ms; rect 16 0.232 ms; round/oval 7 0.016 ms; outline 4 0.004 ms; path 15 0.007 ms; markers only 0.394 ms
+google-home           87 items, page    915 px | top frame   0.961 ms (0.937-1.705), text off   0.881 ms,    21 glyphs,   37 culled,   0 paths, scratch   1024 B | sweep  2 frames median   0.982 ms, max   0.982 ms
+                  by kind: text 19 0.069 ms; rect 9 0.254 ms; round/oval 3 0.035 ms; outline 1 0.002 ms; path 12 0.204 ms; markers only 0.396 ms
+kagi                 439 items, page   7321 px | top frame   1.214 ms (1.181-2.235), text off   0.808 ms,   155 glyphs,  272 culled,   0 paths, scratch   1024 B | sweep 16 frames median   1.274 ms, max   2.167 ms
+                  by kind: text 180 0.360 ms; rect 51 0.247 ms; round/oval 20 0.055 ms; outline 24 0.024 ms; path 18 0.058 ms; markers only 0.409 ms
+kagi-serp             84 items, page    915 px | top frame   1.378 ms (1.270-5.951), text off   1.080 ms,     0 glyphs,   33 culled,   0 paths, scratch   1024 B | sweep  2 frames median   1.272 ms, max   1.272 ms
+                  by kind: text 18 0.196 ms; rect 28 0.449 ms; round/oval 3 0.047 ms; outline 1 0.009 ms; path 5 0.156 ms; markers only 0.397 ms
+marginalia           317 items, page   4158 px | top frame   1.563 ms (1.503-7.438), text off   0.991 ms,   614 glyphs,  242 culled,   3 paths, scratch   5376 B | sweep  9 frames median   1.565 ms, max   1.828 ms
+                  by kind: text 241 0.514 ms; rect 16 0.252 ms; round/oval 7 0.306 ms; outline 1 0.019 ms; path 13 0.005 ms; markers only 0.399 ms
+wikipedia-portal     874 items, page   3656 px | top frame   1.656 ms (1.521-2.784), text off   0.875 ms,   641 glyphs,  403 culled,   0 paths, scratch   1024 B | sweep  7 frames median   1.615 ms, max   1.806 ms
+                  by kind: text 434 0.778 ms; rect 11 0.396 ms; round/oval 2 0.031 ms; outline 3 0.057 ms; markers only 0.397 ms
+== viewport 412x915 CSS px at 2.625x = 1082x2402 device px
+hackernews           752 items, page   1772 px | top frame   9.079 ms (8.839-9.804), text off   4.845 ms,  1629 glyphs,  220 culled,   3 paths, scratch   7936 B | sweep  3 frames median   9.296 ms, max  10.149 ms
+                  by kind: text 409 4.500 ms; rect 3 1.874 ms; round/oval 1 -0.050 ms; outline 3 -0.003 ms; markers only 2.928 ms
+github              1921 items, page  11188 px | top frame  15.707 ms (14.647-34.437), text off  14.005 ms,   180 glyphs, 1280 culled,  18 paths, scratch  44288 B | sweep 24 frames median  17.784 ms, max  27.525 ms
+                  by kind: text 959 1.228 ms; rect 160 10.068 ms; round/oval 32 1.299 ms; outline 20 0.058 ms; path 176 0.238 ms; markers only 2.894 ms
+wikipedia           2153 items, page    915 px | top frame  11.447 ms (11.108-12.196), text off   8.700 ms,   961 glyphs, 1421 culled,   0 paths, scratch   1024 B | sweep  2 frames median  12.380 ms, max  12.380 ms
+                  by kind: text 1314 2.614 ms; rect 212 6.040 ms; round/oval 3 0.084 ms; outline 12 0.196 ms; markers only 2.883 ms
+dotnet               271 items, page   3846 px | top frame   5.829 ms (5.550-6.289), text off   5.008 ms,   223 glyphs,  104 culled,  16 paths, scratch  88832 B | sweep  8 frames median   6.820 ms, max   8.511 ms
+                  by kind: text 109 0.671 ms; rect 16 1.941 ms; round/oval 7 -0.002 ms; outline 4 0.034 ms; path 15 -0.052 ms; markers only 3.000 ms
+google-home           87 items, page    915 px | top frame   6.071 ms (5.882-7.271), text off   5.826 ms,    21 glyphs,   37 culled,   0 paths, scratch   1024 B | sweep  2 frames median   6.203 ms, max   6.203 ms
+                  by kind: text 19 0.403 ms; rect 9 2.166 ms; round/oval 3 0.160 ms; outline 1 -0.049 ms; path 12 0.486 ms; markers only 2.927 ms
+kagi                 439 items, page   7321 px | top frame   7.422 ms (7.131-11.591), text off   5.443 ms,   155 glyphs,  272 culled,   0 paths, scratch   1024 B | sweep 16 frames median   7.709 ms, max   8.548 ms
+                  by kind: text 180 1.929 ms; rect 51 2.100 ms; round/oval 20 0.269 ms; outline 24 0.115 ms; path 18 0.128 ms; markers only 2.895 ms
+kagi-serp             84 items, page    915 px | top frame   8.332 ms (8.089-8.696), text off   7.447 ms,     0 glyphs,   33 culled,   0 paths, scratch   1024 B | sweep  2 frames median   8.270 ms, max   8.270 ms
+                  by kind: text 18 0.913 ms; rect 28 3.648 ms; round/oval 3 0.177 ms; outline 1 0.030 ms; path 5 0.419 ms; markers only 2.894 ms
+marginalia           317 items, page   4158 px | top frame   9.502 ms (9.240-10.994), text off   7.019 ms,   614 glyphs,  242 culled,   3 paths, scratch  11520 B | sweep  9 frames median   9.670 ms, max  10.190 ms
+                  by kind: text 241 2.369 ms; rect 16 2.176 ms; round/oval 7 1.980 ms; outline 1 0.076 ms; path 13 -0.003 ms; markers only 2.859 ms
+wikipedia-portal     874 items, page   3656 px | top frame   9.989 ms (9.655-10.838), text off   6.498 ms,   641 glyphs,  403 culled,   0 paths, scratch   1024 B | sweep  7 frames median   9.719 ms, max  10.058 ms
+                  by kind: text 434 3.323 ms; rect 11 3.286 ms; round/oval 2 0.116 ms; outline 3 0.164 ms; markers only 2.873 ms
+== viewport 1920x1080 CSS px at 1x = 1920x1080 device px
+hackernews           728 items, page   1249 px | top frame   5.353 ms (5.208-5.881), text off   3.665 ms,  1886 glyphs,  186 culled,   3 paths, scratch   4096 B | sweep  2 frames median   5.245 ms, max   5.245 ms
+                  by kind: text 397 1.680 ms; rect 3 1.285 ms; round/oval 1 -0.015 ms; outline 3 0.020 ms; markers only 2.312 ms
+github              1946 items, page  11402 px | top frame  11.120 ms (10.814-11.742), text off  10.584 ms,   391 glyphs, 1266 culled,  18 paths, scratch  23808 B | sweep 21 frames median  14.013 ms, max  30.281 ms
+                  by kind: text 939 0.544 ms; rect 186 7.562 ms; round/oval 31 0.525 ms; outline 19 0.142 ms; path 181 2.986 ms; markers only 2.329 ms
+wikipedia           1959 items, page   1080 px | top frame   9.363 ms (9.001-10.257), text off   7.691 ms,  2634 glyphs, 1207 culled,   0 paths, scratch   1024 B | sweep  2 frames median   9.043 ms, max   9.043 ms
+                  by kind: text 1146 1.654 ms; rect 217 5.260 ms; round/oval 3 1.325 ms; outline 12 0.094 ms; markers only 2.342 ms
+dotnet               267 items, page   3280 px | top frame   4.266 ms (4.113-5.197), text off   4.093 ms,   316 glyphs,   97 culled,  16 paths, scratch  43776 B | sweep  6 frames median   4.436 ms, max   5.581 ms
+                  by kind: text 105 0.238 ms; rect 16 1.519 ms; round/oval 7 0.001 ms; outline 4 0.005 ms; path 15 -0.015 ms; markers only 2.314 ms
+google-home           87 items, page   1080 px | top frame   4.390 ms (4.260-4.954), text off   4.231 ms,    21 glyphs,   37 culled,   0 paths, scratch   1024 B | sweep  2 frames median   4.251 ms, max   4.251 ms
+                  by kind: text 19 0.086 ms; rect 9 1.675 ms; round/oval 3 0.059 ms; outline 1 0.007 ms; path 12 0.245 ms; markers only 2.304 ms
+kagi                 404 items, page   6503 px | top frame   5.069 ms (4.905-5.885), text off   4.222 ms,   175 glyphs,  222 culled,   6 paths, scratch   3584 B | sweep 12 frames median   5.022 ms, max   6.249 ms
+                  by kind: text 148 0.908 ms; rect 54 1.674 ms; round/oval 15 0.190 ms; outline 19 0.029 ms; path 21 1.151 ms; markers only 2.281 ms
+kagi-serp             78 items, page   1080 px | top frame   6.283 ms (5.827-15.149), text off   5.716 ms,     0 glyphs,   29 culled,   0 paths, scratch   1024 B | sweep  2 frames median   5.975 ms, max   5.975 ms
+                  by kind: text 14 0.302 ms; rect 28 3.071 ms; round/oval 3 0.156 ms; outline 1 0.033 ms; path 5 0.170 ms; markers only 2.289 ms
+marginalia           251 items, page   2494 px | top frame   7.118 ms (6.612-11.414), text off   6.107 ms,  1706 glyphs,  143 culled,   4 paths, scratch  11520 B | sweep  4 frames median   7.046 ms, max   7.667 ms
+                  by kind: text 177 0.947 ms; rect 16 1.716 ms; round/oval 7 1.490 ms; outline 1 0.042 ms; path 13 0.236 ms; markers only 2.301 ms
+wikipedia-portal     863 items, page   2062 px | top frame   6.368 ms (6.156-6.809), text off   4.491 ms,  1677 glyphs,  294 culled,   0 paths, scratch   1024 B | sweep  3 frames median   6.412 ms, max   7.109 ms
+                  by kind: text 435 1.876 ms; rect 11 2.088 ms; round/oval 2 0.038 ms; outline 3 0.031 ms; markers only 2.318 ms
+---- per item (1920x1080 target at 1x, 21 runs; ns per item = (list - empty list) / count; empty list 77 ns)
+rect 100x20 opaque            2000 items     1676 ns/item (min 1621)
+rect 100x20 alpha             2000 items     9359 ns/item (min 9202)
+round rect 100x40 r8          1000 items    15710 ns/item (min 15570)
+round outline 100x40 r8       1000 items    28969 ns/item (min 28810)
+text 12 glyphs 16px           2000 items     6241 ns/item (min 6115)  [/12 per glyph]
+svg icon 24px fill            2000 items    11310 ns/item (min 11084)
+svg icon 24px stroke 2px      2000 items    73198 ns/item (min 72231)
+image 64->100x100              300 items   129079 ns/item (min 126381)
+pattern 16px over 200x100      300 items    56772 ns/item (min 55977)
+border 100x40 2px r6          1000 items    24805 ns/item (min 24419)
+opacity group 100x40          1000 items    41532 ns/item (min 40933)
+rect 1920x1080 opaque            1 item      1465615 ns (min 1396575, max 1959335) = 1.466 ms, 0.71 ns/px
+rect 1920x1080 alpha             1 item      8578167 ns (min 8444386, max 9283664) = 8.578 ms, 4.14 ns/px
+(glyph cache: 8276 rasterized, 2014238 hits)
+==== gcc -O2 (gcc (Debian 14.2.0-19) 14.2.0), pass 2, load 2.40 2.03 1.93
+---- per frame: ms, median of 21 (min-max); glyph cache warm; text off = no glyph callback; sweep = median frame scrolling down by half viewports
+== viewport 412x915 CSS px at 1x = 412x915 device px
+hackernews           752 items, page   1772 px | top frame   1.637 ms (1.570-1.966), text off   0.651 ms,  1629 glyphs,  220 culled,   3 paths, scratch   5632 B | sweep  3 frames median   1.628 ms, max   1.684 ms
+                  by kind: text 409 0.987 ms; rect 3 0.238 ms; round/oval 1 0.003 ms; outline 3 0.012 ms; markers only 0.403 ms
+github              1921 items, page  11188 px | top frame   2.317 ms (2.232-2.446), text off   2.084 ms,   180 glyphs, 1280 culled,  18 paths, scratch  21760 B | sweep 24 frames median   2.872 ms, max   6.490 ms
+                  by kind: text 959 0.232 ms; rect 160 1.190 ms; round/oval 32 0.233 ms; outline 20 0.017 ms; path 176 0.167 ms; markers only 0.413 ms
+wikipedia           2153 items, page    915 px | top frame   1.761 ms (1.693-4.399), text off   1.177 ms,   961 glyphs, 1421 culled,   0 paths, scratch   1024 B | sweep  2 frames median   1.732 ms, max   1.732 ms
+                  by kind: text 1314 0.549 ms; rect 212 0.711 ms; round/oval 3 0.009 ms; outline 12 0.049 ms; markers only 0.406 ms
+dotnet               271 items, page   3846 px | top frame   0.787 ms (0.761-1.277), text off   0.654 ms,   223 glyphs,  104 culled,  16 paths, scratch  44800 B | sweep  8 frames median   1.080 ms, max   1.737 ms
+                  by kind: text 109 0.138 ms; rect 16 0.226 ms; round/oval 7 0.003 ms; outline 4 0.014 ms; path 15 0.008 ms; markers only 0.396 ms
+google-home           87 items, page    915 px | top frame   0.949 ms (0.920-1.110), text off   0.880 ms,    21 glyphs,   37 culled,   0 paths, scratch   1024 B | sweep  2 frames median   0.971 ms, max   0.971 ms
+                  by kind: text 19 0.059 ms; rect 9 0.251 ms; round/oval 3 0.038 ms; outline 1 -0.008 ms; path 12 0.198 ms; markers only 0.397 ms
+kagi                 439 items, page   7321 px | top frame   1.191 ms (1.160-1.831), text off   0.808 ms,   155 glyphs,  272 culled,   0 paths, scratch   1024 B | sweep 16 frames median   1.212 ms, max   1.348 ms
+                  by kind: text 180 0.383 ms; rect 51 0.249 ms; round/oval 20 0.072 ms; outline 24 0.035 ms; path 18 0.073 ms; markers only 0.394 ms
+kagi-serp             84 items, page    915 px | top frame   1.316 ms (1.284-1.914), text off   1.075 ms,     0 glyphs,   33 culled,   0 paths, scratch   1024 B | sweep  2 frames median   1.300 ms, max   1.300 ms
+                  by kind: text 18 0.197 ms; rect 28 0.445 ms; round/oval 3 0.051 ms; outline 1 0.017 ms; path 5 0.171 ms; markers only 0.394 ms
+marginalia           317 items, page   4158 px | top frame   1.558 ms (1.498-2.763), text off   0.988 ms,   614 glyphs,  242 culled,   3 paths, scratch   5376 B | sweep  9 frames median   1.576 ms, max   1.805 ms
+                  by kind: text 241 0.504 ms; rect 16 0.265 ms; round/oval 7 0.318 ms; outline 1 0.025 ms; path 13 0.007 ms; markers only 0.394 ms
+wikipedia-portal     874 items, page   3656 px | top frame   1.651 ms (1.589-6.691), text off   0.873 ms,   641 glyphs,  403 culled,   0 paths, scratch   1024 B | sweep  7 frames median   1.633 ms, max   1.724 ms
+                  by kind: text 434 0.717 ms; rect 11 0.399 ms; round/oval 2 0.029 ms; outline 3 0.043 ms; markers only 0.398 ms
+== viewport 412x915 CSS px at 2.625x = 1082x2402 device px
+hackernews           752 items, page   1772 px | top frame   9.273 ms (8.867-10.279), text off   4.931 ms,  1629 glyphs,  220 culled,   3 paths, scratch   7936 B | sweep  3 frames median   9.084 ms, max   9.516 ms
+                  by kind: text 409 4.584 ms; rect 3 1.945 ms; round/oval 1 0.029 ms; outline 3 0.038 ms; markers only 2.874 ms
+github              1921 items, page  11188 px | top frame  15.305 ms (15.042-16.541), text off  14.465 ms,   180 glyphs, 1280 culled,  18 paths, scratch  44288 B | sweep 24 frames median  17.119 ms, max  26.933 ms
+                  by kind: text 959 1.237 ms; rect 160 10.251 ms; round/oval 32 1.362 ms; outline 20 0.028 ms; path 176 0.211 ms; markers only 2.980 ms
+wikipedia           2153 items, page    915 px | top frame  12.340 ms (12.033-12.965), text off   9.368 ms,   961 glyphs, 1421 culled,   0 paths, scratch   1024 B | sweep  2 frames median  12.130 ms, max  12.130 ms
+                  by kind: text 1314 2.781 ms; rect 212 6.413 ms; round/oval 3 0.112 ms; outline 12 0.142 ms; markers only 2.918 ms
+dotnet               271 items, page   3846 px | top frame   5.573 ms (5.475-5.728), text off   4.873 ms,   223 glyphs,  104 culled,  16 paths, scratch  88832 B | sweep  8 frames median   6.723 ms, max   8.085 ms
+                  by kind: text 109 0.717 ms; rect 16 1.951 ms; round/oval 7 0.035 ms; outline 4 0.016 ms; path 15 -0.006 ms; markers only 2.896 ms
+google-home           87 items, page    915 px | top frame   5.870 ms (5.715-6.123), text off   5.569 ms,    21 glyphs,   37 culled,   0 paths, scratch   1024 B | sweep  2 frames median   5.769 ms, max   5.769 ms
+                  by kind: text 19 0.295 ms; rect 9 2.116 ms; round/oval 3 0.176 ms; outline 1 0.010 ms; path 12 0.522 ms; markers only 2.887 ms
+kagi                 439 items, page   7321 px | top frame   7.308 ms (7.103-7.767), text off   5.434 ms,   155 glyphs,  272 culled,   0 paths, scratch   1024 B | sweep 16 frames median   7.482 ms, max   8.584 ms
+                  by kind: text 180 1.979 ms; rect 51 2.151 ms; round/oval 20 0.464 ms; outline 24 0.214 ms; path 18 0.188 ms; markers only 2.867 ms
+kagi-serp             84 items, page    915 px | top frame   8.508 ms (8.191-8.973), text off   7.305 ms,     0 glyphs,   33 culled,   0 paths, scratch   1024 B | sweep  2 frames median   8.634 ms, max   8.634 ms
+                  by kind: text 18 0.952 ms; rect 28 3.986 ms; round/oval 3 0.170 ms; outline 1 0.009 ms; path 5 0.434 ms; markers only 2.934 ms
+marginalia           317 items, page   4158 px | top frame   9.448 ms (9.174-9.912), text off   7.057 ms,   614 glyphs,  242 culled,   3 paths, scratch  11520 B | sweep  9 frames median   9.987 ms, max  10.509 ms
+                  by kind: text 241 2.497 ms; rect 16 2.274 ms; round/oval 7 2.103 ms; outline 1 0.076 ms; path 13 0.002 ms; markers only 2.880 ms
+wikipedia-portal     874 items, page   3656 px | top frame   9.884 ms (9.622-10.457), text off   6.555 ms,   641 glyphs,  403 culled,   0 paths, scratch   1024 B | sweep  7 frames median   9.838 ms, max  10.083 ms
+                  by kind: text 434 3.366 ms; rect 11 3.363 ms; round/oval 2 0.102 ms; outline 3 0.194 ms; markers only 2.896 ms
+== viewport 1920x1080 CSS px at 1x = 1920x1080 device px
+hackernews           728 items, page   1249 px | top frame   5.627 ms (5.338-10.163), text off   3.710 ms,  1886 glyphs,  186 culled,   3 paths, scratch   4096 B | sweep  2 frames median   5.421 ms, max   5.421 ms
+                  by kind: text 397 1.676 ms; rect 3 1.269 ms; round/oval 1 -0.100 ms; outline 3 -0.074 ms; markers only 2.410 ms
+github              1946 items, page  11402 px | top frame  12.033 ms (11.307-12.375), text off  11.551 ms,   391 glyphs, 1266 culled,  18 paths, scratch  23808 B | sweep 21 frames median  14.856 ms, max  19.712 ms
+                  by kind: text 939 0.577 ms; rect 186 8.442 ms; round/oval 31 0.466 ms; outline 19 0.060 ms; path 181 0.165 ms; markers only 2.351 ms
+wikipedia           1959 items, page   1080 px | top frame   8.544 ms (8.243-9.100), text off   6.959 ms,  2634 glyphs, 1207 culled,   0 paths, scratch   1024 B | sweep  2 frames median   8.298 ms, max   8.298 ms
+                  by kind: text 1146 1.575 ms; rect 217 4.652 ms; round/oval 3 0.038 ms; outline 12 0.069 ms; markers only 2.305 ms
+dotnet               267 items, page   3280 px | top frame   4.106 ms (3.961-4.854), text off   3.865 ms,   316 glyphs,   97 culled,  16 paths, scratch  43776 B | sweep  6 frames median   4.422 ms, max   5.454 ms
+                  by kind: text 105 0.232 ms; rect 16 1.462 ms; round/oval 7 0.004 ms; outline 4 -0.025 ms; path 15 0.061 ms; markers only 2.311 ms
+google-home           87 items, page   1080 px | top frame   4.435 ms (4.149-12.995), text off   8.159 ms,    21 glyphs,   37 culled,   0 paths, scratch   1024 B | sweep  2 frames median   4.341 ms, max   4.341 ms
+                  by kind: text 19 0.078 ms; rect 9 1.546 ms; round/oval 3 0.060 ms; outline 1 -0.041 ms; path 12 0.190 ms; markers only 2.315 ms
+kagi                 404 items, page   6503 px | top frame   4.903 ms (4.800-5.286), text off   4.034 ms,   175 glyphs,  222 culled,   6 paths, scratch   3584 B | sweep 12 frames median   4.777 ms, max   5.426 ms
+                  by kind: text 148 0.742 ms; rect 54 1.507 ms; round/oval 15 0.178 ms; outline 19 0.046 ms; path 21 0.182 ms; markers only 2.267 ms
+kagi-serp             78 items, page   1080 px | top frame   6.031 ms (5.690-8.880), text off   5.432 ms,     0 glyphs,   29 culled,   0 paths, scratch   1024 B | sweep  2 frames median   5.712 ms, max   5.712 ms
+                  by kind: text 14 0.303 ms; rect 28 2.831 ms; round/oval 3 0.126 ms; outline 1 0.048 ms; path 5 0.202 ms; markers only 2.261 ms
+marginalia           251 items, page   2494 px | top frame   6.555 ms (6.428-7.387), text off   5.652 ms,  1706 glyphs,  143 culled,   4 paths, scratch  11520 B | sweep  4 frames median   6.880 ms, max   7.018 ms
+                  by kind: text 177 4.911 ms; rect 16 1.982 ms; round/oval 7 1.424 ms; outline 1 0.014 ms; path 13 0.238 ms; markers only 2.302 ms
+wikipedia-portal     863 items, page   2062 px | top frame   6.258 ms (6.143-10.016), text off   4.439 ms,  1677 glyphs,  294 culled,   0 paths, scratch   1024 B | sweep  3 frames median   6.222 ms, max   7.061 ms
+                  by kind: text 435 1.865 ms; rect 11 2.418 ms; round/oval 2 0.022 ms; outline 3 0.108 ms; markers only 2.361 ms
+---- per item (1920x1080 target at 1x, 21 runs; ns per item = (list - empty list) / count; empty list 74 ns)
+rect 100x20 opaque            2000 items     1657 ns/item (min 1610)
+rect 100x20 alpha             2000 items     9457 ns/item (min 9265)
+round rect 100x40 r8          1000 items    16041 ns/item (min 15382)
+round outline 100x40 r8       1000 items    52883 ns/item (min 29241)
+text 12 glyphs 16px           2000 items     9932 ns/item (min 7682)  [/12 per glyph]
+svg icon 24px fill            2000 items    20887 ns/item (min 11810)
+svg icon 24px stroke 2px      2000 items    85507 ns/item (min 70049)
+image 64->100x100              300 items   247639 ns/item (min 125871)
+pattern 16px over 200x100      300 items   111167 ns/item (min 56894)
+border 100x40 2px r6          1000 items    59738 ns/item (min 24959)
+opacity group 100x40          1000 items    54769 ns/item (min 40652)
+rect 1920x1080 opaque            1 item      1542163 ns (min 1474234, max 1607604) = 1.542 ms, 0.74 ns/px
+rect 1920x1080 alpha             1 item      8501730 ns (min 8416583, max 10984534) = 8.502 ms, 4.10 ns/px
+(glyph cache: 8276 rasterized, 2014238 hits)
+==== clang -O2 (clang version 22.1.8), pass 1, load 2.75 2.15 1.97
+---- per frame: ms, median of 21 (min-max); glyph cache warm; text off = no glyph callback; sweep = median frame scrolling down by half viewports
+== viewport 412x915 CSS px at 1x = 412x915 device px
+hackernews           752 items, page   1772 px | top frame   1.461 ms (1.395-2.332), text off   0.519 ms,  1629 glyphs,  220 culled,   3 paths, scratch   5632 B | sweep  3 frames median   1.698 ms, max   1.757 ms
+                  by kind: text 409 1.112 ms; rect 3 0.113 ms; round/oval 1 0.006 ms; outline 3 0.020 ms; markers only 0.416 ms
+github              1921 items, page  11188 px | top frame   1.552 ms (1.490-2.609), text off   1.249 ms,   180 glyphs, 1280 culled,  18 paths, scratch  21760 B | sweep 24 frames median   1.616 ms, max   2.211 ms
+                  by kind: text 959 0.291 ms; rect 160 0.523 ms; round/oval 32 0.156 ms; outline 20 0.042 ms; path 176 0.156 ms; markers only 0.414 ms
+wikipedia           2153 items, page    915 px | top frame   1.294 ms (1.269-2.991), text off   0.722 ms,   961 glyphs, 1421 culled,   0 paths, scratch   1024 B | sweep  2 frames median   1.337 ms, max   1.337 ms
+                  by kind: text 1314 0.578 ms; rect 212 0.255 ms; round/oval 3 0.015 ms; outline 12 0.051 ms; markers only 0.397 ms
+dotnet               271 items, page   3846 px | top frame   0.641 ms (0.614-2.812), text off   0.515 ms,   223 glyphs,  104 culled,  16 paths, scratch  44800 B | sweep  8 frames median   0.867 ms, max   1.517 ms
+                  by kind: text 109 0.131 ms; rect 16 0.079 ms; round/oval 7 0.010 ms; outline 4 0.005 ms; path 15 0.003 ms; markers only 0.401 ms
+google-home           87 items, page    915 px | top frame   0.781 ms (0.748-1.416), text off   0.699 ms,    21 glyphs,   37 culled,   0 paths, scratch   1024 B | sweep  2 frames median   0.758 ms, max   0.758 ms
+                  by kind: text 19 0.069 ms; rect 9 0.100 ms; round/oval 3 0.033 ms; outline 1 0.009 ms; path 12 0.193 ms; markers only 0.390 ms
+kagi                 439 items, page   7321 px | top frame   1.046 ms (1.007-1.970), text off   0.633 ms,   155 glyphs,  272 culled,   0 paths, scratch   1024 B | sweep 16 frames median   1.001 ms, max   1.105 ms
+                  by kind: text 180 0.373 ms; rect 51 0.091 ms; round/oval 20 0.050 ms; outline 24 0.024 ms; path 18 0.063 ms; markers only 0.397 ms
+kagi-serp             84 items, page    915 px | top frame   1.066 ms (0.959-1.876), text off   0.758 ms,     0 glyphs,   33 culled,   0 paths, scratch   1024 B | sweep  2 frames median   0.999 ms, max   0.999 ms
+                  by kind: text 18 0.192 ms; rect 28 0.161 ms; round/oval 3 0.037 ms; outline 1 0.009 ms; path 5 0.141 ms; markers only 0.399 ms
+marginalia           317 items, page   4158 px | top frame   1.236 ms (1.186-6.182), text off   0.689 ms,   614 glyphs,  242 culled,   3 paths, scratch   5376 B | sweep  9 frames median   1.249 ms, max   1.570 ms
+                  by kind: text 241 0.512 ms; rect 16 0.105 ms; round/oval 7 0.186 ms; outline 1 0.015 ms; path 13 0.006 ms; markers only 0.393 ms
+wikipedia-portal     874 items, page   3656 px | top frame   1.329 ms (1.286-1.389), text off   0.610 ms,   641 glyphs,  403 culled,   0 paths, scratch   1024 B | sweep  7 frames median   1.300 ms, max   1.362 ms
+                  by kind: text 434 0.706 ms; rect 11 0.149 ms; round/oval 2 0.022 ms; outline 3 0.036 ms; markers only 0.393 ms
+== viewport 412x915 CSS px at 2.625x = 1082x2402 device px
+hackernews           752 items, page   1772 px | top frame  10.173 ms (8.698-24.875), text off   4.513 ms,  1629 glyphs,  220 culled,   3 paths, scratch   7936 B | sweep  3 frames median   8.706 ms, max   9.233 ms
+                  by kind: text 409 4.608 ms; rect 3 5.491 ms; round/oval 1 -0.036 ms; outline 3 -0.051 ms; markers only 2.955 ms
+github              1921 items, page  11188 px | top frame  14.064 ms (12.485-24.722), text off  12.199 ms,   180 glyphs, 1280 culled,  18 paths, scratch  44288 B | sweep 24 frames median  14.410 ms, max  17.570 ms
+                  by kind: text 959 1.164 ms; rect 160 8.106 ms; round/oval 32 0.688 ms; outline 20 1.786 ms; path 176 4.201 ms; markers only 2.901 ms
+wikipedia           2153 items, page    915 px | top frame  10.909 ms (10.253-22.435), text off   7.810 ms,   961 glyphs, 1421 culled,   0 paths, scratch   1024 B | sweep  2 frames median  10.294 ms, max  10.294 ms
+                  by kind: text 1314 2.621 ms; rect 212 5.131 ms; round/oval 3 0.055 ms; outline 12 0.155 ms; markers only 2.897 ms
+dotnet               271 items, page   3846 px | top frame   5.200 ms (5.075-11.807), text off   4.580 ms,   223 glyphs,  104 culled,  16 paths, scratch  88832 B | sweep  8 frames median   5.990 ms, max   7.313 ms
+                  by kind: text 109 0.774 ms; rect 16 1.616 ms; round/oval 7 0.037 ms; outline 4 0.050 ms; path 15 0.153 ms; markers only 2.896 ms
+google-home           87 items, page    915 px | top frame   5.639 ms (5.337-12.708), text off   5.442 ms,    21 glyphs,   37 culled,   0 paths, scratch   1024 B | sweep  2 frames median   5.402 ms, max   5.402 ms
+                  by kind: text 19 0.312 ms; rect 9 1.955 ms; round/oval 3 0.175 ms; outline 1 -0.088 ms; path 12 0.321 ms; markers only 3.058 ms
+kagi                 439 items, page   7321 px | top frame   7.120 ms (6.844-7.486), text off   5.547 ms,   155 glyphs,  272 culled,   0 paths, scratch   1024 B | sweep 16 frames median   8.070 ms, max  15.712 ms
+                  by kind: text 180 1.946 ms; rect 51 2.117 ms; round/oval 20 0.184 ms; outline 24 0.077 ms; path 18 0.152 ms; markers only 2.946 ms
+kagi-serp             84 items, page    915 px | top frame   7.756 ms (7.396-8.487), text off   6.970 ms,     0 glyphs,   33 culled,   0 paths, scratch   1024 B | sweep  2 frames median   7.622 ms, max   7.622 ms
+                  by kind: text 18 0.916 ms; rect 28 3.330 ms; round/oval 3 0.251 ms; outline 1 0.097 ms; path 5 0.380 ms; markers only 2.891 ms
+marginalia           317 items, page   4158 px | top frame   8.870 ms (8.473-10.800), text off   6.810 ms,   614 glyphs,  242 culled,   3 paths, scratch  11520 B | sweep  9 frames median   9.365 ms, max  19.640 ms
+                  by kind: text 241 2.463 ms; rect 16 1.898 ms; round/oval 7 1.634 ms; outline 1 0.070 ms; path 13 0.020 ms; markers only 2.885 ms
+wikipedia-portal     874 items, page   3656 px | top frame   9.475 ms (9.228-9.889), text off   6.084 ms,   641 glyphs,  403 culled,   0 paths, scratch   1024 B | sweep  7 frames median   9.822 ms, max  11.033 ms
+                  by kind: text 434 3.413 ms; rect 11 2.990 ms; round/oval 2 0.057 ms; outline 3 0.144 ms; markers only 2.930 ms
+== viewport 1920x1080 CSS px at 1x = 1920x1080 device px
+hackernews           728 items, page   1249 px | top frame   5.246 ms (5.028-9.914), text off   3.539 ms,  1886 glyphs,  186 culled,   3 paths, scratch   4096 B | sweep  2 frames median   5.000 ms, max   5.000 ms
+                  by kind: text 397 1.713 ms; rect 3 1.203 ms; round/oval 1 -0.008 ms; outline 3 -0.004 ms; markers only 2.315 ms
+github              1946 items, page  11402 px | top frame   9.997 ms (9.422-18.970), text off   9.288 ms,   391 glyphs, 1266 culled,  18 paths, scratch  23808 B | sweep 21 frames median  11.680 ms, max  13.863 ms
+                  by kind: text 939 0.510 ms; rect 186 6.506 ms; round/oval 31 0.284 ms; outline 19 0.116 ms; path 181 0.180 ms; markers only 2.337 ms
+wikipedia           1959 items, page   1080 px | top frame   8.117 ms (7.691-8.788), text off   6.760 ms,  2634 glyphs, 1207 culled,   0 paths, scratch   1024 B | sweep  2 frames median   7.956 ms, max   7.956 ms
+                  by kind: text 1146 1.473 ms; rect 217 4.264 ms; round/oval 3 -0.085 ms; outline 12 0.019 ms; markers only 2.440 ms
+dotnet               267 items, page   3280 px | top frame   3.941 ms (3.741-4.766), text off   4.321 ms,   316 glyphs,   97 culled,  16 paths, scratch  43776 B | sweep  6 frames median   7.692 ms, max  12.144 ms
+                  by kind: text 105 -2.441 ms; rect 16 -1.489 ms; round/oval 7 -2.759 ms; outline 4 -2.738 ms; path 15 -2.777 ms; markers only 5.091 ms
+google-home           87 items, page   1080 px | top frame   4.027 ms (3.893-4.529), text off   3.976 ms,    21 glyphs,   37 culled,   0 paths, scratch   1024 B | sweep  2 frames median   4.006 ms, max   4.006 ms
+                  by kind: text 19 0.099 ms; rect 9 1.473 ms; round/oval 3 0.106 ms; outline 1 0.056 ms; path 12 0.223 ms; markers only 2.338 ms
+kagi                 404 items, page   6503 px | top frame   4.959 ms (4.763-6.877), text off   4.196 ms,   175 glyphs,  222 culled,   6 paths, scratch   3584 B | sweep 12 frames median   5.023 ms, max   5.626 ms
+                  by kind: text 148 0.869 ms; rect 54 1.612 ms; round/oval 15 0.182 ms; outline 19 0.029 ms; path 21 0.127 ms; markers only 2.375 ms
+kagi-serp             78 items, page   1080 px | top frame   5.870 ms (5.573-7.600), text off   5.532 ms,     0 glyphs,   29 culled,   0 paths, scratch   1024 B | sweep  2 frames median   5.614 ms, max   5.614 ms
+                  by kind: text 14 0.305 ms; rect 28 2.980 ms; round/oval 3 0.040 ms; outline 1 -0.040 ms; path 5 0.094 ms; markers only 2.368 ms
+marginalia           251 items, page   2494 px | top frame   6.255 ms (6.042-10.367), text off   5.163 ms,  1706 glyphs,  143 culled,   4 paths, scratch  11520 B | sweep  4 frames median   6.402 ms, max   6.498 ms
+                  by kind: text 177 0.901 ms; rect 16 1.422 ms; round/oval 7 1.185 ms; outline 1 0.048 ms; path 13 0.291 ms; markers only 2.284 ms
+wikipedia-portal     863 items, page   2062 px | top frame  11.458 ms (8.004-23.137), text off   4.719 ms,  1677 glyphs,  294 culled,   0 paths, scratch   1024 B | sweep  3 frames median   5.873 ms, max   6.769 ms
+                  by kind: text 435 1.798 ms; rect 11 1.684 ms; round/oval 2 0.038 ms; outline 3 0.051 ms; markers only 2.312 ms
+---- per item (1920x1080 target at 1x, 21 runs; ns per item = (list - empty list) / count; empty list 62 ns)
+rect 100x20 opaque            2000 items     1386 ns/item (min 1314)
+rect 100x20 alpha             2000 items     3456 ns/item (min 3308)
+round rect 100x40 r8          1000 items    14225 ns/item (min 13606)
+round outline 100x40 r8       1000 items    29032 ns/item (min 27386)
+text 12 glyphs 16px           2000 items     6360 ns/item (min 5971)  [/12 per glyph]
+svg icon 24px fill            2000 items    11052 ns/item (min 10634)
+svg icon 24px stroke 2px      2000 items   107434 ns/item (min 68891)
+image 64->100x100              300 items   179386 ns/item (min 93953)
+pattern 16px over 200x100      300 items    64817 ns/item (min 59320)
+border 100x40 2px r6          1000 items    42772 ns/item (min 25304)
+opacity group 100x40          1000 items    77826 ns/item (min 39627)
+rect 1920x1080 opaque            1 item      1306627 ns (min 1220385, max 7197619) = 1.307 ms, 0.63 ns/px
+rect 1920x1080 alpha             1 item      3822861 ns (min 2501588, max 7958776) = 3.823 ms, 1.84 ns/px
+(glyph cache: 8276 rasterized, 2014238 hits)
+==== clang -O2 (clang version 22.1.8), pass 2, load 3.08 2.31 2.03
+---- per frame: ms, median of 21 (min-max); glyph cache warm; text off = no glyph callback; sweep = median frame scrolling down by half viewports
+== viewport 412x915 CSS px at 1x = 412x915 device px
+hackernews           752 items, page   1772 px | top frame   1.476 ms (1.405-2.713), text off   0.506 ms,  1629 glyphs,  220 culled,   3 paths, scratch   5632 B | sweep  3 frames median   1.497 ms, max   1.511 ms
+                  by kind: text 409 0.958 ms; rect 3 0.100 ms; round/oval 1 0.005 ms; outline 3 0.014 ms; markers only 0.395 ms
+github              1921 items, page  11188 px | top frame   1.454 ms (1.354-6.124), text off   1.177 ms,   180 glyphs, 1280 culled,  18 paths, scratch  21760 B | sweep 24 frames median   1.658 ms, max   2.144 ms
+                  by kind: text 959 0.264 ms; rect 160 0.417 ms; round/oval 32 0.132 ms; outline 20 0.019 ms; path 176 0.156 ms; markers only 0.418 ms
+wikipedia           2153 items, page    915 px | top frame   1.353 ms (1.259-9.094), text off   0.738 ms,   961 glyphs, 1421 culled,   0 paths, scratch   1024 B | sweep  2 frames median   1.373 ms, max   1.373 ms
+                  by kind: text 1314 0.605 ms; rect 212 0.256 ms; round/oval 3 0.011 ms; outline 12 0.058 ms; markers only 0.401 ms
+dotnet               271 items, page   3846 px | top frame   0.645 ms (0.620-0.790), text off   0.509 ms,   223 glyphs,  104 culled,  16 paths, scratch  44800 B | sweep  8 frames median   0.966 ms, max   1.495 ms
+                  by kind: text 109 0.137 ms; rect 16 0.087 ms; round/oval 7 0.006 ms; outline 4 -0.003 ms; path 15 0.003 ms; markers only 0.400 ms
+google-home           87 items, page    915 px | top frame   0.785 ms (0.749-5.005), text off   0.703 ms,    21 glyphs,   37 culled,   0 paths, scratch   1024 B | sweep  2 frames median   0.810 ms, max   0.810 ms
+                  by kind: text 19 0.070 ms; rect 9 0.106 ms; round/oval 3 0.040 ms; outline 1 0.004 ms; path 12 0.196 ms; markers only 0.392 ms
+kagi                 439 items, page   7321 px | top frame   1.135 ms (1.006-5.616), text off   0.648 ms,   155 glyphs,  272 culled,   0 paths, scratch   1024 B | sweep 16 frames median   1.034 ms, max   1.410 ms
+                  by kind: text 180 0.376 ms; rect 51 0.089 ms; round/oval 20 0.055 ms; outline 24 0.042 ms; path 18 0.082 ms; markers only 0.393 ms
+kagi-serp             84 items, page    915 px | top frame   1.074 ms (0.946-5.863), text off   0.754 ms,     0 glyphs,   33 culled,   0 paths, scratch   1024 B | sweep  2 frames median   1.012 ms, max   1.012 ms
+                  by kind: text 18 0.216 ms; rect 28 0.169 ms; round/oval 3 0.047 ms; outline 1 0.014 ms; path 5 0.150 ms; markers only 0.394 ms
+marginalia           317 items, page   4158 px | top frame   1.251 ms (1.206-1.521), text off   0.706 ms,   614 glyphs,  242 culled,   3 paths, scratch   5376 B | sweep  9 frames median   1.281 ms, max   1.554 ms
+                  by kind: text 241 0.506 ms; rect 16 0.099 ms; round/oval 7 0.179 ms; outline 1 0.018 ms; path 13 -0.001 ms; markers only 0.396 ms
+wikipedia-portal     874 items, page   3656 px | top frame   1.447 ms (1.292-5.703), text off   0.610 ms,   641 glyphs,  403 culled,   0 paths, scratch   1024 B | sweep  7 frames median   1.355 ms, max   1.892 ms
+                  by kind: text 434 0.790 ms; rect 11 0.151 ms; round/oval 2 0.020 ms; outline 3 0.048 ms; markers only 0.398 ms
+== viewport 412x915 CSS px at 2.625x = 1082x2402 device px
+hackernews           752 items, page   1772 px | top frame   9.575 ms (8.978-20.886), text off   5.087 ms,  1629 glyphs,  220 culled,   3 paths, scratch   7936 B | sweep  3 frames median   9.766 ms, max   9.811 ms
+                  by kind: text 409 10.788 ms; rect 3 6.706 ms; round/oval 1 3.963 ms; outline 3 3.958 ms; markers only 3.015 ms
+github              1921 items, page  11188 px | top frame  16.926 ms (14.111-30.530), text off  13.074 ms,   180 glyphs, 1280 culled,  18 paths, scratch  44288 B | sweep 24 frames median  20.003 ms, max  34.966 ms
+                  by kind: text 959 -1.606 ms; rect 160 6.336 ms; round/oval 32 -2.444 ms; outline 20 -3.093 ms; path 176 -2.797 ms; markers only 6.085 ms
+wikipedia           2153 items, page    915 px | top frame  11.826 ms (10.269-32.794), text off  15.808 ms,   961 glyphs, 1421 culled,   0 paths, scratch   1024 B | sweep  2 frames median  23.220 ms, max  23.220 ms
+                  by kind: text 1314 2.947 ms; rect 212 1.465 ms; round/oval 3 2.710 ms; outline 12 0.160 ms; markers only 6.940 ms
+dotnet               271 items, page   3846 px | top frame  12.689 ms (8.711-19.710), text off   9.397 ms,   223 glyphs,  104 culled,  16 paths, scratch  88832 B | sweep  8 frames median  13.297 ms, max  17.449 ms
+                  by kind: text 109 4.045 ms; rect 16 4.067 ms; round/oval 7 2.551 ms; outline 4 2.086 ms; path 15 1.738 ms; markers only 5.189 ms
+google-home           87 items, page    915 px | top frame   9.399 ms (5.376-16.056), text off  11.077 ms,    21 glyphs,   37 culled,   0 paths, scratch   1024 B | sweep  2 frames median  11.423 ms, max  11.423 ms
+                  by kind: text 19 0.364 ms; rect 9 2.660 ms; round/oval 3 0.712 ms; outline 1 1.158 ms; path 12 4.590 ms; markers only 6.914 ms
+kagi                 439 items, page   7321 px | top frame  16.843 ms (9.509-31.714), text off  13.868 ms,   155 glyphs,  272 culled,   0 paths, scratch   1024 B | sweep 16 frames median  13.726 ms, max  19.831 ms
+                  by kind: text 180 2.576 ms; rect 51 2.582 ms; round/oval 20 -3.097 ms; outline 24 -3.191 ms; path 18 -3.137 ms; markers only 6.234 ms
+kagi-serp             84 items, page    915 px | top frame   7.814 ms (7.662-12.482), text off   6.887 ms,     0 glyphs,   33 culled,   0 paths, scratch   1024 B | sweep  2 frames median   7.873 ms, max   7.873 ms
+                  by kind: text 18 0.989 ms; rect 28 3.369 ms; round/oval 3 0.235 ms; outline 1 0.066 ms; path 5 0.439 ms; markers only 2.923 ms
+marginalia           317 items, page   4158 px | top frame   9.497 ms (8.593-23.225), text off   7.760 ms,   614 glyphs,  242 culled,   3 paths, scratch  11520 B | sweep  9 frames median   9.234 ms, max   9.901 ms
+                  by kind: text 241 6.842 ms; rect 16 0.857 ms; round/oval 7 0.644 ms; outline 1 -0.972 ms; path 13 -0.990 ms; markers only 3.988 ms
+wikipedia-portal     874 items, page   3656 px | top frame   9.499 ms (9.192-10.459), text off   6.131 ms,   641 glyphs,  403 culled,   0 paths, scratch   1024 B | sweep  7 frames median   9.437 ms, max   9.741 ms
+                  by kind: text 434 3.476 ms; rect 11 3.053 ms; round/oval 2 0.113 ms; outline 3 0.194 ms; markers only 2.918 ms
+== viewport 1920x1080 CSS px at 1x = 1920x1080 device px
+hackernews           728 items, page   1249 px | top frame   5.297 ms (5.123-5.634), text off   3.595 ms,  1886 glyphs,  186 culled,   3 paths, scratch   4096 B | sweep  2 frames median   5.163 ms, max   5.163 ms
+                  by kind: text 397 1.676 ms; rect 3 1.301 ms; round/oval 1 -0.007 ms; outline 3 0.013 ms; markers only 2.335 ms
+github              1946 items, page  11402 px | top frame  18.225 ms (9.731-39.028), text off  19.671 ms,   391 glyphs, 1266 culled,  18 paths, scratch  23808 B | sweep 21 frames median  18.166 ms, max  32.629 ms
+                  by kind: text 939 -2.211 ms; rect 186 15.647 ms; round/oval 31 0.387 ms; outline 19 0.620 ms; path 181 1.361 ms; markers only 5.217 ms
+wikipedia           1959 items, page   1080 px | top frame  17.846 ms (10.442-50.295), text off  13.813 ms,  2634 glyphs, 1207 culled,   0 paths, scratch   1024 B | sweep  2 frames median  15.783 ms, max  15.783 ms
+                  by kind: text 1146 1.773 ms; rect 217 10.867 ms; round/oval 3 -0.163 ms; outline 12 0.092 ms; markers only 6.338 ms
+dotnet               267 items, page   3280 px | top frame  11.242 ms (3.810-16.697), text off  10.024 ms,   316 glyphs,   97 culled,  16 paths, scratch  43776 B | sweep  6 frames median   7.862 ms, max  10.103 ms
+                  by kind: text 105 0.378 ms; rect 16 2.010 ms; round/oval 7 -0.186 ms; outline 4 -0.952 ms; path 15 -3.939 ms; markers only 6.349 ms
+google-home           87 items, page   1080 px | top frame  11.523 ms (4.245-16.281), text off   8.801 ms,    21 glyphs,   37 culled,   0 paths, scratch   1024 B | sweep  2 frames median   7.100 ms, max   7.100 ms
+                  by kind: text 19 0.137 ms; rect 9 1.436 ms; round/oval 3 0.088 ms; outline 1 0.008 ms; path 12 -0.449 ms; markers only 6.304 ms
+kagi                 404 items, page   6503 px | top frame  12.792 ms (8.232-21.427), text off   7.910 ms,   175 glyphs,  222 culled,   6 paths, scratch   3584 B | sweep 12 frames median   7.921 ms, max   8.922 ms
+                  by kind: text 148 0.724 ms; rect 54 1.194 ms; round/oval 15 2.691 ms; outline 19 -0.062 ms; path 21 -0.004 ms; markers only 2.439 ms
+kagi-serp             78 items, page   1080 px | top frame   8.124 ms (5.268-17.382), text off   5.218 ms,     0 glyphs,   29 culled,   0 paths, scratch   1024 B | sweep  2 frames median   5.315 ms, max   5.315 ms
+                  by kind: text 14 -0.211 ms; rect 28 1.988 ms; round/oval 3 -0.430 ms; outline 1 -0.498 ms; path 5 -0.297 ms; markers only 2.865 ms
+marginalia           251 items, page   2494 px | top frame   6.157 ms (6.001-14.432), text off   5.257 ms,  1706 glyphs,  143 culled,   4 paths, scratch  11520 B | sweep  4 frames median   9.861 ms, max  10.591 ms
+                  by kind: text 177 1.010 ms; rect 16 3.533 ms; round/oval 7 5.205 ms; outline 1 3.968 ms; path 13 0.227 ms; markers only 2.410 ms
+wikipedia-portal     863 items, page   2062 px | top frame  17.754 ms (7.919-26.524), text off   8.466 ms,  1677 glyphs,  294 culled,   0 paths, scratch   1024 B | sweep  3 frames median   6.903 ms, max   7.123 ms
+                  by kind: text 435 2.091 ms; rect 11 1.746 ms; round/oval 2 -0.003 ms; outline 3 0.023 ms; markers only 2.391 ms
+---- per item (1920x1080 target at 1x, 21 runs; ns per item = (list - empty list) / count; empty list 62 ns)
+rect 100x20 opaque            2000 items     1332 ns/item (min 1252)
+rect 100x20 alpha             2000 items     6708 ns/item (min 3635)
+round rect 100x40 r8          1000 items    14081 ns/item (min 13612)
+round outline 100x40 r8       1000 items    34448 ns/item (min 27618)
+text 12 glyphs 16px           2000 items     6214 ns/item (min 5977)  [/12 per glyph]
+svg icon 24px fill            2000 items    11484 ns/item (min 10844)
+svg icon 24px stroke 2px      2000 items   136610 ns/item (min 85405)
+image 64->100x100              300 items   223377 ns/item (min 199580)
+pattern 16px over 200x100      300 items   146346 ns/item (min 116286)
+border 100x40 2px r6          1000 items    49108 ns/item (min 25782)
+opacity group 100x40          1000 items    53582 ns/item (min 40241)
+rect 1920x1080 opaque            1 item      1300381 ns (min 1105968, max 5380002) = 1.300 ms, 0.63 ns/px
+rect 1920x1080 alpha             1 item      2796315 ns (min 2504622, max 9072261) = 2.796 ms, 1.35 ns/px
+(glyph cache: 8276 rasterized, 2014238 hits)
+exit 0

@@ -115,6 +115,7 @@ timeout 300 java -cp "$BUILD/java" dev.meliksah.browser.SessionTest || failed_su
 if [ -n "$SANITIZE" ]; then
     echo "suite JsEngineTest skipped: SANITIZE set"
     echo "suite DomTest skipped: SANITIZE set"
+    echo "suite raster_diff skipped: SANITIZE set (an -O2 host tool and the JVM; test_raster covers raster.c under ASan)"
     echo "suites failed $failed_suites"
     exit "$failed_suites"
 fi
@@ -144,5 +145,10 @@ if [ -d "${WPT_ROOT:-$HOME/tools/wpt}/resources" ] && [ -f "$ROOT/tests/wpt/fast
 else
     echo "suite wpt_fast skipped: no WPT checkout at ${WPT_ROOT:-$HOME/tools/wpt} (scripts/wpt-checkout.sh) or no tests/wpt/fast-expected.json"
 fi
+# raster.c against the Java2D reference painter (#70) on three fixtures at both sizes;
+# tests/raster-diff.sh alone runs all eleven. Needs the reference painter's fonts.
+echo "== suite raster_diff"
+SITES="hackernews github kagi" timeout 900 "$ROOT/tests/raster-diff.sh" > "$BUILD/raster_diff.log" 2>&1 || failed_suites=$((failed_suites + 1))
+grep -E " FAIL$|^suite|rror" "$BUILD/raster_diff.log" || true
 echo "suites failed $failed_suites"
 exit "$failed_suites"

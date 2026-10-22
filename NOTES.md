@@ -548,3 +548,29 @@ measurement first).
   +5-7 % (per-cell overhead, kept), other sites within noise.
 - out/browser-m17.apk (versionCode 26, 0.17.0-m17, 4048343 B, sha256 33bb32e1...), checks 18/0, download page m17
   verified, not published.
+
+## #70 notes: raster.c, the software renderer for the Windows skin (reports/windows/raster.md)
+
+- src/c/raster.{h,c}: display list -> premultiplied BGRA (0xAARRGGBB words, a Win32 32-bpp DIB's layout). No OS call,
+  no allocator call: all scratch is pushed into the caller's frame arena (RasterStats.scratch_bytes says how much, so
+  the skin sizes its first chunk and resets with no malloc per frame). Text comes through a glyph callback (coverage
+  mask per code point, size, face flags and a quarter-pixel pen offset), images through an image callback that
+  returns image.c's own RGBA premultiplied pixels. Thread-free: no globals, so a skin may paint off its UI thread.
+- Painting rules follow the phone's painter (PageView.java), not Java2D: snapped rect edges/clips/baselines/tile
+  origins, anti-aliased rounded rects, ovals, paths and placeholders at their real coordinates, radii scaled to fit.
+- One scanline rasterizer for every non-rect shape: signed-area accumulation per row (exact for one contour; where
+  contours of opposite winding share a pixel, an approximation), ranges of touched cells per row and span fills in
+  between, fill rule applied to the sum. Strokes are per-segment quads + joins + caps wound one way and filled
+  non-zero in one pass (no seams, overlaps never darken twice). Curves flattened to 0.05 px.
+- Format additions in layout.h, drawn by raster.c but NOT emitted by layout.c: DISPLAY_BORDER (per-side widths,
+  colours, styles, elliptical radii) and DISPLAY_OPACITY / OPACITY_END (groups). Emitting them needs DisplayList.java
+  and PageView to learn them first (DisplayList.parse throws on an unknown kind). Until then borders are 4 RECTs and
+  CSS opacity is not painted (layout applies opacity only inside SVG).
+- Hostile input (bug hunt m17 N1): every coordinate clamped to +-2^24 device px (NaN -> empty) before any int
+  conversion; edges with a non-finite slope dropped; at most 2^19 points and 2^19 edges per shape (over it the shape
+  is dropped and counted); cubics wholly outside the clip flatten to their chord; glyphs over 16384 device px skipped.
+- Pixel diff against the Java2D reference (tests/raster-diff.sh; run.sh suite raster_diff on three fixtures): text and
+  strokes are compared apart (different glyph rasterizers; Java2D's default stroke control moves strokes half a
+  pixel), everything else must match within 16/255 for 99.99 % of pixels (Marlin's 8 sub-rows per pixel bound).
+- Compiler note: gcc -O2 leaves the translucent span loop scalar (4.2 ns/px), clang -O2 vectorizes it (1.25 ns/px);
+  the Windows and macOS builds are clang (zig cc), so clang's numbers are the ones that matter.

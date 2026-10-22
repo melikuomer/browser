@@ -264,6 +264,57 @@ static void test_clips(void)
     check(stats.culled == 2 && pixel(55, 55) == 0xFFFFFFFFu, "clipped_items_culled", NULL);
 }
 
+// An opaque rect over the whole target, outside clips and groups, hides everything before
+// it: those items are skipped (counted as culled) and the picture is the same.
+static void test_covering_rect(void)
+{
+    static ListWriter writer;
+    list_begin(&writer);
+    list_rect(&writer, 5, 5, 10, 10, 0xFFFF0000u, RECT_FILL);
+    list_text(&writer, 10, 30, 12, 0, 0xFF000000u, "hidden");
+    list_rect(&writer, -10, -10, 500, 500, 0xFF0000FFu, RECT_FILL);
+    list_rect(&writer, 50, 50, 10, 10, 0xFF00FF00u, RECT_FILL);
+    check(draw(&writer, 1, 0, NULL) == 1 && stats.items == 4 && stats.culled == 2, "covering_rect_skips_what_it_hides", NULL);
+    check(pixel(7, 7) == 0xFF0000FFu && pixel(55, 55) == 0xFF00FF00u && pixel(199, 199) == 0xFF0000FFu, "covering_rect_picture", NULL);
+    // Inside a clip it covers only the clip: what is outside stays.
+    list_begin(&writer);
+    list_rect(&writer, 0, 0, 200, 200, 0xFFFF0000u, RECT_FILL);
+    list_clip(&writer, 0, 0, 10, 10);
+    list_rect(&writer, 0, 0, 200, 200, 0xFF0000FFu, RECT_FILL);
+    list_marker(&writer, DISPLAY_CLIP_POP, 0);
+    draw(&writer, 1, 0, NULL);
+    check(pixel(5, 5) == 0xFF0000FFu && pixel(50, 50) == 0xFFFF0000u, "clipped_rect_does_not_cover", NULL);
+    // Translucent, inside a group, or short of the target's edge: not covering either.
+    list_begin(&writer);
+    list_rect(&writer, 0, 0, 200, 200, 0xFFFF0000u, RECT_FILL);
+    list_rect(&writer, 0, 0, 200, 200, 0x800000FFu, RECT_FILL);
+    draw(&writer, 1, 0, NULL);
+    check(channel(pixel(50, 50), 16) == 127 && channel(pixel(50, 50), 0) == 128, "translucent_rect_does_not_cover", NULL);
+    list_begin(&writer);
+    list_rect(&writer, 0, 0, 200, 200, 0xFFFF0000u, RECT_FILL);
+    list_marker(&writer, DISPLAY_OPACITY, 128);
+    list_rect(&writer, 0, 0, 200, 200, 0xFF0000FFu, RECT_FILL);
+    list_marker(&writer, DISPLAY_OPACITY_END, 0);
+    draw(&writer, 1, 0, NULL);
+    check(channel(pixel(50, 50), 16) == 127, "grouped_rect_does_not_cover", NULL);
+    // A page-sized rect that scrolled partly away covers only part: at scroll 100 a rect at
+    // page y 50..250 leaves rows 150..199 of the target to what came before.
+    list_begin(&writer);
+    list_rect(&writer, 0, 0, 200, 400, 0xFFFF0000u, RECT_FILL);
+    list_rect(&writer, 0, 50, 200, 200, 0xFF0000FFu, RECT_FILL);
+    draw(&writer, 1, 100, NULL);
+    check(pixel(50, 10) == 0xFF0000FFu && pixel(50, 160) == 0xFFFF0000u, "scrolled_rect_does_not_cover", NULL);
+    // In a fixed layer the same rect is in viewport coordinates and covers.
+    list_begin(&writer);
+    list_rect(&writer, 0, 0, 200, 400, 0xFFFF0000u, RECT_FILL);
+    list_marker(&writer, DISPLAY_LAYER, LAYER_FIXED);
+    list_rect(&writer, 0, 0, 200, 200, 0xFF0000FFu, RECT_FILL);
+    list_marker(&writer, DISPLAY_LAYER, LAYER_SCROLLING);
+    list_rect(&writer, 0, 110, 10, 10, 0xFF00FF00u, RECT_FILL);
+    draw(&writer, 1, 100, NULL);
+    check(stats.culled == 1 && pixel(50, 160) == 0xFF0000FFu && pixel(5, 15) == 0xFF00FF00u, "fixed_layer_rect_covers", NULL);
+}
+
 static void test_layers_and_scroll(void)
 {
     static ListWriter writer;
@@ -1056,6 +1107,7 @@ int main(void)
     test_rects_and_snapping();
     test_clips();
     test_layers_and_scroll();
+    test_covering_rect();
     test_round_rects();
     test_paths();
     test_strokes();

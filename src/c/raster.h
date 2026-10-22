@@ -14,6 +14,11 @@
 //                  chunk and reset it without a malloc per frame.
 //   glyph masks    the platform's: a mask only has to stay valid until the next glyph call.
 //
+// The list is untrusted (pages shape it): any bytes are safe to pass. A malformed list stops
+// drawing where it breaks; NaN, infinities and huge numbers are clamped before any integer
+// conversion; one shape is capped at 2^19 points and edges (over that it is dropped and
+// counted); curves wholly outside the clip cost one edge.
+//
 // Painting rules follow the phone's painter (PageView.java), which is the product: rect
 // edges, clips, baselines and tile origins on whole device pixels; rounded rects, ovals,
 // paths, image placeholders and underlines anti-aliased at their real coordinates; radii

@@ -1842,6 +1842,106 @@ static void end_group(Raster *raster)
 
 // ---- the list ----
 
+// The byte size of the item at `item` (remaining bytes after it), or 0 when it is cut off,
+// of a kind this file does not know, or a PATH whose data lies about its commands.
+static size_t item_length(const unsigned char *item, size_t remaining)
+{
+    if (remaining < 8)
+        return 0;
+    uint32_t kind = read_u32(item);
+    size_t size;
+    switch (kind) {
+    case DISPLAY_TEXT:
+        if (remaining < 28)
+            return 0;
+        size = 28 + (((size_t)read_u32(item + 24) + 3) & ~(size_t)3);
+        break;
+    case DISPLAY_RECT:
+    case DISPLAY_IMAGE:
+        size = 28;
+        break;
+    case DISPLAY_LINK:
+        if (remaining < 24)
+            return 0;
+        size = 24 + (((size_t)read_u32(item + 20) + 3) & ~(size_t)3);
+        break;
+    case DISPLAY_CLIP_PUSH:
+        size = 20;
+        break;
+    case DISPLAY_CLIP_POP:
+    case DISPLAY_LAYER:
+    case DISPLAY_OPACITY:
+    case DISPLAY_OPACITY_END:
+        size = 8;
+        break;
+    case DISPLAY_PATTERN:
+        size = 48;
+        break;
+    case DISPLAY_PATH: {
+        if (remaining < 32)
+            return 0;
+        uint32_t float_count = read_u32(item + 28);
+        if ((size_t)float_count > (remaining - 32) / 4 || !path_data_valid(item + 32, float_count))
+            return 0;
+        size = 32 + (size_t)float_count * 4;
+        break;
+    }
+    case DISPLAY_BORDER:
+        size = 88;
+        break;
+    default:
+        return 0;
+    }
+    return size <= remaining ? size : 0;
+}
+
+// The index of the last opaque, unclipped, ungrouped RECT that covers the whole target, or
+// count when there is none. Everything drawn before it would be painted over: pages paint
+// html and body backgrounds the size of the page, often several deep (GitHub's first five
+// items are page-sized fills), so skipping them saves whole-target passes per frame.
+static uint32_t last_covering_rect(const Raster *raster, const unsigned char *bytes, size_t length, uint32_t count)
+{
+    uint32_t found = count;
+    uint32_t clip_depth = 0;
+    uint32_t group_depth = 0;
+    int fixed = 0;
+    size_t at = 16;
+    for (uint32_t index = 0; index < count; index++) {
+        const unsigned char *item = bytes + at;
+        size_t size = item_length(item, length - at);
+        if (size == 0)
+            break;
+        uint32_t kind = read_u32(item);
+        if (kind == DISPLAY_CLIP_PUSH) {
+            clip_depth++;
+        } else if (kind == DISPLAY_CLIP_POP) {
+            clip_depth -= clip_depth > 0;
+        } else if (kind == DISPLAY_OPACITY) {
+            group_depth++;
+        } else if (kind == DISPLAY_OPACITY_END) {
+            group_depth -= group_depth > 0;
+        } else if (kind == DISPLAY_LAYER) {
+            fixed = read_u32(item + 4) == LAYER_FIXED;
+        } else if (kind == DISPLAY_RECT && clip_depth == 0 && group_depth == 0 && read_u32(item + 24) == RECT_FILL &&
+                   (read_u32(item + 20) >> 24) == 255) {
+            // As snapped_rect places it in this item's layer.
+            float offset_x = fixed ? 0 : raster->page_offset_x;
+            float offset_y = fixed ? 0 : raster->page_offset_y;
+            float x = read_f32(item + 4);
+            float y = read_f32(item + 8);
+            float left = roundf(clamp_coordinate(x * raster->scale)) - offset_x;
+            float top = roundf(clamp_coordinate(y * raster->scale)) - offset_y;
+            float right = roundf(clamp_coordinate((x + read_f32(item + 12)) * raster->scale)) - offset_x;
+            float bottom = roundf(clamp_coordinate((y + read_f32(item + 16)) * raster->scale)) - offset_y;
+            if (left <= (float)raster->bounds.left && top <= (float)raster->bounds.top && right >= (float)raster->bounds.right &&
+                bottom >= (float)raster->bounds.bottom)
+                found = index;
+        }
+        at += size;
+    }
+    return found;
+}
+
 int raster_draw(const RasterTarget *target, const RasterView *view, const RasterPlatform *platform, const char *list, size_t length,
                 Arena *frame, RasterStats *stats)
 {
@@ -1869,132 +1969,96 @@ int raster_draw(const RasterTarget *target, const RasterView *view, const Raster
     raster.frame = frame;
     raster.platform = platform;
     raster.stats = stats;
-    if (view->background >> 24) {
-        uint32_t background = premultiply(view->background);
-        for (int32_t y = 0; y < target->height; y++) {
-            uint32_t *row = target->pixels + (ptrdiff_t)y * target->stride;
-            for (int32_t x = 0; x < target->width; x++)
-                row[x] = background;
-        }
-    }
     const unsigned char *bytes = (const unsigned char *)list;
-    if (!bytes || length < 16 || read_u32(bytes) != DISPLAY_LIST_MAGIC) {
+    int list_ok = bytes && length >= 16 && read_u32(bytes) == DISPLAY_LIST_MAGIC;
+    uint32_t count = list_ok ? read_u32(bytes + 4) : 0;
+    uint32_t covering = list_ok ? last_covering_rect(&raster, bytes, length, count) : count;
+    // A covering rect hides the background and every item before it.
+    int covered = covering < count;
+    uint32_t first_drawn = covered ? covering : 0;
+    if ((view->background >> 24) && !covered) {
+        uint32_t background = premultiply(view->background);
+        for (int32_t y = 0; y < target->height; y++)
+            blend_span(target->pixels + (ptrdiff_t)y * target->stride, target->width, background);
+    }
+    if (!list_ok) {
         stats->malformed = 1;
         return 0;
     }
-    uint32_t count = read_u32(bytes + 4);
     size_t at = 16;
     int whole = 1;
     for (uint32_t index = 0; index < count; index++) {
-        if (length - at < 8) {
+        const unsigned char *item = bytes + at;
+        size_t size = item_length(item, length - at);
+        if (size == 0) {
             whole = 0;
             break;
         }
-        const unsigned char *item = bytes + at;
         uint32_t kind = read_u32(item);
-        size_t size;
-        if (kind == DISPLAY_TEXT) {
-            if (length - at < 28) {
-                whole = 0;
-                break;
+        stats->items++;
+        at += size;
+        if (index < first_drawn) {
+            // Under the covering rect: only the layer mode matters (clips and groups are back
+            // to depth 0 by then, or the rect would not count as covering).
+            if (kind == DISPLAY_LAYER) {
+                int fixed = read_u32(item + 4) == LAYER_FIXED;
+                raster.offset_x = fixed ? 0 : raster.page_offset_x;
+                raster.offset_y = fixed ? 0 : raster.page_offset_y;
+            } else if (kind != DISPLAY_CLIP_PUSH && kind != DISPLAY_CLIP_POP && kind != DISPLAY_OPACITY && kind != DISPLAY_OPACITY_END &&
+                       kind != DISPLAY_LINK) {
+                stats->culled++;
             }
-            uint32_t text_length = read_u32(item + 24);
-            size = 28 + (((size_t)text_length + 3) & ~(size_t)3);
-            if (size > length - at) {
-                whole = 0;
-                break;
-            }
+            continue;
+        }
+        switch (kind) {
+        case DISPLAY_TEXT:
             if (!raster.skip_depth)
                 draw_text(&raster, read_f32(item + 4), read_f32(item + 8), read_f32(item + 12), read_u32(item + 16), read_u32(item + 20), item + 28,
-                          text_length);
-        } else if (kind == DISPLAY_RECT) {
-            size = 28;
-            if (size > length - at) {
-                whole = 0;
-                break;
-            }
+                          read_u32(item + 24));
+            break;
+        case DISPLAY_RECT:
             if (!raster.skip_depth)
                 draw_rect(&raster, read_f32(item + 4), read_f32(item + 8), read_f32(item + 12), read_f32(item + 16), read_u32(item + 20),
                           read_u32(item + 24));
-        } else if (kind == DISPLAY_LINK) {
-            if (length - at < 24) {
-                whole = 0;
-                break;
-            }
-            size = 24 + (((size_t)read_u32(item + 20) + 3) & ~(size_t)3);
-            if (size > length - at) {
-                whole = 0;
-                break;
-            }
-        } else if (kind == DISPLAY_IMAGE) {
-            size = 28;
-            if (size > length - at) {
-                whole = 0;
-                break;
-            }
+            break;
+        case DISPLAY_IMAGE:
             if (!raster.skip_depth)
                 draw_image(&raster, read_f32(item + 4), read_f32(item + 8), read_f32(item + 12), read_f32(item + 16), read_u32(item + 20),
                            read_u32(item + 24));
-        } else if (kind == DISPLAY_CLIP_PUSH) {
-            size = 20;
-            if (size > length - at) {
-                whole = 0;
-                break;
-            }
+            break;
+        case DISPLAY_CLIP_PUSH:
             push_clip(&raster, read_f32(item + 4), read_f32(item + 8), read_f32(item + 12), read_f32(item + 16));
-        } else if (kind == DISPLAY_CLIP_POP) {
-            size = 8;
+            break;
+        case DISPLAY_CLIP_POP:
             pop_clip(&raster);
-        } else if (kind == DISPLAY_LAYER) {
-            size = 8;
+            break;
+        case DISPLAY_LAYER: {
             int fixed = read_u32(item + 4) == LAYER_FIXED;
             raster.offset_x = fixed ? 0 : raster.page_offset_x;
             raster.offset_y = fixed ? 0 : raster.page_offset_y;
-        } else if (kind == DISPLAY_PATTERN) {
-            size = 48;
-            if (size > length - at) {
-                whole = 0;
-                break;
-            }
-            if (!raster.skip_depth)
-                draw_pattern(&raster, item);
-        } else if (kind == DISPLAY_PATH) {
-            if (length - at < 32) {
-                whole = 0;
-                break;
-            }
-            uint32_t float_count = read_u32(item + 28);
-            if ((size_t)float_count > (length - at - 32) / 4) {
-                whole = 0;
-                break;
-            }
-            size = 32 + (size_t)float_count * 4;
-            if (!path_data_valid(item + 32, float_count)) {
-                whole = 0;
-                break;
-            }
-            if (!raster.skip_depth)
-                draw_path(&raster, item, float_count);
-        } else if (kind == DISPLAY_BORDER) {
-            size = 88;
-            if (size > length - at) {
-                whole = 0;
-                break;
-            }
-            if (!raster.skip_depth)
-                draw_border(&raster, item);
-        } else if (kind == DISPLAY_OPACITY) {
-            size = 8;
-            begin_group(&raster, read_u32(item + 4));
-        } else if (kind == DISPLAY_OPACITY_END) {
-            size = 8;
-            end_group(&raster);
-        } else {
-            whole = 0;
             break;
         }
-        stats->items++;
-        at += size;
+        case DISPLAY_PATTERN:
+            if (!raster.skip_depth)
+                draw_pattern(&raster, item);
+            break;
+        case DISPLAY_PATH:
+            if (!raster.skip_depth)
+                draw_path(&raster, item, read_u32(item + 28));
+            break;
+        case DISPLAY_BORDER:
+            if (!raster.skip_depth)
+                draw_border(&raster, item);
+            break;
+        case DISPLAY_OPACITY:
+            begin_group(&raster, read_u32(item + 4));
+            break;
+        case DISPLAY_OPACITY_END:
+            end_group(&raster);
+            break;
+        default:  // DISPLAY_LINK: hit testing only
+            break;
+        }
     }
     // Groups left open by a broken or truncated list still land on the target.
     while (raster.group_depth > 0)

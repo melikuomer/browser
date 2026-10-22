@@ -7,6 +7,8 @@
 # they are compared (each is up to ~20 MB).
 #   tests/raster-diff.sh                      412 px at 2x and 1920 px at 1x, all fixtures
 #   SITES="hackernews github" tests/raster-diff.sh
+#   CONFIGS="412 915 2 2400" tests/raster-diff.sh     width, viewport height, scale, CSS px drawn
+# tests/run.sh runs it as the raster_diff suite on three fixtures.
 # Tolerance (reports/windows/raster.md): a pixel outside text and strokes matches when no
 # channel differs by more than TOLERANCE/255, and a fixture passes when FRACTION of them do.
 # 16/255 because Java2D's rasterizer (Marlin) samples 8 sub-rows per pixel: a horizontal
@@ -22,7 +24,13 @@ FONTS=$ROOT/out/fonts
 OUT=$ROOT/out/raster
 mkdir -p "$FONTS" "$OUT"
 for font in RobotoStatic-Regular.ttf DroidSansMono.ttf; do
-    [ -f "$FONTS/$font" ] || cp "/var/lib/lxc/redroid/rootfs/system/fonts/$font" "$FONTS/"
+    if [ ! -f "$FONTS/$font" ]; then
+        if [ ! -r "/var/lib/lxc/redroid/rootfs/system/fonts/$font" ]; then
+            echo "suite raster_diff skipped: no $font in $FONTS or the redroid rootfs (the reference painter's fonts)"
+            exit 0
+        fi
+        cp "/var/lib/lxc/redroid/rootfs/system/fonts/$font" "$FONTS/"
+    fi
 done
 [ -f "$FONTS/Ahem.ttf" ] || cp "$ROOT/src/assets/Ahem.ttf" "$FONTS/"
 printf 'version=1\nallfonts.default=roboto\nfilename.roboto=%s/RobotoStatic-Regular.ttf\nsequence.allfonts=default\n' "$FONTS" > "$FONTS/fontconfig.properties"
@@ -40,7 +48,9 @@ SITES=${SITES:-"hackernews github wikipedia dotnet google-home kagi kagi-serp ma
 echo "(cc: $($CC --version | head -1); java: $(java -version 2>&1 | head -1); tree $(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet || echo +dirty); tolerance $TOLERANCE/255 for $FRACTION of non-text pixels)"
 failed=0
 # width, viewport height, scale, CSS px of the page drawn (from its top)
-for config in "412 915 2 2400" "1920 1080 1 2400"; do
+CONFIGS=${CONFIGS:-"412 915 2 2400;1920 1080 1 2400"}
+IFS=';' read -r -a CONFIG_LIST <<< "$CONFIGS"
+for config in "${CONFIG_LIST[@]}"; do
     read -r width viewport scale tallest <<< "$config"
     echo "---- layout width $width, viewport $viewport, scale $scale, first $tallest CSS px"
     for site in $SITES; do
@@ -50,5 +60,5 @@ for config in "412 915 2 2400" "1920 1080 1 2400"; do
         rm -f "$OUT/$site-$width.bgra"
     done
 done
-echo "raster diff: failed $failed"
+echo "suite raster_diff: passed $(( ${#CONFIG_LIST[@]} * $(echo $SITES | wc -w) - failed )) failed $failed skipped 0"
 exit "$failed"

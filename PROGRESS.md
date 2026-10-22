@@ -2168,3 +2168,20 @@
   committed). Green: raster 106/0/0 zig cc and gcc ASan+UBSan+float-cast-overflow [logs/132404-raster-n1-chord-red-green.log].
 - 13:24 pixel diff after both: 22/22 PASS at 16/255 for 99.99 % (worst kagi-1920 99.9998 %; exact-match shares equal to
   before the optimizations) [logs/132427-raster-diff-all.log]. Committing "#70: raster speed pass; N1 ...".
+- 13:26 bench [logs/132629-measure-raster.log] (21 runs, gcc and clang -O2, two passes each, load 2.4-3.1): per-frame and
+  per-item tables in reports/windows/raster.md; clang pass 2 disturbed (frames up to 2x pass 1), disregarded. Bench bug
+  found and fixed: the scroll sweep overwrote the top frame's stats (glyph/culled/paths/scratch columns of that log
+  are the sweep's last frame; ms columns are right).
+- 13:30 covering-rect skip (the last opaque, unclipped, ungrouped rect covering the whole target hides every earlier item
+  and the background fill). Units 113/0/0 zig cc and gcc ASan+UBSan+float-cast [logs/133022-raster-units-covering.log];
+  red on bd9170c: covering_rect_skips_what_it_hides, fixed_layer_rect_covers [logs/133042-raster-covering-red.log].
+  A/B clang -O2, A B A B x 21 runs [logs/133103-measure-raster-covering-ab.log, .verdict.txt]: A/A floor up to 80 %
+  under load, so the claim is conservative: in all 27 rows the slowest B median beats the fastest A median, by 15.7 %
+  (wikipedia-portal @2.625x) to 73.5 % (github @1920). Pixel diff unchanged, 22/22 PASS [logs/133348-raster-diff-all.log].
+- 13:35 tests/run.sh gains suite raster_diff (hackernews, github, kagi at both sizes; skipped without the fonts or under
+  SANITIZE). Full host suite failed 0: raster 113/0/0, raster_diff 6/0/0, layout 174, html5lib 6976/0/60 and 1765/0/27
+  skipped (existing), wpt_fast 99/236 known/0 regressions, js_seam 43, PageTest 73, SessionTest 32, JsEngineTest 61,
+  DomTest 21; clang 22.1.8, OpenJDK 21.0.12.1 [logs/133539-host-tests.log].
+- 13:40 reports/windows/raster.md written (+ two crops in reports/windows/raster/), NOTES.md "#70 notes". Inbox re-read
+  (main checkout): 12:45 entry adds lane browser-mac (#71) building on raster.c after #70; no change to this item.
+  Committing "#70: covering-rect skip, raster_diff suite, report".
