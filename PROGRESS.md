@@ -2114,3 +2114,6 @@
   edges); NOTES.md "#65 notes". No APK: #66 is queued, not cancelled. Inbox re-read: new entry "2026-10-22 owner (via
   coordinator)" (core self-contained C; #67 page-load orchestration into C, #68 Win32 skin) does not change this item;
   noted in the report that the writer thread uses pthreads (the Win32 skin needs a thread/lock for script_cache.c).
+- test262 subset on the patched engine (tests/test262/run.sh, upstream 270b8c974a checked out to /tmp/c65/qjs)
+  [logs/120734-c65-test262.log, .out, .errors]: error lines 9, identical to #61's (reports/js-engine/c61-test262-after.errors).
+  Result: 9/18115 errors, 113 skipped
