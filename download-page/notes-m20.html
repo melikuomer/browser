@@ -1,0 +1,9 @@
+<ul>
+  <li><b>The browser's insides moved from Java into its own C core</b> (built as m19, not published, so it is new here). Loading pages, redirects, cookies, tabs, history, the saved session and the saved copies of pages are now done by the same C code that already parsed and laid out pages; the Android app only draws what the core shows and passes on taps, typing and scrolling. This is the groundwork for Windows and macOS versions that share the same core.</li>
+  <li><b>Your tabs, history and saved pages carry over</b> from m18: the core reads and writes the same files, byte for byte.</li>
+  <li><b>Pages appear sooner.</b> Saving a copy of each page for offline use no longer holds up the first picture. On a computer, across twelve saved sites, the first picture came about 30 % sooner; the whole load took about the same time. Not measured on a phone yet.</li>
+  <li><b>Facebook's login page gets further.</b> Missing pieces its scripts test for were added (interface objects used with instanceof, style sheets scripts can add rules to, navigator.sendBeacon). The form is now built, though on a computer the picture still shows a white panel over it (a layout issue, recorded for later).</li>
+  <li><b>Pages can no longer crash or freeze the browser</b> in several ways found by a code review: deeply nested backgrounds, large SVG reuse, broken table borders and long text cut with an ellipsis.</li>
+  <li><b>Fixed:</b> an image whose address a page changes while the first picture is still loading no longer shows as broken.</li>
+  <li>All of this was checked on a computer, not on a phone. Please try: tabs coming back after closing the app from recent apps, back and forward with and without a network, a search box, Kagi search results, the Facebook login page, images, and the console.</li>
+</ul>

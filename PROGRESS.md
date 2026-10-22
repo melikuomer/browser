@@ -2674,3 +2674,9 @@
   failed 0, web_globals 349, browser 45, wpt_fast "passed 100 failed 235 skipped 0 (regressions 0, improved 0)".
 - tests/test_browser.c send_beacon_posts_through_core: #74's navigator.sendBeacon goes through the core's fetch path
   (loopback server counts the POST); suite browser passed 46 failed 0.
+- After all four merges: Speedometer 20/20 "done true", no error, through the core [logs/154609-c77-speedometer-suites.log];
+  raster_diff 6/0 inside the suites above; macOS: probe builds, core compiles except script_cache.c (known).
+- APK: out/browser-m20.apk (0.20.0-m20, versionCode 29, 4228567 B, sha256 31d34e57a1d49362...) [logs/154709-c77-build-m20.log];
+  checks 18/0 [logs/154805-c77-check-m20.log]; download page m20 (download-page/notes-m20.html, covering m19's C core, which
+  was never published) rendered and verified: network calls False, zip member sha256 matches, not published
+  [logs/154823-c77-download-page-m20.log]. m19 APK kept as snapshots/m19/browser-m19.apk.
