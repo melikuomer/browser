@@ -664,3 +664,10 @@ from this host (never the owner's URL); it reproduces all four errors of the own
   that pages send from those handlers never get the chance. WPT url/failure.html lost 102 vacuous passes (sendBeacon
   used to throw "not a function"); it now throws exactly where our URL parser does. Prelude A/B: google-home within
   noise; example.com +4.5..+6.6 % in two runs, mechanism not found (no eager work added; bytecode +117 B).
+- **What the login page does on the host after (1)-(4)** (reports/screens/c74/facebook-login-{before,after}.png): no
+  error but (2)'s; WebBloks mounts its root and the DOM holds the whole form (email, password, Log in, Forgotten password,
+  Create new account), laid out at sensible places. The picture is still white: layout.c paints every absolute box after
+  the normal flow, relative boxes included in the flow, so an earlier absolute white panel covers the form, which sits in
+  twenty position:relative flex boxes (CSS paints those in tree order with the absolute ones). And each layout of it
+  takes ~0.9-1.6 s on the host (exponential nested row flex). Both are layout.c items of their own, with repros in
+  PROGRESS.md "#74".

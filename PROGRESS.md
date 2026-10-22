@@ -2355,3 +2355,31 @@
   [logs/150726-c74-prelude-ab-aa-check.log] shows no side bias (medians -1.1..+0.9 %). Mechanism not found: (4) adds no
   eager work (the sendBeacon define runs inside the lazy navigator build, net.js loads on first use); prelude bytecode
   83752 -> 83869 B. Recorded as a possible ~5 % on example.com's navigate, unexplained.
+- Host screenshot, m18 Java path (JsEngine/PageScripts, Screenshot.draw), offline from the fixture map
+  [logs/151100-c74-screens-facebook-login.log]: tests/Screenshot.java's own fixture mode could not be used (it maps
+  external scripts to files by call order, and the parallel script fetch scrambles that: "__d is not defined" in the first
+  script), so out/scratch/java/FixtureShot.java answers scripts, sheets, fetch()/XHR and the pixel frame from the map by
+  URL (404 for the rest, no network). reports/screens/c74/facebook-login-before.png (c3ca5e6's src/js: the four errors,
+  body text "Facebook", 18 items) and facebook-login-after.png (this branch: only (2)'s error; the DOM holds the whole
+  form; WebBloks logs ROOT_MOUNTED at 4052 ms; 60 steps 9622 ms, final layout 939 ms; 106 items, 412x798). The after
+  PNG is still white: see the next finding.
+- FINDING (not fixed, src/c/layout.c paint order): position:relative boxes are painted with the normal flow, and every
+  absolute/fixed box after it (layout_deferred, layout.c:4301). CSS paints positioned descendants with z-index auto in
+  tree order, relative ones included (CSS 2.1 Appendix E, step 8). On the login page an absolute white box
+  (div.wbloks_119 in div.wbloks_116, 412x780 at y 18) comes before the form in tree order, and the form sits inside
+  twenty position:relative .wbloks_1 boxes: browsers paint the form over the white box, we paint the white box over the
+  form, so the rendered login looks blank. Together with the nested-flex cost this is what stands between this branch
+  and a usable login on the phone.
+- Main moved under this branch: 125f7f5 (#67 step 3), 193befb (#67 step 4: m18 Java orchestration deleted), da73040 (m19
+  APK), 1e36112 (#77 start; its tree is mid-merge). Per the brief no APK from here. `git merge-tree --write-tree main
+  compat`: conflicts only in NOTES.md and PROGRESS.md (appends). The net.js comment was reworded (amend of (4)) so it stays
+  true after #67 step 4.
+- Merge check (not a merge: a detached worktree of main 1e36112, `git merge --no-ff compat`, NOTES.md/PROGRESS.md taken
+  as the union of both sides, then removed) [logs/151317-c74-merge-check-host-tests.log]: every suite failed 0 (web_globals
+  349, browser 45, ShellTest 11, DomTest 17, BrowserTest 10, the rest as the baseline; html5lib skipped 60/27 as always:
+  CDATA-state and xmlViolation tokenizer cases, #script-off tree cases, by design in tests/html5lib.py), wpt_fast "passed
+  100 failed 235 skipped 0 (regressions 0, improved 0)"; JDK 21.0.12.1. The coordinator's merge has only the two append
+  conflicts to resolve.
+- Done 2026-10-22 15:35. Branch compat: 6c41171 (1), 2fff52f (3), c1a3b97 (2, notes), b1dc3f1 (4), and this wrap-up.
+  No APK (main moved). Open, not this item's: layout.c paint order of relative vs absolute boxes, exponential nested row
+  flex, element 'load' events reaching window capture listeners (readyState "complete" early).
