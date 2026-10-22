@@ -2777,3 +2777,10 @@
   src/c/layout.c layout_flex: the grow/shrink step is the CSS Flexbox 9.7 loop (clamp, freeze the violators by the
   sign of the total violation, share the free space again; FlexItem.frozen); factors summing below 1 keep taking all
   the free space as before. Green [logs/164602-c73-f13-green.log] layout 184/0.
+- F15 red [logs/164712-c73-f15-red.log]: test_svg_reference_in_tree: a sprite re-rendered with innerHTML draws "1 ...
+  before, 1 after, 0 after a full restyle" (a partial restyle leaves the detached old symbol its stale style; the
+  first version of the test without the full restyle passed on the old code, logs/164645-*), and a template's copy of
+  the id drew its 9-float path instead of the live 6-float one. Fix: svg_ids_build and the fallback scan walk the
+  document's tree and then each shadow root's (svg_next_in_scopes, template content skipped, as getElementById)
+  instead of the node array. Green [logs/164843-c73-f15-green3.log] layout 187/0, plus svg_use_resolves_inside_shadow_tree
+  (the shadow-root walk was added after a document-only walk would have dropped components' own sprites).

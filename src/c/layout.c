@@ -3935,13 +3935,30 @@ static int svg_name_is(const Document *document, uint32_t node, const char *name
     return found && length == strlen(name) && memcmp(found, name, length) == 0;
 }
 
-// Every element with an id, by id, for svg_reference: open addressing on an FNV-1a hash,
-// the first element in node order kept for each id (what the linear scan it replaces found).
+// Every element with an id in the document's trees (svg_next_in_scopes), by id, for
+// svg_reference: open addressing on an FNV-1a hash, the first in tree order kept for each id.
+// The trees, not the node array, which also holds removed elements and the templates' content:
+// a re-rendered sprite's old, detached <symbol> came first in it, so every <use> drew nothing
+// after a full restyle (bug hunt m17 F15).
 typedef struct SvgIds {
     uint32_t *nodes;   // NODE_NONE: empty slot
     uint32_t *hashes;
     uint32_t mask;
 } SvgIds;
+
+// The elements "#id" may name, in order: the document's tree, then each shadow root's (a
+// component's own sprite), template content skipped. Start with node NODE_NONE and *scope 0;
+// *scope is 0 for the document, s + 1 for shadow root s.
+static uint32_t svg_next_in_scopes(const Document *document, uint32_t *scope, uint32_t node)
+{
+    uint32_t root = *scope == 0 ? DOCUMENT_NODE_INDEX : document->shadow_roots[*scope - 1];
+    node = node == NODE_NONE ? document->nodes[root].first_child : document_next_queryable(document, root, node);
+    while (node == NODE_NONE && *scope < document->shadow_count) {
+        (*scope)++;
+        node = document->nodes[document->shadow_roots[*scope - 1]].first_child;
+    }
+    return node;
+}
 
 static uint32_t svg_id_hash(const char *id, size_t length)
 {
@@ -3957,7 +3974,8 @@ static SvgIds *svg_ids_build(Layout *layout)
 {
     const Document *document = layout->document;
     uint32_t count = 0;
-    for (uint32_t node = 0; node < document->node_count; node++) {
+    uint32_t scope = 0;
+    for (uint32_t node = svg_next_in_scopes(document, &scope, NODE_NONE); node != NODE_NONE; node = svg_next_in_scopes(document, &scope, node)) {
         size_t length;
         count += document->nodes[node].kind == NODE_ELEMENT && document_attribute(document, node, "id", &length) && length > 0;
     }
@@ -3973,7 +3991,8 @@ static SvgIds *svg_ids_build(Layout *layout)
     ids->nodes = nodes;
     ids->hashes = hashes;
     ids->mask = capacity - 1;
-    for (uint32_t node = 0; node < document->node_count; node++) {
+    scope = 0;
+    for (uint32_t node = svg_next_in_scopes(document, &scope, NODE_NONE); node != NODE_NONE; node = svg_next_in_scopes(document, &scope, node)) {
         if (document->nodes[node].kind != NODE_ELEMENT)
             continue;
         size_t length;
@@ -4000,7 +4019,7 @@ static SvgIds *svg_ids_build(Layout *layout)
 
 // The element whose id is the fragment of a "#id" reference, or NODE_NONE. Through the
 // pass's id table: a scan of every node per reference cost 343 ms a layout for 1000 icons on
-// a 42 000-node page (bug hunt m17 F16). The scan stays for when the table cannot be had.
+// a 42 000-node page (bug hunt m17 F16). The tree walk stays for when the table cannot be had.
 static uint32_t svg_reference(Layout *layout, const char *reference, size_t length)
 {
     const Document *document = layout->document;
@@ -4029,7 +4048,8 @@ static uint32_t svg_reference(Layout *layout, const char *reference, size_t leng
         }
         return NODE_NONE;
     }
-    for (uint32_t node = 0; node < document->node_count; node++) {
+    uint32_t scope = 0;
+    for (uint32_t node = svg_next_in_scopes(document, &scope, NODE_NONE); node != NODE_NONE; node = svg_next_in_scopes(document, &scope, node)) {
         if (document->nodes[node].kind != NODE_ELEMENT)
             continue;
         size_t id_length;
