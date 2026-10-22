@@ -907,6 +907,53 @@ static void test_tables(void)
     free(parsed.items);
 }
 
+// #64, CSS 2.1 17.2.1 and 17.5-17.6: table parts outside a table get an anonymous table
+// (cells side by side), content where a cell was due gets an anonymous cell, the first header
+// group goes above the body and the first footer group below, table-layout: fixed divides the
+// set width from the first row, and collapsed borders share each grid line between the cells.
+static void test_table_model(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} span{display:table-cell}</style><div><span>ab</span><span>cd</span></div>", 400);
+    const Item *ab = text_item(&parsed, "ab");
+    const Item *cd = text_item(&parsed, "cd");
+    if (ab && cd)
+        snprintf(detail, sizeof detail, "ab %.1f,%.1f cd %.1f,%.1f", ab->x, ab->y, cd->x, cd->y);
+    check(ab && cd && near(ab->x, 0) && near(cd->x, 16) && near(cd->y, ab->y), "anonymous_table_around_cells", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='display:table;border-spacing:0'><span style='display:table-cell'>xx</span>"
+                         "text</div>", 400);
+    const Item *xx = text_item(&parsed, "xx");
+    const Item *text = text_item(&parsed, "text");
+    if (xx && text)
+        snprintf(detail, sizeof detail, "xx %.1f,%.1f text %.1f,%.1f", xx->x, xx->y, text->x, text->y);
+    check(xx && text && near(text->x, 16) && near(text->y, xx->y), "anonymous_cell_for_loose_text", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><table cellspacing=0 cellpadding=0><tfoot><tr><td>foot</td></tr></tfoot>"
+                         "<tbody><tr><td>body</td></tr></tbody><thead><tr><td>head</td></tr></thead></table>", 400);
+    const Item *head = text_item(&parsed, "head");
+    const Item *body = text_item(&parsed, "body");
+    const Item *foot = text_item(&parsed, "foot");
+    check(head && body && foot && head->y < body->y && body->y < foot->y, "header_group_first_footer_group_last", NULL);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0} table{table-layout:fixed;width:300px;border-spacing:0} td{padding:0}</style>"
+                         "<table><tr><td style='width:50px'>a</td><td>b</td><td>c</td></tr><tr><td>wwwwwwwwwwwwwwwwwwwwwwwwwwwwww</td><td>d</td></tr></table>", 400);
+    const Item *b = text_item(&parsed, "b");
+    const Item *c = text_item(&parsed, "c");
+    if (b && c)
+        snprintf(detail, sizeof detail, "b %.1f c %.1f", b->x, c->x);
+    check(b && c && near(b->x, 50) && near(c->x, 175), "fixed_layout_first_row_then_equal_shares", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0} table{border-collapse:collapse} td{border:4px solid #00ff00;padding:0}</style>"
+                         "<table><tr><td>a</td><td>b</td></tr></table>", 400);
+    const Item *a = text_item(&parsed, "a");
+    b = text_item(&parsed, "b");
+    if (a && b)
+        snprintf(detail, sizeof detail, "a %.1f,%.1f b %.1f", a->x, a->y, b->x);
+    // One 4 px line between the cells, half in each: a's content 2 + 2 px in, b's past a's 8 px.
+    check(a && b && near(a->x, 4) && near(b->x, 4 + 8 + 4), "collapsed_borders_share_the_line", detail);
+    free(parsed.items);
+}
+
 // Milestone 7.2, from the github.com fixture (tests/fixtures/sites/github.html): a page laid
 // out 500000 px wide at a 412 px viewport, and hidden menus drawn as black boxes.
 static void test_overflow(void)
@@ -1377,6 +1424,7 @@ int main(int argument_count, char **arguments)
     test_styled();
     test_boxes();
     test_tables();
+    test_table_model();
     test_overflow();
     test_inline_baseline();
     test_negative_margins_and_canvas();

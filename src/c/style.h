@@ -35,10 +35,18 @@ typedef enum DisplayKind {
     STYLE_DISPLAY_FLEX,
     STYLE_DISPLAY_INLINE_FLEX,
     STYLE_DISPLAY_NONE,
-    STYLE_DISPLAY_TABLE_ROW,        // inside a table: a row of the table layout; alone: a nowrap flex row
-    STYLE_DISPLAY_TABLE_CELL,       // inside a table row: a cell; alone: its children flow inline
-    STYLE_DISPLAY_TABLE,            // auto table layout (layout.c); inline-table is an inline-block
-    STYLE_DISPLAY_TABLE_ROW_GROUP,  // thead / tbody / tfoot: rows in it join the table; alone: a block
+    // The table parts (layout.c's table layout). Outside a table, a run of them gets an
+    // anonymous table around it (CSS 2.1 17.2.1), as do their missing rows and cells inside.
+    STYLE_DISPLAY_TABLE_ROW,
+    STYLE_DISPLAY_TABLE_CELL,
+    STYLE_DISPLAY_TABLE,
+    STYLE_DISPLAY_TABLE_ROW_GROUP,     // tbody
+    STYLE_DISPLAY_INLINE_TABLE,        // a table that sits on the line like an inline-block
+    STYLE_DISPLAY_TABLE_HEADER_GROUP,  // thead: the first one goes above the other rows
+    STYLE_DISPLAY_TABLE_FOOTER_GROUP,  // tfoot: the first one goes below them
+    STYLE_DISPLAY_TABLE_CAPTION,
+    STYLE_DISPLAY_TABLE_COLUMN,        // col, colgroup: no boxes of their own
+    STYLE_DISPLAY_TABLE_COLUMN_GROUP,
 } DisplayKind;
 
 enum { POSITION_STATIC = 0, POSITION_RELATIVE, POSITION_ABSOLUTE, POSITION_FIXED, POSITION_STICKY };
@@ -49,7 +57,9 @@ enum { DECORATION_UNDERLINE = 1, DECORATION_LINE_THROUGH = 2, DECORATION_OVERLIN
 // FAMILY_AHEM: the CSS test font (every glyph a 1em box; ascent 0.8em, descent 0.2em),
 // which web-platform-tests' reftests are written in. The app ships it (assets) for them.
 enum { FAMILY_SANS_SERIF = 0, FAMILY_SERIF, FAMILY_MONOSPACE, FAMILY_AHEM };
-enum { BORDER_NONE = 0, BORDER_SOLID, BORDER_DASHED, BORDER_DOTTED, BORDER_DOUBLE };
+// Border styles. Every visible one paints solid for now; they are told apart for the
+// collapsing border model's conflict rules (CSS 2.1 17.6.2.1), where hidden beats everything.
+enum { BORDER_NONE = 0, BORDER_SOLID, BORDER_DASHED, BORDER_DOTTED, BORDER_DOUBLE, BORDER_HIDDEN, BORDER_GROOVE, BORDER_RIDGE, BORDER_INSET, BORDER_OUTSET };
 enum { OVERFLOW_VISIBLE = 0, OVERFLOW_HIDDEN, OVERFLOW_AUTO, OVERFLOW_SCROLL, OVERFLOW_CLIP };
 enum { LIST_DISC = 0, LIST_CIRCLE, LIST_SQUARE, LIST_DECIMAL, LIST_LOWER_ALPHA, LIST_UPPER_ALPHA, LIST_LOWER_ROMAN, LIST_UPPER_ROMAN, LIST_NONE };
 enum { FLEX_ROW = 0, FLEX_ROW_REVERSE, FLEX_COLUMN, FLEX_COLUMN_REVERSE };
@@ -100,6 +110,10 @@ typedef struct ComputedStyle {
     const char *counter_set;
     uint8_t line_break;        // LINE_BREAK_*, inherited
     uint8_t vertical_align;    // VALIGN_*: only table cells use it
+    uint8_t caption_side;      // 0 top, 1 bottom; inherited
+    uint8_t table_layout_fixed; // table-layout: fixed (not inherited)
+    uint8_t border_collapse;   // border-collapse: collapse; inherited
+    uint8_t empty_cells_hide;  // empty-cells: hide; inherited
     uint16_t font_weight;      // 100..900
     uint32_t color;            // ARGB
     uint32_t background_color; // ARGB, 0 = transparent

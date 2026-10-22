@@ -25,9 +25,9 @@
 static const char user_agent_sheet[] =
     "html, address, blockquote, body, center, dialog, div, figure, figcaption, footer, form, header, hr, legend, listing, main, p,"
     " plaintext, pre, search, xmp, article, aside, h1, h2, h3, h4, h5, h6, hgroup, nav, section, details, summary, dl, dt, dd,"
-    " ol, ul, menu, dir, fieldset, caption, optgroup { display: block }\n"
+    " ol, ul, menu, dir, fieldset, optgroup { display: block }\n"
     "head, script, style, template, title, meta, link, base, noscript, noembed, noframes, param, source, track, area, rp,"
-    " datalist, object, embed, video, audio, canvas, dialog:not([open]), option, col, colgroup { display: none }\n"
+    " datalist, object, embed, video, audio, canvas, dialog:not([open]), option { display: none }\n"
     "[hidden] { display: none }\n"
     "details:not([open]) > :not(summary) { display: none }\n"
     "summary::before { content: '\\25B8\\00A0' }\n"
@@ -35,7 +35,12 @@ static const char user_agent_sheet[] =
     "li { display: list-item }\n"
     "td, th { display: table-cell; padding: 1px; vertical-align: middle }\n"
     "th { text-align: center }\n"
-    "thead, tbody, tfoot { display: table-row-group }\n"
+    "tbody { display: table-row-group }\n"
+    "thead { display: table-header-group }\n"
+    "tfoot { display: table-footer-group }\n"
+    "caption { display: table-caption; text-align: center }\n"
+    "col { display: table-column }\n"
+    "colgroup { display: table-column-group }\n"
     "tr { display: table-row }\n"
     "input, button, select, textarea, img, iframe { display: inline-block }\n"
     "progress { display: inline-block; width: 10em; height: 1em; background-color: #e0e0e0 }\n"
@@ -1822,17 +1827,26 @@ static void set_sides(Length *sides, const Length *values, int count)
 
 static int border_style_value(const char *text, size_t length)
 {
-    if (keyword(text, length, "solid") || keyword(text, length, "groove") || keyword(text, length, "ridge") || keyword(text, length, "inset") ||
-        keyword(text, length, "outset"))
+    if (keyword(text, length, "solid"))
         return BORDER_SOLID;
+    if (keyword(text, length, "groove"))
+        return BORDER_GROOVE;
+    if (keyword(text, length, "ridge"))
+        return BORDER_RIDGE;
+    if (keyword(text, length, "inset"))
+        return BORDER_INSET;
+    if (keyword(text, length, "outset"))
+        return BORDER_OUTSET;
     if (keyword(text, length, "dashed"))
         return BORDER_DASHED;
     if (keyword(text, length, "dotted"))
         return BORDER_DOTTED;
     if (keyword(text, length, "double"))
         return BORDER_DOUBLE;
-    if (keyword(text, length, "none") || keyword(text, length, "hidden"))
+    if (keyword(text, length, "none"))
         return BORDER_NONE;
+    if (keyword(text, length, "hidden"))
+        return BORDER_HIDDEN;
     return -1;
 }
 
@@ -2043,7 +2057,7 @@ static void finish_borders(ComputedStyle *style)
     if (style->line_height_number >= 0)
         style->line_height = style->line_height_number * style->font_size;
     for (int side = 0; side < 4; side++) {
-        if (style->border_style[side] == BORDER_NONE)
+        if (style->border_style[side] == BORDER_NONE || style->border_style[side] == BORDER_HIDDEN)
             style->border_width[side] = 0;
         if (style->border_color[side] == STYLE_CURRENT_COLOR)
             style->border_color[side] = style->color;
@@ -2240,6 +2254,9 @@ static void inherit_from(ComputedStyle *style, const ComputedStyle *parent)
     style->line_height_number = parent->line_height_number;
     style->letter_spacing = parent->letter_spacing;
     style->border_spacing = parent->border_spacing;
+    style->caption_side = parent->caption_side;
+    style->border_collapse = parent->border_collapse;
+    style->empty_cells_hide = parent->empty_cells_hide;
     // text-decoration is not inherited in CSS, but it propagates to the text inside the
     // box, which is what layout needs: carried down here.
     style->decoration = parent->decoration;
@@ -2272,7 +2289,8 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
                                  property == CSS_TEXT_ALIGN || property == CSS_TEXT_TRANSFORM || property == CSS_WHITE_SPACE ||
                                  property == CSS_LETTER_SPACING || property == CSS_VISIBILITY || property == CSS_LIST_STYLE ||
                                  property == CSS_LIST_STYLE_TYPE || property == CSS_BORDER_SPACING || property == CSS_WORD_BREAK ||
-                                 property == CSS_LINE_BREAK || (property >= CSS_FILL && property <= CSS_STROKE_OPACITY);
+                                 property == CSS_LINE_BREAK || property == CSS_CAPTION_SIDE || property == CSS_BORDER_COLLAPSE ||
+                                 property == CSS_EMPTY_CELLS || (property >= CSS_FILL && property <= CSS_STROKE_OPACITY);
         int inherit = keyword(value, length, "inherit") || (inherited_property && !keyword(value, length, "initial"));
         const ComputedStyle *source = inherit ? parent : &initial;
         switch (property) {
@@ -2286,6 +2304,18 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         case CSS_LINE_HEIGHT:
             style->line_height = source->line_height;
             style->line_height_number = source->line_height_number;
+            return;
+        case CSS_CAPTION_SIDE:
+            style->caption_side = source->caption_side;
+            return;
+        case CSS_TABLE_LAYOUT:
+            style->table_layout_fixed = source->table_layout_fixed;
+            return;
+        case CSS_BORDER_COLLAPSE:
+            style->border_collapse = source->border_collapse;
+            return;
+        case CSS_EMPTY_CELLS:
+            style->empty_cells_hide = source->empty_cells_hide;
             return;
         case CSS_DISPLAY:
             style->display = source->display;
@@ -2563,11 +2593,12 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
                  keyword(word, word_length, "flow"))
             style->display = outer_inline ? STYLE_DISPLAY_INLINE_BLOCK : STYLE_DISPLAY_BLOCK;  // grid: block for now
         else if (keyword(word, word_length, "table"))
-            style->display = outer_inline ? STYLE_DISPLAY_INLINE_BLOCK : STYLE_DISPLAY_TABLE;
+            style->display = outer_inline ? STYLE_DISPLAY_INLINE_TABLE : STYLE_DISPLAY_TABLE;
         else if (keyword(word, word_length, "inline"))
             style->display = STYLE_DISPLAY_INLINE;
-        else if (keyword(word, word_length, "inline-block") || keyword(word, word_length, "inline-grid") ||
-                 keyword(word, word_length, "inline-table"))
+        else if (keyword(word, word_length, "inline-table"))
+            style->display = STYLE_DISPLAY_INLINE_TABLE;
+        else if (keyword(word, word_length, "inline-block") || keyword(word, word_length, "inline-grid"))
             style->display = STYLE_DISPLAY_INLINE_BLOCK;
         else if (keyword(word, word_length, "list-item"))
             style->display = STYLE_DISPLAY_LIST_ITEM;
@@ -2581,11 +2612,18 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
             style->display = STYLE_DISPLAY_TABLE_CELL;
         else if (keyword(word, word_length, "contents"))
             style->display = STYLE_DISPLAY_INLINE;  // approximation: children flow in place
-        else if (keyword(word, word_length, "table-row-group") || keyword(word, word_length, "table-header-group") ||
-                 keyword(word, word_length, "table-footer-group"))
+        else if (keyword(word, word_length, "table-row-group"))
             style->display = STYLE_DISPLAY_TABLE_ROW_GROUP;
+        else if (keyword(word, word_length, "table-header-group"))
+            style->display = STYLE_DISPLAY_TABLE_HEADER_GROUP;
+        else if (keyword(word, word_length, "table-footer-group"))
+            style->display = STYLE_DISPLAY_TABLE_FOOTER_GROUP;
         else if (keyword(word, word_length, "table-caption"))
-            style->display = STYLE_DISPLAY_BLOCK;
+            style->display = STYLE_DISPLAY_TABLE_CAPTION;
+        else if (keyword(word, word_length, "table-column"))
+            style->display = STYLE_DISPLAY_TABLE_COLUMN;
+        else if (keyword(word, word_length, "table-column-group"))
+            style->display = STYLE_DISPLAY_TABLE_COLUMN_GROUP;
         return;
     }
     case CSS_VISIBILITY:
@@ -2870,6 +2908,25 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
             style->border_spacing = spacing.px;
         return;
     }
+    case CSS_TABLE_LAYOUT:
+        if (keyword(value, length, "fixed") || keyword(value, length, "auto"))
+            style->table_layout_fixed = keyword(value, length, "fixed");
+        return;
+    case CSS_BORDER_COLLAPSE:
+        if (keyword(value, length, "collapse") || keyword(value, length, "separate"))
+            style->border_collapse = keyword(value, length, "collapse");
+        return;
+    case CSS_EMPTY_CELLS:
+        if (keyword(value, length, "hide") || keyword(value, length, "show"))
+            style->empty_cells_hide = keyword(value, length, "hide");
+        return;
+    case CSS_CAPTION_SIDE:
+        // block-start / block-end are top / bottom in horizontal writing (the only mode here).
+        if (keyword(value, length, "top") || keyword(value, length, "block-start"))
+            style->caption_side = 0;
+        else if (keyword(value, length, "bottom") || keyword(value, length, "block-end"))
+            style->caption_side = 1;
+        return;
     case CSS_VERTICAL_ALIGN:
         style->vertical_align = keyword(value, length, "top") || keyword(value, length, "text-top") ? VALIGN_TOP
                                 : keyword(value, length, "middle") ? VALIGN_MIDDLE
@@ -4803,7 +4860,9 @@ static void length_text(const Length *length, char *output, size_t capacity)
 
 int style_value_text(const ComputedStyle *style, CssProperty property, char *output, size_t capacity)
 {
-    static const char *const displays[] = {"inline", "block", "inline-block", "list-item", "flex", "inline-flex", "none", "table-row", "table-cell", "table", "table-row-group"};
+    static const char *const displays[] = {"inline", "block", "inline-block", "list-item", "flex", "inline-flex", "none", "table-row", "table-cell", "table",
+                                           "table-row-group", "inline-table", "table-header-group", "table-footer-group", "table-caption",
+                                           "table-column", "table-column-group"};
     static const char *const positions[] = {"static", "relative", "absolute", "fixed", "sticky"};
     static const char *const aligns[] = {"start", "left", "right", "center", "justify"};
     switch (property) {

@@ -44,7 +44,7 @@ static const char *const property_names[CSS_PROPERTY_COUNT] = {
     [CSS_CLIP_PATH] = "clip-path", [CSS_APPEARANCE] = "appearance", [CSS_WEBKIT_APPEARANCE] = "-webkit-appearance",
     [CSS_FILL] = "fill", [CSS_STROKE] = "stroke", [CSS_STROKE_WIDTH] = "stroke-width", [CSS_STROKE_LINECAP] = "stroke-linecap",
     [CSS_STROKE_LINEJOIN] = "stroke-linejoin", [CSS_FILL_RULE] = "fill-rule", [CSS_FILL_OPACITY] = "fill-opacity",
-    [CSS_STROKE_OPACITY] = "stroke-opacity", [CSS_TEXT_OVERFLOW] = "text-overflow",
+    [CSS_STROKE_OPACITY] = "stroke-opacity", [CSS_TEXT_OVERFLOW] = "text-overflow", [CSS_CAPTION_SIDE] = "caption-side", [CSS_TABLE_LAYOUT] = "table-layout", [CSS_BORDER_COLLAPSE] = "border-collapse", [CSS_EMPTY_CELLS] = "empty-cells",
 };
 
 static char lower(char character)

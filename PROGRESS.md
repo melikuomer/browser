@@ -2010,3 +2010,28 @@
   fixed-table-layout* 54, collapsing-border-model 12, caption-side-applies-to 11, empty-cells-applies-to 8,
   table-vertical-align-baseline 8, separated-border-model 7, height-width-(inline-)table 12, border-conflict-element 5, ...
   Screens before: tests/screens-fixtures.sh -> reports/conformance/tables/screens-before/ [logs/051425-c64-screens-before.log].
+- Round 1 (anonymous table objects, CSS 2.1 17.2.1): table box tree from a sibling range (anonymous rows/cells,
+  range_layout for anonymous cell content), runs of table parts outside tables get anonymous tables (block) or
+  anonymous inline-table atoms (is_box 7); display values inline-table, table-header/footer-group, table-caption,
+  table-column(-group); caption-side; caption min-content widens the table; header first / footer last; first-row
+  baseline. Red list reports/conformance/tables/r1-anonymous-red.txt: 0/135 -> 105/135 [logs/054127-c64-r1-anon.log];
+  CSS2/tables 92 -> 208. Fixes found on the way: floats in anonymous cells (close_context_floats), cell-less tables are
+  tables (captions only), layout_children single style lookup + lazy parent lookup (HN layout +6 % -> within noise),
+  anonymous-table paths noinline (DomTest hostile fixture overflowed the 1 MB JVM stack: 2112 vs 1440 B per nesting
+  level with zig clang -O1; now as before).
+- Round 2 (table-layout: fixed, <col>/<colgroup> widths): CSS2/tables 208 -> 215.
+- Round 3 (border-collapse model 17.6.2: conflict resolution over cells/rows/groups/columns/table, half-line borders,
+  lines painted by the table; empty-cells: hide; out-of-flow table children; replaced elements never table parts;
+  fixed columns after max/min-width): CSS2/tables 215 -> 257, newly failing 0. layout suite 169 -> 174
+  (test_table_model) [logs/072515-c64-host-tests-r3.log].
+- Full validation chain running: logs/073437-c64-*.
+- Validation of rounds 1-3 [logs/073437-c64-*]: host suites all failed 0 (layout 174, wpt_fast "passed 99 failed 236
+  skipped 0 (regressions 0, improved 2)"); all css "ran 12494 tests: 5867 passed, 6627 failed, 91 skipped; subtests 6560
+  passed 13338 failed" (before 5584 / 6562): newly failing 8 = vertical-align-baseline-009 (caption min-content breaks
+  between inline elements: line-breaking gap, not tables), 6 display-contents-*table* (display: contents is not
+  supported; they passed while nothing was a table), css3-selectors-lang-002 (flaky: passes 3/3 alone);
+  Speedometer 20/20 no error; screens vs before: hackernews/github/dotnet/google-home/kagi same, wikipedia figure is
+  now a table with its caption below (offline image is a broken alt box, so narrow), marginalia and wikipedia-portal
+  changed (to inspect next). Style+layout: hackernews layout +5-7 % (~+110 us, call counts identical: per-cell overhead
+  of the table model), others within noise [logs/073437-c64-style-ab-r3.log, logs/080051-c64-style-ab-r3b.log].
+  default.profraw (untracked artifact) moved to logs/artifacts/.
