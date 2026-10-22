@@ -2099,3 +2099,18 @@
   JsEngineTest/DomTest skipped (SANITIZE set, as always), the one SEGV report is test_error_log's deliberate crash child
   [logs/112729-c65-asan.log]; NDK aarch64 compile of script_cache/js_seam/jni_bridge (-Werror) and quickjs.c ok
   [logs/114305-c65-ndk-compile-check.log]. VENDORED.txt patch 3 notes. Committing "#65: ...".
+- Final code (f002623) A/B [logs/114506-c65-first-visit-final.log + .verdict.txt]: CodeMirror 174.3 / 173.9 / 180.9
+  (write 2.3) / 18.7 -> +3.8 %, floor +-5.3 %: PASS; Nuxt 182.5 / 180.9 / 191.4 (write 1.0) / 11.4 -> +4.9 %, floor
+  +-4.2 %: FAIL (by 0.7 points); sites 655.7 / 663.7 / 652.4 (write 4.1) / 177.7 -> -0.5 %, floor +-3.3 %: PASS.
+  Cache on disk: CodeMirror 2,880,158 B (11 files; 4.1 MB with text), Nuxt 932,726 B (1.3 MB), sites 4.42-4.64 MB
+  (14.49 MB). Second visit sites 208.1 -> 177.7 ms (read 71.9 -> 51.9).
+- Why Nuxt's compile is slower on visit 1 although the JS thread's cache work is 1.0 ms: the writer compiling in
+  parallel on this 2-vCPU VM. Variant with the writer held until process close (temporary flag, removed)
+  [logs/115540-c65-first-visit-writer-paused.log]: Nuxt visit 1 compile 182.8 vs no-cache 184.1 (-0.2 % total), PASS
+  all 3. Visit-1 compile vs no-cache with the writer running: Nuxt +2.8 / +3.3 / +4.3 % over three runs, paused -0.7 %.
+- Write-path micro-bench with the offsets format [logs/114450-c65-write-bench-offsets.log]: google-signin write 8.65
+  (text) / 5.25 (stripped) / 6.94 ms (offsets), file 3,516,230 / 1,174,867 / 1,194,160 B, read 10.42 / 8.01 / 8.38 ms.
+- Report: reports/js-engine/bytecode-cache.md section "#65" (red/green table, source-text decision with numbers, sharp
+  edges); NOTES.md "#65 notes". No APK: #66 is queued, not cancelled. Inbox re-read: new entry "2026-10-22 owner (via
+  coordinator)" (core self-contained C; #67 page-load orchestration into C, #68 Win32 skin) does not change this item;
+  noted in the report that the writer thread uses pthreads (the Win32 skin needs a thread/lock for script_cache.c).

@@ -523,6 +523,20 @@ measurement first).
 - out/browser-m16.apk (versionCode 25, 0.16.0-m16, 4015575 B, sha256 0137d7b6...), checks 18/0, download page m16
   verified, not published.
 
+## #65 notes: bytecode cache writes off the JS thread (reports/js-engine/bytecode-cache.md, "#65")
+
+- On a miss the JS thread copies the source into a bounded queue (32 scripts / 32 MB, drop when full, never wait); the
+  cache's writer thread (nice 10, 4 MB stack) compiles it again in its own runtime (imports are empty stub modules),
+  JS_WriteObjectWithSourceOffsets, checksum, temp file, rename, eviction. Lock never held across I/O or hashing.
+  JS_WriteObject stayed off the JS thread because it was not cheap there: CodeMirror 28.7 ms of JS-thread write with
+  only the file I/O moved (v1), +17.1 % first-visit vs no cache.
+- Measured (A/B n=15/side, A/A floor): first visit vs no cache before +26.6 / +7.6 / +12.9 % (CodeMirror / Nuxt / sites),
+  final +3.8 / +4.9 / -0.5 % with floors 5.3 / 4.2 / 3.3 (Nuxt over by 0.7: the writer's parallel compile on this
+  2-vCPU VM; -0.2 % with the writer held until close). JS-thread cache work now 1-4 ms (the copy).
+- Engine patch 3 (#65): function sources as offsets into the script, one refcounted shared copy on read. Decision with
+  numbers: sites cache 14.49 -> 4.4-4.6 MB, second visit 198.1 -> 177.7 ms, toString unchanged (stripping would have
+  printed user functions as [native code]). Cache format version 2.
+
 ## #64 notes: CSS table layout round (reports/conformance/wpt-tables.md)
 
 - layout.c's table model: box tree from sibling ranges with anonymous rows/cells and anonymous (inline-)tables

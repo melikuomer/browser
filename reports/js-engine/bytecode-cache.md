@@ -1,5 +1,8 @@
 # Per-URL bytecode cache on disk (queue item #63; faster-than-jit.md section 7 item 4)
 
+Queue item #65 changed how files are made (writer thread, source as offsets): see "#65" at the end. The sections
+before it describe #63 and are kept as measured then; where #65 changed a fact, the bullet says so.
+
 Host only. Every number is measured unless it says hypothesis. The VM was running daily-learn's Gradle unit tests
 throughout (load average 4-5 on 2 cores), so the absolute times are inflated and noisy; the ratios hold the same
 load on both sides.
@@ -16,15 +19,16 @@ load on both sides.
   `-DBROWSER_ENGINE_ID`.
 - **Corruption**: a 64-bit checksum over everything after it, verified before JS_ReadObject sees a byte (QuickJS trusts
   the bytecode it reads). Short, truncated, wrong-magic, bad-checksum or unreadable files are deleted and the script is
-  compiled. Writes go to `<name>.tmp` and are renamed, so a reader sees an old file or a whole new one; leftover .tmp
-  files are deleted at startup. No fsync: after a power cut a renamed file may hold garbage, which the checksum turns
-  into a miss.
+  compiled. Writes go to a temporary file and are renamed, so a reader sees an old file or a whole new one; leftover
+  .tmp files are deleted at startup. No fsync: after a power cut a renamed file may hold garbage, which the checksum
+  turns into a miss. (#65: all of that now happens on the cache's writer thread.)
 - **What is cached**: external classic scripts and modules (including imports and dynamic import()), named by an http(s)
   URL, of at least 2048 bytes. Not inline scripts: the shell names them "<page URL> inline script N", so every
   search-results page (a new URL per query) would write new entries. Not tiny scripts: a file read costs more than
   compiling them (hypothesis from the 2-4 ns/byte read and ~0.15 ms/KB compile rates below, not measured at 2 KB).
 - **Source text kept** in the bytecode: Function.prototype.toString and error line numbers must be the same on a first
-  and a second visit. Cost measured below (files 1.3-4.6x bigger than stripped; read 3-30 % slower).
+  and a second visit. Cost measured below (files 1.3-4.6x bigger than stripped; read 3-30 % slower). (#65: kept as
+  offsets into the script instead of copies; same toString, files about the stripped size.)
 - **Cap: 64 MB**, least recently used evicted first (a hit refreshes the file's mtime) down to 48 MB. Why 64: the 20
   Speedometer 3.1 workloads with source text kept make 56 files, 20.1 MB; the six script-heavy site fixtures (dotnet,
   facebook, google sign-in, kagi, marginalia, wikipedia portal) make 23 files, 14.5 MB. 32 MB would already evict
@@ -103,11 +107,118 @@ is less than Speedometer's 12-23x, and I have not found why.
 
 ## Not done / sharp edges
 
-- First visits pay for the write: JS_WriteObject, a copy, the checksum and the file write, all on the JS thread (+5 to
-  +16 % of the compile time measured above; +13 % on dotnet + facebook). Moving the file write off the JS thread is possible, since the bytes no
-  longer need QuickJS. It was not done: the copy and the hash would still be on the JS thread, and they are most of the
-  cost.
+- (#63) First visits paid for the write on the JS thread. Fixed by #65, below.
 - Inline scripts are not cached (see above).
 - The 64-bit content hash means two different versions of one URL's script collide with odds of about 2^-64. The
   checksum guards corruption, not tampering: the directory belongs to the app.
 - No phone numbers. The phone's flash read speed and the NDK clang build of JS_ReadObject decide the real ratio.
+
+## #65: writes off the JS thread, function sources as offsets
+
+Host, quiet VM this time (load average about 1 on 2 cores; daily-learn idle). Every number measured unless it says
+hypothesis.
+
+### What changed
+
+- On a miss the JS thread compiles as it would without a cache, then copies the source into a queue (32 scripts or
+  32 MB of source; full means the write is dropped, never waited for; a URL already queued is not queued twice).
+- The cache's writer thread (one per cache, nice 10, 4 MB stack) compiles that source again in a runtime of its own,
+  serializes it, checksums, writes `<name>.bc.<pid>.<cache>.tmp`, renames it over `<name>.bc`, and evicts. It also does
+  the startup .tmp cleanup and directory scan. The lock guards the queue and the counters only, never a file
+  operation, a hash or JS_ReadObject. Closing the cache (process destroy) finishes what is queued. No fsync, still: a
+  garbage file after a power cut is a checksum miss, and an fsync would force flash write-back during page loads.
+- Why compile twice instead of serializing the page's compile: JS_WriteObject must run on the thread that owns the
+  page's runtime, and on the JS thread it was not cheap (below). Bytecode belongs to no runtime (the prelude already
+  ships that way), and the same engine compiling the same bytes under the same name and flags writes the same program.
+  A module's imports are empty stub modules in the writer's runtime: the bytes name imports by specifier, and the page
+  links the real ones after a read. Cost: a second compile per first visit of each script, on another core (energy,
+  not latency; the battery cost is not measured).
+- Function sources: engine patch 3 (VENDORED.txt, "browser patch (#65)"). JS_WriteObjectWithSourceOffsets stores each
+  function's source as an offset into the script (checked with memcmp; the text itself if it is not there);
+  JS_ReadObjectWithSource points every function's source into one refcounted copy of the script, which the reader has
+  anyway (it hashed it to find the file). Function.prototype.toString is unchanged for every function shape
+  (tests/test_script_cache.c every_function_source_survives_a_cached_visit). Cache format version 2.
+
+### Red test: first-visit compile within noise of no cache
+
+`tests/measure/script_cache_first_visit.sh 15` then `.py`: an -O2 timing build; per round four JVMs per workload in
+rotating order: no cache (side a), no cache (side b), an empty cache (visit 1), the same cache again (visit 2).
+Metric: JS-thread script time, compile + cache read + cache write (timing.h counters). Noise floor: the 95 % bootstrap
+interval of the A/A median difference (b vs a). Pass: visit 1 is no more than the floor above side a. n = 15 per side.
+
+| run | CodeMirror visit 1 vs no cache (floor) | Nuxt | site fixtures | log |
+|---|---|---|---|---|
+| before (#63 code) | +26.6 % (5.8): FAIL | +7.6 % (4.0): FAIL | +12.9 % (3.0): FAIL | logs/104048-c65-first-visit-before.log |
+| v1: file write + checksum + eviction on the writer, JS_WriteObject on the JS thread | +17.1 % (5.4): FAIL | +2.5 % (7.3): PASS | +8.5 % (2.9): FAIL | logs/105038-c65-first-visit-writer.log |
+| v2: writer compiles and writes, source text in the file | +2.3 % (5.1): PASS | +3.3 % (5.0): PASS | -1.7 % (2.5): PASS | logs/110013-c65-first-visit-v2.log |
+| v2 stripped (measurement only, toString broken) | +6.6 % (6.5): FAIL | +3.8 % (4.6): PASS | -0.3 % (2.0): PASS | logs/110948-c65-first-visit-v2-stripped.log |
+| final (v2 + offsets, commit f002623) | +3.8 % (5.3): PASS | +4.9 % (4.2): FAIL | -0.5 % (3.3): PASS | logs/114506-c65-first-visit-final.log |
+| final, writer held until close (measurement only) | +3.0 % (8.3): PASS | -0.2 % (3.8): PASS | -1.1 % (5.0): PASS | logs/115540-c65-first-visit-writer-paused.log |
+
+JS-thread cache work on visit 1 (the "write" counter): before 35.5 / 12.0 / 90.4 ms (CodeMirror / Nuxt / sites), v1
+28.7 / 8.7 / 73.1, final 2.3 / 1.0 / 4.1 (the source copy). Each .verdict.txt next to its log has medians and raw runs.
+
+Reading it:
+- The JS thread's own cost is gone: 0.5-1.3 % of compile time, the source copy.
+- What is left is the JS thread's compile running slower while the writer compiles on the other core. Visit-1 compile
+  vs no-cache compile, Nuxt: +2.8, +3.3, +4.3 % in the three runs with the writer running, -0.7 % with it held until
+  close. On this 2-vCPU VM that is at the edge of the floor: of nine workload results with the writer running, two
+  failed, by 0.1 and 0.7 points (CodeMirror in the stripped run, Nuxt in the final run). My reading, not measured on a
+  phone: shared-cache and memory contention between the two cores (the VM shows 2 cores, 1 thread each; the J5040 host
+  shares its L2). A phone has 8 cores; whether the effect shows there is not measured.
+- If it matters on the phone, the lever is already in the code: hold the writer (script_cache_pause_writer) from
+  navigation start until the page's load event, so it works while the page is idle. Not done: no phone numbers say it is
+  needed, and it moves the writer's work into whatever the page does after load.
+
+### Second visit, unchanged or better
+
+JS-thread script ms on the second visit, before -> final: CodeMirror 19.6 -> 18.7, Nuxt 10.8 -> 11.4, sites 208.1 ->
+177.7 (cache read 71.9 -> 51.9: the offsets format). End to end (PageScripts.run, ScriptCacheBench) visit 2, before ->
+final: dotnet 329.3 -> 318.8, facebook 205.7 -> 197.1, google-signin 99.5 -> 92.3 ms.
+
+### Source text in the file or offsets: decision
+
+Measured three ways. Micro-bench (tests/measure/script_cache_write_bench.c, gcc -O2, medians of 15,
+logs/114450-c65-write-bench-offsets.log), text / stripped / offsets:
+
+| script | file bytes | JS_WriteObject ms | read ms |
+|---|---|---|---|
+| google-signin 1.2 MB | 3,516,230 / 1,174,867 / 1,194,160 | 8.65 / 5.25 / 6.94 | 10.42 / 8.01 / 8.38 |
+| facebook 1.1 MB | 3,325,698 / 1,195,049 / 1,210,420 | 12.27 / 5.91 / 7.29 | 11.21 / 8.82 / 9.39 |
+| Nuxt entry 0.8 MB | 1,055,413 / 819,563 / 824,032 | 4.30 / 3.73 / 3.84 | 4.21 / 3.90 / 4.13 |
+| Angular main 0.23 MB | 1,082,812 / 336,917 / 345,037 | 3.03 / 2.16 / 2.43 | 3.82 / 2.64 / 2.69 |
+
+End to end, second visit JS-thread script ms, text (v2) / stripped / offsets (final): CodeMirror 19.5 / 16.2 / 18.7,
+Nuxt 11.2 / 9.5 / 11.4, sites 198.1 / 164.4 / 177.7. Cache on disk, text (#63) / stripped / offsets: CodeMirror
+4.1 MB / 2,870,599 B / 2,880,158 B, Nuxt 1.3 MB / 927,286 / 932,726, sites 14,490,509 / 4.36-4.58 MB / 4.42-4.64 MB.
+
+Decision: offsets. Stripping alone breaks Function.prototype.toString (a stripped user function prints like a native
+one: QuickJS falls back to "function f() {\n    [native code]\n}", which `[native code]` feature checks then misread), so the choice was text or offsets. Offsets give 3.2x smaller
+site caches (so the 64 MB cap holds about three times as many scripts) and a 10 % shorter second visit on the sites,
+for a fourth local engine patch (154 added lines in quickjs.c/.h, VENDORED.txt patch 3) that a QuickJS update has to carry. The
+stripped variant's remaining lead (164.4 vs 177.7 ms on sites) is the copy of the script and the shared-source
+bookkeeping on read; not profiled further. Memory per page is lower too, by reasoning, not measured: the read-back
+functions share one copy of the script instead of holding a copy of their own text each (google-signin's functions
+held 2.3 MB of text for a 1.2 MB script).
+
+### Tests
+
+tests/test_script_cache.c, 25 cases (14 before): the write is queued and the JS thread returns; a queued URL is not
+queued twice; a full queue drops writes (37 pages with the writer held: 32 queued, 5 dropped) and they land after
+release; closing finishes the queue (the next process hits); a leftover .tmp is removed at startup; two processes on
+one directory, one flipping a key between two sources while the other reads it, 150 rounds: no torn read (0 corrupt
+rejections, about half hits); every function shape keeps its source across a cached visit; no function text in the
+file. Red first: the queue cases did not compile against the #63 cache (logs/104944-c65-red-script-cache.log); the
+no-text case failed on v2 (logs/112433-c65-function-sources-v2.log). The concurrent case guards the new design; the
+old one wrote synchronously and could not tear.
+Host suites failed 0, script_cache 25 (logs/112447-c65-host-tests.log); ASan+UBSan failed 0 (logs/112729-c65-asan.log).
+
+### Sharp edges
+
+- The writer needs a thread: pthreads, and setpriority by thread id on Linux only. The Windows skin (#68) needs its own
+  thread and lock for this file.
+- A script whose writer compile fails (it compiled on the page, so only a resource limit can do that: the writer's
+  QuickJS stack limit is the same 1 MB) is simply never cached.
+- An app killed with writes queued loses them; the next visit compiles and queues again.
+- Stats: `dropped` (queue full) and `queued` (now) are new; `writes` counts files the writer finished, so it lags the
+  page that caused them.
