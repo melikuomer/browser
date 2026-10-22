@@ -2789,3 +2789,14 @@
   (Layout.ellipsis_color, set and restored with Layout.ellipsis). Green [logs/165150-c73-f18-green.log] layout 188/0.
   An image case was dropped from the test: an image wraps to its own line even under nowrap here (add_atom, the
   report's out-of-range note), so it never overflows a line (logs/165004-*, 165126-*).
+- F21 + F12 red [logs/165336-c73-cache-red.log]: tests/test_script_cache.c: "writes 1, hits 0, misses 4, directory
+  exists 0" (F21); F12 flush still waiting 3 s after the pause. Fix src/c/script_cache.c: a temporary file that fails
+  with ENOENT makes the directory and tries once more (F21; no failed-write counter added); the writer broadcasts
+  `idle` whenever the job in hand ends and pause_writer broadcasts it too (F12). F12's test then waits for the job in
+  hand first (the writer runs at nice 10; seconds under load) and gives flush 2 s; that version is red on the old
+  writer [logs/165525-c73-f12-red2.log: "still waiting 2 s after the paused writer finished its job"]. Green
+  [logs/165507-c73-cache-green.log] script_cache 27/0. tests/suite.sh now builds script_cache as a JS suite.
+- Full suites with every part-2 fix (= the tree of the F21/F12 commit) [logs/170912-c73-part2-host-tests.log]: all
+  "failed 0": layout 188, web_globals 366, js_frames 32, script_cache 27, wpt_fast passed 100 failed 235 regressions 0.
+  The F13/F15/F18 commits in between were gated by the layout suite on their exact files
+  [logs/171037-c73-layout-state3.log 184/0, logs/171149-c73-layout-state4.log 187/0], the EventSource one by this run.

@@ -1,0 +1,6 @@
+In file included from /home/meliksah/projects/browser-wt/fix/tests/test_script_cache.c:17:
+In file included from /home/meliksah/projects/browser-wt/fix/src/c/js_page.h:27:
+/home/meliksah/projects/browser-wt/fix/src/c/script_cache.h:28:10: fatal error: 'quickjs.h' file not found
+   28 | #include "quickjs.h"
+      |          ^~~~~~~~~~~
+1 error generated.

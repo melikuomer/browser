@@ -23,7 +23,7 @@ for suite in "$@"; do
     url|session)
         timeout 600 cc -O1 -g $DEFINES -Wall -Wextra -Werror -I"$C" -I"$ROOT/tests" "$ROOT/tests/test_$suite.c" $C/url.c $C/session.c \
             $C/page_store.c $C/file_io.c $C/arena.c -lpthread -o "$BUILD/test_$suite" ;;
-    js_*|images|web_globals|error_log)
+    js_*|images|web_globals|error_log|script_cache)
         timeout 600 cc -O1 -g $DEFINES -Wall -Wextra -Werror -I"$QJS" -I"$C" -I"$ROOT/tests" "$ROOT/tests/test_$suite.c" $JS $CORE \
             "$BUILD/quickjs.o" "$BUILD/libregexp.o" "$BUILD/libunicode.o" "$BUILD/dtoa.o" -lm -lpthread -o "$BUILD/test_$suite" ;;
     layout)
