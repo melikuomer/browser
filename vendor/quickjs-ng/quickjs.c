@@ -38502,6 +38502,22 @@ int JS_ResolveModule(JSContext *ctx, JSValueConst obj)
     return 0;
 }
 
+/* browser patch (#63): resolution for a module read back from the browser's bytecode cache,
+   failing the way JS_Eval's own resolution does since the bug #53 patch: the module is kept,
+   marked load_failed (and so is every module that reaches it), instead of JS_ResolveModule's
+   freeing of every unresolved module, which leaves cycle partners pointing at freed ones. */
+int JS_ResolveModuleKeepFailed(JSContext *ctx, JSValueConst obj)
+{
+    if (JS_VALUE_GET_TAG(obj) == JS_TAG_MODULE) {
+        JSModuleDef *m = JS_VALUE_GET_PTR(obj);
+        if (js_resolve_module(ctx, m) < 0) {
+            js_mark_module_load_failed(ctx, m);
+            return -1;
+        }
+    }
+    return 0;
+}
+
 /*******************************************************************/
 /* object list */
 
@@ -40121,11 +40137,12 @@ static JSValue JS_ReadModule(BCReaderState *s)
             // JS_WriteModule() does not serialize modules transitively
             // because that doesn't work for C modules and is also prone
             // to loading the same JS module twice.
-            *pm = js_host_resolve_imported_module_atom(s->ctx, m->module_name,
-                                                       rme->module_name,
-                                                       rme->attributes);
-            if (!*pm)
-                goto fail;
+            /* browser patch (#63): no loading while reading. Resolving here called the
+               module loader in the middle of a read, and a failed import freed this module
+               (fail: below) while modules loaded meanwhile could already point at it: the
+               bug #53 crash again. js_resolve_module resolves every entry anyway; the
+               browser calls it (JS_ResolveModuleKeepFailed) right after reading. */
+            *pm = NULL;
         }
     }
 

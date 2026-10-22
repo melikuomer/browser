@@ -17,6 +17,9 @@ static void report(void)
     fprintf(stderr, "customs: %llu var() lookups walked %llu chain nodes; %llu entries pushed\n", (unsigned long long)phase_times.custom_lookups,
             (unsigned long long)phase_times.custom_nodes_walked, (unsigned long long)phase_times.custom_pushes);
     fprintf(stderr, "innerHTML: %llu sets, %llu bytes\n", (unsigned long long)phase_times.inner_html_sets, (unsigned long long)phase_times.inner_html_bytes);
+    fprintf(stderr, "scripts: compile %.1f ms in %llu, cache read %.1f ms in %llu hits, cache write %.1f ms in %llu\n", phase_times.script_compile_ms,
+            (unsigned long long)phase_times.script_compiles, phase_times.script_cache_read_ms, (unsigned long long)phase_times.script_cache_hits,
+            phase_times.script_cache_write_ms, (unsigned long long)phase_times.script_cache_writes);
     char text[2048];
     timing_report(text, sizeof text);
     fprintf(stderr, "%s", text);

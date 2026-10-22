@@ -22,6 +22,7 @@
 #include "form.h"
 #include "image.h"
 #include "layout.h"
+#include "script_cache_stats.h"
 
 typedef struct JsProcess JsProcess;
 typedef struct JsTab JsTab;
@@ -82,6 +83,14 @@ int js_tab_run_script(JsTab *tab, const char *source, size_t source_length, cons
 // not a runaway script. NULL fetch: every import fails. Process lifetime, like the budgets.
 typedef char *JsModuleFetch(void *opaque, const char *url, size_t *length);
 void js_process_set_module_fetch(JsProcess *process, JsModuleFetch *fetch, void *opaque);
+
+// ---- bytecode cache (#63, script_cache.h) -----------------------------------------------
+// External scripts and modules compile through a per-URL bytecode cache in directory (the
+// app's cache dir), for this process's lifetime. engine_id names the engine build: files from
+// another are never read. capacity_bytes caps the directory. Returns 0, or -1 when the
+// directory cannot be used (scripts then compile as before). Call before the first page.
+int js_process_set_script_cache(JsProcess *process, const char *directory, const char *engine_id, uint64_t capacity_bytes);
+void js_process_script_cache_stats(const JsProcess *process, ScriptCacheStats *stats);
 
 // Synchronous XMLHttpRequest (m10) blocks the JS thread on the shell's network, the way
 // the module loader does. request: little-endian u32-length-prefixed method, url, header

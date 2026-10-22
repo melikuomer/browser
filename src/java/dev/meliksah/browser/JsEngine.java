@@ -386,6 +386,13 @@ final class JsEngine {
     private static native boolean tabFrameRunModule(long tab, long frame, byte[] source, String name);
     // Points the process's module loader at loadModule. False when JNI could not find it.
     static native boolean processSetModuleLoader(long process);
+    // External scripts and modules compile through a per-URL bytecode cache in directory, at
+    // most capacityBytes on disk (src/c/script_cache.h). False when the directory cannot be
+    // used; scripts then compile on every visit.
+    static native boolean processSetScriptCache(long process, String directory, long capacityBytes);
+    // The cache's counters: hits, misses, rejected corrupt, rejected engine, writes,
+    // evictions, bytes on disk.
+    static native long[] processScriptCacheStats(long process);
 
     static boolean runModule(long tab, String source, String name) {
         return tabRunModule(tab, source.getBytes(StandardCharsets.UTF_8), name);

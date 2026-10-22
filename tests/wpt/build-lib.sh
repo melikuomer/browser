@@ -9,7 +9,7 @@ QJS=$ROOT/vendor/quickjs-ng
 C=$ROOT/src/c
 DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
 CORE="$C/arena.c $C/html_tokenizer.c $C/html_tree.c $C/dom.c $C/layout.c $C/selector.c $C/form.c $C/image.c $C/css.c $C/style.c"
-JS="$C/js_seam.c $C/js_dom.c $C/js_web.c $C/error_log.c $C/cookie.c"
+JS="$C/js_seam.c $C/js_dom.c $C/js_web.c $C/error_log.c $C/cookie.c $C/script_cache.c"
 timeout 600 cc -O1 -g -shared -fPIC $DEFINES -Wall -Wextra -Werror \
     -I"$QJS" -I"$C" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
     "$C/jni_bridge.c" $JS $CORE "$BUILD/quickjs.o" "$BUILD/libregexp.o" "$BUILD/libunicode.o" "$BUILD/dtoa.o" -lm -o "$BUILD/libbrowser.so"

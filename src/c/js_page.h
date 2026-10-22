@@ -24,6 +24,7 @@
 #include "dom.h"
 #include "form.h"
 #include "js_seam.h"
+#include "script_cache.h"
 #include "quickjs.h"
 
 // Listener and event-path target that is the window (globalThis), not a node.
@@ -281,6 +282,8 @@ struct JsProcess {
     // Synchronous XMLHttpRequest (js_process_set_sync_fetch); NULL: they fail.
     JsSyncFetch *sync_fetch;
     void *sync_fetch_opaque;
+    // The bytecode cache on disk (js_process_set_script_cache); NULL: scripts compile.
+    ScriptCache *script_cache;
 };
 
 struct JsTab {

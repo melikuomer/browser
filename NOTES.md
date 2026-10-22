@@ -506,3 +506,17 @@ measurement first).
   table (bindings.py), customs and innerHTML counters in the timing build.
 - out/browser-m15.apk (versionCode 24, 0.15.0-m15, 4007383 B, sha256 d71330e2...), checks 18/0, download page m15
   verified, not published.
+
+## #63 notes: per-URL bytecode cache (reports/js-engine/bytecode-cache.md)
+
+- src/c/script_cache.{h,c}, process lifetime, getCacheDir()/scripts, cap 64 MB (SCRIPT_CACHE_BYTES; the 20 Speedometer
+  workloads take 20.1 MB with source text kept, six script-heavy site fixtures 14.5 MB), LRU by mtime down to 48 MB.
+  Keyed by URL, checked against source length + 64-bit hash, eval kind and the engine id (build.sh SOURCE_ID as
+  -DBROWSER_ENGINE_ID); a checksum is verified before JS_ReadObject. External scripts and modules of >= 2048 bytes
+  only (inline scripts would churn on per-query URLs). Source text kept so Function.prototype.toString and line
+  numbers do not change between visits.
+- Engine patches #63 (VENDORED.txt): JS_ResolveModuleKeepFailed; JS_ReadModule no longer loads imports mid-read.
+- Measured on the host under load: CodeMirror compile 281 ms -> cache read 19-22 ms (12.6-15.1x), Nuxt 274 -> 12-13
+  ms (20.8-22.7x); site fixtures' script phase on a second visit: facebook 489 -> 240 ms, google sign-in 262 -> 109,
+  dotnet 464 -> 404 (median of 5). First visits pay the write: +5 to +16 % of compile time.
+- Page scripts now always compile then JS_EvalFunction (what JS_Eval does for a global script); every suite unchanged.

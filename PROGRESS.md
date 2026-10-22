@@ -1961,3 +1961,36 @@
   270b8c974a, objects rebuilt) [logs/035834-c62-build-m15.log]; checks 18/0 [logs/040058-c62-check-m15.log];
   download page m15 rendered (download-page/notes-m15.html) and verified, not published [logs/040137-c62-download-page-m15.log].
 - Inbox re-read at end: no new entries after "2026-10-21 coordinator".
+
+## #63 (worker w-16dbc9): per-URL bytecode cache on disk
+
+- Start 2026-10-22 04:05 (VM clock). Inbox read up to "2026-10-21 coordinator" (next APK m16). Usage 46 % weekly.
+- Measured before design (host gcc -O2, best of 5, /tmp/c63/rd.c): reading bytecode with source text kept is 15.6-18.8x
+  faster than compiling (Nuxt entry 96.3 ms -> 5.13 ms, Angular 51.4 -> 3.29, React-Redux 31.2 -> 1.92); stripped
+  18.4-23.4x. Decision: keep source text (Function.prototype.toString must not differ between visits).
+- Red: tests/test_script_cache.c (hit/miss, toString and file:line kept, changed source, flipped byte, truncated file,
+  other engine build, inline/small/non-URL not cached, module + import, cap with LRU) did not compile: no API
+  [logs/040717-c63-red-script-cache.log].
+- Built: src/c/script_cache.{h,c} (format, checksum before JS_ReadObject, LRU eviction by mtime), JsProcess.script_cache,
+  js_seam.c run_classic / page_run_module / module_load through script_cache_compile; build.sh -DBROWSER_ENGINE_ID=SOURCE_ID.
+  Engine patches (quickjs.c/.h, browser patch #63): JS_ResolveModuleKeepFailed; JS_ReadModule no longer loads imports
+  while reading (it called the loader mid-read: deadlocked the first version, and a failed import freed a module others
+  pointed at, the bug #53 shape). Suite script_cache 14/0, under ASan+UBSan 14/0 (incl. a cached module whose import
+  fails, then comes back).
+- JNI JsEngine.processSetScriptCache / processScriptCacheStats; MainActivity: getCacheDir()/scripts, cap 64 MB
+  (SCRIPT_CACHE_BYTES); SiteProbe -Dprobe.scriptCache; phases.sh / speedometer-suites.sh SCRIPT_CACHE=<dir>.
+  Host suites all failed 0, script_cache 14 [logs/044232-c63-host-tests-2.log].
+- Measured (host, VM under daily-learn load ~4-5): Speedometer workloads through the real runner, timing build
+  [logs/043119-c63-phases-cache.log]: Editor-CodeMirror compile 281.4 ms (13 compiles) -> visit 2/3 cache read 18.6 /
+  22.3 ms (11 hits) + 0.1 ms compile = 12.6-15.1x; NewsSite-Nuxt 274.3 ms -> 12.1 / 13.2 ms = 20.8-22.7x. First-visit
+  write cost 44.1 ms (CodeMirror, 4.1 MB, 11 files) / 15.0 ms (Nuxt, 1.3 MB).
+  All 20 workloads cold then warm with one cache: 40/40 done, no error; cache 56 files, 20,140,021 B
+  [logs/043306-c63-speedometer-suites-cache.log].
+  Site fixtures, 5 rounds, one JVM per visit [logs/043918-c63-script-cache-sites-5.log], tests/measure/script_cache.sh.
+  Medians of 5, scripts ms no cache / visit 1 / visit 2: dotnet 464.0/540.9/403.5, facebook 489.2/573.0/240.4,
+  google-signin 262.1/266.7/109.3, kagi-home 1.1/2.6/1.0, marginalia 0.8/1.5/0.8, wikipedia-portal 15.8/14.2/11.8.
+  Timing breakdown dotnet+facebook [logs/050555-c63-sites-timing-breakdown.log]: compile 613.4 ms -> visit 1 597.4 +
+  77.0 write -> visit 2 122.1 + 63.6 read (17 hits).
+- ASan+UBSan all suites failed 0, script_cache 14, JsEngineTest/DomTest skipped (SANITIZE set, as always); the one
+  SEGV report is test_error_log's deliberate crash child [logs/044424-c63-asan.log].
+- Report reports/js-engine/bytecode-cache.md; VENDORED.txt patch notes. Committing "#63: ...".

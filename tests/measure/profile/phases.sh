@@ -24,8 +24,10 @@ for name in quickjs libregexp libunicode dtoa; do
     fi
 done
 C=$ROOT/src/c
-timeout 600 gcc -O2 -g -shared -fPIC $D -DBROWSER_TIMING -I"$QJS" -I"$C" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
-    "$ROOT/tests/measure/profile/onload.c" "$C/timing.c" "$C/jni_bridge.c" "$C/js_seam.c" "$C/js_dom.c" "$C/js_web.c" "$C/error_log.c" "$C/cookie.c" \
+# As scripts/build.sh: the bytecode cache refuses files from other sources.
+ENGINE_ID=$( (cat "$QJS"/*.c "$QJS"/*.h "$C"/*.c "$C"/*.h; echo "$D timing") | sha256sum | cut -c1-16)
+timeout 600 gcc -O2 -g -shared -fPIC $D -DBROWSER_TIMING -DBROWSER_ENGINE_ID=\"$ENGINE_ID\" -I"$QJS" -I"$C" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
+    "$ROOT/tests/measure/profile/onload.c" "$C/timing.c" "$C/jni_bridge.c" "$C/js_seam.c" "$C/js_dom.c" "$C/js_web.c" "$C/error_log.c" "$C/cookie.c" "$C/script_cache.c" \
     "$C/arena.c" "$C/html_tokenizer.c" "$C/html_tree.c" "$C/dom.c" "$C/layout.c" "$C/selector.c" "$C/form.c" "$C/image.c" \
     "$C/css.c" "$C/style.c" "$B/quickjs.o" "$B/libregexp.o" "$B/libunicode.o" "$B/dtoa.o" -lm -o "$B/libbrowser.so"
 SRC=$ROOT/src/java/dev/meliksah/browser
@@ -33,7 +35,8 @@ timeout 600 javac -encoding UTF-8 -d "$ROOT/out/host/java" "$SRC/Page.java" "$SR
     "$SRC/DisplayList.java" "$SRC/Session.java" "$SRC/PageStore.java" "$ROOT/tests/Screenshot.java" "$ROOT/tests/SiteProbe.java" 2>/dev/null
 EVAL='(function () { var c = globalThis.benchmarkClient; var r = c._measuredValuesList[0]; if (!r) return "no result"; var t = r.tests[Object.keys(r.tests)[0]]; return "total " + r.total.toFixed(1) + " (" + Object.keys(t.tests).map(function (k) { return k + " sync " + t.tests[k].tests.Sync.toFixed(1) + " async " + t.tests[k].tests.Async.toFixed(1); }).join(", ") + ")"; })()'
 start=$(date +%s%N)
-timeout 600 java -Xss64m -Dprobe.steps=${STEPS:-400} -Dprobe.sleepMs=5 -Dprobe.eval="$EVAL" \
+# SCRIPT_CACHE=<dir>: run with the bytecode cache there (#63; a second run reads it back).
+timeout 600 java -Xss64m -Dprobe.steps=${STEPS:-400} -Dprobe.sleepMs=5 -Dprobe.eval="$EVAL" ${SCRIPT_CACHE:+-Dprobe.scriptCache=$SCRIPT_CACHE} \
     -Djava.library.path="$B" -cp "$ROOT/out/host/java" dev.meliksah.browser.SiteProbe "$ROOT/src/js/prelude.js" \
-    "http://127.0.0.1:$PORT/index.html?startAutomatically&iterationCount=1&suites=$1" 2>&1 | grep -E '\[end\]|^phases:|^full restyle|^split|^customs|^innerHTML'
+    "http://127.0.0.1:$PORT/index.html?startAutomatically&iterationCount=1&suites=$1" 2>&1 | grep -E '\[end\]|^phases:|^full restyle|^split|^customs|^innerHTML|^scripts:'
 echo "process wall $(( ($(date +%s%N) - start) / 1000000 )) ms"

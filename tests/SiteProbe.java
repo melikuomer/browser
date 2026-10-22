@@ -23,6 +23,11 @@ public final class SiteProbe {
         if (!JsEngine.processSetModuleLoader(process)) {
             throw new IllegalStateException("module loader not installed");
         }
+        // -Dprobe.scriptCache=<dir>: the app's bytecode cache (#63) in that directory.
+        if (System.getProperty("probe.scriptCache") != null
+                && !JsEngine.processSetScriptCache(process, System.getProperty("probe.scriptCache"), 64L << 20)) {
+            throw new IllegalStateException("script cache unavailable: " + System.getProperty("probe.scriptCache"));
+        }
         java.nio.file.Path directory = java.nio.file.Paths.get(arguments[0]).getParent();
         for (String module : JsEngine.PRELUDE_MODULES) {
             JsEngine.processAddModule(process, module, java.nio.file.Files.readAllBytes(directory.resolve(module + ".js")));

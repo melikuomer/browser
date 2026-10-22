@@ -155,6 +155,7 @@ public final class MainActivity extends Activity {
         imageDensity = getResources().getDisplayMetrics().density;
         String environment = environmentJson();
         File cookieFile = new File(getFilesDir(), COOKIE_FILE_NAME);
+        File scriptCache = new File(getCacheDir(), "scripts");
         jsThread.execute(() -> {
             if (jsProcess == 0) {
                 jsProcess = JsEngine.processCreate();
@@ -168,6 +169,11 @@ public final class MainActivity extends Activity {
                     }
                 }
                 Page.cookieProcess = jsProcess;
+                // Compiled scripts kept across visits and restarts, in the cache dir (Android
+                // may clear it; a missing file is a compile, nothing more).
+                if (!JsEngine.processSetScriptCache(jsProcess, scriptCache.getPath(), SCRIPT_CACHE_BYTES)) {
+                    android.util.Log.e("browser", "script cache unavailable; scripts compile on every visit");
+                }
                 // Module imports through JsEngine.loadModule (Page.fetchScript by default).
                 if (!JsEngine.processSetModuleLoader(jsProcess)) {
                     android.util.Log.e("browser", "module loader not installed; module imports will fail");
@@ -238,6 +244,8 @@ public final class MainActivity extends Activity {
     }
 
     static final String COOKIE_FILE_NAME = "cookies.bin";
+    // The bytecode cache's cap: see NOTES.md "#63" for the sizes it was chosen from.
+    static final long SCRIPT_CACHE_BYTES = 64L << 20;
 
     // The jar's persistent cookies, written like the session file (temp file, fsync, rename)
     // on the io thread. The jar has its own lock, so reading it here is safe.

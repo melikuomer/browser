@@ -63,6 +63,9 @@ LDFLAGS="-shared -Wl,--gc-sections -Wl,--no-undefined -Wl,-z,max-page-size=16384
 # The sources a profile describes: the C the engine is built from and the flags above. A
 # profile gathered from other sources is refused by --pgo-use (clang would only warn).
 SOURCE_ID=$( (cat "$QJS"/*.c "$QJS"/*.h "$ROOT"/src/c/*.c "$ROOT"/src/c/*.h; echo "$CFLAGS") | sha256sum | cut -c1-16)
+# The bytecode cache (src/c/script_cache.c) never reads files written by other sources: a
+# QuickJS change can change the bytecode format, and a src/c change is cheap to be safe about.
+CFLAGS="$CFLAGS -DBROWSER_ENGINE_ID=\"$SOURCE_ID\""
 OBJ=$OUT/obj
 EXTRA_ASSETS=
 if [ -n "$VARIANT" ]; then
@@ -111,12 +114,12 @@ for abi in arm64-v8a x86_64; do
         fi
     done
     step "$abi: compile src/c and link libbrowser.so"
-    for name in arena error_log cookie js_seam js_dom js_web selector css style jni_bridge html_tokenizer html_tree dom layout form image timing; do
+    for name in arena error_log cookie script_cache js_seam js_dom js_web selector css style jni_bridge html_tokenizer html_tree dom layout form image timing; do
         timeout 600 "$LLVM/clang" --target="$triple" $CFLAGS -Wall -Wextra -Werror -I"$QJS" -I"$ROOT/src/c" \
             -c "$ROOT/src/c/$name.c" -o "$objects/$name.o"
     done
     timeout 600 "$LLVM/clang" --target="$triple" $LDFLAGS \
-        "$objects/arena.o" "$objects/error_log.o" "$objects/cookie.o" "$objects/css.o" "$objects/style.o" "$objects/js_seam.o" "$objects/js_dom.o" "$objects/js_web.o" "$objects/selector.o" "$objects/jni_bridge.o" \
+        "$objects/arena.o" "$objects/error_log.o" "$objects/cookie.o" "$objects/script_cache.o" "$objects/css.o" "$objects/style.o" "$objects/js_seam.o" "$objects/js_dom.o" "$objects/js_web.o" "$objects/selector.o" "$objects/jni_bridge.o" \
         "$objects/html_tokenizer.o" "$objects/html_tree.o" "$objects/dom.o" "$objects/layout.o" "$objects/form.o" "$objects/image.o" "$objects/timing.o" \
         "$objects/quickjs.o" "$objects/libregexp.o" "$objects/libunicode.o" "$objects/dtoa.o" \
         -lm -o "$objects/libbrowser.so"

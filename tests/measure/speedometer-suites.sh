@@ -33,7 +33,8 @@ EVAL='(function () { var c = globalThis.benchmarkClient; if (!c) return "no clie
  return "finished " + c._finishedTestCount + "/" + c.stepCount + " done " + c._hasResults + " total " + (r ? r.total.toFixed(1) : "-")
  + " at " + document.getElementById("info-label").textContent; })()'
 for suite in "${SUITES[@]}"; do
-    out=$(timeout "$SUITE_TIMEOUT" java -Xss64m -Dprobe.steps="$STEPS" -Dprobe.sleepMs=5 -Dprobe.eval="$EVAL" \
+    # SCRIPT_CACHE=<dir>: the app's bytecode cache (#63) there; a second run reads it back.
+    out=$(timeout "$SUITE_TIMEOUT" java -Xss64m -Dprobe.steps="$STEPS" -Dprobe.sleepMs=5 -Dprobe.eval="$EVAL" ${SCRIPT_CACHE:+-Dprobe.scriptCache=$SCRIPT_CACHE} \
         -Djava.library.path="$ROOT/out/host" -cp "$ROOT/out/host/java" dev.meliksah.browser.SiteProbe "$ROOT/src/js/prelude.js" \
         "http://127.0.0.1:$PORT/index.html?startAutomatically&iterationCount=1&suites=$suite" 2>&1)
     status=$?

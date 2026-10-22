@@ -60,3 +60,21 @@ Date.parse with Unicode spaces fixed upstream.
   upstream quickjs.c sha256: c614c77ffd191bc9c3c8364b7ed639036d8b94f7cce66515f20ebe5cf05f90fc
   quickjs.c sha256 after:   899569b07f2aa82649f5c286f8c2816b0492c2eb53813f5f4cc3eacd22b108f6
   Copy before: snapshots/c61/quickjs.c.pre-update (the vendor directory before: git history, commit before #61)
+
+Local patches (2026-10-22, queue item #63, bytecode cache), quickjs.c and quickjs.h, marked "browser patch (#63)":
+  1. JS_ResolveModuleKeepFailed (new, declared in quickjs.h): JS_ResolveModule for a module read
+     back with JS_ReadObject, failing the way JS_Eval's resolution does since the bug #53 patch
+     (the module is kept and marked load_failed) instead of JS_ResolveModule's freeing of every
+     unresolved module.
+  2. JS_ReadModule no longer resolves (loads) imported modules while reading: it called the
+     module loader in the middle of a read, and on a failed import its fail path freed the
+     module that modules loaded meanwhile could already point at (the bug #53 shape). Imports
+     are left NULL and resolved by js_resolve_module, which resolves every entry anyway; the
+     browser calls JS_ResolveModuleKeepFailed right after reading.
+  Tests: tests/test_script_cache.c (module_and_import_cached, cached_module_graph_runs_the_same,
+  cached_module_with_failing_import_fails_cleanly; under ASan+UBSan too).
+  quickjs.c sha256 before: 899569b07f2aa82649f5c286f8c2816b0492c2eb53813f5f4cc3eacd22b108f6
+  quickjs.c sha256 after:  4c39c2765759ecc59322bfc708db0ff7ea33402a8029e79bbd0b6d7d351e617a
+  quickjs.h sha256 before: f0cd8a010deed94bf147bfd95cc68c99e5e4838d2d8f57492a7702bd31baf80a
+  quickjs.h sha256 after:  cf2ca8f1e080e4071189dd726792dafa0a63d2e1dc0deb65779c652d2064c777
+  Copies before: snapshots/c63/quickjs.c.pre-c63, snapshots/c63/quickjs.h.pre-c63

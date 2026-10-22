@@ -99,10 +99,23 @@ void js_process_destroy(JsProcess *process)
 {
     if (!process)
         return;
+    script_cache_close(process->script_cache);
     js_web_process_destroy(process);
     if (process->cookies_ready)
         cookie_jar_destroy(&process->cookies);
     free(process);
+}
+
+int js_process_set_script_cache(JsProcess *process, const char *directory, const char *engine_id, uint64_t capacity_bytes)
+{
+    script_cache_close(process->script_cache);
+    process->script_cache = script_cache_open(directory, engine_id, capacity_bytes);
+    return process->script_cache ? 0 : -1;
+}
+
+void js_process_script_cache_stats(const JsProcess *process, ScriptCacheStats *stats)
+{
+    script_cache_stats(process->script_cache, stats);
 }
 
 void js_process_set_time_budget_ms(JsProcess *process, int64_t milliseconds)
@@ -1033,10 +1046,27 @@ JsResult js_tab_evaluate(JsTab *tab, const char *source, size_t source_length, c
     return result;
 }
 
+// A page script: compiled through the bytecode cache (script_cache_compile decides what is
+// cacheable), then run. Compile-then-run is what JS_Eval does for a global script.
+static JSValue run_classic(JsPage *page, const char *source, size_t source_length, const char *name)
+{
+    char *terminated = arena_alloc(page->document->arena, source_length + 1);
+    if (!terminated)
+        return JS_ThrowOutOfMemory(page->context);
+    memcpy(terminated, source, source_length);
+    terminated[source_length] = 0;
+    JSValue compiled = script_cache_compile(page->tab->process->script_cache, page->document->arena, page->context, terminated, source_length,
+                                            name, JS_EVAL_TYPE_GLOBAL);
+    arena_release(page->document->arena, terminated);
+    if (JS_IsException(compiled))
+        return compiled;
+    return JS_EvalFunction(page->context, compiled);
+}
+
 static int page_run_script(JsPage *page, const char *source, size_t source_length, const char *name)
 {
     js_budget_begin(page, page->tab->process->time_budget_ms);
-    JSValue value = evaluate_budgeted(page, source, source_length, name);
+    JSValue value = run_classic(page, source, source_length, name);
     int threw = JS_IsException(value);
     if (threw)
         js_report_exception(page, "Uncaught ");
@@ -1232,7 +1262,7 @@ static JSModuleDef *module_load(JSContext *context, const char *url, void *opaqu
         JS_ThrowTypeError(context, "Failed to fetch module %s", url);
         return NULL;
     }
-    JSValue compiled = JS_Eval(context, source, length, url, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+    JSValue compiled = script_cache_compile(process->script_cache, page->document->arena, context, source, length, url, JS_EVAL_TYPE_MODULE);
     free(source);
     if (JS_IsException(compiled))
         return NULL;
@@ -1255,7 +1285,8 @@ static int page_run_module(JsPage *page, const char *source, size_t source_lengt
         memcpy(terminated, source, source_length);
         terminated[source_length] = 0;
         // Compiling fetches and compiles the whole static import graph.
-        compiled = JS_Eval(context, terminated, source_length, name, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
+        compiled = script_cache_compile(page->tab->process->script_cache, page->document->arena, context, terminated, source_length, name,
+                                        JS_EVAL_TYPE_MODULE);
         arena_release(page->document->arena, terminated);
     } else {
         JS_ThrowOutOfMemory(context);

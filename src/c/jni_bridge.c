@@ -532,6 +532,40 @@ static char *jni_sync_fetch(void *opaque, const char *request, size_t request_le
     return copy;
 }
 
+// The engine build the bytecode cache's files must come from (script_cache.h). scripts/build.sh
+// and the host measurement scripts define it as a hash of the engine's C sources and flags. A
+// build without it falls back to "unversioned", which only tells QuickJS releases apart by
+// nothing at all: such a build must not be pointed at a cache directory another build wrote.
+#ifndef BROWSER_ENGINE_ID
+#define BROWSER_ENGINE_ID "unversioned"
+#endif
+
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_processSetScriptCache(JNIEnv *env, jclass type, jlong process, jstring directory,
+                                                                                    jlong capacity_bytes)
+{
+    (void)type;
+    const char *path = (*env)->GetStringUTFChars(env, directory, NULL);
+    if (!path)
+        return JNI_FALSE;
+    int status = js_process_set_script_cache((JsProcess *)(intptr_t)process, path, BROWSER_ENGINE_ID, (uint64_t)capacity_bytes);
+    (*env)->ReleaseStringUTFChars(env, directory, path);
+    return status == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+// hits, misses, rejected corrupt, rejected engine, writes, evictions, bytes on disk.
+JNIEXPORT jlongArray JNICALL Java_dev_meliksah_browser_JsEngine_processScriptCacheStats(JNIEnv *env, jclass type, jlong process)
+{
+    (void)type;
+    ScriptCacheStats stats;
+    js_process_script_cache_stats((JsProcess *)(intptr_t)process, &stats);
+    jlong values[7] = {(jlong)stats.hits, (jlong)stats.misses, (jlong)stats.rejected_corrupt, (jlong)stats.rejected_engine, (jlong)stats.writes,
+                       (jlong)stats.evictions, (jlong)stats.bytes};
+    jlongArray array = (*env)->NewLongArray(env, 7);
+    if (array)
+        (*env)->SetLongArrayRegion(env, array, 0, 7, values);
+    return array;
+}
+
 JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_JsEngine_processSetModuleLoader(JNIEnv *env, jclass type, jlong process)
 {
     if (!module_vm) {

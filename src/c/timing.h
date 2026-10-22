@@ -28,6 +28,13 @@ typedef struct PhaseTimes {
     // innerHTML sets and their input bytes (#62).
     uint64_t inner_html_sets;
     uint64_t inner_html_bytes;
+    // Script compiles, bytecode cache reads (hits) and writes (#63, script_cache.c).
+    double script_compile_ms;
+    uint64_t script_compiles;
+    double script_cache_read_ms;
+    uint64_t script_cache_hits;
+    double script_cache_write_ms;
+    uint64_t script_cache_writes;
 } PhaseTimes;
 #define TIMING_COUNT(field, amount) (phase_times.field += (amount))
 

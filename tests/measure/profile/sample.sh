@@ -24,7 +24,7 @@ for name in quickjs libregexp libunicode dtoa; do
 done
 C=$ROOT/src/c
 timeout 600 gcc -O2 -g -shared -fPIC $D -DBROWSER_TIMING -DBROWSER_SAMPLER -I"$QJS" -I"$C" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
-    "$ROOT/tests/measure/profile/onload.c" "$ROOT/tests/measure/profile/sampler.c" "$C/timing.c" "$C/jni_bridge.c" "$C/js_seam.c" "$C/js_dom.c" \
+    "$ROOT/tests/measure/profile/onload.c" "$ROOT/tests/measure/profile/sampler.c" "$C/timing.c" "$C/jni_bridge.c" "$C/js_seam.c" "$C/js_dom.c" "$C/script_cache.c" \
     "$C/js_web.c" "$C/error_log.c" "$C/cookie.c" "$C/arena.c" "$C/html_tokenizer.c" "$C/html_tree.c" "$C/dom.c" "$C/layout.c" "$C/selector.c" \
     "$C/form.c" "$C/image.c" "$C/css.c" "$C/style.c" "$B/quickjs.o" "$B/libregexp.o" "$B/libunicode.o" "$B/dtoa.o" -lm -lrt -lpthread -o "$B/libbrowser.so"
 SRC=$ROOT/src/java/dev/meliksah/browser
