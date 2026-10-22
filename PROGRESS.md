@@ -2194,3 +2194,21 @@
   20000-variant fuzz, plus golden files from the m18 Java writers in tests/fixtures/session/ via
   tests/MakeSessionFixtures.java: C reads them and writes the same bytes). Both also under gcc ASan+UBSan: same counts.
   Wired into tests/run.sh.
+
+## #72 (worker w-ad8370): bug-hunt m17 part 1 — crashes and DoS from page content (branch fix)
+
+- Start 2026-10-22 13:18 (VM clock) in worktree ~/projects/browser-wt/fix, branch fix fast-forwarded to main af903d9
+  (`git merge --ff-only main`, clean). Usage 61 % weekly (claude-usage), under the 95 % guard. Read JOB-RULES.md,
+  INBOX.md (up to "2026-10-21 coordinator"), ~/projects/browser-review/bughunt-m17.md. Findings in scope, in order:
+  F20, F17, F9, F10, F16, F11, F8, F14, then script_cache.c macOS guards + zig aarch64-macos compile check.
+- Baseline at af903d9 [logs/131821-c72-host-tests-baseline.log]: all "failed 0", same counts as #67's baseline above
+  (layout 174, css 25, style 84, html_tree 69, ...; html5lib skips 60/27 are the known lists; wpt_fast passed 99
+  failed 236 regressions 0); JDK 21.0.12.1.
+- F20 red [logs/132957-c72-f20-red.log]: tests/test_css.c test_deep_background_image_nesting, each case in a child with a
+  1 MB stack and a 5 s alarm: image-set x5000 and cross-fade x5000 "child killed by signal 11", image-set x100000
+  "signal 14" (stall); "suite css: passed 26 failed 3". Fix src/c/css.c nesting_exceeds + VALUE_NESTING_LIMIT 32 in
+  css_value_valid (background-image only: one linear scan, strings skipped, before any recursion). Green
+  [logs/133017-c72-f20-green.log] "suite css: passed 29 failed 0 skipped 0".
+- F20 full suites [logs/133118-c72-f20-host-tests.log]: all "failed 0", css 29 (was 25), wpt_fast passed 99 failed 236
+  regressions 0; ASan+UBSan [logs/133118-c72-f20-host-tests-asan.log]: all "failed 0", css 29; JsEngineTest/DomTest skipped
+  (SANITIZE set, as always); the one ASan SEGV report is test_error_log's deliberate crash child.
