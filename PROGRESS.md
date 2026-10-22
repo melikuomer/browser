@@ -1994,3 +1994,6 @@
 - ASan+UBSan all suites failed 0, script_cache 14, JsEngineTest/DomTest skipped (SANITIZE set, as always); the one
   SEGV report is test_error_log's deliberate crash child [logs/044424-c63-asan.log].
 - Report reports/js-engine/bytecode-cache.md; VENDORED.txt patch notes. Committing "#63: ...".
+- APK: out/browser-m16.apk (0.16.0-m16, versionCode 25, 4015575 B, sha256 0137d7b68e4d...; engine id f8034945e36e5527
+  in libbrowser.so) [logs/050636-c63-build-m16.log]; checks 18/0 [logs/050855-c63-check-m16.log]; download page m16
+  rendered (notes-m16.html) and verified, not published [logs/050906-c63-download-page-m16.log]. Inbox re-read: no new entries.

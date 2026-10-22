@@ -520,3 +520,5 @@ measurement first).
   ms (20.8-22.7x); site fixtures' script phase on a second visit: facebook 489 -> 240 ms, google sign-in 262 -> 109,
   dotnet 464 -> 404 (median of 5). First visits pay the write: +5 to +16 % of compile time.
 - Page scripts now always compile then JS_EvalFunction (what JS_Eval does for a global script); every suite unchanged.
+- out/browser-m16.apk (versionCode 25, 0.16.0-m16, 4015575 B, sha256 0137d7b6...), checks 18/0, download page m16
+  verified, not published.

@@ -1,0 +1,7 @@
+<ul>
+  <li><b>Pages you have visited before start faster.</b> The browser now keeps the compiled form of a site's JavaScript files on the phone, so the next visit (also after closing the app) reads it back instead of compiling it again. On the computer it was measured on, Speedometer's CodeMirror and Nuxt pages spent 13 to 23 times less time preparing their scripts on a second visit; the Facebook and Google sign-in pages spent about half as long in their scripts.</li>
+  <li>The first visit to a page is slightly slower (about 5 to 16 % of the script preparation time), because that is when the compiled form is saved.</li>
+  <li>It uses up to 64 MB of the app's cache, oldest entries removed first. Android can clear it at any time (Settings, Apps, Browser, Clear cache); nothing is lost but the speed-up.</li>
+  <li>Only JavaScript files loaded from an address are kept, not scripts written inside a page.</li>
+  <li>All numbers were measured on a computer, not on a phone.</li>
+</ul>
