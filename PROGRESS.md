@@ -2117,3 +2117,32 @@
 - test262 subset on the patched engine (tests/test262/run.sh, upstream 270b8c974a checked out to /tmp/c65/qjs)
   [logs/120734-c65-test262.log, .out, .errors]: error lines 9, identical to #61's (reports/js-engine/c61-test262-after.errors).
   Result: 9/18115 errors, 113 skipped
+
+## #70 raster: C software renderer for the display list (worker w-7c5518, branch raster, 2026-10-22)
+
+- 12:42 start. Worktree ~/projects/browser-wt/raster at 9fd4c37, clean; nothing on disk from the earlier worker (no
+  raster.c, no reports/windows), so fresh start. claude-usage: weekly 57 % (guard 95 %). Inbox read up to the main
+  checkout's "2026-10-22 coordinator: parallel lanes" (this worktree's INBOX.md stops at 2026-10-21; the 2026-10-22
+  entries are uncommitted in ~/projects/browser/INBOX.md). VM 2 cores, other lanes running: benches state the A/A floor.
+- Plan: src/c/raster.{h,c} (list -> premultiplied BGRA, frame arena scratch, glyph/image callbacks); tests/test_raster.c
+  (units); tests/raster_fixtures.c + tests/RasterReference.java (new test-only file; no existing Java touched) for the
+  Java2D pixel diff; tests/measure/raster_bench.c; reports/windows/raster.md.
+- 12:55 src/c/raster.{h,c} first version compiles clean (zig cc and gcc, -Wall -Wextra -Werror). Format additions in
+  src/c/layout.h: DISPLAY_BORDER (10, styles + radii per side) and DISPLAY_OPACITY / OPACITY_END (11/12), drawn by
+  raster.c, NOT emitted by layout.c (DisplayList.java throws on unknown kinds; Java is out of scope for #70).
+- 12:56 tests/test_raster.c: first run 87/13/0 [logs/125513-raster-units-first.log]: curve areas 0.4 % short (inscribed
+  chords at 0.2 px flatness) + 5 wrong expectations of mine; after flatness 0.05 for arcs, area-preserving circle
+  polygons and fixed expectations: passed 100 failed 0 skipped 0 [logs/125639-raster-units.log]; gcc ASan+UBSan
+  100/0/0 [logs/125645-raster-units-asan.log], + float-cast-overflow 100/0/0 [logs/125655-raster-units-asan-floatcast.log].
+- 13:00 pixel diff vs Java2D (tests/raster-diff.sh: tests/raster_fixtures.c lays out 11 site fixtures, HTML + saved
+  sheets, no scripts; tests/RasterReference.java paints the same .bdl with Screenshot.render). Finding: every large
+  difference on hackernews was a 1 px RECT_OUTLINE; Java2D's default stroke control moves strokes half a pixel
+  (verified: 2 px line at 2x = 127/0/128 default vs 0/0 with STROKE_PURE, which is what raster.c and Skia draw).
+  Strokes now a separate bucket. Octocat edge pixels 9-25/255 off: cubic flatness 0.1 -> 0.05 px. Remaining
+  differences: Marlin's 8 sub-rows per pixel (edge at y 783.3125: exact 175, Java2D 191) and one pixel at a
+  self-crossing path (github-1920 192,1165: 14 vs 79; the area-accumulation approximation). All 22 fixture/width
+  runs pass at 8/255 for 99.9 % of non-text, non-stroke pixels [logs/130701-raster-diff-all.log]; default set to
+  16/255 for 99.99 % (the Marlin quantization bound).
+- 13:13 full host suite (zig cc) all suites failed 0: raster 100/0/0, layout 174, html5lib tokenizer 6976/0/60 and tree
+  1765/0/27 skipped (the existing CDATA/xmlViolation/script-off cases), wpt_fast 99 passed / 236 known / 0 regressions,
+  PageTest 73, SessionTest 32, JsEngineTest 61, DomTest 21 [logs/125715-host-tests.log]. Committing "#70: raster.c ...".

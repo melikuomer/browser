@@ -37,6 +37,9 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tes
     "$ROOT/tests/test_selector.c" $CORE -lm -o "$BUILD/test_selector"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_arena.c" "$ROOT/src/c/arena.c" -o "$BUILD/test_arena"
+# The software renderer (#70) stands alone: the list bytes are its only input.
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
+    "$ROOT/tests/test_raster.c" "$ROOT/src/c/raster.c" "$ROOT/src/c/arena.c" -lm -o "$BUILD/test_raster"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_html_tokenizer.c" "$ROOT/src/c/html_tokenizer.c" "$ROOT/src/c/arena.c" -o "$BUILD/test_html_tokenizer"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
@@ -59,6 +62,8 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tes
 failed_suites=0
 echo "== suite arena"
 timeout 120 "$BUILD/test_arena" || failed_suites=$((failed_suites + 1))
+echo "== suite raster"
+timeout 120 "$BUILD/test_raster" || failed_suites=$((failed_suites + 1))
 echo "== suite html_tokenizer"
 timeout 120 "$BUILD/test_html_tokenizer" || failed_suites=$((failed_suites + 1))
 echo "== suite html_tree"

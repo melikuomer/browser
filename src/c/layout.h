@@ -30,6 +30,15 @@
 //           bits 3-4 join miter/round/bevel), u32 float count, then the floats: commands
 //           0 move x y, 1 line x y, 2 cubic x1 y1 x2 y2 x y, 3 close, every point relative
 //           to (x, y): one shape of an inline <svg> (layout.c paint_svg)
+//   BORDER  u32 10, f32 x, y, width, height (the border box), f32 widths top, right, bottom, left,
+//           u32 ARGB colours in that order, u32 styles (a byte per side in that order, low byte
+//           first, style.h BORDER_*), f32 radii: horizontal then vertical for the top-left,
+//           top-right, bottom-right and bottom-left corners. 88 bytes.
+//   OPACITY u32 11, u32 alpha 0..255: what follows, up to the matching OPACITY_END (u32 12, u32 0),
+//           is drawn as one group and composited with that alpha (CSS opacity).
+// BORDER and OPACITY are drawn by raster.c (the Windows skin's painter) but layout.c does not
+// emit them yet: DisplayList.java throws on a kind it does not know, so emitting them waits
+// until the phone's painter learns them too. Today borders arrive as four filled RECTs.
 #ifndef BROWSER_LAYOUT_H
 #define BROWSER_LAYOUT_H
 
@@ -83,6 +92,9 @@ enum {
     DISPLAY_LAYER = 7,      // u32 LAYER_*: what follows is drawn fixed to the viewport, or scrolling again
     DISPLAY_PATTERN = 8,    // a tiled image (see above), 48 bytes
     DISPLAY_PATH = 9,       // an SVG shape (see above), 32 bytes + 4 per float
+    DISPLAY_BORDER = 10,    // styled, rounded border (see above), 88 bytes; not emitted yet
+    DISPLAY_OPACITY = 11,   // u32 alpha: a group starts; not emitted yet
+    DISPLAY_OPACITY_END = 12,  // u32 0: the innermost group ends
 };
 
 enum {
