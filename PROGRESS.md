@@ -2212,3 +2212,23 @@
 - F20 full suites [logs/133118-c72-f20-host-tests.log]: all "failed 0", css 29 (was 25), wpt_fast passed 99 failed 236
   regressions 0; ASan+UBSan [logs/133118-c72-f20-host-tests-asan.log]: all "failed 0", css 29; JsEngineTest/DomTest skipped
   (SANITIZE set, as always); the one ASan SEGV report is test_error_log's deliberate crash child.
+- F17 red [logs/135501-c72-f17-red.log]: tests/test_layout.c test_collapsed_table_failed_edges (70 rows, colspan=1000,
+  border-collapse; in a child, mallocs over 512 KB fail through a --wrap=malloc hook that tests/run.sh and suite.sh now
+  link into test_layout) "child killed by signal 11"; "suite layout: passed 174 failed 1". (A first try with
+  RLIMIT_AS did not bite: free heap space inside the address space absorbed the edge arrays,
+  logs/135323-c72-f17-red.log.) Fix src/c/layout.c table_collapse_edges: grid->collapse set only after both edge arrays
+  exist; on failure both are released and 0 returned, so layout_block keeps separate borders. Green
+  [logs/135516-c72-f17-green.log] "suite layout: passed 175 failed 0 skipped 0"; ASan+UBSan layout
+  [logs/140302-c72-f17-asan-layout.log] passed 175 failed 0 (after fixing the test's own gcc argument-order bug:
+  parse_list(layout_document(.., &length), length) read length first, logs/135536-c72-f17-asan-layout.log).
+- F17 alone, full suites [logs/140458-c72-f17-host-tests.log]: all "failed 0", layout 175, wpt_fast 99/236 regressions 0.
+- F9 red [logs/141256-c72-f9-red.log]: tests/test_layout.c test_collapsed_table_edges_bounded, 2000 one-cell rows with
+  colspan=1000 and border-collapse: "frame arena reserved 134742016 bytes" (limit 8 MB); "suite layout: passed 176
+  failed 1". Fix src/c/layout.c TABLE_EDGE_LIMIT (2 x TABLE_CELL_LIMIT + TABLE_ROW_LIMIT + TABLE_COLUMN_LIMIT, what a dense
+  table at the cell limit needs) checked in table_collapse_edges before allocating: past it the table fails over to
+  separate borders as on a failed allocation. Green [logs/141358-c72-f9-green2.log] "frame arena reserved 1769472
+  bytes", layout passed 177 failed 0; dense_collapsed_table_still_collapses (a 2-cell collapsed table: one shared line)
+  green before and after. ASan+UBSan layout [logs/141514-c72-f9-asan-layout.log] passed 177 failed 0. F17 and F9 go in
+  one commit (same function, the report pairs them).
+- F17+F9 full suites [logs/141734-c72-f9-host-tests.log]: all "failed 0", layout 177, css 29, wpt_fast passed 99 failed 236
+  regressions 0. Full ASan+UBSan of this commit runs from a git archive copy (/tmp/w-ad8370/asan_at.sh), counts below.

@@ -8,6 +8,9 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
 
 #include "check.h"
 #include "dom.h"
@@ -1402,6 +1405,103 @@ static void test_ahem(void)
     free(parsed.items);
 }
 
+// Out-of-memory paths: this suite is linked with -Wl,--wrap=malloc (tests/run.sh, suite.sh), so
+// every malloc in the binary comes here first; while fail_mallocs_above is set, any larger
+// request fails as it would on a phone that ran out.
+void *__real_malloc(size_t size);
+void *__wrap_malloc(size_t size);
+static size_t fail_mallocs_above;
+
+void *__wrap_malloc(size_t size)
+{
+    if (fail_mallocs_above && size > fail_mallocs_above)
+        return NULL;
+    return __real_malloc(size);
+}
+
+// F17 (bug hunt m17): table_collapse_edges set grid->collapse before its two edge arrays were
+// allocated and left it set when either allocation failed. Three callers drop the grid on
+// that failure; layout_block kept the table, and cell_borders read the NULL edge array: a
+// segfault from page content whenever the frame ran out of memory. 70 rows spanning 1000
+// columns need two edge arrays of about 850 KB, each its own malloc'd chunk; mallocs over
+// 512 KB fail in the child. The fallback is separate borders: no collapsed line is painted.
+// In a child, so a crash fails this check rather than the suite.
+static void test_collapsed_table_failed_edges(void)
+{
+    char *html = malloc(70 * 40 + 256);
+    size_t used = (size_t)sprintf(html, "<style>td{border:2px solid red}</style><table style='border-collapse:collapse'>");
+    for (int row = 0; row < 70; row++)
+        used += (size_t)sprintf(html + used, "<tr><td colspan=1000>x</td></tr>");
+    sprintf(html + used, "</table>");
+    Document *document = html_parse(html, strlen(html));
+    free(html);
+    size_t length;
+    char *bytes = layout_document(document, &test_metrics, 400, test_frame, &length);
+    Parsed whole = parse_list(bytes, length);
+    uint32_t collapsed_rects = count_kind(&whole, DISPLAY_RECT);
+    free(whole.items);
+    arena_reset(test_frame);
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        fail_mallocs_above = 512u << 10;
+        bytes = layout_document(document, &test_metrics, 400, test_frame, &length);
+        fail_mallocs_above = 0;
+        Parsed parsed = parse_list(bytes, length);
+        uint32_t cells = 0;
+        for (uint32_t index = 0; index < parsed.count; index++)
+            cells += parsed.items[index].kind == DISPLAY_TEXT && strcmp(parsed.items[index].text, "x") == 0;
+        if (!parsed.valid || cells != 70)
+            _exit(1);
+        _exit(count_kind(&parsed, DISPLAY_RECT) < 1000 ? 0 : 2);
+    }
+    int status = 0;
+    waitpid(child, &status, 0);
+    if (WIFSIGNALED(status))
+        snprintf(detail, sizeof detail, "child killed by signal %d", WTERMSIG(status));
+    else
+        snprintf(detail, sizeof detail, "child exit %d (1 list or cells wrong, 2 collapsed lines painted: no allocation failed); %u rects without the failure",
+                 WEXITSTATUS(status), collapsed_rects);
+    check(WIFEXITED(status) && WEXITSTATUS(status) == 0 && collapsed_rects >= 1000, "collapsed_table_survives_failed_edge_allocation", detail);
+    document_destroy(document);
+}
+
+// F9 (bug hunt m17): collapsed borders keep one edge per grid line segment, (rows + 1) x
+// columns plus rows x (columns + 1), and colspan sets the column count: 2000 one-cell rows
+// spanning 1000 columns (64 KB of HTML) took 51 MB of frame arena and 120 ms per layout.
+// Past what a dense table at the cell limit needs, the table keeps separate borders.
+static void test_collapsed_table_edges_bounded(void)
+{
+    char *html = malloc(2000 * 40 + 256);
+    size_t used = (size_t)sprintf(html, "<style>td{border:2px solid red}</style><table style='border-collapse:collapse'>");
+    for (int row = 0; row < 2000; row++)
+        used += (size_t)sprintf(html + used, "<tr><td colspan=1000>x</td></tr>");
+    sprintf(html + used, "</table>");
+    Document *document = html_parse(html, strlen(html));
+    free(html);
+    size_t length;
+    char *bytes = layout_document(document, &test_metrics, 400, test_frame, &length);
+    Parsed parsed = parse_list(bytes, length);
+    size_t reserved = test_frame->reserved_bytes;
+    arena_reset(test_frame);
+    document_destroy(document);
+    uint32_t cells = 0;
+    for (uint32_t index = 0; index < parsed.count; index++)
+        cells += parsed.items[index].kind == DISPLAY_TEXT && strcmp(parsed.items[index].text, "x") == 0;
+    free(parsed.items);
+    snprintf(detail, sizeof detail, "frame arena reserved %zu bytes, %u cells drawn", reserved, cells);
+    check(reserved < (8u << 20) && cells == 2000, "collapsed_table_edges_bounded_by_cells", detail);
+    printf("  (%s)\n", detail);
+    // A dense table still collapses: one 2 px line between two cells, not two borders.
+    parsed = layout_html("<style>body{margin:0} td{border:2px solid red;padding:0}</style>"
+                         "<table style='border-collapse:collapse'><tr><td>a</td><td>b</td></tr></table>", 400);
+    const Item *a = text_item(&parsed, "a");
+    const Item *b = text_item(&parsed, "b");
+    snprintf(detail, sizeof detail, "a at %.2f, b at %.2f", a ? a->x : -1, b ? b->x : -1);
+    check(a && b && near(b->x - a->x, 8 + 2), "dense_collapsed_table_still_collapses", detail);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1436,5 +1536,7 @@ int main(int argument_count, char **arguments)
     test_flex_item_confinement();
     test_flex_wrap_unset();
     test_ahem();
+    test_collapsed_table_failed_edges();
+    test_collapsed_table_edges_bounded();
     return check_summary("layout");
 }

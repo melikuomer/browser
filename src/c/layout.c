@@ -4439,6 +4439,13 @@ static void layout_deferred(Layout *layout, float viewport_width)
 #define TABLE_ROW_LIMIT 20000
 #define TABLE_CELL_LIMIT 65536
 #define TABLE_COLUMN_LIMIT 1000
+// The collapsing border model keeps an edge per grid line segment, (rows + 1) x columns plus
+// rows x (columns + 1), and colspan decides the columns: 8000 one-cell rows spanning 1000
+// columns (256 KB of HTML) asked for 203 MB of frame arena per layout pass (bug hunt m17 F9).
+// The limits above bound each factor, not the product. A dense table at the cell limit needs
+// at most 2 x cells + rows + columns edges; a grid past that is mostly spans or holes, and
+// gets separate borders instead (table_collapse_edges fails as it does out of memory).
+#define TABLE_EDGE_LIMIT (2u * TABLE_CELL_LIMIT + TABLE_ROW_LIMIT + TABLE_COLUMN_LIMIT)
 
 typedef struct TableCell {
     // The cell element; or NODE_NONE for an anonymous cell (CSS 2.1 17.2.1), which holds the
@@ -4932,19 +4939,30 @@ static int table_collapse_edges(Layout *layout, TableGrid *grid, const ComputedS
     const Document *document = layout->document;
     uint32_t rows = grid->row_count;
     uint32_t columns = grid->column_count;
-    grid->collapse = 1;
-    if (rows == 0 || columns == 0)
+    if (rows == 0 || columns == 0) {
+        grid->collapse = 1;
         return 1;
+    }
     size_t horizontal_count = (size_t)(rows + 1) * columns;
     size_t vertical_count = (size_t)rows * (columns + 1);
-    grid->horizontal = arena_alloc(layout->frame, horizontal_count * sizeof(TableEdge));
-    grid->vertical = arena_alloc(layout->frame, vertical_count * sizeof(TableEdge));
-    if (!grid->horizontal || !grid->vertical)
+    if (horizontal_count + vertical_count > TABLE_EDGE_LIMIT)
         return 0;
-    memset(grid->horizontal, 0, horizontal_count * sizeof(TableEdge));
-    memset(grid->vertical, 0, vertical_count * sizeof(TableEdge));
-    TableEdge *horizontal = grid->horizontal;
-    TableEdge *vertical = grid->vertical;
+    // collapse says the edge arrays exist (cell_borders and the painting index them), so it
+    // is set only once both do. On a failed allocation the table keeps separate borders, or
+    // the caller drops the grid: either way nothing reads a NULL edge array (bug hunt m17
+    // F17, a segfault in cell_borders from page content when the frame ran out of memory).
+    TableEdge *horizontal = arena_alloc(layout->frame, horizontal_count * sizeof(TableEdge));
+    TableEdge *vertical = arena_alloc(layout->frame, vertical_count * sizeof(TableEdge));
+    if (!horizontal || !vertical) {
+        arena_release(layout->frame, horizontal);
+        arena_release(layout->frame, vertical);
+        return 0;
+    }
+    grid->horizontal = horizontal;
+    grid->vertical = vertical;
+    grid->collapse = 1;
+    memset(horizontal, 0, horizontal_count * sizeof(TableEdge));
+    memset(vertical, 0, vertical_count * sizeof(TableEdge));
 #define HORIZONTAL(row, column) horizontal[(size_t)(row) * columns + (column)]
 #define VERTICAL(row, column) vertical[(size_t)(row) * (columns + 1) + (column)]
     // Cells, row by row, left to right.

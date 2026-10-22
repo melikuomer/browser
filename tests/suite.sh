@@ -17,6 +17,9 @@ for suite in "$@"; do
     js_*|images|web_globals|error_log)
         timeout 600 cc -O1 -g $DEFINES -Wall -Wextra -Werror -I"$QJS" -I"$C" -I"$ROOT/tests" "$ROOT/tests/test_$suite.c" $JS $CORE \
             "$BUILD/quickjs.o" "$BUILD/libregexp.o" "$BUILD/libunicode.o" "$BUILD/dtoa.o" -lm -lpthread -o "$BUILD/test_$suite" ;;
+    layout)
+        # Linked like tests/run.sh does: the suite fails mallocs on purpose through --wrap.
+        timeout 600 cc -O1 -g $DEFINES -Wall -Wextra -Werror -I"$C" -I"$ROOT/tests" "$ROOT/tests/test_$suite.c" $CORE -lm -Wl,--wrap=malloc -o "$BUILD/test_$suite" ;;
     *)
         timeout 600 cc -O1 -g $DEFINES -Wall -Wextra -Werror -I"$C" -I"$ROOT/tests" "$ROOT/tests/test_$suite.c" $CORE -lm -o "$BUILD/test_$suite" ;;
     esac
