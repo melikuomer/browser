@@ -661,6 +661,23 @@ static void test_fetch_streams(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #79 (a): an element's load event did not stop at the document: it reached window capture
+// listeners, and the prelude's own (document.readyState = 'complete' on the window's load)
+// said "complete" before DOMContentLoaded. DOM: a Document's parent in the event path is
+// its window except for a load event. Other events still reach the window.
+static void test_element_load_stays_off_window(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p id=p>x</p>", "https://www.example.com/");
+    EXPECT(tab, "var seen = []; window.addEventListener('load', function (e) { seen.push('capture'); }, true);"
+                " window.addEventListener('load', function (e) { seen.push('bubble'); });"
+                " window.addEventListener('ping', function (e) { seen.push('ping'); }, true);"
+                " var path; var p = document.getElementById('p'); p.addEventListener('load', function (e) { path = e.composedPath().length; });"
+                " var before = document.readyState; p.dispatchEvent(new Event('load', { bubbles: true }));"
+                " p.dispatchEvent(new Event('ping')); [seen.join('+'), path, document.readyState === before].join()",
+           "ping,4,true", "element_load_event_does_not_reach_window");
+    js_tab_destroy(tab);
+}
+
 // #54 (1): EventSource over a streamed request (Kagi streams its results this way): pieces
 // parsed as they arrive (a UTF-8 character split between two), named events, id, retry,
 // reconnection with Last-Event-ID, close() cancelling the stream.
@@ -2023,6 +2040,7 @@ int main(int argc, char **argv)
     test_fetch_and_xhr(process);
     test_fetch_streams(process);
     test_event_source(process);
+    test_element_load_stays_off_window(process);
     test_label_control_and_aria(process);
     test_structured_clone(process);
     test_intl_and_timing(process);
