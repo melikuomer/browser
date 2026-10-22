@@ -1997,3 +1997,16 @@
 - APK: out/browser-m16.apk (0.16.0-m16, versionCode 25, 4015575 B, sha256 0137d7b68e4d...; engine id f8034945e36e5527
   in libbrowser.so) [logs/050636-c63-build-m16.log]; checks 18/0 [logs/050855-c63-check-m16.log]; download page m16
   rendered (notes-m16.html) and verified, not published [logs/050906-c63-download-page-m16.log]. Inbox re-read: no new entries.
+
+## #64 (worker w-16dbc9): WPT round, CSS table layout
+
+- Start 2026-10-22 05:10 (VM clock). Inbox read up to "2026-10-21 coordinator" (next APK m17). Usage 47 % weekly.
+- Corpus: ~/tools/wpt 819e9fa (unchanged). Its sparse checkout has css/CSS2/tables (1235 files, 5.2 MB) but not
+  css/css-tables; this round stays on the pinned paths (CSS2/tables plus table-using CSS2 tests elsewhere).
+- Baseline (tree a7b47dc, out/host lib from run.sh): css/CSS2/tables "ran 374 tests in 27 s: 92 passed, 282 failed, 0 skipped"
+  [logs/051014-c64-wpt-tables-before.log] -> reports/conformance/tables/before.{md,json.gz}; all css dirs "ran 12494 tests in
+  1107 s: 5584 passed, 6910 failed, 91 skipped; subtests 6562 passed 13336 failed" [logs/*-c64-wpt-css-before.log] ->
+  reports/conformance/tables/css-before.*. Failing groups in CSS2/tables: table-anonymous-objects 135 (27 pass),
+  fixed-table-layout* 54, collapsing-border-model 12, caption-side-applies-to 11, empty-cells-applies-to 8,
+  table-vertical-align-baseline 8, separated-border-model 7, height-width-(inline-)table 12, border-conflict-element 5, ...
+  Screens before: tests/screens-fixtures.sh -> reports/conformance/tables/screens-before/ [logs/051425-c64-screens-before.log].

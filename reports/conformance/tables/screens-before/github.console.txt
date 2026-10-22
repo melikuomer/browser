@@ -1,0 +1,8 @@
+[script not loaded: https://github.githubassets.com/assets/high-contrast-cookie-dac2ceb09ceb817d.js: IOException: not in the fixture]
+[script not loaded: https://github.githubassets.com/assets/environment-70eed119f12df4ba.js: IOException: not in the fixture]
+[script not loaded: https://github.githubassets.com/assets/github-elements-7fad83275a546208.js: IOException: not in the fixture]
+[script not loaded: https://github.githubassets.com/assets/element-registry-718910181c9dbdbc.js: IOException: not in the fixture]
+[script not loaded: https://github.githubassets.com/assets/behaviors-ac9f1ef056963151.js: IOException: not in the fixture]
+[script not loaded: https://github.githubassets.com/assets/marketing-essentials-e668b25953c37353.js: IOException: not in the fixture]
+[script not loaded: https://github.githubassets.com/assets/landing-pages-6b5b009be11f7111.js: IOException: not in the fixture]
+[script not loaded: https://github.githubassets.com/assets/global-banner-disable-750ad87f36b8e45f.js: IOException: not in the fixture]

@@ -1,0 +1,2 @@
+Uncaught TypeError: cannot read property 'addEventListener' of null
+    at <eval> (https://marginalia-search.com/js/language-button.js:4:10)
