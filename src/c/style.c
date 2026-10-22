@@ -206,6 +206,16 @@ struct StyleSet {
     uint32_t *slot;
     uint32_t unique_style_count;
     CustomProperty **customs;   // per node: the chain in effect
+    // The chains and their indexes live here, not in the page arena: a restyled element
+    // pushes a new chain and its old one is garbage, and the page arena only frees at
+    // navigation (bug hunt m17 F8: 13.7 KB more per toggle of a class on <html> with 200
+    // custom properties on :root, for the page's life). A full restyle builds every chain
+    // again in a fresh arena and destroys the old one; a partial one pushes on top, and once
+    // the pushes outgrow what the last full restyle left by CUSTOM_GARBAGE_SLACK and twice
+    // over, the next restyle is a full one. Made on the first push; NULL on pages without
+    // custom properties. Destroyed with the document (style_destroy).
+    Arena *custom_arena;
+    size_t custom_live_bytes;  // custom_arena's pushes right after the last full restyle
     // Style attributes and presentational-hint texts, parsed once per distinct text: a
     // table keyed by a 64-bit hash of the text (a collision would apply another text's
     // declarations; odds about 2^-64 per pair). Per-node arrays for this cost 28 bytes for
@@ -267,6 +277,28 @@ typedef struct AdoptedList {
 static Arena *arena_of(StyleSet *set)
 {
     return set->document->arena;
+}
+
+#define CUSTOM_ARENA_CHUNK (16 * 1024)
+#define CUSTOM_GARBAGE_SLACK (64 * 1024)
+
+static void *custom_push(StyleSet *set, size_t size)
+{
+    if (!set->custom_arena)
+        set->custom_arena = arena_create(CUSTOM_ARENA_CHUNK);
+    return set->custom_arena ? arena_push(set->custom_arena, size) : NULL;
+}
+
+void style_destroy(Document *document)
+{
+    if (document->style)
+        arena_destroy(document->style->custom_arena);
+}
+
+size_t style_custom_bytes(const Document *document)
+{
+    const StyleSet *set = document->style;
+    return set && set->custom_arena ? set->custom_arena->reserved_bytes : 0;
 }
 
 StyleSet *style_set(Document *document)
@@ -1730,8 +1762,8 @@ static void custom_index_build(StyleSet *set, CustomProperty *head)
     uint32_t capacity = 64;
     while (capacity < total * 2)
         capacity *= 2;
-    CustomIndex *index = arena_push(arena_of(set), sizeof *index);
-    const CustomProperty **slots = arena_push(arena_of(set), (size_t)capacity * sizeof *slots);
+    CustomIndex *index = custom_push(set, sizeof *index);
+    const CustomProperty **slots = custom_push(set, (size_t)capacity * sizeof *slots);
     if (!index || !slots)
         return;  // lookups keep walking: slower, still right
     memset(slots, 0, (size_t)capacity * sizeof *slots);
@@ -3673,7 +3705,7 @@ static CustomProperty *collect_customs(StyleSet *set, const Matched *matched, ui
                 const CssDeclaration *declaration = &declarations[position];
                 if (declaration->property != CSS_CUSTOM || declaration->important != important)
                     continue;
-                CustomProperty *entry = arena_push(arena_of(set), sizeof *entry);
+                CustomProperty *entry = custom_push(set, sizeof *entry);
                 if (!entry)
                     return chain;
                 TIMING_COUNT(custom_pushes, 1);
@@ -4516,6 +4548,8 @@ static void compute_styles(Document *document, StyleSet *set, const MediaEnviron
         return;
     if (partial && plan_restyle(set, document) != 0)
         partial = 0;
+    if (partial && set->custom_arena && set->custom_arena->pushed_bytes > 2 * set->custom_live_bytes + CUSTOM_GARBAGE_SLACK)
+        partial = 0;
     uint32_t element_count = 0;
     for (uint32_t node = 0; node < document->node_count; node++)
         element_count += document->nodes[node].kind == NODE_ELEMENT;
@@ -4661,6 +4695,15 @@ static void compute_styles(Document *document, StyleSet *set, const MediaEnviron
     walk.scoped = document->shadow_count > 0 && scope_capacity >= document->node_count;
     AncestorFilter none;
     memset(&none, 0, sizeof none);
+    // A full restyle gives every styled element a new chain: the old arena goes after the
+    // walk. Elements the walk does not reach (detached ones) get no chain instead of one
+    // into freed memory; nothing reads theirs before they are styled again.
+    Arena *old_customs = NULL;
+    if (!partial) {
+        old_customs = set->custom_arena;
+        set->custom_arena = NULL;
+        memset(set->customs, 0, (size_t)document->node_count * sizeof *set->customs);
+    }
     if (!partial) {
         style_subtree(&walk, DOCUMENT_NODE_INDEX, &none);
     } else {
@@ -4702,6 +4745,9 @@ static void compute_styles(Document *document, StyleSet *set, const MediaEnviron
     }
     if (old_pseudos && old_pseudos != set->pseudos)
         arena_release(arena_of(set), old_pseudos);
+    arena_destroy(old_customs);
+    if (!partial)
+        set->custom_live_bytes = set->custom_arena ? set->custom_arena->pushed_bytes : 0;
     set->root_font_size = root_font_size;
     set->ancestors = NULL;
     document->selector_cache = NULL;

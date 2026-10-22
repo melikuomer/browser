@@ -2258,3 +2258,21 @@
   clip 0.1 ms", layout 182/0, cut checks unchanged; ASan+UBSan layout [logs/143823-c72-f11-asan-layout.log] 182/0.
 - F11 full suites [logs/143937-c72-f11-host-tests.log]: all "failed 0", layout 182, wpt_fast passed 99 failed 236
   regressions 0.
+- F8 red [logs/144402-c72-f8-red.log]: tests/test_style.c test_custom_chains_reclaimed, 200 customs on :root, 50 divs,
+  class toggled on <html> 200 times (warm-up) then 1000 times: "page arena +13722240 bytes over 1000 toggles", style
+  85/1. (The red build carried a stub style_custom_bytes returning 0, true then: the chains lived in the page arena,
+  which the test measures.) Fix src/c/style.c: chains and their indexes go to StyleSet.custom_arena (custom_push, made on
+  the first push, 16 KB chunks); a full restyle swaps in a fresh arena, NULLs set->customs and destroys the old arena
+  after the walk; a partial restyle becomes full once the arena's pushes exceed 2 x what the last full restyle left +
+  64 KB (the rule the styles array already follows). style_destroy (style.h) frees it from document_destroy (dom.c);
+  style_custom_bytes reports it. Green [logs/144501-c72-f8-green.log] "page arena +10240 bytes over 1000 toggles,
+  chains hold 65536" (the 10 KB are the class values in the string pool), style 86/0, chain values right after the
+  swaps. ASan+UBSan style/html_tree/js_dom [logs/144610-c72-f8-asan.log] 86/0, 69/0, 93/0.
+- F8's first full run [logs/145018-c72-f8-host-tests.log, all failed 0] is not a clean gate: my wait for its compile
+  phase timed out (590 s) and I started the F14 edits while it still compiled (its html_tree has the F14 test). F8 is
+  re-gated on HEAD + the F8 files alone in ~/scratch/w-ad8370/zig-f8 (/tmp/w-ad8370/zig_at.sh).
+- F8 clean full suites [logs/150659-c72-f8-clean-host-tests.log] (HEAD c15d38b + the F8 files only): all "failed 0",
+  style 86, html_tree 69, wpt_fast passed 99 failed 236 regressions 0.
+- Full ASan+UBSan of 9711598 (F20, F17+F9, F10+F16) from an archive copy [logs/143724-c72-9711598-host-tests-asan.log]: all
+  "failed 0" (layout 179, css 29); JsEngineTest/DomTest skipped (SANITIZE set); one ASan report, test_error_log's
+  deliberate crash child.

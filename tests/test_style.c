@@ -562,6 +562,42 @@ static void test_min_max_clamp(void)
     document_destroy(document);
 }
 
+// F8 (bug hunt m17): every restyle pushed the restyled elements' custom-property chains (and,
+// past 32 entries, a hash index) into the page arena, which only navigation frees: with 200
+// custom properties on :root, each toggle of a class on <html> grew the page by ~13.7 KB, for
+// the page's life. The chains now have an arena of their own that full restyles replace.
+static void test_custom_chains_reclaimed(void)
+{
+    static char html[16384];
+    size_t used = (size_t)snprintf(html, sizeof html, "<style>:root {");
+    for (int index = 0; index < 200; index++)
+        used += (size_t)snprintf(html + used, sizeof html - used, " --c%d: %dpx;", index, index);
+    used += (size_t)snprintf(html + used, sizeof html - used, " } .on { color: red } div { margin-left: var(--c7) }</style>");
+    for (int index = 0; index < 50; index++)
+        used += (size_t)snprintf(html + used, sizeof html - used, "<div id=d%d>x</div>", index);
+    Document *document = page(html);
+    uint32_t root = document_html_element(document);
+    // The per-node arrays and style blocks settle in the first restyles (once, not per toggle).
+    for (int toggle = 0; toggle < 200; toggle++) {
+        document_set_attribute(document, root, "class", 5, (toggle & 1) ? "on" : "off", (toggle & 1) ? 2 : 3);
+        style_compute(document, &phone);
+    }
+    size_t before = document->arena->pushed_bytes;
+    for (int toggle = 0; toggle < 1000; toggle++) {
+        document_set_attribute(document, root, "class", 5, (toggle & 1) ? "on" : "off", (toggle & 1) ? 2 : 3);
+        style_compute(document, &phone);
+    }
+    size_t page_growth = document->arena->pushed_bytes - before;
+    size_t customs = style_custom_bytes(document);
+    char detail[96];
+    snprintf(detail, sizeof detail, "page arena +%zu bytes over 1000 toggles, chains hold %zu", page_growth, customs);
+    check(page_growth + customs < 256 * 1024, "restyle_does_not_grow_page_arena", detail);
+    printf("  (%s)\n", detail);
+    const ComputedStyle *last = of(document, "d49");
+    check(last && near(last->margin[SIDE_LEFT].px, 7) && of(document, "d0")->color == 0xFFFF0000u, "custom_chains_right_after_reclaim", NULL);
+    document_destroy(document);
+}
+
 int main(void)
 {
     test_colors();
@@ -580,5 +616,6 @@ int main(void)
     test_presentational_hints();
     test_incremental_restyle();
     test_min_max_clamp();
+    test_custom_chains_reclaimed();
     return check_summary("style");
 }
