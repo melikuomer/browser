@@ -5,6 +5,8 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "arena.h"
 #include "check.h"
@@ -15,13 +17,17 @@
 // ---- a display list writer ----
 
 typedef struct ListWriter {
-    unsigned char bytes[64 * 1024];
+    unsigned char bytes[1 << 20];
     size_t length;
     uint32_t count;
 } ListWriter;
 
 static void put_u32(ListWriter *writer, uint32_t value)
 {
+    if (writer->length + 4 > sizeof writer->bytes) {
+        fprintf(stderr, "test list over %zu bytes\n", sizeof writer->bytes);
+        abort();
+    }
     writer->bytes[writer->length++] = (unsigned char)(value & 0xFF);
     writer->bytes[writer->length++] = (unsigned char)((value >> 8) & 0xFF);
     writer->bytes[writer->length++] = (unsigned char)((value >> 16) & 0xFF);
@@ -197,7 +203,7 @@ static char detail[256];
 
 static void test_rects_and_snapping(void)
 {
-    ListWriter writer;
+    static ListWriter writer;
     list_begin(&writer);
     list_rect(&writer, 10.2f, 10.2f, 20.6f, 9.6f, 0xFF000000u, RECT_FILL);
     check(draw(&writer, 1, 0, NULL) == 1 && stats.items == 1 && !stats.malformed, "rect_list_draws_whole", NULL);
@@ -229,7 +235,7 @@ static void test_rects_and_snapping(void)
 
 static void test_clips(void)
 {
-    ListWriter writer;
+    static ListWriter writer;
     list_begin(&writer);
     list_clip(&writer, 10, 10, 50, 50);
     list_clip(&writer, 30, 0, 100, 40.4f);  // intersects to 30..60 x 10..40
@@ -260,7 +266,7 @@ static void test_clips(void)
 
 static void test_layers_and_scroll(void)
 {
-    ListWriter writer;
+    static ListWriter writer;
     list_begin(&writer);
     list_rect(&writer, 0, 100, 10, 10, 0xFF000000u, RECT_FILL);  // page y 100 -> row 0 at scroll 100
     list_marker(&writer, DISPLAY_LAYER, LAYER_FIXED);
@@ -275,7 +281,7 @@ static void test_layers_and_scroll(void)
 
 static void test_round_rects(void)
 {
-    ListWriter writer;
+    static ListWriter writer;
     // 100 x 60 at radius 20: area w h - (4 - pi) r^2.
     list_begin(&writer);
     list_rect(&writer, 50, 50, 100, 60, 0xFF000000u, RECT_ROUND | (20 * 4) << 8);
@@ -335,7 +341,7 @@ static void test_round_rects(void)
 
 static void test_paths(void)
 {
-    ListWriter writer;
+    static ListWriter writer;
     // A pentagram drawn as one self-crossing contour: its middle has winding 2.
     float star[5 * 3 + 1];
     uint32_t at = 0;
@@ -424,7 +430,7 @@ static void test_paths(void)
 
 static void test_strokes(void)
 {
-    ListWriter writer;
+    static ListWriter writer;
     float line[] = { 0, 20, 50, 1, 100, 50 };
     // Butt: exactly the segment, 4 px high.
     list_begin(&writer);
@@ -517,7 +523,7 @@ static void test_strokes(void)
 
 static void test_opacity(void)
 {
-    ListWriter writer;
+    static ListWriter writer;
     // Two overlapping opaque red rects in one 50 % group: the overlap is no darker than the
     // rest (the group is composited once).
     list_begin(&writer);
@@ -569,7 +575,7 @@ static void test_opacity(void)
 
 static void test_borders(void)
 {
-    ListWriter writer;
+    static ListWriter writer;
     const float widths[4] = { 4, 4, 4, 4 };
     const uint32_t black[4] = { 0xFF000000u, 0xFF000000u, 0xFF000000u, 0xFF000000u };
     const uint8_t solid[4] = { BORDER_SOLID, BORDER_SOLID, BORDER_SOLID, BORDER_SOLID };
@@ -690,7 +696,7 @@ static void test_text(void)
     memset(box_mask, 255, sizeof box_mask);
     box_mask[0] = 128;  // the top-left of each glyph half covered
     RasterPlatform platform = { box_glyph, NULL, NULL };
-    ListWriter writer;
+    static ListWriter writer;
     list_begin(&writer);
     list_text(&writer, 10, 30.3f, 12, 0, 0xFF000000u, "ab c");
     glyph_calls = 0;
@@ -787,7 +793,7 @@ static void test_images(void)
     set_image_pixel(0, 1, 0, 0, 255, 255);
     set_image_pixel(1, 1, 0, 0, 0, 128);
     RasterPlatform platform = { NULL, test_image_source, NULL };
-    ListWriter writer;
+    static ListWriter writer;
     list_begin(&writer);
     list_image(&writer, 10, 10, 40, 40, 7);
     list_image(&writer, 100, 10, 40, 40, 8);  // no pixels: the placeholder
@@ -816,7 +822,7 @@ static void test_patterns(void)
     set_image_pixel(0, 1, 255, 255, 255, 255);
     set_image_pixel(1, 1, 0, 0, 0, 255);
     RasterPlatform platform = { NULL, test_image_source, NULL };
-    ListWriter writer;
+    static ListWriter writer;
     const float area[4] = { 10, 10, 40, 20 };
     const float tile[4] = { 11, 10, 2, 2 };
     list_begin(&writer);
@@ -856,7 +862,7 @@ static void test_patterns(void)
 
 static void test_malformed(void)
 {
-    ListWriter writer;
+    static ListWriter writer;
     // Bad magic and short lists draw nothing and say so; the background is still painted.
     list_begin(&writer);
     list_rect(&writer, 0, 0, 10, 10, 0xFF000000u, RECT_FILL);
@@ -919,10 +925,113 @@ static void test_malformed(void)
     check(draw(&writer, 1, 0, NULL) == 1 && pixel(5, 5) != 0xFFFFFFFFu, "deep_opacity_nesting", NULL);
 }
 
+// Draws writer's list in a child process: a crash or a sanitizer abort there is a failed
+// check here, not a dead suite. Returns the child's exit status (0: drew and exited).
+static int draw_in_child(const ListWriter *writer)
+{
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        draw(writer, 1, 0, NULL);
+        _exit(stats.malformed ? 3 : 0);
+    }
+    int status = 0;
+    waitpid(child, &status, 0);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+}
+
+// Non-finite and extreme path coordinates (bug hunt m17 note N1: layout.c's svg_number turns
+// 1e39 into inf and scale(1e30) multiplies past it; the list format promises no finiteness).
+static void test_extreme_paths(void)
+{
+    static ListWriter writer;
+    float infinite = INFINITY;
+    // d='M0 0L1e39 5L5 5Z' as layout writes it: an inf x.
+    float with_inf[] = { 0, 0, 0, 1, infinite, 5, 1, 5, 5, 3 };
+    list_begin(&writer);
+    list_path(&writer, 10, 10, 0xFF000000u, 0xFF000000u, 2, 0, with_inf, sizeof with_inf / sizeof *with_inf);
+    int status = draw_in_child(&writer);
+    snprintf(detail, sizeof detail, "child status %d", status);
+    check(status == 0, "path_with_inf_point", detail);
+    // transform='scale(1e30)': every point near the float limit, NaN where inf - inf.
+    float scaled[] = { 0, 1e30f, 1e30f, 1, -1e30f, 3e38f, 2, infinite, -infinite, nanf(""), 1e38f, -3e38f, 1e30f, 3 };
+    list_begin(&writer);
+    list_path(&writer, 0, 0, 0xFF000000u, 0xFF000000u, 1e30f, 1 << 1 | 1 << 3, scaled, sizeof scaled / sizeof *scaled);
+    status = draw_in_child(&writer);
+    snprintf(detail, sizeof detail, "child status %d", status);
+    check(status == 0, "path_scaled_past_float_range", detail);
+    // An edge whose height underflows to a denormal while its width is large: dx / dy is
+    // inf, and x at the row top is 0 * inf = NaN unless the rasterizer guards it.
+    float sliver[] = { 0, 0, 0, 1, 1e7f, 1e-40f, 1, 0, 10, 3 };
+    list_begin(&writer);
+    list_path(&writer, 0, 0, 0xFF000000u, 0, 0, 0, sliver, sizeof sliver / sizeof *sliver);
+    status = draw_in_child(&writer);
+    snprintf(detail, sizeof detail, "child status %d", status);
+    check(status == 0, "path_denormal_height_edge", detail);
+    // The same in this process: the triangle's visible part still fills (its other edges are
+    // ordinary), and nothing is written outside the target.
+    draw(&writer, 1, 0, NULL);
+    check(pixel(0, 5) != 0xFFFFFFFFu && pixel(199, 199) == 0xFFFFFFFFu, "path_denormal_height_edge_draws", NULL);
+    // Cubics wholly off screen cost no more than their chords: a shape that reaches the
+    // target at one corner (so it is not culled whole) with 2000 cubics whose control points
+    // are a million px above must not become 2000 x 128 points (and its stroke 7 times that).
+    static float far[6 + 2000 * 7 + 1];
+    uint32_t at = 0;
+    far[at++] = 0;
+    far[at++] = 100;
+    far[at++] = 100;
+    far[at++] = 1;
+    far[at++] = -5000;
+    far[at++] = -5000;
+    for (int index = 0; index < 2000; index++) {
+        far[at++] = 2;
+        far[at++] = -1e6f;
+        far[at++] = -1e6f;
+        far[at++] = 1e6f;
+        far[at++] = -1e6f - (float)index;
+        far[at++] = -5000;
+        far[at++] = -5000 - (float)index;
+    }
+    far[at++] = 3;
+    static ListWriter big;
+    list_begin(&big);
+    list_path(&big, 0, 0, 0xFF000000u, 0xFF000000u, 2, 0, far, at);
+    draw(&big, 1, 0, NULL);
+    snprintf(detail, sizeof detail, "scratch %zu B, dropped %u", stats.scratch_bytes, stats.dropped);
+    check(stats.scratch_bytes < 2 * 1024 * 1024 && stats.dropped == 0, "offscreen_cubics_flatten_to_chords", detail);
+    // A visible shape of 9000 cubics, each needing the full 128 segments (control points
+    // 5000 px out, second difference ~14900 px): 1.15 million edges, over the budget. It is
+    // dropped and counted, and the arena stops near the budget instead of following the list.
+    static float many[3 + 9000 * 7 + 1];
+    at = 0;
+    many[at++] = 0;
+    many[at++] = 100;
+    many[at++] = 100;
+    for (int index = 0; index < 9000; index++) {
+        many[at++] = 2;
+        many[at++] = 5000;
+        many[at++] = 100 + (float)(index % 50);
+        many[at++] = -5000;
+        many[at++] = 120;
+        many[at++] = 100 + (float)(index % 3);
+        many[at++] = 100 + (float)(index % 90);
+    }
+    many[at++] = 3;
+    list_begin(&big);
+    list_path(&big, 0, 0, 0xFF000000u, 0, 0, 0, many, at);
+    list_rect(&big, 0, 0, 10, 10, 0xFF0000FFu, RECT_FILL);
+    RasterView view = { 1, 0, 0, 0xFFFFFFFFu };
+    Arena *large = arena_create(1 << 20);
+    int whole = raster_draw(&target, &view, NULL, (const char *)big.bytes, big.length, large, &stats);
+    snprintf(detail, sizeof detail, "whole %d, dropped %u, scratch %zu B", whole, stats.dropped, stats.scratch_bytes);
+    check(stats.dropped == 1 && stats.scratch_bytes < (40u << 20) && pixel(5, 5) == 0xFF0000FFu, "shape_over_edge_budget_dropped", detail);
+    arena_destroy(large);
+}
+
 static void test_scratch(void)
 {
     // Scratch comes from the frame arena: reported, and inside the first chunk once sized.
-    ListWriter writer;
+    static ListWriter writer;
     float circle[] = { 0, 150, 100, 2, 150, 130, 130, 150, 100, 150, 2, 70, 150, 50, 130, 50, 100, 3 };
     list_begin(&writer);
     for (int index = 0; index < 50; index++)
@@ -956,6 +1065,7 @@ int main(void)
     test_images();
     test_patterns();
     test_malformed();
+    test_extreme_paths();
     test_scratch();
     arena_destroy(frame);
     return check_summary("raster");

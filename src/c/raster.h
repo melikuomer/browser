@@ -86,6 +86,7 @@ typedef struct RasterStats {
     uint32_t glyphs;         // glyph masks blended
     uint32_t paths;          // shapes through the scanline rasterizer (paths, rounded rects, borders)
     size_t scratch_bytes;    // pushed into the frame arena by this call
+    uint32_t dropped;        // shapes not drawn: they needed more edges than raster.c allows one shape
     int malformed;           // 1: the list broke off (bad magic, truncated item, unknown kind)
     int out_of_memory;       // 1: the frame arena could not grow; something was not drawn
 } RasterStats;

@@ -1,0 +1,4 @@
+== zig cc -O1
+suite raster: passed 106 failed 0 skipped 0
+== gcc ASan+UBSan+float-cast-overflow
+suite raster: passed 106 failed 0 skipped 0

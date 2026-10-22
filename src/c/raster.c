@@ -31,6 +31,7 @@ typedef struct RasterEdge {
     float y0;         // y0 < y1 always
     float x1;
     float y1;
+    float slope;      // dx / dy, finite (add_edge drops an edge where it is not)
     float direction;  // +1 when the original segment went down, -1 when it went up
 } RasterEdge;
 
@@ -73,6 +74,21 @@ typedef struct RasterBorder {
     uint8_t styles[4];
 } RasterBorder;
 
+// Cells one edge touched in the current row (inclusive). Between ranges the running sum is
+// constant, so the rasterizer fills those stretches as spans instead of cell by cell.
+typedef struct RasterRange {
+    int32_t low;
+    int32_t high;
+} RasterRange;
+
+// Where one destination column samples an image: two source columns and the weight of the
+// second, out of 256. Made once per image draw, not per pixel.
+typedef struct RasterSample {
+    int32_t first;
+    int32_t second;
+    uint32_t weight;
+} RasterSample;
+
 enum { PAINT_SOLID = 0, PAINT_BORDER = 1 };
 
 typedef struct RasterPaint {
@@ -112,6 +128,8 @@ typedef struct Raster {
     RasterEdge *edges;
     uint32_t edge_count;
     uint32_t edge_capacity;
+    int edges_over_budget;  // the current shape asked for more than RASTER_MAXIMUM_EDGES points or edges
+    float flatten_margin;   // device px around the clip where curves still matter (the stroke's half width)
     float edge_left;
     float edge_top;
     float edge_right;
@@ -128,6 +146,10 @@ typedef struct Raster {
     uint32_t cell_capacity;
     uint32_t *active;      // edges crossing the current row
     uint32_t active_capacity;
+    RasterRange *ranges;   // cells touched in the current row, one range per active edge
+    uint32_t range_capacity;
+    RasterSample *samples; // per destination column of an image or pattern draw
+    uint32_t sample_capacity;
 } Raster;
 
 // Coordinates past this many device px are clamped: a broken or hostile list must not turn
@@ -141,6 +163,14 @@ typedef struct Raster {
 // SVG's and Android's default stroke-miterlimit (Java2D's BasicStroke would use 10).
 #define RASTER_MITER_LIMIT 4.0f
 #define RASTER_PLACEHOLDER_COLOR 0xFFF1F3F4u
+// One shape may flatten to at most this many points and become at most this many edges
+// (12 MB of edges, twice that with the arena's doubling). Flattening is bounded per curve,
+// but a list can hold a million curves; a shape over the budget is not drawn
+// (RasterStats.dropped) rather than taking the frame arena with it.
+#define RASTER_MAXIMUM_EDGES (1u << 19)
+// Glyphs bigger than this many device px are not asked for: no platform rasterizes them
+// sensibly, and a font size of 1e30 from a page must not reach the platform as one.
+#define RASTER_MAXIMUM_GLYPH_SIZE 16384.0f
 
 // ---- small helpers ----
 
@@ -167,14 +197,29 @@ static float clamp_coordinate(float value)
     return value;
 }
 
+// floorf and ceilf are library calls on baseline x86-64 (SSE2 has no rounding instruction),
+// and the rasterizer calls them per edge per row. These are exact for |value| < 2^31, which
+// every coordinate is after clamp_coordinate.
+static int32_t fast_floor(float value)
+{
+    int32_t truncated = (int32_t)value;
+    return truncated - (value < (float)truncated);
+}
+
+static int32_t fast_ceil(float value)
+{
+    int32_t truncated = (int32_t)value;
+    return truncated + (value > (float)truncated);
+}
+
 static int32_t floor_to_int(float value)
 {
-    return (int32_t)floorf(clamp_coordinate(value));
+    return fast_floor(clamp_coordinate(value));
 }
 
 static int32_t ceil_to_int(float value)
 {
-    return (int32_t)ceilf(clamp_coordinate(value));
+    return fast_ceil(clamp_coordinate(value));
 }
 
 static RasterRect intersect(RasterRect a, RasterRect b)
@@ -265,22 +310,29 @@ static void *grow(Raster *raster, void *array, uint32_t *capacity, uint32_t need
 
 // ---- solid fills ----
 
+// One premultiplied colour over count pixels. The loop body has no branch, so compilers
+// vectorize it.
+static void blend_span(uint32_t *pixels, int32_t count, uint32_t source)
+{
+    uint32_t inverse = 255 - (source >> 24);
+    if (inverse == 0) {
+        for (int32_t index = 0; index < count; index++)
+            pixels[index] = source;
+        return;
+    }
+    if (source == 0)
+        return;
+    for (int32_t index = 0; index < count; index++)
+        pixels[index] = source + scale_pixel(pixels[index], inverse);
+}
+
 static void fill_pixels(Raster *raster, RasterRect rect, uint32_t color)
 {
     rect = intersect(rect, raster->clip);
     if (is_empty(rect) || color == 0)
         return;
-    int32_t count = rect.right - rect.left;
-    for (int32_t y = rect.top; y < rect.bottom; y++) {
-        uint32_t *row = pixel_address(raster, rect.left, y);
-        if ((color >> 24) == 255) {
-            for (int32_t x = 0; x < count; x++)
-                row[x] = color;
-        } else {
-            for (int32_t x = 0; x < count; x++)
-                row[x] = over(row[x], color);
-        }
-    }
+    for (int32_t y = rect.top; y < rect.bottom; y++)
+        blend_span(pixel_address(raster, rect.left, y), rect.right - rect.left, color);
 }
 
 // An axis-aligned rect at fractional device px, edges anti-aliased. Coverage of such a rect
@@ -324,6 +376,7 @@ static void fill_rect_coverage(Raster *raster, float left, float top, float righ
 static void edges_begin(Raster *raster)
 {
     raster->edge_count = 0;
+    raster->edges_over_budget = 0;
     raster->edge_left = RASTER_COORDINATE_LIMIT;
     raster->edge_top = RASTER_COORDINATE_LIMIT;
     raster->edge_right = -RASTER_COORDINATE_LIMIT;
@@ -339,6 +392,15 @@ static int add_edge(Raster *raster, float x0, float y0, float x1, float y1, floa
     y1 = clamp_coordinate(y1);
     if (y0 == y1)
         return 1;  // horizontal: changes no winding anywhere
+    // dx / dy overflows only when |dy| < |dx| / FLT_MAX, under 1e-31 px here: such an edge
+    // adds no visible winding, and keeping it would put 0 * inf = NaN into the cells.
+    float slope = (x1 - x0) / (y1 - y0);
+    if (!isfinite(slope))
+        return 1;
+    if (raster->edge_count >= RASTER_MAXIMUM_EDGES) {
+        raster->edges_over_budget = 1;
+        return 0;
+    }
     float direction = sign;
     if (y0 > y1) {
         float swap = x0;
@@ -358,6 +420,7 @@ static int add_edge(Raster *raster, float x0, float y0, float x1, float y1, floa
     edge->y0 = y0;
     edge->x1 = x1;
     edge->y1 = y1;
+    edge->slope = slope;
     edge->direction = direction;
     float low_x = x0 < x1 ? x0 : x1;
     float high_x = x0 < x1 ? x1 : x0;
@@ -520,10 +583,10 @@ static void accumulate_piece(float *cells, float x_start, float x_end, float hei
 {
     float x0 = x_start < x_end ? x_start : x_end;
     float x1 = x_start < x_end ? x_end : x_start;
-    float x0_floor = floorf(x0);
-    int32_t x0_index = (int32_t)x0_floor;
-    float x1_ceil = ceilf(x1);
-    int32_t x1_index = (int32_t)x1_ceil;
+    int32_t x0_index = fast_floor(x0);
+    float x0_floor = (float)x0_index;
+    int32_t x1_index = fast_ceil(x1);
+    float x1_ceil = (float)x1_index;
     if (x1_index <= x0_index + 1) {
         // Within one pixel: the area right of the piece's midpoint goes to it, the rest
         // carries to the next pixel.
@@ -582,9 +645,45 @@ static void accumulate_clipped(float *cells, float width, float x_start, float x
 
 static uint32_t border_paint(const RasterBorder *border, float x, float y, uint32_t *coverage);
 
+// The fill rule applied to a running sum of covered area, as 0..255.
+static uint32_t coverage_of(float sum, int even_odd)
+{
+    float area = fabsf(sum);
+    if (even_odd) {
+        int32_t pairs = (int32_t)(area * 0.5f);
+        area -= 2.0f * (float)pairs;
+        if (area > 1.0f)
+            area = 2.0f - area;
+    } else if (area > 1.0f) {
+        area = 1.0f;
+    }
+    return (uint32_t)(area * 255.0f + 0.5f);
+}
+
+// Pixels [from, to) of a row at one coverage.
+static void paint_span(const RasterPaint *paint, uint32_t *row, int32_t from, int32_t to, uint32_t coverage, float left, float centre_y)
+{
+    if (coverage == 0 || from >= to)
+        return;
+    if (paint->kind == PAINT_SOLID) {
+        blend_span(row + from, to - from, coverage >= 255 ? paint->color : scale_pixel(paint->color, coverage));
+        return;
+    }
+    for (int32_t x = from; x < to; x++) {
+        uint32_t pixel_coverage = coverage;
+        uint32_t color = border_paint(paint->border, left + (float)x + 0.5f, centre_y, &pixel_coverage);
+        if (pixel_coverage)
+            row[x] = over(row[x], pixel_coverage >= 255 ? color : scale_pixel(color, pixel_coverage));
+    }
+}
+
 // Fills the edges collected since edges_begin with paint, through the clip.
 static int rasterize(Raster *raster, int even_odd, const RasterPaint *paint)
 {
+    if (raster->edges_over_budget) {
+        raster->stats->dropped++;
+        return 0;
+    }
     if (raster->edge_count == 0)
         return 1;
     RasterRect region = { floor_to_int(raster->edge_left), floor_to_int(raster->edge_top), ceil_to_int(raster->edge_right),
@@ -604,11 +703,13 @@ static int rasterize(Raster *raster, int even_odd, const RasterPaint *paint)
     if (!active)
         return 0;
     raster->active = active;
+    RasterRange *ranges = grow(raster, raster->ranges, &raster->range_capacity, raster->edge_count, sizeof *ranges);
+    if (!ranges)
+        return 0;
+    raster->ranges = ranges;
     uint32_t active_count = 0;
     uint32_t next = 0;
     float left = (float)region.left;
-    uint32_t solid_color = paint->color;
-    int solid_opaque = paint->kind == PAINT_SOLID && (solid_color >> 24) == 255;
     for (int32_t y = region.top; y < region.bottom; y++) {
         float row_top = (float)y;
         float row_bottom = row_top + 1.0f;
@@ -617,8 +718,7 @@ static int rasterize(Raster *raster, int even_odd, const RasterPaint *paint)
                 active[active_count++] = next;
             next++;
         }
-        int32_t touched_low = width + 2;
-        int32_t touched_high = -1;
+        uint32_t range_count = 0;
         for (uint32_t index = 0; index < active_count;) {
             const RasterEdge *edge = &raster->edges[active[index]];
             if (edge->y1 <= row_top) {
@@ -630,80 +730,74 @@ static int rasterize(Raster *raster, int even_odd, const RasterPaint *paint)
             float piece_bottom = edge->y1 < row_bottom ? edge->y1 : row_bottom;
             if (piece_bottom <= piece_top)
                 continue;
-            float slope = (edge->x1 - edge->x0) / (edge->y1 - edge->y0);
-            float x_start = edge->x0 + (piece_top - edge->y0) * slope - left;
-            float x_end = edge->x0 + (piece_bottom - edge->y0) * slope - left;
+            // Clamped to the edge's own x range: rounding on a steep edge must not step past it.
+            float edge_low = edge->x0 < edge->x1 ? edge->x0 : edge->x1;
+            float edge_high = edge->x0 < edge->x1 ? edge->x1 : edge->x0;
+            float x_start = edge->x0 + (piece_top - edge->y0) * edge->slope;
+            float x_end = edge->x0 + (piece_bottom - edge->y0) * edge->slope;
+            x_start = (x_start < edge_low ? edge_low : x_start > edge_high ? edge_high : x_start) - left;
+            x_end = (x_end < edge_low ? edge_low : x_end > edge_high ? edge_high : x_end) - left;
             accumulate_clipped(cells, (float)width, x_start, x_end, piece_top, piece_bottom, edge->direction);
             float low = x_start < x_end ? x_start : x_end;
             float high = x_start < x_end ? x_end : x_start;
-            int32_t low_cell = low <= 0 ? 0 : low >= (float)width ? width : (int32_t)low;
-            int32_t high_cell = high <= 0 ? 1 : high >= (float)width ? width + 1 : (int32_t)high + 1;
-            if (low_cell < touched_low)
-                touched_low = low_cell;
-            if (high_cell > touched_high)
-                touched_high = high_cell;
+            RasterRange *range = &ranges[range_count++];
+            range->low = low <= 0 ? 0 : low >= (float)width ? width : (int32_t)low;
+            range->high = high <= 0 ? 1 : high >= (float)width ? width + 1 : (int32_t)high + 1;
         }
-        if (touched_high < 0)
+        if (range_count == 0)
             continue;
-        if (touched_high > width + 1)
-            touched_high = width + 1;
-        // Running sum from the first touched cell. Past the last touched cell the sum stays
-        // constant, so the rest of the row is one span of that coverage.
-        float sum = 0;
-        int32_t end = touched_high < width ? touched_high + 1 : width;
+        // Insertion sort: a row crosses few edges.
+        for (uint32_t index = 1; index < range_count; index++) {
+            RasterRange key = ranges[index];
+            uint32_t at = index;
+            while (at > 0 && ranges[at - 1].low > key.low) {
+                ranges[at] = ranges[at - 1];
+                at--;
+            }
+            ranges[at] = key;
+        }
         uint32_t *row = pixel_address(raster, region.left, y);
-        int32_t x = touched_low;
-        for (; x < end; x++) {
-            sum += cells[x];
-            cells[x] = 0;
-            float area = fabsf(sum);
-            if (even_odd) {
-                area = area - 2.0f * floorf(area * 0.5f);
-                if (area > 1.0f)
-                    area = 2.0f - area;
-            } else if (area > 1.0f) {
-                area = 1.0f;
+        float centre_y = row_top + 0.5f;
+        float sum = 0;
+        int32_t x = ranges[0].low;
+        uint32_t walked = 0;
+        while (walked < range_count) {
+            int32_t low = ranges[walked].low;
+            int32_t high = ranges[walked].high;
+            walked++;
+            while (walked < range_count && ranges[walked].low <= high + 1) {
+                if (ranges[walked].high > high)
+                    high = ranges[walked].high;
+                walked++;
             }
-            uint32_t coverage = (uint32_t)(area * 255.0f + 0.5f);
-            if (coverage == 0)
-                continue;
-            if (paint->kind == PAINT_SOLID) {
-                if (coverage == 255 && solid_opaque)
-                    row[x] = solid_color;
-                else
-                    row[x] = over(row[x], coverage == 255 ? solid_color : scale_pixel(solid_color, coverage));
-            } else {
-                uint32_t color = border_paint(paint->border, (float)(region.left + x) + 0.5f, row_top + 0.5f, &coverage);
-                if (coverage)
-                    row[x] = over(row[x], coverage >= 255 ? color : scale_pixel(color, coverage));
+            // No edge touched the cells since x: the sum, and so the coverage, is constant.
+            if (low > x)
+                paint_span(paint, row, x, low < width ? low : width, coverage_of(sum, even_odd), left, centre_y);
+            int32_t stop = high < width ? high : width - 1;
+            for (x = low; x <= stop; x++) {
+                sum += cells[x];
+                cells[x] = 0;
+                uint32_t coverage = coverage_of(sum, even_odd);
+                if (coverage == 0)
+                    continue;
+                if (paint->kind == PAINT_SOLID) {
+                    if (coverage == 255 && (paint->color >> 24) == 255)
+                        row[x] = paint->color;
+                    else
+                        row[x] = over(row[x], coverage == 255 ? paint->color : scale_pixel(paint->color, coverage));
+                } else {
+                    uint32_t color = border_paint(paint->border, left + (float)x + 0.5f, centre_y, &coverage);
+                    if (coverage)
+                        row[x] = over(row[x], coverage >= 255 ? color : scale_pixel(color, coverage));
+                }
             }
+            // Cells at and past width only carry winding beyond the region: clear them.
+            for (int32_t index = stop + 1; index <= high; index++)
+                cells[index] = 0;
+            x = high + 1;
         }
-        for (int32_t index = end; index <= touched_high; index++)
-            cells[index] = 0;
-        float area = fabsf(sum);
-        if (even_odd) {
-            area = area - 2.0f * floorf(area * 0.5f);
-            if (area > 1.0f)
-                area = 2.0f - area;
-        } else if (area > 1.0f) {
-            area = 1.0f;
-        }
-        uint32_t coverage = (uint32_t)(area * 255.0f + 0.5f);
-        if (coverage == 0)
-            continue;
-        for (; x < width; x++) {
-            if (paint->kind == PAINT_SOLID) {
-                if (coverage == 255 && solid_opaque)
-                    row[x] = solid_color;
-                else
-                    row[x] = over(row[x], coverage == 255 ? solid_color : scale_pixel(solid_color, coverage));
-            } else {
-                uint32_t pixel_coverage = coverage;
-                uint32_t color = border_paint(paint->border, (float)(region.left + x) + 0.5f, row_top + 0.5f, &pixel_coverage);
-                if (pixel_coverage)
-                    row[x] = over(row[x], pixel_coverage >= 255 ? color : scale_pixel(color, pixel_coverage));
-            }
-        }
+        if (x < width)
+            paint_span(paint, row, x, width, coverage_of(sum, even_odd), left, centre_y);
     }
     return 1;
 }
@@ -714,10 +808,21 @@ static void path_begin(Raster *raster)
 {
     raster->point_count = 0;
     raster->subpath_count = 0;
+    raster->edges_over_budget = 0;
+}
+
+static int points_within_budget(Raster *raster)
+{
+    if (raster->point_count < RASTER_MAXIMUM_EDGES)
+        return 1;
+    raster->edges_over_budget = 1;
+    return 0;
 }
 
 static int path_move(Raster *raster, float x, float y)
 {
+    if (!points_within_budget(raster))
+        return 0;
     RasterSubpath *subpaths = grow(raster, raster->subpaths, &raster->subpath_capacity, raster->subpath_count + 1, sizeof *subpaths);
     if (!subpaths)
         return 0;
@@ -748,6 +853,8 @@ static int path_line(Raster *raster, float x, float y)
     float *last = &raster->points[(raster->point_count - 1) * 2];
     if (last[0] == x && last[1] == y)
         return 1;
+    if (!points_within_budget(raster))
+        return 0;
     float *points = grow(raster, raster->points, &raster->point_capacity, (raster->point_count + 1) * 2, sizeof *points);
     if (!points)
         return 0;
@@ -766,6 +873,20 @@ static int path_cubic(Raster *raster, float x1, float y1, float x2, float y2, fl
     const float *last = &raster->points[(raster->point_count - 1) * 2];
     float x0 = last[0];
     float y0 = last[1];
+    // A curve whose control points all lie on one side outside the clip (grown by the
+    // stroke) changes nothing visible as its chord: the curve and the chord bound a region
+    // that holds no visible pixel, so every visible pixel's winding is the same with either.
+    // Off-screen curves then cost one edge, not up to 128.
+    float margin = raster->flatten_margin;
+    float clip_left = (float)raster->clip.left - margin;
+    float clip_top = (float)raster->clip.top - margin;
+    float clip_right = (float)raster->clip.right + margin;
+    float clip_bottom = (float)raster->clip.bottom + margin;
+    if ((x0 < clip_left && x1 < clip_left && x2 < clip_left && x3 < clip_left) ||
+        (x0 > clip_right && x1 > clip_right && x2 > clip_right && x3 > clip_right) ||
+        (y0 < clip_top && y1 < clip_top && y2 < clip_top && y3 < clip_top) ||
+        (y0 > clip_bottom && y1 > clip_bottom && y2 > clip_bottom && y3 > clip_bottom))
+        return path_line(raster, x3, y3);
     // The second differences bound how far the curve leaves its chords: n segments keep the
     // error within (3/4) * dd / n^2.
     float ddx0 = x0 - 2 * x1 + x2;
@@ -834,9 +955,18 @@ static int add_join(Raster *raster, float x, float y, float in_x, float in_y, fl
 {
     float cross = in_x * out_y - in_y * out_x;
     float dot = in_x * out_x + in_y * out_y;
-    // Nearly straight on (a flattened curve): the gap on the outside is under a twentieth of a px.
-    if (dot > 0 && fabsf(cross) * half < 0.05f)
-        return 1;
+    if (dot > 0) {
+        // Nearly straight on, as along a flattened curve. The outer notch between the two
+        // quads is about half * angle wide: under a hundredth of a px it is left open.
+        if (fabsf(cross) * half < 0.01f)
+            return 1;
+        // A miter reaches half / cos(angle / 2) out, a round join half; the bevel triangle
+        // half * cos(angle / 2). Under a fiftieth of a px of difference the bevel's 3 edges
+        // stand in for the circle's 10 or more.
+        float half_angle_cosine = sqrtf(0.5f * (1.0f + dot));
+        if (half * (1.0f / half_angle_cosine - half_angle_cosine) < 0.02f)
+            join = JOIN_BEVEL;
+    }
     if (join == JOIN_ROUND)
         return add_circle(raster, x, y, half);
     float side = cross > 0 ? -1.0f : 1.0f;
@@ -1246,6 +1376,11 @@ static void draw_path(Raster *raster, const unsigned char *item, uint32_t float_
     if (fill == 0 && stroke == 0)
         return;
     float half = stroke ? 0.5f * stroke_width * raster->scale : 0;
+    if (half > RASTER_COORDINATE_LIMIT)
+        half = RASTER_COORDINATE_LIMIT;
+    // A curve's replacement chord moves its joins; a miter tip reaches RASTER_MITER_LIMIT
+    // half widths from its vertex, so curves farther than that from the clip are safe.
+    raster->flatten_margin = RASTER_MITER_LIMIT * half + 2;
     // Cull on the points' box (control points included: a box a little too big only costs
     // a flattening).
     float low_x = RASTER_COORDINATE_LIMIT;
@@ -1293,19 +1428,23 @@ static void draw_path(Raster *raster, const unsigned char *item, uint32_t float_
         } else {
             ok = path_close(raster);
         }
-        if (!ok)
+        if (!ok) {
+            if (raster->edges_over_budget)
+                raster->stats->dropped++;
             return;
+        }
     }
     if (fill) {
         RasterPaint paint = { PAINT_SOLID, fill, NULL };
         edges_begin(raster);
-        if (fill_path_edges(raster))
+        // Over the edge budget, rasterize counts the shape as dropped and draws nothing.
+        if (fill_path_edges(raster) || raster->edges_over_budget)
             rasterize(raster, (flags & 1) != 0, &paint);
     }
     if (stroke) {
         RasterPaint paint = { PAINT_SOLID, stroke, NULL };
         edges_begin(raster);
-        if (stroke_path_edges(raster, half, (int)((flags >> 1) & 3), (int)((flags >> 3) & 3)))
+        if (stroke_path_edges(raster, half, (int)((flags >> 1) & 3), (int)((flags >> 3) & 3)) || raster->edges_over_budget)
             rasterize(raster, 0, &paint);
     }
 }
@@ -1376,19 +1515,23 @@ static void draw_text(Raster *raster, float x, float baseline, float size, uint3
     if (color == 0 || !platform || !platform->glyph || !(size > 0))
         return;
     float device_size = size * raster->scale;
+    float start = device_x(raster, x);
+    if (!(device_size <= RASTER_MAXIMUM_GLYPH_SIZE) || !isfinite(start) || !isfinite(baseline)) {
+        raster->stats->culled++;
+        return;
+    }
     float base = snap_y(raster, baseline);
     if (outside_clip(raster, (float)raster->clip.left, base - device_size * 1.2f, (float)raster->clip.right, base + device_size * 0.5f)) {
         raster->stats->culled++;
         return;
     }
-    float start = device_x(raster, x);
     float pen = start;
     int32_t base_row = floor_to_int(base);
     uint32_t at = 0;
     while (at < length) {
         uint32_t code_point = next_code_point(text, length, &at);
-        float whole = floorf(clamp_coordinate(pen));
-        float subpixel = floorf((pen - whole) * 4.0f + 0.5f) * 0.25f;
+        float whole = (float)fast_floor(clamp_coordinate(pen));
+        float subpixel = (float)fast_floor((pen - whole) * 4.0f + 0.5f) * 0.25f;
         if (subpixel >= 1.0f) {
             whole += 1.0f;
             subpixel = 0;
@@ -1402,7 +1545,7 @@ static void draw_text(Raster *raster, float x, float baseline, float size, uint3
             blend_mask(raster, &glyph, (int32_t)whole + glyph.left, base_row + glyph.top, color);
             raster->stats->glyphs++;
         }
-        if (glyph.advance > 0)
+        if (glyph.advance > 0 && glyph.advance < RASTER_COORDINATE_LIMIT)
             pen += glyph.advance;
     }
     // Decorations as the reference painter draws them (tests/Screenshot.java): 1 CSS px
@@ -1419,11 +1562,27 @@ static int image_valid(const RasterImage *image)
            image->height < (1 << 24);
 }
 
-static uint32_t image_pixel(const RasterImage *image, int32_t x, int32_t y)
+// One source pixel as stored (RGBA bytes: 0xAABBGGRR as a little-endian load). Filtering
+// works on that order, lane by lane; swap_red_blue makes it 0xAARRGGBB at the end.
+static uint32_t load_pixel(const uint8_t *row, int32_t x)
 {
-    const uint8_t *pixel = image->pixels + (ptrdiff_t)y * image->stride + (ptrdiff_t)x * 4;
-    // RGBA bytes -> 0xAARRGGBB.
-    return (uint32_t)pixel[3] << 24 | (uint32_t)pixel[0] << 16 | (uint32_t)pixel[1] << 8 | (uint32_t)pixel[2];
+    uint32_t value;
+    memcpy(&value, row + (size_t)x * 4, sizeof value);
+    return value;
+}
+
+static uint32_t swap_red_blue(uint32_t value)
+{
+    return (value & 0xFF00FF00u) | (value & 0xFFu) << 16 | ((value >> 16) & 0xFFu);
+}
+
+// a + (b - a) * weight / 256 per channel, two channels per multiply.
+static uint32_t lerp_pixel(uint32_t a, uint32_t b, uint32_t weight)
+{
+    uint32_t keep = 256 - weight;
+    uint32_t red_blue = (((a & 0x00FF00FFu) * keep + (b & 0x00FF00FFu) * weight) >> 8) & 0x00FF00FFu;
+    uint32_t alpha_green = (((a >> 8) & 0x00FF00FFu) * keep + ((b >> 8) & 0x00FF00FFu) * weight) & 0xFF00FF00u;
+    return red_blue | alpha_green;
 }
 
 static int32_t wrap_index(int64_t value, int32_t size)
@@ -1437,36 +1596,49 @@ static int32_t clamp_index(int64_t value, int32_t size)
     return value < 0 ? 0 : value >= size ? size - 1 : (int32_t)value;
 }
 
-// Bilinear sample at (u, v) in image px, 16.16 fixed point, pixel centres at +0.5 already
-// taken out. wrap: repeat across the edges (a tiled background) instead of clamping.
-static uint32_t sample(const RasterImage *image, int64_t u, int64_t v, int wrap)
+// Where position (in source px, pixel centres at +0.5 taken out) samples along an axis of
+// `size` px: the two neighbours and the weight of the second. wrap repeats across the
+// edges (a tiled background), otherwise the edge pixels extend.
+static RasterSample sample_at(double position, int32_t size, int wrap)
 {
-    int64_t u_floor = u >= 0 ? u >> 16 : -((-u + 65535) >> 16);
-    int64_t v_floor = v >= 0 ? v >> 16 : -((-v + 65535) >> 16);
-    uint32_t u_weight = (uint32_t)((u - u_floor * 65536) >> 8);
-    uint32_t v_weight = (uint32_t)((v - v_floor * 65536) >> 8);
-    int32_t x0 = wrap ? wrap_index(u_floor, image->width) : clamp_index(u_floor, image->width);
-    int32_t x1 = wrap ? wrap_index(u_floor + 1, image->width) : clamp_index(u_floor + 1, image->width);
-    int32_t y0 = wrap ? wrap_index(v_floor, image->height) : clamp_index(v_floor, image->height);
-    int32_t y1 = wrap ? wrap_index(v_floor + 1, image->height) : clamp_index(v_floor + 1, image->height);
-    uint32_t a = image_pixel(image, x0, y0);
-    uint32_t b = image_pixel(image, x1, y0);
-    uint32_t c = image_pixel(image, x0, y1);
-    uint32_t d = image_pixel(image, x1, y1);
-    if (u_weight == 0 && v_weight == 0)
-        return a;
-    // Weights out of 256 per axis; the four products sum to 65536.
-    uint32_t weight_a = (256 - u_weight) * (256 - v_weight);
-    uint32_t weight_b = u_weight * (256 - v_weight);
-    uint32_t weight_c = (256 - u_weight) * v_weight;
-    uint32_t weight_d = u_weight * v_weight;
-    uint32_t result = 0;
-    for (int shift = 0; shift < 32; shift += 8) {
-        uint32_t channel = ((a >> shift) & 0xFF) * weight_a + ((b >> shift) & 0xFF) * weight_b + ((c >> shift) & 0xFF) * weight_c +
-                           ((d >> shift) & 0xFF) * weight_d;
-        result |= ((channel + 32768) >> 16) << shift;
+    double floor_value = floor(position);
+    RasterSample sample;
+    int64_t first = (int64_t)floor_value;
+    sample.weight = (uint32_t)((position - floor_value) * 256.0 + 0.5);
+    sample.first = wrap ? wrap_index(first, size) : clamp_index(first, size);
+    sample.second = wrap ? wrap_index(first + 1, size) : clamp_index(first + 1, size);
+    return sample;
+}
+
+// Rows [rect.top, rect.bottom) of a bilinear draw: column samples made once, then per row
+// four loads and three lerps per pixel. origin and step map a device px centre to source
+// px: source = (device + 0.5 - origin) * step - 0.5.
+static void draw_filtered(Raster *raster, const RasterImage *image, RasterRect rect, double origin_x, double origin_y, double step_x,
+                          double step_y, int wrap)
+{
+    int32_t columns = rect.right - rect.left;
+    RasterSample *samples = grow(raster, raster->samples, &raster->sample_capacity, (uint32_t)columns, sizeof *samples);
+    if (!samples)
+        return;
+    raster->samples = samples;
+    for (int32_t column = 0; column < columns; column++)
+        samples[column] = sample_at(((double)(rect.left + column) + 0.5 - origin_x) * step_x - 0.5, image->width, wrap);
+    for (int32_t y = rect.top; y < rect.bottom; y++) {
+        RasterSample vertical = sample_at(((double)y + 0.5 - origin_y) * step_y - 0.5, image->height, wrap);
+        const uint8_t *upper = image->pixels + (size_t)vertical.first * (size_t)image->stride;
+        const uint8_t *lower = image->pixels + (size_t)vertical.second * (size_t)image->stride;
+        uint32_t *row = pixel_address(raster, rect.left, y);
+        for (int32_t column = 0; column < columns; column++) {
+            const RasterSample *horizontal = &samples[column];
+            uint32_t top = lerp_pixel(load_pixel(upper, horizontal->first), load_pixel(upper, horizontal->second), horizontal->weight);
+            uint32_t bottom = lerp_pixel(load_pixel(lower, horizontal->first), load_pixel(lower, horizontal->second), horizontal->weight);
+            uint32_t pixel = swap_red_blue(lerp_pixel(top, bottom, vertical.weight));
+            if ((pixel >> 24) == 255)
+                row[column] = pixel;
+            else if (pixel)
+                row[column] = over(row[column], pixel);
+        }
     }
-    return result;
 }
 
 static void draw_image(Raster *raster, float x, float y, float width, float height, uint32_t index, uint32_t generation)
@@ -1493,20 +1665,8 @@ static void draw_image(Raster *raster, float x, float y, float width, float heig
     rect = intersect(rect, raster->clip);
     if (is_empty(rect))
         return;
-    double step_x = (double)image.width / (double)(right - left);
-    double step_y = (double)image.height / (double)(bottom - top);
-    int64_t u_step = (int64_t)(step_x * 65536.0);
-    for (int32_t row_y = rect.top; row_y < rect.bottom; row_y++) {
-        int64_t v = (int64_t)((((double)row_y + 0.5 - (double)top) * step_y - 0.5) * 65536.0);
-        int64_t u = (int64_t)((((double)rect.left + 0.5 - (double)left) * step_x - 0.5) * 65536.0);
-        uint32_t *row = pixel_address(raster, rect.left, row_y);
-        for (int32_t column = 0; column < rect.right - rect.left; column++) {
-            uint32_t pixel = sample(&image, u, v, 0);
-            if (pixel)
-                row[column] = over(row[column], pixel);
-            u += u_step;
-        }
-    }
+    draw_filtered(raster, &image, rect, (double)left, (double)top, (double)image.width / (double)(right - left),
+                  (double)image.height / (double)(bottom - top), 0);
 }
 
 static void draw_pattern(Raster *raster, const unsigned char *item)
@@ -1553,40 +1713,27 @@ static void draw_pattern(Raster *raster, const unsigned char *item)
     area = intersect(area, raster->clip);
     if (is_empty(area))
         return;
-    double step_x = (double)image.width / (double)device_tile_width;
-    double step_y = (double)image.height / (double)device_tile_height;
-    int one_to_one = image.width == (int32_t)device_tile_width && (float)image.width == device_tile_width &&
-                     image.height == (int32_t)device_tile_height && (float)image.height == device_tile_height;
-    int64_t u_step = (int64_t)(step_x * 65536.0);
-    int64_t u_period = (int64_t)image.width << 16;
+    int one_to_one = (float)image.width == device_tile_width && (float)image.height == device_tile_height;
+    if (!one_to_one) {
+        draw_filtered(raster, &image, area, (double)tile_left, (double)tile_top, (double)image.width / (double)device_tile_width,
+                      (double)image.height / (double)device_tile_height, 1);
+        return;
+    }
+    // The image's own size: a copy with wrap-around, no filtering.
     for (int32_t row_y = area.top; row_y < area.bottom; row_y++) {
         uint32_t *row = pixel_address(raster, area.left, row_y);
         int32_t count = area.right - area.left;
-        if (one_to_one) {
-            // Same size as the image: a copy with wrap-around, no filtering.
-            int32_t source_y = wrap_index((int64_t)row_y - (int64_t)tile_top, image.height);
-            int32_t source_x = wrap_index((int64_t)area.left - (int64_t)tile_left, image.width);
-            for (int32_t column = 0; column < count; column++) {
-                uint32_t pixel = image_pixel(&image, source_x, source_y);
-                if (pixel)
-                    row[column] = over(row[column], pixel);
-                source_x++;
-                if (source_x == image.width)
-                    source_x = 0;
-            }
-            continue;
-        }
-        int64_t v = (int64_t)((((double)row_y + 0.5 - (double)tile_top) * step_y - 0.5) * 65536.0);
-        int64_t u = (int64_t)((((double)area.left + 0.5 - (double)tile_left) * step_x - 0.5) * 65536.0);
-        // Keep u inside one period so its fixed-point value never runs away on wide areas.
-        u %= u_period;
+        const uint8_t *source = image.pixels + (size_t)wrap_index((int64_t)row_y - (int64_t)tile_top, image.height) * (size_t)image.stride;
+        int32_t source_x = wrap_index((int64_t)area.left - (int64_t)tile_left, image.width);
         for (int32_t column = 0; column < count; column++) {
-            uint32_t pixel = sample(&image, u, v, 1);
-            if (pixel)
+            uint32_t pixel = swap_red_blue(load_pixel(source, source_x));
+            if ((pixel >> 24) == 255)
+                row[column] = pixel;
+            else if (pixel)
                 row[column] = over(row[column], pixel);
-            u += u_step;
-            if (u >= u_period)
-                u -= u_period;
+            source_x++;
+            if (source_x == image.width)
+                source_x = 0;
         }
     }
 }

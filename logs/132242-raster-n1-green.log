@@ -1,0 +1,4 @@
+== zig cc -O1
+suite raster: passed 106 failed 0 skipped 0
+== gcc ASan+UBSan+float-cast-overflow
+tests/test_raster.c:991:8: runtime error: index 14003 out of bounds for type 'float [14003]'

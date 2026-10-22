@@ -1,0 +1,5 @@
+== zig cc -O1
+FAIL shape_over_edge_budget_dropped: whole 1, dropped 1, scratch 83885056 B
+suite raster: passed 105 failed 1 skipped 0
+== gcc ASan+UBSan+float-cast-overflow
+src/c/raster.c:201:5: runtime error: nan is outside the range of representable values of type 'int'

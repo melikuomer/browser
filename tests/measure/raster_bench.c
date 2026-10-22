@@ -77,6 +77,98 @@ static void time_draws(const RasterTarget *target, const RasterView *view, const
     free(times);
 }
 
+// ---- per-kind breakdown of a real frame ----
+
+enum { SHARE_TEXT, SHARE_RECT, SHARE_ROUND, SHARE_OUTLINE, SHARE_IMAGE, SHARE_PATTERN, SHARE_PATH, SHARE_COUNT };
+static const char *share_names[SHARE_COUNT] = { "text", "rect", "round/oval", "outline", "image", "pattern", "path" };
+
+// The size of the item at bytes and the share it belongs to (-1: a marker every filtered list
+// keeps: clips, layers, links). 0 when the list breaks here.
+static size_t item_size(const unsigned char *bytes, size_t remaining, int *share)
+{
+    uint32_t kind;
+    memcpy(&kind, bytes, 4);
+    uint32_t value = 0;
+    if (remaining >= 28)
+        memcpy(&value, bytes + 24, 4);
+    *share = -1;
+    switch (kind) {
+    case DISPLAY_TEXT:
+        *share = SHARE_TEXT;
+        return 28 + ((value + 3u) & ~3u);
+    case DISPLAY_RECT:
+        *share = (value & RECT_OUTLINE) ? SHARE_OUTLINE : (value & (RECT_ROUND | RECT_OVAL)) ? SHARE_ROUND : SHARE_RECT;
+        return 28;
+    case DISPLAY_LINK:
+        memcpy(&value, bytes + 20, 4);
+        return 24 + ((value + 3u) & ~3u);
+    case DISPLAY_IMAGE:
+        *share = SHARE_IMAGE;
+        return 28;
+    case DISPLAY_CLIP_PUSH:
+        return 20;
+    case DISPLAY_PATTERN:
+        *share = SHARE_PATTERN;
+        return 48;
+    case DISPLAY_PATH:
+        *share = SHARE_PATH;
+        memcpy(&value, bytes + 28, 4);
+        return 32 + (size_t)value * 4;
+    default:
+        return 8;  // CLIP_POP, LAYER, OPACITY markers
+    }
+}
+
+// Times the list with only one share's items kept (markers stay, so clips and layers hold),
+// minus the markers-only list: what that kind of item costs in this frame.
+static void breakdown(const RasterTarget *target, const RasterView *view, const RasterPlatform *platform, const char *list, size_t length,
+                      int runs)
+{
+    char *filtered = malloc(length);
+    double base = 0;
+    double costs[SHARE_COUNT];
+    uint32_t counts[SHARE_COUNT];
+    for (int share = -1; share < SHARE_COUNT; share++) {
+        memcpy(filtered, list, 16);
+        size_t written = 16;
+        size_t at = 16;
+        uint32_t count;
+        memcpy(&count, list + 4, 4);
+        uint32_t kept = 0;
+        uint32_t of_share = 0;
+        for (uint32_t index = 0; index < count && at < length; index++) {
+            int item_share;
+            size_t size = item_size((const unsigned char *)list + at, length - at, &item_share);
+            if (item_share == -1 || item_share == share) {
+                memcpy(filtered + written, list + at, size);
+                written += size;
+                kept++;
+                of_share += item_share == share;
+            }
+            at += size;
+        }
+        memcpy(filtered + 4, &kept, 4);
+        double median;
+        double low;
+        double high;
+        RasterStats stats;
+        time_draws(target, view, platform, filtered, written, runs, &median, &low, &high, &stats);
+        if (share < 0) {
+            base = median;
+        } else {
+            costs[share] = median - base;
+            counts[share] = of_share;
+        }
+    }
+    printf("                  by kind:");
+    for (int share = 0; share < SHARE_COUNT; share++) {
+        if (counts[share])
+            printf(" %s %u %.3f ms;", share_names[share], counts[share], costs[share] / 1e6);
+    }
+    printf(" markers only %.3f ms\n", base / 1e6);
+    free(filtered);
+}
+
 // ---- synthetic lists ----
 
 typedef struct Writer {
@@ -415,6 +507,7 @@ int main(int argc, char **argv)
                    " scratch %6zu B | sweep %2d frames median %7.3f ms, max %7.3f ms\n",
                    name, count, content_height, median / 1e6, low / 1e6, high / 1e6, text_off / 1e6, stats.glyphs, stats.culled, stats.paths,
                    stats.scratch_bytes, frames, sweep[frames / 2] / 1e6, sweep[frames - 1] / 1e6);
+            breakdown(&target, &view, &platform, list, length, runs);
             arena_reset(layout_frame);
             document_destroy(document);
             free(html);

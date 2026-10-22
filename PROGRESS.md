@@ -2146,3 +2146,25 @@
 - 13:13 full host suite (zig cc) all suites failed 0: raster 100/0/0, layout 174, html5lib tokenizer 6976/0/60 and tree
   1765/0/27 skipped (the existing CDATA/xmlViolation/script-off cases), wpt_fast 99 passed / 236 known / 0 regressions,
   PageTest 73, SessionTest 32, JsEngineTest 61, DomTest 21 [logs/125715-host-tests.log]. Committing "#70: raster.c ...".
+- 13:14-13:17 optimization pass (measured, tests/measure/raster_bench.c, 3 runs, load ~0.8-2, direction only): cells
+  between a row's edge ranges filled as spans; fast_floor/fast_ceil (floorf is a libm call on SSE2 x86-64); per-column
+  sample tables + packed bilinear; bevel instead of a circle where a join's round/miter part is < 1/50 px. gcc -O2,
+  per item before -> after: round rect 100x40 30.0 -> 15.2 us, image 64->100x100 324 -> 125 us, pattern 16 px over
+  200x100 138 -> 55 us, border 100x40 53 -> 24 us, 24 px icon 2 px stroke 109 -> 71 us. Translucent fill: gcc -O2 4.17
+  ns/px (blend_span left scalar by gcc's very-cheap vectorizer model), clang -O2 1.25 ns/px. Units 100/0/0
+  [logs/131614-raster-units.log].
+- 13:18 coordinator message (bug hunt m17 note N1: PATH items carry inf; raster.c must reject/clamp before scan
+  conversion, no float->int overflow, no giant edge tables, red test). N1's own cases (inf from 1e39, scale(1e30)) were
+  already clamped (tests path_with_inf_point, path_scaled_past_float_range pass on the old code too). Found and fixed:
+  (1) an edge with a denormal height and a large width: dx/dy = inf, x = 0 * inf = NaN, (int)NaN indexes cells[] —
+  RED: SIGSEGV in a forked child (zig cc), UBSan "nan is outside the range of int" at fast_floor (gcc)
+  [logs/132018-raster-n1-red.log]; fix: slope stored per edge at add_edge, non-finite slope -> edge dropped (its
+  height < 1e-31 px), x clamped to the edge's x range. (2) No bound on edge tables: RASTER_MAXIMUM_EDGES 2^19 points
+  and edges per shape, over it the shape is dropped and counted (RasterStats.dropped) — RED without it: dropped 0,
+  159 MB scratch [logs/132319-raster-n1-red-variants.log]. (3) Cubics whose hull misses the clip (grown by 4 stroke
+  half-widths: a miter tip's reach) flatten to their chord — RED without it: 32.5 MB scratch, stroke dropped
+  [logs/132404-raster-n1-chord-red-green.log]. Also caught by the sanitizer: my fast_floor change had made the hostile
+  text item (x NaN) a NaN->int cast; text with a non-finite pen or a glyph over 16384 device px is now skipped (never
+  committed). Green: raster 106/0/0 zig cc and gcc ASan+UBSan+float-cast-overflow [logs/132404-raster-n1-chord-red-green.log].
+- 13:24 pixel diff after both: 22/22 PASS at 16/255 for 99.99 % (worst kagi-1920 99.9998 %; exact-match shares equal to
+  before the optimizations) [logs/132427-raster-diff-all.log]. Committing "#70: raster speed pass; N1 ...".
