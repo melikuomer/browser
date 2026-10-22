@@ -2185,3 +2185,12 @@
   kagi-home 24.9/25.8 | 35.8/35.2 | 43/70. Round-to-round (A/A) spread up to 25 % (facebook complete): the floor any
   after-number is compared against. Finding: the page-store save (temp file + fsync + rename) runs on the network
   thread BEFORE showPage, i.e. on the path to first paint: 0.6-19.5 ms median (google-signin 19.5 ms of 115.6).
+- Step 1, URL rules + session + page store in C [logs/130835-c67-url-session-suites.log]: src/c/url.{h,c} (Page.java's
+  resolveLink/requestForm/typedToUrl/looksLikeAddress/searchUrl/urlEncode/submissionUrl/dataUrlBytes/fetchSite/escapeHtml),
+  src/c/session.{h,c} (Session.java format v3, limits, session.bad), src/c/page_store.{h,c} (PageStore.java format, FNV-1a
+  names, eviction by mtime on the writer thread), src/c/file_io.{h,c} (CRC-32, big-endian fields, atomic write with
+  fsync, FileWriter thread). Tests: tests/test_url.c "suite url: passed 87 failed 0 skipped 0" (PageTest's URL/forms
+  cases + RFC 3986 5.4); tests/test_session.c "suite session: passed 33 failed 0 skipped 0" (SessionTest's cases incl.
+  20000-variant fuzz, plus golden files from the m18 Java writers in tests/fixtures/session/ via
+  tests/MakeSessionFixtures.java: C reads them and writes the same bytes). Both also under gcc ASan+UBSan: same counts.
+  Wired into tests/run.sh.

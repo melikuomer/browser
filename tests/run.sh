@@ -54,6 +54,12 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tes
     "$ROOT/tests/html5lib_tool.c" $CORE -lm -o "$BUILD/html5lib_tool"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_cookies.c" "$ROOT/src/c/cookie.c" "$ROOT/src/c/arena.c" -lpthread -o "$BUILD/test_cookies"
+# The browser core's own pieces (#67): URL rules, session file and page store.
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
+    "$ROOT/tests/test_url.c" "$ROOT/src/c/url.c" "$ROOT/src/c/arena.c" -o "$BUILD/test_url"
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
+    "$ROOT/tests/test_session.c" "$ROOT/src/c/session.c" "$ROOT/src/c/page_store.c" "$ROOT/src/c/file_io.c" "$ROOT/src/c/url.c" \
+    "$ROOT/src/c/arena.c" -lpthread -o "$BUILD/test_session"
 
 # Every suite runs even if an earlier one fails; the exit status covers all of them.
 failed_suites=0
@@ -71,6 +77,10 @@ echo "== suite style"
 timeout 120 "$BUILD/test_style" || failed_suites=$((failed_suites + 1))
 echo "== suite cookies"
 timeout 120 "$BUILD/test_cookies" || failed_suites=$((failed_suites + 1))
+echo "== suite url"
+timeout 120 "$BUILD/test_url" || failed_suites=$((failed_suites + 1))
+echo "== suite session"
+timeout 120 "$BUILD/test_session" "$FIXTURES" || failed_suites=$((failed_suites + 1))
 echo "== suite forms"
 timeout 120 "$BUILD/test_forms" "$FIXTURES" || failed_suites=$((failed_suites + 1))
 echo "== suite selector"
