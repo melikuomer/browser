@@ -2415,3 +2415,5 @@
   with zig [logs/152516-c77-core-compile-aarch64-macos.log]: 25 of 27 src/c files (JNI ones skipped) compile; fail:
   page_store.c:171 st_mtim (#67 code, macOS st_mtimespec) and script_cache.c:39 sys/syscall.h (the gap #71 listed).
   Host suites [logs/152621-c77-host-tests-mac.log]: all failed 0, wpt_fast "passed 99 failed 236 skipped 0 (regressions 0, improved 0)".
+- page_store.c reads Darwin's st_mtimespec on __APPLE__ (#67 code; zig aarch64-macos -Wall -Werror compiles it; suite
+  session passed 33 failed 0). script_cache.c's two macOS gaps stay for the macOS skin item (#71 listed them).
