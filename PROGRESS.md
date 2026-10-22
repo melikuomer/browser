@@ -2294,3 +2294,13 @@
   macOS (read-only check of ~/projects/browser/src/c into ~/scratch).
 - macOS full suites [logs/153759-c72-macos-host-tests.log]: all "failed 0", new "suite macos_compile: passed 21 failed 0
   skipped 0"; script_cache 25, session 33 (the Linux branches are the old lines); wpt_fast 99/236 regressions 0.
+- A/B (ab-measure shape; base af903d9 in a detached worktree ~/scratch/w-ad8370/base, new efb87a8): site fixtures
+  [logs/154820-c72-layout-ab-sites.log + -verdict.log] all within noise; pathological pages
+  [logs/155411-c72-layout-ab-patho.log + -verdict.log, reproduction appended] faster by 70.9-100 % outside floors of
+  +-12.4-26.5 %; display lists byte-identical on 12 sites [logs/160018-c72-display-lists-base-vs-new.log]; allocator
+  calls and page-arena growth per first frame [logs/155209-c72-alloc-counts-sites.log,
+  logs/155232-c72-arena-growth-sites.log]. Numbers and decisions in NOTES.md "#72 notes".
+- Full ASan+UBSan of efb87a8 (everything above) from an archive copy [logs/155944-c72-efb87a8-host-tests-asan.log]: all
+  "failed 0" (layout 182, css 29, style 86, html_tree 73, macos_compile 21); JsEngineTest/DomTest skipped (SANITIZE
+  set); one ASan report, test_error_log's deliberate crash child. Inbox re-read (main's copy, up to "13:50
+  coordinator"): the ab-measure rule is why the A/B above exists. Usage 72 % weekly. #72 done.

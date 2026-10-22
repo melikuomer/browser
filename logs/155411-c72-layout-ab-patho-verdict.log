@@ -1,0 +1,39 @@
+svgfan       total   base  217868.4 us  new   63291.8 us   -70.9 %  (A/A +5.7 %, floor +-23.9 %, n 15/15/15): within noise
+icons        total   base   28429.4 us  new    7212.2 us   -74.6 %  (A/A +0.0 %, floor +-13.8 %, n 15/15/15): within noise
+ellipsis     total   base  628708.3 us  new     107.6 us  -100.0 %  (A/A -0.7 %, floor +-21.9 %, n 15/15/15): within noise
+collapse     total   base  134815.5 us  new    8805.8 us   -93.5 %  (A/A -0.4 %, floor +-26.5 %, n 15/15/15): within noise
+bgnest       total   base  117940.4 us  new     280.3 us   -99.8 %  (A/A -1.1 %, floor +-12.4 %, n 15/15/15): within noise
+gate svgfan layout: PASS
+bgnest     median base    117.94 ms new     0.28 ms ratio 0.0024 | min base     67.96 ms new     0.28 ms ratio 0.0041 | A/A median ratio 0.989
+collapse   median base    134.82 ms new     8.81 ms ratio 0.0653 | min base     84.54 ms new     4.69 ms ratio 0.0555 | A/A median ratio 0.996
+ellipsis   median base    628.71 ms new     0.11 ms ratio 0.0002 | min base    432.88 ms new     0.11 ms ratio 0.0002 | A/A median ratio 0.993
+icons      median base     28.43 ms new     7.21 ms ratio 0.2537 | min base     14.26 ms new     3.13 ms ratio 0.2197 | A/A median ratio 1.000
+svgfan     median base    217.87 ms new    63.29 ms ratio 0.2905 | min base    160.59 ms new    33.18 ms ratio 0.2066 | A/A median ratio 1.057
+
+---- how to reproduce (fixtures were generated into ~/scratch/w-ad8370/patho by this Python):
+n = 20
+svg = ["<svg width=100 height=100><defs><path id=p d='M0 0L10 10' stroke=black></path>"]
+for name, target in (("a", "#p"), ("b", "#a"), ("c", "#b")):
+    svg.append(f"<g id={name}>" + f"<use href={target}></use>" * n + "</g>")
+svg.append("</defs>" + "<use href=#c></use>" * n + "</svg>")
+open("svgfan.html", "w").write("".join(svg))
+icons = "<div>x</div>" * 4000 + "<svg width=10 height=10><use href=#i></use></svg>" * 200
+icons += "<svg width=0 height=0><symbol id=i viewBox='0 0 10 10'><path d='M0 0L10 10' stroke=black></path></symbol></svg>"
+open("icons.html", "w").write(icons)
+open("ellipsis.html", "w").write("<style>body{margin:0}</style><div style='width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis'>" + "a" * 10000 + "</div>")
+open("collapse.html", "w").write("<style>td{border:2px solid red}</style><table style='border-collapse:collapse'>" + "<tr><td colspan=1000>x</td></tr>" * 500 + "</table>")
+open("bgnest.html", "w").write("<style>div{background-image:" + "image-set(" * 2000 + "url(x)" + ")" * 2000 + "}</style><div>x</div>")
+---- and run with a copy of tests/measure/layout_ab.sh whose fixture dir is ${FIXTURES} (diff below):
+9c9
+< ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+---
+> ROOT=${ROOT:-/home/meliksah/projects/browser-wt/fix}
+14c14
+< BUILD=$ROOT/out/layout-ab
+---
+> BUILD=/home/meliksah/scratch/w-ad8370/patho-build
+26c26
+<     timeout 600 "$BUILD/style_bench_$1" "$ROOT/tests/fixtures/sites" "$RUNS" $SITES | grep -v '^(' | sed "s/^/RUN $2 /"
+---
+>     timeout 600 "$BUILD/style_bench_$1" "${FIXTURES:-$ROOT/tests/fixtures/sites}" "$RUNS" $SITES | grep -v '^(' | sed "s/^/RUN $2 /"
+---- FIXTURES=<that dir> RUNS=7 patho_ab.sh <af903d9 worktree> 15 "svgfan icons ellipsis collapse bgnest"

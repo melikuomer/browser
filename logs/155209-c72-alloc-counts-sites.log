@@ -1,0 +1,14 @@
+== base
+(tree: with CSS; runs 3; alloc_count.so loaded)
+hackernews     html   35015 B, 1 sheets    7418 B,  1311 nodes | page arena +  123232 B | frame list   29788 B | alloc calls 2 | of which style median    5766.0 us | layout median    4013.9 us
+wikipedia      html  330053 B, 2 sheets  186341 B,  4410 nodes | page arena +  945552 B | frame list  106332 B | alloc calls 9 | of which style median   23561.6 us | layout median    6006.3 us
+kagi           html   59941 B, 3 sheets  115006 B,  1430 nodes | page arena +  611040 B | frame list   23020 B | alloc calls 7 | of which style median    8158.6 us | layout median     645.3 us
+dotnet         html  251299 B, 3 sheets  711294 B,  2258 nodes | page arena + 2574016 B | frame list   23388 B | alloc calls 9 | of which style median   31900.5 us | layout median    1087.7 us
+google-signin  html 1246877 B, 0 sheets       0 B,   733 nodes | page arena + 3418080 B | frame list    1920 B | alloc calls 11 | of which style median   38388.1 us | layout median    2169.9 us
+== new
+(tree: with CSS; runs 3; alloc_count.so loaded)
+hackernews     html   35015 B, 1 sheets    7418 B,  1311 nodes | page arena +  115040 B | frame list   29788 B | alloc calls 2 | of which style median    5098.9 us | layout median    1931.1 us
+wikipedia      html  330053 B, 2 sheets  186341 B,  4410 nodes | page arena +  932272 B | frame list  106332 B | alloc calls 10 | of which style median   33218.7 us | layout median    9186.9 us
+kagi           html   59941 B, 3 sheets  115006 B,  1430 nodes | page arena +  598000 B | frame list   23020 B | alloc calls 8 | of which style median   18140.2 us | layout median     588.6 us
+dotnet         html  251299 B, 3 sheets  711294 B,  2258 nodes | page arena + 2567872 B | frame list   23388 B | alloc calls 9 | of which style median   37792.4 us | layout median    1087.2 us
+google-signin  html 1246877 B, 0 sheets       0 B,   733 nodes | page arena + 3412288 B | frame list    1920 B | alloc calls 12 | of which style median   34895.6 us | layout median    7366.2 us

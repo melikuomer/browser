@@ -1,0 +1,16 @@
+hackernews   layout  base    2030.7 us  new    2249.1 us   +10.8 %  (A/A -1.5 %, floor +-170.9 %, n 15/15/15): within noise
+hackernews   style   base     988.9 us  new     996.2 us    +0.7 %  (A/A +0.3 %, floor +-1.4 %, n 15/15/15): within noise
+hackernews   total   base    7007.8 us  new    6978.1 us    -0.4 %  (A/A -0.1 %, floor +-57.3 %, n 15/15/15): within noise
+wikipedia    layout  base    2018.5 us  new    2016.2 us    -0.1 %  (A/A -1.2 %, floor +-89.5 %, n 15/15/15): within noise
+wikipedia    style   base   19825.2 us  new   20581.9 us    +3.8 %  (A/A +0.6 %, floor +-17.2 %, n 15/15/15): within noise
+wikipedia    total   base   24122.6 us  new   24469.6 us    +1.4 %  (A/A -4.3 %, floor +-18.8 %, n 15/15/15): within noise
+kagi         layout  base     631.8 us  new     608.9 us    -3.6 %  (A/A -0.3 %, floor +-1.6 %, n 15/15/15): within noise
+kagi         style   base    8171.5 us  new    8203.6 us    +0.4 %  (A/A -0.3 %, floor +-37.3 %, n 15/15/15): within noise
+kagi         total   base    8877.2 us  new    8871.4 us    -0.1 %  (A/A -1.0 %, floor +-40.4 %, n 15/15/15): within noise
+dotnet       layout  base    1104.2 us  new    1111.5 us    +0.7 %  (A/A -1.1 %, floor +-2.2 %, n 15/15/15): within noise
+dotnet       style   base   28906.4 us  new   31310.2 us    +8.3 %  (A/A +6.7 %, floor +-46.0 %, n 15/15/15): within noise
+dotnet       total   base   32445.9 us  new   33014.9 us    +1.8 %  (A/A +0.7 %, floor +-42.1 %, n 15/15/15): within noise
+google-signin layout  base    2428.8 us  new    2238.1 us    -7.9 %  (A/A -6.2 %, floor +-73.1 %, n 15/15/15): within noise
+google-signin style   base   37192.1 us  new   36808.8 us    -1.0 %  (A/A +0.9 %, floor +-22.8 %, n 15/15/15): within noise
+google-signin total   base   41644.5 us  new   40843.2 us    -1.9 %  (A/A +2.1 %, floor +-19.5 %, n 15/15/15): within noise
+gate hackernews layout: PASS

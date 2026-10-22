@@ -623,3 +623,50 @@ written by C, so a phone updating from m18 keeps its tabs and stored pages; cook
 script requests (fetch/XHR/EventSource, frames, modules, sync XHR), images, input and forms, host probe replacing
 SiteProbe; then the Java skin (Browser.java: platform over HttpURLConnection, plain JDK so it runs on the host JVM)
 and MainActivity as a view layer; then the host tools (WptRunner, Screenshot) on the skin; measurements; APK.
+
+## #72 notes: bug hunt m17 part 1, crashes and stalls from page content (branch fix)
+
+Findings from ~/projects/browser-review/bughunt-m17.md, each with a red test that failed first (PROGRESS.md "#72"
+has the logs). The limits below are chosen so real pages never meet them; past them the page loses drawing detail,
+never the process.
+
+- **F20 background-image nesting**: `css_value_valid` rejects a background-image value with more than 32 open
+  parentheses (VALUE_NESTING_LIMIT) after one linear scan, before `image_valid` recurses. Was: SIGSEGV at 5000
+  levels on a 1 MB stack, multi-second stalls below it.
+- **F17 + F9 collapsed table edges**: `grid->collapse` is set only once both edge arrays exist; a failed allocation
+  leaves separate borders (layout_block) or drops the grid (the anonymous-table callers), as before for the latter.
+  TABLE_EDGE_LIMIT = 2 x TABLE_CELL_LIMIT + TABLE_ROW_LIMIT + TABLE_COLUMN_LIMIT edges (what a dense table at the cell
+  limit needs, ~1.8 MB); past it the table keeps separate borders. Frame arena (deterministic): 2000 rows x
+  colspan=1000 reserved 134.7 MB, now 1.77 MB.
+- **F10 + F16 SVG `<use>`**: at most SVG_INSTANCE_LIMIT (100 000) svg elements visited per layout pass, all svgs of
+  the page together (Layout.svg_instances, carried back from nested layouts like `full`). `#id` references go through
+  an id table built on the pass's first reference (Layout.svg_ids, frame arena), keeping the first element in node
+  order, which is what the linear scan answered; F15 (detached/template ids, part 2) is untouched by design.
+  Path count (deterministic): fan-out N = 60 drew 599 185 paths, now 49 164.
+- **F11 ellipsis**: one forward pass summing the same advances measure() sums; the cut point is pinned by tests
+  written against the old code.
+- **F8 custom-property chains**: their own arena (StyleSet.custom_arena), replaced by each full restyle; a partial
+  restyle turns full once the arena's pushes exceed 2 x the last full restyle's + 64 KB. Bytes (deterministic): 1000
+  class toggles on <html> with 200 root customs grew the page arena 13.7 MB; now 10 KB (class strings) + 64 KB held
+  by the chains. Cost, counted: +1 allocator call per first frame on pages with custom properties (the arena: wikipedia
+  9 -> 10, kagi 7 -> 8, google-signin 11 -> 12; hackernews 2 and dotnet 9 unchanged) and 5.8-13.3 KB less page arena
+  [logs/155209-c72-alloc-counts-sites.log, logs/155232-c72-arena-growth-sites.log]. A page that restyles with
+  growing chains gets a full restyle every few partial ones: not measured beyond the first frame.
+- **F14 innerHTML helper nodes**: the holder, context element and html root a fragment parse leaves are retired to
+  Document.spare_nodes and handed out by the next document_add_node. 1000 sets: 4000 -> 1003 nodes.
+- **Test hook**: test_layout links with `-Wl,--wrap=malloc` (run.sh, suite.sh) so a test can fail large mallocs
+  (F17). RLIMIT_AS did not work for this: free heap inside the address space absorbed the allocation.
+- **macOS**: tests/macos_compile.sh (run by tests/run.sh) compiles src/c/*.c except jni_*.c for aarch64-macos.11.0
+  with -Werror; script_cache.c's syscall.h include is under __linux__, st_mtim reads st_mtimespec under __APPLE__
+  (script_cache.c and page_store.c).
+- **A/B, ab-measure shape** (tests/measure/layout_ab.sh: base af903d9 vs efb87a8, gcc -O2, rounds rotating A, B, A2;
+  host under load from the other lanes, load 2.7-3.9; phone not measured). Real pages, 15 rounds x 21 first frames
+  [logs/154820-c72-layout-ab-sites.log, verdict -verdict.log]: style+layout within noise on all five (hackernews -0.4 %,
+  floor +-57.3 %; wikipedia +1.4 %, +-18.8 %; kagi -0.1 %, +-40.4 %; dotnet +1.8 %, +-42.1 %; google-signin -1.9 %,
+  +-19.5 %). Display lists byte-identical to the base on 12 site fixtures (first frame, 412 px,
+  logs/160018-c72-display-lists-base-vs-new.log). Pathological pages,
+  15 rounds x 7 first frames [logs/155411-c72-layout-ab-patho.log, verdict -verdict.log], style+layout medians:
+  svgfan (F10, N = 20) 217.9 -> 63.3 ms, faster by 70.9 % (floor +-23.9 %); icons (F16, 200 uses after 4000 rows)
+  28.4 -> 7.2 ms, 74.6 % (+-13.8 %); ellipsis (F11, 10 KB word) 628.7 -> 0.11 ms, 100.0 % (+-21.9 %); collapse (F9,
+  500 rows x colspan 1000) 134.8 -> 8.8 ms, 93.5 % (+-26.5 %); bgnest (F20, image-set x2000) 117.9 -> 0.28 ms, 99.8 %
+  (+-12.4 %). The red tests' single-run timings (PROGRESS.md) are leads, these are the numbers.
