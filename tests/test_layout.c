@@ -1502,6 +1502,85 @@ static void test_collapsed_table_edges_bounded(void)
     free(parsed.items);
 }
 
+static double now_ms(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (double)now.tv_sec * 1e3 + (double)now.tv_nsec / 1e6;
+}
+
+// F10 (bug hunt m17): <use> nesting was bounded in depth (4) but not in fan-out, so N uses
+// per level drew N^4 shapes: 3.7 KB of HTML with N = 60 took 6.7 s per layout and filled the
+// display list to its 32 MB cap. A layout pass now visits at most 100 000 svg elements (the
+// count is the check; the time bound is loose for ASan on a loaded machine: 1.1 s seen).
+static void test_svg_use_fan_out_bounded(void)
+{
+    char *html = malloc(64 * 1024);
+    size_t used = (size_t)sprintf(html, "<svg width=100 height=100><defs><path id=p d='M0 0L10 10' stroke=black></path>");
+    const char *levels[] = {"a", "b", "c"};
+    const char *targets[] = {"#p", "#a", "#b"};
+    for (int level = 0; level < 3; level++) {
+        used += (size_t)sprintf(html + used, "<g id=%s>", levels[level]);
+        for (int use = 0; use < 60; use++)
+            used += (size_t)sprintf(html + used, "<use href=%s></use>", targets[level]);
+        used += (size_t)sprintf(html + used, "</g>");
+    }
+    used += (size_t)sprintf(html + used, "</defs>");
+    for (int use = 0; use < 60; use++)
+        used += (size_t)sprintf(html + used, "<use href=#c></use>");
+    sprintf(html + used, "</svg>");
+    double started = now_ms();
+    Parsed parsed = layout_html(html, 400);
+    double elapsed = now_ms() - started;
+    free(html);
+    uint32_t paths = count_kind(&parsed, DISPLAY_PATH);
+    free(parsed.items);
+    snprintf(detail, sizeof detail, "%u paths, %.1f ms", paths, elapsed);
+    check(paths > 0 && paths <= 100000 && elapsed < 5000, "svg_use_fan_out_bounded", detail);
+    printf("  (%s)\n", detail);
+}
+
+// divs rows of text, an <svg> per icon row (with or without its <use>), and the sprite symbol
+// last, where pages that inject their sprite at the end of body have it: a lookup that scans
+// the nodes in order passes every row first.
+static double layout_icon_page(int divs, int icons, int with_use)
+{
+    char *html = malloc((size_t)divs * 16 + (size_t)icons * 80 + 512);
+    size_t used = 0;
+    for (int div = 0; div < divs; div++)
+        used += (size_t)sprintf(html + used, "<div>x</div>");
+    for (int icon = 0; icon < icons; icon++)
+        used += (size_t)sprintf(html + used, with_use ? "<svg width=10 height=10><use href=#i></use></svg>" : "<svg width=10 height=10></svg>");
+    used += (size_t)sprintf(html + used, "<svg width=0 height=0><symbol id=i viewBox='0 0 10 10'><path d='M0 0L10 10' stroke=black></path></symbol></svg>");
+    Document *document = html_parse(html, used);
+    free(html);
+    size_t length;
+    layout_document(document, &test_metrics, 400, test_frame, &length);  // styles computed here, not timed below
+    arena_reset(test_frame);
+    double best = 1e9;
+    for (int round = 0; round < 3; round++) {
+        double started = now_ms();
+        layout_document(document, &test_metrics, 400, test_frame, &length);
+        double elapsed = now_ms() - started;
+        arena_reset(test_frame);
+        best = elapsed < best ? elapsed : best;
+    }
+    document_destroy(document);
+    return best;
+}
+
+// F16 (bug hunt m17): every <use> and url(#...) paint found its "#id" by scanning the whole
+// node array, every layout pass: 1000 icons on a 42 000-node page cost 343 ms a layout. The
+// lookups now go through a table built once per pass, so the icons cost what the icons cost.
+static void test_svg_reference_lookup_not_linear(void)
+{
+    double without = layout_icon_page(20000, 1000, 0);
+    double with = layout_icon_page(20000, 1000, 1);
+    snprintf(detail, sizeof detail, "with uses %.1f ms, without %.1f ms (best of 3)", with, without);
+    check(with < 3 * without + 20, "svg_use_lookup_not_linear_in_nodes", detail);
+    printf("  (%s)\n", detail);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1538,5 +1617,7 @@ int main(int argument_count, char **arguments)
     test_ahem();
     test_collapsed_table_failed_edges();
     test_collapsed_table_edges_bounded();
+    test_svg_use_fan_out_bounded();
+    test_svg_reference_lookup_not_linear();
     return check_summary("layout");
 }

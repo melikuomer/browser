@@ -2232,3 +2232,21 @@
   one commit (same function, the report pairs them).
 - F17+F9 full suites [logs/141734-c72-f9-host-tests.log]: all "failed 0", layout 177, css 29, wpt_fast passed 99 failed 236
   regressions 0. Full ASan+UBSan of this commit runs from a git archive copy (/tmp/w-ad8370/asan_at.sh), counts below.
+- F10 red [logs/142337-c72-f10-red.log]: tests/test_layout.c test_svg_use_fan_out_bounded (60 uses per level, 4 levels,
+  3.7 KB of HTML): "599185 paths, 22591.8 ms" (VM load ~8), layout passed 177 failed 1. Fix src/c/layout.c
+  SVG_INSTANCE_LIMIT 100000 svg elements per layout pass (Layout.svg_instances, carried back from nested layouts like
+  `full`), checked at the top of svg_element. Green [logs/142439-c72-f10-green2.log] "49164 paths, 102.8 ms".
+- F16 red [logs/142656-c72-f16-red.log]: test_svg_reference_lookup_not_linear, 20000 divs + 1000 <svg><use href=#i>,
+  the sprite last: "with uses 555.7 ms, without 6.4 ms (best of 3)", layout 178/1. The first version of this test put
+  the sprite first and did not reproduce (the scan stops at the first match: 6.9 vs 6.2 ms,
+  logs/142458-c72-f16-red.log, misnamed red). Fix src/c/layout.c SvgIds: an id -> element table (FNV-1a, open
+  addressing, first element in node order kept: the scan's answer) built on the first svg_reference of a pass in the
+  frame arena and shared back from nested layouts (Layout.svg_ids); the scan stays as the fallback when the table
+  cannot be allocated. svg_reference/svg_href/svg_server_color/svg_paint_color take the Layout. Green
+  [logs/142715-c72-f16-green.log] "with uses 13.8 ms, without 9.6 ms", layout 179/0. ASan+UBSan layout with F10+F16
+  [logs/142734-c72-f10f16-asan-layout.log] 179/0 (F10 case 1127 ms under ASan with the load: its time bound loosened to
+  5 s, the path count is the check). F15 (part 2, #73) is left as it was: the table keeps the scan's semantics, so
+  detached and template elements still resolve; #73 can build the table from a tree walk instead.
+- F10+F16 full suites [logs/142909-c72-f10f16-host-tests.log]: all "failed 0", layout 179, wpt_fast passed 99 failed 236
+  regressions 0. (The archive ASan run of 4a88dd5 died at link: /tmp, a shared 2 GB tmpfs, was full,
+  logs/142331-c72-f17f9-host-tests-asan.log; scratch builds moved to ~/scratch/w-ad8370, rerun below.)
