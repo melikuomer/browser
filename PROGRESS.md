@@ -2214,3 +2214,6 @@
 - tests/site_probe.c (+ tests/build-site-probe.sh): the C twin of SiteProbe.java on the host platform; Speedometer's
   tests/measure/speedometer-suites.sh now drives it (m18 version kept as tests/measure/speedometer-suites-m18.sh).
   TodoMVC-JavaScript-ES5 "finished 3/3 done true" through the core [logs/134519-c67-speedometer-one.log].
+- Speedometer through the C core (site_probe, real clock, -O1 -g) [logs/134529-c67-speedometer-suites.log]: 20/20 workloads "done true", every one "no
+  error" (the script's final exit 1 is its last empty error grep under pipefail, as before). Totals are n=1 on a loaded
+  VM (direction only; m18 Java path for reference in logs/124326-c66-speedometer-suites.log, same order of magnitude).
