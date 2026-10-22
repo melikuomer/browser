@@ -2156,3 +2156,19 @@
   calls False, zip member sha256 matches), not published [logs/124727-c66-download-page-m18.log].
 - Report: reports/conformance/wpt-tables.md "Follow-up #66"; NOTES.md "#66 notes". Inbox re-read: no entries after
   "2026-10-22 owner (via coordinator)". Worker exits after #66 (coordinator).
+
+## #67 (worker w-58b4c0): page-load orchestration from Java into C
+
+- Start 2026-10-22 12:48 (VM clock). Inbox read up to "2026-10-22 12:45 coordinator" (lane browser-mac). Usage 57 % weekly
+  (claude-usage), under the 95 % guard. Read JOB-RULES.md, INBOX.md, NOTES.md.
+- Baseline host suites at ab1cfa3 [logs/125324-c67-host-tests-baseline.log]: all "failed 0"; arena 18, html_tokenizer 64,
+  html_tree 69, layout 174, css 25, style 84, cookies 27, forms 62, selector 69, html5lib_tokenizer 6976 (skipped 60),
+  html5lib_tree 1765 (skipped 27), js_seam 43, js_dom 93, js_lifetime 20, js_timers 30, js_events 45, js_scripts 34,
+  js_forms 43, js_frames 31, images 73, web_globals 327, error_log 17, script_cache 25, PageTest 73, SessionTest 32,
+  JsEngineTest 61, DomTest 21, wpt_fast "passed 99 failed 236 skipped 0 (regressions 0, improved 0)"; JDK 21.0.12.1.
+- Findings before design (read, not measured): orchestration lives in MainActivity.navigate/showPage/adoptPage/
+  runPendingScripts/afterScript/pollNet/startStream/loadFrame/pumpImages/loadImage (MainActivity.java:1192-2311), Page.java
+  (fetch: headers, cookies via 2 JNI calls per hop, manual redirects, charset, 5 MB cap), PageScripts.java, Session.java,
+  PageStore.java, Tab.java; module imports and sync XHR call back into Java on the JS thread (jni_bridge.c:469, 505).
+  ImageDecoder (MainActivity.java:2316-2342) decodes exactly what image_needs_platform_decoder (src/c/image.c:41) routes
+  there: WebP (RIFF/WEBP) and AVIF (ftyp avif/avis); stb in C does PNG, JPEG, GIF, BMP. Reason: no C decoder for either.

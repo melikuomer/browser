@@ -559,3 +559,67 @@ measurement first).
   +5-7 % (per-cell overhead, kept), other sites within noise.
 - out/browser-m17.apk (versionCode 26, 0.17.0-m17, 4048343 B, sha256 33bb32e1...), checks 18/0, download page m17
   verified, not published.
+
+## #67: the core is C, the skin is thin (owner 2026-10-22; design written before code)
+
+Goal: page-load orchestration, fetches, tabs, history, session and page store live in src/c, grouped by lifetime with
+arenas like the rest of the core. A skin (Android today, Win32 next, the host test harness as the third) implements a
+small platform interface and draws what the core presents. Nothing below is measured yet; numbers go next to each
+decision as they land (PROGRESS.md "#67").
+
+**Threads.** One core thread runs every core function (Browser, BrowserTab, PageLoad, JsTab, QuickJS): on Android the
+existing JS thread. The skin owns that thread and calls `browser_run` on it; `browser_run` drains the inbox, advances
+loads, runs due timers, lays out what a frame asked for, and returns ms until its next deadline (-1: none), which the
+skin turns into its next call. Any thread may post into the inbox (`browser_post_*`, one mutex, two byte buffers
+swapped on drain, so a post is a memcpy and steady state allocates nothing); a post returns 1 when the inbox was empty,
+which is the poster's cue to schedule `browser_run`. Core-internal threads (image decode worker, file writer, the
+script cache's writer) wake the core through `Platform.wake` instead, since they have no skin loop to return to.
+Blocking waits exist in two places only, as today: module imports and synchronous XHR wait on the core thread for
+their own fetch's events (other events stay queued in order).
+
+**Platform interface** (src/c/platform.h; every function called on the core thread unless noted):
+- `fetch_start(request)` / `fetch_cancel(id)`: ONE HTTP exchange. method, request-form URL, complete header lines
+  (the core adds User-Agent, Accept, Accept-Language, Cookie, Sec-Fetch-*, Content-Type), body, read timeout. The
+  platform follows no redirects and adds nothing but transport headers. Answers come back from any thread as
+  `browser_post_fetch_complete(id, status, header lines, body)` (one post per request: a document, sheet, script or
+  image is read whole, as today), or for streams (EventSource) `..._fetch_head`, `..._fetch_body` pieces and
+  `..._fetch_end(id, error)`. Header lines carry every Set-Cookie and Location. Why one exchange: redirects, cookies,
+  caps, charset and data: URLs are policy, and policy is the core's; TLS and sockets are the platform's because the
+  NDK has no public TLS (HttpURLConnection stays on Android; WinHTTP or Schannel on Windows; plain sockets, http only,
+  on the host).
+- `wake()`: any thread; "call browser_run soon". Only core-internal threads use it.
+- `request_frame()`: the next display refresh posts `browser_post_frame(time_ms)` once (Choreographer on Android).
+  requestAnimationFrame, layout after DOM changes and IntersectionObserver ride on it, at most once per frame.
+- Clock: `monotonic_ms()`, `wall_ms()` (function pointers so tests drive time; real skins pass the OS clocks).
+- Fonts: `FontMetrics` handed over once at `browser_create` (the skin measures its fonts; layout.h format).
+- Storage: `files_directory` and `cache_directory` paths at `browser_create`. The core does its own file I/O (POSIX
+  today, the same few calls on Win32 later): session.bin, cookies.bin, pages/, scripts/ (bytecode cache), crash files.
+  Writes go through one C writer thread (temp file, fsync, rename), so a navigation never waits on fsync.
+- Output: `present(tab, display list, scroll instruction, page width)`, `chrome(snapshot)` (tab labels, active tab,
+  URL, title, progress, status line, back/forward enabled; coalesced to one per `browser_run`), `console(tab, text)`
+  (the active tab's whole console text, only while the skin says its panel is open), `field(...)` (focused form field
+  for the platform's IME mirror: kind, text, caret, box; or none), `select(options)`, `download(name, type, bytes)`,
+  `image_ready(tab, index, generation, premultiplied RGBA, size)` / `images_dropped(tab, indices)`.
+- Platform services with a reason: `decode_image` for WebP and AVIF (image.c routes exactly these two; no C decoder
+  exists for either: VP8/VP8L is ~3k lines to write, AV1 is a codec project; called on the C decode worker thread);
+  `decode_text` for legacy multi-byte charsets (Shift_JIS, EUC-JP, GBK/GB18030, Big5, EUC-KR: their tables are hundreds
+  of KB; UTF-8, UTF-16 and the single-byte charsets are decoded in C).
+- Input in (posts, any thread): viewport (CSS width, height, scroll, density), tap (x, y, nearby href), typed URL,
+  back, forward, reload, open/close/switch tab, field edit / enter / blur / option chosen, console line and panel open,
+  search engine, clear cookies, pause (save session + cookies now).
+
+**Lifetimes.** Browser = process (JsProcess, cookie jar, page store index, tab array, inbox, settings, writer thread).
+BrowserTab = tab (history entries, title, console text with the "(xN)" collapse, JsTab, load generation, scroll). PageLoad
+= page load: one arena for the request chain, response bytes, decoded UTF-8, sheet and script bodies and the fetch
+table; the Document it parses moves to the tab's page at first paint (as today) and the arena dies when the load ends
+(scripts run) or is superseded. Requests in flight carry (tab, generation, slot); a late answer for a dead load is
+dropped by number, never by pointer.
+
+**Formats kept byte for byte**: session.bin v3 (Session.java) and pages/*.page v1 (PageStore.java) are read and
+written by C, so a phone updating from m18 keeps its tabs and stored pages; cookies.bin was already C's.
+
+**Order of work** (each step green and committed): this design; the bench of the Java path (before numbers); platform.h
++ host platform in C + core skeleton; then URL rules, session, page store, fetch, page load, tabs/history/console,
+script requests (fetch/XHR/EventSource, frames, modules, sync XHR), images, input and forms, host probe replacing
+SiteProbe; then the Java skin (Browser.java: platform over HttpURLConnection, plain JDK so it runs on the host JVM)
+and MainActivity as a view layer; then the host tools (WptRunner, Screenshot) on the skin; measurements; APK.
