@@ -2791,3 +2791,10 @@
   failed 0" [logs/181658-c75-check-m21.log]. Download page rendered from download-page/notes-m21.html and verified:
   network calls False, zip member browser-m21.apk sha256 66ef4e4b... matches, OK [logs/181709-c75-download-page-m21.log].
   Not published. Not run on a device.
+
+## #80 (worker w-58b4c0): merge layout (#78) and fix (#73 + #79) into main, build m22
+
+- Claimed 18:18. #73 done, #79 done, #78 running (w-6f1f5c): per the item's follow-up I wait (q.py show 78 every 5 min,
+  heartbeat; /tmp/c80-wait.sh) instead of releasing. Inbox read: nothing after 16:12. Read-only meanwhile: fix has 13
+  commits not in main (it merged main 3917359 in dced3d9, net.js #75 conflict already resolved there: EventSource F5-F7,
+  F22 on top of the streams code); layout has 4 (42f2eec flex depth, 5b7161d paint order, 5406cc1 notes).
