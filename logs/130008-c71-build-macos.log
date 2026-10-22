@@ -1,0 +1,86 @@
+== 1. libobjc declarations vs zig's objc headers
+aarch64: 7 libobjc prototypes, BOOL, NSInteger, NSUInteger match
+x86_64: 7 libobjc prototypes, BOOL, NSInteger, NSUInteger match
+== 2. compile
+-rwxrwxr-x 1 meliksah meliksah 72752 Oct 22 13:00 /home/meliksah/projects/browser-wt/mac/out/mac/arm64/browser-probe
+-rwxrwxr-x 1 meliksah meliksah 47322 Oct 22 13:00 /home/meliksah/projects/browser-wt/mac/out/mac/x86_64/browser-probe
+== 3. universal
+/home/meliksah/projects/browser-wt/mac/out/mac/BrowserProbe.app/Contents/MacOS/browser-probe: universal, 2 slices, 138288 bytes
+== 4. Mach-O check
+/home/meliksah/projects/browser-wt/mac/out/mac/arm64/browser-probe: 72752 bytes, sha256 a82aba205c0a8380ad69bb4e8800835ae362e77c7b05b8eb2e82c334c2b09181
+  arm64: MH_EXECUTE, flags NOUNDEFS|DYLDLINK|TWOLEVEL|NO_REEXPORTED_DYLIBS|PIE, 17 load commands, 72752 bytes
+    segment __PAGEZERO   vm 0x0+0x100000000 file 0+0 prot 0
+    segment __TEXT       vm 0x100000000+0x7550 file 0+30032 prot 5
+    segment __DATA_CONST vm 0x100008000+0x10 file 32768+16 prot 3
+    segment __DATA       vm 0x10000c000+0x13950 file 49152+184 prot 3
+    segment __LINKEDIT   vm 0x100020000+0x4000 file 65536+7216 prot 1
+    dylinker: /usr/lib/dyld
+    entry point: offset 0x1678, stack size 16777216
+    build version: platform macos, minos 11.0.0, sdk 27.0.0
+    dylib: /usr/lib/libSystem.B.dylib
+    code signature: offset 72464, 288 bytes
+    binding: dyld info (classic binding)
+    superblob: 282 bytes, 1 blobs
+    blob slot 0x0: magic 0xfade0c02, 262 bytes
+    CodeDirectory: version 0x20400, flags adhoc|linker-signed, identifier 'browser-probe', sha256, page 16384 B, 5 code slots, 0 special slots, codeLimit 72464, platform 0
+    team id: (none: ad-hoc); CMS signature blob: absent
+    exec segment: base 0, limit 30032, flags 0x1 (main binary)
+    page hashes: 5/5 match
+  verdict: ok
+/home/meliksah/projects/browser-wt/mac/out/mac/x86_64/browser-probe: 47322 bytes, sha256 833e046b22d41ed01a59602e520230c65879ffeffdfd1fd6ec493eca8fe3c8e6
+  x86_64: MH_EXECUTE, flags NOUNDEFS|DYLDLINK|TWOLEVEL|NO_REEXPORTED_DYLIBS|PIE, 16 load commands, 47322 bytes
+    segment __PAGEZERO   vm 0x0+0x100000000 file 0+0 prot 0
+    segment __TEXT       vm 0x100000000+0x7860 file 0+30816 prot 5
+    segment __DATA_CONST vm 0x100008000+0x10 file 32768+16 prot 3
+    segment __DATA       vm 0x100009000+0x13970 file 36864+208 prot 3
+    segment __LINKEDIT   vm 0x10001d000+0x2000 file 40960+6362 prot 1
+    dylinker: /usr/lib/dyld
+    entry point: offset 0x1670, stack size 16777216
+    build version: platform macos, minos 11.0.0, sdk 27.0.0
+    dylib: /usr/lib/libSystem.B.dylib
+    binding: dyld info (classic binding)
+    signature: none
+  verdict: ok
+/home/meliksah/projects/browser-wt/mac/out/mac/BrowserProbe.app/Contents/MacOS/browser-probe: 138288 bytes, sha256 b3d8fe5d3bd359847639f288dbfe8b969ef9bcd80d632b21004924bcbf59bcfe
+  universal: x86_64 at 16384 (47322 B), arm64 at 65536 (72752 B)
+  x86_64: MH_EXECUTE, flags NOUNDEFS|DYLDLINK|TWOLEVEL|NO_REEXPORTED_DYLIBS|PIE, 16 load commands, 47322 bytes
+    segment __PAGEZERO   vm 0x0+0x100000000 file 0+0 prot 0
+    segment __TEXT       vm 0x100000000+0x7860 file 0+30816 prot 5
+    segment __DATA_CONST vm 0x100008000+0x10 file 32768+16 prot 3
+    segment __DATA       vm 0x100009000+0x13970 file 36864+208 prot 3
+    segment __LINKEDIT   vm 0x10001d000+0x2000 file 40960+6362 prot 1
+    dylinker: /usr/lib/dyld
+    entry point: offset 0x1670, stack size 16777216
+    build version: platform macos, minos 11.0.0, sdk 27.0.0
+    dylib: /usr/lib/libSystem.B.dylib
+    binding: dyld info (classic binding)
+    signature: none
+  arm64: MH_EXECUTE, flags NOUNDEFS|DYLDLINK|TWOLEVEL|NO_REEXPORTED_DYLIBS|PIE, 17 load commands, 72752 bytes
+    segment __PAGEZERO   vm 0x0+0x100000000 file 0+0 prot 0
+    segment __TEXT       vm 0x100000000+0x7550 file 0+30032 prot 5
+    segment __DATA_CONST vm 0x100008000+0x10 file 32768+16 prot 3
+    segment __DATA       vm 0x10000c000+0x13950 file 49152+184 prot 3
+    segment __LINKEDIT   vm 0x100020000+0x4000 file 65536+7216 prot 1
+    dylinker: /usr/lib/dyld
+    entry point: offset 0x1678, stack size 16777216
+    build version: platform macos, minos 11.0.0, sdk 27.0.0
+    dylib: /usr/lib/libSystem.B.dylib
+    code signature: offset 72464, 288 bytes
+    binding: dyld info (classic binding)
+    superblob: 282 bytes, 1 blobs
+    blob slot 0x0: magic 0xfade0c02, 262 bytes
+    CodeDirectory: version 0x20400, flags adhoc|linker-signed, identifier 'browser-probe', sha256, page 16384 B, 5 code slots, 0 special slots, codeLimit 72464, platform 0
+    team id: (none: ad-hoc); CMS signature blob: absent
+    exec segment: base 0, limit 30032, flags 0x1 (main binary)
+    page hashes: 5/5 match
+  verdict: ok
+== 5. bundle
+/home/meliksah/projects/browser-wt/mac/out/mac/BrowserProbe.app/Contents/Info.plist: 12 keys, CFBundleIdentifier dev.meliksah.browser.probe, LSMinimumSystemVersion 11.0, executable /home/meliksah/projects/browser-wt/mac/out/mac/BrowserProbe.app/Contents/MacOS/browser-probe
+== 6. zip
+  40755         0 BrowserProbe.app/
+  40755         0 BrowserProbe.app/Contents/
+  100644      1213 BrowserProbe.app/Contents/Info.plist
+  40755         0 BrowserProbe.app/Contents/MacOS/
+  100755    138288 BrowserProbe.app/Contents/MacOS/browser-probe
+  100644      6995 RUN-CHECKLIST.md
+/home/meliksah/projects/browser-wt/mac/out/browser-mac-probe.zip: 35601 bytes, sha256 11a611eb2063217d5b1eb8f4badc5bfcbd66c6a9c50fec541cbf9ceed412e1b1

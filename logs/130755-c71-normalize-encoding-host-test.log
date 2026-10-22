@@ -1,0 +1,70 @@
+== BOOL_ENCODING B
+pass  ours @@:*                                     runtime @24@0:8r*16                                                  -> @@:* | @@:*
+pass  ours *@:                                      runtime r*16@0:8                                                     -> *@: | *@:
+pass  ours v@:B                                     runtime v20@0:8B16                                                   -> v@:B | v@:B
+pass  ours @@:{CGRect={CGPoint=dd}{CGSize=dd}}QQB   runtime @60@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16Q48Q56B64           -> @@:{CGRect={CGPoint=dd}{CGSize=dd}}QQB | @@:{CGRect={CGPoint=dd}{CGSize=dd}}QQB
+pass  ours {CGRect={CGPoint=dd}{CGSize=dd}}@:       runtime {CGRect={CGPoint=dd}{CGSize=dd}}16@0:8                       -> {CGRect={CGPoint=dd}{CGSize=dd}}@: | {CGRect={CGPoint=dd}{CGSize=dd}}@:
+pass  ours ^{CGContext=}@:                          runtime ^{CGContext=}16@0:8                                          -> ^{CGContext=}@: | ^{CGContext=}@:
+pass  ours @@:Q{CGPoint=dd}Qdq@sqq                  runtime @80@0:8Q16{CGPoint=dd}24Q40d48q56@64s72q76q84                -> @@:Q{CGPoint=dd}Qdq@sqq | @@:Q{CGPoint=dd}Qdq@sqq
+pass  ours v@:@                                     runtime Vv24@0:8@16                                                  -> v@:@ | v@:@
+pass  (must differ) ours v@:B                       runtime v24@0:8q16                               -> v@:B | v@:q
+pass  (must differ) ours q@:                        runtime Q16@0:8                                  -> q@: | Q@:
+pass  (must differ) ours @@:@                       runtime @24@0:8:16                               -> @@:@ | @@::
+0 failures
+== BOOL_ENCODING c
+pass  ours @@:*                                     runtime @24@0:8r*16                                                  -> @@:* | @@:*
+pass  ours *@:                                      runtime r*16@0:8                                                     -> *@: | *@:
+pass  ours v@:B                                     runtime v20@0:8c16                                                   -> v@:c | v@:c
+pass  ours @@:{CGRect={CGPoint=dd}{CGSize=dd}}QQB   runtime @60@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16Q48Q56c64           -> @@:{CGRect={CGPoint=dd}{CGSize=dd}}QQc | @@:{CGRect={CGPoint=dd}{CGSize=dd}}QQc
+pass  ours {CGRect={CGPoint=dd}{CGSize=dd}}@:       runtime {CGRect={CGPoint=dd}{CGSize=dd}}16@0:8                       -> {CGRect={CGPoint=dd}{CGSize=dd}}@: | {CGRect={CGPoint=dd}{CGSize=dd}}@:
+pass  ours ^{CGContext=}@:                          runtime ^{CGContext=}16@0:8                                          -> ^{CGContext=}@: | ^{CGContext=}@:
+pass  ours @@:Q{CGPoint=dd}Qdq@sqq                  runtime @80@0:8Q16{CGPoint=dd}24Q40d48q56@64s72q76q84                -> @@:Q{CGPoint=dd}Qdq@sqq | @@:Q{CGPoint=dd}Qdq@sqq
+pass  ours v@:@                                     runtime Vv24@0:8@16                                                  -> v@:@ | v@:@
+pass  (must differ) ours v@:B                       runtime v24@0:8q16                               -> v@:c | v@:q
+pass  (must differ) ours q@:                        runtime Q16@0:8                                  -> q@: | Q@:
+pass  (must differ) ours @@:@                       runtime @24@0:8:16                               -> @@:@ | @@::
+0 failures
+
+==== test source (/tmp/macspike/normalize_test.c; normalize.inc = sed -n '/^\/\/ Drops frame offsets/,/^}/p' src/platform/macos/probe.c; cc = /usr/bin/x86_64-linux-gnu-gcc-14 cc (Debian 14.2.0-19) 14.2.0)
+// Host test of probe.c's normalize_encoding, extracted verbatim. Runtime strings are in the
+// shape objc's method_getTypeEncoding returns (frame offsets after each type, qualifiers).
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+#ifndef BOOL_ENCODING
+#define BOOL_ENCODING "B"
+#endif
+#include "normalize.inc"
+static int failures = 0;
+static void same(const char *expected, const char *runtime) {
+    char a[160], b[160];
+    normalize_encoding(expected, a, sizeof a, true);
+    normalize_encoding(runtime, b, sizeof b, false);
+    bool ok = strcmp(a, b) == 0;
+    failures += ok ? 0 : 1;
+    printf("%s  ours %-40s runtime %-60s -> %s | %s\n", ok ? "pass" : "FAIL", expected, runtime, a, b);
+}
+static void differ(const char *expected, const char *runtime) {
+    char a[160], b[160];
+    normalize_encoding(expected, a, sizeof a, true);
+    normalize_encoding(runtime, b, sizeof b, false);
+    bool ok = strcmp(a, b) != 0;
+    failures += ok ? 0 : 1;
+    printf("%s  (must differ) ours %-26s runtime %-40s -> %s | %s\n", ok ? "pass" : "FAIL", expected, runtime, a, b);
+}
+int main(void) {
+    same("@@:*", "@24@0:8r*16");
+    same("*@:", "r*16@0:8");
+    same("v@:B", BOOL_ENCODING[0] == 'B' ? "v20@0:8B16" : "v20@0:8c16");
+    same("@@:{CGRect={CGPoint=dd}{CGSize=dd}}QQB",
+         BOOL_ENCODING[0] == 'B' ? "@60@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16Q48Q56B64" : "@60@0:8{CGRect={CGPoint=dd}{CGSize=dd}}16Q48Q56c64");
+    same("{CGRect={CGPoint=dd}{CGSize=dd}}@:", "{CGRect={CGPoint=dd}{CGSize=dd}}16@0:8");
+    same("^{CGContext=}@:", "^{CGContext=}16@0:8");
+    same("@@:Q{CGPoint=dd}Qdq@sqq", "@80@0:8Q16{CGPoint=dd}24Q40d48q56@64s72q76q84");
+    same("v@:@", "Vv24@0:8@16");
+    differ("v@:B", "v24@0:8q16");
+    differ("q@:", "Q16@0:8");
+    differ("@@:@", "@24@0:8:16");
+    printf("%d failures\n", failures);
+    return failures != 0;
+}

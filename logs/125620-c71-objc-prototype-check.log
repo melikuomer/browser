@@ -1,0 +1,23 @@
+#define OBJC_FUNCTIONS(X)                                                                  \
+    X(Class, objc_getClass, (const char *name))                                            \
+    X(SEL, sel_registerName, (const char *name))                                           \
+    X(Class, objc_allocateClassPair, (Class superclass, const char *name, size_t extra))    \
+    X(void, objc_registerClassPair, (Class class_pair))                                    \
+    X(BOOL, class_addMethod, (Class target, SEL name, IMP implementation, const char *types)) \
+    X(void *, objc_autoreleasePoolPush, (void))                                            \
+    X(void, objc_autoreleasePoolPop, (void *pool))
+
+/tmp/macspike/objc_check.c:18:45: error: unknown type name 'NSInteger'
+   18 | _Static_assert(__builtin_types_compatible_p(NSInteger, long), "NSInteger is long");
+      |                                             ^
+/tmp/macspike/objc_check.c:19:45: error: unknown type name 'NSUInteger'
+   19 | _Static_assert(__builtin_types_compatible_p(NSUInteger, unsigned long), "NSUInteger is unsigned long");
+      |                                             ^
+2 errors generated.
+/tmp/macspike/objc_check.c:18:45: error: unknown type name 'NSInteger'
+   18 | _Static_assert(__builtin_types_compatible_p(NSInteger, long), "NSInteger is long");
+      |                                             ^
+/tmp/macspike/objc_check.c:19:45: error: unknown type name 'NSUInteger'
+   19 | _Static_assert(__builtin_types_compatible_p(NSUInteger, unsigned long), "NSUInteger is unsigned long");
+      |                                             ^
+2 errors generated.

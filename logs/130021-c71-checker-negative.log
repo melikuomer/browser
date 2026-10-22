@@ -1,0 +1,8 @@
+    page hashes: 4/5 match
+  PROBLEM arm64: 1 page hashes differ
+  verdict: FAILED
+tampered exit: 1
+    signature: none
+  PROBLEM x86_64: unsigned, and the kernel refuses unsigned x86_64 code
+  verdict: FAILED
+unsigned-required exit: 1
