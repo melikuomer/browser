@@ -2169,3 +2169,7 @@
   st_mtimespec). With a throwaway shim for both (not committed) the 21 objects link into a 1,915,160 B dylib whose
   103 imports all resolve in libSystem.tbd [logs/131341-c71-core-link-aarch64-macos.log; 131319 and 131331 are the
   attempts that found the two gaps]. Not fixed here (core code, other lanes edit src/c): listed for the skin item.
+- 13:16 reports/mac/toolchain.md written (what works, what is believed + which checklist step settles it, signing,
+  platform-interface -> macOS API table for the skin, order of work, sharp edges); NOTES.md "#71 notes". Final build
+  [logs/131537-c71-build-macos-final.log]: 0.7 s warm, zip 38,547 B sha256 2a44e0e5..., same bytes as 130820.
+  Inbox re-read (main tree copy): nothing after "2026-10-22 12:45 coordinator: lane browser-mac added".

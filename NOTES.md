@@ -548,3 +548,17 @@ measurement first).
   +5-7 % (per-cell overhead, kept), other sites within noise.
 - out/browser-m17.apk (versionCode 26, 0.17.0-m17, 4048343 B, sha256 33bb32e1...), checks 18/0, download page m17
   verified, not published.
+
+## #71 notes: macOS toolchain spike (reports/mac/toolchain.md, branch mac)
+
+- Built on Linux with zig 0.17 only: links libSystem (zig's libSystem.tbd); AppKit, Foundation, CoreGraphics,
+  CoreText and libobjc by dlopen/dlsym with our own declarations, Objective-C through objc_msgSend cast per
+  call. Hand-written .tbd stubs also link (tested); kept dlopen because a missing symbol then prints its name
+  instead of failing inside dyld on a machine we cannot test. Minimum macOS 11.0 (zig's default is 15.0).
+- `scripts/build-macos.sh` -> out/mac/BrowserProbe.app (universal) + out/browser-mac-probe.zip; `scripts/macos-tool.py`
+  replaces lipo/otool/codesign checks. arm64 gets the linker's ad-hoc signature (verified page by page); no bundle
+  signature yet: the owner's checklist step 7 decides whether one is needed.
+- Nothing has run. The probe's `--self-check` compares its 71 message casts with the runtime's type encodings on
+  the Mac; the owner's checklist is reports/mac/run-checklist.md.
+- Core feasibility: QuickJS-ng + src/c compile and link for arm64 macOS except two lines in script_cache.c
+  (:39 unconditional <sys/syscall.h>, :219 st_mtim). Durability on macOS needs F_FULLFSYNC, not fsync.
