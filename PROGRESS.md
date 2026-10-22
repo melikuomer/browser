@@ -3162,3 +3162,65 @@
 - Not run: no Wine. Blocking for the owner's yes on: sudo apt-get install --no-install-recommends wine64 (Debian 13,
   wine 10.0~repack-6: 126 packages, 163.5 MB download, 924.5 MB installed). NOTES.md "#68" has the design, the gaps, and
   a finding about Browser.java (cancelled requests never answered: their fetch slots stay for the process lifetime).
+
+## #81 (worker w-2afaa6): cancelled requests always end (Browser.java, host platform), platform.h rule
+
+- Claimed 20:47. Inbox read up to the 16:12 entry (nothing newer). Usage: weekly 13 % (claude-usage), under the 95 % guard.
+- Read: NOTES.md "#67", "#68" (Found on the way), "#75"; src/c/browser_fetch.c, platform.h, Browser.java, src/host/host_platform.c,
+  src/win32/win32_platform.c.
+- Code reading (before any test): the core frees a slot only on EVENT_FETCH_COMPLETE / EVENT_FETCH_END for an OWNER_NONE slot
+  (src/c/browser_fetch.c fetch_handle_event, "Its owner died"). Browser.java exchange() posts nothing when cancelled on ANY
+  path: before start (`if (cancelled.remove(id) ...) return`), stream end (`if (!cancelled.remove(id)) postFetchEnd`), whole
+  complete and the catch (`!cancelled.remove(id) && ...`). Cancels come from fetch abort / EventSource close (browser_tab.c
+  poll_net flag 4), navigation (browser_load.c load_cancel_all: document, sheets, scripts, frames), image resets
+  (browser_tab.c tab_reset_images), tab close (tab_destroy: images, fetch/XHR, streams) and a timed-out blocking fetch.
+  Host C platform: always posts, but a cancel only sets an id in a 64-entry ring (host_fetch_cancel: past 64 cancels every
+  new id overwrites entry 0) checked between reads, so a silent stream (Kagi's shape) holds its slot until the server
+  closes or the 300 s stream timeout. Win32 (win32_platform.c fetch_main "done:"): one complete/end on every path already.
+- Slot table bound: browser_fetch.c slot_acquire refuses past 0xFFFF slots (the id keeps the index in 16 bits, send_hop).
+- Observability (no behaviour change): BrowserCounters.fetch_slots (made = high-water) and fetch_slots_in_use (browser.h,
+  browser.c browser_counters), JNI counters() 6 -> 8 values (jni_browser.c); FETCH_SLOT_LIMIT 0xFFFF named in
+  browser_internal.h and Browser.fetch_slot_limit (browser_fetch.c slot_acquire) so a test can fill the table cheaply.
+- Red tests: tests/test_browser.c cancel_cases (C host platform) and tests/BrowserTest.java cancelRound (Browser.java on
+  the host JVM, the phone's platform code): 12 each of fetch aborted in its own turn, EventSource closed in its own turn,
+  fetch aborted after the head on a dripping and on a silent stream (Kagi's shape), EventSource closed after its first
+  message; a navigation leaving 4 sheets in flight, a page left with 4 images in flight, a navigation replaced before its
+  document, a tab closed with 12 streams + 12 XHRs open; then 3 s for in-use slots to reach 0; twice.
+  - Java red [logs/210007-c81-browsertest-red.log]: "FAIL cancelled_requests_release_their_slots: 93 of 93 slots in use",
+    "FAIL second_round_reuses_slots: 186 of 186 slots in use, 93 made after round one"; the server saw 6 of 24 own-turn
+    fetches (18 cancelled before the exchange began, 6 after); "passed 10 failed 2 skipped 0", JDK 21.0.12.1.
+  - C host red [logs/205721-c81-test-browser-red.log]: "34 of 60 slots in use", "68 of 121 slots in use, 60 made after
+    round one" (silent streams held until the server's 10 s, ring-forgotten cancels read to the end), then SIGSEGV
+    [logs/205748-c81-test-browser-red-gdb.log: free() in http_main after browser_destroy]: test_browser's stop() destroyed the
+    browser while HTTP threads still ran; stop() now waits for them first (bounded 15 s).
+- Fix, host C platform (src/host/host_platform.{h,c}): the 64-id cancel ring is replaced by the list of HTTP jobs in flight
+  (HostPlatform.jobs, under lock); host_fetch_cancel marks the job and shutdown()s its socket, so a read blocked on a
+  silent stream returns now; a job cancelled before it connects never connects; a cancelled job ends with
+  "IOException: Canceled" (stream end or complete), never with the partial body as an answer. Green
+  [logs/210153-c81-test-browser-green.log]: "suite browser: passed 51 failed 0 skipped 0"; round one made 60 slots, the
+  server saw 1 of 24 own-turn fetches (23 cancelled before connecting).
+- Fix, Browser.java, first try (thread posts the answer with an error when cancelled): still red
+  [logs/210215-c81-browsertest-green.log, misnamed: "36 of 48 slots in use"]. Thread dump (out/c81/jstack.txt): OpenJDK's
+  HttpURLConnection.disconnect() from another thread waits on ChunkedInputStream's lock, which the reader holds while
+  blocked in a socket read; so the read never ends before data or the 300 s stream timeout.
+- Fix, Browser.java, kept: one Exchange record per request (stream flag, answered AtomicBoolean, cancelled, connection)
+  replaces the `open` map and the `cancelled` id set (which kept ids forever when a cancel came after the answer; a slot's
+  id returns after 65536 hops). fetchCancel removes the record and answers at once (CANCELLED end/complete through the
+  inbox), then asks disconnect(); the exchange thread posts its final answer only if it wins `answered`; nothing posts
+  while closing. Green [logs/210523-c81-browsertest-green.log]: "passed 12 failed 0 skipped 0", JDK 21.0.12.1; round
+  one made 36 slots; the server saw 5 of 24 own-turn fetches.
+- platform.h: the rule written at PlatformRequest (one complete or end per request, cancelled ones included; cancel is
+  not an answer; may come after the answer or before the exchange; a platform may answer from fetch_cancel).
+- Win32 (src/win32/win32_platform.c fetch_main): already one answer per request on every path (done: label), cancel
+  closes the WinHTTP handle; nothing changed.
+- Full table (test_browser slot_table_full_cases, limit lowered to 4, four held streams), what the page sees: fetch()
+  rejects "TypeError: Failed to fetch: out of memory"; XHR fires error with status 0; an inserted <script> and an
+  Image fire error; a navigation changes the URL bar and history, then stays loading (progress 0.05, title "") with no
+  console line, until another navigation once slots are free (that one loads).
+- Host suites [logs/210605-c81-host-tests.log]: "suites failed 0"; browser 51/0/0 (was 46; +5: cancel rounds and the
+  full-table case), BrowserTest 12/0/0 (was 10), ShellTest 11/0/0, DomTest 17/0/0, js_seam 43/0/0, web_globals 382, layout
+  205, raster 113, selector 69, session 33, url 87, macos_compile 28/0/0, windows_compile 31/0/0, html5lib tokenizer 6976/0
+  skipped 60 and tree 1765/0 skipped 27 (the suite's standing skips: CDATA-state and xmlViolation tokenizer cases,
+  #script-off tree cases), wpt_fast "passed 160 failed 247 skipped 0 (regressions 0, improved 3)" (as before), kagi_stream
+  2/0/0, raster_diff 6/0/0. JDK 21.0.12.1, host cc clang 22.1.8. Side effect seen in kagi_stream: site_probe's Kagi load
+  1529 ms (was 11529 ms in out/host/kagi-stream before: the aborted silent stream held the C host until the server's 10 s).

@@ -910,10 +910,10 @@ JNIEXPORT jlongArray JNICALL Java_dev_meliksah_browser_Browser_counters(JNIEnv *
     (void)type;
     BrowserCounters counters;
     browser_counters(core(handle), &counters);
-    jlong values[6] = {(jlong)counters.posts, (jlong)counters.runs, (jlong)counters.platform_calls, (jlong)counters.fetches, (jlong)counters.presents,
-                       (jlong)counters.chromes};
-    jlongArray array = (*env)->NewLongArray(env, 6);
+    jlong values[8] = {(jlong)counters.posts,    (jlong)counters.runs,    (jlong)counters.platform_calls, (jlong)counters.fetches,
+                       (jlong)counters.presents, (jlong)counters.chromes, (jlong)counters.fetch_slots,    (jlong)counters.fetch_slots_in_use};
+    jlongArray array = (*env)->NewLongArray(env, 8);
     if (array)
-        (*env)->SetLongArrayRegion(env, array, 0, 6, values);
+        (*env)->SetLongArrayRegion(env, array, 0, 8, values);
     return array;
 }

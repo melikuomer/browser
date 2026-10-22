@@ -4,6 +4,7 @@
 // orchestration that only existed in MainActivity before: progressive first paint, stored
 // copies, history, session restore, script-driven navigations.
 #include <arpa/inet.h>
+#include <errno.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -70,8 +71,20 @@ static Browser *start(HostPlatform *host, int virtual_clock, const char *files_d
     return browser;
 }
 
+static int threads_done(HostPlatform *host, void *opaque)
+{
+    (void)opaque;
+    pthread_mutex_lock(&host->lock);
+    int running = host->threads_running;
+    pthread_mutex_unlock(&host->lock);
+    return running == 0;
+}
+
 static void stop(HostPlatform *host)
 {
+    // HTTP threads post into the browser, so it must outlive them: a request its platform
+    // never ends keeps one reading until the server gives up (#81's red run crashed here).
+    host_run_until(host, threads_done, NULL, 15000);
     browser_destroy(host->browser);
     host_platform_destroy(host);
 }
@@ -220,6 +233,23 @@ static void sleep_ms(int milliseconds)
     nanosleep(&wait, NULL);
 }
 
+// #81: every way a page stops a request. Shared word for word with tests/BrowserTest.java,
+// which runs the same rounds over Browser.java's platform.
+#define CANCEL_PAGE                                                                                                                   \
+    "<title>cancels</title><script>window.stopped = 0;"                                                                                 \
+    "function abortNow(count, path) { for (var i = 0; i < count; i++) { var controller = new AbortController();"                       \
+    " fetch(path + '?' + i, {signal: controller.signal}).catch(function () {}); controller.abort(); } }"                                \
+    "function closeNow(count, path) { for (var i = 0; i < count; i++) new EventSource(path + '?' + i).close(); }"                        \
+    "function abortAfterHead(count, path) { for (var i = 0; i < count; i++) (function (controller) {"                                  \
+    " fetch(path + '?' + i, {signal: controller.signal}).then(function () { controller.abort(); window.stopped++; }, function () {});" \
+    " })(new AbortController()); }"                                                                                                     \
+    "function closeAfterMessage(count, path) { for (var i = 0; i < count; i++) (function (source) {"                                    \
+    " source.onmessage = function () { source.close(); window.stopped++; }; })(new EventSource(path + '?' + i)); }"                     \
+    "function keepOpen(count, path) { for (var i = 0; i < count; i++) {"                                                                \
+    " fetch(path + '?' + i).then(function () { window.stopped++; }, function () {});"                                                   \
+    " var request = new XMLHttpRequest(); request.open('GET', '/slow?x' + i); request.send(); } }"                                      \
+    "</script>"
+
 static void *serve_connection(void *argument)
 {
     int connection = (int)(intptr_t)argument;
@@ -341,6 +371,37 @@ static void *serve_connection(void *argument)
         respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
     } else if (strcmp(path, "/logs") == 0) {
         const char *page = "<title>logs</title><script>console.log('same'); console.log('same'); console.log('same'); console.log('other')</script>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strncmp(path, "/drip", 5) == 0 || strncmp(path, "/hold", 5) == 0) {
+        // #81 streams to cancel. drip: an event every 50 ms for 3 s. hold: one event, then
+        // silence for 10 s (Kagi's stream when the next search aborts it). Both stop as soon as
+        // the client goes away, so the test's server threads do not pile up.
+        const char *head = "HTTP/1.1 200 X\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+        int drip = strncmp(path, "/drip", 5) == 0;
+        int alive = send(connection, head, strlen(head), MSG_NOSIGNAL) > 0 && send(connection, "data: x\n\n", 9, MSG_NOSIGNAL) > 0;
+        for (int tick = 0; alive && tick < (drip ? 60 : 200); tick++) {
+            sleep_ms(50);
+            char probe;
+            ssize_t got = recv(connection, &probe, 1, MSG_DONTWAIT);
+            alive = got > 0 || (got < 0 && (errno == EAGAIN || errno == EWOULDBLOCK));
+            if (alive && drip)
+                alive = send(connection, "data: x\n\n", 9, MSG_NOSIGNAL) > 0;
+        }
+    } else if (strcmp(path, "/slow") == 0) {
+        sleep_ms(600);
+        respond(connection, 200, "", "slow", 4);
+    } else if (strcmp(path, "/slow-doc") == 0) {
+        sleep_ms(600);
+        respond(connection, 200, "Content-Type: text/html\r\n", "<title>slow</title>", 19);
+    } else if (strcmp(path, "/cancel-page") == 0) {
+        respond(connection, 200, "Content-Type: text/html\r\n", CANCEL_PAGE, strlen(CANCEL_PAGE));
+    } else if (strcmp(path, "/cancel-sheets") == 0) {
+        const char *page = "<title>sheets</title><link rel=stylesheet href='/slow?s1'><link rel=stylesheet href='/slow?s2'>"
+                           "<link rel=stylesheet href='/slow?s3'><link rel=stylesheet href='/slow?s4'><p>text</p>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/cancel-images") == 0) {
+        const char *page = "<title>images</title><img src='/slow?i1' width=20 height=20><img src='/slow?i2' width=20 height=20>"
+                           "<img src='/slow?i3' width=20 height=20><img src='/slow?i4' width=20 height=20>";
         respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
     } else {
         respond(connection, 404, "Content-Type: text/html\r\n", "", 0);
@@ -623,6 +684,163 @@ static void console_cases(void)
     stop(&host);
 }
 
+// ---- #81: cancelled requests end ---------------------------------------------------------------------------
+//
+// The core frees a fetch slot (FetchSlot + its 4 KB arena) only when the platform answers the
+// request; a cancel the platform never answers holds the slot for the process lifetime. Every
+// way a page stops a request, CANCEL_COUNT times each, in the turn that started it (before the
+// platform's thread got to it, mostly) and after the answer began; then nothing may stay in
+// use, and a second round must reuse the first round's slots.
+
+enum { CANCEL_COUNT = 12 };
+
+static BrowserCounters counters_of(Browser *browser)
+{
+    BrowserCounters counters;
+    browser_counters(browser, &counters);
+    return counters;
+}
+
+static int no_slot_in_use(HostPlatform *host, void *opaque)
+{
+    (void)opaque;
+    return counters_of(host->browser).fetch_slots_in_use == 0;
+}
+
+static int tab_settled(HostPlatform *host, void *opaque)
+{
+    (void)opaque;
+    return !browser_tab_loading(host->browser, browser_active_tab(host->browser));
+}
+
+static int stopped_reaches(HostPlatform *host, void *opaque)
+{
+    char *stopped = evaluate(host->browser, "window.stopped");
+    return atoi(stopped) >= *(int *)opaque;
+}
+
+// go() waits for the platform's threads to finish; with streams open that is never.
+static void open_path(HostPlatform *host, const char *path)
+{
+    char url[512];
+    snprintf(url, sizeof url, "http://127.0.0.1:%d%s", server.port, path);
+    browser_post_navigate(host->browser, url, strlen(url));
+    host_run_until(host, tab_settled, NULL, 5000);
+}
+
+static void post_path(HostPlatform *host, const char *path)
+{
+    char url[512];
+    snprintf(url, sizeof url, "http://127.0.0.1:%d%s", server.port, path);
+    browser_post_navigate(host->browser, url, strlen(url));
+}
+
+static void cancel_round(HostPlatform *host)
+{
+    Browser *browser = host->browser;
+    char source[512];
+    open_path(host, "/cancel-page");
+    // In the turn that started them: start and cancel reach the platform in one poll.
+    snprintf(source, sizeof source, "abortNow(%d, '/drip-now'); closeNow(%d, '/drip-close-now')", CANCEL_COUNT, CANCEL_COUNT);
+    evaluate(browser, source);
+    // Once the answer began: the server still sending (drip), or silent after one event (hold).
+    snprintf(source, sizeof source, "abortAfterHead(%d, '/drip-head'); abortAfterHead(%d, '/hold-head'); closeAfterMessage(%d, '/hold-close')",
+             CANCEL_COUNT, CANCEL_COUNT, CANCEL_COUNT);
+    evaluate(browser, source);
+    int expected = 3 * CANCEL_COUNT;
+    host_run_until(host, stopped_reaches, &expected, 5000);
+    // Whole answers. A navigation leaves its sheets in flight.
+    post_path(host, "/cancel-sheets");
+    host_run_for(host, 200);
+    open_path(host, "/landing?1");
+    // Images of a page that is left: the next page's first paint drops them.
+    open_path(host, "/cancel-images");
+    host_run_for(host, 200);
+    open_path(host, "/landing?2");
+    // A navigation replaced before its document came.
+    post_path(host, "/slow-doc");
+    post_path(host, "/landing?3");
+    host_run_until(host, tab_settled, NULL, 5000);
+    // A tab closed with streams and XHRs open.
+    browser_post_tab_open(browser);
+    host_run_for(host, 20);
+    open_path(host, "/cancel-page");
+    snprintf(source, sizeof source, "keepOpen(%d, '/hold-tab')", CANCEL_COUNT);
+    evaluate(browser, source);
+    expected = CANCEL_COUNT;
+    host_run_until(host, stopped_reaches, &expected, 5000);
+    browser_post_tab_close(browser, browser_active_tab(browser));
+    // Well under the 10 s a held stream lasts and the 300 s stream timeout: the platform must
+    // end them, not the server.
+    host_run_until(host, no_slot_in_use, NULL, 3000);
+}
+
+static void cancel_cases(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, 0, NULL);
+    char detail[256];
+    cancel_round(&host);
+    BrowserCounters first = counters_of(browser);
+    snprintf(detail, sizeof detail, "%llu of %llu slots in use", (unsigned long long)first.fetch_slots_in_use, (unsigned long long)first.fetch_slots);
+    check(first.fetch_slots_in_use == 0, "cancelled_requests_release_their_slots", detail);
+    cancel_round(&host);
+    BrowserCounters second = counters_of(browser);
+    snprintf(detail, sizeof detail, "%llu of %llu slots in use, %llu made after round one", (unsigned long long)second.fetch_slots_in_use,
+             (unsigned long long)second.fetch_slots, (unsigned long long)first.fetch_slots);
+    // A leak makes a slot per cancelled request (more than 80 a round); the in-flight peak of
+    // the two rounds differs by timing only.
+    check(second.fetch_slots_in_use == 0 && second.fetch_slots < first.fetch_slots + CANCEL_COUNT, "second_round_reuses_slots", detail);
+    printf("  (round one made %llu slots; the server saw %d of %d fetches and %d of %d EventSources cancelled in their own turn,"
+           " %llu platform cancels in all)\n",
+           (unsigned long long)first.fetch_slots, hits("/drip-now"), 2 * CANCEL_COUNT, hits("/drip-close-now"), 2 * CANCEL_COUNT,
+           (unsigned long long)host.counters.fetch_cancels);
+    stop(&host);
+}
+
+// What a page sees when the fetch table is full. FETCH_SLOT_LIMIT (65535) is out of a test's
+// reach, so the limit drops to 4 and four held streams fill it.
+static void slot_table_full_cases(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, 0, NULL);
+    open_path(&host, "/cancel-page");
+    check(counters_of(browser).fetch_slots <= 4, "page_made_at_most_four_slots", NULL);
+    browser->fetch_slot_limit = 4;
+    evaluate(browser, "window.holds = []; for (var i = 0; i < 4; i++) (function (controller) { window.holds.push(controller);"
+                      " fetch('/hold-full?' + i, {signal: controller.signal}).then(function () { window.stopped++; }, function () {}); })(new AbortController());");
+    int expected = 4;
+    host_run_until(&host, stopped_reaches, &expected, 5000);
+    check(counters_of(browser).fetch_slots_in_use == 4, "four_streams_fill_the_table", NULL);
+    evaluate(browser, "window.seen = {};"
+                      "fetch('/slow?full').then(function (r) { seen.fetch = 'resolved ' + r.status; }, function (e) { seen.fetch = e.name + ': ' + e.message; });"
+                      "var x = new XMLHttpRequest(); x.onload = function () { seen.xhr = 'load ' + x.status; };"
+                      " x.onerror = function () { seen.xhr = 'error ' + x.status; }; x.open('GET', '/slow?fullx'); x.send();"
+                      "var s = document.createElement('script'); s.onload = function () { seen.script = 'load'; };"
+                      " s.onerror = function () { seen.script = 'error'; }; s.src = '/slow?fulls'; document.head.appendChild(s);"
+                      "var image = new Image(); image.onload = function () { seen.image = 'load'; };"
+                      " image.onerror = function () { seen.image = 'error'; }; image.src = '/slow?fulli'; document.body.appendChild(image);");
+    host_run_for(&host, 1000);
+    char *seen = evaluate(browser, "JSON.stringify(window.seen)");
+    printf("  (full table, page side: %s)\n", seen);
+    post_path(&host, "/landing");
+    host_run_for(&host, 1000);
+    uint32_t tab = browser_active_tab(browser);
+    printf("  (full table, navigation to /landing: tab url %s, title \"%s\", loading %d; chrome url %s, loading %d, progress %.2f)\n",
+           browser_tab_url(browser, tab), title_of(browser), browser_tab_loading(browser, tab), host.url, host.loading, host.progress);
+    char console[600];
+    size_t length = 0;
+    const char *text = browser_tab_console(browser, tab, &length);
+    snprintf(console, sizeof console, "%.*s", (int)(length > 500 ? 500 : length), text);
+    printf("  (full table, console: %s)\n", console);
+    // Freed slots serve again.
+    evaluate(browser, "window.holds.forEach(function (controller) { controller.abort(); })");
+    host_run_until(&host, no_slot_in_use, NULL, 3000);
+    open_path(&host, "/landing");
+    check(strcmp(title_of(browser), "landed") == 0, "navigation_after_the_table_frees", title_of(browser));
+    stop(&host);
+}
+
 int main(int argument_count, char **arguments)
 {
     fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -651,6 +869,8 @@ int main(int argument_count, char **arguments)
         network_cases();
         request_and_input_cases();
         session_cases();
+        cancel_cases();
+        slot_table_full_cases();
     } else
         check(0, "loopback_server_starts", NULL);
     free(prelude);

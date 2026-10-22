@@ -71,9 +71,10 @@ typedef struct HostPlatform {
     char field_value[1024];
     char download_name[256];
     size_t download_length;
-    // Cancelled request ids the HTTP threads check between reads.
-    uint32_t cancelled[64];
-    uint32_t cancelled_count;
+    // HTTP exchanges in flight (host_platform.c HttpJob), under lock. A cancel marks its job and
+    // shuts the socket down, so a read blocked on a silent stream returns now rather than at the
+    // stream timeout; the job's thread then posts its one end or complete (platform.h).
+    struct HttpJob *jobs;
     HostCounters counters;
 } HostPlatform;
 

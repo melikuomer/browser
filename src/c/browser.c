@@ -1280,6 +1280,7 @@ Browser *browser_create(const BrowserConfig *config)
     browser->next_tab_id = 1;
     browser->search_engine = SEARCH_GOOGLE;
     browser->load_all_images = (uint8_t)(config->load_all_images != 0);
+    browser->fetch_slot_limit = FETCH_SLOT_LIMIT;
     layout_set_viewport(browser->view_height, browser->density);
     if (config->files_directory) {
         browser->files_directory = copy_string(browser->arena, config->files_directory);
@@ -1466,4 +1467,8 @@ const char *browser_layout(Browser *browser, uint32_t id, float width, size_t *l
 void browser_counters(Browser *browser, BrowserCounters *counters)
 {
     *counters = browser->counters;
+    counters->fetch_slots = browser->fetch_count;
+    counters->fetch_slots_in_use = 0;
+    for (uint32_t index = 0; index < browser->fetch_count; index++)
+        counters->fetch_slots_in_use += browser->fetches[index]->in_use;
 }

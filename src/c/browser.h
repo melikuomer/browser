@@ -143,7 +143,9 @@ const char *browser_layout(Browser *browser, uint32_t tab, float width, size_t *
 size_t browser_recent_navigations(Browser *browser, char *output, size_t capacity);
 
 // Crossings of the platform interface, by direction: on Android each one is a JNI
-// transition, which is what #67 measures.
+// transition, which is what #67 measures. The last two are the fetch table: a slot is in use
+// from fetch_start until its platform's one answer (platform.h), so in-use slots that never
+// come back to zero after the page went quiet are requests a platform never ended (#81).
 typedef struct BrowserCounters {
     uint64_t posts;            // browser_post_* calls (skin -> core)
     uint64_t runs;             // browser_run calls
@@ -151,6 +153,8 @@ typedef struct BrowserCounters {
     uint64_t fetches;          // of which fetch_start
     uint64_t presents;         // of which present
     uint64_t chromes;          // of which chrome
+    uint64_t fetch_slots;      // slots made so far: the high-water mark (slots are reused, never freed)
+    uint64_t fetch_slots_in_use;
 } BrowserCounters;
 void browser_counters(Browser *browser, BrowserCounters *counters);
 

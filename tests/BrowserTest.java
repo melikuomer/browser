@@ -102,16 +102,153 @@ public final class BrowserTest {
         return false;
     }
 
+    // ---- #81: cancelled requests end ------------------------------------------------------------
+    //
+    // The same rounds as tests/test_browser.c cancel_cases, over Browser.java's platform (the one
+    // the phone runs): the core frees a fetch slot only when its platform ends the request, so a
+    // cancel Browser.java never answers keeps the slot for the process lifetime.
+    static final int CANCEL_COUNT = 12;
+    static final String CANCEL_PAGE = "<title>cancels</title><script>window.stopped = 0;"
+            + "function abortNow(count, path) { for (var i = 0; i < count; i++) { var controller = new AbortController();"
+            + " fetch(path + '?' + i, {signal: controller.signal}).catch(function () {}); controller.abort(); } }"
+            + "function closeNow(count, path) { for (var i = 0; i < count; i++) new EventSource(path + '?' + i).close(); }"
+            + "function abortAfterHead(count, path) { for (var i = 0; i < count; i++) (function (controller) {"
+            + " fetch(path + '?' + i, {signal: controller.signal}).then(function () { controller.abort(); window.stopped++; }, function () {});"
+            + " })(new AbortController()); }"
+            + "function closeAfterMessage(count, path) { for (var i = 0; i < count; i++) (function (source) {"
+            + " source.onmessage = function () { source.close(); window.stopped++; }; })(new EventSource(path + '?' + i)); }"
+            + "function keepOpen(count, path) { for (var i = 0; i < count; i++) {"
+            + " fetch(path + '?' + i).then(function () { window.stopped++; }, function () {});"
+            + " var request = new XMLHttpRequest(); request.open('GET', '/slow?x' + i); request.send(); } }"
+            + "</script>";
+    static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger> hits = new java.util.concurrent.ConcurrentHashMap<>();
+
+    static int hits(String path) {
+        java.util.concurrent.atomic.AtomicInteger count = hits.get(path);
+        return count == null ? 0 : count.get();
+    }
+
+    // Navigates and waits until the tab shows that URL and is done loading (open streams do not count).
+    static void settle(Browser browser, String url) throws InterruptedException {
+        browser.navigate(url);
+        long until = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < until) {
+            int tab = browser.activeTab();
+            if (browser.url(tab).equals(url) && !browser.loading(tab)) {
+                return;
+            }
+            Thread.sleep(10);
+        }
+    }
+
+    static void waitStopped(Browser browser, int expected) throws InterruptedException {
+        long until = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < until) {
+            String stopped = browser.evaluate(browser.activeTab(), "window.stopped", "<test>").text;
+            if (stopped.matches("\\d+") && Integer.parseInt(stopped) >= expected) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+    }
+
+    // Returns counters() once nothing is in use or 3 s passed: [6] slots made, [7] slots in use.
+    static long[] cancelRound(Browser browser, String base) throws InterruptedException {
+        settle(browser, base + "/cancel-page");
+        int tab = browser.activeTab();
+        // In the turn that started them: start and cancel reach the platform in one poll.
+        browser.evaluate(tab, "abortNow(" + CANCEL_COUNT + ", '/drip-now'); closeNow(" + CANCEL_COUNT + ", '/drip-close-now')", "<test>");
+        // Once the answer began: the server still sending (drip), or silent after one event (hold).
+        browser.evaluate(tab, "abortAfterHead(" + CANCEL_COUNT + ", '/drip-head'); abortAfterHead(" + CANCEL_COUNT + ", '/hold-head'); closeAfterMessage("
+                + CANCEL_COUNT + ", '/hold-close')", "<test>");
+        waitStopped(browser, 3 * CANCEL_COUNT);
+        // Whole answers. A navigation leaves its sheets in flight.
+        browser.navigate(base + "/cancel-sheets");
+        Thread.sleep(200);
+        settle(browser, base + "/landing?1");
+        // Images of a page that is left: the next page's first paint drops them.
+        settle(browser, base + "/cancel-images");
+        Thread.sleep(200);
+        settle(browser, base + "/landing?2");
+        // A navigation replaced before its document came.
+        browser.navigate(base + "/slow-doc");
+        settle(browser, base + "/landing?3");
+        // A tab closed with streams and XHRs open.
+        browser.openTab();
+        Thread.sleep(50);
+        settle(browser, base + "/cancel-page");
+        browser.evaluate(browser.activeTab(), "keepOpen(" + CANCEL_COUNT + ", '/hold-tab')", "<test>");
+        waitStopped(browser, CANCEL_COUNT);
+        browser.closeTab(browser.activeTab());
+        // Well under the 10 s a held stream lasts and the 300 s stream timeout: the platform must
+        // end them, not the server.
+        long until = System.currentTimeMillis() + 3000;
+        long[] counters = browser.counters();
+        while (counters[7] != 0 && System.currentTimeMillis() < until) {
+            Thread.sleep(20);
+            counters = browser.counters();
+        }
+        return counters;
+    }
+
+    static void stream(com.sun.net.httpserver.HttpExchange exchange, boolean drip) throws java.io.IOException {
+        exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+        exchange.sendResponseHeaders(200, 0);
+        java.io.OutputStream output = exchange.getResponseBody();
+        try {
+            output.write("data: x\n\n".getBytes(StandardCharsets.UTF_8));
+            output.flush();
+            for (int tick = 0; tick < (drip ? 60 : 200); tick++) {
+                Thread.sleep(50);
+                if (drip) {
+                    output.write("data: x\n\n".getBytes(StandardCharsets.UTF_8));
+                    output.flush();
+                }
+            }
+        } catch (java.io.IOException | InterruptedException gone) {
+            // the client went away: what a cancel looks like from here
+        }
+        exchange.close();
+    }
+
     public static void main(String[] arguments) throws Exception {
         Path js = Paths.get(arguments[0]);
         com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 16);
-        server.setExecutor(java.util.concurrent.Executors.newFixedThreadPool(8));
+        // Cached: #81's held streams each keep a thread for up to 10 s.
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
         server.createContext("/", exchange -> {
             String path = exchange.getRequestURI().getPath();
+            hits.computeIfAbsent(path, key -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
             byte[] body;
             String type = "text/html";
             int status = 200;
-            if (path.equals("/")) {
+            if (path.startsWith("/drip") || path.startsWith("/hold")) {
+                stream(exchange, path.startsWith("/drip"));
+                return;
+            }
+            if (path.equals("/slow") || path.equals("/slow-doc")) {
+                try {
+                    Thread.sleep(600);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            if (path.equals("/slow")) {
+                body = "slow".getBytes(StandardCharsets.UTF_8);
+                type = "text/plain";
+            } else if (path.equals("/slow-doc")) {
+                body = "<title>slow</title>".getBytes(StandardCharsets.UTF_8);
+            } else if (path.equals("/landing")) {
+                body = "<title>landed</title>".getBytes(StandardCharsets.UTF_8);
+            } else if (path.equals("/cancel-page")) {
+                body = CANCEL_PAGE.getBytes(StandardCharsets.UTF_8);
+            } else if (path.equals("/cancel-sheets")) {
+                body = ("<title>sheets</title><link rel=stylesheet href='/slow?s1'><link rel=stylesheet href='/slow?s2'>"
+                        + "<link rel=stylesheet href='/slow?s3'><link rel=stylesheet href='/slow?s4'><p>text</p>").getBytes(StandardCharsets.UTF_8);
+            } else if (path.equals("/cancel-images")) {
+                body = ("<title>images</title><img src='/slow?i1' width=20 height=20><img src='/slow?i2' width=20 height=20>"
+                        + "<img src='/slow?i3' width=20 height=20><img src='/slow?i4' width=20 height=20>").getBytes(StandardCharsets.UTF_8);
+            } else if (path.equals("/")) {
                 body = ("<title>home</title><link rel=stylesheet href=/a.css><p id=p>x</p><script src=/s.js></script>"
                         + "<script>fetch('/data').then(function (r) { return r.text(); }).then(function (t) { window.got = t; console.log('got ' + t); })</script>")
                         .getBytes(StandardCharsets.UTF_8);
@@ -168,6 +305,15 @@ public final class BrowserTest {
             browser.consoleOpen(true);
             Thread.sleep(100);
             check(skin.console.contains("got cookie"), "console_panel_receives_text", skin.console);
+            long[] first = cancelRound(browser, base);
+            check(first[7] == 0, "cancelled_requests_release_their_slots", first[7] + " of " + first[6] + " slots in use");
+            long[] second = cancelRound(browser, base);
+            // A leak makes a slot per cancelled request (more than 80 a round); the in-flight peak
+            // of the two rounds differs by timing only.
+            check(second[7] == 0 && second[6] < first[6] + CANCEL_COUNT, "second_round_reuses_slots",
+                    second[7] + " of " + second[6] + " slots in use, " + first[6] + " made after round one");
+            System.out.println("  (round one made " + first[6] + " slots; the server saw " + hits("/drip-now") + " of " + 2 * CANCEL_COUNT
+                    + " fetches and " + hits("/drip-close-now") + " of " + 2 * CANCEL_COUNT + " EventSources cancelled in their own turn)");
             browser.typed("merhaba dünya");
             Thread.sleep(50);
             check(browser.url(tab).startsWith("https://www.google.com/search?q=merhaba+d%C3%BCnya"), "typed_text_searches", browser.url(tab));

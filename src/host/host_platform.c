@@ -122,6 +122,9 @@ static const char *fixture_path(HostPlatform *host, const char *url)
 
 typedef struct HttpJob {
     HostPlatform *host;
+    struct HttpJob *next;      // HostPlatform.jobs, under host->lock
+    int socket_descriptor;     // -1 until connected; under host->lock, so a cancel never shuts a closed one
+    int cancelled;             // under host->lock
     uint32_t id;
     uint32_t maximum;
     uint32_t timeout_ms;
@@ -136,15 +139,15 @@ typedef struct HttpJob {
     size_t body_length;
 } HttpJob;
 
-static int is_cancelled(HostPlatform *host, uint32_t id)
+static int is_cancelled(HostPlatform *host, HttpJob *job)
 {
     pthread_mutex_lock(&host->lock);
-    int found = 0;
-    for (uint32_t index = 0; index < host->cancelled_count; index++)
-        found |= host->cancelled[index] == id;
+    int cancelled = job->cancelled;
     pthread_mutex_unlock(&host->lock);
-    return found;
+    return cancelled;
 }
+
+#define CANCELLED "IOException: Canceled"
 
 static void post_complete(HostPlatform *host, uint32_t id, int status, const char *headers, size_t headers_length, const uint8_t *body,
                           size_t body_length, const char *error)
@@ -205,6 +208,11 @@ static void *http_main(void *argument)
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     struct addrinfo *addresses = NULL;
+    if (is_cancelled(host, job)) {
+        // Cancelled before this thread got to it: no connection, still one answer.
+        snprintf(error, sizeof error, CANCELLED);
+        goto done;
+    }
     if (getaddrinfo(job->host_name, job->port, &hints, &addresses) != 0 || !addresses) {
         snprintf(error, sizeof error, "UnknownHostException: %s", job->host_name);
         goto done;
@@ -224,6 +232,15 @@ static void *http_main(void *argument)
     freeaddrinfo(addresses);
     if (socket_descriptor < 0) {
         snprintf(error, sizeof error, "ConnectException: Connection refused");
+        goto done;
+    }
+    pthread_mutex_lock(&host->lock);
+    job->socket_descriptor = socket_descriptor;
+    int cancelled = job->cancelled;
+    pthread_mutex_unlock(&host->lock);
+    if (cancelled) {
+        // The cancel came while connecting, with no socket yet to shut down.
+        snprintf(error, sizeof error, CANCELLED);
         goto done;
     }
     // The request: the core's header lines as CRLF lines, plus the transport's own.
@@ -360,7 +377,7 @@ static void *http_main(void *argument)
             memmove(received.bytes, received.bytes + consumed, received.length - consumed);
             received.length -= consumed;
             consumed = 0;
-            if (state == STREAM_DONE || is_cancelled(host, job->id))
+            if (state == STREAM_DONE || is_cancelled(host, job))
                 break;
             int more = receive_more(socket_descriptor, &received);
             if (more == -2)
@@ -372,6 +389,8 @@ static void *http_main(void *argument)
                 break;
             }
         }
+        if (is_cancelled(host, job))
+            stream_error = CANCELLED;
         host->counters.posts++;
         browser_post_fetch_end(host->browser, job->id, stream_error);
         wake_loop(host);
@@ -384,7 +403,7 @@ static void *http_main(void *argument)
             break;
         if (have >= job->maximum)
             break;
-        if (is_cancelled(host, job->id))
+        if (is_cancelled(host, job))
             break;
         int more = receive_more(socket_descriptor, &received);
         if (more == -2) {
@@ -396,6 +415,11 @@ static void *http_main(void *argument)
             break;
         if (chunked && received.length >= 5 && memcmp(received.bytes + received.length - 5, "0\r\n\r\n", 5) == 0)
             break;
+    }
+    if (is_cancelled(host, job)) {
+        // Whatever was read is not the answer.
+        free(lines);
+        goto done;
     }
     uint8_t *body = no_body ? NULL : received.bytes + body_start;
     size_t body_length = no_body ? 0 : received.length - body_start;
@@ -427,6 +451,9 @@ static void *http_main(void *argument)
     free(lines);
     goto finish;
 done:
+    // A cancel's shut-down socket reads as a cut answer: say what it was.
+    if (is_cancelled(host, job))
+        snprintf(error, sizeof error, CANCELLED);
     if (job->stream && error[0]) {
         host->counters.posts++;
         browser_post_fetch_end(host->browser, job->id, error);
@@ -435,6 +462,16 @@ done:
         post_complete(host, job->id, 0, NULL, 0, NULL, 0, error[0] ? error : "IOException: failed");
     }
 finish:
+    pthread_mutex_lock(&host->lock);
+    for (HttpJob **link = &host->jobs; *link; link = &(*link)->next) {
+        if (*link == job) {
+            *link = job->next;
+            break;
+        }
+    }
+    host->threads_running--;
+    pthread_cond_signal(&host->changed);
+    pthread_mutex_unlock(&host->lock);
     if (socket_descriptor >= 0)
         close(socket_descriptor);
     free(received.bytes);
@@ -444,10 +481,6 @@ finish:
     free(job->target);
     free(job->headers);
     free(job->body);
-    pthread_mutex_lock(&host->lock);
-    host->threads_running--;
-    pthread_cond_signal(&host->changed);
-    pthread_mutex_unlock(&host->lock);
     free(job);
     return NULL;
 }
@@ -518,7 +551,10 @@ static void host_fetch_start(void *context, const PlatformRequest *request)
             memcpy(job->body, request->body, request->body_length);
         job->body_length = request->body_length;
     }
+    job->socket_descriptor = -1;
     pthread_mutex_lock(&host->lock);
+    job->next = host->jobs;
+    host->jobs = job;
     host->threads_running++;
     pthread_mutex_unlock(&host->lock);
     pthread_t thread;
@@ -527,6 +563,7 @@ static void host_fetch_start(void *context, const PlatformRequest *request)
     pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
     if (pthread_create(&thread, &attributes, http_main, job) != 0) {
         pthread_mutex_lock(&host->lock);
+        host->jobs = job->next;  // still first: only this thread adds jobs, at the head
         host->threads_running--;
         pthread_mutex_unlock(&host->lock);
         post_complete(host, request->id, 0, NULL, 0, NULL, 0, "IOException: no thread");
@@ -546,9 +583,13 @@ static void host_fetch_cancel(void *context, uint32_t id)
     HostPlatform *host = context;
     host->counters.fetch_cancels++;
     pthread_mutex_lock(&host->lock);
-    host->cancelled[host->cancelled_count % 64] = id;
-    if (host->cancelled_count < 64)
-        host->cancelled_count++;
+    for (HttpJob *job = host->jobs; job; job = job->next) {
+        if (job->id != id)
+            continue;
+        job->cancelled = 1;
+        if (job->socket_descriptor >= 0)
+            shutdown(job->socket_descriptor, SHUT_RDWR);
+    }
     pthread_mutex_unlock(&host->lock);
 }
 

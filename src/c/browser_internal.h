@@ -109,6 +109,12 @@ enum {
 #define FETCH_MAXIMUM_REDIRECTS 10
 #define FETCH_TIMEOUT_MS 15000
 #define FETCH_STREAM_TIMEOUT_MS 300000
+// The platform id keeps a slot's index in its low 16 bits (send_hop), so the fetch table holds
+// at most this many slots. A slot is made once (a FetchSlot and its 4 KB arena) and reused,
+// never freed, so the table's footprint is its high-water mark. Past the limit fetch_start
+// returns 0 and each owner fails its request the way it fails an allocation (#81 lists what a
+// page sees).
+#define FETCH_SLOT_LIMIT 0xFFFFu
 // Requests one page load keeps in flight per kind (sheets, scripts): what browsers allow per host.
 #define FETCH_PARALLELISM 6
 #define IMAGE_FETCH_PARALLELISM 4
@@ -373,6 +379,7 @@ struct Browser {
     FetchSlot **fetches;   // each slot malloc'd once and reused: pointers stay valid as the table grows
     uint32_t fetch_count;
     uint32_t fetch_capacity;
+    uint32_t fetch_slot_limit; // FETCH_SLOT_LIMIT; a test lowers it to reach a full table cheaply
     Inbox inbox;
     FileWriter writer;
     int writer_started;

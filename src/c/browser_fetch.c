@@ -32,7 +32,7 @@ static FetchSlot *slot_acquire(Browser *browser)
         if (!browser->fetches[index]->in_use)
             return browser->fetches[index];
     }
-    if (browser->fetch_count >= 0xFFFF)
+    if (browser->fetch_count >= browser->fetch_slot_limit)
         return NULL;
     if (browser->fetch_count == browser->fetch_capacity) {
         uint32_t capacity = browser->fetch_capacity ? browser->fetch_capacity * 2 : 32;

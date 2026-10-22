@@ -193,7 +193,27 @@ final class Browser {
     // Core thread only: the pending timer run and when it is due (ms, nanoTime clock).
     private ScheduledFuture<?> timer;
     private long timerDue;
-    private final ConcurrentHashMap<Integer, HttpURLConnection> open = new ConcurrentHashMap<>();
+    // One record per request in flight. Every request gets exactly one answer, cancelled ones too
+    // (platform.h): the core keeps the request's slot until it comes. The exchange thread and a
+    // cancel race to give it; answered decides, and the loser posts nothing. A cancel answers at
+    // once instead of waiting for the thread: OpenJDK's HttpURLConnection cannot stop a read
+    // blocked on a silent stream from another thread (disconnect() waits for the reader's lock;
+    // seen in a thread dump, #81), so waiting would hold the slot for the 300 s stream timeout.
+    // A cancel that comes after the answer finds no record: a remembered id would hit the next
+    // request that gets it (a slot's id comes back after 65536 hops).
+    private static final class Exchange {
+        final boolean stream;
+        final AtomicBoolean answered = new AtomicBoolean();
+        volatile boolean cancelled;
+        volatile HttpURLConnection connection;
+
+        Exchange(boolean stream) {
+            this.stream = stream;
+        }
+    }
+
+    private final ConcurrentHashMap<Integer, Exchange> running = new ConcurrentHashMap<>();
+    private static final String CANCELLED = "IOException: Canceled";
     // Host tools only: a saved-fixture network (URL -> bytes, null for 404) answering instead of
     // HttpURLConnection, so a bench measures the same bytes on every run. Never set in the app.
     static volatile java.util.function.Function<String, byte[]> fixtureNetwork;
@@ -203,7 +223,6 @@ final class Browser {
     interface Recorder {
         void answered(String url, int status, byte[] body, int length);
     }
-    private final java.util.Set<Integer> cancelled = ConcurrentHashMap.newKeySet();
 
     static final class Config {
         String filesDirectory;
@@ -491,7 +510,8 @@ final class Browser {
         return lines;
     }
 
-    // posts, runs, platform calls, fetches, presents, chromes (browser.h BrowserCounters).
+    // posts, runs, platform calls, fetches, presents, chromes, fetch slots made, fetch slots in use
+    // (browser.h BrowserCounters).
     long[] counters() {
         return onCore(core -> {
             transitions.incrementAndGet();
@@ -503,14 +523,26 @@ final class Browser {
 
     void fetchStart(int id, String method, String url, byte[] headers, byte[] body, int maximumBytes, int timeoutMs, boolean stream) {
         transitions.incrementAndGet();
-        network.execute(() -> exchange(id, method, url, headers, body, maximumBytes, timeoutMs, stream));
+        Exchange state = new Exchange(stream);
+        running.put(id, state);
+        network.execute(() -> exchange(id, state, method, url, headers, body, maximumBytes, timeoutMs));
     }
 
+    // Answers the request now (the post goes through the inbox like any other) and asks the
+    // exchange to stop. Whatever its thread posts afterwards carries an id the core has ended:
+    // dropped by number.
     void fetchCancel(int id) {
         transitions.incrementAndGet();
-        cancelled.add(id);
-        HttpURLConnection connection = open.remove(id);
+        Exchange state = running.remove(id);
+        if (state == null) {
+            return;  // already answered
+        }
+        state.cancelled = true;
+        finish(id, state, 0, null, null, 0, CANCELLED);
+        HttpURLConnection connection = state.connection;
         if (connection != null) {
+            // Stops the transfer where the implementation can (Android's closes the socket; not
+            // checked on a device). OpenJDK's waits for the reader instead, hence a pool thread.
             network.execute(connection::disconnect);
         }
     }
@@ -663,26 +695,47 @@ final class Browser {
         return lines.toString().getBytes(StandardCharsets.ISO_8859_1);
     }
 
-    private void exchange(int id, String method, String url, byte[] headers, byte[] body, int maximumBytes, int timeoutMs, boolean stream) {
-        if (cancelled.remove(id) || closing) {
+    // The request's one answer: an end for a stream, a complete otherwise (error set: no
+    // answer from the server). The exchange and a cancel may both get here; the first posts.
+    // Nothing is posted while closing: the core frees every slot itself.
+    private void finish(int id, Exchange state, int status, byte[] headers, byte[] body, int length, String error) {
+        if (closing || !state.answered.compareAndSet(false, true)) {
             return;
         }
-        java.util.function.Function<String, byte[]> fixtures = fixtureNetwork;
-        if (fixtures != null) {
-            byte[] answer = fixtures.apply(url);
-            transitions.incrementAndGet();
-            boolean wasEmpty = answer != null ? postFetchComplete(handle, id, 200, new byte[0], answer, answer.length, null)
-                    : postFetchComplete(handle, id, 404, new byte[0], new byte[0], 0, null);
-            if (wasEmpty) {
-                wake();
-            }
-            return;
+        byte[] errorBytes = utf8(error);
+        transitions.incrementAndGet();
+        boolean wasEmpty = state.stream ? postFetchEnd(handle, id, errorBytes) : postFetchComplete(handle, id, status, headers, body, length, errorBytes);
+        if (wasEmpty) {
+            wake();
         }
+    }
+
+    private void exchange(int id, Exchange state, String method, String url, byte[] headers, byte[] body, int maximumBytes, int timeoutMs) {
         HttpURLConnection connection = null;
         boolean reusable = false;
         try {
+            if (state.cancelled) {
+                return;  // cancelled before this thread got to it: fetchCancel answered
+            }
+            java.util.function.Function<String, byte[]> fixtures = fixtureNetwork;
+            if (fixtures != null) {
+                byte[] answer = fixtures.apply(url);
+                // Whole, even for a stream request (platform.h allows it).
+                if (!closing && state.answered.compareAndSet(false, true)) {
+                    transitions.incrementAndGet();
+                    boolean wasEmpty = answer != null ? postFetchComplete(handle, id, 200, new byte[0], answer, answer.length, null)
+                            : postFetchComplete(handle, id, 404, new byte[0], new byte[0], 0, null);
+                    if (wasEmpty) {
+                        wake();
+                    }
+                }
+                return;
+            }
             connection = (HttpURLConnection) new URL(url).openConnection();
-            open.put(id, connection);
+            state.connection = connection;
+            if (state.cancelled) {
+                return;  // fetchCancel answered, maybe before there was a connection to close
+            }
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(timeoutMs);
             connection.setReadTimeout(timeoutMs);
@@ -706,7 +759,7 @@ final class Browser {
             int status = connection.getResponseCode();
             byte[] answerHeaders = headerLines(connection);
             InputStream input = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
-            if (stream) {
+            if (state.stream) {
                 transitions.incrementAndGet();
                 if (postFetchHead(handle, id, status, answerHeaders)) {
                     wake();
@@ -715,7 +768,7 @@ final class Browser {
                     try (InputStream reading = input) {
                         byte[] chunk = new byte[8192];
                         int count;
-                        while (!cancelled.contains(id) && (count = reading.read(chunk)) >= 0) {
+                        while (!state.cancelled && (count = reading.read(chunk)) >= 0) {
                             if (count > 0) {
                                 transitions.incrementAndGet();
                                 if (postFetchBody(handle, id, chunk, count)) {
@@ -725,12 +778,7 @@ final class Browser {
                         }
                     }
                 }
-                if (!cancelled.remove(id)) {
-                    transitions.incrementAndGet();
-                    if (postFetchEnd(handle, id, null)) {
-                        wake();
-                    }
-                }
+                finish(id, state, 0, null, null, 0, null);
                 return;  // a stream is not reused
             }
             ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -755,23 +803,11 @@ final class Browser {
             if (listening != null) {
                 listening.answered(url, status, output.toByteArray(), length);
             }
-            if (!cancelled.remove(id) && !closing) {
-                transitions.incrementAndGet();
-                if (postFetchComplete(handle, id, status, answerHeaders, output.toByteArray(), length, null)) {
-                    wake();
-                }
-            }
+            finish(id, state, status, answerHeaders, output.toByteArray(), length, null);
         } catch (IOException | RuntimeException failure) {
-            if (!cancelled.remove(id) && !closing) {
-                byte[] error = utf8(failure.getClass().getSimpleName() + ": " + failure.getMessage());
-                transitions.incrementAndGet();
-                boolean wasEmpty = stream ? postFetchEnd(handle, id, error) : postFetchComplete(handle, id, 0, null, null, 0, error);
-                if (wasEmpty) {
-                    wake();
-                }
-            }
+            finish(id, state, 0, null, null, 0, failure.getClass().getSimpleName() + ": " + failure.getMessage());
         } finally {
-            open.remove(id);
+            running.remove(id, state);
             if (connection != null && !reusable) {
                 connection.disconnect();
             }

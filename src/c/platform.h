@@ -20,6 +20,16 @@
 // whole with browser_post_fetch_complete is fine too (a fixture network does that): its owner
 // still hears head, body and end. Streams are what fetch() and EventSource use (#75): post
 // body pieces as they arrive, with the framing (chunked, Content-Length) already taken off.
+//
+// Every request ends with exactly one browser_post_fetch_complete or browser_post_fetch_end,
+// cancelled ones included (with an error; nobody reads its text). The core keeps a request's
+// slot (FetchSlot + a 4 KB arena) until that answer arrives, so a request the platform never
+// answers holds its slot for the process lifetime (#81: Browser.java did this on every cancel,
+// and fetch aborts and Kagi's searches cancel all the time). fetch_cancel asks the exchange to
+// stop early; it is not an answer. It may come after the answer was posted (do nothing then),
+// or before the exchange began. A platform that cannot stop a blocked read at once may post the
+// cancelled request's answer from fetch_cancel itself (Browser.java does: OpenJDK cannot
+// interrupt one); whatever it posts for that id afterwards is dropped by number.
 typedef struct PlatformRequest {
     uint32_t id;
     const char *method;
@@ -102,6 +112,7 @@ typedef struct PlatformImage {
 typedef struct Platform {
     void *context;
     void (*fetch_start)(void *context, const PlatformRequest *request);
+    // Stop early; the request still gets its one answer (see PlatformRequest).
     void (*fetch_cancel)(void *context, uint32_t id);
     // Any thread: call browser_run on the core thread soon. Used by the core's own threads;
     // the skin's posts get "wake me" from their return value instead.
