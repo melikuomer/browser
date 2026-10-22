@@ -490,3 +490,19 @@ measurement first).
   Stockcharts medians; gate needed -3 %. Upstream removed its ICs in 2025 for the same mixed results.
   reports/js-engine/m12-part3.md; patch in reports/js-engine/patches/c60-field-cache-gate1.diff. Opcode space note:
   only 4 free opcode values remain in this QuickJS build (short opcodes on).
+
+## #62 notes: Lit style and jQuery bindings (reports/speedometer/m15-style-bindings.md)
+
+- Lit-Complex-DOM's style time was var(): its light DOM sits under Spectrum's .spectrum (~2,300 custom properties)
+  and each lookup walked the inherited chain (74M nodes for 67k lookups per iteration). Chains now get a hash index
+  every 32 entries (style.c CustomIndex). Workload A/B -41 % (min 0.591, median 0.586, n=15x5). Cost: page arena
+  +33 KB on duckduckgo, +4 KB kagi/wikipedia.
+- jQuery's binding time was innerHTML (72 % of binding self time; 612 sets, 8.5 MB per iteration). innerHTML now
+  builds in the page document (html_parse_fragment_into, a detached holder stands in for the Document node), and the
+  tokenizer appends name/value runs and copies input between CRs. Workload -1.7 % min / -3.3 % median: gate (-5 %)
+  not met, stopped, kept as its own commit. What is left: the page's append-only node, wrapper and string arrays
+  (removed nodes are never reused; doing so needs a wrapper/GC lifetime design). Side effect: html_parse 1.3-2.2x faster.
+- Tools: sample.sh BROWSER_SAMPLE_PHASE=js|binding|style|layout, libc frames named, per-binding calls/self/inclusive
+  table (bindings.py), customs and innerHTML counters in the timing build.
+- out/browser-m15.apk (versionCode 24, 0.15.0-m15, 4007383 B, sha256 d71330e2...), checks 18/0, download page m15
+  verified, not published.

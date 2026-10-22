@@ -1954,6 +1954,10 @@
 - B steps 1+2+3 jQuery A/B vs d2757ed: min 1744.0 -> 1714.0 (0.983), median 1881.5 -> 1819.5 (0.967)
   [logs/025928-c62-ab-jquery-b3.log]; A/A same load: jQuery 0.995/1.004, Lit 1.032/0.988 [logs/025928-c62-ab-jquery-aa.log].
   Gate (-5 %) NOT met: B stops here; steps kept (outside the floor, suites identical), as their own commit.
-  Speedometer 20/20 [logs/033848-c62-speedometer-suites-b.log]; html_parse 1.6-2.2x faster on site fixtures
+  Speedometer 20/20 [logs/033848-c62-speedometer-suites-b.log]; html_parse 1.3-2.2x faster (google-home 1.3-1.4x, github 2.1-2.2x) on site fixtures
   [logs/034019-c62-style-parse-ab-b.log]; style+layout vs A commit within noise [logs/034834-c62-style-ab-b-wiki.log].
   Report: reports/speedometer/m15-style-bindings.md sections 3-4.
+- APK: out/browser-m15.apk (0.15.0-m15, versionCode 24, 4007383 B, sha256 d71330e29786...; includes #61's QuickJS
+  270b8c974a, objects rebuilt) [logs/035834-c62-build-m15.log]; checks 18/0 [logs/040058-c62-check-m15.log];
+  download page m15 rendered (download-page/notes-m15.html) and verified, not published [logs/040137-c62-download-page-m15.log].
+- Inbox re-read at end: no new entries after "2026-10-21 coordinator".

@@ -1,0 +1,6 @@
+<ul>
+  <li><b>Pages built on big design systems style faster.</b> Pages that declare thousands of CSS variables (Adobe's Spectrum, for one) used to look every <code>var()</code> up by walking the whole list; lookups now use an index. Speedometer's TodoMVC-Lit-Complex-DOM workload runs about 40 % faster on the computer it was measured on.</li>
+  <li><b>Faster HTML parsing.</b> Tag and attribute names and values are read in runs rather than a byte at a time, and <code>innerHTML</code> builds its nodes in the page directly instead of in a scratch copy. Whole pages parse 1.3 to 2.2 times faster on the saved test pages; Speedometer's jQuery workload is 1.7 to 3.3 % faster.</li>
+  <li><b>Newer JavaScript engine.</b> QuickJS-ng moved from v0.17.0 to a newer development version, with upstream's fixes (1.5 to 2.5 % faster on the React and charts workloads).</li>
+  <li>All of these numbers were measured on a computer, not on a phone.</li>
+</ul>
