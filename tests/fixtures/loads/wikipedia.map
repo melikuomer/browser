@@ -1,0 +1,3 @@
+https://en.m.wikipedia.org/wiki/Web_browser	sites/wikipedia.html
+https://en.m.wikipedia.org/w/load.php?lang=en&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.tmh.player.styles%7Cext.wikimediamessages.styles%7Cjquery.tablesorter.styles%7Cmediawiki.hlist%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva	sites/wikipedia.0.css
+https://en.m.wikipedia.org/w/load.php?lang=en&modules=site.styles&only=styles&skin=minerva	sites/wikipedia.1.css

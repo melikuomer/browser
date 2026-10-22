@@ -2172,3 +2172,16 @@
   PageStore.java, Tab.java; module imports and sync XHR call back into Java on the JS thread (jni_bridge.c:469, 505).
   ImageDecoder (MainActivity.java:2316-2342) decodes exactly what image_needs_platform_decoder (src/c/image.c:41) routes
   there: WebP (RIFF/WEBP) and AVIF (ftyp avif/avis); stb in C does PNG, JPEG, GIF, BMP. Reason: no C decoder for either.
+- Before-bench: tests/measure/LoadBench.java + load_bench.sh (m18's load path step for step: network pool -> UI ->
+  JS thread, scriptFetchPool, parallel sheets, page store save; fixture network from tests/fixtures/loads/<site>.map
+  (12 sites, URL -> file, written by `MAPS=1 load_bench.sh` with the Java resolver), answered at once, images 404; -O2
+  libbrowser.so; JNI transitions counted at each native call plus one cookieHeader per request Page.fetch makes).
+  [logs/125902-c67-load-bench-before.log], 2 rounds x 21 loads/site after 1 warm-up, VM load 3.0-3.6 (other lanes):
+  medians round 1 / round 2, first paint ms | complete ms | JNI at first paint / complete:
+  example 9.1/9.4 | 10.1/9.5 | 16/35; hackernews 20.6/27.5 | 25.2/36.1 | 82/101; wikipedia 78.9/82.6 | 103.2/105.5 | 26/59;
+  github 226.0/271.3 | 260.6/314.2 | 77/102; google-home 24.2/26.7 | 98.7/112.6 | 19/62; kagi 27.1/18.4 | 31.1/20.5 | 43/68;
+  dotnet 61.0/65.7 | 806.9/979.7 | 43/128; marginalia 28.1/28.5 | 32.6/33.0 | 22/50; wikipedia-portal 26.9/31.1 |
+  67.9/71.5 | 19/46; facebook 35.4/45.8 | 839.8/1046.5 | 37/150; google-signin 115.6/121.1 | 503.9/618.7 | 18/82;
+  kagi-home 24.9/25.8 | 35.8/35.2 | 43/70. Round-to-round (A/A) spread up to 25 % (facebook complete): the floor any
+  after-number is compared against. Finding: the page-store save (temp file + fsync + rename) runs on the network
+  thread BEFORE showPage, i.e. on the path to first paint: 0.6-19.5 ms median (google-signin 19.5 ms of 115.6).
