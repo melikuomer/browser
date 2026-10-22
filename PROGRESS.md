@@ -2896,3 +2896,11 @@
 - Speedometer again on 20d5e10 [logs/192929-c78-speedometer-suites-final.log]: 20 of 20 "done true", no error.
   Facebook login on 20d5e10 [logs/193015-c78-facebook-login-final.log]: PNG byte-identical to
   reports/screens/c78/facebook-login-after.png, 117 items, 35 clip pushes, 1.7 s.
+- Done 2026-10-22 19:35. Branch layout: 42f2eec (1) measure cache, a0e3597 merge of main 3194081, 5b7161d (2) paint
+  order, 5406cc1 notes, eb6d450 (3) flex-item z-index, 8655d64 (4) in-place reorder, and this line. `git merge-tree
+  --write-tree main layout` against main 17574da (#75 m21, #80 start): conflicts only in NOTES.md and PROGRESS.md
+  (appends); main has not touched layout.c/layout.h/test_layout.c since 3194081. No APK (coordinator merges and builds).
+  Open, not this item's: block backgrounds vs inline content within a context (CSS steps 3/5, WPT margin-collapse-004);
+  min-width: 0 stored like the initial value (flex content-based minimum still applied); the login inputs' native box
+  drawn over their labels despite inline background: transparent; element 'load' events reaching window capture
+  listeners (#74's finding, untouched). Scratch: ~/scratch/w-6f1f5c (exports), out/dev (probes, frozen builds; ignored).
