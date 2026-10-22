@@ -4,6 +4,12 @@
 # Runs alternate between the two so network drift hits both alike.
 #   tests/measure/first_paint.sh <old revision> [runs] [url] [fixture name]
 set -euo pipefail
+# m18-only tool (#67 moved page-load orchestration from Java into C; the Java classes it compiles
+# are gone). Run it from a checkout of ab1cfa3 (m18): git worktree add /tmp/m18 ab1cfa3.
+if [ ! -f "$(cd "$(dirname "$0")/../.." && pwd)/src/java/dev/meliksah/browser/Page.java" ]; then
+    echo "$(basename "$0"): m18-only tool; run it from a checkout of ab1cfa3 (see the comment at its top)" >&2
+    exit 2
+fi
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 source "$HOME/tools/env.sh"
 OLD=$1

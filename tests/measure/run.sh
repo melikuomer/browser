@@ -16,7 +16,7 @@ for name in quickjs libregexp libunicode dtoa; do
         timeout 600 $CC -O2 $DEFINES -w -c "$QJS/$name.c" -o "$BUILD/$name.o"
     fi
 done
-C_SOURCES=$(ls "$ROOT"/src/c/*.c | grep -v jni_bridge)
+C_SOURCES=$(ls "$ROOT"/src/c/*.c | grep -v "/jni_")
 timeout 600 $CC -O2 -g $DEFINES -Wall -Wextra -Werror -I"$QJS" -I"$ROOT/src/c" "$ROOT/tests/measure/measure_alloc.c" $C_SOURCES \
     "$BUILD/quickjs.o" "$BUILD/libregexp.o" "$BUILD/libunicode.o" "$BUILD/dtoa.o" -lm -lpthread -ldl -rdynamic -o "$BUILD/measure_alloc"
 timeout 600 $CC -O2 -shared -fPIC -Wall -Wextra "$ROOT/tests/measure/alloc_count.c" -ldl -o "$BUILD/alloc_count.so"
@@ -25,24 +25,8 @@ echo "---- with tests/measure/alloc_count.so"
 LD_PRELOAD="$BUILD/alloc_count.so" timeout 600 "$BUILD/measure_alloc" "$ROOT/tests/fixtures" "$RUNS"
 echo "---- without the shim (times only)"
 timeout 600 "$BUILD/measure_alloc" "$ROOT/tests/fixtures" "$RUNS"
-# Page store layouts and cold-start restore (Java; RestoreBench needs the host JNI library
-# that tests/run.sh builds into out/host).
-source "$HOME/tools/env.sh"
-JAVA_OUT=$BUILD/java
-rm -rf "$JAVA_OUT"
-mkdir -p "$JAVA_OUT"
-JAVA_SOURCES="Session PageStore Page Dom JsEngine DisplayList PageScripts Tab"
-timeout 600 javac -encoding UTF-8 -d "$JAVA_OUT" $(for name in $JAVA_SOURCES; do echo "$ROOT/src/java/dev/meliksah/browser/$name.java"; done) \
-    "$ROOT/tests/measure/PageStoreBench.java" "$ROOT/tests/measure/RestoreBench.java"
-echo "---- page store layouts"
-timeout 600 java -cp "$JAVA_OUT" dev.meliksah.browser.PageStoreBench "$BUILD/pagestore"
-echo "---- cold-start restore, 10 tabs x 20 entries"
-if [ ! -f "$ROOT/out/host/libbrowser.so" ]; then
-    echo "out/host/libbrowser.so missing: run tests/run.sh first"
-    exit 1
-fi
-rm -rf "$BUILD/restore"
-timeout 600 java -Djava.library.path="$ROOT/out/host" -cp "$JAVA_OUT" dev.meliksah.browser.RestoreBench "$ROOT/tests/fixtures" "$BUILD/restore"
+# Page store layouts and cold-start restore were Java (PageStoreBench, RestoreBench) until #67
+# moved the session and the store into C; they measure m18 and run from a checkout of ab1cfa3.
 # Web-globals prelude cost per page (milestone 5.1).
 timeout 600 $CC -O2 -g $DEFINES -Wall -Wextra -Werror -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/tests" "$ROOT/tests/measure/prelude_bench.c" $C_SOURCES \
     "$BUILD/quickjs.o" "$BUILD/libregexp.o" "$BUILD/libunicode.o" "$BUILD/dtoa.o" -lm -lpthread -o "$BUILD/prelude_bench"

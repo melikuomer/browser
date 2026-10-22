@@ -40,6 +40,7 @@ typedef struct PlatformFrame {
     float layout_width;            // CSS px the list was laid out at
     float page_width;              // <meta name=viewport> width, 0 for the device's: zoom to fit it
     int32_t scroll_y;              // PLATFORM_KEEP_SCROLL, or CSS px to show from (a new page, back/forward)
+    int32_t scroll_x;              // PLATFORM_KEEP_SCROLL unless script scrolled sideways (scrollTo)
 } PlatformFrame;
 
 typedef struct PlatformTabLabel {

@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "browser.h"
+#include "browser_internal.h"
 #include "check.h"
 #include "host_platform.h"
 #include "layout.h"
@@ -314,6 +315,25 @@ static void *serve_connection(void *argument)
     } else if (strcmp(path, "/posted") == 0) {
         snprintf(answer, sizeof answer, "<title>posted %s %s</title>", method, body);
         respond(connection, 200, "Content-Type: text/html\r\n", answer, strlen(answer));
+    } else if (strcmp(path, "/events") == 0) {
+        // EventSource: two events, then the server closes the stream.
+        const char *head = "HTTP/1.1 200 X\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+        send(connection, head, strlen(head), MSG_NOSIGNAL);
+        send(connection, "data: one\n\n", 11, MSG_NOSIGNAL);
+        sleep_ms(50);
+        send(connection, "data: two\n\n", 11, MSG_NOSIGNAL);
+    } else if (strcmp(path, "/stream-page") == 0) {
+        const char *page = "<title>stream</title><script>window.got = ''; var source = new EventSource('/events');"
+                           " source.onmessage = function (e) { window.got += e.data + ';'; if (window.got === 'one;two;') source.close(); };</script>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/sync-page") == 0) {
+        const char *page = "<title>sync</title><script>var x = new XMLHttpRequest(); x.open('POST', '/echo', false); x.setRequestHeader('X-Custom', 's');"
+                           " x.send('body'); window.sync = x.status + ' ' + x.responseText;</script>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/field-page") == 0) {
+        const char *page = "<title>field</title><input id=q value=hi style='display:block;width:200px;height:30px'>"
+                           "<script>document.getElementById('q').addEventListener('input', function (e) { window.typed = e.target.value; });</script>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
     } else if (strcmp(path, "/logs") == 0) {
         const char *page = "<title>logs</title><script>console.log('same'); console.log('same'); console.log('same'); console.log('other')</script>";
         respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
@@ -471,6 +491,38 @@ static void network_cases(void)
     stop(&host);
 }
 
+// Script requests and input the m18 shell carried in MainActivity: EventSource pieces as they
+// arrive, a synchronous XHR (the core thread waits for its own fetch), and a text field the
+// platform mirrors (focus on tap, edits back into the page).
+static void request_and_input_cases(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, 0, NULL);
+    go(&host, "/stream-page");
+    int64_t until = wall_ms() + 5000;
+    while (wall_ms() < until && strcmp(evaluate(browser, "window.got"), "one;two;") != 0)
+        host_run_for(&host, 20);
+    char *got = evaluate(browser, "window.got");
+    check(strcmp(got, "one;two;") == 0, "event_source_pieces_arrive", got);
+    go(&host, "/sync-page");
+    char *sync = evaluate(browser, "window.sync");
+    check(strcmp(sync, "200 POST s cors body cookie=null") == 0, "synchronous_xhr_waits_for_its_fetch", sync);
+    go(&host, "/field-page");
+    char *box = evaluate(browser, "var r = document.getElementById('q').getBoundingClientRect(); (r.left + r.width / 2) + ' ' + (r.top + r.height / 2)");
+    float x = 0;
+    float y = 0;
+    sscanf(box, "%f %f", &x, &y);
+    browser_post_tap(browser, x, y, NULL);
+    host_run_for(&host, 100);
+    check(host.field_shown && strcmp(host.field_value, "hi") == 0, "tap_focuses_field_for_the_platform", host.field_value);
+    const uint16_t hey[3] = {'h', 'e', 'y'};
+    browser_post_edit(browser, hey, 3, 3, -1, -1);
+    host_run_for(&host, 100);
+    char *typed = evaluate(browser, "window.typed + ' ' + document.getElementById('q').value");
+    check(strcmp(typed, "hey hey") == 0, "platform_edit_reaches_page", typed);
+    stop(&host);
+}
+
 // Session and page store through the core: a restart restores tabs and history, the active
 // tab shows its stored copy first ("Saved copy from ..."), then the network's copy.
 static void session_cases(void)
@@ -505,8 +557,14 @@ static void session_cases(void)
     host_run_for(&host, 30);
     check(browser_tab_count(browser) == 2 && browser_active_tab(browser) == browser_tab_id(browser, 0), "session_restores_tabs", NULL);
     host_run_until_loaded(&host, 5000);
+    char restored[1024];
+    snprintf(restored, sizeof restored, "status '%s', url %s, title '%s', chromes %llu, presents %llu", host.last_status_shown,
+             browser_tab_url(browser, browser_active_tab(browser)), title_of(browser), (unsigned long long)host.counters.chromes,
+             (unsigned long long)host.counters.presents);
     check(strstr(host.last_status_shown, "Saved copy from") != NULL && strcmp(title_of(browser), "logs") == 0, "restore_shows_stored_copy_first",
-          host.last_status_shown);
+          restored);
+    if (!strstr(host.last_status_shown, "Saved copy from"))
+        printf("  trace:\n%s", host.trace);
     check(host.status[0] == 0, "network_copy_replaces_stored", host.status);
     browser_post_back(browser);
     host_run_until_loaded(&host, 5000);
@@ -519,6 +577,38 @@ static void session_cases(void)
     snprintf(command, sizeof command, "rm -rf '%s'", directory);
     if (system(command) != 0)
         printf("  (could not remove %s)\n", directory);
+}
+
+// Tab.appendConsole's cases from the m18 shell: repeats collapse to "(xN)" across appends, a
+// form-feed line (console.clear()) empties it, a partial line is kept and ends a run.
+static void console_cases(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, 1, NULL);
+    BrowserTab *tab = browser_find_tab(browser, browser_active_tab(browser));
+    tab_console_clear(tab);
+    tab_console_append(tab, "a\nb\nb\nb\nc\n", strlen("a\nb\nb\nb\nc\n"));
+    check(strcmp(tab->console, "a\nb (x3)\nc\n") == 0, "console_collapses_repeats_unit", tab->console);
+    tab_console_append(tab, "c\n", strlen("c\n"));
+    tab_console_append(tab, "c\n", strlen("c\n"));
+    check(strcmp(tab->console, "a\nb (x3)\nc (x3)\n") == 0, "console_collapses_across_appends", tab->console);
+    tab_console_append(tab, "before\n\f\nafter\n", strlen("before\n\f\nafter\n"));
+    check(strcmp(tab->console, "after\n") == 0, "console_form_feed_clears", tab->console);
+    tab_console_append(tab, "after\n", strlen("after\n"));
+    check(strcmp(tab->console, "after (x2)\n") == 0, "console_repeat_after_clear", tab->console);
+    tab_console_clear(tab);
+    tab_console_append(tab, "x", strlen("x"));
+    tab_console_append(tab, "x\n", strlen("x\n"));
+    check(strcmp(tab->console, "xx\n") == 0, "console_partial_line_not_collapsed", tab->console);
+    // The cap keeps the newest TAB_CONSOLE_LIMIT bytes, cut on a character boundary.
+    char line[64];
+    for (int index = 0; index < 30000; index++) {
+        int length = snprintf(line, sizeof line, "line %d \xC3\xBC\n", index);
+        tab_console_append(tab, line, (size_t)length);
+    }
+    check(tab->console_length <= TAB_CONSOLE_LIMIT && strstr(tab->console, "line 29999") != NULL && ((unsigned char)tab->console[0] & 0xC0) != 0x80,
+          "console_capped_on_character_boundary", NULL);
+    stop(&host);
 }
 
 int main(int argument_count, char **arguments)
@@ -544,8 +634,10 @@ int main(int argument_count, char **arguments)
         module_count++;
     }
     fixture_loads();
+    console_cases();
     if (server_start() == 0) {
         network_cases();
+        request_and_input_cases();
         session_cases();
     } else
         check(0, "loopback_server_starts", NULL);

@@ -105,46 +105,32 @@ echo "== suite browser"
 timeout 300 "$BUILD/test_browser" "$FIXTURES" "$ROOT/src/js/prelude.js" || failed_suites=$((failed_suites + 1))
 
 echo "(java: $(java -version 2>&1 | head -1))"
-# Page.java is plain JDK code (no android.*), so its URL rules run here too.
+# The skin's own Java that needs no native library (ErrorReport, the request identity): plain
+# JDK, so it runs under SANITIZE too. (#67: PageTest's and SessionTest's other cases moved to C
+# with the code they tested: test_url, test_session, test_browser.)
 rm -rf "$BUILD/java"
 mkdir -p "$BUILD/java"
-timeout 600 javac -encoding UTF-8 -d "$BUILD/java" "$ROOT/src/java/dev/meliksah/browser/Page.java" \
-    "$ROOT/src/java/dev/meliksah/browser/PageScripts.java" "$ROOT/src/java/dev/meliksah/browser/JsEngine.java" \
-    "$ROOT/src/java/dev/meliksah/browser/PageStore.java" "$ROOT/src/java/dev/meliksah/browser/Session.java" \
-    "$ROOT/src/java/dev/meliksah/browser/Tab.java" "$ROOT/src/java/dev/meliksah/browser/DisplayList.java" \
-    "$ROOT/src/java/dev/meliksah/browser/ErrorReport.java" "$ROOT/src/java/dev/meliksah/browser/Browser.java" "$ROOT/tests/PageTest.java"
-echo "== suite PageTest"
-timeout 120 java -cp "$BUILD/java" dev.meliksah.browser.PageTest || failed_suites=$((failed_suites + 1))
-# Session file and page store: plain JDK code, so it runs under SANITIZE too.
-timeout 600 javac -encoding UTF-8 -d "$BUILD/java" "$ROOT/src/java/dev/meliksah/browser/Session.java" \
-    "$ROOT/src/java/dev/meliksah/browser/PageStore.java" "$ROOT/src/java/dev/meliksah/browser/Page.java" \
-    "$ROOT/src/java/dev/meliksah/browser/PageScripts.java" "$ROOT/src/java/dev/meliksah/browser/JsEngine.java" "$ROOT/tests/SessionTest.java"
-echo "== suite SessionTest"
-timeout 300 java -cp "$BUILD/java" dev.meliksah.browser.SessionTest || failed_suites=$((failed_suites + 1))
-# The JNI bridge against the host JVM: same C, same JsEngine/Dom/DisplayList Java, a
-# different libc. Not under SANITIZE: an ASan library inside the JVM needs the runtime
-# preloaded, and the C suites above already cover the same code under ASan.
+timeout 600 javac -encoding UTF-8 -d "$BUILD/java" "$ROOT/src/java/dev/meliksah/browser/Browser.java" \
+    "$ROOT/src/java/dev/meliksah/browser/DisplayList.java" "$ROOT/src/java/dev/meliksah/browser/ErrorReport.java" "$ROOT/tests/ShellTest.java"
+echo "== suite ShellTest"
+timeout 120 java -cp "$BUILD/java" dev.meliksah.browser.ShellTest || failed_suites=$((failed_suites + 1))
+# The Android skin's platform half (Browser.java + jni_browser.c) and what the skin receives
+# (DisplayList), on the host JVM against the core. Not under SANITIZE: an ASan library inside
+# the JVM needs the runtime preloaded, and the C suites above cover the same code under ASan.
 if [ -n "$SANITIZE" ]; then
-    echo "suite JsEngineTest skipped: SANITIZE set"
     echo "suite DomTest skipped: SANITIZE set"
+    echo "suite BrowserTest skipped: SANITIZE set"
     echo "suites failed $failed_suites"
     exit "$failed_suites"
 fi
 timeout 600 $CC -O1 -g -shared -fPIC $DEFINES $WARNINGS \
     -I"$QJS" -I"$ROOT/src/c" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
     "$ROOT/src/c/jni_bridge.c" "$ROOT/src/c/jni_browser.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/libbrowser.so"
-timeout 600 javac -encoding UTF-8 -d "$BUILD/java" "$ROOT/src/java/dev/meliksah/browser/JsEngine.java" \
-    "$ROOT/src/java/dev/meliksah/browser/Page.java" "$ROOT/src/java/dev/meliksah/browser/Dom.java" \
-    "$ROOT/src/java/dev/meliksah/browser/DisplayList.java" "$ROOT/src/java/dev/meliksah/browser/PageScripts.java" \
-    "$ROOT/src/java/dev/meliksah/browser/Session.java" "$ROOT/src/java/dev/meliksah/browser/PageStore.java" \
-    "$ROOT/tests/JsEngineTest.java" "$ROOT/tests/DomTest.java"
-echo "== suite JsEngineTest"
-timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.JsEngineTest "$FIXTURES" || failed_suites=$((failed_suites + 1))
-echo "== suite DomTest"
-timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.DomTest "$FIXTURES" || failed_suites=$((failed_suites + 1))
-# The Android skin's platform half (Browser.java + jni_browser.c) on the host JVM (#67).
 timeout 600 javac -encoding UTF-8 -d "$BUILD/java" "$ROOT/src/java/dev/meliksah/browser/Browser.java" \
-    "$ROOT/src/java/dev/meliksah/browser/DisplayList.java" "$ROOT/tests/BrowserTest.java"
+    "$ROOT/src/java/dev/meliksah/browser/DisplayList.java" "$ROOT/src/java/dev/meliksah/browser/JsEngine.java" "$ROOT/tests/HostSkin.java" \
+    "$ROOT/tests/DomTest.java" "$ROOT/tests/BrowserTest.java"
+echo "== suite DomTest"
+timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.DomTest "$FIXTURES" "$ROOT/src/js" || failed_suites=$((failed_suites + 1))
 echo "== suite BrowserTest"
 timeout 120 java -Djava.library.path="$BUILD" -cp "$BUILD/java" dev.meliksah.browser.BrowserTest "$ROOT/src/js" || failed_suites=$((failed_suites + 1))
 # web-platform-tests (milestone 10): a fixed subset (tests/wpt/fast-subset.txt, a few

@@ -149,7 +149,7 @@ static void golden(const char *fixtures)
 
 static void fix_crc(uint8_t *bytes, size_t length)
 {
-    put_be32(bytes + 12, crc32_bytes(bytes + 16, length - 16));
+    write_be32(bytes + 12, crc32_bytes(bytes + 16, length - 16));
 }
 
 static void versions(void)
@@ -161,13 +161,13 @@ static void versions(void)
     Session decoded;
     check(decode(bytes, length, &decoded) == 0 && decoded.search_engine == SEARCH_DUCKDUCKGO && decoded.tab_count == 2,
           "v2_round_trip_search_engine", NULL);
-    put_be32(bytes + 16 + 8, 7);
+    write_be32(bytes + 16 + 8, 7);
     fix_crc(bytes, length);
     const char *error = NULL;
     check(session_decode(arena, bytes, length, &decoded, &error) != 0 && error && strstr(error, "search engine"), "v2_bad_search_engine_refused", error);
     free(bytes);
     bytes = session_encode(&with_engine, &length);
-    put_be32(bytes + 4, SESSION_VERSION + 1);
+    write_be32(bytes + 4, SESSION_VERSION + 1);
     check(decode(bytes, length, &decoded) != 0, "future_version_refused", NULL);
     free(bytes);
 

@@ -6,6 +6,12 @@
 # workload runs, not how fast the phone is.
 #   tests/measure/speedometer-suites.sh [suite ...]     (default: the 20 scored workloads)
 set -uo pipefail
+# m18-only tool (#67 moved page-load orchestration from Java into C; the Java classes it compiles
+# are gone). Run it from a checkout of ab1cfa3 (m18): git worktree add /tmp/m18 ab1cfa3.
+if [ ! -f "$(cd "$(dirname "$0")/../.." && pwd)/src/java/dev/meliksah/browser/Page.java" ]; then
+    echo "$(basename "$0"): m18-only tool; run it from a checkout of ab1cfa3 (see the comment at its top)" >&2
+    exit 2
+fi
 source "$HOME/tools/env.sh"
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 PORT=${PORT:-8031}

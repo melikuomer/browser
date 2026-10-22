@@ -31,7 +31,7 @@ public final class BrowserTest {
         volatile int frames;
         volatile Browser browser;
 
-        public void present(int tab, DisplayList list, float layoutWidth, float pageWidth, int scrollY) {
+        public void present(int tab, DisplayList list, float layoutWidth, float pageWidth, int scrollY, int scrollX) {
             presents++;
             last = list;
         }

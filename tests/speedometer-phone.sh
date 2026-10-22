@@ -28,8 +28,8 @@ done
 printf 'version=1\nallfonts.default=roboto\nfilename.roboto=%s/RobotoStatic-Regular.ttf\nsequence.allfonts=default\n' "$FONTS" > "$FONTS/fontconfig.properties"
 SRC=$ROOT/src/java/dev/meliksah/browser
 mkdir -p "$ROOT/out/phone"
-timeout 300 javac -encoding UTF-8 -d "$ROOT/out/host/java" "$SRC/Page.java" "$SRC/PageScripts.java" "$SRC/JsEngine.java" "$SRC/Dom.java" \
-    "$SRC/DisplayList.java" "$SRC/Session.java" "$SRC/PageStore.java" "$ROOT/tests/SiteProbe.java" "$ROOT/tests/Screenshot.java"
+timeout 300 javac -encoding UTF-8 -d "$ROOT/out/host/java" "$SRC/Browser.java" "$SRC/DisplayList.java" "$ROOT/tests/HostSkin.java" \
+    "$ROOT/tests/SiteProbe.java" "$ROOT/tests/Screenshot.java"
 timeout 600 java -Xss64m -Djava.awt.headless=true -Dsun.awt.fontconfig="$FONTS/fontconfig.properties" -Dprobe.fonts="$FONTS" -Dprobe.png="$ROOT/out/phone/speedometer" -Dprobe.sleepMs=16 "${FLAGS[@]}" \
     -Djava.library.path="$ROOT/out/host" -cp "$ROOT/out/host/java" dev.meliksah.browser.SiteProbe "$ROOT/src/js/prelude.js" \
     "http://127.0.0.1:$PORT/$SUFFIX"

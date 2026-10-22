@@ -413,12 +413,14 @@ void browser_present(Browser *browser, BrowserTab *tab, int32_t scroll_y)
         scroll_y = tab->pending_scroll_y;
     }
     tab->pending_scroll_y = PLATFORM_KEEP_SCROLL;
+    int32_t scroll_x = PLATFORM_KEEP_SCROLL;
     if (tab->has_scroll_request && scroll_y == PLATFORM_KEEP_SCROLL) {
         scroll_y = (int32_t)tab->scroll_request_y;
+        scroll_x = (int32_t)tab->scroll_request_x;
     }
     tab->has_scroll_request = 0;
     if (list && tab == browser_active(browser) && browser->platform.present) {
-        PlatformFrame frame = {tab->id, list, length, width, tab->page_width, scroll_y};
+        PlatformFrame frame = {tab->id, list, length, width, tab->page_width, scroll_y, scroll_x};
         browser->counters.platform_calls++;
         browser->counters.presents++;
         browser->platform.present(browser->platform.context, &frame);
@@ -1035,18 +1037,20 @@ int64_t browser_run(Browser *browser)
 {
     browser->counters.runs++;
     browser->in_run = 1;
-    if (browser->start_pending) {
-        browser->start_pending = 0;
-        BrowserTab *active = browser_active(browser);
-        if (active && !active->loaded && tab_current(active))
-            load_navigate(browser, active, NULL, NAVIGATE_RESTORE, NULL, 0);
-    }
     Inbox *inbox = &browser->inbox;
     pthread_mutex_lock(&inbox->lock);
     ByteBuffer taken = inbox->back;
     inbox->back = inbox->front;
     inbox->front = taken;
     pthread_mutex_unlock(&inbox->lock);
+    // After the swap: whatever the first load's requests answer lands in the next run, so the
+    // skin hears the state this run left (a stored copy shown) before the network replaces it.
+    if (browser->start_pending) {
+        browser->start_pending = 0;
+        BrowserTab *active = browser_active(browser);
+        if (active && !active->loaded && tab_current(active))
+            load_navigate(browser, active, NULL, NAVIGATE_RESTORE, NULL, 0);
+    }
     for (;;) {
         process_buffer(browser, &inbox->front);
         if (inbox->deferred.length == 0)
@@ -1274,6 +1278,7 @@ Browser *browser_create(const BrowserConfig *config)
     browser->density = config->device_pixel_ratio > 0 ? config->device_pixel_ratio : 1;
     browser->next_tab_id = 1;
     browser->search_engine = SEARCH_GOOGLE;
+    browser->load_all_images = (uint8_t)(config->load_all_images != 0);
     layout_set_viewport(browser->view_height, browser->density);
     if (config->files_directory) {
         browser->files_directory = copy_string(browser->arena, config->files_directory);
@@ -1385,6 +1390,28 @@ int browser_tab_loading(Browser *browser, uint32_t id)
 {
     BrowserTab *tab = browser_find_tab(browser, id);
     return tab && (tab->loading || tab->load != NULL || tab->scripts_pending);
+}
+
+int browser_tab_busy(Browser *browser, uint32_t id)
+{
+    BrowserTab *tab = browser_find_tab(browser, id);
+    if (!tab)
+        return 0;
+    int busy = 0;
+    if (tab->loading || tab->load || tab->scripts_pending)
+        busy |= BROWSER_BUSY_LOAD;
+    if (tab->images_in_flight || tab->image_queue_count)
+        busy |= BROWSER_BUSY_IMAGES;
+    if (tab->frame_loads)
+        busy |= BROWSER_BUSY_FRAMES;
+    if (tab->relayout_pending)
+        busy |= BROWSER_BUSY_LAYOUT;
+    for (uint32_t index = 0; index < browser->fetch_count; index++) {
+        FetchSlot *slot = browser->fetches[index];
+        if (slot->in_use && slot->tab == id && (slot->owner == OWNER_NET || slot->owner == OWNER_STREAM))
+            busy |= BROWSER_BUSY_REQUESTS;
+    }
+    return busy;
 }
 
 const char *browser_tab_url(Browser *browser, uint32_t id)

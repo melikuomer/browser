@@ -900,22 +900,3 @@ void load_navigate(Browser *browser, BrowserTab *tab, const char *url, int kind,
     start_network(browser, tab, target, 0, scroll_y, post_body, post_length);
     free(target);
 }
-
-void load_message(Browser *browser, BrowserTab *tab, const char *url, const char *heading, const char *detail)
-{
-    load_cancel_all(browser, tab);
-    tab->load_generation++;
-    PageLoad *load = load_create(tab, LOAD_MESSAGE, url);
-    if (!load)
-        return;
-    load->html = message_html(load, heading, detail, &load->html_length);
-    tab->load = load;
-    if (!load->html || parse(browser, load) != 0) {
-        tab->load = NULL;
-        load_destroy(load);
-        return;
-    }
-    load->phase = PHASE_SUBRESOURCES;
-    load->scroll_y = 0;
-    advance(browser, tab, load);
-}

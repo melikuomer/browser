@@ -129,6 +129,7 @@ typedef struct FetchSlot {
     uint32_t generation;
     uint32_t index;
     uint64_t frame;
+    uint32_t version;      // images: the PageImage generation the request was made for
     uint32_t hops;
     char *url;
     char *site;            // the page the request is for; NULL for a navigation
@@ -175,6 +176,7 @@ typedef struct FetchSpec {
     uint32_t generation;
     uint32_t index;
     uint64_t frame;
+    uint32_t version;
     const char *url;       // absolute http(s)
     const char *site;      // NULL: a navigation
     const char *method;    // NULL: GET (POST when body is set)
@@ -199,7 +201,6 @@ enum {
 enum {
     LOAD_NETWORK = 0,
     LOAD_STORED,           // the page store's copy, shown while the network is asked
-    LOAD_MESSAGE,          // the core's own page (an error, "HTTP 404")
     LOAD_FRAME,            // an <iframe>'s document
 };
 
@@ -391,6 +392,7 @@ struct Browser {
     uint8_t frame_requested;
     uint8_t in_run;
     uint8_t start_pending; // the restored active tab loads in the first browser_run
+    uint8_t load_all_images;
     int blocking_depth;
     char recent[RECENT_NAVIGATIONS][320];
     uint32_t recent_count;
@@ -428,7 +430,6 @@ const char *fetch_header_value(const char *headers, size_t length, const char *n
 void load_navigate(Browser *browser, BrowserTab *tab, const char *url, int kind, const uint8_t *post_body, size_t post_length);
 void load_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answer);
 void load_destroy(PageLoad *load);
-void load_message(Browser *browser, BrowserTab *tab, const char *url, const char *heading, const char *detail);
 void load_frame(Browser *browser, BrowserTab *tab, uint64_t frame, const char *url, size_t length);
 void load_cancel_all(Browser *browser, BrowserTab *tab);
 

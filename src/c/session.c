@@ -27,7 +27,7 @@ static uint32_t string_bytes(SessionText text)
 static uint8_t *put_string(uint8_t *at, SessionText text)
 {
     uint32_t length = cut_to_boundary(text.bytes, text.length, SESSION_MAXIMUM_STRING_BYTES);
-    put_be32(at, length);
+    write_be32(at, length);
     if (length)
         memcpy(at + 4, text.bytes, length);
     return at + 4 + length;
@@ -59,27 +59,27 @@ uint8_t *session_encode(const Session *session, size_t *length)
     if (!bytes)
         return NULL;
     uint8_t *at = bytes + 16;
-    put_be32(at, session->tab_count);
-    put_be32(at + 4, (uint32_t)session->active);
-    put_be32(at + 8, (uint32_t)session->search_engine);
+    write_be32(at, session->tab_count);
+    write_be32(at + 4, (uint32_t)session->active);
+    write_be32(at + 8, (uint32_t)session->search_engine);
     at = put_string(at + 12, session->search_template);
     for (uint32_t tab = 0; tab < session->tab_count; tab++) {
         const SessionTab *state = &session->tabs[tab];
-        put_be32(at, state->entry_count);
-        put_be32(at + 4, (uint32_t)state->index);
+        write_be32(at, state->entry_count);
+        write_be32(at + 4, (uint32_t)state->index);
         at += 8;
         for (uint32_t entry = 0; entry < state->entry_count; entry++) {
             at = put_string(at, state->entries[entry].url);
             at = put_string(at, state->entries[entry].title);
-            put_be32(at, (uint32_t)state->entries[entry].scroll_y);
+            write_be32(at, (uint32_t)state->entries[entry].scroll_y);
             at += 4;
         }
         at = put_string(at, console_tail(state->console));
     }
-    put_be32(bytes, SESSION_MAGIC);
-    put_be32(bytes + 4, SESSION_VERSION);
-    put_be32(bytes + 8, (uint32_t)payload);
-    put_be32(bytes + 12, crc32_bytes(bytes + 16, payload));
+    write_be32(bytes, SESSION_MAGIC);
+    write_be32(bytes + 4, SESSION_VERSION);
+    write_be32(bytes + 8, (uint32_t)payload);
+    write_be32(bytes + 12, crc32_bytes(bytes + 16, payload));
     *length = 16 + payload;
     return bytes;
 }
@@ -97,7 +97,7 @@ static int read_u32(Reader *reader, uint32_t *value, const char *what)
         reader->error = what;
         return -1;
     }
-    *value = get_be32(reader->at);
+    *value = read_be32(reader->at);
     reader->at += 4;
     return 0;
 }
@@ -132,21 +132,21 @@ int session_decode(Arena *arena, const uint8_t *bytes, size_t length, Session *s
         *error = "shorter than the header";
         return -1;
     }
-    if (get_be32(bytes) != SESSION_MAGIC) {
+    if (read_be32(bytes) != SESSION_MAGIC) {
         *error = "not a session file";
         return -1;
     }
-    uint32_t version = get_be32(bytes + 4);
+    uint32_t version = read_be32(bytes + 4);
     if (version < SESSION_OLDEST_READABLE_VERSION || version > SESSION_VERSION) {
         *error = "version";
         return -1;
     }
-    uint32_t payload = get_be32(bytes + 8);
+    uint32_t payload = read_be32(bytes + 8);
     if (payload > SESSION_MAXIMUM_PAYLOAD_BYTES || payload != length - 16) {
         *error = "payload length";
         return -1;
     }
-    if (crc32_bytes(bytes + 16, payload) != get_be32(bytes + 12)) {
+    if (crc32_bytes(bytes + 16, payload) != read_be32(bytes + 12)) {
         *error = "checksum mismatch";
         return -1;
     }

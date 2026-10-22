@@ -66,6 +66,9 @@ typedef struct BrowserConfig {
     float viewport_width;             // CSS px of the page view, until the first browser_post_viewport
     float viewport_height;
     float device_pixel_ratio;
+    // Tools only (the WPT runner): every laid-out image loads, not only those within two
+    // screens of the viewport, as the m18 runner did.
+    int load_all_images;
 } BrowserConfig;
 
 // Core thread. NULL when the JS process could not start.
@@ -118,6 +121,15 @@ uint32_t browser_tab_id(Browser *browser, uint32_t index);
 JsTab *browser_tab_js(Browser *browser, uint32_t tab);
 // 1 while the tab's load has not finished: document, sheets or scripts outstanding.
 int browser_tab_loading(Browser *browser, uint32_t tab);
+// What the tab still waits for (tools wait on it): BROWSER_BUSY_* bits, 0 when quiet.
+enum {
+    BROWSER_BUSY_LOAD = 1,      // document, sheets or scripts
+    BROWSER_BUSY_IMAGES = 2,    // image fetches or decodes
+    BROWSER_BUSY_REQUESTS = 4,  // fetch()/XHR/EventSource answers
+    BROWSER_BUSY_FRAMES = 8,    // <iframe> loads
+    BROWSER_BUSY_LAYOUT = 16,   // a layout is waiting for the next frame (it may ask for images)
+};
+int browser_tab_busy(Browser *browser, uint32_t tab);
 const char *browser_tab_url(Browser *browser, uint32_t tab);
 const char *browser_tab_title(Browser *browser, uint32_t tab);
 // The tab's console text (with the "(xN)" collapse), valid until the next call into the tab.

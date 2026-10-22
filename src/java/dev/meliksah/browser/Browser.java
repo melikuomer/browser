@@ -43,7 +43,8 @@ final class Browser {
 
     // What a skin shows, and the platform services only it can give. Core thread unless noted.
     interface Skin {
-        void present(int tab, DisplayList list, float layoutWidth, float pageWidth, int scrollY);
+        // scrollY/scrollX: Integer.MIN_VALUE keeps the scroll position; else CSS px to show from.
+        void present(int tab, DisplayList list, float layoutWidth, float pageWidth, int scrollY, int scrollX);
 
         void chrome(Chrome chrome);
 
@@ -196,6 +197,12 @@ final class Browser {
     // Host tools only: a saved-fixture network (URL -> bytes, null for 404) answering instead of
     // HttpURLConnection, so a bench measures the same bytes on every run. Never set in the app.
     static volatile java.util.function.Function<String, byte[]> fixtureNetwork;
+    // Host tools only: hears every answer read whole (URL, status, body), to save fixtures.
+    static volatile Recorder recorder;
+
+    interface Recorder {
+        void answered(String url, int status, byte[] body, int length);
+    }
     private final java.util.Set<Integer> cancelled = ConcurrentHashMap.newKeySet();
 
     static final class Config {
@@ -213,6 +220,8 @@ final class Browser {
         float width = 412;
         float height = 780;
         float density = 1;
+        // Host tools only (WPT): every laid-out image loads, whatever the viewport.
+        boolean loadAllImages;
     }
 
     // Starts the core on its thread and waits for it. Throws when the core could not start.
@@ -227,7 +236,7 @@ final class Browser {
                 transitions.incrementAndGet();
                 return create(this, config.filesDirectory, config.cacheDirectory, config.scriptCacheBytes, config.fontMetrics, config.userAgent,
                         config.acceptLanguage, config.environmentJson.getBytes(StandardCharsets.UTF_8), config.prelude, config.moduleNames,
-                        config.moduleSources, config.restoreSession, config.width, config.height, config.density);
+                        config.moduleSources, config.restoreSession, config.width, config.height, config.density, config.loadAllImages);
             }).get();
         } catch (InterruptedException | java.util.concurrent.ExecutionException failure) {
             throw new IllegalStateException(failure);
@@ -429,6 +438,21 @@ final class Browser {
         });
     }
 
+    // BROWSER_BUSY_* bits (browser.h): 1 load, 2 images, 4 fetch()/XHR, 8 frames, 16 a layout
+    // waiting for the next frame; 0 when quiet.
+    static final int BUSY_LOAD = 1;
+    static final int BUSY_IMAGES = 2;
+    static final int BUSY_REQUESTS = 4;
+    static final int BUSY_FRAMES = 8;
+    static final int BUSY_LAYOUT = 16;
+
+    int busy(int tab) {
+        return onCore(core -> {
+            transitions.incrementAndGet();
+            return tabBusy(core, tab);
+        });
+    }
+
     byte[] layout(int tab, float width) {
         return onCore(core -> {
             transitions.incrementAndGet();
@@ -502,7 +526,7 @@ final class Browser {
         skin.requestFrame();
     }
 
-    void present(int tab, byte[] list, float layoutWidth, float pageWidth, int scrollY) {
+    void present(int tab, byte[] list, float layoutWidth, float pageWidth, int scrollY, int scrollX) {
         transitions.incrementAndGet();
         DisplayList parsed;
         try {
@@ -511,7 +535,7 @@ final class Browser {
             // A bug on one side of the seam shows as a blank page rather than a crash.
             parsed = DisplayList.EMPTY;
         }
-        skin.present(tab, parsed, layoutWidth, pageWidth, scrollY);
+        skin.present(tab, parsed, layoutWidth, pageWidth, scrollY, scrollX);
     }
 
     void chrome(byte[] packed) {
@@ -727,6 +751,10 @@ final class Browser {
             // next request to this host skips the TCP and TLS handshakes (several round trips
             // each on a phone). disconnect() would close it.
             reusable = output.size() < maximumBytes;
+            Recorder listening = recorder;
+            if (listening != null) {
+                listening.answered(url, status, output.toByteArray(), length);
+            }
             if (!cancelled.remove(id) && !closing) {
                 transitions.incrementAndGet();
                 if (postFetchComplete(handle, id, status, answerHeaders, output.toByteArray(), length, null)) {
@@ -754,7 +782,7 @@ final class Browser {
 
     private static native long create(Browser self, String filesDirectory, String cacheDirectory, long scriptCacheBytes, float[] fontMetrics,
             String userAgent, String acceptLanguage, byte[] environmentJson, byte[] prelude, String[] moduleNames, byte[][] moduleSources,
-            boolean restoreSession, float width, float height, float density);
+            boolean restoreSession, float width, float height, float density, boolean loadAllImages);
 
     private static native void destroy(long handle);
 
@@ -793,6 +821,8 @@ final class Browser {
     private static native int activeTab(long handle);
 
     private static native boolean tabLoading(long handle, int tab);
+
+    private static native int tabBusy(long handle, int tab);
 
     private static native byte[] evaluate(long handle, int tab, byte[] source, String name);
 

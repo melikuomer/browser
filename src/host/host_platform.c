@@ -2,6 +2,7 @@
 #include "host_platform.h"
 
 #include <errno.h>
+#include <stdarg.h>
 #include <iconv.h>
 #include <netdb.h>
 #include <stdio.h>
@@ -528,10 +529,32 @@ static int64_t host_wall(void *context)
     return host->virtual_clock ? real + host->virtual_now : real;
 }
 
+// A short line into the trace ring (oldest lines dropped from the front).
+static void trace(HostPlatform *host, const char *format, ...)
+{
+    char line[256];
+    va_list arguments;
+    va_start(arguments, format);
+    int length = vsnprintf(line, sizeof line, format, arguments);
+    va_end(arguments);
+    if (length <= 0)
+        return;
+    size_t size = (size_t)length < sizeof line ? (size_t)length : sizeof line - 1;
+    if (host->trace_length + size + 1 > sizeof host->trace) {
+        size_t drop = host->trace_length + size + 1 - sizeof host->trace;
+        memmove(host->trace, host->trace + drop, host->trace_length - drop);
+        host->trace_length -= drop;
+    }
+    memcpy(host->trace + host->trace_length, line, size);
+    host->trace_length += size;
+    host->trace[host->trace_length] = 0;
+}
+
 static void host_present(void *context, const PlatformFrame *frame)
 {
     HostPlatform *host = context;
     host->counters.presents++;
+    trace(host, "present %lld tab %u scroll %d\n", (long long)host_now(host), frame->tab, frame->scroll_y);
     char *copy = realloc(host->display_list, frame->length ? frame->length : 1);
     if (!copy)
         return;
@@ -551,6 +574,7 @@ static void host_chrome(void *context, const PlatformChrome *chrome)
     snprintf(host->status, sizeof host->status, "%s", chrome->status);
     if (chrome->status[0])
         snprintf(host->last_status_shown, sizeof host->last_status_shown, "%s", chrome->status);
+    trace(host, "chrome %lld status '%.40s' progress %.2f loading %d\n", (long long)host_now(host), chrome->status, chrome->progress, chrome->loading);
     host->progress = chrome->progress;
     host->loading = chrome->loading;
     host->tab_count = chrome->tab_count;

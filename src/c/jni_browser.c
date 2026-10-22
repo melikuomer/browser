@@ -153,7 +153,7 @@ static void skin_present(void *context, const PlatformFrame *frame)
         return;
     }
     (*env)->CallVoidMethod(env, skin->self, skin->present, (jint)frame->tab, list, (jfloat)frame->layout_width, (jfloat)frame->page_width,
-                           (jint)frame->scroll_y);
+                           (jint)frame->scroll_y, (jint)frame->scroll_x);
     clear_exception(env);
     (*env)->DeleteLocalRef(env, list);
 }
@@ -475,7 +475,7 @@ static int find_methods(JNIEnv *env, jclass type, JavaSkin *skin)
     METHOD(fetch_cancel, "fetchCancel", "(I)V");
     METHOD(wake, "wakeFromCore", "()V");
     METHOD(request_frame, "requestFrame", "()V");
-    METHOD(present, "present", "(I[BFFI)V");
+    METHOD(present, "present", "(I[BFFII)V");
     METHOD(chrome, "chrome", "([B)V");
     METHOD(console, "console", "(I[B)V");
     METHOD(field, "field", "([B)V");
@@ -493,7 +493,8 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
                                                                  jstring cache_directory, jlong script_cache_bytes, jfloatArray font_metrics,
                                                                  jstring user_agent, jstring accept_language, jbyteArray environment_json,
                                                                  jbyteArray prelude, jobjectArray module_names, jobjectArray module_sources,
-                                                                 jboolean restore_session, jfloat width, jfloat height, jfloat density)
+                                                                 jboolean restore_session, jfloat width, jfloat height, jfloat density,
+                                                                 jboolean load_all_images)
 {
     JavaBrowser *java = calloc(1, sizeof *java);
     if (!java)
@@ -579,6 +580,7 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
     config.viewport_width = width;
     config.viewport_height = height;
     config.device_pixel_ratio = density;
+    config.load_all_images = load_all_images;
     java->browser = browser_create(&config);
     free(files);
     free(cache);
@@ -838,6 +840,13 @@ JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_tabLoading(JNIEnv *
     (void)env;
     (void)type;
     return browser_tab_loading(core(handle), (uint32_t)tab) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL Java_dev_meliksah_browser_Browser_tabBusy(JNIEnv *env, jclass type, jlong handle, jint tab)
+{
+    (void)env;
+    (void)type;
+    return (jint)browser_tab_busy(core(handle), (uint32_t)tab);
 }
 
 // [u8 is_exception] + UTF-8 text.

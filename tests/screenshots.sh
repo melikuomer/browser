@@ -16,8 +16,8 @@ CLASSES=$ROOT/out/host/screenshot-java
 rm -rf "$CLASSES"
 mkdir -p "$CLASSES"
 J=$ROOT/src/java/dev/meliksah/browser
-timeout 300 javac -encoding UTF-8 -d "$CLASSES" "$J/JsEngine.java" "$J/Page.java" "$J/Dom.java" "$J/DisplayList.java" "$J/PageScripts.java" \
-    "$J/Session.java" "$J/PageStore.java" "$ROOT/tests/Screenshot.java"
+timeout 300 javac -encoding UTF-8 -d "$CLASSES" "$J/Browser.java" "$J/DisplayList.java" "$ROOT/tests/HostSkin.java" \
+    "$ROOT/tests/SiteProbe.java" "$ROOT/tests/Screenshot.java"
 PAGES=("$@")
 if [ ${#PAGES[@]} -eq 0 ]; then
     PAGES=(google-search=https://www.google.com/search?q=hello duckduckgo=https://duckduckgo.com/ kagi=https://kagi.com/

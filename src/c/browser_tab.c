@@ -837,6 +837,7 @@ struct DecodeJob {
     uint32_t tab;
     uint32_t serial;
     uint32_t index;
+    uint32_t version;
     uint32_t maximum_width;
     uint32_t maximum_height;
     size_t length;
@@ -853,6 +854,7 @@ typedef struct DecodedEvent {
     uint32_t tab;
     uint32_t serial;
     uint32_t index;
+    uint32_t version;
     uint32_t kind;
     DecodedImage image;
     PlatformImage platform_image;
@@ -885,6 +887,7 @@ static void *decode_main(void *argument)
         event.tab = job->tab;
         event.serial = job->serial;
         event.index = job->index;
+        event.version = job->version;
         event.kind = DECODED_BROKEN;
         ImageDecodeStatus status = IMAGE_DECODE_UNSUPPORTED;
         if (!image_needs_platform_decoder(job->bytes, job->length))
@@ -936,7 +939,7 @@ void decode_worker_stop(Browser *browser)
     worker->started = 0;
 }
 
-static void queue_decode(Browser *browser, uint32_t tab, uint32_t serial, uint32_t index, const uint8_t *bytes, size_t length,
+static void queue_decode(Browser *browser, uint32_t tab, uint32_t serial, uint32_t index, uint32_t version, const uint8_t *bytes, size_t length,
                          uint32_t maximum_width, uint32_t maximum_height)
 {
     DecodeWorker *worker = &browser->decoder;
@@ -948,6 +951,7 @@ static void queue_decode(Browser *browser, uint32_t tab, uint32_t serial, uint32
         event.tab = tab;
         event.serial = serial;
         event.index = index;
+        event.version = version;
         inbox_post_internal(browser, EVENT_IMAGE_DECODED, &event, sizeof event, NULL, 0);
         return;
     }
@@ -955,6 +959,7 @@ static void queue_decode(Browser *browser, uint32_t tab, uint32_t serial, uint32
     job->tab = tab;
     job->serial = serial;
     job->index = index;
+    job->version = version;
     job->maximum_width = maximum_width;
     job->maximum_height = maximum_height;
     job->length = length;
@@ -979,6 +984,9 @@ static void start_image_fetches(Browser *browser, BrowserTab *tab)
         memmove(&tab->image_queue[0], &tab->image_queue[1], (tab->image_queue_count - 1) * sizeof *tab->image_queue);
         tab->image_queue_count--;
         uint32_t serial = js_tab_page_serial(tab->js);
+        // The image's generation now (it is LOADING): an answer for an older source (script
+        // changed src meanwhile) finds a newer generation and is dropped, not applied.
+        uint32_t version = request.index < document->image_count ? document->images[request.index].generation : 0;
         const char *raw = document->strings + request.source_offset;
         size_t raw_length = request.source_length;
         while (raw_length > 0 && (unsigned char)raw[0] <= 0x20) {
@@ -991,7 +999,7 @@ static void start_image_fetches(Browser *browser, BrowserTab *tab)
         uint8_t *data = url_data_bytes(browser->scratch, raw, raw_length, &data_length, NULL);
         if (data) {
             tab->images_in_flight++;
-            queue_decode(browser, tab->id, serial, request.index, data, data_length, request.max_width, request.max_height);
+            queue_decode(browser, tab->id, serial, request.index, version, data, data_length, request.max_width, request.max_height);
             continue;
         }
         char *url = url_resolve(browser->scratch, tab->base_url ? tab->base_url : "", raw, raw_length);
@@ -1010,6 +1018,7 @@ static void start_image_fetches(Browser *browser, BrowserTab *tab)
         spec.generation = serial;
         spec.index = request.index;
         spec.frame = ((uint64_t)request.max_width << 32) | request.max_height;
+        spec.version = version;
         spec.url = url;
         spec.site = tab_current(tab) ? tab_current(tab)->url : NULL;
         spec.accept = accept_image;
@@ -1031,7 +1040,9 @@ void tab_pump_images(Browser *browser, BrowserTab *tab, float width)
     tab->last_image_pump_top = tab->view_top;
     image_set_device_pixel_ratio(document, browser->density > 0 ? browser->density : 1);
     ImageRequest requests[32];
-    uint32_t count = js_tab_image_requests(tab->js, &browser->metrics, browser->frame, width, tab->view_top, tab->view_bottom, requests, 32);
+    float top = browser->load_all_images ? 0 : tab->view_top;
+    float bottom = browser->load_all_images ? 1000000 : tab->view_bottom;
+    uint32_t count = js_tab_image_requests(tab->js, &browser->metrics, browser->frame, width, top, bottom, requests, 32);
     arena_reset(browser->frame);
     if (count > 0 && tab->image_queue_count + count > tab->image_queue_capacity) {
         uint32_t capacity = tab->image_queue_capacity ? tab->image_queue_capacity : 32;
@@ -1060,6 +1071,13 @@ void tab_reset_images(Browser *browser, BrowserTab *tab)
     }
 }
 
+// 1 when image index still has the generation a request was made for (no src change since).
+static int image_current(BrowserTab *tab, uint32_t index, uint32_t version)
+{
+    Document *document = tab->js ? js_tab_document(tab->js) : NULL;
+    return document && index < document->image_count && document->images[index].generation == version;
+}
+
 void tab_image_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answer)
 {
     BrowserTab *tab = browser_find_tab(browser, slot->tab);
@@ -1070,13 +1088,14 @@ void tab_image_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answ
     if (answer->error || answer->status >= 400 || !answer->body) {
         if (tab->images_in_flight > 0)
             tab->images_in_flight--;
-        js_tab_image_broken(tab->js, slot->generation, slot->index);
+        if (image_current(tab, slot->index, slot->version))
+            js_tab_image_broken(tab->js, slot->generation, slot->index);
         tab->relayout_pending = 1;
         browser_request_frame(browser);
         start_image_fetches(browser, tab);
         return;
     }
-    queue_decode(browser, tab->id, slot->generation, slot->index, answer->body, answer->body_length, maximum_width, maximum_height);
+    queue_decode(browser, tab->id, slot->generation, slot->index, slot->version, answer->body, answer->body_length, maximum_width, maximum_height);
 }
 
 void tab_image_decoded(Browser *browser, const uint8_t *payload, size_t length)
@@ -1094,6 +1113,15 @@ void tab_image_decoded(Browser *browser, const uint8_t *payload, size_t length)
     if (tab->images_in_flight > 0)
         tab->images_in_flight--;
     Document *document = js_tab_document(tab->js);
+    if (event.serial == js_tab_page_serial(tab->js) && !image_current(tab, event.index, event.version)) {
+        // Script changed this image's source while the old one decoded: the newer request
+        // answers for it. Applying this one would mark it broken or show the old picture.
+        image_decoded_free(&event.image);
+        if (event.kind == DECODED_PLATFORM && browser->platform.image_discard)
+            browser->platform.image_discard(browser->platform.context, event.platform_image.handle);
+        start_image_fetches(browser, tab);
+        return;
+    }
     if (event.kind == DECODED_PIXELS) {
         if (js_tab_image_install(tab->js, event.serial, event.index, &event.image) && event.index < document->image_count) {
             PageImage *image = &document->images[event.index];

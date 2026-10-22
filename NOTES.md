@@ -623,3 +623,48 @@ written by C, so a phone updating from m18 keeps its tabs and stored pages; cook
 script requests (fetch/XHR/EventSource, frames, modules, sync XHR), images, input and forms, host probe replacing
 SiteProbe; then the Java skin (Browser.java: platform over HttpURLConnection, plain JDK so it runs on the host JVM)
 and MainActivity as a view layer; then the host tools (WptRunner, Screenshot) on the skin; measurements; APK.
+
+## #67 status (2026-10-22): what landed against the design above
+
+- **Files.** Core: src/c/browser.{h,c} (process: inbox, run loop, input, chrome, session), browser_internal.h,
+  browser_fetch.c, browser_load.c, browser_tab.c, url.{h,c}, session.{h,c}, page_store.{h,c}, file_io.{h,c},
+  text_decode.{h,c} + charsets.h (scripts/GenCharsets.java), platform.h. Skins: src/c/jni_browser.c +
+  Browser.java (Android, also the host JVM), src/host/host_platform.{h,c} (C, the test harness). MainActivity.java
+  2515 -> ~900 lines (views and Android services only); Page, PageScripts, Session, PageStore, Tab, Dom .java are gone
+  (copies of the m18 shell in snapshots/c67/, and in git at ab1cfa3); JsEngine.java and jni_bridge.c keep only the error
+  log, crash handlers and build info.
+- **Changes from the design, and why.** The restored tab's first load runs in the first browser_run, not inside
+  browser_create (Java stores the handle answers carry only after create returns: an answer before that was lost).
+  Navigations that script, links and forms ask for go through the inbox (EVENT_TAB_NAVIGATE) instead of running
+  inline: a navigation ends the page whose script is still on the stack, and every caller up that stack (a load showing
+  its page, a timer, a tap) would hold a dead page. Image answers carry the image's generation from request time and
+  are dropped when script changed the source meanwhile (found by WPT image-loading-lazy-data-url-to-https: the old
+  data: URL's "broken" answer marked the new PNG broken; the same race existed in m18 on the phone, where decoding was
+  async too; the m18 host runner decoded synchronously and never saw it). Tools-only hooks: BrowserConfig
+  load_all_images (WPT loads every laid-out image, as its m18 runner did), browser_tab_busy, Browser.fixtureNetwork
+  and Browser.recorder (saved-fixture network and fixture saving for host tools; never set in the app).
+- **Platform services, with reasons.** TLS/HTTP: HttpURLConnection (the NDK has no public TLS). WebP and AVIF decoding:
+  ImageDecoder, called from the core's decode worker thread (no C decoder exists here; VP8/VP8L is ~3k lines to write
+  and AV1 is a codec project; image.c routes exactly these two, PNG/JPEG/GIF/BMP stay in C via stb). Legacy multi-byte
+  charsets (Shift_JIS, EUC-JP, GBK/GB18030, Big5, EUC-KR, unknown labels): Java's Charset (tables are hundreds of KB);
+  UTF-8, UTF-16 and 24 single-byte charsets are C. Fonts: measured by the skin once (PageView.measureFontMetrics).
+  Frames: Choreographer. Everything else is C.
+- **Tools.** tests/test_browser.c (C, host platform, loopback HTTP server written in the test), tests/site_probe.c
+  (C twin of SiteProbe; Speedometer runs through it), tests/BrowserTest.java + DomTest.java + ShellTest.java (the Java
+  skin half), tests/HostSkin.java (the skin WptRunner, Screenshot and SiteProbe use: they now load through the core).
+  Fixtures are maps (tests/fixtures/loads/<name>.map, URL -> file); Screenshot saves new ones as <name>.<n>.bin + map.
+  m18-only measurement scripts (first_paint, script_cache*, error_log_ab, the Java page-store/restore benches) refuse to
+  run without the m18 classes and say to use a checkout of ab1cfa3.
+- **Measured** (tests/measure/load_bench.{sh,py}, ab-measure method, logs/142334-c67-load-ab.log + .verdict.txt; host
+  JVM, gcc -O2, 12 site fixtures, 15 rounds of A = m18 Java path / B = core behind Browser.java / A2 = A, VM under load
+  3.5-5.8 from other lanes, phone not measured): first paint geomean B/A 0.702 [95 %: 0.660-0.769] against an A/A of
+  1.025 [0.956-1.159]: faster by 30 %, every site B < A. Complete (scripts, load events, layout): 0.880 [0.820-0.962]
+  against A/A 1.023 [0.955-1.157]: within noise. JNI transitions per load (settled): lower on 8 of 12 sites
+  (example 35 -> 15, google-signin 82 -> 33, wikipedia-portal 46 -> 26), about even on the image-heavy ones (facebook
+  150 -> 153, kagi 64 -> 65): per request the core costs fetchStart + postFetchComplete, the m18 per-script and per-poll
+  calls are gone. Kept: the design's point is ownership (one C core for three skins), and it costs no speed here.
+- **Known gaps.** The core thread blocks the UI thread while browser_create runs once per process (session read,
+  prelude and module compile; host: a few ms, phone: not measured, hypothesis tens of ms). Parsing moved from a network
+  thread to the core thread (it was off the JS thread in m18): a big page's parse now delays other tabs' scripts by its
+  parse time (host wikipedia ~8 ms, NOTES m9). The session is written by the C writer thread at the end of a run that
+  changed it, not on every UI event. Win32 needs file_io.c/page_store.c/host-style threads ported (POSIX calls today).

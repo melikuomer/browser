@@ -306,6 +306,7 @@ uint32_t fetch_start(Browser *browser, const FetchSpec *spec)
     slot->generation = spec->generation;
     slot->index = spec->index;
     slot->frame = spec->frame;
+    slot->version = spec->version;
     slot->url = slot_copy(slot, spec->url, strlen(spec->url));
     slot->site = spec->site ? slot_copy(slot, spec->site, strlen(spec->site)) : NULL;
     slot->method = spec->method ? slot_copy(slot, spec->method, strlen(spec->method)) : NULL;

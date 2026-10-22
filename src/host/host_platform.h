@@ -60,6 +60,8 @@ typedef struct HostPlatform {
     char title[512];
     char status[256];
     char last_status_shown[256];   // the last non-empty status line (it may be gone by the time a test looks)
+    char trace[4096];              // the last chromes and presents, one short line each (tests print it on failure)
+    size_t trace_length;
     float progress;
     int loading;
     uint32_t tab_count;

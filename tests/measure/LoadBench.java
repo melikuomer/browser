@@ -115,6 +115,7 @@ public final class LoadBench {
         int sheets;
         int scripts;
         int items;
+        int jniSettled;
         long storeNanos;
     }
 
@@ -159,8 +160,16 @@ public final class LoadBench {
         return list.count;
     }
 
-    // pumpImages + loadImage with every fetch failing (no image bytes in the fixtures): one
-    // request list, then per image the cookie header of its fetch and imageBroken.
+    // pumpImages + loadImage with every fetch failing (no image bytes in the fixtures), as the
+    // app ran them: the request list on the JS thread, each fetch on the image pool (its
+    // cookieHeader), the 404 back on the JS thread as imageBroken, then one relayout per frame
+    // (requestFrameLayout). (Until 14:2x on 2026-10-22 this bench failed images synchronously
+    // inside the first paint, which the app never did: logs/125902 and the smoke run before
+    // charged those calls to first paint.)
+    static final ExecutorService imagePool = Executors.newFixedThreadPool(4);
+    static final java.util.concurrent.ScheduledExecutorService frameClock = Executors.newSingleThreadScheduledExecutor();
+    static final java.util.concurrent.atomic.AtomicBoolean relayoutPending = new java.util.concurrent.atomic.AtomicBoolean();
+
     static void pumpImages(long tab, float width, Map<String, Path> map, String base) {
         jni.incrementAndGet();
         String[] requests = JsEngine.imageRequests(tab, width, 0, 2000, 2.625f);
@@ -169,11 +178,32 @@ public final class LoadBench {
         }
         int serial = Integer.parseInt(requests[0]);
         for (int index = 1; index < requests.length; index++) {
-            String[] fields = requests[index].split(" ", 4);
-            jni.addAndGet(2);  // Page.fetchImage's cookieHeader, then imageBroken on the JS thread
-            JsEngine.imageBroken(tab, serial, Integer.parseInt(fields[0]));
+            int image = Integer.parseInt(requests[index].split(" ", 4)[0]);
+            imagePool.execute(() -> {
+                jni.incrementAndGet();  // Page.fetchImage's cookieHeader
+                jsThread.execute(() -> {
+                    jni.incrementAndGet();
+                    JsEngine.imageBroken(tab, serial, image);
+                    requestFrameLayout(tab, width, map, base);
+                });
+            });
         }
     }
+
+    static void requestFrameLayout(long tab, float width, Map<String, Path> map, String base) {
+        if (!relayoutPending.compareAndSet(false, true)) {
+            return;
+        }
+        frameClock.schedule(() -> jsThread.execute(() -> {
+            relayoutPending.set(false);
+            if (destroyed.contains(tab)) {
+                return;
+            }
+            layoutAndShow(tab, width, map, base);
+        }), 16, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    static final java.util.Set<Long> destroyed = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     // afterScript: timers, console, dirty flag, forms, requests, net.
     static void afterScript(long tab) {
@@ -295,7 +325,14 @@ public final class LoadBench {
             }
         });
         done.await();
-        jsThread.submit(() -> JsEngine.tabDestroy(tabHandle[0])).get();
+        // Image answers and their relayout come after complete, as in the app: counted as
+        // "settled" 300 ms later, the same window LoadBenchCore uses.
+        Thread.sleep(300);
+        timing.jniSettled = jni.get();
+        jsThread.submit(() -> {
+            destroyed.add(tabHandle[0]);
+            JsEngine.tabDestroy(tabHandle[0]);
+        }).get();
         return timing;
     }
 
@@ -349,9 +386,9 @@ public final class LoadBench {
                 completes[run] = (last.complete - last.start) / 1e6;
                 stores[run] = last.storeNanos / 1e6;
             }
-            System.out.printf("RESULT %s first_paint_ms %.2f complete_ms %.2f store_save_ms %.2f jni_first_paint %d jni_complete %d sheets %d scripts %d items %d runs %d%n",
-                    name, median(firstPaints), median(completes), median(stores), last.jniAtFirstPaint, last.jniAtComplete, last.sheets, last.scripts,
-                    last.items, runs);
+            System.out.printf("RESULT %s first_paint_ms %.2f complete_ms %.2f store_save_ms %.2f jni_first_paint %d jni_complete %d jni_settled %d sheets %d scripts %d items %d runs %d%n",
+                    name, median(firstPaints), median(completes), median(stores), last.jniAtFirstPaint, last.jniAtComplete, last.jniSettled, last.sheets,
+                    last.scripts, last.items, runs);
         }
         jsThread.submit(() -> JsEngine.processDestroy(process)).get();
         System.exit(0);

@@ -22,7 +22,7 @@ uint32_t crc32_bytes(const uint8_t *bytes, size_t length)
     return ~crc;
 }
 
-void put_be32(uint8_t *at, uint32_t value)
+void write_be32(uint8_t *at, uint32_t value)
 {
     at[0] = (uint8_t)(value >> 24);
     at[1] = (uint8_t)(value >> 16);
@@ -30,20 +30,20 @@ void put_be32(uint8_t *at, uint32_t value)
     at[3] = (uint8_t)value;
 }
 
-void put_be64(uint8_t *at, uint64_t value)
+void write_be64(uint8_t *at, uint64_t value)
 {
-    put_be32(at, (uint32_t)(value >> 32));
-    put_be32(at + 4, (uint32_t)value);
+    write_be32(at, (uint32_t)(value >> 32));
+    write_be32(at + 4, (uint32_t)value);
 }
 
-uint32_t get_be32(const uint8_t *at)
+uint32_t read_be32(const uint8_t *at)
 {
     return ((uint32_t)at[0] << 24) | ((uint32_t)at[1] << 16) | ((uint32_t)at[2] << 8) | (uint32_t)at[3];
 }
 
-uint64_t get_be64(const uint8_t *at)
+uint64_t read_be64(const uint8_t *at)
 {
-    return ((uint64_t)get_be32(at) << 32) | get_be32(at + 4);
+    return ((uint64_t)read_be32(at) << 32) | read_be32(at + 4);
 }
 
 int file_path(char *output, size_t capacity, const char *directory, const char *name)

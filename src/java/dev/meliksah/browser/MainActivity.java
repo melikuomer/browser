@@ -57,8 +57,8 @@ import java.util.concurrent.Executors;
 // Threads: the UI thread owns the views and everything below marked "UI". Skin callbacks come
 // on the core thread and hop to the UI thread; decodeImage comes on the core's decode worker.
 //
-// Lifetimes: the core is process lifetime (static): rotation and a recreated Activity keep the
-// tabs, pages and their scripts alive. The Activity attaches to the shell (SHELL) when created
+// Lifetimes: the core is process lifetime (static): an Activity the system recreates (rotation
+// does not: the manifest takes those changes) finds the tabs, pages and their scripts alive. The Activity attaches to the shell (SHELL) when created
 // and detaches when destroyed; what the core showed meanwhile is replayed from the shell.
 public final class MainActivity extends Activity {
     // Process lifetime.
@@ -119,7 +119,7 @@ public final class MainActivity extends Activity {
         }
 
         @Override
-        public void present(int tab, DisplayList displayList, float layoutWidth, float width, int scrollY) {
+        public void present(int tab, DisplayList displayList, float layoutWidth, float width, int scrollY, int scrollX) {
             ui.post(() -> {
                 shownTab = tab;
                 list = displayList;
@@ -127,6 +127,11 @@ public final class MainActivity extends Activity {
                 MainActivity shown = activity;
                 if (shown != null) {
                     shown.showPage(scrollY == Integer.MIN_VALUE ? PageView.KEEP_SCROLL : scrollY);
+                    if (scrollX != Integer.MIN_VALUE && scrollY != Integer.MIN_VALUE) {
+                        // Script scrolled (scrollTo/scrollBy): both axes, as m18's applyRequests did.
+                        float scale = shown.pageView.scale();
+                        shown.pageView.scrollTo(Math.round(scrollX * scale), Math.round(scrollY * scale));
+                    }
                 }
             });
         }

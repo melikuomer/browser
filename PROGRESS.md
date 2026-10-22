@@ -2229,3 +2229,43 @@
   android-36 ok [logs/135642-c67-ndk-java-compile-check.log]. tests/BrowserTest.java (host JVM, JDK HttpServer)
   "passed 10 failed 0 skipped 0". All host suites failed 0 [logs/135823-c67-host-tests-step3.log], wpt_fast "passed 99
   failed 236 skipped 0 (regressions 0, improved 0)". Not run on a device (no emulator, owner rule).
+- Step 4, tools on the core and the m18 Java shell removed: WptRunner, Screenshot, SiteProbe (Java) now load through
+  Browser.java + the core (tests/HostSkin.java; m18 copies in snapshots/c67/), DomTest rewritten on the core (17 cases),
+  ShellTest (11, plain JDK: UA, Accept-Language, ErrorReport), PageTest/SessionTest/JsEngineTest/Replay deleted (their
+  cases live in test_url/test_session/test_browser or were JNI wrappers that are gone); Page, PageScripts, Session,
+  PageStore, Tab, Dom .java deleted; JsEngine.java + jni_bridge.c trimmed to the error log, crash handlers and build info
+  (1449 -> 149 lines). m18-only measurement scripts guarded (they say to use a checkout of ab1cfa3). New C cases:
+  EventSource pieces, synchronous XHR, platform field focus/edit, Tab.appendConsole's cases (suite browser 45).
+- Bug found by WPT image-loading-lazy-data-url-to-https.html (red with the core runner, PASS with m18's synchronous runner):
+  an old image answer (the data: SVG nobody decodes -> "broken") arriving after script changed the src marked the new
+  PNG broken. Answers now carry the image generation from request time and are dropped when it changed (browser_tab.c
+  image_current). The race was the phone's too (async decode in m18). Green after [WptRunner one-test run above].
+- Flaky restore test (1 in ~4 runs, traced with a host ring): the restored tab's first load ran before the inbox swap, so
+  a fast network answer was processed in the same browser_run and the "Saved copy" chrome never went out. The first load
+  now starts after the swap (browser.c browser_run); 25/25 runs green.
+- WPT url/failure.html and url/a-element.html fail under VM load 6-10 (5 s script budget around thousands of subtests in
+  one promise job): url/failure "Loading data..." TIMEOUT for the m18 runner too at the same load (A/B above, both sides
+  status 2); a-element at load 4.8 passes 416/897 (= expected) with the core runner.
+- Page-load A/B per tests/measure/load_bench.{sh,py} (ab-measure method: A = m18 Java path from ab1cfa3, B = core behind
+  Browser.java, A2 = A again; 15 rounds, 5 loads/site/process after 1 warm-up, gcc -O2 both, JDK 21.0.12.1; host under
+  load 3.5-5.8 from other lanes; phone not measured) [logs/142334-c67-load-ab.log, .verdict.txt]. Across 12 sites,
+  geomean of per-site median ratios with 95 % bootstrap over rounds: first paint B/A 0.702 [0.660, 0.769] vs A/A 1.025
+  [0.956, 1.159] -> faster by 30 % (12/12 sites B < A; A2 < A on 4/12); complete (scripts + load events + layout) B/A
+  0.880 [0.820, 0.962] vs A/A 1.023 [0.955, 1.157] -> within noise (the intervals touch at 0.955-0.962). Per site the
+  A/A floors are 10-54 %; outside them: hackernews first paint -44.6 % (floor 15.5) and complete -17.1 % (13.6),
+  google-signin first paint -30.2 % (10.0). Why first paint: m18 saved the page store (temp file + fsync + rename) on the
+  network thread before showPage (median 0.6-19.5 ms), and hopped network -> UI -> JS thread; the core shows the page on
+  the core thread right after the sheets and writes the store on its writer thread. Hypothesis, not separated by a
+  variant run: how much each of the two contributes.
+- JNI transitions per load (counted at every native call and callback; m18: in LoadBench at each JsEngine/Dom call + one
+  cookieHeader per request; core: Browser.transitions), before -> after, first paint / complete / settled (+300 ms):
+  example 16/35/35 -> 10/15/15; hackernews 19/69/101 -> 14/26/93; wikipedia 20/53/59 -> 18/31/42; github 70/95/102 ->
+  72/85/98; google-home 18/61/62 -> 12/27/36; kagi 33/54/64 -> 24/36/65; dotnet 41/126/128 -> 48/74/95; marginalia
+  22/50/50 -> 23/29/31; wikipedia-portal 18/45/46 -> 12/22/26; facebook 37/145/150 -> 52/75/153; google-signin
+  16/81/82 -> 10/27/33; kagi-home 24/56/66 -> 20/32/60. Per request the core costs 2 (fetchStart, postFetchComplete) +
+  a coalesced run; the m18 shell's 3 per script (setCurrentScript, runScript, scriptEvent) and its per-poll calls are
+  gone. Image-heavy pages (facebook, kagi, hackernews) stay about even: each image is a fetch either way.
+- Correction to step 3's line: rotation never recreated the Activity (the manifest's configChanges), so "rotation keeps
+  tabs alive" was not a change; a recreated Activity (system-initiated) is what now finds the tabs alive.
+- All host suites [logs/150129-c67-host-tests-step4b.log]: every suite failed 0; browser 45, url 87, session 33, ShellTest 11, DomTest 17, BrowserTest 10,
+  wpt_fast "passed 99 failed 236 skipped 0 (regressions 0, improved 0)" at load 4.7; JDK 21.0.12.1; exit 0.
