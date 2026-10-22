@@ -783,13 +783,19 @@ from this host (never the owner's URL); it reproduces all four errors of the own
   clips and layers balanced, header counts right); WPT css/CSS2/{zindex,zorder,stacking-context,abspos,positioning} +
   css/css-position 458 -> 478, 0 newly failing (reports/conformance/wpt-c78-paint-order.md); the login fixture shows its
   form, and loads in 2.4 s instead of 9.5 s on the host (reports/screens/c78/).
-- **Cost, measured** (ab-measure, style_bench -O2, A = main 3194081, B = 5b7161d, 15 rounds A/B/A2 x 21 runs, host loaded by
-  other lanes, logs/173147-c78-layout-ab-final.log): median floors +-71..98 % on layout, so medians say nothing; min of
-  per-process medians: hackernews layout -26.0 % (A/A +1.9 %, its table cells' measures are cached now); wikipedia
-  -2.4 % (A/A +2.7 %), github +1.0 % (A/A -3.9 %), kagi -1.6 % (A/A -0.2 %). The reorder pass alone (variant split,
-  min of 7 x 41 runs, logs/170125-c78-reorder-split2.log): github +36 us, wikipedia +37 us of ~2 ms layouts; the first
-  version walked the list twice and copied op by op (~100 us) and was rewritten. Kept: the cost is the copy of a list
-  that has positioned boxes, and the alternative is pages painting wrong. Phone not measured.
+- **Cost, measured** (ab-measure: tests/measure/layout_ab.sh, style_bench gcc -O2, A = main 3194081, B = this branch,
+  15 rounds A/B/A2 x 21 runs, quiet host at load ~1.0, logs/192731-c78-layout-ab-final3.log + .verdict.txt):
+  hackernews layout faster by 24.8 % (floor +-2.6 %; its table cells' measures are cached now), style+layout faster by
+  16.6 % (+-4.0 %); wikipedia layout faster by 5.8 % (+-3.4 %), style+layout within noise; github layout slower by
+  5.6 % (+-2.8 %), style+layout within noise (-0.1 %, +-1.1 %); kagi layout within noise (+0.7 %, +-0.9 %), style and
+  style+layout +0.8 / +0.7 % over +-0.6 % floors although style.c is the same on both sides (my reading: code placement
+  in the binary, not work). Phone not measured.
+- Where github's 5.6 % goes: the paint reorder (the measure cache costs nothing there; variant split, logs/190244-c78-
+  github-split-stylebench.log). Its first version copied the whole list into a fresh buffer: 186 us of page faults on a
+  200 KB list in this harness. Now the pass plans the order as pieces of the old list and moves bytes in place, only
+  from the first piece that moves, with a scratch copy of the moving pieces except the largest (github: 61 KB aside of
+  199 KB; a list where nothing moves is not touched): ~90 us left on github, ~12 us on wikipedia. Kept: the remaining
+  cost is moving the bytes of pages whose boxes do move, and the alternative is painting them in the wrong order.
 - z-index applies to flex items, positioned or not (Layout.flex_item). WPT all of css/ (12494 tests, A = main 3194081,
   B = this tree with flex-item z-index; logs/173522-c78-wpt-css-all.log, logs/182839-c78-wpt-css-all-new2.log):
   5882 -> 6008 passed, 128 newly passing, 2 newly failing, both read: CSS2/margin-padding-clear/margin-collapse-004

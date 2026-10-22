@@ -6889,16 +6889,28 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
 // whole is balanced (a box's content between its own clip push and pop), so only the few ops
 // at a context's edges (its layer and clip ops) are looked at one by one.
 
+// One run of the new order: `size` bytes of the old list from `source`, or (source SIZE_MAX) a
+// CLIP_POP written again. The pass plans the order as pieces first and moves bytes once at
+// the end, and only from the first byte that moves: a list whose boxes all stay put is not
+// copied at all, and one whose fixed boxes go to the end copies just its tail.
+typedef struct PaintPiece {
+    size_t source;
+    size_t size;
+} PaintPiece;
+
 typedef struct PaintWriter {
     Arena *frame;
-    char *bytes;
-    size_t length;
-    size_t capacity;
+    const char *source;  // the old list (op kinds are read from it)
+    PaintPiece *pieces;
+    uint32_t piece_count;
+    uint32_t piece_capacity;
+    size_t length;         // of the new list so far
     uint32_t inserted;     // clip ops written again
     uint32_t folded;       // LAYER ops dropped (a fixed layer inside a fixed layer)
     uint32_t fixed_depth;  // fixed layers nested in this one: only the outermost writes its LAYER ops
-    // Where each CLIP_PUSH still open was written (output offsets), outermost first. Kept from
-    // the edges of contexts and the ops written again; the regions copied whole are balanced.
+    // The CLIP_PUSH ops still open, as offsets in the old list (every push written is one of
+    // its ops), outermost first. Kept from the edges of contexts and the ops written again;
+    // the regions copied whole are balanced.
     size_t *clips;
     uint32_t clip_depth;
     uint32_t clip_capacity;
@@ -6928,68 +6940,65 @@ typedef struct PaintOrder {
     uint32_t *stack;     // scratch for building one paint list
 } PaintOrder;
 
-static void paint_grow(PaintWriter *writer, size_t size)
+// Bytes [source, source + size) of the old list next, or a CLIP_POP (source SIZE_MAX, 8 bytes).
+static void paint_piece(PaintWriter *writer, size_t source, size_t size)
 {
-    if (writer->failed || writer->length + size <= writer->capacity)
-        return;
-    size_t capacity = writer->capacity * 2;
-    while (capacity < writer->length + size)
-        capacity *= 2;
-    char *grown = arena_resize(writer->frame, writer->bytes, capacity);
-    if (!grown) {
-        writer->failed = 1;
-        return;
-    }
-    writer->bytes = grown;
-    writer->capacity = capacity;
-}
-
-// Bytes that are balanced (as many clip pops as pushes, no layer op): copied as they are.
-static void paint_bulk(PaintWriter *writer, const char *source, size_t size)
-{
-    paint_grow(writer, size);
     if (writer->failed || size == 0)
         return;
-    memcpy(writer->bytes + writer->length, source, size);
     writer->length += size;
+    if (source != SIZE_MAX && writer->piece_count > 0) {
+        PaintPiece *last = &writer->pieces[writer->piece_count - 1];
+        if (last->source != SIZE_MAX && last->source + last->size == source) {
+            last->size += size;
+            return;
+        }
+    }
+    if (writer->piece_count == writer->piece_capacity) {
+        uint32_t capacity = writer->piece_capacity ? writer->piece_capacity * 2 : 64;
+        PaintPiece *grown = arena_resize(writer->frame, writer->pieces, (size_t)capacity * sizeof *grown);
+        if (!grown) {
+            writer->failed = 1;
+            return;
+        }
+        writer->pieces = grown;
+        writer->piece_capacity = capacity;
+    }
+    writer->pieces[writer->piece_count].source = source;
+    writer->pieces[writer->piece_count].size = size;
+    writer->piece_count++;
 }
 
-// One op, with the clip stack and layer folding kept.
-static void paint_op(PaintWriter *writer, const char *source, size_t size)
+// One op of the old list, with the clip stack and layer folding kept.
+static void paint_op(PaintWriter *writer, size_t source, size_t size)
 {
     uint32_t kind;
-    memcpy(&kind, source, 4);
+    memcpy(&kind, writer->source + source, 4);
     if (kind == DISPLAY_LAYER) {
         uint32_t mode;
-        memcpy(&mode, source + 4, 4);
+        memcpy(&mode, writer->source + source + 4, 4);
         int keep = mode == LAYER_FIXED ? writer->fixed_depth++ == 0 : writer->fixed_depth > 0 && --writer->fixed_depth == 0;
         if (!keep) {
             writer->folded++;
             return;
         }
     }
-    paint_grow(writer, size);
-    if (writer->failed)
-        return;
     if (kind == DISPLAY_CLIP_PUSH) {
         if (writer->clip_depth == writer->clip_capacity) {
             writer->failed = 1;
             return;
         }
-        writer->clips[writer->clip_depth++] = writer->length;
+        writer->clips[writer->clip_depth++] = source;
     } else if (kind == DISPLAY_CLIP_POP && writer->clip_depth > 0) {
         writer->clip_depth--;
     }
-    memcpy(writer->bytes + writer->length, source, size);
-    writer->length += size;
+    paint_piece(writer, source, size);
 }
 
 static void paint_pop(PaintWriter *writer)
 {
-    char pop[8];
-    put_u32(pop, DISPLAY_CLIP_POP);
-    put_u32(pop + 4, 0);
-    paint_op(writer, pop, sizeof pop);
+    if (writer->clip_depth > 0)
+        writer->clip_depth--;
+    paint_piece(writer, SIZE_MAX, 8);
     writer->inserted++;
 }
 
@@ -7001,7 +7010,7 @@ static void paint_ops(PaintWriter *writer, const PaintOrder *order, size_t start
         size_t size = op_size(order->bytes, at, end);
         if (size == 0)
             return;
-        paint_op(writer, order->bytes + at, size);
+        paint_op(writer, at, size);
         at += size;
     }
 }
@@ -7020,7 +7029,7 @@ static void paint_own(PaintWriter *writer, const PaintOrder *order, uint32_t own
             if (edge)
                 paint_ops(writer, order, cursor, inner->start);
             else
-                paint_bulk(writer, order->bytes + cursor, inner->start - cursor);
+                paint_piece(writer, cursor, inner->start - cursor);
         }
         cursor = inner->end;
     }
@@ -7028,7 +7037,7 @@ static void paint_own(PaintWriter *writer, const PaintOrder *order, uint32_t own
         if (edge)
             paint_ops(writer, order, cursor, to);
         else
-            paint_bulk(writer, order->bytes + cursor, to - cursor);
+            paint_piece(writer, cursor, to - cursor);
     }
 }
 
@@ -7078,7 +7087,7 @@ static void paint_segment(PaintWriter *writer, PaintOrder *order, uint32_t index
     paint_unwind(writer, order, base + common);
     for (uint32_t position = common; position < length; position++) {
         uint32_t clip = order->chain[length - 1 - position];
-        paint_op(writer, order->bytes + order->clip_records[clip].offset, 20);
+        paint_op(writer, order->clip_records[clip].offset, 20);
         writer->inserted++;
         order->open[order->open_top++] = clip;
     }
@@ -7106,9 +7115,7 @@ static void paint_segment(PaintWriter *writer, PaintOrder *order, uint32_t index
     else
         paint_own(writer, order, index, segment->start, segment->end, 0);
     for (uint32_t level = 0; level < depth && !writer->failed; level++) {
-        char push[20];
-        memcpy(push, writer->bytes + reopen[level], sizeof push);
-        paint_op(writer, push, sizeof push);
+        paint_op(writer, reopen[level], 20);
         writer->inserted++;
     }
     arena_release(writer->frame, reopen);
@@ -7226,14 +7233,13 @@ static void paint_reorder(Layout *layout, size_t root_content)
     PaintWriter writer;
     memset(&writer, 0, sizeof writer);
     writer.frame = layout->frame;
-    writer.capacity = layout->length + 1024;
-    writer.bytes = arena_alloc(layout->frame, writer.capacity);
+    writer.source = layout->bytes;
+    writer.length = 16;
     writer.clip_capacity = clips + 1;
     writer.clips = arena_alloc(layout->frame, (size_t)writer.clip_capacity * sizeof *writer.clips);
-    if (!scratch || !sorted || !writer.bytes || !writer.clips) {
+    if (!scratch || !sorted || !writer.clips) {
         arena_release(layout->frame, scratch);
         arena_release(layout->frame, sorted);
-        arena_release(layout->frame, writer.bytes);
         arena_release(layout->frame, writer.clips);
         return;
     }
@@ -7296,19 +7302,85 @@ static void paint_reorder(Layout *layout, size_t root_content)
         open_ranges[open_count++] = index;
     }
     arena_release(layout->frame, sorted);
-    memcpy(writer.bytes, layout->bytes, 16);
-    writer.length = 16;
     paint_context(&writer, &order, count);
     arena_release(layout->frame, scratch);
     arena_release(layout->frame, writer.clips);
-    if (writer.failed) {
-        arena_release(layout->frame, writer.bytes);
+    // Bytes move from the first piece that is not where it already is; before it, nothing does.
+    size_t unmoved = 16;
+    uint32_t first_moved = 0;
+    while (first_moved < writer.piece_count && writer.pieces[first_moved].source == unmoved) {
+        unmoved += writer.pieces[first_moved].size;
+        first_moved++;
+    }
+    size_t total = writer.length;
+    if (writer.failed || (first_moved == writer.piece_count && total == layout->length)) {
+        arena_release(layout->frame, writer.pieces);
         return;
     }
-    arena_release(layout->frame, layout->bytes);
-    layout->bytes = writer.bytes;
-    layout->length = writer.length;
-    layout->capacity = writer.capacity;
+    // Clip ops written again can make the list longer than its block.
+    if (total > layout->capacity) {
+        char *grown = arena_resize(layout->frame, layout->bytes, total);
+        if (!grown) {
+            arena_release(layout->frame, writer.pieces);
+            return;
+        }
+        layout->bytes = grown;
+        layout->capacity = total;
+    }
+    // In place, with a scratch copy of everything that moves except its largest run: on a
+    // long page that run is most of the flow and only shifts, and a fresh buffer the size of the
+    // list costs page faults that were measured at ~10x the copy (github: 203 us a layout).
+    // 1. note where each piece lands and pick the largest from the old list; 2. copy the others
+    // aside (every source is still intact); 3. memmove the largest into place; 4. the others.
+    uint32_t largest = UINT32_MAX;
+    size_t aside = 0;
+    for (uint32_t index = first_moved; index < writer.piece_count; index++) {
+        const PaintPiece *piece = &writer.pieces[index];
+        aside += piece->size;
+        if (piece->source != SIZE_MAX && (largest == UINT32_MAX || piece->size > writer.pieces[largest].size))
+            largest = index;
+    }
+    if (largest != UINT32_MAX)
+        aside -= writer.pieces[largest].size;
+    char *scratch_bytes = aside ? arena_alloc(layout->frame, aside) : NULL;
+    if (aside && !scratch_bytes) {
+        arena_release(layout->frame, writer.pieces);
+        return;
+    }
+    size_t at = 0;
+    for (uint32_t index = first_moved; index < writer.piece_count; index++) {
+        const PaintPiece *piece = &writer.pieces[index];
+        if (index == largest)
+            continue;
+        if (piece->source == SIZE_MAX) {
+            put_u32(scratch_bytes + at, DISPLAY_CLIP_POP);
+            put_u32(scratch_bytes + at + 4, 0);
+        } else {
+            memcpy(scratch_bytes + at, layout->bytes + piece->source, piece->size);
+        }
+        at += piece->size;
+    }
+    size_t output = unmoved;
+    for (uint32_t index = first_moved; index < writer.piece_count && largest != UINT32_MAX; index++) {
+        if (index == largest) {
+            memmove(layout->bytes + output, layout->bytes + writer.pieces[index].source, writer.pieces[index].size);
+            break;
+        }
+        output += writer.pieces[index].size;
+    }
+    output = unmoved;
+    at = 0;
+    for (uint32_t index = first_moved; index < writer.piece_count; index++) {
+        size_t size = writer.pieces[index].size;
+        if (index != largest) {
+            memcpy(layout->bytes + output, scratch_bytes + at, size);
+            at += size;
+        }
+        output += size;
+    }
+    arena_release(layout->frame, scratch_bytes);
+    arena_release(layout->frame, writer.pieces);
+    layout->length = total;
     layout->item_count = layout->item_count + writer.inserted - writer.folded;
 }
 

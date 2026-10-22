@@ -2866,3 +2866,33 @@
   13ddb52 + 17 from this item), the rest as the merge run (html_tree 73, macos_compile 27, web_globals 349, browser 46,
   js_seam 43, ShellTest 11, DomTest 17, BrowserTest 10...), wpt_fast "passed 100 failed 235 skipped 0 (regressions 0,
   improved 0)", raster_diff 6; JDK 21.0.12.1; "suites failed 0", exit 0.
+- Final ab-measure on a quiet host (load ~1.0) [logs/185859-c78-layout-ab-final2.log, .verdict.txt], A = main 3194081,
+  B = eb6d450, 15 rounds A/B/A2 x 21: hackernews layout faster by 25.7 % (floor +-1.4 %), style+layout faster by 17.2 %
+  (+-3.1 %); wikipedia and kagi within noise on every row (floors +-0.9..3.3 %); github layout SLOWER by 8.0 % (floor
+  +-3.5 %), style+layout within noise (-1.0 %, +-2.2 %). (layout_ab.py prints only SLOWER or "within noise": a drop
+  past the floor reads "within noise" there; the wording above is ab-measure's.)
+- github's +8 % chased (style_bench variants main / cache-only / B, 12 interleaved rounds, logs/190244-c78-github-split-
+  stylebench.log): the cache costs nothing there, the reorder ~210 us a layout. Timers inside paint_reorder: 186 us of it
+  was writing the new list into a fresh 200 KB buffer (page faults; the same copy took ~30 us in a harness that reused
+  memory). Rewritten: the pass plans the new order as pieces of the old list (PaintPiece) and moves bytes once, in place,
+  from the first piece that moves, with a scratch copy of every moving piece except the largest (memmoved): github moves
+  61 KB aside instead of 199 KB, wikipedia 5 KB; a list whose boxes all stay put is not touched. Output byte-identical
+  on all 60 fixture lists [logs/190825-c78-paint-order-list-check7.log]; style_bench github layout cache-only 2450.9 ->
+  B 2539.2 us median (+3.6 %), wikipedia 1462.5 -> 1508.0 (+3.1 %; main 1676.3) [logs/190847-c78-github-split-
+  stylebench3.log]: in-harness splits, no A/A floor; the A/B with floors is redone below.
+- ASan+UBSan [logs/191023-c78-layout-asan3.log]: layout "passed 199 failed 0 skipped 0"; 60 fixture lists under ASan, no
+  report, hashes equal to the plain build. WPT css/CSS2/{zindex,zorder,stacking-context,abspos,positioning},
+  css/css-position, css/css-flexbox on this build [logs/191206-c78-wpt-paint-new3.log]: 2360 tests, newly failing vs main
+  none, results identical to the css-wide run of eb6d450 for every one of them.
+- Full host suites on this tree (git stash create 20d5e10) running: logs/191507-c78-host-tests-final3.log.
+- Full host suites on 20d5e10 [logs/191507-c78-host-tests-final3.log]: every suite failed 0 with the counts of
+  logs/184630-c78-host-tests-final2.log (layout 199, wpt_fast "passed 100 failed 235 skipped 0 (regressions 0, improved
+  0)", raster_diff 6, js_seam 43, ShellTest 11, DomTest 17, BrowserTest 10); JDK 21.0.12.1; "suites failed 0", exit 0.
+- Final ab-measure, quiet host (load 1.0-1.2) [logs/192731-c78-layout-ab-final3.log, .verdict.txt], A = main 3194081,
+  B = 20d5e10: hackernews layout faster by 24.8 % (floor +-2.6 %), style+layout faster by 16.6 % (+-4.0 %); wikipedia
+  layout faster by 5.8 % (+-3.4 %), style+layout within noise (-1.9 %, +-4.3 %); github layout slower by 5.6 % (+-2.8 %),
+  style+layout within noise (-0.1 %, +-1.1 %); kagi layout within noise (+0.7 %, +-0.9 %), style +0.8 % (+-0.6 %) and
+  style+layout +0.7 % (+-0.6 %) with style.c identical on both sides. NOTES.md "#78" holds the decision.
+- Speedometer again on 20d5e10 [logs/192929-c78-speedometer-suites-final.log]: 20 of 20 "done true", no error.
+  Facebook login on 20d5e10 [logs/193015-c78-facebook-login-final.log]: PNG byte-identical to
+  reports/screens/c78/facebook-login-after.png, 117 items, 35 clip pushes, 1.7 s.
