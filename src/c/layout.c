@@ -315,6 +315,9 @@ typedef struct Layout {
     uint32_t clip_record_capacity;
     uint32_t clip_top;
     int clip_records_lost;
+    // The element flex_item_layout is laying out as a flex item (NODE_NONE: none): z-index
+    // applies to flex items whether they are positioned or not (CSS Flexbox 5.4).
+    uint32_t flex_item;
 } Layout;
 
 typedef struct ClipRecord {
@@ -3084,7 +3087,10 @@ static void flex_item_layout(Layout *layout, const FlexItem *item, const Style *
                              int measure, float *height, float *right)
 {
     if (!item->anonymous) {
+        uint32_t saved_flex_item = layout->flex_item;
+        layout->flex_item = item->node;
         subtree_layout(layout, item->node, style, x, y, width, forced_content, measure, height, right);
+        layout->flex_item = saved_flex_item;
         return;
     }
     *height = 0;
@@ -3442,7 +3448,9 @@ static uint32_t paint_segment_open(Layout *layout, uint32_t node, const Computed
     int positioned = computed->position != POSITION_STATIC;
     int translated = computed->translate_x.px != 0 || computed->translate_x.percent != 0 || computed->translate_y.px != 0 ||
                      computed->translate_y.percent != 0;
-    if (!always && !positioned && computed->opacity >= 1 && !translated)
+    // z-index applies to positioned boxes and to flex items.
+    int stacked = (positioned || layout->flex_item == node) && !computed->z_index_auto;
+    if (!always && !positioned && !stacked && computed->opacity >= 1 && !translated)
         return UINT32_MAX;
     if (layout->segment_count >= PAINT_SEGMENT_LIMIT)
         return UINT32_MAX;
@@ -3462,10 +3470,10 @@ static uint32_t paint_segment_open(Layout *layout, uint32_t node, const Computed
     segment->end = SIZE_MAX;
     segment->parent = layout->open_segment;
     segment->node = node;
-    segment->z = positioned && !computed->z_index_auto ? computed->z_index : 0;
+    segment->z = stacked ? computed->z_index : 0;
     // Fixed and sticky boxes form stacking contexts whatever their z-index, as browsers do.
-    segment->context = (positioned && !computed->z_index_auto) || computed->position == POSITION_FIXED ||
-                       computed->position == POSITION_STICKY || computed->opacity < 1 || translated;
+    segment->context = stacked || computed->position == POSITION_FIXED || computed->position == POSITION_STICKY || computed->opacity < 1 ||
+                       translated;
     segment->deferred = (uint8_t)always;
     return layout->segment_count++;
 }
@@ -6846,6 +6854,7 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
     layout->containing = UINT32_MAX;
     layout->open_segment = UINT32_MAX;
     layout->clip_top = UINT32_MAX;
+    layout->flex_item = NODE_NONE;
     layout->clip_right = UNBOUNDED_WIDTH * 4;
     // Styles first (a cache: cheap when nothing changed). Computing them fills the page's
     // style set, which is why the const goes here: it is the document's own derived data.
@@ -6868,9 +6877,13 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
 // start, pushed inside the context it paints in, are written again around it. Floats in a
 // positioned box paint with it (layout_block); other floats stay where layout put them.
 //
-// Not modelled: z-index on flex items that are not positioned, abs children of a flex
-// container (deferred before its items, so they sort before items that precede them), and
-// any effect on hit testing, which is a pass of its own and does not read paint order.
+// z-index applies to flex items too (Layout.flex_item), positioned or not.
+//
+// Not modelled: inside one context, block backgrounds paint in tree order with the inline
+// content rather than all before it (CSS steps 3 and 5): a later block pulled up over earlier
+// text by a negative margin covers it. Abs children of a flex container are deferred before
+// its items (they sort before items that precede them). Hit testing is a pass of its own and
+// does not read paint order.
 //
 // Cost: no walk over the list. Clip chains come from the records, and every region copied
 // whole is balanced (a box's content between its own clip push and pop), so only the few ops

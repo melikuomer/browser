@@ -2762,7 +2762,7 @@
   ~/scratch/w-6f1f5c/), never the live tree.
 - (1) staged for its own commit: index holds layout.c = HEAD + counter + cache only (out/dev/cache-only/layout.c,
   identity re-checked 54/54 [logs/161252-c78-cache-only-list-identity.log]), layout.h, test_layout.c (nested flex tests).
-  Full suites on the exported index running: logs/<HHMMSS>-c78-host-tests-cache.log (~/scratch/w-6f1f5c/c78-cache).
+  Full suites on the exported index running: logs/161306-c78-host-tests-cache.log (~/scratch/w-6f1f5c/c78-cache).
 - (2) paint order, red [logs/161442-c78-paint-order-red.log]: test_layout.c test_paint_order (8 checks: facebook's shape
   absolute-before-later-relative, negative z under flow, positive z over auto, z-index context holding its negative
   child, auto is not a context, opacity context, moved box keeps its overflow clip, fixed layer holds its descendants)
@@ -2839,4 +2839,30 @@
   written (decisions with the numbers above).
 - WPT all of css/, A = main 3194081 (frozen-main), B = 5b7161d (frozen-new): A [logs/173522-c78-wpt-css-all.log] 12494
   tests, 5882 passed, 6612 failed, 91 skipped. B's first run was cut by my job's 30-min background limit (no result);
-  re-run in logs/<HHMMSS>-c78-wpt-css-all-new.log.
+  re-run in logs/180628-c78-wpt-css-all-new.log.
+- WPT all of css/, B = 5b7161d [logs/180628-c78-wpt-css-all-new.log]: 12494 tests, 5882 -> 6006 passed, 127 newly
+  passing, 3 newly failing. Read and re-run alone with WPT_DUMP PNGs [logs/182540-c78-wpt-three.log]:
+  css-flexbox/flexbox-items-as-stacking-contexts-001 and flexbox-paint-ordering-002 put z-index on flex items that are
+  not positioned; their references use position: relative + z-index, which now paints in stacking order, while the
+  tests' flex items did not (z-index on flex items was not modelled): both passed before only because test and
+  reference were painted the same wrong way. CSS2/margin-padding-clear/margin-collapse-004: the reference is a
+  relative z-index:-1 box now painted under the text (right); the test is a later non-positioned block pulled up over
+  the text by a negative margin, which we paint over the text (CSS paints all block backgrounds of a context before its
+  inline content, steps 3 and 5; layout paints them in tree order). Same story: it passed because both sides were
+  wrong; the test side is a pre-existing gap (NOTES.md #78), not touched here.
+- Flex items with z-index are stacking contexts now (Layout.flex_item set by flex_item_layout; paint_segment_open).
+  Red against 5b7161d's layout.c [logs/182725-c78-flex-z-red.log]: "passed 198 failed 1" (paint_order_flex_item_z_index);
+  green [logs/182740-c78-flex-z-green.log]: "suite layout: passed 199 failed 0 skipped 0". Fixture lists: multiset,
+  balance and counts still 60/60 [logs/182758-c78-paint-order-list-check5.log]. The three tests again: 2 pass, 1 fails
+  (margin-collapse-004, above). Full css/ re-run on this build: logs/182839-c78-wpt-css-all-new2.log.
+- WPT all of css/ on the flex-item z-index build [logs/182839-c78-wpt-css-all-new2.log]: 5882 -> 6008 passed, newly passing
+  128, newly failing 2: margin-collapse-004 (as above: the reference is right now, the test side is the steps 3/5 gap)
+  and cascade-import-dynamic-002, which fails alone on main and on this build 3 of 3 runs each
+  [logs/184547-c78-wpt-cascade-import.log] (order-dependent in full runs; not this change). Report:
+  reports/conformance/wpt-c78-paint-order.md; NOTES.md #78 updated.
+- Full host suites on the final tree (git stash create 7664df0, ~/scratch/w-6f1f5c/c78-final) running:
+  logs/184630-c78-host-tests-final2.log.
+- Full host suites on the final tree [logs/184630-c78-host-tests-final2.log]: every suite failed 0, layout 199 (182 at
+  13ddb52 + 17 from this item), the rest as the merge run (html_tree 73, macos_compile 27, web_globals 349, browser 46,
+  js_seam 43, ShellTest 11, DomTest 17, BrowserTest 10...), wpt_fast "passed 100 failed 235 skipped 0 (regressions 0,
+  improved 0)", raster_diff 6; JDK 21.0.12.1; "suites failed 0", exit 0.

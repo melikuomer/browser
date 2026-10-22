@@ -1912,6 +1912,14 @@ static void test_paint_order(void)
              ordered, list_balanced(&parsed));
     check(ordered && depth == 0 && list_balanced(&parsed), "paint_order_fixed_escapes_fixed_parent_clip", detail);
     free(parsed.items);
+
+    // z-index applies to a flex item that is not positioned (WPT flexbox-items-as-stacking-contexts-001,
+    // flexbox-paint-ordering-002): the z-index 1 item paints over its later sibling.
+    parsed = layout_html("<style>body{margin:0}</style><div style='display:flex'><div style='z-index:1;background:#111111;width:50px;height:50px'></div>"
+                         "<div style='background:#222222;width:50px;height:50px;margin-left:-25px'></div></div>",
+                         400);
+    check(rects_in_order(&parsed, (const uint32_t[]){0xFF222222u, 0xFF111111u}, 2), "paint_order_flex_item_z_index", detail);
+    free(parsed.items);
 }
 
 int main(int argument_count, char **arguments)

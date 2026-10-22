@@ -790,8 +790,16 @@ from this host (never the owner's URL); it reproduces all four errors of the own
   min of 7 x 41 runs, logs/170125-c78-reorder-split2.log): github +36 us, wikipedia +37 us of ~2 ms layouts; the first
   version walked the list twice and copied op by op (~100 us) and was rewritten. Kept: the cost is the copy of a list
   that has positioned boxes, and the alternative is pages painting wrong. Phone not measured.
-- Not modelled: z-index on flex items that are not positioned; an absolute child of a flex container is deferred before
-  the container's items (it sorts before items that precede it); a float whose formatting root is outside a z-index
+- z-index applies to flex items, positioned or not (Layout.flex_item). WPT all of css/ (12494 tests, A = main 3194081,
+  B = this tree with flex-item z-index; logs/173522-c78-wpt-css-all.log, logs/182839-c78-wpt-css-all-new2.log):
+  5882 -> 6008 passed, 128 newly passing, 2 newly failing, both read: CSS2/margin-padding-clear/margin-collapse-004
+  passed because test and reference were painted the same wrong way (the reference's relative z-index:-1 box now paints
+  under the text as it should; the test's later block pulled over the text by a negative margin still paints over it,
+  the steps 3/5 gap below); cascade-import-dynamic-002 fails alone on main too (3 of 3 runs each side), passes or fails
+  in full runs by order: not this change.
+- Not modelled: inside one context, block backgrounds paint in tree order with the inline content, not all before it
+  (CSS steps 3 and 5); an absolute child of a flex container is deferred before the container's items (it sorts before
+  items that precede it); a float whose formatting root is outside a z-index
   context but whose box is inside it paints with the nearest positioned box only; hit testing does not follow paint
   order (a pass of its own, the deepest line item wins). Found, not fixed: min-width: 0 is stored like the initial value
   (LENGTH_FIXED 0), so a flex item with min-width: 0 still gets the content-based minimum (WebBloks sets it on every box;
