@@ -16,7 +16,10 @@
 // One HTTP exchange. The platform sends exactly these header lines plus transport headers
 // (Host, Content-Length, Connection, and Accept-Encoding if it decompresses transparently),
 // follows no redirect, and answers with browser_post_fetch_complete (or, when stream is set,
-// browser_post_fetch_head / _body / _end) carrying the same id.
+// browser_post_fetch_head / _body / _end) carrying the same id. A stream request answered
+// whole with browser_post_fetch_complete is fine too (a fixture network does that): its owner
+// still hears head, body and end. Streams are what fetch() and EventSource use (#75): post
+// body pieces as they arrive, with the framing (chunked, Content-Length) already taken off.
 typedef struct PlatformRequest {
     uint32_t id;
     const char *method;

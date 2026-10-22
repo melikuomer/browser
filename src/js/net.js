@@ -1,10 +1,12 @@
 // fetch(), Headers, Request, Response, AbortController and XMLHttpRequest (m7.3, #40 (4)).
 // Loaded into a page on first use (like url.js) and called with (native, shared).
 //
-// The bytes travel through the shell: native.net queues a request, MainActivity fetches it
-// with the same stack, headers and cookie jar as page loads, and the answer comes back
-// through the prelude's netDone hook (page lifetime: a page that is gone gets nothing, and
-// a navigation drops what is in flight). What this file decides is the web's part:
+// The bytes travel through the browser core: native.net queues a request, the core fetches it
+// with the same stack, headers and cookie jar as page loads (browser_tab.c poll_net), and the
+// answer comes back through the prelude's netDone hook, or, for a streamed request (fetch()
+// since #75, EventSource), as netChunk pieces (head first, then the body as it arrives) ended
+// by netDone. Page lifetime: a page that is gone gets nothing, and a navigation drops what is
+// in flight. What this file decides is the web's part:
 //   - same-origin requests send cookies by default; cross-origin ones send an Origin header
 //     and only include cookies with credentials: 'include' / withCredentials;
 //   - a cross-origin answer is readable only when its Access-Control-Allow-Origin names this
@@ -28,6 +30,9 @@
     function Headers(init) {
         if (!(this instanceof Headers)) throw typeError("Headers requires 'new'");
         Object.defineProperty(this, '_list', { value: [], writable: true });
+        // 'immutable' for the headers of a response that came from the network (and of
+        // Response.error/redirect): script may read them, not change them.
+        Object.defineProperty(this, '_guard', { value: 'none', writable: true });
         if (init instanceof Headers) {
             init.forEach(function (value, name) { this.append(name, value); }, this);
         } else if (Array.isArray(init)) {
@@ -36,7 +41,16 @@
             Object.keys(init).forEach(function (name) { this.append(name, init[name]); }, this);
         }
     }
+    function checkMutable(headers) {
+        if (headers._guard === 'immutable')
+            throw typeError("Failed to execute on 'Headers': Headers are immutable");
+    }
+    function immutable(headers) {
+        headers._guard = 'immutable';
+        return headers;
+    }
     Headers.prototype.append = function (name, value) {
+        checkMutable(this);
         name = String(name).toLowerCase();
         value = String(value).trim();
         var existing = this._list.find(function (pair) { return pair[0] === name; });
@@ -44,6 +58,7 @@
         else this._list.push([name, value]);
     };
     Headers.prototype.set = function (name, value) {
+        checkMutable(this);
         name = String(name).toLowerCase();
         this._list = this._list.filter(function (pair) { return pair[0] !== name; });
         this._list.push([name, String(value).trim()]);
@@ -55,6 +70,7 @@
     };
     Headers.prototype.has = function (name) { return this.get(name) !== null; };
     Headers.prototype['delete'] = function (name) {
+        checkMutable(this);
         name = String(name).toLowerCase();
         this._list = this._list.filter(function (pair) { return pair[0] !== name; });
     };
@@ -144,9 +160,9 @@
                 parts.push(utf8Buffer('\r\n'));
             }
         });
-        // No entries, no body at all (what browsers send, and WPT's response-consume-empty).
-        if (parts.length > 0)
-            parts.push(utf8Buffer('--' + boundary + '--\r\n'));
+        // An empty form is still "--boundary--": the HTML standard's encoding, and WPT's
+        // response-form-data (response-consume-empty wants an empty body; the two disagree).
+        parts.push(utf8Buffer('--' + boundary + '--\r\n'));
         var total = parts.reduce(function (sum, part) { return sum + part.byteLength; }, 0);
         var bytes = new Uint8Array(total);
         var at = 0;
@@ -564,7 +580,9 @@
                     body = { bytes: null, network: null, stream: branches[1], used: false };
                 }
             }
-            return makeResponse({ status: state.status, statusText: state.statusText, headers: new Headers(state.headers), url: state.url,
+            var headers = new Headers(state.headers);
+            headers._guard = state.headers._guard;
+            return makeResponse({ status: state.status, statusText: state.statusText, headers: headers, url: state.url,
                                   redirected: state.redirected, type: state.type, body: body });
         }
     };
@@ -579,7 +597,7 @@
     defineBodyMembers(Response.prototype, responseState, 'Response');
     Object.defineProperty(Response.prototype, Symbol.toStringTag, { value: 'Response', configurable: true });
     Response.error = function () {
-        return makeResponse({ status: 0, statusText: '', headers: new Headers(), url: '', redirected: false, type: 'error', body: null });
+        return makeResponse({ status: 0, statusText: '', headers: immutable(new Headers()), url: '', redirected: false, type: 'error', body: null });
     };
     Response.json = function (data, init) {
         var text = JSON.stringify(data);
@@ -601,7 +619,7 @@
         var code = status === undefined ? 302 : (+status) & 0xFFFF;
         if (redirectStatuses.indexOf(code) < 0)
             throw new RangeError("Failed to execute 'redirect' on 'Response': Invalid status code");
-        return makeResponse({ status: code, statusText: '', headers: new Headers({ location: parsed.href }), url: '', redirected: false,
+        return makeResponse({ status: code, statusText: '', headers: immutable(new Headers({ location: parsed.href })), url: '', redirected: false,
                               type: 'default', body: null });
     };
 
@@ -746,7 +764,7 @@
                     reject(typeError('Failed to fetch: malformed data: URL'));
                     return;
                 }
-                resolve(makeResponse({ status: 200, statusText: 'OK', headers: new Headers({ 'content-type': parsed.type }), url: request.url,
+                resolve(makeResponse({ status: 200, statusText: 'OK', headers: immutable(new Headers({ 'content-type': parsed.type })), url: request.url,
                                        redirected: false, type: 'basic', body: memoryBody(new Uint8Array(parsed.bytes)) }));
                 return;
             }
@@ -792,7 +810,7 @@
                             var finalUrl = url || request.url;
                             var responseHeaders = parseHeaderLines(headerText);
                             if (!sameOrigin && request.mode === 'no-cors') {
-                                response = makeResponse({ status: 0, statusText: '', headers: new Headers(), url: '', redirected: false, type: 'opaque',
+                                response = makeResponse({ status: 0, statusText: '', headers: immutable(new Headers()), url: '', redirected: false, type: 'opaque',
                                                           body: null });
                             } else if (!readable(responseHeaders, pageOrigin, finalUrl, credentials)) {
                                 streamedRequests['delete'](id);
@@ -806,7 +824,7 @@
                             } else {
                                 var hasBody = !nullBody && nullBodyStatuses.indexOf(status) < 0;
                                 network = hasBody ? networkBody(id) : null;
-                                response = makeResponse({ status: status, statusText: statusTexts[status] || '', headers: responseHeaders, url: finalUrl,
+                                response = makeResponse({ status: status, statusText: statusTexts[status] || '', headers: immutable(responseHeaders), url: finalUrl,
                                                           redirected: finalUrl !== request.url, type: sameOrigin ? 'basic' : 'cors',
                                                           body: network === null ? null : { bytes: null, network: network, stream: null, used: false } });
                             }

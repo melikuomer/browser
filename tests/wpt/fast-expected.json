@@ -679,6 +679,50 @@
   "pass": true,
   "subtests_passed": 1
  },
+ "/encoding/streams/backpressure.any.html": {
+  "pass": true,
+  "subtests_passed": 4
+ },
+ "/encoding/streams/decode-attributes.any.html": {
+  "pass": false,
+  "subtests_passed": 26
+ },
+ "/encoding/streams/decode-bad-chunks.any.html": {
+  "pass": true,
+  "subtests_passed": 5
+ },
+ "/encoding/streams/decode-ignore-bom.any.html": {
+  "pass": true,
+  "subtests_passed": 12
+ },
+ "/encoding/streams/decode-incomplete-input.any.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/encoding/streams/decode-non-utf8.any.html": {
+  "pass": false,
+  "subtests_passed": 6
+ },
+ "/encoding/streams/decode-split-character.any.html": {
+  "pass": true,
+  "subtests_passed": 11
+ },
+ "/encoding/streams/encode-bad-chunks.any.html": {
+  "pass": true,
+  "subtests_passed": 6
+ },
+ "/encoding/streams/encode-utf8.any.html": {
+  "pass": true,
+  "subtests_passed": 19
+ },
+ "/encoding/streams/invalid-realm.window.html": {
+  "pass": true,
+  "subtests_passed": 4
+ },
+ "/encoding/streams/readable-writable-properties.any.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
  "/fetch/api/abort/request.any.html": {
   "pass": false,
   "subtests_passed": 0
@@ -711,13 +755,89 @@
   "pass": false,
   "subtests_passed": 0
  },
- "/fetch/api/response/response-error-from-stream.any.html": {
+ "/fetch/api/response/response-body-read-task-handling.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/fetch/api/response/response-consume-empty.any.html": {
   "pass": false,
-  "subtests_passed": 0
+  "subtests_passed": 13
+ },
+ "/fetch/api/response/response-consume-stream.any.html": {
+  "pass": false,
+  "subtests_passed": 9
+ },
+ "/fetch/api/response/response-error-from-stream.any.html": {
+  "pass": true,
+  "subtests_passed": 14
+ },
+ "/fetch/api/response/response-error.any.html": {
+  "pass": true,
+  "subtests_passed": 10
+ },
+ "/fetch/api/response/response-from-stream.any.html": {
+  "pass": true,
+  "subtests_passed": 3
+ },
+ "/fetch/api/response/response-init-001.any.html": {
+  "pass": true,
+  "subtests_passed": 9
+ },
+ "/fetch/api/response/response-init-002.any.html": {
+  "pass": true,
+  "subtests_passed": 8
+ },
+ "/fetch/api/response/response-init-contenttype.any.html": {
+  "pass": true,
+  "subtests_passed": 18
  },
  "/fetch/api/response/response-static-error.any.html": {
-  "pass": false,
-  "subtests_passed": 0
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/fetch/api/response/response-static-json.any.html": {
+  "pass": true,
+  "subtests_passed": 16
+ },
+ "/fetch/api/response/response-static-redirect.any.html": {
+  "pass": true,
+  "subtests_passed": 11
+ },
+ "/fetch/api/response/response-stream-bad-chunk.any.html": {
+  "pass": true,
+  "subtests_passed": 6
+ },
+ "/fetch/api/response/response-stream-disturbed-1.any.html": {
+  "pass": true,
+  "subtests_passed": 12
+ },
+ "/fetch/api/response/response-stream-disturbed-2.any.html": {
+  "pass": true,
+  "subtests_passed": 12
+ },
+ "/fetch/api/response/response-stream-disturbed-3.any.html": {
+  "pass": true,
+  "subtests_passed": 12
+ },
+ "/fetch/api/response/response-stream-disturbed-4.any.html": {
+  "pass": true,
+  "subtests_passed": 12
+ },
+ "/fetch/api/response/response-stream-disturbed-5.any.html": {
+  "pass": true,
+  "subtests_passed": 12
+ },
+ "/fetch/api/response/response-stream-disturbed-6.any.html": {
+  "pass": true,
+  "subtests_passed": 5
+ },
+ "/fetch/api/response/response-stream-disturbed-by-pipe.any.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/fetch/api/response/response-stream-with-broken-then.any.html": {
+  "pass": true,
+  "subtests_passed": 6
  },
  "/html/dom/access-key-label.html": {
   "pass": false,
@@ -1238,6 +1358,174 @@
  "/shadow-dom/untriaged/shadow-trees/upper-boundary-encapsulation/test-007.html": {
   "pass": false,
   "subtests_passed": 0
+ },
+ "/streams/piping/abort.any.html": {
+  "pass": true,
+  "subtests_passed": 33
+ },
+ "/streams/piping/close-propagation-forward.any.html": {
+  "pass": true,
+  "subtests_passed": 30
+ },
+ "/streams/piping/error-propagation-forward.any.html": {
+  "pass": true,
+  "subtests_passed": 32
+ },
+ "/streams/piping/general-addition.any.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/streams/piping/multiple-propagation.any.html": {
+  "pass": true,
+  "subtests_passed": 9
+ },
+ "/streams/piping/then-interception.any.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/streams/piping/transform-streams.any.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/streams/queuing-strategies.any.html": {
+  "pass": true,
+  "subtests_passed": 20
+ },
+ "/streams/readable-byte-streams/crashtests/tee-locked-stream.any.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/streams/readable-byte-streams/general.any.html": {
+  "pass": false,
+  "subtests_passed": 24
+ },
+ "/streams/readable-byte-streams/patched-global.any.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/streams/readable-byte-streams/respond-after-enqueue.any.html": {
+  "pass": false,
+  "subtests_passed": 2
+ },
+ "/streams/readable-byte-streams/templated.any.html": {
+  "pass": false,
+  "subtests_passed": 22
+ },
+ "/streams/readable-streams/bad-strategies.any.html": {
+  "pass": true,
+  "subtests_passed": 8
+ },
+ "/streams/readable-streams/cancel.any.html": {
+  "pass": true,
+  "subtests_passed": 11
+ },
+ "/streams/readable-streams/count-queuing-strategy-integration.any.html": {
+  "pass": true,
+  "subtests_passed": 4
+ },
+ "/streams/readable-streams/cross-realm-crash.window.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/streams/readable-streams/floating-point-total-queue-size.any.html": {
+  "pass": true,
+  "subtests_passed": 4
+ },
+ "/streams/readable-streams/garbage-collection.any.html": {
+  "pass": true,
+  "subtests_passed": 5
+ },
+ "/streams/readable-streams/global.html": {
+  "pass": false,
+  "subtests_passed": 2
+ },
+ "/streams/readable-streams/owning-type-video-frame.tentative.any.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/streams/readable-streams/patched-global.any.html": {
+  "pass": true,
+  "subtests_passed": 5
+ },
+ "/streams/readable-streams/reentrant-strategies.any.html": {
+  "pass": true,
+  "subtests_passed": 10
+ },
+ "/streams/readable-streams/templated.any.html": {
+  "pass": true,
+  "subtests_passed": 91
+ },
+ "/streams/transferable/reason.html": {
+  "pass": false,
+  "subtests_passed": 21
+ },
+ "/streams/transferable/transfer-with-messageport.window.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/streams/transferable/transform-stream.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/streams/transferable/worker.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/streams/transform-streams/cancel.any.html": {
+  "pass": true,
+  "subtests_passed": 11
+ },
+ "/streams/transform-streams/flush.any.html": {
+  "pass": true,
+  "subtests_passed": 6
+ },
+ "/streams/transform-streams/invalid-realm.tentative.window.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/streams/transform-streams/patched-global.any.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/streams/transform-streams/reentrant-strategies.any.html": {
+  "pass": true,
+  "subtests_passed": 11
+ },
+ "/streams/transform-streams/terminate.any.html": {
+  "pass": true,
+  "subtests_passed": 6
+ },
+ "/streams/writable-streams/bad-strategies.any.html": {
+  "pass": true,
+  "subtests_passed": 7
+ },
+ "/streams/writable-streams/byte-length-queuing-strategy.any.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/streams/writable-streams/constructor.any.html": {
+  "pass": true,
+  "subtests_passed": 13
+ },
+ "/streams/writable-streams/crashtests/garbage-collection.any.html": {
+  "pass": true,
+  "subtests_passed": 6
+ },
+ "/streams/writable-streams/floating-point-total-queue-size.any.html": {
+  "pass": true,
+  "subtests_passed": 4
+ },
+ "/streams/writable-streams/general.any.html": {
+  "pass": true,
+  "subtests_passed": 16
+ },
+ "/streams/writable-streams/reentrant-strategy.any.html": {
+  "pass": true,
+  "subtests_passed": 7
+ },
+ "/streams/writable-streams/write.any.html": {
+  "pass": true,
+  "subtests_passed": 13
  },
  "/url/IdnaTestV2-removed.any.html": {
   "pass": false,

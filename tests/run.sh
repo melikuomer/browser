@@ -156,6 +156,14 @@ if [ -d "${WPT_ROOT:-$HOME/tools/wpt}/resources" ] && [ -f "$ROOT/tests/wpt/fast
 else
     echo "suite wpt_fast skipped: no WPT checkout at ${WPT_ROOT:-$HOME/tools/wpt} (scripts/wpt-checkout.sh) or no tests/wpt/fast-expected.json"
 fi
+# Kagi's fetchStream (#75) against a local server that streams Kagi-shaped pieces, through
+# Browser.java's network (the phone's) and the host platform's: Response.body must stream.
+echo "== suite kagi_stream"
+kagi_status=0
+timeout 600 "$ROOT/tests/kagi_stream/check.sh" > "$BUILD/kagi_stream.log" 2>&1 || kagi_status=$?
+grep -E ": (PASS|FAIL)|^  |rror" "$BUILD/kagi_stream.log" || true
+echo "suite kagi_stream: passed $(grep -c ': PASS' "$BUILD/kagi_stream.log") failed $(grep -c ': FAIL' "$BUILD/kagi_stream.log") skipped 0"
+[ "$kagi_status" -eq 0 ] || failed_suites=$((failed_suites + 1))
 # raster.c against the Java2D reference painter (#70) on three fixtures at both sizes;
 # tests/raster-diff.sh alone runs all eleven. Needs the reference painter's fonts.
 echo "== suite raster_diff"

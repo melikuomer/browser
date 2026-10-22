@@ -587,6 +587,72 @@ static void run_source(JsTab *tab, const char *source)
     js_tab_run_script(tab, source, strlen(source), "inline");
 }
 
+// #75: fetch() over the streamed request path. The promise resolves at the head; the body
+// comes piece by piece through Response.body's reader, each piece as it arrived (a HWM-0 pull
+// source: nothing waits in the stream's own queue); text() waits for the end; a body is read
+// once (getReader then text() rejects); clone() tees; an abort after the head errors the body.
+static void test_fetch_streams(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://kagi.example/search?q=a");
+    char method[1024];
+    char url[1024];
+    char headers[1024];
+    int flags = 0;
+    const char *stream_headers = "content-type: application/vnd.kagi.stream\n";
+    uint32_t serial = js_tab_page_serial(tab);
+    run_source(tab, "var got = []; var response = null; fetch('/socket?q=a').then(function (r) { response = r;"
+                    " got.push('head', r.status, r.bodyUsed, r.body instanceof ReadableStream); var reader = r.body.getReader();"
+                    " function next() { return reader.read().then(function (part) {"
+                    "   if (part.done) { got.push('done', r.bodyUsed); return; }"
+                    "   got.push(part.value.constructor.name + ':' + part.value.length); return next(); }); }"
+                    " return next(); }, function (e) { got.push('failed:' + e.message); });");
+    uint32_t id = take_one(tab, method, url, headers, &flags);
+    check(id != 0 && (flags & 2) != 0, "fetch_is_streamed_request", headers);
+    js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), stream_headers, strlen(stream_headers), "", 0);
+    EXPECT(tab, "got.join()", "head,200,false,true", "fetch_resolves_at_head");
+    js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), "", 0, "top:a\0\n", 7);
+    EXPECT(tab, "got.join()", "head,200,false,true,Uint8Array:7", "fetch_body_piece_read_as_it_arrives");
+    js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), "", 0, "nav:b", 5);
+    js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), "", 0, "c\0\n", 3);
+    EXPECT(tab, "got.join()", "head,200,false,true,Uint8Array:7,Uint8Array:5,Uint8Array:3", "fetch_body_pieces_keep_their_boundaries");
+    js_tab_net_done(tab, serial, id, 200, url, strlen(url), stream_headers, strlen(stream_headers), "", 0, NULL, 0);
+    EXPECT(tab, "got.join()", "head,200,false,true,Uint8Array:7,Uint8Array:5,Uint8Array:3,done,true", "fetch_body_ends_and_is_used");
+    EXPECT(tab, "var late = []; response.text().then(function () { late.push('read'); }, function (e) { late.push(e.name); }); 1", "1",
+           "fetch_text_after_reader_runs");
+    EXPECT(tab, "late.join()", "TypeError", "fetch_text_after_reader_rejects");
+    // text() over pieces, json(), and a clone read both ways.
+    run_source(tab, "var texts = []; fetch('/t').then(function (r) { var copy = r.clone(); r.text().then(function (t) { texts.push('text:' + t); });"
+                    " copy.json().then(function (j) { texts.push('json:' + j.a); }); });");
+    id = take_one(tab, method, url, headers, &flags);
+    js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), "content-type: application/json\n", 31, "", 0);
+    js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), "", 0, "{\"a\":", 5);
+    EXPECT(tab, "texts.length", "0", "fetch_text_waits_for_end");
+    js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), "", 0, " \"\xc3\xa9\"}", 6);
+    js_tab_net_done(tab, serial, id, 200, url, strlen(url), "", 0, "", 0, NULL, 0);
+    EXPECT(tab, "texts.sort().join('|')", "json:\xc3\xa9|text:{\"a\": \"\xc3\xa9\"}", "fetch_text_and_clone_json");
+    // An abort after the head errors the body: a pending read rejects with AbortError and
+    // the stream is cancelled in the shell.
+    run_source(tab, "var aborted = []; var controller = new AbortController(); fetch('/forever', { signal: controller.signal }).then(function (r) {"
+                    " var reader = r.body.getReader(); reader.read().then(function (part) { aborted.push('piece:' + part.value.length);"
+                    "   return reader.read(); }).then(function () { aborted.push('more'); }, function (e) { aborted.push(e.name); }); });");
+    id = take_one(tab, method, url, headers, &flags);
+    js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), stream_headers, strlen(stream_headers), "x", 1);
+    EXPECT(tab, "controller.abort(); aborted.join()", "piece:1", "fetch_abort_after_head");
+    EXPECT(tab, "aborted.join()", "piece:1,AbortError", "fetch_abort_errors_body");
+    uint32_t cancelled = take_one(tab, method, url, headers, &flags);
+    check(cancelled == id && (flags & 4) != 0, "fetch_abort_cancels_stream", NULL);
+    // Bodies from script: a ReadableStream body, used-once rules, a stream body needs duplex.
+    EXPECT(tab, "var made = []; var source = new ReadableStream({ start: function (c) { c.enqueue(new TextEncoder().encode('he'));"
+                " c.enqueue(new TextEncoder().encode('llo')); c.close(); } }); var own = new Response(source);"
+                " made.push(own.bodyUsed, source.locked); own.text().then(function (t) { made.push(t, own.bodyUsed); }); 1", "1",
+           "response_from_stream_runs");
+    EXPECT(tab, "made.join()", "false,false,hello,true", "response_from_stream_text");
+    EXPECT(tab, "var errors = []; try { new Request('/x', { method: 'POST', body: new ReadableStream() }); } catch (e) { errors.push(e.name); }"
+                " var r2 = new Response('abc'); r2.body.getReader(); try { r2.clone(); } catch (e) { errors.push(e.name); }"
+                " errors.join()", "TypeError,TypeError", "stream_body_rules");
+    js_tab_destroy(tab);
+}
+
 // #54 (1): EventSource over a streamed request (Kagi streams its results this way): pieces
 // parsed as they arrive (a UTF-8 character split between two), named events, id, retry,
 // reconnection with Last-Event-ID, close() cancelling the stream.
@@ -1879,6 +1945,7 @@ int main(int argc, char **argv)
     test_dotnet_gaps(process);
     test_kagi_gaps(process);
     test_fetch_and_xhr(process);
+    test_fetch_streams(process);
     test_event_source(process);
     test_label_control_and_aria(process);
     test_structured_clone(process);

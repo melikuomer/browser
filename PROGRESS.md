@@ -2754,3 +2754,28 @@
   this JS, 5 rounds A,B,A2 [logs/165636-c75-url-failure-ab.log]: wall medians A 36.2 s, B 31.0 s, A2 32.8 s, all 249 passed:
   within noise, the load-induced flake #67 already recorded. wpt_fast alone [logs/170453-c75-wpt-fast.log]: "passed 101
   failed 234 skipped 0 (regressions 0, improved 5)". JDK 21.0.12.1, host cc clang 22.1.8.
+- Round 3 (17:07) [logs/170708-c75-wpt-streams-r3.log]: stream interface globals become data properties once streams.js is
+  read (idlharness), UTF-16 in TextDecoder, body bytes passed by callback (a page's Object.prototype.then cannot intercept:
+  response-stream-with-broken-then), formData() needs the closing delimiter -> "ran 127 tests: 90 passed, 37 failed, 7
+  skipped; subtests 1510 passed 311 failed". Newly failing 1: response-form-data "Empty form data" (an empty FormData had
+  become an empty body for response-consume-empty; the two WPT files disagree, the HTML standard says "--boundary--":
+  restored).
+- Round 4 (17:10) [logs/171039-c75-wpt-streams-r4.log, reports/conformance/wpt-streams-r4.{md,json.gz}]: Headers guard
+  'immutable' for fetched responses, Response.error/redirect -> "ran 127 tests: 92 passed, 35 failed, 7 skipped; subtests
+  1512 passed 309 failed". vs baseline: 0 subtests that passed before fail now. Left failing: byte streams (BYOB reader,
+  ReadableByteStreamController), transferable streams, owning type (tentative), cross-realm/iframe realms, legacy encodings
+  in TextDecoder(Stream), response-consume-empty's empty FormData (conflicts with response-form-data).
+- web_globals: test_fetch_streams (17 checks: resolves at head, each piece read as it arrived with its own boundaries, text()
+  after getReader rejects, text waits for the end, clone + json, abort after head -> AbortError + cancel queued, Response
+  from a ReadableStream, stream body rules) [logs/171006-c75-suite-web-globals-3.log]: "passed 364 failed 0 skipped 0".
+- Gate: 72 tests added to tests/wpt/fast-subset.txt (11 encoding/streams, 21 fetch/api/response, 42 streams: every other
+  passing-or-stable one), expectations from 3 identical runs [logs/171208-c75-wpt-gate-stability.log: 74 entries, 0
+  unstable]; red when one expectation is raised [logs/171326-c75-wpt-gate-red-proof.log: "REGRESSION
+  /streams/piping/abort.any.html ... exit 1"]. kagi_stream is a run.sh suite now.
+- Prelude A/B base 3194081 vs this JS, 15 rounds, host under load ~4 from other lanes [logs/171347-c75-prelude-ab.log,
+  .verdict.txt]: example.com navigate +0.4 % (A/A -2.1 %, floor +-9.3 %), google-home-tr navigate +0.8 % (floor +-8.3 %),
+  touched variants -0.7 % / +0.1 %: within noise. Page arena reserved: example.com touched 983040 -> 1048576 B (one growth
+  step), the rest unchanged.
+- Host suites [logs/171642-c75-host-tests-3.log]: "suites failed 0"; web_globals 364/0/0, browser 46/0/0, wpt_fast "passed
+  160 failed 247 skipped 0 (regressions 0, improved 3)", kagi_stream "passed 2 failed 0 skipped 0", raster_diff 6/0/0,
+  macos_compile 27/0/0. JDK 21.0.12.1, host cc clang 22.1.8.
