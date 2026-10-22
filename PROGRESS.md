@@ -2217,3 +2217,84 @@
 - Speedometer through the C core (site_probe, real clock, -O1 -g) [logs/134529-c67-speedometer-suites.log]: 20/20 workloads "done true", every one "no
   error" (the script's final exit 1 is its last empty error grep under pipefail, as before). Totals are n=1 on a loaded
   VM (direction only; m18 Java path for reference in logs/124326-c66-speedometer-suites.log, same order of magnitude).
+
+## #74 (worker w-85b8cd, branch compat): Facebook login on m18, missing web APIs
+
+- Start 2026-10-22 13:53 (VM clock), worktree ~/projects/browser-wt/compat at c3ca5e6. Inbox read up to "2026-10-22
+  13:50 coordinator" (main tree copy; ab-measure skill line). Usage 63 % weekly (claude-usage), under the 95 % guard.
+  Read JOB-RULES.md, INBOX.md, NOTES.md. Input: ~/projects/browser/reports/phone/2026-10-22/facebook-console-m18.txt
+  (4 errors: instanceof inline 4:5:247; getElementsByTagName of undefined 8H9JaCQIU3P.js:71:4234; WebBloks null;
+  sendBeacon in the fbsbx pixel iframe). QuickJS objects copied from the main tree's out/host (same vendor commit,
+  same flags) to skip the rebuild.
+- Fixtures (logged-out, fetched from this host 13:55 with Chrome-for-Android headers; never the owner's URL):
+  m.facebook.com/ -> 302 -> /unified/login_via/app/?<fresh anonymous ids> 200, 174 KB, same script list and the same
+  inline script 4 as the owner's log. Saved as tests/fixtures/sites/facebook-login.html, facebook-login-pixel.html (the
+  www.fbsbx.com/paid_ads_pixel/iframe/ page in the HTML's sem_pixel_iframe), facebook-login.script.0-11.js (12 new:
+  7 in the HTML, 5 named only in its JSON for the Bootloader), facebook-login.0.css; 9 byte-identical files reuse the
+  existing facebook.* fixtures. Map: tests/fixtures/loads/facebook-login.map (page URL without the query).
+- Read, not yet run: (1) inline script 4:5:247 is `e.dataset instanceof window.DOMStringMap` (bootloader's script/link
+  scan); we have no DOMStringMap and dataset is a Proxy over a plain {} (src/js/prelude.js:1511-1535). (2) 8H9JaCQIU3P.js
+  71:4234 F is MDOM.scry: `e.getElementsByTagName(t)` with e = MViewport's module variable N, set only by MViewport.init()
+  (`N=nullthrows(document.body)`), reached from scrollToHeader (83:4496) <- AddressBar's window 'load' listener
+  (zLtag6cmZlx.js:11). No script in the 24 files calls MViewport.init; to be checked on the host what order differs.
+  (4) facebook-login-pixel.html inline script 3 col 17 is `window.navigator.sendBeacon(...)`.
+- Repro on the host, before any change [logs/140741-c74-facebook-login-before.log]: out/host/site_probe (C core, host
+  platform) on the fixture map, --fixtures-only, 5 s: the owner's four errors at the owner's positions (inline script
+  4:5:247; 8H9JaCQIU3P.js:71:4234 <- 83:4496 <- zLtag6cmZlx.js:11:268/482; WebBloks null at OPli_KsFP1G.js:3:353 <- 54:4038 <-
+  51:653; Object.sendBeacon in the pixel frame's inline script 3:1:17). Body text 8 chars, 138 elements.
+- (3) read: OPli_KsFP1G.js 51:653 is WebBloksStyle's insertRule path: it appends a <style data-styled> to document.head
+  and nullthrows(style.sheet); HTMLStyleElement.sheet does not exist here. Its own missing API, not downstream of 1-2.
+- (1) red [logs/141147-c74-dataset-red.log]: tests/test_web_globals.c test_facebook_dataset (dataset instanceof
+  DOMStringMap, SameObject, toString tag, not constructible) and test_instanceof_interfaces (the sweep below): "suite
+  web_globals: passed 328 failed 8 skipped 0" (built alone by out/scratch/build-web-globals.sh, same flags as run.sh).
+- Sweep census (read, not a Chrome run): Window-exposed interfaces from ~/tools/wpt/interfaces/*.idl (1063, a superset of
+  Chrome's), present on a page here 126, missing 937 (out/scratch/census.js). Commonly tested with instanceof, from the
+  `instanceof X` right operands in tests/fixtures/sites (82 names) and the Speedometer fixtures (166 files): of the
+  missing ones DOMStringMap, TouchEvent, MediaSource, ManagedMediaSource, OffscreenCanvas, PerformanceResourceTiming
+  occur; all but DOMStringMap sit behind a typeof/existence guard or a loop over an empty list (read at each site). Chosen to add: the
+  interfaces whose objects already exist here (so a feature check stays truthful) plus Event subclasses.
+- Baseline host suites at c3ca5e6 (+ the new fixtures, unused by them) [logs/135330-c74-host-tests-baseline.log]: every
+  suite "failed 0": arena 18, html_tokenizer 64, html_tree 69, layout 174, css 25, style 84, cookies 27, url 87, session 33,
+  forms 62, selector 69, html5lib_tokenizer 6976 (skipped 60), html5lib_tree 1765 (skipped 27), js_seam 43, js_dom 93,
+  js_lifetime 20, js_timers 30, js_events 45, js_scripts 34, js_forms 43, js_frames 31, images 73, web_globals 327,
+  error_log 17, script_cache 25, browser 35, PageTest 73, SessionTest 32, JsEngineTest 61, DomTest 21, wpt_fast "passed 99
+  failed 236 skipped 0 (regressions 0, improved 0)"; JDK 21.0.12.1, clang 22.1.8; "suites failed 0", exit 0.
+- (1) green [logs/142451-c74-dataset-green.log]: "suite web_globals: passed 336 failed 0 skipped 0" (the red run's sweep list
+  also named BeforeUnloadEvent; dropped, since Chrome's is not constructible). src/js/prelude.js: interfacePrototype /
+  exposeInterface (lazy illegal constructors; instances inherit a toStringTag'd prototype); dataset = one DOMStringMap Proxy
+  per element (WeakMap), names without an attribute fall through to DOMStringMap.prototype; Window.prototype under the
+  global (and QuickJS's own "global" toStringTag deleted), EventTarget.prototype under Window.prototype
+  (src/js/eventtarget.js); Location/History/Navigator/Screen/Performance/Storage/MediaQueryList/VisualViewport/
+  DOMImplementation prototypes on the objects made here; DOMTokenList/CSSStyleDeclaration over the C prototypes;
+  HTMLMediaElement under <audio>/<video>; HTMLFontElement/Marquee/Frame/FrameSet/Directory for font/marquee/frame/frameset/
+  dir; ErrorEvent, PromiseRejectionEvent, PopStateEvent, HashChangeEvent (now what hashchange dispatches),
+  PageTransitionEvent, StorageEvent, SubmitEvent, AnimationEvent, TransitionEvent, ClipboardEvent, DragEvent, CloseEvent,
+  ToggleEvent, TouchEvent (lazy, with the other event classes).
+  Not added, and why: HTMLMapElement (<map> is not a tag the tree builder knows: dom.c tag_names); NamedNodeMap,
+  HTMLFormControlsCollection/HTMLOptionsCollection/RadioNodeList/HTMLAllCollection (those objects are plain arrays made in C;
+  a prototype swap is a C change); DOMRect/DOMRectReadOnly (getBoundingClientRect returns a literal; constructible rects are
+  more than an interface object); BeforeUnloadEvent (not constructible in Chrome); Touch/TouchList; and every interface whose
+  feature is absent here (WebSocket, Worker, ReadableStream, OffscreenCanvas, PerformanceObserver, MediaSource, FileReader,
+  XMLSerializer...): exposing them would make `'X' in window` feature checks lie.
+- Site probe with the item-1 prelude (staged copy, out/stage/js): the instanceof error is gone; the other three remain.
+- (2) on the host: instrumented copy of the fixture (out/instr, a head script logging load listeners): AddressBar adds its
+  window 'load' listener at 896 ms, load fires at 959 ms, the listener runs u() -> MViewport.getScrollTop() (pageYOffset 0)
+  < 60 -> scrollToHeader -> ue -> MDOM.scry(N, "*", "MAppTopBanner") with N undefined. N is MViewport's module variable,
+  assigned only in MViewport.init() (`N=nullthrows(document.body)`); no call of MViewport.init exists in the page or any of
+  its 24 scripts (grep of `"MViewport").init`, of every MViewport reference, and of the pre_display_requires list:
+  AddressBar.setupLoadListener, MobileBigPipeStratcomProxy.init, Stratcom.init, ViewportDimensions.init, onSyncTTI.run,
+  MLiteInit.init (-> WebLite.init, Kite.init)). document.head, template.content, iframe.contentDocument all exist here.
+- (1) all host suites [logs/142501-c74-host-tests-item1.log]: every suite failed 0 with the counts of the baseline except
+  web_globals 336 (was 327); wpt_fast "passed 100 failed 235 skipped 0 (regressions 1, improved 2)": the regression is
+  permission-element/camera/idlharness.window.html 15 -> 12 subtests. Cause, read and re-run: idlharness.js exposed_in()
+  checks `'Window' in self`; without Window every [Exposed=Window] interface counted as not exposed and its "must not
+  have property" subtests passed vacuously (the camera test alone: 28 subtests, 12 passed [logs/142801-c74-wpt-camera-idl.log];
+  with HEAD's prelude it runs 19 subtests, 15 passed). The four changed tests alone with HEAD's prelude
+  [logs/143733-c74-wpt-four-head-prelude.log] and with this one [logs/143750-c74-wpt-four-item1-prelude.log]: camera 15 ->
+  12, Node-appendChild-script-and-source-from-fragment 0 -> 1 (and pass), html/dom/historical 8 -> 9, url/failure 351 ->
+  351. A full subset run with --write-expect [logs/142920-c74-wpt-fast-item1-write.log] had shown url/failure 302: load
+  noise. tests/wpt/fast-expected.json: those three entries only. wpt_fast again [logs/143321-c74-wpt-fast-item1.log]:
+  "passed 100 failed 235 skipped 0 (regressions 0, improved 0)".
+- (1) prelude A/B vs c3ca5e6 [logs/143542-c74-prelude-ab-item1.log]: within noise on all four rows (NOTES.md "#74");
+  page arena +1 chunk (917504 -> 983040 B reserved).
+- Logs of this job live in ~/projects/browser-wt/compat/logs/ (untracked, as #67's are in the main tree).

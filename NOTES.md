@@ -623,3 +623,23 @@ written by C, so a phone updating from m18 keeps its tabs and stored pages; cook
 script requests (fetch/XHR/EventSource, frames, modules, sync XHR), images, input and forms, host probe replacing
 SiteProbe; then the Java skin (Browser.java: platform over HttpURLConnection, plain JDK so it runs on the host JVM)
 and MainActivity as a view layer; then the host tools (WptRunner, Screenshot) on the skin; measurements; APK.
+
+## #74 notes: Facebook login (m.facebook.com/unified/login_via/app) on m18, branch compat
+
+Fixture: tests/fixtures/sites/facebook-login.* and tests/fixtures/loads/facebook-login.map, the logged-out page fetched
+from this host (never the owner's URL); it reproduces all four errors of the owner's console at the same positions.
+
+- **Interface objects (1).** A missing interface is a TypeError on `x instanceof window.Y`, which kills the whole script
+  (facebook's bootloader scan died on DOMStringMap and never learnt what the HTML had already loaded). Added only
+  interfaces whose objects exist here, so `'Y' in window` feature checks stay truthful: Window (the global's
+  prototype), DOMStringMap (dataset), HTMLMediaElement, five legacy element interfaces, DOMTokenList,
+  CSSStyleDeclaration, Location, History, Navigator, Screen, Performance, Storage, MediaQueryList, VisualViewport,
+  DOMImplementation and fourteen Event subclasses. Constructors are lazy (built when named); prototypes exist from
+  the first instance. Prelude A/B vs c3ca5e6 (tests/measure/prelude_ab.{sh,py}, 15 rounds A/B/A2, 21 navigations per
+  process, host under load 4-6 from other lanes) [logs/143542-c74-prelude-ab-item1.log in the compat worktree]:
+  navigate example.com -1.0 %, google-home +2.1 %, with a location+MutationObserver script -0.8 % / +1.5 %, all within
+  noise (floors +-10.1 / +-9.4 / +-8.3 / +-4.2 %); page arena +64 KB reserved (one more chunk: 917504 -> 983040 B).
+  Cost accepted: the chunk is reserved, not touched, and the alternative is pages dying on instanceof.
+  Side effect on WPT: idlharness.js decides what to check by `'Window' in self`; before this every [Exposed=Window]
+  check was skipped and some "must not exist" subtests passed vacuously. permission-element/camera/idlharness went
+  15 -> 12 subtests for that reason (fast-expected.json updated, with two real improvements).

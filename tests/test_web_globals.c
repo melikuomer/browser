@@ -1647,6 +1647,68 @@ static void test_slots_and_composed_path(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #74 (1): m.facebook.com/unified/login_via/app (fixture sites/facebook-login.html), inline
+// script 4:5:247 is the bootloader's scan of its own <script>/<link> tags:
+// `e.dataset instanceof window.DOMStringMap ? e.dataset : null`. No DOMStringMap meant a
+// TypeError, and the bootloader never learnt which resources the HTML already loaded.
+static void test_facebook_dataset(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<script data-bootloader-hash='Z6c7i9R'></script><p data-a-b=1>x</p>";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://m.facebook.com/unified/login_via/app/");
+    EXPECT(tab, "var s = document.querySelector('script'); var d = s.dataset instanceof window.DOMStringMap ? s.dataset : null;"
+                "[typeof DOMStringMap, d !== null && d.bootloaderHash, s.dataset === s.dataset, Object.prototype.toString.call(s.dataset),"
+                " s.dataset.constructor === DOMStringMap, 'toString' in s.dataset, 'bootloaderHash' in s.dataset, 'nope' in s.dataset,"
+                " Object.keys(document.querySelector('p').dataset).join('+')].join()",
+           "function,Z6c7i9R,true,[object DOMStringMap],true,true,true,false,aB", "dataset_is_dom_string_map");
+    EXPECT(tab, "try { new DOMStringMap(); 'constructed' } catch (e) { e.name }", "TypeError", "dom_string_map_not_constructible");
+    js_tab_destroy(tab);
+}
+
+// #74 (1) sweep: interface objects Chrome exposes that page scripts test with instanceof and
+// that were missing, each with the prototype chain Chrome has. A missing right operand is a
+// TypeError that kills the whole script; a present one answers false at worst.
+static void test_instanceof_interfaces(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<p class=a style='color: red'>x</p><video></video><audio></audio><font>f</font><marquee>m</marquee>"
+                               "<frameset></frameset><dir></dir>";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://example.com/");
+    EXPECT(tab, "['Window', 'DOMStringMap', 'HTMLMediaElement', 'HTMLFontElement', 'HTMLMarqueeElement', 'HTMLFrameElement', 'HTMLFrameSetElement',"
+                " 'HTMLDirectoryElement', 'DOMTokenList', 'CSSStyleDeclaration', 'Location', 'History', 'Navigator', 'Screen', 'Performance',"
+                " 'Storage', 'MediaQueryList', 'VisualViewport', 'DOMImplementation', 'ErrorEvent', 'PromiseRejectionEvent', 'PopStateEvent',"
+                " 'HashChangeEvent', 'PageTransitionEvent', 'StorageEvent', 'SubmitEvent', 'AnimationEvent', 'TransitionEvent', 'ClipboardEvent',"
+                " 'DragEvent', 'CloseEvent', 'ToggleEvent', 'TouchEvent']"
+                ".filter(function (name) { return typeof window[name] !== 'function'; }).join() || 'none'",
+           "none", "interfaces_exposed");
+    EXPECT(tab, "[window instanceof Window, Object.getPrototypeOf(window) === Window.prototype, Object.prototype.toString.call(window),"
+                " window.constructor === Window, window instanceof EventTarget, Object.getPrototypeOf(Window.prototype) === EventTarget.prototype].join()",
+           "true,true,[object Window],true,true,true", "window_interface");
+    EXPECT(tab, "var v = document.querySelector('video'); var a = document.querySelector('audio');"
+                "[v instanceof HTMLMediaElement, a instanceof HTMLMediaElement, v instanceof HTMLVideoElement, HTMLMediaElement.prototype instanceof HTMLElement,"
+                " document.querySelector('p') instanceof HTMLMediaElement, document.querySelector('font') instanceof HTMLFontElement,"
+                " document.querySelector('marquee') instanceof HTMLMarqueeElement, document.querySelector('dir') instanceof HTMLDirectoryElement,"
+                " document.createElement('frame') instanceof HTMLFrameElement, document.createElement('frameset') instanceof HTMLFrameSetElement].join()",
+           "true,true,true,true,false,true,true,true,true,true", "element_interfaces");
+    EXPECT(tab, "var p = document.querySelector('p'); [p.classList instanceof DOMTokenList, p.style instanceof CSSStyleDeclaration,"
+                " Object.prototype.toString.call(p.classList), location instanceof Location, history instanceof History, navigator instanceof Navigator,"
+                " screen instanceof Screen, performance instanceof Performance, localStorage instanceof Storage, sessionStorage instanceof Storage,"
+                " matchMedia('(min-width: 1px)') instanceof MediaQueryList, visualViewport instanceof VisualViewport,"
+                " document.implementation instanceof DOMImplementation, Object.prototype.toString.call(navigator), String(location) === location.href].join()",
+           "true,true,[object DOMTokenList],true,true,true,true,true,true,true,true,true,true,[object Navigator],true", "object_interfaces");
+    EXPECT(tab, "[new ErrorEvent('error', { message: 'm' }).message, new ErrorEvent('error') instanceof Event, new PopStateEvent('popstate', { state: 1 }).state,"
+                " new HashChangeEvent('hashchange').newURL, new DragEvent('drop') instanceof MouseEvent, new TouchEvent('touchstart').touches.length,"
+                " new PromiseRejectionEvent('unhandledrejection', { promise: null, reason: 'r' }).reason, new TransitionEvent('transitionend').propertyName,"
+                " new SubmitEvent('submit').submitter, new StorageEvent('storage').key, new CloseEvent('close').code,"
+                " Object.getPrototypeOf(TouchEvent.prototype) === UIEvent.prototype].join()",
+           "m,true,1,,true,0,r,,,,0,true", "event_interfaces");
+    EXPECT(tab, "var fired = []; window.addEventListener('hashchange', function (e) { fired.push(e instanceof HashChangeEvent, e.newURL); });"
+                "location.hash = 'here'; 'set'", "set", "hashchange_queued");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "fired.join()", "true,https://example.com/#here", "hashchange_is_hash_change_event");
+    js_tab_destroy(tab);
+}
+
 static void test_dom_exception(JsProcess *process)
 {
     JsTab *tab = js_tab_create(process);
@@ -1726,6 +1788,8 @@ int main(int argc, char **argv)
     test_attr_and_lists(process);
     test_inner_text(process);
     test_slots_and_composed_path(process);
+    test_facebook_dataset(process);
+    test_instanceof_interfaces(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

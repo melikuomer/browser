@@ -624,8 +624,8 @@
   "subtests_passed": 4
  },
  "/dom/nodes/insertion-removing-steps/Node-appendChild-script-and-source-from-fragment.html": {
-  "pass": false,
-  "subtests_passed": 0
+  "pass": true,
+  "subtests_passed": 1
  },
  "/dom/nodes/insertion-removing-steps/insertion-removing-steps-iframe.window.html": {
   "pass": false,
@@ -809,7 +809,7 @@
  },
  "/html/dom/historical.html": {
   "pass": false,
-  "subtests_passed": 8
+  "subtests_passed": 9
  },
  "/html/dom/partial-updates/tentative/fragment/sanitize-regular.html": {
   "pass": true,
@@ -1001,7 +1001,7 @@
  },
  "/html/semantics/permission-element/camera/idlharness.window.html": {
   "pass": false,
-  "subtests_passed": 15
+  "subtests_passed": 12
  },
  "/html/semantics/permission-element/geolocation-element/quirks-mode-no-height-is-still-bounded.tentative.html": {
   "pass": true,

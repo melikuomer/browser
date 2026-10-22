@@ -51,6 +51,43 @@
         return new global.DOMException(message, name);
     }
 
+    // Interface objects for objects made here (window, navigator, location, dataset...): the
+    // instances inherit a prototype named by Symbol.toStringTag, and the constructor, which
+    // only throws, is built the first time a page names it. Pages test these with instanceof,
+    // and a missing right operand is a TypeError that kills the whole script (facebook's
+    // bootloader: `e.dataset instanceof window.DOMStringMap`, #74). The prototype exists from
+    // the first instance on, so an instance made before the name is read still matches.
+    var interfacePrototypes = Object.create(null);
+    function interfacePrototype(name, parent) {
+        var prototype = interfacePrototypes[name];
+        if (!prototype) {
+            prototype = Object.create(parent === undefined ? Object.prototype : parent);
+            Object.defineProperty(prototype, Symbol.toStringTag, { value: name, configurable: true });
+            interfacePrototypes[name] = prototype;
+        }
+        return prototype;
+    }
+    function exposeInterface(name) {
+        lazy(global, name, function () {
+            var prototype = interfacePrototype(name);
+            var constructor = function () { throw new TypeError('Illegal constructor'); };
+            Object.defineProperty(constructor, 'name', { value: name });
+            constructor.prototype = prototype;
+            define(prototype, 'constructor', constructor);
+            return constructor;
+        });
+    }
+    ['Location', 'History', 'Navigator', 'Screen', 'Performance', 'Storage', 'MediaQueryList', 'VisualViewport', 'DOMStringMap',
+     'DOMImplementation'].forEach(exposeInterface);
+    // window is a Window: the global's prototype (EventTarget's goes under it once a page
+    // names EventTarget, eventtarget.js).
+    // QuickJS tags its global object "global" with an own Symbol.toStringTag; browsers say
+    // "[object Window]" (from the prototype), and some scripts detect a window by that string.
+    var windowPrototype = interfacePrototype('Window');
+    Object.setPrototypeOf(global, windowPrototype);
+    delete global[Symbol.toStringTag];
+    exposeInterface('Window');
+
     // ---- URL and URLSearchParams: src/js/url.js, read into the page on first use ---------
 
     var urlExports = null;
@@ -137,9 +174,8 @@
             // hashchange as a task, when the fragment changed (the spec's rule).
             if (record.hash !== base.hash) {
                 global.setTimeout(function () {
-                    var event = new global.Event('hashchange');
-                    Object.defineProperty(event, 'oldURL', { value: previous, enumerable: true });
-                    Object.defineProperty(event, 'newURL', { value: next, enumerable: true });
+                    var init = { oldURL: previous, newURL: next };
+                    var event = global.HashChangeEvent ? new global.HashChangeEvent('hashchange', init) : Object.assign(new global.Event('hashchange'), init);
                     global.dispatchEvent(event);
                 }, 0);
             }
@@ -148,7 +184,7 @@
         native.request(REQUEST_NAVIGATE, next, replace ? 1 : 0, 0);
     }
 
-    var location = Object.create(null);
+    var location = Object.create(interfacePrototype('Location'));
     ['href', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash', 'origin', 'username', 'password'].forEach(function (name) {
         getter(location, name, function () {
             var parsed = new (urlModule().URL)(native.url());
@@ -196,6 +232,7 @@
         pushState: function (state, unused, url) { changeState(state, url, REQUEST_HISTORY_PUSH); },
         replaceState: function (state, unused, url) { changeState(state, url, REQUEST_HISTORY_REPLACE); },
     };
+    Object.setPrototypeOf(history, interfacePrototype('History'));
     function changeState(state, url, kind) {
         var current = currentRecord();
         var next = native.url();
@@ -219,7 +256,7 @@
     lazy(global, 'navigator', buildNavigator);
     function buildNavigator() {
     var languages = Object.freeze(env().languages.slice());
-    var navigator = {};
+    var navigator = Object.create(interfacePrototype('Navigator'));
     var navigatorValues = {
         userAgent: env().userAgent,
         appVersion: env().userAgent.replace(/^Mozilla\//, ''),
@@ -248,12 +285,12 @@
     return Object.freeze(navigator);
     }
 
-    lazy(global, 'screen', function () { return Object.freeze({
+    lazy(global, 'screen', function () { return Object.freeze(Object.assign(Object.create(interfacePrototype('Screen')), {
         width: env().screenWidth, height: env().screenHeight,
         availWidth: env().screenWidth, availHeight: env().screenHeight,
         colorDepth: 24, pixelDepth: 24,
         orientation: Object.freeze({ type: env().screenWidth > env().screenHeight ? 'landscape-primary' : 'portrait-primary', angle: 0 }),
-    }); });
+    })); });
     getter(global, 'devicePixelRatio', function () { return env().devicePixelRatio; });
     getter(global, 'innerWidth', function () { return native.viewport()[0]; });
     getter(global, 'innerHeight', function () { return native.viewport()[1]; });
@@ -267,14 +304,15 @@
     // events never fire (kagi only registers for them).
     lazy(global, 'visualViewport', function () {
         var nothing = function () {};
-        return Object.freeze({
+        var viewport = {
             get width() { return native.viewport()[0]; },
             get height() { return native.viewport()[1]; },
             get pageLeft() { return native.viewport()[2]; },
             get pageTop() { return native.viewport()[3]; },
             offsetLeft: 0, offsetTop: 0, scale: 1, onresize: null, onscroll: null,
             addEventListener: nothing, removeEventListener: nothing, dispatchEvent: function () { return true; }
-        });
+        };
+        return Object.freeze(Object.setPrototypeOf(viewport, interfacePrototype('VisualViewport')));
     });
     function scrollRequest(x, y) {
         if (x !== null && typeof x === 'object') {
@@ -349,6 +387,7 @@
     };
     Object.defineProperty(performance, 'timing', { get: navigationTiming, enumerable: true, configurable: true });
     Object.defineProperty(performance, 'navigation', { value: { type: 0, redirectCount: 0 }, enumerable: true, configurable: true });
+    Object.setPrototypeOf(performance, interfacePrototype('Performance'));
     define(global, 'performance', performance);
     if (global.document) {
         global.document.addEventListener('DOMContentLoaded', function () { lifecycle.contentLoaded = Date.now(); lifecycle.contentLoadedEnd = Date.now(); });
@@ -462,7 +501,7 @@
                 list.push(native.storage(area, STORAGE_KEY, origin(), String(index), ''));
             return list;
         }
-        var target = Object.create(null);
+        var target = Object.create(interfacePrototype('Storage'));
         return new Proxy(target, {
             get: function (unused, property) {
                 if (property === 'length')
@@ -505,12 +544,12 @@
     define(global, 'matchMedia', function (query) {
         // matches is always false for now (owner's call, INBOX 19:00): the listeners exist
         // so sites that wire them up do not throw.
-        return {
+        return Object.setPrototypeOf({
             matches: false, media: String(query), onchange: null,
             addListener: function () {}, removeListener: function () {},
             addEventListener: function () {}, removeEventListener: function () {},
             dispatchEvent: function () { return false; },
-        };
+        }, interfacePrototype('MediaQueryList'));
     });
     // Real computed values for the properties style.c computes ("" for the rest); camelCase
     // and dashed names both work, like a CSSStyleDeclaration.
@@ -715,6 +754,19 @@
             prototype[interfaceName] = 'ShadowRoot';
             return constructor;
         });
+        // classList and style objects come from C with their own prototypes; their interface
+        // objects are made the first time a page names them.
+        [['DOMTokenList', 'classList'], ['CSSStyleDeclaration', 'style']].forEach(function (pair) {
+            lazy(global, pair[0], function () {
+                var prototype = Object.getPrototypeOf(global.document.createElement('div')[pair[1]]);
+                var constructor = function () { throw new TypeError('Illegal constructor'); };
+                Object.defineProperty(constructor, 'name', { value: pair[0] });
+                constructor.prototype = prototype;
+                if (!hasOwn.call(prototype, Symbol.toStringTag))
+                    Object.defineProperty(prototype, Symbol.toStringTag, { value: pair[0], configurable: true });
+                return constructor;
+            });
+        });
         illegalConstructor('Document', Object.getPrototypeOf(global.document), true);
         illegalConstructor('HTMLDocument', Object.getPrototypeOf(global.document), true);
         // Collections are arrays with item() (snapshots; see getElementsByTagName). NodeList
@@ -806,10 +858,17 @@
             HTMLSpanElement: 'span', HTMLStyleElement: 'style', HTMLTableElement: 'table', HTMLTableSectionElement: 'tbody thead tfoot',
             HTMLTableCellElement: 'td th', HTMLTemplateElement: 'template', HTMLTextAreaElement: 'textarea',
             HTMLTitleElement: 'title', HTMLTableRowElement: 'tr', HTMLTrackElement: 'track', HTMLUListElement: 'ul',
-            HTMLVideoElement: 'video', HTMLUnknownElement: ''
+            HTMLVideoElement: 'video', HTMLUnknownElement: '',
+            HTMLFontElement: 'font', HTMLMarqueeElement: 'marquee', HTMLFrameElement: 'frame', HTMLFrameSetElement: 'frameset',
+            HTMLDirectoryElement: 'dir'
         };
+        // <audio> and <video> share HTMLMediaElement, as in browsers (`x instanceof
+        // HTMLMediaElement` picks the media path in players and lazy loaders).
+        var mediaPrototype = Object.create(elementPrototype);
+        illegalConstructor('HTMLMediaElement', mediaPrototype);
+        define(mediaPrototype, 'constructor', global.HTMLMediaElement);
         Object.keys(interfaces).forEach(function (name) {
-            var prototype = Object.create(elementPrototype);
+            var prototype = Object.create(name === 'HTMLAudioElement' || name === 'HTMLVideoElement' ? mediaPrototype : elementPrototype);
             illegalConstructor(name, prototype);
             // The interface constructors are the super() of customized built-ins
             // (class extends HTMLParagraphElement): illegal to call otherwise.
@@ -1103,7 +1162,7 @@
         });
         // EventTarget (eventtarget.js) and CSSStyleSheet (stylesheets.js), read on first use.
         lazy(global, 'EventTarget', function () {
-            return native.module('eventtarget')(native, { global: global, nodePrototype: nodePrototype, reportError: reportError });
+            return native.module('eventtarget')(native, { global: global, windowPrototype: windowPrototype, nodePrototype: nodePrototype, reportError: reportError });
         });
         // Adopted stylesheets: each CSSStyleSheet gets an id the first time any tree scope
         // adopts it, and its text goes to the style set once (again when it changes).
@@ -1345,10 +1404,30 @@
             eventClass('CompositionEvent', ui, { data: '' });
             eventClass('MessageEvent', EventConstructor, { data: null, origin: '', lastEventId: '', source: null, ports: Object.freeze([]) });
             eventClass('ProgressEvent', EventConstructor, { lengthComputable: false, loaded: 0, total: 0 });
+            // The rest of the families Chrome exposes (#74): pages test them with instanceof in
+            // their handlers. Only hashchange is dispatched as its own class here so far; the
+            // others exist for instanceof and for pages that construct them.
+            eventClass('DragEvent', mouse, { dataTransfer: null });
+            var noTouches = Object.freeze([]);
+            eventClass('TouchEvent', ui, Object.assign({ touches: noTouches, targetTouches: noTouches, changedTouches: noTouches }, modifierFields));
+            eventClass('ErrorEvent', EventConstructor, { message: '', filename: '', lineno: 0, colno: 0, error: null });
+            eventClass('PromiseRejectionEvent', EventConstructor, { promise: null, reason: undefined });
+            eventClass('PopStateEvent', EventConstructor, { state: null, hasUAVisualTransition: false });
+            eventClass('HashChangeEvent', EventConstructor, { oldURL: '', newURL: '' });
+            eventClass('PageTransitionEvent', EventConstructor, { persisted: false });
+            eventClass('StorageEvent', EventConstructor, { key: null, oldValue: null, newValue: null, url: '', storageArea: null });
+            eventClass('SubmitEvent', EventConstructor, { submitter: null });
+            eventClass('AnimationEvent', EventConstructor, { animationName: '', elapsedTime: 0, pseudoElement: '' });
+            eventClass('TransitionEvent', EventConstructor, { propertyName: '', elapsedTime: 0, pseudoElement: '' });
+            eventClass('ClipboardEvent', EventConstructor, { clipboardData: null });
+            eventClass('CloseEvent', EventConstructor, { wasClean: false, code: 0, reason: '' });
+            eventClass('ToggleEvent', EventConstructor, { oldState: '', newState: '' });
             return eventClasses;
         };
         ['UIEvent', 'MouseEvent', 'WheelEvent', 'PointerEvent', 'KeyboardEvent', 'InputEvent', 'FocusEvent', 'CompositionEvent',
-         'MessageEvent', 'ProgressEvent'].forEach(function (name) {
+         'MessageEvent', 'ProgressEvent', 'DragEvent', 'TouchEvent', 'ErrorEvent', 'PromiseRejectionEvent', 'PopStateEvent', 'HashChangeEvent',
+         'PageTransitionEvent', 'StorageEvent', 'SubmitEvent', 'AnimationEvent', 'TransitionEvent', 'ClipboardEvent', 'CloseEvent',
+         'ToggleEvent'].forEach(function (name) {
             lazy(global, name, function () { return buildEventClasses()[name]; });
         });
         // FormData: ordered name/value entries (strings, or Files for blobs). new FormData(form)
@@ -1508,12 +1587,19 @@
                 configurable: true
             });
         }
-        // element.dataset: data-* attributes by their camelCase names, through a Proxy over
-        // the element (made per access; it holds nothing).
+        // element.dataset: a DOMStringMap, data-* attributes by their camelCase names, through
+        // a Proxy over the element. One per element ([SameObject]: facebook reads it several
+        // times per tag), kept in a WeakMap made on first use; it holds nothing but the element.
+        // A name with no attribute falls through to DOMStringMap.prototype, so constructor,
+        // toString and the toStringTag answer as in browsers.
         var dataName = function (property) { return 'data-' + String(property).replace(/[A-Z]/g, function (letter) { return '-' + letter.toLowerCase(); }); };
         var camelName = function (attribute) { return attribute.slice(5).replace(/-([a-z])/g, function (match, letter) { return letter.toUpperCase(); }); };
+        var datasets = null;
         Object.defineProperty(elementPrototype, 'dataset', {
             get: function () {
+                if (!datasets) datasets = new WeakMap();
+                var made = datasets.get(this);
+                if (made) return made;
                 var element = this;
                 var names = function () {
                     var found = [];
@@ -1521,10 +1607,16 @@
                     attributes.forEach(function (name) { if (name.indexOf('data-') === 0) found.push(camelName(name)); });
                     return found;
                 };
-                return new Proxy({}, {
-                    get: function (target, property) { if (typeof property !== 'string') return undefined; var value = element.getAttribute(dataName(property)); return value === null ? undefined : value; },
+                made = new Proxy(Object.create(interfacePrototype('DOMStringMap')), {
+                    get: function (target, property, receiver) {
+                        if (typeof property === 'string') {
+                            var value = element.getAttribute(dataName(property));
+                            if (value !== null) return value;
+                        }
+                        return Reflect.get(target, property, receiver);
+                    },
                     set: function (target, property, value) { element.setAttribute(dataName(property), String(value)); return true; },
-                    has: function (target, property) { return typeof property === 'string' && element.hasAttribute(dataName(property)); },
+                    has: function (target, property) { return (typeof property === 'string' && element.hasAttribute(dataName(property))) || property in target; },
                     deleteProperty: function (target, property) { element.removeAttribute(dataName(property)); return true; },
                     ownKeys: function () { return names(); },
                     getOwnPropertyDescriptor: function (target, property) {
@@ -1532,6 +1624,8 @@
                         return value === null ? undefined : { value: value, writable: true, enumerable: true, configurable: true };
                     }
                 });
+                datasets.set(this, made);
+                return made;
             },
             configurable: true
         });
@@ -1584,7 +1678,7 @@
             if (this.nodeType === 9) return native.cloneDocument(this, !!deep);
             return nativeCloneNode.call(this, deep);
         });
-        define(documentPrototype, 'implementation', implementation);
+        define(documentPrototype, 'implementation', Object.setPrototypeOf(implementation, interfacePrototype('DOMImplementation')));
         // document.fonts: web fonts are not loaded here (text is drawn with the system faces),
         // so every font is "loaded" and load() resolves at once with nothing (google.com's
         // first inline script calls document.fonts.load().catch()).
