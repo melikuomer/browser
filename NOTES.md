@@ -663,6 +663,8 @@ and MainActivity as a view layer; then the host tools (WptRunner, Screenshot) on
   (example 35 -> 15, google-signin 82 -> 33, wikipedia-portal 46 -> 26), about even on the image-heavy ones (facebook
   150 -> 153, kagi 64 -> 65): per request the core costs fetchStart + postFetchComplete, the m18 per-script and per-poll
   calls are gone. Kept: the design's point is ownership (one C core for three skins), and it costs no speed here.
+- out/browser-m19.apk (versionCode 28, 0.19.0-m19, 4224471 B, sha256 0d47db43...), checks 18/0, download page m19 verified,
+  not published. Not run on a device.
 - **Known gaps.** The core thread blocks the UI thread while browser_create runs once per process (session read,
   prelude and module compile; host: a few ms, phone: not measured, hypothesis tens of ms). Parsing moved from a network
   thread to the core thread (it was off the JS thread in m18): a big page's parse now delays other tabs' scripts by its

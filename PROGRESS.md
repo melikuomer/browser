@@ -2269,3 +2269,12 @@
   tabs alive" was not a change; a recreated Activity (system-initiated) is what now finds the tabs alive.
 - All host suites [logs/150129-c67-host-tests-step4b.log]: every suite failed 0; browser 45, url 87, session 33, ShellTest 11, DomTest 17, BrowserTest 10,
   wpt_fast "passed 99 failed 236 skipped 0 (regressions 0, improved 0)" at load 4.7; JDK 21.0.12.1; exit 0.
+- Safety net after step 4: Speedometer 20/20 workloads "done true", all "no error", through tests/site_probe.c
+  [logs/150503-c67-speedometer-suites-step4.log] (totals inflated: an ASan build ran alongside, load 4.7; not a speed
+  number). Core C suites under gcc ASan+UBSan: browser 45, session 33, url 87, all failed 0 [logs/150511-c67-asan-core.log].
+  (The step 4 commit message names logs/150208-...; the run is logs/150129-c67-host-tests-step4b.log.)
+- APK: out/browser-m19.apk (0.19.0-m19, versionCode 28, 4224471 B, sha256 0d47db43a5942794...; sources 793775166ac43cb8)
+  [logs/150723-c67-build-m19.log]; checks 18/0 incl. "exported JNI symbols match the natives in the dex" on both ABIs
+  [logs/150914-c67-check-m19.log]; download page m19 (download-page/notes-m19.html) rendered and verified: network calls
+  False, zip member sha256 matches, not published [logs/150924-c67-download-page-m19.log]. m18 APK kept as
+  snapshots/m18/browser-m18.apk. Usage 68 % weekly. Inbox read up to "2026-10-22 13:50 coordinator" (ab-measure, followed).
