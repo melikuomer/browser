@@ -6,3 +6,8 @@ One local change (2026-10-18, milestone 5.2): stbi__getn returns early when n ==
 memcpy(NULL, p, 0) there (UBSan, tests/fuzz_image.c, seed 1792343578, logs/201258-fuzz-60s.log). Marked "browser local change"
 in the file. Otherwise unmodified. Compiled once, in src/c/image.c, with STBI_ONLY_PNG/JPEG/GIF/BMP, STBI_NO_STDIO, STBI_NO_LINEAR, STBI_NO_HDR
 and STBI_MAX_DIMENSIONS; nothing else includes it.
+
+stb_truetype.h v1.26 (public domain / MIT, same LICENSE), same commit 2c980bb59875b0d32144a71867fbdebb2f77cd20, fetched
+2026-10-22 as a raw file: sha256 ecd30b05e0dd4fea3a13c26810dd9e1992dc379049482c393d5a19e6b5090aab (199192 bytes), unmodified.
+Test-only (#70): the host's test font for src/c/raster.c's glyph callback (tests/raster_font.h). Nothing in the app or
+the APK includes it; the platforms bring their own glyphs (GDI/DirectWrite on Windows, Skia on Android).

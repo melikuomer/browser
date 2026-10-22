@@ -1,0 +1,4 @@
+== tests/test_raster.c against raster.c at bd9170c (no covering-rect skip)
+FAIL covering_rect_skips_what_it_hides: 
+FAIL fixed_layer_rect_covers: 
+suite raster: passed 111 failed 2 skipped 0

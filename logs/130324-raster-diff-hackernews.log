@@ -1,0 +1,8 @@
+(cc: gcc (Debian 14.2.0-19) 14.2.0; java: openjdk version "21.0.12.1" 2026-08-18 LTS; tree 9fd4c37+dirty; tolerance 8/255 for 0.999 of non-text pixels)
+---- layout width 412, viewport 915, scale 2, first 2400 CSS px
+hackernews        width  412 sheets  1 | list    29460 B,    752 items, content  1772 px | drawn 824x3544 @2x: whole, 0 culled, 3383 glyphs, 4 paths, scratch 7424 B | layout 7.8 ms, raster 45.1 ms (cold glyph cache)
+hackernews-412             824x3544 @2.00x | non-text 1211975 px: exact 100.000 %, <=2 100.000 %, <=8 100.000 %, <=8 100.0000 %, <=32 100.0000 %, max 0 | text 1698096 px: mean |diff| 4.51, ink raster/java 0.997 | outlines 10185 px, 2464 over | java2d 197 ms | PASS
+---- layout width 1920, viewport 1080, scale 1, first 2400 CSS px
+hackernews        width 1920 sheets  1 | list    27928 B,    728 items, content  1249 px | drawn 1920x1249 @1x: whole, 0 culled, 3383 glyphs, 4 paths, scratch 3328 B | layout 4.6 ms, raster 19.8 ms (cold glyph cache)
+hackernews-1920            1920x1249 @1.00x | non-text 2022559 px: exact 100.000 %, <=2 100.000 %, <=8 100.000 %, <=8 100.0000 %, <=32 100.0000 %, max 0 | text 373623 px: mean |diff| 8.11, ink raster/java 0.980 | outlines 1898 px, 559 over | java2d 137 ms | PASS
+raster diff: failed 0

@@ -2157,6 +2157,73 @@
 - Report: reports/conformance/wpt-tables.md "Follow-up #66"; NOTES.md "#66 notes". Inbox re-read: no entries after
   "2026-10-22 owner (via coordinator)". Worker exits after #66 (coordinator).
 
+## #70 raster: C software renderer for the display list (worker w-7c5518, branch raster, 2026-10-22)
+
+- 12:42 start. Worktree ~/projects/browser-wt/raster at 9fd4c37, clean; nothing on disk from the earlier worker (no
+  raster.c, no reports/windows), so fresh start. claude-usage: weekly 57 % (guard 95 %). Inbox read up to the main
+  checkout's "2026-10-22 coordinator: parallel lanes" (this worktree's INBOX.md stops at 2026-10-21; the 2026-10-22
+  entries are uncommitted in ~/projects/browser/INBOX.md). VM 2 cores, other lanes running: benches state the A/A floor.
+- Plan: src/c/raster.{h,c} (list -> premultiplied BGRA, frame arena scratch, glyph/image callbacks); tests/test_raster.c
+  (units); tests/raster_fixtures.c + tests/RasterReference.java (new test-only file; no existing Java touched) for the
+  Java2D pixel diff; tests/measure/raster_bench.c; reports/windows/raster.md.
+- 12:55 src/c/raster.{h,c} first version compiles clean (zig cc and gcc, -Wall -Wextra -Werror). Format additions in
+  src/c/layout.h: DISPLAY_BORDER (10, styles + radii per side) and DISPLAY_OPACITY / OPACITY_END (11/12), drawn by
+  raster.c, NOT emitted by layout.c (DisplayList.java throws on unknown kinds; Java is out of scope for #70).
+- 12:56 tests/test_raster.c: first run 87/13/0 [logs/125513-raster-units-first.log]: curve areas 0.4 % short (inscribed
+  chords at 0.2 px flatness) + 5 wrong expectations of mine; after flatness 0.05 for arcs, area-preserving circle
+  polygons and fixed expectations: passed 100 failed 0 skipped 0 [logs/125639-raster-units.log]; gcc ASan+UBSan
+  100/0/0 [logs/125645-raster-units-asan.log], + float-cast-overflow 100/0/0 [logs/125655-raster-units-asan-floatcast.log].
+- 13:00 pixel diff vs Java2D (tests/raster-diff.sh: tests/raster_fixtures.c lays out 11 site fixtures, HTML + saved
+  sheets, no scripts; tests/RasterReference.java paints the same .bdl with Screenshot.render). Finding: every large
+  difference on hackernews was a 1 px RECT_OUTLINE; Java2D's default stroke control moves strokes half a pixel
+  (verified: 2 px line at 2x = 127/0/128 default vs 0/0 with STROKE_PURE, which is what raster.c and Skia draw).
+  Strokes now a separate bucket. Octocat edge pixels 9-25/255 off: cubic flatness 0.1 -> 0.05 px. Remaining
+  differences: Marlin's 8 sub-rows per pixel (edge at y 783.3125: exact 175, Java2D 191) and one pixel at a
+  self-crossing path (github-1920 192,1165: 14 vs 79; the area-accumulation approximation). All 22 fixture/width
+  runs pass at 8/255 for 99.9 % of non-text, non-stroke pixels [logs/130701-raster-diff-all.log]; default set to
+  16/255 for 99.99 % (the Marlin quantization bound).
+- 13:13 full host suite (zig cc) all suites failed 0: raster 100/0/0, layout 174, html5lib tokenizer 6976/0/60 and tree
+  1765/0/27 skipped (the existing CDATA/xmlViolation/script-off cases), wpt_fast 99 passed / 236 known / 0 regressions,
+  PageTest 73, SessionTest 32, JsEngineTest 61, DomTest 21 [logs/125715-host-tests.log]. Committing "#70: raster.c ...".
+- 13:14-13:17 optimization pass (measured, tests/measure/raster_bench.c, 3 runs, load ~0.8-2, direction only): cells
+  between a row's edge ranges filled as spans; fast_floor/fast_ceil (floorf is a libm call on SSE2 x86-64); per-column
+  sample tables + packed bilinear; bevel instead of a circle where a join's round/miter part is < 1/50 px. gcc -O2,
+  per item before -> after: round rect 100x40 30.0 -> 15.2 us, image 64->100x100 324 -> 125 us, pattern 16 px over
+  200x100 138 -> 55 us, border 100x40 53 -> 24 us, 24 px icon 2 px stroke 109 -> 71 us. Translucent fill: gcc -O2 4.17
+  ns/px (blend_span left scalar by gcc's very-cheap vectorizer model), clang -O2 1.25 ns/px. Units 100/0/0
+  [logs/131614-raster-units.log].
+- 13:18 coordinator message (bug hunt m17 note N1: PATH items carry inf; raster.c must reject/clamp before scan
+  conversion, no float->int overflow, no giant edge tables, red test). N1's own cases (inf from 1e39, scale(1e30)) were
+  already clamped (tests path_with_inf_point, path_scaled_past_float_range pass on the old code too). Found and fixed:
+  (1) an edge with a denormal height and a large width: dx/dy = inf, x = 0 * inf = NaN, (int)NaN indexes cells[] —
+  RED: SIGSEGV in a forked child (zig cc), UBSan "nan is outside the range of int" at fast_floor (gcc)
+  [logs/132018-raster-n1-red.log]; fix: slope stored per edge at add_edge, non-finite slope -> edge dropped (its
+  height < 1e-31 px), x clamped to the edge's x range. (2) No bound on edge tables: RASTER_MAXIMUM_EDGES 2^19 points
+  and edges per shape, over it the shape is dropped and counted (RasterStats.dropped) — RED without it: dropped 0,
+  159 MB scratch [logs/132319-raster-n1-red-variants.log]. (3) Cubics whose hull misses the clip (grown by 4 stroke
+  half-widths: a miter tip's reach) flatten to their chord — RED without it: 32.5 MB scratch, stroke dropped
+  [logs/132404-raster-n1-chord-red-green.log]. Also caught by the sanitizer: my fast_floor change had made the hostile
+  text item (x NaN) a NaN->int cast; text with a non-finite pen or a glyph over 16384 device px is now skipped (never
+  committed). Green: raster 106/0/0 zig cc and gcc ASan+UBSan+float-cast-overflow [logs/132404-raster-n1-chord-red-green.log].
+- 13:24 pixel diff after both: 22/22 PASS at 16/255 for 99.99 % (worst kagi-1920 99.9998 %; exact-match shares equal to
+  before the optimizations) [logs/132427-raster-diff-all.log]. Committing "#70: raster speed pass; N1 ...".
+- 13:26 bench [logs/132629-measure-raster.log] (21 runs, gcc and clang -O2, two passes each, load 2.4-3.1): per-frame and
+  per-item tables in reports/windows/raster.md; clang pass 2 disturbed (frames up to 2x pass 1), disregarded. Bench bug
+  found and fixed: the scroll sweep overwrote the top frame's stats (glyph/culled/paths/scratch columns of that log
+  are the sweep's last frame; ms columns are right).
+- 13:30 covering-rect skip (the last opaque, unclipped, ungrouped rect covering the whole target hides every earlier item
+  and the background fill). Units 113/0/0 zig cc and gcc ASan+UBSan+float-cast [logs/133022-raster-units-covering.log];
+  red on bd9170c: covering_rect_skips_what_it_hides, fixed_layer_rect_covers [logs/133042-raster-covering-red.log].
+  A/B clang -O2, A B A B x 21 runs [logs/133103-measure-raster-covering-ab.log, .verdict.txt]: A/A floor up to 80 %
+  under load, so the claim is conservative: in all 27 rows the slowest B median beats the fastest A median, by 15.7 %
+  (wikipedia-portal @2.625x) to 73.5 % (github @1920). Pixel diff unchanged, 22/22 PASS [logs/133348-raster-diff-all.log].
+- 13:35 tests/run.sh gains suite raster_diff (hackernews, github, kagi at both sizes; skipped without the fonts or under
+  SANITIZE). Full host suite failed 0: raster 113/0/0, raster_diff 6/0/0, layout 174, html5lib 6976/0/60 and 1765/0/27
+  skipped (existing), wpt_fast 99/236 known/0 regressions, js_seam 43, PageTest 73, SessionTest 32, JsEngineTest 61,
+  DomTest 21; clang 22.1.8, OpenJDK 21.0.12.1 [logs/133539-host-tests.log].
+- 13:40 reports/windows/raster.md written (+ two crops in reports/windows/raster/), NOTES.md "#70 notes". Inbox re-read
+  (main checkout): 12:45 entry adds lane browser-mac (#71) building on raster.c after #70; no change to this item.
+  Committing "#70: covering-rect skip, raster_diff suite, report".
 ## #67 (worker w-58b4c0): page-load orchestration from Java into C
 
 - Start 2026-10-22 12:48 (VM clock). Inbox read up to "2026-10-22 12:45 coordinator" (lane browser-mac). Usage 57 % weekly
@@ -2283,3 +2350,8 @@
 
 - Start 15:10. Inbox read up to "2026-10-22 13:50 coordinator". Usage 68 % weekly. #74 status running -> compat not merged
   (brief: merge only if done). #72 running -> fix merged at its current tip.
+- Merged raster (#70, 3 commits): conflicts in NOTES.md/PROGRESS.md (appends, both kept: #70 after #66) and tests/run.sh (both
+  SANITIZE skip lines kept). Ported tests/raster-diff.sh to the post-#67 classes (it compiled Page/Dom/PageScripts; only
+  Screenshot.render is used) [logs/151135-c77-raster-diff-after-merge.log: suite raster_diff passed 6 failed 0]. Host
+  suites [logs/151248-c77-host-tests-raster.log]: all failed 0, raster 113, raster_diff 6, wpt_fast "passed 99 failed 236 skipped 0 (regressions 0, improved
+  0)", JDK 21.0.12.1.

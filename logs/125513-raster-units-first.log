@@ -1,0 +1,101 @@
+PASS rect_list_draws_whole
+PASS rect_edges_snap_to_device_px
+PASS rect_scales_then_snaps
+PASS rect_alpha_blends_over_white
+PASS rect_transparent_or_empty_draws_nothing
+PASS clip_list_draws_whole
+PASS nested_clips_intersect
+PASS clip_pop_restores_outer
+PASS outer_clip_still_applies
+PASS unbalanced_pop_ignored_then_unclipped
+PASS clipped_items_culled
+PASS scroll_moves_page_items
+PASS fixed_layer_ignores_scroll
+PASS scrolling_layer_resumes
+FAIL round_rect_area: area 5642.35 expected 5656.64
+PASS round_rect_corners_open_sides_full
+PASS round_rect_through_rasterizer
+FAIL huge_radius_clamped_to_pill: area 1906.12 expected 1914.16
+FAIL round_flag_without_radius_is_2px: area 395.31 expected 396.57
+FAIL oval_area: area 2497.16 expected 2513.27
+PASS outline_straddles_edge
+PASS outline_area
+PASS round_outline_ring
+PASS star_draws
+PASS nonzero_fills_star_middle
+PASS evenodd_empties_star_middle
+PASS fill_rules_differ_by_middle_area
+PASS nonzero_opposite_winding_hole
+PASS nonzero_same_winding_filled
+PASS evenodd_same_winding_hole
+PASS edge_coverage_is_area
+PASS slanted_triangle_area
+FAIL cubic_circle_area: area 7823.86 expected 7853.98
+PASS path_origin_and_clip
+PASS path_past_left_edge
+PASS stroke_butt_cap
+PASS stroke_square_cap
+FAIL stroke_round_cap: area 331.31 expected 332.57
+PASS miter_join_fills_corner
+PASS bevel_join_cuts_corner
+FAIL join_areas: miter 1600.00 round 1593.76 bevel 1587.51
+FAIL miter_limit_bevels_sharp_turn: 
+PASS closed_stroke_ring
+PASS stroke_overlap_blends_once
+FAIL zero_length_round_cap_dot: area 75.03
+PASS zero_length_butt_nothing
+PASS fill_then_stroke
+PASS opacity_list_draws_whole
+PASS opacity_group_composites_once
+PASS nested_groups_multiply
+PASS opacity_zero_skips_full_passes
+PASS open_group_composited_within_its_clip
+PASS unbalanced_group_end_ignored
+PASS border_list_draws_whole
+PASS solid_border_ring
+PASS border_side_colours
+PASS border_corner_diagonal
+PASS border_side_widths
+FAIL rounded_border_ring: area 1091.24 expected 1092.39
+PASS dashed_border
+PASS dotted_border
+PASS double_border
+PASS inset_border_shades
+PASS border_none_draws_nothing
+PASS text_list_draws_whole
+PASS glyph_per_code_point
+PASS glyph_on_snapped_baseline
+PASS glyph_mask_coverage_blends
+FAIL glyphs_advance: 
+PASS subpixel_quarters
+PASS utf8_two_bytes
+PASS utf8_three_bytes
+PASS utf8_four_bytes
+PASS utf8_malformed_replaced
+PASS underline
+PASS text_scaled
+PASS text_clipped_and_culled
+PASS no_glyph_callback
+PASS image_list_draws_whole
+PASS image_corners_keep_source_pixels
+PASS image_filtered_and_bounded
+PASS missing_image_placeholder
+PASS no_image_callback_placeholder
+PASS pattern_list_draws_whole
+FAIL pattern_repeats_from_tile_origin: 
+PASS pattern_repeat_x_only
+PASS pattern_no_repeat_one_tile
+FAIL pattern_scaled_tile: ff383838 ffc7c7c7 ff383838
+PASS pattern_without_pixels_draws_nothing
+PASS bad_magic_rejected
+PASS short_header_rejected
+PASS truncated_item_stops_after_good_ones
+PASS unknown_kind_stops
+PASS count_past_end_stops
+PASS path_bad_command_rejected
+PASS path_missing_point_rejected
+PASS path_count_past_end_rejected
+PASS hostile_numbers_survive
+PASS deep_opacity_nesting
+PASS scratch_in_frame_arena
+suite raster: passed 87 failed 13 skipped 0
