@@ -2482,6 +2482,190 @@
 - Full ASan+UBSan of 9711598 (F20, F17+F9, F10+F16) from an archive copy [logs/143724-c72-9711598-host-tests-asan.log]: all
   "failed 0" (layout 179, css 29); JsEngineTest/DomTest skipped (SANITIZE set); one ASan report, test_error_log's
   deliberate crash child.
+- F14 red [logs/150030-c72-f14-red.log]: tests/test_html_tree.c test_inner_html_node_cost, 1000 x
+  document_set_inner_html(div, "tick"): "4000 nodes for 1000 sets", html_tree 72/1. Fix: Document.spare_nodes[3] (dom.h);
+  document_set_inner_html retires the holder, the context element (html_parse_fragment_into now hands it back through
+  an out-parameter) and the html root after moving the content out (links cleared), and document_add_node takes a spare
+  before growing the array. Green [logs/150052-c72-f14-green.log] "1003 nodes for 1000 sets" (the first set's three
+  stay counted), html_tree 73/0, plus reuse checks (other contexts, a node made after, the rendered tree). ASan+UBSan
+  html_tree/js_dom/js_lifetime [logs/150704-c72-f14-asan.log] 73/0, 93/0, 20/0.
+- F14 full suites on HEAD 4f4b4b0 + the F14 files [logs/152400-c72-f14-host-tests.log]: all "failed 0", html_tree 73,
+  wpt_fast passed 99 failed 236 regressions 0.
+- macOS [logs/151105-c72-macos-red.log]: tests/macos_compile.sh (new; run.sh runs it after selector) compiles every
+  src/c/*.c but jni_*.c with zig cc -target aarch64-macos.11.0 -c -O0 -Werror: "passed 19 failed 2" (script_cache.c:39
+  sys/syscall.h not found; page_store.c:171 no st_mtim). Fix: the include under __linux__ (its only use, SYS_gettid at
+  script_cache.c:355, already was), st_mtimespec under __APPLE__ at script_cache.c:219 and page_store.c:171 (page_store.c
+  is #67's: one line). Green [logs/151221-c72-macos-green2.log] "passed 21 failed 0". Main at 1e36112 also has
+  jni_browser.c (needs jni.h), hence jni_*.c rather than jni_bridge.c only; every other #67 file there compiles for
+  macOS (read-only check of ~/projects/browser/src/c into ~/scratch).
+- macOS full suites [logs/153759-c72-macos-host-tests.log]: all "failed 0", new "suite macos_compile: passed 21 failed 0
+  skipped 0"; script_cache 25, session 33 (the Linux branches are the old lines); wpt_fast 99/236 regressions 0.
+
+## #74 (worker w-85b8cd, branch compat): Facebook login on m18, missing web APIs
+
+- Start 2026-10-22 13:53 (VM clock), worktree ~/projects/browser-wt/compat at c3ca5e6. Inbox read up to "2026-10-22
+  13:50 coordinator" (main tree copy; ab-measure skill line). Usage 63 % weekly (claude-usage), under the 95 % guard.
+  Read JOB-RULES.md, INBOX.md, NOTES.md. Input: ~/projects/browser/reports/phone/2026-10-22/facebook-console-m18.txt
+  (4 errors: instanceof inline 4:5:247; getElementsByTagName of undefined 8H9JaCQIU3P.js:71:4234; WebBloks null;
+  sendBeacon in the fbsbx pixel iframe). QuickJS objects copied from the main tree's out/host (same vendor commit,
+  same flags) to skip the rebuild.
+- Fixtures (logged-out, fetched from this host 13:55 with Chrome-for-Android headers; never the owner's URL):
+  m.facebook.com/ -> 302 -> /unified/login_via/app/?<fresh anonymous ids> 200, 174 KB, same script list and the same
+  inline script 4 as the owner's log. Saved as tests/fixtures/sites/facebook-login.html, facebook-login-pixel.html (the
+  www.fbsbx.com/paid_ads_pixel/iframe/ page in the HTML's sem_pixel_iframe), facebook-login.script.0-11.js (12 new:
+  7 in the HTML, 5 named only in its JSON for the Bootloader), facebook-login.0.css; 9 byte-identical files reuse the
+  existing facebook.* fixtures. Map: tests/fixtures/loads/facebook-login.map (page URL without the query).
+- Read, not yet run: (1) inline script 4:5:247 is `e.dataset instanceof window.DOMStringMap` (bootloader's script/link
+  scan); we have no DOMStringMap and dataset is a Proxy over a plain {} (src/js/prelude.js:1511-1535). (2) 8H9JaCQIU3P.js
+  71:4234 F is MDOM.scry: `e.getElementsByTagName(t)` with e = MViewport's module variable N, set only by MViewport.init()
+  (`N=nullthrows(document.body)`), reached from scrollToHeader (83:4496) <- AddressBar's window 'load' listener
+  (zLtag6cmZlx.js:11). No script in the 24 files calls MViewport.init; to be checked on the host what order differs.
+  (4) facebook-login-pixel.html inline script 3 col 17 is `window.navigator.sendBeacon(...)`.
+- Repro on the host, before any change [logs/140741-c74-facebook-login-before.log]: out/host/site_probe (C core, host
+  platform) on the fixture map, --fixtures-only, 5 s: the owner's four errors at the owner's positions (inline script
+  4:5:247; 8H9JaCQIU3P.js:71:4234 <- 83:4496 <- zLtag6cmZlx.js:11:268/482; WebBloks null at OPli_KsFP1G.js:3:353 <- 54:4038 <-
+  51:653; Object.sendBeacon in the pixel frame's inline script 3:1:17). Body text 8 chars, 138 elements.
+- (3) read: OPli_KsFP1G.js 51:653 is WebBloksStyle's insertRule path: it appends a <style data-styled> to document.head
+  and nullthrows(style.sheet); HTMLStyleElement.sheet does not exist here. Its own missing API, not downstream of 1-2.
+- (1) red [logs/141147-c74-dataset-red.log]: tests/test_web_globals.c test_facebook_dataset (dataset instanceof
+  DOMStringMap, SameObject, toString tag, not constructible) and test_instanceof_interfaces (the sweep below): "suite
+  web_globals: passed 328 failed 8 skipped 0" (built alone by out/scratch/build-web-globals.sh, same flags as run.sh).
+- Sweep census (read, not a Chrome run): Window-exposed interfaces from ~/tools/wpt/interfaces/*.idl (1063, a superset of
+  Chrome's), present on a page here 126, missing 937 (out/scratch/census.js). Commonly tested with instanceof, from the
+  `instanceof X` right operands in tests/fixtures/sites (82 names) and the Speedometer fixtures (166 files): of the
+  missing ones DOMStringMap, TouchEvent, MediaSource, ManagedMediaSource, OffscreenCanvas, PerformanceResourceTiming
+  occur; all but DOMStringMap sit behind a typeof/existence guard or a loop over an empty list (read at each site). Chosen to add: the
+  interfaces whose objects already exist here (so a feature check stays truthful) plus Event subclasses.
+- Baseline host suites at c3ca5e6 (+ the new fixtures, unused by them) [logs/135330-c74-host-tests-baseline.log]: every
+  suite "failed 0": arena 18, html_tokenizer 64, html_tree 69, layout 174, css 25, style 84, cookies 27, url 87, session 33,
+  forms 62, selector 69, html5lib_tokenizer 6976 (skipped 60), html5lib_tree 1765 (skipped 27), js_seam 43, js_dom 93,
+  js_lifetime 20, js_timers 30, js_events 45, js_scripts 34, js_forms 43, js_frames 31, images 73, web_globals 327,
+  error_log 17, script_cache 25, browser 35, PageTest 73, SessionTest 32, JsEngineTest 61, DomTest 21, wpt_fast "passed 99
+  failed 236 skipped 0 (regressions 0, improved 0)"; JDK 21.0.12.1, clang 22.1.8; "suites failed 0", exit 0.
+- (1) green [logs/142451-c74-dataset-green.log]: "suite web_globals: passed 336 failed 0 skipped 0" (the red run's sweep list
+  also named BeforeUnloadEvent; dropped, since Chrome's is not constructible). src/js/prelude.js: interfacePrototype /
+  exposeInterface (lazy illegal constructors; instances inherit a toStringTag'd prototype); dataset = one DOMStringMap Proxy
+  per element (WeakMap), names without an attribute fall through to DOMStringMap.prototype; Window.prototype under the
+  global (and QuickJS's own "global" toStringTag deleted), EventTarget.prototype under Window.prototype
+  (src/js/eventtarget.js); Location/History/Navigator/Screen/Performance/Storage/MediaQueryList/VisualViewport/
+  DOMImplementation prototypes on the objects made here; DOMTokenList/CSSStyleDeclaration over the C prototypes;
+  HTMLMediaElement under <audio>/<video>; HTMLFontElement/Marquee/Frame/FrameSet/Directory for font/marquee/frame/frameset/
+  dir; ErrorEvent, PromiseRejectionEvent, PopStateEvent, HashChangeEvent (now what hashchange dispatches),
+  PageTransitionEvent, StorageEvent, SubmitEvent, AnimationEvent, TransitionEvent, ClipboardEvent, DragEvent, CloseEvent,
+  ToggleEvent, TouchEvent (lazy, with the other event classes).
+  Not added, and why: HTMLMapElement (<map> is not a tag the tree builder knows: dom.c tag_names); NamedNodeMap,
+  HTMLFormControlsCollection/HTMLOptionsCollection/RadioNodeList/HTMLAllCollection (those objects are plain arrays made in C;
+  a prototype swap is a C change); DOMRect/DOMRectReadOnly (getBoundingClientRect returns a literal; constructible rects are
+  more than an interface object); BeforeUnloadEvent (not constructible in Chrome); Touch/TouchList; and every interface whose
+  feature is absent here (WebSocket, Worker, ReadableStream, OffscreenCanvas, PerformanceObserver, MediaSource, FileReader,
+  XMLSerializer...): exposing them would make `'X' in window` feature checks lie.
+- Site probe with the item-1 prelude (staged copy, out/stage/js): the instanceof error is gone; the other three remain.
+- (2) on the host: instrumented copy of the fixture (out/instr, a head script logging load listeners): AddressBar adds its
+  window 'load' listener at 896 ms, load fires at 959 ms, the listener runs u() -> MViewport.getScrollTop() (pageYOffset 0)
+  < 60 -> scrollToHeader -> ue -> MDOM.scry(N, "*", "MAppTopBanner") with N undefined. N is MViewport's module variable,
+  assigned only in MViewport.init() (`N=nullthrows(document.body)`); no call of MViewport.init exists in the page or any of
+  its 24 scripts (grep of `"MViewport").init`, of every MViewport reference, and of the pre_display_requires list:
+  AddressBar.setupLoadListener, MobileBigPipeStratcomProxy.init, Stratcom.init, ViewportDimensions.init, onSyncTTI.run,
+  MLiteInit.init (-> WebLite.init, Kite.init)). document.head, template.content, iframe.contentDocument all exist here.
+- (1) all host suites [logs/142501-c74-host-tests-item1.log]: every suite failed 0 with the counts of the baseline except
+  web_globals 336 (was 327); wpt_fast "passed 100 failed 235 skipped 0 (regressions 1, improved 2)": the regression is
+  permission-element/camera/idlharness.window.html 15 -> 12 subtests. Cause, read and re-run: idlharness.js exposed_in()
+  checks `'Window' in self`; without Window every [Exposed=Window] interface counted as not exposed and its "must not
+  have property" subtests passed vacuously (the camera test alone: 28 subtests, 12 passed [logs/142801-c74-wpt-camera-idl.log];
+  with HEAD's prelude it runs 19 subtests, 15 passed). The four changed tests alone with HEAD's prelude
+  [logs/143733-c74-wpt-four-head-prelude.log] and with this one [logs/143750-c74-wpt-four-item1-prelude.log]: camera 15 ->
+  12, Node-appendChild-script-and-source-from-fragment 0 -> 1 (and pass), html/dom/historical 8 -> 9, url/failure 351 ->
+  351. A full subset run with --write-expect [logs/142920-c74-wpt-fast-item1-write.log] had shown url/failure 302: load
+  noise. tests/wpt/fast-expected.json: those three entries only. wpt_fast again [logs/143321-c74-wpt-fast-item1.log]:
+  "passed 100 failed 235 skipped 0 (regressions 0, improved 0)".
+- (1) prelude A/B vs c3ca5e6 [logs/143542-c74-prelude-ab-item1.log]: within noise on all four rows (NOTES.md "#74");
+  page arena +1 chunk (917504 -> 983040 B reserved).
+- Logs of this job live in ~/projects/browser-wt/compat/logs/ (untracked, as #67's are in the main tree).
+- (3) red [logs/143851-c74-style-sheet-red.log]: test_style_element_sheet (WebBloks' path: <style data-styled> appended
+  to the head, style.sheet, insertRule(rule, cssRules.length), computed style follows; deleteRule; new text -> new sheet):
+  "suite web_globals: passed 336 failed 2 skipped 0".
+- (3) staged fix on the page (site_probe, staged prelude): the WebBloks error is gone and the login form renders (body text
+  "Facebook / Get Facebook for Android and browse faster. / English (UK) / Mobile number or email address / Password /
+  Log in / Forgotten password? / Create new account", 268 elements; was 8 chars, 138 elements). But load went from ~1.4-1.6 s
+  to 5-7.5 s (single runs, loaded host). Split by JS-level timers around the layout reads (out/instr2, head script wrapping
+  getBoundingClientRect/offset*/client*/getComputedStyle/insertRule): with the sheet applied, 2 getBoundingClientRect
+  took 1697 ms and 4 clientHeight 1517 ms; 134 insertRule calls 44 ms; with the same rules not handed to C, those reads
+  take 0.35 ms. One relayout of the rendered page: 1622 ms; it has 26 nested flex containers.
+- FINDING (not this item's to fix: src/c/layout.c, flex): nested flex layout is exponential in depth. site_probe on a blank
+  fixture, one getBoundingClientRect after appending N nested divs [logs/144401-c74-nested-flex-repro.log,
+  logs/145431-c74-nested-flex-row.log]: `display:flex` only, depth 8 -> 20.4 ms, depth 10 -> 621 ms; WebBloks' .wbloks_1
+  shape (flex 0 1 auto, row, min-height/min-width 0) depth 8 -> 26.1 ms, 10 -> 654 ms, 12 -> 9484 ms; alternating
+  row/column 12 -> 8.1 ms, 16 -> 105 ms; all column 16 -> 0.2 ms. Roughly x4-5 per row level: each row flex item seems to
+  be laid out again per measuring pass of every ancestor, with no cache of intrinsic sizes. This is what makes the
+  rendered facebook login take seconds per layout; queue it as its own layout item.
+- (3) green [logs/145500-c74-style-sheet-green.log]: "suite web_globals: passed 338 failed 0 skipped 0". src/js/prelude.js:
+  HTMLStyleElement.prototype.sheet (a CSSStyleSheet over the element's text, kept per element while the text stays, null
+  when disconnected, ownerNode); styleSheetChanged hands an owned sheet's text to C (native.setElementSheet) on every
+  change, at once (a microtask-batched variant kept 4.7 s of the load in one run: the cost is the layout, not the calls).
+  All host suites [logs/145508-c74-host-tests-item3.log]: every suite failed 0, web_globals 338, other counts as the
+  baseline; wpt_fast "passed 100 failed 235 skipped 0 (regressions 0, improved 1)"; the improvement is
+  css/css-cascade/layer-rule-invalid-name.html 0 -> 1 subtests [logs/145822-c74-wpt-fast-item3-write.log];
+  fast-expected.json updated for it. Prelude A/B vs 6c41171 [logs/145742-c74-prelude-ab-item3.log]: the host was so loaded
+  that the A/A floors were +-46..103 %; medians say nothing, min(B)/min(A) -3.5 / -2.8 / -1.1 / +3.1 %; page arena unchanged.
+- (2) result: no browser change; the undefined is MViewport's private N (NOTES.md "#74" has the chain). My inference,
+  not checked on Chrome: Chrome throws the same from that load listener.
+- FINDING (not fixed, not this brief's; a red repro is one line): an element's 'load' event reaches window capture
+  listeners, and the prelude's own capture listener (src/js/prelude.js `global.addEventListener('load', ..., true)` ->
+  setReadyState('complete')) then flips document.readyState to "complete" while the page is still loading. On the
+  login fixture readyState reads "complete" at 156 ms, DOMContentLoaded fires at 1211 ms (out/instr probe). Browsers
+  leave Window out of the path of 'load' events dispatched at nodes (HTML: a Document's get-the-parent returns null for
+  "load"). Repro (out/scratch/eval_page.c): `window.addEventListener('load', f, true); p.dispatchEvent(new Event('load'))`
+  -> f runs, readyState "complete".
+- (4) red [logs/145630-c74-send-beacon-red.log]: test_send_beacon (POST, cookies flag, text/plain and Origin headers,
+  Blob type and bytes, URLSearchParams body, 64 KiB quota and its release, TypeErrors, answer ignored): "suite
+  web_globals: passed 340 failed 9 skipped 0".
+- (4) green [logs/150036-c74-send-beacon-green.log]: "suite web_globals: passed 349 failed 0 skipped 0"; the m5.1 check
+  navigator_absent_features no longer lists sendBeacon. src/js/net.js sendBeacon; src/js/prelude.js
+  Navigator.prototype.sendBeacon -> net.js; the header comment no longer calls fetch/XHR absent.
+- Login fixture after (1), (3), (4) [logs/150053-c74-facebook-login-after.log]: only (2)'s error is left; the form renders
+  (191 chars, 268 elements; before: 8 chars, 138 elements); load 6277 ms (the nested-flex layouts).
+- (4) all host suites [logs/150112-c74-host-tests-item4.log]: every suite failed 0, web_globals 349, the rest as the
+  baseline; wpt_fast "passed 100 failed 235 skipped 0 (regressions 1, improved 0)": /url/failure.html 351 -> 249. Alone,
+  twice, 249 with this prelude and 351 with 2fff52f's [logs/150348-c74-wpt-url-failure-item4.log]: the 102 lost subtests
+  are all "sendBeacon(): <bad URL> should throw"; before, sendBeacon did not exist and the call threw "not a function"
+  (vacuous pass). Each of the 102 inputs also fails this file's URL-constructor subtest: our URL parser (src/js/url.js)
+  accepts them, and sendBeacon parses with it (XHR, Location and window.open rows of the same file: 0 of 190 before and
+  after). fast-expected.json /url/failure.html -> 249; wpt_fast again [logs/150453-c74-wpt-fast-item4.log]: "passed 100
+  failed 235 skipped 0 (regressions 0, improved 0)".
+- (4) prelude A/B vs 2fff52f, twice [logs/150620-c74-prelude-ab-item4.log, logs/150647-c74-prelude-ab-item4-again.log]:
+  google-home rows within noise both times; example.com rows +6.5/+6.0 % (run 1: navigate within noise, touched "slower
+  by 6.0 %") and +4.5/+6.6 % (run 2: within noise), mins +3.4..+6.1 %. An identical-sides run of the harness
+  [logs/150726-c74-prelude-ab-aa-check.log] shows no side bias (medians -1.1..+0.9 %). Mechanism not found: (4) adds no
+  eager work (the sendBeacon define runs inside the lazy navigator build, net.js loads on first use); prelude bytecode
+  83752 -> 83869 B. Recorded as a possible ~5 % on example.com's navigate, unexplained.
+- Host screenshot, m18 Java path (JsEngine/PageScripts, Screenshot.draw), offline from the fixture map
+  [logs/151100-c74-screens-facebook-login.log]: tests/Screenshot.java's own fixture mode could not be used (it maps
+  external scripts to files by call order, and the parallel script fetch scrambles that: "__d is not defined" in the first
+  script), so out/scratch/java/FixtureShot.java answers scripts, sheets, fetch()/XHR and the pixel frame from the map by
+  URL (404 for the rest, no network). reports/screens/c74/facebook-login-before.png (c3ca5e6's src/js: the four errors,
+  body text "Facebook", 18 items) and facebook-login-after.png (this branch: only (2)'s error; the DOM holds the whole
+  form; WebBloks logs ROOT_MOUNTED at 4052 ms; 60 steps 9622 ms, final layout 939 ms; 106 items, 412x798). The after
+  PNG is still white: see the next finding.
+- FINDING (not fixed, src/c/layout.c paint order): position:relative boxes are painted with the normal flow, and every
+  absolute/fixed box after it (layout_deferred, layout.c:4301). CSS paints positioned descendants with z-index auto in
+  tree order, relative ones included (CSS 2.1 Appendix E, step 8). On the login page an absolute white box
+  (div.wbloks_119 in div.wbloks_116, 412x780 at y 18) comes before the form in tree order, and the form sits inside
+  twenty position:relative .wbloks_1 boxes: browsers paint the form over the white box, we paint the white box over the
+  form, so the rendered login looks blank. Together with the nested-flex cost this is what stands between this branch
+  and a usable login on the phone.
+- Main moved under this branch: 125f7f5 (#67 step 3), 193befb (#67 step 4: m18 Java orchestration deleted), da73040 (m19
+  APK), 1e36112 (#77 start; its tree is mid-merge). Per the brief no APK from here. `git merge-tree --write-tree main
+  compat`: conflicts only in NOTES.md and PROGRESS.md (appends). The net.js comment was reworded (amend of (4)) so it stays
+  true after #67 step 4.
+- Merge check (not a merge: a detached worktree of main 1e36112, `git merge --no-ff compat`, NOTES.md/PROGRESS.md taken
+  as the union of both sides, then removed) [logs/151317-c74-merge-check-host-tests.log]: every suite failed 0 (web_globals
+  349, browser 45, ShellTest 11, DomTest 17, BrowserTest 10, the rest as the baseline; html5lib skipped 60/27 as always:
+  CDATA-state and xmlViolation tokenizer cases, #script-off tree cases, by design in tests/html5lib.py), wpt_fast "passed
+  100 failed 235 skipped 0 (regressions 0, improved 0)"; JDK 21.0.12.1. The coordinator's merge has only the two append
+  conflicts to resolve.
+- Done 2026-10-22 15:35. Branch compat: 6c41171 (1), 2fff52f (3), c1a3b97 (2, notes), b1dc3f1 (4), and this wrap-up.
+  No APK (main moved). Open, not this item's: layout.c paint order of relative vs absolute boxes, exponential nested row
+  flex, element 'load' events reaching window capture listeners (readyState "complete" early).
 
 ## #77 (worker w-58b4c0): merge raster, mac, fix (compat skipped: #74 still running) and build m20
 
@@ -2503,6 +2687,42 @@
   later): PROGRESS.md append conflict (both kept, #72 before #77); run.sh/suite.sh (layout --wrap=malloc) merged cleanly.
   Host suites [logs/153039-c77-host-tests-fix.log]: all failed 0, layout 182, css 29, style 86, raster 113, raster_diff 6, wpt_fast "passed 99 failed 236
   skipped 0 (regressions 0, improved 0)". Coordinator 15:3x: #74 done, merge compat too.
+- Merged compat (#74 done 15:32, 6 commits; it had checked a merge against 1e36112): NOTES.md/PROGRESS.md appends, both
+  kept. JS-only changes (prelude.js, net.js, eventtarget.js), a fixture map in the #67 format. Host suites [logs/154303-c77-host-tests-compat.log]: all
+  failed 0, web_globals 349, browser 45, wpt_fast "passed 100 failed 235 skipped 0 (regressions 0, improved 0)".
+- tests/test_browser.c send_beacon_posts_through_core: #74's navigator.sendBeacon goes through the core's fetch path
+  (loopback server counts the POST); suite browser passed 46 failed 0.
+- After all four merges: Speedometer 20/20 "done true", no error, through the core [logs/154609-c77-speedometer-suites.log];
+  raster_diff 6/0 inside the suites above; macOS: probe builds, core compiles except script_cache.c (known).
+- APK: out/browser-m20.apk (0.20.0-m20, versionCode 29, 4228567 B, sha256 31d34e57a1d49362...) [logs/154709-c77-build-m20.log];
+  checks 18/0 [logs/154805-c77-check-m20.log]; download page m20 (download-page/notes-m20.html, covering m19's C core, which
+  was never published) rendered and verified: network calls False, zip member sha256 matches, not published
+  [logs/154823-c77-download-page-m20.log]. m19 APK kept as snapshots/m19/browser-m19.apk.
+- Merged fix again (#72 at efb87a8: F14, and tests/macos_compile.sh): page_store.c conflict was the same st_mtimespec
+  fix on both sides (kept one); #72 PROGRESS lines moved into its section. Host suites [logs/154916-c77-host-tests-fix2.log]: all failed 0, macos_compile
+  27 (every src/c file but jni_*.c compiles for aarch64-macos), html_tree 73, browser 46, wpt_fast "passed 100 failed 235
+  skipped 0 (regressions 0, improved 0)". compat has a later commit for #76 (another item): not merged.
+- After the second fix merge: Speedometer 20/20 "done true", no error [logs/160742-c77-speedometer-suites-2.log]. m20 rebuilt
+  from the merged tree (it supersedes the 15:48 build, which lacked F14 and the macOS check): out/browser-m20.apk
+  (0.20.0-m20, versionCode 29, 4228567 B, sha256 fe443c0a9ccbaf4a...) [logs/160845-c77-build-m20b.log]; checks 18/0
+  [logs/160946-c77-check-m20b.log]; download page m20 re-rendered and verified (network calls False, zip member sha256
+  matches), not published [logs/160952-c77-download-page-m20b.log].
+
+## #75 (worker w-58b4c0): Streams (Response.body as a ReadableStream)
+
+- Start 16:10. Inbox read up to "2026-10-22 13:50 coordinator". Usage checked (see line below).
+- Usage 72 % weekly. Inbox 16:12 coordinator: the 16:09 rebuild should have been m21 (a built number is never reused); the
+  next APK is m21. Restoring the published m20 file (sha 31d34e57) by rebuilding 4f53a6d in a worktree, if the build is
+  reproducible.
+- The published m20 (sha 31d34e57...) was overwritten on disk by my 16:09 rebuild, and the build is not bit-reproducible: the
+  same commit 4f53a6d rebuilt in a worktree gives sha 486dd8ec... [logs/161101-c75-rebuild-published-m20.log] (signing or zip
+  metadata differ run to run; not chased). The 16:09 rebuild (fe443c0a...) moved out of the m20 name to
+  snapshots/m20-rebuild/browser-m20-rebuild-f6d4997.apk; out/ has no browser-m20.apk now. The next APK is m21 (versionCode 30).
+- WPT checkout: /streams/, /encoding/streams/, /encoding/resources/ added to scripts/wpt-checkout.sh's sparse set (corpus still
+  819e9fa; 127 + 18 files, 1.2 MB + 220 KB) [logs/162248-c75-wpt-checkout.log].
+- Baseline [logs/162258-c75-wpt-streams-baseline.log, reports/conformance/wpt-streams-baseline.{md,json.gz}]: streams,
+  encoding/streams, fetch/api/response: "ran 127 tests: 0 passed, 127 failed, 7 skipped; subtests 71 passed 1670 failed".
+  Causes: ReadableStream not defined (70 tests), WritableStream (23), TransformStream (15), getReader of undefined (6).
 
 ## #78 (worker w-6f1f5c, branch layout): Facebook login renders white: nested flex cost and paint order
 
@@ -2562,3 +2782,7 @@
   skipped 0 (regressions 0, improved 0)", raster_diff 6; JDK 21.0.12.1, clang 22.1.8 (zig cc); "suites failed 0", exit 0.
   html5lib skips are the usual CDATA-state/xmlViolation and #script-off cases (tests/html5lib.py, by design).
   ASan+UBSan layout suite with (1)+(2) [logs/161515-c78-layout-asan.log]: "passed 196 failed 0 skipped 0", no report.
+- Merged main 3194081 (#74 compat via 632ca57, #72 F14, m20, #75 start) into layout: PROGRESS.md append conflict (both
+  kept, main's first). Full suites on the exported merge index [logs/162827-c78-host-tests-merge.log]: every suite failed 0 (html_tree 73,
+  macos_compile 27, web_globals 349, browser 46, layout 188, the rest as above), wpt_fast "passed 100 failed 235 skipped
+  0 (regressions 0, improved 0)", raster_diff 6, JDK 21.0.12.1; "suites failed 0", exit 0.

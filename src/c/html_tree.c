@@ -2840,8 +2840,9 @@ static Document *parse(const char *input, size_t length, const char *context_nam
 // time, the extra document's arenas more). What the parse makes before a failure stays as
 // detached garbage in the page arena, as the copy's half-built nodes did.
 uint32_t html_parse_fragment_into(Document *document, const char *input, size_t length, const char *context_name, size_t context_length,
-                                  int context_namespace)
+                                  int context_namespace, uint32_t *context)
 {
+    *context = NODE_NONE;
     if (document->out_of_memory)
         return NODE_NONE;
     HtmlTokenizer tokenizer;
@@ -2861,6 +2862,7 @@ uint32_t html_parse_fragment_into(Document *document, const char *input, size_t 
     run(builder, &tokenizer);
     if (builder->saw_selectedcontent)
         fill_selectedcontent(builder);
+    *context = builder->context;
     html_tokenizer_free(&tokenizer);
     uint32_t html = document->nodes[holder].first_child;
     if (document->out_of_memory || html == NODE_NONE)

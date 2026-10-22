@@ -702,9 +702,58 @@ and MainActivity as a view layer; then the host tools (WptRunner, Screenshot) on
   150 -> 153, kagi 64 -> 65): per request the core costs fetchStart + postFetchComplete, the m18 per-script and per-poll
   calls are gone. Kept: the design's point is ownership (one C core for three skins), and it costs no speed here.
 - out/browser-m19.apk (versionCode 28, 0.19.0-m19, 4224471 B, sha256 0d47db43...), checks 18/0, download page m19 verified,
-  not published. Not run on a device.
+  not published. Not run on a device. #77 merged raster (#70), mac (#71), fix (#72 at 4f4b4b0) and compat (#74) on top:
+  out/browser-m20.apk (versionCode 29, 0.20.0-m20, 4228567 B, sha256 fe443c0a...; includes #72 up to efb87a8: F14 and the
+  macOS compile check, suite macos_compile), checks 18/0, download page m20 verified, not published.
 - **Known gaps.** The core thread blocks the UI thread while browser_create runs once per process (session read,
   prelude and module compile; host: a few ms, phone: not measured, hypothesis tens of ms). Parsing moved from a network
   thread to the core thread (it was off the JS thread in m18): a big page's parse now delays other tabs' scripts by its
   parse time (host wikipedia ~8 ms, NOTES m9). The session is written by the C writer thread at the end of a run that
   changed it, not on every UI event. Win32 needs file_io.c/page_store.c/host-style threads ported (POSIX calls today).
+## #74 notes: Facebook login (m.facebook.com/unified/login_via/app) on m18, branch compat
+
+Fixture: tests/fixtures/sites/facebook-login.* and tests/fixtures/loads/facebook-login.map, the logged-out page fetched
+from this host (never the owner's URL); it reproduces all four errors of the owner's console at the same positions.
+
+- **Interface objects (1).** A missing interface is a TypeError on `x instanceof window.Y`, which kills the whole script
+  (facebook's bootloader scan died on DOMStringMap and never learnt what the HTML had already loaded). Added only
+  interfaces whose objects exist here, so `'Y' in window` feature checks stay truthful: Window (the global's
+  prototype), DOMStringMap (dataset), HTMLMediaElement, five legacy element interfaces, DOMTokenList,
+  CSSStyleDeclaration, Location, History, Navigator, Screen, Performance, Storage, MediaQueryList, VisualViewport,
+  DOMImplementation and fourteen Event subclasses. Constructors are lazy (built when named); prototypes exist from
+  the first instance. Prelude A/B vs c3ca5e6 (tests/measure/prelude_ab.{sh,py}, 15 rounds A/B/A2, 21 navigations per
+  process, host under load 4-6 from other lanes) [logs/143542-c74-prelude-ab-item1.log in the compat worktree]:
+  navigate example.com -1.0 %, google-home +2.1 %, with a location+MutationObserver script -0.8 % / +1.5 %, all within
+  noise (floors +-10.1 / +-9.4 / +-8.3 / +-4.2 %); page arena +64 KB reserved (one more chunk: 917504 -> 983040 B).
+  Cost accepted: the chunk is reserved, not touched, and the alternative is pages dying on instanceof.
+  Side effect on WPT: idlharness.js decides what to check by `'Window' in self`; before this every [Exposed=Window]
+  check was skipped and some "must not exist" subtests passed vacuously. permission-element/camera/idlharness went
+  15 -> 12 subtests for that reason (fast-expected.json updated, with two real improvements).
+- **<style>.sheet (3).** WebBloks (the login UI) builds its styles with insertRule into a `<style data-styled>`; without
+  a sheet it threw and nothing rendered. The sheet is a CSSStyleSheet (stylesheets.js) over the element's text; each
+  change hands the whole text to C (style_set_element_sheet), at once, so getComputedStyle right after insertRule sees
+  it. Quadratic in the rule count by design: facebook inserts 134 rules, 44 ms of insertRule in all on the host; a
+  microtask-batched variant did not change the page's load time in a single run, because the cost is elsewhere: once
+  styled, the page has 26 nested flex containers and one layout takes ~1.6 s here (layout.c's flex is exponential in
+  row nesting depth; PROGRESS.md "#74" has the repro). Not here: <link>.sheet, document.styleSheets, CSSOM rule types.
+- **8H9JaCQIU3P.js:71:4234 (2): no browser change.** The undefined value is not a DOM property: it is MViewport's module
+  variable N (its cached document.body), assigned only in MViewport.init(), which nothing on this page or in its 24
+  scripts calls. AddressBar.setupLoadListener (a pre_display_requires entry) adds a window load listener that calls
+  MViewport.scrollToHeader, whose scry(N, ...) throws. Load waits for async scripts, so in a browser too the listener is
+  in place before load fires; my inference (no Chrome here to check) is that Chrome throws the same error from that
+  listener, and it is harmless: it is the last statement of a load handler. document.head, template.content and
+  iframe.contentDocument exist here.
+- **navigator.sendBeacon (4).** A fire-and-forget POST built in net.js on the same queue as fetch(): credentials
+  included, the answer dropped, true when queued, false past keepalive's 64 KiB of beacon bodies in flight per page.
+  Outliving the page is what every queued request already does here (drained right after the script returns, completed
+  even if the page is gone); what is not done: pagehide/visibilitychange are not dispatched on navigation, so beacons
+  that pages send from those handlers never get the chance. WPT url/failure.html lost 102 vacuous passes (sendBeacon
+  used to throw "not a function"); it now throws exactly where our URL parser does. Prelude A/B: google-home within
+  noise; example.com +4.5..+6.6 % in two runs, mechanism not found (no eager work added; bytecode +117 B).
+- **What the login page does on the host after (1)-(4)** (reports/screens/c74/facebook-login-{before,after}.png): no
+  error but (2)'s; WebBloks mounts its root and the DOM holds the whole form (email, password, Log in, Forgotten password,
+  Create new account), laid out at sensible places. The picture is still white: layout.c paints every absolute box after
+  the normal flow, relative boxes included in the flow, so an earlier absolute white panel covers the form, which sits in
+  twenty position:relative flex boxes (CSS paints those in tree order with the absolute ones). And each layout of it
+  takes ~0.9-1.6 s on the host (exponential nested row flex). Both are layout.c items of their own, with repros in
+  PROGRESS.md "#74".
