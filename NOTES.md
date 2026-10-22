@@ -703,8 +703,8 @@ and MainActivity as a view layer; then the host tools (WptRunner, Screenshot) on
   calls are gone. Kept: the design's point is ownership (one C core for three skins), and it costs no speed here.
 - out/browser-m19.apk (versionCode 28, 0.19.0-m19, 4224471 B, sha256 0d47db43...), checks 18/0, download page m19 verified,
   not published. Not run on a device. #77 merged raster (#70), mac (#71), fix (#72 at 4f4b4b0) and compat (#74) on top:
-  out/browser-m20.apk (versionCode 29, 0.20.0-m20, 4228567 B, sha256 31d34e57...), checks 18/0, download page m20 verified,
-  not published.
+  out/browser-m20.apk (versionCode 29, 0.20.0-m20, 4228567 B, sha256 fe443c0a...; includes #72 up to efb87a8: F14 and the
+  macOS compile check, suite macos_compile), checks 18/0, download page m20 verified, not published.
 - **Known gaps.** The core thread blocks the UI thread while browser_create runs once per process (session read,
   prelude and module compile; host: a few ms, phone: not measured, hypothesis tens of ms). Parsing moved from a network
   thread to the core thread (it was off the JS thread in m18): a big page's parse now delays other tabs' scripts by its

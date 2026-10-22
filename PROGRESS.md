@@ -2702,3 +2702,8 @@
   fix on both sides (kept one); #72 PROGRESS lines moved into its section. Host suites [logs/154916-c77-host-tests-fix2.log]: all failed 0, macos_compile
   27 (every src/c file but jni_*.c compiles for aarch64-macos), html_tree 73, browser 46, wpt_fast "passed 100 failed 235
   skipped 0 (regressions 0, improved 0)". compat has a later commit for #76 (another item): not merged.
+- After the second fix merge: Speedometer 20/20 "done true", no error [logs/160742-c77-speedometer-suites-2.log]. m20 rebuilt
+  from the merged tree (it supersedes the 15:48 build, which lacked F14 and the macOS check): out/browser-m20.apk
+  (0.20.0-m20, versionCode 29, 4228567 B, sha256 fe443c0a9ccbaf4a...) [logs/160845-c77-build-m20b.log]; checks 18/0
+  [logs/160946-c77-check-m20b.log]; download page m20 re-rendered and verified (network calls False, zip member sha256
+  matches), not published [logs/160952-c77-download-page-m20b.log].
