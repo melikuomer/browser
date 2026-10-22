@@ -49,8 +49,9 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tes
     "$ROOT/tests/test_html_tokenizer.c" "$ROOT/src/c/html_tokenizer.c" "$ROOT/src/c/arena.c" -o "$BUILD/test_html_tokenizer"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_html_tree.c" $CORE -lm -o "$BUILD/test_html_tree"
+# --wrap=malloc: test_layout fails mallocs on purpose to reach the out-of-memory paths.
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
-    "$ROOT/tests/test_layout.c" $CORE -lm -o "$BUILD/test_layout"
+    "$ROOT/tests/test_layout.c" $CORE -lm -Wl,--wrap=malloc -o "$BUILD/test_layout"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_forms.c" $CORE -lm -o "$BUILD/test_forms"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \

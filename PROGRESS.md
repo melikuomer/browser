@@ -2401,6 +2401,88 @@
   False, zip member sha256 matches, not published [logs/150924-c67-download-page-m19.log]. m18 APK kept as
   snapshots/m18/browser-m18.apk. Usage 68 % weekly. Inbox read up to "2026-10-22 13:50 coordinator" (ab-measure, followed).
 
+## #72 (worker w-ad8370): bug-hunt m17 part 1 — crashes and DoS from page content (branch fix)
+
+- Start 2026-10-22 13:18 (VM clock) in worktree ~/projects/browser-wt/fix, branch fix fast-forwarded to main af903d9
+  (`git merge --ff-only main`, clean). Usage 61 % weekly (claude-usage), under the 95 % guard. Read JOB-RULES.md,
+  INBOX.md (up to "2026-10-21 coordinator"), ~/projects/browser-review/bughunt-m17.md. Findings in scope, in order:
+  F20, F17, F9, F10, F16, F11, F8, F14, then script_cache.c macOS guards + zig aarch64-macos compile check.
+- Baseline at af903d9 [logs/131821-c72-host-tests-baseline.log]: all "failed 0", same counts as #67's baseline above
+  (layout 174, css 25, style 84, html_tree 69, ...; html5lib skips 60/27 are the known lists; wpt_fast passed 99
+  failed 236 regressions 0); JDK 21.0.12.1.
+- F20 red [logs/132957-c72-f20-red.log]: tests/test_css.c test_deep_background_image_nesting, each case in a child with a
+  1 MB stack and a 5 s alarm: image-set x5000 and cross-fade x5000 "child killed by signal 11", image-set x100000
+  "signal 14" (stall); "suite css: passed 26 failed 3". Fix src/c/css.c nesting_exceeds + VALUE_NESTING_LIMIT 32 in
+  css_value_valid (background-image only: one linear scan, strings skipped, before any recursion). Green
+  [logs/133017-c72-f20-green.log] "suite css: passed 29 failed 0 skipped 0".
+- F20 full suites [logs/133118-c72-f20-host-tests.log]: all "failed 0", css 29 (was 25), wpt_fast passed 99 failed 236
+  regressions 0; ASan+UBSan [logs/133118-c72-f20-host-tests-asan.log]: all "failed 0", css 29; JsEngineTest/DomTest skipped
+  (SANITIZE set, as always); the one ASan SEGV report is test_error_log's deliberate crash child.
+- F17 red [logs/135501-c72-f17-red.log]: tests/test_layout.c test_collapsed_table_failed_edges (70 rows, colspan=1000,
+  border-collapse; in a child, mallocs over 512 KB fail through a --wrap=malloc hook that tests/run.sh and suite.sh now
+  link into test_layout) "child killed by signal 11"; "suite layout: passed 174 failed 1". (A first try with
+  RLIMIT_AS did not bite: free heap space inside the address space absorbed the edge arrays,
+  logs/135323-c72-f17-red.log.) Fix src/c/layout.c table_collapse_edges: grid->collapse set only after both edge arrays
+  exist; on failure both are released and 0 returned, so layout_block keeps separate borders. Green
+  [logs/135516-c72-f17-green.log] "suite layout: passed 175 failed 0 skipped 0"; ASan+UBSan layout
+  [logs/140302-c72-f17-asan-layout.log] passed 175 failed 0 (after fixing the test's own gcc argument-order bug:
+  parse_list(layout_document(.., &length), length) read length first, logs/135536-c72-f17-asan-layout.log).
+- F17 alone, full suites [logs/140458-c72-f17-host-tests.log]: all "failed 0", layout 175, wpt_fast 99/236 regressions 0.
+- F9 red [logs/141256-c72-f9-red.log]: tests/test_layout.c test_collapsed_table_edges_bounded, 2000 one-cell rows with
+  colspan=1000 and border-collapse: "frame arena reserved 134742016 bytes" (limit 8 MB); "suite layout: passed 176
+  failed 1". Fix src/c/layout.c TABLE_EDGE_LIMIT (2 x TABLE_CELL_LIMIT + TABLE_ROW_LIMIT + TABLE_COLUMN_LIMIT, what a dense
+  table at the cell limit needs) checked in table_collapse_edges before allocating: past it the table fails over to
+  separate borders as on a failed allocation. Green [logs/141358-c72-f9-green2.log] "frame arena reserved 1769472
+  bytes", layout passed 177 failed 0; dense_collapsed_table_still_collapses (a 2-cell collapsed table: one shared line)
+  green before and after. ASan+UBSan layout [logs/141514-c72-f9-asan-layout.log] passed 177 failed 0. F17 and F9 go in
+  one commit (same function, the report pairs them).
+- F17+F9 full suites [logs/141734-c72-f9-host-tests.log]: all "failed 0", layout 177, css 29, wpt_fast passed 99 failed 236
+  regressions 0. Full ASan+UBSan of this commit runs from a git archive copy (/tmp/w-ad8370/asan_at.sh), counts below.
+- F10 red [logs/142337-c72-f10-red.log]: tests/test_layout.c test_svg_use_fan_out_bounded (60 uses per level, 4 levels,
+  3.7 KB of HTML): "599185 paths, 22591.8 ms" (VM load ~8), layout passed 177 failed 1. Fix src/c/layout.c
+  SVG_INSTANCE_LIMIT 100000 svg elements per layout pass (Layout.svg_instances, carried back from nested layouts like
+  `full`), checked at the top of svg_element. Green [logs/142439-c72-f10-green2.log] "49164 paths, 102.8 ms".
+- F16 red [logs/142656-c72-f16-red.log]: test_svg_reference_lookup_not_linear, 20000 divs + 1000 <svg><use href=#i>,
+  the sprite last: "with uses 555.7 ms, without 6.4 ms (best of 3)", layout 178/1. The first version of this test put
+  the sprite first and did not reproduce (the scan stops at the first match: 6.9 vs 6.2 ms,
+  logs/142458-c72-f16-red.log, misnamed red). Fix src/c/layout.c SvgIds: an id -> element table (FNV-1a, open
+  addressing, first element in node order kept: the scan's answer) built on the first svg_reference of a pass in the
+  frame arena and shared back from nested layouts (Layout.svg_ids); the scan stays as the fallback when the table
+  cannot be allocated. svg_reference/svg_href/svg_server_color/svg_paint_color take the Layout. Green
+  [logs/142715-c72-f16-green.log] "with uses 13.8 ms, without 9.6 ms", layout 179/0. ASan+UBSan layout with F10+F16
+  [logs/142734-c72-f10f16-asan-layout.log] 179/0 (F10 case 1127 ms under ASan with the load: its time bound loosened to
+  5 s, the path count is the check). F15 (part 2, #73) is left as it was: the table keeps the scan's semantics, so
+  detached and template elements still resolve; #73 can build the table from a tree walk instead.
+- F10+F16 full suites [logs/142909-c72-f10f16-host-tests.log]: all "failed 0", layout 179, wpt_fast passed 99 failed 236
+  regressions 0. (The archive ASan run of 4a88dd5 died at link: /tmp, a shared 2 GB tmpfs, was full,
+  logs/142331-c72-f17f9-host-tests-asan.log; scratch builds moved to ~/scratch/w-ad8370, rerun below.)
+- F11 red [logs/143727-c72-f11-red.log]: tests/test_layout.c test_ellipsis_long_word, a 40000-byte unbreakable word in a
+  200 px nowrap/overflow:hidden/text-overflow:ellipsis box: "ellipsis 2832.4 ms, clip 1.6 ms", layout 181/1; the cut
+  checks (24 code points of 8 px then the mark at x 192; 48 bytes for two-byte code points) pass on the old code and pin
+  its answer. Fix src/c/layout.c apply_ellipsis: one forward pass summing code_point_advance (Ahem: 1 em each) in the
+  order measure() sums, keeping the longest prefix that fits. Green [logs/143752-c72-f11-green.log] "ellipsis 0.1 ms,
+  clip 0.1 ms", layout 182/0, cut checks unchanged; ASan+UBSan layout [logs/143823-c72-f11-asan-layout.log] 182/0.
+- F11 full suites [logs/143937-c72-f11-host-tests.log]: all "failed 0", layout 182, wpt_fast passed 99 failed 236
+  regressions 0.
+- F8 red [logs/144402-c72-f8-red.log]: tests/test_style.c test_custom_chains_reclaimed, 200 customs on :root, 50 divs,
+  class toggled on <html> 200 times (warm-up) then 1000 times: "page arena +13722240 bytes over 1000 toggles", style
+  85/1. (The red build carried a stub style_custom_bytes returning 0, true then: the chains lived in the page arena,
+  which the test measures.) Fix src/c/style.c: chains and their indexes go to StyleSet.custom_arena (custom_push, made on
+  the first push, 16 KB chunks); a full restyle swaps in a fresh arena, NULLs set->customs and destroys the old arena
+  after the walk; a partial restyle becomes full once the arena's pushes exceed 2 x what the last full restyle left +
+  64 KB (the rule the styles array already follows). style_destroy (style.h) frees it from document_destroy (dom.c);
+  style_custom_bytes reports it. Green [logs/144501-c72-f8-green.log] "page arena +10240 bytes over 1000 toggles,
+  chains hold 65536" (the 10 KB are the class values in the string pool), style 86/0, chain values right after the
+  swaps. ASan+UBSan style/html_tree/js_dom [logs/144610-c72-f8-asan.log] 86/0, 69/0, 93/0.
+- F8's first full run [logs/145018-c72-f8-host-tests.log, all failed 0] is not a clean gate: my wait for its compile
+  phase timed out (590 s) and I started the F14 edits while it still compiled (its html_tree has the F14 test). F8 is
+  re-gated on HEAD + the F8 files alone in ~/scratch/w-ad8370/zig-f8 (/tmp/w-ad8370/zig_at.sh).
+- F8 clean full suites [logs/150659-c72-f8-clean-host-tests.log] (HEAD c15d38b + the F8 files only): all "failed 0",
+  style 86, html_tree 69, wpt_fast passed 99 failed 236 regressions 0.
+- Full ASan+UBSan of 9711598 (F20, F17+F9, F10+F16) from an archive copy [logs/143724-c72-9711598-host-tests-asan.log]: all
+  "failed 0" (layout 179, css 29); JsEngineTest/DomTest skipped (SANITIZE set); one ASan report, test_error_log's
+  deliberate crash child.
+
 ## #77 (worker w-58b4c0): merge raster, mac, fix (compat skipped: #74 still running) and build m20
 
 - Start 15:10. Inbox read up to "2026-10-22 13:50 coordinator". Usage 68 % weekly. #74 status running -> compat not merged
@@ -2417,3 +2499,7 @@
   Host suites [logs/152621-c77-host-tests-mac.log]: all failed 0, wpt_fast "passed 99 failed 236 skipped 0 (regressions 0, improved 0)".
 - page_store.c reads Darwin's st_mtimespec on __APPLE__ (#67 code; zig aarch64-macos -Wall -Werror compiles it; suite
   session passed 33 failed 0). script_cache.c's two macOS gaps stay for the macOS skin item (#71 listed them).
+- Merged fix (#72 at its tip 4f4b4b0, 5 commits: F20, F17+F9, F10+F16, F11, F8; #72 still running, later commits merge
+  later): PROGRESS.md append conflict (both kept, #72 before #77); run.sh/suite.sh (layout --wrap=malloc) merged cleanly.
+  Host suites [logs/153039-c77-host-tests-fix.log]: all failed 0, layout 182, css 29, style 86, raster 113, raster_diff 6, wpt_fast "passed 99 failed 236
+  skipped 0 (regressions 0, improved 0)". Coordinator 15:3x: #74 done, merge compat too.

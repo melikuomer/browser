@@ -8,6 +8,9 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
 
 #include "check.h"
 #include "dom.h"
@@ -1402,6 +1405,233 @@ static void test_ahem(void)
     free(parsed.items);
 }
 
+// Out-of-memory paths: this suite is linked with -Wl,--wrap=malloc (tests/run.sh, suite.sh), so
+// every malloc in the binary comes here first; while fail_mallocs_above is set, any larger
+// request fails as it would on a phone that ran out.
+void *__real_malloc(size_t size);
+void *__wrap_malloc(size_t size);
+static size_t fail_mallocs_above;
+
+void *__wrap_malloc(size_t size)
+{
+    if (fail_mallocs_above && size > fail_mallocs_above)
+        return NULL;
+    return __real_malloc(size);
+}
+
+// F17 (bug hunt m17): table_collapse_edges set grid->collapse before its two edge arrays were
+// allocated and left it set when either allocation failed. Three callers drop the grid on
+// that failure; layout_block kept the table, and cell_borders read the NULL edge array: a
+// segfault from page content whenever the frame ran out of memory. 70 rows spanning 1000
+// columns need two edge arrays of about 850 KB, each its own malloc'd chunk; mallocs over
+// 512 KB fail in the child. The fallback is separate borders: no collapsed line is painted.
+// In a child, so a crash fails this check rather than the suite.
+static void test_collapsed_table_failed_edges(void)
+{
+    char *html = malloc(70 * 40 + 256);
+    size_t used = (size_t)sprintf(html, "<style>td{border:2px solid red}</style><table style='border-collapse:collapse'>");
+    for (int row = 0; row < 70; row++)
+        used += (size_t)sprintf(html + used, "<tr><td colspan=1000>x</td></tr>");
+    sprintf(html + used, "</table>");
+    Document *document = html_parse(html, strlen(html));
+    free(html);
+    size_t length;
+    char *bytes = layout_document(document, &test_metrics, 400, test_frame, &length);
+    Parsed whole = parse_list(bytes, length);
+    uint32_t collapsed_rects = count_kind(&whole, DISPLAY_RECT);
+    free(whole.items);
+    arena_reset(test_frame);
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        fail_mallocs_above = 512u << 10;
+        bytes = layout_document(document, &test_metrics, 400, test_frame, &length);
+        fail_mallocs_above = 0;
+        Parsed parsed = parse_list(bytes, length);
+        uint32_t cells = 0;
+        for (uint32_t index = 0; index < parsed.count; index++)
+            cells += parsed.items[index].kind == DISPLAY_TEXT && strcmp(parsed.items[index].text, "x") == 0;
+        if (!parsed.valid || cells != 70)
+            _exit(1);
+        _exit(count_kind(&parsed, DISPLAY_RECT) < 1000 ? 0 : 2);
+    }
+    int status = 0;
+    waitpid(child, &status, 0);
+    if (WIFSIGNALED(status))
+        snprintf(detail, sizeof detail, "child killed by signal %d", WTERMSIG(status));
+    else
+        snprintf(detail, sizeof detail, "child exit %d (1 list or cells wrong, 2 collapsed lines painted: no allocation failed); %u rects without the failure",
+                 WEXITSTATUS(status), collapsed_rects);
+    check(WIFEXITED(status) && WEXITSTATUS(status) == 0 && collapsed_rects >= 1000, "collapsed_table_survives_failed_edge_allocation", detail);
+    document_destroy(document);
+}
+
+// F9 (bug hunt m17): collapsed borders keep one edge per grid line segment, (rows + 1) x
+// columns plus rows x (columns + 1), and colspan sets the column count: 2000 one-cell rows
+// spanning 1000 columns (64 KB of HTML) took 51 MB of frame arena and 120 ms per layout.
+// Past what a dense table at the cell limit needs, the table keeps separate borders.
+static void test_collapsed_table_edges_bounded(void)
+{
+    char *html = malloc(2000 * 40 + 256);
+    size_t used = (size_t)sprintf(html, "<style>td{border:2px solid red}</style><table style='border-collapse:collapse'>");
+    for (int row = 0; row < 2000; row++)
+        used += (size_t)sprintf(html + used, "<tr><td colspan=1000>x</td></tr>");
+    sprintf(html + used, "</table>");
+    Document *document = html_parse(html, strlen(html));
+    free(html);
+    size_t length;
+    char *bytes = layout_document(document, &test_metrics, 400, test_frame, &length);
+    Parsed parsed = parse_list(bytes, length);
+    size_t reserved = test_frame->reserved_bytes;
+    arena_reset(test_frame);
+    document_destroy(document);
+    uint32_t cells = 0;
+    for (uint32_t index = 0; index < parsed.count; index++)
+        cells += parsed.items[index].kind == DISPLAY_TEXT && strcmp(parsed.items[index].text, "x") == 0;
+    free(parsed.items);
+    snprintf(detail, sizeof detail, "frame arena reserved %zu bytes, %u cells drawn", reserved, cells);
+    check(reserved < (8u << 20) && cells == 2000, "collapsed_table_edges_bounded_by_cells", detail);
+    printf("  (%s)\n", detail);
+    // A dense table still collapses: one 2 px line between two cells, not two borders.
+    parsed = layout_html("<style>body{margin:0} td{border:2px solid red;padding:0}</style>"
+                         "<table style='border-collapse:collapse'><tr><td>a</td><td>b</td></tr></table>", 400);
+    const Item *a = text_item(&parsed, "a");
+    const Item *b = text_item(&parsed, "b");
+    snprintf(detail, sizeof detail, "a at %.2f, b at %.2f", a ? a->x : -1, b ? b->x : -1);
+    check(a && b && near(b->x - a->x, 8 + 2), "dense_collapsed_table_still_collapses", detail);
+    free(parsed.items);
+}
+
+static double now_ms(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (double)now.tv_sec * 1e3 + (double)now.tv_nsec / 1e6;
+}
+
+// F10 (bug hunt m17): <use> nesting was bounded in depth (4) but not in fan-out, so N uses
+// per level drew N^4 shapes: 3.7 KB of HTML with N = 60 took 6.7 s per layout and filled the
+// display list to its 32 MB cap. A layout pass now visits at most 100 000 svg elements (the
+// count is the check; the time bound is loose for ASan on a loaded machine: 1.1 s seen).
+static void test_svg_use_fan_out_bounded(void)
+{
+    char *html = malloc(64 * 1024);
+    size_t used = (size_t)sprintf(html, "<svg width=100 height=100><defs><path id=p d='M0 0L10 10' stroke=black></path>");
+    const char *levels[] = {"a", "b", "c"};
+    const char *targets[] = {"#p", "#a", "#b"};
+    for (int level = 0; level < 3; level++) {
+        used += (size_t)sprintf(html + used, "<g id=%s>", levels[level]);
+        for (int use = 0; use < 60; use++)
+            used += (size_t)sprintf(html + used, "<use href=%s></use>", targets[level]);
+        used += (size_t)sprintf(html + used, "</g>");
+    }
+    used += (size_t)sprintf(html + used, "</defs>");
+    for (int use = 0; use < 60; use++)
+        used += (size_t)sprintf(html + used, "<use href=#c></use>");
+    sprintf(html + used, "</svg>");
+    double started = now_ms();
+    Parsed parsed = layout_html(html, 400);
+    double elapsed = now_ms() - started;
+    free(html);
+    uint32_t paths = count_kind(&parsed, DISPLAY_PATH);
+    free(parsed.items);
+    snprintf(detail, sizeof detail, "%u paths, %.1f ms", paths, elapsed);
+    check(paths > 0 && paths <= 100000 && elapsed < 5000, "svg_use_fan_out_bounded", detail);
+    printf("  (%s)\n", detail);
+}
+
+// divs rows of text, an <svg> per icon row (with or without its <use>), and the sprite symbol
+// last, where pages that inject their sprite at the end of body have it: a lookup that scans
+// the nodes in order passes every row first.
+static double layout_icon_page(int divs, int icons, int with_use)
+{
+    char *html = malloc((size_t)divs * 16 + (size_t)icons * 80 + 512);
+    size_t used = 0;
+    for (int div = 0; div < divs; div++)
+        used += (size_t)sprintf(html + used, "<div>x</div>");
+    for (int icon = 0; icon < icons; icon++)
+        used += (size_t)sprintf(html + used, with_use ? "<svg width=10 height=10><use href=#i></use></svg>" : "<svg width=10 height=10></svg>");
+    used += (size_t)sprintf(html + used, "<svg width=0 height=0><symbol id=i viewBox='0 0 10 10'><path d='M0 0L10 10' stroke=black></path></symbol></svg>");
+    Document *document = html_parse(html, used);
+    free(html);
+    size_t length;
+    layout_document(document, &test_metrics, 400, test_frame, &length);  // styles computed here, not timed below
+    arena_reset(test_frame);
+    double best = 1e9;
+    for (int round = 0; round < 3; round++) {
+        double started = now_ms();
+        layout_document(document, &test_metrics, 400, test_frame, &length);
+        double elapsed = now_ms() - started;
+        arena_reset(test_frame);
+        best = elapsed < best ? elapsed : best;
+    }
+    document_destroy(document);
+    return best;
+}
+
+// F16 (bug hunt m17): every <use> and url(#...) paint found its "#id" by scanning the whole
+// node array, every layout pass: 1000 icons on a 42 000-node page cost 343 ms a layout. The
+// lookups now go through a table built once per pass, so the icons cost what the icons cost.
+static void test_svg_reference_lookup_not_linear(void)
+{
+    double without = layout_icon_page(20000, 1000, 0);
+    double with = layout_icon_page(20000, 1000, 1);
+    snprintf(detail, sizeof detail, "with uses %.1f ms, without %.1f ms (best of 3)", with, without);
+    check(with < 3 * without + 20, "svg_use_lookup_not_linear_in_nodes", detail);
+    printf("  (%s)\n", detail);
+}
+
+// F11 (bug hunt m17): text-overflow: ellipsis trimmed an overflowing word one code point at a
+// time, measuring the whole prefix again each time: 40 000 bytes took 1.1 s per layout. The
+// cut is found in one pass; it must land where it did (24 code points of 8 px in a 200 px
+// box, leaving room for the 8 px mark).
+static double layout_long_word(const char *unit, size_t count, const char *overflow, Parsed *parsed)
+{
+    size_t unit_length = strlen(unit);
+    char *html = malloc(count * unit_length + 256);
+    size_t used = (size_t)sprintf(html, "<style>body{margin:0}</style><div style='width:200px;white-space:nowrap;overflow:hidden;text-overflow:%s'>",
+                                  overflow);
+    for (size_t index = 0; index < count; index++) {
+        memcpy(html + used, unit, unit_length);
+        used += unit_length;
+    }
+    used += (size_t)sprintf(html + used, "</div>");
+    Document *document = html_parse(html, used);
+    free(html);
+    size_t length;
+    layout_document(document, &test_metrics, 400, test_frame, &length);  // styles computed here, not timed below
+    arena_reset(test_frame);
+    double started = now_ms();
+    char *bytes = layout_document(document, &test_metrics, 400, test_frame, &length);
+    double elapsed = now_ms() - started;
+    *parsed = parse_list(bytes, length);
+    arena_reset(test_frame);
+    document_destroy(document);
+    return elapsed;
+}
+
+static void test_ellipsis_long_word(void)
+{
+    Parsed clip;
+    double clip_ms = layout_long_word("a", 40000, "clip", &clip);
+    free(clip.items);
+    Parsed parsed;
+    double ellipsis_ms = layout_long_word("a", 40000, "ellipsis", &parsed);
+    snprintf(detail, sizeof detail, "ellipsis %.1f ms, clip %.1f ms", ellipsis_ms, clip_ms);
+    check(ellipsis_ms < 10 * clip_ms + 20, "ellipsis_long_word_linear", detail);
+    printf("  (%s)\n", detail);
+    check(text_is(nth(&parsed, DISPLAY_TEXT, 0), "aaaaaaaaaaaaaaaaaaaaaaaa", 0, 15.2f, 16, 0) &&
+              text_is(nth(&parsed, DISPLAY_TEXT, 1), "\xE2\x80\xA6", 192, 15.2f, 16, 0),
+          "ellipsis_long_word_cut", detail);
+    free(parsed.items);
+    // Two-byte code points: the cut counts code points, not bytes.
+    layout_long_word("\xC3\xA9", 20000, "ellipsis", &parsed);
+    const Item *first = nth(&parsed, DISPLAY_TEXT, 0);
+    snprintf(detail, sizeof detail, "first item %zu bytes", first ? strlen(first->text) : (size_t)0);
+    check(first && strlen(first->text) == 48, "ellipsis_cut_on_code_points", detail);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1436,5 +1666,10 @@ int main(int argument_count, char **arguments)
     test_flex_item_confinement();
     test_flex_wrap_unset();
     test_ahem();
+    test_collapsed_table_failed_edges();
+    test_collapsed_table_edges_bounded();
+    test_svg_use_fan_out_bounded();
+    test_svg_reference_lookup_not_linear();
+    test_ellipsis_long_word();
     return check_summary("layout");
 }

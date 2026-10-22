@@ -91,6 +91,7 @@ void document_destroy(Document *document)
     if (!document)
         return;
     image_table_free(document);
+    style_destroy(document);
     arena_destroy(document->arena);
 }
 

@@ -3,6 +3,10 @@
 // broken input (the sheet goes on after a bad rule or declaration).
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
 
 #include "check.h"
 #include "css.h"
@@ -159,6 +163,80 @@ static void test_invalid_background_values(void)
     }
 }
 
+// name( repeated depth times around inner, then the closing parentheses. malloc'd.
+static char *nested(const char *name, size_t depth, const char *inner)
+{
+    size_t name_length = strlen(name);
+    size_t inner_length = strlen(inner);
+    char *value = malloc(depth * (name_length + 2) + inner_length + 1);
+    size_t at = 0;
+    for (size_t level = 0; level < depth; level++) {
+        memcpy(value + at, name, name_length);
+        at += name_length;
+        value[at++] = '(';
+    }
+    memcpy(value + at, inner, inner_length);
+    at += inner_length;
+    for (size_t level = 0; level < depth; level++)
+        value[at++] = ')';
+    value[at] = 0;
+    return value;
+}
+
+// css_value_valid(background-image) in a child process whose stack may grow to 1 MB (a
+// default non-main thread's) and that an alarm kills after 5 s: a stack overflow or a stall
+// fails the check instead of ending the suite. The child exits 0 when the value came back
+// invalid within budget_ms, 1 when valid, 2 when too slow.
+static int validate_in_child(const char *value, double budget_ms, char *detail, size_t detail_size)
+{
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        struct rlimit stack = {1u << 20, 1u << 20};
+        setrlimit(RLIMIT_STACK, &stack);
+        alarm(5);
+        struct timespec started;
+        struct timespec finished;
+        clock_gettime(CLOCK_MONOTONIC, &started);
+        int valid = css_value_valid(CSS_BACKGROUND_IMAGE, value, strlen(value));
+        clock_gettime(CLOCK_MONOTONIC, &finished);
+        double elapsed_ms = (double)(finished.tv_sec - started.tv_sec) * 1e3 + (double)(finished.tv_nsec - started.tv_nsec) / 1e6;
+        _exit(valid ? 1 : elapsed_ms > budget_ms ? 2 : 0);
+    }
+    int status = 0;
+    waitpid(child, &status, 0);
+    if (WIFSIGNALED(status))
+        snprintf(detail, detail_size, "child killed by signal %d", WTERMSIG(status));
+    else
+        snprintf(detail, detail_size, "child exit %d (1 valid, 2 over %.0f ms)", WEXITSTATUS(status), budget_ms);
+    return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+// F20 (bug hunt m17): background-image validation recursed once per nested image-set() or
+// cross-fade() with no bound, and rescanned the rest of the value at every level. 55 KB of
+// nesting overflowed a 1 MB stack; 220 KB took seconds on a 16 MB one. Page CSS and
+// element.style assignments both reach it. Two levels is what real pages nest.
+static void test_deep_background_image_nesting(void)
+{
+    char detail[96];
+    char *value = nested("image-set", 5000, "url(x)");
+    check(validate_in_child(value, 100, detail, sizeof detail), "background_image_deep_image_set_returns_invalid", detail);
+    free(value);
+    value = nested("cross-fade", 5000, "url(x)");
+    check(validate_in_child(value, 100, detail, sizeof detail), "background_image_deep_cross_fade_returns_invalid", detail);
+    free(value);
+    value = nested("image-set", 100000, "url(x)");
+    check(validate_in_child(value, 100, detail, sizeof detail), "background_image_validation_bounded_at_100000_levels", detail);
+    free(value);
+    value = nested("image-set", 8, "url(x)");
+    int image_set_valid = css_value_valid(CSS_BACKGROUND_IMAGE, value, strlen(value));
+    free(value);
+    value = nested("cross-fade", 8, "url(x)");
+    int cross_fade_valid = css_value_valid(CSS_BACKGROUND_IMAGE, value, strlen(value));
+    free(value);
+    check(image_set_valid && cross_fade_valid, "background_image_shallow_nesting_still_valid", NULL);
+}
+
 int main(void)
 {
     test_basics();
@@ -168,6 +246,7 @@ int main(void)
     test_recovery();
     test_inline();
     test_invalid_background_values();
+    test_deep_background_image_nesting();
     arena_destroy(arena);
     return check_summary("css");
 }

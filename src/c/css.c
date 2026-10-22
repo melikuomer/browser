@@ -750,6 +750,36 @@ static int image_layer_valid(const ValueToken *tokens, int count, int flags)
     return equals_ignoring_case(tokens[0].text, tokens[0].length, "none") || image_valid(&tokens[0], IMAGE_ALLOW_LIGHT_DARK);
 }
 
+// image_valid recurses once per nested image-set() / cross-fade() / light-dark(), and every
+// level rescans the rest of the value: a 55 KB value nested 5000 deep overflowed a 1 MB
+// stack, and 20000 levels took seconds (bug hunt m17 F20). The value is page input (a sheet,
+// a style attribute, element.style from script). Nobody nests these more than twice, so a
+// value with more than this many open parentheses is invalid before any recursion starts,
+// and the recursion's cost is at most this many scans of the value.
+#define VALUE_NESTING_LIMIT 32
+
+static int nesting_exceeds(const char *text, size_t length, int limit)
+{
+    int depth = 0;
+    size_t at = 0;
+    while (at < length) {
+        char character = text[at];
+        if (character == '"' || character == '\'') {
+            at = skip_string(text, at, length);
+            continue;
+        }
+        if (character == '(') {
+            depth++;
+            if (depth > limit)
+                return 1;
+        }
+        if (character == ')' && depth > 0)
+            depth--;
+        at++;
+    }
+    return 0;
+}
+
 int css_value_valid(CssProperty property, const char *value, size_t length)
 {
     if (property != CSS_BACKGROUND_IMAGE && property != CSS_BACKGROUND_POSITION)
@@ -762,8 +792,11 @@ int css_value_valid(CssProperty property, const char *value, size_t length)
         if (equals_ignoring_case(value, length, wide_keywords[index]))
             return 1;
     }
-    if (property == CSS_BACKGROUND_IMAGE)
+    if (property == CSS_BACKGROUND_IMAGE) {
+        if (nesting_exceeds(value, length, VALUE_NESTING_LIMIT))
+            return 0;
         return each_group(value, length, image_layer_valid, 0);
+    }
     return each_group(value, length, position_group_valid, 0);
 }
 

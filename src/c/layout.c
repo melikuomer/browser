@@ -243,6 +243,10 @@ typedef struct Layout {
     // before their parents).
     int hit_testing;
     float svg_viewport[2];  // paint_svg: the outer svg's user-space size, for percentages
+    // paint_svg: the "#id" -> element table (svg_reference), built on the first lookup of a
+    // pass; frame arena, shared with nested layouts. NULL until a pass needs it.
+    struct SvgIds *svg_ids;
+    uint32_t svg_instances;  // svg elements visited this pass, up to SVG_INSTANCE_LIMIT
     int ellipsis;           // the current block clips overflow and has text-overflow: ellipsis
     float hit_x;
     float hit_y;
@@ -782,12 +786,23 @@ static void apply_ellipsis(Layout *layout)
             continue;
         float x = item.x;
         if (item.is_box == 0) {
+            // The longest prefix of whole code points that fits, in one pass forward: the
+            // running sum is the sum measure() takes over the same prefix, in the same order,
+            // so the cut is where re-measuring every prefix from the end put it, which was
+            // quadratic (bug hunt m17 F11: 7 s per layout for a 100 KB unbreakable word).
             const char *text = layout->line_text + item.text_offset;
-            size_t keep = item.text_length;
-            while (keep > 0 && item.x + measure(layout, item.flags, item.font_size, text, keep) > limit) {
-                keep--;
-                while (keep > 0 && ((unsigned char)text[keep] & 0xC0) == 0x80)
-                    keep--;  // whole code points only
+            int ahem = (item.flags & TEXT_AHEM) != 0;
+            int face = font_face(item.flags);
+            float advances = 0;
+            size_t keep = 0;
+            while (keep < item.text_length) {
+                uint32_t code_point;
+                size_t step = decode_utf8((const unsigned char *)text + keep, item.text_length - keep, &code_point);
+                float next = advances + (ahem ? 1.0f : code_point_advance(layout->metrics, face, code_point));
+                if (item.x + next * item.font_size > limit)
+                    break;
+                advances = next;
+                keep += step;
             }
             layout->items[index].text_length = keep;
             layout->items[index].width = measure(layout, item.flags, item.font_size, text, keep);
@@ -2525,6 +2540,7 @@ static void sublayout_end(Layout *parent, Layout *child, int measure)
     arena_release(parent->frame, child->line_text);
     arena_release(parent->frame, child->floats);
     // The shared arrays may have moved; what a measuring child added is dropped.
+    parent->svg_ids = child->svg_ids;
     parent->positioned = child->positioned;
     parent->positioned_capacity = child->positioned_capacity;
     parent->deferred = child->deferred;
@@ -2538,6 +2554,7 @@ static void sublayout_end(Layout *parent, Layout *child, int measure)
     parent->capacity = child->capacity;
     parent->item_count = child->item_count;
     parent->full = child->full;
+    parent->svg_instances = child->svg_instances;
     if (child->content_width > parent->content_width)
         parent->content_width = child->content_width;
     parent->hit_item = child->hit_item;
@@ -3302,6 +3319,11 @@ static void emit_marker_op(Layout *layout, uint32_t kind, uint32_t value)
 
 #define SVG_DEPTH_LIMIT 32
 #define SVG_USE_DEPTH_LIMIT 4
+// The depth limit does not bound the work: each level may hold any number of uses of the
+// level below, and 60 per level drew 60^4 shapes, 6.7 s per layout pass for 3.7 KB of HTML
+// (bug hunt m17 F10). A pass visits at most this many svg elements, every svg of the page
+// together; past it nothing more is drawn. Big inline charts have tens of thousands.
+#define SVG_INSTANCE_LIMIT 100000
 #define SVG_PATH_FLOAT_LIMIT (1u << 20)  // per shape; past it the shape is dropped
 #define SVG_KAPPA 0.5522847498f          // cubic control distance for a quarter circle
 #define SVG_PI 3.14159265358979f
@@ -3870,10 +3892,75 @@ static int svg_name_is(const Document *document, uint32_t node, const char *name
     return found && length == strlen(name) && memcmp(found, name, length) == 0;
 }
 
-// The element whose id is the fragment of a "#id" reference, or NODE_NONE. A linear scan:
-// references are few per page (icons by <use>, gradient fills), the nodes many.
-static uint32_t svg_reference(const Document *document, const char *reference, size_t length)
+// Every element with an id, by id, for svg_reference: open addressing on an FNV-1a hash,
+// the first element in node order kept for each id (what the linear scan it replaces found).
+typedef struct SvgIds {
+    uint32_t *nodes;   // NODE_NONE: empty slot
+    uint32_t *hashes;
+    uint32_t mask;
+} SvgIds;
+
+static uint32_t svg_id_hash(const char *id, size_t length)
 {
+    uint32_t hash = 2166136261u;
+    for (size_t index = 0; index < length; index++) {
+        hash ^= (unsigned char)id[index];
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+static SvgIds *svg_ids_build(Layout *layout)
+{
+    const Document *document = layout->document;
+    uint32_t count = 0;
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        size_t length;
+        count += document->nodes[node].kind == NODE_ELEMENT && document_attribute(document, node, "id", &length) && length > 0;
+    }
+    uint32_t capacity = 16;
+    while (capacity < count * 2)
+        capacity *= 2;
+    SvgIds *ids = arena_push(layout->frame, sizeof *ids);
+    uint32_t *nodes = arena_push(layout->frame, (size_t)capacity * sizeof *nodes);
+    uint32_t *hashes = arena_push(layout->frame, (size_t)capacity * sizeof *hashes);
+    if (!ids || !nodes || !hashes)
+        return NULL;
+    memset(nodes, 0xFF, (size_t)capacity * sizeof *nodes);
+    ids->nodes = nodes;
+    ids->hashes = hashes;
+    ids->mask = capacity - 1;
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        if (document->nodes[node].kind != NODE_ELEMENT)
+            continue;
+        size_t length;
+        const char *id = document_attribute(document, node, "id", &length);
+        if (!id || length == 0)
+            continue;
+        uint32_t hash = svg_id_hash(id, length);
+        for (uint32_t slot = hash & ids->mask;; slot = (slot + 1) & ids->mask) {
+            if (nodes[slot] == NODE_NONE) {
+                nodes[slot] = node;
+                hashes[slot] = hash;
+                break;
+            }
+            if (hashes[slot] != hash)
+                continue;
+            size_t other_length;
+            const char *other = document_attribute(document, nodes[slot], "id", &other_length);
+            if (other_length == length && memcmp(other, id, length) == 0)
+                break;  // an earlier element has this id
+        }
+    }
+    return ids;
+}
+
+// The element whose id is the fragment of a "#id" reference, or NODE_NONE. Through the
+// pass's id table: a scan of every node per reference cost 343 ms a layout for 1000 icons on
+// a 42 000-node page (bug hunt m17 F16). The scan stays for when the table cannot be had.
+static uint32_t svg_reference(Layout *layout, const char *reference, size_t length)
+{
+    const Document *document = layout->document;
     while (length > 0 && svg_is_space(*reference)) {
         reference++;
         length--;
@@ -3884,6 +3971,21 @@ static uint32_t svg_reference(const Document *document, const char *reference, s
     length--;
     while (length > 0 && svg_is_space(reference[length - 1]))
         length--;
+    if (!layout->svg_ids)
+        layout->svg_ids = svg_ids_build(layout);
+    const SvgIds *ids = layout->svg_ids;
+    if (ids) {
+        uint32_t hash = svg_id_hash(reference, length);
+        for (uint32_t slot = hash & ids->mask; ids->nodes[slot] != NODE_NONE; slot = (slot + 1) & ids->mask) {
+            if (ids->hashes[slot] != hash)
+                continue;
+            size_t id_length;
+            const char *id = document_attribute(document, ids->nodes[slot], "id", &id_length);
+            if (id_length == length && memcmp(id, reference, length) == 0)
+                return ids->nodes[slot];
+        }
+        return NODE_NONE;
+    }
     for (uint32_t node = 0; node < document->node_count; node++) {
         if (document->nodes[node].kind != NODE_ELEMENT)
             continue;
@@ -3895,20 +3997,21 @@ static uint32_t svg_reference(const Document *document, const char *reference, s
     return NODE_NONE;
 }
 
-static uint32_t svg_href(const Document *document, uint32_t node)
+static uint32_t svg_href(Layout *layout, uint32_t node)
 {
     size_t length;
-    const char *href = document_attribute(document, node, "href", &length);
+    const char *href = document_attribute(layout->document, node, "href", &length);
     if (!href)
-        href = document_attribute(document, node, "xlink:href", &length);
-    return href ? svg_reference(document, href, length) : NODE_NONE;
+        href = document_attribute(layout->document, node, "xlink:href", &length);
+    return href ? svg_reference(layout, href, length) : NODE_NONE;
 }
 
 // A url(#id) paint: the referenced gradient's first stop color (following one href to
 // another gradient's stops), or 0 when there is none.
-static uint32_t svg_server_color(const Document *document, const char *url)
+static uint32_t svg_server_color(Layout *layout, const char *url)
 {
-    uint32_t gradient = svg_reference(document, url, strlen(url));
+    const Document *document = layout->document;
+    uint32_t gradient = svg_reference(layout, url, strlen(url));
     for (int hop = 0; hop < 2 && gradient != NODE_NONE; hop++) {
         if (!svg_name_is(document, gradient, "linearGradient") && !svg_name_is(document, gradient, "radialGradient"))
             return 0;
@@ -3925,13 +4028,12 @@ static uint32_t svg_server_color(const Document *document, const char *url)
                 color = ((uint32_t)((float)(color >> 24) * (opacity < 0 ? 0 : opacity) + 0.5f) << 24) | (color & 0xFFFFFFu);
             return color;
         }
-        gradient = svg_href(document, gradient);
+        gradient = svg_href(layout, gradient);
     }
     return 0;
 }
 
-static uint32_t svg_paint_color(const Document *document, const ComputedStyle *style, uint8_t kind, uint32_t color, const char *url,
-                                float opacity)
+static uint32_t svg_paint_color(Layout *layout, const ComputedStyle *style, uint8_t kind, uint32_t color, const char *url, float opacity)
 {
     uint32_t argb;
     if (kind == PAINT_NONE)
@@ -3939,7 +4041,7 @@ static uint32_t svg_paint_color(const Document *document, const ComputedStyle *s
     if (kind == PAINT_CURRENT_COLOR)
         argb = style->color;
     else if (kind == PAINT_URL)
-        argb = url ? svg_server_color(document, url) : 0;
+        argb = url ? svg_server_color(layout, url) : 0;
     else
         argb = color;
     if (kind == PAINT_URL && (argb >> 24) == 0)
@@ -3979,6 +4081,9 @@ static void svg_children(SvgWalk *walk, uint32_t parent, SvgMatrix matrix, float
 static void svg_element(SvgWalk *walk, uint32_t node, SvgMatrix matrix, float opacity, int depth, float viewport_width, float viewport_height)
 {
     const Document *document = walk->document;
+    if (walk->layout->svg_instances >= SVG_INSTANCE_LIMIT)
+        return;
+    walk->layout->svg_instances++;
     const ComputedStyle *style = style_of(document, node);
     if (!style || style->display == STYLE_DISPLAY_NONE || depth > SVG_DEPTH_LIMIT)
         return;
@@ -4002,7 +4107,7 @@ static void svg_element(SvgWalk *walk, uint32_t node, SvgMatrix matrix, float op
         return;
     }
     if (svg_name_is(document, node, "use")) {
-        uint32_t target = svg_href(document, node);
+        uint32_t target = svg_href(walk->layout, node);
         if (target == NODE_NONE || walk->use_depth >= SVG_USE_DEPTH_LIMIT || document_is_inclusive_ancestor(document, target, node))
             return;
         float x = svg_length(document, node, "x", viewport_width, 0);
@@ -4119,9 +4224,9 @@ static void svg_element(SvgWalk *walk, uint32_t node, SvgMatrix matrix, float op
     }
     if (!path.failed && path.count > 0 && style->visible) {
         uint32_t fill = closed_shape || svg_name_is(document, node, "polyline")
-                            ? svg_paint_color(document, style, style->fill_kind, style->fill_color, style->fill_url, opacity * style->fill_opacity)
+                            ? svg_paint_color(walk->layout, style, style->fill_kind, style->fill_color, style->fill_url, opacity * style->fill_opacity)
                             : 0;
-        uint32_t stroke = svg_paint_color(document, style, style->stroke_kind, style->stroke_color, style->stroke_url, opacity * style->stroke_opacity);
+        uint32_t stroke = svg_paint_color(walk->layout, style, style->stroke_kind, style->stroke_color, style->stroke_url, opacity * style->stroke_opacity);
         float scale = sqrtf(fabsf(matrix.a * matrix.d - matrix.b * matrix.c));
         float stroke_width = style->stroke_width * scale;
         if (stroke_width <= 0)
@@ -4439,6 +4544,13 @@ static void layout_deferred(Layout *layout, float viewport_width)
 #define TABLE_ROW_LIMIT 20000
 #define TABLE_CELL_LIMIT 65536
 #define TABLE_COLUMN_LIMIT 1000
+// The collapsing border model keeps an edge per grid line segment, (rows + 1) x columns plus
+// rows x (columns + 1), and colspan decides the columns: 8000 one-cell rows spanning 1000
+// columns (256 KB of HTML) asked for 203 MB of frame arena per layout pass (bug hunt m17 F9).
+// The limits above bound each factor, not the product. A dense table at the cell limit needs
+// at most 2 x cells + rows + columns edges; a grid past that is mostly spans or holes, and
+// gets separate borders instead (table_collapse_edges fails as it does out of memory).
+#define TABLE_EDGE_LIMIT (2u * TABLE_CELL_LIMIT + TABLE_ROW_LIMIT + TABLE_COLUMN_LIMIT)
 
 typedef struct TableCell {
     // The cell element; or NODE_NONE for an anonymous cell (CSS 2.1 17.2.1), which holds the
@@ -4932,19 +5044,30 @@ static int table_collapse_edges(Layout *layout, TableGrid *grid, const ComputedS
     const Document *document = layout->document;
     uint32_t rows = grid->row_count;
     uint32_t columns = grid->column_count;
-    grid->collapse = 1;
-    if (rows == 0 || columns == 0)
+    if (rows == 0 || columns == 0) {
+        grid->collapse = 1;
         return 1;
+    }
     size_t horizontal_count = (size_t)(rows + 1) * columns;
     size_t vertical_count = (size_t)rows * (columns + 1);
-    grid->horizontal = arena_alloc(layout->frame, horizontal_count * sizeof(TableEdge));
-    grid->vertical = arena_alloc(layout->frame, vertical_count * sizeof(TableEdge));
-    if (!grid->horizontal || !grid->vertical)
+    if (horizontal_count + vertical_count > TABLE_EDGE_LIMIT)
         return 0;
-    memset(grid->horizontal, 0, horizontal_count * sizeof(TableEdge));
-    memset(grid->vertical, 0, vertical_count * sizeof(TableEdge));
-    TableEdge *horizontal = grid->horizontal;
-    TableEdge *vertical = grid->vertical;
+    // collapse says the edge arrays exist (cell_borders and the painting index them), so it
+    // is set only once both do. On a failed allocation the table keeps separate borders, or
+    // the caller drops the grid: either way nothing reads a NULL edge array (bug hunt m17
+    // F17, a segfault in cell_borders from page content when the frame ran out of memory).
+    TableEdge *horizontal = arena_alloc(layout->frame, horizontal_count * sizeof(TableEdge));
+    TableEdge *vertical = arena_alloc(layout->frame, vertical_count * sizeof(TableEdge));
+    if (!horizontal || !vertical) {
+        arena_release(layout->frame, horizontal);
+        arena_release(layout->frame, vertical);
+        return 0;
+    }
+    grid->horizontal = horizontal;
+    grid->vertical = vertical;
+    grid->collapse = 1;
+    memset(horizontal, 0, horizontal_count * sizeof(TableEdge));
+    memset(vertical, 0, vertical_count * sizeof(TableEdge));
 #define HORIZONTAL(row, column) horizontal[(size_t)(row) * columns + (column)]
 #define VERTICAL(row, column) vertical[(size_t)(row) * (columns + 1) + (column)]
     // Cells, row by row, left to right.
