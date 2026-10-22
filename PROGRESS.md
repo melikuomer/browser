@@ -3231,3 +3231,10 @@
   36 and 36. ASan+UBSan (gcc 14.2.0) of test_browser [logs/211043-c81-browser-asan.log]: "suite browser: passed 51 failed 0
   skipped 0", no sanitizer report.
 - NOTES.md "#81" written (rule, per-platform fix and why, slot table bound and what a page sees, Win32 suspicion).
+- APK m24 (versionCode 32, 0.24.0-m24; scripts/build.sh and check.sh bumped; m23 is #68's exe) [logs/211228-c81-build-m24.log]:
+  out/browser-m24.apk 4277782 B (same byte size as m22: zipalign padding; entries total 4725149 B vs m22's 4724293 B),
+  sha256 685d609cdab43e3c45952959ee7c2e0a61846d7a99c56bcee5fbd8a30d986c6a; classes.dex carries "IOException: Canceled"
+  (the new Browser.java). check.sh "checks passed 19 failed 0" [logs/211325-c81-check-m24.log] (apksigner, zipalign,
+  badging versionCode='32' versionName='0.24.0-m24', llvm-readelf per ABI, JNI exports match the dex natives).
+  Download page from download-page/notes-m24.html: network calls False, zip member browser-m24.apk sha256 685d609c...
+  matches, OK [logs/211346-c81-download-page-m24.log]. Not published. Not run on a device.

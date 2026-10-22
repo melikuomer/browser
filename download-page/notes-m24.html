@@ -1,0 +1,5 @@
+<ul>
+  <li><b>Fixed: stopped requests no longer leave memory behind.</b> When a page cancels a request (a search box dropping the previous search's results, a stopped download), when you leave a page that is still loading, or when you close a tab, the browser now lets go of that request at once. Before (since m19), each one kept a few kilobytes for as long as the app ran; since m21 that included every Kagi search after the first.</li>
+  <li>Nothing else should look different from m22. Besides this fix, the few places where the core talks to the operating system (files, the clock, random numbers) were gathered in one spot so the same core also builds for Windows; m23 was that first Windows build, not an Android one. Checked on a computer, not on a phone.</li>
+  <li>Please try: several Kagi searches in a row with the fetch stream setting on, and leaving a few pages before they finish loading. Everything should behave as in m22.</li>
+</ul>
