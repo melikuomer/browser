@@ -2800,3 +2800,17 @@
   "failed 0": layout 188, web_globals 366, js_frames 32, script_cache 27, wpt_fast passed 100 failed 235 regressions 0.
   The F13/F15/F18 commits in between were gated by the layout suite on their exact files
   [logs/171037-c73-layout-state3.log 184/0, logs/171149-c73-layout-state4.log 187/0], the EventSource one by this run.
+- WPT for the touched directories present in the pinned sparse checkout (url/, css/css-flexbox/; eventsource/, svg/,
+  css/css-overflow/ and html/infrastructure/ are not checked out, and the checkout is shared, so not widened):
+  base 87eae30 [logs/173220-c73-wpt-before.log, -before-summary.md] vs 97c8716 [logs/173220-c73-wpt-after.log,
+  -after-summary.md], both run at the same time: 1425 tests, 294 passed each; --diff [logs/173220-c73-wpt-diff.log]
+  "newly passing: 0, newly failing: 0" (css-flexbox 284 = 284, url 10 = 10, subtests 4287 = 4287). Inbox read up to
+  "16:12 coordinator" (APK numbering; no APK built here).
+- Full ASan+UBSan of 97c8716 from an archive copy [logs/173635-c73-97c8716-host-tests-asan.log]: every suite failed 0
+  except web_globals, which ASan stopped with a global-buffer-overflow in my own F6 test: two js_tab_net_chunk calls
+  passed 14 for a 12-byte literal (tests/test_web_globals.c:630, 633; zig had read the 2 bytes past it and passed).
+  Fixed with strlen(); web_globals ASan+UBSan 366/0 [logs/175712-c73-f6-test-length-asan.log], zig 366/0
+  [logs/175834-c73-f6-test-length.log]. The F6 red is unaffected (its CR-only chunk was 9 bytes, right). The other
+  suites in that run: layout 188, css 29, style 86, html_tree 73, js_frames 32, script_cache 27, macos_compile 27;
+  JsEngineTest/DomTest/BrowserTest/raster_diff skipped under SANITIZE as run.sh says; the other ASan report is
+  test_error_log's deliberate crash child. #73 done.

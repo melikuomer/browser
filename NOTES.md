@@ -803,3 +803,36 @@ from this host (never the owner's URL); it reproduces all four errors of the own
   twenty position:relative flex boxes (CSS paints those in tree order with the absolute ones). And each layout of it
   takes ~0.9-1.6 s on the host (exponential nested row flex). Both are layout.c items of their own, with repros in
   PROGRESS.md "#74".
+
+## #73 notes: bug hunt m17 part 2, wrong results (branch fix)
+
+From ~/projects/browser-review/bughunt-m17.md, each with a red test that failed first (PROGRESS.md "#73").
+
+- **structuredClone (F1-F4, F19)**: the walk holds each source object until it ends (its address is the memory's
+  key). "Ordinary object" is the QuickJS class id (JS_CLASS_OBJECT, read off a probe per call: the ids are internal
+  to quickjs.c), not "prototype is Object.prototype": class instances and Object.create(...) clone as Objects, boxed
+  Number/String/Boolean stay boxed (BigInt objects still throw). The prelude's own interfaces are ordinary objects to
+  the engine, so it records their prototypes (native.platformPrototype from lazy(), interfacePrototype() and every
+  native.module factory's exported constructors; JsPage.platform_prototypes) and an object with one on its chain is a
+  DataCloneError, as a platform object is: WPT /url/historical caught the version without this. A gap: an instance
+  whose interface was never built or exported (none known) clones as a plain object. The walk reads and builds
+  through 24 intrinsics taken in js_web_install before any page script (JsPage.clone_intrinsics): Map/Set forEach,
+  set/add, Date getTime, RegExp/DataView constructors and getters, the error constructors, the boxed valueOfs.
+  Error name/message are read with Get, as the standard reads them. Measured cost: page creation (prelude_bench, C
+  at 87eae30 vs the fix, A/B/A2, 15 rounds, host under load) within noise, floors +-7.7 to +-12.5 %
+  [logs/163943-c73-clone-page-create-ab*.log]; JsPage grows by 24 JSValues (384 B).
+- **EventSource (F5-F7)**: a whole answer from netDone goes through the first piece's header check even when
+  empty; a CR ending a piece is a line end and an LF opening the next piece is skipped; one leading U+FEFF is dropped.
+  **F22**: a frame's cancel record removes its route.
+- **F13 flex**: CSS Flexbox 9.7's freeze-and-redistribute loop, except that flex factors summing below 1 still take
+  all of the free space (the standard gives them that fraction; changing it moves other layouts, not done here).
+- **F15 SVG references**: "#id" resolves in the document's tree, then each shadow root's (template content skipped),
+  first in tree order; removed elements and template content no longer answer.
+- **F18 ellipsis**: past an inline-block the mark takes the block's face, size (strut) and colour
+  (Layout.ellipsis_color). An image wraps to its own line under nowrap (add_atom), so it never reaches this.
+- **F21 / F12 script cache**: a write that finds no directory makes it once more; the writer signals `idle` whenever
+  the job in hand ends and pause_writer signals it too. No failed-write counter was added.
+- **Test helpers**: tests/suite.sh builds script_cache as a JS suite; the web_globals EventSource tests drain queued
+  requests (take_one returns 0 when two are queued).
+- **WPT**: url/ and css/css-flexbox/ (the touched directories in the pinned sparse checkout) before 87eae30 and after
+  97c8716: newly passing 0, newly failing 0 [logs/*-c73-wpt-diff.log]. The F13 loop moved no flexbox WPT result.

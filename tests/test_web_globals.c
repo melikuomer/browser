@@ -627,10 +627,10 @@ static void test_event_source(JsProcess *process)
     js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "data: x\r\r", 9);
     EXPECT(tab, "got.join('|')", "x", "event_source_cr_only_event_dispatched");
     js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "data: y\r", 8);
-    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "\ndata: z\r\n\r\n", 14);
+    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "\ndata: z\r\n\r\n", strlen("\ndata: z\r\n\r\n"));
     js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "data: w\r", 8);
     js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "", 0);
-    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "\ndata: v\r\n\r\n", 14);
+    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "\ndata: v\r\n\r\n", strlen("\ndata: v\r\n\r\n"));
     EXPECT(tab, "e3.close(); got.join('|')", "x|y\nz|w\nv", "event_source_crlf_split_across_pieces_is_one_line_end");
     // F7: a UTF-8 BOM at the start of the stream is not part of the first field name.
     drain_requests(tab);
