@@ -1,0 +1,23 @@
+// Our libobjc prototypes (probe.c OBJC_FUNCTIONS) against the declarations in zig's copy of
+// Apple's public objc headers. objc_autoreleasePoolPush/Pop are not in the public headers
+// (clang emits calls to them for @autoreleasepool), so they are declared here as clang does.
+#include <objc/runtime.h>
+#include <objc/message.h>
+#include <objc/NSObjCRuntime.h>
+#include "objc_list.h"
+void *objc_autoreleasePoolPush(void);
+void objc_autoreleasePoolPop(void *pool);
+#define CHECK(ReturnType, name, parameters) \
+    _Static_assert(__builtin_types_compatible_p(__typeof__(&name), ReturnType(*) parameters), #name " prototype differs");
+OBJC_FUNCTIONS(CHECK)
+_Static_assert(sizeof(BOOL) == 1, "BOOL size");
+#if defined(__aarch64__)
+_Static_assert(__builtin_types_compatible_p(BOOL, bool), "arm64 BOOL is bool");
+#else
+_Static_assert(__builtin_types_compatible_p(BOOL, signed char), "x86_64 BOOL is signed char");
+#endif
+_Static_assert(__builtin_types_compatible_p(NSInteger, long), "NSInteger is long");
+_Static_assert(__builtin_types_compatible_p(NSUInteger, unsigned long), "NSUInteger is unsigned long");
+int main(void) { return 0; }
+aarch64-macos.11.0: libobjc prototypes, BOOL, NSInteger match zig's objc headers
+x86_64-macos.11.0: libobjc prototypes, BOOL, NSInteger match zig's objc headers

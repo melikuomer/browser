@@ -2117,3 +2117,37 @@
 - test262 subset on the patched engine (tests/test262/run.sh, upstream 270b8c974a checked out to /tmp/c65/qjs)
   [logs/120734-c65-test262.log, .out, .errors]: error lines 9, identical to #61's (reports/js-engine/c61-test262-after.errors).
   Result: 9/18115 errors, 113 skipped
+
+## #71 (worker w-f215b0): macOS toolchain spike (branch mac, worktree ~/projects/browser-wt/mac)
+
+- 12:45 start. claude-usage: weekly all-models 57 % (guard 95 %), session 8 %. Read JOB-RULES.md, NOTES.md,
+  INBOX.md (worktree copy, then the main tree's newer copy up to "2026-10-22 12:45 coordinator: lane browser-mac").
+- Toolchain facts checked by hand (no log, interactive): zig 0.17.0 `-target aarch64-macos.11.0` and
+  `x86_64-macos.11.0` link plain C against zig's libSystem.tbd (SDKSettings "27.0"); default minos is 15.0, 11.0 is
+  accepted for both, aarch64 10.15 is not (no arm64 headers before 11). Predefined: `__OBJC_BOOL_IS_BOOL` 1 on arm64,
+  0 on x86_64 (BOOL is bool vs signed char); `__BLOCKS__` on both. libSystem.tbd exports dlopen/dlsym, libdispatch,
+  _Block_copy/_NSConcrete*Block but not libobjc. aarch64 output carries LC_CODE_SIGNATURE (256 B for a 50 KB hello);
+  x86_64 output has none. NDK r30 has llvm-objdump/llvm-nm/llvm-readobj (Mach-O capable), no lipo/otool/codesign.
+- 12:55 probe written: src/platform/macos/probe.c (window + CoreText into our BGRA pixels + key/mouse/scroll +
+  NSURLSession fetch, everything above libSystem by dlopen/dlsym, objc_msgSend cast per call, no blocks created).
+  First compile, both archs, -Wall -Wextra -Werror: ok, imports only libSystem (llvm-nm -u: dlopen, dlsym,
+  pthread_*, malloc, snprintf, ...) [logs/125501-c71-probe-compile-first.log]. A symbol missing from
+  libSystem.tbd fails the link (checked by hand with an undefined function: "error: undefined symbol").
+- libobjc prototypes (OBJC_FUNCTIONS, 7) + BOOL/NSInteger/NSUInteger vs zig's objc headers: _Static_assert TU,
+  both archs ok [logs/125625-c71-objc-prototype-check.log; 125620 is my first attempt, missing an include].
+- Alternative checked: hand-written .tbd stubs (libobjc + AppKit.framework) link with zig, LC_LOAD_DYLIB
+  entries appear for both archs (interactive, /tmp/macspike/tbd). Kept dlopen; reasons in reports/mac/toolchain.md.
+- scripts/macos-tool.py (lipo / check / zip / plist; Linux has no lipo, otool, codesign) and
+  scripts/build-macos.sh. Build [logs/130231-c71-build-macos.log]: arm64 70,704 B, x86_64 45,267 B, universal
+  136,240 B, zip out/browser-mac-probe.zip 34,475 B sha256 acd0dfd5...; arm64 slice: LC_CODE_SIGNATURE present,
+  CodeDirectory v0x20400 flags adhoc|linker-signed, sha256, 16 KB pages, 5/5 page hashes re-computed and
+  matching, identifier 'browser-probe', no special slots (Info.plist not bound), no CMS blob; x86_64 unsigned.
+  minos 11.0, sdk 27.0, classic dyld binding, only /usr/lib/libSystem.B.dylib. `file` and llvm-objdump
+  --universal-headers agree on the fat header.
+- Checker negative test [logs/130021-c71-checker-negative.log]: one flipped byte in page 1 -> "4/5 match",
+  FAILED, exit 1; an unsigned slice marked required -> FAILED, exit 1.
+- Determinism: two builds in a row give byte-identical zip and universal binary
+  [logs/130139-c71-build-macos.log, 130142-c71-build-macos-repeat.log]. Then found the binaries carried the
+  debug map (stabs with /home/meliksah/... and zig cache paths); build now links with -Wl,-S (symbols kept,
+  116 in arm64) and fails if $HOME appears in a binary [logs/130231-c71-build-macos.log].
+- Nothing has run: there is no macOS here. Owner checklist: reports/mac/run-checklist.md (also in the zip).
