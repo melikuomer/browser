@@ -3151,7 +3151,7 @@
   for IDC_* names; __DATE__ engine id -> source hash), then clean with -Wall -Wextra -Werror.
 - out/browser-m23.exe [logs/204242-c68-build-windows-m23.log]: 2909184 B, sha256
   254766584b8a507e14e08df440fa06b2a2c5b5828a64c3ba3c0bdbdf160fb5be (the next build number after m22). Static checks
-  [logs/204242-c68-check-windows-m23.log... see logs/*-c68-check-windows-m23.log]: "checks passed 6 failed 0" (AMD64, GUI
+  [logs/204245-c68-check-windows-m23.log]: "checks passed 6 failed 0" (AMD64, GUI
   subsystem, imports only KERNEL32 USER32 GDI32 WINHTTP bcrypt + UCRT api sets, manifest 1125 B, prelude + 14 modules
   embedded).
 - Renderer against the Java2D reference, all eleven fixtures at both sizes [logs/204122-c68-raster-diff-all.log]: "suite
