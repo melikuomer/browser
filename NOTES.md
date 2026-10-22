@@ -757,3 +757,61 @@ from this host (never the owner's URL); it reproduces all four errors of the own
   twenty position:relative flex boxes (CSS paints those in tree order with the absolute ones). And each layout of it
   takes ~0.9-1.6 s on the host (exponential nested row flex). Both are layout.c items of their own, with repros in
   PROGRESS.md "#74".
+
+## #75: Streams, and fetch() bodies that stream (Kagi's fetch_stream setting)
+
+- **What broke.** Kagi's k_serp.js `fetchStream` (kagi.com/asset/8de782a/js/k_serp.js, saved as
+  tests/fixtures/sites/kagi-k_serp-8de782a.js) does `(await fetch(url)).body.getReader()` and decodes each piece with
+  `TextDecoder.decode(value, {stream: true})`, splitting on "\0\n". net.js had no Response.body (and no ReadableStream at
+  all): "cannot read property 'getReader' of undefined" on the phone. fetch() also went over the whole-answer request
+  path, so even with a body stream nothing would have arrived before the end.
+- **The request path.** fetch() now asks for a streamed request (native.net flag 2), the path EventSource already used:
+  the core starts an OWNER_STREAM fetch (browser_tab.c poll_net), the platform posts head, body pieces and end, and JS
+  gets netChunk(head) -> netChunk(piece)... -> netDone. The promise resolves at the head, as browsers do. A platform may
+  still answer a streamed request whole (fixture networks): browser_fetch.c fetch_handle_event hands that to the owner
+  as head, body, end, so page JS has one path. Accept is "*/*" for every script request now; EventSource sends its own
+  text/event-stream header. Body pieces carry no header text (only the head does). XMLHttpRequest stays on the whole
+  path (no progress events by piece; not asked for).
+- **Who owns a piece, and for how long.** Every piece is a JS ArrayBuffer made in the page's heap, so it dies with the
+  page like any other value. A response body is one record (net.js networkBody): pieces in arrival order until something
+  takes them. Response.body is made on first ask (net.js bodyStream) as a ReadableStream with high-water mark 0 over a
+  pull source (net.js networkStream): nothing is pulled until a read asks, and a pull moves exactly one piece from the
+  record into the reader's hands, so a slow reader holds each piece once, never once in the record and again in the
+  stream's queue. text()/json()/arrayBuffer() without .body never make a stream or a promise per piece: the record
+  concatenates at the end (one copy, the price of a contiguous result). clone() tees.
+- **What is not backpressure.** The network is not slowed down: the platform reads the answer as fast as the server sends
+  (the Platform interface has no pause), so an unread body grows in the page heap. Browsers get this from the socket
+  (they stop reading). A pause/resume pair on the platform would do it; not done, and not measured whether it matters
+  (hypothesis: only for big downloads read slowly). The m18-era 5 MB cut does not apply to streamed requests (the Java
+  and host stream paths read to the end); the whole path keeps it.
+- **Streams themselves.** src/js/streams.js, a lazily read prelude module (the twelve interface names are lazy globals
+  that become plain values once the module is read). The algorithms are the standard's, step for step and under its
+  names; each object's state is a plain record behind a symbol slot, records point at records. Promise, then, resolve,
+  reject and Reflect.apply are captured by the prelude before any page script runs (pages patch Promise.prototype.then;
+  WPT checks that streams do not see it). Body bytes go from the reader to text()/json() by callback, never through a
+  promise, so a then() planted on Object.prototype cannot intercept them. TextDecoder (blob.js) learned {stream: true}
+  (an unfinished UTF-8 sequence waits for the next call), fatal, and UTF-16; TextDecoderStream decodes what TextDecoder
+  does.
+- **Left out.** Byte streams: ReadableByteStreamController, BYOB readers and requests (type: 'bytes' gets a default
+  controller; getReader({mode: 'byob'}) is a TypeError; about 200 WPT subtests). Transferring streams with postMessage.
+  Streams across realms (an iframe's stream used by its parent: each realm has its own module and slots). Legacy
+  encodings in TextDecoder (documents decode them in C; script gets UTF-8 and UTF-16 only). Streaming uploads: a request
+  body that is a stream needs duplex: 'half' and is read to the end before the request goes out. Headers guards other
+  than 'immutable' (forbidden header names). response-consume-empty wants an empty FormData to be an empty body, while
+  response-form-data and the HTML standard want "--boundary--": the standard wins.
+- **Checked.** WPT streams + encoding/streams + fetch/api/response (corpus 819e9fa): baseline 0/127 tests, 71/1741
+  subtests -> 92/127 tests, 1512/1821 subtests, 0 subtests that passed before failing now
+  (reports/conformance/wpt-streams-{baseline,r1,r2,r3,r4}.md). 72 of those tests are in the WPT fast gate. Kagi:
+  tests/kagi_stream/check.sh (a run.sh suite) serves Kagi's own script and a chunked stream cut inside a message and inside
+  a UTF-8 character; the base JS fails both platforms with the phone's error, this tree passes both with the first message
+  ~1250 ms before close (streamed, not buffered) and the aborted second stream rejecting with AbortError.
+- **Measured** (ab-measure; host, VM under load 2-4 from other lanes; phone not measured). Prelude cost per page
+  (tests/measure/prelude_ab.sh 3194081, 15 rounds A, B, A2, logs/171347-c75-prelude-ab.log): example.com navigate +0.4 %
+  (A/A -2.1 %, floor +-9.3 %), google-home-tr +0.8 % (floor +-8.3 %): within noise. Page loads, the core at 3194081 vs
+  this tree (tests/measure/load_bench.sh with A_KIND=core, 12 fixture sites, 15 rounds A, B, A2, 5 loads per site per
+  process, logs/172234-c75-load-ab.log + .verdict.txt): first paint geomean B/A 1.011 [95 %: 0.856-1.253] against A/A
+  0.964 [0.794-1.162]; complete 1.051 [0.865-1.277] against A/A 0.973 [0.790-1.174]: within noise. The min-based
+  ratios lean the same way (first paint min-ratio geomean B/A 1.035 vs A/A 1.017; complete 1.029 vs 1.008): a cost of
+  about 2 % may be there and this machine cannot resolve it; not chased. Kept: the feature is what Kagi needs, and
+  nothing measured here is outside the floor. url/failure.html (two fetches of 230 KB JSON, then 1175 subtests), base
+  JS vs this, 5 rounds (logs/165636-c75-url-failure-ab.log): wall medians A 36.2 s, B 31.0 s, A2 32.8 s: within noise.

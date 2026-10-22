@@ -2779,3 +2779,15 @@
 - Host suites [logs/171642-c75-host-tests-3.log]: "suites failed 0"; web_globals 364/0/0, browser 46/0/0, wpt_fast "passed
   160 failed 247 skipped 0 (regressions 0, improved 3)", kagi_stream "passed 2 failed 0 skipped 0", raster_diff 6/0/0,
   macos_compile 27/0/0. JDK 21.0.12.1, host cc clang 22.1.8.
+- Page-load A/B, core 3194081 vs this tree (load_bench.sh A_KIND=core, new option; 12 sites, 15 rounds A, B, A2, 5 loads
+  per site per process; load 1.6-4 from other lanes) [logs/172234-c75-load-ab.log, .verdict.txt]: first paint geomean B/A
+  1.011 [0.856, 1.253] vs A/A 0.964 [0.794, 1.162]; complete 1.051 [0.865, 1.277] vs A/A 0.973 [0.790, 1.174]: within
+  noise. Min-ratio geomeans B/A 1.035 / 1.029 vs A/A 1.017 / 1.008 (a ~2 % cost may hide in the noise; recorded in NOTES
+  "#75", not chased). NOTES.md "#75" written (design, lifetimes, what is not backpressure, left out, measured);
+  reports/conformance/wpt-streams-75.md (before/after, rounds, what is left by cause, gate, benches).
+- APK m21 (versionCode 30, 0.21.0-m21; scripts/build.sh, check.sh bumped) [logs/181540-c75-build-m21.log]:
+  out/browser-m21.apk 4245014 B, sha256 66ef4e4b64a5dc93b7ff11ba3cb3d1dd75eddc59c14c685490db4854450f849e. check.sh got a new
+  check (the prelude and every Browser.PRELUDE_MODULES file in assets/; shown to catch a missing name): "checks passed 19
+  failed 0" [logs/181658-c75-check-m21.log]. Download page rendered from download-page/notes-m21.html and verified:
+  network calls False, zip member browser-m21.apk sha256 66ef4e4b... matches, OK [logs/181709-c75-download-page-m21.log].
+  Not published. Not run on a device.

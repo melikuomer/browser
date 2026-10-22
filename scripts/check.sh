@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Static checks on out/browser-m20.apk, standing in for a device run (the shared emulator
+# Static checks on out/browser-m21.apk, standing in for a device run (the shared emulator
 # is off limits unless something cannot be checked any other way). Each check prints
 # "CHECK ok|FAIL <name>" and the script ends with "checks passed N failed N".
 #   scripts/check.sh [apk]
 set -uo pipefail
 source "$HOME/tools/env.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-APK=${1:-$ROOT/out/browser-m20.apk}
+APK=${1:-$ROOT/out/browser-m21.apk}
 BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0
 NDK=$ANDROID_HOME/ndk/30.0.16248370
 LLVM=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
@@ -54,6 +54,19 @@ echo "$badging" | grep -q "^native-code: 'arm64-v8a' 'x86_64'"
 result $? "native-code arm64-v8a x86_64"
 echo "$badging" | grep -q "uses-permission: name='android.permission.INTERNET'"
 result $? "INTERNET permission"
+
+# The prelude and every module the skin reads (Browser.PRELUDE_MODULES) are in the assets: a
+# missing one fails browser_create on the phone only (the host suites read src/js), e.g. a new
+# module (streams.js, #75) added to the list but not packaged.
+modules=$(sed -n '/PRELUDE_MODULES = {/,/};/p' "$ROOT/src/java/dev/meliksah/browser/Browser.java" | grep -o '"[a-z]*"' | tr -d '"')
+listing=$(unzip -l "$APK")
+missing_modules=""
+for module in prelude $modules; do
+    echo "$listing" | grep -q " assets/$module.js$" || missing_modules="$missing_modules $module"
+done
+echo "prelude modules listed: $(echo $modules | wc -w); missing from assets:${missing_modules:- none}"
+[ -n "$modules" ] && [ -z "$missing_modules" ]
+result $? "prelude and its modules in assets"
 
 # The natives every app class declares (JsEngine and Dom today), from the dex, so a renamed
 # Java method without a matching C function is caught here instead of as an

@@ -1,0 +1,7 @@
+<ul>
+  <li><b>Kagi search results load with Kagi's "fetch stream" setting.</b> Pages can now read a download while it is still arriving (Response.body as a stream), which is how Kagi shows results as they come in. Before, Kagi stopped with "cannot read property 'getReader' of undefined". Checked on a computer against a local server that sends Kagi-shaped results in pieces, using Kagi's own script; not checked against kagi.com from a phone yet.</li>
+  <li><b>Web streams are available to pages</b>: ReadableStream, WritableStream, TransformStream, TextDecoderStream and TextEncoderStream, so sites and libraries built on them get further. Reading a page's response bit by bit, piping one stream into another and decoding text split across pieces all work. Byte-oriented readers ("BYOB") are not there yet.</li>
+  <li><b>Text decoding in pages</b> now handles a character split between two pieces of a download, and UTF-16.</li>
+  <li><b>Pages that rewrite part of themselves over and over</b> (live tickers, clocks) no longer grow in memory with every update.</li>
+  <li>All of this was checked on a computer, not on a phone. Please try: a Kagi search with the fetch stream setting on (results should appear, and a second search right after the first should still work), a few other sites you use, tabs coming back after closing the app, and the console.</li>
+</ul>
