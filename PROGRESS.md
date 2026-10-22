@@ -2762,3 +2762,13 @@
   Headers, Blob, Event, navigator) [logs/170742-c73-clone-platform.log] web_globals 366/0.
 - Clone family full suites on HEAD 87eae30 + its files [logs/170912-c73-clone-host-tests.log]: all "failed 0",
   web_globals 361, wpt_fast passed 100 failed 235 regressions 0.
+- EventSource F5-F7 red [logs/164308-c73-eventsource-red.log] (a first run, logs/164214-*, had reds from the test
+  itself: take_one returns 0 when a cancel record is queued too; the tests drain the queue first now): F5 "error:0|0",
+  empty event-stream answer "error:0" (no open), F6 nothing dispatched for "data: x\r\r", F7 nothing for a BOM-led stream.
+  Fix src/js/net.js: a whole answer from netDone goes through the first-piece header check even when empty (a failure
+  there cancels nothing); a CR ending a piece is a line end, an LF opening the next piece is skipped; one U+FEFF at the
+  start of the stream is dropped. Green [logs/164330-c73-eventsource-green.log] web_globals 365/0 (the CRLF-split guard
+  passed before and after).
+- F22 red [logs/164401-c73-f22-red.log]: tests/test_js_frames.c test_frame_event_source_routes: "routes 1 after open,
+  201 after close + done + 100 open/close". Fix src/c/js_web.c pack_net_requests: a frame's cancel record removes the
+  id's route instead of adding one. Green [logs/164417-c73-f22-green.log] js_frames 32/0.

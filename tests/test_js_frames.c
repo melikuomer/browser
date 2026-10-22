@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "js_page.h"
 #include "js_seam.h"
 #include "js_test_util.h"
 #include "style.h"
@@ -375,6 +376,34 @@ static void test_parsed_iframe_loads(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// Bug hunt m17 F22: every request a frame packs adds a route in the top page, which only an
+// answer removes, and EventSource.close() packs a cancel record with the same id: one open +
+// close left two routes, one final answer removed one, and the rest stayed for the page's life.
+static void test_frame_event_source_routes(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>runner</p>", "https://example.com/");
+    evaluates_to(tab, "var f = document.createElement('iframe'); document.body.appendChild(f); f.src = 'w/index.html'; 'ok'", "ok");
+    char url[256];
+    uint64_t frame = take_frame_load(tab, url, sizeof url);
+    load_frame(tab, frame, "<p>w</p>", url, "window.es = new EventSource('/s');");
+    size_t length;
+    char *packed = js_tab_take_net_requests(tab, &length);
+    uint32_t id = packed && get_u32(packed) == 1 ? get_u32(packed + 4) : 0;
+    free(packed);
+    uint32_t routes_open = tab->page->net_route_count;
+    evaluates_to(tab, "f.contentWindow.es.close(); String(f.contentWindow.es.readyState)", "2");
+    free(js_tab_take_net_requests(tab, &length));
+    js_tab_net_done(tab, js_tab_page_serial(tab), id, 0, NULL, 0, NULL, 0, NULL, 0, "cancelled", 9);
+    for (int cycle = 0; cycle < 100; cycle++) {
+        evaluates_to(tab, "f.contentWindow.es = new f.contentWindow.EventSource('/s'); f.contentWindow.es.close(); 'ok'", "ok");
+        free(js_tab_take_net_requests(tab, &length));
+    }
+    char detail[128];
+    snprintf(detail, sizeof detail, "id %u, routes %u after open, %u after close + done + 100 open/close", id, routes_open, tab->page->net_route_count);
+    check(id != 0 && routes_open == 1 && tab->page->net_route_count == 0, "frame_event_source_close_leaves_no_routes", detail);
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -387,6 +416,7 @@ int main(int argc, char **argv)
     test_frame_styled_before_load(process);
     test_frame_painted(process);
     test_parsed_iframe_loads(process);
+    test_frame_event_source_routes(process);
     js_process_destroy(process);
     return check_summary("js_frames");
 }

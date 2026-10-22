@@ -484,7 +484,18 @@ static void pack_net_requests(JsPage *top, JsPage *page, char *packed, size_t *a
         arena_release(arena, request->url);
         arena_release(arena, request->headers);
         arena_release(arena, request->body);
-        if (page != top) {
+        if (page != top && request->cancel) {
+            // The frame no longer wants this request: its route goes now. Adding one more for
+            // the cancel (it has the same id) left two that one answer could not both remove,
+            // and a cancelled request may get no answer at all (bug hunt m17 F22).
+            for (uint32_t route = 0; route < top->net_route_count; route++) {
+                if (top->net_routes[route].id != request->id)
+                    continue;
+                top->net_route_count--;
+                top->net_routes[route] = top->net_routes[top->net_route_count];
+                break;
+            }
+        } else if (page != top) {
             if (top->net_route_count == top->net_route_capacity) {
                 uint32_t capacity = top->net_route_capacity ? top->net_route_capacity * 2 : 16;
                 NetRoute *grown = arena_resize(top->document->arena, top->net_routes, (size_t)capacity * sizeof *grown);

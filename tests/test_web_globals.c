@@ -522,6 +522,14 @@ static void test_kagi_gaps(JsProcess *process)
 }
 
 // The shell's half, played by the test: take what the page queued, answer it.
+// Drops whatever requests are queued (a failed or closed EventSource queues a cancel record),
+// so the next take_one sees only what the next statement queues.
+static void drain_requests(JsTab *tab)
+{
+    size_t length;
+    free(js_tab_take_net_requests(tab, &length));
+}
+
 static uint32_t take_one(JsTab *tab, char *method, char *url, char *headers, int *credentials)
 {
     size_t length;
@@ -597,6 +605,39 @@ static void test_event_source(JsProcess *process)
     uint32_t third = take_one(tab, method, url, headers, &flags);
     js_tab_net_chunk(tab, serial, third, 200, url, strlen(url), "content-type: text/html\n", 24, "<p>", 3);
     EXPECT(tab, "bad.join()", "2", "event_source_wrong_type_fails");
+    // Bug hunt m17. F5: a 200 answer with an empty body skipped the content-type check (only a
+    // piece with bytes went through it) and reconnected forever; it must fail the connection.
+    // An empty text/event-stream answer opens, then reconnects.
+    drain_requests(tab);
+    run_source(tab, "var log = []; var e1 = new EventSource('/empty'); e1.onerror = function () { log.push('error:' + e1.readyState); };");
+    uint32_t fifth = take_one(tab, method, url, headers, &flags);
+    js_tab_net_done(tab, serial, fifth, 200, url, strlen(url), "content-type: application/json\n", 31, "", 0, NULL, 0);
+    EXPECT(tab, "log.join() + '|' + e1.readyState", "error:2|2", "event_source_empty_wrong_type_fails");
+    drain_requests(tab);
+    run_source(tab, "var log2 = []; var e2 = new EventSource('/emptystream'); e2.onopen = function () { log2.push('open'); };"
+                    " e2.onerror = function () { log2.push('error:' + e2.readyState); };");
+    uint32_t sixth = take_one(tab, method, url, headers, &flags);
+    js_tab_net_done(tab, serial, sixth, 200, url, strlen(url), stream_headers, strlen(stream_headers), "", 0, NULL, 0);
+    EXPECT(tab, "e2.close(); log2.join()", "open,error:0", "event_source_empty_stream_opens_then_reconnects");
+    // F6: a CR that ends a piece is a line end now (the next piece's LF, if any, is the rest of
+    // a CRLF and is skipped): "data: x\r\r" dispatches without waiting for more bytes.
+    drain_requests(tab);
+    run_source(tab, "var got = []; var e3 = new EventSource('/cr'); e3.onmessage = function (e) { got.push(e.data); };");
+    uint32_t seventh = take_one(tab, method, url, headers, &flags);
+    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "data: x\r\r", 9);
+    EXPECT(tab, "got.join('|')", "x", "event_source_cr_only_event_dispatched");
+    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "data: y\r", 8);
+    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "\ndata: z\r\n\r\n", 14);
+    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "data: w\r", 8);
+    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "", 0);
+    js_tab_net_chunk(tab, serial, seventh, 200, url, strlen(url), stream_headers, strlen(stream_headers), "\ndata: v\r\n\r\n", 14);
+    EXPECT(tab, "e3.close(); got.join('|')", "x|y\nz|w\nv", "event_source_crlf_split_across_pieces_is_one_line_end");
+    // F7: a UTF-8 BOM at the start of the stream is not part of the first field name.
+    drain_requests(tab);
+    run_source(tab, "var bom = []; var e4 = new EventSource('/bom'); e4.onmessage = function (e) { bom.push(e.data); };");
+    uint32_t eighth = take_one(tab, method, url, headers, &flags);
+    js_tab_net_chunk(tab, serial, eighth, 200, url, strlen(url), stream_headers, strlen(stream_headers), "\xEF\xBB\xBF" "data: y\n\n", 12);
+    EXPECT(tab, "e4.close(); bom.join('|')", "y", "event_source_bom_skipped");
     js_tab_destroy(tab);
 }
 
