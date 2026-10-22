@@ -2772,3 +2772,8 @@
 - F22 red [logs/164401-c73-f22-red.log]: tests/test_js_frames.c test_frame_event_source_routes: "routes 1 after open,
   201 after close + done + 100 open/close". Fix src/c/js_web.c pack_net_requests: a frame's cancel record removes the
   id's route instead of adding one. Green [logs/164417-c73-f22-green.log] js_frames 32/0.
+- F13 red [logs/164534-c73-f13-red.log]: tests/test_layout.c test_flex_clamp_redistributes: "a 50.0 wide at 0.0, b 200.0
+  wide at 50.0" (want b 350); shrinking under a min-width: "a 300.0 wide, b 200.0" (want b 100), layout 182/2. Fix
+  src/c/layout.c layout_flex: the grow/shrink step is the CSS Flexbox 9.7 loop (clamp, freeze the violators by the
+  sign of the total violation, share the free space again; FlexItem.frozen); factors summing below 1 keep taking all
+  the free space as before. Green [logs/164602-c73-f13-green.log] layout 184/0.

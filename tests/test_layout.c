@@ -1632,6 +1632,30 @@ static void test_ellipsis_long_word(void)
     free(parsed.items);
 }
 
+// Bug hunt m17 F13: a flex item clamped by max-width kept its share of the free space, which
+// then went to justify-content: #a {flex:1; max-width:50px} next to #b {flex:1} in 400 px gave
+// b 200 px. CSS Flexbox 9.7 freezes the clamped item and shares the rest again: b gets 350.
+static void test_flex_clamp_redistributes(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style><div style='display:flex;width:400px'>"
+                                "<div style='flex:1;max-width:50px;background:red;height:10px'></div>"
+                                "<div style='flex:1;background:blue;height:10px'></div></div>", 400);
+    const Item *a = nth(&parsed, DISPLAY_RECT, 0);
+    const Item *b = nth(&parsed, DISPLAY_RECT, 1);
+    snprintf(detail, sizeof detail, "a %.1f wide at %.1f, b %.1f wide at %.1f", a ? a->size : -1, a ? a->x : -1, b ? b->size : -1, b ? b->x : -1);
+    check(a && b && near(a->size, 50) && near(b->x, 50) && near(b->size, 350), "flex_max_width_redistributes_free_space", detail);
+    free(parsed.items);
+    // The same for a min-width floor while shrinking: a can't go under 300, so b takes the cut.
+    parsed = layout_html("<style>body{margin:0}</style><div style='display:flex;width:400px'>"
+                         "<div style='flex:0 1 300px;min-width:300px;background:red;height:10px'></div>"
+                         "<div style='flex:0 1 300px;min-width:0;background:blue;height:10px'></div></div>", 400);
+    a = nth(&parsed, DISPLAY_RECT, 0);
+    b = nth(&parsed, DISPLAY_RECT, 1);
+    snprintf(detail, sizeof detail, "a %.1f wide, b %.1f wide at %.1f", a ? a->size : -1, b ? b->size : -1, b ? b->x : -1);
+    check(a && b && near(a->size, 300) && near(b->size, 100) && near(b->x, 300), "flex_min_width_redistributes_shrink", detail);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1671,5 +1695,6 @@ int main(int argument_count, char **arguments)
     test_svg_use_fan_out_bounded();
     test_svg_reference_lookup_not_linear();
     test_ellipsis_long_word();
+    test_flex_clamp_redistributes();
     return check_summary("layout");
 }

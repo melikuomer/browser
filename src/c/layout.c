@@ -2847,6 +2847,7 @@ typedef struct FlexItem {
     // container's text style.
     int anonymous;
     uint32_t end;
+    int frozen;  // resolving flexible lengths: this item's size is final
 } FlexItem;
 
 static int flex_before(const FlexItem *left, const FlexItem *right)
@@ -3085,26 +3086,68 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
             total += add;
             line_end++;
         }
-        float free_space = available - total;
-        float grow_sum = 0;
-        float shrink_sum = 0;
+        // Resolving flexible lengths (CSS Flexbox 9.7): the free space is shared by grow (or
+        // shrink x hypothetical) factor; an item its max or min clamps is frozen there and the
+        // rest is shared again among the others, until a round clamps nothing. One round gave
+        // a clamped item's leftover to justify-content (bug hunt m17 F13: max-width: 50px next
+        // to a flex: 1 sibling left that sibling 200 of 350 px). Factors that sum below 1 still
+        // take all of the free space, as before (the standard gives them that fraction).
+        int growing = available - total > 0;
         for (uint32_t index = line_start; index < line_end; index++) {
-            grow_sum += items[index].computed->flex_grow;
-            shrink_sum += items[index].computed->flex_shrink * items[index].hypothetical;
+            items[index].outer = items[index].hypothetical;
+            items[index].frozen = 0;
         }
-        for (uint32_t index = line_start; index < line_end; index++) {
-            FlexItem *item = &items[index];
-            item->outer = item->hypothetical;
-            if (free_space > 0 && grow_sum > 0)
-                item->outer += free_space * item->computed->flex_grow / grow_sum;
-            else if (free_space < 0 && shrink_sum > 0)
-                item->outer += free_space * item->computed->flex_shrink * item->hypothetical / shrink_sum;
-            if (item->outer > item->maximum)
-                item->outer = item->maximum;
-            if (item->outer < item->minimum)
-                item->outer = item->minimum;
-            if (item->outer < item->frame)
-                item->outer = item->frame;
+        for (uint32_t round = 0; round <= line_end - line_start; round++) {
+            float free_space = available - total;
+            float factor_sum = 0;
+            for (uint32_t index = line_start; index < line_end; index++) {
+                const FlexItem *item = &items[index];
+                if (item->frozen) {
+                    free_space -= item->outer - item->hypothetical;
+                    continue;
+                }
+                factor_sum += growing ? item->computed->flex_grow : item->computed->flex_shrink * item->hypothetical;
+            }
+            float violation = 0;
+            for (uint32_t index = line_start; index < line_end; index++) {
+                FlexItem *item = &items[index];
+                if (item->frozen)
+                    continue;
+                float target = item->hypothetical;
+                if (growing && free_space > 0 && factor_sum > 0)
+                    target += free_space * item->computed->flex_grow / factor_sum;
+                else if (!growing && free_space < 0 && factor_sum > 0)
+                    target += free_space * item->computed->flex_shrink * item->hypothetical / factor_sum;
+                float clamped = target;
+                if (clamped > item->maximum)
+                    clamped = item->maximum;
+                if (clamped < item->minimum)
+                    clamped = item->minimum;
+                if (clamped < item->frame)
+                    clamped = item->frame;
+                violation += clamped - target;
+                item->outer = clamped;
+                // Kept for this round's freezing decision: which way it was clamped.
+                item->frozen = clamped > target ? -1 : clamped < target ? -2 : 0;
+            }
+            // A positive total violation freezes the items clamped up (min), a negative one
+            // those clamped down (max), none freezes everything: the sizes are final.
+            int done = 1;
+            for (uint32_t index = line_start; index < line_end; index++) {
+                FlexItem *item = &items[index];
+                if (item->frozen > 0)
+                    continue;
+                int clamped_up = item->frozen == -1;
+                int clamped_down = item->frozen == -2;
+                if (violation == 0 || (violation > 0 && clamped_up) || (violation < 0 && clamped_down)) {
+                    item->frozen = 1;
+                } else {
+                    item->frozen = 0;
+                    done = 0;
+                }
+            }
+            if (done)
+                break;
         }
         // Cross sizes at the final widths.
         float line_cross = 0;
