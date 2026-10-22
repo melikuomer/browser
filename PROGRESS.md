@@ -2194,3 +2194,23 @@
   20000-variant fuzz, plus golden files from the m18 Java writers in tests/fixtures/session/ via
   tests/MakeSessionFixtures.java: C reads them and writes the same bytes). Both also under gcc ASan+UBSan: same counts.
   Wired into tests/run.sh.
+- Step 2, the core and the host platform: src/c/platform.h (the interface NOTES.md "#67" describes), src/c/browser.h
+  (skin API: create/run/destroy, browser_post_* from any thread, core-thread queries, crossing counters),
+  src/c/browser_internal.h, browser.c (inbox with front/back/deferred buffers, run loop, input events, chrome, session
+  save/restore through the writer thread, present), browser_fetch.c (headers incl. Sec-Fetch-*, cookies stored on every
+  hop, redirects followed in C, blocking waits for module imports and sync XHR), browser_load.c (navigate, document,
+  parallel sheets with dedup at the last position, scripts in parallel, progressive first paint, stored copy first,
+  error/HTTP pages, iframes), browser_tab.c (history, console "(xN)", forms, script requests through the inbox, fetch()/
+  XHR/EventSource, taps, console commands, images with a C decode worker), text_decode.{h,c} + charsets.h (UTF-8 repair,
+  UTF-16, 24 single-byte tables from the JDK via scripts/GenCharsets.java; multi-byte via Platform.decode_text),
+  src/host/host_platform.{h,c} (fixture maps, HTTP/1.1 client, virtual clock, iconv). Navigations script/links/forms ask
+  for go through the inbox (EVENT_TAB_NAVIGATE), never inline: a navigation ends the page whose script is on the stack.
+- tests/test_browser.c "suite browser: passed 35 failed 0 skipped 0" (PageTest's network cases on a loopback server in C,
+  fixture loads, progressive paint, parallel/dedup sheets, script order, cookies across a 302, windows-1254 by header and
+  meta, script navigation, form POST, console collapse, pushState/back, tabs, session restore with the stored copy first);
+  same count under gcc ASan+UBSan (no leak report). All host suites [logs/134254-c67-host-tests-step2.log]: every suite
+  failed 0, browser 35, url 87, session 33, wpt_fast "passed 99 failed 236 skipped 0 (regressions 0, improved 0)", JDK
+  21.0.12.1, exit 0. Inbox read up to "2026-10-22 13:42 coordinator" (raster/mac merge is #68's first step, not #67's).
+- tests/site_probe.c (+ tests/build-site-probe.sh): the C twin of SiteProbe.java on the host platform; Speedometer's
+  tests/measure/speedometer-suites.sh now drives it (m18 version kept as tests/measure/speedometer-suites-m18.sh).
+  TodoMVC-JavaScript-ES5 "finished 3/3 done true" through the core [logs/134519-c67-speedometer-one.log].

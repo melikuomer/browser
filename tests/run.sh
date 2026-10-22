@@ -33,6 +33,11 @@ for suite in $JS_SUITES; do
     timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/tests" \
         "$ROOT/tests/test_$suite.c" $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_$suite"
 done
+# The browser core (#67) on the host platform (src/host): loads, fetches, tabs, session.
+BROWSER="$ROOT/src/c/browser.c $ROOT/src/c/browser_fetch.c $ROOT/src/c/browser_load.c $ROOT/src/c/browser_tab.c $ROOT/src/c/url.c \
+    $ROOT/src/c/session.c $ROOT/src/c/page_store.c $ROOT/src/c/file_io.c $ROOT/src/c/text_decode.c"
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/tests" \
+    "$ROOT/tests/test_browser.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_browser"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_selector.c" $CORE -lm -o "$BUILD/test_selector"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
@@ -96,6 +101,8 @@ for suite in $JS_SUITES; do
     echo "== suite $suite"
     timeout 120 "$BUILD/test_$suite" "$FIXTURES" || failed_suites=$((failed_suites + 1))
 done
+echo "== suite browser"
+timeout 300 "$BUILD/test_browser" "$FIXTURES" "$ROOT/src/js/prelude.js" || failed_suites=$((failed_suites + 1))
 
 echo "(java: $(java -version 2>&1 | head -1))"
 # Page.java is plain JDK code (no android.*), so its URL rules run here too.
