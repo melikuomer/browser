@@ -2895,3 +2895,5 @@
   tmpfs; other sessions' files, not deleted): script_cache's F12 test ("writes then 0": every cache write failed) and
   BrowserTest session_written_on_close (its file under /tmp). Rerun with space [logs/181412-c79-rerun-tmp-full-suites.log]:
   script_cache 27/0, BrowserTest 10/0.
+- ASan+UBSan web_globals/error_log/js_events [logs/181437-c79-asan.log]: 382/0, 19/0, 45/0 (the one ASan report is
+  test_error_log's deliberate crash child). #79 done.
