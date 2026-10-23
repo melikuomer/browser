@@ -3137,6 +3137,8 @@ static int dispatch_event(JsPage *page, uint32_t target, JSValueConst event, Eve
 int js_dom_dispatch(JsPage *page, uint32_t target, const char *type, int bubbles, int cancelable)
 {
     JSContext *context = page->context;
+    if (!context)
+        return 0;  // no JavaScript on this page (#86): nobody listens, nothing is prevented
     JSAtom atom = JS_NewAtom(context, type);
     EventState *state = NULL;
     JSValue event = event_new(page, atom, bubbles, cancelable, 1, &state);

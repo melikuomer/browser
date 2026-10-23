@@ -374,26 +374,159 @@ static void run_cache_clear(Browser *browser, const BrowserCommand *command, con
     report(browser, "[%s] %s\n", command->name, detail);
 }
 
+// search.engine: a name, or a template (which becomes the custom engine). Both are config
+// entries (#86): this edits the tree like config.set would.
 static void run_search_engine(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
 {
-    int engine = -1;
+    const char *engine = NULL;
     if (length == 6 && count_occurrences(argument, length, "google", 6) == 1)
-        engine = SEARCH_GOOGLE;
+        engine = "google";
     else if (length == 10 && count_occurrences(argument, length, "duckduckgo", 10) == 1)
-        engine = SEARCH_DUCKDUCKGO;
+        engine = "duckduckgo";
     else if (length == 6 && count_occurrences(argument, length, "custom", 6) == 1 && url_is_search_template(browser->search_template))
-        engine = SEARCH_CUSTOM;
-    else if (length < sizeof browser->search_template && url_is_search_template(argument)) {
-        engine = SEARCH_CUSTOM;
-        memcpy(browser->search_template, argument, length + 1);
+        engine = "custom";
+    if (!engine && length < sizeof browser->search_template && url_is_search_template(argument)) {
+        ConfigEntry template_entry = {CONFIG_SEARCH_TEMPLATE, CONFIG_SCOPE_GLOBAL, 0, 0, NULL, argument};
+        if (browser_config_edit(browser, &template_entry, 0) == 0)
+            engine = "custom";
     }
-    if (engine < 0) {
+    if (!engine) {
         report(browser, "[%s] wants google, duckduckgo, custom, or an http(s) URL with %%s where the words go; not %s\n", command->name, argument);
         return;
     }
-    browser->search_engine = engine;
-    browser_mark_session(browser);
-    browser_mark_chrome(browser);
+    ConfigEntry entry = {CONFIG_SEARCH_ENGINE, CONFIG_SCOPE_GLOBAL, 0, 0, NULL, engine};
+    browser_config_edit(browser, &entry, 0);
+}
+
+// config.set: one line of config.txt's grammar (config.h), the way to set any key in any
+// scope by hand. The value "default" drops the user's entry for that slot instead.
+static void run_config_set(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+{
+    char *line = arena_push(browser->scratch, length + 64);
+    if (!line)
+        return;
+    memcpy(line, argument, length + 1);
+    size_t line_length = length;
+    int remove = 0;
+    // "... default": parsed with the key's own default in its place, then removed.
+    if (length > 8 && memcmp(argument + length - 8, " default", 8) == 0) {
+        size_t cut = length - 8;
+        size_t key_end = cut;
+        while (key_end > 0 && argument[key_end - 1] == ' ')
+            key_end--;
+        size_t key_start = key_end;
+        while (key_start > 0 && argument[key_start - 1] != ' ')
+            key_start--;
+        int key = config_key_find(argument + key_start, key_end - key_start);
+        if (key >= 0) {
+            line_length = (size_t)snprintf(line, length + 64, "%.*s %s", (int)key_end, argument, config_keys[key].default_value);
+            remove = 1;
+        }
+    }
+    ConfigEntry entry;
+    char error[300];
+    if (config_parse_line(browser->scratch, line, line_length, &entry, error, sizeof error) != 0) {
+        report(browser, "[%s] %s\n", command->name, error);
+        return;
+    }
+    if (entry.scope == CONFIG_SCOPE_TAB && !browser_find_tab(browser, entry.tab)) {
+        report(browser, "[%s] no tab %s\n", command->name, argument);
+        return;
+    }
+    browser_config_edit(browser, &entry, remove);
+}
+
+// The host of the active tab's page, NUL-terminated in the scratch arena, or NULL (no page, or
+// not an http(s) one: about: pages have no site to set things for).
+static char *active_host(Browser *browser)
+{
+    BrowserTab *tab = browser_active(browser);
+    HistoryEntry *entry = tab ? tab_current(tab) : NULL;
+    const char *url = entry && entry->url ? entry->url : "";
+    UrlParts parts;
+    if (!url_is_http(url, strlen(url)) || url_split(url, strlen(url), &parts) != 0 || parts.host_length == 0)
+        return NULL;
+    char *host = arena_push(browser->scratch, parts.host_length + 1);
+    if (!host)
+        return NULL;
+    for (uint32_t at = 0; at < parts.host_length; at++) {
+        char character = url[parts.host_start + at];
+        host[at] = character >= 'A' && character <= 'Z' ? (char)(character + 32) : character;
+    }
+    host[parts.host_length] = 0;
+    return host;
+}
+
+// Sets key for the active tab's site to value and loads the page again under it (a page made
+// with or without a JavaScript engine cannot switch: it is a new load). The entry goes where it
+// takes effect: the user's entry for this exact host if there is one, else the registrable
+// domain, so "this site" covers its subdomains.
+static void set_for_site(Browser *browser, const BrowserCommand *command, ConfigKeyId key, const char *value)
+{
+    char *host = active_host(browser);
+    if (!host) {
+        report(browser, "[%s] %s\n", command->name, "this page is not a site (http or https)");
+        return;
+    }
+    size_t domain_length = 0;
+    const char *domain = cookie_registrable_domain(host, strlen(host), &domain_length);
+    const char *target = host;
+    int host_entry = 0;
+    for (uint32_t index = 0; index < browser->config->count; index++) {
+        const ConfigEntry *entry = &browser->config->entries[index];
+        host_entry |= entry->key == key && entry->scope == CONFIG_SCOPE_SITE && !entry->shipped && strcmp(entry->target, host) == 0;
+    }
+    if (!host_entry && domain) {
+        char *copy = arena_push(browser->scratch, domain_length + 1);
+        if (copy) {
+            memcpy(copy, domain, domain_length);
+            copy[domain_length] = 0;
+            target = copy;
+        }
+    }
+    ConfigEntry entry = {(uint8_t)key, CONFIG_SCOPE_SITE, 0, 0, target, value};
+    int remove = strcmp(value, "default") == 0;
+    if (remove)
+        entry.value = config_keys[key].default_value;
+    // Toggling back to what the site would get anyway drops the entry instead of writing a
+    // second one that says the same: the file keeps only what differs.
+    ConfigTree *without = remove ? NULL : config_tree_edit(browser->config, &entry, 1, 0);
+    if (without && strcmp(config_value(without, key, 0, host), value) == 0)
+        remove = 1;
+    config_tree_release(without);
+    if (browser_config_edit(browser, &entry, remove) != 0)
+        return;
+    BrowserTab *tab = browser_active(browser);
+    char line[400];
+    snprintf(line, sizeof line, "[%s] %s %s for %s\n", command->name, config_keys[key].name,
+             config_value(browser->config, key, tab ? tab->id : 0, host), target);
+    if (tab)
+        tab_console_append(tab, line, strlen(line));
+    if (tab && tab_current(tab))
+        load_navigate(browser, tab, tab_current(tab)->url, NAVIGATE_REPLACE, NULL, 0);
+}
+
+// site.javascript, site.images, site.workers, site.scriptcache: the switch flipped for this site.
+static void run_site_switch(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+{
+    (void)argument;
+    (void)length;
+    ConfigKeyId key = strcmp(command->name, "site.javascript") == 0 ? CONFIG_JAVASCRIPT
+                      : strcmp(command->name, "site.images") == 0   ? CONFIG_IMAGES
+                      : strcmp(command->name, "site.workers") == 0  ? CONFIG_WORKERS
+                                                                    : CONFIG_SCRIPT_CACHE;
+    int on = config_switch(browser->config, key, 0, active_host(browser));
+    set_for_site(browser, command, key, on ? "off" : "on");
+}
+
+static void run_site_ua(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+{
+    (void)length;
+    if (strcmp(argument, "honest") != 0 && strcmp(argument, "chrome") != 0 && strcmp(argument, "default") != 0) {
+        report(browser, "[%s] wants honest, chrome or default; not %s\n", command->name, argument);
+        return;
+    }
+    set_for_site(browser, command, CONFIG_UA, argument);
 }
 
 // An about: page in a new tab, looking at the tab it was opened from (named in its URL, so a
@@ -438,6 +571,12 @@ const BrowserCommand browser_commands[] = {
     {"cookies.clear", "Delete every cookie", COMMAND_ARGUMENT_NONE, NULL, run_cookies_clear},
     {"cache.clear", "Delete saved pages and compiled scripts", COMMAND_ARGUMENT_NONE, NULL, run_cache_clear},
     {"search.engine", "Search with google, duckduckgo, or a URL with %s", COMMAND_ARGUMENT_TEXT, NULL, run_search_engine},
+    {"site.javascript", "JavaScript on or off for this site (reloads)", COMMAND_ARGUMENT_NONE, NULL, run_site_switch},
+    {"site.images", "Images on or off for this site (reloads)", COMMAND_ARGUMENT_NONE, NULL, run_site_switch},
+    {"site.workers", "Web Workers on or off for this site (reloads)", COMMAND_ARGUMENT_NONE, NULL, run_site_switch},
+    {"site.scriptcache", "The compiled-script cache on or off for this site", COMMAND_ARGUMENT_NONE, NULL, run_site_switch},
+    {"site.ua", "Tell this site our User-Agent (honest), Chrome's, or the default", COMMAND_ARGUMENT_TEXT, NULL, run_site_ua},
+    {"config.set", "Set any setting: a line like 'site example.com images off'", COMMAND_ARGUMENT_TEXT, NULL, run_config_set},
     ABOUT_ROW("dom", "Inspect: the document and computed styles"),
     ABOUT_ROW("layout", "Inspect: where layout put each box"),
     ABOUT_ROW("displaylist", "Inspect: what is drawn, in paint order"),

@@ -29,6 +29,7 @@ typedef enum ErrorKind {
     ERROR_PARSE_LIMIT,
     ERROR_NATIVE_CRASH,
     ERROR_JAVA_CRASH,
+    ERROR_CONFIG,  // config.txt refused at start (#86): kept as config.bad
     ERROR_KIND_COUNT,
 } ErrorKind;
 

@@ -30,7 +30,7 @@ static char *load_copy(PageLoad *load, const char *text, size_t length)
     return copy;
 }
 
-static PageLoad *load_create(BrowserTab *tab, int kind, const char *url)
+static PageLoad *load_create(Browser *browser, BrowserTab *tab, int kind, const char *url)
 {
     Arena *arena = arena_create(64 * 1024);
     if (!arena)
@@ -42,6 +42,9 @@ static PageLoad *load_create(BrowserTab *tab, int kind, const char *url)
     }
     memset(load, 0, sizeof *load);
     load->arena = arena;
+    load->config = browser->config;
+    if (load->config)
+        config_tree_hold(load->config);
     load->tab = tab->id;
     load->generation = tab->load_generation;
     load->kind = (uint8_t)kind;
@@ -57,6 +60,7 @@ void load_destroy(PageLoad *load)
 {
     if (!load)
         return;
+    config_tree_release(load->config);
     if (load->document)
         document_destroy(load->document);
     arena_destroy(load->arena);
@@ -99,9 +103,10 @@ static uint32_t read_le32(const char *at)
 
 // Parses load->html and copies out what the load needs before anyone else sees the document:
 // title, base URL, viewport width, the script list and the linked sheets.
+static int is_frame(PageLoad *load);
+
 static int parse(Browser *browser, PageLoad *load)
 {
-    (void)browser;
     load->document = load->xhtml ? xhtml_parse(load->html, load->html_length) : html_parse(load->html, load->html_length);
     if (!load->document)
         return -1;
@@ -119,6 +124,12 @@ static int parse(Browser *browser, PageLoad *load)
         document_release(document, base);
     }
     load->viewport_width = document_viewport_width(document);
+    // JavaScript off for this page's site (#86): its scripts are never requested, compiled or
+    // run. Frames follow the tab's page (they share its JavaScript runtime).
+    PageDecision decision;
+    browser_decide_page(browser, load->config, load->tab, load->final_url, &decision);
+    if (!decision.javascript && !is_frame(load))
+        return 0;
     char *scripts = document_scripts(document, &length);
     if (scripts && length >= 4) {
         uint32_t count = read_le32(scripts);
@@ -365,6 +376,18 @@ static void show(Browser *browser, BrowserTab *tab, PageLoad *load)
     tab_reset_images(browser, tab);
     JsTab *js = tab->js;
     js_tab_set_navigation_timing(js, load->fetch_started, load->response_started, load->response_ended);
+    // The tab takes the load's config generation with the page (#86): what the page was made
+    // with is what its later requests and images go by.
+    PageDecision decision;
+    browser_decide_page(browser, load->config, tab->id, load->final_url, &decision);
+    if (load->config)
+        config_tree_hold(load->config);
+    config_tree_release(tab->config);
+    tab->config = load->config;
+    tab->images_enabled = decision.images;
+    tab->user_agent = decision.user_agent;
+    JsPageFeatures features = {decision.javascript, decision.workers, decision.script_cache, decision.environment};
+    js_tab_set_page_features(js, &features);
     Document *document = load->document;
     load->document = NULL;
     js_tab_navigate(js, document, load->final_url);
@@ -497,7 +520,7 @@ void load_frame(Browser *browser, BrowserTab *tab, uint64_t frame, const char *u
         return;
     memcpy(copy, url, length);
     copy[length] = 0;
-    PageLoad *load = load_create(tab, LOAD_FRAME, copy);
+    PageLoad *load = load_create(browser, tab, LOAD_FRAME, copy);
     if (!load)
         return;
     load->frame = frame;
@@ -799,7 +822,7 @@ void load_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answer)
 static void start_network(Browser *browser, BrowserTab *tab, const char *url, int shown_stored, int32_t scroll_y, const uint8_t *post_body,
                           size_t post_length)
 {
-    PageLoad *load = load_create(tab, LOAD_NETWORK, url);
+    PageLoad *load = load_create(browser, tab, LOAD_NETWORK, url);
     if (!load)
         return;
     load->shown_stored = (uint8_t)shown_stored;
@@ -837,7 +860,7 @@ static void start_network(Browser *browser, BrowserTab *tab, const char *url, in
 // A navigation like any other (history, session, the URL bar), never put in the page store.
 static void start_about(Browser *browser, BrowserTab *tab, const char *url, int32_t scroll_y)
 {
-    PageLoad *load = load_create(tab, LOAD_NETWORK, url);
+    PageLoad *load = load_create(browser, tab, LOAD_NETWORK, url);
     if (!load)
         return;
     load->scroll_y = scroll_y;
@@ -919,7 +942,7 @@ void load_navigate(Browser *browser, BrowserTab *tab, const char *url, int kind,
         return;
     }
     if (stored_first && browser->store_ready) {
-        PageLoad *load = load_create(tab, LOAD_STORED, target);
+        PageLoad *load = load_create(browser, tab, LOAD_STORED, target);
         StoredPage stored;
         if (load && page_store_load(&browser->store, load->arena, target, &stored) == 0) {
             load->final_url = (char *)stored.final_url;

@@ -1409,3 +1409,42 @@ client-side sniffing, the responses are recorded) and a handful of live sites (t
 UA each: shows what servers do) with the Chrome UA and the honest one; per site: status, bytes, title, display-list
 size, console errors. Default: honest, unless a site breaks; each site that breaks gets `site <host> ua chrome` in the
 shipped defaults with the reason above it. The table goes into this section and the result.
+
+### #86 User-Agent measurement (2026-10-23) and the default it decided
+
+Ours, as measured: `Mozilla/5.0 (Android 16; Mobile) Browser/0.32` (Android skin: Browser.honestUserAgent, the APK's
+versionName after "Browser/"; Windows: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) Browser/<label>`, not measured).
+Chrome's: today's `... AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Mobile Safari/537.36`.
+
+**Saved sites** (tests/measure/ua-compare.sh fixtures: site_probe, fixtures only, 3 s after load, 412 px;
+logs/144708-86-ua-fixtures.log). The answers are recorded, so only what pages' scripts do with the UA could differ.
+All 15 (dotnet, example, facebook-login, facebook, github, google-home, google-signin, hackernews, kagi-home, kagi,
+kagi-serp, marginalia, sahibinden-challenge, wikipedia, wikipedia-portal): same title, final URL, display-list bytes,
+error lines and fetch count under both, except facebook's list (2456 vs 2408 B), which a rerun shows varies run to run
+under either UA (chrome 2408, 2408; honest 2408, 2456): timing, not the UA.
+
+**Live pages** (tests/measure/ua-compare.sh live: UaProbe, Browser.java's HttpURLConnection, one load per UA, fresh
+profile per UA, 3 s after load; logs/145153-86-ua-live-2.log, the earlier run logs/144806-86-ua-live.log counted errors
+across pages and is not used for them; Google search logs/145546-86-ua-live-google-search.log):
+
+| page | Chrome's UA | ours |
+|---|---|---|
+| www.google.com | 200, 86 items, text same | 200, 80 items (86 in run 1), text same |
+| google.com/search?q=web+browser | 429 "unusual traffic" | 429 "unusual traffic" (this VM's address; NOTES "Google's 429") |
+| html.duckduckgo.com/html/?q=browser | 200, 294 items, results | 200, 294 items, same results |
+| en.m.wikipedia.org/wiki/Web_browser | 200, 377 items | 200, 377 items |
+| github.com | 200, 2095 items, 13 errors | 200, 2095 items, 13 errors |
+| news.ycombinator.com | 200, 749 items | 200, 751 items (front page moved) |
+| www.sahibinden.com | 403 Cloudflare check | 403 Cloudflare check (by way of /cs/checkLoading) |
+| m.facebook.com | 302 to ?wtsid=..., login page, 117 items | 200 login page directly, 124 items |
+| www.youtube.com | m.youtube.com, 64 items (80 in run 1) | m.youtube.com, 64 items, same text |
+| www.bbc.com/news | 200, 783 items | 200, 796 items (stories moved) |
+| www.reddit.com | 200 after its js_challenge, feed, "Open App" | 200 after its js_challenge, feed, "Log In" header variant |
+| kagi.com | 200, 447 items | 200, 447 items |
+| x.com | 200, login page, 97 items | 200, login page, 97 items |
+
+No page that worked with Chrome's UA broke with ours (my reading of the table: the differences are run-to-run content
+and facebook/sahibinden taking a different redirect to the same page). So `ua` defaults to honest and the shipped
+defaults carry no `site ... ua chrome` line yet (src/c/config_shipped.c says where one goes and how its reason is
+written). Not measured: the phone itself, Windows' string, pages behind a login, the Cloudflare check passing with
+either (it passes with neither here).

@@ -53,7 +53,8 @@ typedef struct BrowserConfig {
     uint64_t script_cache_bytes;
     const char *engine_id;            // which engine build wrote the cache (script_cache.h)
     const FontMetrics *font_metrics;  // NULL: half an em per character, a wide em for CJK
-    const char *user_agent;           // the User-Agent header and navigator.userAgent
+    const char *user_agent;           // Chrome's User-Agent (config key ua = chrome), header and navigator.userAgent
+    const char *honest_user_agent;    // ours (ua = honest, #86); NULL: user_agent for both
     const char *accept_language;
     const char *environment_json;     // navigator/screen for pages (js_process_set_environment)
     size_t environment_length;
@@ -168,6 +169,10 @@ typedef struct BrowserPalette {
 void browser_palette(const char *typed, size_t length, BrowserPalette *palette);
 
 // ---- queries and test hooks: core thread ----------------------------------------------------
+
+// The config tree's value for key (config.c's table) as tab and host would see it (tab 0 / host
+// NULL: no tab or site entries apply). Valid until the next edit. NULL: no such key.
+const char *browser_config_value(Browser *browser, const char *key, uint32_t tab, const char *host);
 
 uint32_t browser_active_tab(Browser *browser);
 uint32_t browser_tab_count(Browser *browser);

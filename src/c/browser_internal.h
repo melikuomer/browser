@@ -23,6 +23,7 @@
 
 #include "arena.h"
 #include "browser.h"
+#include "config.h"
 #include "cookie.h"
 #include "file_io.h"
 #include "image.h"
@@ -243,6 +244,9 @@ typedef struct LoadScript {
 
 typedef struct PageLoad {
     Arena *arena;
+    // The config generation this load decides by (#86): taken when it was created, released
+    // with it, so a mid-load edit cannot make half the load one way and half the other.
+    ConfigTree *config;
     uint32_t tab;
     uint32_t generation;
     uint8_t kind;
@@ -299,6 +303,11 @@ typedef struct BrowserTab {
     uint32_t id;
     Arena *arena;
     JsTab *js;
+    // The shown page's config generation and what it decided for the page (#86): the load's,
+    // handed over at show. user_agent points at one of the Browser's strings.
+    ConfigTree *config;
+    uint8_t images_enabled;
+    const char *user_agent;
     HistoryEntry *history;
     uint32_t history_count;
     uint32_t history_capacity;
@@ -381,7 +390,12 @@ struct Browser {
     Arena *frame;          // layout scratch, reset after each layout
     Arena *scratch;        // per event scratch, reset after each event
     char *files_directory;
-    char *user_agent;
+    char *user_agent;          // Chrome's (ua = chrome)
+    char *honest_user_agent;   // ours (ua = honest, #86)
+    // navigator/screen for pages, per User-Agent: the skin's JSON with userAgent and vendor
+    // set to each (process lifetime, browser arena).
+    char *environment_chrome;
+    char *environment_honest;
     char *accept_language;
     BrowserTab **tabs;
     uint32_t tab_count;
@@ -399,6 +413,12 @@ struct Browser {
     PageStore store;
     int store_ready;
     DecodeWorker decoder;
+    // The config tree (#86): the current generation (edits swap in the next) and the number
+    // the next one gets. search_engine and search_template are the tree's answers, kept here
+    // because every typed search reads them.
+    ConfigTree *config;
+    uint32_t config_generation;
+    uint8_t config_file_missing;  // no config.txt at start: an old session's settings move into one
     int search_engine;
     char search_template[2100];
     float view_width;      // CSS px of the page view (unzoomed)
@@ -427,7 +447,20 @@ struct Browser {
     BrowserCounters counters;
 };
 
+// What a page of url is allowed and told (#86), from tree for tab.
+typedef struct PageDecision {
+    uint8_t javascript;
+    uint8_t images;
+    uint8_t workers;
+    uint8_t script_cache;
+    const char *user_agent;   // one of the Browser's strings
+    const char *environment;  // the matching navigator JSON (NULL: the process's)
+} PageDecision;
+
 // browser.c
+void browser_decide_page(Browser *browser, const ConfigTree *tree, uint32_t tab, const char *url, PageDecision *decision);
+// The User-Agent alone (per request: one lookup, not five).
+const char *browser_page_user_agent(Browser *browser, const ConfigTree *tree, uint32_t tab, const char *url);
 int64_t browser_now(Browser *browser);
 int64_t browser_wall(Browser *browser);
 BrowserTab *browser_find_tab(Browser *browser, uint32_t id);
@@ -447,6 +480,9 @@ void browser_close_tab(Browser *browser, uint32_t id);
 void browser_go_back(Browser *browser);
 void browser_go_forward(Browser *browser);
 void browser_save_cookies(Browser *browser);
+// The next config generation: entry set (or, with remove, the user's entry for its slot
+// dropped), written to config.txt. 0, or -1 when out of memory.
+int browser_config_edit(Browser *browser, const ConfigEntry *entry, int remove);
 
 // browser_commands.c: an EVENT_COMMAND record, on the core thread.
 void command_handle(Browser *browser, const uint8_t *payload, size_t length);

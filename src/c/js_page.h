@@ -198,6 +198,12 @@ typedef struct JsPage {
     uint32_t frame_navigation_count;
     uint32_t frame_navigation_capacity;
 
+    // What this page may have (#86, from the tab's features when it was made; frames take
+    // their parent's). No JavaScript shows as runtime == context == NULL.
+    uint8_t workers_allowed;
+    uint8_t script_cache_allowed;
+    const char *environment;    // navigator/screen JSON, page arena; NULL: the process's
+
     // Web globals (js_web.c, milestone 5.1).
     char *url;                  // the page's URL (pushState changes it), page arena
     size_t url_length;
@@ -370,6 +376,12 @@ struct JsTab {
     float layout_viewport_height;
     Arena *box_arena;
     uint32_t live_workers;  // handles not let go, across the tab's realms (js_worker.c's limit)
+    // What the next page may have (js_tab_set_page_features); environment malloc'd, NULL: the
+    // process's. Tab lifetime: each page copies what it needs into its own arena.
+    uint8_t page_javascript;
+    uint8_t page_workers;
+    uint8_t page_script_cache;
+    char *page_environment;
 };
 
 // js_seam.c

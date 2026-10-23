@@ -127,6 +127,9 @@ typedef struct ForwardedRequest {
 
 typedef struct WorkerThread {
     WorkerMailbox *mailbox;
+    // navigator's JSON for this worker: its page's (#86: the page's User-Agent), or its parent
+    // worker's; malloc'd, NULL: the process's.
+    char *environment;
     // A nested worker: the parent worker's mailbox (a reference, held until this thread ends), whose
     // thread it wakes when it posts. NULL when a page owns this worker.
     WorkerMailbox *parent_mailbox;
@@ -1207,7 +1210,7 @@ static int install_scope(WorkerThread *thread)
     JS_DefinePropertyValueStr(context, global, "console", console, JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
     JS_FreeValue(context, global);
     JSValue native = JS_NewObject(context);
-    const char *environment = process->environment ? process->environment : "{}";
+    const char *environment = thread->environment ? thread->environment : process->environment ? process->environment : "{}";
     JS_SetPropertyStr(context, native, "environment", JS_NewString(context, environment));
     JS_SetPropertyStr(context, native, "url", JS_NewString(context, thread->url));
     JS_SetPropertyStr(context, native, "name", JS_NewString(context, thread->name));
@@ -1414,6 +1417,7 @@ static void *worker_main(void *argument)
     free(thread->script);
     free(thread->url);
     free(thread->name);
+    free(thread->environment);
     free(thread);
     pthread_mutex_lock(&process->worker_lock);
     process->workers_live--;
@@ -1533,6 +1537,12 @@ JSValue js_native_worker_start(JSContext *context, JSValueConst this_value, int 
     if (!owner_of(context, &owner) || argument_count < 5)
         return JS_ThrowTypeError(context, "workerStart: bad arguments");
     JsProcess *process = owner.process;
+    // Workers off for this site (#86): the prelude left `Worker` undefined; a script that kept
+    // the native start anyway gets nothing either.
+    if (owner.page && !owner.page->workers_allowed) {
+        refuse_start(&owner, "Worker not started: Web Workers are off for this site\n");
+        return JS_NewUint32(context, 0);
+    }
     if (owner.page && owner.page->tab->live_workers >= WORKER_LIMIT_PER_TAB) {
         char line[160];
         snprintf(line, sizeof line, "Worker not started: this tab already runs %d workers (the limit)\n", WORKER_LIMIT_PER_TAB);
@@ -1571,6 +1581,11 @@ JSValue js_native_worker_start(JSContext *context, JSValueConst this_value, int 
         thread->url = strdup(url);
         thread->name = strdup(name);
         failed = !thread->url || !thread->name;
+        const char *environment = owner.page ? owner.page->environment : owner.thread->environment;
+        if (!failed && environment) {
+            thread->environment = strdup(environment);
+            failed = !thread->environment;
+        }
         shown_url = arena_alloc(owner.arena, strlen(url) + 1);
         shown_name = arena_alloc(owner.arena, strlen(name) + 1);
         if (shown_url)
@@ -1590,6 +1605,7 @@ JSValue js_native_worker_start(JSContext *context, JSValueConst this_value, int 
         if (thread) {
             free(thread->url);
             free(thread->name);
+            free(thread->environment);
             free(thread->script);
         }
         free(thread);
@@ -1642,6 +1658,7 @@ JSValue js_native_worker_start(JSContext *context, JSValueConst this_value, int 
         free(mailbox);
         free(thread->url);
         free(thread->name);
+        free(thread->environment);
         free(thread->script);
         free(thread);
         arena_release(owner.arena, shown_url);

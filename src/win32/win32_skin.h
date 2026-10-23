@@ -185,6 +185,7 @@ typedef struct App {
     char files_directory[MAX_PATH * 3];
     char cache_directory[MAX_PATH * 3];
     char user_agent[256];
+    char honest_user_agent[128];
     char environment[1024];
 
     // ---- shared: the core thread writes, the UI thread reads, both under lock ------------------

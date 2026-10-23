@@ -509,7 +509,8 @@ static int find_methods(JNIEnv *env, jclass type, JavaSkin *skin)
 
 JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jclass type, jobject self, jstring files_directory,
                                                                  jstring cache_directory, jlong script_cache_bytes, jfloatArray font_metrics,
-                                                                 jstring user_agent, jstring accept_language, jbyteArray environment_json,
+                                                                 jstring user_agent, jstring honest_user_agent, jstring accept_language,
+                                                                 jbyteArray environment_json,
                                                                  jbyteArray prelude, jobjectArray module_names, jobjectArray module_sources,
                                                                  jboolean restore_session, jfloat width, jfloat height, jfloat density,
                                                                  jboolean load_all_images)
@@ -544,6 +545,7 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
     char *files = copy_utf(env, files_directory);
     char *cache = copy_utf(env, cache_directory);
     char *agent = copy_utf(env, user_agent);
+    char *honest_agent = honest_user_agent ? copy_utf(env, honest_user_agent) : NULL;
     char *language = copy_utf(env, accept_language);
     size_t environment_length = 0;
     char *environment_text = copy_bytes(env, environment_json, &environment_length);
@@ -587,6 +589,7 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
     config.engine_id = BROWSER_ENGINE_ID;
     config.font_metrics = have_metrics ? &metrics : NULL;
     config.user_agent = agent;
+    config.honest_user_agent = honest_agent;
     config.accept_language = language;
     config.environment_json = environment_text;
     config.environment_length = environment_length;
@@ -604,6 +607,7 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
     free(files);
     free(cache);
     free(agent);
+    free(honest_agent);
     free(language);
     free(environment_text);
     free(prelude_text);

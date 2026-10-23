@@ -206,6 +206,8 @@ void js_process_set_clock(JsProcess *process, int64_t (*clock)(void *opaque), vo
 
 void js_budget_begin(JsPage *page, int64_t milliseconds)
 {
+    if (!page->runtime)
+        return;  // a page without JavaScript: nothing to time
     JsProcess *process = page->tab->process;
     // The stack limit is measured from the top recorded here, so it follows whichever
     // thread is calling (the JS thread on Android, main in the host tests).
@@ -517,6 +519,8 @@ static void report_unhandled_rejections(JsPage *page)
 
 void js_run_pending_jobs(JsPage *page)
 {
+    if (!page->runtime)
+        return;
     for (int job_count = 0; job_count < PENDING_JOB_LIMIT && JS_IsJobPending(page->runtime); job_count++) {
         JSContext *job_context = NULL;
         int status = JS_ExecutePendingJob(page->runtime, &job_context);
@@ -559,6 +563,16 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
     page->tab = tab;
     page->document = document;
     document->script_page = page;
+    page->workers_allowed = parent ? parent->workers_allowed : tab->page_workers;
+    page->script_cache_allowed = parent ? parent->script_cache_allowed : tab->page_script_cache;
+    const char *environment = parent ? parent->environment : tab->page_environment;
+    if (environment) {
+        size_t environment_length = strlen(environment);
+        char *copy = arena_push(arena, environment_length + 1);
+        if (copy)
+            memcpy(copy, environment, environment_length + 1);
+        page->environment = copy;
+    }
     page->realm_id = ++tab->process->next_realm_id;
     page->parent = parent;
     page->frame_element = NODE_NONE;
@@ -580,6 +594,20 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
     page->event_prototype = JS_UNDEFINED;
     for (int tag = 0; tag < TAG_COUNT; tag++)
         page->tag_prototypes[tag] = JS_UNDEFINED;
+    page->hooks = JS_UNDEFINED;
+    if (!parent && !tab->page_javascript) {
+        // JavaScript off (#86): the document, its URL and nothing else. No runtime, no context,
+        // no prelude, no handler attributes compiled, no frames (they need the prelude).
+        const char *page_url = url && url[0] ? url : "about:blank";
+        size_t url_length = strlen(page_url);
+        page->url = arena_alloc(arena, url_length + 1);
+        if (page->url) {
+            memcpy(page->url, page_url, url_length + 1);
+            page->url_length = url_length;
+        }
+        page->current_script = NODE_NONE;
+        return page;
+    }
     if (parent) {
         page->runtime = parent->runtime;
     } else {
@@ -1012,6 +1040,9 @@ JsTab *js_tab_create(JsProcess *process)
     static uint32_t next_tab_id;
     tab->id = __atomic_add_fetch(&next_tab_id, 1, __ATOMIC_RELAXED);
     tab->process = process;
+    tab->page_javascript = 1;
+    tab->page_workers = 1;
+    tab->page_script_cache = 1;
     tab->page = page_create(tab, html_parse("", 0), NULL, NULL);
     if (!tab->page) {
         free(tab);
@@ -1027,7 +1058,17 @@ void js_tab_destroy(JsTab *tab)
     page_destroy(tab->page);
     js_web_tab_destroy(tab);
     free(tab->console);
+    free(tab->page_environment);
     free(tab);
+}
+
+void js_tab_set_page_features(JsTab *tab, const JsPageFeatures *features)
+{
+    tab->page_javascript = (uint8_t)(features->javascript != 0);
+    tab->page_workers = (uint8_t)(features->workers != 0);
+    tab->page_script_cache = (uint8_t)(features->script_cache != 0);
+    free(tab->page_environment);
+    tab->page_environment = features->environment ? strdup(features->environment) : NULL;
 }
 
 int js_tab_navigate(JsTab *tab, Document *document, const char *url)
@@ -1113,6 +1154,10 @@ JsResult js_tab_evaluate(JsTab *tab, const char *source, size_t source_length, c
     JsPage *page = tab->page;
     if (!page)
         return result_from_bytes("no page", 7, 1);
+    if (!page->context) {
+        static const char off[] = "JavaScript is off for this site";
+        return result_from_bytes(off, sizeof off - 1, 1);
+    }
     JsProcess *process = tab->process;
     js_budget_begin(page, process->time_budget_ms);
     JSValue value = evaluate_budgeted(page, source, source_length, name);
@@ -1130,6 +1175,12 @@ JsResult js_tab_evaluate(JsTab *tab, const char *source, size_t source_length, c
     return result;
 }
 
+// The bytecode cache this page's scripts go through: none when its site has it off (#86).
+static ScriptCache *page_script_cache(JsPage *page)
+{
+    return page->script_cache_allowed ? page->tab->process->script_cache : NULL;
+}
+
 // A page script: compiled through the bytecode cache (script_cache_compile decides what is
 // cacheable), then run. Compile-then-run is what JS_Eval does for a global script.
 static JSValue run_classic(JsPage *page, const char *source, size_t source_length, const char *name)
@@ -1139,8 +1190,8 @@ static JSValue run_classic(JsPage *page, const char *source, size_t source_lengt
         return JS_ThrowOutOfMemory(page->context);
     memcpy(terminated, source, source_length);
     terminated[source_length] = 0;
-    JSValue compiled = script_cache_compile(page->tab->process->script_cache, page->document->arena, page->context, terminated, source_length,
-                                            name, JS_EVAL_TYPE_GLOBAL);
+    JSValue compiled = script_cache_compile(page_script_cache(page), page->document->arena, page->context, terminated, source_length, name,
+                                            JS_EVAL_TYPE_GLOBAL);
     arena_release(page->document->arena, terminated);
     if (JS_IsException(compiled))
         return compiled;
@@ -1149,6 +1200,8 @@ static JSValue run_classic(JsPage *page, const char *source, size_t source_lengt
 
 static int page_run_script(JsPage *page, const char *source, size_t source_length, const char *name)
 {
+    if (!page->context)
+        return 1;
     js_budget_begin(page, page->tab->process->time_budget_ms);
     JSValue value = run_classic(page, source, source_length, name);
     int threw = JS_IsException(value);
@@ -1346,7 +1399,7 @@ static JSModuleDef *module_load(JSContext *context, const char *url, void *opaqu
         JS_ThrowTypeError(context, "Failed to fetch module %s", url);
         return NULL;
     }
-    JSValue compiled = script_cache_compile(process->script_cache, page->document->arena, context, source, length, url, JS_EVAL_TYPE_MODULE);
+    JSValue compiled = script_cache_compile(page_script_cache(page), page->document->arena, context, source, length, url, JS_EVAL_TYPE_MODULE);
     free(source);
     if (JS_IsException(compiled))
         return NULL;
@@ -1360,6 +1413,8 @@ static JSModuleDef *module_load(JSContext *context, const char *url, void *opaqu
 static int page_run_module(JsPage *page, const char *source, size_t source_length, const char *name)
 {
     JSContext *context = page->context;
+    if (!context)
+        return 1;
     js_budget_begin(page, page->tab->process->time_budget_ms);
     page->current_script = NODE_NONE;
     int failed = 0;
@@ -1369,7 +1424,7 @@ static int page_run_module(JsPage *page, const char *source, size_t source_lengt
         memcpy(terminated, source, source_length);
         terminated[source_length] = 0;
         // Compiling fetches and compiles the whole static import graph.
-        compiled = script_cache_compile(page->tab->process->script_cache, page->document->arena, context, terminated, source_length, name,
+        compiled = script_cache_compile(page_script_cache(page), page->document->arena, context, terminated, source_length, name,
                                         JS_EVAL_TYPE_MODULE);
         arena_release(page->document->arena, terminated);
     } else {

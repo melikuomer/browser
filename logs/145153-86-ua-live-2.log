@@ -1,0 +1,48 @@
+[ua] chrome | https://www.google.com/ | status 200 | 222972 B | final https://www.google.com/ | title Google | items 86 | errors 1 | requests 11
+[text] chrome | https://www.google.com/ | Tümü Görseller Oturum açın Google'ı kullanabileceğiniz diğer diller: English Türkiye Koyu tema: kapalıAyarlarGizlilikŞartlar ReklamİşletmeHakkında
+[ua] chrome | https://html.duckduckgo.com/html/?q=browser | status 200 | 31375 B | final https://html.duckduckgo.com/html/?q=browser | title browser at DuckDuckGo | items 294 | errors 0 | requests 16
+[text] chrome | https://html.duckduckgo.com/html/?q=browser | Google Chrome - The Fast & Secure Web Browser Built to be Yours www.google.com/chrome/ Chrome is the official web browser from Google, built to be fast, secure,
+[ua] chrome | https://en.m.wikipedia.org/wiki/Web_browser | status 200 | 329998 B | final https://en.wikipedia.org/wiki/Web_browser | title Web browser - Wikipedia | items 377 | errors 0 | requests 24
+[text] chrome | https://en.m.wikipedia.org/wiki/Web_browser | Home Random Nearby Create account Log in Settings Donate Now If Wikipedia is useful to you, please give today. About Wikipedia Disclaimers Search User menu Crea
+[ua] chrome | https://github.com/ | status 200 | 580562 B | final https://github.com/ | title GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub | items 2095 | errors 13 | requests 110
+[text] chrome | https://github.com/ | Skip to content GitHub Universe 2026 Join Universe virtually, from anywhere. Save your seat Navigation Menu Sign in Platform AI CODE CREATION GitHub Copilot Wri
+[ua] chrome | https://news.ycombinator.com/ | status 200 | 34473 B | final https://news.ycombinator.com/ | title Hacker News | items 749 | errors 0 | requests 35
+[text] chrome | https://news.ycombinator.com/ |  Hacker News new | past | comments | ask | show | jobs | submit login 1. Local Wikipedia: Wikipedia, but only for things a half hour walk from you (edjefferson.
+[ua] chrome | https://www.sahibinden.com/ | status 403 | 5889 B | final https://www.sahibinden.com/ | title Just a moment... | items 18 | errors 0 | requests 6
+[text] chrome | https://www.sahibinden.com/ | www.sahibinden.com Performing security verification This website uses a security service to protect against malicious bots. This page is displayed while the web
+[ua] chrome | https://m.facebook.com/ | status 302 | 0 B | final https://m.facebook.com/?wtsid=rdr_1KlPKJek3bHtzZQNG | title Facebook – log in or sign up | items 117 | errors 1 | requests 39
+[text] chrome | https://m.facebook.com/ | Facebook Get Facebook for Android and browse faster. English (UK) Mobile number or email address Mobile number or email address Password Password Log in Forgott
+[ua] chrome | https://www.youtube.com/ | status 200 | 347406 B | final https://m.youtube.com/ | title YouTube | items 64 | errors 3 | requests 43
+[text] chrome | https://www.youtube.com/ | Home Shorts You Search YouTube Try searching to get started Start watching videos to help us build a feed of videos you'll love.
+[ua] chrome | https://www.bbc.com/news | status 200 | 384494 B | final https://www.bbc.com/news | title BBC News - Breaking news, video and the latest top stories from the U.S. and around the world | items 783 | errors 2 | requests 117
+[text] chrome | https://www.bbc.com/news | Skip to content Site search Home News Sport Business Technology Health Culture Arts Travel Earth Audio Video Live Weather Newsletters Ukraine says Starlink stil
+[ua] chrome | https://www.reddit.com/ | status 200 | 554074 B | final https://www.reddit.com/?solution=4b04c0ecff4ca2384b04c0ecff4ca238&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c33199aae3f63dd0be0b9424ca1848525a3f&jsc_orig_r= | title Reddit - The heart of the internet | items 14 | errors 9 | requests 28
+[text] chrome | https://www.reddit.com/ | Skip to main content Open menu Open App Expand user menu Search Reddit Best Best Hot New Top Rising Everywhere Everywhere United States Argentina Australia Bulg
+[ua] chrome | https://kagi.com/ | status 200 | 59941 B | final https://kagi.com/ | title Kagi - Reclaim the Web & Restore Your Privacy | items 447 | errors 0 | requests 26
+[text] chrome | https://kagi.com/ | Skip to content Menu opens in a new tab Reclaim the web, restore your privacy Search without ads, block invasive trackers, and enjoy a noise-free internet on yo
+[ua] chrome | https://x.com/ | status 200 | 41052 B | final https://x.com/ | title X. It’s what’s happening / X | items 97 | errors 1 | requests 12
+[text] chrome | https://x.com/ | Happening now. Continue with phone Continue with Google Continue with Apple or Email or usernameEmail or username Continue By continuing, you agree to our Terms
+[ua] honest | https://www.google.com/ | status 200 | 229853 B | final https://www.google.com/ | title Google | items 80 | errors 1 | requests 12
+[text] honest | https://www.google.com/ | Tümü Görseller Oturum açın Google'ı kullanabileceğiniz diğer diller: English Türkiye Koyu tema: kapalıAyarlarGizlilikŞartlar ReklamİşletmeHakkında
+[ua] honest | https://html.duckduckgo.com/html/?q=browser | status 200 | 31498 B | final https://html.duckduckgo.com/html/?q=browser | title browser at DuckDuckGo | items 294 | errors 0 | requests 16
+[text] honest | https://html.duckduckgo.com/html/?q=browser | Google Chrome - The Fast & Secure Web Browser Built to be Yours www.google.com/chrome/ Chrome is the official web browser from Google, built to be fast, secure,
+[ua] honest | https://en.m.wikipedia.org/wiki/Web_browser | status 200 | 329998 B | final https://en.wikipedia.org/wiki/Web_browser | title Web browser - Wikipedia | items 377 | errors 0 | requests 24
+[text] honest | https://en.m.wikipedia.org/wiki/Web_browser | Home Random Nearby Create account Log in Settings Donate Now If Wikipedia is useful to you, please give today. About Wikipedia Disclaimers Search User menu Crea
+[ua] honest | https://github.com/ | status 200 | 580254 B | final https://github.com/ | title GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub | items 2095 | errors 13 | requests 110
+[text] honest | https://github.com/ | Skip to content GitHub Universe 2026 Join Universe virtually, from anywhere. Save your seat Navigation Menu Sign in Platform AI CODE CREATION GitHub Copilot Wri
+[ua] honest | https://news.ycombinator.com/ | status 200 | 34523 B | final https://news.ycombinator.com/ | title Hacker News | items 751 | errors 0 | requests 35
+[text] honest | https://news.ycombinator.com/ |  Hacker News new | past | comments | ask | show | jobs | submit login 1. Local Wikipedia: Wikipedia, but only for things a half hour walk from you (edjefferson.
+[ua] honest | https://www.sahibinden.com/ | status 403 | 5950 B | final https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com | title Just a moment... | items 18 | errors 0 | requests 7
+[text] honest | https://www.sahibinden.com/ | www.sahibinden.com Performing security verification This website uses a security service to protect against malicious bots. This page is displayed while the web
+[ua] honest | https://m.facebook.com/ | status 200 | 161345 B | final https://m.facebook.com/ | title Facebook – log in or sign up | items 124 | errors 1 | requests 38
+[text] honest | https://m.facebook.com/ | Facebook Get Facebook for Android and browse faster. English (UK) Mobile number or email address Mobile number or email address Password Password Log in Forgott
+[ua] honest | https://www.youtube.com/ | status 200 | 345250 B | final https://m.youtube.com/ | title YouTube | items 64 | errors 0 | requests 54
+[text] honest | https://www.youtube.com/ | Home Shorts You Search YouTube Try searching to get started Start watching videos to help us build a feed of videos you'll love.
+[ua] honest | https://www.bbc.com/news | status 200 | 384495 B | final https://www.bbc.com/news | title BBC News - Breaking news, video and the latest top stories from the U.S. and around the world | items 796 | errors 2 | requests 111
+[text] honest | https://www.bbc.com/news | Skip to content Site search Home News Sport Business Technology Health Culture Arts Travel Earth Audio Video Live Weather Newsletters Ukraine says Starlink stil
+[ua] honest | https://www.reddit.com/ | status 200 | 604119 B | final https://www.reddit.com/?solution=35a0e57b5ffbde8235a0e57b5ffbde82&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c33101d91ac972f4fa79da30665f6f020e22&jsc_orig_r= | title Reddit - The heart of the internet | items 14 | errors 15 | requests 26
+[text] honest | https://www.reddit.com/ | Skip to main content Open menu Open navigation Go to Reddit Home Log In Log in to Reddit Expand user menu Open settings menu Best Open sort options Best Hot New
+[ua] honest | https://kagi.com/ | status 200 | 59941 B | final https://kagi.com/ | title Kagi - Reclaim the Web & Restore Your Privacy | items 447 | errors 0 | requests 24
+[text] honest | https://kagi.com/ | Skip to content Menu opens in a new tab Reclaim the web, restore your privacy Search without ads, block invasive trackers, and enjoy a noise-free internet on yo
+[ua] honest | https://x.com/ | status 200 | 41052 B | final https://x.com/ | title X. It’s what’s happening / X | items 97 | errors 1 | requests 12
+[text] honest | https://x.com/ | Happening now. Continue with phone Continue with Google Continue with Apple or Email or usernameEmail or username Continue By continuing, you agree to our Terms

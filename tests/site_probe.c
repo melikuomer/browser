@@ -16,6 +16,9 @@
 //     --virtual                       virtual clock (timers fast-forward)
 //     --script-cache <dir>            the bytecode cache in that directory
 //     --counters                      print the platform crossings (JNI transitions on Android)
+//     --ua honest|chrome              which User-Agent the pages are told (#86; default: the config's)
+//     --summary                       one line per URL: title, final URL, display-list bytes, error
+//                                     lines, fetches (tests/measure/ua-compare.sh reads it)
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -82,6 +85,8 @@ int main(int argument_count, char **arguments)
     int log_requests = 0;
     int virtual_clock = 0;
     int counters = 0;
+    const char *ua = NULL;
+    int summary = 0;
     Tap taps[16];
     int tap_count = 0;
     for (int index = 1; index < argument_count; index++) {
@@ -125,6 +130,11 @@ int main(int argument_count, char **arguments)
             virtual_clock = 1;
         } else if (strcmp(argument, "--counters") == 0) {
             counters = 1;
+        } else if (strcmp(argument, "--ua") == 0 && value) {
+            ua = value;
+            index++;
+        } else if (strcmp(argument, "--summary") == 0) {
+            summary = 1;
         } else if (strcmp(argument, "--script-cache") == 0 && value) {
             script_cache = value;
             index++;
@@ -173,6 +183,8 @@ int main(int argument_count, char **arguments)
     config.cache_directory = script_cache;
     config.engine_id = "site-probe";
     config.user_agent = "Mozilla/5.0 (Linux; Android 16; Linux) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Mobile Safari/537.36";
+    // What the Android skin tells a site with ua = honest (Browser.honestUserAgent), version aside.
+    config.honest_user_agent = "Mozilla/5.0 (Android 16; Mobile) Browser/0.32";
     config.accept_language = "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7";
     config.environment_json = environment;
     config.environment_length = sizeof environment - 1;
@@ -190,6 +202,12 @@ int main(int argument_count, char **arguments)
         return 2;
     }
     host.browser = browser;
+    if (ua) {
+        char line[64];
+        snprintf(line, sizeof line, "global ua %s", ua);
+        browser_post_command(browser, "config.set", line, strlen(line));
+        host_run_for(&host, 10);
+    }
     for (int index = 0; index < url_count; index++) {
         int64_t started = host_now(&host);
         browser_post_navigate(browser, urls[index], strlen(urls[index]));
@@ -237,6 +255,19 @@ int main(int argument_count, char **arguments)
         size_t length = 0;
         const char *console = browser_tab_console(browser, tab, &length);
         printf("%.*s", (int)length, console);
+        if (summary) {
+            uint32_t errors = 0;
+            for (size_t at = 0; at < length; at++) {
+                int line_start = at == 0 || console[at - 1] == '\n';
+                if (line_start && (strncmp(console + at, "Uncaught", 8) == 0 || strncmp(console + at, "[script not loaded", 18) == 0 ||
+                                   strncmp(console + at, "[HTTP ", 6) == 0))
+                    errors++;
+            }
+            size_t list_length = 0;
+            const char *list = browser_layout(browser, tab, 412, &list_length);
+            printf("[summary] %s | title=%s | final=%s | list=%zu | errors=%u | fetches=%llu\n", urls[index], browser_tab_title(browser, tab),
+                   browser_tab_url(browser, tab), list ? list_length : 0, errors, (unsigned long long)host.counters.fetch_starts);
+        }
         printf("  [presents] %llu, %llu fetches\n", (unsigned long long)host.counters.presents, (unsigned long long)host.counters.fetch_starts);
         if (eval)
             print_evaluation(browser, "end", eval);

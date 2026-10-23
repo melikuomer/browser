@@ -357,6 +357,13 @@ public final class MainActivity extends Activity {
     private Browser.Config config() {
         Browser.Config config = new Browser.Config();
         config.userAgent = Browser.chromeUserAgent(Build.VERSION.RELEASE, Build.MODEL);
+        String version = "dev";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (android.content.pm.PackageManager.NameNotFoundException impossible) {
+            // the running package always has itself
+        }
+        config.honestUserAgent = Browser.honestUserAgent(Build.VERSION.RELEASE, version);
         config.acceptLanguage = Browser.acceptLanguageFrom(localeTags());
         config.environmentJson = environmentJson(config.userAgent);
         config.filesDirectory = getFilesDir().getAbsolutePath();
@@ -1118,6 +1125,8 @@ public final class MainActivity extends Activity {
     private static final int MENU_RELOAD = 1005;
     private static final int MENU_STOP = 1006;
     private static final int MENU_COMMANDS = 1007;
+    private static final int MENU_SITE_JAVASCRIPT = 1008;
+    private static final int MENU_SITE_IMAGES = 1009;
     // search.engine's argument for each of Browser.SEARCH_ENGINE_NAMES (custom: its template).
     private static final String[] SEARCH_ENGINE_ARGUMENTS = {"google", "duckduckgo"};
 
@@ -1156,6 +1165,8 @@ public final class MainActivity extends Activity {
         menu.getMenu().add(1, MENU_STOP, order++, "Stop loading");
         menu.getMenu().add(1, MENU_FIND, order++, "Find in page…");
         menu.getMenu().add(1, MENU_REOPEN_TAB, order++, "Reopen closed tab");
+        menu.getMenu().add(1, MENU_SITE_JAVASCRIPT, order++, "JavaScript on/off for this site");
+        menu.getMenu().add(1, MENU_SITE_IMAGES, order++, "Images on/off for this site");
         menu.getMenu().add(1, MENU_COMMANDS, order++, "All commands…");
         menu.getMenu().add(1, MENU_CLEAR_COOKIES, order++, "Clear cookies");
         menu.getMenu().add(1, MENU_CLEAR_CACHE, order++, "Clear cache");
@@ -1183,6 +1194,12 @@ public final class MainActivity extends Activity {
                     return true;
                 case MENU_COMMANDS:
                     browser.command(Browser.Commands.PALETTE_OPEN, "");
+                    return true;
+                case MENU_SITE_JAVASCRIPT:
+                    browser.command(Browser.Commands.SITE_JAVASCRIPT, "");  // the console says which way it went
+                    return true;
+                case MENU_SITE_IMAGES:
+                    browser.command(Browser.Commands.SITE_IMAGES, "");
                     return true;
                 default:
                     break;

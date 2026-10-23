@@ -79,6 +79,53 @@ static int same(const Session *left, const Session *right)
     return 1;
 }
 
+// Versions 2 and 3 as m18-m31 wrote them (the search engine and template in the session), kept
+// here so the reader's old paths stay tested now that the writer makes version 4 (#86).
+static uint8_t *put_text(uint8_t *at, SessionText value)
+{
+    write_be32(at, value.length);
+    memcpy(at + 4, value.bytes, value.length);
+    return at + 4 + value.length;
+}
+
+static uint8_t *encode_legacy(const Session *session, uint32_t version, size_t *length)
+{
+    size_t payload = 12 + (version >= 3 ? 4 + session->search_template.length : 0);
+    for (uint32_t tab = 0; tab < session->tab_count; tab++) {
+        const SessionTab *state = &session->tabs[tab];
+        payload += 8 + 4 + state->console.length;
+        for (uint32_t entry = 0; entry < state->entry_count; entry++)
+            payload += 8 + state->entries[entry].url.length + state->entries[entry].title.length + 4;
+    }
+    uint8_t *bytes = malloc(16 + payload);
+    uint8_t *at = bytes + 16;
+    write_be32(at, session->tab_count);
+    write_be32(at + 4, (uint32_t)session->active);
+    write_be32(at + 8, (uint32_t)session->search_engine);
+    at += 12;
+    if (version >= 3)
+        at = put_text(at, session->search_template);
+    for (uint32_t tab = 0; tab < session->tab_count; tab++) {
+        const SessionTab *state = &session->tabs[tab];
+        write_be32(at, state->entry_count);
+        write_be32(at + 4, (uint32_t)state->index);
+        at += 8;
+        for (uint32_t entry = 0; entry < state->entry_count; entry++) {
+            at = put_text(at, state->entries[entry].url);
+            at = put_text(at, state->entries[entry].title);
+            write_be32(at, (uint32_t)state->entries[entry].scroll_y);
+            at += 4;
+        }
+        at = put_text(at, state->console);
+    }
+    write_be32(bytes, SESSION_MAGIC);
+    write_be32(bytes + 4, version);
+    write_be32(bytes + 8, (uint32_t)payload);
+    write_be32(bytes + 12, crc32_bytes(bytes + 16, payload));
+    *length = 16 + payload;
+    return bytes;
+}
+
 static int decode(const uint8_t *bytes, size_t length, Session *session)
 {
     const char *error = NULL;
@@ -135,9 +182,24 @@ static void golden(const char *fixtures)
     expected.search_template = text_of("https://kagi.com/search?token=secret&q=%s");
     Session decoded;
     check(java && decode(java, length, &decoded) == 0 && same(&expected, &decoded), "reads_m18_java_session", NULL);
+    size_t legacy_length = 0;
+    uint8_t *legacy = encode_legacy(&expected, 3, &legacy_length);
+    check(java && legacy_length == length && memcmp(legacy, java, length) == 0, "legacy_encoder_matches_m18_bytes", NULL);
+    free(legacy);
+    // Since #86 the writer makes version 4: the same tabs, no settings (config.txt has them).
     size_t c_length = 0;
     uint8_t *c_bytes = session_encode(&expected, &c_length);
-    check(java && c_length == length && memcmp(c_bytes, java, length) == 0, "writes_m18_bytes_exactly", NULL);
+    Session written;
+    int secret = 0;
+    for (size_t at = 0; c_bytes && at + 6 <= c_length; at++)
+        secret |= memcmp(c_bytes + at, "secret", 6) == 0;
+    check(c_bytes && read_be32(c_bytes + 4) == 4 && decode(c_bytes, c_length, &written) == 0 && !written.has_settings && written.tab_count == 3 &&
+              written.search_engine == SEARCH_GOOGLE && written.search_template.length == 0 && !secret,
+          "writes_v4_without_settings", NULL);
+    written.search_engine = expected.search_engine;
+    written.search_template = expected.search_template;
+    check(same(&expected, &written), "v4_keeps_every_tab", NULL);
+    check(decode(java, length, &decoded) == 0 && decoded.has_settings, "v3_hands_over_its_settings", NULL);
     free(c_bytes);
     free(java);
     java = read_fixture(fixtures, "m4-v1.bin", &length);
@@ -157,7 +219,7 @@ static void versions(void)
     Session with_engine = sample(2, 3);
     with_engine.search_engine = SEARCH_DUCKDUCKGO;
     size_t length = 0;
-    uint8_t *bytes = session_encode(&with_engine, &length);
+    uint8_t *bytes = encode_legacy(&with_engine, 2, &length);
     Session decoded;
     check(decode(bytes, length, &decoded) == 0 && decoded.search_engine == SEARCH_DUCKDUCKGO && decoded.tab_count == 2,
           "v2_round_trip_search_engine", NULL);
@@ -168,19 +230,20 @@ static void versions(void)
     free(bytes);
     bytes = session_encode(&with_engine, &length);
     write_be32(bytes + 4, SESSION_VERSION + 1);
+    fix_crc(bytes, length);
     check(decode(bytes, length, &decoded) != 0, "future_version_refused", NULL);
     free(bytes);
 
     Session custom = sample(1, 2);
     custom.search_engine = SEARCH_CUSTOM;
     custom.search_template = text_of("https://kagi.com/search?token=secret&q=%s");
-    bytes = session_encode(&custom, &length);
+    bytes = encode_legacy(&custom, 3, &length);
     check(decode(bytes, length, &decoded) == 0 && decoded.search_engine == SEARCH_CUSTOM && same_text(decoded.search_template, custom.search_template),
           "v3_custom_engine_round_trip", NULL);
     free(bytes);
     Session no_template = sample(1, 1);
     no_template.search_engine = SEARCH_CUSTOM;
-    bytes = session_encode(&no_template, &length);
+    bytes = encode_legacy(&no_template, 3, &length);
     check(decode(bytes, length, &decoded) != 0, "custom_engine_without_template_refused", NULL);
     free(bytes);
 }

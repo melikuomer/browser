@@ -34,7 +34,7 @@ for suite in $JS_SUITES; do
         "$ROOT/tests/test_$suite.c" $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_$suite"
 done
 # The browser core (#67) on the host platform (src/host): loads, fetches, tabs, session.
-BROWSER="$ROOT/src/c/browser.c $ROOT/src/c/browser_fetch.c $ROOT/src/c/browser_load.c $ROOT/src/c/browser_tab.c $ROOT/src/c/browser_about.c $ROOT/src/c/browser_commands.c $ROOT/src/c/url.c \
+BROWSER="$ROOT/src/c/browser.c $ROOT/src/c/browser_fetch.c $ROOT/src/c/browser_load.c $ROOT/src/c/browser_tab.c $ROOT/src/c/browser_about.c $ROOT/src/c/browser_commands.c $ROOT/src/c/config.c $ROOT/src/c/config_shipped.c $ROOT/src/c/url.c \
     $ROOT/src/c/session.c $ROOT/src/c/page_store.c $ROOT/src/c/file_io.c $ROOT/src/c/text_decode.c"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/src/win32" -I"$ROOT/tests" \
     "$ROOT/tests/test_browser.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_browser"
@@ -69,6 +69,10 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tes
 # The browser core's own pieces (#67): URL rules, session file and page store.
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_url.c" "$ROOT/src/c/url.c" "$ROOT/src/c/arena.c" -o "$BUILD/test_url"
+# The config tree (#86): grammar, resolution, generations.
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
+    "$ROOT/tests/test_config.c" "$ROOT/src/c/config.c" "$ROOT/src/c/config_shipped.c" "$ROOT/src/c/cookie.c" "$ROOT/src/c/url.c" \
+    "$ROOT/src/c/arena.c" -lpthread -o "$BUILD/test_config"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_session.c" "$ROOT/src/c/session.c" "$ROOT/src/c/page_store.c" "$ROOT/src/c/file_io.c" "$ROOT/src/c/url.c" \
     "$ROOT/src/c/arena.c" -lpthread -o "$BUILD/test_session"
@@ -93,6 +97,8 @@ echo "== suite cookies"
 timeout 120 "$BUILD/test_cookies" || failed_suites=$((failed_suites + 1))
 echo "== suite url"
 timeout 120 "$BUILD/test_url" || failed_suites=$((failed_suites + 1))
+echo "== suite config"
+timeout 120 "$BUILD/test_config" || failed_suites=$((failed_suites + 1))
 echo "== suite session"
 timeout 120 "$BUILD/test_session" "$FIXTURES" || failed_suites=$((failed_suites + 1))
 echo "== suite forms"

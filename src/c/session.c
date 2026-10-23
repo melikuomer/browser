@@ -48,7 +48,7 @@ static SessionText console_tail(SessionText console)
 
 uint8_t *session_encode(const Session *session, size_t *length)
 {
-    size_t payload = 12 + string_bytes(session->search_template);
+    size_t payload = 8;
     for (uint32_t tab = 0; tab < session->tab_count; tab++) {
         const SessionTab *state = &session->tabs[tab];
         payload += 8;
@@ -62,8 +62,7 @@ uint8_t *session_encode(const Session *session, size_t *length)
     uint8_t *at = bytes + 16;
     write_be32(at, session->tab_count);
     write_be32(at + 4, (uint32_t)session->active);
-    write_be32(at + 8, (uint32_t)session->search_engine);
-    at = put_string(at + 12, session->search_template);
+    at += 8;
     for (uint32_t tab = 0; tab < session->tab_count; tab++) {
         const SessionTab *state = &session->tabs[tab];
         write_be32(at, state->entry_count);
@@ -158,7 +157,8 @@ int session_decode(Arena *arena, const uint8_t *bytes, size_t length, Session *s
         goto bad;
     session->active = (int32_t)active;
     session->search_engine = SEARCH_GOOGLE;
-    if (version >= 2) {
+    session->has_settings = version < 4;
+    if (version >= 2 && version < 4) {
         uint32_t engine;
         if (read_u32(&reader, &engine, "search engine") != 0)
             goto bad;
@@ -169,7 +169,7 @@ int session_decode(Arena *arena, const uint8_t *bytes, size_t length, Session *s
         session->search_engine = (int32_t)engine;
     }
     session->search_template.bytes = "";
-    if (version >= 3) {
+    if (version == 3) {
         if (read_string(&reader, &session->search_template) != 0)
             goto bad;
     }

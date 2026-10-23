@@ -13,6 +13,9 @@
 #ifndef BROWSER_ENGINE_ID
 #define BROWSER_ENGINE_ID "unversioned"
 #endif
+#ifndef BROWSER_LABEL
+#define BROWSER_LABEL "dev"
+#endif
 
 // The prelude and its modules, embedded by scripts/build-windows.sh (out/windows/embedded_js.c):
 // one exe, nothing beside it.
@@ -792,6 +795,7 @@ static DWORD WINAPI core_main(void *argument)
     config.engine_id = BROWSER_ENGINE_ID;
     config.font_metrics = &app->metrics;
     config.user_agent = app->user_agent;
+    config.honest_user_agent = app->honest_user_agent;
     config.accept_language = "en-US,en;q=0.9";
     config.environment_json = app->environment;
     config.environment_length = strlen(app->environment);
@@ -873,9 +877,11 @@ int platform_start(App *app)
     InitializeCriticalSection(&app->jobs_lock);
     if (app_directories(app) != 0)
         return -1;
-    // Chrome's desktop UA on Windows (Browser.java's CHROME_MAJOR: sites gate features on it).
+    // Chrome's desktop UA on Windows (Browser.java's CHROME_MAJOR: sites gate features on it),
+    // for sites the config says to tell it to (ua = chrome); the rest hear ours (#86).
     snprintf(app->user_agent, sizeof app->user_agent,
              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36");
+    snprintf(app->honest_user_agent, sizeof app->honest_user_agent, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Browser/%s", BROWSER_LABEL);
     SYSTEM_INFO system;
     GetSystemInfo(&system);
     MEMORYSTATUSEX memory;

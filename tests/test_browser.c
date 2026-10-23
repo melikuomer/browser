@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <strings.h>
 #include <time.h>
 #include <unistd.h>
@@ -18,10 +19,16 @@
 #include "browser.h"
 #include "browser_internal.h"
 #include "check.h"
+#include "cookie.h"
+#include "error_log.h"
 #include "host_platform.h"
+#include "js_page.h"
 #include "layout.h"
+#include "script_cache.h"
 #include "url.h"
 #include "win32_bindings.h"
+
+#define HONEST_UA "Mozilla/5.0 (Android 16; Mobile) Browser/0.0-test"
 
 static const char *fixtures;
 static char *prelude;
@@ -58,6 +65,7 @@ static Browser *start(HostPlatform *host, int virtual_clock, const char *files_d
     config.platform = host_platform_interface(host);
     config.files_directory = files_directory;
     config.user_agent = "Mozilla/5.0 (Linux; Android 16; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Mobile Safari/537.36";
+    config.honest_user_agent = HONEST_UA;
     config.accept_language = "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7";
     config.prelude = prelude;
     config.prelude_length = prelude_length;
@@ -450,6 +458,32 @@ static void *serve_connection(void *argument)
             snprintf(type, sizeof type, "Content-Type: %s\r\n", files[index].type);
             respond(connection, 200, type, files[index].body, strlen(files[index].body));
         }
+    } else if (strcmp(path, "/features-page") == 0) {
+        // #86 per-site features: one of everything a feature switch removes.
+        const char *page = "<title>features</title><img src=/feature.png width=10 height=10>"
+                           "<script src=/feature.js></script><script>window.inline = 1; window.hasWorker = 'Worker' in window</script>"
+                           "<a id=next href=/landing style='display:block;width:200px;height:40px'>next</a>"
+                           "<form action=/posted method=get><input name=q value=nojs><input type=submit id=go value=Go"
+                           " style='display:block;width:100px;height:40px'></form>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/feature.js") == 0) {
+        respond(connection, 200, "Content-Type: text/javascript\r\n", "window.external = 1;", 20);
+    } else if (strcmp(path, "/feature.png") == 0) {
+        respond(connection, 200, "Content-Type: image/png\r\n", "not really a png", 16);
+    } else if (strcmp(path, "/big-script-page") == 0) {
+        const char *page = "<title>big</title><script src=/big.js></script>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/big.js") == 0) {
+        // Past SCRIPT_CACHE_MINIMUM_SOURCE, so the cache would keep it.
+        char script[4096];
+        size_t length = (size_t)snprintf(script, sizeof script, "window.big = 1;\n");
+        while (length + 40 < sizeof script)
+            length += (size_t)snprintf(script + length, sizeof script - length, "window.filler%zu = %zu;\n", length, length);
+        respond(connection, 200, "Content-Type: text/javascript\r\n", script, length);
+    } else if (strcmp(path, "/ua") == 0) {
+        request_header(request, "User-Agent", value[0], sizeof value[0]);
+        snprintf(answer, sizeof answer, "<title>%s</title>", value[0]);
+        respond(connection, 200, "Content-Type: text/html\r\n", answer, strlen(answer));
     } else if (strcmp(path, "/find-page") == 0) {
         // #85 find: two matches a screen apart, one inside a script (not drawn: not a match).
         const char *page = "<title>find</title><p>Alpha one</p><script>var alpha = 1;</script><div style='height:3000px'></div>"
@@ -1240,8 +1274,8 @@ static void command_cases(void)
     int was_loading = browser_tab_loading(browser, browser_active_tab(browser));
     post_command(browser, "stop", NULL);
     host_run_for(&host, 900);
-    char stopped[160];
-    snprintf(stopped, sizeof stopped, "was loading %d, loading %d, title %s, chrome loading %d, url %s", was_loading,
+    char stopped[320];
+    snprintf(stopped, sizeof stopped, "was loading %d, loading %d, title %.40s, chrome loading %d, url %.80s", was_loading,
              browser_tab_loading(browser, browser_active_tab(browser)), title_of(browser), host.loading, host.url);
     check(was_loading && !browser_tab_loading(browser, browser_active_tab(browser)) && strcmp(title_of(browser), "landed") == 0 && !host.loading
               && strstr(host.url, "/landing") != NULL,
@@ -1299,12 +1333,12 @@ static void command_cases(void)
     post_command(browser, "find", "alpha");
     host_run_for(&host, 50);
     char first_find[256];
-    snprintf(first_find, sizeof first_find, "%s (scroll %d)", host.status, host.last_scroll_y);
+    snprintf(first_find, sizeof first_find, "%.200s (scroll %d)", host.status, host.last_scroll_y);
     int first_scroll = host.last_scroll_y;
     post_command(browser, "find", "alpha");
     host_run_for(&host, 50);
     char second_find[256];
-    snprintf(second_find, sizeof second_find, "%s (scroll %d)", host.status, host.last_scroll_y);
+    snprintf(second_find, sizeof second_find, "%.200s (scroll %d)", host.status, host.last_scroll_y);
     check(strstr(first_find, "1 of 2") != NULL, "command_find_first", first_find);
     check(strstr(second_find, "2 of 2") != NULL && host.last_scroll_y > first_scroll + 1000, "command_find_next_scrolls", second_find);
     post_command(browser, "find", "alpha");
@@ -1386,6 +1420,343 @@ static void command_cases(void)
         printf("  (could not remove %s)\n", directory);
 }
 
+
+// ---- the config tree (#86) --------------------------------------------------------------------------------
+
+static int copy_file(const char *from, const char *to)
+{
+    size_t length = 0;
+    char *bytes = read_file(from, &length);
+    if (!bytes)
+        return -1;
+    FILE *file = fopen(to, "wb");
+    int ok = file && fwrite(bytes, 1, length, file) == length;
+    if (file)
+        fclose(file);
+    free(bytes);
+    return ok ? 0 : -1;
+}
+
+static int same_file(const char *left, const char *right)
+{
+    size_t left_length = 0;
+    size_t right_length = 0;
+    char *left_bytes = read_file(left, &left_length);
+    char *right_bytes = read_file(right, &right_length);
+    int same = left_bytes && right_bytes && left_length == right_length && memcmp(left_bytes, right_bytes, left_length) == 0;
+    free(left_bytes);
+    free(right_bytes);
+    return same;
+}
+
+// What the m24 profile holds, checked on a running browser (both starts).
+static void check_m24_state(HostPlatform *host, Browser *browser, const char *round)
+{
+    char name[96];
+    char detail[512];
+    BrowserTab *first = browser->tab_count == 2 ? browser->tabs[0] : NULL;
+    BrowserTab *other = browser->tab_count == 2 ? browser->tabs[1] : NULL;
+    snprintf(detail, sizeof detail, "%u tabs, active %u", browser->tab_count, browser->active);
+    snprintf(name, sizeof name, "m24_%s_tabs", round);
+    check(first && other && browser->active == 0, name, detail);
+    if (!first || !other)
+        return;
+    snprintf(detail, sizeof detail, "entries %u index %d: %s (%s, scroll %d) / %s (%s, scroll %d); other %s", first->history_count,
+             first->history_index, first->history[0].url, first->history[0].title, first->history[0].scroll_y,
+             first->history_count > 1 ? first->history[1].url : "-", first->history_count > 1 ? first->history[1].title : "-",
+             first->history_count > 1 ? first->history[1].scroll_y : 0, other->history_count ? other->history[0].url : "-");
+    snprintf(name, sizeof name, "m24_%s_history", round);
+    check(first->history_count == 2 && first->history_index == 1 && strcmp(first->history[0].url, "http://127.0.0.1:9/m24/first") == 0 &&
+              strcmp(first->history[0].title, "First page") == 0 && strcmp(first->history[1].url, "http://127.0.0.1:9/m24/second") == 0 &&
+              first->history[1].scroll_y == 120 && other->history_count == 1 && strcmp(other->history[0].url, "http://127.0.0.1:9/m24/other") == 0 &&
+              strcmp(other->history[0].title, "Other tab") == 0,
+          name, detail);
+    snprintf(name, sizeof name, "m24_%s_console", round);
+    check(first->console && strstr(first->console, "m24 console line") != NULL, name, first->console);
+    snprintf(name, sizeof name, "m24_%s_stored_page_served", round);
+    char *stored = evaluate(browser, "String(document.getElementById('stored') && document.getElementById('stored').textContent)");
+    snprintf(detail, sizeof detail, "status '%s', #stored '%s'", host->last_status_shown, stored);
+    check(strstr(host->last_status_shown, "Saved copy from") && strcmp(stored, "from the m24 page store") == 0, name, detail);
+    char cookies[256];
+    cookie_header(js_process_cookies(browser->js), "http://127.0.0.1:9/m24/x", "http://127.0.0.1:9/m24/x", 0, browser_wall(browser), cookies,
+                  sizeof cookies);
+    snprintf(name, sizeof name, "m24_%s_cookies_sent", round);
+    check(strstr(cookies, "m24=kept") && strstr(cookies, "pref=dark"), name, cookies);
+    snprintf(name, sizeof name, "m24_%s_search_engine_in_config", round);
+    const char *engine = browser_config_value(browser, "search.engine", 0, NULL);
+    const char *search_template = browser_config_value(browser, "search.template", 0, NULL);
+    snprintf(detail, sizeof detail, "engine %.20s, template %.100s, core %d %.100s", engine ? engine : "(null)", search_template ? search_template : "(null)",
+             browser->search_engine, browser->search_template);
+    check(engine && strcmp(engine, "custom") == 0 && search_template && strcmp(search_template, "https://example.com/search?token=SECRET86&q=%s") == 0 &&
+              browser->search_engine == SEARCH_CUSTOM && strcmp(browser->search_template, search_template) == 0,
+          name, detail);
+}
+
+// An m24 profile (written by m24's own code, tests/make-m24-profile.sh) comes through the
+// migration whole: tabs, history, consoles, the stored page, cookies, the search engine (now in
+// config.txt, out of session.bin), and the same again from the migrated files.
+static void profile_migration_cases(void)
+{
+    char directory[] = "/tmp/browser-m24-XXXXXX";
+    if (!mkdtemp(directory)) {
+        check(0, "m24_directory", NULL);
+        return;
+    }
+    char from[1200];
+    char to[1200];
+    char pages[1100];
+    snprintf(pages, sizeof pages, "%s/pages", directory);
+    mkdir(pages, 0700);
+    static const char *const files[] = {"session.bin", "cookies.bin", "pages/e04d5fc1a5815ab0.page"};
+    int copied = 1;
+    for (size_t index = 0; index < 3; index++) {
+        snprintf(from, sizeof from, "%s/profiles/m24/%s", fixtures, files[index]);
+        snprintf(to, sizeof to, "%s/%s", directory, files[index]);
+        copied = copied && copy_file(from, to) == 0;
+    }
+    check(copied, "m24_profile_copied", directory);
+    HostPlatform host;
+    Browser *browser = start(&host, 0, directory);
+    host_run_for(&host, 300);
+    check_m24_state(&host, browser, "first_start");
+    stop(&host);
+
+    char path[1200];
+    snprintf(path, sizeof path, "%s/config.txt", directory);
+    size_t length = 0;
+    char *config = read_file(path, &length);
+    check(config && strstr(config, "config 1\n") && strstr(config, "\nglobal search.engine custom\n") &&
+              strstr(config, "\nglobal search.template https://example.com/search?token=SECRET86&q=%s\n"),
+          "m24_config_written", config ? config : "(no config.txt)");
+    free(config);
+    snprintf(path, sizeof path, "%s/session.bin", directory);
+    char *session = read_file(path, &length);
+    uint32_t version = session && length >= 8 ? ((uint32_t)(uint8_t)session[4] << 24 | (uint32_t)(uint8_t)session[5] << 16 |
+                                                 (uint32_t)(uint8_t)session[6] << 8 | (uint32_t)(uint8_t)session[7])
+                                              : 0;
+    int secret_in_session = 0;
+    for (size_t at = 0; session && at + 8 <= length; at++)
+        secret_in_session |= memcmp(session + at, "SECRET86", 8) == 0;
+    char detail[96];
+    snprintf(detail, sizeof detail, "version %u, template in session.bin %d", version, secret_in_session);
+    check(version == 4 && !secret_in_session, "m24_session_v4_without_settings", detail);
+    free(session);
+
+    browser = start(&host, 0, directory);
+    host_run_for(&host, 300);
+    check_m24_state(&host, browser, "second_start");
+    stop(&host);
+    snprintf(from, sizeof from, "%s/profiles/m24/pages/e04d5fc1a5815ab0.page", fixtures);
+    snprintf(to, sizeof to, "%s/pages/e04d5fc1a5815ab0.page", directory);
+    int page_same = same_file(from, to);
+    snprintf(from, sizeof from, "%s/profiles/m24/cookies.bin", fixtures);
+    snprintf(to, sizeof to, "%s/cookies.bin", directory);
+    int cookies_same = same_file(from, to);
+    snprintf(detail, sizeof detail, "page file same %d, cookies.bin same %d", page_same, cookies_same);
+    check(page_same && cookies_same, "m24_pages_and_cookies_untouched", detail);
+    char command[1300];
+    snprintf(command, sizeof command, "rm -rf '%s'", directory);
+    if (system(command) != 0)
+        printf("  (could not remove %s)\n", directory);
+}
+
+
+// ---- per-site features (#86) ------------------------------------------------------------------------------
+
+// The box of the first element with this tag in the active tab's document, laid out at the
+// tab's width: where a finger would tap it, without asking JavaScript.
+static int element_box(Browser *browser, int tag, float box[4])
+{
+    BrowserTab *tab = browser_active(browser);
+    Document *document = tab && tab->js ? js_tab_document(tab->js) : NULL;
+    for (uint32_t node = 0; document && node < document->node_count; node++) {
+        if (document->nodes[node].kind == NODE_ELEMENT && document->nodes[node].tag == tag)
+            return layout_find_box(document, &browser->metrics, browser_layout_width(browser, tab), browser->frame, node, box);
+    }
+    return 0;
+}
+
+static void site_feature_cases(void)
+{
+    char directory[] = "/tmp/browser-features-XXXXXX";
+    if (!mkdtemp(directory)) {
+        check(0, "features_directory", NULL);
+        return;
+    }
+    HostPlatform host;
+    Browser *browser = start(&host, 0, directory);
+    char scripts[1100];
+    snprintf(scripts, sizeof scripts, "%s/scripts", directory);
+    js_process_set_script_cache(browser->js, scripts, "test", 1u << 20);
+
+    // Everything on: the baseline the switches are judged against.
+    int script_hits = hits("/feature.js");
+    int image_hits = hits("/feature.png");
+    go(&host, "/features-page");
+    host_run_for(&host, 200);
+    check(strcmp(evaluate(browser, "[window.external, window.inline, window.hasWorker].join()"), "1,1,true") == 0 && hits("/feature.js") == script_hits + 1 &&
+              hits("/feature.png") == image_hits + 1,
+          "features_on_baseline", evaluate(browser, "[window.external, window.inline, window.hasWorker].join()"));
+
+    // JavaScript off: no context at all, the script never requested, the page still works.
+    post_command(browser, "config.set", "site 127.0.0.1 javascript off");
+    script_hits = hits("/feature.js");
+    image_hits = hits("/feature.png");
+    go(&host, "/features-page");
+    host_run_for(&host, 200);
+    JsResult result = browser_evaluate(browser, browser_active_tab(browser), "1+1", 3, "<test>");
+    char evaluated[96];
+    snprintf(evaluated, sizeof evaluated, "%s (exception %d)", result.text ? result.text : "", result.is_exception);
+    js_result_free(&result);
+    check(js_tab_context(browser_tab_js(browser, browser_active_tab(browser))) == NULL && strcmp(title_of(browser), "features") == 0,
+          "javascript_off_no_context", title_of(browser));
+    check(hits("/feature.js") == script_hits && hits("/feature.png") == image_hits + 1, "javascript_off_script_never_requested", NULL);
+    check(strstr(evaluated, "JavaScript is off") != NULL, "javascript_off_console_says_so", evaluated);
+    float box[4];
+    int found = element_box(browser, TAG_A, box);
+    post_command(browser, "no.such.command.just.to.flush", NULL);
+    if (found)
+        browser_post_tap(browser, box[0] + 5, box[1] + 5, NULL);
+    host_run_until_loaded(&host, 5000);
+    host_run_for(&host, 100);
+    check(found && strcmp(title_of(browser), "landed") == 0, "javascript_off_link_followed", title_of(browser));
+    go(&host, "/features-page");
+    host_run_for(&host, 100);
+    found = element_box(browser, TAG_INPUT, box);
+    // The second input is the submit button: the first is the text field.
+    BrowserTab *tab = browser_active(browser);
+    Document *document = js_tab_document(tab->js);
+    for (uint32_t node = 0, inputs = 0; document && node < document->node_count; node++) {
+        if (document->nodes[node].kind == NODE_ELEMENT && document->nodes[node].tag == TAG_INPUT && ++inputs == 2)
+            found = layout_find_box(document, &browser->metrics, browser_layout_width(browser, tab), browser->frame, node, box);
+    }
+    if (found)
+        browser_post_tap(browser, box[0] + 5, box[1] + 5, NULL);
+    host_run_until_loaded(&host, 5000);
+    host_run_for(&host, 100);
+    check(found && strstr(title_of(browser), "posted GET") != NULL && strstr(browser_tab_url(browser, browser_active_tab(browser)), "q=nojs"),
+          "javascript_off_form_submits", browser_tab_url(browser, browser_active_tab(browser)));
+
+    // A tab entry beats the site entry.
+    char line[96];
+    snprintf(line, sizeof line, "tab %u javascript on", browser_active_tab(browser));
+    post_command(browser, "config.set", line);
+    go(&host, "/features-page");
+    host_run_for(&host, 200);
+    check(strcmp(evaluate(browser, "String(window.external)"), "1") == 0, "tab_entry_over_site_entry", evaluate(browser, "String(window.external)"));
+    snprintf(line, sizeof line, "tab %u javascript default", browser_active_tab(browser));
+    post_command(browser, "config.set", line);
+    post_command(browser, "config.set", "site 127.0.0.1 javascript default");
+
+    // Images off: not one request.
+    post_command(browser, "config.set", "site 127.0.0.1 images off");
+    image_hits = hits("/feature.png");
+    go(&host, "/features-page");
+    host_run_for(&host, 300);
+    check(hits("/feature.png") == image_hits && strcmp(evaluate(browser, "String(window.external)"), "1") == 0, "images_off_never_requested", NULL);
+    post_command(browser, "config.set", "site 127.0.0.1 images default");
+
+    // Workers off: no Worker, and nothing starts one.
+    post_command(browser, "config.set", "site 127.0.0.1 workers off");
+    go(&host, "/features-page");
+    host_run_for(&host, 100);
+    char *workers = evaluate(browser, "[window.hasWorker, typeof Worker, 'Worker' in window].join()");
+    check(strcmp(workers, "false,undefined,false") == 0, "workers_off_no_worker", workers);
+    check(js_tab_live_workers(browser_tab_js(browser, browser_active_tab(browser))) == 0 && js_process_worker_threads(browser->js) == 0,
+          "workers_off_no_thread", NULL);
+    post_command(browser, "config.set", "site 127.0.0.1 workers default");
+
+    // The script cache off: the big script is compiled without the cache (no miss counted, no
+    // file written); on, it is counted and written.
+    ScriptCacheStats before;
+    ScriptCacheStats after;
+    post_command(browser, "config.set", "site 127.0.0.1 script.cache off");
+    js_process_script_cache_stats(browser->js, &before);
+    go(&host, "/big-script-page");
+    host_run_for(&host, 100);
+    script_cache_flush(js_process_script_cache(browser->js));
+    js_process_script_cache_stats(browser->js, &after);
+    char counts[160];
+    snprintf(counts, sizeof counts, "misses %llu -> %llu, writes %llu -> %llu, big %s", (unsigned long long)before.misses, (unsigned long long)after.misses,
+             (unsigned long long)before.writes, (unsigned long long)after.writes, evaluate(browser, "String(window.big)"));
+    check(after.misses == before.misses && after.writes == before.writes && after.hits == before.hits && strcmp(evaluate(browser, "String(window.big)"), "1") == 0,
+          "script_cache_off_untouched", counts);
+    post_command(browser, "config.set", "site 127.0.0.1 script.cache default");
+    go(&host, "/big-script-page");
+    host_run_for(&host, 100);
+    script_cache_flush(js_process_script_cache(browser->js));
+    js_process_script_cache_stats(browser->js, &before);
+    check(before.misses == after.misses + 1 && before.writes == after.writes + 1, "script_cache_on_writes", NULL);
+
+    // The User-Agent: the header and navigator.userAgent agree, in a worker too.
+    post_command(browser, "config.set", "site 127.0.0.1 ua honest");
+    go(&host, "/ua");
+    host_run_for(&host, 50);
+    evaluate(browser, "window.workerUa = null; var w = new Worker(URL.createObjectURL(new Blob(['postMessage(navigator.userAgent)'])));"
+                      " w.onmessage = function (e) { window.workerUa = e.data; }; 1");
+    host_run_for(&host, 300);
+    char honest[400];
+    snprintf(honest, sizeof honest, "header '%s', navigator '%s', worker '%s'", title_of(browser), evaluate(browser, "navigator.userAgent"),
+             evaluate(browser, "String(window.workerUa)"));
+    check(strcmp(title_of(browser), HONEST_UA) == 0 && strstr(honest, "navigator '" HONEST_UA "'") && strstr(honest, "worker '" HONEST_UA "'"),
+          "ua_honest_everywhere", honest);
+    check(strcmp(evaluate(browser, "navigator.vendor"), "") == 0, "ua_honest_no_vendor_claim", evaluate(browser, "navigator.vendor"));
+    post_command(browser, "site.ua", "chrome");
+    host_run_until_loaded(&host, 5000);
+    host_run_for(&host, 50);
+    check(strstr(title_of(browser), "Chrome/") && strstr(evaluate(browser, "navigator.userAgent"), "Chrome/"), "ua_chrome_everywhere", title_of(browser));
+
+    // site.javascript toggles this site and reloads.
+    go(&host, "/features-page");
+    post_command(browser, "site.javascript", NULL);
+    host_run_until_loaded(&host, 5000);
+    host_run_for(&host, 100);
+    check(js_tab_context(browser_tab_js(browser, browser_active_tab(browser))) == NULL && console_has(browser, "javascript off for 127.0.0.1"),
+          "site_javascript_toggles_and_reloads", NULL);
+    post_command(browser, "site.javascript", NULL);
+    host_run_until_loaded(&host, 5000);
+    host_run_for(&host, 100);
+    check(js_tab_context(browser_tab_js(browser, browser_active_tab(browser))) != NULL, "site_javascript_toggles_back", NULL);
+
+    // A refused line changes nothing and says why.
+    uint32_t generation = browser->config->generation;
+    post_command(browser, "config.set", "global javascipt off");
+    host_run_for(&host, 20);
+    check(browser->config->generation == generation && console_has(browser, "[config.set] unknown key 'javascipt'"), "config_set_refuses_unknown_key", NULL);
+    post_command(browser, "config.set", "site example.org images off");
+    host_run_for(&host, 20);
+    stop(&host);
+
+    // What the commands wrote is the user's file: site entries yes, tab entries no.
+    char path[1200];
+    snprintf(path, sizeof path, "%s/config.txt", directory);
+    size_t length = 0;
+    char *config = read_file(path, &length);
+    // site.javascript toggled back and forth left no entry (back to what the site gets anyway).
+    check(config && strstr(config, "\nsite example.org images off\n") && !strstr(config, "\ntab ") && !strstr(config, "javascript"),
+          "config_file_has_site_entries", config ? config : "(none)");
+    free(config);
+
+    // A file that does not parse is kept aside and the browser starts from the defaults.
+    FILE *file = fopen(path, "wb");
+    if (file) {
+        fputs("config 1\nsite 127.0.0.1 images nope\n", file);
+        fclose(file);
+    }
+    uint64_t errors = error_log_total();
+    browser = start(&host, 0, directory);
+    snprintf(path, sizeof path, "%s/config.bad", directory);
+    int kept = access(path, F_OK) == 0;
+    snprintf(path, sizeof path, "%s/config.txt", directory);
+    check(kept && access(path, F_OK) != 0 && error_log_total() == errors + 1 && config_switch(browser->config, CONFIG_IMAGES, 0, "127.0.0.1"),
+          "bad_config_kept_as_config_bad", NULL);
+    stop(&host);
+    char command[1300];
+    snprintf(command, sizeof command, "rm -rf '%s'", directory);
+    if (system(command) != 0)
+        printf("  (could not remove %s)\n", directory);
+}
+
 int main(int argument_count, char **arguments)
 {
     fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1411,6 +1782,7 @@ int main(int argument_count, char **arguments)
     command_table_cases();
     palette_cases();
     skin_binding_cases();
+    profile_migration_cases();
     fixture_loads();
     console_cases();
     if (server_start() == 0) {
@@ -1418,6 +1790,7 @@ int main(int argument_count, char **arguments)
         request_and_input_cases();
         worker_cases();
         command_cases();
+        site_feature_cases();
         session_cases();
         cancel_cases();
         slot_table_full_cases();

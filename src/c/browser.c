@@ -524,9 +524,6 @@ static void save_session(Browser *browser)
         state->console.length = tab->console_length;
     }
     session.active = (int32_t)browser->active;
-    session.search_engine = browser->search_engine;
-    session.search_template.bytes = browser->search_template;
-    session.search_template.length = (uint32_t)strlen(browser->search_template);
     size_t length = 0;
     uint8_t *bytes = session_encode(&session, &length);
     arena_reset(arena);
@@ -552,17 +549,134 @@ static void remember_scroll(Browser *browser, BrowserTab *tab)
         tab_current(tab)->scroll_y = (int32_t)(browser->scroll_y + 0.5f);
 }
 
+// ---- the config tree (#86) ------------------------------------------------------------------------------
+
+// The skin's navigator JSON with userAgent (and vendor, when given) set: appended after the
+// skin's own fields, where JSON.parse keeps the last of two equal keys. NULL json: just these.
+static char *environment_for(Arena *arena, const char *json, size_t length, const char *user_agent, const char *vendor)
+{
+    size_t end = json ? length : 0;
+    while (end > 0 && json[end - 1] != '}')
+        end--;
+    int has_fields = 0;
+    for (size_t at = 0; end > 0 && at + 1 < end; at++)
+        has_fields |= json[at] != '{' && json[at] != ' ' && json[at] != '\n';
+    size_t capacity = end + strlen(user_agent) * 2 + 96;
+    char *text = arena_push(arena, capacity);
+    if (!text)
+        return NULL;
+    size_t used = 0;
+    if (end > 0) {
+        memcpy(text, json, end - 1);
+        used = end - 1;
+    } else {
+        text[used++] = '{';
+    }
+    used += (size_t)snprintf(text + used, capacity - used, "%s\"userAgent\":\"", end > 0 && has_fields ? "," : "");
+    for (const char *at = user_agent; *at && used + 3 < capacity; at++) {
+        if (*at == '"' || *at == '\\')
+            text[used++] = '\\';
+        text[used++] = *at;
+    }
+    used += (size_t)snprintf(text + used, capacity - used, "\"%s%s%s}", vendor ? ",\"vendor\":\"" : "", vendor ? vendor : "", vendor ? "\"" : "");
+    return text;
+}
+
+// tree becomes current (the Browser holds it from here); the old one loses the Browser as a
+// holder. The cached answers every typed search reads follow.
+static void config_use(Browser *browser, ConfigTree *tree)
+{
+    ConfigTree *old = browser->config;
+    browser->config = tree;
+    config_tree_release(old);
+    const char *engine = config_value(tree, CONFIG_SEARCH_ENGINE, 0, NULL);
+    browser->search_engine = strcmp(engine, "duckduckgo") == 0 ? SEARCH_DUCKDUCKGO : strcmp(engine, "custom") == 0 ? SEARCH_CUSTOM : SEARCH_GOOGLE;
+    snprintf(browser->search_template, sizeof browser->search_template, "%s", config_value(tree, CONFIG_SEARCH_TEMPLATE, 0, NULL));
+    browser_mark_chrome(browser);
+}
+
+static void config_save(Browser *browser)
+{
+    if (!browser->files_directory || !browser->writer_started)
+        return;
+    size_t length = 0;
+    char *text = config_tree_text(browser->config, &length);
+    if (text)
+        file_writer_queue(&browser->writer, browser->files_directory, CONFIG_FILE_NAME, (uint8_t *)text, length, NULL, NULL);
+    browser->config_file_missing = 0;
+}
+
+int browser_config_edit(Browser *browser, const ConfigEntry *entry, int remove)
+{
+    ConfigTree *tree = config_tree_edit(browser->config, entry, remove, browser->config_generation++);
+    if (!tree)
+        return -1;
+    config_use(browser, tree);
+    // Tab entries live as long as their tab: the file never holds them.
+    if (remove || entry->scope != CONFIG_SCOPE_TAB)
+        config_save(browser);
+    return 0;
+}
+
+// The shipped defaults under the user's config.txt. A file that does not parse is kept as
+// config.bad (never overwritten by the next save) and the browser starts from the defaults.
+static void config_load(Browser *browser)
+{
+    char error[300];
+    char path[1100];
+    char *user = NULL;
+    size_t length = 0;
+    int have_path = browser->files_directory && file_path(path, sizeof path, browser->files_directory, CONFIG_FILE_NAME) == 0;
+    if (have_path) {
+        struct stat status;
+        browser->config_file_missing = stat(path, &status) != 0;
+        user = (char *)file_read_all(path, 1u << 20, &length, NULL);
+    }
+    ConfigTree *tree = config_tree_parse(config_shipped, strlen(config_shipped), user, length, browser->config_generation++, error, sizeof error);
+    if (!tree && user) {
+        char bad[1100];
+        if (file_path(bad, sizeof bad, browser->files_directory, CONFIG_BAD_FILE_NAME) == 0)
+            rename(path, bad);
+        error_log_add(ERROR_CONFIG, 0, CONFIG_FILE_NAME, strlen(CONFIG_FILE_NAME), error, strlen(error), NULL, 0);
+        tree = config_tree_parse(config_shipped, strlen(config_shipped), NULL, 0, browser->config_generation++, error, sizeof error);
+    }
+    free(user);
+    if (!tree)
+        tree = config_tree_parse(NULL, 0, NULL, 0, browser->config_generation++, error, sizeof error);
+    if (tree)
+        config_use(browser, tree);
+}
+
+// Sessions before version 4 held the search engine and template; with no config.txt yet they
+// become the user's first entries, written at once (the next session write no longer has them).
+static void config_migrate_session(Browser *browser, const Session *saved)
+{
+    if (!saved->has_settings || !browser->config_file_missing)
+        return;
+    static const char *const engines[SEARCH_ENGINE_COUNT] = {"google", "duckduckgo", "custom"};
+    int engine = saved->search_engine >= 0 && saved->search_engine < SEARCH_ENGINE_COUNT ? saved->search_engine : SEARCH_GOOGLE;
+    ConfigEntry entry = {CONFIG_SEARCH_ENGINE, CONFIG_SCOPE_GLOBAL, 0, 0, NULL, engines[engine]};
+    browser_config_edit(browser, &entry, 0);
+    if (saved->search_template.bytes && saved->search_template.bytes[0]) {
+        ConfigEntry template_entry = {CONFIG_SEARCH_TEMPLATE, CONFIG_SCOPE_GLOBAL, 0, 0, NULL, saved->search_template.bytes};
+        browser_config_edit(browser, &template_entry, 0);
+    }
+}
+
 static void restore_session(Browser *browser)
 {
     Arena *arena = arena_create(64 * 1024);
     Session saved;
-    if (!arena || session_load(arena, browser->files_directory, &saved) != 0 || saved.tab_count == 0) {
+    if (!arena || session_load(arena, browser->files_directory, &saved) != 0) {
         if (arena)
             arena_destroy(arena);
         return;
     }
-    browser->search_engine = saved.search_engine;
-    snprintf(browser->search_template, sizeof browser->search_template, "%s", saved.search_template.bytes ? saved.search_template.bytes : "");
+    config_migrate_session(browser, &saved);
+    if (saved.tab_count == 0) {
+        arena_destroy(arena);
+        return;
+    }
     for (uint32_t index = 0; index < saved.tab_count; index++) {
         BrowserTab *tab = tab_create(browser);
         if (!tab)
@@ -643,6 +757,17 @@ void browser_close_tab(Browser *browser, uint32_t id)
         browser->platform.images_dropped(browser->platform.context, tab->id, NULL, 0);
     }
     tab_destroy(browser, tab);
+    // Tab entries of the config tree die with their tab (they are never in the file).
+    int has_tab_entries = 0;
+    for (uint32_t entry = 0; browser->config && entry < browser->config->count; entry++) {
+        const ConfigEntry *item = &browser->config->entries[entry];
+        has_tab_entries |= item->key != CONFIG_COMMENT && item->scope == CONFIG_SCOPE_TAB && item->tab == id;
+    }
+    if (has_tab_entries) {
+        ConfigTree *without = config_tree_without_tab(browser->config, id, browser->config_generation++);
+        if (without)
+            config_use(browser, without);
+    }
     if (browser->tab_count == 0) {
         // Always one tab: an empty strip has no URL field to type into.
         browser->active = 0;
@@ -1214,6 +1339,7 @@ Browser *browser_create(const BrowserConfig *config)
     else
         default_metrics(&browser->metrics);
     browser->user_agent = copy_string(browser->arena, config->user_agent ? config->user_agent : "Mozilla/5.0");
+    browser->honest_user_agent = copy_string(browser->arena, config->honest_user_agent ? config->honest_user_agent : browser->user_agent);
     browser->accept_language = copy_string(browser->arena, config->accept_language ? config->accept_language : "en-US,en;q=0.9");
     browser->view_width = config->viewport_width > 0 ? config->viewport_width : 412;
     browser->view_height = config->viewport_height > 0 ? config->viewport_height : 780;
@@ -1260,6 +1386,11 @@ Browser *browser_create(const BrowserConfig *config)
         js_process_add_module(browser->js, config->modules[index].name, config->modules[index].source, config->modules[index].length);
     if (config->environment_json)
         js_process_set_environment(browser->js, config->environment_json, config->environment_length);
+    const char *environment = config->environment_json ? config->environment_json : js_default_environment;
+    size_t environment_length = config->environment_json ? config->environment_length : strlen(js_default_environment);
+    browser->environment_chrome = environment_for(browser->arena, environment, environment_length, browser->user_agent, NULL);
+    browser->environment_honest = environment_for(browser->arena, environment, environment_length, browser->honest_user_agent, "");
+    config_load(browser);
     if (config->restore_session && browser->files_directory)
         restore_session(browser);
     if (browser->tab_count == 0 && config->open_tab)
@@ -1288,6 +1419,7 @@ void browser_destroy(Browser *browser)
     if (browser->writer_started)
         file_writer_stop(&browser->writer);
     fetch_free_all(browser);
+    config_tree_release(browser->config);
     if (browser->js)
         js_process_destroy(browser->js);
     pthread_mutex_destroy(&browser->inbox.lock);
@@ -1355,6 +1487,49 @@ int browser_tab_busy(Browser *browser, uint32_t id)
             busy |= BROWSER_BUSY_REQUESTS;
     }
     return busy;
+}
+
+// The lowercase host of url into host (capacity bytes), "" when it has none (about:, data:).
+static void url_host(const char *url, char *host, size_t capacity)
+{
+    host[0] = 0;
+    UrlParts parts;
+    size_t url_length = url ? strlen(url) : 0;
+    if (!url_length || url_split(url, url_length, &parts) != 0 || parts.host_length == 0 || parts.host_length >= capacity)
+        return;
+    for (uint32_t at = 0; at < parts.host_length; at++) {
+        char character = url[parts.host_start + at];
+        host[at] = character >= 'A' && character <= 'Z' ? (char)(character + 32) : character;
+    }
+    host[parts.host_length] = 0;
+}
+
+const char *browser_page_user_agent(Browser *browser, const ConfigTree *tree, uint32_t tab, const char *url)
+{
+    char host[256];
+    url_host(url, host, sizeof host);
+    int honest = strcmp(config_value(tree, CONFIG_UA, tab, host[0] ? host : NULL), "honest") == 0;
+    return honest ? browser->honest_user_agent : browser->user_agent;
+}
+
+void browser_decide_page(Browser *browser, const ConfigTree *tree, uint32_t tab, const char *url, PageDecision *decision)
+{
+    char host[256];
+    url_host(url, host, sizeof host);
+    const char *site = host[0] ? host : NULL;
+    decision->javascript = (uint8_t)config_switch(tree, CONFIG_JAVASCRIPT, tab, site);
+    decision->images = (uint8_t)config_switch(tree, CONFIG_IMAGES, tab, site);
+    decision->workers = (uint8_t)config_switch(tree, CONFIG_WORKERS, tab, site);
+    decision->script_cache = (uint8_t)config_switch(tree, CONFIG_SCRIPT_CACHE, tab, site);
+    int honest = strcmp(config_value(tree, CONFIG_UA, tab, site), "honest") == 0;
+    decision->user_agent = honest ? browser->honest_user_agent : browser->user_agent;
+    decision->environment = honest ? browser->environment_honest : browser->environment_chrome;
+}
+
+const char *browser_config_value(Browser *browser, const char *key, uint32_t tab, const char *host)
+{
+    int found = config_key_find(key, strlen(key));
+    return found < 0 ? NULL : config_value(browser->config, (ConfigKeyId)found, tab, host);
 }
 
 const char *browser_tab_url(Browser *browser, uint32_t id)

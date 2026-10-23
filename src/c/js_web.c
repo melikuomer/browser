@@ -38,7 +38,7 @@
 // The spec's usual quota: 5 MB of keys and values per origin (counted in UTF-8 bytes here).
 #define STORAGE_ORIGIN_QUOTA ((size_t)5 << 20)
 
-static const char default_environment[] =
+const char js_default_environment[] =
     "{\"userAgent\":\"Mozilla/5.0 (Linux; Android) dev.meliksah.browser/0.5\",\"languages\":[\"en-US\",\"en\"],"
     "\"platform\":\"Linux armv8l\",\"vendor\":\"\",\"hardwareConcurrency\":4,\"deviceMemory\":4,\"maxTouchPoints\":5,"
     "\"screenWidth\":412,\"screenHeight\":915,\"devicePixelRatio\":2.625}";
@@ -2919,7 +2919,7 @@ void js_web_install(JsPage *page)
         return;
     }
     JSValue native = JS_NewObject(context);
-    const char *environment = process->environment ? process->environment : default_environment;
+    const char *environment = page->environment ? page->environment : process->environment ? process->environment : js_default_environment;
     JS_SetPropertyStr(context, native, "environment", JS_NewString(context, environment));
     static const struct {
         const char *name;
@@ -2962,6 +2962,15 @@ void js_web_install(JsPage *page)
         return;
     }
     page->hooks = hooks;
+    if (!page->workers_allowed) {
+        // Workers off for this site (#86): no Worker at all, so `'Worker' in window` is false
+        // and feature checks are told the truth.
+        JSValue global = JS_GetGlobalObject(context);
+        JSAtom worker = JS_NewAtom(context, "Worker");
+        JS_DeleteProperty(context, global, worker, 0);
+        JS_FreeAtom(context, worker);
+        JS_FreeValue(context, global);
+    }
     // document.currentScript: an accessor on the document object reading the native.
     JSValue document = js_dom_wrap(page, DOCUMENT_NODE_INDEX);
     JSAtom atom = JS_NewAtom(context, "currentScript");

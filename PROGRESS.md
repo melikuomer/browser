@@ -3707,3 +3707,25 @@
 
 - Claimed 14:11 (2026-10-23). claude-usage: weekly all-models 22 % (guard 95 %). INBOX read (nothing after 2026-10-22
   16:12). main at 5028396 (#85 done). Next numbers: APK m32, Windows exe m33. Design first: NOTES.md "#86".
+- 14:15 red: m24 profile fixture tests/fixtures/profiles/m24 (session.bin v3, cookies.bin, pages/e04d5fc1a5815ab0.page),
+  written by m24's own code: tests/make-m24-profile.sh builds tests/make_m24_profile.c against `git archive 4a9ef7e`
+  [logs/141430-86-m24-profile.log; rerun gives the same sha256s]. tests/test_browser.c profile_migration_cases:
+  browser passed 132 failed 4 (config.txt missing, session v3 with the template, config lookups NULL)
+  [logs/141530-86-red-migration.log].
+- 14:21 green: src/c/config.{h,c} (key table, grammar, generations, resolution), src/c/config_shipped.c, session.c v4
+  (reader v1-v4, writer v4 without settings), browser.c config_load/config_use/config_save/config_migrate_session/
+  browser_config_edit/browser_config_value. session 36/0, browser 136/0, about 72/0 [logs/142130-86-config-green1.log];
+  tests/test_config.c config 35/0 [logs/142259-86-config-suite.log].
+- 14:31 per-site features: js_seam.h js_tab_set_page_features (scriptless JsPage: no runtime/context; workers_allowed,
+  script_cache_allowed, environment per page), js_web.c deletes Worker when off, js_worker.c refuses + per-worker
+  environment, browser_load.c (PageLoad.config snapshot, parse skips scripts when JS off, show hands decision to the tab),
+  browser_fetch.c user_agent_for, browser_tab.c images pump off; commands site.javascript/images/workers/scriptcache,
+  site.ua, config.set. site_feature_cases: browser passed 156 failed 0, about 72/0 [logs/143144-86-features-3.log].
+- 14:47 ASan+UBSan (gcc 14.2, /tmp script, test_browser + test_config): config 35/0, browser 156/0, no sanitizer
+  report [logs/144656-86-asan-browser.log].
+- 14:47-14:56 User-Agent measurement: fixtures [logs/144708-86-ua-fixtures.log], live [logs/145153-86-ua-live-2.log,
+  logs/145546-86-ua-live-google-search.log]; table in NOTES.md "#86 User-Agent measurement": no page broke with ours, so
+  ua defaults to honest (config.c) and config_shipped.c has no ua=chrome line (comment says where one goes).
+- 15:00 host suites [logs/145706-86-host-tests.log]: "suites failed 0"; config 35/0, session 36/0, browser 156/0, about 72/0, web_globals 390/0,
+  js_workers 50/0, windows_compile 36/0, macos_compile 33/0, BrowserTest 17/0, DomTest 17/0, ShellTest 11/0;
+  wpt_fast "passed 202 failed 265 skipped 0 (regressions 0, improved 9)". clang 22.1.8, JDK 21.0.12.1.

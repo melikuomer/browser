@@ -207,6 +207,22 @@ static void post_failure(Browser *browser, uint32_t id, const char *error)
     browser_post_fetch_complete(browser, id, 0, NULL, 0, NULL, 0, error);
 }
 
+// The User-Agent a request goes out with (#86): a navigation's each hop by its own host under
+// its load's config generation (a redirect to another site asks again), the load's sheets
+// and scripts by the page they are for, everything later by what the shown page was told.
+// So the header always agrees with the navigator.userAgent of the page it is for.
+static const char *user_agent_for(Browser *browser, const FetchSlot *slot)
+{
+    BrowserTab *tab = browser_find_tab(browser, slot->tab);
+    if (!tab)
+        return browser->user_agent;
+    PageLoad *load = tab->load;
+    int load_owned = slot->owner == OWNER_DOCUMENT || slot->owner == OWNER_SHEET || slot->owner == OWNER_SCRIPT;
+    if (load_owned && load && load->generation == slot->generation)
+        return browser_page_user_agent(browser, load->config, tab->id, slot->owner == OWNER_DOCUMENT ? slot->url : load->final_url);
+    return tab->user_agent ? tab->user_agent : browser->user_agent;
+}
+
 // Sends the slot's current hop.
 static void send_hop(Browser *browser, FetchSlot *slot)
 {
@@ -219,7 +235,7 @@ static void send_hop(Browser *browser, FetchSlot *slot)
     }
     HeaderList headers;
     headers.count = 0;
-    header_set_text(&headers, "User-Agent", browser->user_agent);
+    header_set_text(&headers, "User-Agent", user_agent_for(browser, slot));
     header_set_text(&headers, "Accept", slot->accept ? slot->accept : "*/*");
     header_set_text(&headers, "Accept-Language", browser->accept_language);
     // Chrome's fetch metadata. Some sites refuse a navigation without it (m.facebook.com

@@ -1,0 +1,4 @@
+m24 profile in /home/meliksah/projects/browser/tests/fixtures/profiles/m24: session.bin, cookies.bin, pages/e04d5fc1a5815ab0.page
+1763e50ab6ed62693bf1dac5d9a2e42a00f4ec1fe7855d5f15ad703fc83c4be6  ./cookies.bin
+0699a29565025d39a648407f6e50745b88ff4a92a2e8aacba5f8b01116ad5e8d  ./pages/e04d5fc1a5815ab0.page
+49a5f82c3011c94c69f48a78dc04e80be0cbd1cab9f745a2e489d4cfe8454899  ./session.bin

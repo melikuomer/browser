@@ -1,0 +1,38 @@
+== suite config
+PASS shipped_defaults_parse
+PASS file_parses
+PASS global_value
+PASS value_is_rest_of_line_with_hash
+PASS spaces_around_words
+PASS unknown_key_refused
+PASS key_in_wrong_scope_refused
+PASS bad_switch_refused
+PASS bad_choice_refused
+PASS bad_scope_refused
+PASS uppercase_host_refused
+PASS bad_tab_refused
+PASS missing_version_refused
+PASS newer_version_refused
+PASS duplicate_refused
+PASS bad_template_refused_unechoed
+PASS layers_parse
+PASS default_when_unset
+PASS global_over_default
+PASS registrable_domain_covers_subdomains
+PASS exact_host_over_domain
+PASS tab_over_site
+PASS other_tab_unaffected
+PASS shipped_site_entry_applies
+PASS user_domain_over_shipped_host
+PASS user_global_over_shipped_global
+PASS global_only_key_ignores_site
+PASS no_tree_is_defaults
+PASS generation_base_parses
+PASS line_parses
+PASS edit_is_a_new_generation
+PASS file_keeps_comments_and_order
+PASS tab_and_shipped_resolve
+PASS closed_tab_entries_dropped
+PASS removing_the_users_entry_uncovers_the_shipped_one
+suite config: passed 35 failed 0 skipped 0
+suites failed 0

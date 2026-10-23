@@ -1,0 +1,24 @@
+[ua] chrome | https://www.google.com/ | status 200 | 222962 B | final https://www.google.com/ | title Google | items 86 | errors 1 | requests 11
+[ua] chrome | https://html.duckduckgo.com/html/?q=browser | status 200 | 31814 B | final https://html.duckduckgo.com/html/?q=browser | title browser at DuckDuckGo | items 296 | errors 1 | requests 16
+[ua] chrome | https://en.m.wikipedia.org/wiki/Web_browser | status 200 | 329998 B | final https://en.wikipedia.org/wiki/Web_browser | title Web browser - Wikipedia | items 373 | errors 1 | requests 23
+[ua] chrome | https://github.com/ | status 200 | 580255 B | final https://github.com/ | title GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub | items 2095 | errors 14 | requests 110
+[ua] chrome | https://news.ycombinator.com/ | status 200 | 34473 B | final https://news.ycombinator.com/ | title Hacker News | items 749 | errors 14 | requests 35
+[ua] chrome | https://www.sahibinden.com/ | status 403 | 5889 B | final https://www.sahibinden.com/ | title Just a moment... | items 30 | errors 14 | requests 9
+[ua] chrome | https://m.facebook.com/ | status -1 | -1 B | final https://m.facebook.com/?wtsid=rdr_1yaOj1udMd2A1ImCx | title Facebook – log in or sign up | items 117 | errors 15 | requests 39
+[ua] chrome | https://www.youtube.com/ | status 200 | 345249 B | final https://m.youtube.com/ | title YouTube | items 80 | errors 18 | requests 77
+[ua] chrome | https://www.bbc.com/news | status 200 | 384494 B | final https://www.bbc.com/news | title BBC News - Breaking news, video and the latest top stories from the U.S. and around the world | items 783 | errors 19 | requests 107
+[ua] chrome | https://www.reddit.com/ | status 200 | 594495 B | final https://www.reddit.com/?solution=6dcbeca0cfc348006dcbeca0cfc34800&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c3318e824ec067b1d1df609526e842ab492b&jsc_orig_r= | title Reddit - The heart of the internet | items 14 | errors 28 | requests 18
+[ua] chrome | https://kagi.com/ | status 200 | 59941 B | final https://kagi.com/ | title Kagi - Reclaim the Web & Restore Your Privacy | items 447 | errors 28 | requests 23
+[ua] chrome | https://x.com/ | status 200 | 41052 B | final https://x.com/ | title X. It’s what’s happening / X | items 97 | errors 29 | requests 12
+[ua] honest | https://www.google.com/ | status 200 | 229894 B | final https://www.google.com/ | title Google | items 86 | errors 1 | requests 13
+[ua] honest | https://html.duckduckgo.com/html/?q=browser | status 200 | 31691 B | final https://html.duckduckgo.com/html/?q=browser | title browser at DuckDuckGo | items 296 | errors 1 | requests 15
+[ua] honest | https://en.m.wikipedia.org/wiki/Web_browser | status 200 | 329998 B | final https://en.wikipedia.org/wiki/Web_browser | title Web browser - Wikipedia | items 377 | errors 1 | requests 24
+[ua] honest | https://github.com/ | status 200 | 580254 B | final https://github.com/ | title GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub | items 2095 | errors 14 | requests 110
+[ua] honest | https://news.ycombinator.com/ | status 200 | 34473 B | final https://news.ycombinator.com/ | title Hacker News | items 749 | errors 14 | requests 35
+[ua] honest | https://www.sahibinden.com/ | status 403 | 5950 B | final https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com | title Just a moment... | items 34 | errors 14 | requests 6
+[ua] honest | https://m.facebook.com/ | status 200 | 161345 B | final https://m.facebook.com/ | title Facebook – log in or sign up | items 124 | errors 15 | requests 34
+[ua] honest | https://www.youtube.com/ | status 200 | 344177 B | final https://m.youtube.com/ | title YouTube | items 64 | errors 15 | requests 29
+[ua] honest | https://www.bbc.com/news | status 200 | 384494 B | final https://www.bbc.com/news | title BBC News - Breaking news, video and the latest top stories from the U.S. and around the world | items 783 | errors 17 | requests 109
+[ua] honest | https://www.reddit.com/ | status 200 | 628525 B | final https://www.reddit.com/?solution=7156f90233f1e0657156f90233f1e065&js_challenge=1&jsc_token=2824be10929bdc604753c70a67a1c331d84973e55a0902073efea154e71c850b&jsc_orig_r= | title Reddit - The heart of the internet | items 14 | errors 32 | requests 24
+[ua] honest | https://kagi.com/ | status 200 | 59941 B | final https://kagi.com/ | title Kagi - Reclaim the Web & Restore Your Privacy | items 447 | errors 34 | requests 25
+[ua] honest | https://x.com/ | status 200 | 41054 B | final https://x.com/ | title X. It’s what’s happening / X | items 97 | errors 35 | requests 12

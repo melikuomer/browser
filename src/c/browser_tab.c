@@ -41,6 +41,9 @@ BrowserTab *tab_create(Browser *browser)
     tab->id = browser->next_tab_id++;
     tab->history_index = -1;
     tab->stop_index = -1;
+    // Before its first page a tab shows about:blank, made with everything on.
+    tab->images_enabled = 1;
+    tab->user_agent = browser->user_agent;
     tab->loaded = 1;
     tab->timer_due = -1;
     tab->pending_scroll_y = PLATFORM_KEEP_SCROLL;
@@ -58,6 +61,7 @@ void tab_destroy(Browser *browser, BrowserTab *tab)
     fetch_orphan(browser, tab->id, UINT32_MAX, mask);
     if (tab->js)
         js_tab_destroy(tab->js);
+    config_tree_release(tab->config);
     arena_destroy(tab->arena);
     free(tab->image_queue);
     free(tab);
@@ -1042,7 +1046,9 @@ static void start_image_fetches(Browser *browser, BrowserTab *tab)
 
 void tab_pump_images(Browser *browser, BrowserTab *tab, float width)
 {
-    if (!tab->js)
+    // Images off for this page's site (#86): not one request, ever; they lay out as their
+    // placeholders.
+    if (!tab->js || !tab->images_enabled)
         return;
     Document *document = js_tab_document(tab->js);
     if (!document)

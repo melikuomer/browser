@@ -99,6 +99,10 @@ final class Browser {
         static final String PALETTE_OPEN = "palette.open";
         static final String CONSOLE_TOGGLE = "console.toggle";
         static final String LOG_EXPORT = "log.export";
+        static final String SITE_JAVASCRIPT = "site.javascript";
+        static final String SITE_IMAGES = "site.images";
+        static final String SITE_UA = "site.ua";
+        static final String CONFIG_SET = "config.set";
     }
 
     // What the URL field lists for its text (browser.h browser_palette): mode 0 an address
@@ -209,6 +213,13 @@ final class Browser {
                 + ".0.0.0 Mobile Safari/537.36";
     }
 
+    // Ours (#86): the platform the way Firefox names it, Mobile for the sites that ask, and our own
+    // product token instead of a borrowed engine's. Sites the config marks ua = chrome get
+    // chromeUserAgent instead.
+    static String honestUserAgent(String release, String version) {
+        return "Mozilla/5.0 (Android " + release + "; Mobile) Browser/" + version;
+    }
+
     // From the device's locale list, the same list navigator.languages gives:
     // "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7".
     static String acceptLanguageFrom(java.util.List<String> tags) {
@@ -304,6 +315,8 @@ final class Browser {
         long scriptCacheBytes = 64L << 20;
         float[] fontMetrics;
         String userAgent;
+        // What ua = honest sites are told (#86); null: userAgent for every site.
+        String honestUserAgent;
         String acceptLanguage;
         String environmentJson = "{}";
         byte[] prelude;
@@ -328,7 +341,7 @@ final class Browser {
             made = core.submit(() -> {
                 transitions.incrementAndGet();
                 return create(this, config.filesDirectory, config.cacheDirectory, config.scriptCacheBytes, config.fontMetrics, config.userAgent,
-                        config.acceptLanguage, config.environmentJson.getBytes(StandardCharsets.UTF_8), config.prelude, config.moduleNames,
+                        config.honestUserAgent, config.acceptLanguage, config.environmentJson.getBytes(StandardCharsets.UTF_8), config.prelude, config.moduleNames,
                         config.moduleSources, config.restoreSession, config.width, config.height, config.density, config.loadAllImages);
             }).get();
         } catch (InterruptedException | java.util.concurrent.ExecutionException failure) {
@@ -878,7 +891,7 @@ final class Browser {
     // ---- natives (src/c/jni_browser.c) ---------------------------------------------------------------
 
     private static native long create(Browser self, String filesDirectory, String cacheDirectory, long scriptCacheBytes, float[] fontMetrics,
-            String userAgent, String acceptLanguage, byte[] environmentJson, byte[] prelude, String[] moduleNames, byte[][] moduleSources,
+            String userAgent, String honestUserAgent, String acceptLanguage, byte[] environmentJson, byte[] prelude, String[] moduleNames, byte[][] moduleSources,
             boolean restoreSession, float width, float height, float density, boolean loadAllImages);
 
     private static native void destroy(long handle);

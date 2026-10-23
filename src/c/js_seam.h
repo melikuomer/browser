@@ -58,6 +58,21 @@ void js_process_set_clock(JsProcess *process, int64_t (*clock)(void *opaque), vo
 JsTab *js_tab_create(JsProcess *process);
 void js_tab_destroy(JsTab *tab);
 
+// What the pages js_tab_navigate makes from here on may have (#86, the config tree's per-site
+// answers; the browser sets them before each navigation). Not flags a page could flip back:
+// without javascript the page gets no QuickJS runtime or context at all (its document is laid
+// out, tapped and submitted by C alone), without workers `Worker` is not defined and the
+// native start refuses, without the script cache its scripts compile without reading or
+// writing it. environment: the page's navigator/screen JSON (its User-Agent with it); NULL:
+// the process's. Defaults: everything on, the process's environment.
+typedef struct JsPageFeatures {
+    int javascript;
+    int workers;
+    int script_cache;
+    const char *environment;  // copied
+} JsPageFeatures;
+void js_tab_set_page_features(JsTab *tab, const JsPageFeatures *features);
+
 // Ends the tab's current page (its context, listeners, timers, wrappers and DOM all go)
 // and starts a fresh one over document, which the tab owns from here on. NULL means a
 // blank document. url is only for the console's separator line. Returns 0, or -1 when
@@ -270,6 +285,8 @@ int js_process_set_prelude(JsProcess *process, const char *source, size_t length
 // hardwareConcurrency, deviceMemory, maxTouchPoints, screenWidth, screenHeight,
 // devicePixelRatio. userAgent must be the HTTP User-Agent header.
 void js_process_set_environment(JsProcess *process, const char *json, size_t length);
+// What pages see when nobody set an environment (tests and tools).
+extern const char js_default_environment[];
 // A part of the prelude a page reads only when it first needs it (native.module(name) in
 // prelude.js): "url", "observers". Same compile-once rule. Returns 0, or -1.
 int js_process_add_module(JsProcess *process, const char *name, const char *source, size_t length);

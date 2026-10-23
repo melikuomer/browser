@@ -1,0 +1,30 @@
+[fixture] dotnet | chrome | https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro | title=.NET Tutorial - Hello World in 5 minutes | .NET | final=https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro | list=23644 | errors=2 | fetches=29
+[fixture] dotnet | honest | https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro | title=.NET Tutorial - Hello World in 5 minutes | .NET | final=https://dotnet.microsoft.com/en-us/learn/dotnet/hello-world-tutorial/intro | list=23644 | errors=2 | fetches=29
+[fixture] example | chrome | https://example.com/ | title=Example Domain | final=https://example.com/ | list=288 | errors=1 | fetches=2
+[fixture] example | honest | https://example.com/ | title=Example Domain | final=https://example.com/ | list=288 | errors=1 | fetches=2
+[fixture] facebook-login | chrome | https://m.facebook.com/unified/login_via/app/ | title=Facebook – log in or sign up | final=https://m.facebook.com/?wtsid=rdr_14hH1glIQPjYL3oi8 | list=2408 | errors=1 | fetches=35
+[fixture] facebook-login | honest | https://m.facebook.com/unified/login_via/app/ | title=Facebook – log in or sign up | final=https://m.facebook.com/?wtsid=rdr_14hH1glIQPjYL3oi8 | list=2408 | errors=1 | fetches=35
+[fixture] facebook | chrome | https://m.facebook.com/ | title=Facebook – log in or sign up | final=https://m.facebook.com/?wtsid=rdr_0st5uXTWAO8wQlU7m | list=2456 | errors=1 | fetches=31
+[fixture] facebook | honest | https://m.facebook.com/ | title=Facebook – log in or sign up | final=https://m.facebook.com/?wtsid=rdr_0st5uXTWAO8wQlU7m | list=2408 | errors=1 | fetches=31
+[fixture] github | chrome | https://github.com/ | title=GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub | final=https://github.com/ | list=176236 | errors=8 | fetches=36
+[fixture] github | honest | https://github.com/ | title=GitHub · Change is constant. GitHub keeps you ahead. · GitHub · GitHub | final=https://github.com/ | list=176236 | errors=8 | fetches=36
+[fixture] google-home | chrome | https://www.google.com/ | title=Google | final=https://www.google.com/ | list=10504 | errors=0 | fetches=11
+[fixture] google-home | honest | https://www.google.com/ | title=Google | final=https://www.google.com/ | list=10504 | errors=0 | fetches=11
+[fixture] google-signin | chrome | https://accounts.google.com/v3/signin/identifier | title=Sign in - Google Accounts | final=https://accounts.google.com/v3/signin/identifier | list=2368 | errors=0 | fetches=7
+[fixture] google-signin | honest | https://accounts.google.com/v3/signin/identifier | title=Sign in - Google Accounts | final=https://accounts.google.com/v3/signin/identifier | list=2368 | errors=0 | fetches=7
+[fixture] hackernews | chrome | https://news.ycombinator.com/ | title=Hacker News | final=https://news.ycombinator.com/ | list=29788 | errors=1 | fetches=35
+[fixture] hackernews | honest | https://news.ycombinator.com/ | title=Hacker News | final=https://news.ycombinator.com/ | list=29788 | errors=1 | fetches=35
+[fixture] kagi-home | chrome | https://kagi.com/ | title=Kagi - Reclaim the Web & Restore Your Privacy | final=https://kagi.com/ | list=22816 | errors=0 | fetches=18
+[fixture] kagi-home | honest | https://kagi.com/ | title=Kagi - Reclaim the Web & Restore Your Privacy | final=https://kagi.com/ | list=22816 | errors=0 | fetches=18
+[fixture] kagi | chrome | https://kagi.com/ | title=Kagi - Reclaim the Web & Restore Your Privacy | final=https://kagi.com/ | list=22816 | errors=2 | fetches=18
+[fixture] kagi | honest | https://kagi.com/ | title=Kagi - Reclaim the Web & Restore Your Privacy | final=https://kagi.com/ | list=22816 | errors=2 | fetches=18
+[fixture] kagi-serp | chrome | https://kagi.com/search?q=browser | title=sa - Kagi Search | final=https://kagi.com/search?q=browser | list=3700 | errors=0 | fetches=7
+[fixture] kagi-serp | honest | https://kagi.com/search?q=browser | title=sa - Kagi Search | final=https://kagi.com/search?q=browser | list=3700 | errors=0 | fetches=7
+[fixture] marginalia | chrome | https://marginalia-search.com/ | title=browser - Marginalia Search | final=https://marginalia-search.com/ | list=15176 | errors=1 | fetches=6
+[fixture] marginalia | honest | https://marginalia-search.com/ | title=browser - Marginalia Search | final=https://marginalia-search.com/ | list=15176 | errors=1 | fetches=6
+[fixture] sahibinden-challenge | chrome | https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com | title=Bir dakika lütfen... | final=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com | list=3620 | errors=0 | fetches=3
+[fixture] sahibinden-challenge | honest | https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com | title=Bir dakika lütfen... | final=https://www.sahibinden.com/cs/checkLoading?returnUrl=https%3A%2F%2Fwww.sahibinden.com | list=3620 | errors=0 | fetches=3
+[fixture] wikipedia | chrome | https://en.m.wikipedia.org/wiki/Web_browser | title=Web browser - Wikipedia | final=https://en.m.wikipedia.org/wiki/Web_browser | list=10856 | errors=1 | fetches=10
+[fixture] wikipedia | honest | https://en.m.wikipedia.org/wiki/Web_browser | title=Web browser - Wikipedia | final=https://en.m.wikipedia.org/wiki/Web_browser | list=10856 | errors=1 | fetches=10
+[fixture] wikipedia-portal | chrome | https://www.wikipedia.org/ | title=Wikipedia | final=https://www.wikipedia.org/ | list=7984 | errors=0 | fetches=6
+[fixture] wikipedia-portal | honest | https://www.wikipedia.org/ | title=Wikipedia | final=https://www.wikipedia.org/ | list=7984 | errors=0 | fetches=6

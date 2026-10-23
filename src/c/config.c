@@ -1,0 +1,473 @@
+// The config tree: see config.h for the grammar and the rules, NOTES.md "#86" for the reasons.
+#include "config.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cookie.h"
+#include "url.h"
+
+#define ALL_SCOPES (CONFIG_SCOPE_GLOBAL | CONFIG_SCOPE_SITE | CONFIG_SCOPE_TAB)
+
+const ConfigKey config_keys[CONFIG_KEY_COUNT] = {
+    [CONFIG_SEARCH_ENGINE] = {"search.engine", CONFIG_CHOICE, "google", "google duckduckgo custom", CONFIG_SCOPE_GLOBAL,
+                              "Where words typed in the address bar are searched"},
+    // A secret (the owner's Kagi token rides in it): never in the error log or an about: page.
+    [CONFIG_SEARCH_TEMPLATE] = {"search.template", CONFIG_TEXT, "", NULL, CONFIG_SCOPE_GLOBAL,
+                                "The custom engine: an http(s) URL with %s where the words go"},
+    [CONFIG_JAVASCRIPT] = {"javascript", CONFIG_SWITCH, "on", NULL, ALL_SCOPES, "Run the page's scripts (off: no JavaScript engine at all)"},
+    [CONFIG_IMAGES] = {"images", CONFIG_SWITCH, "on", NULL, ALL_SCOPES, "Load images (off: none is requested)"},
+    [CONFIG_WORKERS] = {"workers", CONFIG_SWITCH, "on", NULL, ALL_SCOPES, "Let the page start Web Workers"},
+    [CONFIG_SCRIPT_CACHE] = {"script.cache", CONFIG_SWITCH, "on", NULL, ALL_SCOPES, "Keep the page's compiled scripts for the next visit"},
+    // honest by default: on the 15 saved sites and 13 live pages measured (NOTES.md "#86") no
+    // page broke with ours that worked with Chrome's.
+    [CONFIG_UA] = {"ua", CONFIG_CHOICE, "honest", "honest chrome", ALL_SCOPES,
+                   "The User-Agent the site is told: ours (honest) or Chrome's"},
+};
+
+int config_key_find(const char *name, size_t length)
+{
+    for (int key = 0; key < CONFIG_KEY_COUNT; key++) {
+        if (strlen(config_keys[key].name) == length && memcmp(config_keys[key].name, name, length) == 0)
+            return key;
+    }
+    return -1;
+}
+
+// ---- one line ----------------------------------------------------------------------------------------
+
+static int is_space(char character)
+{
+    return character == ' ' || character == '\t' || character == '\r';
+}
+
+// The next space-separated word of line from *at.
+static size_t next_word(const char *line, size_t length, size_t *at, const char **word)
+{
+    while (*at < length && is_space(line[*at]))
+        (*at)++;
+    *word = line + *at;
+    size_t start = *at;
+    while (*at < length && !is_space(line[*at]))
+        (*at)++;
+    return *at - start;
+}
+
+static char *copy_text(Arena *arena, const char *text, size_t length)
+{
+    char *copy = arena_push(arena, length + 1);
+    if (copy) {
+        memcpy(copy, text, length);
+        copy[length] = 0;
+    }
+    return copy;
+}
+
+// Hosts as the address bar shows them: lowercase letters, digits, '-', '.', and an IPv6
+// literal's brackets and colons. Uppercase is refused rather than folded: the file is what
+// grep sees, so it says exactly what is matched.
+static int is_host(const char *host, size_t length)
+{
+    if (length == 0 || length > 253)
+        return 0;
+    for (size_t at = 0; at < length; at++) {
+        char character = host[at];
+        int fits = (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '-' || character == '.' ||
+                   character == ':' || character == '[' || character == ']';
+        if (!fits)
+            return 0;
+    }
+    return 1;
+}
+
+static int is_choice(const char *choices, const char *word, size_t length)
+{
+    const char *at = choices;
+    while (*at) {
+        size_t span = strcspn(at, " ");
+        if (span == length && memcmp(at, word, length) == 0)
+            return 1;
+        at += span;
+        while (*at == ' ')
+            at++;
+    }
+    return 0;
+}
+
+int config_parse_line(Arena *arena, const char *line, size_t length, ConfigEntry *entry, char *error, size_t error_capacity)
+{
+    memset(entry, 0, sizeof *entry);
+    size_t at = 0;
+    const char *word = NULL;
+    size_t word_length = next_word(line, length, &at, &word);
+    if (word_length == 6 && memcmp(word, "global", 6) == 0) {
+        entry->scope = CONFIG_SCOPE_GLOBAL;
+    } else if (word_length == 4 && memcmp(word, "site", 4) == 0) {
+        entry->scope = CONFIG_SCOPE_SITE;
+    } else if (word_length == 3 && memcmp(word, "tab", 3) == 0) {
+        entry->scope = CONFIG_SCOPE_TAB;
+    } else {
+        snprintf(error, error_capacity, "'%.*s' is not a scope (global, site or tab)", (int)(word_length > 40 ? 40 : word_length), word);
+        return -1;
+    }
+    if (entry->scope == CONFIG_SCOPE_SITE) {
+        word_length = next_word(line, length, &at, &word);
+        if (!is_host(word, word_length)) {
+            snprintf(error, error_capacity, "'%.*s' is not a host (lowercase, as the address bar shows it)", (int)(word_length > 60 ? 60 : word_length),
+                     word);
+            return -1;
+        }
+        entry->target = copy_text(arena, word, word_length);
+        if (!entry->target) {
+            snprintf(error, error_capacity, "out of memory");
+            return -1;
+        }
+    } else if (entry->scope == CONFIG_SCOPE_TAB) {
+        word_length = next_word(line, length, &at, &word);
+        char *end = NULL;
+        unsigned long id = word_length > 0 && word_length < 11 ? strtoul(word, &end, 10) : 0;
+        if (id == 0 || id > UINT32_MAX || end != word + word_length) {
+            snprintf(error, error_capacity, "'%.*s' is not a tab id", (int)(word_length > 20 ? 20 : word_length), word);
+            return -1;
+        }
+        entry->tab = (uint32_t)id;
+    }
+    word_length = next_word(line, length, &at, &word);
+    int key = config_key_find(word, word_length);
+    if (key < 0) {
+        snprintf(error, error_capacity, "unknown key '%.*s'", (int)(word_length > 40 ? 40 : word_length), word);
+        return -1;
+    }
+    const ConfigKey *row = &config_keys[key];
+    if (!(row->scopes & entry->scope)) {
+        snprintf(error, error_capacity, "%s cannot be set per %s", row->name, entry->scope == CONFIG_SCOPE_SITE ? "site" : "tab");
+        return -1;
+    }
+    entry->key = (uint8_t)key;
+    while (at < length && is_space(line[at]))
+        at++;
+    size_t end = length;
+    while (end > at && is_space(line[end - 1]))
+        end--;
+    const char *value = line + at;
+    size_t value_length = end - at;
+    if (row->type == CONFIG_SWITCH && !(value_length == 2 && memcmp(value, "on", 2) == 0) && !(value_length == 3 && memcmp(value, "off", 3) == 0)) {
+        snprintf(error, error_capacity, "%s is on or off, not '%.*s'", row->name, (int)(value_length > 40 ? 40 : value_length), value);
+        return -1;
+    }
+    if (row->type == CONFIG_CHOICE && !is_choice(row->choices, value, value_length)) {
+        snprintf(error, error_capacity, "%s is one of: %s; not '%.*s'", row->name, row->choices, (int)(value_length > 40 ? 40 : value_length), value);
+        return -1;
+    }
+    entry->value = copy_text(arena, value, value_length);
+    if (!entry->value) {
+        snprintf(error, error_capacity, "out of memory");
+        return -1;
+    }
+    // Per-key checks of free text. The template's text is never echoed: it may hold a token.
+    if (key == CONFIG_SEARCH_TEMPLATE && value_length > 0 && !url_is_search_template(entry->value)) {
+        snprintf(error, error_capacity, "search.template wants an http(s) URL with %%s where the words go");
+        return -1;
+    }
+    return 0;
+}
+
+// ---- trees ------------------------------------------------------------------------------------------
+
+static ConfigTree *tree_create(uint32_t generation)
+{
+    Arena *arena = arena_create(16 * 1024);
+    if (!arena)
+        return NULL;
+    ConfigTree *tree = arena_push(arena, sizeof *tree);
+    if (!tree) {
+        arena_destroy(arena);
+        return NULL;
+    }
+    memset(tree, 0, sizeof *tree);
+    tree->arena = arena;
+    tree->generation = generation;
+    tree->holders = 1;
+    return tree;
+}
+
+static ConfigEntry *tree_append(ConfigTree *tree)
+{
+    if (tree->count == tree->capacity) {
+        uint32_t capacity = tree->capacity ? tree->capacity * 2 : 32;
+        ConfigEntry *grown = arena_resize(tree->arena, tree->entries, capacity * sizeof *grown);
+        if (!grown)
+            return NULL;
+        tree->entries = grown;
+        tree->capacity = capacity;
+    }
+    ConfigEntry *entry = &tree->entries[tree->count++];
+    memset(entry, 0, sizeof *entry);
+    return entry;
+}
+
+static int same_slot(const ConfigEntry *left, const ConfigEntry *right)
+{
+    if (left->key == CONFIG_COMMENT || right->key == CONFIG_COMMENT)
+        return 0;
+    if (left->key != right->key || left->scope != right->scope || left->tab != right->tab)
+        return 0;
+    if (left->scope != CONFIG_SCOPE_SITE)
+        return 1;
+    return strcmp(left->target, right->target) == 0;
+}
+
+// Entry copied into tree, its strings with it.
+static int tree_add_copy(ConfigTree *tree, const ConfigEntry *source)
+{
+    ConfigEntry *entry = tree_append(tree);
+    if (!entry)
+        return -1;
+    *entry = *source;
+    entry->target = source->target ? copy_text(tree->arena, source->target, strlen(source->target)) : NULL;
+    entry->value = copy_text(tree->arena, source->value, strlen(source->value));
+    return (source->target && !entry->target) || !entry->value ? -1 : 0;
+}
+
+// One text's lines into tree. A slot set twice in the same text is an error (which line
+// meant it?); the user's text replaces a shipped entry in place.
+static int parse_text(ConfigTree *tree, const char *text, size_t length, int shipped, const char *which, char *error, size_t error_capacity)
+{
+    size_t at = 0;
+    uint32_t line_number = 0;
+    int seen_version = 0;
+    uint32_t first_of_text = tree->count;
+    while (at < length) {
+        size_t end = at;
+        while (end < length && text[end] != '\n')
+            end++;
+        line_number++;
+        const char *line = text + at;
+        size_t line_length = end - at;
+        at = end + 1;
+        size_t start = 0;
+        while (start < line_length && is_space(line[start]))
+            start++;
+        if (start == line_length || line[start] == '#') {
+            // Comments and blank lines are the user's; the shipped text's explain the shipped
+            // entries and stay in the source.
+            if (!shipped) {
+                ConfigEntry comment = {CONFIG_COMMENT, 0, 0, 0, NULL, NULL};
+                ConfigEntry *added = tree_append(tree);
+                if (!added)
+                    goto out_of_memory;
+                *added = comment;
+                added->value = copy_text(tree->arena, line, line_length);
+                if (!added->value)
+                    goto out_of_memory;
+            }
+            continue;
+        }
+        if (!seen_version) {
+            const char *word = NULL;
+            size_t cursor = start;
+            size_t word_length = next_word(line, line_length, &cursor, &word);
+            const char *number = NULL;
+            size_t number_length = next_word(line, line_length, &cursor, &number);
+            char *number_end = NULL;
+            unsigned long version = number_length ? strtoul(number, &number_end, 10) : 0;
+            if (word_length != 6 || memcmp(word, "config", 6) != 0 || number_end != number + number_length || version == 0) {
+                snprintf(error, error_capacity, "%s line %u: the first line must be 'config %d'", which, line_number, CONFIG_VERSION);
+                return -1;
+            }
+            if (version > CONFIG_VERSION) {
+                snprintf(error, error_capacity, "%s line %u: config %lu is newer than this browser reads (%d)", which, line_number, version,
+                         CONFIG_VERSION);
+                return -1;
+            }
+            seen_version = 1;
+            continue;
+        }
+        ConfigEntry entry;
+        char why[200];
+        if (config_parse_line(tree->arena, line + start, line_length - start, &entry, why, sizeof why) != 0) {
+            snprintf(error, error_capacity, "%s line %u: %s", which, line_number, why);
+            return -1;
+        }
+        entry.shipped = (uint8_t)shipped;
+        // Set twice in one text: which line was meant? The user's entry for a slot the shipped
+        // text also sets sits beside it and resolves first (config_value), so removing it later
+        // uncovers the shipped one again.
+        for (uint32_t index = first_of_text; index < tree->count; index++) {
+            if (same_slot(&tree->entries[index], &entry)) {
+                snprintf(error, error_capacity, "%s line %u: %s is set twice", which, line_number, config_keys[entry.key].name);
+                return -1;
+            }
+        }
+        ConfigEntry *added = tree_append(tree);
+        if (!added)
+            goto out_of_memory;
+        *added = entry;
+    }
+    if (!seen_version && length > 0) {
+        snprintf(error, error_capacity, "%s: no 'config %d' line", which, CONFIG_VERSION);
+        return -1;
+    }
+    return 0;
+out_of_memory:
+    snprintf(error, error_capacity, "%s: out of memory", which);
+    return -1;
+}
+
+ConfigTree *config_tree_parse(const char *shipped, size_t shipped_length, const char *user, size_t user_length, uint32_t generation, char *error,
+                              size_t error_capacity)
+{
+    if (error_capacity)
+        error[0] = 0;
+    ConfigTree *tree = tree_create(generation);
+    if (!tree) {
+        snprintf(error, error_capacity, "out of memory");
+        return NULL;
+    }
+    if ((shipped && parse_text(tree, shipped, shipped_length, 1, "shipped defaults", error, error_capacity) != 0) ||
+        (user && parse_text(tree, user, user_length, 0, CONFIG_FILE_NAME, error, error_capacity) != 0)) {
+        arena_destroy(tree->arena);
+        return NULL;
+    }
+    return tree;
+}
+
+ConfigTree *config_tree_edit(const ConfigTree *base, const ConfigEntry *change, int remove, uint32_t generation)
+{
+    ConfigTree *tree = tree_create(generation);
+    if (!tree)
+        return NULL;
+    int placed = 0;
+    for (uint32_t index = 0; index < base->count; index++) {
+        const ConfigEntry *entry = &base->entries[index];
+        if (!entry->shipped && same_slot(entry, change)) {
+            placed = 1;
+            if (remove)
+                continue;
+            ConfigEntry replaced = *change;
+            replaced.shipped = 0;
+            if (tree_add_copy(tree, &replaced) != 0)
+                goto failed;
+            continue;
+        }
+        if (tree_add_copy(tree, entry) != 0)
+            goto failed;
+    }
+    if (!placed && !remove) {
+        ConfigEntry added = *change;
+        added.shipped = 0;
+        if (tree_add_copy(tree, &added) != 0)
+            goto failed;
+    }
+    return tree;
+failed:
+    arena_destroy(tree->arena);
+    return NULL;
+}
+
+ConfigTree *config_tree_without_tab(const ConfigTree *base, uint32_t tab, uint32_t generation)
+{
+    ConfigTree *tree = tree_create(generation);
+    if (!tree)
+        return NULL;
+    for (uint32_t index = 0; index < base->count; index++) {
+        const ConfigEntry *entry = &base->entries[index];
+        if (entry->key != CONFIG_COMMENT && entry->scope == CONFIG_SCOPE_TAB && entry->tab == tab)
+            continue;
+        if (tree_add_copy(tree, entry) != 0) {
+            arena_destroy(tree->arena);
+            return NULL;
+        }
+    }
+    return tree;
+}
+
+void config_tree_hold(ConfigTree *tree)
+{
+    tree->holders++;
+}
+
+void config_tree_release(ConfigTree *tree)
+{
+    if (!tree)
+        return;
+    tree->holders--;
+    if (tree->holders == 0)
+        arena_destroy(tree->arena);
+}
+
+// ---- resolution -----------------------------------------------------------------------------------------
+
+static const ConfigEntry *find_entry(const ConfigTree *tree, ConfigKeyId key, uint8_t scope, uint32_t tab, const char *host, size_t host_length,
+                                     int shipped)
+{
+    for (uint32_t index = 0; index < tree->count; index++) {
+        const ConfigEntry *entry = &tree->entries[index];
+        if (entry->key != key || entry->scope != scope || entry->shipped != shipped)
+            continue;
+        if (scope == CONFIG_SCOPE_TAB && entry->tab != tab)
+            continue;
+        if (scope == CONFIG_SCOPE_SITE && (strlen(entry->target) != host_length || memcmp(entry->target, host, host_length) != 0))
+            continue;
+        return entry;
+    }
+    return NULL;
+}
+
+const char *config_value(const ConfigTree *tree, ConfigKeyId key, uint32_t tab, const char *host)
+{
+    if (key >= CONFIG_KEY_COUNT)
+        return "";
+    const ConfigEntry *entry = NULL;
+    if (tree && tab && (config_keys[key].scopes & CONFIG_SCOPE_TAB))
+        entry = find_entry(tree, key, CONFIG_SCOPE_TAB, tab, NULL, 0, 0);
+    if (tree && !entry && host && host[0] && (config_keys[key].scopes & CONFIG_SCOPE_SITE)) {
+        size_t host_length = strlen(host);
+        size_t domain_length = 0;
+        const char *domain = cookie_registrable_domain(host, host_length, &domain_length);
+        // The user's word before the shipped guess; within each, the exact host before the
+        // registrable domain.
+        for (int shipped = 0; shipped <= 1 && !entry; shipped++) {
+            entry = find_entry(tree, key, CONFIG_SCOPE_SITE, 0, host, host_length, shipped);
+            if (!entry && domain && domain_length != host_length)
+                entry = find_entry(tree, key, CONFIG_SCOPE_SITE, 0, domain, domain_length, shipped);
+        }
+    }
+    for (int shipped = 0; tree && shipped <= 1 && !entry; shipped++)
+        entry = find_entry(tree, key, CONFIG_SCOPE_GLOBAL, 0, NULL, 0, shipped);
+    return entry ? entry->value : config_keys[key].default_value;
+}
+
+int config_switch(const ConfigTree *tree, ConfigKeyId key, uint32_t tab, const char *host)
+{
+    return strcmp(config_value(tree, key, tab, host), "on") == 0;
+}
+
+// ---- the user's file ----------------------------------------------------------------------------------
+
+char *config_tree_text(const ConfigTree *tree, size_t *length)
+{
+    size_t capacity = 64;
+    for (uint32_t index = 0; index < tree->count; index++) {
+        const ConfigEntry *entry = &tree->entries[index];
+        capacity += strlen(entry->value) + (entry->target ? strlen(entry->target) : 0) + 64;
+    }
+    char *text = malloc(capacity);
+    if (!text)
+        return NULL;
+    size_t used = (size_t)snprintf(text, capacity, "config %d\n", CONFIG_VERSION);
+    for (uint32_t index = 0; index < tree->count; index++) {
+        const ConfigEntry *entry = &tree->entries[index];
+        if (entry->shipped || (entry->key != CONFIG_COMMENT && entry->scope == CONFIG_SCOPE_TAB))
+            continue;
+        if (entry->key == CONFIG_COMMENT)
+            used += (size_t)snprintf(text + used, capacity - used, "%s\n", entry->value);
+        else if (entry->scope == CONFIG_SCOPE_SITE)
+            used += (size_t)snprintf(text + used, capacity - used, "site %s %s %s\n", entry->target, config_keys[entry->key].name, entry->value);
+        else
+            used += (size_t)snprintf(text + used, capacity - used, "global %s %s\n", config_keys[entry->key].name, entry->value);
+    }
+    *length = used;
+    return text;
+}

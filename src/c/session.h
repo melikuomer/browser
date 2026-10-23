@@ -1,11 +1,13 @@
 // The saved session (#67, moved from Session.java byte for byte so a phone updating from m18
 // keeps its tabs): every tab's history (URL, title, scroll per entry, the current index), the
-// active tab, the search engine and custom template, and each tab's console text.
+// active tab and each tab's console text. Versions 2 and 3 also held the search engine and its
+// custom template; since version 4 those live in config.txt (#86), and a file of an older
+// version hands them over once (Session.has_settings).
 //
-// File format, version 3, big-endian:
+// File format, version 4, big-endian:
 //   u32 magic 'BRSS', u32 version, u32 payload length, u32 CRC-32 of the payload
-//   payload: u32 tab count, i32 active tab, i32 search engine (version 2+),
-//            string custom search template (version 3+; "" unless the engine is custom)
+//   payload: u32 tab count, i32 active tab,
+//            [versions 2-3 only: i32 search engine; version 3 only: string custom template]
 //            per tab: u32 entry count, i32 current index, entries, string console
 //            per entry: string url, string title, i32 scroll y (CSS px)
 //   string: u32 byte length + UTF-8 bytes
@@ -21,7 +23,7 @@
 #include "arena.h"
 
 #define SESSION_MAGIC 0x42525353u  // "BRSS"
-#define SESSION_VERSION 3
+#define SESSION_VERSION 4
 #define SESSION_OLDEST_READABLE_VERSION 1
 #define SESSION_FILE_NAME "session.bin"
 #define SESSION_BAD_FILE_NAME "session.bad"
@@ -54,6 +56,8 @@ typedef struct Session {
     SessionTab *tabs;
     uint32_t tab_count;
     int32_t active;
+    // Read from versions 1-3 only (has_settings set); never written.
+    uint8_t has_settings;
     int32_t search_engine;
     SessionText search_template;
 } Session;
