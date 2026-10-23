@@ -1,0 +1,2 @@
+arm64-v8a: linked 2513496 bytes with -lm -lmediandk -laaudio -landroid -ldl
+x86_64: linked 2560544 bytes with -lm -lmediandk -laaudio -landroid -ldl

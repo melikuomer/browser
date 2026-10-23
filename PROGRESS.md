@@ -3928,3 +3928,21 @@
   [logs/222850-91-media-android-mutations.log]. macos/windows compile skip media_android.c (NDK only).
   Full host run [logs/223052-91-run-full.log]: every suite failed 0; wpt_fast "passed 266 failed 264 skipped 0
   (regressions 0, improved 9)"; html5lib tokenizer skipped 60 (standing); "suites failed 0"; java openjdk 21.0.12.1.
+- 22:56 merged main (#89 done at 7192700: m34 APK, m35 exe) into amedia (def5972; NOTES/PROGRESS both sides kept).
+  Release suites on the merged tree [logs/225859-91-release-suites.log]: every suite failed 0 (mediacodec 114/0,
+  media_android 41/0, media 88/0, media_element 33/0, about 72/0, browser 157/0, ShellTest 14/0, DomTest 17/0,
+  BrowserTest 17/0, html5lib_tokenizer skipped 60 standing); wpt_fast "passed 266 failed 264 skipped 0 (regressions 0,
+  improved 9)"; "suites failed 0"; host cc clang 22.1.8 (zig), java openjdk 21.0.12.1. Read INBOX (main tree) up to
+  2026-10-23 21:40: nothing new.
+- 23:05 ASan+UBSan (gcc) on the touched core suites [logs/230338-91-release-asan.log]: media_element 33/0, about 72/0
+  (mediacodec 114/0 and media_android 41/0 earlier on the same code). Speedometer [logs/231005-91-speedometer.log]:
+  20 of 20 workloads "done true", 20 "no error" (port 8041, main's fixture). Page-load A/B not run: the load path is
+  untouched (media_player.c's constants and open.surface, about:media's line; pages without media never reach them).
+- 23:08 release number: m36 and m37 are the Linux builds (#90, #92), so the APK is m38 (versionCode 39). Dry merge of
+  today's main (1769159, Linux merged) into amedia: only NOTES.md/PROGRESS.md append conflicts.
+- 23:16 m38 built from clean [logs/231109-91-build-m38.log]: out/browser-m38.apk 4925140 B, sha256
+  6cb66659a1ccd5819c9719012d0ddadbd2fbb06b7ea2fd776a0b5d55576f1f20, versionCode 39. check.sh "checks passed 30 failed 0"
+  [logs/231607-91-check-m38.log] (11 new: NEEDED libmediandk/libaaudio/libandroid per ABI, media imports per ABI,
+  the API 36 store by dlsym only per ABI, the Browser video methods in the dex). Page: download-page.py ->
+  download-page/index.html (notes-m38.html), verify-download-page.py "network calls False ... OK"
+  [logs/231618-91-download-page-m38.log]. Not published; nothing ran on a device.

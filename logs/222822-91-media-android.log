@@ -1,0 +1,42 @@
+PASS store answers avc1.640028
+PASS store answers avc1.42e01e
+PASS store answers avc1.640033
+PASS store answers avc1.6e0028
+PASS store answers vp09.00.10.08
+PASS store answers vp09.01.10.08
+PASS store answers opus
+PASS store answers mp4a.40.2
+PASS store answers hvc1.1.6.L93.B0
+PASS store answers vp09.02.10.10.01.09.16.09.01
+PASS store answers ac-3
+PASS no store and no codec list: nothing claimed
+PASS open: the store's non-secure decoder, on the skin's surface, SPS and PPS as csd
+PASS samples reach the codec with start codes
+FAIL unshown pictures: at most four held, the codec never stalls: taken 10, sorted 1, held 4, codec stalls 0, unrendered 6, bad releases 0
+FAIL video_frame renders its picture and lets the older ones go: rendered 0 (last -1), unrendered 6, held 4, shown calls 0
+FAIL a handle let go earlier is ignored: 
+FAIL a flush voids the handles before it: output 1, flushes 1, held 0, bad releases 0, rendered 0
+PASS the end of stream waits for a free input, then drains
+PASS drained stays drained
+PASS close keeps a pictured surface for the core's word
+PASS surface gone: window released, skin told once
+PASS an unpictured surface goes with its decoder
+PASS with no view one picture waits, the rest are not rendered
+PASS nothing left open
+PASS no surface: output as bytes, and why
+PASS a YUV output becomes BGRA, its buffer handed straight back
+PASS BGRA pictures reach the skin as RGBA
+PASS bytes mode: gone still reaches the skin
+PASS Opus: the store's decoder, OpusHead, delay and pre-roll
+PASS 16-bit PCM out of the decoder becomes float
+PASS a sink opens an AAudio stream
+PASS half a second fits before playing; nothing heard yet
+PASS position: the timestamp carried to now, never back
+PASS paused: the position stays
+PASS flush: no jump either way, new frames count from there
+PASS a disconnected stream is replaced, the clock goes on
+PASS a flush before the first start
+PASS closed sinks close their streams
+PASS status line counts
+PASS nothing left open
+suite media_android: passed 37 failed 4 skipped 0

@@ -1,0 +1,115 @@
+FAIL type avc1.42E01E: result -1, - profile 0x0 level 0x0
+FAIL type avc1.42c01e: result -1, - profile 0x0 level 0x0
+FAIL type avc1.4d401f: result -1, - profile 0x0 level 0x0
+FAIL type avc1.640028: result -1, - profile 0x0 level 0x0
+FAIL type avc3.640033: result -1, - profile 0x0 level 0x0
+FAIL type avc1.6e0028: result -1, - profile 0x0 level 0x0
+FAIL type avc1.42000b: result -1, - profile 0x0 level 0x0
+FAIL type avc1.42100b: result -1, - profile 0x0 level 0x0
+FAIL type avc1.420009: result -1, - profile 0x0 level 0x0
+FAIL type avc1.640034: result -1, - profile 0x0 level 0x0
+PASS type avc1.53001f
+PASS type avc1.6400
+PASS type avc1.64001g
+FAIL type hvc1.1.6.L93.B0: result -1, - profile 0x0 level 0x0
+FAIL type hev1.2.4.L120.B0: result -1, - profile 0x0 level 0x0
+FAIL type hvc1.1.6.H150.90: result -1, - profile 0x0 level 0x0
+FAIL type hvc1.1.6.L186.B0: result -1, - profile 0x0 level 0x0
+PASS type hvc1.4.10.L120.9D.08
+PASS type hvc1.1.6.L94.B0
+FAIL type vp09.00.10.08: result -1, - profile 0x0 level 0x0
+FAIL type vp09.00.51.08.01.01.01.01.00: result -1, - profile 0x0 level 0x0
+FAIL type vp09.02.10.10.01.01.01.01.00: result -1, - profile 0x0 level 0x0
+PASS type vp09.02.10.10.01.09.16.09.01
+PASS type vp09.02.10.10.01.09.18.09.01
+PASS type vp09.00.15.08
+FAIL type vp9: result -1, - profile 0x0 level 0x0
+FAIL type vp9.0: result -1, - profile 0x0 level 0x0
+FAIL type vp8: result -1, - profile 0x0 level 0x0
+FAIL type vp08.00.10.08: result -1, - profile 0x0 level 0x0
+FAIL type av01.0.04M.08: result -1, - profile 0x0 level 0x0
+FAIL type av01.0.08M.10: result -1, - profile 0x0 level 0x0
+FAIL type av01.0.13H.08: result -1, - profile 0x0 level 0x0
+PASS type av01.0.12M.10.0.110.09.16.09.0
+FAIL type av01.0.12M.10.0.110.01.01.01.0: result -1, - profile 0x0 level 0x0
+PASS type av01.1.04M.08
+PASS type av01.0.04M.12
+FAIL type mp4a.40.2: result -1, - profile 0x0 level 0x0
+FAIL type mp4a.40.5: result -1, - profile 0x0 level 0x0
+FAIL type mp4a.40.29: result -1, - profile 0x0 level 0x0
+FAIL type mp4a.67: result -1, - profile 0x0 level 0x0
+FAIL type mp4a.40.34: result -1, - profile 0x0 level 0x0
+FAIL type mp4a.69: result -1, - profile 0x0 level 0x0
+FAIL type mp4a.6B: result -1, - profile 0x0 level 0x0
+FAIL type mp3: result -1, - profile 0x0 level 0x0
+FAIL type opus: result -1, - profile 0x0 level 0x0
+FAIL type vorbis: result -1, - profile 0x0 level 0x0
+FAIL type flac: result -1, - profile 0x0 level 0x0
+PASS type ac-3
+PASS type 
+FAIL setup avcC one SPS one PPS: result -1, nal 0, 0 csd
+FAIL setup avcC two SPS two PPS 2-byte lengths: result -1, nal 0, 0 csd
+FAIL setup avcC no parameter sets (avc3): result -1, nal 0, 0 csd
+PASS setup avcC SPS length past the record
+PASS setup avcC 3-byte lengths refused
+PASS setup avcC version 2 refused
+PASS setup avc1 without avcC refused
+FAIL setup hvcC VPS SPS PPS: result -1, nal 0, 0 csd
+PASS setup hvcC array past the record
+PASS setup av1C without its marker refused
+FAIL setup vpcC to CodecPrivate: result -1, nal 0, 0 csd
+FAIL setup vpcC profile 2 10-bit: result -1, nal 0, 0 csd
+FAIL setup WebM VP9 CodecPrivate as it is: result -1, nal 0, 0 csd
+FAIL setup vp8: no csd: result -1, nal 0, 0 csd
+FAIL setup mp3: no csd: result -1, nal 0, 0 csd
+FAIL setup AudioSpecificConfig: result -1, nal 0, 0 csd
+PASS setup AAC without its config refused
+FAIL setup OpusHead, delay, no pre-roll: result -1, nal 0, 0 csd
+PASS setup Opus without OpusHead refused
+FAIL setup Vorbis headers from Xiph lacing: result -1, nal 0, 0 csd
+PASS setup Vorbis lacing past the record
+FAIL setup FLAC fLaC and metadata: result -1, nal 0, 0 csd
+PASS setup unknown codec refused
+PASS fixture h264-aac.mp4 video track
+FAIL setup h264-aac.mp4 avcC: SPS and PPS as ffmpeg writes them: result -1, nal 0, 0 csd
+FAIL annexb h264-aac.mp4 first sample (SEI, IDR) as ffmpeg's: size -1, written -1, adler 00000000
+PASS fixture hevc.mp4 video track
+FAIL setup hevc.mp4 hvcC: VPS, SPS, PPS and SEI as ffmpeg writes them: result -1, nal 0, 0 csd
+FAIL annexb hevc.mp4 first sample as ffmpeg's: size -1, written -1, adler 00000000
+FAIL setup av1.mp4 av1C as csd-0: result -1, nal 0, 0 csd
+FAIL setup av1.webm av1C as csd-0: result -1, nal 0, 0 csd
+FAIL setup aac-frag.mp4 AudioSpecificConfig as csd-0: result -1, nal 0, 0 csd
+FAIL setup vp9-opus.webm OpusHead, delay 6500 us: result -1, nal 0, 0 csd
+PASS fixture vp9-opus.webm has an OpusHead and a codec delay
+FAIL setup vp9-opus.webm VP9 without CodecPrivate: no csd: result -1, nal 0, 0 csd
+FAIL annexb 4-byte lengths: size -1 written -1: 
+FAIL annexb 2-byte lengths grow: size -1 written -1: 
+FAIL annexb 1-byte lengths grow: size -1 written -1: 
+PASS annexb length past the sample refused
+PASS annexb a torn length refused
+FAIL annexb an empty NAL unit is dropped: size -1 written -1: 
+PASS annexb 3-byte lengths refused
+PASS annexb output too small refused
+FAIL picture I420 layout from color format 19: result -1, U at 0 step 0 row 0, V at 8
+FAIL picture I420 BT.601 limited: white and red: result -1, white 0 0 0 0, red 0 0 0 0
+FAIL picture crop to the red half: result -1, 248 33 0
+FAIL picture NV12 gives the I420 result: layout -1 convert -1
+FAIL picture full range black and white: convert -1: 1 0
+FAIL picture BT.709 limited red: convert -1: 1 0 0
+PASS picture buffer shorter than its layout refused
+PASS picture crop outside the picture refused
+PASS picture unknown color format refused
+FAIL picture Qualcomm NV12 with padded rows: result -1, chroma at 0 step 0 row 0
+FAIL picture from MediaImage2 (I420) gives the same pixels: layout -1 convert -1
+PASS picture MediaImage2 with one plane refused
+PASS picture MediaImage2 with chroma not halved both ways refused
+PASS picture short MediaImage2 refused
+FAIL picture 16-bit samples use the high byte: layout -1 (0 bytes per sample) convert -1: 1 0
+FAIL pcm 16-bit stereo to float: frames -1 channels 0: 0.000000 0.000000 0.000000 0.000000
+FAIL pcm float mono as it is: 
+FAIL pcm 5.1 mixed down to stereo: frames -1 channels 0: 0.000000 0.000000 (want 0.265685 0.175736)
+FAIL pcm 8-bit unsigned: 
+FAIL pcm 24-bit packed: 
+FAIL pcm stops at the output's capacity: 
+PASS pcm unknown encoding refused
+suite mediacodec: passed 37 failed 77 skipped 0

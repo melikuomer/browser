@@ -1,0 +1,9 @@
+== mutant held
+FAIL unshown pictures: at most four held, the codec never stalls: taken 6, sorted 1, held 6, codec stalls 34, unrendered 0, bad releases 0
+FAIL video_frame renders its picture and lets the older ones go: rendered 0 (last -1), unrendered 0, held 6, shown calls 0
+FAIL nothing left open: windows 0, streams 0, stalls 34, bad releases 0
+suite media_android: passed 38 failed 3 skipped 0
+== mutant end
+FAIL the end of stream waits for a free input, then drains: feed 0, end in 0, outputs 0, drained 0, bad releases 0
+FAIL drained stays drained: 
+suite media_android: passed 39 failed 2 skipped 0

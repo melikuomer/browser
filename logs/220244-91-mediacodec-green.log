@@ -1,0 +1,115 @@
+PASS type avc1.42E01E
+PASS type avc1.42c01e
+PASS type avc1.4d401f
+PASS type avc1.640028
+PASS type avc3.640033
+PASS type avc1.6e0028
+PASS type avc1.42000b
+PASS type avc1.42100b
+PASS type avc1.420009
+PASS type avc1.640034
+PASS type avc1.53001f
+PASS type avc1.6400
+PASS type avc1.64001g
+PASS type hvc1.1.6.L93.B0
+PASS type hev1.2.4.L120.B0
+PASS type hvc1.1.6.H150.90
+PASS type hvc1.1.6.L186.B0
+PASS type hvc1.4.10.L120.9D.08
+PASS type hvc1.1.6.L94.B0
+PASS type vp09.00.10.08
+PASS type vp09.00.51.08.01.01.01.01.00
+PASS type vp09.02.10.10.01.01.01.01.00
+PASS type vp09.02.10.10.01.09.16.09.01
+PASS type vp09.02.10.10.01.09.18.09.01
+PASS type vp09.00.15.08
+PASS type vp9
+PASS type vp9.0
+PASS type vp8
+PASS type vp08.00.10.08
+PASS type av01.0.04M.08
+PASS type av01.0.08M.10
+PASS type av01.0.13H.08
+PASS type av01.0.12M.10.0.110.09.16.09.0
+PASS type av01.0.12M.10.0.110.01.01.01.0
+PASS type av01.1.04M.08
+PASS type av01.0.04M.12
+PASS type mp4a.40.2
+PASS type mp4a.40.5
+PASS type mp4a.40.29
+PASS type mp4a.67
+PASS type mp4a.40.34
+PASS type mp4a.69
+PASS type mp4a.6B
+PASS type mp3
+PASS type opus
+PASS type vorbis
+PASS type flac
+PASS type ac-3
+PASS type 
+PASS setup avcC one SPS one PPS
+PASS setup avcC two SPS two PPS 2-byte lengths
+PASS setup avcC no parameter sets (avc3)
+PASS setup avcC SPS length past the record
+PASS setup avcC 3-byte lengths refused
+PASS setup avcC version 2 refused
+PASS setup avc1 without avcC refused
+PASS setup hvcC VPS SPS PPS
+PASS setup hvcC array past the record
+PASS setup av1C without its marker refused
+PASS setup vpcC to CodecPrivate
+PASS setup vpcC profile 2 10-bit
+PASS setup WebM VP9 CodecPrivate as it is
+PASS setup vp8: no csd
+PASS setup mp3: no csd
+PASS setup AudioSpecificConfig
+PASS setup AAC without its config refused
+PASS setup OpusHead, delay, 80 ms pre-roll
+PASS setup Opus without OpusHead refused
+PASS setup Vorbis headers from Xiph lacing
+PASS setup Vorbis lacing past the record
+PASS setup FLAC fLaC and metadata
+PASS setup unknown codec refused
+PASS fixture h264-aac.mp4 video track
+PASS setup h264-aac.mp4 avcC: SPS and PPS as ffmpeg writes them
+PASS annexb h264-aac.mp4 first sample (SEI, IDR) as ffmpeg's
+PASS fixture hevc.mp4 video track
+PASS setup hevc.mp4 hvcC: VPS, SPS, PPS and SEI as ffmpeg writes them
+PASS annexb hevc.mp4 first sample as ffmpeg's
+PASS setup av1.mp4 av1C as csd-0
+PASS setup av1.webm av1C as csd-0
+PASS setup aac-frag.mp4 AudioSpecificConfig as csd-0
+PASS setup vp9-opus.webm OpusHead, delay 6500 us
+PASS fixture vp9-opus.webm has an OpusHead and a codec delay
+PASS setup vp9-opus.webm VP9 without CodecPrivate: no csd
+PASS annexb 4-byte lengths
+PASS annexb 2-byte lengths grow
+PASS annexb 1-byte lengths grow
+PASS annexb length past the sample refused
+PASS annexb a torn length refused
+PASS annexb an empty NAL unit is dropped
+PASS annexb 3-byte lengths refused
+PASS annexb output too small refused
+PASS picture I420 layout from color format 19
+PASS picture I420 BT.601 limited: white and red
+PASS picture crop to the red half
+PASS picture NV12 gives the I420 result
+PASS picture full range black and white
+PASS picture BT.709 limited red
+FAIL picture buffer shorter than its layout refused: 
+PASS picture crop outside the picture refused
+PASS picture unknown color format refused
+PASS picture Qualcomm NV12 with padded rows
+PASS picture from MediaImage2 (I420) gives the same pixels
+PASS picture MediaImage2 with one plane refused
+PASS picture MediaImage2 with chroma not halved both ways refused
+PASS picture short MediaImage2 refused
+PASS picture 16-bit samples use the high byte
+PASS pcm 16-bit stereo to float
+PASS pcm float mono as it is
+PASS pcm 5.1 mixed down to stereo
+PASS pcm 8-bit unsigned
+PASS pcm 24-bit packed
+PASS pcm stops at the output's capacity
+PASS pcm unknown encoding refused
+suite mediacodec: passed 113 failed 1 skipped 0
