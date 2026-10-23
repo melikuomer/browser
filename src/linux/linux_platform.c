@@ -833,8 +833,13 @@ void platform_stop(App *app)
     struct timespec until;
     clock_gettime(CLOCK_REALTIME, &until);
     until.tv_sec += 10;
-    if (pthread_timedjoin_np(app->core_thread, NULL, &until) != 0 && app->trace)
-        fprintf(stderr, "stop: the core thread did not end within 10 s\n");
+    if (pthread_timedjoin_np(app->core_thread, NULL, &until) != 0) {
+        // Still running (a script that never yields): it may still write the shared copies, so
+        // they are left to the process exit rather than freed under it.
+        if (app->trace)
+            fprintf(stderr, "stop: the core thread did not end within 10 s\n");
+        return;
+    }
     app->core_thread_started = 0;
     // The copies the core showed (the core is gone: no lock needed).
     for (uint32_t index = 0; index < app->tab_count; index++) {
