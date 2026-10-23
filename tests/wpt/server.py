@@ -6,7 +6,11 @@
 #     {{location[...]}}, {{uuid()}}); tokens that name other hosts or ports are left as
 #     they are, and tests using them are skipped by the runner (tests/wpt/run.py).
 #   - foo.any.html / foo.window.html are generated from foo.any.js / foo.window.js with
-#     WPT's window wrapper (META: script=..., title, timeout). Worker variants are not served.
+#     WPT's window wrapper (META: script=..., title, timeout); the dedicated worker variants
+#     (#83) as wptserve makes them: foo.any.worker.html runs foo.any.worker.js (generated:
+#     importScripts of the harness, the META scripts and foo.any.js, then done()) in a Worker,
+#     foo.any.worker-module.html the same as a module worker, and foo.worker.html runs the
+#     test's own foo.worker.js.
 #   - /resources/testharnessreport.js gets wptrunner's settings (output off, explicit
 #     timeout) and a completion callback that leaves the results as JSON in
 #     window.__wptResults, which the host runner polls (no window.opener here).
@@ -74,6 +78,42 @@ def wrapper(js_path, url_path):
         parts.append('<script src="%s"></script>\n' % script)
     parts.append('<div id=log></div>\n<script src="%s"></script>\n' % os.path.basename(js_path))
     return "".join(parts).encode("utf-8")
+
+
+def worker_page(js_path, worker_url, module):
+    """The window half of a worker test: the harness in the page collects the worker's results."""
+    with open(js_path, encoding="utf-8", errors="replace") as handle:
+        source = handle.read()
+    parts = ["<!doctype html>\n<meta charset=utf-8>\n"]
+    for key, value in metas(source):
+        if key == "title":
+            parts.append("<title>%s</title>\n" % value.replace("<", "&lt;"))
+        elif key == "timeout" and value == "long":
+            parts.append('<meta name="timeout" content="long">\n')
+    parts.append('<script src="/resources/testharness.js"></script>\n<script src="/resources/testharnessreport.js"></script>\n')
+    options = ', {type: "module"}' if module else ""
+    parts.append('<div id=log></div>\n<script>\nfetch_tests_from_worker(new Worker("%s"%s));\n</script>\n' % (worker_url, options))
+    return "".join(parts).encode("utf-8")
+
+
+def worker_script(js_path, url_path, module):
+    """foo.any.worker.js / foo.any.worker-module.js: the harness, META scripts and the test, in the worker."""
+    with open(js_path, encoding="utf-8", errors="replace") as handle:
+        source = handle.read()
+    scripts = [value for key, value in metas(source) if key == "script"]
+    test = os.path.basename(js_path)
+    lines = ["self.GLOBAL = {isWindow: function () { return false; }, isWorker: function () { return true; }, "
+             "isShadowRealm: function () { return false; }};"]
+    if module:
+        lines.append('import "/resources/testharness.js";')
+        lines.extend('import "%s";' % script for script in scripts)
+        lines.append('import "./%s";' % test)
+    else:
+        lines.append('importScripts("/resources/testharness.js");')
+        lines.extend('importScripts("%s");' % script for script in scripts)
+        lines.append('importScripts("%s");' % test)
+    lines.append("done();")
+    return ("\n".join(lines) + "\n").encode("utf-8")
 
 
 def substitute(text, query, host_header):
@@ -144,6 +184,26 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if os.path.exists(js_path):
                     self.send_bytes(wrapper(js_path, path), "text/html; charset=utf-8")
                     return
+        # Worker variants (#83). Order matters: ".any.worker-module.html" also ends in ".html".
+        for suffix, source_suffix, kind in ((".any.worker-module.html", ".any.js", "page-module"), (".any.worker.html", ".any.js", "page"),
+                                            (".any.worker-module.js", ".any.js", "script-module"), (".any.worker.js", ".any.js", "script"),
+                                            (".worker.html", ".worker.js", "own")):
+            if not path.endswith(suffix) or os.path.exists(local):
+                continue
+            js_path = local[: -len(suffix)] + source_suffix
+            if not os.path.exists(js_path):
+                continue
+            name = os.path.basename(path)[: -len(suffix)]
+            if kind == "page":
+                self.send_bytes(worker_page(js_path, name + ".any.worker.js" + (("?" + parsed.query) if parsed.query else ""), False), "text/html; charset=utf-8")
+            elif kind == "page-module":
+                self.send_bytes(worker_page(js_path, name + ".any.worker-module.js" + (("?" + parsed.query) if parsed.query else ""), True),
+                                "text/html; charset=utf-8")
+            elif kind == "own":
+                self.send_bytes(worker_page(js_path, name + ".worker.js", False), "text/html; charset=utf-8")
+            else:
+                self.send_bytes(worker_script(js_path, path, kind == "script-module"), "text/javascript; charset=utf-8")
+            return
         if path.endswith(".py"):
             self.send_error(404, "python handlers are not run here")
             return

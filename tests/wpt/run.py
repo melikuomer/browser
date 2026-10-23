@@ -89,11 +89,29 @@ def discover(wpt, directories):
                     source = read(path)
                     globals_ = any_js_globals(source)
                     url = relative[:-3] + ".html"
-                    if name.endswith(".any.js") and "window" not in globals_:
-                        tests.append({"test": url, "dir": top, "kind": "testharness", "skip": "worker-only (no window variant)"})
-                        continue
                     long_timeout = "META: timeout=long" in source
-                    tests.append({"test": url, "dir": top, "kind": "testharness", "skip": skip_reason(name, source), "long": long_timeout})
+                    reason = skip_reason(name, source)
+                    if name.endswith(".any.js"):
+                        # Dedicated worker variants (#83), named as wptserve names them; "worker"
+                        # means every worker kind, dedicated among them. Shared and service
+                        # workers are not variants here (none exist in this browser).
+                        dedicated = "dedicatedworker" in globals_ or "worker" in globals_
+                        if dedicated:
+                            tests.append({"test": relative[:-3] + ".worker.html", "dir": top, "kind": "testharness", "skip": reason, "long": long_timeout})
+                        if "dedicatedworker-module" in globals_:
+                            tests.append({"test": relative[:-3] + ".worker-module.html", "dir": top, "kind": "testharness", "skip": reason,
+                                          "long": long_timeout})
+                        if "window" not in globals_:
+                            if not dedicated and "dedicatedworker-module" not in globals_:
+                                tests.append({"test": url, "dir": top, "kind": "testharness", "skip": "worker-only (no window variant)"})
+                            continue
+                    tests.append({"test": url, "dir": top, "kind": "testharness", "skip": reason, "long": long_timeout})
+                    continue
+                if name.endswith(".worker.js"):
+                    # A test that is a worker script of its own (importScripts the harness, done()).
+                    source = read(path)
+                    tests.append({"test": relative[:-3] + ".html", "dir": top, "kind": "testharness", "skip": skip_reason(name, source),
+                                  "long": "META: timeout=long" in source})
                     continue
                 if not name.endswith((".html", ".htm", ".xhtml", ".xht", ".svg")):
                     continue

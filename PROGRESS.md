@@ -3331,3 +3331,10 @@
   StructuredSerialize/Deserialize bytes; worker network through the core with routes; scripts; global scope; cap 16).
 - WPT workers/ sized before fetching: 607 files, 411630 B content (GitHub trees API, tree 19e03cc of 819e9fa); added
   to the sparse checkout (git sparse-checkout add /workers/): 2.6 MB on disk. Under the ~100 MB line.
+- Harness for worker tests (before any product code): tests/wpt/server.py serves wptserve's dedicated worker variants
+  (foo.any.worker.html + generated foo.any.worker.js, foo.any.worker-module.{html,js}, foo.worker.html for a test's own
+  foo.worker.js); tests/wpt/run.py discovers them (.any.js with dedicatedworker/worker/dedicatedworker-module globals,
+  .worker.js files); scripts/wpt-checkout.sh lists /workers/. Baseline, WPT 819e9fa workers/ [logs/101406-c83-wpt-workers-baseline.log]:
+  "ran 252 tests in 258 s: 1 passed, 251 failed, 48 skipped; subtests 3 passed 435 failed"
+  (reports/conformance/wpt-workers-baseline.{md,json.gz}). Top causes: "Worker is not defined" 130 tests, harness
+  TIMEOUT 61, "SharedWorker is not defined" 57 (stays: no SharedWorker by design). JDK 21.0.12.1.
