@@ -2677,6 +2677,48 @@
   No APK (main moved). Open, not this item's: layout.c paint order of relative vs absolute boxes, exponential nested row
   flex, element 'load' events reaching window capture listeners (readyState "complete" early).
 
+## #76 (worker w-85b8cd, branch compat): Cloudflare managed challenge on sahibinden.com
+
+- Start 2026-10-22 15:40 (VM clock), compat at 6bdad37. Inbox read up to "2026-10-22 13:50 coordinator" (main tree copy).
+  Usage 70 % weekly, under the 95 % guard. Hard rules from the brief: standard APIs only, no fingerprint spoofing, no
+  faking Chrome, no defeating or reversing the challenge's detection, no automated solving; a handful of fresh requests
+  to sahibinden.com, never the owner's cookies.
+- Requests to sahibinden.com in all (curl, own, no cookies of the owner): / -> 302 /cs/checkLoading?returnUrl=... -> 403
+  "Just a moment..." (cf-mitigated: challenge, critical-ch/accept-ch asking for Sec-CH-UA-*, CSP with worker-src blob:,
+  frame-src challenges.cloudflare.com blob:), and the page's orchestrate script (/cdn-cgi/challenge-platform/h/b/
+  orchestrate/chl_page/v1?ray=..., 256 KB, 200). Saved as tests/fixtures/sites/sahibinden-challenge.{html,script.0.js} +
+  tests/fixtures/loads/sahibinden-challenge.map. Later one live run through the app's Java load path (below).
+- Offline repro, before [logs/153334-c76-challenge-before.log]: "Uncaught TypeError: not a function at hW (<input>:2:9263)".
+  "<input>" is the orchestrate script itself: inserted classic scripts run through `(0, eval)(text)`
+  (src/js/prelude.js runInsertedClassic), which QuickJS names "<input>" (no sourceURL support in the vendored QuickJS-ng);
+  the owner's "<input>:3:62652" is the same file in an older build. 2:9263 is `new Q[...](callback)`; a diagnostic page
+  copy (out/cf-instr, never shipped) with a stub PerformanceObserver logged `observe {"entryTypes":["resource",
+  "navigation"]}` and the error went away: the missing constructor is PerformanceObserver.
+- (PO) red [logs/153542-c76-performance-observer-red.log]: test_performance_observer: "suite web_globals: passed 349
+  failed 5 skipped 0". green [logs/153642-c76-performance-observer-green.log]: "passed 354 failed 0 skipped 0".
+  src/js/prelude.js: PerformanceObserver (entryTypes / type+buffered modes, supportedEntryTypes ['navigation'], callback as a
+  task with a PerformanceObserverEntryList, takeRecords, disconnect, InvalidModificationError on a mode switch), the
+  navigation entry queued to observers after the load event; PerformanceEntry > PerformanceResourceTiming >
+  PerformanceNavigationTiming as the navigation entry's prototype chain.
+- After PO, offline [logs/153649-c76-challenge-offline-po.log] and on the m18 Java path [logs/153726-c76-challenge-offline-java.log]:
+  no error; the challenge shows "Tarayıcı desteklenmiyor" (browser not supported) and makes no request of its own (only
+  the orchestrate GET). Which absent standard API it reads: a diagnostic page copy with logging getters for ~150 absent
+  window/navigator names logged only `Worker`; with a diagnostic Worker stub the page logged `new Worker(blob:...)` then
+  `terminate`, then read `ReadableStream` ("cannot read property 'prototype' of undefined"); with a ReadableStream stub as
+  well it read `ReadableStream.prototype.pipeTo`, stopped saying "not supported" and made its next request (404 here,
+  fixtures only). So its support gate needs dedicated Workers from blob: URLs and the Streams API (pipeTo, so
+  WritableStream too). Stubs were diagnostic only, offline, and are not in the tree.
+- Live, once, through the app's own Java load path (tests/SiteProbe.java, 180 steps) [logs/153944-c76-challenge-live.log]:
+  HTTP 403 challenge page, no uncaught error, ends on "Browser not supported / Your browser does not support the security
+  verification required by www.sahibinden.com...". No further request to Cloudflare was made by the page.
+- (PO) all host suites [logs/154025-c76-host-tests.log]: every suite failed 0, web_globals 354, the rest as #74's last
+  run; wpt_fast "passed 100 failed 235 skipped 0 (regressions 0, improved 0)" (no performance-timeline test in the fast
+  subset); JDK 21.0.12.1. (An intermediate web_globals run with `forEach(exposeInterface)` passing the index as the new
+  prototype argument failed 5 older checks; fixed before this run, its log deleted.) Prelude A/B vs 6bdad37
+  [logs/154227-c76-prelude-ab.log]: all four rows within noise (example.com -5.8 / -4.6 %, google-home +1.9 / +1.0 %;
+  floors +-11.8 / 4.7 / 8.4 / 6.1 %; host load ~3); page arena one more chunk on two rows (983040 -> 1048576 B); prelude
+  bytecode 83869 -> 87572 B. #74 (4)'s example.com +5 % reads as noise in this light.
+
 ## #77 (worker w-58b4c0): merge raster, mac, fix (compat skipped: #74 still running) and build m20
 
 - Start 15:10. Inbox read up to "2026-10-22 13:50 coordinator". Usage 68 % weekly. #74 status running -> compat not merged
@@ -3245,3 +3287,10 @@
   (claude-usage), under the 95 % guard. main at 0361d68, compat at 140888e (one commit past the merge base 6bdad37,
   which #77 merged). Owner's m24 console: "PerformanceNavigationTiming is not defined", "cannot read property
   querySelector of undefined" (sahibinden.com challenge, by the brief's guess).
+- Merge compat (140888e): NOTES.md/PROGRESS.md append conflicts only, both sides kept (#76's sections placed after #74's,
+  its branch sibling). src/js/prelude.js and tests/test_web_globals.c merged without conflict; #75's streams/net.js and
+  #81 (Browser.java, host_platform.c) untouched by #76, nothing to port. Host suites on the merged tree
+  [logs/095549-c82-host-tests-merge.log]: "suites failed 0"; web_globals 387/0/0 (382 + #76's 5), browser 51/0/0,
+  js_seam 43, ShellTest 11, DomTest 17, BrowserTest 12, layout 205, raster 113, wpt_fast "passed 160 failed 247 skipped 0
+  (regressions 0, improved 3)", kagi_stream 2/0/0, raster_diff 6/0/0, macos_compile 28, windows_compile 31; html5lib
+  tokenizer 6976/0 skipped 60 and tree 1765/0 skipped 27 (the standing skips). JDK 21.0.12.1, host cc clang 22.1.8.
