@@ -72,6 +72,12 @@ typedef struct JsWorker {
     uint32_t id;                    // the page's number for it (hooks.worker's first argument)
     uint32_t realm_id;              // its network answers come back by this (NetRoute.realm)
     struct WorkerMailbox *mailbox;  // NULL once let go: terminated, ended, or the page is gone
+    // What it was started with, for about:workers (#84): page arena copies, since the thread's
+    // own are freed when it ends.
+    char *url;
+    char *name;
+    uint8_t module;
+    int64_t started_ms;             // process clock
 } JsWorker;
 
 // One on<type> property that has been set on one target. The slot's listener stays

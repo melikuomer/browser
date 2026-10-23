@@ -3444,3 +3444,16 @@
 - Suites after the fixes [logs/111145-c84-suites-about-browser.log]: about 65/0/0, browser 51/0/0, url 92/0/0, session
   33/0/0, arena 20/0/0; macos_compile 29/0/0 and windows_compile 32/0/0 (one more file each)
   [logs/111308-c84-cross-compile.log].
+- Inbox read up to "2026-10-22 16:12 coordinator" in ~/projects/browser/INBOX.md (the live copy; the committed one stops at
+  2026-10-21): the ab-measure rule applies to the A/B below; nothing else for #84.
+- Merged main at c10c1d5 (#83's dedicated workers had landed, #83 still running) [logs/111506-c84-merge-suites.log]:
+  build-list conflicts only (main's js_worker + this branch's browser_about in each list), PROGRESS.md both sides.
+- about:workers made real (the brief: "if #83 has landed when you merge"). Red first: tests/fixtures/about/worker.html
+  starts a blob: worker named "doubler"; test_about worker_cases (real clock: a virtual one skips ahead while a worker
+  thread works) [logs/111707-c84-workers-red.log: "passed 67 failed 4", the stub page]. Code: JsWorker keeps url/name/
+  module/started_ms as page-arena copies, read before pthread_create (the thread may free its own at once)
+  (src/c/js_worker.c js_native_worker_start, js_page.h); js_tab_workers / js_tab_live_workers /
+  js_process_worker_threads (end of js_worker.c, declared in js_seam.h) read only the page-side handle and the mailbox
+  under its lock (a worker's arena and heap are its thread's; reading them from the core thread would race). Green
+  [logs/111840-c84-workers-green.log: "suite about: passed 71 failed 0 skipped 0"], js_workers 41/0/0
+  [logs/111812-c84-workers-green.log]; macos_compile 30/0/0, windows_compile 33/0/0 [logs/111848-c84-cross-compile-2.log].

@@ -1462,10 +1462,18 @@ JSValue js_native_worker_start(JSContext *context, JSValueConst this_value, int 
     const char *url = JS_ToCString(context, arguments[0]);
     const char *name = url ? JS_ToCString(context, arguments[3]) : NULL;
     int failed = !thread || !mailbox || !url || !name;
+    char *shown_url = NULL;
+    char *shown_name = NULL;
     if (!failed) {
         thread->url = strdup(url);
         thread->name = strdup(name);
         failed = !thread->url || !thread->name;
+        shown_url = arena_alloc(page->document->arena, strlen(url) + 1);
+        shown_name = arena_alloc(page->document->arena, strlen(name) + 1);
+        if (shown_url)
+            memcpy(shown_url, url, strlen(url) + 1);
+        if (shown_name)
+            memcpy(shown_name, name, strlen(name) + 1);
     }
     if (!failed && !JS_IsNull(arguments[1]) && !JS_IsUndefined(arguments[1])) {
         int present;
@@ -1483,6 +1491,8 @@ JSValue js_native_worker_start(JSContext *context, JSValueConst this_value, int 
         }
         free(thread);
         free(mailbox);
+        arena_release(page->document->arena, shown_url);
+        arena_release(page->document->arena, shown_name);
         return JS_ThrowOutOfMemory(context);
     }
     thread->module = JS_ToBool(context, arguments[2]) > 0;
@@ -1499,6 +1509,10 @@ JSValue js_native_worker_start(JSContext *context, JSValueConst this_value, int 
     pthread_mutex_lock(&process->worker_lock);
     process->workers_live++;
     pthread_mutex_unlock(&process->worker_lock);
+    // The thread owns thread from pthread_create on (and may free it at once): what the handle
+    // keeps is read before.
+    uint8_t module = (uint8_t)thread->module;
+    int64_t started_ms = thread->start_ms;
     pthread_attr_t attributes;
     pthread_attr_init(&attributes);
     pthread_attr_setstacksize(&attributes, WORKER_STACK_BYTES);
@@ -1517,6 +1531,8 @@ JSValue js_native_worker_start(JSContext *context, JSValueConst this_value, int 
         free(thread->name);
         free(thread->script);
         free(thread);
+        arena_release(page->document->arena, shown_url);
+        arena_release(page->document->arena, shown_name);
         static const char line[] = "Worker not started: the system refused a thread\n";
         js_console_append(tab, line, sizeof line - 1);
         return JS_NewUint32(context, 0);
@@ -1525,6 +1541,10 @@ JSValue js_native_worker_start(JSContext *context, JSValueConst this_value, int 
     worker->id = ++page->next_worker_id;
     worker->realm_id = ++process->next_realm_id;
     worker->mailbox = mailbox;
+    worker->url = shown_url;
+    worker->name = shown_name;
+    worker->module = module;
+    worker->started_ms = started_ms;
     tab->live_workers++;
     return JS_NewUint32(context, worker->id);
 }
@@ -1859,4 +1879,60 @@ int js_tab_poll_workers(JsTab *tab)
     if (!tab->page)
         return 0;
     return poll_page_workers(tab->page);
+}
+
+// ---- about:workers (#84): what the page side can see, read-only ------------------------------
+
+uint32_t js_tab_workers(JsTab *tab, JsWorkerReport *reports, uint32_t capacity)
+{
+    uint32_t count = 0;
+    JsPage *stack[64];
+    uint32_t depth = 0;
+    if (tab->page)
+        stack[depth++] = tab->page;
+    while (depth > 0) {
+        JsPage *page = stack[--depth];
+        for (uint32_t index = 0; index < page->worker_count; index++, count++) {
+            if (count >= capacity)
+                continue;
+            const JsWorker *worker = &page->workers[index];
+            JsWorkerReport *report = &reports[count];
+            memset(report, 0, sizeof *report);
+            report->id = worker->id;
+            report->realm = worker->realm_id;
+            report->page_realm = page->realm_id;
+            report->url = worker->url ? worker->url : "";
+            report->name = worker->name ? worker->name : "";
+            report->module = worker->module;
+            report->started_ms = worker->started_ms;
+            WorkerMailbox *mailbox = worker->mailbox;
+            if (!mailbox) {
+                report->state = JS_WORKER_LET_GO;
+                continue;
+            }
+            // The mailbox lock only: the thread's own state (its arena, its heap) is its
+            // thread's, and reading it from here would race.
+            pthread_mutex_lock(&mailbox->lock);
+            report->to_worker_bytes = mailbox->to_worker.length;
+            report->to_page_bytes = mailbox->to_page.length;
+            report->state = mailbox->references < 2 ? JS_WORKER_ENDED : mailbox->terminating ? JS_WORKER_TERMINATING : JS_WORKER_RUNNING;
+            pthread_mutex_unlock(&mailbox->lock);
+        }
+        for (uint32_t index = 0; index < page->frame_count && depth < 64; index++)
+            stack[depth++] = page->frames[index];
+    }
+    return count;
+}
+
+uint32_t js_tab_live_workers(JsTab *tab)
+{
+    return tab->live_workers;
+}
+
+int js_process_worker_threads(JsProcess *process)
+{
+    pthread_mutex_lock(&process->worker_lock);
+    int live = process->workers_live;
+    pthread_mutex_unlock(&process->worker_lock);
+    return live;
 }

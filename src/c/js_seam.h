@@ -119,6 +119,36 @@ void js_tab_navigation_timing(JsTab *tab, int64_t times[3]);
 // The bytecode cache, NULL when there is none (script_cache.h reads it).
 struct ScriptCache *js_process_script_cache(JsProcess *process);
 
+// Dedicated workers the tab's pages started (js_worker.c), from the page side's handles: a
+// handle stays listed after it let go. url and name are page-arena strings, valid until the
+// next call into the tab.
+enum {
+    JS_WORKER_RUNNING = 0,
+    JS_WORKER_TERMINATING,  // told to stop; the thread has not ended yet
+    JS_WORKER_ENDED,        // the thread is gone; the page has not taken its last records yet
+    JS_WORKER_LET_GO,       // terminated, closed or ended, and the handle let go of it
+};
+typedef struct JsWorkerReport {
+    uint32_t id;           // the page's number for it
+    uint32_t realm;        // the worker's realm (its requests are routed by it)
+    uint32_t page_realm;   // the page or frame that started it
+    const char *url;
+    const char *name;
+    int module;
+    int state;             // JS_WORKER_*
+    size_t to_worker_bytes;// records queued each way, not taken yet
+    size_t to_page_bytes;
+    int64_t started_ms;    // process clock
+} JsWorkerReport;
+// Writes at most capacity reports; returns how many there are.
+uint32_t js_tab_workers(JsTab *tab, JsWorkerReport *reports, uint32_t capacity);
+// Handles not let go (the per-tab limit counts these), and worker threads alive in the process
+// (a thread outlives its handle while it winds down).
+uint32_t js_tab_live_workers(JsTab *tab);
+int js_process_worker_threads(JsProcess *process);
+// The process clock workers' started_ms is on (ms).
+int64_t js_process_now(JsProcess *process);
+
 // Synchronous XMLHttpRequest (m10) blocks the JS thread on the shell's network, the way
 // the module loader does. request: little-endian u32-length-prefixed method, url, header
 // lines, body (length 0xFFFFFFFF: none), then one credentials byte. The answer (malloc'd,

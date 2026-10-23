@@ -1187,10 +1187,50 @@ static void page_scriptcache(AboutWriter *writer, Browser *browser)
 
 // ---- about:workers --------------------------------------------------------------------------------
 
-static void page_workers(AboutWriter *writer)
+static void page_workers(AboutWriter *writer, Browser *browser, BrowserTab *inspected)
 {
-    write_text(writer, "<p class=note id=workers>Web Workers have not landed in this build (queue item #83 brings them), so there is "
-                       "nothing to list yet.</p>");
+    static const char *const states[] = {"running", "terminating", "ended", "let-go"};
+    static const char *const explained[] = {"running", "told to stop, thread winding down", "thread ended, last records not taken",
+                                            "let go (terminated, closed or ended)"};
+    uint32_t handles = 0;
+    for (uint32_t index = 0; index < browser->tab_count; index++)
+        handles += browser->tabs[index]->js ? js_tab_live_workers(browser->tabs[index]->js) : 0;
+    write_text(writer, "<table id=summary>");
+    write_key_row(writer, "threads", "worker threads alive in the process", (unsigned long long)js_process_worker_threads(browser->js));
+    write_key_row(writer, "handles", "workers pages hold (all tabs; 16 per tab at most)", handles);
+    write_text(writer, "</table><p class=note>From the page side's handles: the page and a worker share nothing but a mailbox of "
+                       "records, so a worker's own heap is not read from here (it belongs to its thread). A handle stays listed after "
+                       "it let go, until its page ends.</p>");
+    int64_t now = js_process_now(browser->js);
+    JsWorkerReport reports[64];
+    uint32_t shown = 0;
+    for (uint32_t index = 0; index < browser->tab_count; index++) {
+        BrowserTab *tab = browser->tabs[index];
+        uint32_t count = tab->js ? js_tab_workers(tab->js, reports, 64) : 0;
+        if (count == 0)
+            continue;
+        if (!shown)
+            write_text(writer, "<table><tr><th class=n>tab</th><th>worker</th><th>state</th><th class=n>queued</th></tr>");
+        for (uint32_t worker = 0; worker < count && worker < 64; worker++) {
+            const JsWorkerReport *report = &reports[worker];
+            int state = report->state >= 0 && report->state < 4 ? report->state : 0;
+            write_format(writer, "<tr class=\"worker%s\" data-state=%s><td class=n>%u</td><td>#%u <b>", tab == inspected ? " mine" : "",
+                         states[state], tab->id, report->id);
+            write_escaped(writer, report->name, strlen(report->name), 60);
+            write_format(writer, "</b>%s, %llds<br><span class=m>", report->module ? " (module)" : "", (long long)((now - report->started_ms) / 1000));
+            write_escaped(writer, report->url, strlen(report->url), 300);
+            write_format(writer, "</span></td><td>%s</td><td class=n>", explained[state]);
+            write_size(writer, report->to_worker_bytes);
+            write_text(writer, " / ");
+            write_size(writer, report->to_page_bytes);
+            write_text(writer, "</td></tr>");
+            shown++;
+        }
+    }
+    if (shown)
+        write_text(writer, "</table><p class=note>queued: records waiting to the worker / to the page, not taken yet.</p>");
+    else
+        write_text(writer, "<p class=note id=workers>No page has started a worker.</p>");
 }
 
 // ---- about:timing ---------------------------------------------------------------------------------
@@ -1400,7 +1440,7 @@ char *about_page(Browser *browser, BrowserTab *tab, Arena *arena, const char *ur
     } else if (strcmp(request.name, "scriptcache") == 0) {
         page_scriptcache(&writer, browser);
     } else if (strcmp(request.name, "workers") == 0) {
-        page_workers(&writer);
+        page_workers(&writer, browser, inspected);
     } else if (strcmp(request.name, "timing") == 0) {
         page_timing(&writer, browser, inspected);
     } else if (strcmp(request.name, "log") == 0) {

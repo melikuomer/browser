@@ -41,9 +41,11 @@ static char *read_file(const char *path, size_t *length)
     return bytes;
 }
 
-static Browser *start(HostPlatform *host, const char *cache_directory)
+// virtual_clock 0 where real threads must make progress (workers): a virtual clock skips ahead
+// whenever the core is idle, which a worker thread at work looks like.
+static Browser *start(HostPlatform *host, const char *cache_directory, int virtual_clock)
 {
-    host_platform_init(host, 1);
+    host_platform_init(host, virtual_clock);
     BrowserConfig config;
     memset(&config, 0, sizeof config);
     config.platform = host_platform_interface(host);
@@ -160,7 +162,7 @@ static void check_no_uncaught(Browser *browser, const char *name)
 static void page_cases(void)
 {
     HostPlatform host;
-    Browser *browser = start(&host, NULL);
+    Browser *browser = start(&host, NULL, 1);
     typed(&host, "news.ycombinator.com");
     uint32_t inspected = browser_active_tab(browser);
     check(strcmp(browser_tab_title(browser, inspected), "Hacker News") == 0, "inspected_page_loads", browser_tab_title(browser, inspected));
@@ -337,7 +339,7 @@ static void page_cases(void)
     // Typed into the tab whose page it inspects (nothing active before it): the page it
     // replaces is the one shown.
     stop(&host);
-    browser = start(&host, NULL);
+    browser = start(&host, NULL, 1);
     typed(&host, "example.com");
     typed(&host, "about:dom");
     check(strcmp(active_url(browser), "about:dom?tab=1") == 0, "same_tab_url", active_url(browser));
@@ -358,7 +360,7 @@ static void script_cache_cases(void)
         return;
     }
     HostPlatform host;
-    Browser *browser = start(&host, directory);
+    Browser *browser = start(&host, directory, 1);
     typed(&host, "https://www.wikipedia.org/");
     // Let the writer thread write what the first visit compiled.
     host_run_for(&host, 500);
@@ -378,6 +380,43 @@ static void script_cache_cases(void)
     snprintf(command, sizeof command, "rm -rf '%s'", directory);
     if (system(command) != 0)
         printf("  (could not remove %s)\n", directory);
+}
+
+static int title_is_answer(HostPlatform *host, void *opaque)
+{
+    (void)opaque;
+    const char *title = browser_tab_title(host->browser, 1);
+    return title && strcmp(title, "answer 42") == 0;
+}
+
+// A page with a running worker: about:workers lists it from the page's handle, and after
+// terminate() says the handle let go.
+static void worker_cases(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, NULL, 0);
+    char path[1024];
+    snprintf(path, sizeof path, "%s/about/worker.html", fixtures);
+    host_platform_add_fixture(&host, "https://worker.test/", path);
+    typed(&host, "https://worker.test/");
+    host_run_until(&host, title_is_answer, NULL, 10000);
+    check(strcmp(browser_tab_title(browser, 1), "answer 42") == 0, "worker_page_runs", browser_tab_title(browser, 1));
+    browser_post_tab_open(browser);
+    host_run_for(&host, 50);
+    typed(&host, "about:workers");
+    char *rows = evaluate(browser, "[...document.querySelectorAll('tr.worker')].map(r => r.dataset.state + ' ' + r.textContent).join('\\n')");
+    check(strstr(rows, "running") && strstr(rows, "doubler") && strstr(rows, "blob:"), "workers_lists_running_worker", rows);
+    check(evaluate_number(browser, "document.querySelector('#summary tr[data-key=threads] td').textContent") == 1, "workers_counts_threads",
+          evaluate(browser, "document.body.textContent.slice(0, 600)"));
+    check_fits(browser, "workers_list");
+    check_no_uncaught(browser, "workers");
+    evaluate_in(browser, 1, "worker.terminate()");
+    host_run_for(&host, 200);
+    browser_post_reload(browser);
+    host_run_until_loaded(&host, 10000);
+    rows = evaluate(browser, "[...document.querySelectorAll('tr.worker')].map(r => r.dataset.state).join(',')");
+    check(strcmp(rows, "let-go") == 0, "workers_terminated_let_go", rows);
+    stop(&host);
 }
 
 int main(int argument_count, char **arguments)
@@ -404,6 +443,7 @@ int main(int argument_count, char **arguments)
     }
     page_cases();
     script_cache_cases();
+    worker_cases();
     free(prelude);
     for (uint32_t index = 0; index < module_count; index++)
         free((char *)modules[index].source);
