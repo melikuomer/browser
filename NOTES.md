@@ -1632,3 +1632,35 @@ media-elements (2.1 MB, here) and media-source (2.7 MB) + media (14.7 MB, sized 
 to add to the sparse checkout) in conformance-loop rounds; each demuxer fuzzed under ASan for a few minutes; host
 suites with raw counts; wpt_fast 0 regressions; Speedometer 20/20; a page-load A/B on the 12 site fixtures (no media on
 them, so it must be within noise: a page without media pays one compare per collected element).
+
+### #89 status: what landed against the design above
+
+- **Files.** src/c/media.h, media_internal.h, media.c (demux dispatch, sniffing, the MP3 frame reader, Opus TOC, codec
+  strings, MIME rules, track buffers, the SourceBuffer algorithms), media_mp4.c, media_webm.c, media_player.{h,c} (the
+  element, MediaSource/SourceBuffer state, the pipeline and clock, about:media's reports, the natives), media_fake.{h,c};
+  src/js/media.js; hooks in js_seam.c (page and frame end, timers run the media core, taps), js_dom.c (src changes,
+  <source> insertion, 20 media handler types), js_web.c (core-made requests, media answers, native.mediaNatives),
+  layout.c/style.c (the boxes), raster.c (VIDEO), browser_about.c (about:media, the 11th page; about.media command row),
+  both skins (Java: DisplayList/PageView know VIDEO and draw it black; Win32: link walker, raster video callback NULL),
+  host platform (fake decoder and sink on its clock, frames counted).
+- **Changes from the design, and why.**
+  - *MP3 joined the containers.* WPT's audio tests pick sound_5.mp3 whenever canPlayType('audio/ogg') is "", and
+    podcasts and plenty of sites serve audio/mpeg. It is a frame reader (no container), ~150 lines in media.c.
+  - *Parsed media elements start loading after the parser's scripts ran* (DOMContentLoaded): this engine parses the
+    whole document before any script runs, so a <video> after a <script src> would otherwise fire loadstart before the
+    script that listens for it existed (a browser's parser reaches the element only after that script).
+  - *A position within a second before the first buffered range counts as inside it* (readiness and the feed cursor):
+    a stream with B-frames and no edit list starts its first frame at 83 ms, and MSE players append such streams.
+    Chrome's SourceBufferStream has the same slack (1 s at the start); MSE's text has none.
+  - *DOM insert of a fragment*: all children go in before any script among them runs (DOM "insert"), found by WPT
+    dom/nodes/insertion-removing-steps/Node-appendChild-script-and-source-from-fragment.html, which used to pass only
+    because NETWORK_NO_SOURCE was undefined on both sides of its assertion.
+  - *Decoder output 2 = drained* added to the pull interface: "no output yet" and "no more output ever" must differ
+    for the end of a stream, or the last frames of a B-frame stream would never be shown.
+  - The init segment of a fragmented mp4 with no duration (mvhd 0, no mehd) gives MediaSource.duration +Infinity until
+    endOfStream, as MSE says (the test first expected the buffered end).
+- **Tools-only switches** (never set by the app): BrowserConfig.autoplay_allowed and Browser.Config.fakeMedia /
+  autoplayAllowed (JNI tool flags: 1 load all images, 2 the fake decoder, 4 no autoplay policy), set by WptRunner.
+- **What plays where.** Host (tests, WPT, SiteProbe): everything above, on the fake decoder. Android and Windows: no
+  decoder yet (later items: MediaCodec, Media Foundation), so canPlayType answers "", isTypeSupported false, a <video>
+  errors with MEDIA_ERR_SRC_NOT_SUPPORTED and shows its poster or a black box; YouTube's player sees no MSE support.
