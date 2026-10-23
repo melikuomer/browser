@@ -191,6 +191,23 @@ static void source_cases(void)
     stop(&host);
 }
 
+static void controls_cases(void)
+{
+    // A tap on a <video controls> plays it, unmuted: the tap is the user gesture. A second tap
+    // pauses it.
+    HostPlatform host;
+    Browser *browser = start(&host, 0);
+    go(&host, "blank.html");
+    evaluate(browser, "document.body.style.margin = '0'; var c = document.createElement('video'); c.controls = true; c.src = 'h264-aac.mp4';"
+                      " document.body.appendChild(c); watch(c); 'ok'");
+    expect(&host, "controls_video_ready", "c.readyState", "4", 3000);
+    browser_post_tap(browser, 40, 40, NULL);
+    expect(&host, "tap_on_controls_plays_unmuted", "[c.paused, c.muted, events().indexOf('play') >= 0].join(' ')", "false false true", 2000);
+    browser_post_tap(browser, 40, 40, NULL);
+    expect(&host, "second_tap_pauses", "c.paused", "true", 2000);
+    stop(&host);
+}
+
 static void no_decoder_cases(void)
 {
     // A platform with no decoders (the phone today): honest answers, and a <video> errors out.
@@ -271,6 +288,7 @@ int main(int argument_count, char **arguments)
     }
     progressive_cases();
     source_cases();
+    controls_cases();
     no_decoder_cases();
     mse_cases();
     return check_summary("media_element");

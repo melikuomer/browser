@@ -35,6 +35,9 @@ void media_attribute_changed(JsPage *page, uint32_t node, const char *name, size
 void media_node_inserted(JsPage *page, uint32_t parent, uint32_t node);
 // A user gesture reached the page (a tap): unmuted play() is allowed from now on.
 void media_user_activation(JsPage *page);
+// A tap whose click was not cancelled, on node: a media element with controls (or something
+// inside one) plays or pauses. Returns 1 when it did.
+int media_controls_tap(JsPage *page, uint32_t node);
 // A network answer: 1 when it was a media resource's (then it is taken here).
 int media_net_answer(JsPage *page, uint32_t id, int status, const char *headers, size_t headers_length, const char *body, size_t body_length,
                      const char *error, int last);

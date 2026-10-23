@@ -1722,6 +1722,9 @@ char *js_tab_click(JsTab *tab, const FontMetrics *metrics, Arena *frame, float w
     js_budget_end(page);
     if (toggled)
         return NULL;
+    // A media element's controls (#89): the tap plays or pauses it.
+    if (tab->page == page && media_controls_tap(page, node))
+        return NULL;
     // Tapping page content takes focus away from a field (and the keyboard with it).
     js_tab_blur(tab);
     // The default action: follow the nearest link around the target. Looked up after the

@@ -33,11 +33,16 @@ void media_demux_free(MediaDemuxer *demuxer)
     demuxer->pending_capacity = 0;
 }
 
+static long mp3_feed(MediaDemuxer *demuxer, const uint8_t *bytes, size_t length, uint64_t base_offset, int end_of_input,
+                     const MediaDemuxSink *sink);
+
 long media_demux_feed(MediaDemuxer *demuxer, const uint8_t *bytes, size_t length, uint64_t base_offset, int end_of_input,
                       const MediaDemuxSink *sink)
 {
     long consumed;
-    if (demuxer->format == MEDIA_FORMAT_MP4) {
+    if (demuxer->format == MEDIA_FORMAT_MP3) {
+        consumed = mp3_feed(demuxer, bytes, length, base_offset, end_of_input, sink);
+    } else if (demuxer->format == MEDIA_FORMAT_MP4) {
         consumed = media_mp4_feed(demuxer, bytes, length, base_offset, end_of_input, sink);
     } else if (demuxer->format == MEDIA_FORMAT_WEBM) {
         consumed = media_webm_feed(demuxer, bytes, length, base_offset, end_of_input, sink);
@@ -52,14 +57,27 @@ long media_demux_feed(MediaDemuxer *demuxer, const uint8_t *bytes, size_t length
 
 void media_demux_reset(MediaDemuxer *demuxer)
 {
+    demuxer->mp3_tag_skipped = demuxer->mp3_tag_skipped && demuxer->have_init;
     media_mp4_reset(demuxer);
     media_webm_reset(demuxer);
 }
+
+static int mp3_header(const uint8_t *at, size_t length, uint32_t *frame_bytes, uint32_t *rate, uint32_t *channels, uint32_t *samples);
 
 int media_sniff(const uint8_t *bytes, size_t length)
 {
     if (length >= 4 && bytes[0] == 0x1A && bytes[1] == 0x45 && bytes[2] == 0xDF && bytes[3] == 0xA3)
         return MEDIA_FORMAT_WEBM;
+    if (length >= 10 && bytes[0] == 'I' && bytes[1] == 'D' && bytes[2] == '3')
+        return MEDIA_FORMAT_MP3;
+    uint32_t frame_bytes;
+    uint32_t rate;
+    uint32_t channels;
+    uint32_t samples;
+    // A frame header and the next one right where it says: two in a row is not chance.
+    if (mp3_header(bytes, length, &frame_bytes, &rate, &channels, &samples) &&
+        mp3_header(bytes + frame_bytes, length > frame_bytes ? length - frame_bytes : 0, &frame_bytes, &rate, &channels, &samples))
+        return MEDIA_FORMAT_MP3;
     if (length >= 8) {
         static const char *const types[] = {"ftyp", "styp", "moov", "moof", "sidx", "free", "skip", "mdat", "wide", "pdin"};
         for (size_t index = 0; index < sizeof types / sizeof types[0]; index++)
@@ -102,6 +120,139 @@ uint32_t media_opus_packet_samples(const uint8_t *packet, size_t length)
     }
     uint32_t samples = frame * count;
     return samples > 5760 ? 0 : samples;  // 120 ms is the most a packet may hold
+}
+
+// ---- MP3: MPEG audio Layer III frames -------------------------------------------------------------
+//
+// No container: an optional ID3v2 tag, then frames, each with a 4-byte header that says its own
+// length. The first frame may be a Xing/Info or VBRI header (LAME writes one): no audio, skipped.
+// Timestamps are frame index x samples per frame; the encoder delay a LAME tag names is left to
+// the decoder, as for Opus's pre-skip. A trailing ID3v1 or APE tag ends the frames.
+
+// One Layer III frame header at `at`: its length, sample rate, channels and samples. 0 when not one.
+static int mp3_header(const uint8_t *at, size_t length, uint32_t *frame_bytes, uint32_t *rate, uint32_t *channels, uint32_t *samples)
+{
+    if (length < 4 || at[0] != 0xFF || (at[1] & 0xE0) != 0xE0)
+        return 0;
+    uint32_t version = (at[1] >> 3) & 3;   // 0 MPEG-2.5, 2 MPEG-2, 3 MPEG-1
+    uint32_t layer = (at[1] >> 1) & 3;     // 1 Layer III
+    uint32_t bitrate_index = at[2] >> 4;
+    uint32_t rate_index = (at[2] >> 2) & 3;
+    if (version == 1 || layer != 1 || bitrate_index == 0 || bitrate_index == 15 || rate_index == 3)
+        return 0;
+    static const uint16_t bitrates_v1[15] = {0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320};
+    static const uint16_t bitrates_v2[15] = {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160};
+    static const uint32_t rates[3] = {44100, 48000, 32000};
+    uint32_t bitrate = (version == 3 ? bitrates_v1 : bitrates_v2)[bitrate_index] * 1000u;
+    uint32_t sample_rate = rates[rate_index] >> (version == 3 ? 0 : version == 2 ? 1 : 2);
+    uint32_t padding = (at[2] >> 1) & 1;
+    uint32_t per_frame = version == 3 ? 1152 : 576;
+    *frame_bytes = per_frame / 8 * bitrate / sample_rate + padding;
+    *rate = sample_rate;
+    *channels = (at[3] >> 6) == 3 ? 1 : 2;
+    *samples = per_frame;
+    return *frame_bytes >= 4;
+}
+
+static int mp3_fail(MediaDemuxer *demuxer, const char *message)
+{
+    if (!demuxer->error[0])
+        snprintf(demuxer->error, sizeof demuxer->error, "mp3: %s", message);
+    return -1;
+}
+
+static long mp3_feed(MediaDemuxer *demuxer, const uint8_t *bytes, size_t length, uint64_t base_offset, int end_of_input,
+                     const MediaDemuxSink *sink)
+{
+    size_t position = 0;
+    if (!demuxer->mp3_tag_skipped) {
+        if (length < 10 && !end_of_input)
+            return 0;
+        if (length >= 10 && bytes[0] == 'I' && bytes[1] == 'D' && bytes[2] == '3') {
+            if ((bytes[6] | bytes[7] | bytes[8] | bytes[9]) & 0x80)
+                return mp3_fail(demuxer, "ID3v2 size is not syncsafe");
+            size_t tag = 10 + ((size_t)bytes[6] << 21 | (size_t)bytes[7] << 14 | (size_t)bytes[8] << 7 | bytes[9]) + ((bytes[5] & 0x10) ? 10 : 0);
+            if (tag > length)
+                return end_of_input ? mp3_fail(demuxer, "the stream ends inside its ID3v2 tag") : 0;
+            position = tag;
+        }
+        demuxer->mp3_tag_skipped = 1;
+    }
+    size_t skipped = 0;
+    while (position < length) {
+        uint32_t frame_bytes;
+        uint32_t rate;
+        uint32_t channels;
+        uint32_t samples;
+        if (length - position < 4)
+            break;
+        if (!mp3_header(bytes + position, length - position, &frame_bytes, &rate, &channels, &samples)) {
+            if (length - position >= 3 && (memcmp(bytes + position, "TAG", 3) == 0 || memcmp(bytes + position, "APE", 3) == 0) && demuxer->have_init) {
+                position = length;  // trailing tags: no more frames
+                break;
+            }
+            // Junk between frames: resync byte by byte, but not forever.
+            if (++skipped > 65536)
+                return mp3_fail(demuxer, "no frame header in 64 KB");
+            position++;
+            continue;
+        }
+        if (frame_bytes > length - position)
+            break;  // wait for the whole frame
+        skipped = 0;
+        const uint8_t *frame = bytes + position;
+        if (!demuxer->have_init) {
+            MediaTrackConfig *track = &demuxer->tracks[0];
+            memset(track, 0, sizeof *track);
+            track->id = 1;
+            track->kind = MEDIA_TRACK_AUDIO;
+            snprintf(track->codec, sizeof track->codec, "mp3");
+            track->sample_rate = rate;
+            track->channels = channels;
+            track->duration_us = -1;
+            track->default_duration_us = (int64_t)samples * 1000000 / rate;
+            demuxer->track_count = 1;
+            demuxer->have_init = 1;
+            // The Xing/Info or VBRI header: frame count (duration), no audio.
+            size_t side = (frame[1] & 0x08) ? (channels == 1 ? 17 : 32) : (channels == 1 ? 9 : 17);
+            int xing = frame_bytes >= 4 + side + 12 && (memcmp(frame + 4 + side, "Xing", 4) == 0 || memcmp(frame + 4 + side, "Info", 4) == 0);
+            int vbri = frame_bytes >= 4 + 32 + 18 && memcmp(frame + 36, "VBRI", 4) == 0;
+            if (xing && (frame[4 + side + 7] & 1)) {
+                const uint8_t *count = frame + 4 + side + 8;
+                uint64_t frames = (uint64_t)count[0] << 24 | (uint64_t)count[1] << 16 | (uint64_t)count[2] << 8 | count[3];
+                demuxer->duration_us = (int64_t)(frames * samples * 1000000 / rate);
+            } else if (vbri) {
+                const uint8_t *count = frame + 36 + 14;
+                uint64_t frames = (uint64_t)count[0] << 24 | (uint64_t)count[1] << 16 | (uint64_t)count[2] << 8 | count[3];
+                demuxer->duration_us = (int64_t)(frames * samples * 1000000 / rate);
+            }
+            track->duration_us = demuxer->duration_us;
+            if (sink && sink->tracks && sink->tracks(sink->context, demuxer))
+                return mp3_fail(demuxer, "initialization refused");
+            if (xing || vbri) {
+                position += frame_bytes;
+                continue;
+            }
+        }
+        const MediaTrackConfig *track = &demuxer->tracks[0];
+        MediaFrame out;
+        out.track = 0;
+        out.keyframe = 1;
+        out.pts_us = (int64_t)(demuxer->mp3_frames * samples * 1000000 / track->sample_rate);
+        out.dts_us = out.pts_us;
+        out.duration_us = (int64_t)((demuxer->mp3_frames + 1) * samples * 1000000 / track->sample_rate) - out.pts_us;
+        out.offset = base_offset + position;
+        out.length = frame_bytes;
+        out.data = frame;
+        demuxer->mp3_frames++;
+        demuxer->frames_out++;
+        if (sink && sink->frame && sink->frame(sink->context, &out))
+            return mp3_fail(demuxer, "stopped by its reader");
+        position += frame_bytes;
+    }
+    if (end_of_input)
+        return (long)length;  // a cut-off last frame is dropped, as decoders do
+    return (long)position;
 }
 
 // ---- codec strings ------------------------------------------------------------------------------
@@ -272,7 +423,8 @@ int media_codec_valid(const char *codec, size_t length)
             return 1;
         return 0;
     }
-    if (count == 1 && (same(name, name_length, "opus") || same(name, name_length, "vorbis") || same(name, name_length, "flac")))
+    if (count == 1 && (same(name, name_length, "opus") || same(name, name_length, "vorbis") || same(name, name_length, "flac") ||
+                       same(name, name_length, "mp3")))
         return 1;
     return 0;
 }
@@ -285,6 +437,8 @@ static int codec_is_video(const char *codec)
 
 static int codec_in_container(const char *codec, int format)
 {
+    if (format == MEDIA_FORMAT_MP3)
+        return strcmp(codec, "mp3") == 0;
     if (format == MEDIA_FORMAT_WEBM)
         return strncmp(codec, "vp8", 3) == 0 || strncmp(codec, "vp9", 3) == 0 || strncmp(codec, "vp08", 4) == 0 ||
                strncmp(codec, "vp09", 4) == 0 || strncmp(codec, "av01", 4) == 0 || strcmp(codec, "opus") == 0 || strcmp(codec, "vorbis") == 0;
@@ -332,6 +486,9 @@ int media_type_support(const char *type, size_t length, MediaCodecQuery query, v
     } else if (strcmp(lowered, "audio/webm") == 0) {
         container = MEDIA_FORMAT_WEBM;
         audio_only = 1;
+    } else if (strcmp(lowered, "audio/mpeg") == 0 || strcmp(lowered, "audio/mp3") == 0) {
+        container = MEDIA_FORMAT_MP3;
+        audio_only = 1;
     } else {
         return MEDIA_SUPPORT_NO;
     }
@@ -375,8 +532,11 @@ int media_type_support(const char *type, size_t length, MediaCodecQuery query, v
         // No codecs named: "maybe" when the platform decodes anything this container carries.
         static const char *const probes_mp4[] = {"avc1.42e01e", "mp4a.40.2", "hvc1.1.6.L93.B0", "av01.0.04M.08", "vp09.00.10.08", "opus", "flac"};
         static const char *const probes_webm[] = {"vp8", "vp9", "vp09.00.10.08", "av01.0.04M.08", "opus", "vorbis"};
-        const char *const *probes = container == MEDIA_FORMAT_MP4 ? probes_mp4 : probes_webm;
-        size_t probe_count = container == MEDIA_FORMAT_MP4 ? sizeof probes_mp4 / sizeof probes_mp4[0] : sizeof probes_webm / sizeof probes_webm[0];
+        static const char *const probes_mp3[] = {"mp3"};
+        const char *const *probes = container == MEDIA_FORMAT_MP4 ? probes_mp4 : container == MEDIA_FORMAT_MP3 ? probes_mp3 : probes_webm;
+        size_t probe_count = container == MEDIA_FORMAT_MP4 ? sizeof probes_mp4 / sizeof probes_mp4[0]
+                             : container == MEDIA_FORMAT_MP3 ? 1
+                                                             : sizeof probes_webm / sizeof probes_webm[0];
         for (size_t index = 0; index < probe_count; index++) {
             if (audio_only && codec_is_video(probes[index]))
                 continue;

@@ -292,7 +292,7 @@ static void track_case(const char *name, int format, uint32_t track, const char 
              track < demuxer.track_count ? demuxer.tracks[track].channels : 0);
     int ok = result == 0 && track < demuxer.track_count && strcmp(demuxer.tracks[track].codec, codec) == 0 && demuxer.tracks[track].width == width &&
              demuxer.tracks[track].height == height && demuxer.tracks[track].sample_rate == rate && demuxer.tracks[track].channels == channels &&
-             (demuxer.tracks[track].extra_length > 0 || strcmp(codec, "vp9") == 0);
+             (demuxer.tracks[track].extra_length > 0 || strcmp(codec, "vp9") == 0 || strcmp(codec, "mp3") == 0);
     check(ok, test_name, detail);
     free(collected.packets);
     media_demux_free(&demuxer);
@@ -318,6 +318,11 @@ static void demux_cases(void)
     oracle_case("vp8.webm", MEDIA_FORMAT_WEBM, 0, 0, 1000, 0);
     oracle_case("av1.webm", MEDIA_FORMAT_WEBM, 0, 0, 1000, 0);
     oracle_case("av1.webm", MEDIA_FORMAT_WEBM, 1, 50, 1000, 0);
+    // MP3: ffmpeg starts at the LAME encoder delay (a constant offset); its Xing frame is no packet.
+    oracle_case("sine.mp3", MEDIA_FORMAT_MP3, 0, 0, 1, 1);
+    oracle_case("sine.mp3", MEDIA_FORMAT_MP3, 0, 37, 1, 1);
+    oracle_case("vbr.mp3", MEDIA_FORMAT_MP3, 1, 0, 1, 1);
+    oracle_case("vbr.mp3", MEDIA_FORMAT_MP3, 1, 64, 1, 1);
     track_case("h264-aac.mp4", MEDIA_FORMAT_MP4, 0, "avc1.64000b", 160, 120, 0, 0);
     track_case("h264-aac.mp4", MEDIA_FORMAT_MP4, 1, "mp4a.40.2", 0, 0, 48000, 1);
     track_case("hevc.mp4", MEDIA_FORMAT_MP4, 0, "hvc1.1.6.L30.90", 160, 120, 0, 0);
@@ -325,6 +330,7 @@ static void demux_cases(void)
     track_case("vp9-opus.webm", MEDIA_FORMAT_WEBM, 0, "vp9", 160, 120, 0, 0);
     track_case("vp9-opus.webm", MEDIA_FORMAT_WEBM, 1, "opus", 0, 0, 48000, 2);
     track_case("av1.webm", MEDIA_FORMAT_WEBM, 0, "av01.0.00M.08", 160, 120, 0, 0);
+    track_case("vbr.mp3", MEDIA_FORMAT_MP3, 0, "mp3", 0, 0, 22050, 2);
 }
 
 // ---- hand-built WebM ------------------------------------------------------------------------------
@@ -551,6 +557,12 @@ static int query_common(void *context, const char *codec)
            strcmp(codec, "opus") == 0 || strcmp(codec, "vp8") == 0 || strcmp(codec, "vorbis") == 0;
 }
 
+static int query_mp3(void *context, const char *codec)
+{
+    (void)context;
+    return strcmp(codec, "mp3") == 0;
+}
+
 static int query_none(void *context, const char *codec)
 {
     (void)context;
@@ -603,6 +615,9 @@ static void small_cases(void)
     type_case("video/webm; codecs=\"vp9", query_common, MEDIA_SUPPORT_NO);
     type_case("video/ogg; codecs=\"theora\"", query_common, MEDIA_SUPPORT_NO);
     type_case("audio/mpeg", query_common, MEDIA_SUPPORT_NO);
+    type_case("audio/mpeg", query_mp3, MEDIA_SUPPORT_MAYBE);
+    type_case("audio/mp3; codecs=mp3", query_mp3, MEDIA_SUPPORT_PROBABLY);
+    type_case("video/mpeg", query_mp3, MEDIA_SUPPORT_NO);
     type_case("", query_common, MEDIA_SUPPORT_NO);
     type_case("video/mp4", query_none, MEDIA_SUPPORT_NO);
     type_case("video/webm; codecs=\"vp9\"", query_none, MEDIA_SUPPORT_NO);

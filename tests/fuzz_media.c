@@ -4,7 +4,7 @@
 // every format through every reader. Each frame's bytes are read in full (ASan checks they
 // are where the demuxer says), every track's codec config is read, and every result must be
 // a byte count or an error. A crash leaves the input in <out>/fuzz-media-crash.bin.
-//   fuzz_media <seconds> <seed> <fixtures dir> <out dir> <mp4|webm>
+//   fuzz_media <seconds> <seed> <fixtures dir> <out dir> <mp4|webm|mp3>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -203,15 +203,16 @@ int main(int argc, char **argv)
     uint64_t seed = argc > 2 ? strtoull(argv[2], NULL, 10) : (uint64_t)time(NULL);
     const char *fixtures = argc > 3 ? argv[3] : "tests/fixtures";
     const char *mode = argc > 5 ? argv[5] : "mp4";
-    int format = strcmp(mode, "webm") == 0 ? MEDIA_FORMAT_WEBM : MEDIA_FORMAT_MP4;
+    int format = strcmp(mode, "webm") == 0 ? MEDIA_FORMAT_WEBM : strcmp(mode, "mp3") == 0 ? MEDIA_FORMAT_MP3 : MEDIA_FORMAT_MP4;
     snprintf(crash_path, sizeof crash_path, "%s/fuzz-media-%s-crash.bin", argc > 4 ? argv[4] : ".", mode);
     state = seed ? seed : 1;
     __sanitizer_set_death_callback(on_death);
     signal(SIGALRM, on_alarm);
     static const char *const mp4_names[] = {"h264-aac.mp4", "h264-aac-faststart.mp4", "h264-frag.mp4", "aac-frag.mp4", "hevc.mp4", "av1.mp4"};
     static const char *const webm_names[] = {"vp9-opus.webm", "vp8.webm", "av1.webm"};
-    const char *const *names = format == MEDIA_FORMAT_MP4 ? mp4_names : webm_names;
-    size_t name_count = format == MEDIA_FORMAT_MP4 ? 6 : 3;
+    static const char *const mp3_names[] = {"sine.mp3", "vbr.mp3"};
+    const char *const *names = format == MEDIA_FORMAT_MP4 ? mp4_names : format == MEDIA_FORMAT_MP3 ? mp3_names : webm_names;
+    size_t name_count = format == MEDIA_FORMAT_MP4 ? 6 : format == MEDIA_FORMAT_MP3 ? 2 : 3;
     uint8_t *samples[6];
     size_t sample_lengths[6];
     for (size_t index = 0; index < name_count; index++) {
@@ -296,7 +297,7 @@ int main(int argc, char **argv)
         alarm(10);
         int segments = (int)random_below(2);
         // Mostly the reader this run is for; sometimes the other on the same bytes.
-        int reader = random_below(8) == 0 ? (format == MEDIA_FORMAT_MP4 ? MEDIA_FORMAT_WEBM : MEDIA_FORMAT_MP4) : format;
+        int reader = random_below(8) == 0 ? (int)(1 + random_below(3)) : format;
         run_demuxer(reader, segments, input, length);
         alarm(0);
         total++;

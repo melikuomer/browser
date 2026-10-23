@@ -55,7 +55,7 @@ ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 timeout $((SECONDS_TO_RUN + 120)) \
 timeout 600 $CC -std=gnu11 -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -fno-omit-frame-pointer -Wall -Wextra -Werror -I"$ROOT/src/c" \
     "$ROOT/tests/fuzz_media.c" "$ROOT/src/c/media.c" "$ROOT/src/c/media_mp4.c" "$ROOT/src/c/media_webm.c" -lm -o "$BUILD/fuzz_media"
-for format in mp4 webm; do
+for format in mp4 webm mp3; do
     ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 timeout $((SECONDS_TO_RUN + 120)) \
         "$BUILD/fuzz_media" "$SECONDS_TO_RUN" "$SEED" "$ROOT/tests/fixtures" "$BUILD" "$format"
 done

@@ -27,6 +27,7 @@ enum {
     MEDIA_FORMAT_NONE = 0,
     MEDIA_FORMAT_MP4 = 1,
     MEDIA_FORMAT_WEBM = 2,
+    MEDIA_FORMAT_MP3 = 3,   // MPEG audio Layer III frames (media.c): audio/mpeg
 };
 
 // Limits. A file past one is refused: real files are far below all of them.
@@ -134,6 +135,9 @@ typedef struct MediaDemuxer {
     MediaCue *cues;
     uint32_t cue_count;
     uint32_t cue_capacity;
+    // ---- mp3 ----
+    uint64_t mp3_frames;                // frames emitted (their index is the timestamp)
+    int mp3_tag_skipped;                // the ID3v2 tag at the start is behind us
     // Counters for about:media and tests.
     uint64_t frames_out;
     uint64_t bytes_in;
@@ -173,7 +177,8 @@ enum {
 typedef int (*MediaCodecQuery)(void *context, const char *codec);
 
 // type is a MIME type with optional parameters ('video/mp4; codecs="avc1.42E01E, mp4a.40.2"').
-// Containers: video/mp4, audio/mp4, video/webm, audio/webm (audio/* refuses video codecs).
+// Containers: video/mp4, audio/mp4, video/webm, audio/webm (audio/* refuses video codecs),
+// audio/mpeg and audio/mp3 (codec "mp3", or none named).
 // Every codec string is checked for its family's grammar first, then asked of query (NULL:
 // nothing decodes). *format gets MEDIA_FORMAT_* for the container when it is known.
 int media_type_support(const char *type, size_t length, MediaCodecQuery query, void *context, int *format);

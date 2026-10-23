@@ -2318,20 +2318,16 @@ static JSValue native_set(JSContext *context, JSValueConst this_value, int argum
     return JS_UNDEFINED;
 }
 
-// play(element): undefined when a promise was added to the pending ones, else the rejection name.
-static JSValue native_play(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+// HTML play(): NULL when it went ahead (with_promise: a promise joined the pending ones), else
+// the rejection's name.
+static const char *player_play(MediaPlayer *player, int with_promise)
 {
-    (void)this_value;
-    if (argument_count < 1)
-        return JS_UNDEFINED;
-    MediaPlayer *player = player_argument(context, arguments[0], NULL);
-    if (!player)
-        return JS_NewString(context, "NotSupportedError");
     if (player->error_code == MEDIA_ERR_SRC_NOT_SUPPORTED)
-        return JS_NewString(context, "NotSupportedError");
+        return "NotSupportedError";
     if (!autoplay_allowed(player))
-        return JS_NewString(context, "NotAllowedError");
-    player->pending_promises++;
+        return "NotAllowedError";
+    if (with_promise)
+        player->pending_promises++;
     if (player->network_state == NETWORK_EMPTY)
         load_algorithm(player);
     if (player->deferred) {
@@ -2359,17 +2355,11 @@ static JSValue native_play(JSContext *context, JSValueConst this_value, int argu
     player->can_autoplay = 0;
     player->ended_handled = 0;
     player->due_ms = 0;
-    return JS_UNDEFINED;
+    return NULL;
 }
 
-static JSValue native_pause(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+static void player_pause(MediaPlayer *player)
 {
-    (void)this_value;
-    if (argument_count < 1)
-        return JS_UNDEFINED;
-    MediaPlayer *player = player_argument(context, arguments[0], NULL);
-    if (!player)
-        return JS_UNDEFINED;
     if (player->network_state == NETWORK_EMPTY)
         load_algorithm(player);
     player->can_autoplay = 0;
@@ -2380,7 +2370,49 @@ static JSValue native_pause(JSContext *context, JSValueConst this_value, int arg
         queue_event(player, EV_PAUSE);
         queue_promises(player, 1);
     }
+}
+
+// play(element): undefined when a promise was added to the pending ones, else the rejection name.
+static JSValue native_play(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    if (argument_count < 1)
+        return JS_UNDEFINED;
+    MediaPlayer *player = player_argument(context, arguments[0], NULL);
+    if (!player)
+        return JS_NewString(context, "NotSupportedError");
+    const char *rejection = player_play(player, 1);
+    return rejection ? JS_NewString(context, rejection) : JS_UNDEFINED;
+}
+
+static JSValue native_pause(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    if (argument_count < 1)
+        return JS_UNDEFINED;
+    MediaPlayer *player = player_argument(context, arguments[0], NULL);
+    if (player)
+        player_pause(player);
     return JS_UNDEFINED;
+}
+
+// A tap on a media element with controls (or inside one): play or pause, as its button would.
+// The tap is the user gesture, so unmuted play is allowed. Returns 1 when it acted.
+int media_controls_tap(JsPage *page, uint32_t node)
+{
+    Document *document = page->document;
+    while (node != NODE_NONE && node < document->node_count && !is_media_element(document, node))
+        node = document->nodes[node].parent;
+    if (node == NODE_NONE || node >= document->node_count || !has_attribute(document, node, "controls"))
+        return 0;
+    MediaPlayer *player = player_make(page, node);
+    if (!player)
+        return 0;
+    if (player->paused)
+        player_play(player, 0);
+    else
+        player_pause(player);
+    return 1;
 }
 
 static JSValue native_load(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)

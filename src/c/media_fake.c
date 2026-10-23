@@ -28,7 +28,7 @@ void media_fake_free(MediaFake *fake)
 int media_fake_supports(MediaFake *fake, const char *codec)
 {
     (void)fake;
-    static const char *const families[] = {"avc1", "avc3", "hvc1", "hev1", "av01", "vp8", "vp9", "vp09", "vp08", "mp4a", "opus", "vorbis", "flac"};
+    static const char *const families[] = {"avc1", "avc3", "hvc1", "hev1", "av01", "vp8", "vp9", "vp09", "vp08", "mp4a", "opus", "vorbis", "flac", "mp3"};
     for (size_t index = 0; index < sizeof families / sizeof families[0]; index++) {
         size_t length = strlen(families[index]);
         if (strncmp(codec, families[index], length) == 0 && (codec[length] == 0 || codec[length] == '.'))
