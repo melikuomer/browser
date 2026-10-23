@@ -1695,6 +1695,19 @@ static void test_custom_element_define_order(JsProcess *process)
                 "customElements.define('proxy-element', proxy); calls.join()",
            "prototype,disabledFeatures,formAssociated", "define_reads_in_standard_order");
     EXPECT(tab, "customElements.whenDefined('later-one') === customElements.whenDefined('later-one')", "true", "when_defined_same_promise");
+    // #93: the construction stack is per definition. YouTube's element constructors make other
+    // custom elements while they are being upgraded; with one stack for every definition the inner
+    // construction took the outer element (and gave it the inner class's prototype), and the outer
+    // constructor then failed (TypeError: this.created is not a function).
+    EXPECT(tab, "document.body.insertAdjacentHTML('beforeend', '<outer-one id=outer></outer-one>'); var inner = null;"
+                " class InnerOne extends HTMLElement { constructor() { super(); this.kind = 'inner'; } }"
+                " customElements.define('inner-one', InnerOne);"
+                " class OuterOne extends HTMLElement { constructor() { super(); inner = document.createElement('inner-one'); this.outerReady(); }"
+                "   outerReady() { this.kind = 'outer'; } }"
+                " var failure = ''; window.onerror = function (message) { failure = String(message); };"
+                " customElements.define('outer-one', OuterOne); window.onerror = null; var outer = document.getElementById('outer');"
+                " [outer instanceof OuterOne, outer.kind, inner instanceof InnerOne, inner !== outer, inner.kind, failure].join()",
+           "true,outer,true,true,inner,", "nested_construction_during_upgrade");
     // #93: YouTube defines hundreds of elements in one task into a document of ~1200 elements. Each
     // define() looked again for every name defined so far (names x elements per call) and the task
     // ran into the 5 s script budget. A define's upgrade candidates are its own name's elements.

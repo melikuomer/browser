@@ -23,7 +23,6 @@
     var definitions = new Map();       // name -> definition
     var byConstructor = new Map();     // constructor -> definition
     var upgraded = new WeakSet();      // elements whose constructor ran (or failed)
-    var upgrading = [];                // elements whose constructor is running now
     var pending = new Map();           // name -> {promise, resolve} for whenDefined
     var isValues = new WeakMap();      // element -> the "is" value it was created with
     // Selector lists of defined names, 16 per list (the selector engine's cap on a list):
@@ -46,8 +45,12 @@
         var definition = byConstructor.get(newTarget);
         if (!definition)
             throw new TypeError('Illegal constructor');
-        var element = upgrading.length ? upgrading[upgrading.length - 1] : shared.createElement.call(global.document, definition.localName);
-        if (!upgrading.length && definition.localName !== definition.name)
+        // The construction stack is the definition's: a constructor that makes another custom
+        // element while it is being upgraded gets a new one for that, not the element upgrading
+        // (YouTube's constructors do, #93).
+        var stack = definition.constructionStack;
+        var element = stack.length ? stack[stack.length - 1] : shared.createElement.call(global.document, definition.localName);
+        if (!stack.length && definition.localName !== definition.name)
             isValues.set(element, definition.name);
         Object.setPrototypeOf(element, newTarget.prototype);
         upgraded.add(element);
@@ -74,7 +77,7 @@
         if (!definition)
             return false;
         upgraded.add(element);
-        upgrading.push(element);
+        definition.constructionStack.push(element);
         try {
             var result = new definition.constructor();
             if (result !== element)
@@ -83,7 +86,7 @@
             shared.reportError(error);
             return true;
         } finally {
-            upgrading.pop();
+            definition.constructionStack.pop();
         }
         for (var index = 0; index < definition.observed.length; index++) {
             var name = definition.observed[index];
@@ -286,7 +289,7 @@
                 connected: callbacks.connectedCallback, disconnected: callbacks.disconnectedCallback,
                 attributeChanged: callbacks.attributeChangedCallback, adopted: callbacks.adoptedCallback,
                 connectedMove: callbacks.connectedMoveCallback, formAssociated: formAssociated, callbacks: callbacks,
-                observed: observed
+                observed: observed, constructionStack: []
             };
             definitions.set(name, definition);
             byConstructor.set(constructor, definition);

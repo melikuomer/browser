@@ -4042,3 +4042,17 @@
   395/0/0 [logs/234237-93-web-globals-green2.log].
 - 23:43-23:52 host suites [logs/234251-93-host-tests-3.log]: "suites failed 0"; web_globals 395/0/0, browser 161/0/0, linux_smoke 24/0/0, wpt_fast
   266/264 (regressions 0, improved 9).
+- Blocker 4 (evidence, after blocker 3's fix): no more interrupts; the app still shows only its skeleton
+  (reports/youtube/ screenshots come later). Console: "TypeError: Node.created is not a function" (kevlar_base 9174:313,
+  `this.created()` in the legacy element's _initializeProperties, reached through the ES5 constructor chain 8703 ->
+  8742 -> 8754 -> 8772 -> 8732) and, after it, "Node.detached is not a function" (9170:140, a disconnectedCallback on the
+  same kind of element). ytd-app's own chain is right (created on two of its prototypes; createElement('ytd-app') from the
+  console builds it). Cause: customelements.js kept one `upgrading` stack for every definition, so an element constructor
+  that makes another custom element while being upgraded got the outer element back for the inner one (and gave it the
+  inner class's prototype). The standard keeps a construction stack per definition.
+- 23:50 red: web_globals nested_construction_during_upgrade -> "false,inner,true,false,inner," [logs/235050-93-web-globals-red3.log].
+- 23:51 fix: definition.constructionStack (src/js/customelements.js), the global stack gone. Green: web_globals 396/0/0
+  [logs/235118-93-web-globals-green3.log]. Seen, not fixed: a failed upgrade still gets connected/disconnected callbacks
+  (the standard marks it failed and gives it none); the "detached" error above is that, after the failed construct.
+- 23:51-00:00 host suites [logs/235131-93-host-tests-4.log]: "suites failed 0"; web_globals 396/0/0, browser 161/0/0, linux_smoke 24/0/0,
+  wpt_fast 266/264 (regressions 0, improved 9).
