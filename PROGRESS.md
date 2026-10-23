@@ -4185,3 +4185,10 @@
   161 + #94's 18), web_globals 397/0, linux_smoke 25/0/0 (text_widths 10 10 10 10 10), wpt_fast "passed 269 failed 267
   skipped 0 (regressions 0, improved 9)" (#93's expectations), html5lib 6976/0/60 and 1792/0, ShellTest 11/0, DomTest
   17/0, BrowserTest 17/0, kagi_stream 2/0, raster_diff 6/0, windows_compile 41/0, macos_compile 38/0.
+- 00:56 merged tree, ASan+UBSan (gcc 14.2) [logs/003036-94-merged-asan.log]: "suites failed 0" (layout 229/0, browser 179/0,
+  web_globals 397/0, about 72/0, media_element 31/0, js_* 0 failed; error_log's SEGV line is its deliberate crash
+  child; the four standing SANITIZE skips). Speedometer through the core on the merged tree
+  [logs/003036-94-merged-speedometer.log]: 20 of 20 "done true", 20 "no error".
+- Done. Branch text: 2682447 (1/3), b8560dc (2/3), e12497b (3/3), merge of main f4afe6b, this record. No release built
+  (the coordinator merges). Scratch cleaned (~/scratch/text-base, split-test, text-gate worktrees removed; servers
+  stopped, counted). INBOX read up to 2026-10-23 21:40 (nothing newer).
