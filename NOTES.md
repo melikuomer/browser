@@ -1672,3 +1672,48 @@ them, so it must be within noise: a page without media pays one compare per coll
   (~125 tests). 64 of the passing tests are in the fast gate (wpt_fast).
 - **Fuzzing** (tests/fuzz_media.c, gcc ASan+UBSan, mutated fixtures with size fields aimed at): mp4 180 s 13 859 inputs,
   WebM 180 s 12 173 inputs, MP3 120 s 45 323 inputs; 0 crashes, 0 leaks.
+
+## #90: the Linux desktop skin (owner 2026-10-23: "maybe do linux port to test with ease"; design written before code)
+
+Goal: one binary, out/browser-m<N>-linux, that runs the whole core on this VM under Xvfb, so a page can be loaded,
+looked at (screenshot) and poked from a script without the phone or Windows. A thin skin like src/win32, written by
+hand over the OS's own APIs; the core is untouched unless a POSIX gap shows up.
+
+- **Files.** src/linux: linux_skin.h (App, the shared copies, threads and who touches what), linux_bindings.h (keys as
+  X keysyms and the chrome's buttons, as data: no X11 include, so test_browser checks the names like Win32's),
+  linux_main.c (main, the X11 window and event loop, input, clipboard, IME, painting; the chrome is a display list in
+  layout.h's format drawn by raster.c, ported from win32_main.c), linux_platform.c (the core thread and platform.h's
+  callbacks, XDG paths, downloads, iconv for legacy charsets), linux_http.c (HTTP/1.1 over our own sockets, TLS by
+  the system's OpenSSL), linux_text.c (FreeType glyphs, fontconfig for faces and fallback), linux_media.c
+  (libavcodec decoders behind the pull seam, an ALSA sink, the fake clock sink when there is no sound card).
+- **Threads** as on Win32: the UI thread owns the X connection, input and painting; the core thread owns the Browser
+  and every Platform callback and never touches X: it copies what it shows into App's shared fields under a rwlock
+  and writes a byte into a pipe the UI thread polls beside the X socket (Xlib is not made thread-safe: one thread
+  talks to the server). One thread per HTTP exchange. Signals (SIGTERM, SIGINT) write a quit byte into the same pipe.
+- **Drawing.** One BGRA buffer the size of the window, shared with the X server through MIT-SHM when the server is
+  local (XShmPutImage + XSync before the next paint writes it), else a plain XPutImage. raster.c's pixel layout
+  (0xAARRGGBB words) is a depth-24 TrueColor ZPixmap's on little-endian, checked at start. Scale = Xft.dpi / 96.
+- **Text.** fontconfig picks the faces ("sans-serif", "monospace", regular and bold); the advance table layout
+  measures with is each face's unhinted advance in font units / units per em, and a code point the face lacks takes
+  the advance of the first fallback font (FcFontSort order) that has it. Glyphs: FreeType, grey AA, light hinting
+  (vertical only), so the quarter-pixel pen offset raster passes is honoured (FT_Set_Transform delta; Win32 drops it).
+  No italic face: the regular one sheared (synthetic oblique); no bold face: FT_Outline_Embolden. Colour emoji
+  (CBDT/COLR) are not drawn: the glyph callback is a coverage mask.
+- **Network.** platform.h's one exchange: our own HTTP/1.1 client (the host platform's code grown up): keep-alive with
+  an idle pool keyed by scheme://host:port (checked readable-means-dead before reuse; one retry for idempotent methods
+  when a reused connection dies before any response byte), chunked and Content-Length framing, gzip/deflate
+  through the system zlib (whole answers and stream pieces alike; Content-Encoding and Content-Length are taken off
+  what the core sees, as OkHttp does on Android), TLS 1.2+ by OpenSSL over our socket (system trust store, SNI,
+  host name checked, ALPN http/1.1). Redirects, cookies, caps and charsets stay the core's. A cancel shuts the
+  socket down, so a blocked read returns at once; every request still ends with one answer (#81).
+- **Media** (#89's seam): libavcodec decodes (H.264, HEVC, VP8, VP9, AV1 through libdav1d, AAC, MP3, Opus, Vorbis,
+  FLAC: whatever the system's build has; media_supports asks it), swscale makes BGRA, swresample makes float PCM; our
+  demuxers stay in the core. Sink: ALSA "default", float, ~100 ms buffer, position = written - delay. Without a sound
+  card (this VM), the sink is media_fake's clock sink, so playback and A/V sync still run at the clock's pace.
+- **Files.** $XDG_DATA_HOME/browser (session, cookies, pages, crash files), $XDG_CACHE_HOME/browser (bytecode),
+  downloads into XDG_DOWNLOAD_DIR from user-dirs.dirs, else ~/Downloads.
+- **Testing on this VM.** scripts/run-linux-xvfb.sh starts Xvfb :99 (if not up), the binary with --trace (chrome and
+  paints as lines on stderr), waits for the load, and takes a PNG with tests/linux_grab.c (XGetImage -> PNG; xwd is not
+  installed here). tests/run.sh gains linux_smoke: local http + https (a throwaway CA through SSL_CERT_FILE) with
+  chunked, gzip and keep-alive counted by the server, example.com live (skipped, said so, when offline), and tabs
+  restoring across a SIGTERM and a restart.

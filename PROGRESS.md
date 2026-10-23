@@ -3861,3 +3861,34 @@
 - 21:21 gate: 64 media tests (314 subtests) added to tests/wpt/fast-subset.txt + fast-expected.json after three
   identical runs at 4000 ms [logs/212118-89-media-fast-trials.log]; a raised expectation fails the suite (exit 1)
   [logs/212148-89-gate-raised.log].
+
+## #90: Linux desktop port (lane browser-linux, worktree ~/projects/browser-wt/linux, branch linux from main 370aecf)
+
+- 21:31 start. Usage guard: weekly all-models 33 % (under 95 %). Read INBOX up to 2026-10-23 16:00 (thin handmade
+  skins over OS APIs), NOTES #67/#68/#85/#89, skills browser-release and ab-measure. Packages: all 14 present
+  (dpkg -s), /usr/bin/Xvfb. Not present: xwd (x11-apps), so screenshots come from our own grabber (tests/linux_grab.c,
+  XGetImage -> PNG via zlib). Toolchain: env.sh cc = zig cc (clang 22.1.8) links the system's X11/OpenSSL 3.5.7/
+  FreeType/fontconfig/ALSA/libavcodec 61 (AV1 = libdav1d) [probe /tmp/l90probe]. Network: https://example.com answers
+  200. Fonts on the VM: DejaVu only (8 files; no sans oblique, no CJK).
+- 21:33 baseline host suites on the untouched worktree running [logs/213343-l90-baseline-run.log].
+- 21:45 read INBOX (main tree) up to 2026-10-23 21:40: usage guard now 85 % weekly; checked before each long step
+  (now 33 %).
+- 21:56 baseline (untouched worktree, 370aecf) [logs/213343-l90-baseline-run.log], zig cc = clang 22.1.8, openjdk
+  21.0.12.1: "suites failed 0". arena 20/0/0, raster 116/0/0, html_tokenizer 64/0/0, html_tree 73/0/0, layout 212/0/0,
+  css 29/0/0, style 86/0/0, cookies 27/0/0, url 92/0/0, media 88/0/0, config 35/0/0, session 36/0/0, forms 62/0/0,
+  selector 69/0/0, macos_compile 38/0/0, windows_compile 41/0/0, html5lib_tokenizer 6976/0/60 (the standing skips),
+  html5lib_tree 1792/0/0, js_seam 43/0/0, js_dom 93/0/0, js_lifetime 20/0/0, js_timers 30/0/0, js_events 45/0/0,
+  js_scripts 34/0/0, js_forms 43/0/0, js_frames 47/0/0, js_workers 50/0/0, images 73/0/0, web_globals 390/0/0,
+  error_log 19/0/0, script_cache 27/0/0, browser 157/0/0, media_element 31/0/0, about 72/0/0, ShellTest 11/0/0,
+  DomTest 17/0/0, BrowserTest 17/0/0, wpt_fast "passed 266 failed 264 skipped 0 (regressions 0, improved 9)",
+  kagi_stream 2/0/0, raster_diff 6/0/0.
+- 21:56 skin written: src/linux/{linux_skin.h, linux_bindings.h, linux_main.c, linux_platform.c, linux_http.c,
+  linux_text.c, linux_media.c}, scripts/build-linux.sh, scripts/run-linux-xvfb.sh, tests/linux_grab.c. Build
+  [logs/215610-l90-build-dev.log]: -Wall -Wextra -Werror clean, out/browser-dev-linux 2834472 B stripped.
+- 21:57 first run under Xvfb [logs/215716-l90-first-run.log]: window, chrome and the error page drawn, but every
+  request failed "IOException: no thread": glibc puts each thread's static TLS on its stack and the core's TLS is
+  332 KB (readelf: TLS MemSiz 0x51160: style.c share_table/matches, css.c, selector.c caches), so Win32's 256 KB
+  exchange stack is EINVAL here. linux_http.c: 1 MB (address space, committed as touched).
+- 21:58 https://example.com/ live [logs/215758-l90-example-live.log]: "Example Domain" drawn (out/linux/example.png),
+  trace: GET / 200 new connection gzip, GET /s.js 200 reused connection gzip; "http stop requests=2 opened=1 reused=1
+  tls=1 inflated=2"; SIGTERM -> "exit 0".
