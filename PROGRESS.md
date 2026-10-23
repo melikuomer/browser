@@ -3446,3 +3446,10 @@
   check.sh "checks passed 19 failed 0" [logs/121546-c83-check-m26.log] ("prelude modules listed: 16; missing from
   assets: none"). Download page from download-page/notes-m26.html: network calls False, zip member browser-m26.apk sha256
   3d216ce1... matches, OK [logs/121552-c83-download-page-m26.log]. Not published. Not run on a device.
+- Windows exe m27 (the next number after m26) [logs/121605-c83-build-windows-m27.log]: out/browser-m27.exe 3022336 B, sha256
+  c0678b7b9ea4c7278fab5225c6547bad981baa10c7e1cd42f55e76c09a23f87e (zig 0.17.0 -O2; worker threads through
+  winpthreads, linked in). check-windows.sh "checks passed 6 failed 0" [logs/121645-c83-check-windows-m27.log]
+  ("modules listed: 16; missing from the embedded JS: none"; imports KERNEL32 USER32 GDI32 WINHTTP bcrypt + UCRT only).
+  Download page download-page/index-windows.html from notes-m27.html + template-windows.html (its subtitle said "first
+  build, never run"; now "test build, not yet run on Windows"): network calls False, zip member browser-m27.exe sha256
+  c0678b7b... matches, OK [logs/121701-c83-download-page-m27.log]. Not published. Not run (no Wine).

@@ -1,0 +1,10 @@
+<p>The Windows build of the same C core as Android m26: it adds Web Workers (pages run scripts in the background on threads of their own) and tells pages that cookies are on. The window and its controls are as in m23.</p>
+<h2>Please check</h2>
+<ol>
+  <li>The window opens with one tab; type <code>example.com</code>, Enter: the page shows; scroll with the wheel and PageDown.</li>
+  <li>https sites: wikipedia.org, news.ycombinator.com, github.com; links click through; back/forward (buttons, Alt+Left/Right).</li>
+  <li>sahibinden.com: the Cloudflare page should say "Performing security verification", not "Browser not supported".</li>
+  <li>Console: the &gt;_ button or F12; type <code>new Worker(URL.createObjectURL(new Blob(['postMessage(6*7)']))).onmessage = e =&gt; console.log(e.data)</code>, Enter: 42 appears.</li>
+  <li>Tabs: + or Ctrl+T, click to switch, x or Ctrl+W to close; quit and start again: tabs come back.</li>
+</ol>
+<p><b>Not yet:</b> WebP/AVIF images, emoji, keyboard shortcuts inside pages, text selection and find, inline IME composition. Built and checked on Linux; it has not been run on Windows yet.</p>
