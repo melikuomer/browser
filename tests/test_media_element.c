@@ -167,6 +167,14 @@ static void progressive_cases(void)
     evaluate(browser, "window.errors = []; ['not-media.mp4', 'missing.mp4'].forEach(function (name) { var e = document.createElement('video');"
                       " e.onerror = function () { errors.push(name + ' ' + e.error.code + ' ' + e.networkState); }; e.src = name; }); 'ok'");
     expect(&host, "errors_not_media_and_missing", "errors.sort().join(',')", "missing.mp4 4 3,not-media.mp4 4 3", 3000);
+    // about:media over this page: the element, its state, buffered range, decoders and frames.
+    browser_post_navigate(browser, "about:media", 11);
+    host_run_until_loaded(&host, 5000);
+    expect(&host, "about_media_lists_the_element",
+           "var t = document.body.textContent; [/h264-aac\\.mp4/.test(t), /HAVE_ENOUGH_DATA/.test(t), /avc1\\.64000b/.test(t), /mp4a\\.40\\.2/.test(t),"
+           " /[0-9]+ decoded/.test(t)].join(' ')",
+           "true true true true true", 2000);
+    go(&host, "element.html");
     // Leaving the page ends every media resource: decoders and sinks closed, surfaces given back.
     uint64_t opened = host.media.decoders_opened;
     go(&host, "blank.html");
