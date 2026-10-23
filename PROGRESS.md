@@ -3523,3 +3523,20 @@
   tests/fixtures/speedometer, which this worktree does not have) [logs/115630-c84-speedometer-suites.log]: 20 of 20
   workloads "done true", "no error" (the script's exit 1 is its trailing empty error grep under pipefail, as in
   #77/#80/#81/#82).
+- Merged main again at 561bfc2 (#83: nested workers, WPT fast gate with 60 worker tests): js_worker.c/js_page.h
+  conflicted with #83's WorkerOwner/WorkerHandles rewrite; took main's and re-applied the handle fields (copies in the
+  owner's arena, read before pthread_create). The ENDED state went: a worker's children hold references on its
+  mailbox, so the count cannot tell it; nested workers are counted (threads) but not listed (their handles are their
+  parent's). about 72/0/0, browser 68/0/0, js_workers 50/0/0 [logs/115847-c84-merge2-suites.log].
+- Full host suites on the merged tree 6fc6cf6 [logs/115941-c84-host-tests.log]: "suites failed 0". arena 20 (18 + 2),
+  raster 113, html_tokenizer 64, html_tree 73, layout 205, css 29, style 86, cookies 27, url 92 (87 + 5), session 33,
+  forms 62, selector 69, macos_compile 30, windows_compile 33 (one file more each: browser_about.c; js_worker.c came with
+  main), html5lib tokenizer 6976/0 skipped 60 and tree 1765/0 skipped 27 (the standing skips: CDATA-state and
+  xmlViolation tokenizer cases, #script-off tree cases), js_seam 43, js_dom 93, js_lifetime 20, js_timers 30, js_events
+  45, js_scripts 34, js_forms 43, js_frames 32, js_workers 50, images 73, web_globals 388, error_log 19, script_cache 27,
+  browser 68, about 72 (new), ShellTest 11, DomTest 17, BrowserTest 13, wpt_fast "passed 202 failed 265 skipped 0
+  (regressions 0, improved 5)" (main's gate with #83's worker tests), kagi_stream 2/0/0, raster_diff 6/0/0. Every suite
+  0 failed; the only skips are html5lib's standing ones. clang 22.1.8, JDK 21.0.12.1.
+- Screens after the fixes [logs/121342-c84-screens-3.log, out/c84/screens/, not committed]: memory, fetch, workers, log
+  fit 404 px of content; no "Uncaught" on any page's console.
+- Done 2026-10-23 12:20. No APK (the coordinator merges and builds).

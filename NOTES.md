@@ -1160,7 +1160,7 @@ What each answers (the owner's list; about:about shows the same):
 | about:memory | Which arenas hold how much, per lifetime (process, tab, page, page load, request), and the most each ever held? Plus decoded image pixels outside the arenas and the process's resident set |
 | about:fetch | Which requests are in flight or cancelled (owner, tab, age, method, URL), how many were started, how many body bytes came in? |
 | about:scriptcache | How often the bytecode cache hits and misses, what waits for the writer thread, which files are on disk (URL, sizes, most recently used first)? |
-| about:workers | Which Web Workers the pages started: state (running, terminating, ended, let go), name, URL, records queued each way; live threads in the process |
+| about:workers | Which Web Workers the pages started: state (running, terminating, let go), name, URL, age, records queued each way; worker threads alive in the process (nested ones counted, not listed) |
 | about:timing | Where the inspected page's load time went (navigation to first paint, to scripts done; request waiting and receiving) and what the engine has counted (layout passes, node visits, posts, platform calls, presents); the BROWSER_TIMING phase split in profiling builds |
 | about:log | What went wrong, newest first: uncaught errors, console.error, missing web APIs, network and HTTP failures, parse limits (the error log ring) |
 | about:about | Which pages there are, which tab they look at, and every tab to pick from |
