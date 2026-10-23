@@ -167,6 +167,17 @@ typedef struct GlyphCache {
     uint8_t ahem[512 * 512];     // a filled square: Ahem draws every code point as one
 } GlyphCache;
 
+// GDI's view of the faces at the measuring em, for advances past the font table (#94). One per
+// thread that measures, since a DC and the fonts selected into it are not for two threads at
+// once: the core thread's measures page text (Platform.measure_advances), the UI thread's its
+// chrome and the pen in text_glyph. Both open the same families, so both get the same numbers.
+// fonts[face][0] is the face's own family, fonts[face][1 + n] fallback family n; made on use.
+#define MEASURE_FALLBACKS 12
+typedef struct TextMeasurer {
+    HDC dc;
+    HFONT fonts[FONT_FACE_COUNT][1 + MEASURE_FALLBACKS];
+} TextMeasurer;
+
 typedef struct App {
     HINSTANCE instance;
     HWND window;
@@ -182,6 +193,7 @@ typedef struct App {
     int frame_requested;
     int64_t last_frame_ms;
     HINTERNET session;          // WinHTTP, process lifetime, shared by the fetch threads
+    TextMeasurer core_measurer;
     char files_directory[MAX_PATH * 3];
     char cache_directory[MAX_PATH * 3];
     char user_agent[256];
@@ -210,6 +222,8 @@ typedef struct App {
     size_t chrome_list_length;
     size_t chrome_list_capacity;
     GlyphCache glyphs;
+    TextMeasurer ui_measurer;
+    Arena *text_arena;          // process lifetime: the UI thread's advance cache (metrics.measured)
     UiFocus focus;
     LineEditor url_editor;
     LineEditor console_editor;
@@ -240,8 +254,13 @@ int64_t platform_now_ms(void);
 // ---- win32_text.c -----------------------------------------------------------------------------------
 
 // Fills metrics from the system fonts (Segoe UI, Consolas), as PageView.measureFontMetrics
-// does on Android. UI thread, before the core starts.
+// does on Android. UI thread, before the core starts. metrics.measured is then the UI thread's
+// own advance cache (the chrome's text, the pen in text_glyph); the core makes its own.
 void text_measure_metrics(App *app);
+// Platform.measure_advances (context: App), core thread: advances past the table through the
+// core thread's TextMeasurer, freed by text_release_core_measurer when that thread ends.
+void text_measure_advances(void *context, int face, const uint32_t *code_points, uint32_t count, float *advances);
+void text_release_core_measurer(App *app);
 // raster.h's glyph function over GDI (context: App).
 int text_glyph(void *context, uint32_t code_point, uint32_t text_flags, float size, float subpixel, RasterGlyph *glyph);
 void text_release(App *app);

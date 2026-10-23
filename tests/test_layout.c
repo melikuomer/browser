@@ -2111,6 +2111,167 @@ static void test_ellipsis_after_box(void)
     }
 }
 
+// #94: marks (Mn, Me) and default-ignorable code points take no room, with or without a platform
+// that measures: a shaper puts a mark on its base letter, and ZWSP, ZWJ, variation selectors and
+// the BOM draw nothing. Every other code point here is 0.5 em in the test font (8 px).
+static void test_zero_width_code_points(void)
+{
+    static const struct {
+        const char *name;
+        const char *text;
+        float width;
+    } cases[] = {
+        {"zero_width_combining_acute", "\xD0\xBE\xCC\x81", 8},                      // о U+0301
+        {"zero_width_thai_tone_mark", "\xE0\xB8\x81\xE0\xB9\x88", 8},               // ก U+0E48
+        {"zero_width_hebrew_points", "\xD7\xA9\xD7\x81\xD6\xB8", 8},                // ש U+05C1 U+05B8
+        {"zero_width_devanagari_virama", "\xE0\xA4\x95\xE0\xA5\x8D\xE0\xA4\xB7", 16},  // क U+094D ष
+        {"zero_width_joiners_and_spaces", "\xE2\x80\x8B\xE2\x80\x8C\xE2\x80\x8D", 0},  // U+200B U+200C U+200D
+        {"zero_width_variation_selector", "\xE2\x9D\xA4\xEF\xB8\x8F", 8},           // U+2764 U+FE0F
+        {"zero_width_byte_order_mark", "\xEF\xBB\xBF", 0},                          // U+FEFF
+        {"zero_width_bidi_controls", "\xE2\x80\xAE\xE2\x81\xA6", 0},                // U+202E U+2066
+    };
+    for (uint32_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        float width = layout_measure_text(&test_metrics, FONT_FACE_REGULAR, 16, cases[index].text, strlen(cases[index].text));
+        char detail[96];
+        snprintf(detail, sizeof detail, "measured %.2f px, want %.2f", width, cases[index].width);
+        check(near(width, cases[index].width), cases[index].name, detail);
+    }
+}
+
+// #94: the advance cache. A measuring function that answers 0.25 em plus a thousandth per code
+// point's low byte, and counts what it was asked.
+typedef struct MeasureLog {
+    uint32_t calls;
+    uint32_t code_points;
+    uint32_t largest_batch;
+    int refuse;  // answer -1 (could not measure) instead
+} MeasureLog;
+
+static float test_advance(uint32_t code_point)
+{
+    return 0.25f + (float)(code_point & 0xFF) / 1000.0f;
+}
+
+static void test_measure(void *context, int face, const uint32_t *code_points, uint32_t count, float *advances)
+{
+    MeasureLog *log = context;
+    log->calls++;
+    log->code_points += count;
+    if (count > log->largest_batch)
+        log->largest_batch = count;
+    for (uint32_t index = 0; index < count; index++)
+        advances[index] = log->refuse ? -1.0f : test_advance(code_points[index]) + (face == FONT_FACE_BOLD ? 0.125f : 0);
+}
+
+static void append_utf8(char *output, size_t *length, uint32_t code_point)
+{
+    if (code_point < 0x800) {
+        output[(*length)++] = (char)(0xC0 | (code_point >> 6));
+        output[(*length)++] = (char)(0x80 | (code_point & 0x3F));
+    } else {
+        output[(*length)++] = (char)(0xE0 | (code_point >> 12));
+        output[(*length)++] = (char)(0x80 | ((code_point >> 6) & 0x3F));
+        output[(*length)++] = (char)(0x80 | (code_point & 0x3F));
+    }
+}
+
+static void test_advance_cache(void)
+{
+    Arena *arena = arena_create(4096);
+    MeasureLog log;
+    memset(&log, 0, sizeof log);
+    FontMetrics metrics = test_metrics;
+    metrics.measured = font_advance_cache_create(arena, test_measure, &log);
+    char detail[160];
+
+    // One run, three distinct letters past the table, one call; again: no call.
+    const char *word = "\xD0\xB0\xD0\xB1\xD0\xB2\xD0\xB0\xD0\xB1";  // абваб
+    float expected = (2 * test_advance(0x430) + 2 * test_advance(0x431) + test_advance(0x432)) * 16;
+    float width = layout_measure_text(&metrics, FONT_FACE_REGULAR, 16, word, strlen(word));
+    snprintf(detail, sizeof detail, "%.3f px (want %.3f), %u calls for %u code points", width, expected, log.calls, log.code_points);
+    check(near(width, expected) && log.calls == 1 && log.code_points == 3, "advance_cache_one_call_per_run", detail);
+    width = layout_measure_text(&metrics, FONT_FACE_REGULAR, 16, word, strlen(word));
+    check(near(width, expected) && log.calls == 1, "advance_cache_second_measure_asks_nothing", NULL);
+    // The face is part of the key: bold asks again, with its own widths.
+    width = layout_measure_text(&metrics, FONT_FACE_BOLD, 16, word, strlen(word));
+    check(near(width, expected + 5 * 0.125f * 16) && log.calls == 2 && log.code_points == 6, "advance_cache_per_face", NULL);
+    // Latin never reaches the cache; marks are never asked about.
+    width = layout_measure_text(&metrics, FONT_FACE_REGULAR, 16, "plain latin", 11);
+    const char *marked = "\xD0\xB3\xCC\x81\xE2\x80\x8D";  // г U+0301 U+200D
+    float marked_width = layout_measure_text(&metrics, FONT_FACE_REGULAR, 16, marked, strlen(marked));
+    snprintf(detail, sizeof detail, "%u calls for %u code points, %.3f px", log.calls, log.code_points, marked_width);
+    check(near(width, 11 * 8) && log.calls == 3 && log.code_points == 7 && near(marked_width, test_advance(0x433) * 16),
+          "advance_cache_latin_and_marks_not_asked", detail);
+    // A single code point (the skins' glyph callback) agrees with the run, and a miss is asked once.
+    check(near(layout_code_point_advance(&metrics, FONT_FACE_REGULAR, 0x431), test_advance(0x431)) && log.calls == 3,
+          "advance_cache_code_point_hit", NULL);
+    check(near(layout_code_point_advance(&metrics, FONT_FACE_REGULAR, 0x10D0), test_advance(0x10D0)) && log.calls == 4 &&
+              near(layout_code_point_advance(&metrics, FONT_FACE_REGULAR, 0x10D0), test_advance(0x10D0)) && log.calls == 4,
+          "advance_cache_code_point_miss_once", NULL);
+
+    // 600 distinct code points in one run: batches of at most 256 (3 calls), the table regrown
+    // past its first 256 slots, every width right.
+    static char text[600 * 3];
+    size_t length = 0;
+    expected = 0;
+    for (uint32_t index = 0; index < 600; index++) {
+        uint32_t code_point = 0x4E00 + index;
+        append_utf8(text, &length, code_point);
+        expected += test_advance(code_point);
+    }
+    uint32_t calls = log.calls;
+    width = layout_measure_text(&metrics, FONT_FACE_REGULAR, 10, text, length);
+    FontAdvanceCounts counts;
+    font_advance_cache_counts(metrics.measured, &counts);
+    snprintf(detail, sizeof detail, "%.2f px (want %.2f), %u calls, largest batch %u, %u entries in %u slots", width, expected * 10, log.calls - calls,
+             log.largest_batch, counts.entries, counts.slots);
+    check(fabsf(width - expected * 10) < 0.05f && log.calls - calls == 3 && log.largest_batch == 256 && counts.slots >= 1024,
+          "advance_cache_batches_and_grows", detail);
+
+    // Past the cap (128 K slots at 3/4 load): 120 000 distinct CJK code points in one run are
+    // measured as far as the cache holds and estimated after, in linear time (a miss past the
+    // cap must not walk the rest of its run again), and a second pass asks nothing new.
+    size_t big_length = 0;
+    char *big = malloc(120000 * 4);
+    for (uint32_t index = 0; big && index < 120000; index++) {
+        uint32_t code_point = 0x20000 + index;
+        big[big_length++] = (char)(0xF0 | (code_point >> 18));
+        big[big_length++] = (char)(0x80 | ((code_point >> 12) & 0x3F));
+        big[big_length++] = (char)(0x80 | ((code_point >> 6) & 0x3F));
+        big[big_length++] = (char)(0x80 | (code_point & 0x3F));
+    }
+    MeasureLog capped_log;
+    memset(&capped_log, 0, sizeof capped_log);
+    FontMetrics capped = test_metrics;
+    capped.measured = font_advance_cache_create(arena, test_measure, &capped_log);
+    struct timespec begin;
+    clock_gettime(CLOCK_MONOTONIC, &begin);
+    float first = big ? layout_measure_text(&capped, FONT_FACE_REGULAR, 1, big, big_length) : 0;
+    uint32_t first_calls = capped_log.calls;
+    float second = big ? layout_measure_text(&capped, FONT_FACE_REGULAR, 1, big, big_length) : 0;
+    struct timespec end;
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    double seconds = (double)(end.tv_sec - begin.tv_sec) + (double)(end.tv_nsec - begin.tv_nsec) / 1e9;
+    font_advance_cache_counts(capped.measured, &counts);
+    snprintf(detail, sizeof detail, "%u entries in %u slots, %u calls (%u after the second pass), %.3f s, widths %.1f / %.1f", counts.entries,
+             counts.slots, first_calls, capped_log.calls, seconds, first, second);
+    check(big && counts.slots == 128 * 1024 && counts.entries == 96 * 1024 && capped_log.code_points == 96 * 1024 && capped_log.calls == first_calls &&
+              first == second && seconds < 2.0,
+          "advance_cache_cap_linear", detail);
+    free(big);
+
+    // A platform that cannot measure: the estimate, kept (not asked again on the next layout).
+    MeasureLog refusing;
+    memset(&refusing, 0, sizeof refusing);
+    refusing.refuse = 1;
+    FontMetrics refused = test_metrics;
+    refused.measured = font_advance_cache_create(arena, test_measure, &refusing);
+    width = layout_measure_text(&refused, FONT_FACE_REGULAR, 16, word, strlen(word));
+    float again = layout_measure_text(&refused, FONT_FACE_REGULAR, 16, word, strlen(word));
+    check(near(width, 5 * 8) && near(again, 5 * 8) && refusing.calls == 1, "advance_cache_refused_keeps_estimate", NULL);
+    arena_destroy(arena);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -2156,5 +2317,7 @@ int main(int argument_count, char **arguments)
     test_flex_clamp_redistributes();
     test_svg_reference_in_tree();
     test_ellipsis_after_box();
+    test_zero_width_code_points();
+    test_advance_cache();
     return check_summary("layout");
 }

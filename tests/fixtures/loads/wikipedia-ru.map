@@ -1,0 +1,5 @@
+https://ru.wikipedia.org/wiki/%D0%91%D1%80%D0%B0%D1%83%D0%B7%D0%B5%D1%80	sites/wikipedia-ru.html
+https://ru.wikipedia.org/w/load.php?lang=ru&modules=ext.cite.parsoid.styles%7Cext.cite.styles%7Cext.flaggedRevs.basic%7Cext.readingLists.bookmark.icons%2Cstyles%7Cext.relatedArticles.styles%7Cext.wikimediamessages.styles%7Cmediawiki.codex.messagebox.styles%7Cmediawiki.hlist%7Cmobile.init.styles%7Cskins.minerva.codex.styles%7Cskins.minerva.content.styles.images%7Cskins.minerva.icons%2Cstyles%7Cwikibase.client.init&only=styles&skin=minerva	sites/wikipedia-ru.0.css
+https://ru.wikipedia.org/w/load.php?lang=ru&modules=ext.gadget.common-site%2CdarkModeFixes&only=styles&skin=minerva	sites/wikipedia-ru.1.css
+https://ru.wikipedia.org/w/load.php?lang=ru&modules=site.styles&only=styles&skin=minerva	sites/wikipedia-ru.2.css
+https://ru.wikipedia.org/w/load.php?lang=ru&modules=noscript&only=styles&skin=minerva	sites/wikipedia-ru.3.css

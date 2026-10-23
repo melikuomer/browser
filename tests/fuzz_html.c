@@ -377,6 +377,8 @@ int main(int argument_count, char **arguments)
     }
 
     FontMetrics metrics;
+
+    memset(&metrics, 0, sizeof metrics);
     Arena *frame = arena_create(64 * 1024);
     for (int face = 0; face < FONT_FACE_COUNT; face++) {
         for (int code_point = 0; code_point < FONT_TABLE_SIZE; code_point++)

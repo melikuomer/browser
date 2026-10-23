@@ -8,7 +8,10 @@
 // tests/measure/alloc_count.so when preloaded; page-arena growth is read off the arena.
 //
 // Font metrics are a flat 0.5 em per glyph, as in measure_alloc.c: line breaking differs
-// from the device, the amount of work does not much.
+// from the device, the amount of work does not much. Built against a tree with the advance
+// cache (#94, src/c/zero_width.h is its marker), code points past the table go through a cache
+// with a measuring function, as the core's do through the platform: one cache for the process,
+// so the first run of a site fills it and the median is the hit path the core runs on.
 //   style_bench <fixture dir> <runs> name...
 #include <dlfcn.h>
 #include <stdint.h>
@@ -23,6 +26,9 @@
 #if __has_include("style.h")
 #include "style.h"
 #define HAVE_STYLE 1
+#endif
+#if __has_include("zero_width.h")
+#define HAVE_ADVANCE_CACHE 1
 #endif
 
 typedef struct AllocCounts {
@@ -51,6 +57,17 @@ static char *read_file(const char *path, size_t *length)
     return bytes;
 }
 
+#ifdef HAVE_ADVANCE_CACHE
+// A platform's measure_advances: an 'n' and a little, varying per code point.
+static void bench_measure(void *context, int face, const uint32_t *code_points, uint32_t count, float *advances)
+{
+    (void)context;
+    (void)face;
+    for (uint32_t index = 0; index < count; index++)
+        advances[index] = 0.5f + (float)(code_points[index] % 7) / 100.0f;
+}
+#endif
+
 static int compare_doubles(const void *a, const void *b)
 {
     double left = *(const double *)a;
@@ -68,12 +85,17 @@ int main(int argc, char **argv)
     int runs = atoi(argv[2]);
     void (*read_counts)(AllocCounts *) = (void (*)(AllocCounts *))dlsym(RTLD_DEFAULT, "alloc_count_read");
     FontMetrics metrics;
+    memset(&metrics, 0, sizeof metrics);
     for (int face = 0; face < FONT_FACE_COUNT; face++) {
         for (int code_point = 0; code_point < FONT_TABLE_SIZE; code_point++)
             metrics.advance[face][code_point] = 0.5f;
         metrics.fallback_advance[face] = 0.5f;
     }
     metrics.wide_advance = 1.0f;
+#ifdef HAVE_ADVANCE_CACHE
+    Arena *process = arena_create(16 * 1024);
+    metrics.measured = font_advance_cache_create(process, bench_measure, NULL);
+#endif
 #ifdef HAVE_STYLE
     layout_set_viewport(800, 2.625f);
     printf("(tree: with CSS; runs %d; %s)\n", runs, read_counts ? "alloc_count.so loaded" : "times only");

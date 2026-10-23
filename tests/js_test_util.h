@@ -166,6 +166,7 @@ static inline JsProcess *js_test_process_with_prelude(const char *fixtures)
 // Half an em per character, the same guess the shell uses before it measures fonts.
 static inline void test_font_metrics(FontMetrics *metrics)
 {
+    memset(metrics, 0, sizeof *metrics);  // measured: none (#94), estimates past the table
     for (int face = 0; face < FONT_FACE_COUNT; face++) {
         for (int code_point = 0; code_point < FONT_TABLE_SIZE; code_point++)
             metrics->advance[face][code_point] = 0.5f;

@@ -3958,3 +3958,96 @@
   Hacker News live: 27 requests on 2 TLS connections, drawn [logs/223129-l90-hn-live.log,
   reports/linux/m36-hackernews-live.png]. Not published, no download page (none exists for Linux).
 - NOTES.md "#90 status" written. Usage at 37 % weekly.
+
+## #94: text widths past Latin (lane browser-text, worktree ~/projects/browser-wt/text, branch text from main e242f2c)
+
+- 22:30 start. Usage guard: weekly all-models 38 % (under 85 %). INBOX read up to 2026-10-23 21:40. Read JOB-RULES,
+  NOTES #67 (font metrics at browser_create), #90's NOTES (findings 1-3), skills fix-findings and ab-measure.
+- 22:34 merged branch linux (#90, 628c5cd) into text as 8beadc8: the Linux skin's text code (src/linux/linux_text.c)
+  is only on that branch and #94 changes it; #92 merges the same commits into main. Conflict: PROGRESS.md append only,
+  both sides kept.
+- 22:46 baseline host suites on 8beadc8, run from a frozen detached worktree ~/scratch/text-base (so edits here cannot leak into it) [logs/224625-94-baseline.log]; a first attempt in this tree was stopped at the compile step.
+- 22:44 design in NOTES.md "#94". Fixture saved: tests/fixtures/sites/wikipedia-ru.html + wikipedia-ru.{0..3}.css,
+  loads/wikipedia-ru.map (ru.wikipedia.org/wiki/Браузер, minerva skin, fetched 2026-10-23 22:41). scripts/gen-zero-width.py
+  -> src/c/zero_width.h (Unicode 15.1.0, Mn + Me + Default_Ignorable, 353 ranges). Host harness: host_advance /
+  host_measure_line / counters advance_calls, advance_code_points / tab_labels (src/host/host_platform.{h,c}), not wired yet.
+- 22:52 RED [logs/224952-94-red-build.log, logs/225252-94-red-run.log]: "suite layout: passed 212 failed 8" (all 8 new
+  zero_width_* cases, e.g. "zero_width_combining_acute: measured 16.00 px, want 8.00"); "suite browser: passed 161 failed
+  16": text_width_{cyrillic,cyrillic_accent,greek,armenian,hebrew_points,thai}_{regular,bold} 12/12 red (e.g.
+  "text_width_cyrillic_regular: laid out 288.00 px wide, the platform measures the line 320.48 px"),
+  text_each_letter_measured_once ("0 calls asking for 0 code points"), text_canvas_measure ("measureText 10.00, the
+  platform 7.40"), background_tab_title_updates_label ("title 'Before', labels 'Before'"), core_thread_scratch_freed
+  ("heap 2393792 bytes before, 3135376 after (+741584)").
+- 23:01 GREEN (core + host) [logs/230106-94-green-2.log]: "suite layout: passed 220 failed 0 skipped 0", "suite browser:
+  passed 177 failed 0 skipped 0". Changes: src/c/layout.{h,c} (FontMetrics.measured, FontAdvanceCache, fill_run batches
+  per run, layout_code_point_advance, layout_zero_width), src/c/platform.h (measure_advances), src/c/browser.c
+  (browser_create makes the core's cache; sync_title for background tabs at the frame; browser_destroy releases the
+  thread scratch), src/c/browser_tab.c + browser_internal.h (title_stale), src/c/style.{h,c} + css.{h,c}
+  (style_release_thread_scratch, css_release_thread_scratch), src/host/host_platform.c (measure_advances wired).
+  The background-title test first used the host's virtual clock, under which page timers never fire (they run on the
+  real clock); fixed to the real clock and re-checked red with the background read switched off
+  [logs/230035-94-title-red.log: "FAIL background_tab_title_updates_label: title 'Before'"].
+- 23:07 Linux skin: src/linux/linux_text.c (text_measure_advances under GlyphCache.lock, the UI thread's own cache,
+  text_glyph advances by layout_code_point_advance), linux_platform.c (Platform.measure_advances). Built:
+  out/browser-dev-linux 2842760 B [logs/230545-94-build-linux-dev.log]; before binary from 8beadc8:
+  ~/scratch/text-base/out/browser-before-linux 2835832 B [logs/230306-94-build-linux-before.log].
+- 23:09 Xvfb overlap check (tests/linux_smoke/site/scripts.html, tests/linux_smoke/text_runs.py: ink runs per line of
+  ten ш / ж / ω / Մ / bold ш at 40 px): before "segments 1" on all five lines, after "segments 10" on all five. New
+  linux_smoke case text_widths checks it. Screens: reports/linux/94-scripts-{before,after}.png. Russian Wikipedia
+  fixture through tests/linux_smoke/map_server.py inside `unshare -rn` (loopback only, no live requests):
+  reports/linux/94-wikipedia-ru-{before,after}.png (before: "Бра́ узер" with a gap after the combining acute, letters
+  touching across the page; after: as a browser draws it).
+- 23:18 BASELINE done [logs/224625-94-baseline.log] (8beadc8, clang 22.1.8, JDK 21): "suites failed 1": every suite green
+  (layout 212/0, browser 159/0, about 72/0, media_element 31/0, web_globals 390/0, raster 116/0, windows_compile 41/0,
+  macos_compile 38/0, html5lib tokenizer 6976/0/60 standing skips, tree 1792/0, ShellTest 11/0, DomTest 17/0,
+  BrowserTest 17/0, kagi_stream 2/0, raster_diff 6/0, linux_smoke 24/0/0) except wpt_fast "passed 266 failed 264
+  skipped 0 (regressions 1, improved 9)": "REGRESSION /url/failure.html (expected 249 subtests, got 0)" on the untouched
+  base, under load from two other lanes' suites: a timeout flake, not #94's. Kept as the comparison point.
+- 23:12 Android: Browser.Skin.measureAdvances (default false: tools keep estimates), Browser.measureAdvances,
+  MainActivity.Shell (a Paint the core thread owns) -> PageView.measureAdvances (getTextWidths per code point, the
+  drawText Typefaces), jni_browser.c skin_measure_advances (one crossing per batch, "(I[I[F)Z"). javac against
+  android-36 android.jar: exit 0 [logs/231603-94-javac-android.log]; NDK clang arm64 -Werror on jni_browser.c,
+  layout.c, browser.c: ok [logs/231619-94-ndk-jni-compile.log]. Not run on a device (no emulator by rule).
+- 23:15 Win32: TextMeasurer per thread (core: Platform.measure_advances, UI: the chrome's cache and text_glyph's pen),
+  GetCharABCWidthsFloatW at 2048 px in the face's family or rasterize's first fallback that has the glyph,
+  GetTextExtentPoint32W past the BMP. windows_compile 41/0 [logs/231125-94-windows-compile.log]; exe links
+  (out/browser-dev.exe 3322880 B, not a release) [logs/231207-94-build-windows-dev.log]. Not run: no Windows/Wine here.
+- 23:19 test_layout advance-cache cases (one call per run, per face, Latin and marks never asked, batches of 256 and
+  growth, refused answers keep the estimate, the cap) [logs/231937-94-layout-cache-2.log]: "suite layout: passed 229
+  failed 0". The cap case was red without the full-cache guard: "advance_cache_cap_linear: ... 19.481 s" (quadratic
+  re-walk per miss) [logs/232003-94-cap-red.log]; with it green.
+- Stack FontMetrics in tests/tools are zeroed now (js_test_util.h, raster_font.h, fuzz_html.c, fuzz_js.c,
+  measure/style_bench.c, measure/measure_alloc.c; jni_browser.c): `measured` must start NULL.
+- 23:25 usage 41 % weekly. Gate: full host suites on a frozen copy ~/scratch/text-gate (git worktree at 8beadc8 + this tree's files, identical by diff -rq) [logs/232232-94-gate-suites.log].
+- 23:33-23:45 ASan leak pass on the Linux skin (gcc 14.2 -O1 -g -fsanitize=address,undefined, detect_leaks=1; two tabs:
+  index.html with sheet/script/image/stream and the H.264 media page; SIGTERM exit; ~/scratch/leak94/leak-run.sh):
+  base 8beadc8 "SUMMARY: AddressSanitizer: 56766 byte(s) leaked in 14 allocation(s)" [logs/234452-94-asan-leaks-base.log];
+  this tree: no sanitizer report, exit 0 [logs/233306-94-asan-leaks-new.log]. The same runs show finding 2 on the
+  skin: the background tab's label is "Linux smoke script" (stale) on the base and "Linux smoke ok 30…" (the
+  script-set title) here.
+- 23:46 GATE green [logs/232232-94-gate-suites.log] (clang 22.1.8, openjdk 21.0.12.1): "suites failed 0". Changed from
+  the baseline only: layout 212 -> 229/0, browser 159 -> 177/0, linux_smoke 24 -> 25/0/0 ("text_widths: PASS (ink runs
+  per line: 10 10 10 10 10)"); everything else identical (html5lib tokenizer 6976/0/60 standing skips, tree 1792/0,
+  web_globals 390/0, about 72/0, media_element 31/0, windows_compile 41/0, macos_compile 38/0, ShellTest 11/0,
+  DomTest 17/0, BrowserTest 17/0, kagi_stream 2/0, raster_diff 6/0). wpt_fast "passed 266 failed 264 skipped 0
+  (regressions 0, improved 9)": the same as #89's gate (the baseline's /url/failure.html was the timeout flake).
+- 23:46-23:48 layout A/B (ab-measure; tests/measure/layout_ab.sh, gcc 14.2 -O2, base 8beadc8 vs this tree, 15 rounds x
+  21 first frames per process, rotation A B A2, host under load from one other lane, load 1.4-2.2)
+  [logs/234650-94-layout-ab.log, verdict logs/234832-94-layout-ab-verdict.log]. B runs the product path: past the table
+  through a cache and a measuring function (style_bench.c builds that in when the tree has src/c/zero_width.h).
+  layout medians: hackernews +1.4 % (A/A +0.8 %, floor +-2.3 %), wikipedia +0.8 % (floor +-3.1 %), kagi +1.2 % (floor
+  +-4.7 %): within noise, Latin is not slower outside the floor; wikipedia-ru +2.5 % (floor +-3.8 %): within noise.
+  style+layout totals within noise on all four (-0.6 .. +0.7 %).
+- 23:49-23:52 the three commits' trees, built and run (zig cc -O1 -g, layout + browser): stage 1 (thread scratch only)
+  "suite layout: passed 212 failed 0", "suite browser: passed 160 failed 0" [logs/234907-94-stage1-check.log]; stage 2
+  (+ background title) layout 212/0, browser 162/0 [logs/235102-94-stage2-check.log]; final (test_browser.c sections
+  reordered so the commits add them in turn) layout 229/0, browser 177/0 [logs/235132-94-final-browser-check.log].
+- 23:49 ASan+UBSan host suites (gcc 14.2) on the re-synced gate copy started [logs/234853-94-gate-asan.log]; 23:52
+  Speedometer through the core: the first start found no tests/fixtures/speedometer in this worktree (untracked; "no client" x3, stopped); rerun 00:03 serving the main tree's copy on 127.0.0.1:8094 [logs/000328-94-speedometer-suites.log].
+- 00:13 Speedometer through the core [logs/000328-94-speedometer-suites.log]: 20 of 20 "done true", 20 "no error" (the script's exit status 1 is its last grep finding no error, as in every earlier run). Ran beside the ASan suites.
+- 00:30 ASan+UBSan host suites (gcc 14.2) on the gate copy [logs/234853-94-gate-asan.log]: "suites failed 0"; layout
+  229/0, browser 177/0, about 72/0, media_element 31/0, web_globals 390/0, js_* all 0 failed, script_cache 27/0,
+  error_log 19/0 (the SEGV line is its deliberate crash child), html5lib 6976/0/60 and 1792/0, ShellTest 11/0;
+  linux_smoke, DomTest, BrowserTest, raster_diff skipped by run.sh under SANITIZE (standing, said in run.sh). No
+  ASan, UBSan or LeakSanitizer report from any suite.
+- 00:33 commits on text: #94 (1/3) thread scratch, (2/3) background title, (3/3) text widths; each commit's tree built and run as above (stage checks), the full gate and ASan on the last.

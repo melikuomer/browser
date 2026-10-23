@@ -181,6 +181,7 @@ int main(int argc, char **argv)
     read_counts = (void (*)(AllocCounts *))dlsym(RTLD_DEFAULT, "alloc_count_read");
     reset_peak = (void (*)(void))dlsym(RTLD_DEFAULT, "alloc_count_reset_peak");
     FontMetrics metrics;
+    memset(&metrics, 0, sizeof metrics);
     for (int face = 0; face < FONT_FACE_COUNT; face++) {
         for (int code_point = 0; code_point < FONT_TABLE_SIZE; code_point++)
             metrics.advance[face][code_point] = 0.5f;

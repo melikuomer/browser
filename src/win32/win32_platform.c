@@ -768,6 +768,7 @@ static Platform platform_interface(App *app)
     // decode_image stays NULL: no WebP or AVIF decoder on this skin yet (those images stay
     // broken); image_discard goes with it.
     platform.decode_text = platform_decode_text;
+    platform.measure_advances = text_measure_advances;
     return platform;
 }
 
@@ -852,6 +853,7 @@ static DWORD WINAPI core_main(void *argument)
         Sleep(10);
     }
     browser_destroy(app->browser);
+    text_release_core_measurer(app);
     return 0;
 }
 

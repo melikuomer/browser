@@ -2,7 +2,8 @@
 // list per frame.
 //
 // Lifetimes: FontMetrics is process lifetime (measured once by the shell, see
-// PageView.java). Everything layout allocates is frame lifetime and comes from the frame
+// PageView.java), and so is the advance cache it points to (in the owner's process arena).
+// Everything else layout allocates is frame lifetime and comes from the frame
 // arena the caller passes: scratch goes back to it before returning, and the display list
 // stays in it until the caller resets the arena (after copying the list across JNI).
 //
@@ -69,17 +70,48 @@ enum {
 // Extended cover most of the web's non-CJK text.
 #define FONT_TABLE_SIZE 768
 
+// Advances past the table, measured by whoever draws the text (#94; NOTES.md "#94"): advances[i]
+// is code_points[i]'s advance in em in that face, measured alone. Negative: could not measure
+// (the estimate in FontMetrics is kept for it instead). Called on the thread that owns the cache.
+typedef void (*FontMeasureFunction)(void *context, int face, const uint32_t *code_points, uint32_t count, float *advances);
+
+// Code point -> advance for the faces, filled on first use through a FontMeasureFunction. Its
+// memory comes from the arena it was made in and lives as long as that arena. One thread uses
+// it: the one that lays out with the FontMetrics it hangs off (the core thread's belongs to the
+// Browser; a skin laying out its chrome on its UI thread makes its own).
+typedef struct FontAdvanceCache FontAdvanceCache;
+
 // Advance widths in em (the advance at font size 1). Italic uses the upright widths; the
 // difference in Roboto is under 2%.
 typedef struct FontMetrics {
     float advance[FONT_FACE_COUNT][FONT_TABLE_SIZE];
-    float fallback_advance[FONT_FACE_COUNT];  // code points past the table that are not wide
-    float wide_advance;                       // CJK, Hangul, full-width forms, emoji
+    float fallback_advance[FONT_FACE_COUNT];  // estimate past the table for code points that are not wide
+    float wide_advance;                       // estimate for CJK, Hangul, full-width forms, emoji
+    // Past the table, measured. NULL: the two estimates above. Marks and other zero-width code
+    // points take 0 either way. Zero-initialise a FontMetrics before filling the table.
+    FontAdvanceCache *measured;
 } FontMetrics;
 
+// NULL when the arena is out of memory.
+FontAdvanceCache *font_advance_cache_create(Arena *arena, FontMeasureFunction measure, void *context);
+
+typedef struct FontAdvanceCounts {
+    uint32_t entries;      // (face, code point) pairs known, zero-width ones included
+    uint32_t slots;        // table size
+    uint32_t calls;        // FontMeasureFunction calls so far
+    uint32_t code_points;  // code points those calls asked about
+} FontAdvanceCounts;
+void font_advance_cache_counts(const FontAdvanceCache *cache, FontAdvanceCounts *counts);
+
 // Width in CSS px of UTF-8 text in one face (FONT_FACE_*) at size px, as layout measures
-// it: per-code-point advances, no kerning or shaping. Canvas measureText uses it too.
+// it: per-code-point advances, no kerning or shaping. Canvas measureText uses it too. Code
+// points past the table that metrics->measured has not seen are measured in one call per run.
 float layout_measure_text(const FontMetrics *metrics, int face, float size, const char *text, size_t length);
+// The advance in em layout gives one code point. Skins that draw glyph by glyph (raster.c's
+// callback) move the pen by this, so drawn text sits where layout measured it.
+float layout_code_point_advance(const FontMetrics *metrics, int face, uint32_t code_point);
+// 1 for the code points that take no room: marks (Mn, Me) and Default_Ignorable_Code_Point.
+int layout_zero_width(uint32_t code_point);
 
 enum {
     TEXT_BOLD = 1,

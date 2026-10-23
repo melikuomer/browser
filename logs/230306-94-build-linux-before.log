@@ -1,0 +1,9 @@
+== clang version 22.1.8, -O2
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/scratch/text-base/out/browser-before-linux
+-rwxrwxr-x 1 meliksah meliksah 2835832 Oct 23 23:05 /home/meliksah/scratch/text-base/out/browser-before-linux
+1d27e561524b2e79235b42212c1afe4762421d796c8bc97c7c49b7c9aaaabf94  /home/meliksah/scratch/text-base/out/browser-before-linux

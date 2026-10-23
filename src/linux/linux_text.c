@@ -1,6 +1,7 @@
-// Text for the Linux skin (#90): the advance table layout measures with, and glyph coverage
-// masks for raster.c, both from the same fonts. UI thread only (FreeType faces are not shared
-// across threads).
+// Text for the Linux skin (#90): the advance table layout measures with, the advances past it
+// (#94), and glyph coverage masks for raster.c, all from the same fonts. The UI thread draws and
+// measures its chrome; the core thread measures page text past the table through
+// text_measure_advances. Both reach FreeType only under GlyphCache.lock.
 //
 // Faces: fontconfig's answer for "sans-serif" and "monospace" at regular and bold weight, roman
 // and italic, which is whatever the user's configuration says those are (DejaVu on this VM). A
@@ -9,11 +10,14 @@
 // the first font of fontconfig's sorted fallback list that has it, and measured the same way,
 // so layout and drawing agree on where it comes from.
 //
-// Advances come from the metrics table times the size, not from FreeType's hinted advance at
-// that size: raster moves the pen by what the glyph function says, and layout broke lines with
-// the table, so anything else would let drawn text drift off its lines. Hinting is FreeType's
-// light mode (vertical only), which keeps glyph shapes where the unhinted advances put them and
-// lets the quarter-pixel pen offset raster passes be honoured (Win32's GDI drops it).
+// Advances are what layout measured, times the size, not FreeType's hinted advance at that
+// size: raster moves the pen by what the glyph function says, and layout broke lines with the
+// same numbers, so anything else would let drawn text drift off its lines. Under the table they
+// are the table's; past it the UI thread's advance cache answers, filled by the same function
+// the core's cache is (text_measure_advances), so a Cyrillic letter is as wide on screen as in
+// the line layout broke (before #94 it was an 'n' wide, and wide letters overlapped). Hinting is
+// FreeType's light mode (vertical only), which keeps glyph shapes where the unhinted advances
+// put them and lets the quarter-pixel pen offset raster passes be honoured (Win32's GDI drops it).
 //
 // Not drawn: colour emoji (CBDT/sbix/COLR glyphs; raster's glyph callback is a coverage mask),
 // and code points no installed font has (a gap of the table's advance, no box).
@@ -69,9 +73,25 @@ static float measure(GlyphCache *cache, FT_Face face, uint32_t code_point)
     return (float)advance / (float)face->units_per_EM;
 }
 
+void text_measure_advances(void *context, int face, const uint32_t *code_points, uint32_t count, float *advances)
+{
+    App *app = context;
+    GlyphCache *cache = &app->glyphs;
+    pthread_mutex_lock(&cache->lock);
+    for (uint32_t index = 0; index < count; index++) {
+        float advance = measure(cache, cache->faces[face], code_points[index]);
+        advances[index] = advance >= 0 ? advance : cache->missing_advance[face];
+    }
+    pthread_mutex_unlock(&cache->lock);
+}
+
 int text_start(App *app)
 {
     GlyphCache *cache = &app->glyphs;
+    pthread_mutex_init(&cache->lock, NULL);
+    cache->arena = arena_create(16 * 1024);
+    if (!cache->arena)
+        return -1;
     if (FT_Init_FreeType(&cache->library) != 0)
         return -1;
     if (!FcInit())
@@ -136,6 +156,7 @@ int text_start(App *app)
         FT_Face font = cache->faces[face];
         FT_Get_Advance(font, 0, FT_LOAD_NO_SCALE, &missing);
         float missing_advance = font->units_per_EM ? (float)missing / (float)font->units_per_EM : 0.5f;
+        cache->missing_advance[face] = missing_advance;
         for (uint32_t code_point = 0; code_point < FONT_TABLE_SIZE; code_point++) {
             // Control characters draw nothing and take no room.
             if (code_point < 32) {
@@ -145,26 +166,16 @@ int text_start(App *app)
             float advance = measure(cache, font, code_point);
             metrics->advance[face][code_point] = advance >= 0 ? advance : missing_advance;
         }
-        // Past the table: most other alphabets average about an 'n' (PageView does the same).
+        // Past the table the platform measures (#94); these are only the estimates for a cache
+        // that is full: most other alphabets average about an 'n' (PageView does the same).
         metrics->fallback_advance[face] = metrics->advance[face]['n'];
     }
     // CJK advances: a full em in every CJK font; measured anyway in case the installed one differs.
     float wide = measure(cache, cache->faces[0], 0x6C49);
     metrics->wide_advance = wide >= 0.5f && wide <= 1.5f ? wide : 1.0f;
+    // The UI thread's own cache past the table: the chrome's text, and the pen in text_glyph.
+    metrics->measured = font_advance_cache_create(cache->arena, text_measure_advances, app);
     return 0;
-}
-
-static float table_advance(const FontMetrics *metrics, int face, uint32_t code_point)
-{
-    if (code_point < FONT_TABLE_SIZE)
-        return metrics->advance[face][code_point];
-    // The ranges layout.c counts as wide (CJK, Hangul, full-width forms, emoji).
-    if ((code_point >= 0x1100 && code_point <= 0x115F) || (code_point >= 0x2E80 && code_point <= 0xA4CF) ||
-        (code_point >= 0xAC00 && code_point <= 0xD7A3) || (code_point >= 0xF900 && code_point <= 0xFAFF) ||
-        (code_point >= 0xFE30 && code_point <= 0xFE4F) || (code_point >= 0xFF00 && code_point <= 0xFF60) ||
-        (code_point >= 0xFFE0 && code_point <= 0xFFE6) || code_point >= 0x1F300)
-        return metrics->wide_advance;
-    return metrics->fallback_advance[face];
 }
 
 static GlyphCacheEntry *cache_slot(GlyphCache *cache, uint32_t code_point, uint64_t key)
@@ -179,8 +190,8 @@ static GlyphCacheEntry *cache_slot(GlyphCache *cache, uint32_t code_point, uint6
     return NULL;
 }
 
-// Rasterizes one glyph with FreeType into the cache. 0 on success (an empty glyph, a space or a
-// code point no font has, is a success with a 0 x 0 mask).
+// Rasterizes one glyph with FreeType into the cache, the caller holding cache->lock. 0 on
+// success (an empty glyph, a space or a code point no font has, is a success with a 0 x 0 mask).
 static int rasterize(GlyphCache *cache, GlyphCacheEntry *entry, uint32_t code_point, uint64_t key, int face_index, uint32_t size64, int quarter)
 {
     entry->code_point = code_point;
@@ -252,7 +263,7 @@ int text_glyph(void *context, uint32_t code_point, uint32_t text_flags, float si
     App *app = context;
     GlyphCache *cache = &app->glyphs;
     int face = face_of(text_flags);
-    glyph->advance = table_advance(&app->metrics, face & 3, code_point) * size;
+    glyph->advance = layout_code_point_advance(&app->metrics, face & 3, code_point) * size;
     if (!(size >= 1 && size <= 4096) || code_point < 32 || code_point > 0x10FFFF || (code_point >= 0xD800 && code_point <= 0xDFFF))
         return 0;
     if (text_flags & TEXT_AHEM) {
@@ -285,8 +296,13 @@ int text_glyph(void *context, uint32_t code_point, uint32_t text_flags, float si
         if (!entry)
             return 0;
     }
-    if (!entry->used && rasterize(cache, entry, code_point, key, face, size64, quarter) != 0)
-        return 0;
+    if (!entry->used) {
+        pthread_mutex_lock(&cache->lock);
+        int status = rasterize(cache, entry, code_point, key, face, size64, quarter);
+        pthread_mutex_unlock(&cache->lock);
+        if (status != 0)
+            return 0;
+    }
     if (entry->width == 0 || entry->height == 0)
         return 0;
     glyph->coverage = cache->masks + entry->offset;
@@ -326,6 +342,11 @@ void text_release(App *app)
     if (cache->library)
         FT_Done_FreeType(cache->library);
     cache->library = NULL;
+    app->metrics.measured = NULL;
+    if (cache->arena)
+        arena_destroy(cache->arena);
+    cache->arena = NULL;
+    pthread_mutex_destroy(&cache->lock);
     // fontconfig's own caches (what a leak checker would otherwise report at exit).
     FcFini();
 }

@@ -15,6 +15,7 @@
 
 #include "file_io.h"
 #include "url.h"
+#include "zero_width.h"
 
 static int64_t real_ms(void)
 {
@@ -883,6 +884,73 @@ static void host_video_frame(void *context, uint32_t surface, const uint8_t *bgr
     host->last_frame_pixel = bgra ? (uint32_t)bgra[0] | (uint32_t)bgra[1] << 8 | (uint32_t)bgra[2] << 16 | (uint32_t)bgra[3] << 24 : 0;
 }
 
+// ---- text (#94) ---------------------------------------------------------------------------------------
+
+float host_advance(int face, uint32_t code_point)
+{
+    // Monospace is a fixed 0.6 em, as real monospace fonts are; the rest spreads over
+    // 0.35..0.75 em so that two different letters rarely share a width and a wrong one shows.
+    if (face == FONT_FACE_MONOSPACE || face == FONT_FACE_MONOSPACE_BOLD)
+        return 0.6f;
+    float advance = 0.35f + (float)((code_point * 7u) % 41u) * 0.01f;
+    return face == FONT_FACE_BOLD ? advance + 0.05f : advance;
+}
+
+static int host_zero_width(uint32_t code_point)
+{
+    uint32_t low = 0;
+    uint32_t high = (uint32_t)(sizeof ZERO_WIDTH_RANGES / sizeof ZERO_WIDTH_RANGES[0]);
+    while (low < high) {
+        uint32_t middle = (low + high) / 2;
+        if (code_point < ZERO_WIDTH_RANGES[middle][0])
+            high = middle;
+        else if (code_point > ZERO_WIDTH_RANGES[middle][1])
+            low = middle + 1;
+        else
+            return 1;
+    }
+    return 0;
+}
+
+// Platform.measure_advances: the table above, each code point alone (marks included: the core
+// is the one that knows they take no room in a line).
+static void host_measure_advances(void *context, int face, const uint32_t *code_points, uint32_t count, float *advances)
+{
+    HostPlatform *host = context;
+    host->counters.advance_calls++;
+    host->counters.advance_code_points += count;
+    for (uint32_t index = 0; index < count; index++)
+        advances[index] = host_advance(face, code_points[index]);
+}
+
+float host_measure_line(int face, float size, const char *text, size_t length)
+{
+    const unsigned char *bytes = (const unsigned char *)text;
+    float total = 0;
+    size_t position = 0;
+    while (position < length) {
+        // Well-formed UTF-8 only: the tests write these lines.
+        uint32_t code_point = bytes[position];
+        size_t step = 1;
+        if (code_point >= 0xF0) {
+            code_point &= 0x07;
+            step = 4;
+        } else if (code_point >= 0xE0) {
+            code_point &= 0x0F;
+            step = 3;
+        } else if (code_point >= 0xC0) {
+            code_point &= 0x1F;
+            step = 2;
+        }
+        for (size_t index = 1; index < step && position + index < length; index++)
+            code_point = (code_point << 6) | (bytes[position + index] & 0x3F);
+        position += step;
+        if (!host_zero_width(code_point))
+            total += host_advance(face, code_point);
+    }
+    return total * size;
+}
+
 static int64_t media_clock(void *opaque)
 {
     return host_now(opaque);
@@ -909,6 +977,7 @@ Platform host_platform_interface(HostPlatform *host)
     platform.image_ready = host_image_ready;
     platform.images_dropped = host_images_dropped;
     platform.decode_text = host_decode_text;
+    platform.measure_advances = host_measure_advances;
     platform.media_supports = host_media_supports;
     platform.decoder_open = host_decoder_open;
     platform.decoder_feed = host_decoder_feed;

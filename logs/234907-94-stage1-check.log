@@ -1,0 +1,5 @@
+built test_layout
+built test_browser
+suite layout: passed 212 failed 0 skipped 0
+PASS core_thread_scratch_freed
+suite browser: passed 160 failed 0 skipped 0

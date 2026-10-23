@@ -24,6 +24,7 @@
 #include <math.h>
 #include "linebreak.h"
 #include "punctuation.h"
+#include "zero_width.h"
 #include "timing.h"
 
 #include "form.h"
@@ -643,13 +644,254 @@ static int font_face(uint32_t flags)
     return face;
 }
 
-static float code_point_advance(const FontMetrics *metrics, int face, uint32_t code_point)
+int layout_zero_width(uint32_t code_point)
 {
-    if (code_point < FONT_TABLE_SIZE)
-        return metrics->advance[face][code_point];
+    uint32_t low = 0;
+    uint32_t high = (uint32_t)(sizeof ZERO_WIDTH_RANGES / sizeof ZERO_WIDTH_RANGES[0]);
+    while (low < high) {
+        uint32_t middle = (low + high) / 2;
+        if (code_point < ZERO_WIDTH_RANGES[middle][0])
+            high = middle;
+        else if (code_point > ZERO_WIDTH_RANGES[middle][1])
+            low = middle + 1;
+        else
+            return 1;
+    }
+    return 0;
+}
+
+// What a code point past the table gets when nobody measured it: 0 for marks and ignorables,
+// else the shell's guesses (an 'n', or a full em for CJK).
+static float estimated_advance(const FontMetrics *metrics, int face, uint32_t code_point)
+{
+    if (layout_zero_width(code_point))
+        return 0;
     if (is_wide(code_point))
         return metrics->wide_advance;
     return metrics->fallback_advance[face];
+}
+
+// ---- the advance cache (#94) --------------------------------------------------------------------------
+//
+// Open addressing, linear probing, one table for the four faces: key = (face << 21 | code point)
+// + 1, so 0 marks an empty slot. A slot is 8 bytes; probing a Cyrillic page's 70-odd letters in
+// four faces stays inside a few cache lines. Growth doubles at 3/4 load and gives the old table
+// back to the arena's free list; past FONT_CACHE_MAXIMUM_SLOTS new code points are not kept and
+// take the estimate (a page cycling through all of CJK in every face would get there: 98 K
+// pairs, 1 MB of table).
+
+#define FONT_CACHE_FIRST_SLOTS 256u
+#define FONT_CACHE_MAXIMUM_SLOTS (128u * 1024u)
+#define FONT_MEASURE_BATCH 256u
+// An advance asked for in the current batch and not answered yet. Never seen outside fill_run.
+#define FONT_ADVANCE_PENDING (-1.0f)
+
+typedef struct FontAdvanceSlot {
+    uint32_t key;
+    float advance;
+} FontAdvanceSlot;
+
+struct FontAdvanceCache {
+    Arena *arena;
+    FontMeasureFunction measure;
+    void *context;
+    FontAdvanceSlot *slots;  // NULL until the first code point past the table
+    uint32_t capacity;       // a power of two
+    uint32_t shift;          // 32 - log2(capacity): the hash's top bits pick the slot
+    uint32_t count;
+    uint32_t calls;
+    uint32_t code_points;
+    // At the cap (or out of memory): nothing new goes in, and a miss takes the estimate without
+    // walking its run again (that walk per miss would make a run of uncached letters quadratic).
+    int full;
+};
+
+FontAdvanceCache *font_advance_cache_create(Arena *arena, FontMeasureFunction measure, void *context)
+{
+    FontAdvanceCache *cache = arena_push(arena, sizeof *cache);
+    if (!cache)
+        return NULL;
+    memset(cache, 0, sizeof *cache);
+    cache->arena = arena;
+    cache->measure = measure;
+    cache->context = context;
+    return cache;
+}
+
+void font_advance_cache_counts(const FontAdvanceCache *cache, FontAdvanceCounts *counts)
+{
+    memset(counts, 0, sizeof *counts);
+    if (!cache)
+        return;
+    counts->entries = cache->count;
+    counts->slots = cache->capacity;
+    counts->calls = cache->calls;
+    counts->code_points = cache->code_points;
+}
+
+static uint32_t advance_key(int face, uint32_t code_point)
+{
+    return (((uint32_t)face << 21) | code_point) + 1;
+}
+
+// The slot holding key, or the empty slot where it would go. The table is never full (3/4).
+static FontAdvanceSlot *advance_slot(const FontAdvanceCache *cache, uint32_t key)
+{
+    uint32_t mask = cache->capacity - 1;
+    uint32_t index = (key * 0x9E3779B1u) >> cache->shift;
+    for (;;) {
+        FontAdvanceSlot *slot = &cache->slots[index];
+        if (slot->key == key || slot->key == 0)
+            return slot;
+        index = (index + 1) & mask;
+    }
+}
+
+static int grow_advances(FontAdvanceCache *cache)
+{
+    uint32_t capacity = cache->capacity ? cache->capacity * 2 : FONT_CACHE_FIRST_SLOTS;
+    if (capacity > FONT_CACHE_MAXIMUM_SLOTS)
+        return -1;
+    FontAdvanceSlot *slots = arena_alloc(cache->arena, (size_t)capacity * sizeof *slots);
+    if (!slots)
+        return -1;
+    memset(slots, 0, (size_t)capacity * sizeof *slots);
+    FontAdvanceSlot *old = cache->slots;
+    uint32_t old_capacity = cache->capacity;
+    cache->slots = slots;
+    cache->capacity = capacity;
+    cache->shift = 32;
+    for (uint32_t size = capacity; size > 1; size >>= 1)
+        cache->shift--;
+    for (uint32_t index = 0; index < old_capacity; index++) {
+        if (old[index].key)
+            *advance_slot(cache, old[index].key) = old[index];
+    }
+    if (old)
+        arena_release(cache->arena, old);
+    return 0;
+}
+
+// The known slot for key, or NULL.
+static const FontAdvanceSlot *find_advance(const FontAdvanceCache *cache, uint32_t key)
+{
+    if (!cache->slots)
+        return NULL;
+    const FontAdvanceSlot *slot = advance_slot(cache, key);
+    return slot->key == key ? slot : NULL;
+}
+
+// key's slot, made empty-handed (advance pending) when new; NULL when the cache is full.
+static FontAdvanceSlot *insert_advance(FontAdvanceCache *cache, uint32_t key, int *created)
+{
+    *created = 0;
+    if ((cache->count + 1) * 4 > cache->capacity * 3 && grow_advances(cache) != 0) {
+        // Full for good: only lookups from here on.
+        cache->full = 1;
+        if (!cache->slots)
+            return NULL;
+        FontAdvanceSlot *slot = advance_slot(cache, key);
+        return slot->key == key ? slot : NULL;
+    }
+    FontAdvanceSlot *slot = advance_slot(cache, key);
+    if (slot->key == 0) {
+        slot->key = key;
+        slot->advance = FONT_ADVANCE_PENDING;
+        cache->count++;
+        *created = 1;
+    }
+    return slot;
+}
+
+static void flush_batch(const FontMetrics *metrics, int face, const uint32_t *batch, uint32_t count)
+{
+    FontAdvanceCache *cache = metrics->measured;
+    float advances[FONT_MEASURE_BATCH];
+    for (uint32_t index = 0; index < count; index++)
+        advances[index] = FONT_ADVANCE_PENDING;
+    cache->calls++;
+    cache->code_points += count;
+    cache->measure(cache->context, face, batch, count, advances);
+    for (uint32_t index = 0; index < count; index++) {
+        FontAdvanceSlot *slot = advance_slot(cache, advance_key(face, batch[index]));
+        // A platform that could not measure (or answered nonsense) leaves the estimate in place
+        // for good: asking again on every layout would cost a platform call per frame.
+        float advance = advances[index];
+        slot->advance = advance >= 0 && advance < 64 ? advance : estimated_advance(metrics, face, batch[index]);
+    }
+}
+
+// Every code point of the run past the table that the cache has not seen goes in: zero-width
+// ones at once, the rest asked of the platform, each once, FONT_MEASURE_BATCH at a time.
+static void fill_run(const FontMetrics *metrics, int face, const char *text, size_t length)
+{
+    FontAdvanceCache *cache = metrics->measured;
+    uint32_t batch[FONT_MEASURE_BATCH];
+    uint32_t count = 0;
+    size_t position = 0;
+    while (position < length) {
+        uint32_t code_point;
+        position += decode_utf8((const unsigned char *)text + position, length - position, &code_point);
+        if (code_point < FONT_TABLE_SIZE)
+            continue;
+        int created;
+        FontAdvanceSlot *slot = insert_advance(cache, advance_key(face, code_point), &created);
+        if (!slot || !created)
+            continue;
+        if (layout_zero_width(code_point)) {
+            slot->advance = 0;
+            continue;
+        }
+        batch[count] = code_point;
+        count++;
+        if (count == FONT_MEASURE_BATCH) {
+            flush_batch(metrics, face, batch, count);
+            count = 0;
+        }
+    }
+    if (count > 0)
+        flush_batch(metrics, face, batch, count);
+}
+
+// A code point past the table: the cache, then (on a miss) the platform for the rest of the
+// run starting at it, then the estimate if the cache could not keep it.
+static float past_table_advance(const FontMetrics *metrics, int face, uint32_t code_point, const char *rest, size_t rest_length)
+{
+    FontAdvanceCache *cache = metrics->measured;
+    if (!cache || !cache->measure)
+        return estimated_advance(metrics, face, code_point);
+    uint32_t key = advance_key(face, code_point);
+    const FontAdvanceSlot *slot = find_advance(cache, key);
+    if (!slot && !cache->full) {
+        fill_run(metrics, face, rest, rest_length);
+        slot = find_advance(cache, key);
+    }
+    return slot ? slot->advance : estimated_advance(metrics, face, code_point);
+}
+
+float layout_code_point_advance(const FontMetrics *metrics, int face, uint32_t code_point)
+{
+    if (code_point < FONT_TABLE_SIZE)
+        return metrics->advance[face][code_point];
+    char bytes[4];
+    size_t length = 0;
+    if (code_point < 0x800) {
+        bytes[0] = (char)(0xC0 | (code_point >> 6));
+        bytes[1] = (char)(0x80 | (code_point & 0x3F));
+        length = 2;
+    } else if (code_point < 0x10000) {
+        bytes[0] = (char)(0xE0 | (code_point >> 12));
+        bytes[1] = (char)(0x80 | ((code_point >> 6) & 0x3F));
+        bytes[2] = (char)(0x80 | (code_point & 0x3F));
+        length = 3;
+    } else {
+        bytes[0] = (char)(0xF0 | (code_point >> 18));
+        bytes[1] = (char)(0x80 | ((code_point >> 12) & 0x3F));
+        bytes[2] = (char)(0x80 | ((code_point >> 6) & 0x3F));
+        bytes[3] = (char)(0x80 | (code_point & 0x3F));
+        length = 4;
+    }
+    return past_table_advance(metrics, face, code_point, bytes, length);
 }
 
 float layout_measure_text(const FontMetrics *metrics, int face, float size, const char *text, size_t length)
@@ -658,8 +900,12 @@ float layout_measure_text(const FontMetrics *metrics, int face, float size, cons
     size_t position = 0;
     while (position < length) {
         uint32_t code_point;
+        size_t start = position;
         position += decode_utf8((const unsigned char *)text + position, length - position, &code_point);
-        total += code_point_advance(metrics, face, code_point);
+        if (code_point < FONT_TABLE_SIZE)
+            total += metrics->advance[face][code_point];
+        else
+            total += past_table_advance(metrics, face, code_point, text + start, length - start);
     }
     return total * size;
 }
@@ -916,7 +1162,7 @@ static void apply_ellipsis(Layout *layout)
             while (keep < item.text_length) {
                 uint32_t code_point;
                 size_t step = decode_utf8((const unsigned char *)text + keep, item.text_length - keep, &code_point);
-                float next = advances + (ahem ? 1.0f : code_point_advance(layout->metrics, face, code_point));
+                float next = advances + (ahem ? 1.0f : layout_code_point_advance(layout->metrics, face, code_point));
                 if (item.x + next * item.font_size > limit)
                     break;
                 advances = next;

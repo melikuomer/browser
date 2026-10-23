@@ -10,6 +10,9 @@
 #   https_untrusted the same server without that CA: refused, with OpenSSL's verify error
 #   example_live    https://example.com/ from the internet (SKIP, said so, when offline)
 #   tabs_restore    two tabs, SIGTERM, a restart with no URLs: both tabs come back
+#   text_widths     ten wide Cyrillic, Greek and Armenian letters per line (site/scripts.html,
+#                   DejaVu here): ten separate ink runs each, i.e. drawn at their own measured
+#                   advances (#94; with an 'n' width for every letter past Latin they merged)
 #   media           an H.264+AAC <video> through libavcodec: canPlayType says "probably",
 #                   playback passes 0.5 s, and frames reach the screen
 #   media_vp9, media_av1   the same page with a VP9+Opus WebM and an AV1 WebM (libdav1d)
@@ -177,6 +180,23 @@ if timeout 10 curl -sS -o /dev/null https://example.com/ 2> /dev/null; then
     fi
 else
     skip example_live "https://example.com/ not reachable from this machine (curl, 10 s)"
+fi
+
+# ---- text past Latin (#94) ---------------------------------------------------------------------------
+run text --wait-title "Scripts smoke" "http://127.0.0.1:$HTTP_PORT/scripts.html"
+# Five lines 60 px apart (40 px text), under the 74 px chrome and the body's 8 px margin.
+text_runs=""
+text_ok=$RUN_STATUS
+for line in 0 1 2 3 4; do
+    read -r -a runs <<< "$(python3 "$HERE/text_runs.py" "$RUN_PNG" 0 $((82 + 60 * line)) 1100 60 2> /dev/null)"
+    text_runs="$text_runs ${runs[1]:-?}"
+    [ "${runs[1]:-0}" = 10 ] || text_ok=1
+done
+if [ "$text_ok" -eq 0 ]; then
+    pass text_widths "ink runs per line:$text_runs (ш ж ω Մ, bold ш)"
+else
+    fail text_widths "ink runs per line:$text_runs, want 10 each (letters overlapping); $RUN_PNG"
+    explain text
 fi
 
 # ---- tabs restore ----------------------------------------------------------------------------------

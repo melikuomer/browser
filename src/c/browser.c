@@ -1354,6 +1354,11 @@ Browser *browser_create(const BrowserConfig *config)
         browser->metrics = *config->font_metrics;
     else
         default_metrics(&browser->metrics);
+    // Past the table, the core thread measures through the platform into a cache of its own
+    // (#94); a cache the skin hung on its FontMetrics is its UI thread's, never this thread's.
+    browser->metrics.measured = NULL;
+    if (browser->platform.measure_advances)
+        browser->metrics.measured = font_advance_cache_create(browser->arena, browser->platform.measure_advances, browser->platform.context);
     browser->user_agent = copy_string(browser->arena, config->user_agent ? config->user_agent : "Mozilla/5.0");
     browser->honest_user_agent = copy_string(browser->arena, config->honest_user_agent ? config->honest_user_agent : browser->user_agent);
     browser->accept_language = copy_string(browser->arena, config->accept_language ? config->accept_language : "en-US,en;q=0.9");
