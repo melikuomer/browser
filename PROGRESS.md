@@ -3459,3 +3459,8 @@
   skips), wpt_fast "passed 202 failed 265 skipped 0 (regressions 0, improved 5)" (60 worker tests added), kagi_stream
   2/0/0, raster_diff 6/0/0. JDK 21.0.12.1, host cc clang 22.1.8. No Node in these suites.
 - Done 2026-10-23 12:20. Not done, with reasons: NOTES.md "#83 status", "Left out".
+
+## #88 (worker w-587c61): merge viz (#84 about: pages) into main
+
+- Claimed 12:20 (2026-10-23). Inbox read (nothing after 2026-10-22 16:12). main at f46e2d0 (#83 done), viz at a542a6f
+  (#84 done; it merged main up to 561bfc2). Usage under the guard (14 % weekly at 09:53).
