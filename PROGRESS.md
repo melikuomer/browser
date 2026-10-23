@@ -3861,3 +3861,22 @@
 - 21:21 gate: 64 media tests (314 subtests) added to tests/wpt/fast-subset.txt + fast-expected.json after three
   identical runs at 4000 ms [logs/212118-89-media-fast-trials.log]; a raised expectation fails the suite (exit 1)
   [logs/212148-89-gate-raised.log].
+
+## #91: real decode on Android (AMediaCodec, AAudio, a native video surface), branch amedia (2026-10-23)
+
+- 21:45 start. claude-usage: weekly all-models 33 % (guard 85 %), session 24 %. Read INBOX up to 2026-10-23 21:40,
+  JOB-RULES.md, NOTES.md "#89", skills browser-release and ab-measure. #89 still running on main (amedia = main at
+  0163158); main gets merged in when #89 is done. Highest artifact built anywhere: m33 (exe), so the APK is m34 or later.
+  Plan: (1) src/c/mediacodec_config.{h,c}, platform-free, host red tests first (codec string -> MIME/profile/level,
+  avcC/hvcC/av1C/vpcC/ASC/OpusHead/Vorbis -> csd-N, length-prefixed NALs -> Annex B, I420/NV12 -> BGRA);
+  (2) src/c/media_android.c: AMediaCodec decoders (synchronous dequeue = the seam's pull model), AAudio sink and clock,
+  AMediaCodecStore support answers (API 36, dlsym) with MediaCodecList.findDecoderForFormat over JNI below 36;
+  (3) the skin: a SurfaceTexture per <video> surface (process lifetime, survives the Activity), a TextureView under
+  PageView at the VIDEO rect, PageView clips the rect out of what is drawn before the VIDEO item; BGRA fallback;
+  (4) check.sh checks for the new libraries/symbols; (5) phone checklist; (6) release per browser-release.
+- 22:03 src/c/mediacodec_config.{h,c} + tests/test_mediacodec.c (wired into tests/run.sh). Red first against stubs:
+  "suite mediacodec: passed 37 failed 77" [logs/215902-91-mediacodec-red.log] (the 37 are refusal cases a stub passes).
+  Implemented: "passed 114 failed 0 skipped 0" [logs/220256-91-mediacodec-green.log], gcc ASan+UBSan the same
+  [logs/220258-91-mediacodec-asan.log]. Oracle: ffmpeg h264_mp4toannexb / hevc_mp4toannexb on the fixtures (csd and
+  first-sample lengths + Adler-32 in the test's header). Opus csd-2 = 80 ms: C2SoftOpusDec keeps each input's timestamp
+  on its output and discards the pre-roll after a flush (read from AOSP main, C2SoftOpusDec.cpp onFlush_sm/process).
