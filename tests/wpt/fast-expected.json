@@ -1587,6 +1587,246 @@
   "pass": false,
   "subtests_passed": 7
  },
+ "/workers/SharedWorker-constructor.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/workers/SharedWorker-simple.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/workers/Worker-call.worker.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/Worker-location.sub.any.worker.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/Worker-replace-global-constructor.any.worker.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/Worker-terminate-forever.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/Worker-timeout-increasing-order.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/WorkerGlobalScope_ErrorEvent_lineno.htm": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/WorkerGlobalScope_importScripts_NosniffErr.htm": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/WorkerLocation.htm": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/WorkerLocation_host.htm": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/WorkerLocation_port.htm": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/WorkerLocation_search_fragment.htm": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/WorkerNavigator_appName.htm": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/WorkerNavigator_userAgent.htm": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/Worker_ErrorEvent_error.htm": {
+  "pass": true,
+  "subtests_passed": 3
+ },
+ "/workers/Worker_ErrorEvent_type.htm": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/Worker_script_mimetype.htm": {
+  "pass": false,
+  "subtests_passed": 4
+ },
+ "/workers/constructors/SharedWorker/NaN-arguments.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/workers/constructors/SharedWorker/dummy-shared-worker.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/workers/constructors/SharedWorker/name.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/workers/constructors/SharedWorker/port-onmessage.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/workers/constructors/SharedWorker/setting-port-members.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/workers/constructors/Worker/AbstractWorker.onerror.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/constructors/Worker/constructor-utf16-bom.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/workers/constructors/Worker/expected-self-properties.worker.html": {
+  "pass": false,
+  "subtests_passed": 4
+ },
+ "/workers/constructors/Worker/use-base-url.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/dedicated-worker-parse-error-failure.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/workers/examples/general.worker.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/workers/interfaces/DedicatedWorkerGlobalScope/postMessage/event-ports-dedicated.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/interfaces/DedicatedWorkerGlobalScope/postMessage/second-argument-dictionary.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/interfaces/DedicatedWorkerGlobalScope/postMessage/setting-postMessage.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/interfaces/SharedWorkerGlobalScope/name/setting.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/workers/interfaces/WorkerGlobalScope/close/setTimeout.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/interfaces/WorkerGlobalScope/location/worker-separate-file.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/interfaces/WorkerGlobalScope/onerror/message-classic-Error.html": {
+  "pass": true,
+  "subtests_passed": 10
+ },
+ "/workers/interfaces/WorkerGlobalScope/onerror/propagate-to-window-onerror.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/interfaces/WorkerUtils/WindowTimers/003.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/interfaces/WorkerUtils/importScripts/002.worker.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/interfaces/WorkerUtils/importScripts/006.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/interfaces/WorkerUtils/importScripts/010.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/interfaces/WorkerUtils/importScripts/report-error-same-origin.sub.any.worker.html": {
+  "pass": true,
+  "subtests_passed": 4
+ },
+ "/workers/interfaces/WorkerUtils/navigator/004.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/interfaces/WorkerUtils/navigator/008.worker.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/modules/dedicated-worker-import-csp.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/workers/modules/dedicated-worker-import-failure.html": {
+  "pass": true,
+  "subtests_passed": 6
+ },
+ "/workers/modules/dedicated-worker-options-type.html": {
+  "pass": true,
+  "subtests_passed": 5
+ },
+ "/workers/modules/shared-worker-import-data-url-cross-origin.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/workers/modules/shared-worker-import.window.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/workers/nested_worker_close_from_parent_worker.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/nested_worker_terminate_from_document.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/postMessage_event_properties.htm": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/semantics/encodings/002.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/workers/semantics/interface-objects/002.worker.html": {
+  "pass": true,
+  "subtests_passed": 30
+ },
+ "/workers/semantics/multiple-workers/008.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/workers/semantics/reporting-errors/001.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/workers/semantics/run-a-worker/001.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/semantics/xhr/002.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/workers/semantics/xhr/006.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
+ "/workers/shared-worker-parse-error-failure.html": {
+  "pass": false,
+  "subtests_passed": 0
+ },
  "/xhr/abort-after-receive.any.html": {
   "pass": false,
   "subtests_passed": 0

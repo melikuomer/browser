@@ -3420,3 +3420,8 @@
   checks their type) [logs/112733-c83-wpt-workers-r4.log]: "ran 252 tests: 159 passed, 93 failed, 48 skipped; subtests 558 passed 252 failed", newly
   passing 3, newly failing 0. Host suites [logs/112854-c83-host-tests-4.log]: "suites failed 0"; js_workers 50, browser 68, BrowserTest 13,
   web_globals 388, wpt_fast "passed 160 failed 247 skipped 0 (regressions 0, improved 5)". JDK 21.0.12.1.
+- WPT gate (conformance-loop phase 4): 60 workers/ tests spread over round 4's runnable ones (no harness timeout, no
+  TIMEOUT/NOTRUN subtest) added to tests/wpt/fast-subset.txt with their round-4 results in fast-expected.json (467
+  expectations). Three runs [logs/113354-c83-wpt-fast-gate-3runs.log]: "suite wpt_fast: passed 202 failed 265 skipped 0 (regressions 0,
+  improved 5)" each time. Red when one expectation is raised (shared-worker-parse-error-failure set to pass)
+  [logs/113751-c83-wpt-fast-gate-raised.log]: "REGRESSION ...", "(regressions 1, improved 5)", exit 1.
