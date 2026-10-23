@@ -1426,6 +1426,11 @@ void browser_destroy(Browser *browser)
     config_tree_release(browser->config);
     if (browser->js)
         js_process_destroy(browser->js);
+    // Style's and the sheet parser's per-thread scratch served this browser's pages on this,
+    // the core thread. A skin whose core thread ends before the process (Linux, Win32) left it
+    // behind (#90: 14 blocks at exit under ASan); it grows back if another browser comes.
+    style_release_thread_scratch();
+    css_release_thread_scratch();
     pthread_mutex_destroy(&browser->inbox.lock);
     pthread_cond_destroy(&browser->inbox.posted);
     free(browser->inbox.back.bytes);

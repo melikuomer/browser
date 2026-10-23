@@ -5,6 +5,7 @@
 // copies, history, session restore, script-driven navigations.
 #include <arpa/inet.h>
 #include <errno.h>
+#include <malloc.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -1809,6 +1810,55 @@ static void site_feature_cases(void)
         printf("  (could not remove %s)\n", directory);
 }
 
+// ---- #90's core findings ------------------------------------------------------------------------------------
+
+// The core thread's per-thread scratch (style.c's computed styles, selector caches, restyle
+// marks; css.c's sheet arrays) belongs to that thread's browser: a skin whose core thread ends
+// before the process (Linux, Win32) left it behind. A browser lives and dies on a thread of its
+// own twice; the heap after the second must be where it was after the first (the first warms
+// what is process lifetime on purpose). Under ASan the leak checker sees the same thing.
+static void *core_thread_life(void *argument)
+{
+    (void)argument;
+    HostPlatform host;
+    Browser *browser = start(&host, 1, NULL);
+    char map[1024];
+    snprintf(map, sizeof map, "%s/loads/hackernews.map", fixtures);
+    host_platform_load_map(&host, map, fixtures);
+    host.fixtures_only = 1;
+    post_command(browser, "navigate", "news.ycombinator.com");
+    host_run_until_loaded(&host, 10000);
+    stop(&host);
+    return NULL;
+}
+
+static size_t heap_in_use(void)
+{
+    struct mallinfo2 heap = mallinfo2();
+    return heap.uordblks + heap.hblkhd;
+}
+
+static void core_thread_scratch_cases(void)
+{
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, core_thread_life, NULL) != 0) {
+        check(0, "core_thread_starts", NULL);
+        return;
+    }
+    pthread_join(thread, NULL);
+    size_t before = heap_in_use();
+    if (pthread_create(&thread, NULL, core_thread_life, NULL) != 0) {
+        check(0, "core_thread_starts", NULL);
+        return;
+    }
+    pthread_join(thread, NULL);
+    size_t after = heap_in_use();
+    char detail[128];
+    snprintf(detail, sizeof detail, "heap %zu bytes before, %zu after (%+lld)", before, after, (long long)after - (long long)before);
+    // mallinfo2 counts nothing under ASan (its allocator is its own): there, leak checking does.
+    check(after <= before + 4096, "core_thread_scratch_freed", detail);
+}
+
 int main(int argument_count, char **arguments)
 {
     fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1836,6 +1886,7 @@ int main(int argument_count, char **arguments)
     skin_binding_cases();
     profile_migration_cases();
     fixture_loads();
+    core_thread_scratch_cases();
     console_cases();
     if (server_start() == 0) {
         network_cases();
