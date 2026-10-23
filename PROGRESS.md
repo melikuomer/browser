@@ -3930,7 +3930,7 @@
   starts on its own (probe /tmp/l90alsa: PREPARED, delay 0, forever), so position stayed 0. The same stall waits for a
   real card after a flush with < 100 ms left (a seek into a track's last 100 ms). Fix: start threshold 1 frame
   (linux_media.c alsa_open). Smoke 23/0/0 [logs/222013-l90-smoke-3.log]; WebP crop viewed (green | pink).
-- 22:23-22:45 run 2 on the frozen tree (8e6c... after "keeps its shared copies" commit) [logs/222238-l90-run-2.log]:
+- 22:23-22:45 run 2 on the frozen tree at ec46d51 [logs/222238-l90-run-2.log]:
   "suites failed 0"; all counts as run 1 (browser 159/0/0, wpt_fast 266/264/0 regressions 0, html5lib_tokenizer
   6976/0/60), linux_smoke 23/0/0. Then input_close (WM_DELETE_WINDOW through linux_input.c) made it 24 cases.
 - 22:28 ASan+UBSan (gcc 14) [logs/222651-l90-build-asan.log] smoke 24/0/0, 0 reports in any trace
