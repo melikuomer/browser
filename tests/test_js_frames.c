@@ -404,6 +404,32 @@ static void test_frame_event_source_routes(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #87: an iframe gets its frame whenever it becomes connected, shadow-including (HTML's insertion
+// steps run for every shadow-including inclusive descendant): one inserted inside a subtree, one
+// in a shadow root (Cloudflare Turnstile puts its iframe in a closed one), one in a shadow tree
+// whose host is connected later. Removing the host takes the frame.
+static void test_frames_in_subtrees_and_shadow_trees(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>host page</p>", "https://example.com/");
+    char url[256];
+    EXPECT(tab, "var box = document.createElement('div'); var inner = document.createElement('iframe'); box.appendChild(inner);"
+                " document.body.appendChild(box); [inner.contentWindow !== null, inner.contentDocument && inner.contentDocument.URL].join()",
+           "true,about:blank", "iframe_in_inserted_subtree_gets_frame");
+    EXPECT(tab, "var host = document.createElement('div'); document.body.appendChild(host); var root = host.attachShadow({mode: 'closed'});"
+                " var shadowed = document.createElement('iframe'); shadowed.src = 'https://frames.example/widget.html'; root.appendChild(shadowed);"
+                " [shadowed.isConnected, shadowed.contentWindow !== null].join()",
+           "true,true", "iframe_in_shadow_root_gets_frame");
+    check(take_frame_load(tab, url, sizeof url) != 0 && strcmp(url, "https://frames.example/widget.html") == 0, "iframe_in_shadow_root_loads_src", url);
+    EXPECT(tab, "var later = document.createElement('div'); var laterRoot = later.attachShadow({mode: 'open'}); var waiting = document.createElement('iframe');"
+                " laterRoot.appendChild(waiting); var before = waiting.contentWindow === null; document.body.appendChild(later);"
+                " [before, waiting.contentWindow !== null].join()",
+           "true,true", "shadow_iframe_attached_when_host_connects");
+    EXPECT(tab, "shadowed.src = 'https://frames.example/next.html'; 'set'", "set", "shadow_iframe_src_change");
+    check(take_frame_load(tab, url, sizeof url) != 0 && strcmp(url, "https://frames.example/next.html") == 0, "shadow_iframe_src_change_loads", url);
+    EXPECT(tab, "host.remove(); [shadowed.isConnected, shadowed.contentWindow].join()", "false,", "removed_host_takes_the_frame");
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -417,6 +443,7 @@ int main(int argc, char **argv)
     test_frame_painted(process);
     test_parsed_iframe_loads(process);
     test_frame_event_source_routes(process);
+    test_frames_in_subtrees_and_shadow_trees(process);
     js_process_destroy(process);
     return check_summary("js_frames");
 }

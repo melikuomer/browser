@@ -3589,3 +3589,23 @@
   95 % guard. main at f2c78a2 (#83 workers, #88 viz merged). Read: #76 and #83 results, NOTES "#76", "#82", "#83 status".
   Hard rules (#76): standard APIs only, no fingerprint spoofing, no faking Chrome, no defeating or reversing the
   challenge's detection, no automated solving, a handful of fresh live requests, never the owner's cookies.
+- Turnstile's api.js fetched once from challenges.cloudflare.com (86732 B, etag d2d3316b729e-api; out/c87/fetched, not in
+  the tree): it creates its iframe and puts it in a closed shadow root (attachShadow({mode:"closed"})). Offline harness
+  (out/c87/harness: a page loading that api.js with render=explicit and calling turnstile.render; logging createElement/
+  attachShadow; site_probe --fixtures-only --log-requests) [logs/123822-c87-turnstile-harness-before.log]: "diag iframe 0
+  connected true src https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f/av0/rch/vbymo
+  contentWindow null" and no request for it. Cause (js_dom.c insert_node): only an iframe inserted by itself into the light
+  tree got its frame; one in a shadow tree (or inside an inserted subtree) never did, and every frame check used light-tree
+  ancestry (js_seam.c js_dom_frame_of, prune_frames, src changes, frame navigations).
+- Red (tests/test_js_frames.c test_frames_in_subtrees_and_shadow_trees) [logs/124410-c87-frames-red.log]: "suite js_frames: passed
+  34 failed 5 skipped 0". Fix: js_dom.c connect_subtree (one walk of the inserted subtree and the shadow roots in it:
+  pending scripts as before, every iframe attached once connected, shadow-including); js_seam.c frame checks use
+  document_is_connected. Green [logs/124512-c87-frames-green.log]: js_frames 39/0, js_dom 93, js_scripts 34, web_globals 388,
+  js_workers 50. Harness after [logs/124540-c87-turnstile-harness-after.log]: "contentWindow yes" and "[request] GET
+  https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f/av0/rch/2fn5o/0x4AAAAAAAAAAAAAAAAAAAAA/
+  auto/fbE/new/normal?lang=auto" (404 offline).
+- WPT the-iframe-element + shadow-dom, before [logs/123908-c87-wpt-iframe-shadow-before.log] / after [logs/124553-c87-wpt-iframe-shadow-after.log]: 84/1153 -> 83/1152
+  (tests/subtests passed); --diff: newly passing 0, newly failing 1 (iframe-loading-lazy-in-scroller-nested-4.html, a 2 s
+  in-test timeout; alone 5 of 5 runs pass on the after build: a timing flake, not this change). No WPT case covers an
+  iframe in a shadow tree loading. Host suites [logs/125119-c87-host-tests.log]: "suites failed 0"; js_frames 39, about 72, browser 68, js_workers 50,
+  wpt_fast "passed 202 failed 265 skipped 0 (regressions 0, improved 6)", kagi_stream 2/0/0. JDK 21.0.12.1.

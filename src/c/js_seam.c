@@ -832,15 +832,15 @@ JsPage *js_document_page_create(JsPage *page, Document *document)
     return made;
 }
 
-// Frames whose iframe is no longer in the document (removeChild, innerHTML, textContent,
-// any path) end here. Only from the tab-level calls (timers, requests, frame loads), never
+// Frames whose iframe is no longer in the document, shadow trees included (removeChild,
+// innerHTML, textContent, a host removed, any path) end here. Only from the tab-level calls (timers, requests, frame loads), never
 // while script runs: a frame's own code may be on the stack when its iframe is removed.
 static void prune_frames(JsPage *page)
 {
     uint32_t kept = 0;
     for (uint32_t index = 0; index < page->frame_count; index++) {
         JsPage *frame = page->frames[index];
-        if (document_is_inclusive_ancestor(page->document, DOCUMENT_NODE_INDEX, frame->frame_element)) {
+        if (document_is_connected(page->document, frame->frame_element)) {
             page->frames[kept++] = frame;
             prune_frames(frame);
         } else {
@@ -852,7 +852,7 @@ static void prune_frames(JsPage *page)
 
 JsPage *js_dom_frame_of(JsPage *page, uint32_t element)
 {
-    if (!document_is_inclusive_ancestor(page->document, DOCUMENT_NODE_INDEX, element))
+    if (!document_is_connected(page->document, element))
         return NULL;
     for (uint32_t index = 0; index < page->frame_count; index++) {
         if (page->frames[index]->frame_element == element)
@@ -973,7 +973,7 @@ void js_dom_frame_attach(JsPage *page, uint32_t element)
 
 void js_dom_frame_src_changed(JsPage *page, uint32_t element)
 {
-    if (document_is_inclusive_ancestor(page->document, DOCUMENT_NODE_INDEX, element))
+    if (document_is_connected(page->document, element))
         queue_frame_load(page, element);
 }
 
@@ -991,7 +991,7 @@ int js_tab_frame_navigate(JsTab *tab, uint64_t key, Document *document, const ch
     uint32_t element = (uint32_t)key;
     if (!parent || element >= parent->document->node_count || parent->document->nodes[element].kind != NODE_ELEMENT ||
         parent->document->nodes[element].tag != TAG_IFRAME ||
-        !document_is_inclusive_ancestor(parent->document, DOCUMENT_NODE_INDEX, element)) {
+        !document_is_connected(parent->document, element)) {
         document_destroy(document);
         return -1;
     }

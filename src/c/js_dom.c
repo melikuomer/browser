@@ -915,22 +915,45 @@ uint32_t js_dom_adopt(JsPage *target, JsPage *source, uint32_t node)
     return copy;
 }
 
-// Script-inserted scripts and links (m10): the createElement'd <script>s and <link>s in a
-// subtree that an insertion connected start now, in tree order (hooks.scriptInserted). Collected first:
-// a script may move the rest. Only for a page with a window (script-made documents
-// do not run scripts).
-static void run_inserted_scripts(JsPage *page, uint32_t root)
+// What an insertion connected (HTML's insertion steps, per shadow-including inclusive descendant),
+// in one walk of the inserted subtree:
+//   - script-inserted scripts and links (m10): the createElement'd <script>s and <link>s start
+//     now, in tree order (hooks.scriptInserted). Collected first: a script may move the rest.
+//     Light tree only, and only for a page with a window (script-made documents run no scripts).
+//   - every <iframe> gets its frame (#87): one inside the inserted subtree too, and one in a shadow
+//     tree, the subtree's own or a host's (Cloudflare Turnstile puts its iframe in a closed shadow
+//     root; before, only an iframe inserted by itself into the light tree got one).
+// Parsed iframes are attached by page_create.
+static void connect_subtree(JsPage *page, uint32_t root)
 {
     Document *document = page->document;
-    if (document->nodes[root].kind != NODE_ELEMENT || JS_IsUndefined(page->hooks) ||
-        !document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, root))
+    if (document->nodes[root].kind != NODE_ELEMENT || !document_is_connected(document, root))
         return;
+    int scripts_run = !JS_IsUndefined(page->hooks) && document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, root);
     uint32_t found[64];
     uint32_t count = 0;
-    for (uint32_t node = root; node != NODE_NONE && count < 64; node = document_next_in_subtree(document, root, node)) {
-        Node *current = &document->nodes[node];
-        if (current->kind == NODE_ELEMENT && (current->tag == TAG_SCRIPT || current->tag == TAG_LINK) && (current->flags & NODE_FLAG_SCRIPT_PENDING))
-            found[count++] = node;
+    // Subtrees still to walk: the inserted one, then the shadow roots met on the way.
+    uint32_t pending[32];
+    uint32_t pending_count = 0;
+    pending[pending_count++] = root;
+    while (pending_count > 0) {
+        uint32_t top = pending[--pending_count];
+        for (uint32_t node = top; node != NODE_NONE; node = document_next_in_subtree(document, top, node)) {
+            Node *current = &document->nodes[node];
+            if (current->kind != NODE_ELEMENT)
+                continue;
+            if (scripts_run && top == root && count < 64 && (current->tag == TAG_SCRIPT || current->tag == TAG_LINK) &&
+                (current->flags & NODE_FLAG_SCRIPT_PENDING))
+                found[count++] = node;
+            // Attaching makes the frame's own document (another arena): this tree is untouched.
+            if (current->tag == TAG_IFRAME && !(current->flags & (NODE_FLAG_SVG | NODE_FLAG_MATHML)))
+                js_dom_frame_attach(page, node);
+            if ((current->flags & NODE_FLAG_SHADOW_HOST) && pending_count < 32) {
+                uint32_t shadow = document_shadow_root(document, node);
+                if (shadow != NODE_NONE)
+                    pending[pending_count++] = shadow;
+            }
+        }
     }
     for (uint32_t index = 0; index < count; index++) {
         // An earlier script may have removed a later one: only connected ones run.
@@ -951,13 +974,8 @@ static int insert_node(JsPage *page, uint32_t parent, uint32_t child, uint32_t r
         report_removal(page, child, place);
         report_insertion(page, child);
         page->dirty = 1;
-        // A script-inserted <iframe> gets its frame (parsed ones and iframes inside an
-        // inserted subtree do not: see NOTES "Milestone 8").
-        if (document->nodes[child].kind == NODE_ELEMENT && document->nodes[child].tag == TAG_IFRAME &&
-            document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, child))
-            js_dom_frame_attach(page, child);
         style_note_subtree(document, child);
-        run_inserted_scripts(page, child);
+        connect_subtree(page, child);
         return DOM_OK;
     }
     if (document_is_inclusive_ancestor(document, child, parent))
