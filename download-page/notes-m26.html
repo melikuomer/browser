@@ -1,0 +1,6 @@
+<ul>
+  <li><b>New: Web Workers.</b> Pages can now run scripts in the background, each on a thread of its own, and talk to them with messages. Sites that do heavy work off the page (search indexes, editors, image tools, security checks) used to stop with "Worker is not defined" in the console; they now run. A worker can fetch, use timers and start workers of its own. Up to 16 per tab.</li>
+  <li><b>sahibinden.com gets further.</b> Its Cloudflare check no longer says "Browser not supported" and passes its cookie check; it now stays on "Performing security verification" (it never loads its verification box). That last step is being looked into next.</li>
+  <li>Fixed: the browser told pages that cookies were switched off (navigator.cookieEnabled), although they work.</li>
+  <li>Please try: sahibinden.com (expected: "Performing security verification", not "Browser not supported"), and any site whose console showed "Worker is not defined". Checked on a computer, not on a phone.</li>
+</ul>

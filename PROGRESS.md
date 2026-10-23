@@ -3440,3 +3440,9 @@
   noise (+0.2 % floor 6.9 %, +1.3 % floor 63.8 %), touched within noise (+8.8 % floor 47.3 %, +12.7 % floor 43.7 %, min
   ratios +11.6/+11.8 %); a base/new/variant rotation [logs/121331-c83-prelude-touched-variants.log] did not pin it on
   the SharedArrayBuffer delete. Written into NOTES.md "#83 status" with the decision (kept).
+- APK m26 (versionCode 34, 0.26.0-m26; scripts/build.sh and check.sh bumped) [logs/121442-c83-build-m26.log]:
+  out/browser-m26.apk 4384407 B, sha256 3d216ce1604b890ac01956a1b8ed955116950d2dcf41e94ce601bc3df66afe76; assets carry
+  worker.js and workerscope.js, prelude.js byte-identical to src/js; both ABIs' libbrowser.so carry the worker natives.
+  check.sh "checks passed 19 failed 0" [logs/121546-c83-check-m26.log] ("prelude modules listed: 16; missing from
+  assets: none"). Download page from download-page/notes-m26.html: network calls False, zip member browser-m26.apk sha256
+  3d216ce1... matches, OK [logs/121552-c83-download-page-m26.log]. Not published. Not run on a device.
