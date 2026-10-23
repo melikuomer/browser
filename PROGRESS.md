@@ -3851,3 +3851,13 @@
   that element (no global stash: later uses fail); preload=none still attaches a MediaSource; mode/timestampOffset throw
   InvalidStateError mid media segment; played stays within the duration. media 88/0, media_element 31/0
   [logs/204818-89-r3-build.log]. WPT round 3 running.
+- 20:58-21:20 WPT round 3 [logs/204849-89-wpt-media-r3.log]: "ran 332 tests in 918 s: 161 passed, 171 failed, 77
+  skipped; subtests 968 passed 465 failed"; round 4 (media fragments #t= with npt/hh:mm:ss/percent-encoding, seekable
+  for an MSE source before metadata) [logs/210522-89-wpt-media-r4.log]: "ran 332 tests in 922 s: 163 passed, 169
+  failed, 77 skipped; subtests 970 passed 463 failed". r3 -> r4 newly failing 0; baseline -> r4 newly passing 140,
+  newly failing 4, each explained [logs/212111-89-wpt-diff-r4.log, reports/conformance/wpt-media-89.md].
+  Stop rule: what is left is text tracks (~125 tests: days), MSE in workers, WebCodecs, frame-accurate timing, track
+  lists, and ~29 single-cause tests.
+- 21:21 gate: 64 media tests (314 subtests) added to tests/wpt/fast-subset.txt + fast-expected.json after three
+  identical runs at 4000 ms [logs/212118-89-media-fast-trials.log]; a raised expectation fails the suite (exit 1)
+  [logs/113751-c83-wpt-fast-gate-raised.log].

@@ -966,6 +966,56 @@ static int track_playable(JsPage *page, const TrackBuffer *track)
     return media_codec_valid(codec, strlen(codec)) && codec_query((void *)platform, codec);
 }
 
+static double fragment_start(const char *url)
+{
+    const char *hash = strchr(url, '#');
+    if (!hash)
+        return 0;
+    char decoded[256];
+    size_t length = 0;
+    for (const char *at = hash + 1; *at && length + 1 < sizeof decoded; at++) {
+        int high;
+        int low;
+        if (*at == '%' && at[1] && at[2] && sscanf(at + 1, "%1x%1x", &high, &low) == 2) {
+            decoded[length++] = (char)(high << 4 | low);
+            at += 2;
+        } else {
+            decoded[length++] = *at;
+        }
+    }
+    decoded[length] = 0;
+    for (char *pair = decoded; pair && *pair;) {
+        char *next = strchr(pair, '&');
+        if (next)
+            *next++ = 0;
+        if (pair[0] == 't' && pair[1] == '=') {
+            char *value = pair + 2;
+            if (strncmp(value, "npt:", 4) == 0)
+                value += 4;
+            // [[hh:]mm:]ss[.frac]
+            double parts[3] = {0, 0, 0};
+            int count = 0;
+            char *at = value;
+            while (count < 3) {
+                char *end = NULL;
+                double part = strtod(at, &end);
+                if (end == at || part < 0)
+                    break;
+                parts[count++] = part;
+                if (*end != ':')
+                    break;
+                at = end + 1;
+            }
+            if (count == 0)
+                return 0;
+            double seconds = count == 1 ? parts[0] : count == 2 ? parts[0] * 60 + parts[1] : parts[0] * 3600 + parts[1] * 60 + parts[2];
+            return isfinite(seconds) ? seconds : 0;
+        }
+        pair = next;
+    }
+    return 0;
+}
+
 // The media data processing steps' metadata: duration, size, HAVE_METADATA.
 static void establish_metadata(MediaPlayer *player, int64_t duration)
 {
@@ -985,21 +1035,14 @@ static void establish_metadata(MediaPlayer *player, int64_t duration)
     }
     player->ready_state = HAVE_METADATA;
     queue_event(player, EV_LOADEDMETADATA);
-    // A media fragment (#t=start[,end]) names where to start (Media Fragments URI 1.0, npt).
-    const char *hash = player->current_src ? strchr(player->current_src, '#') : NULL;
-    const char *fragment = hash ? strstr(hash, "t=") : NULL;
-    if (fragment && player->default_start_us == 0) {
-        fragment += 2;
-        if (strncmp(fragment, "npt:", 4) == 0)
-            fragment += 4;
-        char *end = NULL;
-        double start = strtod(fragment, &end);
-        if (end != fragment && start > 0 && isfinite(start)) {
-            int64_t target = seconds_to_us(start);
-            if (duration != DURATION_NAN && duration != DURATION_INFINITE && target > duration)
-                target = duration;
-            player->default_start_us = target;
-        }
+    // A media fragment names where to start (Media Fragments URI 1.0: #t=[npt:]start[,end], the
+    // start as seconds or [[hh:]mm:]ss[.frac], percent-encoded or not, among other &-pairs).
+    double start = player->current_src ? fragment_start(player->current_src) : 0;
+    if (start > 0 && player->default_start_us == 0) {
+        int64_t target = seconds_to_us(start);
+        if (duration != DURATION_NAN && duration != DURATION_INFINITE && target > duration)
+            target = duration;
+        player->default_start_us = target;
     }
     // A seek asked for before metadata, now.
     if (player->default_start_us > 0) {
@@ -2657,7 +2700,7 @@ static JSValue native_ranges(JSContext *context, JSValueConst this_value, int ar
     if (which == 0) {
         count = element_buffered(player, ranges, 64);
     } else if (which == 1) {
-        if (player->ready_state >= HAVE_METADATA && player->duration_us != DURATION_NAN) {
+        if (player->duration_us != DURATION_NAN && (player->ready_state >= HAVE_METADATA || player->source_kind == SOURCE_MSE)) {
             MediaResource *resource = player->resource;
             if (player->duration_us == DURATION_INFINITE) {
                 // MSE 2.4.x seekable: the live range united with buffered, else 0 to buffered's end.

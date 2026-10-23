@@ -975,17 +975,165 @@
   "pass": false,
   "subtests_passed": 0
  },
+ "/html/semantics/embedded-content/media-elements/interfaces/HTMLElement/HTMLMediaElement/crossOrigin.html": {
+  "pass": true,
+  "subtests_passed": 11
+ },
+ "/html/semantics/embedded-content/media-elements/interfaces/HTMLElement/HTMLMediaElement/textTracks.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/interfaces/HTMLElement/HTMLTrackElement/label.html": {
+  "pass": true,
+  "subtests_passed": 11
+ },
+ "/html/semantics/embedded-content/media-elements/interfaces/HTMLElement/HTMLTrackElement/src.html": {
+  "pass": true,
+  "subtests_passed": 11
+ },
+ "/html/semantics/embedded-content/media-elements/interfaces/HTMLElement/HTMLTrackElement/srclang.html": {
+  "pass": true,
+  "subtests_passed": 11
+ },
  "/html/semantics/embedded-content/media-elements/interfaces/TextTrackCue/onenter.html": {
   "pass": false,
   "subtests_passed": 0
  },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/load-removes-queued-error-event.html": {
+  "pass": true,
+  "subtests_passed": 3
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-candidate-insert-before.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-audio-constructor-no-src.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-audio-constructor.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-in-sync-event.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-insert-fragment-into-document.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-insert-into-document.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-insert-parent-into-document.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-insert-source-in-div.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-insert-source-in-namespace.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-insert-source-not-in-document.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-insert-source.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-load.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
  "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-move-source-audio.html": {
-  "pass": false,
-  "subtests_passed": 0
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-move-source-in-div.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-move-source-in-namespace.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-move-source-not-in-document.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-move-source-same-parent.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-move-source.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-remove-from-document-networkState.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-remove-from-document.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-remove-src.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-set-src-networkState.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-set-src-not-in-document.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-invoke-set-src.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-remove-source.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-remove-src.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/loading-the-media-resource/resource-selection-resumes-onload.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/networkState_initial.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/html/semantics/embedded-content/media-elements/offsets-into-the-media-resource/currentTime-move-within-document.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/html/semantics/embedded-content/media-elements/offsets-into-the-media-resource/currentTime.html": {
+  "pass": true,
+  "subtests_passed": 3
  },
  "/html/semantics/embedded-content/media-elements/playing-the-media-resource/pause-move-to-other-document.html": {
   "pass": false,
   "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/media-elements/readyState_initial.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/html/semantics/embedded-content/media-elements/src_reflects_attribute_not_source_elements.html": {
+  "pass": true,
+  "subtests_passed": 2
  },
  "/html/semantics/embedded-content/media-elements/track/track-element/track-cue-rendering-transformed-video.html": {
   "pass": false,
@@ -994,6 +1142,10 @@
  "/html/semantics/embedded-content/media-elements/track/track-element/track-webvtt-line-position.html": {
   "pass": false,
   "subtests_passed": 0
+ },
+ "/html/semantics/embedded-content/media-elements/user-interface/muted.html": {
+  "pass": true,
+  "subtests_passed": 51
  },
  "/html/semantics/embedded-content/the-audio-element/audio_002.htm": {
   "pass": true,
@@ -1278,6 +1430,106 @@
  "/html/syntax/parsing/zero.html": {
   "pass": true,
   "subtests_passed": 14
+ },
+ "/media-source/SourceBuffer-abort-readyState.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/media-source/SourceBuffer-abort-removed.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/media-source/SourceBuffer-abort-updating.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/media-source/SourceBuffer-abort.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/media-source/SourceBuffer-appendWindowEnd-rounding.html": {
+  "pass": true,
+  "subtests_passed": 3
+ },
+ "/media-source/URL-createObjectURL-null.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/media-source/URL-createObjectURL-revoke.html": {
+  "pass": true,
+  "subtests_passed": 3
+ },
+ "/media-source/URL-createObjectURL.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/media-source/invalid-third-block.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/media-source/mediasource-addsourcebuffer-mode.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/media-source/mediasource-addsourcebuffer.html": {
+  "pass": true,
+  "subtests_passed": 10
+ },
+ "/media-source/mediasource-appendwindow.html": {
+  "pass": true,
+  "subtests_passed": 7
+ },
+ "/media-source/mediasource-attach-stops-delaying-load-event.html": {
+  "pass": true,
+  "subtests_passed": 1
+ },
+ "/media-source/mediasource-buffered.html": {
+  "pass": true,
+  "subtests_passed": 8
+ },
+ "/media-source/mediasource-closed.html": {
+  "pass": true,
+  "subtests_passed": 10
+ },
+ "/media-source/mediasource-endofstream-invaliderror.html": {
+  "pass": true,
+  "subtests_passed": 6
+ },
+ "/media-source/mediasource-errors.html": {
+  "pass": true,
+  "subtests_passed": 7
+ },
+ "/media-source/mediasource-invalid-codec.html": {
+  "pass": true,
+  "subtests_passed": 2
+ },
+ "/media-source/mediasource-is-type-supported.html": {
+  "pass": true,
+  "subtests_passed": 55
+ },
+ "/media-source/mediasource-multiple-attach.html": {
+  "pass": true,
+  "subtests_passed": 3
+ },
+ "/media-source/mediasource-remove.html": {
+  "pass": true,
+  "subtests_passed": 17
+ },
+ "/media-source/mediasource-removesourcebuffer.html": {
+  "pass": true,
+  "subtests_passed": 7
+ },
+ "/media-source/mediasource-sourcebuffer-mode.html": {
+  "pass": true,
+  "subtests_passed": 6
+ },
+ "/media-source/mediasource-sourcebufferlist.html": {
+  "pass": true,
+  "subtests_passed": 5
+ },
+ "/media-source/mediasource-timestamp-offset.html": {
+  "pass": true,
+  "subtests_passed": 15
  },
  "/shadow-dom/Document-caretPositionFromPoint.tentative.html": {
   "pass": false,
