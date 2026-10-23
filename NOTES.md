@@ -1672,3 +1672,103 @@ them, so it must be within noise: a page without media pays one compare per coll
   (~125 tests). 64 of the passing tests are in the fast gate (wpt_fast).
 - **Fuzzing** (tests/fuzz_media.c, gcc ASan+UBSan, mutated fixtures with size fields aimed at): mp4 180 s 13 859 inputs,
   WebM 180 s 12 173 inputs, MP3 120 s 45 323 inputs; 0 crashes, 0 leaks.
+
+## #90: the Linux desktop skin (owner 2026-10-23: "maybe do linux port to test with ease"; design written before code)
+
+Goal: one binary, out/browser-m<N>-linux, that runs the whole core on this VM under Xvfb, so a page can be loaded,
+looked at (screenshot) and poked from a script without the phone or Windows. A thin skin like src/win32, written by
+hand over the OS's own APIs; the core is untouched unless a POSIX gap shows up.
+
+- **Files.** src/linux: linux_skin.h (App, the shared copies, threads and who touches what), linux_bindings.h (keys as
+  X keysyms and the chrome's buttons, as data: no X11 include, so test_browser checks the names like Win32's),
+  linux_main.c (main, the X11 window and event loop, input, clipboard, IME, painting; the chrome is a display list in
+  layout.h's format drawn by raster.c, ported from win32_main.c), linux_platform.c (the core thread and platform.h's
+  callbacks, XDG paths, downloads, iconv for legacy charsets), linux_http.c (HTTP/1.1 over our own sockets, TLS by
+  the system's OpenSSL), linux_text.c (FreeType glyphs, fontconfig for faces and fallback), linux_media.c
+  (libavcodec decoders behind the pull seam, an ALSA sink, the fake clock sink when there is no sound card).
+- **Threads** as on Win32: the UI thread owns the X connection, input and painting; the core thread owns the Browser
+  and every Platform callback and never touches X: it copies what it shows into App's shared fields under a rwlock
+  and writes a byte into a pipe the UI thread polls beside the X socket (Xlib is not made thread-safe: one thread
+  talks to the server). One thread per HTTP exchange. Signals (SIGTERM, SIGINT) write a quit byte into the same pipe.
+- **Drawing.** One BGRA buffer the size of the window, shared with the X server through MIT-SHM when the server is
+  local (XShmPutImage + XSync before the next paint writes it), else a plain XPutImage. raster.c's pixel layout
+  (0xAARRGGBB words) is a depth-24 TrueColor ZPixmap's on little-endian, checked at start. Scale = Xft.dpi / 96.
+- **Text.** fontconfig picks the faces ("sans-serif", "monospace", regular and bold); the advance table layout
+  measures with is each face's unhinted advance in font units / units per em, and a code point the face lacks takes
+  the advance of the first fallback font (FcFontSort order) that has it. Glyphs: FreeType, grey AA, light hinting
+  (vertical only), so the quarter-pixel pen offset raster passes is honoured (FT_Set_Transform delta; Win32 drops it).
+  No italic face: the regular one sheared (synthetic oblique); no bold face: FT_Outline_Embolden. Colour emoji
+  (CBDT/COLR) are not drawn: the glyph callback is a coverage mask.
+- **Network.** platform.h's one exchange: our own HTTP/1.1 client (the host platform's code grown up): keep-alive with
+  an idle pool keyed by scheme://host:port (checked readable-means-dead before reuse; one retry for idempotent methods
+  when a reused connection dies before any response byte), chunked and Content-Length framing, gzip/deflate
+  through the system zlib (whole answers and stream pieces alike; Content-Encoding and Content-Length are taken off
+  what the core sees, as OkHttp does on Android), TLS 1.2+ by OpenSSL over our socket (system trust store, SNI,
+  host name checked, ALPN http/1.1). Redirects, cookies, caps and charsets stay the core's. A cancel shuts the
+  socket down, so a blocked read returns at once; every request still ends with one answer (#81).
+- **Media** (#89's seam): libavcodec decodes (H.264, HEVC, VP8, VP9, AV1 through libdav1d, AAC, MP3, Opus, Vorbis,
+  FLAC: whatever the system's build has; media_supports asks it), swscale makes BGRA, swresample makes float PCM; our
+  demuxers stay in the core. Sink: ALSA "default", float, ~100 ms buffer, position = written - delay. Without a sound
+  card (this VM), the sink is media_fake's clock sink, so playback and A/V sync still run at the clock's pace.
+- **Files.** $XDG_DATA_HOME/browser (session, cookies, pages, crash files), $XDG_CACHE_HOME/browser (bytecode),
+  downloads into XDG_DOWNLOAD_DIR from user-dirs.dirs, else ~/Downloads.
+- **Testing on this VM.** scripts/run-linux-xvfb.sh starts Xvfb :99 (if not up), the binary with --trace (chrome and
+  paints as lines on stderr), waits for the load, and takes a PNG with tests/linux_grab.c (XGetImage -> PNG; xwd is not
+  installed here). tests/run.sh gains linux_smoke: local http + https (a throwaway CA through SSL_CERT_FILE) with
+  chunked, gzip and keep-alive counted by the server, example.com live (skipped, said so, when offline), and tabs
+  restoring across a SIGTERM and a restart.
+
+### #90 status: what landed against the design above
+
+- **Files.** src/linux: linux_main.c 1850 lines (window, event loop, input, clipboard, painting, the chrome as a
+  display list), linux_platform.c 863 (core thread, Platform callbacks, XDG paths, downloads, iconv), linux_http.c 1310,
+  linux_text.c 331, linux_media.c 627, linux_skin.h 421, linux_bindings.h 103. Tools: scripts/build-linux.sh,
+  scripts/run-linux-xvfb.sh, scripts/check-linux.sh, tests/linux_grab.c (XGetImage -> PNG), tests/linux_input.c
+  (synthetic X events), tests/linux_smoke/ (check.sh, server.py, png_stats.py, site/). The core is untouched; shared
+  test code changed in two places: tests/test_browser.c (the Linux binding tables are checked like Win32's) and
+  tests/run.sh (-I src/linux for it; the linux_smoke suite).
+- **out/browser-m36-linux**: 2835816 B stripped, sha256 2a0b916e46800f03ad42286f2f437f6a36728465e7559972361740e0465f81f4,
+  zig cc (clang 22.1.8) -O2, dynamically linked to libX11/libXext, OpenSSL 3 (libssl/libcrypto), FreeType, fontconfig,
+  ALSA, libavcodec 61/libswscale/libswresample/libavutil, zlib, glibc >= 2.38 (newest symbol version used). m36 because
+  #89 reserved m34 (APK) and m35 (exe) at main e242f2c. Not published; there is no Linux download page.
+- **Changes from the design, and why.**
+  - *Exchange threads get 1 MB of stack, not Win32's 256 KB*: glibc carves each thread's static TLS out of its stack and
+    the core's is 332 KB (readelf: TLS MemSiz 0x51160; style.c's share table and match lists, css.c's and selector.c's
+    caches), so 256 KB failed every pthread_create with EINVAL ("IOException: no thread" on the first run). Threads that
+    set their own small stacks inside libraries (libdav1d's workers) pay the same 332 KB; AV1 decodes in the smoke
+    test, nothing bigger was tried.
+  - *At most 6 exchanges in flight per scheme://host:port*, as browsers do on HTTP/1.1: a page of many images reuses a
+    few kept-alive connections instead of opening one each (Hacker News live: 27 requests on 2 TLS connections,
+    logs/223129-l90-hn-live.log). Streams count too, as in Chrome.
+  - *ALSA starts on the first frame written* (sw params start threshold 1). snd_pcm_set_params' default waits for a
+    full buffer, so a device given less than 100 ms after a flush never starts and the audio clock never moves: found
+    red with ALSA's null device (which never starts on its own), the same stall a card would show after a seek into a
+    track's last 100 ms.
+  - *WebP pictures through libavcodec* (decode_image): still WebP with alpha works (premultiplied here); animated WebP
+    is refused by this libavcodec and AVIF has no decoder, so both stay broken as on Windows.
+  - *Screenshots and input without xwd/XTest*: neither x11-apps nor libxtst-dev is installed; tests/linux_grab.c and
+    tests/linux_input.c do the two jobs over plain Xlib (the skin accepts synthetic events).
+- **Tested** (linux_smoke, 24 cases, run against out/browser-m36-linux: 24/0/0, logs/223037-l90-smoke-m36-linux.log; the
+  same under ASan+UBSan with gcc 14: 24/0/0 and no report, logs/222817-l90-smoke-asan-2.log): local http and https
+  (throwaway CA via SSL_CERT_FILE; without it "certificate verify failed"), gzip + chunked + keep-alive counted by the
+  server, a streamed gzip fetch(), a 302 followed by the core, example.com live, tabs restored after SIGTERM, H.264+AAC,
+  VP9+Opus and AV1 <video> through libavcodec (frames on screen), the ALSA null device as sink, a WebP with alpha, the
+  XPutImage path on an Xvfb without MIT-SHM, and synthetic input: typing into a page's field, the wheel, a link click,
+  Alt+Left, Ctrl+L + typing + Enter, CLIPBOARD to and from another client, Ctrl+T, the palette, and a window manager's
+  close. Screens: reports/linux/m36-{example,local-page,media-h264,hackernews-live}.png.
+- **Not done, with reasons.** HTTP/2, proxies (HTTP_PROXY is not read), TLS session resumption, cancelling a DNS
+  lookup. IME: committed text only through XIM (no preedit drawn, no spot location); only plain typing was tested (no
+  IME on the VM). Pastes over 1 MB (INCR) and the PRIMARY selection (middle click). Pages get no key events from the
+  skin (as on Win32), no text selection, no scrollbars or drag scrolling. Colour emoji (the glyph callback is a coverage
+  mask). Opus pre-skip is not trimmed (6.5 ms). A failed ALSA open switches the whole process to the silent clock sink.
+  The chrome code is a copy of win32_main.c's on X11 terms; lifting it into one file both skins include is a follow-up
+  (it touches the Win32 skin, which nothing here can run).
+- **Not measured, no claim:** paint time, page-load time, memory, anything about audio on a real sound card (this VM has
+  none: the clock sink and ALSA's null device were what ran) or A/V sync on one.
+- **Found on the way, core, not fixed here.** (1) The core thread's thread-local caches (style.c compute_styles and
+  plan_restyle, css.c css_scratch_begin) are never freed when the core thread ends: 14 allocations / 60262 B at exit
+  in an ASan leak run with two tabs (logs/221119-l90-asan-leaks-trace.log); only a skin whose core thread ends before
+  the process (this one) shows it. (2) A background tab's script-set title reaches its tab label only when the tab is
+  laid out (browser_present reads document_title), so background labels go stale until shown. (3) Code points past
+  the 768-entry advance table take an 'n' width: Cyrillic 'ы' and U+2019 visibly overlap or gap on Linux's DejaVu
+  (reports/linux/m36-example.png), as the same rule does wherever a skin's font differs from the average.

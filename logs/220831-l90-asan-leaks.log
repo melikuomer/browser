@@ -1,0 +1,5 @@
+run-linux-xvfb: no finished load within 30s (trace /tmp/l90leak/profile/trace.log)
+run-linux-xvfb: browser exit status 1
+trace /tmp/l90leak/profile/trace.log
+png /tmp/l90leak/leak.png
+chrome tabs=2 active=1 loading=0 progress=1.00 back=0 forward=0 labels=Linux smoke script|Media smoke playi… url=http://127.0.0.1:37879/media.html title=Media smoke playing probably,probably,probably

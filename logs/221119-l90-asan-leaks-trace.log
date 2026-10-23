@@ -1,0 +1,249 @@
+ready files=/tmp/l90leak/profile/data/browser cache=/tmp/l90leak/profile/cache/browser core=up
+paint 1 1100x800 tab=0 scroll=0,0
+http 65537 GET http://127.0.0.1:39753/index.html status=200 connection=new encoding=gzip
+chrome tabs=2 active=1 loading=1 progress=0.05 back=0 forward=0 labels=Loading…|Loading… url=http://127.0.0.1:39753/media.html title=
+http 65538 GET http://127.0.0.1:39753/media.html status=200 connection=reused encoding=gzip
+chrome tabs=2 active=1 loading=1 progress=0.05 back=0 forward=0 labels=Loading…|Loading… url=http://127.0.0.1:39753/media.html title=
+paint 2 1100x800 tab=0 scroll=0,0
+paint 3 1100x800 tab=0 scroll=0,0
+http 65540 GET http://127.0.0.1:39753/style.css status=200 connection=new encoding=gzip
+http 65539 GET http://127.0.0.1:39753/app.js status=200 connection=new encoding=gzip
+chrome tabs=2 active=1 loading=1 progress=0.05 back=0 forward=0 labels=Linux smoke|Loading… url=http://127.0.0.1:39753/media.html title=
+http 131073 GET http://127.0.0.1:39753/dot.png status=200 connection=reused encoding=-
+paint 4 1100x800 tab=0 scroll=0,0
+http 131076 GET http://127.0.0.1:39753/stream.txt status=200 connection=reused encoding=gzip
+present tab=2 bytes=44 items=1 height=260
+paint 5 1100x800 tab=2 scroll=0,0
+paint 6 1100x800 tab=2 scroll=0,0
+present tab=2 bytes=44 items=1 height=260
+chrome tabs=2 active=1 loading=0 progress=1.00 back=0 forward=0 labels=Linux smoke script|Media smoke proba… url=http://127.0.0.1:39753/media.html title=Media smoke probably,probably,probably
+paint 7 1100x800 tab=2 scroll=0,0
+http 131075 GET http://127.0.0.1:39753/media/h264-aac.mp4 status=200 connection=reused encoding=-
+paint 8 1100x800 tab=2 scroll=0,0
+audio: no ALSA device; the clock sink plays silently from now on
+video surface=1 160x120
+present tab=2 bytes=52 items=1 height=260
+paint 9 1100x800 tab=2 scroll=0,0
+paint 10 1100x800 tab=2 scroll=0,0
+paint 11 1100x800 tab=2 scroll=0,0
+paint 12 1100x800 tab=2 scroll=0,0
+paint 13 1100x800 tab=2 scroll=0,0
+paint 14 1100x800 tab=2 scroll=0,0
+paint 15 1100x800 tab=2 scroll=0,0
+paint 16 1100x800 tab=2 scroll=0,0
+paint 17 1100x800 tab=2 scroll=0,0
+paint 18 1100x800 tab=2 scroll=0,0
+paint 19 1100x800 tab=2 scroll=0,0
+paint 20 1100x800 tab=2 scroll=0,0
+paint 21 1100x800 tab=2 scroll=0,0
+present tab=2 bytes=52 items=1 height=260
+chrome tabs=2 active=1 loading=0 progress=1.00 back=0 forward=0 labels=Linux smoke script|Media smoke playi… url=http://127.0.0.1:39753/media.html title=Media smoke playing probably,probably,probably
+paint 22 1100x800 tab=2 scroll=0,0
+paint 23 1100x800 tab=2 scroll=0,0
+paint 24 1100x800 tab=2 scroll=0,0
+paint 25 1100x800 tab=2 scroll=0,0
+paint 26 1100x800 tab=2 scroll=0,0
+paint 27 1100x800 tab=2 scroll=0,0
+paint 28 1100x800 tab=2 scroll=0,0
+present tab=2 bytes=52 items=1 height=260
+paint 29 1100x800 tab=2 scroll=0,0
+paint 30 1100x800 tab=2 scroll=0,0
+paint 31 1100x800 tab=2 scroll=0,0
+paint 32 1100x800 tab=2 scroll=0,0
+paint 33 1100x800 tab=2 scroll=0,0
+paint 34 1100x800 tab=2 scroll=0,0
+paint 35 1100x800 tab=2 scroll=0,0
+present tab=2 bytes=52 items=1 height=260
+paint 36 1100x800 tab=2 scroll=0,0
+paint 37 1100x800 tab=2 scroll=0,0
+paint 38 1100x800 tab=2 scroll=0,0
+paint 39 1100x800 tab=2 scroll=0,0
+paint 40 1100x800 tab=2 scroll=0,0
+paint 41 1100x800 tab=2 scroll=0,0
+paint 42 1100x800 tab=2 scroll=0,0
+present tab=2 bytes=52 items=1 height=260
+paint 43 1100x800 tab=2 scroll=0,0
+paint 44 1100x800 tab=2 scroll=0,0
+paint 45 1100x800 tab=2 scroll=0,0
+paint 46 1100x800 tab=2 scroll=0,0
+paint 47 1100x800 tab=2 scroll=0,0
+paint 48 1100x800 tab=2 scroll=0,0
+paint 49 1100x800 tab=2 scroll=0,0
+paint 50 1100x800 tab=2 scroll=0,0
+present tab=2 bytes=52 items=1 height=260
+paint 51 1100x800 tab=2 scroll=0,0
+paint 52 1100x800 tab=2 scroll=0,0
+paint 53 1100x800 tab=2 scroll=0,0
+paint 54 1100x800 tab=2 scroll=0,0
+quit
+http stop requests=7 opened=3 reused=4 retries=0 tls=0 inflated=5
+exit 0
+
+=================================================================
+==4129924==ERROR: LeakSanitizer: detected memory leaks
+
+Direct leak of 46720 byte(s) in 1 object(s) allocated from:
+    #0 0x7985e5af3b58 in realloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:85
+    #1 0x5626d52b7232 in compute_styles /home/meliksah/projects/browser-wt/linux/src/c/style.c:4587
+    #2 0x5626d52ba4ca in style_compute /home/meliksah/projects/browser-wt/linux/src/c/style.c:4403
+    #3 0x5626d52f3ae3 in layout_begin /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7079
+    #4 0x5626d530b74d in layout_document /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7753
+    #5 0x5626d538e5ef in browser_present /home/meliksah/projects/browser-wt/linux/src/c/browser.c:371
+    #6 0x5626d53a7460 in show /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:423
+    #7 0x5626d53a8cea in advance /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:473
+    #8 0x5626d53aafe9 in load_answer /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:822
+    #9 0x5626d539cc3b in deliver /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:436
+    #10 0x5626d539f081 in fetch_handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:627
+    #11 0x5626d5391699 in handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser.c:923
+    #12 0x5626d5391699 in process_buffer /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1048
+    #13 0x5626d5391699 in browser_run /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1114
+    #14 0x5626d5420ca5 in core_main /home/meliksah/projects/browser-wt/linux/src/linux/linux_platform.c:675
+    #15 0x7985e5a5b1d5 in asan_thread_start ../../../../src/libsanitizer/asan/asan_interceptors.cpp:234
+
+Direct leak of 9984 byte(s) in 6 object(s) allocated from:
+    #0 0x7985e5af3b58 in realloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:85
+    #1 0x5626d5276221 in css_scratch_begin /home/meliksah/projects/browser-wt/linux/src/c/css.c:138
+    #2 0x5626d528d832 in style_collect_inline_sheets /home/meliksah/projects/browser-wt/linux/src/c/style.c:520
+    #3 0x5626d52ba236 in style_compute /home/meliksah/projects/browser-wt/linux/src/c/style.c:4376
+    #4 0x5626d52f3ae3 in layout_begin /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7079
+    #5 0x5626d530b74d in layout_document /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7753
+    #6 0x5626d538e5ef in browser_present /home/meliksah/projects/browser-wt/linux/src/c/browser.c:371
+    #7 0x5626d53a7460 in show /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:423
+    #8 0x5626d53a8cea in advance /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:473
+    #9 0x5626d53aafe9 in load_answer /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:822
+    #10 0x5626d539cc3b in deliver /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:436
+    #11 0x5626d539f081 in fetch_handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:627
+    #12 0x5626d5391699 in handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser.c:923
+    #13 0x5626d5391699 in process_buffer /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1048
+    #14 0x5626d5391699 in browser_run /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1114
+    #15 0x5626d5420ca5 in core_main /home/meliksah/projects/browser-wt/linux/src/linux/linux_platform.c:675
+    #16 0x7985e5a5b1d5 in asan_thread_start ../../../../src/libsanitizer/asan/asan_interceptors.cpp:234
+
+Direct leak of 880 byte(s) in 1 object(s) allocated from:
+    #0 0x7985e5af3b58 in realloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:85
+    #1 0x5626d52b7470 in compute_styles /home/meliksah/projects/browser-wt/linux/src/c/style.c:4619
+    #2 0x5626d52ba4ca in style_compute /home/meliksah/projects/browser-wt/linux/src/c/style.c:4403
+    #3 0x5626d52f3ae3 in layout_begin /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7079
+    #4 0x5626d530b74d in layout_document /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7753
+    #5 0x5626d538e5ef in browser_present /home/meliksah/projects/browser-wt/linux/src/c/browser.c:371
+    #6 0x5626d53a7460 in show /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:423
+    #7 0x5626d53a8cea in advance /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:473
+    #8 0x5626d53aafe9 in load_answer /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:822
+    #9 0x5626d539cc3b in deliver /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:436
+    #10 0x5626d539f081 in fetch_handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:627
+    #11 0x5626d5391699 in handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser.c:923
+    #12 0x5626d5391699 in process_buffer /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1048
+    #13 0x5626d5391699 in browser_run /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1114
+    #14 0x5626d5420ca5 in core_main /home/meliksah/projects/browser-wt/linux/src/linux/linux_platform.c:675
+    #15 0x7985e5a5b1d5 in asan_thread_start ../../../../src/libsanitizer/asan/asan_interceptors.cpp:234
+
+Direct leak of 880 byte(s) in 1 object(s) allocated from:
+    #0 0x7985e5af3b58 in realloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:85
+    #1 0x5626d52b74b8 in compute_styles /home/meliksah/projects/browser-wt/linux/src/c/style.c:4625
+    #2 0x5626d52ba4ca in style_compute /home/meliksah/projects/browser-wt/linux/src/c/style.c:4403
+    #3 0x5626d52f3ae3 in layout_begin /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7079
+    #4 0x5626d530b74d in layout_document /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7753
+    #5 0x5626d538e5ef in browser_present /home/meliksah/projects/browser-wt/linux/src/c/browser.c:371
+    #6 0x5626d53a7460 in show /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:423
+    #7 0x5626d53a8cea in advance /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:473
+    #8 0x5626d53aafe9 in load_answer /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:822
+    #9 0x5626d539cc3b in deliver /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:436
+    #10 0x5626d539f081 in fetch_handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:627
+    #11 0x5626d5391699 in handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser.c:923
+    #12 0x5626d5391699 in process_buffer /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1048
+    #13 0x5626d5391699 in browser_run /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1114
+    #14 0x5626d5420ca5 in core_main /home/meliksah/projects/browser-wt/linux/src/linux/linux_platform.c:675
+    #15 0x7985e5a5b1d5 in asan_thread_start ../../../../src/libsanitizer/asan/asan_interceptors.cpp:234
+
+Direct leak of 440 byte(s) in 1 object(s) allocated from:
+    #0 0x7985e5af3b58 in realloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:85
+    #1 0x5626d52b7526 in compute_styles /home/meliksah/projects/browser-wt/linux/src/c/style.c:4634
+    #2 0x5626d52ba4ca in style_compute /home/meliksah/projects/browser-wt/linux/src/c/style.c:4403
+    #3 0x5626d52f3ae3 in layout_begin /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7079
+    #4 0x5626d530b74d in layout_document /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7753
+    #5 0x5626d538e5ef in browser_present /home/meliksah/projects/browser-wt/linux/src/c/browser.c:371
+    #6 0x5626d53a7460 in show /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:423
+    #7 0x5626d53a8cea in advance /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:473
+    #8 0x5626d53aafe9 in load_answer /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:822
+    #9 0x5626d539cc3b in deliver /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:436
+    #10 0x5626d539f081 in fetch_handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:627
+    #11 0x5626d5391699 in handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser.c:923
+    #12 0x5626d5391699 in process_buffer /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1048
+    #13 0x5626d5391699 in browser_run /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1114
+    #14 0x5626d5420ca5 in core_main /home/meliksah/projects/browser-wt/linux/src/linux/linux_platform.c:675
+    #15 0x7985e5a5b1d5 in asan_thread_start ../../../../src/libsanitizer/asan/asan_interceptors.cpp:234
+
+Direct leak of 440 byte(s) in 1 object(s) allocated from:
+    #0 0x7985e5af3b58 in realloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:85
+    #1 0x5626d52b7496 in compute_styles /home/meliksah/projects/browser-wt/linux/src/c/style.c:4622
+    #2 0x5626d52ba4ca in style_compute /home/meliksah/projects/browser-wt/linux/src/c/style.c:4403
+    #3 0x5626d52f3ae3 in layout_begin /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7079
+    #4 0x5626d530b74d in layout_document /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7753
+    #5 0x5626d538e5ef in browser_present /home/meliksah/projects/browser-wt/linux/src/c/browser.c:371
+    #6 0x5626d53a7460 in show /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:423
+    #7 0x5626d53a8cea in advance /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:473
+    #8 0x5626d53aafe9 in load_answer /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:822
+    #9 0x5626d539cc3b in deliver /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:436
+    #10 0x5626d539f081 in fetch_handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:627
+    #11 0x5626d5391699 in handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser.c:923
+    #12 0x5626d5391699 in process_buffer /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1048
+    #13 0x5626d5391699 in browser_run /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1114
+    #14 0x5626d5420ca5 in core_main /home/meliksah/projects/browser-wt/linux/src/linux/linux_platform.c:675
+    #15 0x7985e5a5b1d5 in asan_thread_start ../../../../src/libsanitizer/asan/asan_interceptors.cpp:234
+
+Direct leak of 440 byte(s) in 1 object(s) allocated from:
+    #0 0x7985e5af3b58 in realloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:85
+    #1 0x5626d52b7500 in compute_styles /home/meliksah/projects/browser-wt/linux/src/c/style.c:4631
+    #2 0x5626d52ba4ca in style_compute /home/meliksah/projects/browser-wt/linux/src/c/style.c:4403
+    #3 0x5626d52f3ae3 in layout_begin /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7079
+    #4 0x5626d530b74d in layout_document /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7753
+    #5 0x5626d538e5ef in browser_present /home/meliksah/projects/browser-wt/linux/src/c/browser.c:371
+    #6 0x5626d53a7460 in show /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:423
+    #7 0x5626d53a8cea in advance /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:473
+    #8 0x5626d53aafe9 in load_answer /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:822
+    #9 0x5626d539cc3b in deliver /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:436
+    #10 0x5626d539f081 in fetch_handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:627
+    #11 0x5626d5391699 in handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser.c:923
+    #12 0x5626d5391699 in process_buffer /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1048
+    #13 0x5626d5391699 in browser_run /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1114
+    #14 0x5626d5420ca5 in core_main /home/meliksah/projects/browser-wt/linux/src/linux/linux_platform.c:675
+    #15 0x7985e5a5b1d5 in asan_thread_start ../../../../src/libsanitizer/asan/asan_interceptors.cpp:234
+
+Direct leak of 440 byte(s) in 1 object(s) allocated from:
+    #0 0x7985e5af3b58 in realloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:85
+    #1 0x5626d52b74da in compute_styles /home/meliksah/projects/browser-wt/linux/src/c/style.c:4628
+    #2 0x5626d52ba4ca in style_compute /home/meliksah/projects/browser-wt/linux/src/c/style.c:4403
+    #3 0x5626d52f3ae3 in layout_begin /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7079
+    #4 0x5626d530b74d in layout_document /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7753
+    #5 0x5626d538e5ef in browser_present /home/meliksah/projects/browser-wt/linux/src/c/browser.c:371
+    #6 0x5626d53a7460 in show /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:423
+    #7 0x5626d53a8cea in advance /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:473
+    #8 0x5626d53aafe9 in load_answer /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:822
+    #9 0x5626d539cc3b in deliver /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:436
+    #10 0x5626d539f081 in fetch_handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:627
+    #11 0x5626d5391699 in handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser.c:923
+    #12 0x5626d5391699 in process_buffer /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1048
+    #13 0x5626d5391699 in browser_run /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1114
+    #14 0x5626d5420ca5 in core_main /home/meliksah/projects/browser-wt/linux/src/linux/linux_platform.c:675
+    #15 0x7985e5a5b1d5 in asan_thread_start ../../../../src/libsanitizer/asan/asan_interceptors.cpp:234
+
+Direct leak of 38 byte(s) in 1 object(s) allocated from:
+    #0 0x7985e5af3b58 in realloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:85
+    #1 0x5626d52b6831 in plan_restyle /home/meliksah/projects/browser-wt/linux/src/c/style.c:4521
+    #2 0x5626d52b6831 in compute_styles /home/meliksah/projects/browser-wt/linux/src/c/style.c:4563
+    #3 0x5626d52ba4ca in style_compute /home/meliksah/projects/browser-wt/linux/src/c/style.c:4403
+    #4 0x5626d52f3ae3 in layout_begin /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7079
+    #5 0x5626d530b74d in layout_document /home/meliksah/projects/browser-wt/linux/src/c/layout.c:7753
+    #6 0x5626d538e5ef in browser_present /home/meliksah/projects/browser-wt/linux/src/c/browser.c:371
+    #7 0x5626d53a8e17 in run_pending_scripts /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:442
+    #8 0x5626d53a8e17 in advance /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:476
+    #9 0x5626d53aafe9 in load_answer /home/meliksah/projects/browser-wt/linux/src/c/browser_load.c:822
+    #10 0x5626d539cc3b in deliver /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:436
+    #11 0x5626d539f081 in fetch_handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser_fetch.c:627
+    #12 0x5626d5391699 in handle_event /home/meliksah/projects/browser-wt/linux/src/c/browser.c:923
+    #13 0x5626d5391699 in process_buffer /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1048
+    #14 0x5626d5391699 in browser_run /home/meliksah/projects/browser-wt/linux/src/c/browser.c:1114
+    #15 0x5626d5420ca5 in core_main /home/meliksah/projects/browser-wt/linux/src/linux/linux_platform.c:675
+    #16 0x7985e5a5b1d5 in asan_thread_start ../../../../src/libsanitizer/asan/asan_interceptors.cpp:234
+
+SUMMARY: AddressSanitizer: 60262 byte(s) leaked in 14 allocation(s).

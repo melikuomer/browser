@@ -24,6 +24,7 @@
 #include "host_platform.h"
 #include "js_page.h"
 #include "layout.h"
+#include "linux_bindings.h"
 #include "script_cache.h"
 #include "url.h"
 #include "win32_bindings.h"
@@ -1157,6 +1158,40 @@ static void skin_binding_cases(void)
     check(activity && strstr(activity, ".command(") && !strstr(activity, ".command(\""), "android_names_only_from_constants",
           activity ? "a literal command name in MainActivity.java" : "MainActivity.java unreadable");
     free(activity);
+
+    // The Linux skin (#90): its tables, and no literal name posted from linux_main.c either.
+    names = 0;
+    unresolved = 0;
+    for (size_t index = 0; index < sizeof linux_key_bindings / sizeof linux_key_bindings[0]; index++, names++) {
+        if (browser_command_find(linux_key_bindings[index].command, strlen(linux_key_bindings[index].command)) < 0) {
+            printf("  (linux key %#x names %s: no such command)\n", linux_key_bindings[index].keysym, linux_key_bindings[index].command);
+            unresolved++;
+        }
+    }
+    for (size_t index = 0; index < sizeof linux_button_bindings / sizeof linux_button_bindings[0]; index++, names++) {
+        if (browser_command_find(linux_button_bindings[index].command, strlen(linux_button_bindings[index].command)) < 0) {
+            printf("  (linux button %d names %s: no such command)\n", linux_button_bindings[index].hit, linux_button_bindings[index].command);
+            unresolved++;
+        }
+    }
+    for (size_t index = 0; index < sizeof linux_skin_commands / sizeof linux_skin_commands[0]; index++, names++) {
+        if (browser_command_find(linux_skin_commands[index], strlen(linux_skin_commands[index])) < 0) {
+            printf("  (linux carries out %s: no such command)\n", linux_skin_commands[index]);
+            unresolved++;
+        }
+    }
+    unresolved += browser_command_find(LINUX_COMMAND_NAVIGATE, strlen(LINUX_COMMAND_NAVIGATE)) < 0;
+    unresolved += browser_command_find(LINUX_COMMAND_OPEN, strlen(LINUX_COMMAND_OPEN)) < 0;
+    names += 2;
+    snprintf(counts, sizeof counts, "%u names, %u unresolved", names, unresolved);
+    check(names >= 20 && unresolved == 0, "linux_bindings_resolve", counts);
+    char *linux_main = read_source("src/linux/linux_main.c");
+    char *linux_platform = read_source("src/linux/linux_platform.c");
+    check(linux_main && linux_platform && strstr(linux_main, "browser_post_command(") && !strstr(linux_main, "browser_post_command(app->browser, \"") &&
+              !strstr(linux_platform, "browser_post_command(browser, \""),
+          "linux_names_only_from_bindings", linux_main && linux_platform ? "a literal command name in src/linux" : "src/linux unreadable");
+    free(linux_main);
+    free(linux_platform);
 }
 
 static const char *palette_top(const char *typed, BrowserPalette *palette)

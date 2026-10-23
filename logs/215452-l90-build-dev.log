@@ -1,0 +1,14 @@
+== clang version 22.1.8, -O2
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/linux/out/browser-dev-linux
+/home/meliksah/projects/browser-wt/linux/src/linux/linux_text.c:66:9: error: call to undeclared function 'FT_Get_Advance'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+   66 |     if (FT_Get_Advance(face, index, FT_LOAD_NO_SCALE, &advance) != 0 || face->units_per_EM == 0)
+      |         ^
+/home/meliksah/projects/browser-wt/linux/src/linux/linux_text.c:136:9: error: call to undeclared function 'FT_Get_Advance'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+  136 |         FT_Get_Advance(font, 0, FT_LOAD_NO_SCALE, &missing);
+      |         ^
+2 errors generated.

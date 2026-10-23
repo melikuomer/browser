@@ -3877,3 +3877,84 @@
   machine, six each [logs/220351-89-asan-script-cache-compare.log]: this tree 6/6 green, the base 5/6 (the same
   failure once). A timing flake in the F12 test (writer at nice 10 under ASan), pre-existing; worth its own item.
   (The SEGV in the log is test_error_log's deliberate crash child, which passes.)
+
+
+## #90: Linux desktop port (lane browser-linux, worktree ~/projects/browser-wt/linux, branch linux from main 370aecf)
+
+- 21:31 start. Usage guard: weekly all-models 33 % (under 95 %). Read INBOX up to 2026-10-23 16:00 (thin handmade
+  skins over OS APIs), NOTES #67/#68/#85/#89, skills browser-release and ab-measure. Packages: all 14 present
+  (dpkg -s), /usr/bin/Xvfb. Not present: xwd (x11-apps), so screenshots come from our own grabber (tests/linux_grab.c,
+  XGetImage -> PNG via zlib). Toolchain: env.sh cc = zig cc (clang 22.1.8) links the system's X11/OpenSSL 3.5.7/
+  FreeType/fontconfig/ALSA/libavcodec 61 (AV1 = libdav1d) [probe /tmp/l90probe]. Network: https://example.com answers
+  200. Fonts on the VM: DejaVu only (8 files; no sans oblique, no CJK).
+- 21:33 baseline host suites on the untouched worktree running [logs/213343-l90-baseline-run.log].
+- 21:45 read INBOX (main tree) up to 2026-10-23 21:40: usage guard now 85 % weekly; checked before each long step
+  (now 33 %).
+- 21:56 baseline (untouched worktree, 370aecf) [logs/213343-l90-baseline-run.log], zig cc = clang 22.1.8, openjdk
+  21.0.12.1: "suites failed 0". arena 20/0/0, raster 116/0/0, html_tokenizer 64/0/0, html_tree 73/0/0, layout 212/0/0,
+  css 29/0/0, style 86/0/0, cookies 27/0/0, url 92/0/0, media 88/0/0, config 35/0/0, session 36/0/0, forms 62/0/0,
+  selector 69/0/0, macos_compile 38/0/0, windows_compile 41/0/0, html5lib_tokenizer 6976/0/60 (the standing skips),
+  html5lib_tree 1792/0/0, js_seam 43/0/0, js_dom 93/0/0, js_lifetime 20/0/0, js_timers 30/0/0, js_events 45/0/0,
+  js_scripts 34/0/0, js_forms 43/0/0, js_frames 47/0/0, js_workers 50/0/0, images 73/0/0, web_globals 390/0/0,
+  error_log 19/0/0, script_cache 27/0/0, browser 157/0/0, media_element 31/0/0, about 72/0/0, ShellTest 11/0/0,
+  DomTest 17/0/0, BrowserTest 17/0/0, wpt_fast "passed 266 failed 264 skipped 0 (regressions 0, improved 9)",
+  kagi_stream 2/0/0, raster_diff 6/0/0.
+- 21:56 skin written: src/linux/{linux_skin.h, linux_bindings.h, linux_main.c, linux_platform.c, linux_http.c,
+  linux_text.c, linux_media.c}, scripts/build-linux.sh, scripts/run-linux-xvfb.sh, tests/linux_grab.c. Build
+  [logs/215610-l90-build-dev.log]: -Wall -Wextra -Werror clean, out/browser-dev-linux 2834472 B stripped.
+- 21:57 first run under Xvfb [logs/215716-l90-first-run.log]: window, chrome and the error page drawn, but every
+  request failed "IOException: no thread": glibc puts each thread's static TLS on its stack and the core's TLS is
+  332 KB (readelf: TLS MemSiz 0x51160: style.c share_table/matches, css.c, selector.c caches), so Win32's 256 KB
+  exchange stack is EINVAL here. linux_http.c: 1 MB (address space, committed as touched).
+- 21:58 https://example.com/ live [logs/215758-l90-example-live.log]: "Example Domain" drawn (out/linux/example.png),
+  trace: GET / 200 new connection gzip, GET /s.js 200 reused connection gzip; "http stop requests=2 opened=1 reused=1
+  tls=1 inflated=2"; SIGTERM -> "exit 0".
+- 22:01 linux_smoke written (tests/linux_smoke/{check.sh, server.py, png_stats.py, site/}): first run 8/0/0
+  [logs/220130-l90-smoke-1.log] - http_page (gzip+chunked sheet and script, a streamed gzip fetch of 3000 bytes),
+  http_render (red 20000 px, blue 1600 px), http_keepalive (5 requests on 2 connections), https_page (throwaway CA
+  via SSL_CERT_FILE), https_untrusted ("certificate verify failed: unable to get local issuer certificate"),
+  example_live, tabs_restore (tabs=2 after SIGTERM + restart), media (H.264+AAC through libavcodec: canPlayType
+  "probably" x3, frames on screen). Screens viewed: out of /tmp, the testsrc2 clip shows at 00:00:01.533.
+- 22:05 test_browser gains linux_bindings_resolve + linux_names_only_from_bindings (tests/run.sh: -I src/linux). Red
+  first: a binding renamed "stopp" -> "FAIL linux_bindings_resolve: 28 names, 1 unresolved", "suite browser: passed
+  158 failed 1"; restored -> "passed 159 failed 0" (baseline 157 + 2).
+- 22:08 ASan+UBSan build (gcc 14, -O1 -g; scripts/build-linux.sh now keeps QuickJS objects per compiler+flags and
+  takes STRIP=) [logs/220421-l90-build-asan.log], smoke suite against it with detect_leaks=0: 8/0/0, no ASan or UBSan
+  report in any trace [logs/220745-l90-smoke-asan.log]. Leak pass (two tabs incl. media, SIGTERM exit)
+  [logs/221119-l90-asan-leaks-trace.log]: 14 allocations / 60262 B, every one the core's thread-local caches
+  (style.c compute_styles/plan_restyle, css.c css_scratch_begin) that die with the core thread unfreed; none in
+  src/linux. fontconfig's 320 B went with FcFini() in text_release. Not fixed here (core code; it only shows on a
+  skin whose core thread ends before the process).
+- 22:10 observed, core behaviour, not the skin: a background tab's script-set title reaches its tab label only when
+  the tab is laid out (browser_present reads document_title), so labels of background tabs go stale until shown.
+- 22:12 full host suites with linux_smoke added running [LOG below].
+  [logs/221225-l90-run-1.log]
+- 22:14 input cases (tests/linux_input.c: synthetic X events, since XTest's client library is not installed;
+  input.html with fixed boxes): field typing, wheel, link click, Alt+Left, Ctrl+L + typing + Enter, Ctrl+C read by
+  another client, Ctrl+V from another client, Ctrl+T, palette tab.close. Smoke on :98: 17/0/0
+  [logs/221428-l90-smoke-input.log].
+- 22:30 run 1, full host suites with the Linux additions [logs/221225-l90-run-1.log]: "suites failed 0"; every
+  suite's counts equal the baseline's except browser 159/0/0 (+2: linux_bindings_resolve,
+  linux_names_only_from_bindings) and the new "suite linux_smoke: passed 17 failed 0 skipped 0". wpt_fast "passed 266
+  failed 264 skipped 0 (regressions 0, improved 9)" (as baseline), html5lib_tokenizer 6976/0/60 (standing skips).
+- 22:31 scripts/check-linux.sh (static: ELF, NEEDED set, resolves, newest glibc symbol GLIBC_2.38, stripped, JS
+  embedded, --help and no-display behaviour): "checks passed 9 failed 0" on out/browser-dev-linux.
+- 22:21 more smoke cases: media_vp9 (vp9-opus.webm), media_av1 (av1.webm through libdav1d), audio_alsa (ALSA's null
+  device as "default" via HOME/.asoundrc), redirect (302 handed over as is, the core follows), webp (48-byte lossless
+  WebP with alpha, made with libavcodec's libwebp encoder, through decode_image), no_shm (Xvfb -extension MIT-SHM:
+  the XPutImage path). Red first: audio_alsa FAILED [logs/221808-l90-smoke-2.log] - the sink opened through ALSA but
+  the clock never moved: snd_pcm_set_params' start threshold is a full buffer (100 ms) and the null device never
+  starts on its own (probe /tmp/l90alsa: PREPARED, delay 0, forever), so position stayed 0. The same stall waits for a
+  real card after a flush with < 100 ms left (a seek into a track's last 100 ms). Fix: start threshold 1 frame
+  (linux_media.c alsa_open). Smoke 23/0/0 [logs/222013-l90-smoke-3.log]; WebP crop viewed (green | pink).
+- 22:23-22:45 run 2 on the frozen tree at ec46d51 [logs/222238-l90-run-2.log]:
+  "suites failed 0"; all counts as run 1 (browser 159/0/0, wpt_fast 266/264/0 regressions 0, html5lib_tokenizer
+  6976/0/60), linux_smoke 23/0/0. Then input_close (WM_DELETE_WINDOW through linux_input.c) made it 24 cases.
+- 22:28 ASan+UBSan (gcc 14) [logs/222651-l90-build-asan.log] smoke 24/0/0, 0 reports in any trace
+  [logs/222817-l90-smoke-asan-2.log].
+- 22:30 out/browser-m36-linux (m34/m35 reserved by #89 at main e242f2c) [logs/222935-l90-build-m36-linux.log]:
+  2835816 B, sha256 2a0b916e46800f03ad42286f2f437f6a36728465e7559972361740e0465f81f4. check-linux.sh "checks passed 9
+  failed 0" [logs/223031-l90-check-m36-linux.log]; smoke against it 24/0/0 [logs/223037-l90-smoke-m36-linux.log].
+  Hacker News live: 27 requests on 2 TLS connections, drawn [logs/223129-l90-hn-live.log,
+  reports/linux/m36-hackernews-live.png]. Not published, no download page (none exists for Linux).
+- NOTES.md "#90 status" written. Usage at 37 % weekly.

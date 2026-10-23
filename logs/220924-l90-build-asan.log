@@ -1,0 +1,5 @@
+== gcc (Debian 14.2.0-19) 14.2.0, -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/linux/out/browser-asan-linux
+-rwxrwxr-x 1 meliksah meliksah 30929776 Oct 23 22:10 /home/meliksah/projects/browser-wt/linux/out/browser-asan-linux
+f3afaa596f9b83bf4ee6c83c0b00060d89f1345545907d529b0abce1db079446  /home/meliksah/projects/browser-wt/linux/out/browser-asan-linux
