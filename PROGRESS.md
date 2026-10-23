@@ -3922,3 +3922,11 @@
   failed 264 skipped 0 (regressions 0, improved 9)" (as baseline), html5lib_tokenizer 6976/0/60 (standing skips).
 - 22:31 scripts/check-linux.sh (static: ELF, NEEDED set, resolves, newest glibc symbol GLIBC_2.38, stripped, JS
   embedded, --help and no-display behaviour): "checks passed 9 failed 0" on out/browser-dev-linux.
+- 22:21 more smoke cases: media_vp9 (vp9-opus.webm), media_av1 (av1.webm through libdav1d), audio_alsa (ALSA's null
+  device as "default" via HOME/.asoundrc), redirect (302 handed over as is, the core follows), webp (48-byte lossless
+  WebP with alpha, made with libavcodec's libwebp encoder, through decode_image), no_shm (Xvfb -extension MIT-SHM:
+  the XPutImage path). Red first: audio_alsa FAILED [logs/221808-l90-smoke-2.log] - the sink opened through ALSA but
+  the clock never moved: snd_pcm_set_params' start threshold is a full buffer (100 ms) and the null device never
+  starts on its own (probe /tmp/l90alsa: PREPARED, delay 0, forever), so position stayed 0. The same stall waits for a
+  real card after a flush with < 100 ms left (a seek into a track's last 100 ms). Fix: start threshold 1 frame
+  (linux_media.c alsa_open). Smoke 23/0/0 [logs/222013-l90-smoke-3.log]; WebP crop viewed (green | pink).

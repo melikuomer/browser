@@ -2,7 +2,8 @@
 """Pixel counts in a region of a PNG written by tests/linux_grab.c (8-bit RGB, filter 0 rows),
 for the Linux smoke test (#90): no imaging library on this VM.
   png_stats.py PNG X Y WIDTH HEIGHT  ->  "pixels N red N blue N dark N white N black N"
-red: R>200, G<60, B<60; blue: B>200, R<60, G<60; dark: max(R,G,B) < 100 (text);
+red: R>200, G<60, B<60; blue: B>200, R<60, G<60; green: G>200, R<60, B<60;
+pink: R>230, 100<G<160, 100<B<160 (red at half alpha over white); dark: max(R,G,B) < 100 (text);
 white: all > 245; black: all < 16."""
 import struct
 import sys
@@ -25,7 +26,7 @@ while at < len(data):
     at += 12 + length
 raw = zlib.decompress(idat)
 stride = image_width * 3 + 1
-counts = dict(pixels=0, red=0, blue=0, dark=0, white=0, black=0)
+counts = dict(pixels=0, red=0, blue=0, dark=0, white=0, black=0, green=0, pink=0)
 for y in range(max(0, y0), min(image_height, y0 + height)):
     row = raw[y * stride:(y + 1) * stride]
     assert row[0] == 0, 'filtered rows are not read here'
@@ -37,4 +38,6 @@ for y in range(max(0, y0), min(image_height, y0 + height)):
         counts['dark'] += max(r, g, b) < 100
         counts['white'] += min(r, g, b) > 245
         counts['black'] += max(r, g, b) < 16
+        counts['green'] += g > 200 and r < 60 and b < 60
+        counts['pink'] += r > 230 and 100 < g < 160 and 100 < b < 160
 print(' '.join('%s %d' % item for item in counts.items()))

@@ -12,6 +12,13 @@
 #   tabs_restore    two tabs, SIGTERM, a restart with no URLs: both tabs come back
 #   media           an H.264+AAC <video> through libavcodec: canPlayType says "probably",
 #                   playback passes 0.5 s, and frames reach the screen
+#   media_vp9, media_av1   the same page with a VP9+Opus WebM and an AV1 WebM (libdav1d)
+#   audio_alsa      the H.264+AAC page with ALSA's null device as "default" (HOME/.asoundrc): the
+#                   sink opens through ALSA, not the clock sink (a null device's timing is not a
+#                   card's: this proves the calls, not the clock)
+#   redirect        a 302 answered by the platform as it is, followed by the core
+#   webp            a lossless WebP with alpha through the platform's decode_image (libavcodec)
+#   no_shm          the page on an Xvfb without MIT-SHM: the XPutImage path draws it
 #   input_*         synthetic X events (tests/linux_input.c) into one running browser: typing into
 #                   a page's field, the wheel, a link click, Alt+Left, Ctrl+L + typing + Enter,
 #                   Ctrl+C to another client, Ctrl+V from another client, Ctrl+T, the palette
@@ -196,6 +203,72 @@ if [ $RUN_STATUS -eq 0 ] && [[ $RUN_CHROME == *"title=Media smoke playing probab
 else
     fail media "wanted 'Media smoke playing probably,...', a video frame and a box not mostly black (black $box_black of $box_pixels)"
     explain media
+fi
+
+# ---- more codecs, ALSA, a redirect, WebP, the XPutImage path ----------------------------------------------
+for clip in vp9-opus.webm av1.webm; do
+    case $clip in vp9*) name=media_vp9 ;; *) name=media_av1 ;; esac
+    run "$name" --timeout 40 --wait-title "Media smoke playing" "http://127.0.0.1:$HTTP_PORT/media.html?src=$clip"
+    read -r -a counts <<< "$(python3 "$HERE/png_stats.py" "$RUN_PNG" 8 82 320 240 2> /dev/null)"
+    box_pixels=${counts[1]:-0}
+    box_black=${counts[11]:-0}
+    frames=$(grep -c '^video surface=' "${RUN_TRACE:-/dev/null}")
+    if [ $RUN_STATUS -eq 0 ] && [[ $RUN_CHROME == *"title=Media smoke playing"* ]] && [ "$frames" -ge 1 ] && [ "$box_pixels" -gt 0 ] &&
+        [ "$box_black" -lt $((box_pixels / 2)) ]; then
+        pass "$name" "$clip: $(grep -m1 '^video surface=' "$RUN_TRACE"), $((box_pixels - box_black)) of $box_pixels box pixels not black"
+    else
+        fail "$name" "$clip: wanted playing, a frame and a box not mostly black (black $box_black of $box_pixels)"
+        explain "$name"
+    fi
+done
+mkdir -p "$WORK/alsa-home"
+printf 'pcm.!default {\n    type null\n}\n' > "$WORK/alsa-home/.asoundrc"
+HOME=$WORK/alsa-home run audio_alsa --timeout 40 --wait-title "Media smoke playing" "http://127.0.0.1:$HTTP_PORT/media.html"
+sink=$(grep -m1 '^audio sink' "${RUN_TRACE:-/dev/null}")
+if [ $RUN_STATUS -eq 0 ] && [[ $sink == *"ALSA default"* ]] && [[ $RUN_CHROME == *"title=Media smoke playing"* ]]; then
+    pass audio_alsa "$sink"
+else
+    fail audio_alsa "wanted an ALSA sink and playing; sink: ${sink:-none}"
+    explain audio_alsa
+fi
+run redirect --wait-title "Second page" "http://127.0.0.1:$HTTP_PORT/redirect"
+if [ $RUN_STATUS -eq 0 ] && [[ $RUN_CHROME == *"url=http://127.0.0.1:$HTTP_PORT/second.html title=Second page"* ]] &&
+    grep -q "GET http://127.0.0.1:$HTTP_PORT/redirect status=302" "$RUN_TRACE"; then
+    pass redirect "302 from the platform, the core followed it to /second.html"
+else
+    fail redirect "wanted the 302 in the trace and /second.html shown"
+    explain redirect
+fi
+run webp --wait-title "WebP page" "http://127.0.0.1:$HTTP_PORT/webp.html"
+read -r -a counts <<< "$(python3 "$HERE/png_stats.py" "$RUN_PNG" 0 74 200 200 2> /dev/null)"
+green=${counts[13]:-0}
+pink=${counts[15]:-0}
+if [ $RUN_STATUS -eq 0 ] && [ "$green" -ge 18000 ] && [ "$pink" -ge 18000 ]; then
+    pass webp "green $green px, half-alpha red over white $pink px"
+else
+    fail webp "green $green px, pink $pink px (want >= 18000 each); $RUN_PNG"
+fi
+NO_SHM_DISPLAY=:$((${DISPLAY_NAME#:} + 1))
+if [ -S "/tmp/.X11-unix/X${NO_SHM_DISPLAY#:}" ]; then
+    skip no_shm "display $NO_SHM_DISPLAY is taken by another server"
+else
+    Xvfb "$NO_SHM_DISPLAY" -screen 0 1280x1024x24 -nolisten tcp -extension MIT-SHM > "$WORK/xvfb-no-shm.log" 2>&1 &
+    NO_SHM_PID=$!
+    for _ in $(seq 50); do
+        [ -S "/tmp/.X11-unix/X${NO_SHM_DISPLAY#:}" ] && break
+        sleep 0.1
+    done
+    LINUX_DISPLAY=$NO_SHM_DISPLAY run no_shm --wait-title "Linux smoke ok" "http://127.0.0.1:$HTTP_PORT/index.html"
+    read -r -a counts <<< "$(python3 "$HERE/png_stats.py" "$RUN_PNG" 0 74 1100 726 2> /dev/null)"
+    red=${counts[3]:-0}
+    if [ $RUN_STATUS -eq 0 ] && grep -q '^image 1100x800 XPutImage' "$RUN_TRACE" && [ "$red" -ge 19000 ]; then
+        pass no_shm "XPutImage path, red $red px"
+    else
+        fail no_shm "wanted the XPutImage path and the red box (red $red px)"
+        explain no_shm
+    fi
+    kill "$NO_SHM_PID" 2> /dev/null
+    wait "$NO_SHM_PID" 2> /dev/null
 fi
 
 # ---- input: synthetic X events (tests/linux_input.c) into one running browser ------------------------

@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 SITE, MEDIA, STATE = sys.argv[1], sys.argv[2], sys.argv[3]
 CERT, KEY = (sys.argv[4], sys.argv[5]) if len(sys.argv) > 5 else (None, None)
 CHUNKED = {'/style.css', '/app.js'}
-TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.txt': 'text/plain',
+TYPES = {'.webp': 'image/webp', '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.txt': 'text/plain',
          '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg'}
 lock = threading.Lock()
 stats = {'http': {'connections': 0, 'requests': 0, 'gzip': 0, 'chunked': 0}, 'https': {'connections': 0, 'requests': 0, 'gzip': 0, 'chunked': 0}}
@@ -69,6 +69,14 @@ class Handler(BaseHTTPRequestHandler):
         accepts_gzip = 'gzip' in self.headers.get('Accept-Encoding', '')
         if path == '/stream.txt':
             self.stream(accepts_gzip)
+            return
+        if path == '/redirect':
+            # Redirects are the core's policy: the platform hands this answer over as it is.
+            self.count(False, False)
+            self.send_response(302)
+            self.send_header('Location', '/second.html')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
             return
         if path.startswith('/media/'):
             file_path = os.path.join(MEDIA, os.path.basename(path))

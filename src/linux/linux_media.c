@@ -338,6 +338,17 @@ static int alsa_open(LinuxSink *sink, uint32_t sample_rate, uint32_t channels)
     snd_pcm_hw_params_t *parameters;
     snd_pcm_hw_params_alloca(&parameters);
     sink->can_pause = snd_pcm_hw_params_current(pcm, parameters) == 0 && snd_pcm_hw_params_can_pause(parameters);
+    // Start on the first frame written. snd_pcm_set_params' default waits for a full buffer
+    // (100 ms), so less than that after a flush -- a seek into the last 100 ms of a track --
+    // never starts the device, its position never moves, and the clock it drives stops for
+    // good (found with ALSA's null device, which never starts on its own at all).
+    snd_pcm_sw_params_t *software;
+    snd_pcm_sw_params_alloca(&software);
+    if (snd_pcm_sw_params_current(pcm, software) != 0 || snd_pcm_sw_params_set_start_threshold(pcm, software, 1) != 0 ||
+        snd_pcm_sw_params(pcm, software) != 0) {
+        snd_pcm_close(pcm);
+        return -1;
+    }
     sink->pcm = (struct _snd_pcm *)pcm;
     return 0;
 }
@@ -365,6 +376,9 @@ static uint64_t audio_open(void *context, uint32_t sample_rate, uint32_t channel
         if (!sink->fake_sink)
             return 0;
     }
+    if (app->trace)
+        fprintf(stderr, "audio sink %u: %s %u Hz %u channels%s\n", slot + 1, sink->pcm ? "ALSA default" : "clock", sample_rate, channels,
+                sink->pcm ? (sink->can_pause ? ", pauses" : ", drops on pause") : "");
     sink->used = 1;
     return slot + 1;
 }

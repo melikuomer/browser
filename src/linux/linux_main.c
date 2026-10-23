@@ -943,6 +943,8 @@ static int image_create(App *app, int32_t width, int32_t height)
                 // Removed now, freed when both sides detach (no segment leaks if we crash).
                 shmctl(app->shm.shmid, IPC_RMID, NULL);
                 if (!shm_failed) {
+                    if (app->trace)
+                        fprintf(stderr, "image %dx%d shared memory\n", width, height);
                     app->image = image;
                     app->shm_attached = 1;
                     app->pixels = (uint32_t *)(void *)image->data;
@@ -968,6 +970,8 @@ static int image_create(App *app, int32_t width, int32_t height)
         free(pixels);
         return -1;
     }
+    if (app->trace)
+        fprintf(stderr, "image %dx%d XPutImage (no MIT-SHM)\n", width, height);
     app->image = image;
     app->pixels = (uint32_t *)(void *)pixels;
     app->stride = width;
