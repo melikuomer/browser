@@ -45,6 +45,14 @@ final class PageView extends View {
     private final OverScroller scroller;
     private final GestureDetector gestures;
     private TapListener tapListener;
+    // Media (#91): the shell's videos by surface id. A VIDEO item whose video has a TextureView
+    // placed under this view gets its picture's rectangle cleared to transparent (the view then
+    // draws into its own hardware layer, so the clear reaches the TextureView and not the window);
+    // what the list draws after the item still lands on top of the video, as it should.
+    private java.util.Map<Integer, MainActivity.Shell.Video> videos = java.util.Collections.emptyMap();
+    private boolean overlayVideos;
+    private final float[] videoBox = new float[4];
+    private final Paint clearPaint = new Paint();
     // Reported to the owner when the width changes, so it can ask C for a new layout.
     private Runnable widthListener;
     private Runnable shrinkListener;
@@ -88,6 +96,7 @@ final class PageView extends View {
         setBackgroundColor(Color.WHITE);
         setFocusable(true);
         setVerticalScrollBarEnabled(true);
+        clearPaint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
         scroller = new OverScroller(context);
         gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
             @Override
@@ -124,6 +133,21 @@ final class PageView extends View {
 
     void setTapListener(TapListener listener) {
         tapListener = listener;
+    }
+
+    void setVideos(java.util.Map<Integer, MainActivity.Shell.Video> shellVideos) {
+        videos = shellVideos;
+    }
+
+    // Whether a TextureView is placed under this view now. The layer costs a full-view texture,
+    // so it exists only while a video is shown this way.
+    void setOverlayVideos(boolean any) {
+        if (any == overlayVideos) {
+            return;
+        }
+        overlayVideos = any;
+        setLayerType(any ? View.LAYER_TYPE_HARDWARE : View.LAYER_TYPE_NONE, null);
+        invalidate();
     }
 
     // Called after the scroll position changed (finger, fling, or scrollTo), at most once
@@ -421,9 +445,25 @@ final class PageView extends View {
                 if (videoTop + current.height[index] < top || videoTop > bottom) {
                     continue;
                 }
+                // Black box first: the letterbox bars, and the whole picture until there is one.
                 paint.setStyle(Paint.Style.FILL);
                 paint.setColor(current.colors[index]);
                 canvas.drawRect(current.x[index], videoTop, current.x[index] + current.width[index], videoTop + current.height[index], paint);
+                MainActivity.Shell.Video video = videos.get(current.flags[index]);
+                if (video == null || !video.pictured) {
+                    continue;
+                }
+                current.videoPicture((int) current.fontSize[index], video.width, video.height, videoBox);
+                if (overlayVideos && video.view != null && video.view.getVisibility() == View.VISIBLE) {
+                    canvas.drawRect(videoBox[0], videoBox[1], videoBox[2], videoBox[3], clearPaint);
+                } else {
+                    int front = video.front;
+                    android.graphics.Bitmap pixels = front >= 0 ? video.pixels[front] : null;
+                    if (pixels != null) {
+                        imageBox.set(videoBox[0], videoBox[1], videoBox[2], videoBox[3]);
+                        canvas.drawBitmap(pixels, null, imageBox, imagePaint);
+                    }
+                }
             } else if (kind == DisplayList.IMAGE) {
                 float imageTop = current.y[index];
                 float imageBottom = imageTop + current.height[index];

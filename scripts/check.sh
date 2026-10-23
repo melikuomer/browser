@@ -78,6 +78,17 @@ expected_natives=$(timeout 120 "$BUILD_TOOLS/dexdump" -d "$work/classes.dex" 2>/
            /name *:/ {name = $3} /access *:.*NATIVE/ {gsub(/\x27/, "", name); print "Java_" class "_" name}' \
     | grep '^Java_dev_meliksah_browser_' | sort -u)
 echo "natives declared in dex: $(echo "$expected_natives" | wc -l)"
+# The Browser methods media_android.c finds with GetMethodID (#91): a renamed one would only
+# mean no video surfaces on the phone (it clears the exception and goes on), so check here.
+browser_methods=$(timeout 120 "$BUILD_TOOLS/dexdump" -d "$work/classes.dex" 2>/dev/null \
+    | awk '/Class descriptor/ {class = $4} /name *:/ {name = $3} /type *:/ {if (class ~ /dev\/meliksah\/browser\/Browser;/) print name " " $3}' | tr -d "'")
+missing_methods=""
+for method in "videoSurface (I)Ljava/lang/Object;" "videoShown (III)Z" "videoGone (I)V" "videoPixels (ILjava/nio/ByteBuffer;II)V"; do
+    echo "$browser_methods" | grep -qxF "$method" || missing_methods="$missing_methods [$method]"
+done
+echo "Browser video methods missing:${missing_methods:- none}"
+[ -z "$missing_methods" ]
+result $? "Browser has the video methods media_android.c calls"
 
 for abi in arm64-v8a x86_64; do
     so=$work/lib/$abi/libbrowser.so
@@ -111,6 +122,32 @@ for abi in arm64-v8a x86_64; do
     [ -n "$missing" ] && echo "$missing"
     [ -z "$missing" ]
     result $? "$abi: no missing symbols"
+    # The phone's decoders (#91, media_android.c): MediaCodec, AAudio and ANativeWindow linked
+    # at API 26; the API 36 codec store and the API 28 calls only by name through dlsym (as an
+    # import they would fail to load below their level, and the check above would not see it
+    # on a phone that has them).
+    for library in libmediandk.so libaaudio.so libandroid.so; do
+        echo "$needed" | grep -qx "$library"
+        result $? "$abi: NEEDED $library"
+    done
+    media_imports="AMediaCodec_createDecoderByType AMediaCodec_createCodecByName AMediaCodec_configure AMediaCodec_start
+        AMediaCodec_dequeueInputBuffer AMediaCodec_queueInputBuffer AMediaCodec_dequeueOutputBuffer AMediaCodec_releaseOutputBuffer
+        AMediaCodec_getOutputFormat AMediaCodec_flush AMediaCodec_stop AMediaCodec_delete AMediaFormat_setBuffer AMediaFormat_getBuffer
+        AAudio_createStreamBuilder AAudioStreamBuilder_openStream AAudioStream_write AAudioStream_getTimestamp AAudioStream_getFramesWritten
+        AAudioStream_requestStart AAudioStream_requestPause AAudioStream_requestFlush AAudioStream_close ANativeWindow_fromSurface
+        ANativeWindow_release dlsym"
+    missing_imports=""
+    for symbol in $media_imports; do
+        echo "$undefined" | grep -qx "$symbol" || missing_imports="$missing_imports $symbol"
+    done
+    echo "media imports missing:${missing_imports:- none}"
+    [ -z "$missing_imports" ]
+    result $? "$abi: media imports (MediaCodec, AAudio, ANativeWindow)"
+    late=$(echo "$undefined" | grep -E '^(AMediaCodecStore_|AMediaCodecInfo_|AMediaCodec_getName$|AMediaCodec_releaseName$)' || true)
+    by_name=$(grep -c -a -E 'AMediaCodecStore_findNextDecoderForFormat|AMediaCodecInfo_getCanonicalName' "$so")
+    echo "API 28/36 media calls imported: ${late:-none}; named for dlsym: $by_name"
+    [ -z "$late" ] && [ "$by_name" -ge 1 ]
+    result $? "$abi: API 36 codec store reached by dlsym, not imported"
     exported=$(timeout 60 "$LLVM/llvm-readelf" --dyn-syms -W "$so" | awk '$7 != "UND" && $8 ~ /^Java_/ {print $8}' | sort -u)
     echo "exported Java_ symbols: $(echo "$exported" | wc -l)"
     [ "$exported" = "$expected_natives" ]

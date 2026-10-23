@@ -79,6 +79,13 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tes
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_mediacodec.c" "$ROOT/src/c/mediacodec_config.c" "$ROOT/src/c/media.c" "$ROOT/src/c/media_mp4.c" "$ROOT/src/c/media_webm.c" \
     -lm -o "$BUILD/test_mediacodec"
+# The phone's media platform (#91, media_android.c) on a fake NDK (tests/fake_ndk): held pictures,
+# end of stream, flush, surfaces and the AAudio clock. jni.h is the JDK's; the fake answers for
+# dlopen/dlsym (the API 36 codec store) and the clock.
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/tests/fake_ndk/include" -I"$ROOT/tests/fake_ndk" -I"$JAVA_HOME/include" \
+    -I"$JAVA_HOME/include/linux" -I"$ROOT/src/c" -I"$ROOT/tests" -Ddlopen=fake_dlopen -Ddlsym=fake_dlsym -Dclock_gettime=fake_clock_gettime \
+    "$ROOT/tests/test_media_android.c" "$ROOT/tests/fake_ndk/fake_ndk.c" "$ROOT/src/c/media_android.c" "$ROOT/src/c/mediacodec_config.c" \
+    -o "$BUILD/test_media_android"
 # The config tree (#86): grammar, resolution, generations.
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_config.c" "$ROOT/src/c/config.c" "$ROOT/src/c/config_shipped.c" "$ROOT/src/c/cookie.c" "$ROOT/src/c/url.c" \
@@ -111,6 +118,8 @@ echo "== suite media"
 timeout 300 "$BUILD/test_media" "$FIXTURES" || failed_suites=$((failed_suites + 1))
 echo "== suite mediacodec"
 timeout 120 "$BUILD/test_mediacodec" "$FIXTURES" || failed_suites=$((failed_suites + 1))
+echo "== suite media_android"
+timeout 120 "$BUILD/test_media_android" || failed_suites=$((failed_suites + 1))
 echo "== suite config"
 timeout 120 "$BUILD/test_config" || failed_suites=$((failed_suites + 1))
 echo "== suite session"

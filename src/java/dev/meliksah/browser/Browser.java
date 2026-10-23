@@ -76,6 +76,27 @@ final class Browser {
         // CONSOLE_TOGGLE, LOG_EXPORT; #85). Tools have no URL field or panels: they ignore it.
         default void command(String name, String argument) {
         }
+
+        // Media (#91; the phone's decoders are media_android.c). A <video>'s surface: something
+        // a decoder can render into (an android.view.Surface over a SurfaceTexture the skin
+        // keeps and shows), or null when the skin has none (then frames come as videoPixels).
+        default Object videoSurface(int surface) {
+            return null;
+        }
+
+        // A picture of width x height was rendered into the surface's texture. True when a view
+        // shows that texture now; with false the decoder keeps at most one picture waiting.
+        default boolean videoShown(int surface, int width, int height) {
+            return false;
+        }
+
+        // The surface is gone: drop its view and release what videoSurface made.
+        default void videoGone(int surface) {
+        }
+
+        // A picture as RGBA pixels (the fallback when there is no surface), valid during the call.
+        default void videoPixels(int surface, ByteBuffer rgba, int width, int height) {
+        }
     }
 
     // The command names this skin posts and carries out (src/c/browser_commands.c has the rows,
@@ -745,6 +766,27 @@ final class Browser {
     void imageDiscard(long handle) {
         transitions.incrementAndGet();
         skin.imageDiscard(handle);
+    }
+
+    // Media (#91): media_android.c's calls, core thread. Plain Object so this class stays plain JDK.
+    Object videoSurface(int surface) {
+        transitions.incrementAndGet();
+        return skin.videoSurface(surface);
+    }
+
+    boolean videoShown(int surface, int width, int height) {
+        transitions.incrementAndGet();
+        return skin.videoShown(surface, width, height);
+    }
+
+    void videoGone(int surface) {
+        transitions.incrementAndGet();
+        skin.videoGone(surface);
+    }
+
+    void videoPixels(int surface, ByteBuffer rgba, int width, int height) {
+        transitions.incrementAndGet();
+        skin.videoPixels(surface, rgba, width, height);
     }
 
     // Charsets the core leaves to the platform (Shift_JIS, GBK, Big5, ...): Java has them all.

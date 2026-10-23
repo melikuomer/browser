@@ -3887,3 +3887,14 @@
   first output; the fake still says full at 8, so host behaviour is unchanged). Red against HEAD's media_player.c and
   browser_about.c: "suite media_element: passed 31 failed 2" [logs/220504-91-media-element-red.log]; green "passed 33
   failed 0" [logs/220705-91-media-element-green.log]; about "passed 72 failed 0" [logs/220713-91-about.log].
+- 22:20-23:10 src/c/media_android.{h,c} (AMediaCodec sync decoders, codec store via dlsym / MediaCodecList over JNI,
+  AAudio sink and clock, surfaces), jni_browser.c plugs it on Android, build.sh links libmediandk/libaaudio/libandroid/
+  libdl. Dev NDK link of both ABIs with -Werror: no symbol unresolved against API 26, no API 28/36 import
+  [logs/222026-91-ndk-dev-link.log]. Java: Browser.Skin video calls, Shell.Video (SurfaceTexture per surface),
+  TextureView layer under PageView, PageView's CLEAR rectangle in a hardware layer, DisplayList VIDEO side table
+  (ShellTest 14/0 incl. 3 new). check.sh: NEEDED libraries, media imports, store by dlsym only, Browser video methods.
+  tests/test_media_android.c on tests/fake_ndk: "passed 41 failed 0" [logs/222836-91-media-android.log], ASan+UBSan the
+  same [logs/222914-91-media-android-asan.log]; mutants (no held limit; no pending end) fail it
+  [logs/222850-91-media-android-mutations.log]. macos/windows compile skip media_android.c (NDK only).
+  Full host run [logs/223052-91-run-full.log]: every suite failed 0; wpt_fast "passed 266 failed 264 skipped 0
+  (regressions 0, improved 9)"; html5lib tokenizer skipped 60 (standing); "suites failed 0"; java openjdk 21.0.12.1.

@@ -116,7 +116,9 @@ for abi in arm64-v8a x86_64; do
     step "$abi: compile src/c and link libbrowser.so"
     # The C core (#67: browser*.c and what it uses) and the two JNI faces: jni_browser.c is the
     # skin's, jni_bridge.c the error log, build info and the host tools' lower-level calls.
-    C_NAMES="arena error_log cookie script_cache media media_mp4 media_webm media_player media_fake js_seam js_dom js_web js_worker selector css style jni_bridge jni_browser html_tokenizer html_tree dom layout form image timing
+    # media_android.c is the phone's decoders and sink (#91): libmediandk, libaaudio, libandroid
+    # (ANativeWindow), all in the NDK's API 26 stubs; later APIs are found with dlsym.
+    C_NAMES="arena error_log cookie script_cache media media_mp4 media_webm media_player media_fake mediacodec_config media_android js_seam js_dom js_web js_worker selector css style jni_bridge jni_browser html_tokenizer html_tree dom layout form image timing
              browser browser_fetch browser_load browser_tab browser_about browser_commands config config_shipped url session page_store file_io text_decode"
     C_OBJECTS=""
     for name in $C_NAMES; do
@@ -126,7 +128,7 @@ for abi in arm64-v8a x86_64; do
     done
     timeout 600 "$LLVM/clang" --target="$triple" $LDFLAGS $C_OBJECTS \
         "$objects/quickjs.o" "$objects/libregexp.o" "$objects/libunicode.o" "$objects/dtoa.o" \
-        -lm -o "$objects/libbrowser.so"
+        -lm -lmediandk -laaudio -landroid -ldl -o "$objects/libbrowser.so"
     # The unstripped copy stays in out/obj for symbolizing native crashes.
     timeout 120 "$LLVM/llvm-strip" --strip-unneeded "$objects/libbrowser.so" -o "$OUT/apk/lib/$abi/libbrowser.so"
 done

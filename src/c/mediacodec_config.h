@@ -15,9 +15,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+enum {
+    MEDIACODEC_KIND_VIDEO = 1,  // media.h MEDIA_TRACK_VIDEO
+    MEDIACODEC_KIND_AUDIO = 2,
+};
+
 typedef struct MediacodecType {
     char mime[32];             // "video/avc", "audio/opus", ...
-    int kind;                  // 1 video, 2 audio (media.h MEDIA_TRACK_*)
+    int kind;                  // MEDIACODEC_KIND_*
     int32_t profile;           // MediaCodecInfo.CodecProfileLevel's constant; -1 when the string names none
     int32_t level;             // the same table's level constant; -1 when the string names none
 } MediacodecType;

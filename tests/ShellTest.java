@@ -59,6 +59,24 @@ public final class ShellTest {
         String empty = ErrorReport.format(new java.util.LinkedHashMap<>(), java.util.Collections.emptyList(), "", null, null);
         same("error_report_empty", empty, "dev.meliksah.browser error log\n\nlast navigations (oldest first, up to 20):\n  (none)\n\n"
                 + "errors (oldest first; time UTC, +ms since boot, tab, kind, page, source | message):\n  (none)\n");
+        // #91: VIDEO items keep their surface, natural size and fixed-layer state for the shell's
+        // TextureView, and the picture is letterboxed inside the box (object-fit: contain).
+        java.nio.ByteBuffer bytes = java.nio.ByteBuffer.allocate(16 + 36 + 8 + 36).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        bytes.putInt(0x314C4442).putInt(3).putFloat(400).putFloat(900);
+        bytes.putInt(DisplayList.VIDEO).putFloat(10).putFloat(20).putFloat(300).putFloat(150).putInt(7).putInt(640).putInt(480).putInt(0);
+        bytes.putInt(DisplayList.LAYER).putInt(DisplayList.LAYER_FIXED);
+        bytes.putInt(DisplayList.VIDEO).putFloat(0).putFloat(0).putFloat(100).putFloat(100).putInt(8).putInt(0).putInt(0).putInt(0);
+        DisplayList videos = DisplayList.parse(bytes.array());
+        check(videos.videoCount == 2 && videos.videoItems[0] == 0 && videos.videoItems[1] == 2 && videos.flags[0] == 7 && videos.flags[2] == 8
+                && videos.videoNatural[0] == 640 && videos.videoNatural[1] == 480 && !videos.videoFixed[0] && videos.videoFixed[1],
+                "display_list_video_items", videos.videoCount);
+        float[] picture = new float[4];
+        videos.videoPicture(0, 640, 480, picture);
+        check(picture[0] == 60 && picture[1] == 20 && picture[2] == 260 && picture[3] == 170, "video_picture_letterboxed",
+                java.util.Arrays.toString(picture));
+        videos.videoPicture(1, 0, 0, picture);
+        check(picture[0] == 0 && picture[1] == 0 && picture[2] == 100 && picture[3] == 100, "video_picture_unknown_size_fills_the_box",
+                java.util.Arrays.toString(picture));
         System.out.println("passed " + passed + " failed " + failed + " skipped 0");
         System.exit(failed == 0 ? 0 : 1);
     }

@@ -115,7 +115,7 @@ static int avc_type(char parts[PARTS_MAXIMUM][PART_BYTES], int count, Mediacodec
             return -1;
         level = (int32_t)1 << level_index;
     }
-    set_type(type, "video/avc", 1, profile, level);
+    set_type(type, "video/avc", MEDIACODEC_KIND_VIDEO, profile, level);
     return 0;
 }
 
@@ -136,7 +136,7 @@ static int hevc_type(char parts[PARTS_MAXIMUM][PART_BYTES], int count, Mediacode
     if (level_index < 0)
         return -1;
     int32_t level = (int32_t)1 << (level_index * 2 + (tier == 'H' ? 1 : 0));
-    set_type(type, "video/hevc", 1, profile, level);
+    set_type(type, "video/hevc", MEDIACODEC_KIND_VIDEO, profile, level);
     return 0;
 }
 
@@ -156,7 +156,7 @@ static int vp9_type(char parts[PARTS_MAXIMUM][PART_BYTES], int count, Mediacodec
         return -1;
     if (count == 9 && hdr_transfer(decimal(parts[6])))
         return -1;
-    set_type(type, "video/x-vnd.on2.vp9", 1, (int32_t)1 << profile, (int32_t)1 << level_index);
+    set_type(type, "video/x-vnd.on2.vp9", MEDIACODEC_KIND_VIDEO, (int32_t)1 << profile, (int32_t)1 << level_index);
     return 0;
 }
 
@@ -177,7 +177,7 @@ static int av1_type(char parts[PARTS_MAXIMUM][PART_BYTES], int count, Mediacodec
         return -1;
     if (count >= 8 && hdr_transfer(decimal(parts[7])))
         return -1;
-    set_type(type, "video/av01", 1, depth == 8 ? 0x1 : 0x2, (int32_t)1 << level_index);
+    set_type(type, "video/av01", MEDIACODEC_KIND_VIDEO, depth == 8 ? 0x1 : 0x2, (int32_t)1 << level_index);
     return 0;
 }
 
@@ -200,46 +200,46 @@ int mediacodec_type(const char *codec, MediacodecType *type)
     if (strcmp(name, "av01") == 0)
         return av1_type(parts, count, type);
     if (strcmp(name, "vp9") == 0 && (count == 1 || (count == 2 && strcmp(parts[1], "0") == 0))) {
-        set_type(type, "video/x-vnd.on2.vp9", 1, -1, -1);
+        set_type(type, "video/x-vnd.on2.vp9", MEDIACODEC_KIND_VIDEO, -1, -1);
         return 0;
     }
     if ((strcmp(name, "vp8") == 0 && (count == 1 || (count == 2 && strcmp(parts[1], "0") == 0))) || (strcmp(name, "vp08") == 0 && count >= 4)) {
-        set_type(type, "video/x-vnd.on2.vp8", 1, -1, -1);
+        set_type(type, "video/x-vnd.on2.vp8", MEDIACODEC_KIND_VIDEO, -1, -1);
         return 0;
     }
     if (strcmp(name, "mp4a") == 0) {
         if (count == 2 && (strcmp(parts[1], "69") == 0 || strcmp(parts[1], "6B") == 0 || strcmp(parts[1], "6b") == 0)) {
-            set_type(type, "audio/mpeg", 2, -1, -1);
+            set_type(type, "audio/mpeg", MEDIACODEC_KIND_AUDIO, -1, -1);
             return 0;
         }
         if (count == 2 && strcmp(parts[1], "67") == 0) {
-            set_type(type, "audio/mp4a-latm", 2, 2, -1);  // MPEG-2 AAC LC is AAC LC
+            set_type(type, "audio/mp4a-latm", MEDIACODEC_KIND_AUDIO, 2, -1);  // MPEG-2 AAC LC is AAC LC
             return 0;
         }
         if (count != 3 || strcmp(parts[1], "40") != 0)
             return -1;
         int object_type = decimal(parts[2]);
         if (object_type == 34) {
-            set_type(type, "audio/mpeg", 2, -1, -1);  // MPEG-1/2 Layer III in mp4
+            set_type(type, "audio/mpeg", MEDIACODEC_KIND_AUDIO, -1, -1);  // MPEG-1/2 Layer III in mp4
             return 0;
         }
         // The AAC object types MediaCodecInfo.CodecProfileLevel names (AACObject*).
         static const int objects[12] = {1, 2, 3, 4, 5, 6, 17, 20, 23, 29, 39, 42};
         if (index_of(objects, 12, object_type) < 0)
             return -1;
-        set_type(type, "audio/mp4a-latm", 2, object_type, -1);
+        set_type(type, "audio/mp4a-latm", MEDIACODEC_KIND_AUDIO, object_type, -1);
         return 0;
     }
     if (count != 1)
         return -1;
     if (strcmp(name, "opus") == 0)
-        set_type(type, "audio/opus", 2, -1, -1);
+        set_type(type, "audio/opus", MEDIACODEC_KIND_AUDIO, -1, -1);
     else if (strcmp(name, "vorbis") == 0)
-        set_type(type, "audio/vorbis", 2, -1, -1);
+        set_type(type, "audio/vorbis", MEDIACODEC_KIND_AUDIO, -1, -1);
     else if (strcmp(name, "flac") == 0)
-        set_type(type, "audio/flac", 2, -1, -1);
+        set_type(type, "audio/flac", MEDIACODEC_KIND_AUDIO, -1, -1);
     else if (strcmp(name, "mp3") == 0)
-        set_type(type, "audio/mpeg", 2, -1, -1);
+        set_type(type, "audio/mpeg", MEDIACODEC_KIND_AUDIO, -1, -1);
     else
         return -1;
     return 0;
