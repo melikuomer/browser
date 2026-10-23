@@ -538,3 +538,5 @@
 /css/css-conditional/js/CSS-supports-L5.html
 /css/css-conditional/js/CSS-supports-CSSStyleDeclaration.html
 /css/css-conditional/js/CSS-supports-selector-detecting-invalid-in-logical-combinations.html
+/html/infrastructure/common-dom-interfaces/collections/htmlallcollection.html
+/html/obsolete/requirements-for-implementations/other-elements-attributes-and-apis/document-all.html

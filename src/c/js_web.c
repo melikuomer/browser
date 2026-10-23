@@ -2715,6 +2715,15 @@ static JSValue native_tag_prototype(JSContext *context, JSValueConst this_value,
     return JS_UNDEFINED;
 }
 
+// native.markHTMLDDA(object): gives object the [[IsHTMLDDA]] slot (document.all only).
+static JSValue native_mark_htmldda(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    if (argument_count >= 1 && JS_IsObject(arguments[0]))
+        JS_SetIsHTMLDDA(context, arguments[0]);
+    return JS_UNDEFINED;
+}
+
 // native.realmShared(): the tab's one object every realm reaches (the top page keeps it, so it lives
 // as long as any frame can ask). Objects of one runtime work in each of its contexts.
 static JSValue native_realm_shared(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
@@ -3065,7 +3074,7 @@ void js_web_install(JsPage *page)
         {"observing", native_observing, 1}, {"clearConsole", native_clear_console, 0},
         {"reportError", native_report_error, 1}, {"module", js_native_module, 1},
         {"computed", native_computed, 2}, {"cookie", native_cookie, 1},
-        {"tagPrototype", native_tag_prototype, 2}, {"cssSupports", native_css_supports, 2}, {"realmShared", native_realm_shared, 0}, {"random", js_native_random, 1},
+        {"tagPrototype", native_tag_prototype, 2}, {"cssSupports", native_css_supports, 2}, {"realmShared", native_realm_shared, 0}, {"markHTMLDDA", native_mark_htmldda, 1}, {"random", js_native_random, 1},
         {"net", native_net, 5},           {"netCancel", native_net_cancel, 1}, {"structuredClone", js_native_structured_clone, 2}, {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", js_native_decode_utf8, 1},
         {"timing", native_timing, 0},
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},

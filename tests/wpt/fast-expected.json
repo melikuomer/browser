@@ -2142,5 +2142,13 @@
  "/css/css-conditional/js/CSS-supports-selector-detecting-invalid-in-logical-combinations.html": {
   "pass": false,
   "subtests_passed": 4
+ },
+ "/html/infrastructure/common-dom-interfaces/collections/htmlallcollection.html": {
+  "pass": false,
+  "subtests_passed": 40
+ },
+ "/html/obsolete/requirements-for-implementations/other-elements-attributes-and-apis/document-all.html": {
+  "pass": true,
+  "subtests_passed": 2
  }
 }

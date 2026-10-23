@@ -1505,6 +1505,107 @@
                 get: function () { return this.querySelectorAll(pair[1]); }, enumerable: true, configurable: true
             });
         });
+        // document.all (HTML's HTMLAllCollection): every element in tree order, by index and by id
+        // or name, and callable like item(). It has [[IsHTMLDDA]] (native.markHTMLDDA): typeof
+        // "undefined", falsy and == undefined, yet !== undefined, so `value === document.all` tells
+        // undefined apart from it. YouTube's binding sanitizer asks exactly that for every value;
+        // with no document.all every undefined binding counted as one and became "zClosurez",
+        // which hid the search results (#93). Lists are made when asked for (not live).
+        var allNamed = { a: 1, button: 1, embed: 1, form: 1, frame: 1, frameset: 1, iframe: 1, img: 1, input: 1, map: 1, meta: 1,
+                         object: 1, select: 1, textarea: 1 };
+        var allIndex = function (key) {
+            // An array index: the canonical numeric string of an integer below 2^32 - 1.
+            if (typeof key !== 'string' || !/^(0|[1-9][0-9]*)$/.test(key))
+                return -1;
+            var number = Number(key);
+            return number < 4294967295 ? number : -1;
+        };
+        var allNamedItems = function (document, name) {
+            if (name === '')
+                return [];
+            return Array.prototype.filter.call(document.querySelectorAll('*'), function (element) {
+                return element.getAttribute('id') === name || (allNamed[element.localName] === 1 && element.getAttribute('name') === name);
+            });
+        };
+        var allCollection = function (document) {
+            var listPrototype = Object.getPrototypeOf(document.querySelectorAll('html'));
+            var named = function (name) {
+                var found = allNamedItems(document, name);
+                if (found.length === 0)
+                    return null;
+                if (found.length === 1)
+                    return found[0];
+                return Object.setPrototypeOf(found, listPrototype);
+            };
+            var item = function (nameOrIndex) {
+                if (nameOrIndex === undefined)
+                    return null;
+                var key = String(nameOrIndex);
+                var index = allIndex(key);
+                if (index >= 0) {
+                    var element = document.querySelectorAll('*')[index];
+                    return element === undefined ? null : element;
+                }
+                return named(key);
+            };
+            var members = Object.create(allPrototype);
+            // Methods, so none is a constructor: new document.all() is a TypeError, as the standard says.
+            var methods = {
+                item() { return item(arguments[0]); },
+                namedItem(name) {
+                    if (arguments.length === 0)
+                        throw new TypeError("Failed to execute 'namedItem' on 'HTMLAllCollection': 1 argument required, but only 0 present.");
+                    return named(String(name));
+                },
+                all(nameOrIndex) { return item(nameOrIndex); }
+            };
+            define(members, 'item', methods.item);
+            define(members, 'namedItem', methods.namedItem);
+            var target = methods.all;
+            Object.setPrototypeOf(target, allPrototype);
+            var collection = new Proxy(target, {
+                get: function (unused, key) {
+                    if (key === 'length')
+                        return document.querySelectorAll('*').length;
+                    if (typeof key === 'symbol' || key in members)
+                        return members[key];
+                    var index = allIndex(key);
+                    if (index >= 0)
+                        return document.querySelectorAll('*')[index];
+                    var found = named(key);
+                    return found === null ? undefined : found;
+                },
+                has: function (unused, key) {
+                    if (key === 'length' || key in members)
+                        return true;
+                    if (typeof key === 'symbol')
+                        return false;
+                    var index = allIndex(key);
+                    return index >= 0 ? index < document.querySelectorAll('*').length : named(key) !== null;
+                },
+                apply: function (unused, thisValue, list) {
+                    return item(list[0]);
+                }
+            });
+            native.markHTMLDDA(collection);
+            return collection;
+        };
+        var allPrototype = Object.create(Object.prototype);
+        illegalConstructor('HTMLAllCollection', allPrototype, true);
+        define(allPrototype, 'constructor', global.HTMLAllCollection);
+        define(allPrototype, Symbol.iterator, Array.prototype[Symbol.iterator]);
+        var allCollections = new WeakMap();
+        Object.defineProperty(documentPrototype, 'all', {
+            get: function () {
+                var collection = allCollections.get(this);
+                if (!collection) {
+                    collection = allCollection(this);
+                    allCollections.set(this, collection);
+                }
+                return collection;
+            },
+            enumerable: true, configurable: true
+        });
         // DocumentFragment (jQuery's support checks, prism): `new DocumentFragment()` makes one
         // in this document, as document.createDocumentFragment() does.
         var fragmentPrototype = Object.getPrototypeOf(global.document.createDocumentFragment());
