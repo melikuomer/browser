@@ -175,6 +175,12 @@ static void page_cases(void)
     if (list)
         memcpy(before, list, before_length);
     uint32_t inspected_items = list_item_count(before, before_length);
+    // The inspected page's own arena (DOM, JS heap): opening the pages must not take a byte of it.
+    JsArenaReport arenas[16];
+    uint32_t arena_count = js_tab_arenas(browser_tab_js(browser, inspected), arenas, 16);
+    size_t page_pushed_before = 0;
+    for (uint32_t index = 0; index < arena_count && index < 16; index++)
+        page_pushed_before += strcmp(arenas[index].lifetime, "page") == 0 ? arenas[index].arena->pushed_bytes : 0;
 
     // A second tab: its about: pages inspect the tab that was active before it.
     browser_post_tab_open(browser);
@@ -324,6 +330,12 @@ static void page_cases(void)
     size_t after_length = 0;
     const char *after = browser_layout(browser, inspected, 412, &after_length);
     check(after && after_length == before_length && memcmp(after, before, before_length) == 0, "inspected_display_list_unchanged", NULL);
+    arena_count = js_tab_arenas(browser_tab_js(browser, inspected), arenas, 16);
+    size_t page_pushed_after = 0;
+    for (uint32_t index = 0; index < arena_count && index < 16; index++)
+        page_pushed_after += strcmp(arenas[index].lifetime, "page") == 0 ? arenas[index].arena->pushed_bytes : 0;
+    snprintf(detail, sizeof detail, "page arenas handed out %zu bytes before, %zu after", page_pushed_before, page_pushed_after);
+    check(page_pushed_after == page_pushed_before, "inspected_page_arena_untouched", detail);
     check(strtol(evaluate_in(browser, inspected, "document.getElementsByTagName('*').length"), NULL, 10) == element_count, "inspected_dom_unchanged",
           NULL);
     free(before);

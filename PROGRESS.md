@@ -3457,3 +3457,10 @@
   under its lock (a worker's arena and heap are its thread's; reading them from the core thread would race). Green
   [logs/111840-c84-workers-green.log: "suite about: passed 71 failed 0 skipped 0"], js_workers 41/0/0
   [logs/111812-c84-workers-green.log]; macos_compile 30/0/0, windows_compile 33/0/0 [logs/111848-c84-cross-compile-2.log].
+- Read-only, tightened: the inspected tab's title is read from its <title> text in place (document_title takes a block
+  from the inspected page's arena); test_about inspected_page_arena_untouched (page arenas' pushed bytes equal before
+  and after all the pages). about 72/0/0 [logs/112430-c84-about-readonly.log].
+- ASan+UBSan, gcc 14.2.0 (out/c84/tools/asan.sh, not committed: tests/run.sh SANITIZE's flags on four suites)
+  [logs/111937-c84-asan.log]: about 72/0/0, browser 66/0/0, js_workers 41/0/0, arena 20/0/0, no sanitizer report.
+- NOTES.md "#84" written (what each page answers, where the pages come from, which tab, read-only, the hooks on the
+  normal path); A/B numbers follow.

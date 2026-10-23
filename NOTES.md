@@ -1147,3 +1147,44 @@ handler properties. A page that never names Worker pays one lazy global.
 
 **Bounds.** At most 16 live workers per tab: the 17th Worker object is made but its worker never starts; it fires
 `error` and the console says why (a thread and a heap each; the phone has 2-8 cores and a few GB).
+
+## #84: about: pages, views of the core's own state (owner approved 2026-10-23)
+
+What each answers (the owner's list; about:about shows the same):
+
+| page | answers |
+|---|---|
+| about:dom | What is in the page's document, and which computed style did each element get? (a `<details>` tree, two levels open; `#N` roots it at node N; element/text counts match the page's own `getElementsByTagName('*')`) |
+| about:layout | Where did layout put each box, and how big is it? (one row per laid-out element, x,y and w×h at the width the tab was laid out at, plus a scaled wireframe of every box) |
+| about:displaylist | What exactly is drawn, in paint order: kind, rect, clip (the intersection of the open CLIP_PUSHes), colour, text/href/image? |
+| about:memory | Which arenas hold how much, per lifetime (process, tab, page, page load, request), and the most each ever held? Plus decoded image pixels outside the arenas and the process's resident set |
+| about:fetch | Which requests are in flight or cancelled (owner, tab, age, method, URL), how many were started, how many body bytes came in? |
+| about:scriptcache | How often the bytecode cache hits and misses, what waits for the writer thread, which files are on disk (URL, sizes, most recently used first)? |
+| about:workers | Which Web Workers the pages started: state (running, terminating, ended, let go), name, URL, records queued each way; live threads in the process |
+| about:timing | Where the inspected page's load time went (navigation to first paint, to scripts done; request waiting and receiving) and what the engine has counted (layout passes, node visits, posts, platform calls, presents); the BROWSER_TIMING phase split in profiling builds |
+| about:log | What went wrong, newest first: uncaught errors, console.error, missing web APIs, network and HTTP failures, parse limits (the error log ring) |
+| about:about | Which pages there are, which tab they look at, and every tab to pick from |
+
+- **Where they come from.** An about: URL is a navigation like any other (history, session, the URL bar, back and
+  reload), but load_navigate hands it to start_about before the stored-copy and network paths: no request, no platform
+  call. about_page (src/c/browser_about.c) writes the HTML into the PageLoad arena, where a response body would be,
+  and the normal parse -> show path renders it with the page's own cascade and layout: each page is an engine test too.
+  One C function per page walks one structure into a table. No scripts; every byte that came from a web page goes
+  through one escaping writer. Caps: 4 MB of HTML, 3000 rows per page (a link continues where the page stopped), 24
+  nested levels in about:dom (deeper: a link rooting the tree there).
+- **Which tab.** `?tab=N`, else the tab active before the about: page's own (Browser.previous_tab, set when a tab opens
+  or is switched to), else the tab itself: then the page it inspects is the one it is replacing, which is still shown
+  while the HTML is made. The URL gets tab= filled in, so reload and back look at the same tab. Typed and posted
+  about: URLs are addresses (url.c about_typed); links from one about: page to another are followed; a web page's
+  about: link is still refused (url_resolve takes http(s) only), so no site can send anyone here.
+- **Only looking.** Geometry comes from a layout pass of the inspected document into the about: page's own load arena
+  at the width the tab was last laid out at, so style_compute finds nothing stale and the tab's next layout draws what
+  it drew before. The inspected title is read in place (document_title would take a block from the inspected page's
+  arena). Proved by tests/test_about.c: the inspected display list is byte-identical before and after all ten pages,
+  the page arenas hand out not one more byte, the DOM count is unchanged. Workers are read from the page side only
+  (handle and mailbox, under the mailbox lock): a worker's arena and heap belong to its thread.
+- **What it added to the normal path** (the cost when no about: page is open): a 6-byte compare per navigation
+  (url_is_about), a compare per arena_reset (Arena.high_water_bytes: reset arenas would otherwise show only their idle
+  size), two counter adds per fetch answer (BrowserCounters.fetch_bytes, fetch_cancelled), four clock stores per page
+  load (BrowserTab.navigation_started_ms, shown_*), one store per tab switch (previous_tab), and four fields copied when
+  a Worker starts. No allocation.

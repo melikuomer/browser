@@ -373,22 +373,29 @@ static const AboutPage about_pages[] = {
 // What a tab shows right now: its document's own title and URL. Not the tab's history entry:
 // when an about: page is opened in the tab it inspects, the entry is already the about: URL
 // while the old page is still the one shown.
+// The title is read from the first HTML <title>'s text in place: document_title would take a
+// block from the inspected page's arena, and these pages only look.
 static void write_tab_identity(AboutWriter *writer, BrowserTab *tab)
 {
-    Document *document = tab->js ? js_tab_document(tab->js) : NULL;
-    size_t title_length = 0;
-    char *title = document ? document_title(document, &title_length) : NULL;
+    const Document *document = tab->js ? js_tab_document(tab->js) : NULL;
     write_format(writer, "tab %u \xC2\xB7 <b>", tab->id);
-    if (title && title_length)
-        write_escaped(writer, title, title_length, 120);
-    else
+    size_t before = writer->length;
+    for (uint32_t node = DOCUMENT_NODE_INDEX; document && node != NODE_NONE; node = document_next_in_subtree(document, DOCUMENT_NODE_INDEX, node)) {
+        const Node *item = &document->nodes[node];
+        if (item->kind != NODE_ELEMENT || item->tag != TAG_TITLE || (item->flags & NODE_FLAG_SVG))
+            continue;
+        for (uint32_t child = item->first_child; child != NODE_NONE; child = document->nodes[child].next_sibling) {
+            if (document->nodes[child].kind == NODE_TEXT)
+                write_escaped(writer, document->strings + document->nodes[child].data_offset, document->nodes[child].data_length, 120);
+        }
+        break;
+    }
+    if (writer->length == before)
         write_text(writer, "(no title)");
     write_text(writer, "</b> \xC2\xB7 <span class=m>");
     const char *url = tab->js ? js_tab_url(tab->js) : "";
     write_escaped(writer, url, strlen(url), 300);
     write_text(writer, "</span>");
-    if (title)
-        document_release(document, title);
 }
 
 static const char about_style[] =
