@@ -1448,3 +1448,25 @@ and facebook/sahibinden taking a different redirect to the same page). So `ua` d
 defaults carry no `site ... ua chrome` line yet (src/c/config_shipped.c says where one goes and how its reason is
 written). Not measured: the phone itself, Windows' string, pages behind a login, the Cloudflare check passing with
 either (it passes with neither here).
+
+### #86 status: what landed against the design above
+
+- **Files.** src/c/config.{h,c} (key table, grammar, generations, resolution), src/c/config_shipped.c (the shipped
+  layer), session.{h,c} (version 4), browser.c (config_load/use/save, the migration, browser_config_edit,
+  browser_decide_page, browser_page_user_agent, per-UA navigator JSON), browser_load.c (PageLoad.config, the parse and
+  show decisions), browser_fetch.c (user_agent_for), browser_tab.c (images), browser_commands.c (site.*, config.set),
+  js_seam (JsPageFeatures; a page without JavaScript has runtime == context == NULL), js_web.c (Worker deleted when
+  off; the page's navigator JSON), js_worker.c (refusal; a worker's navigator is its page's), html_tree.c (the scripting
+  flag), style.c (noscript shown in a document parsed without scripting), both skins (honest UA strings; Android menu
+  items for the JavaScript and image toggles).
+- **Changes from the design, and why.** Site entries resolve user before shipped at each step (user host, user domain,
+  shipped host, shipped domain): a shipped guess for www.x.com must not beat the user's own word for x.com. The user's
+  entry for a slot the shipped text also sets sits beside it rather than replacing it, so removing it ("default")
+  uncovers the shipped one again. Toggling a site switch back to what the site would get anyway removes the entry
+  instead of writing a second line that says the same. Frames follow the tab's page for every feature (they share its
+  JavaScript runtime), so a frame from a site with JavaScript off still runs scripts inside a page that has them.
+- **JavaScript off is a parse without the scripting flag too.** html_parse_without_scripting: <noscript> is markup (in
+  head through the "in head noscript" insertion mode), and style shows it; html5lib's 27 #script-off tree cases, skipped
+  until now, run with it (tests/html5lib.py).
+- **Not done.** No about:config page (config.set and the file are the way in; the palette lists the commands). The
+  per-site UA on Windows was not measured. Tab entries are not saved with the session (a tab's id changes on restore).

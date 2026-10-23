@@ -1,0 +1,10 @@
+<p>The Windows build of the same C core as Android m32: sites are told this browser's own name (<code>Browser/m33</code>), and JavaScript, images, workers and the script cache can be switched off per site.</p>
+<h2>Please check</h2>
+<ol>
+  <li>The window opens with one tab; type <code>example.com</code>, Enter: the page shows.</li>
+  <li>Ctrl+Shift+P, type <code>site.javascript</code>, Enter: the page reloads without JavaScript (F12's console says "javascript off for ..."); do it again to switch it back.</li>
+  <li>Ctrl+Shift+P, <code>config.set site example.com images off</code>, Enter, then reload: no images are fetched for that site.</li>
+  <li>Quit and start again: the settings are in <code>%LOCALAPPDATA%\Browser\config.txt</code>, one line each.</li>
+  <li>Sites you use: do they behave the same as in m31? Our own User-Agent has not been tried on Windows yet.</li>
+</ol>
+<p><b>Not yet:</b> WebP/AVIF images, emoji, keyboard shortcuts inside pages, text selection, highlighted find matches, inline IME composition. Built and checked on Linux; it has not been run on Windows yet.</p>

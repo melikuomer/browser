@@ -460,7 +460,8 @@ static void *serve_connection(void *argument)
         }
     } else if (strcmp(path, "/features-page") == 0) {
         // #86 per-site features: one of everything a feature switch removes.
-        const char *page = "<title>features</title><img src=/feature.png width=10 height=10>"
+        const char *page = "<title>features</title><noscript><meta name=no-js content=1></noscript><img src=/feature.png width=10 height=10>"
+                           "<noscript><p id=fallback>no script here</p></noscript>"
                            "<script src=/feature.js></script><script>window.inline = 1; window.hasWorker = 'Worker' in window</script>"
                            "<a id=next href=/landing style='display:block;width:200px;height:40px'>next</a>"
                            "<form action=/posted method=get><input name=q value=nojs><input type=submit id=go value=Go"
@@ -1612,6 +1613,22 @@ static void site_feature_cases(void)
           "javascript_off_no_context", title_of(browser));
     check(hits("/feature.js") == script_hits && hits("/feature.png") == image_hits + 1, "javascript_off_script_never_requested", NULL);
     check(strstr(evaluated, "JavaScript is off") != NULL, "javascript_off_console_says_so", evaluated);
+    // Parsed with the scripting flag off: noscript is markup, and it is drawn.
+    BrowserTab *shown_tab = browser_active(browser);
+    Document *shown = js_tab_document(shown_tab->js);
+    uint32_t fallback = NODE_NONE;
+    uint32_t head_meta = NODE_NONE;
+    for (uint32_t node = 0; shown && node < shown->node_count; node++) {
+        if (shown->nodes[node].kind == NODE_ELEMENT && shown->nodes[node].tag == TAG_P && document_has_attribute(shown, node, "id"))
+            fallback = node;
+        if (shown->nodes[node].kind == NODE_ELEMENT && shown->nodes[node].tag == TAG_META && shown->nodes[node].parent != NODE_NONE &&
+            shown->nodes[shown->nodes[node].parent].tag == TAG_NOSCRIPT)
+            head_meta = node;
+    }
+    float fallback_box[4];
+    int drawn = fallback != NODE_NONE &&
+                layout_find_box(shown, &browser->metrics, browser_layout_width(browser, shown_tab), browser->frame, fallback, fallback_box);
+    check(fallback != NODE_NONE && head_meta != NODE_NONE && drawn, "javascript_off_noscript_is_content", NULL);
     float box[4];
     int found = element_box(browser, TAG_A, box);
     post_command(browser, "no.such.command.just.to.flush", NULL);

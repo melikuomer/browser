@@ -13,8 +13,8 @@
 # list to exactly the current failures). Parse errors are not compared: the tokenizer does
 # not track them. Skipped, and counted as skipped: tokenizer cases that start in the CDATA
 # section state (no CDATA outside foreign content here) and the xmlViolation file (its
-# expectations are for an XML-compatible mode); tree cases marked #script-off (pages run
-# with scripting on).
+# expectations are for an XML-compatible mode). Tree cases marked #script-off run with the
+# scripting flag off (#86: what a site with JavaScript off gets).
 import json
 import os
 import subprocess
@@ -167,11 +167,8 @@ def run_tree(tool, corpus):
         expectations = []
         for index, test in enumerate(tests):
             case_id = "%s:%d" % (name, index)
-            if test["script"] == "script-off":
-                rows.append((case_id, "skip", "script-off"))
-                continue
             data = "\n".join(test["data"])
-            context = test["fragment"].replace(" ", "+") if test["fragment"] else "-"
+            context = test["fragment"].replace(" ", "+") if test["fragment"] else ("-script-off" if test["script"] == "script-off" else "-")
             cases.append((context, data.encode("utf-8", "surrogatepass")))
             expectations.append((case_id, test, data))
         output = decode_output(run_tool(tool, "tree", cases)) if cases else ""

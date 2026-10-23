@@ -4125,6 +4125,10 @@ static void presentational_hints(const Document *document, uint32_t element, Hin
         }
         return;
     }
+    // A document without scripting (#86) shows its noscript: the user-agent sheet's display:none
+    // is only right while scripts run, and a hint outweighs it while any author rule still wins.
+    if (tag == TAG_NOSCRIPT && document->scripting_disabled)
+        hint_declaration(text, "display", "inline", 6);
     int cell = tag == TAG_TD || tag == TAG_TH;
     int row_part = tag == TAG_TR || tag == TAG_THEAD || tag == TAG_TBODY || tag == TAG_TFOOT;
     if (cell || row_part || tag == TAG_TABLE || tag == TAG_BODY) {

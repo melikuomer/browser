@@ -8,9 +8,11 @@
 // integration points), quirks mode from the DOCTYPE, and fragment parsing with a context
 // element (innerHTML).
 //
-// On purpose: scripting is always on (noscript is raw text) and no script runs while
-// parsing (there is no document.write); the tokenizer's raw text states are set from here
-// (html_tokenizer.h: standalone).
+// The scripting flag is on unless the page is parsed for a site with JavaScript off (#86,
+// html_parse_without_scripting): then noscript is ordinary content, in head through the "in
+// head noscript" mode. No script runs while parsing either way (there is no
+// document.write); the tokenizer's raw text states are set from here (html_tokenizer.h:
+// standalone).
 //
 // Depth: at DOM_MAXIMUM_DEPTH open elements, the deepest one is closed before the next
 // element goes in, so the tree never gets deeper than the cap (see dom.h).
@@ -28,6 +30,7 @@ typedef enum InsertionMode {
     MODE_BEFORE_HTML,
     MODE_BEFORE_HEAD,
     MODE_IN_HEAD,
+    MODE_IN_HEAD_NOSCRIPT,
     MODE_AFTER_HEAD,
     MODE_IN_BODY,
     MODE_TEXT,
@@ -69,6 +72,7 @@ typedef struct TreeBuilder {
     uint32_t head;
     uint32_t form;
     int frameset_ok;
+    int scripting;  // the scripting flag: 1 unless the page's site has JavaScript off
     int foster_parenting;
     int quirks;
     // A newline right after <pre>, <listing> or <textarea> is not content: set to 2 by the
@@ -1465,7 +1469,13 @@ static void in_head(TreeBuilder *builder, const Token *token)
             parse_text_element(builder, token, TOKENIZER_RCDATA);
             return;
         }
-        // Scripting is on: noscript is raw text, like noframes and style.
+        // With scripting, noscript is raw text, like noframes and style; without, its
+        // content is parsed as head content (in head noscript).
+        if (tag == TAG_NOSCRIPT && !builder->scripting) {
+            insert_html_element(builder, token);
+            builder->mode = MODE_IN_HEAD_NOSCRIPT;
+            return;
+        }
         if ((tag == TAG_NOSCRIPT || tag == TAG_NOFRAMES || tag == TAG_STYLE)) {
             parse_text_element(builder, token, TOKENIZER_RAWTEXT);
             return;
@@ -1500,6 +1510,53 @@ static void in_head(TreeBuilder *builder, const Token *token)
     }
     pop(builder);
     builder->mode = MODE_AFTER_HEAD;
+    process(builder, token);
+}
+
+// "in head noscript" (scripting off only): head content inside <noscript> in <head>; anything
+// else closes the noscript and is processed again in head.
+static void in_head_noscript(TreeBuilder *builder, const Token *token)
+{
+    TagId tag = token->kind == TOKEN_START_TAG || token->kind == TOKEN_END_TAG ? (TagId)token->tag : TAG_COUNT;
+    if (token->kind == TOKEN_DOCTYPE)
+        return;
+    if (token->kind == TOKEN_START_TAG && tag == TAG_HTML) {
+        in_body(builder, token);
+        return;
+    }
+    if (token->kind == TOKEN_END_TAG && tag == TAG_NOSCRIPT) {
+        pop(builder);
+        builder->mode = MODE_IN_HEAD;
+        return;
+    }
+    if (token->kind == TOKEN_COMMENT) {
+        in_head(builder, token);
+        return;
+    }
+    if (token->kind == TOKEN_TEXT) {
+        size_t skip = leading_whitespace(token);
+        if (skip > 0) {
+            Token spaces = *token;
+            spaces.length = skip;
+            in_head(builder, &spaces);
+        }
+        if (skip == token->length)
+            return;
+        Token rest = rest_of(token, skip);
+        pop(builder);
+        builder->mode = MODE_IN_HEAD;
+        process(builder, &rest);
+        return;
+    }
+    if (token->kind == TOKEN_START_TAG &&
+        (tag == TAG_BASEFONT || tag == TAG_BGSOUND || tag == TAG_LINK || tag == TAG_META || tag == TAG_NOFRAMES || tag == TAG_STYLE)) {
+        in_head(builder, token);
+        return;
+    }
+    if ((token->kind == TOKEN_START_TAG && (tag == TAG_HEAD || tag == TAG_NOSCRIPT)) || (token->kind == TOKEN_END_TAG && tag != TAG_BR))
+        return;
+    pop(builder);
+    builder->mode = MODE_IN_HEAD;
     process(builder, token);
 }
 
@@ -1802,7 +1859,7 @@ static void in_body_start_tag(TreeBuilder *builder, const Token *token)
         parse_text_element(builder, token, TOKENIZER_RAWTEXT);
         return;
     }
-    if ((tag == TAG_NOEMBED || tag == TAG_NOSCRIPT)) {
+    if (tag == TAG_NOEMBED || (tag == TAG_NOSCRIPT && builder->scripting)) {
         parse_text_element(builder, token, TOKENIZER_RAWTEXT);
         return;
     }
@@ -2518,6 +2575,9 @@ static void process(TreeBuilder *builder, const Token *token)
     case MODE_IN_HEAD:
         in_head(builder, token);
         break;
+    case MODE_IN_HEAD_NOSCRIPT:
+        in_head_noscript(builder, token);
+        break;
     case MODE_AFTER_HEAD:
         after_head(builder, token);
         break;
@@ -2754,26 +2814,33 @@ static TreeBuilder *builder_create(HtmlTokenizer *tokenizer, Document *document)
     builder->context = NODE_NONE;
     builder->root = DOCUMENT_NODE_INDEX;
     builder->frameset_ok = 1;
+    builder->scripting = 1;
     builder->mode = MODE_INITIAL;
     tokenizer->standalone = 1;  // raw text states are this builder's call
     return builder;
 }
 
-static Document *parse(const char *input, size_t length, const char *context_name, size_t context_length, int context_namespace, int xhtml);
+static Document *parse(const char *input, size_t length, const char *context_name, size_t context_length, int context_namespace, int xhtml,
+                       int scripting);
 
 Document *html_parse(const char *input, size_t length)
 {
-    return parse(input, length, NULL, 0, 0, 0);
+    return parse(input, length, NULL, 0, 0, 0, 1);
 }
 
 Document *xhtml_parse(const char *input, size_t length)
 {
-    return parse(input, length, NULL, 0, 0, 1);
+    return parse(input, length, NULL, 0, 0, 1, 1);
+}
+
+Document *html_parse_without_scripting(const char *input, size_t length, int xhtml)
+{
+    return parse(input, length, NULL, 0, 0, xhtml, 0);
 }
 
 Document *html_parse_fragment(const char *input, size_t length, const char *context_name, size_t context_length, int context_namespace)
 {
-    return parse(input, length, context_name, context_length, context_namespace, 0);
+    return parse(input, length, context_name, context_length, context_namespace, 0, 1);
 }
 
 // The fragment parsing algorithm's setup for a context element: the tokenizer state its
@@ -2806,7 +2873,8 @@ static void start_fragment(TreeBuilder *builder, HtmlTokenizer *tokenizer, const
         builder->form = builder->context;
 }
 
-static Document *parse(const char *input, size_t length, const char *context_name, size_t context_length, int context_namespace, int xhtml)
+static Document *parse(const char *input, size_t length, const char *context_name, size_t context_length, int context_namespace, int xhtml,
+                       int scripting)
 {
     Document *document = document_create();
     if (!document)
@@ -2822,6 +2890,8 @@ static Document *parse(const char *input, size_t length, const char *context_nam
         document->out_of_memory = 1;
         return document;
     }
+    builder->scripting = scripting;
+    document->scripting_disabled = (uint8_t)!scripting;
     if (context_name)
         start_fragment(builder, &tokenizer, context_name, context_length, context_namespace);
     builder->xhtml = xhtml;

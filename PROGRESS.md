@@ -3729,3 +3729,9 @@
 - 15:00 host suites [logs/145706-86-host-tests.log]: "suites failed 0"; config 35/0, session 36/0, browser 156/0, about 72/0, web_globals 390/0,
   js_workers 50/0, windows_compile 36/0, macos_compile 33/0, BrowserTest 17/0, DomTest 17/0, ShellTest 11/0;
   wpt_fast "passed 202 failed 265 skipped 0 (regressions 0, improved 9)". clang 22.1.8, JDK 21.0.12.1.
+- 15:10 scripting flag: html_tree.c MODE_IN_HEAD_NOSCRIPT + builder->scripting, html_parse_without_scripting (dom.h),
+  Document.scripting_disabled shows noscript (style.c presentational hint), browser_load.c parses JS-off pages with it;
+  html5lib.py runs #script-off cases through "-script-off". browser 157/0 (javascript_off_noscript_is_content),
+  html_tree 73/0; html5lib tree "passed 1792 failed 0 skipped 0" (was 1765 / skipped 27), tokenizer 6976/0 skipped 60
+  (unchanged) [logs/150615-86-noscript.log]. A/B running meanwhile (logs/150308-86-load-ab.log, B built at 861b92a
+  before this change).

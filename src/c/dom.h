@@ -204,6 +204,9 @@ typedef struct Document {
     // Quirks mode from the DOCTYPE (tree builder): 1 when the document is in quirks mode.
     // Only the parser reads it so far (a <table> does not close an open <p> in quirks).
     uint8_t quirks_mode;
+    // Parsed with the scripting flag off (#86: the page's site has JavaScript off): noscript
+    // is ordinary content, and style shows it (the user-agent sheet hides it otherwise).
+    uint8_t scripting_disabled;
     // Set only while style_compute walks the tree (see selector.h); NULL otherwise.
     const struct SelectorCache *selector_cache;
 } Document;
@@ -211,6 +214,9 @@ typedef struct Document {
 // Parse UTF-8 HTML into a new document (and its new page arena). NULL only if the first
 // allocations fail.
 Document *html_parse(const char *input, size_t length);
+// The same with the scripting flag off (#86: JavaScript off for the page's site): <noscript>
+// is parsed as markup and shown.
+Document *html_parse_without_scripting(const char *input, size_t length, int xhtml);
 // A document served as application/xhtml+xml. There is no XML parser: this is the HTML
 // parser plus the XML rules that change what the page looks like -- self-closed elements
 // are empty, and <style>/<script> text loses its CDATA markers and comments and has

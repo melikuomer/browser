@@ -107,7 +107,16 @@ static int is_frame(PageLoad *load);
 
 static int parse(Browser *browser, PageLoad *load)
 {
-    load->document = load->xhtml ? xhtml_parse(load->html, load->html_length) : html_parse(load->html, load->html_length);
+    // JavaScript off for this page's site (#86): parsed with the scripting flag off (noscript
+    // is content), and its scripts are never requested, compiled or run. Frames follow the
+    // tab's page (they share its JavaScript runtime).
+    PageDecision decision;
+    browser_decide_page(browser, load->config, load->tab, load->final_url, &decision);
+    int scripting = decision.javascript || is_frame(load);
+    if (!scripting)
+        load->document = html_parse_without_scripting(load->html, load->html_length, load->xhtml);
+    else
+        load->document = load->xhtml ? xhtml_parse(load->html, load->html_length) : html_parse(load->html, load->html_length);
     if (!load->document)
         return -1;
     Document *document = load->document;
@@ -124,11 +133,7 @@ static int parse(Browser *browser, PageLoad *load)
         document_release(document, base);
     }
     load->viewport_width = document_viewport_width(document);
-    // JavaScript off for this page's site (#86): its scripts are never requested, compiled or
-    // run. Frames follow the tab's page (they share its JavaScript runtime).
-    PageDecision decision;
-    browser_decide_page(browser, load->config, load->tab, load->final_url, &decision);
-    if (!decision.javascript && !is_frame(load))
+    if (!scripting)
         return 0;
     char *scripts = document_scripts(document, &length);
     if (scripts && length >= 4) {

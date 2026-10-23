@@ -282,10 +282,12 @@ static int run_tree(void)
     char *input;
     size_t length;
     while (read_case(kind, sizeof kind, context, sizeof context, NULL, 0, &input, &length)) {
-        Document *document = html_parse(input, length);
+        // "-script-off": a document parsed with the scripting flag off.
+        int script_off = strcmp(context, "-script-off") == 0;
+        Document *document = script_off ? html_parse_without_scripting(input, length, 0) : html_parse(input, length);
         if (!document)
             return 2;
-        if (strcmp(context, "-") == 0) {
+        if (strcmp(context, "-") == 0 || script_off) {
             dump(document, DOCUMENT_NODE_INDEX, 0);
         } else {
             document_destroy(document);
