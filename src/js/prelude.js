@@ -300,23 +300,39 @@
         Object.defineProperty(global.document, 'location', locationProperty);
 
     var historyState = null;
+    // History's methods act on the History object they are called on, whichever realm the
+    // function came from (HTML: this's relevant global object): YouTube binds a hidden iframe's
+    // pushState to the top window's history (#93). Each realm files its history's own steps in a
+    // map every realm of the tab reaches (native.realmShared); `this` picks the entry.
+    var realmShared = native.realmShared();
+    if (!realmShared.histories)
+        realmShared.histories = new WeakMap();
+    var histories = realmShared.histories;
+    var historySteps = function (object) {
+        var steps = histories.get(object);
+        if (!steps)
+            throw new TypeError('Illegal invocation');
+        return steps;
+    };
+    var historyGo = function (delta) {
+        delta = Number(delta) || 0;
+        if (delta === 0)
+            native.request(REQUEST_RELOAD, undefined, 0, 0);
+        else
+            native.request(REQUEST_HISTORY_GO, undefined, delta, 0);
+    };
     var history = {
         get length() { return native.historyLength(); },
         get state() { return historyState; },
         scrollRestoration: 'auto',
-        back: function () { native.request(REQUEST_HISTORY_GO, undefined, -1, 0); },
-        forward: function () { native.request(REQUEST_HISTORY_GO, undefined, 1, 0); },
-        go: function (delta) {
-            delta = Number(delta) || 0;
-            if (delta === 0)
-                native.request(REQUEST_RELOAD, undefined, 0, 0);
-            else
-                native.request(REQUEST_HISTORY_GO, undefined, delta, 0);
-        },
-        pushState: function (state, unused, url) { changeState(state, url, REQUEST_HISTORY_PUSH); },
-        replaceState: function (state, unused, url) { changeState(state, url, REQUEST_HISTORY_REPLACE); },
+        back: function () { historySteps(this).go(-1); },
+        forward: function () { historySteps(this).go(1); },
+        go: function (delta) { historySteps(this).go(delta); },
+        pushState: function (state, unused, url) { historySteps(this).change(state, url, REQUEST_HISTORY_PUSH); },
+        replaceState: function (state, unused, url) { historySteps(this).change(state, url, REQUEST_HISTORY_REPLACE); },
     };
     Object.setPrototypeOf(history, interfacePrototype('History'));
+    histories.set(history, { change: changeState, go: historyGo });
     function changeState(state, url, kind) {
         var current = currentRecord();
         var next = native.url();

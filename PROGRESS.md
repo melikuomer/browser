@@ -4084,6 +4084,26 @@
 - tooling: scripts/drive-linux.sh `input` (tests/linux_input.c: click, key, type, wheel) and `start --alsa-file`.
 - 00:15-00:24 host suites [logs/001509-93-host-tests-7.log]: "suites failed 0"; wpt_fast 269/267 (the six new ones in: regressions 0, improved 9),
   web_globals 397/0/0, browser 161/0/0, linux_smoke 24/0/0.
+- 00:28 m.youtube.com -> www.youtube.com/?app=desktop home with no console errors: reports/youtube/02-m-youtube-home.png.
+  The masthead search shows suggestions (reports/youtube/03-search-results.png: the dropdown) but Enter never shows results.
+- Blocker 7 (evidence): Enter -> POST youtubei/v1/search 200, then "Uncaught TypeError: not a function / at domError
+  (prelude.js:61) / at changeState (prelude.js:326) / at pushState" from kevlar_base 17861 (cGE.replaceState/pushState).
+  YouTube's bindHistoryStateFunctions (kevlar 17863-17865) appends a hidden about:blank iframe and takes
+  pushState/replaceState from iframe.contentWindow.history, bound to window.history. Ours were closures over their own
+  realm: they acted on the iframe's about:blank document, a relative URL did not parse against it, and domError then
+  hit the frame realm's missing DOMException (typeof contentWindow.DOMException === "undefined"; known, js_web.c:744).
+- 00:24 red: js_frames iframe_push_state_bound_to_top_history ("TypeError: not a function | /start | null") and
+  history_methods_check_this (history.pushState.call({}) changed the URL) [logs/002458-93-js-frames-red.log].
+- 00:25 fix: native.realmShared() (src/c/js_web.c; JsPage.realm_shared on the top page, released in frame_destroy) holds
+  one WeakMap every realm of the tab uses; each realm files {change, go} for its history; History's methods look up
+  `this` (TypeError "Illegal invocation" for anything else). Green: js_frames 49/0/0 [logs/002537-93-js-frames-green.log],
+  ASan+UBSan 49/0/0 [logs/002555-93-js-frames-asan.log].
+- Seen on the way, not fixed (queue candidates): a cross-origin frame's location.href is readable from the top page (the
+  accounts.google.com iframe on YouTube: contentWindow.location.href returned its URL; the same-origin policy says
+  SecurityError); frame realms have no DOMException; iframe.sandbox is not reflected (YouTube's sandbox stayed an
+  expando); Element.outerHTML does not exist at all (no getter anywhere in src/js or src/c).
+- 00:27-00:36 host suites [logs/002737-93-host-tests-8.log]: "suites failed 0"; js_frames 49/0/0, web_globals 397/0/0, browser 161/0/0,
+  linux_smoke 24/0/0, wpt_fast 269/267 (regressions 0).
 
 ## #94: text widths past Latin (lane browser-text, worktree ~/projects/browser-wt/text, branch text from main e242f2c)
 
@@ -4192,3 +4212,12 @@
 - Done. Branch text: 2682447 (1/3), b8560dc (2/3), e12497b (3/3), merge of main f4afe6b, this record. No release built
   (the coordinator merges). Scratch cleaned (~/scratch/text-base, split-test, text-gate worktrees removed; servers
   stopped, counted). INBOX read up to 2026-10-23 21:40 (nothing newer).
+- 00:56 merged main again (1900fff, #93: History methods; no file in common with #94 but PROGRESS, append conflict
+  resolved as before). Host suites on a frozen copy [logs/005649-94-merged2-suites.log]: every suite green (layout
+  229/0, browser 179/0, js_frames 49/0, web_globals 397/0, wpt_fast "passed 269 failed 267 skipped 0 (regressions 0,
+  improved 9)") except linux_smoke 23/1/1: "text_widths: FAIL (ink runs per line: 10 29 0 0 0 ...)" with the page
+  loaded (chrome "Scripts smoke") while another lane's browser (#93's drive-linux session, ~/projects/browser/out/
+  browser-dev-linux) had a window on the same Xvfb :99, which the grab of 0,0..1100x800 captured over ours; no_shm
+  was skipped for the same reason (":100 is taken"). Re-run of linux_smoke alone on a private display (:94, same
+  binary) [logs/010606-94-merged2-linux-smoke-own-display.log]: "suite linux_smoke: passed 25 failed 0 skipped 0",
+  text_widths 10 10 10 10 10. Worth knowing for every lane: linux_smoke on the shared :99 is not isolated.
