@@ -4219,3 +4219,15 @@
   stopped; from here my runs use a private display, :193 (LINUX_DISPLAY=:193 for drive-linux.sh and the suites).
   Release numbers: m38 is taken (#91's APK on branch amedia, b659253); the next free ones are checked right before each
   build.
+- Blocker 14 (evidence): the one remaining watch-page error, "cannot set property '__dataHost' of undefined" (kevlar_base
+  8832, Polymer _stampTemplate: findTemplateNode walks the stamped copy by the node paths recorded from the template and
+  found nothing). Probe on about:blank (display :193): template.cloneNode(true), document.importNode(template, true):
+  content 0 children, original 2; the prelude said so ("A deep clone of the template element does not clone its content
+  (unlike the spec)"): contents live in a JS WeakMap the C clone cannot see. (WPT's template-clone tests pass: they clone
+  in a createHTMLDocument document.)
+- 02:20 red: web_globals template_deep_clone_copies_contents "threw TypeError: cannot read property 'content' of null"
+  [logs/022052-93-web-globals-red5.log]. fix (src/js/prelude.js): a cloneNode wrapper gives each template in a deep copy
+  its source's contents (deep-copied, so nested templates follow). Green: web_globals 398/0/0
+  [logs/022112-93-web-globals-green5.log].
+- 02:21-02:31 host suites, LINUX_DISPLAY=:193 [logs/022133-93-host-tests-14.log]: "suites failed 0"; web_globals 398/0/0, js_dom 93/0/0, browser
+  161/0/0, linux_smoke 24/0/0 (display :193), wpt_fast 272/266 (regressions 0, improved 12).

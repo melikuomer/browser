@@ -1615,9 +1615,9 @@
         define(global, 'DocumentFragment', FragmentConstructor);
         // <template>: content is a DocumentFragment outside the tree. Parsed (or innerHTML'd)
         // children are moved into it whenever content is read, and querySelector never looks
-        // inside a template (C, document_next_queryable), so the two views agree. A deep
-        // clone of the template element does not clone its content (unlike the spec); Lit,
-        // Vue and Angular import template.content instead.
+        // inside a template (C, document_next_queryable), so the two views agree. A deep clone
+        // copies the contents of every template it holds (HTML's cloning steps; the cloneNode
+        // wrapper below): YouTube's Polymer stamps clones of templates (#93).
         var templateContents = new WeakMap();
         var templateContentSet = new WeakSet();
         var innerHTMLDescriptor = Object.getOwnPropertyDescriptor(elementPrototype, 'innerHTML');
@@ -1646,6 +1646,28 @@
                 contentOf(this);
             },
             configurable: true
+        });
+        // The contents the C clone cannot see (they live in templateContents): each template in the
+        // source subtree, the source included, gives its contents' deep copy to the template at the
+        // same place in the copy. Templates whose children were never moved into contents carry
+        // them as children, and the C clone copied those.
+        var cloneWithContents = nodePrototype.cloneNode;
+        define(nodePrototype, 'cloneNode', function cloneNode(deep) {
+            var copy = cloneWithContents.call(this, deep);
+            if (!deep || (this.nodeType !== 1 && this.nodeType !== 11))
+                return copy;
+            var sources = Array.prototype.slice.call(this.querySelectorAll('template'));
+            var copies = Array.prototype.slice.call(copy.querySelectorAll('template'));
+            if (this.nodeType === 1 && this.localName === 'template') {
+                sources.unshift(this);
+                copies.unshift(copy);
+            }
+            for (var index = 0; index < sources.length && index < copies.length; index++) {
+                var content = templateContents.get(sources[index]);
+                if (content && content.firstChild)
+                    contentOf(copies[index]).appendChild(content.cloneNode(true));
+            }
+            return copy;
         });
         // One document per realm, so importing is cloning and adopting is detaching.
         define(documentPrototype, 'importNode', function (node, deep) { return node.cloneNode(!!deep); });

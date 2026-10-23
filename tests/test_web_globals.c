@@ -791,6 +791,16 @@ static void test_event_source(JsProcess *process)
 static void test_reflected_per_interface(JsProcess *process)
 {
     JsTab *tab = open(process, "<p>x</p>", "https://www.youtube.example/");
+    // #93: a deep clone of a <template> copies its contents (HTML's cloning steps). YouTube's
+    // Polymer stamps clones of templates; with empty contents the stamped nodes did not match the
+    // template's recorded node paths ("cannot set property '__dataHost' of undefined").
+    EXPECT(tab, "var t = document.createElement('template'); t.innerHTML = '<p>x</p><template><b>in</b></template>';"
+                " var deep = t.cloneNode(true); var shallow = t.cloneNode(false); var imported = document.importNode(t, true);"
+                " document.body.appendChild(t); var attached = t.cloneNode(true);"
+                " [deep.content.childNodes.length, shallow.content.childNodes.length, imported.content.childNodes.length,"
+                "  attached.content.childNodes.length, deep.content.lastChild.content.firstChild.textContent, t.content.childNodes.length,"
+                "  deep.content.firstChild !== t.content.firstChild].join()",
+           "2,0,2,2,in,2,true", "template_deep_clone_copies_contents");
     // #93: style is [PutForwards=cssText]. YouTube's yt-icon observes its style attribute and
     // assigns the value back to the property in strict code; without a setter that threw.
     EXPECT(tab, "(function () { 'use strict'; var d = document.createElement('div'); d.style = 'color: red; margin-left: 2px';"
