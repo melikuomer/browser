@@ -1,0 +1,7 @@
+<ul>
+  <li><b>New, under the hood: video and audio, part 1.</b> <code>&lt;video&gt;</code> and <code>&lt;audio&gt;</code> elements, Media Source Extensions (what YouTube's player uses), and our own readers for MP4, WebM and MP3 files are in. Everything except the decoder works and is tested on a computer with a stand-in decoder.</li>
+  <li><b>Videos do not play on the phone yet.</b> The phone's decoder (Android MediaCodec) is the next part. Until then the browser honestly says it cannot play video: a <code>&lt;video&gt;</code> shows its poster picture or a black box, and YouTube and similar players see "no video support" instead of breaking half-way.</li>
+  <li>Video boxes now take their real size on the page (they used to be invisible), so pages with videos are laid out as designed. A video with controls shows a play bar; tapping it would start playback once decoding lands.</li>
+  <li>New inspector page <code>about:media</code> (address bar: <code>&gt; about.media</code>): every video and audio element of the page, its state, what is buffered, and its decoders.</li>
+  <li>Please try: a news site or blog with embedded videos: is the page laid out right (no overlap where the video sits, poster pictures shown)? Checked on a computer, not on a phone.</li>
+</ul>

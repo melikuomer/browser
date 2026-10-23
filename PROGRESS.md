@@ -3861,6 +3861,36 @@
 - 21:21 gate: 64 media tests (314 subtests) added to tests/wpt/fast-subset.txt + fast-expected.json after three
   identical runs at 4000 ms [logs/212118-89-media-fast-trials.log]; a raised expectation fails the suite (exit 1)
   [logs/212148-89-gate-raised.log].
+- 21:23-21:58 host suites [logs/212240-89-host-tests-2.log]: "suites failed 0"; media 88/0, media_element 31/0,
+  layout 212/0, raster 116/0, browser 157/0, about 72/0, web_globals 390/0, js_dom 93/0, js_frames 47/0, js_workers
+  50/0, macos_compile 38/0, windows_compile 41/0, ShellTest 11/0, DomTest 17/0, BrowserTest 17/0, html5lib tokenizer
+  6976/0 skipped 60 (standing), tree 1792/0 skipped 0; wpt_fast "passed 266 failed 264 skipped 0 (regressions 0,
+  improved 9)". clang 22.1.8, JDK 21.0.12.1.
+- 21:58 Speedometer through the core [logs/213318-89-speedometer-suites.log]: 20 of 20 "done true", 20 "no error" (the
+  script's exit status 1 is its last grep finding no error, as in every earlier run). Ran beside the ASan suites.
+- 22:05 INBOX read up to 2026-10-23 21:40 (usage guard now 85 % weekly, checked before each long step). claude-usage:
+  weekly all-models 34 %.
+- 22:00 ASan+UBSan suites (gcc 14.2.0) [logs/213311-89-asan-suites.log]: every C suite green (media 88/0, media_element
+  31/0, layout 212/0, raster 116/0, browser 157/0, about 72/0, web_globals 390/0, js_* all 0 failed) except script_cache
+  26/1: flush_returns_when_paused_mid_job ("flush still waiting 2 s after the paused writer finished its job"), with
+  Speedometer running beside it. Not #89's: alternating this tree's and 2045509's ASan builds of that suite on a quiet
+  machine, six each [logs/220351-89-asan-script-cache-compare.log]: this tree 6/6 green, the base 5/6 (the same
+  failure once). A timing flake in the F12 test (writer at nice 10 under ASan), pre-existing; worth its own item.
+  (The SEGV in the log is test_error_log's deliberate crash child, which passes.)
+- 22:09-22:39 page-load A/B, no media on the pages [logs/220931-89-load-ab.log, .verdict.txt]: first paint geomean
+  B/A 1.026 [0.927, 1.083] vs A/A 1.059 [0.935, 1.265]; complete 1.009 [0.918, 1.071] vs 1.052 [0.941, 1.257]:
+  within noise (host loaded by two other lanes compiling; min ratios lean slow: a few-% cost not ruled out, NOTES).
+  Prelude A/B [logs/224155-89-prelude-ab.log]: within noise, floors 56-107 %, uninformative under that load.
+- 22:44 claude-usage weekly 38 % (guard 85 %). APK m34 (versionCode 38, 0.34.0-m34) [logs/224419-89-build-m34.log]: out/browser-m34.apk
+  4851412 B, sha256 531733fc6070f0ba2bc3db60c727c011f789cdb8a57b92b019f4b906f91064a2; check.sh "checks passed 19 failed
+  0" [logs/224621-89-check-m34.log]; download-page/index.html from notes-m34.html: network calls False, zip member sha256 matches, OK
+  [logs/224626-89-download-page-m34.log].
+- Windows exe m35 [logs/224633-89-build-windows-m35.log]: out/browser-m35.exe 3314176 B, sha256
+  92407890c24c4741cb7597d8c0ace9d510a131b6ac080d9cc9c3c67b74ec7d2d; check-windows.sh out/browser-m35.exe "checks passed 6
+  failed 0" [logs/224801-89-check-windows-m35.log] (run on the m35 file: without an argument the script checks out/browser-dev.exe);
+  index-windows.html (template-windows.html, notes-m35.html): network calls False, sha matches, OK [logs/224801-89-download-page-m35.log].
+  Neither published nor run on a device or on Windows. Video plays on neither (no decoder on Android or Windows yet).
+- Done 2026-10-23 22:50.
 
 ## #91: real decode on Android (AMediaCodec, AAudio, a native video surface), branch amedia (2026-10-23)
 

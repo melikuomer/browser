@@ -1673,6 +1673,32 @@ them, so it must be within noise: a page without media pays one compare per coll
 - **Fuzzing** (tests/fuzz_media.c, gcc ASan+UBSan, mutated fixtures with size fields aimed at): mp4 180 s 13 859 inputs,
   WebM 180 s 12 173 inputs, MP3 120 s 45 323 inputs; 0 crashes, 0 leaks.
 
+### #89 page-load A/B (ab-measure): no media on the page
+
+tests/measure/load_bench.sh A_KIND=core BEFORE_REV=2045509 (A = main before #89, B = e242f2c: the media core, the 20
+media handler accessors, the prelude's media forwarders, the hooks that look for media), 12 site fixtures (none has a
+media element), 15 rounds of A, B, A2, 5 loads per site per process after a warm-up, gcc -O2 both sides, same JVM; host
+under load from two other lanes compiling in ~/projects/browser-wt (load 2.0-2.9), phone not measured
+[logs/220931-89-load-ab.log, logs/220931-89-load-ab.verdict.txt].
+- First paint geomean B/A **1.026 [95 %: 0.927, 1.083]** against the A/A floor **1.059 [0.935, 1.265]**; complete
+  **1.009 [0.918, 1.071]** against **1.052 [0.941, 1.257]**: within noise. Per site the floors are 14-100 % (only
+  wikipedia and dotnet complete come under 20 %, both within noise).
+- My reading, not a measurement: the min ratios lean the slow way (10 of 12 first-paint mins above 1.0, by 0.1-6.5 %),
+  so a cost of a few percent is not ruled out on this machine under this load. What a page without media now runs:
+  the prelude defines 53 forwarding accessors, 18 constants and 7 lazy globals for the media interfaces, the window and
+  element prototypes get 20 more on<event> accessors (C), and each job checkpoint and node removal makes one NULL
+  check. The prelude A/B on the same machine [logs/224155-89-prelude-ab.log, .verdict.txt] could not resolve it
+  (floors 56-107 % with the other lanes compiling). Kept; if a quieter run shows a cost, the forwarders can be
+  installed when the page first makes a media element instead of with every page.
+- **Released** (not published, not run on a device): out/browser-m34.apk (versionCode 38, 4 851 412 B, sha256
+  531733fc...), checks 19/0; out/browser-m35.exe (3 314 176 B, sha256 92407890...), checks 6/0; both download pages
+  verified. Neither plays video: Android needs MediaCodec, Windows Media Foundation (later items); until then both
+  platforms report no decoders.
+- **Next parts, in the order YouTube needs them:** the Android decoder seam (MediaCodec through Java, a SurfaceView or
+  a texture for the VIDEO rect, AudioTrack as the sink), then YouTube's own player traffic (range requests and its
+  googlevideo URLs, which this part's 64 MB whole-file rule does not cover), then text tracks if captions are wanted
+  natively (YouTube draws its own).
+
 ## #91: video and audio on the phone: MediaCodec, AAudio, a native video surface (2026-10-23, branch amedia)
 
 The YouTube goal's Android half: platform.h's media calls (#89) on the phone, in C through the NDK. Nothing here ran
