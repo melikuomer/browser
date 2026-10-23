@@ -3361,3 +3361,15 @@
   browser 51, BrowserTest 12, ShellTest 11, DomTest 17, js_seam 43, macos_compile 29, windows_compile 32, wpt_fast "passed
   160 failed 247 skipped 0 (regressions 0, improved 5)", kagi_stream 2/0, raster_diff 6/0, html5lib 6976/0 skip 60 and
   1765/0 skip 27 (standing). JDK 21.0.12.1, clang 22.1.8.
+- ThreadSanitizer (gcc 14, QuickJS objects rebuilt with -fsanitize=thread into out/c83/tsan; run under setarch -R, TSan
+  aborts on this kernel's ASLR otherwise) [logs/105318-c83-js-workers-tsan.log]: "suite js_workers: passed 39 failed 0
+  skipped 0", no ThreadSanitizer report.
+- Network-backed worker cases in tests/test_browser.c worker_cases (core + loopback server): script over http,
+  importScripts order / missing (NetworkError) / text/html (NetworkError), fetch with same-origin cookies, sync XHR,
+  module worker with an import (and importScripts refused with TypeError), EventSource, a streamed body, a data: URL
+  worker, a 404 and a text/html worker script (error Event + console line), workers after a navigation. Red with the
+  pre-#83 JS (out/c83/red-tree/src/js) [logs/105504-c83-test-browser-workers-red-base-js.log]: "passed 51 failed 15".
+  Green [logs/105448-c83-test-browser-workers.log]: "suite browser: passed 66 failed 0 skipped 0" (one test expectation fixed on the way:
+  typeof importScripts is 'function' in a module worker; calling it throws TypeError, which the case now checks).
+- tests/BrowserTest.java worker_through_java_platform (the phone's platform: the worker thread's wake reaches the skin,
+  its fetch goes out through Browser.java) [logs/105647-c83-browsertest-worker.log]: "passed 13 failed 0 skipped 0".

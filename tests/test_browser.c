@@ -399,6 +399,45 @@ static void *serve_connection(void *argument)
         const char *page = "<title>sheets</title><link rel=stylesheet href='/slow?s1'><link rel=stylesheet href='/slow?s2'>"
                            "<link rel=stylesheet href='/slow?s3'><link rel=stylesheet href='/slow?s4'><p>text</p>";
         respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strncmp(path, "/w/", 3) == 0 || strcmp(path, "/worker-page") == 0) {
+        // Dedicated workers (#83): their scripts, imports and modules, served as a site would.
+        static const struct {
+            const char *path;
+            const char *type;
+            const char *body;
+        } files[] = {
+            {"/worker-page", "text/html", "<title>workers</title><p>w"},
+            {"/w/echo.js", "text/javascript", "onmessage = function (e) { postMessage('echo ' + e.data); };"},
+            {"/w/imports.js", "application/javascript", "importScripts('lib.js', '/w/lib2.js'); postMessage([typeof libValue, lib2Value].join());"},
+            {"/w/lib.js", "text/javascript", "var libValue = 1;"},
+            {"/w/lib2.js", "text/javascript; charset=utf-8", "var lib2Value = 'two';"},
+            {"/w/import-missing.js", "text/javascript", "try { importScripts('/w/nope.js'); postMessage('ran'); } catch (e) { postMessage(e.name); }"},
+            {"/w/import-html.js", "text/javascript", "try { importScripts('/w/page.html'); postMessage('ran'); } catch (e) { postMessage(e.name); }"},
+            {"/w/page.html", "text/html", "postMessage('html ran');"},
+            {"/w/fetcher.js", "text/javascript", "fetch('/echo', { method: 'POST', headers: { 'X-Custom': 'w' }, body: 'payload' })"
+                                                 ".then(function (r) { return r.text(); }).then(function (t) { postMessage(t); },"
+                                                 " function (e) { postMessage('failed ' + e); });"},
+            {"/w/sync.js", "text/javascript", "var x = new XMLHttpRequest(); x.open('GET', '/w/lib.js', false); x.send(); postMessage(x.status + ' ' + x.responseText);"},
+            {"/w/module.js", "text/javascript", "import { value } from './mod-dep.js'; var refused = 'no throw'; try { importScripts('/w/lib.js'); } catch (e) { refused = e.name; }"
+                                                " postMessage('module ' + value + ' ' + import.meta.url.slice(-9) + ' ' + refused);"},
+            {"/w/mod-dep.js", "text/javascript", "export const value = 7;"},
+            {"/w/es.js", "text/javascript", "var got = ''; var es = new EventSource('/events');"
+                                            " es.onmessage = function (e) { got += e.data + ';'; if (got === 'one;two;') { es.close(); postMessage(got); } };"},
+            {"/w/stream.js", "text/javascript", "fetch('/events').then(function (r) { return r.body.getReader().read(); })"
+                                                ".then(function (piece) { postMessage(new TextDecoder().decode(piece.value).slice(0, 9)); });"},
+            {"/w/cookies.js", "text/javascript", "fetch('/echo').then(function (r) { return r.text(); }).then(function (t) { postMessage(t.slice(t.indexOf('cookie='))); });"},
+            {"/w/html-type.js", "text/html", "postMessage('should not run');"},
+        };
+        size_t index = 0;
+        while (index < sizeof files / sizeof files[0] && strcmp(files[index].path, path) != 0)
+            index++;
+        if (index == sizeof files / sizeof files[0]) {
+            respond(connection, 404, "Content-Type: text/plain\r\n", "missing", 7);
+        } else {
+            char type[160];
+            snprintf(type, sizeof type, "Content-Type: %s\r\n", files[index].type);
+            respond(connection, 200, type, files[index].body, strlen(files[index].body));
+        }
     } else if (strcmp(path, "/cancel-images") == 0) {
         const char *page = "<title>images</title><img src='/slow?i1' width=20 height=20><img src='/slow?i2' width=20 height=20>"
                            "<img src='/slow?i3' width=20 height=20><img src='/slow?i4' width=20 height=20>";
@@ -775,6 +814,62 @@ static void cancel_round(HostPlatform *host)
     host_run_until(host, no_slot_in_use, NULL, 3000);
 }
 
+// Dedicated workers through the core (#83): scripts, importScripts, fetch, sync XHR, EventSource
+// and streamed bodies in a worker go out as the page's requests and come back to the worker.
+static int until_value(HostPlatform *host, const char *expression, const char *expected, int timeout_ms)
+{
+    int64_t until = wall_ms() + timeout_ms;
+    while (wall_ms() < until && strcmp(evaluate(host->browser, expression), expected) != 0)
+        host_run_for(host, 20);
+    return strcmp(evaluate(host->browser, expression), expected) == 0;
+}
+
+static void worker_case(HostPlatform *host, const char *name, const char *url, const char *options, const char *send, const char *expected)
+{
+    char source[1024];
+    snprintf(source, sizeof source,
+             "(function () { var w = new Worker('%s'%s%s); w.onmessage = function (e) { window.r['%s'] = String(e.data); };"
+             " w.onerror = function (e) { window.r['%s'] = 'error ' + e.constructor.name; if (e.cancelable) e.preventDefault(); };"
+             " %s%s%s })(); 'started'",
+             url, options ? ", " : "", options ? options : "", name, name, send ? "w.postMessage(" : "", send ? send : "", send ? ");" : "");
+    evaluate(host->browser, source);
+    char expression[128];
+    snprintf(expression, sizeof expression, "String(window.r['%s'])", name);
+    int got = until_value(host, expression, expected, 5000);
+    check(got, name, got ? NULL : evaluate(host->browser, expression));
+}
+
+static void worker_cases(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, 0, NULL);
+    go(&host, "/worker-page");
+    evaluate(browser, "window.r = {}; document.cookie = 'w=1; path=/'; 'ok'");
+    worker_case(&host, "worker_script_over_http", "/w/echo.js", NULL, "'hi'", "echo hi");
+    worker_case(&host, "import_scripts_in_order", "/w/imports.js", NULL, NULL, "number,two");
+    worker_case(&host, "import_scripts_missing_is_network_error", "/w/import-missing.js", NULL, NULL, "NetworkError");
+    worker_case(&host, "import_scripts_needs_javascript_type", "/w/import-html.js", NULL, NULL, "NetworkError");
+    worker_case(&host, "fetch_in_worker_through_core", "/w/fetcher.js", NULL, NULL, "POST w cors payload cookie=w=1");
+    worker_case(&host, "worker_fetch_sends_same_origin_cookies", "/w/cookies.js", NULL, NULL, "cookie=w=1");
+    worker_case(&host, "sync_xhr_in_worker", "/w/sync.js", NULL, NULL, "200 var libValue = 1;");
+    worker_case(&host, "module_worker_imports", "/w/module.js", "{ type: 'module' }", NULL, "module 7 module.js TypeError");
+    worker_case(&host, "event_source_in_worker", "/w/es.js", NULL, NULL, "one;two;");
+    worker_case(&host, "streamed_body_in_worker", "/w/stream.js", NULL, NULL, "data: one");
+    worker_case(&host, "data_url_worker", "data:text/javascript,postMessage(location.protocol)", NULL, NULL, "data:");
+    worker_case(&host, "missing_worker_script_fires_error", "/w/missing.js", NULL, NULL, "error Event");
+    worker_case(&host, "html_worker_script_refused", "/w/html-type.js", NULL, NULL, "error Event");
+    if (!console_has(browser, "did not load"))
+        print_console(browser);
+    check(console_has(browser, "Worker script http://127.0.0.1:") && console_has(browser, "did not load: HTTP 404"),
+          "load_failure_said_on_console", NULL);
+    // A navigation ends the page's workers; the core keeps running and the next page works.
+    evaluate(browser, "new Worker('/w/es.js'); 'ok'");
+    go(&host, "/worker-page");
+    evaluate(browser, "window.r = {}; 'ok'");
+    worker_case(&host, "workers_after_navigation", "/w/echo.js", NULL, "'again'", "echo again");
+    stop(&host);
+}
+
 static void cancel_cases(void)
 {
     HostPlatform host;
@@ -868,6 +963,7 @@ int main(int argument_count, char **arguments)
     if (server_start() == 0) {
         network_cases();
         request_and_input_cases();
+        worker_cases();
         session_cases();
         cancel_cases();
         slot_table_full_cases();
