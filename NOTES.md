@@ -1664,3 +1664,11 @@ them, so it must be within noise: a page without media pays one compare per coll
 - **What plays where.** Host (tests, WPT, SiteProbe): everything above, on the fake decoder. Android and Windows: no
   decoder yet (later items: MediaCodec, Media Foundation), so canPlayType answers "", isTypeSupported false, a <video>
   errors with MEDIA_ERR_SRC_NOT_SUPPORTED and shows its poster or a black box; YouTube's player sees no MSE support.
+- **WPT** (reports/conformance/wpt-media-89.md; corpus 819e9fa, /media and /media-source added to the sparse
+  checkout, runner on the host JVM with the fake decoder and no autoplay policy, 12 s per test): html/semantics/
+  embedded-content/media-elements + media-source, 332 tests run: baseline (the core before #89) 27 passed / 245
+  subtests; after four rounds 163 / 970. Newly failing against the baseline: 4, explained there (attribute namespaces
+  are not modelled; three track reftests passed only because nothing was drawn). What is left is mostly text tracks
+  (~125 tests). 64 of the passing tests are in the fast gate (wpt_fast).
+- **Fuzzing** (tests/fuzz_media.c, gcc ASan+UBSan, mutated fixtures with size fields aimed at): mp4 180 s 13 859 inputs,
+  WebM 180 s 12 173 inputs, MP3 120 s 45 323 inputs; 0 crashes, 0 leaks.
