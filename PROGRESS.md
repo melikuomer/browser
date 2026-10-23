@@ -3877,3 +3877,7 @@
   machine, six each [logs/220351-89-asan-script-cache-compare.log]: this tree 6/6 green, the base 5/6 (the same
   failure once). A timing flake in the F12 test (writer at nice 10 under ASan), pre-existing; worth its own item.
   (The SEGV in the log is test_error_log's deliberate crash child, which passes.)
+- 22:09-22:39 page-load A/B, no media on the pages [logs/220931-89-load-ab.log, .verdict.txt]: first paint geomean
+  B/A 1.026 [0.927, 1.083] vs A/A 1.059 [0.935, 1.265]; complete 1.009 [0.918, 1.071] vs 1.052 [0.941, 1.257]:
+  within noise (host loaded by two other lanes compiling; min ratios lean slow: a few-% cost not ruled out, NOTES).
+  Prelude A/B [logs/224155-89-prelude-ab.log]: within noise, floors 56-107 %, uninformative under that load.
