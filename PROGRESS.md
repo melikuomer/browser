@@ -3688,8 +3688,17 @@
   windows_compile passed 34 failed 0 [logs/135303-85-windows-compile.log]. BrowserTest passed 17 failed 0
   [logs/140315-85-browsertest.log] (JDK 21.0.12.1).
 - 14:03 Speedometer through the core [logs/140347-85-speedometer-suites.log]: 20 of 20 workloads "done true", 20 "no error".
-- 14:12 host suites [logs/140419-85-host-tests.log]: "suites failed 0"; browser passed 120 failed 0, about 72/0, BrowserTest
+- 14:07 host suites [logs/140419-85-host-tests.log]: "suites failed 0"; browser passed 120 failed 0, about 72/0, BrowserTest
   17/0, DomTest 17/0, ShellTest 11/0, web_globals 390/0, js_workers 50/0, windows_compile 34/0, macos_compile 31/0,
   raster_diff 6/0, kagi_stream 2/0; wpt_fast "passed 202 failed 265 skipped 0 (regressions 0, improved 9)" (same as #87's
   end); html5lib tokenizer 6976/0 skipped 60 and tree 1765/0 skipped 27 (skips unchanged from earlier runs: corpus cases
   the runner does not run). clang 22.1.8, JDK 21.0.12.1. Committed green; next: APK m30, exe m31.
+- APK m30 (versionCode 36, 0.30.0-m30) [logs/140727-85-build-m30.log]: out/browser-m30.apk 4548247 B, sha256
+  656cbe56e2fe11f7d501eb9a91f63fc1e23c2c18dcb6752f3dfbe4bf5534794b; check.sh "checks passed 19 failed 0"
+  [logs/140827-85-check-m30.log]; download-page/index.html from notes-m30.html: network calls False, zip member sha256
+  matches, OK [logs/140836-85-download-page-m30.log].
+- Windows exe m31 [logs/140841-85-build-windows-m31.log]: out/browser-m31.exe 3107840 B, sha256
+  15b6e2ec867944025d5a57591007a584301571e352c7c74bd381ade29c822696; check-windows.sh "checks passed 6 failed 0"
+  [logs/140924-85-check-windows-m31.log]; index-windows.html (template-windows.html, notes-m31.html): network calls
+  False, sha matches, OK [logs/140924-85-download-page-m31.log]. Neither published nor run on a device / Windows.
+- Done 2026-10-23 14:10.
