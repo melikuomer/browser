@@ -122,10 +122,13 @@ struct ScriptCache *js_process_script_cache(JsProcess *process);
 // Dedicated workers the tab's pages started (js_worker.c), from the page side's handles: a
 // handle stays listed after it let go. url and name are page-arena strings, valid until the
 // next call into the tab.
+// (A thread that ends on its own posts its last record; the page lets go when it takes it. Its
+// mailbox's reference count cannot tell "ended" apart: a worker's own children hold references
+// on it too.) Workers started by workers are not listed: their handles are their parent
+// thread's.
 enum {
     JS_WORKER_RUNNING = 0,
-    JS_WORKER_TERMINATING,  // told to stop; the thread has not ended yet
-    JS_WORKER_ENDED,        // the thread is gone; the page has not taken its last records yet
+    JS_WORKER_TERMINATING,  // told to stop; the thread may not have ended yet
     JS_WORKER_LET_GO,       // terminated, closed or ended, and the handle let go of it
 };
 typedef struct JsWorkerReport {

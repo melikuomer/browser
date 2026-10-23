@@ -1,7 +1,13 @@
-// The Worker interface (#83), read into a page the first time it names Worker. Called with
-// (native, shared); returns { Worker, event }. The worker itself runs on a thread of its own
-// (src/c/js_worker.c, src/js/workerscope.js); this side only starts it, posts to it, and turns
-// what it posts back into events on the Worker object.
+// The Worker interface (#83), read into a page (or a worker: nested workers) the first time it
+// names Worker. Called with (native, shared); returns { Worker, event }. The worker itself runs
+// on a thread of its own (src/c/js_worker.c, src/js/workerscope.js); this side only starts it,
+// posts to it, and turns what it posts back into events on the Worker object.
+//   shared.global          the realm's global
+//   shared.objectUrlBlob   this realm's object-URL registry
+//   shared.base()          the URL a script URL resolves against (a document's base URL, or a
+//                          worker's location)
+//   shared.propagate(init) an error the Worker's handlers left alone, fired at the realm's global
+//                          (window.onerror, or the parent worker's error handling): cancelled?
 //
 // Scripts: blob: URLs are read here, from this page's object-URL registry, and go to the worker
 // with its start; data: URLs and same-origin http(s) URLs are fetched by the worker through the
@@ -12,18 +18,8 @@
     var global = shared.global;
     var EventTarget = global.EventTarget;
     var live = new Map();  // id -> Worker, while its worker may still post
+    var pendingErrors = new Map();  // id -> the ErrorEvent fired at it, until 'errorcheck'
 
-    // The document's base URL: its first <base href>, resolved against the document's URL.
-    function documentBase() {
-        var base = global.document.querySelector('base[href]');
-        if (!base)
-            return global.location.href;
-        try {
-            return new global.URL(base.getAttribute('href'), global.location.href).href;
-        } catch (error) {
-            return global.location.href;
-        }
-    }
     // postMessage's second argument: a sequence of objects (the transfer list) or {transfer}.
     function transferList(transfer) {
         if (transfer === undefined || transfer === null)
@@ -42,6 +38,9 @@
             throw new TypeError("Failed to construct 'Worker': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
         if (arguments.length < 1)
             throw new TypeError("Failed to construct 'Worker': 1 argument required, but only 0 present.");
+        // Converted once, before the options as WebIDL orders it: a toString that throws (or
+        // recurses into new Worker) does so here, and the error message below must not call it again.
+        var text = String(scriptURL);
         if (options !== undefined && options !== null && typeof options !== 'object' && typeof options !== 'function')
             throw new TypeError("Failed to construct 'Worker': The provided value is not of type 'WorkerOptions'.");
         options = options || {};
@@ -54,9 +53,9 @@
         var name = options.name === undefined ? '' : String(options.name);
         var url;
         try {
-            url = new global.URL(String(scriptURL), documentBase());
+            url = new global.URL(text, shared.base());
         } catch (error) {
-            throw new global.DOMException("Failed to construct 'Worker': The URL '" + scriptURL + "' is invalid.", 'SyntaxError');
+            throw new global.DOMException("Failed to construct 'Worker': The URL '" + text + "' is invalid.", 'SyntaxError');
         }
         EventTarget.call(this);
         Object.defineProperty(this, '_id', { value: 0, writable: true });
@@ -141,16 +140,20 @@
             return false;
         }
         if (kind === 'error') {
-            // Not cancelled at the Worker: the error is this window's, as if its own script had
-            // thrown it (window.onerror sees it); not cancelled there either: the console's.
-            var init = { message: a, filename: b, lineno: c, colno: d, cancelable: true };
-            var error = new global.ErrorEvent('error', init);
+            var error = new global.ErrorEvent('error', { message: a, filename: b, lineno: c, colno: d, cancelable: true });
+            pendingErrors.set(id, error);
             worker.dispatchEvent(error);
-            if (error.defaultPrevented)
+            return false;
+        }
+        if (kind === 'errorcheck') {
+            // After the microtasks of the Worker's listeners (C ran them between the two calls).
+            // Not cancelled at the Worker: the error is this realm's, as if its own script had
+            // thrown it; not cancelled there either: the caller reports it.
+            var fired = pendingErrors.get(id);
+            pendingErrors['delete'](id);
+            if (!fired || fired.defaultPrevented)
                 return true;
-            var windowError = new global.ErrorEvent('error', init);
-            global.dispatchEvent(windowError);
-            return windowError.defaultPrevented;
+            return shared.propagate({ message: fired.message, filename: fired.filename, lineno: fired.lineno, colno: fired.colno, cancelable: true });
         }
         if (kind === 'loadfailed') {
             live['delete'](id);

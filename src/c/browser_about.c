@@ -1161,9 +1161,8 @@ static void page_scriptcache(AboutWriter *writer, Browser *browser)
 
 static void page_workers(AboutWriter *writer, Browser *browser, BrowserTab *inspected)
 {
-    static const char *const states[] = {"running", "terminating", "ended", "let-go"};
-    static const char *const explained[] = {"running", "told to stop, thread winding down", "thread ended, last records not taken",
-                                            "let go (terminated, closed or ended)"};
+    static const char *const states[] = {"running", "terminating", "let-go"};
+    static const char *const explained[] = {"running", "told to stop, thread winding down", "let go (terminated, closed or ended)"};
     uint32_t handles = 0;
     for (uint32_t index = 0; index < browser->tab_count; index++)
         handles += browser->tabs[index]->js ? js_tab_live_workers(browser->tabs[index]->js) : 0;
@@ -1172,7 +1171,8 @@ static void page_workers(AboutWriter *writer, Browser *browser, BrowserTab *insp
     write_key_row(writer, "handles", "workers pages hold (all tabs; 16 per tab at most)", handles);
     write_text(writer, "</table><p class=note>From the page side's handles: the page and a worker share nothing but a mailbox of "
                        "records, so a worker's own heap is not read from here (it belongs to its thread). A handle stays listed after "
-                       "it let go, until its page ends.</p>");
+                       "it let go, until its page ends. Workers started by workers count in the threads above but are not listed: "
+                       "their handles are their parent worker's.</p>");
     int64_t now = js_process_now(browser->js);
     JsWorkerReport reports[64];
     uint32_t shown = 0;
@@ -1185,7 +1185,7 @@ static void page_workers(AboutWriter *writer, Browser *browser, BrowserTab *insp
             write_text(writer, "<table><tr><th class=n>tab</th><th>worker</th><th>state</th><th class=n>queued</th></tr>");
         for (uint32_t worker = 0; worker < count && worker < 64; worker++) {
             const JsWorkerReport *report = &reports[worker];
-            int state = report->state >= 0 && report->state < 4 ? report->state : 0;
+            int state = report->state >= 0 && report->state < 3 ? report->state : 0;
             write_format(writer, "<tr class=\"worker%s\" data-state=%s><td class=n>%u</td><td>#%u <b>", tab == inspected ? " mine" : "",
                          states[state], tab->id, report->id);
             write_escaped(writer, report->name, strlen(report->name), 60);

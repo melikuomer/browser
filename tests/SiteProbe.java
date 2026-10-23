@@ -8,6 +8,7 @@ package dev.meliksah.browser;
 //   -Dprobe.png=<prefix> -Dprobe.pngSteps=0,300   PNGs at those steps (-Dprobe.fonts=<dir>: phone fonts)
 //   -Dprobe.tapStep=<n> -Dprobe.tap=<selector>, -Dprobe.taps=150:#a,180:#b   taps at the element's centre
 //   -Dprobe.eval=<js> -Dprobe.evalEvery=<n>  printed every n steps and at the end ("[end] ...")
+//   -Dprobe.logRequests=true                every request as it starts, and every whole answer's status
 //   java -Djava.library.path=out/host -cp out/host/java dev.meliksah.browser.SiteProbe <src/js/prelude.js> url...
 // (m18's version drove the Java shell classes: snapshots/c67/SiteProbe-m18.java.)
 public final class SiteProbe {
@@ -23,6 +24,17 @@ public final class SiteProbe {
         Browser.Config config = HostSkin.config(js, 412, 780, 2.625f, fonts, "[\"tr-TR\",\"tr\",\"en-US\",\"en\"]");
         if (System.getProperty("probe.scriptCache") != null) {
             config.cacheDirectory = System.getProperty("probe.scriptCache");
+        }
+        if (Boolean.getBoolean("probe.logRequests")) {
+            Browser.recorder = new Browser.Recorder() {
+                public void answered(String url, int status, byte[] body, int length) {
+                    System.out.println("  [answer] " + status + " " + url + " (" + length + " B)");
+                }
+
+                public void started(String method, String url, boolean stream) {
+                    System.out.println("  [request] " + method + " " + url + (stream ? " (stream)" : ""));
+                }
+            };
         }
         Browser browser = new Browser(skin, config);
         skin.browser = browser;

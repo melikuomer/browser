@@ -3388,6 +3388,49 @@
 - Round 2 [logs/110406-c83-wpt-workers-r2.log]: "ran 252 tests: 147 passed, 105 failed, 48 skipped; subtests 503 passed 302 failed"; --diff r1 -> r2:
   newly passing 27, newly failing 0. Host suites [logs/110544-c83-host-tests-3.log]: "suites failed 0"; js_workers 41, browser 66, wpt_fast "passed 160
   failed 247 skipped 0 (regressions 0, improved 5)". JDK 21.0.12.1.
+- Challenge fixture with workers (offline, out/host/site_probe --log-requests; diagnostic copy out/c83/diag logs Worker
+  traffic and cookies, not in the tree): the support gate passes now (`new Worker(blob:...)` then `terminate()`, no
+  messages) and the page went to "JavaScript ve çerezler gereklidir" (JavaScript and cookies are required)
+  [logs/111115-c83-challenge-offline-workers.log, logs/111238-c83-challenge-diag-worker.log: "cookieEnabled false"].
+  navigator.cookieEnabled was hard-coded false since m6 (before the cookie jar); fixed to true with a red test
+  (web_globals red 386/2 [logs/111259-c83-cookie-enabled-red.log], green 388/0). Then offline the page says
+  "Cihaz saati hatalı" (device clock is wrong) [logs/111332-c83-challenge-diag-cookies.log]: the fixture's
+  cITimeS is 1792672371 (2026-10-22 15:32), about 20 h before this run; expected for a day-old fixture (inference).
+- One live fresh run (rules of #76: no spoofing, no owner cookies, standard APIs only), the Java platform (SiteProbe,
+  -Dprobe.logRequests=true, a recorder hook added for host tools) [logs/111441-c83-challenge-live.log]:
+  GET / -> 403 challenge; GET orchestrate (200, 255687 B); GET challenges.cloudflare.com/turnstile/v0/b/d2d3316b729e/
+  api.js?onload=DraY9&render=explicit (200, 86732 B); GET /favicon.ico (200); POST /cdn-cgi/challenge-platform/h/b/fo/
+  .../a4ef4a4bfe07db8b/... (200, 107272 B); the URL becomes /?__cf_chl_rt_tk=...; then "Performing security
+  verification" for the rest of the ~10 s run, no console error, no further request (no Turnstile iframe from
+  challenges.cloudflare.com was requested). It no longer says "Browser not supported".
+- Nested workers (a worker's own new Worker): handles in WorkerHandles (a page's or a worker's), a child wakes its parent's
+  thread (children_posted on the parent's mailbox, which it holds a reference to until it ends), the parent handles the
+  child's records as its tasks: messages and errors through the same worker.js (shared.base, shared.propagate), console
+  and load failures passed up, requests forwarded up under the parent's own ids and the answers mapped back down
+  (ForwardedRequest), children ended with their parent. Nested threads bounded by 64 live worker threads in the process.
+  The error event's cancellation is checked after a microtask checkpoint ('error', jobs, 'errorcheck'), page and worker.
+  Red with the pre-nested JS (11e40d8's src/js): js_workers "passed 42 failed 8" ("Worker is not defined" in the worker)
+  [logs/112105-c83-nested-red-old-js.log], test_browser "passed 66 failed 2"
+  [logs/112206-c83-test-browser-nested-red.log]. Green: js_workers 50/0, browser 68/0 (nested requests and an
+  EventSource through the parent). ASan+UBSan 50/0 no report [logs/112234-c83-js-workers-asan-2.log]; TSan 50/0 no
+  report [logs/112336-c83-js-workers-tsan-2.log].
+- WPT round 3 [logs/112415-c83-wpt-workers-r3.log]: "ran 252 tests: 156 passed, 96 failed, 48 skipped; subtests 533 passed 272 failed", newly passing 9,
+  newly failing 0. Round 4 (the Worker constructor converts its URL once: a recursive toString used to re-enter from
+  the error message and ran exponentially into the 5 s budget; importScripts resolves object URLs before running any and
+  checks their type) [logs/112733-c83-wpt-workers-r4.log]: "ran 252 tests: 159 passed, 93 failed, 48 skipped; subtests 558 passed 252 failed", newly
+  passing 3, newly failing 0. Host suites [logs/112854-c83-host-tests-4.log]: "suites failed 0"; js_workers 50, browser 68, BrowserTest 13,
+  web_globals 388, wpt_fast "passed 160 failed 247 skipped 0 (regressions 0, improved 5)". JDK 21.0.12.1.
+- WPT gate (conformance-loop phase 4): 60 workers/ tests spread over round 4's runnable ones (no harness timeout, no
+  TIMEOUT/NOTRUN subtest) added to tests/wpt/fast-subset.txt with their round-4 results in fast-expected.json (467
+  expectations). Three runs [logs/113354-c83-wpt-fast-gate-3runs.log]: "suite wpt_fast: passed 202 failed 265 skipped 0 (regressions 0,
+  improved 5)" each time. Red when one expectation is raised (shared-worker-parse-error-failure set to pass)
+  [logs/113751-c83-wpt-fast-gate-raised.log]: "REGRESSION ...", "(regressions 1, improved 5)", exit 1.
+- Worker variants of the other checked-out directories (streams, fetch/api, url, xhr, dom, encoding/streams; the
+  .any.worker.html variants run.py discovers now) [logs/113925-c83-wpt-worker-variants.log]: "ran 247 tests: 136 passed, 111 failed, 0 skipped; subtests
+  3661 passed 2059 failed" (reports/conformance/wpt-worker-variants-r1.{md,json.gz}). Their window variants on the same
+  build [logs/114022-c83-wpt-window-variants.log]: "ran 245 tests: 131 passed, 114 failed; subtests 3495 passed 2042 failed". Only 2 worker variants pass
+  fewer subtests than their window twin: xhr/idlharness (14: no XMLHttpRequestEventTarget interface object in workers)
+  and url/historical (1).
 
 ## #84 (worker w-426990): internal about: pages over the core's own state (branch viz)
 

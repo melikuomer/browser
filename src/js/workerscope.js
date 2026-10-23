@@ -474,6 +474,21 @@
             messagePorts = native.module('messaging')(native, { global: global, MessageEvent: MessageEvent, reportError: reportException });
         return messagePorts;
     }
+    // Nested workers: the page's Worker interface (worker.js), in this realm.
+    var workerExports = null;
+    lazy(global, 'Worker', function () {
+        if (!workerExports)
+            workerExports = native.module('worker')(native, {
+                global: global,
+                objectUrlBlob: function (url) { return blobExports ? blobExports.objectUrlBlob(url) : null; },
+                base: function () { return locationRecord().href; },
+                propagate: function (init) {
+                    var event = new ErrorEvent('error', init);
+                    return !dispatchTrusted(global, event);
+                }
+            });
+        return workerExports.Worker;
+    });
     lazy(global, 'MessageChannel', function () { return buildMessagePorts().MessageChannel; });
     lazy(global, 'MessagePort', function () { return buildMessagePorts().MessagePort; });
     if (typeof global.Intl === 'undefined') {
@@ -678,26 +693,35 @@
 
     // importScripts(urls...): resolved first (a bad one throws before any runs), then each
     // fetched and run in order on this thread. Module workers have none.
+    // The JavaScript MIME type essences (HTML), parameters ignored, case-insensitive.
+    var javascriptTypes = /^\s*(application\/(ecma|x-ecma|java|x-java)script|text\/(ecmascript|javascript(1\.[0-5])?|jscript|livescript|x-ecmascript|x-javascript))\s*(;|$)/i;
+    // importScripts(urls...): every URL resolved first (a bad one throws before any runs; an object
+    // URL is resolved to its blob then, as URL parsing does, so revoking it later in the batch does
+    // not matter), then each fetched and run in order on this thread. Module workers have none.
     define(global, 'importScripts', function importScripts() {
         if (native.isModule)
             throw new TypeError("Failed to execute 'importScripts' on 'WorkerGlobalScope': Module scripts don't support importScripts().");
         var URLConstructor = urlModule().URL;
-        var urls = [];
+        var scripts = [];
         for (var index = 0; index < arguments.length; index++) {
+            var text = String(arguments[index]);
+            var url;
             try {
-                urls.push(new URLConstructor(String(arguments[index]), locationRecord().href).href);
+                url = new URLConstructor(text, locationRecord().href).href;
             } catch (error) {
-                throw domError('SyntaxError', "Failed to execute 'importScripts' on 'WorkerGlobalScope': The URL '" + arguments[index] + "' is invalid.");
+                throw domError('SyntaxError', "Failed to execute 'importScripts' on 'WorkerGlobalScope': The URL '" + text + "' is invalid.");
             }
-        }
-        urls.forEach(function (url) {
             // An object URL this worker made is in its own registry, not on the network.
-            var blob = url.slice(0, 5) === 'blob:' && blobExports ? blobExports.objectUrlBlob(url) : null;
-            if (blob) {
-                native.evalScript(new (blobModule().TextDecoder)().decode(blob._bytes), url);
+            scripts.push({ url: url, blob: url.slice(0, 5) === 'blob:' && blobExports ? blobExports.objectUrlBlob(url) : null });
+        }
+        scripts.forEach(function (script) {
+            if (script.url.slice(0, 5) !== 'blob:') {
+                native.importScript(script.url);
                 return;
             }
-            native.importScript(url);
+            if (!script.blob || !javascriptTypes.test(script.blob.type))
+                throw domError('NetworkError', "Failed to execute 'importScripts' on 'WorkerGlobalScope': The script at '" + script.url + "' failed to load.");
+            native.evalScript(new (blobModule().TextDecoder)().decode(script.blob._bytes), script.url);
         });
     });
 
@@ -930,5 +954,9 @@
         },
         // Whatever a task threw that nothing caught.
         reportException: reportException,
+        // What a nested worker posted (js_worker.c): an event on its Worker object.
+        worker: function (id, kind, a, b, c, d) {
+            return workerExports ? workerExports.event(id, kind, a, b, c, d) : false;
+        },
     };
 })
