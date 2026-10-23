@@ -3762,3 +3762,20 @@
 - ffmpeg encoders present: libx264, libx265, libvpx(-vp9), libaom-av1, aac, libopus.
 - Design written first: NOTES.md "#89" (files, lifetimes, demuxers, track buffers, MSE with the memory cap, the pull
   platform seam, player and clock, the A/V sync policy, layout/drawing, about:media, gates).
+- 18:28 fixtures tests/fixtures/media/ (ffmpeg 7 encoders above; 9 files, 160 KB total: h264-aac.mp4 (moov at end),
+  h264-aac-faststart.mp4, h264-frag.mp4 + aac-frag.mp4 (fragmented, default-base-is-moof), hevc.mp4, av1.mp4, vp9-opus.webm,
+  vp8.webm, av1.webm) and ffmpeg's packet tables as oracles (<file>.framecrc: dts, pts, duration, size, adler32 per packet).
+- 18:40 demuxers: src/c/media.h, media_internal.h, media_mp4.c, media_webm.c, media.c (dispatch, sniff, Opus TOC, codec
+  strings, MIME rules). tests/test_media.c oracle cases, first run: passed 5 failed 19 (adler32 started at 1, ffmpeg's
+  framecrc starts at 0; ffmpeg shifts Opus codec delay and fragmented B-frame starts: compared with a per-stream offset
+  for those two; ffmpeg reports AAC's codec frame length for a last packet the trun shortens to 768: last-packet
+  duration not compared). Then hand-built WebM (Xiph/EBML/fixed lacing, unknown-size Segment and Clusters,
+  BlockGroup with BlockDuration/ReferenceBlock, Cues), MIME table, Opus TOC: passed 58 failed 0.
+- 18:43-18:50 fuzz (tests/fuzz_media.c, gcc 14 ASan+UBSan, mutated fixtures incl. size fields at box/element headers,
+  random pieces, both modes) [logs/184345-89-fuzz-media.log]: mp4 180 s 13 859 inputs 329 730 frames, webm 180 s
+  12 173 inputs 309 877 frames, crashes 0, leaks 0.
+- 18:46 MSE red: test_media mse_cases written against media.h's new SourceBuffer API, link fails (8 undefined
+  media_source_buffer_*) [logs/184624-89-mse-red.log]. 18:49 green: track buffers (staged frames merged once per append,
+  marked removals, dead-byte compaction, per-frame codec config index), coded frame processing, range removal,
+  eviction with the stated caps, buffered intersection: media passed 73 failed 0; under gcc ASan+UBSan 73/0
+  [logs/185001-89-media-asan.log]. tests/run.sh + suite.sh run suite media; tests/fuzz.sh runs fuzz_media.

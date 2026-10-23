@@ -4,6 +4,7 @@
 #   tests/suite.sh web_globals       (JS suites link QuickJS from tests/run.sh's objects)
 #   tests/suite.sh browser url session   (the browser core, #67)
 #   tests/suite.sh about                 (the about: pages, #84)
+#   tests/suite.sh media                 (demuxers, MSE algorithms, #89)
 set -euo pipefail
 source "$HOME/tools/env.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -24,6 +25,9 @@ for suite in "$@"; do
     config)
         timeout 600 cc -O1 -g $DEFINES -Wall -Wextra -Werror -I"$C" -I"$ROOT/tests" "$ROOT/tests/test_config.c" $C/config.c $C/config_shipped.c \
             $C/cookie.c $C/url.c $C/arena.c -lpthread -o "$BUILD/test_$suite" ;;
+    media)
+        timeout 600 cc -O1 -g $DEFINES -Wall -Wextra -Werror -I"$C" -I"$ROOT/tests" "$ROOT/tests/test_media.c" $C/media.c $C/media_mp4.c $C/media_webm.c \
+            -lm -o "$BUILD/test_$suite" ;;
     url|session)
         timeout 600 cc -O1 -g $DEFINES -Wall -Wextra -Werror -I"$C" -I"$ROOT/tests" "$ROOT/tests/test_$suite.c" $C/url.c $C/session.c \
             $C/page_store.c $C/file_io.c $C/arena.c -lpthread -o "$BUILD/test_$suite" ;;

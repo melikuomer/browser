@@ -51,3 +51,11 @@ timeout 600 $CC -std=gnu11 -D_GNU_SOURCE -DQUICKJS_NG_BUILD -funsigned-char -O1 
     "$BUILD/quickjs.o" "$BUILD/libregexp.o" "$BUILD/libunicode.o" "$BUILD/dtoa.o" -lm -lpthread -o "$BUILD/fuzz_js"
 ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 timeout $((SECONDS_TO_RUN + 120)) \
     "$BUILD/fuzz_js" "$SECONDS_TO_RUN" "$SEED" "$ROOT/tests/fixtures" "$BUILD"
+# The demuxers (#89): mutated media fixtures through both readers, mp4 then webm.
+timeout 600 $CC -std=gnu11 -D_GNU_SOURCE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -fno-omit-frame-pointer -Wall -Wextra -Werror -I"$ROOT/src/c" \
+    "$ROOT/tests/fuzz_media.c" "$ROOT/src/c/media.c" "$ROOT/src/c/media_mp4.c" "$ROOT/src/c/media_webm.c" -lm -o "$BUILD/fuzz_media"
+for format in mp4 webm; do
+    ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 timeout $((SECONDS_TO_RUN + 120)) \
+        "$BUILD/fuzz_media" "$SECONDS_TO_RUN" "$SEED" "$ROOT/tests/fixtures" "$BUILD" "$format"
+done
