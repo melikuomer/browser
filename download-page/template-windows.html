@@ -1,0 +1,96 @@
+<title>Browser for Windows</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* One centered column of cards. System fonts only: the page makes no network requests. */
+  :root {
+    --bg: #f3f6f8; --card: #ffffff; --fg: #17202a; --muted: #5d6b78; --line: #dde5eb;
+    --accent: #1f6feb; --accent-2: #0b8a6a; --code-bg: #eaf0f4;
+    --body: system-ui, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --bg: #0f1418; --card: #182027; --fg: #e8eef3; --muted: #9aa9b6; --line: #2a3640;
+    --accent: #58a6ff; --accent-2: #3fd0a7; --code-bg: #1f2a33; color-scheme: dark } }
+  :root[data-theme="dark"] {
+    --bg: #0f1418; --card: #182027; --fg: #e8eef3; --muted: #9aa9b6; --line: #2a3640;
+    --accent: #58a6ff; --accent-2: #3fd0a7; --code-bg: #1f2a33; color-scheme: dark }
+  body { background: var(--bg); color: var(--fg); font: 400 1rem/1.55 var(--body);
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 40px; }
+  main { max-width: 34rem; margin: 0 auto; display: grid; gap: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 24px; display: grid; gap: 16px; }
+  .head { display: flex; gap: 16px; align-items: center; }
+  .icon { width: 64px; height: 64px; flex: none; border-radius: 16px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #1f6feb, #0b8a6a); color: #fff; font: 700 1.4rem var(--mono); }
+  h1 { font: 800 1.6rem/1.15 var(--body); margin: 0; }
+  .meta { color: var(--muted); font-size: .92rem; margin: 2px 0 0; }
+  .btn { display: inline-flex; justify-content: center; align-items: center; padding: 14px 20px; border-radius: 14px;
+    background: var(--accent); color: #fff; font: 600 1.05rem var(--body); border: 0; cursor: pointer; width: 100%; }
+  .btn:focus-visible { outline: 3px solid var(--accent-2); outline-offset: 2px; }
+  .btn:disabled { opacity: .55; cursor: default; }
+  h2 { font: 650 1rem var(--body); margin: 0; }
+  ol, ul { margin: 0; padding-left: 1.2rem; display: grid; gap: 6px; }
+  .hash { font: 400 .78rem/1.5 var(--mono); background: var(--code-bg); border-radius: 10px; padding: 10px 12px; overflow-x: auto; white-space: nowrap; }
+  code { font: 400 .85em var(--mono); }
+  .note { color: var(--muted); font-size: .9rem; margin: 0; }
+</style>
+<main>
+  <section class="card">
+    <div class="head">
+      <div class="icon" aria-hidden="true">&lt;/&gt;</div>
+      <div>
+        <h1>Browser</h1>
+        <p class="meta">{{LABEL}} · Windows 10/11, 64-bit · {{SIZE_MB}} MB · first build, never run</p>
+      </div>
+    </div>
+    <button class="btn" id="save" type="button">Download (.zip with the exe)</button>
+    <p class="note" id="status">The exe comes inside a zip. One file, nothing to install.</p>
+  </section>
+  <section class="card">
+    <h2>Install</h2>
+    <ol>
+      <li>Download on a Windows 10 or 11 PC (64-bit) and confirm the save.</li>
+      <li>Open the zip in Explorer and copy <code>{{APK_NAME}}</code> anywhere, for example the Desktop.</li>
+      <li>Double-click it. SmartScreen will say "Windows protected your PC" because the exe is unsigned: click <b>More info</b>, then <b>Run anyway</b>.</li>
+      <li>Type an address in the URL bar, for example <code>example.com</code>. Tabs, session and cache live in <code>%LOCALAPPDATA%\Browser</code>.</li>
+    </ol>
+  </section>
+  <section class="card">
+    <h2>What's in {{LABEL}}</h2>
+    {{NOTES_HTML}}
+  </section>
+  <section class="card">
+    <h2>SHA-256 of the exe</h2>
+    <div class="hash">{{SHA256}}</div>
+    <p class="note">Unsigned. Built on Linux and checked statically (imports, manifest, subsystem) and through the renderer's pixel tests; it has never run on Windows or under Wine. You are its first run: if it crashes, send <code>%LOCALAPPDATA%\Browser\crash-*.log</code>.</p>
+  </section>
+</main>
+<script type="application/octet-stream" id="payload">{{PAYLOAD}}</script>
+<script>
+  // The zip ships inside the page; the downloads capability hands it to the viewer after they confirm.
+  const button = document.getElementById("save");
+  const status = document.getElementById("status");
+  let downloads = null;
+  button.disabled = true;
+  (async () => {
+    downloads = window.claude ? await window.claude.use("downloads") : null;
+    if (downloads) button.disabled = false;
+    else status.textContent = "Downloads aren't available in this view. Open the page on claude.ai or in the Claude app.";
+  })();
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    status.textContent = "Preparing the file…";
+    try {
+      const base64 = document.getElementById("payload").textContent.trim();
+      const binary = atob(base64);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+      await downloads.save({ filename: "{{ZIP_NAME}}", data: new Blob([bytes]) });
+      status.textContent = "Saved. Open the zip and run the exe.";
+    } catch (error) {
+      const why = { declined: "Save cancelled.", rate_limited: "A save prompt is already open. Try again in a moment." }[error && error.code];
+      status.textContent = why || ("Couldn't save the file" + (error && error.message ? ": " + error.message : "."));
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>
