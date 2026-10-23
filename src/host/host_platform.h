@@ -70,6 +70,7 @@ typedef struct HostPlatform {
     float progress;
     int loading;
     uint32_t tab_count;
+    char tab_labels[512];          // the last chrome's tab labels, one per line, in strip order
     char *console;
     size_t console_length;
     int field_shown;

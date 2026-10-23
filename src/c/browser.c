@@ -357,6 +357,26 @@ size_t browser_recent_navigations(Browser *browser, char *output, size_t capacit
 
 // ---- present and chrome ---------------------------------------------------------------------------
 
+// Script may have changed the title; the URL bar and the tab's label show it once the load is
+// over. Runs where a tab is laid out, and at the frame for background tabs whose page changed
+// (they are laid out only when shown, and their label must not wait for that).
+static void sync_title(Browser *browser, BrowserTab *tab, Document *document)
+{
+    tab->title_stale = 0;
+    size_t title_length = 0;
+    char *title = document_title(document, &title_length);
+    const char *current = tab->title ? tab->title : "";
+    if (!tab->loading && (strlen(current) != title_length || (title_length && memcmp(current, title, title_length) != 0))) {
+        tab_set_text(tab, &tab->title, title ? title : "", title_length);
+        HistoryEntry *entry = tab_current(tab);
+        if (entry)
+            tab_set_text(tab, &entry->title, title ? title : "", title_length);
+        browser_mark_session(browser);
+    }
+    if (title)
+        document_release(document, title);
+}
+
 void browser_present(Browser *browser, BrowserTab *tab, int32_t scroll_y)
 {
     if (!tab || !tab->js)
@@ -392,19 +412,7 @@ void browser_present(Browser *browser, BrowserTab *tab, int32_t scroll_y)
     }
     arena_reset(browser->frame);
     tab_pump_images(browser, tab, width);
-    // Script may have changed the title; the URL bar shows it once the load is over.
-    size_t title_length = 0;
-    char *title = document_title(document, &title_length);
-    const char *current = tab->title ? tab->title : "";
-    if (!tab->loading && (strlen(current) != title_length || (title_length && memcmp(current, title, title_length) != 0))) {
-        tab_set_text(tab, &tab->title, title ? title : "", title_length);
-        HistoryEntry *entry = tab_current(tab);
-        if (entry)
-            tab_set_text(tab, &entry->title, title ? title : "", title_length);
-        browser_mark_session(browser);
-    }
-    if (title)
-        document_release(document, title);
+    sync_title(browser, tab, document);
 }
 
 // The label the tab strip shows: Tab.label() of the m18 shell, cut at 18 characters.
@@ -901,6 +909,10 @@ static void run_frame(Browser *browser, double time_ms)
         browser_present(browser, active, PLATFORM_KEEP_SCROLL);
     for (uint32_t index = 0; index < browser->tab_count; index++) {
         BrowserTab *tab = browser->tabs[index];
+        // A background tab is laid out only when shown; its title is read now, once per change.
+        Document *document = tab != active && tab->title_stale && tab->js ? js_tab_document(tab->js) : NULL;
+        if (document)
+            sync_title(browser, tab, document);
         if (tab->script_frame_pending) {
             tab->script_frame_pending = 0;
             tab_run_frame(browser, tab, time_ms);

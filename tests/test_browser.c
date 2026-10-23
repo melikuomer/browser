@@ -1810,7 +1810,59 @@ static void site_feature_cases(void)
         printf("  (could not remove %s)\n", directory);
 }
 
+// ---- pages written by the test ----------------------------------------------------------------------
+
+// A page only this test serves: written into directory, answered from the fixture map at url.
+static void fixture_page(HostPlatform *host, const char *directory, const char *url, const char *html)
+{
+    char path[1100];
+    snprintf(path, sizeof path, "%s/page-%u.html", directory, host->fixture_count);
+    FILE *file = fopen(path, "wb");
+    if (file) {
+        fputs(html, file);
+        fclose(file);
+    }
+    host_platform_add_fixture(host, url, path);
+}
+
+static void open_fixture(HostPlatform *host, const char *url)
+{
+    browser_post_navigate(host->browser, url, strlen(url));
+    host_run_until_loaded(host, 10000);
+}
+
 // ---- #90's core findings ------------------------------------------------------------------------------------
+
+// A background tab whose script changes its title shows the new title in its tab label without
+// being brought to the front (the title used to be read only when a tab was laid out).
+static void background_title_cases(void)
+{
+    char directory[] = "/tmp/browser-title-XXXXXX";
+    if (!mkdtemp(directory)) {
+        check(0, "title_directory", NULL);
+        return;
+    }
+    // The real clock: page timers run on it (the host's virtual clock moves only the core's).
+    HostPlatform host;
+    Browser *browser = start(&host, 0, NULL);
+    host.fixtures_only = 1;
+    fixture_page(&host, directory, "https://title.test/later",
+                 "<!DOCTYPE html><title>Before</title><p>page<script>setTimeout(function () { document.title = 'After'; }, 100)</script>");
+    open_fixture(&host, "https://title.test/later");
+    uint32_t first = browser_active_tab(browser);
+    check(strcmp(browser_tab_title(browser, first), "Before") == 0, "background_title_starts", browser_tab_title(browser, first));
+    post_command(browser, "tab.new", NULL);
+    host_run_for(&host, 600);
+    char detail[700];
+    snprintf(detail, sizeof detail, "title '%s', labels '%s'", browser_tab_title(browser, first), host.tab_labels);
+    check(browser_active_tab(browser) != first && strcmp(browser_tab_title(browser, first), "After") == 0 && strncmp(host.tab_labels, "After\n", 6) == 0,
+          "background_tab_title_updates_label", detail);
+    stop(&host);
+    char command[1100];
+    snprintf(command, sizeof command, "rm -rf '%s'", directory);
+    if (system(command) != 0)
+        printf("  (could not remove %s)\n", directory);
+}
 
 // The core thread's per-thread scratch (style.c's computed styles, selector caches, restyle
 // marks; css.c's sheet arrays) belongs to that thread's browser: a skin whose core thread ends
@@ -1886,6 +1938,7 @@ int main(int argument_count, char **arguments)
     skin_binding_cases();
     profile_migration_cases();
     fixture_loads();
+    background_title_cases();
     core_thread_scratch_cases();
     console_cases();
     if (server_start() == 0) {

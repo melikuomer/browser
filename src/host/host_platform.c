@@ -673,6 +673,14 @@ static void host_chrome(void *context, const PlatformChrome *chrome)
     host->progress = chrome->progress;
     host->loading = chrome->loading;
     host->tab_count = chrome->tab_count;
+    size_t written = 0;
+    host->tab_labels[0] = 0;
+    for (uint32_t index = 0; index < chrome->tab_count; index++) {
+        int count = snprintf(host->tab_labels + written, sizeof host->tab_labels - written, "%s\n", chrome->tabs[index].label);
+        if (count < 0 || written + (size_t)count >= sizeof host->tab_labels)
+            break;
+        written += (size_t)count;
+    }
 }
 
 static void host_console(void *context, uint32_t tab, const char *text, size_t length)
