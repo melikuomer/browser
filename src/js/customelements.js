@@ -23,7 +23,6 @@
     var definitions = new Map();       // name -> definition
     var byConstructor = new Map();     // constructor -> definition
     var upgraded = new WeakSet();      // elements whose constructor ran (or failed)
-    var upgrading = [];                // elements whose constructor is running now
     var pending = new Map();           // name -> {promise, resolve} for whenDefined
     var isValues = new WeakMap();      // element -> the "is" value it was created with
     // Selector lists of defined names, 16 per list (the selector engine's cap on a list):
@@ -46,8 +45,12 @@
         var definition = byConstructor.get(newTarget);
         if (!definition)
             throw new TypeError('Illegal constructor');
-        var element = upgrading.length ? upgrading[upgrading.length - 1] : shared.createElement.call(global.document, definition.localName);
-        if (!upgrading.length && definition.localName !== definition.name)
+        // The construction stack is the definition's: a constructor that makes another custom
+        // element while it is being upgraded gets a new one for that, not the element upgrading
+        // (YouTube's constructors do, #93).
+        var stack = definition.constructionStack;
+        var element = stack.length ? stack[stack.length - 1] : shared.createElement.call(global.document, definition.localName);
+        if (!stack.length && definition.localName !== definition.name)
             isValues.set(element, definition.name);
         Object.setPrototypeOf(element, newTarget.prototype);
         upgraded.add(element);
@@ -74,7 +77,7 @@
         if (!definition)
             return false;
         upgraded.add(element);
-        upgrading.push(element);
+        definition.constructionStack.push(element);
         try {
             var result = new definition.constructor();
             if (result !== element)
@@ -83,7 +86,7 @@
             shared.reportError(error);
             return true;
         } finally {
-            upgrading.pop();
+            definition.constructionStack.pop();
         }
         for (var index = 0; index < definition.observed.length; index++) {
             var name = definition.observed[index];
@@ -95,32 +98,34 @@
         return true;
     }
 
-    // Every element of a defined name in root's subtree and, through hosts, in their shadow
-    // trees, root itself first: upgraded, then fn(element, upgradedNow) for each custom one.
-    function visitOne(element, fn) {
+    // Every element matching selectors (a list of selector lists: names, every defined name, or
+    // one definition's) in root's subtree and, through hosts, in their shadow trees, root itself
+    // first: upgraded, then fn(element, upgradedNow) for each custom one.
+    function visitOne(element, fn, selectors) {
         var now = upgrade(element);
         if (fn && upgraded.has(element))
             fn(element, now);
         var shadow = native.shadowRoot(element);
         if (shadow)
-            visit(shadow, fn);
+            visit(shadow, fn, selectors);
     }
-    function visit(root, fn) {
+    function visit(root, fn, selectors) {
+        selectors = selectors || names;
         if (root.nodeType === 1) {
             if (definitionOf(root))
-                visitOne(root, fn);
+                visitOne(root, fn, selectors);
             else if (native.shadowRoot(root))
-                visit(native.shadowRoot(root), fn);
+                visit(native.shadowRoot(root), fn, selectors);
         }
         if (nameCount === 0 || (root.nodeType !== 1 && root.nodeType !== 11 && root.nodeType !== 9) || !root.firstChild)
             return;
         // Shadow-including tree order: the defined elements and the shadow hosts under root,
         // merged into tree order, each host's shadow tree walked where the host stands.
         var found = [];
-        for (var list = 0; list < names.length; list++)
-            Array.prototype.push.apply(found, root.querySelectorAll(names[list]));
+        for (var list = 0; list < selectors.length; list++)
+            Array.prototype.push.apply(found, root.querySelectorAll(selectors[list]));
         var hosts = native.shadowHosts(root);
-        if (hosts.length || names.length > 1) {
+        if (hosts.length || selectors.length > 1) {
             found = Array.from(new Set(found.concat(hosts)));
             found.sort(function (a, b) {
                 return a === b ? 0 : (a.compareDocumentPosition(b) & 4 ? -1 : 1);
@@ -129,9 +134,9 @@
         for (var index = 0; index < found.length; index++) {
             var element = found[index];
             if (definitionOf(element))
-                visitOne(element, fn);
+                visitOne(element, fn, selectors);
             else if (native.shadowRoot(element))
-                visit(native.shadowRoot(element), fn);
+                visit(native.shadowRoot(element), fn, selectors);
         }
     }
 
@@ -284,7 +289,7 @@
                 connected: callbacks.connectedCallback, disconnected: callbacks.disconnectedCallback,
                 attributeChanged: callbacks.attributeChangedCallback, adopted: callbacks.adoptedCallback,
                 connectedMove: callbacks.connectedMoveCallback, formAssociated: formAssociated, callbacks: callbacks,
-                observed: observed
+                observed: observed, constructionStack: []
             };
             definitions.set(name, definition);
             byConstructor.set(constructor, definition);
@@ -295,8 +300,11 @@
                 names[names.length - 1] += ',' + selector;
             nameCount++;
             native.customReactions(1);
-            // Upgrade what is already in the document, in its shadow trees too.
-            visit(global.document, null);
+            // Upgrade what is already in the document, in its shadow trees too. The candidates are
+            // this definition's elements only, as the standard says: looking for every name defined
+            // so far made each define cost names x elements, and YouTube's few hundred defines in
+            // one task ran past the script budget (#93).
+            visit(global.document, null, [selector]);
             var waiting = pending.get(name);
             if (waiting) {
                 pending.delete(name);

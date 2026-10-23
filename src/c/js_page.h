@@ -483,6 +483,9 @@ void js_dom_register_classes(JSRuntime *runtime);
 // values the page holds die with the page arena.
 int js_dom_install(JsPage *page);
 JSValue js_dom_wrap(JsPage *page, uint32_t node);
+// Reflected attributes (a.href, script.async...) onto an interface prototype: tag NULL for the
+// element prototype's own, else the ones the HTML standard gives that tag's interface.
+void js_dom_install_reflected(JSContext *context, JSValueConst prototype, const char *tag, size_t tag_length);
 // The node a wrapper stands for on this page, NODE_NONE for anything else (no exception).
 uint32_t js_dom_node_of(JsPage *page, JSValueConst value);
 // Dispatches an event of `type` at target along target, its ancestors, document, window.

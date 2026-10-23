@@ -2705,12 +2705,40 @@ static JSValue native_tag_prototype(JSContext *context, JSValueConst this_value,
         return JS_UNDEFINED;
     }
     TagId tag = length ? tag_lookup(name, length) : TAG_UNKNOWN;
+    if (length && tag != TAG_UNKNOWN)
+        js_dom_install_reflected(context, arguments[1], name, length);
     JS_FreeCString(context, name);
     if (length && tag == TAG_UNKNOWN)
         return JS_UNDEFINED;  // a name the tree builder does not know: those are unknown elements anyway
     JS_FreeValue(context, page->tag_prototypes[tag]);
     page->tag_prototypes[tag] = JS_DupValue(context, arguments[1]);
     return JS_UNDEFINED;
+}
+
+// native.cssSupports(name, value): whether this engine keeps the declaration "name: value", the
+// same rule a sheet's declarations go through (css.c parse_declarations): a property it knows
+// (or a custom property) and a value css_value_valid accepts. Values are checked for a few
+// properties only, so for the rest any non-empty value is kept, here as in sheets.
+static JSValue native_css_supports(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    if (argument_count < 2)
+        return JS_FALSE;
+    size_t name_length;
+    const char *name = JS_ToCStringLen(context, &name_length, arguments[0]);
+    if (!name)
+        return JS_EXCEPTION;
+    size_t value_length;
+    const char *value = JS_ToCStringLen(context, &value_length, arguments[1]);
+    if (!value) {
+        JS_FreeCString(context, name);
+        return JS_EXCEPTION;
+    }
+    CssProperty property = css_property_lookup(name, name_length);
+    int supported = property == CSS_CUSTOM || (property > CSS_CUSTOM && value_length > 0 && css_value_valid(property, value, value_length));
+    JS_FreeCString(context, value);
+    JS_FreeCString(context, name);
+    return JS_NewBool(context, supported);
 }
 
 static JSValue native_computed(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
@@ -3015,7 +3043,7 @@ void js_web_install(JsPage *page)
         {"observing", native_observing, 1}, {"clearConsole", native_clear_console, 0},
         {"reportError", native_report_error, 1}, {"module", js_native_module, 1},
         {"computed", native_computed, 2}, {"cookie", native_cookie, 1},
-        {"tagPrototype", native_tag_prototype, 2}, {"random", js_native_random, 1},
+        {"tagPrototype", native_tag_prototype, 2}, {"cssSupports", native_css_supports, 2}, {"random", js_native_random, 1},
         {"net", native_net, 5},           {"netCancel", native_net_cancel, 1}, {"structuredClone", js_native_structured_clone, 2}, {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", js_native_decode_utf8, 1},
         {"timing", native_timing, 0},
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},

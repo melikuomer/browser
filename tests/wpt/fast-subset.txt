@@ -532,3 +532,9 @@
 /media-source/mediasource-sourcebuffer-mode.html
 /media-source/mediasource-sourcebufferlist.html
 /media-source/mediasource-timestamp-offset.html
+/css/cssom/escape.html
+/css/css-conditional/js/CSS-supports-L3.html
+/css/css-conditional/js/CSS-supports-L4.html
+/css/css-conditional/js/CSS-supports-L5.html
+/css/css-conditional/js/CSS-supports-CSSStyleDeclaration.html
+/css/css-conditional/js/CSS-supports-selector-detecting-invalid-in-logical-combinations.html

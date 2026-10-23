@@ -291,6 +291,13 @@ typedef struct App {
     float density;              // device px per CSS px (Xft.dpi / 96)
     FontMetrics metrics;        // measured once, before the core starts (layout reads it from then on)
     int trace;                  // --trace: chrome, presents and paints as lines on stderr (tests read them)
+    // Tools (#93): --console-file keeps the active tab's console text in a file (the core is told
+    // the panel is open from the start); --control reads lines from a FIFO: "> name argument" runs
+    // a command, anything else is a console line (JavaScript in the active tab). A script drives
+    // and reads the browser through these two; nothing else uses them.
+    const char *console_file;
+    const char *control_path;
+    int control_fd;
     char files_directory[4096];
     char cache_directory[4096];
     char download_directory[4096];

@@ -784,6 +784,38 @@ static void test_event_source(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #93: reflected attributes live on the interface the HTML standard gives them, not on every
+// element. YouTube's ES5 build assigns S.prototype.async = function () {...} on a class whose
+// prototype inherits HTMLElement.prototype; an inherited accessor turns that assignment into a
+// setter call on a non-node ("TypeError: not a DOM node") and the app script stops there.
+static void test_reflected_per_interface(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://www.youtube.example/");
+    // #93: style is [PutForwards=cssText]. YouTube's yt-icon observes its style attribute and
+    // assigns the value back to the property in strict code; without a setter that threw.
+    EXPECT(tab, "(function () { 'use strict'; var d = document.createElement('div'); d.style = 'color: red; margin-left: 2px';"
+                " return [d.style.color, d.style.marginLeft, d.getAttribute('style').indexOf('color') >= 0].join(); })()",
+           "red,2px,true", "style_put_forwards_css_text");
+    EXPECT(tab, "function S() {} S.prototype = Object.create(HTMLElement.prototype);"
+                " S.prototype.async = function () { return 'own'; }; S.prototype.open = function () { return 'opened'; };"
+                " S.prototype.size = 3; S.prototype.start = 4;"
+                " [S.prototype.async(), S.prototype.open(), S.prototype.size, S.prototype.start].join()",
+           "own,opened,3,4", "custom_prototype_takes_reflected_names");
+    EXPECT(tab, "var div = document.createElement('div');"
+                " ['async', 'src', 'href', 'open', 'size', 'start', 'width', 'content'].filter(function (name) { return name in div; }).join()",
+           "", "div_has_no_per_interface_attributes");
+    EXPECT(tab, "[HTMLScriptElement.prototype.hasOwnProperty('async'), HTMLImageElement.prototype.hasOwnProperty('src'),"
+                " HTMLAnchorElement.prototype.hasOwnProperty('href'), HTMLDetailsElement.prototype.hasOwnProperty('open'),"
+                " HTMLElement.prototype.hasOwnProperty('title'), HTMLElement.prototype.hasOwnProperty('hidden'),"
+                " Element.prototype.hasOwnProperty('slot'), HTMLElement.prototype.hasOwnProperty('src')].join()",
+           "true,true,true,true,true,true,true,false", "reflected_on_their_interfaces");
+    EXPECT(tab, "var s = document.createElement('script'); s.async = false; var t = document.createElement('td'); t.colSpan = 2;"
+                " var o = document.createElement('ol'); o.start = 5; var d = document.createElement('dialog'); d.open = true;"
+                " [s.async, t.getAttribute('colspan'), o.getAttribute('start'), d.hasAttribute('open'), 'colSpan' in document.createElement('th')].join()",
+           "false,2,5,true,true", "per_interface_reflection_works");
+    js_tab_destroy(tab);
+}
+
 // #54 (2): label.control / label.form (Kagi's settings dropdowns set d.control.onclick) and
 // ARIA reflection (the same code sets dropdown.ariaExpanded).
 static void test_label_control_and_aria(JsProcess *process)
@@ -1668,6 +1700,27 @@ static void test_custom_element_define_order(JsProcess *process)
                 "customElements.define('proxy-element', proxy); calls.join()",
            "prototype,disabledFeatures,formAssociated", "define_reads_in_standard_order");
     EXPECT(tab, "customElements.whenDefined('later-one') === customElements.whenDefined('later-one')", "true", "when_defined_same_promise");
+    // #93: the construction stack is per definition. YouTube's element constructors make other
+    // custom elements while they are being upgraded; with one stack for every definition the inner
+    // construction took the outer element (and gave it the inner class's prototype), and the outer
+    // constructor then failed (TypeError: this.created is not a function).
+    EXPECT(tab, "document.body.insertAdjacentHTML('beforeend', '<outer-one id=outer></outer-one>'); var inner = null;"
+                " class InnerOne extends HTMLElement { constructor() { super(); this.kind = 'inner'; } }"
+                " customElements.define('inner-one', InnerOne);"
+                " class OuterOne extends HTMLElement { constructor() { super(); inner = document.createElement('inner-one'); this.outerReady(); }"
+                "   outerReady() { this.kind = 'outer'; } }"
+                " var failure = ''; window.onerror = function (message) { failure = String(message); };"
+                " customElements.define('outer-one', OuterOne); window.onerror = null; var outer = document.getElementById('outer');"
+                " [outer instanceof OuterOne, outer.kind, inner instanceof InnerOne, inner !== outer, inner.kind, failure].join()",
+           "true,outer,true,true,inner,", "nested_construction_during_upgrade");
+    // #93: YouTube defines hundreds of elements in one task into a document of ~1200 elements. Each
+    // define() looked again for every name defined so far (names x elements per call) and the task
+    // ran into the 5 s script budget. A define's upgrade candidates are its own name's elements.
+    EXPECT(tab, "var box = document.createElement('div'); for (var i = 0; i < 1200; i++) box.appendChild(document.createElement(i % 2 ? 'span' : 'p'));"
+                " document.body.appendChild(box); var started = Date.now();"
+                " for (var n = 0; n < 800; n++) customElements.define('many-' + n, class extends HTMLElement {});"
+                " var spent = Date.now() - started; spent < 1500 ? 'fast' : 'slow ' + spent",
+           "fast", "define_many_into_a_big_document");
     js_tab_destroy(tab);
 }
 
@@ -2103,6 +2156,7 @@ int main(int argc, char **argv)
     test_event_source(process);
     test_element_load_stays_off_window(process);
     test_label_control_and_aria(process);
+    test_reflected_per_interface(process);
     test_structured_clone(process);
     test_intl_and_timing(process);
     test_speedometer_gaps(process);

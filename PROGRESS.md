@@ -3877,7 +3877,20 @@
   machine, six each [logs/220351-89-asan-script-cache-compare.log]: this tree 6/6 green, the base 5/6 (the same
   failure once). A timing flake in the F12 test (writer at nice 10 under ASan), pre-existing; worth its own item.
   (The SEGV in the log is test_error_log's deliberate crash child, which passes.)
-
+- 22:09-22:39 page-load A/B, no media on the pages [logs/220931-89-load-ab.log, .verdict.txt]: first paint geomean
+  B/A 1.026 [0.927, 1.083] vs A/A 1.059 [0.935, 1.265]; complete 1.009 [0.918, 1.071] vs 1.052 [0.941, 1.257]:
+  within noise (host loaded by two other lanes compiling; min ratios lean slow: a few-% cost not ruled out, NOTES).
+  Prelude A/B [logs/224155-89-prelude-ab.log]: within noise, floors 56-107 %, uninformative under that load.
+- 22:44 claude-usage weekly 38 % (guard 85 %). APK m34 (versionCode 38, 0.34.0-m34) [logs/224419-89-build-m34.log]: out/browser-m34.apk
+  4851412 B, sha256 531733fc6070f0ba2bc3db60c727c011f789cdb8a57b92b019f4b906f91064a2; check.sh "checks passed 19 failed
+  0" [logs/224621-89-check-m34.log]; download-page/index.html from notes-m34.html: network calls False, zip member sha256 matches, OK
+  [logs/224626-89-download-page-m34.log].
+- Windows exe m35 [logs/224633-89-build-windows-m35.log]: out/browser-m35.exe 3314176 B, sha256
+  92407890c24c4741cb7597d8c0ace9d510a131b6ac080d9cc9c3c67b74ec7d2d; check-windows.sh out/browser-m35.exe "checks passed 6
+  failed 0" [logs/224801-89-check-windows-m35.log] (run on the m35 file: without an argument the script checks out/browser-dev.exe);
+  index-windows.html (template-windows.html, notes-m35.html): network calls False, sha matches, OK [logs/224801-89-download-page-m35.log].
+  Neither published nor run on a device or on Windows. Video plays on neither (no decoder on Android or Windows yet).
+- Done 2026-10-23 22:50.
 
 ## #90: Linux desktop port (lane browser-linux, worktree ~/projects/browser-wt/linux, branch linux from main 370aecf)
 
@@ -3958,6 +3971,119 @@
   Hacker News live: 27 requests on 2 TLS connections, drawn [logs/223129-l90-hn-live.log,
   reports/linux/m36-hackernews-live.png]. Not published, no download page (none exists for Linux).
 - NOTES.md "#90 status" written. Usage at 37 % weekly.
+
+## #92 (worker w-ede378): merge branch linux (#90) into main
+
+- Claimed 22:55 (2026-10-23). claude-usage weekly 39 % (guard 85 %). INBOX read up to 21:40. linux forked from main at
+  370aecf (inside #89, media core included); main has 4 commits since, none in src/c or src/js. git merge --no-ff linux:
+  conflicts only in NOTES.md and PROGRESS.md (appends), both sides kept [logs/224910-92-merge-linux.log]. The Linux media
+  backend (src/linux/linux_media.c) already sits on main's platform.h media seam; the core is untouched by the branch.
+- 23:24 host suites on the merged tree [logs/224935-92-host-tests.log]: "suites failed 0"; linux_smoke 24/0/0, browser
+  159/0 (the Linux binding tables now checked), media 88/0, media_element 31/0, about 72/0, ShellTest 11/0, DomTest 17/0,
+  BrowserTest 17/0, html5lib tokenizer 6976/0 skipped 60 (standing), tree 1792/0; wpt_fast "passed 266 failed 264 skipped
+  0 (regressions 0, improved 9)". clang 22.1.8, JDK 21.0.12.1.
+- 23:20 Speedometer through the core [logs/225910-92-speedometer-suites.log]: 20 of 20 "done true", 20 "no error" (exit 1
+  is the script's last grep, as always).
+- Linux binary m37 (next number after m36-linux) [logs/225917-92-build-linux-m37.log]: out/browser-m37-linux 2835816 B stripped, sha256
+  8c408e3f6aa11a587c267b7ab68bcdcc2f2f10005db785796dfb9af532b626bd; check-linux.sh "checks passed 9 failed 0"
+  [logs/230045-92-check-linux-m37.log]; linux_smoke against it 24/0/0 [logs/230059-92-smoke-m37-linux.log]. Not published (no Linux page). No
+  APK or exe here.
+- Done 2026-10-23 23:21.
+
+## #93 (worker w-ede378): YouTube end to end on the Linux build under Xvfb
+
+- Claimed 23:22 (2026-10-23). claude-usage weekly 40 % (guard 85 %). INBOX read up to 21:40. main at 1769159 (#89 media
+  core, #90 Linux port merged, Linux m37 built). Approach: bug hunt; each blocker with evidence, red test, minimal
+  fix, commit per blocker. Rules: standard behaviour only, honest User-Agent, a handful of videos, no request loops.
+- 23:00 tooling for driving the Linux build from a shell: `--console-file FILE` (the active tab's console text, rewritten
+  whole through a .tmp rename; src/linux/linux_platform.c platform_console) and `--control FIFO` (each line a console
+  line, `> name argument` a command; src/linux/linux_main.c read_control), wrapped by scripts/drive-linux.sh
+  (start/js/cmd/console/grab/stop, state in /tmp/drive).
+- Blocker 1 (evidence): m.youtube.com with the honest UA lands on www.youtube.com/?app=desktop; the console shows
+  "SyntaxError: unexpected token in expression: ''" at kevlar_base...es5 21889:107. That script is 10 801 908 bytes;
+  the error's offset is byte 5 242 880 = FETCH_MAXIMUM_BODY_BYTES (src/c/browser_internal.h:108, 5 MB, the m18-era
+  Java cut carried into the core), applied to every whole-body request (src/c/browser_fetch.c:303). The platforms cut
+  silently. Plain QuickJS compiles the full file (/tmp/qjs-probe at 128 MB heap).
+- 23:10 red: test_browser script_over_5_mb_runs_whole (an 11 MB script whose last statement sets a global; route
+  /huge.js) FAIL "undefined"; fetch_body_over_5_mb_whole PASS (fetch() streams, never cut) [logs/231015-93-browser-red.log].
+- 23:10 fix: the cap is 32 MB (3x YouTube's script; Java read path peak estimated ~3x the body, not measured), comment
+  at src/c/browser_internal.h:108 says which requests it cuts. Green: browser 161/0/0 [logs/231046-93-browser-green.log].
+- 23:12-23:19 host suites [logs/231149-93-host-tests-1.log]: "suites failed 1": wpt_fast 266/264 "regressions 1"
+  (/url/failure.html 249 -> 215), every other suite 0 failed (browser 161/0/0, linux_smoke 24/0/0, media 88/0/0,
+  media_element 31/0/0). url/failure alone three times: regressions 0 each [logs/231948-, 232027-, 232058-93-wpt-url-
+  failure-{1,2,3}.log]; the same load-sensitive test as PROGRESS c74 (lines ~2638, ~2805). Not this change.
+- Blocker 2 (evidence, after blocker 1's fix): kevlar_base now runs to "Uncaught TypeError: not a DOM node / at async
+  (native) / at <anonymous> (kevlar_base...:9211:1)". Line 9211 is `S.prototype.async=function(U,r){...}` on a class whose
+  prototype inherits HTMLElement.prototype. Every reflected attribute (async, src, href, open, size, start, ...) was one
+  accessor on the shared element prototype (src/c/js_dom.c reflected[], "They live on every element"), so the
+  assignment called the async setter with this = a prototype. kevlar.js also assigns .prototype.open (5x), .size (9x),
+  .start (20x), .width, .height, .content.
+- 23:26 red: web_globals custom_prototype_takes_reflected_names ("threw TypeError: not a DOM node"),
+  div_has_no_per_interface_attributes, reflected_on_their_interfaces, per_interface_reflection_works: 390/4
+  [logs/232613-93-web-globals-red.log].
+- 23:28 fix: reflected[] gains a `tags` field (NULL = every element: title lang dir accessKey slot role hidden tabIndex
+  inputMode aria-*; otherwise the HTML standard's interfaces by tag), installed per interface when the prelude hands a
+  tag prototype over (native.tagPrototype -> js_dom_install_reflected, src/c/js_web.c). poster/autoplay/loop/muted/
+  controls left the table: media.js owns them on HTMLMediaElement.prototype. Green: web_globals 394/0/0
+  [logs/232818-93-web-globals-green.log]. Seen on the way, not fixed (not YouTube's): th.colSpan reads 0 without the
+  attribute (the standard: 1); value/type/name/disabled/checked... are still C accessors on every element.
+- 23:28-23:36 host suites [logs/232846-93-host-tests-2.log]: "suites failed 0"; web_globals 394/0/0, js_dom 93/0/0,
+  browser 161/0/0, media_element 31/0/0, linux_smoke 24/0/0, wpt_fast 266/264 (regressions 0, improved 9, as before).
+  web_globals under ASan+UBSan (gcc) 394/0/0 [logs/233731-93-web-globals-asan.log].
+- Blocker 3 (evidence, after blocker 2's fix): kevlar_base runs; the next modules die with "Uncaught (in job)
+  InternalError: interrupted" (the 5 s script budget, src/c/js_seam.c:84) inside customElements.define -> visit ->
+  sort (customelements.js:125) from base_module_set m=late,app:624, and in m=base:3783. Measured in the page: one
+  define() took 21 ms at 1224 elements. define() ran visit(document) over every name defined so far (querySelectorAll
+  per 16-name group), so each define cost names x elements and a few hundred defines in one task ran past 5 s.
+- 23:41 red: web_globals define_many_into_a_big_document (800 defines into 1200 elements, bound 1500 ms) "threw
+  InternalError: interrupted" [logs/234127-93-web-globals-red2.log].
+- 23:42 fix: visit/visitOne take the selector lists to look for; define passes only its own selector (the standard's
+  upgrade candidates: that definition's elements), insertion/clone/upgrade() keep every name. Green: web_globals
+  395/0/0 [logs/234237-93-web-globals-green2.log].
+- 23:43-23:52 host suites [logs/234251-93-host-tests-3.log]: "suites failed 0"; web_globals 395/0/0, browser 161/0/0, linux_smoke 24/0/0, wpt_fast
+  266/264 (regressions 0, improved 9).
+- Blocker 4 (evidence, after blocker 3's fix): no more interrupts; the app still shows only its skeleton
+  (reports/youtube/ screenshots come later). Console: "TypeError: Node.created is not a function" (kevlar_base 9174:313,
+  `this.created()` in the legacy element's _initializeProperties, reached through the ES5 constructor chain 8703 ->
+  8742 -> 8754 -> 8772 -> 8732) and, after it, "Node.detached is not a function" (9170:140, a disconnectedCallback on the
+  same kind of element). ytd-app's own chain is right (created on two of its prototypes; createElement('ytd-app') from the
+  console builds it). Cause: customelements.js kept one `upgrading` stack for every definition, so an element constructor
+  that makes another custom element while being upgraded got the outer element back for the inner one (and gave it the
+  inner class's prototype). The standard keeps a construction stack per definition.
+- 23:50 red: web_globals nested_construction_during_upgrade -> "false,inner,true,false,inner," [logs/235050-93-web-globals-red3.log].
+- 23:51 fix: definition.constructionStack (src/js/customelements.js), the global stack gone. Green: web_globals 396/0/0
+  [logs/235118-93-web-globals-green3.log]. Seen, not fixed: a failed upgrade still gets connected/disconnected callbacks
+  (the standard marks it failed and gives it none); the "detached" error above is that, after the failed construct.
+- 23:51-00:00 host suites [logs/235131-93-host-tests-4.log]: "suites failed 0"; web_globals 396/0/0, browser 161/0/0, linux_smoke 24/0/0,
+  wpt_fast 266/264 (regressions 0, improved 9).
+- 00:00 after blocker 4: the logged-out home renders (masthead, guide, "Try searching to get started"):
+  reports/youtube/01-home-try-searching.png.
+- Blocker 5 (evidence): "Uncaught TypeError: no setter for property" x2 at kevlar_base 8725:184 (Polymer
+  _attributeToProperty: `this[name] = value` for an observed attribute) from attributeChangedCallback via an attribute
+  mutation. In the page, the only observed attribute whose property has a getter and no setter on a standard prototype
+  is yt-icon's `style` (also visibility-observer -> YouTube's own visibilityObserver accessor). `style` is
+  [PutForwards=cssText] in the standard; ours was getter-only (src/c/js_dom.c element_functions).
+- 23:58 red: web_globals style_put_forwards_css_text "threw TypeError: no setter for property"
+  [logs/235828-93-web-globals-red4.log]. Fix: element_style_set forwards to style.cssText. Green 397/0/0
+  [logs/235842-93-web-globals-green4.log]. Not done: classList [PutForwards=value] has the same shape, no evidence yet.
+- 23:59-00:08 host suites [logs/235904-93-host-tests-5.log]: "suites failed 0"; web_globals 397/0/0, browser 161/0/0, linux_smoke 24/0/0,
+  wpt_fast 266/264 (regressions 0, improved 9).
+- Blocker 6 (evidence): on the watch page (https://www.youtube.com/watch?v=jNQXAC9IVRw, "Me at the zoo", 19 s, public)
+  "Uncaught (in promise) ReferenceError: CSS is not defined" at kevlar_base 34878:184 (`(T=CSS)==null||!T.supports("filter:
+  blur(0)")`, a capability check). The CSS namespace (CSSOM escape(), css-conditional supports()) did not exist.
+- 00:06 red (WPT, css/cssom/escape.html and css/css-conditional/js/* added to the sparse checkout: 13 files, 59 677
+  bytes): 7 tests, 0 passed, subtests 128/1564, "CSS is not defined" in 6 [logs/000538-93-wpt-css-namespace-red.log].
+- fix: native.cssSupports (src/c/js_web.c: the rule sheets go through, a known property and css_value_valid) and a lazy
+  `CSS` global in src/js/prelude.js: supports() with the <supports-condition> grammar (not/and/or, selector(),
+  general-enclosed = false, the spec's second try in parentheses), escape() per CSSOM. Green: 3 of 7 pass, subtests
+  1549/1564 [logs/001422-93-wpt-css-namespace-green2.log; 000653 ran the old library: native.cssSupports missing]: escape 10/10, L4 18/18, CSSStyleDeclaration 1495/1495, L3 15/17
+  and L5 7/9 (invalid values reported supported: css_value_valid checks two properties only, the same leniency sheets
+  get; font-format()/font-tech() false: @font-face is not loaded), selector-logical 4/5 (:has in :has), 001.html 0/10
+  (CSSGroupingRule/insertRule, the CSSOM rule tree, not here). The six with passes joined tests/wpt/fast-subset.txt and
+  fast-expected.json; the gate over them: regressions 0 [logs/001448-93-wpt-fast-css-gate.log].
+- tooling: scripts/drive-linux.sh `input` (tests/linux_input.c: click, key, type, wheel) and `start --alsa-file`.
+- 00:15-00:24 host suites [logs/001509-93-host-tests-7.log]: "suites failed 0"; wpt_fast 269/267 (the six new ones in: regressions 0, improved 9),
+  web_globals 397/0/0, browser 161/0/0, linux_smoke 24/0/0.
 
 ## #94: text widths past Latin (lane browser-text, worktree ~/projects/browser-wt/text, branch text from main e242f2c)
 
@@ -4045,9 +4171,17 @@
 - 23:49 ASan+UBSan host suites (gcc 14.2) on the re-synced gate copy started [logs/234853-94-gate-asan.log]; 23:52
   Speedometer through the core: the first start found no tests/fixtures/speedometer in this worktree (untracked; "no client" x3, stopped); rerun 00:03 serving the main tree's copy on 127.0.0.1:8094 [logs/000328-94-speedometer-suites.log].
 - 00:13 Speedometer through the core [logs/000328-94-speedometer-suites.log]: 20 of 20 "done true", 20 "no error" (the script's exit status 1 is its last grep finding no error, as in every earlier run). Ran beside the ASan suites.
-- 00:30 ASan+UBSan host suites (gcc 14.2) on the gate copy [logs/234853-94-gate-asan.log]: "suites failed 0"; layout
+- 00:19 ASan+UBSan host suites (gcc 14.2) on the gate copy [logs/234853-94-gate-asan.log]: "suites failed 0"; layout
   229/0, browser 177/0, about 72/0, media_element 31/0, web_globals 390/0, js_* all 0 failed, script_cache 27/0,
   error_log 19/0 (the SEGV line is its deliberate crash child), html5lib 6976/0/60 and 1792/0, ShellTest 11/0;
   linux_smoke, DomTest, BrowserTest, raster_diff skipped by run.sh under SANITIZE (standing, said in run.sh). No
   ASan, UBSan or LeakSanitizer report from any suite.
-- 00:33 commits on text: #94 (1/3) thread scratch, (2/3) background title, (3/3) text widths; each commit's tree built and run as above (stage checks), the full gate and ASan on the last.
+- 00:20 commits on text: #94 (1/3) thread scratch, (2/3) background title, (3/3) text widths; each commit's tree built and run as above (stage checks), the full gate and ASan on the last.
+- 00:21 merged main (f4afe6b: #89 done, #92 linux merged, #93 so far) into text: conflicts in the NOTES and
+  PROGRESS appends only (main's lines kept before #94's); src/c/browser_internal.h, src/linux/linux_platform.c,
+  src/linux/linux_skin.h, tests/test_browser.c merged clean. Full host suites on a frozen copy of the merged tree
+  [logs/002117-94-merged-suites.log].
+- 00:30 merged tree green [logs/002117-94-merged-suites.log]: "suites failed 0"; layout 229/0, browser 179/0 (#93's
+  161 + #94's 18), web_globals 397/0, linux_smoke 25/0/0 (text_widths 10 10 10 10 10), wpt_fast "passed 269 failed 267
+  skipped 0 (regressions 0, improved 9)" (#93's expectations), html5lib 6976/0/60 and 1792/0, ShellTest 11/0, DomTest
+  17/0, BrowserTest 17/0, kagi_stream 2/0, raster_diff 6/0, windows_compile 41/0, macos_compile 38/0.

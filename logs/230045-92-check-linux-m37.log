@@ -1,0 +1,14 @@
+binary: out/browser-m37-linux (2835816 bytes, sha256 8c408e3f6aa11a587c267b7ab68bcdcc2f2f10005db785796dfb9af532b626bd)
+CHECK ok   ELF64 x86-64
+CHECK ok   an executable (EXEC (Executable file))
+needed: ld-linux-x86-64.so.2 libasound.so.2 libavcodec.so.61 libavutil.so.59 libcrypto.so.3 libc.so.6 libfontconfig.so.1 libfreetype.so.6 libm.so.6 libssl.so.3 libswresample.so.5 libswscale.so.8 libX11.so.6 libXext.so.6 libz.so.1
+CHECK ok   needs only X11, Xext, OpenSSL, FreeType, fontconfig, ALSA, libavcodec/swscale/swresample/avutil, zlib, libm, libc
+CHECK ok   every needed library resolves here
+newest glibc symbol version used: GLIBC_2.38
+CHECK ok   glibc symbol versions readable (newest GLIBC_2.38; the binary runs on that glibc or later)
+CHECK ok   stripped (no .symtab)
+modules listed: 17; missing from the embedded JS: none
+CHECK ok   prelude and modules embedded
+CHECK ok   --help answers without a display
+CHECK ok   no display: exit 1 with the reason (status 1)
+checks passed 9 failed 0

@@ -797,6 +797,155 @@
         });
     });
 
+    // The CSS namespace (CSSOM, css-conditional). supports() answers whether this engine keeps a
+    // declaration (native.cssSupports: the rule sheets go through), so a page's feature checks see
+    // what it really does; selector() asks the selector parser. escape() is CSSOM's "serialize an
+    // identifier". Built on first use (YouTube reads CSS.supports at start-up, #93).
+    lazy(global, 'CSS', function () {
+        var space = ' \t\n\r\f';
+        var declaration = function (name, value, important) {
+            value = value.trim();
+            if (important)
+                value = value.replace(/![ \t\n\r\f]*important$/i, '').trim();
+            else if (/![ \t\n\r\f]*important$/i.test(value))
+                return false;
+            return native.cssSupports(/^--/.test(name) ? name : name.toLowerCase(), value);
+        };
+        // selector() takes one <complex-selector>: a list (a top-level comma) is not one.
+        var selector = function (text) {
+            var depth = 0;
+            for (var index = 0; index < text.length; index++) {
+                if (text[index] === '(' || text[index] === '[')
+                    depth++;
+                else if (text[index] === ')' || text[index] === ']')
+                    depth--;
+                else if (text[index] === ',' && depth === 0)
+                    return false;
+            }
+            try {
+                global.document.createDocumentFragment().querySelector(text);
+                return true;
+            } catch (error) {
+                return false;
+            }
+        };
+        // A <supports-condition>: true or false, null when text is not one.
+        var condition = function (text) {
+            var position = 0;
+            var skip = function () {
+                while (position < text.length && space.indexOf(text[position]) >= 0)
+                    position++;
+            };
+            // The contents of the parenthesized block opening at position; position moves past it.
+            var block = function () {
+                var depth = 0;
+                for (var index = position; index < text.length; index++) {
+                    var character = text[index];
+                    if (character === '"' || character === "'") {
+                        index = text.indexOf(character, index + 1);
+                        if (index < 0)
+                            return null;
+                    } else if (character === '(') {
+                        depth++;
+                    } else if (character === ')' && --depth === 0) {
+                        var contents = text.slice(position + 1, index);
+                        position = index + 1;
+                        return contents;
+                    }
+                }
+                return null;
+            };
+            var inParens = function () {
+                skip();
+                var name = /^[A-Za-z-][A-Za-z0-9-]*(?=\()/.exec(text.slice(position));
+                if (name) {
+                    position += name[0].length;
+                    var argument = block();
+                    if (argument === null)
+                        return null;
+                    return name[0].toLowerCase() === 'selector' ? selector(argument) : false;
+                }
+                if (text[position] !== '(')
+                    return null;
+                var contents = block();
+                if (contents === null)
+                    return null;
+                var nested = condition(contents);
+                if (nested !== null)
+                    return nested;
+                var colon = contents.indexOf(':');
+                var property = colon > 0 ? contents.slice(0, colon).trim() : '';
+                if (/^(--|-?[A-Za-z_])[A-Za-z0-9_-]*$/.test(property))
+                    return declaration(property, contents.slice(colon + 1), true);
+                return false;  // <general-enclosed>: a valid condition this engine does not know
+            };
+            skip();
+            if (/^not[ \t\n\r\f]/i.test(text.slice(position))) {
+                position += 3;
+                var negated = inParens();
+                skip();
+                return negated === null || position < text.length ? null : !negated;
+            }
+            var result = inParens();
+            if (result === null)
+                return null;
+            var joiner = null;
+            for (;;) {
+                skip();
+                if (position >= text.length)
+                    return result;
+                var word = /^(and|or)[ \t\n\r\f]/i.exec(text.slice(position));
+                if (!word || (joiner !== null && joiner !== word[1].toLowerCase()))
+                    return null;
+                joiner = word[1].toLowerCase();
+                position += word[1].length;
+                var next = inParens();
+                if (next === null)
+                    return null;
+                result = joiner === 'and' ? result && next : result || next;
+            }
+        };
+        var namespace = {};
+        Object.defineProperty(namespace, Symbol.toStringTag, { value: 'CSS', configurable: true });
+        Object.defineProperty(namespace, 'supports', {
+            value: function supports(first, second) {
+                if (arguments.length >= 2)
+                    return declaration(String(first), String(second), false);
+                if (arguments.length === 0)
+                    throw new TypeError("Failed to execute 'supports' on 'CSS': 1 argument required, but only 0 present.");
+                var text = String(first);
+                return condition(text) === true || condition('(' + text + ')') === true;
+            },
+            writable: true, configurable: true, enumerable: true
+        });
+        Object.defineProperty(namespace, 'escape', {
+            value: function escape(identifier) {
+                if (arguments.length === 0)
+                    throw new TypeError("Failed to execute 'escape' on 'CSS': 1 argument required, but only 0 present.");
+                var text = String(identifier);
+                var out = '';
+                for (var index = 0; index < text.length; index++) {
+                    var code = text.charCodeAt(index);
+                    var character = text[index];
+                    if (code === 0)
+                        out += '�';
+                    else if ((code >= 1 && code <= 0x1F) || code === 0x7F || (index === 0 && code >= 0x30 && code <= 0x39) ||
+                             (index === 1 && code >= 0x30 && code <= 0x39 && text.charCodeAt(0) === 0x2D))
+                        out += '\\' + code.toString(16) + ' ';
+                    else if (index === 0 && text.length === 1 && code === 0x2D)
+                        out += '\\' + character;
+                    else if (code >= 0x80 || code === 0x2D || code === 0x5F || /[0-9A-Za-z]/.test(character))
+                        out += character;
+                    else
+                        out += '\\' + character;
+                }
+                return out;
+            },
+            writable: true, configurable: true, enumerable: true
+        });
+        return namespace;
+    });
+
     // ---- console -----------------------------------------------------------------------
 
     if (global.console) {

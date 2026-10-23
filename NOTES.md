@@ -1673,6 +1673,31 @@ them, so it must be within noise: a page without media pays one compare per coll
 - **Fuzzing** (tests/fuzz_media.c, gcc ASan+UBSan, mutated fixtures with size fields aimed at): mp4 180 s 13 859 inputs,
   WebM 180 s 12 173 inputs, MP3 120 s 45 323 inputs; 0 crashes, 0 leaks.
 
+### #89 page-load A/B (ab-measure): no media on the page
+
+tests/measure/load_bench.sh A_KIND=core BEFORE_REV=2045509 (A = main before #89, B = e242f2c: the media core, the 20
+media handler accessors, the prelude's media forwarders, the hooks that look for media), 12 site fixtures (none has a
+media element), 15 rounds of A, B, A2, 5 loads per site per process after a warm-up, gcc -O2 both sides, same JVM; host
+under load from two other lanes compiling in ~/projects/browser-wt (load 2.0-2.9), phone not measured
+[logs/220931-89-load-ab.log, logs/220931-89-load-ab.verdict.txt].
+- First paint geomean B/A **1.026 [95 %: 0.927, 1.083]** against the A/A floor **1.059 [0.935, 1.265]**; complete
+  **1.009 [0.918, 1.071]** against **1.052 [0.941, 1.257]**: within noise. Per site the floors are 14-100 % (only
+  wikipedia and dotnet complete come under 20 %, both within noise).
+- My reading, not a measurement: the min ratios lean the slow way (10 of 12 first-paint mins above 1.0, by 0.1-6.5 %),
+  so a cost of a few percent is not ruled out on this machine under this load. What a page without media now runs:
+  the prelude defines 53 forwarding accessors, 18 constants and 7 lazy globals for the media interfaces, the window and
+  element prototypes get 20 more on<event> accessors (C), and each job checkpoint and node removal makes one NULL
+  check. The prelude A/B on the same machine [logs/224155-89-prelude-ab.log, .verdict.txt] could not resolve it
+  (floors 56-107 % with the other lanes compiling). Kept; if a quieter run shows a cost, the forwarders can be
+  installed when the page first makes a media element instead of with every page.
+- **Released** (not published, not run on a device): out/browser-m34.apk (versionCode 38, 4 851 412 B, sha256
+  531733fc...), checks 19/0; out/browser-m35.exe (3 314 176 B, sha256 92407890...), checks 6/0; both download pages
+  verified. Neither plays video: Android needs MediaCodec, Windows Media Foundation (later items); until then both
+  platforms report no decoders.
+- **Next parts, in the order YouTube needs them:** the Android decoder seam (MediaCodec through Java, a SurfaceView or
+  a texture for the VIDEO rect, AudioTrack as the sink), then YouTube's own player traffic (range requests and its
+  googlevideo URLs, which this part's 64 MB whole-file rule does not cover), then text tracks if captions are wanted
+  natively (YouTube draws its own).
 ## #90: the Linux desktop skin (owner 2026-10-23: "maybe do linux port to test with ease"; design written before code)
 
 Goal: one binary, out/browser-m<N>-linux, that runs the whole core on this VM under Xvfb, so a page can be loaded,
@@ -1772,6 +1797,9 @@ hand over the OS's own APIs; the core is untouched unless a POSIX gap shows up.
   laid out (browser_present reads document_title), so background labels go stale until shown. (3) Code points past
   the 768-entry advance table take an 'n' width: Cyrillic 'ы' and U+2019 visibly overlap or gap on Linux's DejaVu
   (reports/linux/m36-example.png), as the same rule does wherever a skin's font differs from the average.
+- **#92 merge** (2026-10-23): branch linux merged into main at 1b0e534 (conflicts only in the NOTES/PROGRESS appends);
+  host suites failed 0 with linux_smoke 24/0/0; Linux binary m37 (2835816 B, sha256 8c408e3f...) built from main,
+  checks 9/0, smoke 24/0/0 against it.
 
 ## #94: text widths past Latin (owner via #90's finding; design written before code, 2026-10-23)
 
