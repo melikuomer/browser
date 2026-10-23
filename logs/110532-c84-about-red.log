@@ -1,0 +1,70 @@
+PASS inspected_page_loads
+PASS second_tab_opens
+FAIL about_url_names_the_previous_tab: https://www.google.com/search?q=about%3Aabout
+FAIL about_heading: HTTP 404https://www.google.com/search?q=about%3Aabout
+FAIL about_links_every_page: HTTP 404https://www.google.com/search?q=about%3Aabout
+FAIL about_names_inspected_tab: HTTP 404https://www.google.com/search?q=about%3Aabout
+PASS about_fits_412
+PASS about_no_uncaught
+FAIL dom_url: https://www.google.com/search?q=about%3Adom
+FAIL dom_counts_every_element: page says 0, inspected tab has 821
+FAIL dom_tree_is_collapsible: 0
+FAIL dom_rows_name_tags: HTTP 404https://www.google.com/search?q=about%3Adom
+FAIL dom_body_has_computed_style: TypeError: cannot read property 'querySelector' of undefined
+    at <eval> (<test>:1:47)
+PASS dom_fits_412
+PASS dom_no_uncaught
+FAIL dom_subtree_roots_at_node: HTTP 404https://www.google.com/search?q=about%3Adom%3Ftab%3D1%26node%3D0
+FAIL layout_row_per_box: boxes 0 rows 0
+FAIL layout_at_inspected_width: TypeError: cannot read property 'textContent' of null
+    at <eval> (<test>:1:9)
+FAIL layout_wireframe: 0
+PASS layout_fits_412
+PASS layout_no_uncaught
+FAIL displaylist_row_per_item: page says 0 items (0 rows), the inspected list has 758
+FAIL displaylist_kinds: 
+PASS displaylist_clip_column
+PASS displaylist_fits_412
+PASS displaylist_no_uncaught
+FAIL memory_every_lifetime: 
+FAIL memory_high_water: HTTP 404https://www.google.com/search?q=about%3Amemory
+FAIL memory_inspected_page_arena: HTTP 404https://www.google.com/search?q=about%3Amemory
+PASS memory_fits_412
+PASS memory_no_uncaught
+FAIL fetch_requests_started: page 0, counters 41
+FAIL fetch_bytes_received: TypeError: cannot read property 'textContent' of null
+    at <eval> (<test>:1:9)
+FAIL fetch_none_in_flight: TypeError: cannot read property 'textContent' of null
+    at <eval> (<test>:1:9)
+PASS fetch_cancelled_row
+PASS fetch_fits_412
+PASS fetch_no_uncaught
+FAIL scriptcache_none_without_directory: HTTP 404https://www.google.com/search?q=about%3Ascriptcache
+PASS scriptcache_fits_412
+FAIL workers_page: HTTP 404https://www.google.com/search?q=about%3Aworkers
+PASS workers_fits_412
+FAIL timing_layout_passes: HTTP 404https://www.google.com/search?q=about%3Atiming
+PASS timing_inspected_first_paint
+PASS timing_fits_412
+PASS timing_no_uncaught
+FAIL log_shows_entries: HTTP 404https://www.google.com/search?q=about%3Alog
+PASS log_fits_412
+PASS log_no_uncaught
+FAIL about_link_followed_from_about_page: https://www.google.com/search?q=about%3Alog
+FAIL unknown_about_page: HTTP 404https://www.google.com/search?q=about%3Anothing-here
+FAIL explicit_tab_wins: null
+FAIL missing_tab_said: HTTP 404https://www.google.com/search?q=about%3Adom%3Ftab%3D999
+FAIL navigate_post_takes_about: https://www.google.com/search?q=about%3Adom%3Ftab%3D999
+FAIL about_blank_is_empty: https://www.google.com/search?q=about%3Ablank
+PASS inspected_display_list_unchanged
+PASS inspected_dom_unchanged
+PASS web_page_link_to_about_refused
+FAIL same_tab_url: https://www.google.com/search?q=about%3Adom
+FAIL same_tab_inspects_the_page_it_replaces: HTTP 404https://www.google.com/search?q=about%3Adom
+PASS back_from_about_page
+FAIL scriptcache_misses: HTTP 404https://www.google.com/search?q=about%3Ascriptcache
+FAIL scriptcache_entries_name_urls: HTTP 404https://www.google.com/search?q=about%3Ascriptcache
+PASS scriptcache_writer_queue_row
+PASS scriptcache_entries_fits_412
+PASS scriptcache_no_uncaught
+suite about: passed 30 failed 35 skipped 0

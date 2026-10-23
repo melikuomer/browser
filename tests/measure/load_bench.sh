@@ -36,6 +36,8 @@ git -C "$ROOT" archive "$BEFORE_REV" src | tar -x -C "$B/m18"
 A_SOURCES=""
 A_NAMES="$COMMON jni_bridge"
 [ "$A_KIND" = core ] && A_NAMES="$COMMON jni_bridge jni_browser browser browser_fetch browser_load browser_tab url session page_store file_io text_decode"
+# The about: pages (#84) are a file of their own from then on.
+[ "$A_KIND" = core ] && [ -f "$B/m18/src/c/browser_about.c" ] && A_NAMES="$A_NAMES browser_about"
 for name in $A_NAMES; do A_SOURCES="$A_SOURCES $B/m18/src/c/$name.c"; done
 timeout 600 gcc -O2 -shared -fPIC $D -I"$QJS" -I"$B/m18/src/c" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
     $A_SOURCES $QJS_OBJECTS -lm -lpthread -o "$B/a/libbrowser.so"
@@ -53,7 +55,7 @@ fi
 # B: this tree.
 mkdir -p "$B/b"
 B_SOURCES=""
-for name in $COMMON jni_bridge jni_browser browser browser_fetch browser_load browser_tab url session page_store file_io text_decode; do
+for name in $COMMON jni_bridge jni_browser browser browser_fetch browser_load browser_tab browser_about url session page_store file_io text_decode; do
     B_SOURCES="$B_SOURCES $ROOT/src/c/$name.c"
 done
 timeout 600 gcc -O2 -shared -fPIC $D -I"$QJS" -I"$ROOT/src/c" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \

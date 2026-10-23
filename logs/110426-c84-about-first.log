@@ -1,0 +1,4 @@
+/home/meliksah/projects/browser-wt/viz/tests/test_about.c:253:5: error: 'snprintf' will always be truncated; specified size is 128, but format string expands to at least 140 [-Werror,-Wformat-truncation]
+  253 |     snprintf(url, sizeof url, "[...document.querySelectorAll('tr.arena')].filter(r => r.dataset.tab == '%u' && "
+      |     ^
+1 error generated.

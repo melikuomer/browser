@@ -117,7 +117,7 @@ for abi in arm64-v8a x86_64; do
     # The C core (#67: browser*.c and what it uses) and the two JNI faces: jni_browser.c is the
     # skin's, jni_bridge.c the error log, build info and the host tools' lower-level calls.
     C_NAMES="arena error_log cookie script_cache js_seam js_dom js_web selector css style jni_bridge jni_browser html_tokenizer html_tree dom layout form image timing
-             browser browser_fetch browser_load browser_tab url session page_store file_io text_decode"
+             browser browser_fetch browser_load browser_tab browser_about url session page_store file_io text_decode"
     C_OBJECTS=""
     for name in $C_NAMES; do
         timeout 600 "$LLVM/clang" --target="$triple" $CFLAGS -Wall -Wextra -Werror -I"$QJS" -I"$ROOT/src/c" \

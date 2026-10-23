@@ -711,7 +711,14 @@ void tab_tap(Browser *browser, BrowserTab *tab, float x, float y, const char *ne
         trimmed++;
     if (trimmed[0] == '#')
         return;  // same-document fragment: there are no anchor positions to scroll to yet
-    char *target = url_resolve(browser->scratch, tab->base_url ? tab->base_url : "", follow, strlen(follow));
+    // One about: page links to another; a web page cannot send anyone to one (url_resolve
+    // refuses every scheme but http(s), so the link is not followed below).
+    const char *base = tab->base_url ? tab->base_url : "";
+    if (url_is_about(base, strlen(base)) && url_is_about(trimmed, strlen(trimmed))) {
+        queue_navigation(browser, tab, trimmed, NAVIGATE_NEW, NULL, 0);
+        return;
+    }
+    char *target = url_resolve(browser->scratch, base, follow, strlen(follow));
     if (!target) {
         char line[2200];
         snprintf(line, sizeof line, "[link not followed: %s]\n", follow);

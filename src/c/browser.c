@@ -627,10 +627,12 @@ static void restore_session(Browser *browser)
 
 static void open_tab(Browser *browser)
 {
-    remember_scroll(browser, browser_active(browser));
+    BrowserTab *before = browser_active(browser);
+    remember_scroll(browser, before);
     BrowserTab *tab = tab_create(browser);
     if (!tab)
         return;
+    browser->previous_tab = before ? before->id : 0;
     browser->active = browser->tab_count - 1;
     browser_mark_session(browser);
 }
@@ -640,6 +642,7 @@ static void switch_to(Browser *browser, uint32_t index)
     if (index >= browser->tab_count || index == browser->active)
         return;
     remember_scroll(browser, browser_active(browser));
+    browser->previous_tab = browser_active(browser) ? browser_active(browser)->id : 0;
     browser->active = index;
     BrowserTab *tab = browser->tabs[index];
     browser_mark_session(browser);

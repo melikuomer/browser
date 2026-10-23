@@ -92,6 +92,29 @@ void js_process_set_module_fetch(JsProcess *process, JsModuleFetch *fetch, void 
 int js_process_set_script_cache(JsProcess *process, const char *directory, const char *engine_id, uint64_t capacity_bytes);
 void js_process_script_cache_stats(const JsProcess *process, ScriptCacheStats *stats);
 
+// ---- about: pages (#84): read-only views of what the seam owns ----------------------------
+
+// One arena and who holds it. lifetime is "process", "tab" or "page"; name says what is in
+// it; realm tells a tab's pages apart (0 for the tab's own arenas). outside_bytes: malloc'd
+// bytes the same owner holds beside the arena (decoded image pixels, for a page).
+typedef struct JsArenaReport {
+    const char *lifetime;
+    const char *name;
+    const Arena *arena;
+    uint32_t realm;
+    size_t outside_bytes;
+} JsArenaReport;
+// Writes at most capacity reports; returns how many there are.
+uint32_t js_process_arenas(JsProcess *process, JsArenaReport *reports, uint32_t capacity);
+uint32_t js_tab_arenas(JsTab *tab, JsArenaReport *reports, uint32_t capacity);
+// The shown page's URL (pushState changes it), page arena; "" when there is no page.
+const char *js_tab_url(JsTab *tab);
+// The shown page's request times (wall clock ms: fetch start, first response byte, last byte;
+// 0 unknown), as js_tab_set_navigation_timing set them.
+void js_tab_navigation_timing(JsTab *tab, int64_t times[3]);
+// The bytecode cache, NULL when there is none (script_cache.h reads it).
+struct ScriptCache *js_process_script_cache(JsProcess *process);
+
 // Synchronous XMLHttpRequest (m10) blocks the JS thread on the shell's network, the way
 // the module loader does. request: little-endian u32-length-prefixed method, url, header
 // lines, body (length 0xFFFFFFFF: none), then one credentials byte. The answer (malloc'd,

@@ -65,11 +65,15 @@ char *url_resolve(Arena *arena, const char *base, const char *href, size_t href_
 // target and the next hop answers 400.
 char *url_request_form(Arena *arena, const char *url, size_t length);
 
-// The URL bar: an address when the text looks like one, else a search with engine (custom:
-// template with %s). NULL for empty text.
+// "about:..." in any case: the core's own pages (browser_about.c), never fetched.
+int url_is_about(const char *url, size_t length);
+
+// The URL bar: an address when the text looks like one (an about: page is one), else a search
+// with engine (custom: template with %s). NULL for empty text.
 char *url_from_typed(Arena *arena, const char *typed, size_t length, int engine, const char *search_template);
 int url_looks_like_address(const char *text, size_t length);
-// A bare host ("example.com/a") gets https://; NULL when the result is not an http(s) URL.
+// A bare host ("example.com/a") gets https://; NULL when the result is not an http(s) URL or
+// an about: page.
 char *url_normalize_typed(Arena *arena, const char *typed, size_t length);
 char *url_search(Arena *arena, int engine, const char *query, size_t length, const char *search_template);
 int url_is_search_template(const char *search_template);

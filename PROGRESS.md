@@ -3348,3 +3348,49 @@
   (load_navigate, show), browser_tab.c (tab_tap, queue_navigation), url.c (url_from_typed, url_resolve refuses non-http),
   layout.h (layout_document, layout_all_boxes), style.h, dom.h, arena.{h,c}, js_seam.h, js_page.h, script_cache.{h,c},
   error_log.h, timing.h, tests/test_browser.c, tests/run.sh.
+- Design (written into src/c/browser_about.c's head comment and browser_internal.h about_page): an about: URL is a navigation
+  like any other, but browser_load.c load_navigate hands it to start_about before the stored-copy and network paths;
+  about_page (browser_about.c) writes the HTML into the PageLoad arena (page-load lifetime, where a response would be),
+  then the normal parse -> show path renders it. No platform call, no request. The inspected tab: tab=N, else the tab
+  active before (Browser.previous_tab, set in open_tab/switch_to), else the tab itself, whose old page is still shown
+  when the page is made. The URL gets tab= filled in (reload inspects the same tab). Typed/posted about: URLs:
+  url.c url_is_about + about_typed; links between about: pages: browser_tab.c tab_tap (a web page's about: link stays
+  refused by url_resolve).
+- Red tests first. tests/test_arena.c reset_keeps_high_water + smaller_reset_keeps_high_water: red on the old arena.c
+  [logs/105449-c84-arena-red.log: "passed 18 failed 2"], green [logs/105453-c84-arena-green.log: "passed 20 failed 0"].
+  tests/test_url.c typed_about_page, typed_about_scheme_lowercased, posted_about_page: red
+  [logs/105516-c84-url-red.log: "passed 89 failed 3"], green [logs/105528-c84-url-green.log: "passed 92 failed 0"].
+  tests/test_about.c (new suite "about", in tests/run.sh and tests/suite.sh): every page opened from a second tab over
+  the HN fixture, key rows asserted (element count = the page's getElementsByTagName('*').length, a <details> tree, a
+  computed style on <body>, a row per laid-out box at 412 px, a row per display list item = the inspected list's item
+  count, every lifetime in memory, fetch "requests started" = BrowserCounters.fetches, scriptcache entries naming the
+  wikipedia-portal script URL with a cache directory, the log showing a console.error), each page's content width
+  <= 412, no "Uncaught"; navigation rules; and the inspected display list byte-identical before/after. Red against the
+  unchanged core [logs/110532-c84-about-red.log: "suite about: passed 30 failed 35 skipped 0" -- the 30 are the
+  fits/uncaught/unchanged checks a 404 page also passes]; green [logs/110629-c84-about-green.log: "suite about: passed
+  65 failed 0 skipped 0"] (the first run had one test selector looking in the wrong table, logs/110430-c84-about-first.log).
+- Files: src/c/browser_about.c (new: the ten pages), browser_internal.h (about_page, Browser.previous_tab, BrowserTab
+  navigation_started_ms/shown_*_ms), browser.h (BrowserCounters.fetch_bytes, fetch_cancelled), browser.c (previous_tab),
+  browser_fetch.c (the two counters), browser_load.c (start_about, timing stores), browser_tab.c (about links), url.{h,c},
+  arena.{h,c} (high_water_bytes, updated in arena_reset only), js_seam.{h,c} (js_process_arenas, js_tab_arenas, js_tab_url,
+  js_process_script_cache), js_web.c (js_tab_navigation_timing), style.{h,c} (style_custom_arena,
+  style_user_agent_arena), script_cache.{h,c} (script_cache_entries/queue/directory). browser_about.c added to every
+  build list (scripts/build.sh, build-windows.sh, tests/run.sh, suite.sh, build-site-probe.sh, wpt/build-lib.sh,
+  measure/load_bench.sh (A side only when its tree has the file), profile/{phases,sample}.sh, js-speed/workload_ab.sh).
+- Baseline, full host suites on HEAD 414a040 (= main 1fc9798 code) from a git-archive copy (out/c84/base)
+  [logs/105346-c84-host-tests-baseline.log]: "suites failed 0"; arena 18, raster 113, layout 205, url 87, session 33,
+  web_globals 387, browser 51, js_seam 43, ShellTest 11, DomTest 17, BrowserTest 12, macos_compile 28, windows_compile 31,
+  html5lib tokenizer 6976/0 skipped 60 and tree 1765/0 skipped 27 (standing skips), wpt_fast "passed 160 failed 247
+  skipped 0 (regressions 0, improved 3)", kagi_stream 2/0/0, raster_diff 6/0/0. clang 22.1.8, JDK 21.0.12.1.
+- Looked at every page as the phone draws it: tests/Screenshot.java learned name=about:<page> (opens one viewer tab
+  after the page shot before it and keeps that page's tab; later about: shots reuse the viewer)
+  [logs/110819-c84-screens.log, out/c84/screens/*.png, not committed]. Fixed from the pictures: number cells broke
+  mid-number (td.n nowrap; rect/clip as "x,y" over "w×h"), sizes "6144.0 KB" -> MB past 1 MB, summary bold from the
+  UA sheet (summary{font-weight:normal}), the wireframe now fits the whole page in 900 px when it can (HN at 0.51x),
+  layout rows link to about:dom?node=, an empty log says so [logs/111017-c84-screens-2.log]. Seen on the way (not
+  changed): HN's header <table> is 416 px wide inside a 412 px cell (about:layout row "table 0,0 416×42"); the
+  <details> markers U+25B8/U+25BE are not in the host's Roboto (Java2D draws a box; Android falls back to a font that
+  has them, not checked on a device).
+- Suites after the fixes [logs/111145-c84-suites-about-browser.log]: about 65/0/0, browser 51/0/0, url 92/0/0, session
+  33/0/0, arena 20/0/0; macos_compile 29/0/0 and windows_compile 32/0/0 (one more file each)
+  [logs/111308-c84-cross-compile.log].

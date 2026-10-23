@@ -348,6 +348,9 @@ static void show(Browser *browser, BrowserTab *tab, PageLoad *load)
     tab_set_text(tab, &tab->title, load->title, strlen(load->title));
     tab_set_text(tab, &tab->base_url, load->base_url, strlen(load->base_url));
     tab->loading = 0;
+    tab->shown_started_ms = tab->navigation_started_ms;
+    tab->shown_paint_ms = 0;
+    tab->shown_done_ms = 0;
     tab->page_width = load->viewport_width;
     if (load->kind == LOAD_STORED)
         format_saved_status(browser, tab, load->fetched_at);
@@ -390,10 +393,12 @@ static void show(Browser *browser, BrowserTab *tab, PageLoad *load)
         run_scripts(browser, tab, load);
     load->phase = PHASE_SHOWN;
     browser_present(browser, tab, load->scroll_y);
+    tab->shown_paint_ms = browser_now(browser);
     tab_after_script(browser, tab);
     if (load->error || !load->progressive) {
         tab_progress(browser, tab, load->generation, 1.0f);
         load->phase = PHASE_DONE;
+        tab->shown_done_ms = browser_now(browser);
     } else {
         tab_progress(browser, tab, load->generation, 0.8f);
         tab->scripts_pending = 1;
@@ -410,6 +415,7 @@ static void run_pending_scripts(Browser *browser, BrowserTab *tab, PageLoad *loa
     tab_after_script(browser, tab);
     tab_progress(browser, tab, load->generation, 1.0f);
     load->phase = PHASE_DONE;
+    tab->shown_done_ms = browser_now(browser);
 }
 
 static void finish_if_done(Browser *browser, BrowserTab *tab, PageLoad *load)
@@ -827,6 +833,32 @@ static void start_network(Browser *browser, BrowserTab *tab, const char *url, in
     }
 }
 
+// An about: page (#84): generated from the core's own state, no request, no platform call.
+// A navigation like any other (history, session, the URL bar), never put in the page store.
+static void start_about(Browser *browser, BrowserTab *tab, const char *url, int32_t scroll_y)
+{
+    PageLoad *load = load_create(tab, LOAD_NETWORK, url);
+    if (!load)
+        return;
+    load->scroll_y = scroll_y;
+    load->status = 200;
+    char *resolved = NULL;
+    load->html = about_page(browser, tab, load->arena, url, &load->html_length, &resolved);
+    if (resolved) {
+        load->final_url = resolved;
+        load->base_url = resolved;
+    }
+    tab->load = load;
+    if (!load->html || parse(browser, load) != 0) {
+        tab->load = NULL;
+        load_destroy(load);
+        return;
+    }
+    load->phase = PHASE_SUBRESOURCES;
+    prepare_subresources(browser, load);
+    advance(browser, tab, load);
+}
+
 void load_navigate(Browser *browser, BrowserTab *tab, const char *url, int kind, const uint8_t *post_body, size_t post_length)
 {
     if (tab == browser_active(browser) && tab_current(tab) && tab->loaded && !tab->loading)
@@ -874,7 +906,13 @@ void load_navigate(Browser *browser, BrowserTab *tab, const char *url, int kind,
     tab->load_generation++;
     tab->progress = 0.05f;
     tab->scripts_pending = 0;
+    tab->navigation_started_ms = browser_now(browser);
     browser_mark_session(browser);
+    if (url_is_about(target, strlen(target))) {
+        start_about(browser, tab, target, scroll_y);
+        free(target);
+        return;
+    }
     if (stored_first && browser->store_ready) {
         PageLoad *load = load_create(tab, LOAD_STORED, target);
         StoredPage stored;

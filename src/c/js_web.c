@@ -1152,6 +1152,11 @@ static JSValue native_net_cancel(JSContext *context, JSValueConst this_value, in
     return JS_UNDEFINED;
 }
 
+void js_tab_navigation_timing(JsTab *tab, int64_t times[3])
+{
+    memcpy(times, tab->navigation_timing, sizeof tab->navigation_timing);
+}
+
 void js_tab_set_navigation_timing(JsTab *tab, int64_t fetch_start, int64_t response_start, int64_t response_end)
 {
     tab->navigation_timing[0] = fetch_start;

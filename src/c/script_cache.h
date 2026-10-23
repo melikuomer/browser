@@ -58,4 +58,21 @@ JSValue script_cache_compile(ScriptCache *cache, Arena *scratch, JSContext *cont
 
 void script_cache_stats(const ScriptCache *cache, ScriptCacheStats *stats);
 
+// ---- about:scriptcache (#84): read on demand, never on a page's path -------------------------
+
+typedef struct ScriptCacheEntry {
+    char url[320];           // cut to fit, NUL-terminated
+    uint64_t file_bytes;     // the file on disk; for a queued job, its block (source + URL)
+    uint64_t source_bytes;
+    uint64_t bytecode_bytes; // 0 for a queued job: not compiled yet
+    int64_t modified_ms;     // wall clock (a hit refreshes it: the eviction order); 0 for a job
+    int module;
+} ScriptCacheEntry;
+// The .bc files in the directory, headers only (lengths and URL; the bytecode is not read or
+// checked), at most capacity of them in directory order. Returns how many files there are.
+uint32_t script_cache_entries(ScriptCache *cache, ScriptCacheEntry *entries, uint32_t capacity);
+// The writer thread's queue now, oldest first. Returns how many jobs wait.
+uint32_t script_cache_queue(ScriptCache *cache, ScriptCacheEntry *jobs, uint32_t capacity);
+const char *script_cache_directory(const ScriptCache *cache);
+
 #endif
