@@ -138,6 +138,7 @@ uint32_t js_tab_arenas(JsTab *tab, JsArenaReport *reports, uint32_t capacity);
 // when the tab has no runtime (JavaScript off, no page).
 typedef struct JsHeapReport {
     int64_t live_bytes;
+    int64_t peak_bytes;  // the most the allocator ever handed out at once (blocks, not counting QuickJS's overhead)
     int64_t limit_bytes;
     int64_t object_count;
     int64_t object_bytes;

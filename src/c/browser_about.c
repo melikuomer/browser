@@ -995,6 +995,9 @@ static void page_memory(AboutWriter *writer, Browser *browser, BrowserTab *inspe
         write_text(writer, " of ");
         write_size(writer, (uint64_t)heap.limit_bytes);
         write_text(writer, "</td></tr>");
+        write_text(writer, "<tr><td>peak live since the page began (the allocator's count)</td><td class=n></td><td class=n>");
+        write_size(writer, (uint64_t)heap.peak_bytes);
+        write_text(writer, "</td></tr>");
         const struct {
             const char *name;
             int64_t count;

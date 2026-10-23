@@ -171,9 +171,9 @@ static void test_close_with_everything_attached(void)
     js_tab_destroy(tab);
 }
 
-// #93: YouTube's desktop app measured 109 MB of live JS heap on a fresh results page and 186 MB
-// after home -> search -> watch; the old 128 MB page limit failed it with "out of memory". A page
-// holding 150 MB of live data works; past the limit it still gets an exception, not the process.
+// #93: YouTube's desktop app reached a 205 MB JS heap high-water (home -> search -> watch ->
+// playback); the old 128 MB page limit failed it with "out of memory". A page holding 150 MB of
+// live data works; past the limit it still gets an exception, not the process.
 static void test_page_heap_holds_youtube(void)
 {
     JsTab *tab = js_tab_create(process);

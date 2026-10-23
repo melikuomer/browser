@@ -96,6 +96,15 @@ typedef struct HandlerSlot {
     JSValue value;    // a function, or JS_NULL after `onx = null` / a non-function
 } HandlerSlot;
 
+// What the top page's JS heap took from its arena: blocks handed out minus blocks taken back
+// (QuickJS counts the same live bytes as malloc_size, plus a per-block overhead, but keeps no
+// high-water mark), and the most it ever held. The runtime's allocator opaque (js_seam.c).
+typedef struct JsHeapCount {
+    Arena *arena;
+    size_t live_bytes;
+    size_t peak_bytes;
+} JsHeapCount;
+
 typedef struct JsPage {
     JsTab *tab;
     // Hashes of the global names already reported as "missing web API" on this page: the
@@ -108,6 +117,7 @@ typedef struct JsPage {
     uint32_t rejection_count;  // values, two per promise
     uint32_t rejection_capacity;
     JSRuntime *runtime;
+    JsHeapCount js_heap;  // the top page's only (frames share its runtime)
     JSContext *context;
     Document *document;  // its arena is the page arena; JsPage itself lives in it
 

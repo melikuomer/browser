@@ -197,6 +197,7 @@ int js_tab_heap(JsTab *tab, JsHeapReport *report)
     JSMemoryUsage usage;
     JS_ComputeMemoryUsage(tab->page->runtime, &usage);
     report->live_bytes = usage.malloc_size;
+    report->peak_bytes = (int64_t)tab->page->js_heap.peak_bytes;
     report->limit_bytes = usage.malloc_limit;
     report->object_count = usage.obj_count;
     report->object_bytes = usage.obj_size;
@@ -265,33 +266,60 @@ void js_budget_end(JsPage *page)
 // one per object. Freed blocks go to the arena's free lists and come back to this page;
 // nothing is returned to the system before the page ends.
 
+// The opaque is the page's JsHeapCount: live and peak bytes, for about:memory (#93: the page
+// limit is set from YouTube's measured high-water mark).
+static void heap_grew(JsHeapCount *heap, size_t bytes)
+{
+    heap->live_bytes += bytes;
+    if (heap->live_bytes > heap->peak_bytes)
+        heap->peak_bytes = heap->live_bytes;
+}
+
 static void *page_js_malloc(void *opaque, size_t size)
 {
-    return arena_alloc(opaque, size);
+    JsHeapCount *heap = opaque;
+    void *block = arena_alloc(heap->arena, size);
+    if (block)
+        heap_grew(heap, arena_block_size(block));
+    return block;
 }
 
 static void *page_js_calloc(void *opaque, size_t count, size_t size)
 {
+    JsHeapCount *heap = opaque;
     if (size && count > SIZE_MAX / size)
         return NULL;
-    void *block = arena_alloc(opaque, count * size);
-    if (block)
+    void *block = arena_alloc(heap->arena, count * size);
+    if (block) {
         memset(block, 0, count * size);
+        heap_grew(heap, arena_block_size(block));
+    }
     return block;
 }
 
 static void page_js_free(void *opaque, void *block)
 {
-    arena_release(opaque, block);
+    JsHeapCount *heap = opaque;
+    if (!block)
+        return;
+    heap->live_bytes -= arena_block_size(block);
+    arena_release(heap->arena, block);
 }
 
 static void *page_js_realloc(void *opaque, void *block, size_t size)
 {
+    JsHeapCount *heap = opaque;
     if (size == 0) {
-        arena_release(opaque, block);
+        page_js_free(opaque, block);
         return NULL;
     }
-    return arena_resize(opaque, block, size);
+    size_t before = block ? arena_block_size(block) : 0;
+    void *grown = arena_resize(heap->arena, block, size);
+    if (grown && grown != block) {
+        heap->live_bytes -= before;
+        heap_grew(heap, arena_block_size(grown));
+    }
+    return grown;
 }
 
 static size_t page_js_usable_size(const void *block)
@@ -304,12 +332,15 @@ static const JSMallocFunctions page_malloc_functions = {
 };
 
 // A page's JS heap may not grow past this: a runaway page gets out-of-memory exceptions
-// instead of taking the app (and every other tab) down with it. Measured on YouTube's desktop app
-// (#93, about:memory "JS heap"): 109 MB live on a fresh results page, 186 MB after home -> search
-// -> watch -> 19 s of playback, so 128 MB failed it. 384 MB is about twice the largest measured;
-// that it covers longer sessions is a hypothesis, not measured. The arena keeps released blocks
-// on its free lists, so the process holds more than this (355 MB of page arenas for those 186 MB).
-#define PAGE_JS_MEMORY_LIMIT ((size_t)384 * 1024 * 1024)
+// instead of taking the app (and every other tab) down with it. Set from YouTube's desktop app,
+// the largest page measured (#93, about:memory "JS heap", Linux x86-64): high-water 175.5 MB on a
+// watch page loaded directly and played to the end, 205.0 MB for home -> search -> watch -> 19 s
+// of playback in one document; 128 MB failed it. The limit is that 205 MB times 1.5, rounded up to
+// 32 MB. Longer sessions (more in-app navigations) are not measured. One cap for every platform: a
+// page needs the same heap on a phone, and a lower cap there fails the same site; what many tabs
+// add up to is not bounded by a per-page cap at all. The arena keeps released blocks on its free
+// lists, so the process holds more than this (355 MB of page arenas behind that 205 MB peak).
+#define PAGE_JS_MEMORY_LIMIT ((size_t)320 * 1024 * 1024)
 
 
 void js_console_append(JsTab *tab, const char *bytes, size_t length)
@@ -655,7 +686,10 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
     if (parent) {
         page->runtime = parent->runtime;
     } else {
-        page->runtime = JS_NewRuntime2(&page_malloc_functions, arena);
+        page->js_heap.arena = arena;
+        page->js_heap.live_bytes = 0;
+        page->js_heap.peak_bytes = 0;
+        page->runtime = JS_NewRuntime2(&page_malloc_functions, &page->js_heap);
         if (!page->runtime) {
             document_destroy(document);
             return NULL;

@@ -4135,3 +4135,24 @@
 - 00:56-01:05 host suites [logs/005633-93-host-tests-9.log]: "suites failed 0"; wpt_fast 270/268 (regressions 0, improved 10), js_lifetime 22/0/0,
   js_frames 49/0/0, web_globals 397/0/0, browser 161/0/0, about 72/0/0, linux_smoke 24/0/0. Committed as two commits
   (document.all; the heap limit with the about:memory table) on this one run.
+- 01:10 coordinator asked for YouTube's measured JS heap high-water and whether Android should differ. about:memory
+  gained "peak live since the page began": the page runtime's allocator opaque is now a JsHeapCount (js_page.h; live and
+  peak bytes of the blocks handed out, src/c/js_seam.c page_js_*). Measured (Linux x86-64, this VM, clock sink):
+  watch page loaded directly and played to the end: peak 175.5 MB, live 162.8 MB, page arenas 324 MB, RSS 525 MB;
+  home -> search -> watch -> 19 s of playback in one document: peak 205.0 MB, live 185.5 MB, arenas 355 MB, RSS 553 MB.
+  PAGE_JS_MEMORY_LIMIT is now 320 MB = 205 MB x 1.5 rounded up to 32 MB (was 384 in ba539d0). Longer sessions not
+  measured. Android: one cap for all platforms (the page needs the same heap on a phone: QuickJS on arm64 has the same
+  object sizes as x86-64; a lower cap fails YouTube the same way); the many-tabs sum is not bounded by a per-page cap at
+  all and needs discarding background tabs' pages under memory pressure (my judgement, not measured on a device).
+  js_lifetime 22/0/0 [logs/011702-93-js-lifetime-320.log]; ASan+UBSan js_lifetime 22/0/0, js_frames 49/0/0
+  [logs/011709-, 011814-93-*-asan-peak.log].
+- 01:05 paced playback (clock sink, no ALSA), direct watch page: currentTime 1.201, 2.497, 4.825, 7.157, 9.532, 11.858,
+  14.229, 16.559, 18.889 at ~2.33 s wall steps (1.0x), then ended at 19.021. But that page draws the frames off screen:
+  the <video> box is at y=-296 (626x352) while #movie_player measures 0 high, so the player area stays black
+  (reports/youtube/08-, 09-direct-watch-playing-*.png, identical). Through search (SPA) the video is drawn and frames
+  change (reports/youtube/06-, 07-). Next: why #movie_player has no height on a direct load.
+- Seen, not fixed: Back from a pushState entry reloads the page (one GET /results) instead of firing popstate in the same
+  document; search result thumbnails are not drawn; one "cannot set property '__dataHost' of undefined" on the watch
+  page (Polymer _stampTemplate's findTemplateNode returned nothing: a stamped template's node path did not match).
+- 01:19-01:28 host suites [logs/011940-93-host-tests-10.log]: "suites failed 0"; js_lifetime 22/0/0, about 72/0/0, browser 161/0/0, linux_smoke 24/0/0,
+  wpt_fast 270/268 (regressions 0, improved 10).
