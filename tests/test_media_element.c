@@ -35,7 +35,7 @@ static char *read_file(const char *path, size_t *length)
 static void add_media_fixtures(HostPlatform *host)
 {
     static const char *const names[] = {"element.html", "sources.html", "blank.html", "watch.js", "h264-aac.mp4", "h264-aac-faststart.mp4",
-                                        "h264-frag.mp4", "aac-frag.mp4", "vp9-opus.webm", "av1.webm", "hevc.mp4"};
+                                        "h264-frag.mp4", "aac-frag.mp4", "vp9-opus.webm", "av1.webm", "hevc.mp4", "sine.mp3"};
     for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
         char url[256];
         char path[1024];
@@ -199,6 +199,21 @@ static void source_cases(void)
     stop(&host);
 }
 
+static void audio_cases(void)
+{
+    // new Audio(url) on an MP3: metadata from its frames, plays muted to its end on the sink's clock.
+    HostPlatform host;
+    Browser *browser = start(&host, 0);
+    go(&host, "blank.html");
+    evaluate(browser, "var a = new Audio('sine.mp3'); a.muted = true; watch(a); window.done = ''; a.onended = function () { done = 'ended'; };"
+                      " a.play(); 'ok'");
+    expect(&host, "mp3_audio_plays_to_its_end", "[done, a.duration.toFixed(2) === a.currentTime.toFixed(2), a.duration > 0.9].join(' ')",
+           "ended true true", 4000);
+    expect(&host, "audio_element_has_no_video_size", "[a instanceof HTMLAudioElement, a.preload, typeof a.videoWidth].join(' ')", "true auto undefined",
+           500);
+    stop(&host);
+}
+
 static void controls_cases(void)
 {
     // A tap on a <video controls> plays it, unmuted: the tap is the user gesture. A second tap
@@ -296,6 +311,7 @@ int main(int argument_count, char **arguments)
     }
     progressive_cases();
     source_cases();
+    audio_cases();
     controls_cases();
     no_decoder_cases();
     mse_cases();
