@@ -31,6 +31,9 @@ final class DisplayList {
     // below. Points are already in CSS px (layout.c paint_svg flattened everything into
     // move/line/cubic/close), so drawing replays them.
     static final int PATH = 9;
+    // A <video>'s box (#89): x, y, width, height; flags the surface. The phone has no decoder yet,
+    // so PageView draws it black (a poster, when there is one, arrives as an IMAGE instead).
+    static final int VIDEO = 13;
     static final int PATH_EVENODD = 1;
     static final int PATH_MOVE = 0;
     static final int PATH_LINE = 1;
@@ -216,6 +219,16 @@ final class DisplayList {
                 list.fontSize[index] = ordinal;
             } else if (kind == CLIP_POP || kind == LAYER) {
                 list.flags[index] = buffer.getInt();
+            } else if (kind == VIDEO) {
+                list.x[index] = buffer.getFloat();
+                list.y[index] = buffer.getFloat();
+                list.width[index] = buffer.getFloat();
+                list.height[index] = buffer.getFloat();
+                list.flags[index] = buffer.getInt();
+                buffer.getInt();
+                buffer.getInt();
+                buffer.getInt();
+                list.colors[index] = 0xFF000000;
             } else {
                 throw new IllegalArgumentException("display list item kind " + kind);
             }

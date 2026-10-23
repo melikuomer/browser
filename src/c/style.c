@@ -27,7 +27,7 @@ static const char user_agent_sheet[] =
     " plaintext, pre, search, xmp, article, aside, h1, h2, h3, h4, h5, h6, hgroup, nav, section, details, summary, dl, dt, dd,"
     " ol, ul, menu, dir, fieldset, optgroup { display: block }\n"
     "head, script, style, template, title, meta, link, base, noscript, noembed, noframes, param, source, track, area, rp,"
-    " datalist, object, embed, video, audio, canvas, dialog:not([open]), option { display: none }\n"
+    " datalist, object, embed, audio:not([controls]), canvas, dialog:not([open]), option { display: none }\n"
     "[hidden] { display: none }\n"
     "details:not([open]) > :not(summary) { display: none }\n"
     "summary::before { content: '\\25B8\\00A0' }\n"

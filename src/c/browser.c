@@ -20,6 +20,7 @@
 
 const char *const browser_prelude_modules[BROWSER_PRELUDE_MODULE_COUNT] = {
     "url", "observers", "net", "intl", "messaging", "canvas", "traversal", "eventtarget", "stylesheets", "customelements", "blob", "selection", "forms", "streams", "worker", "workerscope",
+    "media",
 };
 
 // ---- clocks ------------------------------------------------------------------------------------
@@ -1334,6 +1335,9 @@ Browser *browser_create(const BrowserConfig *config)
     pthread_mutex_init(&browser->inbox.lock, NULL);
     pthread_cond_init(&browser->inbox.posted, NULL);
     js_process_set_wake(browser->js, worker_wake, browser);
+    // Media decoders, the audio sink and video surfaces are the skin's (#89).
+    js_process_set_platform(browser->js, &browser->platform);
+    js_process_set_autoplay(browser->js, config->autoplay_allowed);
     if (config->font_metrics)
         browser->metrics = *config->font_metrics;
     else

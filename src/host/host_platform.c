@@ -795,6 +795,91 @@ static int host_decode_text(void *context, const char *label, const uint8_t *byt
     return 0;
 }
 
+// ---- media (#89): media_fake.c on this platform's clock --------------------------------------------
+
+static int host_media_supports(void *context, const char *codec)
+{
+    HostPlatform *host = context;
+    return host->no_media ? 0 : media_fake_supports(&host->media, codec);
+}
+
+static uint64_t host_decoder_open(void *context, const PlatformMediaConfig *config)
+{
+    HostPlatform *host = context;
+    return host->no_media ? 0 : media_fake_decoder_open(&host->media, config);
+}
+
+static int host_decoder_feed(void *context, uint64_t decoder, const PlatformMediaSample *sample)
+{
+    return media_fake_decoder_feed(&((HostPlatform *)context)->media, decoder, sample);
+}
+
+static int host_decoder_output(void *context, uint64_t decoder, PlatformMediaOutput *output)
+{
+    return media_fake_decoder_output(&((HostPlatform *)context)->media, decoder, output);
+}
+
+static void host_decoder_flush(void *context, uint64_t decoder)
+{
+    media_fake_decoder_flush(&((HostPlatform *)context)->media, decoder);
+}
+
+static void host_decoder_close(void *context, uint64_t decoder)
+{
+    media_fake_decoder_close(&((HostPlatform *)context)->media, decoder);
+}
+
+static uint64_t host_audio_open(void *context, uint32_t sample_rate, uint32_t channels)
+{
+    return media_fake_audio_open(&((HostPlatform *)context)->media, sample_rate, channels);
+}
+
+static uint32_t host_audio_write(void *context, uint64_t sink, const float *pcm, uint32_t frames)
+{
+    return media_fake_audio_write(&((HostPlatform *)context)->media, sink, pcm, frames);
+}
+
+static int64_t host_audio_position(void *context, uint64_t sink)
+{
+    return media_fake_audio_position(&((HostPlatform *)context)->media, sink);
+}
+
+static void host_audio_pause(void *context, uint64_t sink, int paused)
+{
+    media_fake_audio_pause(&((HostPlatform *)context)->media, sink, paused);
+}
+
+static void host_audio_flush(void *context, uint64_t sink)
+{
+    media_fake_audio_flush(&((HostPlatform *)context)->media, sink);
+}
+
+static void host_audio_close(void *context, uint64_t sink)
+{
+    media_fake_audio_close(&((HostPlatform *)context)->media, sink);
+}
+
+static void host_video_frame(void *context, uint32_t surface, const uint8_t *bgra, uint32_t width, uint32_t height, uint32_t stride,
+                             uint64_t handle)
+{
+    (void)stride;
+    HostPlatform *host = context;
+    if (!bgra && handle == 0) {
+        host->counters.surfaces_gone++;
+        return;
+    }
+    host->counters.video_frames++;
+    host->last_surface = surface;
+    host->last_frame_width = width;
+    host->last_frame_height = height;
+    host->last_frame_pixel = bgra ? (uint32_t)bgra[0] | (uint32_t)bgra[1] << 8 | (uint32_t)bgra[2] << 16 | (uint32_t)bgra[3] << 24 : 0;
+}
+
+static int64_t media_clock(void *opaque)
+{
+    return host_now(opaque);
+}
+
 Platform host_platform_interface(HostPlatform *host)
 {
     Platform platform;
@@ -816,6 +901,19 @@ Platform host_platform_interface(HostPlatform *host)
     platform.image_ready = host_image_ready;
     platform.images_dropped = host_images_dropped;
     platform.decode_text = host_decode_text;
+    platform.media_supports = host_media_supports;
+    platform.decoder_open = host_decoder_open;
+    platform.decoder_feed = host_decoder_feed;
+    platform.decoder_output = host_decoder_output;
+    platform.decoder_flush = host_decoder_flush;
+    platform.decoder_close = host_decoder_close;
+    platform.audio_open = host_audio_open;
+    platform.audio_write = host_audio_write;
+    platform.audio_position = host_audio_position;
+    platform.audio_pause = host_audio_pause;
+    platform.audio_flush = host_audio_flush;
+    platform.audio_close = host_audio_close;
+    platform.video_frame = host_video_frame;
     return platform;
 }
 
@@ -827,6 +925,7 @@ void host_platform_init(HostPlatform *host, int virtual_clock)
     host->virtual_clock = virtual_clock;
     host->virtual_now = 1000;
     host->real_start = real_ms();
+    media_fake_init(&host->media, media_clock, host);
 }
 
 void host_platform_destroy(HostPlatform *host)
@@ -844,6 +943,7 @@ void host_platform_destroy(HostPlatform *host)
     free(host->display_list);
     free(host->console);
     free(host->command_argument);
+    media_fake_free(&host->media);
     pthread_mutex_destroy(&host->lock);
     pthread_cond_destroy(&host->changed);
 }

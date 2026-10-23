@@ -26,6 +26,7 @@
 
 #include "browser_internal.h"
 #include "error_log.h"
+#include "media_player.h"
 #include "os.h"
 #include "script_cache.h"
 #include "style.h"
@@ -362,6 +363,7 @@ const AboutPage about_pages[] = {
     {"fetch", "Which requests are in flight or cancelled, how many were made, how many bytes came in?"},
     {"scriptcache", "Which scripts skip compiling, how often the cache hits, what waits to be written?"},
     {"workers", "Which Web Workers run, and for which page?"},
+    {"media", "Which media elements play what: state, buffered ranges, decoders, frames shown and dropped?"},
     {"timing", "Where did the page's load time go, and what has the engine counted so far?"},
     {"log", "What went wrong: uncaught errors, console.error, missing web APIs, network and HTTP failures?"},
     {"about", "Which pages there are, and which tab they look at."},
@@ -719,8 +721,9 @@ static void page_displaylist(AboutWriter *writer, Browser *browser, const AboutR
         return;
     }
     uint32_t count = read_u32(list + 4);
-    static const char *const kinds[] = {"?", "TEXT", "RECT", "LINK", "IMAGE", "CLIP_PUSH", "CLIP_POP", "LAYER", "PATTERN", "PATH", "BORDER", "OPACITY", "OPACITY_END"};
-    uint32_t per_kind[13];
+    static const char *const kinds[] = {"?", "TEXT", "RECT", "LINK", "IMAGE", "CLIP_PUSH", "CLIP_POP", "LAYER", "PATTERN", "PATH", "BORDER", "OPACITY", "OPACITY_END",
+                                        "VIDEO"};
+    uint32_t per_kind[14];
     memset(per_kind, 0, sizeof per_kind);
     write_format(writer, "<p id=counts class=note data-items=%u>%u items, content %.0f\xC3\x97%.0f px, ", count, count, read_f32(list + 8),
                  read_f32(list + 12));
@@ -776,6 +779,9 @@ static void page_displaylist(AboutWriter *writer, Browser *browser, const AboutR
             break;
         case DISPLAY_BORDER:
             size = 88;
+            break;
+        case DISPLAY_VIDEO:
+            size = 36;
             break;
         default:
             problem = "an item kind this page does not know";
@@ -860,6 +866,8 @@ static void page_displaylist(AboutWriter *writer, Browser *browser, const AboutR
                 write_text(&table, fixed ? "fixed to the viewport" : "scrolling");
             } else if (kind == DISPLAY_OPACITY) {
                 write_format(&table, "alpha %u", read_u32(item));
+            } else if (kind == DISPLAY_VIDEO) {
+                write_format(&table, "surface %u, video %u\xC3\x97%u", read_u32(item + 16), read_u32(item + 20), read_u32(item + 24));
             }
             write_text(&table, "</td></tr>");
         }
@@ -867,7 +875,7 @@ static void page_displaylist(AboutWriter *writer, Browser *browser, const AboutR
     }
     write_text(&table, "</table>");
     write_text(writer, "<p class=note>");
-    for (uint32_t kind = 1; kind < 13; kind++) {
+    for (uint32_t kind = 1; kind < 14; kind++) {
         if (per_kind[kind])
             write_format(writer, "%s %u &nbsp; ", kinds[kind], per_kind[kind]);
     }
@@ -1200,6 +1208,87 @@ static void page_workers(AboutWriter *writer, Browser *browser, BrowserTab *insp
         write_text(writer, "<p class=note id=workers>No page has started a worker.</p>");
 }
 
+// ---- about:media (#89) ------------------------------------------------------------------------------
+
+static void write_seconds(AboutWriter *writer, double seconds)
+{
+    if (seconds != seconds)
+        write_text(writer, "NaN");
+    else if (seconds > 1e300)
+        write_text(writer, "\xE2\x88\x9E");
+    else
+        write_format(writer, "%.3f s", seconds);
+}
+
+static void page_media(AboutWriter *writer, Browser *browser, BrowserTab *inspected)
+{
+    static const char *const network[] = {"EMPTY", "IDLE", "LOADING", "NO_SOURCE"};
+    static const char *const ready[] = {"HAVE_NOTHING", "HAVE_METADATA", "HAVE_CURRENT_DATA", "HAVE_FUTURE_DATA", "HAVE_ENOUGH_DATA"};
+    static const char *const sources[] = {"none", "progressive file", "MediaSource"};
+    const Platform *platform = &browser->platform;
+    write_format(writer, "<table id=summary><tr><th>decoders</th><td>%s</td></tr></table>",
+                 platform->media_supports ? "this platform's (canPlayType and isTypeSupported ask it)"
+                                          : "none on this platform: nothing plays, canPlayType answers \"\"");
+    MediaReport reports[32];
+    uint32_t count = inspected->js ? js_tab_media_reports(inspected->js, reports, 32) : 0;
+    if (count == 0) {
+        write_text(writer, "<p class=note id=media>The page has no media element.</p>");
+        return;
+    }
+    write_text(writer, "<table><tr><th>element</th><th>state</th><th>time</th><th>buffered</th><th>decoding</th><th class=n>frames</th></tr>");
+    for (uint32_t index = 0; index < count && index < 32; index++) {
+        const MediaReport *report = &reports[index];
+        int network_state = report->network_state >= 0 && report->network_state < 4 ? report->network_state : 0;
+        int ready_state = report->ready_state >= 0 && report->ready_state < 5 ? report->ready_state : 0;
+        write_format(writer, "<tr class=media data-node=%u><td><b>&lt;%s&gt;</b> #%u<br><span class=m>", report->node, report->video ? "video" : "audio",
+                     report->node);
+        write_escaped(writer, report->current_src, strlen(report->current_src), 200);
+        write_format(writer, "</span><br>%s", sources[report->source_kind >= 0 && report->source_kind < 3 ? report->source_kind : 0]);
+        for (uint32_t buffer = 0; buffer < report->source_buffers && buffer < 2; buffer++) {
+            write_text(writer, "<br>SourceBuffer ");
+            write_escaped(writer, report->source_buffer_types[buffer], strlen(report->source_buffer_types[buffer]), 96);
+            write_format(writer, " (%s, ", report->source_buffer_mode[buffer] ? "sequence" : "segments");
+            write_size(writer, report->source_buffer_bytes[buffer]);
+            write_text(writer, ")");
+        }
+        write_format(writer, "</td><td>%s<br>%s<br>%s%s%s", network[network_state], ready[ready_state], report->paused ? "paused" : "playing",
+                     report->ended ? ", ended" : "", report->seeking ? ", seeking" : "");
+        if (report->error_code) {
+            write_format(writer, "<br><b>error %d</b> ", report->error_code);
+            write_escaped(writer, report->error_message, strlen(report->error_message), 160);
+        }
+        write_text(writer, "</td><td class=n>");
+        write_seconds(writer, report->current_time);
+        write_text(writer, "<br>of ");
+        write_seconds(writer, report->duration);
+        write_text(writer, "</td><td class=m>");
+        for (uint32_t range = 0; range < report->buffered_count && range < 8; range++)
+            write_format(writer, "%s%.3f\xE2\x80\x93%.3f", range ? "<br>" : "", (double)report->buffered[range].start_us / 1e6,
+                         (double)report->buffered[range].end_us / 1e6);
+        if (report->buffered_count == 0)
+            write_text(writer, "\xE2\x80\x93");
+        write_text(writer, "<br>");
+        write_size(writer, report->bytes_held);
+        write_text(writer, " of ");
+        write_size(writer, report->bytes_cap);
+        write_text(writer, "</td><td class=m>");
+        for (uint32_t track = 0; track < report->track_count && track < 4; track++) {
+            write_escaped(writer, report->codecs[track], strlen(report->codecs[track]), 64);
+            write_text(writer, "<br>");
+        }
+        write_format(writer, "video decoder %s, audio decoder %s<br>audio sink %s, clock %s</td>",
+                     report->decoder_failed[0] ? "failed" : report->decoder_open[0] ? "open" : "closed",
+                     report->decoder_failed[1] ? "failed" : report->decoder_open[1] ? "open" : "closed", report->sink_open ? "open" : "closed",
+                     report->clock_audio ? "audio" : "wall");
+        write_format(writer, "<td class=n>%llu decoded<br>%llu shown<br>%llu dropped</td></tr>", (unsigned long long)report->frames_decoded,
+                     (unsigned long long)report->frames_shown, (unsigned long long)report->frames_dropped);
+    }
+    write_text(writer, "</table><p class=note>buffered: the element's (a MediaSource's is the intersection of its SourceBuffers'); "
+                       "bytes: a file's downloaded bytes against the 64 MB a progressive file may have, or the SourceBuffers' against "
+                       "their caps (48 MB with video, 8 MB audio only). Dropped: decoded frames the clock passed before they could be "
+                       "shown.</p>");
+}
+
 // ---- about:timing ---------------------------------------------------------------------------------
 
 static void write_duration_row(AboutWriter *writer, const char *key, const char *label, int64_t start, int64_t end)
@@ -1423,6 +1512,8 @@ char *about_page(Browser *browser, BrowserTab *tab, Arena *arena, const char *ur
         page_scriptcache(&writer, browser);
     } else if (strcmp(request.name, "workers") == 0) {
         page_workers(&writer, browser, inspected);
+    } else if (strcmp(request.name, "media") == 0) {
+        page_media(&writer, browser, inspected);
     } else if (strcmp(request.name, "timing") == 0) {
         page_timing(&writer, browser, inspected);
     } else if (strcmp(request.name, "log") == 0) {

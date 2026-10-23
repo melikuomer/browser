@@ -584,6 +584,7 @@ const BrowserCommand browser_commands[] = {
     ABOUT_ROW("fetch", "Inspect: requests in flight and done"),
     ABOUT_ROW("scriptcache", "Inspect: the compiled-script cache"),
     ABOUT_ROW("workers", "Inspect: running Web Workers"),
+    ABOUT_ROW("media", "Inspect: media elements, buffers, decoders"),
     ABOUT_ROW("timing", "Inspect: where the load time went"),
     ABOUT_ROW("log", "Inspect: the error log"),
     ABOUT_ROW("about", "Inspect: the list of about: pages"),

@@ -13,9 +13,11 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "browser.h"
 #include "error_log.h"
+#include "media_fake.h"
 
 #ifndef BROWSER_ENGINE_ID
 #define BROWSER_ENGINE_ID "unversioned"
@@ -24,6 +26,9 @@
 typedef struct JavaSkin {
     JavaVM *vm;
     jobject self;  // the Browser object, a global reference
+    // Tools only (#89): the codec-free decoder (WPT on the JVM). The phone has no decoder yet,
+    // so its platform leaves the media calls NULL and canPlayType answers "".
+    MediaFake media;
     jmethodID fetch_start;
     jmethodID fetch_cancel;
     jmethodID wake;
@@ -438,6 +443,76 @@ static int skin_decode_text(void *context, const char *label, const uint8_t *byt
     return 0;
 }
 
+// ---- tools only: media_fake.c (#89) ---------------------------------------------------------------------
+
+static int64_t fake_clock(void *opaque)
+{
+    (void)opaque;
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+static int skin_media_supports(void *context, const char *codec)
+{
+    return media_fake_supports(&((JavaSkin *)context)->media, codec);
+}
+
+static uint64_t skin_decoder_open(void *context, const PlatformMediaConfig *config)
+{
+    return media_fake_decoder_open(&((JavaSkin *)context)->media, config);
+}
+
+static int skin_decoder_feed(void *context, uint64_t decoder, const PlatformMediaSample *sample)
+{
+    return media_fake_decoder_feed(&((JavaSkin *)context)->media, decoder, sample);
+}
+
+static int skin_decoder_output(void *context, uint64_t decoder, PlatformMediaOutput *output)
+{
+    return media_fake_decoder_output(&((JavaSkin *)context)->media, decoder, output);
+}
+
+static void skin_decoder_flush(void *context, uint64_t decoder)
+{
+    media_fake_decoder_flush(&((JavaSkin *)context)->media, decoder);
+}
+
+static void skin_decoder_close(void *context, uint64_t decoder)
+{
+    media_fake_decoder_close(&((JavaSkin *)context)->media, decoder);
+}
+
+static uint64_t skin_audio_open(void *context, uint32_t sample_rate, uint32_t channels)
+{
+    return media_fake_audio_open(&((JavaSkin *)context)->media, sample_rate, channels);
+}
+
+static uint32_t skin_audio_write(void *context, uint64_t sink, const float *pcm, uint32_t frames)
+{
+    return media_fake_audio_write(&((JavaSkin *)context)->media, sink, pcm, frames);
+}
+
+static int64_t skin_audio_position(void *context, uint64_t sink)
+{
+    return media_fake_audio_position(&((JavaSkin *)context)->media, sink);
+}
+
+static void skin_audio_pause(void *context, uint64_t sink, int paused)
+{
+    media_fake_audio_pause(&((JavaSkin *)context)->media, sink, paused);
+}
+
+static void skin_audio_flush(void *context, uint64_t sink)
+{
+    media_fake_audio_flush(&((JavaSkin *)context)->media, sink);
+}
+
+static void skin_audio_close(void *context, uint64_t sink)
+{
+    media_fake_audio_close(&((JavaSkin *)context)->media, sink);
+}
+
 // ---- natives --------------------------------------------------------------------------------------------
 
 typedef struct JavaBrowser {
@@ -513,7 +588,7 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
                                                                  jbyteArray environment_json,
                                                                  jbyteArray prelude, jobjectArray module_names, jobjectArray module_sources,
                                                                  jboolean restore_session, jfloat width, jfloat height, jfloat density,
-                                                                 jboolean load_all_images)
+                                                                 jint tool_flags)
 {
     JavaBrowser *java = calloc(1, sizeof *java);
     if (!java)
@@ -580,6 +655,21 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
     platform.decode_image = skin_decode_image;
     platform.image_discard = skin_image_discard;
     platform.decode_text = skin_decode_text;
+    if (tool_flags & 2) {
+        media_fake_init(&skin->media, fake_clock, NULL);
+        platform.media_supports = skin_media_supports;
+        platform.decoder_open = skin_decoder_open;
+        platform.decoder_feed = skin_decoder_feed;
+        platform.decoder_output = skin_decoder_output;
+        platform.decoder_flush = skin_decoder_flush;
+        platform.decoder_close = skin_decoder_close;
+        platform.audio_open = skin_audio_open;
+        platform.audio_write = skin_audio_write;
+        platform.audio_position = skin_audio_position;
+        platform.audio_pause = skin_audio_pause;
+        platform.audio_flush = skin_audio_flush;
+        platform.audio_close = skin_audio_close;
+    }
     BrowserConfig config;
     memset(&config, 0, sizeof config);
     config.platform = platform;
@@ -602,7 +692,8 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
     config.viewport_width = width;
     config.viewport_height = height;
     config.device_pixel_ratio = density;
-    config.load_all_images = load_all_images;
+    config.load_all_images = (tool_flags & 1) != 0;
+    config.autoplay_allowed = (tool_flags & 4) != 0;
     java->browser = browser_create(&config);
     free(files);
     free(cache);
@@ -631,6 +722,7 @@ JNIEXPORT void JNICALL Java_dev_meliksah_browser_Browser_destroy(JNIEnv *env, jc
     if (!java)
         return;
     browser_destroy(java->browser);
+    media_fake_free(&java->skin.media);
     (*env)->DeleteGlobalRef(env, java->skin.self);
     free(java);
 }

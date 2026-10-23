@@ -65,6 +65,7 @@ typedef struct RasterImage {
     int32_t width;
     int32_t height;
     int32_t stride;
+    int bgra;        // 1: bytes B, G, R, A (a video frame, platform.h video_frame); 0: R, G, B, A
 } RasterImage;
 
 // The platform's image source for a list's IMAGE / PATTERN index and generation. Returns 0
@@ -72,10 +73,14 @@ typedef struct RasterImage {
 // before an image arrives, a PATTERN draws nothing.
 typedef int (*RasterImageFunction)(void *context, uint32_t index, uint32_t generation, RasterImage *image);
 
+// The newest frame of a video surface (layout.h VIDEO; platform.h video_frame): BGRA pixels.
+// Returns 0 when the skin has none: the box stays black.
+typedef int (*RasterVideoFunction)(void *context, uint32_t surface, RasterImage *image);
 typedef struct RasterPlatform {
     RasterGlyphFunction glyph;  // NULL: text is not drawn
     RasterImageFunction image;  // NULL: placeholders
     void *context;
+    RasterVideoFunction video;  // NULL: video boxes are black (last: positional initializers keep working)
 } RasterPlatform;
 
 typedef struct RasterView {

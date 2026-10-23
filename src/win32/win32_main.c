@@ -516,6 +516,9 @@ static int link_at(const ShownTab *shown, float x, float y, float slop, char *ou
         case DISPLAY_BORDER:
             size = 88;
             break;
+        case DISPLAY_VIDEO:
+            size = 36;
+            break;
         default:
             if (kind == 11 || kind == 12) {  // OPACITY, OPACITY_END
                 size = 8;
@@ -581,6 +584,7 @@ static void draw_list(App *app, const char *list, size_t length, int32_t top, in
     RasterPlatform platform;
     platform.glyph = glyph_callback;
     platform.image = image_callback;
+    platform.video = NULL;  // no decoder on this skin yet (#89): video boxes stay black
     platform.context = &paint;
     RasterStats stats;
     arena_reset(app->frame);

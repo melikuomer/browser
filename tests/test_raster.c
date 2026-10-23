@@ -746,7 +746,7 @@ static void test_text(void)
 {
     memset(box_mask, 255, sizeof box_mask);
     box_mask[0] = 128;  // the top-left of each glyph half covered
-    RasterPlatform platform = { box_glyph, NULL, NULL };
+    RasterPlatform platform = { box_glyph, NULL, NULL, NULL };
     static ListWriter writer;
     list_begin(&writer);
     list_text(&writer, 10, 30.3f, 12, 0, 0xFF000000u, "ab c");
@@ -843,7 +843,7 @@ static void test_images(void)
     set_image_pixel(1, 0, 0, 255, 0, 255);
     set_image_pixel(0, 1, 0, 0, 255, 255);
     set_image_pixel(1, 1, 0, 0, 0, 128);
-    RasterPlatform platform = { NULL, test_image_source, NULL };
+    RasterPlatform platform = { NULL, test_image_source, NULL, NULL };
     static ListWriter writer;
     list_begin(&writer);
     list_image(&writer, 10, 10, 40, 40, 7);
@@ -865,6 +865,58 @@ static void test_images(void)
     check(pixel(30, 30) == 0xFFF1F3F4u, "no_image_callback_placeholder", NULL);
 }
 
+// ---- the video callback (#89) ----
+
+static uint8_t video_bytes[4 * 2 * 1];
+
+static int test_video_source(void *context, uint32_t surface, RasterImage *image)
+{
+    (void)context;
+    if (surface != 3)
+        return 0;
+    image->pixels = video_bytes;
+    image->width = 2;
+    image->height = 1;
+    image->stride = 8;
+    return 1;
+}
+
+static void list_video(ListWriter *writer, float x, float y, float width, float height, uint32_t surface, uint32_t natural_width,
+                       uint32_t natural_height)
+{
+    list_item(writer, 13);
+    put_f32(writer, x);
+    put_f32(writer, y);
+    put_f32(writer, width);
+    put_f32(writer, height);
+    put_u32(writer, surface);
+    put_u32(writer, natural_width);
+    put_u32(writer, natural_height);
+    put_u32(writer, 0);
+}
+
+static void test_video(void)
+{
+    // A 2x1 frame, BGRA in memory: pure red then pure blue.
+    static const uint8_t frame_pixels[8] = {0, 0, 255, 255, 255, 0, 0, 255};
+    memcpy(video_bytes, frame_pixels, sizeof frame_pixels);
+    RasterPlatform platform = { NULL, NULL, NULL, test_video_source };
+    static ListWriter writer;
+    list_begin(&writer);
+    // A 100x100 box for a 2:1 video: letterboxed to 100x50 in the middle, black above and below.
+    list_video(&writer, 10, 10, 100, 100, 3, 2, 1);
+    list_video(&writer, 120, 10, 40, 40, 9, 0, 0);  // a surface with no frame: black
+    check(draw(&writer, 1, 0, &platform) == 1, "video_list_draws_whole", NULL);
+    snprintf(detail, sizeof detail, "%08x %08x %08x %08x %08x", pixel(15, 15), pixel(15, 60), pixel(105, 60), pixel(15, 105), pixel(140, 30));
+    check(pixel(15, 15) == 0xFF000000u && pixel(15, 105) == 0xFF000000u && pixel(15, 60) == 0xFFFF0000u && pixel(105, 60) == 0xFF0000FFu &&
+              pixel(140, 30) == 0xFF000000u,
+          "video_letterboxed_bgra_on_black", detail);
+    list_begin(&writer);
+    list_video(&writer, 10, 10, 50, 50, 3, 2, 1);
+    draw(&writer, 1, 0, NULL);
+    check(pixel(30, 30) == 0xFF000000u, "no_video_callback_black", NULL);
+}
+
 static void test_patterns(void)
 {
     // A 2x2 checker: black, white / white, black.
@@ -872,7 +924,7 @@ static void test_patterns(void)
     set_image_pixel(1, 0, 255, 255, 255, 255);
     set_image_pixel(0, 1, 255, 255, 255, 255);
     set_image_pixel(1, 1, 0, 0, 0, 255);
-    RasterPlatform platform = { NULL, test_image_source, NULL };
+    RasterPlatform platform = { NULL, test_image_source, NULL, NULL };
     static ListWriter writer;
     const float area[4] = { 10, 10, 40, 20 };
     const float tile[4] = { 11, 10, 2, 2 };
@@ -964,7 +1016,7 @@ static void test_malformed(void)
     list_rect(&writer, 0, 0, 10, 10, 0xFF0000FFu, RECT_FILL);
     list_marker(&writer, DISPLAY_CLIP_POP, 0);
     list_text(&writer, nan_value, infinite, 1e30f, 0, 0xFF000000u, "x");
-    RasterPlatform platform = { box_glyph, test_image_source, NULL };
+    RasterPlatform platform = { box_glyph, test_image_source, NULL, NULL };
     check(draw(&writer, 1, 0, &platform) == 1 && stats.items == writer.count, "hostile_numbers_survive", NULL);
     // Opacity markers inside a clipped-away region and a group deeper than any page needs.
     list_begin(&writer);
@@ -1115,6 +1167,7 @@ int main(void)
     test_borders();
     test_text();
     test_images();
+    test_video();
     test_patterns();
     test_malformed();
     test_extreme_paths();

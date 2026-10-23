@@ -416,6 +416,14 @@ final class PageView extends View {
                     paint.setStrokeJoin(Paint.Join.MITER);
                     paint.setStrokeWidth(1);
                 }
+            } else if (kind == DisplayList.VIDEO) {
+                float videoTop = current.y[index];
+                if (videoTop + current.height[index] < top || videoTop > bottom) {
+                    continue;
+                }
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(current.colors[index]);
+                canvas.drawRect(current.x[index], videoTop, current.x[index] + current.width[index], videoTop + current.height[index], paint);
             } else if (kind == DisplayList.IMAGE) {
                 float imageTop = current.y[index];
                 float imageBottom = imageTop + current.height[index];

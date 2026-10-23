@@ -111,7 +111,7 @@ typedef struct ListState {
 // One piece of the line being built. Text bytes live in Layout.line_text.
 typedef struct LineItem {
     int is_box;  // 0 text, 1 labelled box (img alt text), 2 form control (draw_control), 3 image, 4 inline-block, 5 iframe, 6 svg,
-                 // 7 anonymous inline-table
+                 // 7 anonymous inline-table, 8 video or audio with controls
     float x;  // from the line's left edge
     float width;
     float font_size;
@@ -536,6 +536,25 @@ static void emit_image(Layout *layout, float x, float y, float width, float heig
     layout->item_count++;
 }
 
+static void emit_video(Layout *layout, float x, float y, float width, float height, uint32_t surface, uint32_t natural_width,
+                       uint32_t natural_height)
+{
+    if (!reserve(layout, 36))
+        return;
+    char *output = layout->bytes + layout->length;
+    put_u32(output, DISPLAY_VIDEO);
+    put_f32(output + 4, x);
+    put_f32(output + 8, y);
+    put_f32(output + 12, width);
+    put_f32(output + 16, height);
+    put_u32(output + 20, surface);
+    put_u32(output + 24, natural_width);
+    put_u32(output + 28, natural_height);
+    put_u32(output + 32, 0);
+    layout->length += 36;
+    layout->item_count++;
+}
+
 static void emit_link(Layout *layout, float x, float y, float width, float height, uint32_t link)
 {
     size_t href_length;
@@ -692,6 +711,7 @@ static void note_width(Layout *layout, float right)
 static void draw_control(Layout *layout, const LineItem *item, float x, float baseline, const char *text);
 static void place_anonymous_table(Layout *layout, const LineItem *item, float x, float top);
 static void paint_frame(Layout *layout, uint32_t node, float x, float y, float width, float height);
+static void paint_media(Layout *layout, uint32_t node, float x, float y, float width, float height);
 static void paint_svg(Layout *layout, uint32_t svg, float x, float y, float width, float height);
 static void svg_box_size(Layout *layout, uint32_t svg, float *width, float *height);
 static void shift_items(Layout *layout, size_t offset, size_t end, float dx, float dy);
@@ -985,7 +1005,8 @@ static void finish_line(Layout *layout)
         const LineItem *item = &layout->items[index];
         float x = layout->line_left + item->x + shift;
         const char *text = layout->line_text + item->text_offset;
-        const ComputedStyle *item_style = item->is_box == 1 || item->is_box == 2 || item->is_box == 3 || item->is_box == 5 || item->is_box == 6
+        const ComputedStyle *item_style = item->is_box == 1 || item->is_box == 2 || item->is_box == 3 || item->is_box == 5 || item->is_box == 6 ||
+                                                  item->is_box == 8
                                               ? style_of(layout->document, item->node) : NULL;
         if (item_style && !item_style->visible) {
             // A hidden image or control keeps its place on the line and draws nothing.
@@ -1008,6 +1029,8 @@ static void finish_line(Layout *layout)
             paint_frame(layout, item->node, x, baseline - item->ascent, item->width, item->ascent);
         } else if (item->is_box == 6) {
             paint_svg(layout, item->node, x, baseline - item->ascent, item->width, item->ascent);
+        } else if (item->is_box == 8) {
+            paint_media(layout, item->node, x, baseline - item->ascent, item->width, item->ascent);
         } else if (item->is_box == 2) {
             draw_control(layout, item, x, baseline, text);
         } else if (item->is_box) {
@@ -1951,8 +1974,8 @@ static Display tag_display(TagId tag)
     switch (tag) {
     case TAG_HEAD: case TAG_SCRIPT: case TAG_STYLE: case TAG_TEMPLATE: case TAG_TITLE: case TAG_META: case TAG_LINK:
     case TAG_BASE: case TAG_NOSCRIPT: case TAG_NOEMBED: case TAG_NOFRAMES: case TAG_PARAM: case TAG_SOURCE:
-    case TAG_TRACK: case TAG_AREA: case TAG_RP: case TAG_OBJECT: case TAG_EMBED: case TAG_VIDEO:
-    case TAG_AUDIO: case TAG_CANVAS: case TAG_DIALOG: case TAG_FRAMESET: case TAG_COL:
+    case TAG_TRACK: case TAG_AREA: case TAG_RP: case TAG_OBJECT: case TAG_EMBED:
+    case TAG_CANVAS: case TAG_DIALOG: case TAG_FRAMESET: case TAG_COL:
     case TAG_COLGROUP: case TAG_OPTION: case TAG_OPTGROUP:
         return DISPLAY_NONE;
     case TAG_HTML: case TAG_BODY: case TAG_ADDRESS: case TAG_ARTICLE: case TAG_ASIDE: case TAG_BLOCKQUOTE:
@@ -4694,6 +4717,52 @@ void layout_set_frame_resolver(LayoutFrameResolver resolver)
     frame_resolver = resolver;
 }
 
+// A <video>: the newest frame once one was decoded (the skin's surface), else its poster, else
+// black. With controls (and every <audio controls>): a bar along the bottom with a play or
+// pause glyph; a tap on the element toggles playback (js_seam.c).
+static void paint_media(Layout *layout, uint32_t node, float x, float y, float width, float height)
+{
+    const Document *document = layout->document;
+    const DocumentMedia *media = document_media_for(document, node);
+    int video = document->nodes[node].tag == TAG_VIDEO;
+    if (video) {
+        const PageImage *poster = image_for_node(document, node);
+        if (media && media->has_frame && media->surface) {
+            emit_video(layout, x, y, width, height, media->surface, media->natural_width, media->natural_height);
+        } else if (poster && (poster->state == IMAGE_DECODED || poster->state == IMAGE_UPLOADED) && poster->natural_width > 0 &&
+                   poster->natural_height > 0) {
+            // The poster letterboxed like a frame (object-fit: contain).
+            emit_rect(layout, x, y, width, height, 0xFF000000u, RECT_FILL);
+            float scale = width / (float)poster->natural_width;
+            if ((float)poster->natural_height * scale > height)
+                scale = height / (float)poster->natural_height;
+            float shown_width = (float)poster->natural_width * scale;
+            float shown_height = (float)poster->natural_height * scale;
+            emit_image(layout, x + (width - shown_width) / 2, y + (height - shown_height) / 2, shown_width, shown_height,
+                       image_index(document, poster), poster->generation);
+        } else {
+            emit_rect(layout, x, y, width, height, 0xFF000000u, RECT_FILL);
+        }
+    }
+    size_t length;
+    if (!video || document_attribute(document, node, "controls", &length)) {
+        float bar = video ? (height < 40 ? height : 40) : height;
+        float top = y + height - bar;
+        emit_rect(layout, x, top, width, bar, video ? 0xB0000000u : 0xFFF1F3F4u, RECT_FILL);
+        uint32_t ink = video ? 0xFFFFFFFFu : 0xFF202124u;
+        float glyph = bar * 0.4f;
+        float glyph_x = x + bar * 0.35f;
+        float glyph_y = top + (bar - glyph) / 2;
+        if (!media || media->paused) {
+            float triangle[] = {0, 0, 0, 1, glyph, glyph / 2, 1, 0, glyph, 3};
+            emit_path(layout, glyph_x, glyph_y, ink, 0, 0, 0, triangle, sizeof triangle / sizeof triangle[0]);
+        } else {
+            emit_rect(layout, glyph_x, glyph_y, glyph / 3, glyph, ink, RECT_FILL);
+            emit_rect(layout, glyph_x + glyph * 2 / 3, glyph_y, glyph / 3, glyph, ink, RECT_FILL);
+        }
+    }
+}
+
 static void paint_frame(Layout *layout, uint32_t node, float x, float y, float width, float height)
 {
     if (layout->hit_testing || layout->measuring || layout->full)
@@ -6777,7 +6846,63 @@ static int is_atomic(const Document *document, uint32_t node, TagId tag)
         }
         return 1;
     }
-    return tag == TAG_IMG || tag == TAG_IFRAME || tag == TAG_INPUT || tag == TAG_TEXTAREA || tag == TAG_SELECT || tag == TAG_SVG;
+    return tag == TAG_IMG || tag == TAG_IFRAME || tag == TAG_INPUT || tag == TAG_TEXTAREA || tag == TAG_SELECT || tag == TAG_SVG ||
+           tag == TAG_VIDEO || tag == TAG_AUDIO;
+}
+
+// A dimension attribute's leading digits ("640", "640px"); 0 when absent or not a number.
+static float media_attribute_length(const Document *document, uint32_t node, const char *name)
+{
+    size_t length;
+    const char *value = document_attribute(document, node, name, &length);
+    float result = 0;
+    for (size_t index = 0; value && index < length && value[index] >= '0' && value[index] <= '9'; index++)
+        result = result * 10 + (float)(value[index] - '0');
+    return result;
+}
+
+// A <video>'s box: CSS width/height, else its width/height attributes, else the video's own
+// size once known, else HTML's 300 x 150; one side given keeps the video's aspect ratio (2:1
+// before it is known). <audio controls>: its controls, 300 x 54 unless CSS says otherwise.
+static void media_box_size(Layout *layout, uint32_t node, TagId tag, float *width, float *height)
+{
+    const Document *document = layout->document;
+    const ComputedStyle *computed = style_of(document, node);
+    const DocumentMedia *media = document_media_for(document, node);
+    float natural_width = media && media->natural_width ? (float)media->natural_width : 0;
+    float natural_height = media && media->natural_height ? (float)media->natural_height : 0;
+    float default_width = tag == TAG_AUDIO ? 300 : natural_width > 0 ? natural_width : 300;
+    float default_height = tag == TAG_AUDIO ? 54 : natural_height > 0 ? natural_height : 150;
+    float ratio = tag == TAG_AUDIO ? 0 : natural_width > 0 && natural_height > 0 ? natural_height / natural_width : 0.5f;
+    float w = 0;
+    float h = 0;
+    if (computed && definite_length(&computed->width, layout->line_width))
+        w = resolve_length(&computed->width, layout->line_width);
+    else if (tag == TAG_VIDEO)
+        w = media_attribute_length(document, node, "width");
+    if (computed && computed->height.kind == LENGTH_FIXED && computed->height.percent == 0 && computed->height.px > 0)
+        h = computed->height.px;
+    else if (tag == TAG_VIDEO)
+        h = media_attribute_length(document, node, "height");
+    if (w <= 0 && h <= 0) {
+        w = default_width;
+        h = default_height;
+    } else if (h <= 0) {
+        h = ratio > 0 ? w * ratio : default_height;
+    } else if (w <= 0) {
+        w = ratio > 0 ? h / ratio : default_width;
+    }
+    // max-width: 100% (every responsive player has it) holds the box inside its container.
+    if (computed && definite_length(&computed->max_width, layout->line_width)) {
+        float maximum = resolve_length(&computed->max_width, layout->line_width);
+        if (maximum > 0 && w > maximum) {
+            if (ratio > 0 && !(computed->height.kind == LENGTH_FIXED && computed->height.px > 0))
+                h = maximum * ratio;
+            w = maximum;
+        }
+    }
+    *width = w;
+    *height = h;
 }
 
 // Images and form controls: one box on the current line, never a block with children.
@@ -6814,6 +6939,15 @@ static void layout_atomic(Layout *layout, uint32_t node, TagId tag, const Style 
         size_t label_length;
         if (box_label(layout, node, &label, &label_length))
             add_box(layout, style, label, label_length, style->link);
+        return;
+    }
+    if (tag == TAG_VIDEO || tag == TAG_AUDIO) {
+        float width;
+        float height;
+        media_box_size(layout, node, tag, &width, &height);
+        add_image(layout, style, node, width, height);
+        if (layout->line_item_count > 0)
+            layout->items[layout->line_item_count - 1].is_box = 8;
         return;
     }
     if (tag == TAG_SVG) {

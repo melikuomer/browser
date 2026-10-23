@@ -248,6 +248,14 @@ typedef struct JsPage {
     uint32_t net_route_capacity;
     // Dedicated workers this realm started (js_worker.c): handles, page arena.
     WorkerHandles workers;
+    // Media elements and MediaSources of this realm (media_player.c, #89), page arena; NULL
+    // until one appears, so a page without media pays one pointer.
+    struct MediaPage *media;
+    // A tap reached this page (#89: unmuted play() and autoplay are allowed from then on).
+    uint8_t user_activated;
+    // The parser's scripts have run (DOMContentLoaded): parsed media elements start loading
+    // only then, as a browser's parser reaches them only after the scripts before them (#89).
+    uint8_t parsed_scripts_done;
 } JsPage;
 
 typedef struct NetRoute {
@@ -342,6 +350,11 @@ struct JsProcess {
     pthread_mutex_t worker_lock;
     pthread_cond_t worker_ended;
     int workers_live;
+    // The skin's platform (js_process_set_platform, #89): media decoders, the audio sink and
+    // video surfaces go through it. NULL: no media decodes. Surfaces are numbered per process.
+    const struct Platform *platform;
+    uint32_t next_media_surface;
+    uint8_t media_autoplay;  // tools only: no autoplay policy
 };
 
 struct JsTab {
@@ -444,6 +457,11 @@ int js_worker_deliver_net(JsPage *top, uint32_t realm, uint32_t local, int statu
                           size_t headers_length, const char *body, size_t body_length, const char *error, size_t error_length, int last);
 // Blocks until no worker thread of process is left (js_process_destroy).
 void js_workers_process_wait(JsProcess *process);
+// A request the core (not script) makes for a page: media files (#89). Returns the request id
+// (answers come back through js_tab_net_done/net_chunk, where media_net_answer takes them), 0
+// when it could not be queued. cancel: the platform stops it; its answer is dropped.
+uint32_t js_page_queue_request(JsPage *page, const char *method, const char *url, size_t url_length, int credentials, int stream);
+void js_page_cancel_request(JsPage *page, uint32_t id);
 void js_web_tab_destroy(JsTab *tab);
 void js_web_process_destroy(JsProcess *process);
 // Mutation records for MutationObserver; callers check page->observer_count first (and

@@ -1,0 +1,82 @@
+// The media element and Media Source Extensions objects in C (#89, NOTES.md "#89"): the HTML
+// media element's state machine (load algorithm, resource selection, ready states, play/pause,
+// seeking, the end), the clock, decoder feeding and A/V sync; MediaSource and SourceBuffer
+// state over media.c's algorithms. The element lives here, not in script, so it plays with
+// JavaScript off and about:media can read it; src/js/media.js is the IDL on top.
+//
+// Lifetimes (one owner each):
+//   MediaPage      per realm (a top page or a frame), in its page arena; made on first use.
+//   MediaPlayer    one per media element that was ever seen, a record in the page arena.
+//   MediaResource  what one load holds beside the arena: file bytes, track buffers, decoded
+//                  frames, PCM, and the platform's decoders, sink and surface. malloc'd and
+//                  given back in one step by media_resource_end (a new load, the page's end).
+//   MediaSourceObject / SourceBufferSlot: records in the page arena; a SourceBuffer's track
+//                  buffers are malloc'd and freed when it is removed, detached or the page ends.
+#ifndef BROWSER_MEDIA_PLAYER_H
+#define BROWSER_MEDIA_PLAYER_H
+
+#include <stdint.h>
+
+#include "js_page.h"
+#include "media.h"
+
+struct MediaPage;
+
+// The page (or frame) ends: every resource is ended, every MediaSource detached. No event fires.
+void media_page_gone(JsPage *page);
+// New elements are collected, queued media tasks run (events, play promises, appends), players
+// tick (decode, present, the clock). Returns ms until it wants to run again, -1 when idle.
+int64_t media_page_run(JsPage *page);
+// An attribute of a media element or <source> changed (js_dom.c): src starts the load
+// algorithm; muted, controls and poster change what is drawn.
+void media_attribute_changed(JsPage *page, uint32_t node, const char *name, size_t name_length);
+// A node was inserted (js_dom.c): a <source> into a media element waiting for one restarts
+// resource selection; a media element is collected at the next run.
+void media_node_inserted(JsPage *page, uint32_t parent, uint32_t node);
+// A user gesture reached the page (a tap): unmuted play() is allowed from now on.
+void media_user_activation(JsPage *page);
+// A network answer: 1 when it was a media resource's (then it is taken here).
+int media_net_answer(JsPage *page, uint32_t id, int status, const char *headers, size_t headers_length, const char *body, size_t body_length,
+                     const char *error, int last);
+// The natives media.js uses (native.mediaNatives()).
+JSValue js_media_natives(JSContext *context);
+
+// ---- about:media ----------------------------------------------------------------------------------
+
+typedef struct MediaReport {
+    uint32_t node;
+    uint32_t realm;
+    int video;                  // <video> (else <audio>)
+    const char *current_src;    // valid until the next call into the tab
+    int network_state;
+    int ready_state;
+    int paused;
+    int ended;
+    int seeking;
+    double current_time;
+    double duration;            // NaN unknown, INFINITY live
+    int error_code;
+    const char *error_message;
+    int source_kind;            // 0 none, 1 progressive, 2 MediaSource
+    uint32_t track_count;
+    const char *codecs[4];      // the active tracks' codec strings
+    int decoder_open[2];        // video, audio
+    int decoder_failed[2];
+    uint64_t frames_decoded;
+    uint64_t frames_shown;
+    uint64_t frames_dropped;
+    int sink_open;
+    int clock_audio;            // 1: the audio sink drives the clock
+    size_t bytes_held;          // file bytes or SourceBuffer bytes
+    size_t bytes_cap;
+    uint32_t buffered_count;
+    MediaRange buffered[8];
+    uint32_t source_buffers;    // MediaSource: SourceBuffers attached
+    char source_buffer_types[2][128];
+    int source_buffer_mode[2];
+    size_t source_buffer_bytes[2];
+} MediaReport;
+
+uint32_t js_tab_media_reports(JsTab *tab, MediaReport *reports, uint32_t capacity);
+
+#endif

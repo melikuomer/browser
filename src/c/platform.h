@@ -109,6 +109,50 @@ typedef struct PlatformImage {
     uint64_t handle;
 } PlatformImage;
 
+// ---- media (#89; NOTES.md "#89") -----------------------------------------------------------
+//
+// Decoders and the audio sink are pulled, not pushed: the core feeds compressed samples and
+// asks for output when it wants it (MediaCodec and Media Foundation are queues a caller
+// drains). So a flush is exact: nothing decoded before it is ever handed out after it. A
+// platform decoding on its own threads calls wake when output becomes ready.
+
+typedef struct PlatformMediaConfig {
+    int kind;                      // 1 video, 2 audio (media.h MEDIA_TRACK_*)
+    const char *codec;             // RFC 6381: "avc1.64001f", "vp09.00.10.08", "av01.0.04M.08", "mp4a.40.2", "opus"
+    const uint8_t *extra;          // the codec configuration record: avcC, hvcC, av1C, vpcC payloads,
+    size_t extra_length;           // the AudioSpecificConfig, the OpusHead (NULL when the container had none)
+    uint32_t width;                // video: coded size from the container
+    uint32_t height;
+    uint32_t sample_rate;          // audio
+    uint32_t channels;
+    int64_t codec_delay_us;        // decoded but never heard (Opus pre-skip)
+} PlatformMediaConfig;
+
+typedef struct PlatformMediaSample {
+    const uint8_t *bytes;          // valid during the call only
+    size_t length;
+    int64_t pts_us;
+    int64_t dts_us;
+    int64_t duration_us;
+    int keyframe;
+} PlatformMediaSample;
+
+typedef struct PlatformMediaOutput {
+    int64_t pts_us;
+    int64_t duration_us;
+    // Video: BGRA pixels (opaque, rows `stride` bytes apart), or a platform surface handle.
+    const uint8_t *bgra;
+    uint32_t width;
+    uint32_t height;
+    uint32_t stride;
+    uint64_t surface;
+    // Audio: interleaved float PCM in [-1, 1].
+    const float *pcm;
+    uint32_t frames;
+    uint32_t channels;
+    uint32_t sample_rate;
+} PlatformMediaOutput;
+
 typedef struct Platform {
     void *context;
     void (*fetch_start)(void *context, const PlatformRequest *request);
@@ -143,6 +187,38 @@ typedef struct Platform {
     void (*image_discard)(void *context, uint64_t handle);
     // Core thread. Legacy multi-byte charsets (text_decode.h): utf8 malloc'd, 0 on success.
     int (*decode_text)(void *context, const char *label, const uint8_t *bytes, size_t length, char **utf8, size_t *utf8_length);
+
+    // Media (#89), core thread. NULL media_supports: this platform decodes nothing (canPlayType
+    // answers "", isTypeSupported false: honest, not a guess).
+    // 1 when the platform decodes this RFC 6381 codec string.
+    int (*media_supports)(void *context, const char *codec);
+    // A decoder for one track configuration; 0 when it cannot make one.
+    uint64_t (*decoder_open)(void *context, const PlatformMediaConfig *config);
+    // One compressed sample (copied before returning). NULL sample: no more input, drain what
+    // is held. 0 taken, 1 full (feed it again after taking output), -1 broken (a decode error).
+    int (*decoder_feed)(void *context, uint64_t decoder, const PlatformMediaSample *sample);
+    // 1 one output in *output (valid until the next call on this decoder), 0 none yet, 2 drained
+    // (end of stream was fed and everything came out: nothing more will), -1 broken.
+    int (*decoder_output)(void *context, uint64_t decoder, PlatformMediaOutput *output);
+    // Drops every sample and output held (a seek).
+    void (*decoder_flush)(void *context, uint64_t decoder);
+    void (*decoder_close)(void *context, uint64_t decoder);
+    // The audio sink: interleaved float PCM in, played out at sample_rate. 0: no sink.
+    uint64_t (*audio_open)(void *context, uint32_t sample_rate, uint32_t channels);
+    // Frames taken (fewer when its buffer is full).
+    uint32_t (*audio_write)(void *context, uint64_t sink, const float *pcm, uint32_t frames);
+    // Frames played out since the sink opened: the media clock while audio plays. Stops when the
+    // sink runs dry or is paused, as a real one does.
+    int64_t (*audio_position)(void *context, uint64_t sink);
+    void (*audio_pause)(void *context, uint64_t sink, int paused);
+    // Drops what was written and not played yet (a seek).
+    void (*audio_flush)(void *context, uint64_t sink);
+    void (*audio_close)(void *context, uint64_t sink);
+    // The newest frame of a <video>'s surface (process-unique ids, named by the display list's
+    // VIDEO items): BGRA pixels (opaque) or the decoder's surface handle. The skin keeps one frame
+    // per surface and repaints. bgra NULL and handle 0: the surface is gone, forget it.
+    void (*video_frame)(void *context, uint32_t surface, const uint8_t *bgra, uint32_t width, uint32_t height, uint32_t stride,
+                        uint64_t handle);
 } Platform;
 
 #endif

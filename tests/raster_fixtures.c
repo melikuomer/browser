@@ -129,7 +129,7 @@ int main(int argc, char **argv)
         uint32_t *pixels = malloc(16 + pixel_count * 4);
         target.pixels = (uint32_t *)((char *)pixels + 16);
         RasterView view = { scale, 0, 0, 0xFFFFFFFFu };
-        RasterPlatform platform = { test_font_glyph, NULL, &font };
+        RasterPlatform platform = { test_font_glyph, NULL, &font, NULL };
         RasterStats stats;
         arena_reset(raster_frame);
         double raster_start = now_ms();

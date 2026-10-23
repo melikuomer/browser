@@ -179,7 +179,17 @@ uint32_t document_add_node(Document *document, NodeKind kind, TagId tag, const c
     node->data_length = (uint32_t)data_length;
     node->first_attribute = 0;
     node->attribute_count = 0;
+    if (kind == NODE_ELEMENT && (tag == TAG_VIDEO || tag == TAG_AUDIO))
+        document->media_elements_made++;
     return index;
+}
+
+const DocumentMedia *document_media_for(const Document *document, uint32_t node)
+{
+    for (uint32_t index = 0; index < document->media_count; index++)
+        if (document->media[index].node == node)
+            return &document->media[index];
+    return NULL;
 }
 
 void document_append_child(Document *document, uint32_t parent, uint32_t child)

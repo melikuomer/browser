@@ -127,6 +127,17 @@ typedef struct Attribute {
     uint32_t value_length;
 } Attribute;
 
+// What layout needs to draw one media element (#89), written by the media core
+// (media_player.c) and read by layout: page arena, one per player.
+typedef struct DocumentMedia {
+    uint32_t node;
+    uint32_t surface;          // the skin's frame store key (platform.h video_frame), 0: none yet
+    uint32_t natural_width;    // the video's size once known, 0 before
+    uint32_t natural_height;
+    uint8_t has_frame;         // a decoded frame was handed to the skin: draw the surface, not the poster
+    uint8_t paused;            // for the controls' play/pause glyph
+} DocumentMedia;
+
 typedef struct Document {
     // Page lifetime. The Document struct itself lives inside it.
     Arena *arena;
@@ -209,7 +220,17 @@ typedef struct Document {
     uint8_t scripting_disabled;
     // Set only while style_compute walks the tree (see selector.h); NULL otherwise.
     const struct SelectorCache *selector_cache;
+    // Media elements (#89): <video> and <audio> nodes ever made here, counted by
+    // document_add_node so the media core walks the nodes only when one appeared; and the
+    // drawing state of each element that has a player.
+    uint32_t media_elements_made;
+    DocumentMedia *media;
+    uint32_t media_count;
+    uint32_t media_capacity;
 } Document;
+
+// The drawing state of a media element, NULL when it has none (no player yet).
+const DocumentMedia *document_media_for(const Document *document, uint32_t node);
 
 // Parse UTF-8 HTML into a new document (and its new page arena). NULL only if the first
 // allocations fail.

@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "js_page.h"
+#include "media_player.h"
 #include "selector.h"
 #include "image.h"
 #include "style.h"
@@ -963,29 +964,58 @@ static void connect_subtree(JsPage *page, uint32_t root)
 }
 
 // Inserts child (or, for a fragment, each of its children in order) before reference.
+// One node goes in: the insertion steps run now (a <source> into a media element, #89); the
+// post-insertion steps (scripts, frames: connect_subtree) run now unless the caller inserts
+// more nodes first, as a fragment's insertion does.
+static int insert_one(JsPage *page, uint32_t parent, uint32_t child, uint32_t reference, int connect)
+{
+    Document *document = page->document;
+    OldPlace place = capture_place(page, child);
+    int status = document_insert_before(document, parent, child, reference);
+    if (status != DOM_OK)
+        return status;
+    report_removal(page, child, place);
+    report_insertion(page, child);
+    page->dirty = 1;
+    style_note_subtree(document, child);
+    if (document->nodes[child].kind == NODE_ELEMENT && document->nodes[child].tag == TAG_SOURCE)
+        media_node_inserted(page, parent, child);
+    if (connect)
+        connect_subtree(page, child);
+    return DOM_OK;
+}
+
 static int insert_node(JsPage *page, uint32_t parent, uint32_t child, uint32_t reference)
 {
     Document *document = page->document;
-    if (document->nodes[child].kind != NODE_DOCUMENT_FRAGMENT) {
-        OldPlace place = capture_place(page, child);
-        int status = document_insert_before(document, parent, child, reference);
-        if (status != DOM_OK)
-            return status;
-        report_removal(page, child, place);
-        report_insertion(page, child);
-        page->dirty = 1;
-        style_note_subtree(document, child);
-        connect_subtree(page, child);
-        return DOM_OK;
-    }
+    if (document->nodes[child].kind != NODE_DOCUMENT_FRAGMENT)
+        return insert_one(page, parent, child, reference, 1);
     if (document_is_inclusive_ancestor(document, child, parent))
         return DOM_HIERARCHY_ERROR;
+    // DOM "insert": every child goes in, then their post-insertion steps run in order, so a
+    // script in the fragment sees what the nodes after it did on insertion.
+    uint32_t count = 0;
+    for (uint32_t node = document->nodes[child].first_child; node != NODE_NONE; node = document->nodes[node].next_sibling)
+        count++;
+    uint32_t *inserted = count ? arena_alloc(document->arena, (size_t)count * sizeof *inserted) : NULL;
+    uint32_t made = 0;
     while (document->nodes[child].first_child != NODE_NONE) {
         uint32_t moved = document->nodes[child].first_child;
-        int status = insert_node(page, parent, moved, reference);
-        if (status != DOM_OK)
+        int status = insert_one(page, parent, moved, reference, inserted == NULL);
+        if (status != DOM_OK) {
+            for (uint32_t index = 0; index < made; index++)
+                connect_subtree(page, inserted[index]);
+            if (inserted)
+                arena_release(document->arena, inserted);
             return status;
+        }
+        if (inserted && made < count)
+            inserted[made++] = moved;
     }
+    for (uint32_t index = 0; index < made; index++)
+        connect_subtree(page, inserted[index]);
+    if (inserted)
+        arena_release(document->arena, inserted);
     return DOM_OK;
 }
 
@@ -1262,6 +1292,12 @@ static JSValue reflected_get(JSContext *context, JSValueConst this_value, int ma
 // image_source_changed), as a browser restarts "update the image data".
 static void image_source_attribute(JsPage *page, uint32_t node, const char *name, size_t name_length)
 {
+    int tag = page->document->nodes[node].tag;
+    if (page->document->nodes[node].kind == NODE_ELEMENT && (tag == TAG_VIDEO || tag == TAG_AUDIO)) {
+        // The media element's src starts its load algorithm (#89); poster is an image.
+        media_attribute_changed(page, node, name, name_length);
+        return;
+    }
     if (page->document->nodes[node].kind != NODE_ELEMENT || page->document->nodes[node].tag != TAG_IMG)
         return;
     if (!((name_length == 3 && memcmp(name, "src", 3) == 0) || (name_length == 6 && memcmp(name, "srcset", 6) == 0)))
@@ -2598,11 +2634,14 @@ static const char *const handler_types[] = {
     "mouseover", "mouseup", "paste", "pointercancel", "pointerdown", "pointerenter", "pointerleave", "pointermove", "pointerout",
     "pointerover", "pointerup", "reset", "resize", "scroll", "select", "selectionchange", "selectstart", "submit", "toggle",
     "touchcancel", "touchend", "touchmove", "touchstart", "transitionend", "animationend", "animationstart", "wheel",
+    // the media element's (#89), GlobalEventHandlers like the rest
+    "canplay", "canplaythrough", "durationchange", "emptied", "ended", "loadeddata", "loadedmetadata", "loadstart", "pause", "play",
+    "playing", "progress", "ratechange", "seeked", "seeking", "stalled", "suspend", "timeupdate", "volumechange", "waiting",
     // window only
     "hashchange", "popstate", "message", "messageerror", "storage", "beforeunload", "unload", "pagehide", "pageshow",
     "online", "offline", "languagechange", "orientationchange",
 };
-#define HANDLER_ELEMENT_TYPES 61
+#define HANDLER_ELEMENT_TYPES 81
 #define HANDLER_TYPES ((int)(sizeof handler_types / sizeof handler_types[0]))
 
 static HandlerSlot *find_handler(JsPage *page, uint32_t target, uint32_t type)

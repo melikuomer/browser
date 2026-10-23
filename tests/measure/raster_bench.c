@@ -383,7 +383,7 @@ static void bench_items(int runs)
     target.stride = 1920;
     target.pixels = malloc((size_t)1920 * 1080 * 4);
     RasterView view = { 1, 0, 0, 0 };
-    RasterPlatform platform = { test_font_glyph, bench_image, &font };
+    RasterPlatform platform = { test_font_glyph, bench_image, &font, NULL };
     Writer writer = { 0 };
     begin(&writer);
     RasterStats stats;
@@ -472,8 +472,8 @@ int main(int argc, char **argv)
             uint32_t count;
             memcpy(&count, list + 4, sizeof count);
             RasterView view = { scale, 0, 0, 0xFFFFFFFFu };
-            RasterPlatform platform = { test_font_glyph, NULL, &font };
-            RasterPlatform no_text = { NULL, NULL, NULL };
+            RasterPlatform platform = { test_font_glyph, NULL, &font, NULL };
+            RasterPlatform no_text = { NULL, NULL, NULL, NULL };
             RasterStats stats;
             arena_reset(frame);
             raster_draw(&target, &view, &platform, list, length, frame, &stats);

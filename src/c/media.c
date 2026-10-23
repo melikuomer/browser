@@ -737,14 +737,20 @@ uint32_t track_buffer_seek_index(const TrackBuffer *track, int64_t time_us)
             best = index;
         }
     }
+    if (best != UINT32_MAX && time_us >= track->samples[best].pts_us + track->samples[best].duration_us + track->largest_duration_us)
+        best = UINT32_MAX;  // in a gap after that frame
     if (best == UINT32_MAX) {
-        // Before the first frame: start from the first keyframe if it begins within a frame.
-        if (track->samples[0].pts_us > time_us + track->largest_duration_us)
-            return UINT32_MAX;
-        best = 0;
+        // Before a range: its first keyframe, when it starts within a second (the start of a
+        // stream with B-frames, a seek into a small gap).
+        for (uint32_t index = around; index < track->count; index++) {
+            const MediaSample *sample = &track->samples[index];
+            if (sample->dts_us > time_us + 1000000)
+                break;
+            if (sample->keyframe && sample->pts_us >= time_us && sample->pts_us - time_us <= 1000000)
+                return index;
+        }
+        return UINT32_MAX;
     }
-    if (best_pts != INT64_MIN && time_us >= track->samples[best].pts_us + track->samples[best].duration_us + track->largest_duration_us)
-        return UINT32_MAX;  // in a gap
     while (best > 0 && !track->samples[best].keyframe)
         best--;
     return track->samples[best].keyframe ? best : UINT32_MAX;

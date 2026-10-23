@@ -12,6 +12,7 @@
 #include <stdint.h>
 
 #include "browser.h"
+#include "media_fake.h"
 
 typedef struct HostFixture {
     char *url;    // request form
@@ -33,6 +34,8 @@ typedef struct HostCounters {
     uint64_t images_ready;
     uint64_t images_dropped;
     uint64_t posts;            // browser_post_* calls this platform made
+    uint64_t video_frames;     // Platform.video_frame calls with pixels (#89)
+    uint64_t surfaces_gone;    // ... and with none: a surface the core let go of
 } HostCounters;
 
 typedef struct HostPlatform {
@@ -84,6 +87,14 @@ typedef struct HostPlatform {
     // stream timeout; the job's thread then posts its one end or complete (platform.h).
     struct HttpJob *jobs;
     HostCounters counters;
+    // Media (#89): the codec-free decoder and sink (media_fake.h) on this platform's clock, and
+    // the last frame the core handed over (its surface, size and first pixel).
+    MediaFake media;
+    int no_media;                  // set before browser_create: this platform decodes nothing
+    uint32_t last_surface;
+    uint32_t last_frame_width;
+    uint32_t last_frame_height;
+    uint32_t last_frame_pixel;
 } HostPlatform;
 
 void host_platform_init(HostPlatform *host, int virtual_clock);

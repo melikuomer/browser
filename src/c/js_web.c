@@ -15,6 +15,7 @@
 #include "error_log.h"
 #include "image.h"
 #include "js_page.h"
+#include "media_player.h"
 #include "os.h"
 #include "layout.h"
 #include "style.h"
@@ -338,6 +339,79 @@ static JSValue native_net(JSContext *context, JSValueConst this_value, int argum
     return JS_NewUint32(context, request->id);
 }
 
+// A request the core makes for a page (media files, #89): queued like a fetch() one, answered
+// through js_tab_net_done / net_chunk where media_net_answer takes it.
+uint32_t js_page_queue_request(JsPage *page, const char *method, const char *url, size_t url_length, int credentials, int stream)
+{
+    if (page->net_request_count == page->net_request_capacity) {
+        uint32_t capacity = page->net_request_capacity ? page->net_request_capacity * 2 : 8;
+        NetRequest *grown = arena_resize(page->document->arena, page->net_requests, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return 0;
+        page->net_requests = grown;
+        page->net_request_capacity = capacity;
+    }
+    Arena *arena = page->document->arena;
+    size_t method_length = strlen(method);
+    char *method_copy = arena_alloc(arena, method_length + 1);
+    char *url_copy = arena_alloc(arena, url_length + 1);
+    if (!method_copy || !url_copy)
+        return 0;
+    memcpy(method_copy, method, method_length + 1);
+    memcpy(url_copy, url, url_length);
+    url_copy[url_length] = 0;
+    NetRequest *request = &page->net_requests[page->net_request_count];
+    memset(request, 0, sizeof *request);
+    request->method = method_copy;
+    request->method_length = (uint32_t)method_length;
+    request->url = url_copy;
+    request->url_length = (uint32_t)url_length;
+    request->credentials = (uint8_t)(credentials != 0);
+    request->stream = (uint8_t)(stream != 0);
+    JsPage *top = page;
+    while (top->parent)
+        top = top->parent;
+    request->id = ++top->next_net_id;
+    page->net_request_count++;
+    page->requests.wants_frame = 1;
+    return request->id;
+}
+
+void js_page_cancel_request(JsPage *page, uint32_t id)
+{
+    if (page->net_request_count == page->net_request_capacity) {
+        uint32_t capacity = page->net_request_capacity ? page->net_request_capacity * 2 : 8;
+        NetRequest *grown = arena_resize(page->document->arena, page->net_requests, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return;
+        page->net_requests = grown;
+        page->net_request_capacity = capacity;
+    }
+    char *method = arena_alloc(page->document->arena, 4);
+    char *url = arena_alloc(page->document->arena, 1);
+    if (!method || !url)
+        return;
+    memcpy(method, "GET", 4);
+    url[0] = 0;
+    NetRequest *request = &page->net_requests[page->net_request_count++];
+    memset(request, 0, sizeof *request);
+    request->id = id;
+    request->cancel = 1;
+    request->stream = 1;
+    request->method = method;
+    request->method_length = 3;
+    request->url = url;
+}
+
+// native.mediaNatives(): the media element and MSE natives (media_player.c), made on first use.
+static JSValue native_media_natives(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    (void)argument_count;
+    (void)arguments;
+    return js_media_natives(context);
+}
+
 static void put_le32(char *output, uint32_t value)
 {
     output[0] = (char)(value & 0xFF);
@@ -569,10 +643,16 @@ static void deliver_net(JsTab *tab, uint32_t serial, uint32_t id, int status, co
             return;
         }
         page = target;
+        if (media_net_answer(page, id, status, headers, headers_length, body, body_length, error, last))
+            return;
         if (!page->context)
             return;
         break;
     }
+    // A media file of the top page (#89): the media core's, not script's (and it runs with
+    // JavaScript off too).
+    if (media_net_answer(page, id, status, headers, headers_length, body, body_length, error, last))
+        return;
     if (JS_IsUndefined(page->hooks))
         return;
     JSContext *context = page->context;
@@ -2948,6 +3028,7 @@ void js_web_install(JsPage *page)
         {"workerStart", js_native_worker_start, 5}, {"workerPost", js_native_worker_post, 3},
         {"workerTerminate", js_native_worker_terminate, 1},
         {"incumbent", native_incumbent, 0}, {"windowClone", native_window_clone, 2}, {"trustEvent", native_trust_event, 1},
+        {"mediaNatives", native_media_natives, 0},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++) {
         TIMING_REGISTER_FUNCTION(functions[index].function);

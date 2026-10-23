@@ -32,6 +32,8 @@ public final class WptRunner {
         Screenshot.loadFonts(arguments[1]);
         Browser.Config config = HostSkin.config(Paths.get(js), 800, 600, 1, Screenshot.measureFonts(), "[\"en-US\",\"en\"]");
         config.loadAllImages = true;
+        config.fakeMedia = true;
+        config.autoplayAllowed = true;
         browser = new Browser(skin, config);
         skin.browser = browser;
         BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));

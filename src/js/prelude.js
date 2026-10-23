@@ -119,11 +119,22 @@
     ['Blob', 'File', 'TextEncoder', 'TextDecoder'].forEach(function (name) {
         lazy(global, name, function () { return blobModule()[name]; });
     });
+    // The media module (#89): its exports once a page touched media (a MediaSource's object URL
+    // is its); null before, so a page without media never reads it.
+    var mediaExports = null;
+    var mediaModule = null;
     lazy(global, 'URL', function () {
         var URLConstructor = urlModule().URL;
         if (!URLConstructor.createObjectURL) {
-            define(URLConstructor, 'createObjectURL', function (blob) { return blobModule().createObjectURL(blob); });
-            define(URLConstructor, 'revokeObjectURL', function (url) { blobModule().revokeObjectURL(url); });
+            define(URLConstructor, 'createObjectURL', function (object) {
+                if (mediaExports && mediaExports.isMediaSource(object))
+                    return mediaExports.createObjectURL(object);
+                return blobModule().createObjectURL(object);
+            });
+            define(URLConstructor, 'revokeObjectURL', function (url) {
+                blobModule().revokeObjectURL(url);
+                if (mediaExports) mediaExports.revokeObjectURL(url);
+            });
         }
         return URLConstructor;
     });
@@ -1077,6 +1088,46 @@
             define(global, name, builtin);
             Object.defineProperty(prototype, 'constructor', { value: global[name], writable: true, configurable: true });
             interfaces[name].split(' ').forEach(function (tag) { native.tagPrototype(tag, prototype); });
+        });
+        // The media elements' members (#89): media.js, read on first use; the prototype carries
+        // forwarding accessors and methods so a page that never touches a <video> pays nothing.
+        // The constants are here (feature checks read them without touching anything).
+        var mediaConstants = { NETWORK_EMPTY: 0, NETWORK_IDLE: 1, NETWORK_LOADING: 2, NETWORK_NO_SOURCE: 3, HAVE_NOTHING: 0,
+                               HAVE_METADATA: 1, HAVE_CURRENT_DATA: 2, HAVE_FUTURE_DATA: 3, HAVE_ENOUGH_DATA: 4 };
+        Object.keys(mediaConstants).forEach(function (name) {
+            Object.defineProperty(global.HTMLMediaElement, name, { value: mediaConstants[name], enumerable: true });
+            Object.defineProperty(mediaPrototype, name, { value: mediaConstants[name], enumerable: true });
+        });
+        mediaModule = function () {
+            if (!mediaExports)
+                mediaExports = native.module('media')(native, { global: global, domError: domError, define: define, reportError: reportError });
+            return mediaExports;
+        };
+        var forwardMedia = function (prototype, group, names) {
+            names.forEach(function (name) {
+                var methods = ['load', 'canPlayType', 'fastSeek', 'getStartDate', 'play', 'pause', 'addTextTrack', 'setSinkId', 'getVideoPlaybackQuality'];
+                if (methods.indexOf(name) >= 0) {
+                    define(prototype, name, function () { return mediaModule()[group][name].value.apply(this, arguments); });
+                    return;
+                }
+                Object.defineProperty(prototype, name, {
+                    get: function () { return mediaModule()[group][name].get.call(this); },
+                    set: function (value) {
+                        var entry = mediaModule()[group][name];
+                        if (entry.set) entry.set.call(this, value);
+                    },
+                    configurable: true, enumerable: true
+                });
+            });
+        };
+        forwardMedia(mediaPrototype, 'element', ['error', 'src', 'srcObject', 'currentSrc', 'crossOrigin', 'networkState', 'preload', 'buffered',
+            'load', 'canPlayType', 'readyState', 'seeking', 'currentTime', 'fastSeek', 'duration', 'getStartDate', 'paused',
+            'defaultPlaybackRate', 'playbackRate', 'preservesPitch', 'played', 'seekable', 'ended', 'autoplay', 'loop', 'play', 'pause',
+            'controls', 'volume', 'muted', 'defaultMuted', 'textTracks', 'audioTracks', 'videoTracks', 'addTextTrack', 'setSinkId', 'sinkId']);
+        forwardMedia(global.HTMLVideoElement.prototype, 'video', ['width', 'height', 'videoWidth', 'videoHeight', 'poster', 'playsInline',
+            'disablePictureInPicture', 'getVideoPlaybackQuality']);
+        ['MediaSource', 'SourceBuffer', 'SourceBufferList', 'TimeRanges', 'MediaError', 'Audio', 'VideoPlaybackQuality'].forEach(function (name) {
+            lazy(global, name, function () { return mediaModule()[name]; });
         });
         // HTMLHyperlinkElementUtils on <a> and <area>: the URL parts of the href, parsed
         // against the document; a setter rewrites the href attribute. No href (or one that
@@ -2815,6 +2866,12 @@
         // js_dom.c's reflected URL attributes (href, src, action...): resolved against the page.
         resolveUrl: function (value) {
             try { return new (urlModule().URL)(value, native.url()).href; } catch (error) { return value; }
+        },
+        // The media core's tasks for script (#89): play() promises to settle, MediaSource and
+        // SourceBuffer events. They exist only once media.js was loaded.
+        media: function (kind, target, a, b) {
+            if (mediaExports)
+                mediaExports.hook(kind, target, a, b);
         },
         // An answer from the shell for a fetch/XMLHttpRequest (js_tab_net_done). The module
         // is loaded whenever a request exists.

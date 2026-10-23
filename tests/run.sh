@@ -18,7 +18,7 @@ CC=${HOST_CC:-cc}
 FIXTURES=$ROOT/tests/fixtures
 CORE="$ROOT/src/c/arena.c $ROOT/src/c/html_tokenizer.c $ROOT/src/c/html_tree.c $ROOT/src/c/dom.c $ROOT/src/c/layout.c $ROOT/src/c/selector.c $ROOT/src/c/form.c $ROOT/src/c/image.c $ROOT/src/c/css.c $ROOT/src/c/style.c"
 # The JS side: the seam, the DOM bindings, and QuickJS itself.
-JS="$ROOT/src/c/js_seam.c $ROOT/src/c/js_dom.c $ROOT/src/c/js_web.c $ROOT/src/c/js_worker.c $ROOT/src/c/error_log.c $ROOT/src/c/cookie.c $ROOT/src/c/script_cache.c"
+JS="$ROOT/src/c/js_seam.c $ROOT/src/c/js_dom.c $ROOT/src/c/js_web.c $ROOT/src/c/js_worker.c $ROOT/src/c/error_log.c $ROOT/src/c/cookie.c $ROOT/src/c/script_cache.c $ROOT/src/c/media.c $ROOT/src/c/media_mp4.c $ROOT/src/c/media_webm.c $ROOT/src/c/media_player.c $ROOT/src/c/media_fake.c"
 WARNINGS="-Wall -Wextra -Werror"
 echo "(host cc: $($CC --version 2>&1 | head -1); sanitize: ${SANITIZE:-none})"
 # QuickJS objects only rebuild when the vendored sources are newer; they dominate build time.
@@ -38,6 +38,9 @@ BROWSER="$ROOT/src/c/browser.c $ROOT/src/c/browser_fetch.c $ROOT/src/c/browser_l
     $ROOT/src/c/session.c $ROOT/src/c/page_store.c $ROOT/src/c/file_io.c $ROOT/src/c/text_decode.c"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/src/win32" -I"$ROOT/tests" \
     "$ROOT/tests/test_browser.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_browser"
+# The media element and MSE (#89) through the whole core on the host platform's fake decoder.
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/tests" \
+    "$ROOT/tests/test_media_element.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_media_element"
 # The about: pages (#84) over the same core.
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/tests" \
     "$ROOT/tests/test_about.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_about"
@@ -127,6 +130,8 @@ for suite in $JS_SUITES; do
 done
 echo "== suite browser"
 timeout 300 "$BUILD/test_browser" "$FIXTURES" "$ROOT/src/js/prelude.js" || failed_suites=$((failed_suites + 1))
+echo "== suite media_element"
+timeout 300 "$BUILD/test_media_element" "$FIXTURES" "$ROOT/src/js/prelude.js" || failed_suites=$((failed_suites + 1))
 echo "== suite about"
 timeout 300 "$BUILD/test_about" "$FIXTURES" "$ROOT/src/js/prelude.js" || failed_suites=$((failed_suites + 1))
 

@@ -140,6 +140,17 @@ static Parsed parse_list(const char *bytes, size_t length)
                 return parsed;
             item->flags = read_u32(bytes + position + 4);
             position += 8;
+        } else if (item->kind == 13) {  // DISPLAY_VIDEO: box, surface (flags), natural size (stroke, color)
+            if (position + 36 > length)
+                return parsed;
+            item->x = read_f32(bytes + position + 4);
+            item->y = read_f32(bytes + position + 8);
+            item->size = read_f32(bytes + position + 12);
+            item->height = read_f32(bytes + position + 16);
+            item->flags = read_u32(bytes + position + 20);
+            item->stroke = read_u32(bytes + position + 24);
+            item->color = read_u32(bytes + position + 28);
+            position += 36;
         } else {
             return parsed;
         }
@@ -1428,6 +1439,60 @@ void *__wrap_malloc(size_t size)
 // columns need two edge arrays of about 850 KB, each its own malloc'd chunk; mallocs over
 // 512 KB fail in the child. The fallback is separate borders: no collapsed line is painted.
 // In a child, so a crash fails this check rather than the suite.
+// <video> is a replaced box (#89): 300 x 150 by default, its width/height attributes, the
+// video's own size once the media core knows it, aspect kept from one side; black until a frame
+// was decoded, then the VIDEO item naming the skin's surface. <audio controls> is a 300 x 54 bar,
+// <audio> without controls draws nothing.
+static void test_media_boxes(void)
+{
+    Parsed parsed = layout_html("<video></video>", 412);
+    const Item *black = nth(&parsed, DISPLAY_RECT, 0);
+    check(parsed.valid && black && near(black->size, 300) && near(black->height, 150) && black->color == 0xFF000000u,
+          "video_default_box_is_black_300x150", NULL);
+    free(parsed.items);
+    parsed = layout_html("<video width=320 height=180></video>", 412);
+    black = nth(&parsed, DISPLAY_RECT, 0);
+    check(parsed.valid && black && near(black->size, 320) && near(black->height, 180), "video_width_height_attributes", NULL);
+    free(parsed.items);
+    parsed = layout_html("<video width=200></video>", 412);
+    black = nth(&parsed, DISPLAY_RECT, 0);
+    check(parsed.valid && black && near(black->size, 200) && near(black->height, 100), "video_one_side_keeps_two_to_one", NULL);
+    free(parsed.items);
+    parsed = layout_html("<audio src=a.mp3></audio><p>after</p>", 412);
+    check(parsed.valid && count_kind(&parsed, DISPLAY_RECT) == 0 && count_kind(&parsed, DISPLAY_PATH) == 0, "audio_without_controls_draws_nothing",
+          NULL);
+    free(parsed.items);
+    parsed = layout_html("<audio controls></audio>", 412);
+    const Item *bar = nth(&parsed, DISPLAY_RECT, 0);
+    check(parsed.valid && bar && near(bar->size, 300) && near(bar->height, 54) && count_kind(&parsed, DISPLAY_PATH) == 1,
+          "audio_controls_bar_with_play_glyph", NULL);
+    free(parsed.items);
+    // A frame decoded: the media core wrote the element's drawing state into the document.
+    const char *html = "<p>top</p><video id=v controls></video>";
+    Document *document = html_parse(html, strlen(html));
+    uint32_t video = find_id(document, "v");
+    document->media = arena_alloc(document->arena, sizeof *document->media);
+    memset(document->media, 0, sizeof *document->media);
+    document->media[0].node = video;
+    document->media[0].surface = 7;
+    document->media[0].natural_width = 160;
+    document->media[0].natural_height = 120;
+    document->media[0].has_frame = 1;
+    document->media[0].paused = 0;
+    document->media_count = 1;
+    document->media_capacity = 1;
+    parsed = layout_document_now(document, 412);
+    const Item *frame = nth(&parsed, 13, 0);
+    check(parsed.valid && frame && frame->flags == 7 && near(frame->size, 160) && near(frame->height, 120) && frame->stroke == 160 &&
+              frame->color == 120,
+          "video_with_a_frame_emits_the_video_item", NULL);
+    // Playing with controls: the pause glyph (two bars) over a translucent bar, no triangle.
+    check(parsed.valid && count_kind(&parsed, DISPLAY_PATH) == 0 && count_kind(&parsed, DISPLAY_RECT) == 3, "video_controls_show_pause_while_playing",
+          NULL);
+    free(parsed.items);
+    document_destroy(document);
+}
+
 static void test_collapsed_table_failed_edges(void)
 {
     char *html = malloc(70 * 40 + 256);
@@ -2080,6 +2145,7 @@ int main(int argument_count, char **arguments)
     test_flex_item_confinement();
     test_flex_wrap_unset();
     test_ahem();
+    test_media_boxes();
     test_collapsed_table_failed_edges();
     test_collapsed_table_edges_bounded();
     test_svg_use_fan_out_bounded();

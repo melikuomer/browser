@@ -197,7 +197,7 @@ final class Browser {
 
     // The prelude's lazily loaded parts (browser.h browser_prelude_modules), read by the skin.
     static final String[] PRELUDE_MODULES = {"url", "observers", "net", "intl", "messaging", "canvas", "traversal", "eventtarget", "stylesheets",
-        "customelements", "blob", "selection", "forms", "streams", "worker", "workerscope"};
+        "customelements", "blob", "selection", "forms", "streams", "worker", "workerscope", "media"};
 
     // ---- request identity the skin decides once per process ------------------------------------
 
@@ -328,6 +328,11 @@ final class Browser {
         float density = 1;
         // Host tools only (WPT): every laid-out image loads, whatever the viewport.
         boolean loadAllImages;
+        // Host tools only (#89): media decodes through the core's codec-free fake (media_fake.c),
+        // and plays unmuted without a gesture (WPT's media tests do). The app sets neither: the
+        // phone has no decoder yet, and keeps the autoplay policy.
+        boolean fakeMedia;
+        boolean autoplayAllowed;
     }
 
     // Starts the core on its thread and waits for it. Throws when the core could not start.
@@ -342,7 +347,8 @@ final class Browser {
                 transitions.incrementAndGet();
                 return create(this, config.filesDirectory, config.cacheDirectory, config.scriptCacheBytes, config.fontMetrics, config.userAgent,
                         config.honestUserAgent, config.acceptLanguage, config.environmentJson.getBytes(StandardCharsets.UTF_8), config.prelude, config.moduleNames,
-                        config.moduleSources, config.restoreSession, config.width, config.height, config.density, config.loadAllImages);
+                        config.moduleSources, config.restoreSession, config.width, config.height, config.density,
+                        (config.loadAllImages ? 1 : 0) | (config.fakeMedia ? 2 : 0) | (config.autoplayAllowed ? 4 : 0));
             }).get();
         } catch (InterruptedException | java.util.concurrent.ExecutionException failure) {
             throw new IllegalStateException(failure);
@@ -892,7 +898,7 @@ final class Browser {
 
     private static native long create(Browser self, String filesDirectory, String cacheDirectory, long scriptCacheBytes, float[] fontMetrics,
             String userAgent, String honestUserAgent, String acceptLanguage, byte[] environmentJson, byte[] prelude, String[] moduleNames, byte[][] moduleSources,
-            boolean restoreSession, float width, float height, float density, boolean loadAllImages);
+            boolean restoreSession, float width, float height, float density, int toolFlags);
 
     private static native void destroy(long handle);
 

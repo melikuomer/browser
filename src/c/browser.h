@@ -37,7 +37,7 @@ enum {
 
 // The prelude's lazily loaded parts (src/js/<name>.js), in the order js_process_add_module
 // takes them. Skins read each file (Android: an asset) and pass it in BrowserConfig.modules.
-#define BROWSER_PRELUDE_MODULE_COUNT 16
+#define BROWSER_PRELUDE_MODULE_COUNT 17
 extern const char *const browser_prelude_modules[BROWSER_PRELUDE_MODULE_COUNT];
 
 typedef struct BrowserModule {
@@ -70,6 +70,9 @@ typedef struct BrowserConfig {
     // Tools only (the WPT runner): every laid-out image loads, not only those within two
     // screens of the viewport, as the m18 runner did.
     int load_all_images;
+    // Tools only (#89): unmuted play() needs no user gesture (WPT's media tests play unmuted, as
+    // browsers' WPT runs allow by a flag). The app keeps the policy: muted, or after a tap.
+    int autoplay_allowed;
 } BrowserConfig;
 
 // Core thread. NULL when the JS process could not start.

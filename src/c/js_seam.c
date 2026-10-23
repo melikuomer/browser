@@ -8,6 +8,7 @@
 
 #include "error_log.h"
 #include "js_page.h"
+#include "media_player.h"
 #include "style.h"
 #include "timing.h"
 #include "quickjs.h"
@@ -196,6 +197,16 @@ void js_process_set_time_budget_ms(JsProcess *process, int64_t milliseconds)
 void js_process_set_timer_budget_ms(JsProcess *process, int64_t milliseconds)
 {
     process->timer_budget_ms = milliseconds;
+}
+
+void js_process_set_platform(JsProcess *process, const struct Platform *platform)
+{
+    process->platform = platform;
+}
+
+void js_process_set_autoplay(JsProcess *process, int allowed)
+{
+    process->media_autoplay = (uint8_t)(allowed != 0);
 }
 
 void js_process_set_clock(JsProcess *process, int64_t (*clock)(void *opaque), void *opaque)
@@ -697,11 +708,21 @@ static void workers_gone(JsPage *page)
         workers_gone(page->frames[index]);
 }
 
+// Media resources hold platform decoders, sinks and surfaces and malloc'd bytes: each is ended
+// before the arena drop (#89).
+static void media_gone(JsPage *page)
+{
+    media_page_gone(page);
+    for (uint32_t index = 0; index < page->frame_count; index++)
+        media_gone(page->frames[index]);
+}
+
 static void page_destroy(JsPage *page)
 {
     if (!page)
         return;
     workers_gone(page);
+    media_gone(page);
     drop_frame_arenas(page);
     document_destroy(page->document);
 }
@@ -742,6 +763,7 @@ static void frame_destroy(JsPage *frame)
     JSContext *context = frame->context;
     JSRuntime *runtime = frame->runtime;
     js_workers_page_gone(frame);
+    media_page_gone(frame);
     for (uint32_t index = 0; index < frame->document_count; index++) {
         if (context)
             release_document_page(frame->documents[index]);
@@ -1472,6 +1494,7 @@ int js_tab_frame_run_module(JsTab *tab, uint64_t frame, const char *source, size
 
 static void page_dispatch_loaded(JsPage *page)
 {
+    page->parsed_scripts_done = 1;
     int64_t budget = page->tab->process->time_budget_ms;
     js_budget_begin(page, budget);
     js_dom_dispatch(page, DOCUMENT_NODE_INDEX, "DOMContentLoaded", 1, 0);
@@ -1662,6 +1685,7 @@ char *js_tab_click(JsTab *tab, const FontMetrics *metrics, Arena *frame, float w
     JsPage *page = tab->page;
     if (!page)
         return NULL;
+    media_user_activation(page);
     // Hit test the geometry on screen: if the viewport height changed since that list was
     // laid out, lay out at the old height for this one question (rare: one frame's window;
     // costs a restyle when media queries or vh units depend on the height).
@@ -1947,11 +1971,22 @@ static int64_t page_run_timers(JsPage *page)
     return next;
 }
 
+// Timers, then the media core (its tasks, the players' ticks: #89), which runs on pages
+// without JavaScript too. One answer: ms until either wants to run again.
+static int64_t page_run_timers_and_media(JsPage *page)
+{
+    int64_t next = page_run_timers(page);
+    int64_t media = media_page_run(page);
+    if (media >= 0 && (next < 0 || media < next))
+        next = media;
+    return next;
+}
+
 int64_t js_tab_run_timers(JsTab *tab)
 {
     if (!tab->page)
         return -1;
-    return page_run_timers(tab->page);
+    return page_run_timers_and_media(tab->page);
 }
 
 int js_tab_take_dirty(JsTab *tab)

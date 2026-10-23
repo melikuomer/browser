@@ -40,6 +40,10 @@
 //           top-right, bottom-right and bottom-left corners. 88 bytes.
 //   OPACITY u32 11, u32 alpha 0..255: what follows, up to the matching OPACITY_END (u32 12, u32 0),
 //           is drawn as one group and composited with that alpha (CSS opacity).
+//   VIDEO   u32 13, f32 x, y, width, height (the <video>'s content box), u32 surface (platform.h
+//           video_frame's key), u32 natural width, u32 natural height (0: unknown), u32 flags (0:
+//           object-fit contain). 36 bytes. The skin draws the surface's newest frame letterboxed
+//           on black, or puts a native video view over the rect (#89).
 // BORDER and OPACITY are drawn by raster.c (the Windows skin's painter) but layout.c does not
 // emit them yet: DisplayList.java throws on a kind it does not know, so emitting them waits
 // until the phone's painter learns them too. Today borders arrive as four filled RECTs.
@@ -99,6 +103,7 @@ enum {
     DISPLAY_BORDER = 10,    // styled, rounded border (see above), 88 bytes; not emitted yet
     DISPLAY_OPACITY = 11,   // u32 alpha: a group starts; not emitted yet
     DISPLAY_OPACITY_END = 12,  // u32 0: the innermost group ends
+    DISPLAY_VIDEO = 13,     // a video surface (see above), 36 bytes
 };
 
 enum {

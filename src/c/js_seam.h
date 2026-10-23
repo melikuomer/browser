@@ -39,6 +39,13 @@ struct CookieJar *js_process_cookies(JsProcess *process);
 // Wall-clock ms since the epoch (cookie expiry is wall-clock time).
 int64_t js_wall_clock_ms(void);
 void js_process_destroy(JsProcess *process);
+// The skin's platform (platform.h), for media decoders, the audio sink and video surfaces
+// (#89); the pointer must outlive the process. Without one no media decodes (canPlayType
+// answers "", MediaSource.isTypeSupported false).
+struct Platform;
+void js_process_set_platform(JsProcess *process, const struct Platform *platform);
+// Tools only: media plays unmuted without a user gesture (the autoplay policy off).
+void js_process_set_autoplay(JsProcess *process, int allowed);
 // Dedicated workers (#83) post from their own threads; wake is how they say so (any thread, any
 // time): the shell then calls js_tab_poll_workers for its tabs on the JS thread. Set once,
 // before any page runs. Without it a shell must poll on its own.

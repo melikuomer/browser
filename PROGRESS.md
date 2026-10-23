@@ -3779,3 +3779,30 @@
   marked removals, dead-byte compaction, per-frame codec config index), coded frame processing, range removal,
   eviction with the stated caps, buffered intersection: media passed 73 failed 0; under gcc ASan+UBSan 73/0
   [logs/185001-89-media-asan.log]. tests/run.sh + suite.sh run suite media; tests/fuzz.sh runs fuzz_media.
+- 18:56 element red: tests/test_media_element.c (core + host platform + fake decoder, virtual clock; parsed <video>
+  event ladder, attributes, play promise, play to the end, frames to the skin, audio clock, seek, loop, autoplay policy,
+  canPlayType, errors 4 for not-media and 404, navigation ends resources, <source> selection, no-decoder platform, MSE
+  open/append/endOfStream/play, NotSupportedError): passed 0 failed 25 [logs/185626-89-element-red.log].
+- 19:14 element green: src/c/platform.h media seam (pull decoders: media_supports, decoder_open/feed/output/flush/close;
+  audio sink open/write/position/pause/flush/close; video_frame), media_fake.{h,c}, media_player.{h,c} (element state
+  machine, load algorithm and resource selection, progressive fetch through js_page_queue_request, MSE objects, pipeline,
+  audio-master clock, ticks via js_tab_run_timers), src/js/media.js + prelude forwarders, js_web/js_seam/js_dom hooks
+  (src attribute, <source> insertion, page/frame end, user activation on taps, media handler types 61 -> 81),
+  host platform plugs the fake. media_element passed 25 failed 0 [logs/191439-89-element-run4.log]; gcc ASan+UBSan
+  25/0, no leaks [logs/191620-89-element-asan.log].
+- 19:17-19:33 host suites [logs/191745-89-host-tests-1.log]: "suites failed 3": js_workers 12/38 and web_globals 386/4
+  (URL.createObjectURL touched the lazy MediaSource, loading media.js in suites that do not register it), wpt_fast
+  "passed 201 failed 266 skipped 0 (regressions 1, improved 9)": dom/nodes/insertion-removing-steps/
+  Node-appendChild-script-and-source-from-fragment.html (passed before only because NETWORK_NO_SOURCE was undefined on
+  both sides; a fragment's script ran before the <source> after it was inserted).
+- 19:34 video box red: test_layout media boxes passed 206 failed 6, test_raster video does not compile (no video
+  callback) [logs/193428-89-video-layout-red.log]. 19:38 green: <video> replaced box (300x150, attributes, natural size,
+  aspect, max-width), <audio controls> bar, poster letterboxed, controls glyph, DISPLAY_VIDEO = 13 (layout.h), raster.c
+  draw_video (BGRA, letterboxed on black), about:displaylist, Win32 link walker, DisplayList.java + PageView (black box),
+  about:media (11th page, about.media command row), DOM insert: a fragment's children all go in before scripts run,
+  createObjectURL checks mediaExports only, BrowserConfig.autoplay_allowed + JNI tool flags (1 images, 2 fake media,
+  4 autoplay) set by WptRunner. layout 212/0, raster 116/0, media_element 25/0, about 72/0, browser 157/0
+  [logs/193538-89-video-layout-green.log]; js_workers 50/0, web_globals 390/0, js_dom 93/0, js_frames 47/0
+  [logs/193752-89-js-suites.log]; the regressed WPT test passes [logs/193930-89-wpt-fragment.log, the rerun of
+  dom/nodes/insertion-removing-steps: 11 passed 9 failed 2 skipped, as before]; macos_compile 38/0, windows_compile
+  41/0 [logs/194012-89-cross-compile.log].

@@ -1632,7 +1632,9 @@ static void draw_filtered(Raster *raster, const RasterImage *image, RasterRect r
             const RasterSample *horizontal = &samples[column];
             uint32_t top = lerp_pixel(load_pixel(upper, horizontal->first), load_pixel(upper, horizontal->second), horizontal->weight);
             uint32_t bottom = lerp_pixel(load_pixel(lower, horizontal->first), load_pixel(lower, horizontal->second), horizontal->weight);
-            uint32_t pixel = swap_red_blue(lerp_pixel(top, bottom, vertical.weight));
+            uint32_t pixel = lerp_pixel(top, bottom, vertical.weight);
+            if (!image->bgra)
+                pixel = swap_red_blue(pixel);
             if ((pixel >> 24) == 255)
                 row[column] = pixel;
             else if (pixel)
@@ -1667,6 +1669,54 @@ static void draw_image(Raster *raster, float x, float y, float width, float heig
         return;
     draw_filtered(raster, &image, rect, (double)left, (double)top, (double)image.width / (double)(right - left),
                   (double)image.height / (double)(bottom - top), 0);
+}
+
+// A video box: black, then the surface's frame letterboxed inside (object-fit: contain), by the
+// natural size when the list knows it, else the frame's own.
+static void draw_video(Raster *raster, const unsigned char *item)
+{
+    float x = read_f32(item + 4);
+    float y = read_f32(item + 8);
+    float width = read_f32(item + 12);
+    float height = read_f32(item + 16);
+    uint32_t surface = read_u32(item + 20);
+    uint32_t natural_width = read_u32(item + 24);
+    uint32_t natural_height = read_u32(item + 28);
+    float left = device_x(raster, x);
+    float top = device_y(raster, y);
+    float right = device_x(raster, x + width);
+    float bottom = device_y(raster, y + height);
+    if (!(right > left) || !(bottom > top))
+        return;
+    if (outside_clip(raster, left, top, right, bottom)) {
+        raster->stats->culled++;
+        return;
+    }
+    fill_rect_coverage(raster, left, top, right, bottom, 0xFF000000u);
+    RasterImage image;
+    memset(&image, 0, sizeof image);
+    const RasterPlatform *platform = raster->platform;
+    if (!platform || !platform->video || !platform->video(platform->context, surface, &image) || !image_valid(&image))
+        return;
+    image.bgra = 1;
+    float aspect_width = natural_width > 0 && natural_height > 0 ? (float)natural_width : (float)image.width;
+    float aspect_height = natural_width > 0 && natural_height > 0 ? (float)natural_height : (float)image.height;
+    float box_width = right - left;
+    float box_height = bottom - top;
+    float scale = box_width / aspect_width;
+    if (aspect_height * scale > box_height)
+        scale = box_height / aspect_height;
+    float shown_width = aspect_width * scale;
+    float shown_height = aspect_height * scale;
+    float shown_left = left + (box_width - shown_width) / 2;
+    float shown_top = top + (box_height - shown_height) / 2;
+    RasterRect rect = { ceil_to_int(shown_left - 0.5f), ceil_to_int(shown_top - 0.5f), ceil_to_int(shown_left + shown_width - 0.5f),
+                        ceil_to_int(shown_top + shown_height - 0.5f) };
+    rect = intersect(rect, raster->clip);
+    if (is_empty(rect))
+        return;
+    draw_filtered(raster, &image, rect, (double)shown_left, (double)shown_top, (double)image.width / (double)shown_width,
+                  (double)image.height / (double)shown_height, 0);
 }
 
 static void draw_pattern(Raster *raster, const unsigned char *item)
@@ -1860,6 +1910,9 @@ static size_t item_length(const unsigned char *item, size_t remaining)
     case DISPLAY_IMAGE:
         size = 28;
         break;
+    case DISPLAY_VIDEO:
+        size = 36;
+        break;
     case DISPLAY_LINK:
         if (remaining < 24)
             return 0;
@@ -2025,6 +2078,10 @@ int raster_draw(const RasterTarget *target, const RasterView *view, const Raster
             if (!raster.skip_depth)
                 draw_image(&raster, read_f32(item + 4), read_f32(item + 8), read_f32(item + 12), read_f32(item + 16), read_u32(item + 20),
                            read_u32(item + 24));
+            break;
+        case DISPLAY_VIDEO:
+            if (!raster.skip_depth)
+                draw_video(&raster, (const unsigned char *)item);
             break;
         case DISPLAY_CLIP_PUSH:
             push_clip(&raster, read_f32(item + 4), read_f32(item + 8), read_f32(item + 12), read_f32(item + 16));
