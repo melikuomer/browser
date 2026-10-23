@@ -3752,3 +3752,13 @@
   network calls False, sha matches, OK [logs/154841-86-download-page-m33.log]. Neither published nor run on a device or
   on Windows.
 - Done 2026-10-23 15:49.
+
+## #89 (worker w-ede378): video part 1, the platform-free media core
+
+- Claimed 18:17 (2026-10-23). claude-usage: weekly all-models 27 % (guard 95 %). INBOX read up to 2026-10-23 16:00
+  (nothing newer). main at 2045509. Next numbers: APK m34, Windows exe m35 (highest built: m33.exe).
+- WPT sizes (GitHub tree API at the pinned 819e9fa, the checkout is sparse): /media 40 files 14 737 680 B, /media-source
+  162 files 2 738 458 B; html/semantics/embedded-content/media-elements is checked out (2.1 MB, 447 files).
+- ffmpeg encoders present: libx264, libx265, libvpx(-vp9), libaom-av1, aac, libopus.
+- Design written first: NOTES.md "#89" (files, lifetimes, demuxers, track buffers, MSE with the memory cap, the pull
+  platform seam, player and clock, the A/V sync policy, layout/drawing, about:media, gates).

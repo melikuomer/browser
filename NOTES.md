@@ -1484,3 +1484,151 @@ suites ran during rounds 1-2, phone not measured [logs/150308-86-load-ab.log, lo
 - Decision: kept; the gate (config lookup within noise) is met. My reading, not measured further: complete's interval
   just excludes 1.000, so a cost under about 1.5 % on the slowest metric is not ruled out by this run; the per-request
   lookup is one linear pass over a few dozen entries plus a registrable-domain scan.
+
+## #89: video, part 1 of the YouTube goal: the platform-free media core (owner 2026-10-23; design written before code)
+
+Owner: "make youtube work, it should be able to open videos". Part 1 is everything that does not need a real codec:
+the media elements, our own demuxers, Media Source Extensions, the clock and the decoder seam, proved on the host
+with a fake decoder. Real decoders on Android (MediaCodec) and Windows (Media Foundation) are later items: until they
+land, their platforms report no decoders, canPlayType answers "" and MediaSource.isTypeSupported false there, and a
+<video> on the phone shows its poster or a black box. Said in the notes page of the release too.
+
+**Files.** src/c/media.h (types shared by the demuxers, the store and the player), media_mp4.c (ISO BMFF), media_webm.c
+(EBML/Matroska/WebM), media.c (players: the element's state machine, the clock, decoder feeding; track buffers; MSE),
+media_fake.c (the fake decoder and audio sink, platform-free: the host platform, the C test suites and the Java skin in
+tools mode all use it), src/js/media.js (a prelude module read on first use: the IDL of HTMLMediaElement,
+HTMLVideoElement, HTMLAudioElement/Audio, MediaError, TimeRanges, MediaSource, SourceBuffer, SourceBufferList), and the
+hooks in layout.c (the <video> box and the VIDEO item), raster.c (drawing it), DisplayList.java/PageView.java (knowing
+the kind), browser_about.c (about:media), platform.h, the host platform and both skins.
+
+**Lifetimes and owners.**
+- *Process* (JsProcess): the Platform pointer the media calls go through (js_process_set_platform), the codec-support
+  answers (cached per codec string), the next surface id. Core thread only.
+- *Page* (the top JsPage): one MediaPlayer per media element that ever loaded, as a fixed-size record in the page
+  arena (node, realm, states, clock anchors); one MediaSourceState per MediaSource and one SourceBufferState per
+  SourceBuffer, also records in the page arena. Frames' players are listed on the top page with their realm, and die
+  with their frame.
+- *Media resource* (from the load algorithm's start to the next load, or the page's end): the bytes the player holds
+  beside the arena: a progressive file's bytes, each track buffer's sample records and sample bytes, the decoded-frame
+  queue, the PCM ring; and the platform handles: decoders, the audio sink, the skin's surface. Grown with realloc,
+  one allocation per buffer (about ten per resource), and given back in one step: media_resource_end frees the
+  buffers, closes the decoders and the sink and tells the skin the surface is gone. Not in the page arena for the
+  reason image pixels are not (image.h): eviction and remove() must give memory back while the page lives, and an
+  arena block never is. The page's end walks its players once and ends each resource (js_seam page end, beside
+  "tell the workers"), so no byte outlives the page; a frame's end does the same for its own players.
+- A failed allocation is never a value: the append that needed it throws QuotaExceededError (MSE), the progressive
+  load ends in MEDIA_ERR_NETWORK, a decoded frame that cannot be queued is dropped and counted.
+
+**Demuxers** (both parse untrusted bytes; every size is checked against what is left before it is read; depth,
+counts and sizes are capped; fuzzed under ASan). Output is the same for both: track configs (kind, RFC 6381 codec
+string derived from the config record, the record's bytes for the decoder, width/height, rate/channels, timescale,
+duration) and coded frames (track, pts/dts/duration in microseconds, keyframe, offset and length in the input).
+- ISO BMFF: ftyp/styp/sidx/free/skip/emsg/uuid skipped; moov (mvhd, trak: tkhd, mdia: mdhd, hdlr, minf/stbl: stsd
+  with avc1/avc3 (avcC), hvc1/hev1 (hvcC), av01 (av1C), vp08/vp09 (vpcC), mp4a (esds -> AudioSpecificConfig), Opus
+  (dOps), encv/enca refused as encrypted; stts, ctts v0/v1, stsc, stsz/stz2, stco/co64, stss; edts/elst: one empty
+  edit plus one media edit, or one media edit, applied as a shift), mvex/trex defaults; moof (mfhd, traf: tfhd with
+  every optional field and default-base-is-moof, tfdt v0/v1, trun with every optional field), mdat. Progressive mp4
+  (moov sample tables, moov before or after mdat) and fragmented mp4 (moof + mdat pairs) both.
+- WebM/Matroska: EBML header (DocType webm or matroska), Segment (known or unknown size), SeekHead and Tags skipped,
+  Info (TimecodeScale, Duration), Tracks (TrackEntry: number, type, CodecID V_VP8/V_VP9/V_AV1/V_MPEG4/ISO/AVC,
+  A_OPUS/A_VORBIS/A_AAC, CodecPrivate, DefaultDuration, CodecDelay, SeekPreRoll, Video pixel size, Audio rate and
+  channels; ContentEncodings refused: encrypted or compressed tracks), Cluster (known or unknown size: an unknown
+  one ends at the next top-level id) with Timecode, SimpleBlock and BlockGroup (Block, BlockDuration, ReferenceBlock),
+  all three lacings, Cues (CueTime, CueTrack, CueClusterPosition, kept as a table). A frame with no duration gets
+  BlockDuration, else DefaultDuration, else (Opus) the packet's own duration from its TOC byte, else the gap to the
+  track's next frame.
+- Limits: a box/element over 256 MB is refused; 16 tracks; 4 M samples per track; nesting 16 deep; a frame of more
+  than 16 MB is refused.
+
+**Track buffers.** Per track: an array of sample records {pts, dts, duration (us), offset, size, keyframe} in decode
+order, and the bytes they point into. MSE track buffers own their bytes (one growing buffer per track, compacted when
+frames are removed: removal is rare and in bulk, so a memmove beats a chunk allocator); a progressive file's track
+buffers point into the file's bytes (no copy; a sample is usable once the download has passed its end). Buffered
+ranges are the union of [pts, pts + duration) over the samples, sorted by pts on demand and cached until the track
+buffer changes; neighbours closer than the track's largest frame duration are merged (a gap smaller than one frame
+is not a gap a player could wait on).
+
+**Media Source Extensions** (per the MSE spec; JS in media.js keeps the IDL and validation, C does the parsing and
+the coded frame algorithms). appendBuffer copies the bytes into the SourceBuffer's input buffer and queues the append
+task; the task runs the segment parser loop (init segments give the tracks, media segments give coded frames) and
+coded frame processing for each frame as the spec has it: timestampOffset, sequence/segments mode with the group
+start/end timestamps, appendWindow (frames outside are dropped and the track needs a random access point again),
+discontinuity detection (a decode-time step back, or forward by more than twice the last frame's duration), overlap
+removal against the highest end timestamp, dependent frames removed up to the next random access point, duration
+growth. remove(start, end) runs range removal; abort() resets the parser state. Eviction runs before an append when
+the SourceBuffer would pass its cap: frames before currentTime minus 10 s go first (whole GOPs), then frames after
+currentTime plus 30 s from the end; still over: QuotaExceededError. **Memory cap, stated:** 48 MB of sample bytes per
+SourceBuffer holding video, 8 MB per audio-only one (Chrome's desktop numbers are 150 / 12 MB; a phone has less), and
+a progressive file of at most 64 MB (part 1 reads a file whole; range requests come with YouTube's own player
+traffic later). MediaSource: readyState, duration, endOfStream (with "network"/"decode" errors), sourceopen/
+sourceended/sourceclose, addSourceBuffer/removeSourceBuffer, setLiveSeekableRange. isTypeSupported and canPlayType
+parse the MIME type and its codecs parameter in C: the container must be one we demux (video/mp4, audio/mp4,
+video/webm, audio/webm), each codec string must be well formed for its family, and the platform must say it decodes
+it (Platform.media_supports): honest per platform.
+
+**Platform seam** (platform.h; core thread; a pull model: decoders on MediaCodec and Media Foundation are queues the
+caller drains, and pulling means a flush is exact: nothing decoded before it is ever seen after it):
+- `media_supports(codec)`: 1 when the platform decodes that RFC 6381 codec string.
+- `decoder_open(config)` -> handle (0: cannot); `decoder_feed(handle, sample)` -> 0 taken, 1 full (try after the next
+  output), -1 broken (MEDIA_ERR_DECODE); `decoder_output(handle, output)` -> 1 one output (valid until the next call on
+  that decoder), 0 none yet, -1 broken; `decoder_flush(handle)` (a seek); `decoder_close(handle)`. Video output is BGRA
+  pixels or a platform surface handle; audio output is interleaved float PCM. A platform that decodes on its own
+  threads calls `wake` when output is ready.
+- `audio_open(rate, channels)` -> sink; `audio_write(sink, pcm, frames)` -> frames taken; `audio_position(sink)` ->
+  frames played since open (the clock); `audio_pause`, `audio_flush`, `audio_close`. Volume and mute are applied in C
+  to the PCM before it is written (one rule for every platform; a change is heard after the sink's buffer, ~100 ms).
+- Output: `video_frame(tab, surface, bgra, width, height, stride, handle)`: the newest frame for a surface; the skin
+  keeps one per surface and draws it wherever the display list's VIDEO items name it; NULL and 0: the surface is gone.
+- The host platform plugs media_fake.c: a decoder for every codec family we demux that answers each sample at once
+  with a solid frame (its shade follows the timestamp, so a screenshot shows motion) or silence of the sample's
+  duration, and a sink whose position is the platform clock's time since play, capped at what was written (an
+  underrun stops the clock as a real sink's does). Browser.java plugs nothing (the phone has no decoder yet) unless the
+  tools-only BrowserConfig.fake_media is set (WPT, SiteProbe): then jni_browser.c plugs media_fake.c too.
+
+**Player and clock.** The media element's state lives in C (MediaPlayer), so it plays with JavaScript off too and
+about:media can read it: networkState, readyState, paused, ended, seeking, the official playback position, duration,
+volume/muted, rates, loop, autoplay, preload, the error, currentSrc. The load algorithm and resource selection (src
+attribute, else <source> children in order, each checked with canPlayType before fetching), the ready-state ladder
+and its events (loadstart, durationchange, loadedmetadata, loadeddata, canplay, canplaythrough, playing, waiting,
+timeupdate every 250 ms while playing, pause, play, seeking, seeked, ended, emptied, abort, error, progress, suspend,
+ratechange, volumechange, resize) are queued as media element tasks in a per-page queue run by js_tab_run_timers,
+dispatched through js_dom_dispatch on the element; play() promises are created in media.js and settled by internal
+tasks from the same queue, so their order against the events is the spec's. readyState follows the buffered
+*compressed* data at the current position (HAVE_ENOUGH_DATA: 3 s buffered ahead, or to the end of the media), not
+decoded frames: what MSE players poll is the buffered state. **Autoplay policy:** autoplay and play() start only
+when muted, or after a user gesture on the page (a tap delivered to it); otherwise play() rejects with
+NotAllowedError and autoplay does nothing. The owner can widen this later with a config key.
+- **Clock:** with an audio track playing at rate 1, the audio sink drives it: media time = the time of the first PCM
+  frame written since the last start or seek + (sink position - position then) / rate. Without audio (or muted
+  with no sink, or playbackRate != 1, where audio is skipped: time-stretching is a later item), the platform's
+  monotonic clock drives it, scaled by playbackRate. The clock never passes the end of buffered data: there it stops,
+  readyState drops to HAVE_CURRENT_DATA and waiting fires; data arriving restarts it.
+- **A/V sync, written down:** audio is the master. Each tick shows the newest decoded video frame whose timestamp is
+  at or before the clock; frames already behind the clock by more than one frame when they come out of the decoder
+  are dropped and counted (getVideoPlaybackQuality, about:media); a frame ahead of the clock waits. Decoding runs
+  ahead of the clock by at most 8 video and 16 audio samples outstanding and a queue of 4 decoded frames and 0.5 s of
+  PCM. A seek flushes decoders and the sink and restarts feeding at the keyframe at or before the target; frames
+  before the target are decoded and not shown. Ticks run at the earliest of: the next video frame's time, the next
+  timeupdate, the PCM refill (every 20 ms while audio plays), so a paused or stalled player costs no ticks.
+
+**Layout and drawing.** video is a replaced element (300x150 by default, its width/height attributes map to CSS, the
+video's own size once known); audio with controls a 300x40 box, without controls display:none. The <video> box emits
+`VIDEO u32 13, f32 x, y, width, height, u32 surface, u32 natural width, u32 natural height, u32 flags (0: object-fit
+contain)`: the skin draws the surface's newest frame letterboxed on black, or may put a native video view over the
+rect. Before the first frame (or when there is none) the poster image is drawn instead, through the image table like
+an <img> (the <video>'s PageImage is its poster; posters fire no load events). controls draw a play/pause bar
+(a rect and a triangle path) over the bottom of the box; a tap on it toggles play, which counts as the user gesture.
+raster.c draws VIDEO from the skin's frame store (RasterPlatform.video); DisplayList.java and PageView draw the
+black box (no decoder on the phone yet).
+
+**about:media.** Per player: the element (#node), tag, currentSrc, networkState and readyState names, paused/ended/
+seeking, currentTime and duration, the source kind (progressive or MediaSource, with each SourceBuffer's type, mode,
+buffered ranges and bytes held against its cap), the tracks with codec strings, the decoders (open or why not),
+frames decoded, shown and dropped, the audio sink, and the last error.
+
+**Gates.** Red tests first for each part (demuxer tables against ffmpeg's own probe numbers for the fixtures, MSE
+algorithm cases, the element's event sequence, the clock under a test clock); WPT html/semantics/embedded-content/
+media-elements (2.1 MB, here) and media-source (2.7 MB) + media (14.7 MB, sized through the GitHub tree API: 17.5 MB
+to add to the sparse checkout) in conformance-loop rounds; each demuxer fuzzed under ASan for a few minutes; host
+suites with raw counts; wpt_fast 0 regressions; Speedometer 20/20; a page-load A/B on the 12 site fixtures (no media on
+them, so it must be within noise: a page without media pays one compare per collected element).
