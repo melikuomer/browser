@@ -1,0 +1,6 @@
+<ul>
+  <li><b>Fixed: "PerformanceNavigationTiming is not defined".</b> Pages that watch their own load timing (PerformanceObserver and the navigation timing entry) now find what they look for. Cloudflare's "Just a moment..." security check, as on sahibinden.com, was the page that stopped on it.</li>
+  <li><b>sahibinden.com still does not open.</b> Its security check now runs to the end without an error and then says "Browser not supported": it needs background workers (Web Workers), which this browser does not have yet. The "querySelector of undefined" error did not show up on our saved copy of that check; Cloudflare sends a slightly different copy each time, so if you still see it, the console text helps.</li>
+  <li>Nothing else should look different from m24. Checked on a computer, not on a phone.</li>
+  <li>Please try: sahibinden.com. Expected: the "Browser not supported" page, with no error in the console.</li>
+</ul>

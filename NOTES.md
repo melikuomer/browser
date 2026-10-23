@@ -1070,3 +1070,17 @@ From ~/projects/browser-review/bughunt-m17.md, each with a red test that failed 
   logs/211016-c81-browser-suites-rerun.log]. Own-turn aborts the server never saw (cancelled before the exchange):
   Java 20 of 24 fetches and 24 of 24 EventSources, host C 24 of 24 and 24 of 24 in that run (it varies with thread
   start-up).
+
+## #82 notes: compat (#76) merged; the sahibinden.com challenge after the merge
+
+- The merge added only JS (prelude.js PerformanceObserver and the PerformanceEntry > PerformanceResourceTiming >
+  PerformanceNavigationTiming chain) and tests; nothing in #75's streams/net.js or #81's platform code needed porting.
+- On the saved challenge fixture the merged tree raises no error and the page refuses with "browser not supported".
+  Observed (diagnostic page copy under out/c82/diag, not in the tree): the script reads PerformanceObserver, then Worker,
+  then shows the refusal; it never reaches ReadableStream now that #75 provides it. So dedicated Workers from blob: URLs
+  are the one standard API between us and the challenge's next step (#76 showed, with stubs, that the gate passes once
+  Worker and pipeTo exist). Whether anything after that gate passes is untested.
+- The owner's m24 wording ("PerformanceNavigationTiming is not defined", "querySelector of undefined") does not
+  reproduce on the fixture even with m24's JS: there it dies earlier, on `new PerformanceObserver` at 2:9263. Inference:
+  the orchestrate script is re-obfuscated per ray and the owner's copy names PerformanceNavigationTiming as a global; the
+  merged tree defines it. If the querySelector error recurs on m25, a fresh fixture fetched then is the way to find it.

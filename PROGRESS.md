@@ -3308,3 +3308,13 @@
   undefined", then "not supported shown"; it never reads ReadableStream / WritableStream / PerformanceNavigationTiming.
   The refusal is the challenge's support gate on dedicated Workers (streams landed with #75, so Worker is the first
   missing piece now). Per the brief: the challenge refusing us, said and stopped; no fix attempted.
+- Speedometer through the core, merged tree [logs/100102-c82-speedometer-suites.log]: 20 of 20 workloads "done true", "no
+  error" on every one (the script's exit 1 is its last empty error grep under pipefail, as in #77/#80/#81).
+- APK m25 (versionCode 33, 0.25.0-m25; scripts/build.sh and check.sh bumped) [logs/100138-c82-build-m25.log]:
+  out/browser-m25.apk 4294166 B, sha256 6c054176adf971770ed44e8367105aa7a0a42f459322227d8a1bdee8fca36952;
+  assets/prelude.js in the APK byte-identical to src/js/prelude.js (PerformanceObserver x18, PerformanceNavigationTiming x3).
+  check.sh "checks passed 19 failed 0" [logs/100239-c82-check-m25.log] (apksigner v2, zipalign -P 16, badging
+  versionCode='33' versionName='0.25.0-m25', llvm-readelf per ABI, JNI exports match the dex natives).
+  Download page from download-page/notes-m25.html: network calls False, zip member browser-m25.apk sha256 6c054176...
+  matches, OK [logs/100253-c82-download-page-m25.log]. Not published. Not run on a device.
+- NOTES.md "#82" written. Done 2026-10-23 10:03.
