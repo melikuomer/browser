@@ -3735,3 +3735,10 @@
   html_tree 73/0; html5lib tree "passed 1792 failed 0 skipped 0" (was 1765 / skipped 27), tokenizer 6976/0 skipped 60
   (unchanged) [logs/150615-86-noscript.log]. A/B running meanwhile (logs/150308-86-load-ab.log, B built at 861b92a
   before this change).
+- 15:31 page-load A/B [logs/150308-86-load-ab.log, logs/150308-86-load-ab.verdict.txt]: first paint B/A 1.006 [0.995, 1.016] vs A/A 0.999 [0.989, 1.009]; complete 1.007
+  [1.001, 1.015] vs 1.004 [0.993, 1.017]; 24/24 rows within noise. NOTES.md "#86 page-load A/B".
+- 15:37 Speedometer through the core [logs/153234-86-speedometer-suites.log]: 20 of 20 "done true", 20 "no error" (the script's own exit status is 1
+  because its last grep for errors finds none; same as every earlier run).
+- 15:45 host suites [logs/153346-86-host-tests-2.log] (after tab_create/user_agent_for take the default UA from the config): "suites failed 0";
+  browser 157/0, about 72/0, config 35/0, session 36/0, html_tree 73/0, html5lib_tree 1792/0 skipped 0,
+  windows_compile 36/0, macos_compile 33/0; wpt_fast "passed 202 failed 265 skipped 0 (regressions 0, improved 9)".

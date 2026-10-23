@@ -41,9 +41,10 @@ BrowserTab *tab_create(Browser *browser)
     tab->id = browser->next_tab_id++;
     tab->history_index = -1;
     tab->stop_index = -1;
-    // Before its first page a tab shows about:blank, made with everything on.
+    // Before its first page a tab shows about:blank, made with everything on, and is told what
+    // the config says when no site applies.
     tab->images_enabled = 1;
-    tab->user_agent = browser->user_agent;
+    tab->user_agent = browser_page_user_agent(browser, browser->config, 0, NULL);
     tab->loaded = 1;
     tab->timer_due = -1;
     tab->pending_scroll_y = PLATFORM_KEEP_SCROLL;

@@ -1470,3 +1470,17 @@ either (it passes with neither here).
   until now, run with it (tests/html5lib.py).
 - **Not done.** No about:config page (config.set and the file are the way in; the palette lists the commands). The
   per-site UA on Windows was not measured. Tab entries are not saved with the session (a tab's id changes on restore).
+
+### #86 page-load A/B (ab-measure)
+
+tests/measure/load_bench.sh A_KIND=core BEFORE_REV=5028396 (A = main before #86, B = 861b92a: the config tree, the
+per-site decisions at load start and show, a UA lookup per request; B's library was built before the scripting-flag
+commit 943c962, which is not in this measurement), 12 site fixtures, 15 rounds of A, B, A2, 5 loads per site per
+process after a warm-up, both sides the same compiler at -O2 and the same JVM; host load 0.45-1.4, this worker's own
+suites ran during rounds 1-2, phone not measured [logs/150308-86-load-ab.log, logs/150308-86-load-ab.verdict.txt].
+- First paint geomean B/A **1.006 [95 %: 0.995, 1.016]** against the A/A floor **0.999 [0.989, 1.009]**; complete
+  **1.007 [1.001, 1.015]** against **1.004 [0.993, 1.017]**: within noise. All 24 site rows within noise (floors
+  ±0.7 % to ±10.7 %).
+- Decision: kept; the gate (config lookup within noise) is met. My reading, not measured further: complete's interval
+  just excludes 1.000, so a cost under about 1.5 % on the slowest metric is not ruled out by this run; the per-request
+  lookup is one linear pass over a few dozen entries plus a registrable-domain scan.

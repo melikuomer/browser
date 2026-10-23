@@ -215,12 +215,12 @@ static const char *user_agent_for(Browser *browser, const FetchSlot *slot)
 {
     BrowserTab *tab = browser_find_tab(browser, slot->tab);
     if (!tab)
-        return browser->user_agent;
+        return browser_page_user_agent(browser, browser->config, 0, slot->site ? slot->site : slot->url);
     PageLoad *load = tab->load;
     int load_owned = slot->owner == OWNER_DOCUMENT || slot->owner == OWNER_SHEET || slot->owner == OWNER_SCRIPT;
     if (load_owned && load && load->generation == slot->generation)
         return browser_page_user_agent(browser, load->config, tab->id, slot->owner == OWNER_DOCUMENT ? slot->url : load->final_url);
-    return tab->user_agent ? tab->user_agent : browser->user_agent;
+    return tab->user_agent;
 }
 
 // Sends the slot's current hop.
