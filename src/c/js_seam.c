@@ -87,6 +87,8 @@ JsProcess *js_process_create(void)
     process->timer_budget_ms = 5000;
     process->clock = monotonic_clock;
     process->cookies_ready = cookie_jar_init(&process->cookies) == 0;
+    pthread_mutex_init(&process->worker_lock, NULL);
+    pthread_cond_init(&process->worker_ended, NULL);
     return process;
 }
 
@@ -99,6 +101,10 @@ void js_process_destroy(JsProcess *process)
 {
     if (!process)
         return;
+    // Worker threads read the prelude's bytecode until they end; their pages have told them to.
+    js_workers_process_wait(process);
+    pthread_mutex_destroy(&process->worker_lock);
+    pthread_cond_destroy(&process->worker_ended);
     script_cache_close(process->script_cache);
     js_web_process_destroy(process);
     if (process->cookies_ready)
@@ -313,12 +319,15 @@ static char *copy_and_release(JSContext *context, Arena *arena, const char *text
 // not instanceof, so one thrown by another realm (a frame) is still recognised.
 static int is_error_like(JSContext *context, JSValueConst value)
 {
+    // Read and written with atomics: worker threads' consoles come here too (#83). Every thread
+    // finds the same id, so a race only costs one more probe.
     static JSClassID dom_exception_class;
     if (JS_IsError(value))
         return 1;
     if (!JS_IsObject(value))
         return 0;
-    if (dom_exception_class == 0) {
+    JSClassID known = __atomic_load_n(&dom_exception_class, __ATOMIC_RELAXED);
+    if (known == 0) {
         JSValue global = JS_GetGlobalObject(context);
         JSValue constructor = JS_GetPropertyStr(context, global, "DOMException");
         JS_FreeValue(context, global);
@@ -328,14 +337,15 @@ static int is_error_like(JSContext *context, JSValueConst value)
             JSValue discarded = JS_GetException(context);
             JS_FreeValue(context, discarded);
         } else if (JS_IsObject(instance)) {
-            dom_exception_class = JS_GetClassID(instance);
+            known = JS_GetClassID(instance);
+            __atomic_store_n(&dom_exception_class, known, __ATOMIC_RELAXED);
         }
         JS_FreeValue(context, instance);
     }
-    return dom_exception_class != 0 && JS_GetClassID(value) == dom_exception_class;
+    return known != 0 && JS_GetClassID(value) == known;
 }
 
-static char *display_string(JSContext *context, Arena *arena, JSValueConst value, size_t *length)
+char *js_display_string(JSContext *context, Arena *arena, JSValueConst value, size_t *length)
 {
     *length = 0;
     int error_like = is_error_like(context, value);
@@ -405,7 +415,7 @@ static JSValue console_log(JSContext *context, JSValueConst this_value, int argu
         if (index > 0)
             js_console_append(tab, " ", 1);
         size_t length = 0;
-        char *text = display_string(context, page->document->arena, arguments[index], &length);
+        char *text = js_display_string(context, page->document->arena, arguments[index], &length);
         if (text) {
             js_console_append(tab, text, length);
             // The error log keeps the first argument: usually the message itself.
@@ -424,7 +434,7 @@ void js_report_exception(JsPage *page, const char *prefix)
 {
     JSValue exception = JS_GetException(page->context);
     size_t length = 0;
-    char *text = display_string(page->context, page->document->arena, exception, &length);
+    char *text = js_display_string(page->context, page->document->arena, exception, &length);
     js_console_append(page->tab, prefix, strlen(prefix));
     if (text) {
         js_console_append(page->tab, text, length);
@@ -530,7 +540,6 @@ void js_run_pending_jobs(JsPage *page)
 }
 
 // The module hooks (ES modules section below), installed on every page runtime.
-static char *module_normalize(JSContext *context, const char *base, const char *specifier, void *opaque);
 static JSModuleDef *module_load(JSContext *context, const char *url, void *opaque);
 
 // A fresh page in document's arena: runtime, context, console, DOM bindings. The page owns
@@ -581,7 +590,7 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
         }
         JS_SetMemoryLimit(page->runtime, PAGE_JS_MEMORY_LIMIT);
         JS_SetInterruptHandler(page->runtime, interrupt_when_over_budget, tab->process);
-        JS_SetModuleLoaderFunc(page->runtime, module_normalize, module_load, tab->process);
+        JS_SetModuleLoaderFunc(page->runtime, js_module_normalize, module_load, tab->process);
         JS_SetHostPromiseRejectionTracker(page->runtime, track_rejection, NULL);
         js_dom_register_classes(page->runtime);
     }
@@ -652,10 +661,19 @@ static void drop_frame_arenas(JsPage *page)
     }
 }
 
+// Its workers are told to stop before anything of the page goes; none is waited for (#83).
+static void workers_gone(JsPage *page)
+{
+    js_workers_page_gone(page);
+    for (uint32_t index = 0; index < page->frame_count; index++)
+        workers_gone(page->frames[index]);
+}
+
 static void page_destroy(JsPage *page)
 {
     if (!page)
         return;
+    workers_gone(page);
     drop_frame_arenas(page);
     document_destroy(page->document);
 }
@@ -695,6 +713,7 @@ static void frame_destroy(JsPage *frame)
 {
     JSContext *context = frame->context;
     JSRuntime *runtime = frame->runtime;
+    js_workers_page_gone(frame);
     for (uint32_t index = 0; index < frame->document_count; index++) {
         if (context)
             release_document_page(frame->documents[index]);
@@ -729,11 +748,7 @@ static void frame_destroy(JsPage *frame)
                                   &frame->style_prototype, &frame->event_prototype, &frame->hooks };
         for (size_t index = 0; index < sizeof prototypes / sizeof prototypes[0]; index++)
             release_value(context, prototypes[index]);
-        for (size_t index = 0; index < sizeof frame->clone_intrinsics / sizeof frame->clone_intrinsics[0]; index++)
-            release_value(context, &frame->clone_intrinsics[index]);
-        for (uint32_t index = 0; index < frame->platform_prototype_count; index++)
-            release_value(context, &frame->platform_prototypes[index]);
-        frame->platform_prototype_count = 0;
+        js_clone_realm_release(&frame->clone, context);
         for (int tag = 0; tag < TAG_COUNT; tag++)
             release_value(context, &frame->tag_prototypes[tag]);
         JS_SetContextOpaque(context, NULL);
@@ -1071,7 +1086,7 @@ static JsResult result_from_bytes(const char *bytes, size_t length, int is_excep
 static JsResult result_from_value(JsPage *page, JSValueConst value, int is_exception)
 {
     size_t length = 0;
-    char *text = display_string(page->context, page->document->arena, value, &length);
+    char *text = js_display_string(page->context, page->document->arena, value, &length);
     if (!text)
         return result_from_bytes("<unprintable>", 13, is_exception);
     JsResult result = result_from_bytes(text, length, is_exception);
@@ -1239,7 +1254,7 @@ static size_t remove_dot_segments(char *output, const char *path, size_t length)
 // hook). Only URL-like specifiers resolve: absolute URLs, "/", "./" and "../". A bare
 // "lodash" needs an import map, which this browser does not have, and is the same
 // TypeError a browser throws. Returns js_malloc'd text, or NULL with the exception set.
-static char *module_normalize(JSContext *context, const char *base, const char *specifier, void *opaque)
+char *js_module_normalize(JSContext *context, const char *base, const char *specifier, void *opaque)
 {
     (void)opaque;
     size_t specifier_length = strlen(specifier);
@@ -1298,7 +1313,7 @@ static char *module_normalize(JSContext *context, const char *base, const char *
     return output;
 }
 
-static void set_import_meta_url(JSContext *context, JSModuleDef *module, const char *url)
+void js_set_import_meta_url(JSContext *context, JSModuleDef *module, const char *url)
 {
     JSValue meta = JS_GetImportMeta(context, module);
     if (JS_IsException(meta))
@@ -1336,7 +1351,7 @@ static JSModuleDef *module_load(JSContext *context, const char *url, void *opaqu
     if (JS_IsException(compiled))
         return NULL;
     JSModuleDef *module = JS_VALUE_GET_PTR(compiled);
-    set_import_meta_url(context, module, url);
+    js_set_import_meta_url(context, module, url);
     // The realm's module list keeps the module; this reference is not needed.
     JS_FreeValue(context, compiled);
     return module;
@@ -1364,7 +1379,7 @@ static int page_run_module(JsPage *page, const char *source, size_t source_lengt
         js_report_exception(page, "Uncaught ");
         failed = 1;
     } else {
-        set_import_meta_url(context, JS_VALUE_GET_PTR(compiled), name);
+        js_set_import_meta_url(context, JS_VALUE_GET_PTR(compiled), name);
         // Links and evaluates; the result is the evaluation's promise (top-level await),
         // and a throw in a module body is its rejection, not an exception here.
         JSValue promise = JS_EvalFunction(context, compiled);

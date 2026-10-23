@@ -491,6 +491,8 @@ static void host_fetch_start(void *context, const PlatformRequest *request)
 {
     HostPlatform *host = context;
     host->counters.fetch_starts++;
+    if (host->log_requests)
+        fprintf(stderr, "[request] %s %s\n", request->method ? request->method : "GET", request->url);
     const char *path = fixture_path(host, request->url);
     if (path || host->fixtures_only) {
         size_t length = 0;

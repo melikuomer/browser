@@ -74,7 +74,11 @@ static void test_window_and_navigator(JsProcess *process)
     EXPECT(tab, "navigator.language + ' ' + navigator.languages.join(',')", "tr-TR tr-TR,tr,en-US", "navigator_languages");
     EXPECT(tab, "[navigator.platform, navigator.vendor, navigator.onLine, navigator.cookieEnabled, navigator.maxTouchPoints, "
                 "navigator.hardwareConcurrency, navigator.deviceMemory, navigator.webdriver].join()",
-           "Linux aarch64,,true,false,5,8,8,false", "navigator_values");
+           "Linux aarch64,,true,true,5,8,8,false", "navigator_values");
+    // #83: cookies have worked since the jar (m7.x); cookieEnabled said false from m6, before it,
+    // and Cloudflare's challenge stops at "JavaScript and cookies are required" on that.
+    EXPECT(tab, "document.cookie = 'probe=1'; [navigator.cookieEnabled, document.cookie.indexOf('probe=1') >= 0].join()", "true,true",
+           "cookie_enabled_tells_the_truth");
     // sendBeacon left this list in #74 (the owner asked for it: facebook's ad-pixel frame calls it).
     EXPECT(tab, "['serviceWorker','clipboard','userAgentData','geolocation'].filter(function(k){return k in navigator}).length",
            "0", "navigator_absent_features");

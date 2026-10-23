@@ -39,6 +39,10 @@ struct CookieJar *js_process_cookies(JsProcess *process);
 // Wall-clock ms since the epoch (cookie expiry is wall-clock time).
 int64_t js_wall_clock_ms(void);
 void js_process_destroy(JsProcess *process);
+// Dedicated workers (#83) post from their own threads; wake is how they say so (any thread, any
+// time): the shell then calls js_tab_poll_workers for its tabs on the JS thread. Set once,
+// before any page runs. Without it a shell must poll on its own.
+void js_process_set_wake(JsProcess *process, void (*wake)(void *opaque), void *opaque);
 
 // Wall-clock budget for one evaluation, script, or event dispatch, including the promise
 // jobs it queued (default 5 s). A page's `while(1){}` must not wedge the JS thread for
@@ -202,6 +206,11 @@ char *js_tab_take_net_requests(JsTab *tab, size_t *length);
 // The answer to request id of the page with serial: status (0 with error set: a network
 // failure), the final URL, response headers ("name: value\n", names lowercase), the body.
 // Runs the page's callbacks and promise jobs. Ignored when the page has changed since.
+// What the tab's workers posted since the last call (messages, errors, console lines, their
+// network requests), delivered in their pages. Returns how many records were handled; when > 0
+// the caller runs what follows script (timers, js_tab_take_net_requests...).
+int js_tab_poll_workers(JsTab *tab);
+
 // A piece of a streamed answer (EventSource); js_tab_net_done ends it.
 void js_tab_net_chunk(JsTab *tab, uint32_t serial, uint32_t id, int status, const char *url, size_t url_length, const char *headers,
                       size_t headers_length, const char *body, size_t body_length);

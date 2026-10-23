@@ -133,17 +133,17 @@ int js_process_add_module(JsProcess *process, const char *name, const char *sour
 }
 
 // native.module(name): the module's function, read from its bytecode into this page.
-static void platform_prototype_add(JsPage *page, JSContext *context, JSValueConst prototype);
+static void platform_prototype_add(JSContext *context, JSValueConst prototype);
 
 // A prelude module's factory, called: its exports, the prototypes of the constructors among
 // them recorded as platform interfaces (data properties only: an accessor export runs when a
 // page asks for it, not here).
-static void record_constructor(JsPage *page, JSContext *context, JSValueConst value)
+static void record_constructor(JSContext *context, JSValueConst value)
 {
     if (!JS_IsConstructor(context, value))
         return;
     JSValue prototype = JS_GetPropertyStr(context, value, "prototype");
-    platform_prototype_add(page, context, prototype);
+    platform_prototype_add(context, prototype);
     JS_FreeValue(context, prototype);
 }
 
@@ -154,8 +154,7 @@ static JSValue module_factory_call(JSContext *context, JSValueConst this_value, 
     JSValue exports = JS_Call(context, data[0], this_value, argument_count, arguments);
     if (!JS_IsObject(exports))
         return exports;
-    JsPage *page = JS_GetContextOpaque(context);
-    record_constructor(page, context, exports);
+    record_constructor(context, exports);
     JSPropertyEnum *properties;
     uint32_t count;
     if (JS_GetOwnPropertyNames(context, &properties, &count, exports, JS_GPN_STRING_MASK) != 0) {
@@ -166,7 +165,7 @@ static JSValue module_factory_call(JSContext *context, JSValueConst this_value, 
         JSPropertyDescriptor descriptor;
         if (JS_GetOwnProperty(context, &descriptor, exports, properties[index].atom) != 1)
             continue;
-        record_constructor(page, context, descriptor.value);
+        record_constructor(context, descriptor.value);
         JS_FreeValue(context, descriptor.value);
         JS_FreeValue(context, descriptor.getter);
         JS_FreeValue(context, descriptor.setter);
@@ -175,16 +174,17 @@ static JSValue module_factory_call(JSContext *context, JSValueConst this_value, 
     return exports;
 }
 
-static JSValue native_module(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+// Shared with a worker's global scope (#83): the process comes from the page, or the worker.
+JSValue js_native_module(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
     JsPage *page = JS_GetContextOpaque(context);
-    if (!page || argument_count < 1)
+    JsProcess *process = page ? page->tab->process : js_worker_process(context);
+    if (!process || argument_count < 1)
         return JS_ThrowTypeError(context, "module: no page");
     const char *name = JS_ToCString(context, arguments[0]);
     if (!name)
         return JS_EXCEPTION;
-    JsProcess *process = page->tab->process;
     int slot = 0;
     while (slot < process->module_count && strcmp(process->module_names[slot], name) != 0)
         slot++;
@@ -424,7 +424,7 @@ static JSValue native_sync_fetch(JSContext *context, JSValueConst this_value, in
 
 // native.decodeUtf8(arrayBuffer) -> string (invalid sequences become U+FFFD, as TextDecoder
 // does by default; QuickJS has no TextDecoder).
-static JSValue native_decode_utf8(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+JSValue js_native_decode_utf8(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
     if (argument_count < 1)
@@ -488,7 +488,8 @@ static void pack_net_requests(JsPage *top, JsPage *page, char *packed, size_t *a
         if (page != top && request->cancel) {
             // The frame no longer wants this request: its route goes now. Adding one more for
             // the cancel (it has the same id) left two that one answer could not both remove,
-            // and a cancelled request may get no answer at all (bug hunt m17 F22).
+            // and a cancelled request may get no answer at all (bug hunt m17 F22). (A worker's
+            // cancel took its route when it was queued, js_worker.c.)
             for (uint32_t route = 0; route < top->net_route_count; route++) {
                 if (top->net_routes[route].id != request->id)
                     continue;
@@ -496,7 +497,7 @@ static void pack_net_requests(JsPage *top, JsPage *page, char *packed, size_t *a
                 top->net_routes[route] = top->net_routes[top->net_route_count];
                 break;
             }
-        } else if (page != top) {
+        } else if (page != top || request->worker_realm) {
             if (top->net_route_count == top->net_route_capacity) {
                 uint32_t capacity = top->net_route_capacity ? top->net_route_capacity * 2 : 16;
                 NetRoute *grown = arena_resize(top->document->arena, top->net_routes, (size_t)capacity * sizeof *grown);
@@ -505,7 +506,9 @@ static void pack_net_requests(JsPage *top, JsPage *page, char *packed, size_t *a
                 top->net_routes = grown;
                 top->net_route_capacity = capacity;
             }
-            top->net_routes[top->net_route_count++] = (NetRoute){request->id, page->realm_id};
+            // A worker's request goes back to the worker, under the id it knows (#83).
+            top->net_routes[top->net_route_count++] = request->worker_realm ? (NetRoute){request->id, request->worker_realm, request->worker_id}
+                                                                            : (NetRoute){request->id, page->realm_id, request->id};
         }
     }
     page->net_request_count = 0;
@@ -551,15 +554,22 @@ static void deliver_net(JsTab *tab, uint32_t serial, uint32_t id, int status, co
     JsPage *page = tab->page;
     if (!page || serial != js_tab_page_serial(tab))
         return;
-    // A frame's request: answered in that frame's realm, if the frame is still there.
+    // A frame's request: answered in that frame's realm, if the frame is still there; a
+    // worker's: into the worker's mailbox, under its own id (#83).
     for (uint32_t index = 0; index < page->net_route_count; index++) {
         if (page->net_routes[index].id != id)
             continue;
         uint32_t realm = page->net_routes[index].realm;
+        uint32_t local = page->net_routes[index].local;
         if (last)
             page->net_routes[index] = page->net_routes[--page->net_route_count];
-        page = realm_page(page, realm);
-        if (!page || !page->context)
+        JsPage *target = realm_page(page, realm);
+        if (!target) {
+            js_worker_deliver_net(page, realm, local, status, url, url_length, headers, headers_length, body, body_length, error, error_length, last);
+            return;
+        }
+        page = target;
+        if (!page->context)
             return;
         break;
     }
@@ -598,28 +608,60 @@ void js_tab_net_chunk(JsTab *tab, uint32_t serial, uint32_t id, int status, cons
     deliver_net(tab, serial, id, status, url, url_length, headers, headers_length, body, body_length, NULL, 0, 0);
 }
 
-// ---- structuredClone (HTML 2.7, #54) ---------------------------------------------------------
-// Serialize and deserialize in one walk, against QuickJS directly (not a JSON round trip):
-// primitives but symbols, ordinary objects and arrays (own enumerable string keys; an
-// object's prototype is not consulted), boxed primitives, Date, RegExp, Map, Set,
-// ArrayBuffer, typed arrays, DataView, Error, cycles and shared references (a memory of what
-// was cloned, keyed by object identity). Anything else -- functions, DOM nodes and other
-// native platform objects, symbols, proxies, promises, weak collections, detached buffers --
-// throws a DataCloneError. transfer is not supported. A sharp edge: the prelude's own
-// interfaces (URL, Headers, Blob...) are ordinary JS objects here, so they clone as plain
-// objects instead of throwing; telling them apart needs a brand on each.
+// ---- structured serialize and deserialize (HTML 2.7: #54 structuredClone, #83 postMessage) -------
+// A value becomes bytes in its own realm (serialize) and a value again in any realm (deserialize).
+// The same two functions serve structuredClone (both halves in one realm) and postMessage between a
+// page and its workers, whose QuickJS runtimes share nothing. Covered: primitives but symbols,
+// ordinary objects and arrays (own enumerable string keys; an object's prototype is not consulted),
+// boxed primitives, BigInt, Date, RegExp, Map, Set, ArrayBuffer, typed arrays, DataView, Error,
+// DOMException, cycles and shared references. Anything else -- functions, DOM nodes and other platform
+// objects, symbols, proxies, promises, weak collections, detached buffers, SharedArrayBuffer -- is a
+// DataCloneError. A sharp edge: the prelude's own interfaces (URL, Headers, Blob...) are ordinary JS
+// objects to the engine; the realm's record of their prototypes (CloneRealm) is what refuses them.
 //
-// The walk reads [[MapData]], [[DateValue]], ... and builds through the realm's intrinsics,
-// taken in js_web_install before any page script runs (bug hunt m17 F19: it used the page's
-// current globals, so Prototype.js's Array.from emptied every cloned Map).
+// Two passes, as the standard has them: every getter the walk runs has run before anything is built.
+// The walk reads [[MapData]], [[DateValue]], ... through the source realm's intrinsics and builds
+// through the target realm's, both taken before any page or worker script ran (bug hunt m17 F19: it
+// used the page's current globals, so Prototype.js's Array.from emptied every cloned Map).
+//
+// Transfer: ArrayBuffers only. Their bytes are copied into the record and the source is detached,
+// which is all a page can observe of a move (one memcpy more than a real one). MessagePort and stream
+// transfer are DataCloneErrors.
+//
+// The bytes never leave the process, so numbers are in the host's own byte order.
 enum {
     CLONE_MAP, CLONE_MAP_FOR_EACH, CLONE_MAP_SET, CLONE_SET, CLONE_SET_FOR_EACH, CLONE_SET_ADD, CLONE_DATE_GET_TIME,
     CLONE_REGEXP, CLONE_REGEXP_SOURCE, CLONE_REGEXP_FLAGS, CLONE_DATA_VIEW, CLONE_DATA_VIEW_BUFFER, CLONE_DATA_VIEW_OFFSET,
     CLONE_DATA_VIEW_LENGTH, CLONE_ERROR, CLONE_EVAL_ERROR, CLONE_RANGE_ERROR, CLONE_REFERENCE_ERROR, CLONE_SYNTAX_ERROR,
-    CLONE_TYPE_ERROR, CLONE_URI_ERROR, CLONE_NUMBER_VALUE, CLONE_STRING_VALUE, CLONE_BOOLEAN_VALUE, CLONE_INTRINSIC_COUNT
+    CLONE_TYPE_ERROR, CLONE_URI_ERROR, CLONE_NUMBER_VALUE, CLONE_STRING_VALUE, CLONE_BOOLEAN_VALUE, CLONE_BIGINT_VALUE,
+    CLONE_BIGINT, CLONE_DOM_EXCEPTION, CLONE_DOM_EXCEPTION_NAME, CLONE_DOM_EXCEPTION_MESSAGE, CLONE_INTRINSICS_USED
+};
+_Static_assert(CLONE_INTRINSICS_USED <= CLONE_INTRINSIC_COUNT, "CloneRealm.intrinsics");
+
+// Record tags. A REFERENCE names an object written earlier by its position among the objects
+// written so far (cycles and shared references).
+enum {
+    SERIAL_UNDEFINED = 1, SERIAL_NULL, SERIAL_FALSE, SERIAL_TRUE, SERIAL_INT32, SERIAL_FLOAT64, SERIAL_BIGINT, SERIAL_STRING,
+    SERIAL_REFERENCE, SERIAL_OBJECT, SERIAL_ARRAY, SERIAL_DATE, SERIAL_REGEXP, SERIAL_ARRAY_BUFFER, SERIAL_VIEW, SERIAL_MAP,
+    SERIAL_SET, SERIAL_ERROR, SERIAL_BOXED_NUMBER, SERIAL_BOXED_STRING, SERIAL_BOXED_BOOLEAN, SERIAL_BOXED_BIGINT,
+    SERIAL_DOM_EXCEPTION,
+};
+
+// A view's kind: a JSTypedArrayEnum, or this for a DataView.
+#define SERIAL_DATA_VIEW 255
+#define SERIAL_DEPTH_LIMIT 1000
+
+static const struct {
+    const char *name;
+    int intrinsic;
+} clone_error_names[] = {
+    {"Error", CLONE_ERROR}, {"EvalError", CLONE_EVAL_ERROR}, {"RangeError", CLONE_RANGE_ERROR}, {"ReferenceError", CLONE_REFERENCE_ERROR},
+    {"SyntaxError", CLONE_SYNTAX_ERROR}, {"TypeError", CLONE_TYPE_ERROR}, {"URIError", CLONE_URI_ERROR},
 };
 
 // object (a global constructor) or its prototype's member; getter: the accessor's get function.
+// JS_UNDEFINED, with no exception left behind, when the realm lacks it: a frame's context has no
+// DOMException (QuickJS-ng adds that global only to the first context of a runtime).
 static JSValue clone_intrinsic(JSContext *context, const char *object, const char *member, int getter)
 {
     JSValue global = JS_GetGlobalObject(context);
@@ -627,8 +669,12 @@ static JSValue clone_intrinsic(JSContext *context, const char *object, const cha
     JS_FreeValue(context, global);
     if (!member)
         return holder;
-    JSValue prototype = JS_GetPropertyStr(context, holder, "prototype");
+    JSValue prototype = JS_IsObject(holder) ? JS_GetPropertyStr(context, holder, "prototype") : JS_UNDEFINED;
     JS_FreeValue(context, holder);
+    if (!JS_IsObject(prototype)) {
+        JS_FreeValue(context, prototype);
+        return JS_UNDEFINED;
+    }
     JSValue value = JS_UNDEFINED;
     if (!getter) {
         value = JS_GetPropertyStr(context, prototype, member);
@@ -647,13 +693,13 @@ static JSValue clone_intrinsic(JSContext *context, const char *object, const cha
     return value;
 }
 
-static void clone_take_intrinsics(JsPage *page)
+void js_clone_realm_init(CloneRealm *realm, JSContext *context, Arena *arena)
 {
     static const struct {
         const char *object;
         const char *member;
         int getter;
-    } sources[CLONE_INTRINSIC_COUNT] = {
+    } sources[CLONE_INTRINSICS_USED] = {
         [CLONE_MAP] = {"Map", NULL, 0},
         [CLONE_MAP_FOR_EACH] = {"Map", "forEach", 0},
         [CLONE_MAP_SET] = {"Map", "set", 0},
@@ -678,41 +724,74 @@ static void clone_take_intrinsics(JsPage *page)
         [CLONE_NUMBER_VALUE] = {"Number", "valueOf", 0},
         [CLONE_STRING_VALUE] = {"String", "valueOf", 0},
         [CLONE_BOOLEAN_VALUE] = {"Boolean", "valueOf", 0},
+        [CLONE_BIGINT_VALUE] = {"BigInt", "valueOf", 0},
+        [CLONE_BIGINT] = {"BigInt", NULL, 0},
+        [CLONE_DOM_EXCEPTION] = {"DOMException", NULL, 0},
+        [CLONE_DOM_EXCEPTION_NAME] = {"DOMException", "name", 1},
+        [CLONE_DOM_EXCEPTION_MESSAGE] = {"DOMException", "message", 1},
     };
-    _Static_assert(CLONE_INTRINSIC_COUNT <= sizeof page->clone_intrinsics / sizeof page->clone_intrinsics[0], "JsPage.clone_intrinsics");
-    for (int index = 0; index < CLONE_INTRINSIC_COUNT; index++) {
-        JSValue value = clone_intrinsic(page->context, sources[index].object, sources[index].member, sources[index].getter);
+    memset(realm, 0, sizeof *realm);
+    realm->arena = arena;
+    for (int index = 0; index < CLONE_INTRINSIC_COUNT; index++)
+        realm->intrinsics[index] = JS_UNDEFINED;
+    for (int index = 0; index < CLONE_INTRINSICS_USED; index++) {
+        JSValue value = clone_intrinsic(context, sources[index].object, sources[index].member, sources[index].getter);
         if (JS_IsException(value)) {
-            JS_FreeValue(page->context, JS_GetException(page->context));
+            JS_FreeValue(context, JS_GetException(context));
             value = JS_UNDEFINED;
         }
-        page->clone_intrinsics[index] = value;
+        realm->intrinsics[index] = value;
     }
 }
 
-static void platform_prototype_add(JsPage *page, JSContext *context, JSValueConst prototype)
+void js_clone_realm_release(CloneRealm *realm, JSContext *context)
 {
-    if (!page || !JS_IsObject(prototype))
+    for (int index = 0; index < CLONE_INTRINSIC_COUNT; index++) {
+        JS_FreeValue(context, realm->intrinsics[index]);
+        realm->intrinsics[index] = JS_UNDEFINED;
+    }
+    for (uint32_t index = 0; index < realm->platform_prototype_count; index++)
+        JS_FreeValue(context, realm->platform_prototypes[index]);
+    realm->platform_prototype_count = 0;
+}
+
+void js_clone_realm_add_prototype(CloneRealm *realm, JSContext *context, JSValueConst prototype)
+{
+    if (!realm || !realm->arena || !JS_IsObject(prototype))
         return;
-    for (uint32_t index = 0; index < page->platform_prototype_count; index++) {
-        if (JS_VALUE_GET_PTR(page->platform_prototypes[index]) == JS_VALUE_GET_PTR(prototype))
+    for (uint32_t index = 0; index < realm->platform_prototype_count; index++) {
+        if (JS_VALUE_GET_PTR(realm->platform_prototypes[index]) == JS_VALUE_GET_PTR(prototype))
             return;
     }
-    if (page->platform_prototype_count == page->platform_prototype_capacity) {
-        uint32_t capacity = page->platform_prototype_capacity ? page->platform_prototype_capacity * 2 : 64;
-        JSValue *grown = arena_resize(page->document->arena, page->platform_prototypes, (size_t)capacity * sizeof *grown);
+    if (realm->platform_prototype_count == realm->platform_prototype_capacity) {
+        uint32_t capacity = realm->platform_prototype_capacity ? realm->platform_prototype_capacity * 2 : 64;
+        JSValue *grown = arena_resize(realm->arena, realm->platform_prototypes, (size_t)capacity * sizeof *grown);
         if (!grown)
             return;  // that interface's instances clone as plain objects
-        page->platform_prototypes = grown;
-        page->platform_prototype_capacity = capacity;
+        realm->platform_prototypes = grown;
+        realm->platform_prototype_capacity = capacity;
     }
-    page->platform_prototypes[page->platform_prototype_count++] = JS_DupValue(context, prototype);
+    realm->platform_prototypes[realm->platform_prototype_count++] = JS_DupValue(context, prototype);
+}
+
+// A page's context carries its JsPage; a worker's carries none and its runtime names the worker.
+CloneRealm *js_clone_realm_of(JSContext *context)
+{
+    JsPage *page = JS_GetContextOpaque(context);
+    if (page)
+        return &page->clone;
+    return js_worker_clone_realm(context);
+}
+
+static void platform_prototype_add(JSContext *context, JSValueConst prototype)
+{
+    js_clone_realm_add_prototype(js_clone_realm_of(context), context, prototype);
 }
 
 // native.evalScript(text, url): a script-inserted classic script, in global scope, named by url
 // in errors and stack traces; what it throws is thrown. (0, eval) named every one "<input>",
 // which is all the owner's Cloudflare challenge log said (#79).
-static JSValue native_eval_script(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+JSValue js_native_eval_script(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
     if (argument_count < 2)
@@ -731,24 +810,24 @@ static JSValue native_eval_script(JSContext *context, JSValueConst this_value, i
 }
 
 // native.platformPrototype(prototype): the prelude records an interface it implements in JS.
-static JSValue native_platform_prototype(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+JSValue js_native_platform_prototype(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
     if (argument_count > 0)
-        platform_prototype_add(JS_GetContextOpaque(context), context, arguments[0]);
+        platform_prototype_add(context, arguments[0]);
     return JS_UNDEFINED;
 }
 
 // An instance of one of those interfaces: one of their prototypes is on its chain.
-static int platform_instance(JsPage *page, JSContext *context, JSValueConst value)
+static int platform_instance(const CloneRealm *realm, JSContext *context, JSValueConst value)
 {
-    if (!page || page->platform_prototype_count == 0)
+    if (!realm || realm->platform_prototype_count == 0)
         return 0;
     JSValue prototype = JS_GetPrototype(context, value);
     int found = 0;
     for (int depth = 0; depth < 64 && JS_IsObject(prototype) && !found; depth++) {
-        for (uint32_t index = 0; index < page->platform_prototype_count && !found; index++)
-            found = JS_VALUE_GET_PTR(page->platform_prototypes[index]) == JS_VALUE_GET_PTR(prototype);
+        for (uint32_t index = 0; index < realm->platform_prototype_count && !found; index++)
+            found = JS_VALUE_GET_PTR(realm->platform_prototypes[index]) == JS_VALUE_GET_PTR(prototype);
         JSValue next = JS_GetPrototype(context, prototype);
         JS_FreeValue(context, prototype);
         prototype = next;
@@ -757,88 +836,254 @@ static int platform_instance(JsPage *page, JSContext *context, JSValueConst valu
     return found;
 }
 
-typedef struct CloneMemory {
-    JsPage *page;
-    void **keys;
-    JSValue *values;
-    // The source objects, held until the walk ends: an address is the key, and an object a
-    // getter drops mid-walk must not be freed and its address handed to a new object, which
-    // would then be "found" with the dead one's clone (bug hunt m17 F1).
-    JSValue *sources;
-    uint32_t capacity;  // power of two
-    uint32_t count;
-    JSClassID object_class;
-    JSClassID number_class;
-    JSClassID string_class;
-    JSClassID boolean_class;
-} CloneMemory;
-
-static uint32_t clone_slot(const CloneMemory *memory, void *key)
+static JSValue clone_error(JSContext *context)
 {
-    uint32_t slot = (uint32_t)(((uintptr_t)key >> 4) * 2654435761u) & (memory->capacity - 1);
-    while (memory->keys[slot] && memory->keys[slot] != key)
-        slot = (slot + 1) & (memory->capacity - 1);
-    return slot;
+    return JS_ThrowDOMException(context, "DataCloneError", "The object could not be cloned.");
 }
 
-static int clone_remember(JSContext *context, CloneMemory *memory, JSValueConst source, JSValueConst clone)
-{
-    if ((memory->count + 1) * 2 > memory->capacity) {
-        uint32_t capacity = memory->capacity ? memory->capacity * 2 : 64;
-        void **keys = js_mallocz(context, capacity * sizeof *keys);
-        JSValue *values = js_malloc(context, capacity * sizeof *values);
-        JSValue *sources = js_malloc(context, capacity * sizeof *sources);
-        if (!keys || !values || !sources) {
-            js_free(context, keys);
-            js_free(context, values);
-            js_free(context, sources);
-            return -1;
-        }
-        CloneMemory grown = *memory;
-        grown.keys = keys;
-        grown.values = values;
-        grown.sources = sources;
-        grown.capacity = capacity;
-        grown.count = 0;
-        for (uint32_t index = 0; index < memory->capacity; index++) {
-            if (!memory->keys[index])
-                continue;
-            uint32_t slot = clone_slot(&grown, memory->keys[index]);
-            grown.keys[slot] = memory->keys[index];
-            grown.values[slot] = memory->values[index];
-            grown.sources[slot] = memory->sources[index];
-            grown.count++;
-        }
-        js_free(context, memory->keys);
-        js_free(context, memory->values);
-        js_free(context, memory->sources);
-        *memory = grown;
-    }
-    void *key = JS_VALUE_GET_PTR(source);
-    uint32_t slot = clone_slot(memory, key);
-    memory->keys[slot] = key;
-    memory->values[slot] = JS_DupValue(context, clone);
-    memory->sources[slot] = JS_DupValue(context, source);
-    memory->count++;
-    return 0;
-}
-
-// Calls a taken intrinsic; DataCloneError when the page had none to take.
-static JSValue clone_call(JSContext *context, const CloneMemory *memory, int intrinsic, JSValueConst this_value, int argument_count,
+// Calls a taken intrinsic; DataCloneError when the realm had none to take.
+static JSValue clone_call(JSContext *context, const CloneRealm *realm, int intrinsic, JSValueConst this_value, int argument_count,
                           JSValueConst *arguments)
 {
-    JSValue function = memory->page ? memory->page->clone_intrinsics[intrinsic] : JS_UNDEFINED;
+    JSValue function = realm ? realm->intrinsics[intrinsic] : JS_UNDEFINED;
     if (!JS_IsFunction(context, function))
-        return JS_ThrowDOMException(context, "DataCloneError", "The object could not be cloned.");
+        return clone_error(context);
     return JS_Call(context, function, this_value, argument_count, arguments);
 }
 
-static JSValue clone_construct(JSContext *context, const CloneMemory *memory, int intrinsic, int argument_count, JSValueConst *arguments)
+static JSValue clone_construct(JSContext *context, const CloneRealm *realm, int intrinsic, int argument_count, JSValueConst *arguments)
 {
-    JSValue constructor = memory->page ? memory->page->clone_intrinsics[intrinsic] : JS_UNDEFINED;
+    JSValue constructor = realm ? realm->intrinsics[intrinsic] : JS_UNDEFINED;
     if (!JS_IsConstructor(context, constructor))
-        return JS_ThrowDOMException(context, "DataCloneError", "The object could not be cloned.");
+        return clone_error(context);
     return JS_CallConstructor(context, constructor, argument_count, arguments);
+}
+
+// The engine's class ids for ordinary, boxed and DOMException objects, read off one of each (they
+// are internal to quickjs.c and may move between versions).
+typedef struct CloneClasses {
+    JSClassID object;
+    JSClassID number;
+    JSClassID string;
+    JSClassID boolean;
+    JSClassID bigint;
+    JSClassID dom_exception;
+} CloneClasses;
+
+static void clone_classes(JSContext *context, const CloneRealm *realm, CloneClasses *classes)
+{
+    JSValue empty = JS_NewString(context, "");
+    JSValue probes[5] = {JS_NewObject(context), JS_ToObject(context, JS_NewInt32(context, 0)), JS_ToObject(context, empty),
+                         JS_ToObject(context, JS_FALSE), JS_ToObject(context, JS_NewBigInt64(context, 0))};
+    JS_FreeValue(context, empty);
+    classes->object = JS_GetClassID(probes[0]);
+    classes->number = JS_GetClassID(probes[1]);
+    classes->string = JS_GetClassID(probes[2]);
+    classes->boolean = JS_GetClassID(probes[3]);
+    classes->bigint = JS_GetClassID(probes[4]);
+    for (int index = 0; index < 5; index++)
+        JS_FreeValue(context, probes[index]);
+    classes->dom_exception = JS_INVALID_CLASS_ID;
+    if (realm && JS_IsConstructor(context, realm->intrinsics[CLONE_DOM_EXCEPTION])) {
+        JSValue instance = JS_CallConstructor(context, realm->intrinsics[CLONE_DOM_EXCEPTION], 0, NULL);
+        if (JS_IsException(instance))
+            JS_FreeValue(context, JS_GetException(context));
+        else
+            classes->dom_exception = JS_GetClassID(instance);
+        JS_FreeValue(context, instance);
+    }
+}
+
+typedef struct CloneWriter {
+    JSContext *context;
+    const CloneRealm *realm;
+    CloneClasses classes;
+    uint8_t *bytes;        // malloc'd: the record outlives this heap when it goes to another thread
+    size_t length;
+    size_t capacity;
+    int out_of_memory;
+    // Objects written so far: address -> position. The sources are held until the walk ends: an
+    // address is the key, and an object a getter drops mid-walk must not be freed and its address
+    // handed to a new object, which would then be "found" as the dead one (bug hunt m17 F1).
+    void **keys;
+    uint32_t *positions;
+    JSValue *sources;
+    uint32_t table_capacity;  // power of two
+    uint32_t count;
+} CloneWriter;
+
+static void put_bytes_raw(CloneWriter *writer, const void *bytes, size_t length)
+{
+    if (writer->out_of_memory)
+        return;
+    if (length > writer->capacity - writer->length) {
+        size_t capacity = writer->capacity ? writer->capacity : 256;
+        while (capacity - writer->length < length) {
+            if (capacity > SIZE_MAX / 2) {
+                writer->out_of_memory = 1;
+                return;
+            }
+            capacity *= 2;
+        }
+        uint8_t *grown = realloc(writer->bytes, capacity);
+        if (!grown) {
+            writer->out_of_memory = 1;
+            return;
+        }
+        writer->bytes = grown;
+        writer->capacity = capacity;
+    }
+    if (length)
+        memcpy(writer->bytes + writer->length, bytes, length);
+    writer->length += length;
+}
+
+static void put_u8(CloneWriter *writer, uint8_t value)
+{
+    put_bytes_raw(writer, &value, 1);
+}
+
+static void put_u32(CloneWriter *writer, uint32_t value)
+{
+    put_bytes_raw(writer, &value, 4);
+}
+
+static void put_f64(CloneWriter *writer, double value)
+{
+    put_bytes_raw(writer, &value, 8);
+}
+
+// A string as WTF-8 (lone surrogates kept: QuickJS encodes them as three bytes and decodes them back).
+static int put_string(CloneWriter *writer, JSValueConst value)
+{
+    size_t length = 0;
+    const char *text = JS_ToCStringLen(writer->context, &length, value);
+    if (!text)
+        return -1;
+    if (length > UINT32_MAX) {
+        JS_FreeCString(writer->context, text);
+        JS_ThrowRangeError(writer->context, "structured clone: string too long");
+        return -1;
+    }
+    put_u32(writer, (uint32_t)length);
+    put_bytes_raw(writer, text, length);
+    JS_FreeCString(writer->context, text);
+    return 0;
+}
+
+static uint32_t writer_slot(const CloneWriter *writer, void *key)
+{
+    uint32_t slot = (uint32_t)(((uintptr_t)key >> 4) * 2654435761u) & (writer->table_capacity - 1);
+    while (writer->keys[slot] && writer->keys[slot] != key)
+        slot = (slot + 1) & (writer->table_capacity - 1);
+    return slot;
+}
+
+// The position of an object written before, or -1.
+static int64_t writer_find(const CloneWriter *writer, JSValueConst value)
+{
+    if (!writer->table_capacity)
+        return -1;
+    uint32_t slot = writer_slot(writer, JS_VALUE_GET_PTR(value));
+    return writer->keys[slot] ? (int64_t)writer->positions[slot] : -1;
+}
+
+// Gives value the next position. -1 when out of memory (an exception is pending).
+static int writer_remember(CloneWriter *writer, JSValueConst value)
+{
+    JSContext *context = writer->context;
+    if ((writer->count + 1) * 2 > writer->table_capacity) {
+        uint32_t capacity = writer->table_capacity ? writer->table_capacity * 2 : 64;
+        void **keys = js_mallocz(context, capacity * sizeof *keys);
+        uint32_t *positions = js_malloc(context, capacity * sizeof *positions);
+        JSValue *sources = js_malloc(context, capacity * sizeof *sources);
+        if (!keys || !positions || !sources) {
+            js_free(context, keys);
+            js_free(context, positions);
+            js_free(context, sources);
+            return -1;
+        }
+        CloneWriter grown = *writer;
+        grown.keys = keys;
+        grown.positions = positions;
+        grown.sources = sources;
+        grown.table_capacity = capacity;
+        for (uint32_t index = 0; index < writer->table_capacity; index++) {
+            if (!writer->keys[index])
+                continue;
+            uint32_t slot = writer_slot(&grown, writer->keys[index]);
+            grown.keys[slot] = writer->keys[index];
+            grown.positions[slot] = writer->positions[index];
+            grown.sources[slot] = writer->sources[index];
+        }
+        js_free(context, writer->keys);
+        js_free(context, writer->positions);
+        js_free(context, writer->sources);
+        writer->keys = grown.keys;
+        writer->positions = grown.positions;
+        writer->sources = grown.sources;
+        writer->table_capacity = grown.table_capacity;
+    }
+    void *key = JS_VALUE_GET_PTR(value);
+    uint32_t slot = writer_slot(writer, key);
+    writer->keys[slot] = key;
+    writer->positions[slot] = writer->count++;
+    writer->sources[slot] = JS_DupValue(context, value);
+    return 0;
+}
+
+static void writer_free(CloneWriter *writer)
+{
+    for (uint32_t index = 0; index < writer->table_capacity; index++) {
+        if (writer->keys[index])
+            JS_FreeValue(writer->context, writer->sources[index]);
+    }
+    js_free(writer->context, writer->keys);
+    js_free(writer->context, writer->positions);
+    js_free(writer->context, writer->sources);
+    writer->keys = NULL;
+    writer->table_capacity = 0;
+}
+
+static int write_value(CloneWriter *writer, JSValueConst value, int depth);
+
+// Own enumerable string-keyed properties, each still own when its turn comes: count, then pairs.
+static int write_properties(CloneWriter *writer, JSValueConst source, int depth)
+{
+    JSContext *context = writer->context;
+    JSPropertyEnum *properties;
+    uint32_t count;
+    if (JS_GetOwnPropertyNames(context, &properties, &count, source, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) != 0)
+        return -1;
+    size_t count_at = writer->length;
+    put_u32(writer, 0);  // patched below: a getter may delete a key before its turn
+    uint32_t written = 0;
+    int failed = 0;
+    for (uint32_t index = 0; index < count && !failed; index++) {
+        int own = JS_GetOwnProperty(context, NULL, source, properties[index].atom);
+        if (own < 0) {
+            failed = 1;
+            break;
+        }
+        if (own == 0)
+            continue;
+        JSValue property = JS_GetProperty(context, source, properties[index].atom);
+        if (JS_IsException(property)) {
+            failed = 1;
+            break;
+        }
+        JSValue key = JS_AtomToString(context, properties[index].atom);
+        failed = JS_IsException(key) || put_string(writer, key) != 0 || write_value(writer, property, depth + 1) != 0;
+        JS_FreeValue(context, key);
+        JS_FreeValue(context, property);
+        written++;
+    }
+    JS_FreePropertyEnum(context, properties, count);
+    if (failed)
+        return -1;
+    if (!writer->out_of_memory)
+        memcpy(writer->bytes + count_at, &written, 4);
+    return 0;
 }
 
 // Map/Set forEach's callback: (value, key) appended to the array in data[0], keys first.
@@ -862,113 +1107,131 @@ static JSValue clone_collect_entry(JSContext *context, JSValueConst this_value, 
     return JS_UNDEFINED;
 }
 
-static JSValue clone_error(JSContext *context)
+static int write_number_or_string(CloneWriter *writer, JSValueConst primitive)
 {
-    return JS_ThrowDOMException(context, "DataCloneError", "The object could not be cloned.");
-}
-
-static JSValue clone_value(JSContext *context, CloneMemory *memory, JSValueConst value, int depth);
-
-// Copies own enumerable string-keyed properties of source onto target, cloned.
-static int clone_properties(JSContext *context, CloneMemory *memory, JSValueConst source, JSValueConst target, int depth)
-{
-    JSPropertyEnum *properties;
-    uint32_t count;
-    if (JS_GetOwnPropertyNames(context, &properties, &count, source, JS_GPN_STRING_MASK | JS_GPN_ENUM_ONLY) != 0)
-        return -1;
-    int failed = 0;
-    for (uint32_t index = 0; index < count && !failed; index++) {
-        JSValue property = JS_GetProperty(context, source, properties[index].atom);
-        if (JS_IsException(property)) {
-            failed = 1;
-            break;
-        }
-        JSValue copy = clone_value(context, memory, property, depth + 1);
-        JS_FreeValue(context, property);
-        if (JS_IsException(copy) || JS_DefinePropertyValue(context, target, properties[index].atom, copy, JS_PROP_C_W_E) < 0)
-            failed = 1;
+    if (JS_VALUE_GET_TAG(primitive) == JS_TAG_INT) {
+        put_u8(writer, SERIAL_INT32);
+        put_u32(writer, (uint32_t)JS_VALUE_GET_INT(primitive));
+        return 0;
     }
-    JS_FreePropertyEnum(context, properties, count);
-    return failed ? -1 : 0;
+    if (JS_IsNumber(primitive)) {
+        double number = 0;
+        JS_ToFloat64(writer->context, &number, primitive);  // a number already: no page code runs
+        put_u8(writer, SERIAL_FLOAT64);
+        put_f64(writer, number);
+        return 0;
+    }
+    if (JS_IsBigInt(primitive)) {
+        put_u8(writer, SERIAL_BIGINT);
+        return put_string(writer, primitive);  // decimal digits, a leading '-' when negative
+    }
+    put_u8(writer, SERIAL_STRING);
+    return put_string(writer, primitive);
 }
 
-static JSValue clone_value(JSContext *context, CloneMemory *memory, JSValueConst value, int depth)
+static int write_value(CloneWriter *writer, JSValueConst value, int depth)
 {
+    JSContext *context = writer->context;
+    const CloneRealm *realm = writer->realm;
     if (!JS_IsObject(value)) {
-        if (JS_IsSymbol(value))
-            return clone_error(context);
-        return JS_DupValue(context, value);
+        if (JS_IsUndefined(value))
+            put_u8(writer, SERIAL_UNDEFINED);
+        else if (JS_IsNull(value))
+            put_u8(writer, SERIAL_NULL);
+        else if (JS_IsBool(value))
+            put_u8(writer, JS_ToBool(context, value) ? SERIAL_TRUE : SERIAL_FALSE);
+        else if (JS_IsNumber(value) || JS_IsBigInt(value) || JS_IsString(value))
+            return write_number_or_string(writer, value);
+        else {
+            clone_error(context);  // symbols
+            return -1;
+        }
+        return 0;
     }
-    if (depth > 1000)
-        return JS_ThrowRangeError(context, "structuredClone: too deep");
-    void *key = JS_VALUE_GET_PTR(value);
-    if (memory->capacity) {
-        uint32_t slot = clone_slot(memory, key);
-        if (memory->keys[slot] == key)
-            return JS_DupValue(context, memory->values[slot]);
+    if (depth > SERIAL_DEPTH_LIMIT) {
+        JS_ThrowRangeError(context, "structuredClone: too deep");
+        return -1;
+    }
+    int64_t seen = writer_find(writer, value);
+    if (seen >= 0) {
+        put_u8(writer, SERIAL_REFERENCE);
+        put_u32(writer, (uint32_t)seen);
+        return 0;
     }
     if (JS_IsFunction(context, value) || JS_IsProxy(value) || JS_IsPromise(value) || JS_IsWeakMap(value) || JS_IsWeakSet(value) ||
-        JS_IsWeakRef(value))
-        return clone_error(context);
-    JSValue clone;
+        JS_IsWeakRef(value)) {
+        clone_error(context);
+        return -1;
+    }
+    JSClassID class_id = JS_GetClassID(value);
     if (JS_IsArray(value)) {
         // ArrayCreate(length): trailing holes are no own properties, the length keeps them
         // (bug hunt m17 F3). An array's length is its own data property: reading it runs no page code.
         int64_t length = 0;
-        if (JS_GetLength(context, value, &length) != 0)
-            return JS_EXCEPTION;
-        clone = JS_NewArray(context);
-        if (JS_IsException(clone) || JS_SetLength(context, clone, length) < 0 || clone_remember(context, memory, value, clone) != 0 ||
-            clone_properties(context, memory, value, clone, depth) != 0) {
-            JS_FreeValue(context, clone);
-            return JS_EXCEPTION;
-        }
-        return clone;
+        if (JS_GetLength(context, value, &length) != 0 || writer_remember(writer, value) != 0)
+            return -1;
+        put_u8(writer, SERIAL_ARRAY);
+        put_f64(writer, (double)length);
+        return write_properties(writer, value, depth);
     }
     if (JS_IsDate(value)) {
-        JSValue time = clone_call(context, memory, CLONE_DATE_GET_TIME, value, 0, NULL);
+        JSValue time = clone_call(context, realm, CLONE_DATE_GET_TIME, value, 0, NULL);
         if (JS_IsException(time))
-            return JS_EXCEPTION;
+            return -1;
         double milliseconds = 0;
-        JS_ToFloat64(context, &milliseconds, time);  // a number already: no page code runs
+        JS_ToFloat64(context, &milliseconds, time);
         JS_FreeValue(context, time);
-        clone = JS_NewDate(context, milliseconds);
-    } else if (JS_IsRegExp(value)) {
-        JSValue arguments[2];
-        arguments[0] = clone_call(context, memory, CLONE_REGEXP_SOURCE, value, 0, NULL);
-        if (JS_IsException(arguments[0]))
-            return JS_EXCEPTION;
-        arguments[1] = clone_call(context, memory, CLONE_REGEXP_FLAGS, value, 0, NULL);
-        if (JS_IsException(arguments[1])) {
-            JS_FreeValue(context, arguments[0]);
-            return JS_EXCEPTION;
+        if (writer_remember(writer, value) != 0)
+            return -1;
+        put_u8(writer, SERIAL_DATE);
+        put_f64(writer, milliseconds);
+        return 0;
+    }
+    if (JS_IsRegExp(value)) {
+        JSValue source = clone_call(context, realm, CLONE_REGEXP_SOURCE, value, 0, NULL);
+        JSValue flags = JS_IsException(source) ? JS_EXCEPTION : clone_call(context, realm, CLONE_REGEXP_FLAGS, value, 0, NULL);
+        int failed = JS_IsException(flags) || writer_remember(writer, value) != 0;
+        if (!failed) {
+            put_u8(writer, SERIAL_REGEXP);
+            failed = put_string(writer, source) != 0 || put_string(writer, flags) != 0;
         }
-        clone = clone_construct(context, memory, CLONE_REGEXP, 2, (JSValueConst *)arguments);
-        JS_FreeValue(context, arguments[0]);
-        JS_FreeValue(context, arguments[1]);
-    } else if (JS_IsArrayBuffer(value)) {
-        size_t size;
+        JS_FreeValue(context, source);
+        JS_FreeValue(context, flags);
+        return failed ? -1 : 0;
+    }
+    if (JS_IsArrayBuffer(value)) {
+        size_t size = 0;
         uint8_t *bytes = JS_GetArrayBuffer(context, &size, value);
         if (!bytes && JS_HasException(context)) {
             // Detached: QuickJS threw a TypeError and returned no bytes; the standard's answer
-            // is a DataCloneError, not an empty buffer with that TypeError left pending (bug
-            // hunt m17 F4). A zero-length buffer that is not detached returns no exception.
+            // is a DataCloneError (bug hunt m17 F4). A zero-length buffer returns no exception.
             JS_FreeValue(context, JS_GetException(context));
-            return clone_error(context);
+            clone_error(context);
+            return -1;
         }
-        clone = JS_NewArrayBufferCopy(context, bytes ? bytes : (const uint8_t *)"", size);
-    } else if (JS_GetTypedArrayType(value) >= 0 || JS_IsDataView(value)) {
+        if (size > UINT32_MAX) {
+            JS_ThrowRangeError(context, "structured clone: buffer too large");
+            return -1;
+        }
+        if (writer_remember(writer, value) != 0)
+            return -1;
+        put_u8(writer, SERIAL_ARRAY_BUFFER);
+        put_u32(writer, (uint32_t)size);
+        put_bytes_raw(writer, bytes, size);
+        return 0;
+    }
+    if (JS_GetTypedArrayType(value) >= 0 || JS_IsDataView(value)) {
         size_t offset = 0;
         size_t length = 0;
         size_t element_size = 1;
         JSValue buffer;
         int data_view = JS_IsDataView(value);
         if (data_view) {
-            buffer = clone_call(context, memory, CLONE_DATA_VIEW_BUFFER, value, 0, NULL);
+            buffer = clone_call(context, realm, CLONE_DATA_VIEW_BUFFER, value, 0, NULL);
             if (JS_IsException(buffer))
-                return JS_EXCEPTION;
-            JSValue offset_value = clone_call(context, memory, CLONE_DATA_VIEW_OFFSET, value, 0, NULL);
-            JSValue length_value = JS_IsException(offset_value) ? JS_EXCEPTION : clone_call(context, memory, CLONE_DATA_VIEW_LENGTH, value, 0, NULL);
+                return -1;
+            JSValue offset_value = clone_call(context, realm, CLONE_DATA_VIEW_OFFSET, value, 0, NULL);
+            JSValue length_value = JS_IsException(offset_value) ? JS_EXCEPTION : clone_call(context, realm, CLONE_DATA_VIEW_LENGTH, value, 0, NULL);
             double numbers[2] = {0, 0};
             JS_ToFloat64(context, &numbers[0], offset_value);
             JS_ToFloat64(context, &numbers[1], length_value);
@@ -976,155 +1239,580 @@ static JSValue clone_value(JSContext *context, CloneMemory *memory, JSValueConst
             JS_FreeValue(context, length_value);
             if (JS_IsException(length_value)) {
                 JS_FreeValue(context, buffer);
-                return JS_EXCEPTION;
+                return -1;
             }
             offset = (size_t)numbers[0];
             length = (size_t)numbers[1];
         } else {
             buffer = JS_GetTypedArrayBuffer(context, value, &offset, &length, &element_size);
+            if (JS_IsException(buffer))
+                return -1;
         }
-        if (JS_IsException(buffer))
-            return JS_EXCEPTION;
-        JSValue buffer_copy = clone_value(context, memory, buffer, depth + 1);
+        if (writer_remember(writer, value) != 0) {
+            JS_FreeValue(context, buffer);
+            return -1;
+        }
+        put_u8(writer, SERIAL_VIEW);
+        put_u8(writer, data_view ? SERIAL_DATA_VIEW : (uint8_t)JS_GetTypedArrayType(value));
+        int failed = write_value(writer, buffer, depth + 1);
         JS_FreeValue(context, buffer);
-        if (JS_IsException(buffer_copy))
-            return JS_EXCEPTION;
-        JSValue arguments[3] = {buffer_copy, JS_NewInt64(context, (int64_t)offset), JS_NewInt64(context, (int64_t)(length / (element_size ? element_size : 1)))};
-        if (data_view)
-            clone = clone_construct(context, memory, CLONE_DATA_VIEW, 3, (JSValueConst *)arguments);
-        else
-            clone = JS_NewTypedArray(context, 3, (JSValueConst *)arguments, (JSTypedArrayEnum)JS_GetTypedArrayType(value));
-        JS_FreeValue(context, buffer_copy);
-    } else if (JS_IsMap(value) || JS_IsSet(value)) {
+        if (failed)
+            return -1;
+        put_f64(writer, (double)offset);
+        put_f64(writer, (double)(length / (element_size ? element_size : 1)));
+        return 0;
+    }
+    if (JS_IsMap(value) || JS_IsSet(value)) {
         int is_map = JS_IsMap(value);
-        clone = clone_construct(context, memory, is_map ? CLONE_MAP : CLONE_SET, 0, NULL);
-        if (JS_IsException(clone) || clone_remember(context, memory, value, clone) != 0) {
-            JS_FreeValue(context, clone);
-            return JS_EXCEPTION;
-        }
+        if (writer_remember(writer, value) != 0)
+            return -1;
         // The entries first, through the realm's own forEach (which walks the collection's
-        // data, no iterator a page could replace), then each one cloned.
+        // data, no iterator a page could replace), then each one written.
         JSValue entries = JS_NewArray(context);
         JSValue collect = JS_NewCFunctionData(context, clone_collect_entry, 2, is_map, 1, (JSValueConst *)&entries);
-        JSValue walked = JS_IsException(collect) ? JS_EXCEPTION : clone_call(context, memory, is_map ? CLONE_MAP_FOR_EACH : CLONE_SET_FOR_EACH, value, 1,
+        JSValue walked = JS_IsException(collect) ? JS_EXCEPTION : clone_call(context, realm, is_map ? CLONE_MAP_FOR_EACH : CLONE_SET_FOR_EACH, value, 1,
                                                                              (JSValueConst *)&collect);
         JS_FreeValue(context, collect);
         int64_t count = 0;
         int failed = JS_IsException(walked) || JS_GetLength(context, entries, &count) != 0;
         JS_FreeValue(context, walked);
         int step = is_map ? 2 : 1;
-        for (int64_t index = 0; index + step <= count && !failed; index += step) {
-            JSValue arguments[2] = {JS_UNDEFINED, JS_UNDEFINED};
-            for (int part = 0; part < step && !failed; part++) {
-                JSValue entry = JS_GetPropertyInt64(context, entries, index + part);
-                arguments[part] = clone_value(context, memory, entry, depth + 1);
-                JS_FreeValue(context, entry);
-                failed = JS_IsException(arguments[part]);
+        if (!failed) {
+            put_u8(writer, is_map ? SERIAL_MAP : SERIAL_SET);
+            put_u32(writer, (uint32_t)(count / step));
+        }
+        int64_t elements = (count / step) * step;
+        for (int64_t index = 0; index < elements && !failed; index++) {
+            JSValue entry = JS_GetPropertyInt64(context, entries, index);
+            failed = write_value(writer, entry, depth + 1) != 0;
+            JS_FreeValue(context, entry);
+        }
+        JS_FreeValue(context, entries);
+        return failed ? -1 : 0;
+    }
+    if (JS_IsError(value)) {
+        // The standard's error names keep their constructor; anything else is an Error. The
+        // message is an own data property's, as the standard reads it; the stack goes along
+        // when it is a string (what the console shows of a worker's error).
+        JSValue name = JS_GetPropertyStr(context, value, "name");
+        if (JS_IsException(name))
+            return -1;
+        const char *text = JS_ToCString(context, name);
+        JS_FreeValue(context, name);
+        if (!text)
+            return -1;
+        uint8_t kind = 0;
+        for (size_t index = 0; index < sizeof clone_error_names / sizeof clone_error_names[0]; index++) {
+            if (strcmp(text, clone_error_names[index].name) == 0)
+                kind = (uint8_t)index;
+        }
+        JS_FreeCString(context, text);
+        JSAtom message_atom = JS_NewAtom(context, "message");
+        JSPropertyDescriptor descriptor;
+        int has = JS_GetOwnProperty(context, &descriptor, value, message_atom);
+        JS_FreeAtom(context, message_atom);
+        if (has < 0)
+            return -1;
+        JSValue message = JS_UNDEFINED;
+        if (has == 1) {
+            if (!(descriptor.flags & JS_PROP_GETSET))
+                message = JS_DupValue(context, descriptor.value);
+            JS_FreeValue(context, descriptor.value);
+            JS_FreeValue(context, descriptor.getter);
+            JS_FreeValue(context, descriptor.setter);
+        }
+        JSValue stack = JS_GetPropertyStr(context, value, "stack");
+        if (JS_IsException(stack)) {
+            JS_FreeValue(context, message);
+            return -1;
+        }
+        int failed = writer_remember(writer, value) != 0;
+        if (!failed) {
+            put_u8(writer, SERIAL_ERROR);
+            put_u8(writer, kind);
+            put_u8(writer, has == 1 && !JS_IsUndefined(message));
+            if (has == 1 && !JS_IsUndefined(message))
+                failed = put_string(writer, message) != 0;
+            put_u8(writer, JS_IsString(stack));
+            if (!failed && JS_IsString(stack))
+                failed = put_string(writer, stack) != 0;
+        }
+        JS_FreeValue(context, message);
+        JS_FreeValue(context, stack);
+        return failed ? -1 : 0;
+    }
+    if (class_id == writer->classes.number || class_id == writer->classes.string || class_id == writer->classes.boolean ||
+        class_id == writer->classes.bigint) {
+        // A boxed primitive stays boxed (new Number(5) clones to a Number object), its value
+        // read through the realm's valueOf, which reads the internal slot (bug hunt m17 F2).
+        int intrinsic = class_id == writer->classes.number   ? CLONE_NUMBER_VALUE
+                        : class_id == writer->classes.string ? CLONE_STRING_VALUE
+                        : class_id == writer->classes.bigint ? CLONE_BIGINT_VALUE
+                                                             : CLONE_BOOLEAN_VALUE;
+        JSValue primitive = clone_call(context, realm, intrinsic, value, 0, NULL);
+        if (JS_IsException(primitive) || writer_remember(writer, value) != 0) {
+            JS_FreeValue(context, primitive);
+            return -1;
+        }
+        int failed = 0;
+        if (intrinsic == CLONE_BOOLEAN_VALUE) {
+            put_u8(writer, SERIAL_BOXED_BOOLEAN);
+            put_u8(writer, (uint8_t)JS_ToBool(context, primitive));
+        } else if (intrinsic == CLONE_NUMBER_VALUE) {
+            double number = 0;
+            JS_ToFloat64(context, &number, primitive);
+            put_u8(writer, SERIAL_BOXED_NUMBER);
+            put_f64(writer, number);
+        } else {
+            put_u8(writer, intrinsic == CLONE_STRING_VALUE ? SERIAL_BOXED_STRING : SERIAL_BOXED_BIGINT);
+            failed = put_string(writer, primitive) != 0;
+        }
+        JS_FreeValue(context, primitive);
+        return failed ? -1 : 0;
+    }
+    if (class_id == writer->classes.dom_exception && class_id != JS_INVALID_CLASS_ID) {
+        // A DOMException is serializable (WebIDL): its name and message, read from its slots.
+        JSValue name = clone_call(context, realm, CLONE_DOM_EXCEPTION_NAME, value, 0, NULL);
+        JSValue message = JS_IsException(name) ? JS_EXCEPTION : clone_call(context, realm, CLONE_DOM_EXCEPTION_MESSAGE, value, 0, NULL);
+        int failed = JS_IsException(message) || writer_remember(writer, value) != 0;
+        if (!failed) {
+            put_u8(writer, SERIAL_DOM_EXCEPTION);
+            failed = put_string(writer, name) != 0 || put_string(writer, message) != 0;
+        }
+        JS_FreeValue(context, name);
+        JS_FreeValue(context, message);
+        return failed ? -1 : 0;
+    }
+    // An ordinary object, whatever its prototype (a class instance, Object.create(...)): the
+    // clone is an Object with the own enumerable properties (bug hunt m17 F2: anything whose
+    // prototype was not Object.prototype threw). Objects of any other class (DOM wrappers and
+    // the engine's exotic objects, SharedArrayBuffer among them) are platform objects.
+    if (class_id != writer->classes.object || platform_instance(realm, context, value)) {
+        clone_error(context);
+        return -1;
+    }
+    if (writer_remember(writer, value) != 0)
+        return -1;
+    put_u8(writer, SERIAL_OBJECT);
+    return write_properties(writer, value, depth);
+}
+
+// The transfer list: ArrayBuffers, each once, none detached. -1 with a DataCloneError pending.
+static int check_transfer(JSContext *context, JSValueConst transfer, JSValue **list, uint32_t *count)
+{
+    *list = NULL;
+    *count = 0;
+    if (JS_IsUndefined(transfer) || JS_IsNull(transfer))
+        return 0;
+    int64_t length = 0;
+    if (JS_GetLength(context, transfer, &length) != 0)
+        return -1;
+    if (length < 0 || length > 65536) {
+        JS_ThrowRangeError(context, "structured clone: transfer list too long");
+        return -1;
+    }
+    if (length == 0)
+        return 0;
+    JSValue *items = js_mallocz(context, (size_t)length * sizeof *items);
+    if (!items)
+        return -1;
+    for (int64_t index = 0; index < length; index++) {
+        JSValue item = JS_GetPropertyInt64(context, transfer, index);
+        items[index] = item;
+        *count = (uint32_t)index + 1;
+        int problem = 0;
+        if (JS_IsException(item)) {
+            *list = items;
+            return -1;
+        }
+        if (!JS_IsArrayBuffer(item)) {
+            problem = 1;
+        } else {
+            size_t size;
+            if (!JS_GetArrayBuffer(context, &size, item) && JS_HasException(context)) {
+                JS_FreeValue(context, JS_GetException(context));
+                problem = 1;  // detached
+            }
+            for (int64_t before = 0; before < index && !problem; before++)
+                problem = JS_VALUE_GET_PTR(items[before]) == JS_VALUE_GET_PTR(item);
+        }
+        if (problem) {
+            *list = items;
+            JS_ThrowDOMException(context, "DataCloneError", JS_IsArrayBuffer(item) ? "An ArrayBuffer is detached or listed twice for transfer."
+                                                                                  : "Only ArrayBuffers can be transferred here.");
+            return -1;
+        }
+    }
+    *list = items;
+    return 0;
+}
+
+uint8_t *js_clone_serialize(JSContext *context, const CloneRealm *realm, JSValueConst value, JSValueConst transfer, size_t *length)
+{
+    *length = 0;
+    JSValue *transfers = NULL;
+    uint32_t transfer_count = 0;
+    int failed = check_transfer(context, transfer, &transfers, &transfer_count) != 0;
+    CloneWriter writer;
+    memset(&writer, 0, sizeof writer);
+    writer.context = context;
+    writer.realm = realm;
+    if (!failed) {
+        clone_classes(context, realm, &writer.classes);
+        failed = write_value(&writer, value, 0) != 0;
+        if (!failed && writer.out_of_memory) {
+            JS_ThrowOutOfMemory(context);
+            failed = 1;
+        }
+    }
+    writer_free(&writer);
+    if (!failed) {
+        for (uint32_t index = 0; index < transfer_count; index++)
+            JS_DetachArrayBuffer(context, transfers[index]);
+    }
+    for (uint32_t index = 0; index < transfer_count; index++)
+        JS_FreeValue(context, transfers[index]);
+    js_free(context, transfers);
+    if (failed) {
+        free(writer.bytes);
+        return NULL;
+    }
+    if (!writer.bytes) {
+        writer.bytes = malloc(1);
+        if (!writer.bytes) {
+            JS_ThrowOutOfMemory(context);
+            return NULL;
+        }
+    }
+    *length = writer.length;
+    return writer.bytes;
+}
+
+typedef struct CloneReader {
+    JSContext *context;
+    const CloneRealm *realm;
+    const uint8_t *at;
+    const uint8_t *end;
+    JSValue *objects;    // by position; each held until the read ends
+    uint32_t count;
+    uint32_t capacity;
+} CloneReader;
+
+static int take_bytes(CloneReader *reader, void *output, size_t length)
+{
+    if ((size_t)(reader->end - reader->at) < length)
+        return -1;
+    memcpy(output, reader->at, length);
+    reader->at += length;
+    return 0;
+}
+
+static JSValue malformed(JSContext *context)
+{
+    return JS_ThrowDOMException(context, "DataCloneError", "The serialized data is malformed.");
+}
+
+static JSValue take_string(CloneReader *reader)
+{
+    uint32_t length;
+    if (take_bytes(reader, &length, 4) != 0 || (size_t)(reader->end - reader->at) < length)
+        return malformed(reader->context);
+    JSValue text = JS_NewStringLen(reader->context, (const char *)reader->at, length);
+    reader->at += length;
+    return text;
+}
+
+// Reserves the next position (cycles point at an object before it is complete).
+static int64_t reader_reserve(CloneReader *reader)
+{
+    if (reader->count == reader->capacity) {
+        uint32_t capacity = reader->capacity ? reader->capacity * 2 : 32;
+        JSValue *grown = js_realloc(reader->context, reader->objects, capacity * sizeof *grown);
+        if (!grown)
+            return -1;
+        reader->objects = grown;
+        reader->capacity = capacity;
+    }
+    reader->objects[reader->count] = JS_UNDEFINED;
+    return reader->count++;
+}
+
+static JSValue read_value(CloneReader *reader, int depth);
+
+static int read_properties(CloneReader *reader, JSValueConst target, int depth)
+{
+    JSContext *context = reader->context;
+    uint32_t count;
+    if (take_bytes(reader, &count, 4) != 0) {
+        malformed(context);
+        return -1;
+    }
+    for (uint32_t index = 0; index < count; index++) {
+        JSValue key = take_string(reader);
+        if (JS_IsException(key))
+            return -1;
+        JSAtom atom = JS_ValueToAtom(context, key);
+        JS_FreeValue(context, key);
+        if (atom == JS_ATOM_NULL)
+            return -1;
+        JSValue property = read_value(reader, depth + 1);
+        if (JS_IsException(property) || JS_DefinePropertyValue(context, target, atom, property, JS_PROP_C_W_E) < 0) {
+            JS_FreeAtom(context, atom);
+            return -1;
+        }
+        JS_FreeAtom(context, atom);
+    }
+    return 0;
+}
+
+static JSValue read_value(CloneReader *reader, int depth)
+{
+    JSContext *context = reader->context;
+    const CloneRealm *realm = reader->realm;
+    uint8_t tag;
+    if (depth > SERIAL_DEPTH_LIMIT + 1 || take_bytes(reader, &tag, 1) != 0)
+        return malformed(context);
+    switch (tag) {
+    case SERIAL_UNDEFINED:
+        return JS_UNDEFINED;
+    case SERIAL_NULL:
+        return JS_NULL;
+    case SERIAL_FALSE:
+        return JS_FALSE;
+    case SERIAL_TRUE:
+        return JS_TRUE;
+    case SERIAL_INT32: {
+        uint32_t value;
+        if (take_bytes(reader, &value, 4) != 0)
+            return malformed(context);
+        return JS_NewInt32(context, (int32_t)value);
+    }
+    case SERIAL_FLOAT64: {
+        double value;
+        if (take_bytes(reader, &value, 8) != 0)
+            return malformed(context);
+        return JS_NewFloat64(context, value);
+    }
+    case SERIAL_BIGINT: {
+        JSValue digits = take_string(reader);
+        if (JS_IsException(digits))
+            return JS_EXCEPTION;
+        JSValue value = clone_call(context, realm, CLONE_BIGINT, JS_UNDEFINED, 1, (JSValueConst *)&digits);
+        JS_FreeValue(context, digits);
+        return value;
+    }
+    case SERIAL_STRING:
+        return take_string(reader);
+    case SERIAL_REFERENCE: {
+        uint32_t position;
+        if (take_bytes(reader, &position, 4) != 0 || position >= reader->count || JS_IsUndefined(reader->objects[position]))
+            return malformed(context);
+        return JS_DupValue(context, reader->objects[position]);
+    }
+    default:
+        break;
+    }
+    int64_t position = reader_reserve(reader);
+    if (position < 0)
+        return JS_ThrowOutOfMemory(context);
+    JSValue made = JS_EXCEPTION;
+    switch (tag) {
+    case SERIAL_OBJECT:
+    case SERIAL_ARRAY: {
+        double length = 0;
+        if (tag == SERIAL_ARRAY && take_bytes(reader, &length, 8) != 0)
+            return malformed(context);
+        made = tag == SERIAL_ARRAY ? JS_NewArray(context) : JS_NewObject(context);
+        if (JS_IsException(made))
+            return made;
+        reader->objects[position] = JS_DupValue(context, made);
+        if ((tag == SERIAL_ARRAY && JS_SetLength(context, made, (int64_t)length) < 0) || read_properties(reader, made, depth) != 0) {
+            JS_FreeValue(context, made);
+            return JS_EXCEPTION;
+        }
+        return made;
+    }
+    case SERIAL_MAP:
+    case SERIAL_SET: {
+        uint32_t count;
+        if (take_bytes(reader, &count, 4) != 0)
+            return malformed(context);
+        int is_map = tag == SERIAL_MAP;
+        made = clone_construct(context, realm, is_map ? CLONE_MAP : CLONE_SET, 0, NULL);
+        if (JS_IsException(made))
+            return made;
+        reader->objects[position] = JS_DupValue(context, made);
+        for (uint32_t index = 0; index < count; index++) {
+            JSValue entry[2] = {JS_UNDEFINED, JS_UNDEFINED};
+            int failed = 0;
+            for (int part = 0; part < (is_map ? 2 : 1) && !failed; part++) {
+                entry[part] = read_value(reader, depth + 1);
+                failed = JS_IsException(entry[part]);
             }
             if (!failed) {
-                JSValue result = clone_call(context, memory, is_map ? CLONE_MAP_SET : CLONE_SET_ADD, clone, step, (JSValueConst *)arguments);
+                JSValue result = clone_call(context, realm, is_map ? CLONE_MAP_SET : CLONE_SET_ADD, made, is_map ? 2 : 1, (JSValueConst *)entry);
                 failed = JS_IsException(result);
                 JS_FreeValue(context, result);
             }
-            JS_FreeValue(context, arguments[0]);
-            JS_FreeValue(context, arguments[1]);
+            JS_FreeValue(context, entry[0]);
+            JS_FreeValue(context, entry[1]);
+            if (failed) {
+                JS_FreeValue(context, made);
+                return JS_EXCEPTION;
+            }
         }
-        JS_FreeValue(context, entries);
-        if (failed) {
-            JS_FreeValue(context, clone);
-            return JS_EXCEPTION;
+        return made;
+    }
+    case SERIAL_DATE: {
+        double milliseconds;
+        if (take_bytes(reader, &milliseconds, 8) != 0)
+            return malformed(context);
+        made = JS_NewDate(context, milliseconds);
+        break;
+    }
+    case SERIAL_REGEXP: {
+        JSValue parts[2];
+        parts[0] = take_string(reader);
+        parts[1] = JS_IsException(parts[0]) ? JS_EXCEPTION : take_string(reader);
+        if (!JS_IsException(parts[1]))
+            made = clone_construct(context, realm, CLONE_REGEXP, 2, (JSValueConst *)parts);
+        JS_FreeValue(context, parts[0]);
+        JS_FreeValue(context, parts[1]);
+        break;
+    }
+    case SERIAL_ARRAY_BUFFER: {
+        uint32_t size;
+        if (take_bytes(reader, &size, 4) != 0 || (size_t)(reader->end - reader->at) < size)
+            return malformed(context);
+        made = JS_NewArrayBufferCopy(context, size ? reader->at : (const uint8_t *)"", size);
+        reader->at += size;
+        break;
+    }
+    case SERIAL_VIEW: {
+        uint8_t kind;
+        if (take_bytes(reader, &kind, 1) != 0)
+            return malformed(context);
+        JSValue buffer = read_value(reader, depth + 1);
+        if (JS_IsException(buffer))
+            return buffer;
+        double numbers[2];
+        if (take_bytes(reader, numbers, 16) != 0 || !JS_IsArrayBuffer(buffer)) {
+            JS_FreeValue(context, buffer);
+            return malformed(context);
         }
-        return clone;
-    } else if (JS_IsError(value)) {
-        // The standard's error names keep their constructor; anything else is an Error. name
-        // and message are read as the standard reads them (Get), the constructor is the realm's.
-        static const struct {
-            const char *name;
-            int intrinsic;
-        } names[] = {{"EvalError", CLONE_EVAL_ERROR}, {"RangeError", CLONE_RANGE_ERROR}, {"ReferenceError", CLONE_REFERENCE_ERROR},
-                     {"SyntaxError", CLONE_SYNTAX_ERROR}, {"TypeError", CLONE_TYPE_ERROR}, {"URIError", CLONE_URI_ERROR}};
-        JSValue name = JS_GetPropertyStr(context, value, "name");
-        const char *text = JS_ToCString(context, name);
-        int intrinsic = CLONE_ERROR;
-        for (size_t index = 0; text && index < sizeof names / sizeof names[0]; index++) {
-            if (strcmp(text, names[index].name) == 0)
-                intrinsic = names[index].intrinsic;
+        JSValue arguments[3] = {buffer, JS_NewFloat64(context, numbers[0]), JS_NewFloat64(context, numbers[1])};
+        if (kind == SERIAL_DATA_VIEW)
+            made = clone_construct(context, realm, CLONE_DATA_VIEW, 3, (JSValueConst *)arguments);
+        else
+            made = JS_NewTypedArray(context, 3, (JSValueConst *)arguments, (JSTypedArrayEnum)kind);
+        JS_FreeValue(context, buffer);
+        break;
+    }
+    case SERIAL_ERROR: {
+        uint8_t fields[2];
+        if (take_bytes(reader, fields, 2) != 0 || fields[0] >= sizeof clone_error_names / sizeof clone_error_names[0])
+            return malformed(context);
+        JSValue message = fields[1] ? take_string(reader) : JS_UNDEFINED;
+        uint8_t has_stack;
+        if (JS_IsException(message) || take_bytes(reader, &has_stack, 1) != 0) {
+            JS_FreeValue(context, message);
+            return JS_IsException(message) ? message : malformed(context);
         }
-        JS_FreeCString(context, text);
-        JS_FreeValue(context, name);
-        JSValue message = JS_GetPropertyStr(context, value, "message");
-        clone = JS_IsUndefined(message) ? clone_construct(context, memory, intrinsic, 0, NULL)
-                                       : clone_construct(context, memory, intrinsic, 1, (JSValueConst *)&message);
+        JSValue stack = has_stack ? take_string(reader) : JS_UNDEFINED;
+        if (JS_IsException(stack)) {
+            JS_FreeValue(context, message);
+            return stack;
+        }
+        int intrinsic = clone_error_names[fields[0]].intrinsic;
+        made = fields[1] ? clone_construct(context, realm, intrinsic, 1, (JSValueConst *)&message) : clone_construct(context, realm, intrinsic, 0, NULL);
         JS_FreeValue(context, message);
-        if (!JS_IsException(clone)) {
-            JSValue stack = JS_GetPropertyStr(context, value, "stack");
-            if (JS_IsString(stack))
-                JS_SetPropertyStr(context, clone, "stack", stack);
-            else
-                JS_FreeValue(context, stack);
-        }
-    } else if (JS_GetClassID(value) == memory->number_class || JS_GetClassID(value) == memory->string_class ||
-               JS_GetClassID(value) == memory->boolean_class) {
-        // A boxed primitive stays boxed (new Number(5) clones to a Number object), its value
-        // read through the realm's valueOf, which reads the internal slot (bug hunt m17 F2).
-        JSClassID class_id = JS_GetClassID(value);
-        int intrinsic = class_id == memory->number_class ? CLONE_NUMBER_VALUE : class_id == memory->string_class ? CLONE_STRING_VALUE : CLONE_BOOLEAN_VALUE;
-        JSValue primitive = clone_call(context, memory, intrinsic, value, 0, NULL);
+        if (!JS_IsException(made) && has_stack)
+            JS_DefinePropertyValueStr(context, made, "stack", JS_DupValue(context, stack), JS_PROP_WRITABLE | JS_PROP_CONFIGURABLE);
+        JS_FreeValue(context, stack);
+        break;
+    }
+    case SERIAL_BOXED_NUMBER: {
+        double number;
+        if (take_bytes(reader, &number, 8) != 0)
+            return malformed(context);
+        made = JS_ToObject(context, JS_NewFloat64(context, number));
+        break;
+    }
+    case SERIAL_BOXED_BOOLEAN: {
+        uint8_t flag;
+        if (take_bytes(reader, &flag, 1) != 0)
+            return malformed(context);
+        made = JS_ToObject(context, flag ? JS_TRUE : JS_FALSE);
+        break;
+    }
+    case SERIAL_BOXED_STRING:
+    case SERIAL_BOXED_BIGINT: {
+        JSValue primitive = take_string(reader);
         if (JS_IsException(primitive))
-            return JS_EXCEPTION;
-        clone = JS_ToObject(context, primitive);
-        JS_FreeValue(context, primitive);
-    } else {
-        // An ordinary object, whatever its prototype (a class instance, Object.create(...)):
-        // the clone is an Object with the own enumerable properties (bug hunt m17 F2: anything
-        // whose prototype was not Object.prototype threw). Objects of any other class (DOM
-        // wrappers and the engine's exotic objects) are platform objects: DataCloneError.
-        if (JS_GetClassID(value) != memory->object_class || platform_instance(memory->page, context, value))
-            return clone_error(context);
-        clone = JS_NewObject(context);
-        if (JS_IsException(clone) || clone_remember(context, memory, value, clone) != 0 || clone_properties(context, memory, value, clone, depth) != 0) {
-            JS_FreeValue(context, clone);
-            return JS_EXCEPTION;
+            return primitive;
+        if (tag == SERIAL_BOXED_BIGINT) {
+            JSValue digits = primitive;
+            primitive = clone_call(context, realm, CLONE_BIGINT, JS_UNDEFINED, 1, (JSValueConst *)&digits);
+            JS_FreeValue(context, digits);
+            if (JS_IsException(primitive))
+                return primitive;
         }
-        return clone;
+        made = JS_ToObject(context, primitive);
+        JS_FreeValue(context, primitive);
+        break;
     }
-    if (JS_IsException(clone))
-        return JS_EXCEPTION;
-    if (clone_remember(context, memory, value, clone) != 0) {
-        JS_FreeValue(context, clone);
-        return JS_EXCEPTION;
+    case SERIAL_DOM_EXCEPTION: {
+        JSValue name = take_string(reader);
+        JSValue message = JS_IsException(name) ? JS_EXCEPTION : take_string(reader);
+        if (!JS_IsException(message)) {
+            JSValue arguments[2] = {message, name};
+            made = clone_construct(context, realm, CLONE_DOM_EXCEPTION, 2, (JSValueConst *)arguments);
+        }
+        JS_FreeValue(context, name);
+        JS_FreeValue(context, message);
+        break;
     }
-    return clone;
+    default:
+        return malformed(context);
+    }
+    if (JS_IsException(made))
+        return made;
+    reader->objects[position] = JS_DupValue(context, made);
+    return made;
 }
 
-// native.structuredClone(value): the prelude's structuredClone calls it.
-static JSValue native_structured_clone(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+JSValue js_clone_deserialize(JSContext *context, const CloneRealm *realm, const uint8_t *bytes, size_t length)
+{
+    CloneReader reader;
+    memset(&reader, 0, sizeof reader);
+    reader.context = context;
+    reader.realm = realm;
+    reader.at = bytes;
+    reader.end = bytes + length;
+    JSValue value = read_value(&reader, 0);
+    if (!JS_IsException(value) && reader.at != reader.end) {
+        JS_FreeValue(context, value);
+        value = malformed(context);
+    }
+    for (uint32_t index = 0; index < reader.count; index++)
+        JS_FreeValue(context, reader.objects[index]);
+    js_free(context, reader.objects);
+    return value;
+}
+
+// native.structuredClone(value, transfer): the prelude's structuredClone calls it; both halves in
+// this realm.
+JSValue js_native_structured_clone(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
-    CloneMemory memory;
-    memset(&memory, 0, sizeof memory);
-    memory.page = page_of(context);
-    // The engine's class ids for ordinary and boxed objects, read off one of each (they are
-    // internal to quickjs.c and may move between versions).
-    JSValue empty = JS_NewString(context, "");
-    JSValue probes[4] = {JS_NewObject(context), JS_ToObject(context, JS_NewInt32(context, 0)), JS_ToObject(context, empty), JS_ToObject(context, JS_FALSE)};
-    JS_FreeValue(context, empty);
-    memory.object_class = JS_GetClassID(probes[0]);
-    memory.number_class = JS_GetClassID(probes[1]);
-    memory.string_class = JS_GetClassID(probes[2]);
-    memory.boolean_class = JS_GetClassID(probes[3]);
-    for (int index = 0; index < 4; index++)
-        JS_FreeValue(context, probes[index]);
-    JSValue result = clone_value(context, &memory, argument_count > 0 ? arguments[0] : JS_UNDEFINED, 0);
-    for (uint32_t index = 0; index < memory.capacity; index++) {
-        if (memory.keys[index]) {
-            JS_FreeValue(context, memory.values[index]);
-            JS_FreeValue(context, memory.sources[index]);
-        }
-    }
-    js_free(context, memory.keys);
-    js_free(context, memory.values);
-    js_free(context, memory.sources);
+    CloneRealm *realm = js_clone_realm_of(context);
+    size_t length = 0;
+    uint8_t *bytes = js_clone_serialize(context, realm, argument_count > 0 ? arguments[0] : JS_UNDEFINED,
+                                        argument_count > 1 ? arguments[1] : JS_UNDEFINED, &length);
+    if (!bytes)
+        return JS_EXCEPTION;
+    JSValue result = js_clone_deserialize(context, realm, bytes, length);
+    free(bytes);
     return result;
 }
 
@@ -1185,7 +1873,7 @@ static JSValue native_timing(JSContext *context, JSValueConst this_value, int ar
 // native.random(typedArray): fills its bytes from the platform's CSPRNG (arc4random_buf:
 // bionic has it on every Android version, glibc since 2.36). crypto.getRandomValues checks
 // the type and the 64 KB quota in the prelude.
-static JSValue native_random(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+JSValue js_native_random(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
     if (argument_count < 1)
@@ -2159,14 +2847,12 @@ void js_web_install(JsPage *page)
 {
     JsProcess *process = page->tab->process;
     page->hooks = JS_UNDEFINED;
-    for (size_t index = 0; index < sizeof page->clone_intrinsics / sizeof page->clone_intrinsics[0]; index++)
-        page->clone_intrinsics[index] = JS_UNDEFINED;
+    js_clone_realm_init(&page->clone, page->context, page->document->arena);
     page->current_script = NODE_NONE;
     page->start_ms = js_process_now(process);
     if (!process->prelude_bytecode)
         return;
     JSContext *context = page->context;
-    clone_take_intrinsics(page);
     JSValue function = JS_ReadObject(context, process->prelude_bytecode, process->prelude_bytecode_length, JS_READ_OBJ_BYTECODE);
     JSValue factory = JS_IsException(function) ? function : JS_EvalFunction(context, function);
     if (JS_IsException(factory)) {
@@ -2188,10 +2874,10 @@ void js_web_install(JsPage *page)
         {"storage", native_storage, 5},   {"currentScript", native_current_script, 0},
         {"display", native_display, 1},   {"box", native_box, 1},
         {"observing", native_observing, 1}, {"clearConsole", native_clear_console, 0},
-        {"reportError", native_report_error, 1}, {"module", native_module, 1},
+        {"reportError", native_report_error, 1}, {"module", js_native_module, 1},
         {"computed", native_computed, 2}, {"cookie", native_cookie, 1},
-        {"tagPrototype", native_tag_prototype, 2}, {"random", native_random, 1},
-        {"net", native_net, 5},           {"netCancel", native_net_cancel, 1}, {"structuredClone", native_structured_clone, 1}, {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", native_decode_utf8, 1},
+        {"tagPrototype", native_tag_prototype, 2}, {"random", js_native_random, 1},
+        {"net", native_net, 5},           {"netCancel", native_net_cancel, 1}, {"structuredClone", js_native_structured_clone, 2}, {"syncFetch", native_sync_fetch, 5},           {"decodeUtf8", js_native_decode_utf8, 1},
         {"timing", native_timing, 0},
         {"hitTest", native_hit_test, 2},  {"measureText", native_measure_text, 3},
         {"customReactions", native_custom_reactions, 1}, {"shadowRoot", native_shadow_root, 1}, {"shadowHosts", native_shadow_hosts, 1},
@@ -2199,7 +2885,9 @@ void js_web_install(JsPage *page)
         {"scriptStarted", native_script_started, 1}, {"setCurrentScript", native_set_current_script, 1},
         {"setElementSheet", native_set_element_sheet, 2},
         {"defineSheet", native_define_sheet, 2}, {"adoptSheets", native_adopt_sheets, 2},
-        {"platformPrototype", native_platform_prototype, 1}, {"evalScript", native_eval_script, 2},
+        {"platformPrototype", js_native_platform_prototype, 1}, {"evalScript", js_native_eval_script, 2},
+        {"workerStart", js_native_worker_start, 5}, {"workerPost", js_native_worker_post, 3},
+        {"workerTerminate", js_native_worker_terminate, 1},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++) {
         TIMING_REGISTER_FUNCTION(functions[index].function);

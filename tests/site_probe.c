@@ -7,6 +7,7 @@
 //     --prelude <src/js/prelude.js>   the web globals (its directory has the modules)
 //     --map <file.map> --fixtures <dir>  answer from saved fixtures (repeatable); others go to the network
 //     --fixtures-only                 URLs outside the maps answer 404
+//     --log-requests                  every request's method and URL to stderr
 //     --run-ms <ms>                   after the load, run this long (default 2000)
 //     --until <js>                    stop as soon as this evaluates to true (checked every 100 ms)
 //     --eval <js>                     printed at the end as "[end] <value>"
@@ -78,6 +79,7 @@ int main(int argument_count, char **arguments)
     int64_t run_ms = 2000;
     int64_t eval_every = 0;
     int fixtures_only = 0;
+    int log_requests = 0;
     int virtual_clock = 0;
     int counters = 0;
     Tap taps[16];
@@ -96,6 +98,8 @@ int main(int argument_count, char **arguments)
             index++;
         } else if (strcmp(argument, "--fixtures-only") == 0) {
             fixtures_only = 1;
+        } else if (strcmp(argument, "--log-requests") == 0) {
+            log_requests = 1;
         } else if (strcmp(argument, "--run-ms") == 0 && value) {
             run_ms = strtoll(value, NULL, 10);
             index++;
@@ -158,6 +162,7 @@ int main(int argument_count, char **arguments)
             fprintf(stderr, "map %s unreadable\n", maps[index]);
     }
     host.fixtures_only = fixtures_only;
+    host.log_requests = log_requests;
     static const char environment[] = "{\"userAgent\":\"Mozilla/5.0 (Linux; Android 16; Linux) AppleWebKit/537.36 (KHTML, like Gecko) "
                                       "Chrome/153.0.0.0 Mobile Safari/537.36\",\"languages\":[\"tr-TR\",\"tr\",\"en-US\",\"en\"],"
                                       "\"platform\":\"Linux aarch64\",\"vendor\":\"\",\"hardwareConcurrency\":8,\"deviceMemory\":8,"

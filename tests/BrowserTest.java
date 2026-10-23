@@ -252,6 +252,11 @@ public final class BrowserTest {
                 body = ("<title>home</title><link rel=stylesheet href=/a.css><p id=p>x</p><script src=/s.js></script>"
                         + "<script>fetch('/data').then(function (r) { return r.text(); }).then(function (t) { window.got = t; console.log('got ' + t); })</script>")
                         .getBytes(StandardCharsets.UTF_8);
+            } else if (path.equals("/worker.js")) {
+                // #83: a dedicated worker whose fetch goes out through this platform (the phone's).
+                body = ("onmessage = function (e) { fetch('/data').then(function (r) { return r.text(); })"
+                        + ".then(function (t) { postMessage(e.data + ' ' + t); }); };").getBytes(StandardCharsets.UTF_8);
+                type = "text/javascript";
             } else if (path.equals("/a.css")) {
                 body = "#p{color:rgb(9,9,9)}".getBytes(StandardCharsets.UTF_8);
                 type = "text/css";
@@ -305,6 +310,16 @@ public final class BrowserTest {
             browser.consoleOpen(true);
             Thread.sleep(100);
             check(skin.console.contains("got cookie"), "console_panel_receives_text", skin.console);
+            // A worker's thread posts to the core from outside the JVM: the wake reaches the skin
+            // (an attached daemon thread), and its fetch is this platform's (#83).
+            browser.evaluate(tab, "window.workerSays = null; var w = new Worker('/worker.js');"
+                    + " w.onmessage = function (e) { window.workerSays = e.data; }; w.postMessage('java'); 'ok'", "<test>");
+            String workerSays = "";
+            for (int waited = 0; waited < 5000 && !workerSays.equals("java cookie=session=abc"); waited += 50) {
+                Thread.sleep(50);
+                workerSays = browser.evaluate(tab, "String(window.workerSays)", "<test>").text;
+            }
+            check(workerSays.equals("java cookie=session=abc"), "worker_through_java_platform", workerSays);
             long[] first = cancelRound(browser, base);
             check(first[7] == 0, "cancelled_requests_release_their_slots", first[7] + " of " + first[6] + " slots in use");
             long[] second = cancelRound(browser, base);

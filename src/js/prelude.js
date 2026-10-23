@@ -170,10 +170,25 @@
         lazy(global, name, function () { return streamsModule()[name]; });
         streamGetters[name] = Object.getOwnPropertyDescriptor(global, name).get;
     });
-    // structuredClone (#54): the walk is native (js_web.c clone_value); transfer is not supported.
-    define(global, 'structuredClone', function structuredClone(value) {
+    // structuredClone (#54, #83): serialize and deserialize in C (js_web.c); transfer moves
+    // ArrayBuffers (the source is detached).
+    define(global, 'structuredClone', function structuredClone(value, options) {
         if (arguments.length < 1) throw new TypeError("Failed to execute 'structuredClone' on 'Window': 1 argument required, but only 0 present.");
-        return native.structuredClone(value);
+        var transfer = options === undefined || options === null || options.transfer === undefined ? undefined : Array.from(options.transfer);
+        return native.structuredClone(value, transfer);
+    });
+    // Dedicated workers (#83): src/js/worker.js, read on first use; the worker itself runs on a
+    // thread of its own (js_worker.c). SharedArrayBuffer is not exposed: without cross-origin
+    // isolation browsers do not, and a page that saw it would expect to share it with a worker.
+    delete global.SharedArrayBuffer;
+    var workerExports = null;
+    lazy(global, 'Worker', function () {
+        if (!workerExports)
+            workerExports = native.module('worker')(native, {
+                global: global,
+                objectUrlBlob: function (url) { return blobExports ? blobExports.objectUrlBlob(url) : null; }
+            });
+        return workerExports.Worker;
     });
     ['fetch', 'Headers', 'Request', 'Response', 'XMLHttpRequest', 'AbortController', 'AbortSignal', 'EventSource'].forEach(function (name) {
         lazy(global, name, function () { return netModule()[name]; });
@@ -314,7 +329,7 @@
         language: languages[0] || 'en-US',
         languages: languages,
         onLine: true,
-        cookieEnabled: false,
+        cookieEnabled: true,  // the process jar (document.cookie, request cookies); false until m7 had one
         doNotTrack: null,
         maxTouchPoints: env().maxTouchPoints,
         hardwareConcurrency: env().hardwareConcurrency,
@@ -1575,6 +1590,7 @@
             var modifierFields = { ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
             var eventClass = function (name, parent, fields) {
                 var constructor = function (type, init) {
+                    if (!new.target) throw new TypeError("Failed to construct '" + name + "': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
                     if (arguments.length < 1) throw new TypeError(name + ': 1 argument required');
                     var event = new EventConstructor(type, init);
                     Object.setPrototypeOf(event, constructor.prototype);
@@ -1586,6 +1602,8 @@
                 };
                 Object.defineProperty(constructor, 'name', { value: name });
                 constructor.prototype = Object.create(parent.prototype, { constructor: { value: constructor, writable: true, configurable: true } });
+                // "[object MessageEvent]" and the like, as browsers say (#83: worker tests check it).
+                Object.defineProperty(constructor.prototype, Symbol.toStringTag, { value: name, configurable: true });
                 constructor.fields = parent.fields ? Object.assign({}, parent.fields, fields) : fields;
                 fields = constructor.fields;
                 eventClasses[name] = constructor;
@@ -2717,6 +2735,10 @@
         netChunk: function (id, status, url, headers, body) {
             if (netExports)
                 netExports.chunk(id, status, url, headers, body);
+        },
+        // What a dedicated worker posted (js_worker.c): an event on its Worker object.
+        worker: function (id, kind, a, b, c, d) {
+            return workerExports ? workerExports.event(id, kind, a, b, c, d) : false;
         },
         // A createElement'd <script> was connected (js_dom.c): run it as the standard's
         // "prepare the script element" does for script-inserted scripts. Inline classic

@@ -18,6 +18,7 @@
 #ifndef BROWSER_JS_PAGE_H
 #define BROWSER_JS_PAGE_H
 
+#include <pthread.h>
 #include <stdint.h>
 
 #include "cookie.h"
@@ -49,6 +50,29 @@ typedef struct Timer {
 } Timer;
 
 #define MISSING_API_MEMORY 32
+
+// What structured serialization needs from a realm (js_web.c, #54/#83): the intrinsics it reads and
+// builds with, taken before any page or worker script ran, and the prototypes of the interfaces the
+// prelude implements in JS (to the engine their instances are ordinary objects, and serialization
+// must refuse them as platform objects). Held for the realm's life; the array grows in the realm's
+// own arena (the page arena, or a worker's).
+#define CLONE_INTRINSIC_COUNT 32
+
+typedef struct CloneRealm {
+    JSValue intrinsics[CLONE_INTRINSIC_COUNT];  // JS_UNDEFINED when one could not be had (it then throws DataCloneError)
+    JSValue *platform_prototypes;
+    uint32_t platform_prototype_count;
+    uint32_t platform_prototype_capacity;
+    Arena *arena;
+} CloneRealm;
+
+// The page's handle on one dedicated worker (js_worker.c, #83): in the owning page's arena.
+struct WorkerMailbox;
+typedef struct JsWorker {
+    uint32_t id;                    // the page's number for it (hooks.worker's first argument)
+    uint32_t realm_id;              // its network answers come back by this (NetRoute.realm)
+    struct WorkerMailbox *mailbox;  // NULL once let go: terminated, ended, or the page is gone
+} JsWorker;
 
 // One on<type> property that has been set on one target. The slot's listener stays
 // registered for the page's life and calls whatever value the slot holds when it fires.
@@ -178,15 +202,7 @@ typedef struct JsPage {
     int mutation_observer_count;
     int custom_reactions;
     JSValue hooks;              // the prelude's {mutation, frame}, JS_UNDEFINED without a prelude
-    // structuredClone's intrinsics (js_web.c CLONE_*), taken before any page script runs;
-    // JS_UNDEFINED when one could not be had (the clone then throws DataCloneError for it).
-    JSValue clone_intrinsics[24];
-    // Prototypes of the interfaces the prelude implements in JS (URL, Headers, Blob, Event...):
-    // to the engine their instances are ordinary objects, and structuredClone must refuse
-    // them as platform objects. Held for the realm's life; page arena array.
-    JSValue *platform_prototypes;
-    uint32_t platform_prototype_count;
-    uint32_t platform_prototype_capacity;
+    CloneRealm clone;           // structuredClone and postMessage in this realm
     JsPageRequests requests;    // for the shell, taken with js_tab_take_requests
     // fetch() and XMLHttpRequest (m7.3): requests waiting for the shell, page arena; strings
     // are arena copies released when the shell takes them. Answers come back through
@@ -210,11 +226,17 @@ typedef struct JsPage {
     struct NetRoute *net_routes;
     uint32_t net_route_count;
     uint32_t net_route_capacity;
+    // Dedicated workers this realm started (js_worker.c): handles, page arena.
+    JsWorker *workers;
+    uint32_t worker_count;
+    uint32_t worker_capacity;
+    uint32_t next_worker_id;
 } JsPage;
 
 typedef struct NetRoute {
     uint32_t id;
-    uint32_t realm;
+    uint32_t realm;  // a frame's or a worker's
+    uint32_t local;  // the id the requester knows it by (a worker numbers its own)
 } NetRoute;
 
 typedef struct NetRequest {
@@ -224,6 +246,8 @@ typedef struct NetRequest {
     // instead of once; cancel: not a request, the shell stops the stream with this id.
     uint8_t stream;
     uint8_t cancel;
+    uint32_t worker_realm;  // a worker's request (js_worker.c): its realm and its own id; 0 otherwise
+    uint32_t worker_id;
     char *method;
     char *url;
     char *headers;        // "Name: value\n" lines
@@ -234,7 +258,7 @@ typedef struct NetRequest {
     uint32_t body_length;
 } NetRequest;
 
-#define JS_MODULE_LIMIT 16
+#define JS_MODULE_LIMIT 24
 
 // A key/value store per origin: localStorage (process lifetime) and sessionStorage (tab
 // lifetime). Each area has its own arena, freed when its owner dies; entries churn, so
@@ -293,6 +317,14 @@ struct JsProcess {
     void *sync_fetch_opaque;
     // The bytecode cache on disk (js_process_set_script_cache); NULL: scripts compile.
     ScriptCache *script_cache;
+    // Dedicated workers (js_worker.c, #83). wake: any thread, "call js_tab_poll_workers soon"
+    // (set once, before any worker starts). The live count is what js_process_destroy waits on:
+    // worker threads read the prelude bytecode above.
+    void (*wake)(void *opaque);
+    void *wake_opaque;
+    pthread_mutex_t worker_lock;
+    pthread_cond_t worker_ended;
+    int workers_live;
 };
 
 struct JsTab {
@@ -326,6 +358,7 @@ struct JsTab {
     // js_tab_take_dirty reports the list stale until the next layout.
     float layout_viewport_height;
     Arena *box_arena;
+    uint32_t live_workers;  // handles not let go, across the tab's realms (js_worker.c's limit)
 };
 
 // js_seam.c
@@ -346,6 +379,48 @@ JSContext *js_tab_context(JsTab *tab);  // for tests: the current page's context
 // Installs the prelude's globals on a fresh page (no-op without a prelude) and keeps its
 // hooks. Failures are reported to the console; the page still works without them.
 void js_web_install(JsPage *page);
+// Structured serialization (HTML 2.7). serialize: malloc'd bytes the caller frees, or NULL with
+// the exception pending (DataCloneError for what cannot be cloned); transfer is JS_UNDEFINED or an
+// array-like of ArrayBuffers, detached when serialization succeeds. deserialize: the value built in
+// context's realm, or JS_EXCEPTION.
+uint8_t *js_clone_serialize(JSContext *context, const CloneRealm *realm, JSValueConst value, JSValueConst transfer, size_t *length);
+JSValue js_clone_deserialize(JSContext *context, const CloneRealm *realm, const uint8_t *bytes, size_t length);
+void js_clone_realm_init(CloneRealm *realm, JSContext *context, Arena *arena);
+void js_clone_realm_release(CloneRealm *realm, JSContext *context);
+void js_clone_realm_add_prototype(CloneRealm *realm, JSContext *context, JSValueConst prototype);
+// The realm of a page or worker context; NULL for a context that is neither (a frame gone).
+CloneRealm *js_clone_realm_of(JSContext *context);
+// Natives a worker's global scope shares with the page's (js_worker.c installs them).
+JSValue js_native_structured_clone(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
+JSValue js_native_platform_prototype(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
+
+JSValue js_native_module(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
+JSValue js_native_random(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
+JSValue js_native_decode_utf8(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
+JSValue js_native_eval_script(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
+
+// js_seam.c, shared with the workers' console and module loader.
+// Display form of a value in arena (console.log's): NULL when even toString threw.
+char *js_display_string(JSContext *context, Arena *arena, JSValueConst value, size_t *length);
+char *js_module_normalize(JSContext *context, const char *base, const char *specifier, void *opaque);
+void js_set_import_meta_url(JSContext *context, JSModuleDef *module, const char *url);
+
+// js_worker.c
+// A worker context's realm (its runtime's opaque names the worker), NULL for any other context.
+CloneRealm *js_worker_clone_realm(JSContext *context);
+// A worker context's process, NULL for any other context.
+JsProcess *js_worker_process(JSContext *context);
+// The page's natives for Worker objects (installed by js_web_install).
+JSValue js_native_worker_start(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
+JSValue js_native_worker_post(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
+JSValue js_native_worker_terminate(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
+// A page or frame ends: every worker it started is told to stop and its handle lets go.
+void js_workers_page_gone(JsPage *page);
+// A network answer for realm (a worker's) on top's tab: 1 when a worker took it.
+int js_worker_deliver_net(JsPage *top, uint32_t realm, uint32_t local, int status, const char *url, size_t url_length, const char *headers,
+                          size_t headers_length, const char *body, size_t body_length, const char *error, size_t error_length, int last);
+// Blocks until no worker thread of process is left (js_process_destroy).
+void js_workers_process_wait(JsProcess *process);
 void js_web_tab_destroy(JsTab *tab);
 void js_web_process_destroy(JsProcess *process);
 // Mutation records for MutationObserver; callers check page->observer_count first (and

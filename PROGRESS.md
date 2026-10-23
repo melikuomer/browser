@@ -3338,6 +3338,56 @@
   "ran 252 tests in 258 s: 1 passed, 251 failed, 48 skipped; subtests 3 passed 435 failed"
   (reports/conformance/wpt-workers-baseline.{md,json.gz}). Top causes: "Worker is not defined" 130 tests, harness
   TIMEOUT 61, "SharedWorker is not defined" 57 (stays: no SharedWorker by design). JDK 21.0.12.1.
+- Structured serialization (js_web.c): clone_value's one walk replaced by StructuredSerialize to bytes and
+  StructuredDeserialize from them (CloneRealm: intrinsics + platform prototypes per realm, JsPage.clone); adds BigInt
+  objects, DOMException, ArrayBuffer transfer (detach), structuredClone(value, {transfer}). web_globals 387/0/0 on it
+  [logs/103432-c83-web-globals-clone2.log] (one fix on the way: Map/Set wrote one element short, 384/3 in
+  logs/103413-c83-web-globals-clone.log).
+- Workers: src/c/js_worker.c (mailbox, thread, natives, page side), src/js/workerscope.js (global scope),
+  src/js/worker.js (Worker interface), prelude.js (lazy Worker, hooks.worker, no SharedArrayBuffer), browser.c
+  (EVENT_WORKER: wake -> js_tab_poll_workers -> tab_after_script), js_web.c routes (NetRoute.local, worker requests and
+  answers), js_seam.c (page/frame end tells workers, process waits for threads), url.js (a blob: URL's origin is its
+  path's). Module lists: browser.c/h (16), Browser.java, js_test_util.h; js_worker.c added to every build list.
+- tests/test_js_workers.c (new suite, JS layer, blob: workers): red with the pre-#83 JS (1fc9798's src/js + the two new
+  modules) [logs/103823-c83-js-workers-red-base-js.log]: "passed 6 failed 33", "ReferenceError: Worker is not defined".
+  First run on the new tree "passed 30 failed 9" (JS_Eval needs NUL-terminated script bytes) then 38/1 (blob: URL origin
+  'null' in url.js; and a test variable shadowing window.origin), then 39/0 [logs/104007-c83-js-workers-4.log];
+  5 more runs 39/0 each [logs/104014-c83-js-workers-repeat.log]; gcc ASan+UBSan 39/0, no report
+  [logs/104029-c83-js-workers-asan.log].
+- Host suites, first run [logs/104133-c83-host-tests-1.log]: js_frames 30/2 and wpt_fast regression 1
+  (v8-code-cache.html): a frame's context has no DOMException global (QuickJS-ng adds it only to a runtime's first
+  context), the new DOMException intrinsics threw on its prototype and left the exception pending. clone_intrinsic now
+  returns undefined quietly. Second run [logs/104837-c83-host-tests-2.log]: "suites failed 0"; js_workers 39/0/0 (new), js_frames 32, web_globals 387,
+  browser 51, BrowserTest 12, ShellTest 11, DomTest 17, js_seam 43, macos_compile 29, windows_compile 32, wpt_fast "passed
+  160 failed 247 skipped 0 (regressions 0, improved 5)", kagi_stream 2/0, raster_diff 6/0, html5lib 6976/0 skip 60 and
+  1765/0 skip 27 (standing). JDK 21.0.12.1, clang 22.1.8.
+- ThreadSanitizer (gcc 14, QuickJS objects rebuilt with -fsanitize=thread into out/c83/tsan; run under setarch -R, TSan
+  aborts on this kernel's ASLR otherwise) [logs/105318-c83-js-workers-tsan.log]: "suite js_workers: passed 39 failed 0
+  skipped 0", no ThreadSanitizer report.
+- Network-backed worker cases in tests/test_browser.c worker_cases (core + loopback server): script over http,
+  importScripts order / missing (NetworkError) / text/html (NetworkError), fetch with same-origin cookies, sync XHR,
+  module worker with an import (and importScripts refused with TypeError), EventSource, a streamed body, a data: URL
+  worker, a 404 and a text/html worker script (error Event + console line), workers after a navigation. Red with the
+  pre-#83 JS (out/c83/red-tree/src/js) [logs/105504-c83-test-browser-workers-red-base-js.log]: "passed 51 failed 15".
+  Green [logs/105448-c83-test-browser-workers.log]: "suite browser: passed 66 failed 0 skipped 0" (one test expectation fixed on the way:
+  typeof importScripts is 'function' in a module worker; calling it throws TypeError, which the case now checks).
+- tests/BrowserTest.java worker_through_java_platform (the phone's platform: the worker thread's wake reaches the skin,
+  its fetch goes out through Browser.java) [logs/105647-c83-browsertest-worker.log]: "passed 13 failed 0 skipped 0".
+- WPT workers/ round 1 (workers in, harness unchanged) [logs/105751-c83-wpt-workers-r1.log]: "ran 252 tests: 120 passed, 132 failed, 48 skipped;
+  subtests 451 passed 354 failed"; --diff against the baseline: newly passing 119, newly failing 0
+  (reports/conformance/wpt-workers-r1.{md,json.gz}).
+- Round 2 fixes: page event classes say [object MessageEvent] and need new; a worker's message data as sent (undefined
+  stays undefined, page and worker); a script that does not parse is a plain Event (classic and module), runtime errors
+  ErrorEvents; string timer handlers in workers; requestAnimationFrame in workers (16 ms timer); User Timing marks and
+  measures in workers; self readonly, name replaceable and own; transfer lists of non-objects throw TypeError;
+  WorkerNavigator/WorkerLocation/Crypto/Performance refuse cloning; importScripts checks the MIME type for every scheme
+  and reads the worker's own blob: URLs; error filename from the first frame with a URL; FormData.length 0; <base href>
+  for the script URL; an unhandled worker error is fired at the window (window.onerror gets the five-argument form for
+  ErrorEvents, js_dom.c handler_listener). js_workers 41/0 (two new cases: parse error is a plain Event + console line;
+  JSON.parse error is an ErrorEvent).
+- Round 2 [logs/110406-c83-wpt-workers-r2.log]: "ran 252 tests: 147 passed, 105 failed, 48 skipped; subtests 503 passed 302 failed"; --diff r1 -> r2:
+  newly passing 27, newly failing 0. Host suites [logs/110544-c83-host-tests-3.log]: "suites failed 0"; js_workers 41, browser 66, wpt_fast "passed 160
+  failed 247 skipped 0 (regressions 0, improved 5)". JDK 21.0.12.1.
 
 ## #84 (worker w-426990): internal about: pages over the core's own state (branch viz)
 

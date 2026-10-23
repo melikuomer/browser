@@ -64,6 +64,7 @@ enum {
     EVENT_PAUSE,
     EVENT_IMAGE_DECODED,
     EVENT_TAB_NAVIGATE,   // a navigation script, a link or a form asked for (never run inline)
+    EVENT_WORKER,         // a dedicated worker posted to its page (#83): poll the tabs' workers
 };
 
 // Every record: this header, then length payload bytes, padded to 8.
