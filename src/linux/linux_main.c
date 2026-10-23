@@ -1721,11 +1721,49 @@ static int open_window(App *app, int32_t width, int32_t height)
 static void usage(void)
 {
     printf("browser %s (Linux, X11)\n"
-           "usage: browser [--trace] [--size WIDTHxHEIGHT] [URL...]\n"
+           "usage: browser [--trace] [--size WIDTHxHEIGHT] [--console-file FILE] [--control FIFO] [URL...]\n"
            "  --trace     chrome, presents, paints and HTTP exchanges as lines on stderr\n"
            "  --size      the window in device pixels (default 1100x800 CSS px at the screen's scale)\n"
+           "  --console-file  tools: keep the active tab's console text in FILE\n"
+           "  --control   tools: lines from FIFO run as console lines, \"> name argument\" as commands\n"
            "Files: $XDG_DATA_HOME/browser, $XDG_CACHE_HOME/browser; downloads to XDG_DOWNLOAD_DIR.\n",
            BROWSER_LABEL);
+}
+
+// --control (tools, #93): whole lines from the FIFO; "> name argument" is a command, the rest
+// console lines. A partial line waits for its newline (one 64 KB buffer, oldest bytes dropped
+// past it).
+static void read_control(App *app)
+{
+    static char pending[65536];
+    static size_t used;
+    for (;;) {
+        ssize_t count = read(app->control_fd, pending + used, sizeof pending - 1 - used);
+        if (count <= 0)
+            break;
+        used += (size_t)count;
+        char *start = pending;
+        char *newline;
+        while ((newline = memchr(start, '\n', used - (size_t)(start - pending))) != NULL) {
+            *newline = 0;
+            size_t length = (size_t)(newline - start);
+            if (length >= 2 && start[0] == '>' && start[1] == ' ') {
+                char *name = start + 2;
+                char *space = strchr(name, ' ');
+                const char *argument = space ? space + 1 : "";
+                if (space)
+                    *space = 0;
+                post_command(app, name, argument, strlen(argument));
+            } else if (length > 0 && app->browser) {
+                post(app, browser_post_console_line(app->browser, start, length));
+            }
+            start = newline + 1;
+        }
+        used -= (size_t)(start - pending);
+        memmove(pending, start, used);
+        if (used == sizeof pending - 1)
+            used = 0;
+    }
 }
 
 int main(int argc, char **argv)
@@ -1742,6 +1780,10 @@ int main(int argc, char **argv)
                 fprintf(stderr, "browser: --size wants WIDTHxHEIGHT\n");
                 return 2;
             }
+        } else if (strcmp(argv[index], "--console-file") == 0 && index + 1 < argc) {
+            app->console_file = argv[++index];
+        } else if (strcmp(argv[index], "--control") == 0 && index + 1 < argc) {
+            app->control_path = argv[++index];
         } else if (strcmp(argv[index], "--help") == 0 || strcmp(argv[index], "-h") == 0 || strcmp(argv[index], "--version") == 0) {
             usage();
             return 0;
@@ -1789,6 +1831,15 @@ int main(int argc, char **argv)
     // Native crashes leave a crash file next to the session, as on Android (error_log.c).
     error_log_install_crash_handler(app->files_directory);
     send_viewport(app);
+    if (app->console_file)
+        post(app, browser_post_console_open(app->browser, 1));
+    app->control_fd = -1;
+    if (app->control_path) {
+        // O_RDWR: the FIFO never reads end-of-file when a writer closes, so writers may come and go.
+        app->control_fd = open(app->control_path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        if (app->control_fd < 0)
+            fprintf(stderr, "browser: --control %s cannot be opened\n", app->control_path);
+    }
     XMapWindow(app->display, app->window);
     if (app->trace)
         fprintf(stderr, "window 0x%lx\n", (unsigned long)app->window);
@@ -1824,9 +1875,11 @@ int main(int argc, char **argv)
         // Painting's XSync may have queued events: handle them before sleeping.
         if (XQLength(app->display) > 0)
             continue;
-        struct pollfd waiting[2] = {{connection, POLLIN, 0}, {app->ui_pipe[0], POLLIN, 0}};
-        if (poll(waiting, 2, -1) < 0 && errno != EINTR)
+        struct pollfd waiting[3] = {{connection, POLLIN, 0}, {app->ui_pipe[0], POLLIN, 0}, {app->control_fd, POLLIN, 0}};
+        if (poll(waiting, app->control_fd >= 0 ? 3 : 2, -1) < 0 && errno != EINTR)
             break;
+        if (app->control_fd >= 0 && (waiting[2].revents & POLLIN))
+            read_control(app);
     }
     if (app->trace)
         fprintf(stderr, "quit\n");

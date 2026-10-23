@@ -236,6 +236,17 @@ static void platform_console(void *context, uint32_t tab, const char *text, size
         app->console_length = length;
     }
     pthread_rwlock_unlock(&app->lock);
+    if (app->console_file) {
+        // Rewritten whole each time (the core sends the whole text): a reader always sees one version.
+        char temporary[1100];
+        snprintf(temporary, sizeof temporary, "%s.tmp", app->console_file);
+        FILE *file = fopen(temporary, "wb");
+        if (file) {
+            fwrite(text, 1, length, file);
+            fclose(file);
+            rename(temporary, app->console_file);
+        }
+    }
     platform_tell_ui(app);
 }
 

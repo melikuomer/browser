@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Drives one Linux browser (#90's skin) under Xvfb from a shell, for investigations (#93): start it
+# on URLs, run JavaScript in the active tab, run commands, read the console, take screenshots.
+# State lives in $DRIVE (default /tmp/drive): the profile, the trace, the console file, the
+# control FIFO and the pid.
+#   scripts/drive-linux.sh start [--binary PATH] [--size WxH] URL...
+#   scripts/drive-linux.sh js 'JavaScript'        a console line; prints what the console gained
+#   scripts/drive-linux.sh cmd NAME [ARGUMENT]    a command (navigate, tab.new, about.media...)
+#   scripts/drive-linux.sh console                the active tab's whole console text
+#   scripts/drive-linux.sh grab OUT.png [X Y W H]  a screenshot (the whole window by default)
+#   scripts/drive-linux.sh stop
+# Lines go through the browser's own console, so what a page sees is what a user typing in the
+# console panel would cause: nothing here reaches into the core another way.
+set -uo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+DRIVE=${DRIVE:-/tmp/drive}
+DISPLAY_NAME=${LINUX_DISPLAY:-:99}
+export DISPLAY=$DISPLAY_NAME
+action=${1:-}
+shift || true
+case $action in
+start)
+    BINARY=$ROOT/out/browser-dev-linux
+    SIZE=1100x800
+    while [ $# -gt 0 ]; do
+        case $1 in
+        --binary) BINARY=$2; shift 2 ;;
+        --size) SIZE=$2; shift 2 ;;
+        *) break ;;
+        esac
+    done
+    rm -rf "$DRIVE"
+    mkdir -p "$DRIVE/profile" "$ROOT/out/linux"
+    GRAB=$ROOT/out/linux/linux_grab
+    if [ ! -x "$GRAB" ] || [ "$ROOT/tests/linux_grab.c" -nt "$GRAB" ]; then
+        source "$HOME/tools/env.sh"
+        timeout 120 cc -O1 -Wall -Wextra -Werror "$ROOT/tests/linux_grab.c" -lX11 -lz -o "$GRAB" || exit 1
+    fi
+    SOCKET=/tmp/.X11-unix/X${DISPLAY_NAME#:}
+    if [ ! -S "$SOCKET" ]; then
+        Xvfb "$DISPLAY_NAME" -screen 0 1280x1024x24 -nolisten tcp > "$DRIVE/xvfb.log" 2>&1 &
+        echo $! > "$DRIVE/xvfb.pid"
+        for _ in $(seq 50); do
+            [ -S "$SOCKET" ] && break
+            sleep 0.1
+        done
+    fi
+    mkfifo "$DRIVE/control"
+    export XDG_DATA_HOME=$DRIVE/profile/data XDG_CACHE_HOME=$DRIVE/profile/cache XDG_CONFIG_HOME=$DRIVE/profile/config
+    "$BINARY" --trace --size "$SIZE" --console-file "$DRIVE/console.txt" --control "$DRIVE/control" "$@" 2> "$DRIVE/trace.log" &
+    echo $! > "$DRIVE/pid"
+    echo "$SIZE" > "$DRIVE/size"
+    echo "started pid $(cat "$DRIVE/pid") in $DRIVE"
+    ;;
+js)
+    before=$(wc -c < "$DRIVE/console.txt" 2> /dev/null || echo 0)
+    printf '%s\n' "$1" > "$DRIVE/control"
+    for _ in $(seq 50); do
+        sleep 0.1
+        now=$(wc -c < "$DRIVE/console.txt" 2> /dev/null || echo 0)
+        [ "$now" != "$before" ] && break
+    done
+    sleep 0.2
+    tail -c +$((before + 1)) "$DRIVE/console.txt" 2> /dev/null
+    ;;
+cmd)
+    printf '> %s\n' "$*" > "$DRIVE/control"
+    ;;
+console)
+    cat "$DRIVE/console.txt" 2> /dev/null
+    ;;
+grab)
+    size=$(cat "$DRIVE/size")
+    "$ROOT/out/linux/linux_grab" "$1" "${2:-0}" "${3:-0}" "${4:-${size%x*}}" "${5:-${size#*x}}" > /dev/null
+    ;;
+stop)
+    [ -f "$DRIVE/pid" ] && kill -TERM "$(cat "$DRIVE/pid")" 2> /dev/null
+    sleep 1
+    [ -f "$DRIVE/xvfb.pid" ] && kill "$(cat "$DRIVE/xvfb.pid")" 2> /dev/null
+    echo stopped
+    ;;
+*)
+    sed -n '2,12p' "$0"
+    exit 2
+    ;;
+esac
