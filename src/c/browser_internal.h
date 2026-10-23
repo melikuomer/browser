@@ -105,7 +105,12 @@ enum {
     DESTINATION_EMPTY,    // fetch() / XMLHttpRequest / EventSource
 };
 
-#define FETCH_MAXIMUM_BODY_BYTES (5u * 1024u * 1024u)
+// A whole (not streamed) body is held by the platform, then the core, then the page: past this it is cut, and a
+// cut script runs as a SyntaxError at the cut. The old 5 MB cut broke YouTube (its app script is 10.8 MB, #93).
+// 32 MB is three times that; the Android read doubles its buffer and copies it once more, so the cap also bounds
+// a ~100 MB peak in a Java heap of 256 MB (an estimate, not measured). fetch() and EventSource stream and are not
+// cut; documents, sheets, scripts and XMLHttpRequest are.
+#define FETCH_MAXIMUM_BODY_BYTES (32u * 1024u * 1024u)
 #define FETCH_MAXIMUM_REDIRECTS 10
 #define FETCH_TIMEOUT_MS 15000
 #define FETCH_STREAM_TIMEOUT_MS 300000

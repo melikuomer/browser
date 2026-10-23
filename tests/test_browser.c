@@ -482,6 +482,19 @@ static void *serve_connection(void *argument)
         while (length + 40 < sizeof script)
             length += (size_t)snprintf(script + length, sizeof script - length, "window.filler%zu = %zu;\n", length, length);
         respond(connection, 200, "Content-Type: text/javascript\r\n", script, length);
+    } else if (strcmp(path, "/huge-script-page") == 0) {
+        const char *page = "<title>huge</title><script src=/huge.js></script>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/huge.js") == 0) {
+        // #93: YouTube's app script is 10.8 MB. Whitespace up to the last statement, so only a whole
+        // body sets the global.
+        const char *tail = "window.hugeTail = 'whole';";
+        size_t length = (size_t)11 * 1024 * 1024;
+        char *script = malloc(length);
+        memset(script, ' ', length);
+        memcpy(script + length - strlen(tail), tail, strlen(tail));
+        respond(connection, 200, "Content-Type: text/javascript\r\n", script, length);
+        free(script);
     } else if (strcmp(path, "/ua") == 0) {
         request_header(request, "User-Agent", value[0], sizeof value[0]);
         snprintf(answer, sizeof answer, "<title>%s</title>", value[0]);
@@ -590,6 +603,14 @@ static void network_cases(void)
     host_run_for(&host, 1500);
     char *got = evaluate(browser, "window.got");
     check(strcmp(got, "200 PUT 1 cors {} cookie=null yes") == 0, "fetch_for_script", got);
+    // #93: a script past the old 5 MB body cut runs whole (the cut one was a SyntaxError).
+    go(&host, "/huge-script-page");
+    char *tail = evaluate(browser, "String(window.hugeTail)");
+    check(strcmp(tail, "whole") == 0, "script_over_5_mb_runs_whole", tail);
+    evaluate(browser, "fetch('/huge.js').then(function (r) { return r.text(); }).then(function (t) { window.hugeLength = t.length; })");
+    host_run_for(&host, 3000);
+    char *huge_length = evaluate(browser, "String(window.hugeLength)");
+    check(strcmp(huge_length, "11534336") == 0, "fetch_body_over_5_mb_whole", huge_length);
     go(&host, "/typed path?q=a b");
     echo = evaluate(browser, "document.getElementById('echo').textContent");
     check(strcmp(echo, "/typed%20path?q=a%20b") == 0, "request_url_percent_encoded", echo);

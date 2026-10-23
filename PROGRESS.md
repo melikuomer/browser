@@ -3989,3 +3989,26 @@
   [logs/230045-92-check-linux-m37.log]; linux_smoke against it 24/0/0 [logs/230059-92-smoke-m37-linux.log]. Not published (no Linux page). No
   APK or exe here.
 - Done 2026-10-23 23:21.
+
+## #93 (worker w-ede378): YouTube end to end on the Linux build under Xvfb
+
+- Claimed 23:22 (2026-10-23). claude-usage weekly 40 % (guard 85 %). INBOX read up to 21:40. main at 1769159 (#89 media
+  core, #90 Linux port merged, Linux m37 built). Approach: bug hunt; each blocker with evidence, red test, minimal
+  fix, commit per blocker. Rules: standard behaviour only, honest User-Agent, a handful of videos, no request loops.
+- 23:00 tooling for driving the Linux build from a shell: `--console-file FILE` (the active tab's console text, rewritten
+  whole through a .tmp rename; src/linux/linux_platform.c platform_console) and `--control FIFO` (each line a console
+  line, `> name argument` a command; src/linux/linux_main.c read_control), wrapped by scripts/drive-linux.sh
+  (start/js/cmd/console/grab/stop, state in /tmp/drive).
+- Blocker 1 (evidence): m.youtube.com with the honest UA lands on www.youtube.com/?app=desktop; the console shows
+  "SyntaxError: unexpected token in expression: ''" at kevlar_base...es5 21889:107. That script is 10 801 908 bytes;
+  the error's offset is byte 5 242 880 = FETCH_MAXIMUM_BODY_BYTES (src/c/browser_internal.h:108, 5 MB, the m18-era
+  Java cut carried into the core), applied to every whole-body request (src/c/browser_fetch.c:303). The platforms cut
+  silently. Plain QuickJS compiles the full file (/tmp/qjs-probe at 128 MB heap).
+- 23:10 red: test_browser script_over_5_mb_runs_whole (an 11 MB script whose last statement sets a global; route
+  /huge.js) FAIL "undefined"; fetch_body_over_5_mb_whole PASS (fetch() streams, never cut) [logs/231015-93-browser-red.log].
+- 23:10 fix: the cap is 32 MB (3x YouTube's script; Java read path peak estimated ~3x the body, not measured), comment
+  at src/c/browser_internal.h:108 says which requests it cuts. Green: browser 161/0/0 [logs/231046-93-browser-green.log].
+- 23:12-23:19 host suites [logs/231149-93-host-tests-1.log]: "suites failed 1": wpt_fast 266/264 "regressions 1"
+  (/url/failure.html 249 -> 215), every other suite 0 failed (browser 161/0/0, linux_smoke 24/0/0, media 88/0/0,
+  media_element 31/0/0). url/failure alone three times: regressions 0 each [logs/231948-, 232027-, 232058-93-wpt-url-
+  failure-{1,2,3}.log]; the same load-sensitive test as PROGRESS c74 (lines ~2638, ~2805). Not this change.
