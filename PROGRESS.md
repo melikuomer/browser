@@ -3425,3 +3425,9 @@
   expectations). Three runs [logs/113354-c83-wpt-fast-gate-3runs.log]: "suite wpt_fast: passed 202 failed 265 skipped 0 (regressions 0,
   improved 5)" each time. Red when one expectation is raised (shared-worker-parse-error-failure set to pass)
   [logs/113751-c83-wpt-fast-gate-raised.log]: "REGRESSION ...", "(regressions 1, improved 5)", exit 1.
+- Worker variants of the other checked-out directories (streams, fetch/api, url, xhr, dom, encoding/streams; the
+  .any.worker.html variants run.py discovers now) [logs/113925-c83-wpt-worker-variants.log]: "ran 247 tests: 136 passed, 111 failed, 0 skipped; subtests
+  3661 passed 2059 failed" (reports/conformance/wpt-worker-variants-r1.{md,json.gz}). Their window variants on the same
+  build [logs/114022-c83-wpt-window-variants.log]: "ran 245 tests: 131 passed, 114 failed; subtests 3495 passed 2042 failed". Only 2 worker variants pass
+  fewer subtests than their window twin: xhr/idlharness (14: no XMLHttpRequestEventTarget interface object in workers)
+  and url/historical (1).
