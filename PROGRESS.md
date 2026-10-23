@@ -3816,3 +3816,7 @@
   [logs/194451-89-fuzz-mp3.log].
 - 19:41 WPT: /media and /media-source added to the sparse checkout (15 MB + 3.1 MB on disk, 202 files)
   [logs/193247-89-wpt-sparse-add.log]; pre-#89 baseline running in a worktree of 2045509.
+- 20:06 WPT media baseline (pre-#89 core, worktree of 2045509, its own runner; corpus 819e9fa; JDK 21; --timeout 12000)
+  [logs/194119-89-wpt-media-baseline.log, reports/conformance/wpt-media-baseline.md]: "ran 332 tests in 1476 s: 27
+  passed, 305 failed, 77 skipped; subtests 245 passed 1004 failed" (media-elements 250 run 26 passed, media-source 82
+  run 1 passed). Run 1 on this tree started [logs/200656-89-wpt-media-r1.log].
