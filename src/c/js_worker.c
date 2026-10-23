@@ -29,6 +29,9 @@
 // A thread and a JS heap each; a phone has 2-8 cores and a few GB. The 17th Worker object is
 // made, fires error, and the console says why.
 #define WORKER_LIMIT_PER_TAB 16
+// Nested workers (a worker's own `new Worker`) are bounded by the threads already running in the
+// process; a chain or a tree of them stops here.
+#define WORKER_LIMIT_NESTED_TOTAL 64
 // QuickJS recurses on the C stack: the thread gets 4 MB and QuickJS stops at 3 MB, so a deep
 // recursion is a RangeError, not a crash.
 #define WORKER_STACK_BYTES ((size_t)4 << 20)
@@ -101,6 +104,8 @@ struct WorkerMailbox {
     int references;
     // Set by the page side under the lock; the interrupt handler reads it without one (atomic).
     int terminating;
+    // A child of this mailbox's worker posted: its thread polls its children (nested workers).
+    int children_posted;
     JsProcess *process;
 };
 
@@ -113,8 +118,18 @@ typedef struct WorkerTimer {
     int argument_count;
 } WorkerTimer;
 
+// A nested worker's request this worker passed up under an id of its own.
+typedef struct ForwardedRequest {
+    uint32_t id;             // this worker's id for it, up
+    uint32_t child;          // the child's handle id
+    uint32_t child_request;  // the child's id for it, down
+} ForwardedRequest;
+
 typedef struct WorkerThread {
     WorkerMailbox *mailbox;
+    // A nested worker: the parent worker's mailbox (a reference, held until this thread ends), whose
+    // thread it wakes when it posts. NULL when a page owns this worker.
+    WorkerMailbox *parent_mailbox;
     JsProcess *process;
     Arena *arena;
     JSRuntime *runtime;
@@ -142,7 +157,16 @@ typedef struct WorkerThread {
     JSValue *rejections;      // unhandled rejections of this job run: (promise, reason) pairs
     uint32_t rejection_count;
     uint32_t rejection_capacity;
+    // Nested workers this worker started, and their requests it passed up (arena).
+    WorkerHandles children;
+    ForwardedRequest *forwarded;
+    uint32_t forwarded_count;
+    uint32_t forwarded_capacity;
 } WorkerThread;
+
+static int forward_answer(WorkerThread *thread, const RecordHeader *header, const uint8_t *payload);
+static void poll_children(WorkerThread *thread);
+static void children_gone(WorkerThread *thread);
 
 // ---- records ------------------------------------------------------------------------------------
 
@@ -260,9 +284,17 @@ static int post_to_page(WorkerThread *thread, uint32_t kind, const void *const *
     int was_empty = mailbox->to_page.length == 0;
     int status = queue_append(&mailbox->to_page, kind, parts, lengths, count);
     pthread_mutex_unlock(&mailbox->lock);
-    JsProcess *process = thread->process;
-    if (status == 0 && was_empty && process->wake)
-        process->wake(process->wake_opaque);
+    if (status != 0 || !was_empty)
+        return status;
+    WorkerMailbox *parent = thread->parent_mailbox;
+    if (parent) {
+        pthread_mutex_lock(&parent->lock);
+        parent->children_posted = 1;
+        pthread_cond_broadcast(&parent->posted);
+        pthread_mutex_unlock(&parent->lock);
+    } else if (thread->process->wake) {
+        thread->process->wake(thread->process->wake_opaque);
+    }
     return status;
 }
 
@@ -1054,6 +1086,8 @@ static void handle_record(WorkerThread *thread, const RecordHeader *header, cons
             call_hook(thread, "message", 1, arguments);
         }
     } else if (header->kind == TO_WORKER_ANSWER && header->length >= sizeof(AnswerRecord)) {
+        if (forward_answer(thread, header, payload))
+            return;
         AnswerRecord answer;
         memcpy(&answer, payload, sizeof answer);
         size_t total = sizeof answer;
@@ -1192,6 +1226,8 @@ static int install_scope(WorkerThread *thread)
         {"module", js_native_module, 1},  {"platformPrototype", js_native_platform_prototype, 1},
         {"structuredClone", js_native_structured_clone, 2}, {"random", js_native_random, 1},
         {"decodeUtf8", js_native_decode_utf8, 1}, {"evalScript", js_native_eval_script, 2},
+        {"workerStart", js_native_worker_start, 5}, {"workerPost", js_native_worker_post, 3},
+        {"workerTerminate", js_native_worker_terminate, 1},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
         JS_SetPropertyStr(context, native, functions[index].name,
@@ -1320,7 +1356,7 @@ static void worker_run(WorkerThread *thread)
             pthread_mutex_lock(&mailbox->lock);
             if (delay != 0) {
                 int64_t deadline = delay > 0 ? js_monotonic_ms() + delay : 0;
-                while (mailbox->to_worker.length == 0 && !mailbox->terminating) {
+                while (mailbox->to_worker.length == 0 && !mailbox->terminating && !mailbox->children_posted) {
                     if (delay < 0) {
                         pthread_cond_wait(&mailbox->posted, &mailbox->lock);
                         continue;
@@ -1342,6 +1378,7 @@ static void worker_run(WorkerThread *thread)
             }
             batch = mailbox->to_worker;
             memset(&mailbox->to_worker, 0, sizeof mailbox->to_worker);
+            mailbox->children_posted = 0;
             pthread_mutex_unlock(&mailbox->lock);
         }
         size_t at = 0;
@@ -1353,6 +1390,8 @@ static void worker_run(WorkerThread *thread)
         }
         free(batch.bytes);
         memset(&batch, 0, sizeof batch);
+        if (thread->children.count > 0)
+            poll_children(thread);
         run_timers(thread);
     }
 }
@@ -1365,9 +1404,12 @@ static void *worker_main(void *argument)
     // made goes at once (the runtime and context live in the arena, as a page's do).
     post_to_page(thread, TO_PAGE_ENDED, NULL, NULL, 0);
     JsProcess *process = thread->process;
+    children_gone(thread);
     if (thread->arena)
         arena_destroy(thread->arena);
     mailbox_release(thread->mailbox);
+    if (thread->parent_mailbox)
+        mailbox_release(thread->parent_mailbox);
     free(thread->held.bytes);
     free(thread->script);
     free(thread->url);
@@ -1380,7 +1422,13 @@ static void *worker_main(void *argument)
     return NULL;
 }
 
-// ---- the page side (core thread) ---------------------------------------------------------------
+// ---- owners: a page (core thread) or a parent worker (its own thread) ----------------------------------
+//
+// A worker's handle lives with whoever said `new Worker`: a page's realm (JsPage.workers, on the
+// core thread) or a worker (WorkerThread.children, on that worker's thread: nested workers). Start,
+// post and terminate are the same for both. What differs is where a worker's records end up: a page
+// puts them in its tab's console and request list; a parent worker passes them up as its own (its
+// requests under ids of its own, which it maps back when the answers come down).
 
 void js_process_set_wake(JsProcess *process, void (*wake)(void *opaque), void *opaque)
 {
@@ -1396,23 +1444,50 @@ void js_workers_process_wait(JsProcess *process)
     pthread_mutex_unlock(&process->worker_lock);
 }
 
-static JsPage *page_of_context(JSContext *context)
+typedef struct WorkerOwner {
+    JsPage *page;          // exactly one of the two
+    WorkerThread *thread;
+    WorkerHandles *handles;
+    Arena *arena;          // where handles grow
+    CloneRealm *clone;
+    JsProcess *process;
+} WorkerOwner;
+
+static int owner_of(JSContext *context, WorkerOwner *owner)
 {
-    return JS_GetContextOpaque(context);
+    memset(owner, 0, sizeof *owner);
+    JsPage *page = JS_GetContextOpaque(context);
+    if (page) {
+        owner->page = page;
+        owner->handles = &page->workers;
+        owner->arena = page->document->arena;
+        owner->clone = &page->clone;
+        owner->process = page->tab->process;
+        return 1;
+    }
+    WorkerThread *thread = thread_of(context);
+    if (!thread)
+        return 0;
+    owner->thread = thread;
+    owner->handles = &thread->children;
+    owner->arena = thread->arena;
+    owner->clone = &thread->clone;
+    owner->process = thread->process;
+    return 1;
 }
 
-static JsWorker *worker_by_id(JsPage *page, uint32_t id)
+static JsWorker *worker_by_id(WorkerHandles *handles, uint32_t id)
 {
-    for (uint32_t index = 0; index < page->worker_count; index++) {
-        if (page->workers[index].id == id)
-            return &page->workers[index];
+    for (uint32_t index = 0; index < handles->count; index++) {
+        if (handles->items[index].id == id)
+            return &handles->items[index];
     }
     return NULL;
 }
 
 // The handle lets go: the thread is told to stop (if it has not ended) and the handle forgets the
-// mailbox. Records not yet taken are dropped with it.
-static void handle_release(JsPage *page, JsWorker *worker)
+// mailbox. Records not yet taken are dropped with it. tab: a page's worker (its tab counts them).
+static void handle_release(JsWorker *worker, JsTab *tab)
 {
     WorkerMailbox *mailbox = worker->mailbox;
     if (!mailbox)
@@ -1423,39 +1498,67 @@ static void handle_release(JsPage *page, JsWorker *worker)
     pthread_mutex_unlock(&mailbox->lock);
     mailbox_release(mailbox);
     worker->mailbox = NULL;
-    if (page->tab->live_workers > 0)
-        page->tab->live_workers--;
+    if (tab && tab->live_workers > 0)
+        tab->live_workers--;
 }
 
 void js_workers_page_gone(JsPage *page)
 {
-    for (uint32_t index = 0; index < page->worker_count; index++)
-        handle_release(page, &page->workers[index]);
+    for (uint32_t index = 0; index < page->workers.count; index++)
+        handle_release(&page->workers.items[index], page->tab);
 }
 
-// native.workerStart(url, bytes, module, name, credentials) -> id, or 0 when the tab is at its
-// limit (the page fires error; the console line is said here).
+// A parent worker ends: its children are told to stop, and its forwarded requests are forgotten.
+static void children_gone(WorkerThread *thread)
+{
+    for (uint32_t index = 0; index < thread->children.count; index++)
+        handle_release(&thread->children.items[index], NULL);
+    thread->forwarded_count = 0;
+}
+
+static void refuse_start(WorkerOwner *owner, const char *line)
+{
+    if (owner->page)
+        js_console_append(owner->page->tab, line, strlen(line));
+    else
+        post_console(owner->thread, line, strlen(line), 0);
+}
+
+// native.workerStart(url, bytes, module, name, credentials) -> id, or 0 when no worker could start
+// (the Worker object fires error; the console line is said here).
 JSValue js_native_worker_start(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
-    JsPage *page = page_of_context(context);
-    if (!page || argument_count < 5)
+    WorkerOwner owner;
+    if (!owner_of(context, &owner) || argument_count < 5)
         return JS_ThrowTypeError(context, "workerStart: bad arguments");
-    JsTab *tab = page->tab;
-    JsProcess *process = tab->process;
-    if (tab->live_workers >= WORKER_LIMIT_PER_TAB) {
+    JsProcess *process = owner.process;
+    if (owner.page && owner.page->tab->live_workers >= WORKER_LIMIT_PER_TAB) {
         char line[160];
-        int written = snprintf(line, sizeof line, "Worker not started: this tab already runs %d workers (the limit)\n", WORKER_LIMIT_PER_TAB);
-        js_console_append(tab, line, (size_t)written);
+        snprintf(line, sizeof line, "Worker not started: this tab already runs %d workers (the limit)\n", WORKER_LIMIT_PER_TAB);
+        refuse_start(&owner, line);
         return JS_NewUint32(context, 0);
     }
-    if (page->worker_count == page->worker_capacity) {
-        uint32_t capacity = page->worker_capacity ? page->worker_capacity * 2 : 4;
-        JsWorker *grown = arena_resize(page->document->arena, page->workers, (size_t)capacity * sizeof *grown);
+    if (owner.thread) {
+        pthread_mutex_lock(&process->worker_lock);
+        int live = process->workers_live;
+        pthread_mutex_unlock(&process->worker_lock);
+        if (live >= WORKER_LIMIT_NESTED_TOTAL) {
+            char line[160];
+            snprintf(line, sizeof line, "Worker not started: %d worker threads already run in this browser (the limit for nested ones)\n",
+                     WORKER_LIMIT_NESTED_TOTAL);
+            refuse_start(&owner, line);
+            return JS_NewUint32(context, 0);
+        }
+    }
+    WorkerHandles *handles = owner.handles;
+    if (handles->count == handles->capacity) {
+        uint32_t capacity = handles->capacity ? handles->capacity * 2 : 4;
+        JsWorker *grown = arena_resize(owner.arena, handles->items, (size_t)capacity * sizeof *grown);
         if (!grown)
             return JS_ThrowOutOfMemory(context);
-        page->workers = grown;
-        page->worker_capacity = capacity;
+        handles->items = grown;
+        handles->capacity = capacity;
     }
     WorkerThread *thread = calloc(1, sizeof *thread);
     WorkerMailbox *mailbox = calloc(1, sizeof *mailbox);
@@ -1496,6 +1599,14 @@ JSValue js_native_worker_start(JSContext *context, JSValueConst this_value, int 
     pthread_cond_init(&mailbox->posted, NULL);
     mailbox->references = 2;
     mailbox->process = process;
+    // A nested worker wakes its parent's thread, so it keeps the parent's mailbox until it ends.
+    if (owner.thread) {
+        WorkerMailbox *parent = owner.thread->mailbox;
+        pthread_mutex_lock(&parent->lock);
+        parent->references++;
+        pthread_mutex_unlock(&parent->lock);
+        thread->parent_mailbox = parent;
+    }
     pthread_mutex_lock(&process->worker_lock);
     process->workers_live++;
     pthread_mutex_unlock(&process->worker_lock);
@@ -1510,6 +1621,8 @@ JSValue js_native_worker_start(JSContext *context, JSValueConst this_value, int 
         pthread_mutex_lock(&process->worker_lock);
         process->workers_live--;
         pthread_mutex_unlock(&process->worker_lock);
+        if (thread->parent_mailbox)
+            mailbox_release(thread->parent_mailbox);
         pthread_mutex_destroy(&mailbox->lock);
         pthread_cond_destroy(&mailbox->posted);
         free(mailbox);
@@ -1517,16 +1630,26 @@ JSValue js_native_worker_start(JSContext *context, JSValueConst this_value, int 
         free(thread->name);
         free(thread->script);
         free(thread);
-        static const char line[] = "Worker not started: the system refused a thread\n";
-        js_console_append(tab, line, sizeof line - 1);
+        refuse_start(&owner, "Worker not started: the system refused a thread\n");
         return JS_NewUint32(context, 0);
     }
-    JsWorker *worker = &page->workers[page->worker_count++];
-    worker->id = ++page->next_worker_id;
-    worker->realm_id = ++process->next_realm_id;
+    JsWorker *worker = &handles->items[handles->count++];
+    worker->id = ++handles->next_id;
+    // A page's worker gets a realm id for its requests' routes (core thread only); a nested one's
+    // requests go up as its parent's.
+    worker->realm_id = owner.page ? ++process->next_realm_id : 0;
     worker->mailbox = mailbox;
-    tab->live_workers++;
+    if (owner.page)
+        owner.page->tab->live_workers++;
     return JS_NewUint32(context, worker->id);
+}
+
+static void queue_for_worker(WorkerMailbox *mailbox, uint32_t kind, const void *const *parts, const size_t *lengths, int count)
+{
+    pthread_mutex_lock(&mailbox->lock);
+    if (!mailbox->terminating && queue_append(&mailbox->to_worker, kind, parts, lengths, count) == 0)
+        pthread_cond_broadcast(&mailbox->posted);
+    pthread_mutex_unlock(&mailbox->lock);
 }
 
 // native.workerPost(id, value, transfer): serialized now (a DataCloneError throws here, as it
@@ -1534,23 +1657,19 @@ JSValue js_native_worker_start(JSContext *context, JSValueConst this_value, int 
 JSValue js_native_worker_post(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
-    JsPage *page = page_of_context(context);
+    WorkerOwner owner;
     uint32_t id;
-    if (!page || argument_count < 2 || JS_ToUint32(context, &id, arguments[0]) != 0)
+    if (!owner_of(context, &owner) || argument_count < 2 || JS_ToUint32(context, &id, arguments[0]) != 0)
         return JS_UNDEFINED;
     size_t length = 0;
-    uint8_t *bytes = js_clone_serialize(context, &page->clone, arguments[1], argument_count > 2 ? arguments[2] : JS_UNDEFINED, &length);
+    uint8_t *bytes = js_clone_serialize(context, owner.clone, arguments[1], argument_count > 2 ? arguments[2] : JS_UNDEFINED, &length);
     if (!bytes)
         return JS_EXCEPTION;
-    JsWorker *worker = worker_by_id(page, id);
+    JsWorker *worker = worker_by_id(owner.handles, id);
     if (worker && worker->mailbox) {
-        WorkerMailbox *mailbox = worker->mailbox;
         const void *parts[1] = {bytes};
         size_t lengths[1] = {length};
-        pthread_mutex_lock(&mailbox->lock);
-        if (queue_append(&mailbox->to_worker, TO_WORKER_MESSAGE, parts, lengths, 1) == 0)
-            pthread_cond_broadcast(&mailbox->posted);
-        pthread_mutex_unlock(&mailbox->lock);
+        queue_for_worker(worker->mailbox, TO_WORKER_MESSAGE, parts, lengths, 1);
     }
     free(bytes);
     return JS_UNDEFINED;
@@ -1559,43 +1678,37 @@ JSValue js_native_worker_post(JSContext *context, JSValueConst this_value, int a
 JSValue js_native_worker_terminate(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
-    JsPage *page = page_of_context(context);
+    WorkerOwner owner;
     uint32_t id;
-    if (!page || argument_count < 1 || JS_ToUint32(context, &id, arguments[0]) != 0)
+    if (!owner_of(context, &owner) || argument_count < 1 || JS_ToUint32(context, &id, arguments[0]) != 0)
         return JS_UNDEFINED;
-    JsWorker *worker = worker_by_id(page, id);
+    JsWorker *worker = worker_by_id(owner.handles, id);
     if (worker)
-        handle_release(page, worker);
+        handle_release(worker, owner.page ? owner.page->tab : NULL);
     return JS_UNDEFINED;
 }
 
 // A network answer (or a piece of one) for a request a worker made: into its mailbox.
-static void answer_worker(JsWorker *worker, uint32_t local, int status, const char *url, size_t url_length, const char *headers,
+static void answer_worker(WorkerMailbox *mailbox, uint32_t local, int status, const char *url, size_t url_length, const char *headers,
                           size_t headers_length, const char *body, size_t body_length, const char *error, size_t error_length, int last)
 {
-    WorkerMailbox *mailbox = worker->mailbox;
     if (!mailbox)
         return;
     AnswerRecord record = {local, status, (uint32_t)last, error != NULL,
                            {(uint32_t)url_length, (uint32_t)headers_length, (uint32_t)body_length, (uint32_t)error_length}};
     const void *parts[5] = {&record, url, headers, body, error};
     size_t lengths[5] = {sizeof record, url_length, headers_length, body_length, error ? error_length : 0};
-    pthread_mutex_lock(&mailbox->lock);
-    if (queue_append(&mailbox->to_worker, TO_WORKER_ANSWER, parts, lengths, 5) == 0)
-        pthread_cond_broadcast(&mailbox->posted);
-    pthread_mutex_unlock(&mailbox->lock);
+    queue_for_worker(mailbox, TO_WORKER_ANSWER, parts, lengths, 5);
 }
 
-static JsWorker *worker_by_realm(JsPage *page, uint32_t realm, JsPage **owner)
+static JsWorker *worker_by_realm(JsPage *page, uint32_t realm)
 {
-    for (uint32_t index = 0; index < page->worker_count; index++) {
-        if (page->workers[index].realm_id == realm) {
-            *owner = page;
-            return &page->workers[index];
-        }
+    for (uint32_t index = 0; index < page->workers.count; index++) {
+        if (page->workers.items[index].realm_id == realm)
+            return &page->workers.items[index];
     }
     for (uint32_t index = 0; index < page->frame_count; index++) {
-        JsWorker *found = worker_by_realm(page->frames[index], realm, owner);
+        JsWorker *found = worker_by_realm(page->frames[index], realm);
         if (found)
             return found;
     }
@@ -1605,13 +1718,26 @@ static JsWorker *worker_by_realm(JsPage *page, uint32_t realm, JsPage **owner)
 int js_worker_deliver_net(JsPage *top, uint32_t realm, uint32_t local, int status, const char *url, size_t url_length, const char *headers,
                           size_t headers_length, const char *body, size_t body_length, const char *error, size_t error_length, int last)
 {
-    JsPage *owner = NULL;
-    JsWorker *worker = worker_by_realm(top, realm, &owner);
+    JsWorker *worker = worker_by_realm(top, realm);
     if (!worker)
         return 0;
-    answer_worker(worker, local, status, url ? url : "", url ? url_length : 0, headers ? headers : "", headers ? headers_length : 0,
+    answer_worker(worker->mailbox, local, status, url ? url : "", url ? url_length : 0, headers ? headers : "", headers ? headers_length : 0,
                   body ? body : "", body ? body_length : 0, error, error_length, last);
     return 1;
+}
+
+// A request record's four byte runs (method, url, headers, body), checked against its length.
+static int request_fields(const uint8_t *payload, uint32_t length, RequestRecord *record, const uint8_t **runs)
+{
+    if (length < sizeof *record)
+        return -1;
+    memcpy(record, payload, sizeof *record);
+    size_t total = sizeof *record;
+    for (int index = 0; index < 4; index++) {
+        runs[index] = payload + total;
+        total += record->lengths[index];
+    }
+    return total > length ? -1 : 0;
 }
 
 // A worker's request joins its owner page's list, numbered by the top page like the page's own;
@@ -1619,13 +1745,8 @@ int js_worker_deliver_net(JsPage *top, uint32_t realm, uint32_t local, int statu
 static void queue_worker_request(JsPage *page, JsWorker *worker, const uint8_t *payload, uint32_t length)
 {
     RequestRecord record;
-    if (length < sizeof record)
-        return;
-    memcpy(&record, payload, sizeof record);
-    size_t total = sizeof record;
-    for (int index = 0; index < 4; index++)
-        total += record.lengths[index];
-    if (total > length)
+    const uint8_t *runs[4];
+    if (request_fields(payload, length, &record, runs) != 0)
         return;
     if (page->net_request_count == page->net_request_capacity) {
         uint32_t capacity = page->net_request_capacity ? page->net_request_capacity * 2 : 8;
@@ -1637,22 +1758,18 @@ static void queue_worker_request(JsPage *page, JsWorker *worker, const uint8_t *
     }
     NetRequest *request = &page->net_requests[page->net_request_count];
     memset(request, 0, sizeof *request);
-    const uint8_t *at = payload + sizeof record;
     char **fields[4] = {&request->method, &request->url, &request->headers, &request->body};
     uint32_t *field_lengths[4] = {&request->method_length, &request->url_length, &request->headers_length, &request->body_length};
     for (int index = 0; index < 4; index++) {
         uint32_t size = record.lengths[index];
-        if (index == 3 && !record.has_body) {
-            at += size;
+        if (index == 3 && !record.has_body)
             continue;
-        }
         char *copy = arena_alloc(page->document->arena, size ? size : 1);
         if (!copy)
             return;
-        memcpy(copy, at, size);
+        memcpy(copy, runs[index], size);
         *fields[index] = copy;
         *field_lengths[index] = size;
-        at += size;
     }
     request->credentials = (uint8_t)(record.flags & 1);
     request->stream = (uint8_t)((record.flags >> 1) & 1);
@@ -1695,8 +1812,8 @@ static void queue_worker_cancel(JsPage *page, JsWorker *worker, uint32_t local)
     }
 }
 
-// hooks.worker(id, kind, a, b, c, d) in the owner page; its return value (an error event: was it
-// cancelled) or JS_UNDEFINED.
+// hooks.worker(id, kind, a, b, c, d) in the owner page; its return value (for 'errorcheck': was the
+// error cancelled) or JS_UNDEFINED.
 static JSValue call_page_hook(JsPage *page, int argument_count, JSValue *arguments)
 {
     JSContext *context = page->context;
@@ -1715,6 +1832,18 @@ static JSValue call_page_hook(JsPage *page, int argument_count, JSValue *argumen
     for (int index = 0; index < argument_count; index++)
         JS_FreeValue(context, arguments[index]);
     return result;
+}
+
+static int error_fields(const RecordHeader *header, const uint8_t *payload, ErrorRecord *record, const char **message, const char **filename)
+{
+    if (header->length < sizeof *record)
+        return -1;
+    memcpy(record, payload, sizeof *record);
+    if (sizeof *record + (size_t)record->lengths[0] + record->lengths[1] > header->length)
+        return -1;
+    *message = (const char *)payload + sizeof *record;
+    *filename = *message + record->lengths[0];
+    return 0;
 }
 
 // One record from a worker, on the core thread, in the owner page's realm.
@@ -1738,19 +1867,21 @@ static void handle_page_record(JsPage *page, JsWorker *worker, const RecordHeade
     }
     case TO_PAGE_ERROR: {
         ErrorRecord record;
-        if (header->length < sizeof record)
+        const char *message;
+        const char *filename;
+        if (error_fields(header, payload, &record, &message, &filename) != 0)
             break;
-        memcpy(&record, payload, sizeof record);
-        if (sizeof record + (size_t)record.lengths[0] + record.lengths[1] > header->length)
-            break;
-        const char *message = (const char *)payload + sizeof record;
-        const char *filename = message + record.lengths[0];
         JSValue arguments[6] = {JS_NewUint32(context, id), JS_NewString(context, "error"), JS_NewStringLen(context, message, record.lengths[0]),
                                 JS_NewStringLen(context, filename, record.lengths[1]), JS_NewUint32(context, record.lineno),
                                 JS_NewUint32(context, record.colno)};
-        JSValue cancelled = call_page_hook(page, 6, arguments);
-        // Not cancelled by the Worker's error handlers: an uncaught error of this page, from the
-        // worker's script (console and error log).
+        JS_FreeValue(context, call_page_hook(page, 6, arguments));
+        // Microtasks run after the listeners, as they would after each callback in a browser: a
+        // promise reaction that calls preventDefault() still cancels the event.
+        js_run_pending_jobs(page);
+        JSValue check[2] = {JS_NewUint32(context, id), JS_NewString(context, "errorcheck")};
+        JSValue cancelled = call_page_hook(page, 2, check);
+        // Cancelled neither at the Worker nor at the window: an uncaught error of this page, from
+        // the worker's script (console and error log).
         if (JS_ToBool(context, cancelled) <= 0) {
             char source[600];
             int written = snprintf(source, sizeof source, "%.*s:%u:%u", (int)(record.lengths[1] > 500 ? 500 : record.lengths[1]), filename, record.lineno,
@@ -1803,7 +1934,7 @@ static void handle_page_record(JsPage *page, JsWorker *worker, const RecordHeade
         break;
     }
     case TO_PAGE_ENDED: {
-        handle_release(page, worker);
+        handle_release(worker, tab);
         JSValue arguments[2] = {JS_NewUint32(context, id), JS_NewString(context, "ended")};
         JS_FreeValue(context, call_page_hook(page, 2, arguments));
         break;
@@ -1816,10 +1947,10 @@ static void handle_page_record(JsPage *page, JsWorker *worker, const RecordHeade
 static int poll_page_workers(JsPage *page)
 {
     int handled = 0;
-    for (uint32_t index = 0; index < page->worker_count; index++) {
-        if (!page->workers[index].mailbox)
+    for (uint32_t index = 0; index < page->workers.count; index++) {
+        if (!page->workers.items[index].mailbox)
             continue;
-        WorkerMailbox *mailbox = page->workers[index].mailbox;
+        WorkerMailbox *mailbox = page->workers.items[index].mailbox;
         pthread_mutex_lock(&mailbox->lock);
         RecordQueue batch = mailbox->to_page;
         memset(&mailbox->to_page, 0, sizeof mailbox->to_page);
@@ -1833,10 +1964,10 @@ static int poll_page_workers(JsPage *page)
         RecordHeader header;
         const uint8_t *payload;
         // The handle can let go mid-batch (a handler calls terminate(), or ENDED): its remaining
-        // records go with it. page->workers can move while a handler starts another worker, so
-        // the handle is looked up again for each record.
+        // records go with it. The array can move while a handler starts another worker, so the
+        // handle is looked up again for each record.
         while (record_at(&batch, at, &header, &payload)) {
-            JsWorker *worker = &page->workers[index];
+            JsWorker *worker = &page->workers.items[index];
             if (!worker->mailbox)
                 break;
             handle_page_record(page, worker, &header, payload);
@@ -1859,4 +1990,187 @@ int js_tab_poll_workers(JsTab *tab)
     if (!tab->page)
         return 0;
     return poll_page_workers(tab->page);
+}
+
+// ---- a parent worker's children (the parent's thread) --------------------------------------------------
+
+static JSValue call_worker_hook(WorkerThread *thread, int argument_count, JSValue *arguments)
+{
+    JSContext *context = thread->context;
+    JSValue result = JS_UNDEFINED;
+    JSValue hook = JS_GetPropertyStr(context, thread->hooks, "worker");
+    if (JS_IsFunction(context, hook)) {
+        result = JS_Call(context, hook, JS_UNDEFINED, argument_count, (JSValueConst *)arguments);
+        if (JS_IsException(result)) {
+            report_exception(thread);
+            result = JS_UNDEFINED;
+        }
+    }
+    JS_FreeValue(context, hook);
+    for (int index = 0; index < argument_count; index++)
+        JS_FreeValue(context, arguments[index]);
+    return result;
+}
+
+static void forget_forwarded(WorkerThread *thread, uint32_t index)
+{
+    thread->forwarded[index] = thread->forwarded[--thread->forwarded_count];
+}
+
+// A child's request goes up as this worker's own, under an id of this worker's; the answer comes
+// down by forward_answer.
+static void forward_request(WorkerThread *thread, JsWorker *child, const uint8_t *payload, uint32_t length)
+{
+    RequestRecord record;
+    const uint8_t *runs[4];
+    if (request_fields(payload, length, &record, runs) != 0)
+        return;
+    if (thread->forwarded_count == thread->forwarded_capacity) {
+        uint32_t capacity = thread->forwarded_capacity ? thread->forwarded_capacity * 2 : 8;
+        ForwardedRequest *grown = arena_resize(thread->arena, thread->forwarded, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return;  // that request is never answered; the child's fetch waits like a lost one
+        thread->forwarded = grown;
+        thread->forwarded_capacity = capacity;
+    }
+    uint32_t id = ++thread->next_request_id;
+    thread->forwarded[thread->forwarded_count++] = (ForwardedRequest){id, child->id, record.id};
+    post_request(thread, id, record.flags, (const char *)runs[0], record.lengths[0], (const char *)runs[1], record.lengths[1], (const char *)runs[2],
+                 record.lengths[2], runs[3], record.lengths[3], (int)record.has_body);
+}
+
+// An answer under a forwarded id: down to the child under the child's id. 1 when it was one.
+static int forward_answer(WorkerThread *thread, const RecordHeader *header, const uint8_t *payload)
+{
+    AnswerRecord answer;
+    memcpy(&answer, payload, sizeof answer);
+    for (uint32_t index = 0; index < thread->forwarded_count; index++) {
+        ForwardedRequest *forwarded = &thread->forwarded[index];
+        if (forwarded->id != answer.id)
+            continue;
+        JsWorker *child = worker_by_id(&thread->children, forwarded->child);
+        if (child && child->mailbox) {
+            AnswerRecord renamed = answer;
+            renamed.id = forwarded->child_request;
+            const void *parts[2] = {&renamed, payload + sizeof answer};
+            size_t lengths[2] = {sizeof renamed, header->length - sizeof answer};
+            queue_for_worker(child->mailbox, TO_WORKER_ANSWER, parts, lengths, 2);
+        }
+        if (answer.last)
+            forget_forwarded(thread, index);
+        return 1;
+    }
+    return 0;
+}
+
+static void handle_child_record(WorkerThread *thread, JsWorker *child, const RecordHeader *header, const uint8_t *payload)
+{
+    JSContext *context = thread->context;
+    uint32_t id = child->id;
+    switch (header->kind) {
+    case TO_PAGE_MESSAGE: {
+        JSValue value = js_clone_deserialize(context, &thread->clone, payload, header->length);
+        if (JS_IsException(value)) {
+            JS_FreeValue(context, JS_GetException(context));
+            JSValue arguments[2] = {JS_NewUint32(context, id), JS_NewString(context, "messageerror")};
+            JS_FreeValue(context, call_worker_hook(thread, 2, arguments));
+        } else {
+            JSValue arguments[3] = {JS_NewUint32(context, id), JS_NewString(context, "message"), value};
+            JS_FreeValue(context, call_worker_hook(thread, 3, arguments));
+        }
+        break;
+    }
+    case TO_PAGE_ERROR: {
+        ErrorRecord record;
+        const char *message;
+        const char *filename;
+        if (error_fields(header, payload, &record, &message, &filename) != 0)
+            break;
+        JSValue arguments[6] = {JS_NewUint32(context, id), JS_NewString(context, "error"), JS_NewStringLen(context, message, record.lengths[0]),
+                                JS_NewStringLen(context, filename, record.lengths[1]), JS_NewUint32(context, record.lineno),
+                                JS_NewUint32(context, record.colno)};
+        JS_FreeValue(context, call_worker_hook(thread, 6, arguments));
+        run_jobs(thread);
+        JSValue check[2] = {JS_NewUint32(context, id), JS_NewString(context, "errorcheck")};
+        JSValue cancelled = call_worker_hook(thread, 2, check);
+        // Not cancelled at the Worker nor at this worker's global: it goes up as this worker's own.
+        if (JS_ToBool(context, cancelled) <= 0)
+            post_error(thread, message, record.lengths[0], filename, record.lengths[1], record.lineno, record.colno);
+        JS_FreeValue(context, cancelled);
+        break;
+    }
+    case TO_PAGE_LOAD_FAILED: {
+        char line[700];
+        int written = snprintf(line, sizeof line, "%.*s\n", (int)(header->length > 680 ? 680 : header->length), (const char *)payload);
+        if (written > 0)
+            post_console(thread, line, (size_t)written < sizeof line ? (size_t)written : sizeof line - 1, 0);
+        JSValue arguments[2] = {JS_NewUint32(context, id), JS_NewString(context, "loadfailed")};
+        JS_FreeValue(context, call_worker_hook(thread, 2, arguments));
+        break;
+    }
+    case TO_PAGE_CONSOLE: {
+        const void *parts[1] = {payload};
+        size_t lengths[1] = {header->length};
+        post_to_page(thread, TO_PAGE_CONSOLE, parts, lengths, 1);
+        break;
+    }
+    case TO_PAGE_REQUEST:
+        forward_request(thread, child, payload, header->length);
+        break;
+    case TO_PAGE_CANCEL: {
+        uint32_t local;
+        if (header->length < sizeof local)
+            break;
+        memcpy(&local, payload, sizeof local);
+        for (uint32_t index = 0; index < thread->forwarded_count; index++) {
+            if (thread->forwarded[index].child != id || thread->forwarded[index].child_request != local)
+                continue;
+            uint32_t up = thread->forwarded[index].id;
+            forget_forwarded(thread, index);
+            const void *parts[1] = {&up};
+            size_t lengths[1] = {sizeof up};
+            post_to_page(thread, TO_PAGE_CANCEL, parts, lengths, 1);
+            break;
+        }
+        break;
+    }
+    case TO_PAGE_ENDED: {
+        handle_release(child, NULL);
+        for (uint32_t index = thread->forwarded_count; index > 0; index--) {
+            if (thread->forwarded[index - 1].child == id)
+                forget_forwarded(thread, index - 1);
+        }
+        JSValue arguments[2] = {JS_NewUint32(context, id), JS_NewString(context, "ended")};
+        JS_FreeValue(context, call_worker_hook(thread, 2, arguments));
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+// What the children posted since the last look, each record a task of this worker.
+static void poll_children(WorkerThread *thread)
+{
+    for (uint32_t index = 0; index < thread->children.count; index++) {
+        WorkerMailbox *mailbox = thread->children.items[index].mailbox;
+        if (!mailbox)
+            continue;
+        pthread_mutex_lock(&mailbox->lock);
+        RecordQueue batch = mailbox->to_page;
+        memset(&mailbox->to_page, 0, sizeof mailbox->to_page);
+        pthread_mutex_unlock(&mailbox->lock);
+        size_t at = 0;
+        RecordHeader header;
+        const uint8_t *payload;
+        while (!thread->closing && !terminating(thread->mailbox) && record_at(&batch, at, &header, &payload)) {
+            JsWorker *child = &thread->children.items[index];
+            if (!child->mailbox)
+                break;
+            handle_child_record(thread, child, &header, payload);
+            run_jobs(thread);
+            at += record_size(header.length);
+        }
+        free(batch.bytes);
+    }
 }

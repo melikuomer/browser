@@ -305,6 +305,45 @@ static void test_lifetimes(JsProcess *process)
     check(threads_drain(process, 3000), "worker_posting_after_page_end_ends", NULL);
 }
 
+// Nested workers: a worker's own `new Worker`, its child's messages and errors handled on the
+// parent's thread, the child gone with its parent.
+static void test_nested(JsProcess *process)
+{
+    JsTab *tab = open_page(process);
+    expect_eventually(tab,
+                      "var nested = null; var parent = " WORKER("'var child = new Worker(URL.createObjectURL(new Blob([\"onmessage = function (e) {"
+                      " postMessage(\\\\\\\"child got \\\\\\\" + e.data); };\"]))); child.onmessage = function (e) { postMessage(e.data + \" via parent\"); };"
+                      " child.postMessage(\"x\");'") "; parent.onmessage = function (e) { nested = e.data; };",
+                      "nested === 'child got x via parent'", "nested_worker_round_trip");
+    expect_eventually(tab,
+                      "var exposed = null; var ex = " WORKER("'postMessage([\"Worker\" in self, typeof Worker].join())'") "; ex.onmessage = function (e) { exposed = e.data; };",
+                      "exposed === 'true,function'", "worker_interface_in_workers");
+    // An error the child's Worker object leaves alone goes to the parent's global, then up.
+    expect_eventually(tab,
+                      "var upward = null; var up = " WORKER("'var c = new Worker(URL.createObjectURL(new Blob([\"throw new Error(\\\\\\\"deep\\\\\\\")\"])));"
+                      " c.onerror = function (e) { postMessage(\"parent saw \" + e.message); };'") ";"
+                      " var parts = []; up.onmessage = function (e) { parts.push(e.data); }; up.onerror = function (e) { parts.push('page saw ' + e.message); e.preventDefault(); };",
+                      "parts.length === 2 && parts[0] === 'parent saw Uncaught Error: deep' && parts[1] === 'page saw Uncaught Error: deep'",
+                      "nested_error_goes_up_when_not_cancelled");
+    expect_eventually(tab,
+                      "var kept = null; var k = " WORKER("'var c = new Worker(URL.createObjectURL(new Blob([\"throw new Error(\\\\\\\"kept\\\\\\\")\"])));"
+                      " c.onerror = function (e) { e.preventDefault(); postMessage(\"cancelled\"); };'") ";"
+                      " k.onmessage = function (e) { kept = e.data; }; k.onerror = function () { kept = 'reached page'; };",
+                      "kept === 'cancelled'", "nested_error_cancelled_in_parent");
+    run_until(tab, "false", 200);
+    check(evaluates_to(tab, "kept", "cancelled"), "cancelled_nested_error_stays_in_parent", NULL);
+    // Ending the parent ends its children's threads.
+    run_script(tab, "[parent, ex, up, k].forEach(function (w) { w.terminate(); });");
+    check(threads_drain(process, 3000), "earlier_workers_gone", NULL);
+    run_script(tab, "var chain = " WORKER("'var c = new Worker(URL.createObjectURL(new Blob([\"setInterval(function () {}, 10); postMessage(1);\"])));"
+                    " c.onmessage = function () { postMessage(\"child up\"); };'") "; var chainUp = false; chain.onmessage = function () { chainUp = true; };");
+    check(run_until(tab, "chainUp === true", 5000), "chain_running", NULL);
+    check(live_threads(process) >= 2, "parent_and_child_threads", NULL);
+    run_script(tab, "chain.terminate();");
+    check(threads_drain(process, 3000), "terminating_parent_ends_child", NULL);
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -314,6 +353,7 @@ int main(int argc, char **argv)
     test_scope(process);
     test_errors(process);
     test_lifetimes(process);
+    test_nested(process);
     js_process_destroy(process);
     return check_summary("js_workers");
 }

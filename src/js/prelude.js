@@ -186,7 +186,21 @@
         if (!workerExports)
             workerExports = native.module('worker')(native, {
                 global: global,
-                objectUrlBlob: function (url) { return blobExports ? blobExports.objectUrlBlob(url) : null; }
+                objectUrlBlob: function (url) { return blobExports ? blobExports.objectUrlBlob(url) : null; },
+                // The document's base URL: its first <base href>, resolved against its URL.
+                base: function () {
+                    var element = global.document.querySelector('base[href]');
+                    try {
+                        return element ? new (urlModule().URL)(element.getAttribute('href'), global.location.href).href : global.location.href;
+                    } catch (error) {
+                        return global.location.href;
+                    }
+                },
+                propagate: function (init) {
+                    var event = new (buildEventClasses().ErrorEvent)('error', init);
+                    global.dispatchEvent(event);
+                    return event.defaultPrevented;
+                }
             });
         return workerExports.Worker;
     });

@@ -69,10 +69,18 @@ typedef struct CloneRealm {
 // The page's handle on one dedicated worker (js_worker.c, #83): in the owning page's arena.
 struct WorkerMailbox;
 typedef struct JsWorker {
-    uint32_t id;                    // the page's number for it (hooks.worker's first argument)
-    uint32_t realm_id;              // its network answers come back by this (NetRoute.realm)
-    struct WorkerMailbox *mailbox;  // NULL once let go: terminated, ended, or the page is gone
+    uint32_t id;                    // the owner's number for it (hooks.worker's first argument)
+    uint32_t realm_id;              // a page's worker: its network answers come back by this (NetRoute.realm)
+    struct WorkerMailbox *mailbox;  // NULL once let go: terminated, ended, or the owner is gone
 } JsWorker;
+
+// The worker handles of one owner: a page's realm, or a worker (nested workers), in the owner's arena.
+typedef struct WorkerHandles {
+    JsWorker *items;
+    uint32_t count;
+    uint32_t capacity;
+    uint32_t next_id;
+} WorkerHandles;
 
 // One on<type> property that has been set on one target. The slot's listener stays
 // registered for the page's life and calls whatever value the slot holds when it fires.
@@ -227,10 +235,7 @@ typedef struct JsPage {
     uint32_t net_route_count;
     uint32_t net_route_capacity;
     // Dedicated workers this realm started (js_worker.c): handles, page arena.
-    JsWorker *workers;
-    uint32_t worker_count;
-    uint32_t worker_capacity;
-    uint32_t next_worker_id;
+    WorkerHandles workers;
 } JsPage;
 
 typedef struct NetRoute {

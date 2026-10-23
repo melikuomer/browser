@@ -3403,3 +3403,20 @@
   .../a4ef4a4bfe07db8b/... (200, 107272 B); the URL becomes /?__cf_chl_rt_tk=...; then "Performing security
   verification" for the rest of the ~10 s run, no console error, no further request (no Turnstile iframe from
   challenges.cloudflare.com was requested). It no longer says "Browser not supported".
+- Nested workers (a worker's own new Worker): handles in WorkerHandles (a page's or a worker's), a child wakes its parent's
+  thread (children_posted on the parent's mailbox, which it holds a reference to until it ends), the parent handles the
+  child's records as its tasks: messages and errors through the same worker.js (shared.base, shared.propagate), console
+  and load failures passed up, requests forwarded up under the parent's own ids and the answers mapped back down
+  (ForwardedRequest), children ended with their parent. Nested threads bounded by 64 live worker threads in the process.
+  The error event's cancellation is checked after a microtask checkpoint ('error', jobs, 'errorcheck'), page and worker.
+  Red with the pre-nested JS (11e40d8's src/js): js_workers "passed 42 failed 8" ("Worker is not defined" in the worker)
+  [logs/112105-c83-nested-red-old-js.log], test_browser "passed 66 failed 2"
+  [logs/112206-c83-test-browser-nested-red.log]. Green: js_workers 50/0, browser 68/0 (nested requests and an
+  EventSource through the parent). ASan+UBSan 50/0 no report [logs/112234-c83-js-workers-asan-2.log]; TSan 50/0 no
+  report [logs/112336-c83-js-workers-tsan-2.log].
+- WPT round 3 [logs/112415-c83-wpt-workers-r3.log]: "ran 252 tests: 156 passed, 96 failed, 48 skipped; subtests 533 passed 272 failed", newly passing 9,
+  newly failing 0. Round 4 (the Worker constructor converts its URL once: a recursive toString used to re-enter from
+  the error message and ran exponentially into the 5 s budget; importScripts resolves object URLs before running any and
+  checks their type) [logs/112733-c83-wpt-workers-r4.log]: "ran 252 tests: 159 passed, 93 failed, 48 skipped; subtests 558 passed 252 failed", newly
+  passing 3, newly failing 0. Host suites [logs/112854-c83-host-tests-4.log]: "suites failed 0"; js_workers 50, browser 68, BrowserTest 13,
+  web_globals 388, wpt_fast "passed 160 failed 247 skipped 0 (regressions 0, improved 5)". JDK 21.0.12.1.

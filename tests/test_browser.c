@@ -427,6 +427,10 @@ static void *serve_connection(void *argument)
                                                 ".then(function (piece) { postMessage(new TextDecoder().decode(piece.value).slice(0, 9)); });"},
             {"/w/cookies.js", "text/javascript", "fetch('/echo').then(function (r) { return r.text(); }).then(function (t) { postMessage(t.slice(t.indexOf('cookie='))); });"},
             {"/w/html-type.js", "text/html", "postMessage('should not run');"},
+            {"/w/nest-parent.js", "text/javascript", "var c = new Worker('nest-child.js'); c.onmessage = function (e) { postMessage('parent: ' + e.data); };"},
+            {"/w/nest-child.js", "text/javascript", "importScripts('/w/lib.js'); fetch('/echo', { method: 'POST', body: 'deep' })"
+                                                    ".then(function (r) { return r.text(); }).then(function (t) { postMessage(libValue + ' ' + t); });"},
+            {"/w/nest-stream-parent.js", "text/javascript", "var c = new Worker('es.js'); c.onmessage = function (e) { postMessage('parent: ' + e.data); };"},
         };
         size_t index = 0;
         while (index < sizeof files / sizeof files[0] && strcmp(files[index].path, path) != 0)
@@ -856,6 +860,8 @@ static void worker_cases(void)
     worker_case(&host, "event_source_in_worker", "/w/es.js", NULL, NULL, "one;two;");
     worker_case(&host, "streamed_body_in_worker", "/w/stream.js", NULL, NULL, "data: one");
     worker_case(&host, "data_url_worker", "data:text/javascript,postMessage(location.protocol)", NULL, NULL, "data:");
+    worker_case(&host, "nested_worker_requests_go_through_parent", "/w/nest-parent.js", NULL, NULL, "parent: 1 POST null cors deep cookie=w=1");
+    worker_case(&host, "nested_worker_stream_through_parent", "/w/nest-stream-parent.js", NULL, NULL, "parent: one;two;");
     worker_case(&host, "missing_worker_script_fires_error", "/w/missing.js", NULL, NULL, "error Event");
     worker_case(&host, "html_worker_script_refused", "/w/html-type.js", NULL, NULL, "error Event");
     if (!console_has(browser, "did not load"))
