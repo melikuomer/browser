@@ -3476,3 +3476,7 @@
   by reading (the hooks are stores and adds), not measured.
 - Code style pass: single-call helpers inlined (whitespace test, subtree count, lifetime index, the log row, the page
   head); parse_request kept as the trust boundary with a comment. about 72/0/0 [logs/115601-c84-about-inlined.log].
+- Speedometer through the core (tests/measure/speedometer-suites.sh, PORT=8631, mirror served from the main worktree's
+  tests/fixtures/speedometer, which this worktree does not have) [logs/115630-c84-speedometer-suites.log]: 20 of 20
+  workloads "done true", "no error" (the script's exit 1 is its trailing empty error grep under pipefail, as in
+  #77/#80/#81/#82).

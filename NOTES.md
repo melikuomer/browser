@@ -1195,6 +1195,6 @@ What each answers (the owner's list; about:about shows the same):
   above a floor of about 4-7 % on the geomean, 5.9-17.4 % per site (hackernews and dotnet first paint had floors over
   20 % and say nothing). Kept: the hooks cost nothing measurable, and the pages cost only when opened.
 - **What opening one costs** (host, -O1 test build, HN fixture as the inspected page; not measured on the phone):
-  about:dom 215 KB of HTML in 3 ms, about:displaylist about 13 000 items of its own for HN's 752. The pages are as big as
+  about:dom 215 KB of HTML in 3 ms, about:displaylist about 10 700 display items of its own for HN's 752. The pages are as big as
   what they show: a 3000-row cap keeps a big page's dom or displaylist under a few MB of HTML.
 
