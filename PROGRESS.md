@@ -3388,3 +3388,18 @@
 - Round 2 [logs/110406-c83-wpt-workers-r2.log]: "ran 252 tests: 147 passed, 105 failed, 48 skipped; subtests 503 passed 302 failed"; --diff r1 -> r2:
   newly passing 27, newly failing 0. Host suites [logs/110544-c83-host-tests-3.log]: "suites failed 0"; js_workers 41, browser 66, wpt_fast "passed 160
   failed 247 skipped 0 (regressions 0, improved 5)". JDK 21.0.12.1.
+- Challenge fixture with workers (offline, out/host/site_probe --log-requests; diagnostic copy out/c83/diag logs Worker
+  traffic and cookies, not in the tree): the support gate passes now (`new Worker(blob:...)` then `terminate()`, no
+  messages) and the page went to "JavaScript ve çerezler gereklidir" (JavaScript and cookies are required)
+  [logs/111115-c83-challenge-offline-workers.log, logs/111238-c83-challenge-diag-worker.log: "cookieEnabled false"].
+  navigator.cookieEnabled was hard-coded false since m6 (before the cookie jar); fixed to true with a red test
+  (web_globals red 386/2 [logs/111259-c83-cookie-enabled-red.log], green 388/0). Then offline the page says
+  "Cihaz saati hatalı" (device clock is wrong) [logs/111332-c83-challenge-diag-cookies.log]: the fixture's
+  cITimeS is 1792672371 (2026-10-22 15:32), about 20 h before this run; expected for a day-old fixture (inference).
+- One live fresh run (rules of #76: no spoofing, no owner cookies, standard APIs only), the Java platform (SiteProbe,
+  -Dprobe.logRequests=true, a recorder hook added for host tools) [logs/111441-c83-challenge-live.log]:
+  GET / -> 403 challenge; GET orchestrate (200, 255687 B); GET challenges.cloudflare.com/turnstile/v0/b/d2d3316b729e/
+  api.js?onload=DraY9&render=explicit (200, 86732 B); GET /favicon.ico (200); POST /cdn-cgi/challenge-platform/h/b/fo/
+  .../a4ef4a4bfe07db8b/... (200, 107272 B); the URL becomes /?__cf_chl_rt_tk=...; then "Performing security
+  verification" for the rest of the ~10 s run, no console error, no further request (no Turnstile iframe from
+  challenges.cloudflare.com was requested). It no longer says "Browser not supported".

@@ -222,6 +222,10 @@ final class Browser {
 
     interface Recorder {
         void answered(String url, int status, byte[] body, int length);
+
+        // Every request as it starts (stream or whole): a probe's request log.
+        default void started(String method, String url, boolean stream) {
+        }
     }
 
     static final class Config {
@@ -523,6 +527,10 @@ final class Browser {
 
     void fetchStart(int id, String method, String url, byte[] headers, byte[] body, int maximumBytes, int timeoutMs, boolean stream) {
         transitions.incrementAndGet();
+        Recorder listening = recorder;
+        if (listening != null) {
+            listening.started(method, url, stream);
+        }
         Exchange state = new Exchange(stream);
         running.put(id, state);
         network.execute(() -> exchange(id, state, method, url, headers, body, maximumBytes, timeoutMs));
