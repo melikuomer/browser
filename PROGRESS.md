@@ -4104,3 +4104,34 @@
   expando); Element.outerHTML does not exist at all (no getter anywhere in src/js or src/c).
 - 00:27-00:36 host suites [logs/002737-93-host-tests-8.log]: "suites failed 0"; js_frames 49/0/0, web_globals 397/0/0, browser 161/0/0,
   linux_smoke 24/0/0, wpt_fast 269/267 (regressions 0).
+- Blocker 8 (evidence): after blocker 7 the search lands on /results (youtubei/v1/search 200, 4 ytd-video-renderer, the
+  first "Me at the zoo") but nothing shows: every result has a 0x0 box under ytd-two-column-search-results-renderer[hidden]
+  (display:none). Its template binds hidden="[[data.hideContents]]" (undefined). Hooks on the hidden setter and on
+  Polymer.sanitizeDOMValue showed: in=undefined -> out="zClosurez". YouTube's binding sanitizer (polymer-resin, kevlar
+  2432: `return r || r === document.all ? H(Q,T,U)(r) : r`) treats a value equal to document.all as one to sanitize;
+  ours had no document.all (undefined), so every undefined binding became the innocuous string "zClosurez" (truthy),
+  and hidden = "zClosurez" hid the results.
+- 00:46 red (WPT, two files added to the sparse checkout, 11 648 + 15 932 bytes listed): htmlallcollection.html and
+  document-all.html, 1/43 subtests [logs/004938-93-wpt-document-all-red.log].
+- fix: document.all as HTML's HTMLAllCollection in src/js/prelude.js: a Proxy over a non-constructor method (indexed
+  and id/name access, item(), namedItem(), legacy caller, HTMLAllCollection interface), given [[IsHTMLDDA]] through
+  native.markHTMLDDA (JS_SetIsHTMLDDA, src/c/js_web.c): typeof "undefined", falsy, == undefined, !== undefined.
+  Green: 42/43 [logs/005127-93-wpt-document-all-green.log]; the one left wants named results to be live collections
+  (ours are made when asked). Both joined the fast gate.
+- Blocker 9 (evidence): the results page then failed with "InternalError: out of memory" (blob.js encodeUtf8, kevlar).
+  about:memory gained a "JS heap (this tab)" table (JS_ComputeMemoryUsage, src/c/js_seam.c js_tab_heap): 109.2 MB live of
+  128 MB on a fresh results page (295 572 objects, 50 280 functions); with a 512 MB measuring build, 186.1 MB live after
+  home -> search -> watch -> 19 s of playback (586 985 objects, 68 926 functions), page arenas 355 MB, process RSS 549 MB.
+- 00:55 red: js_lifetime page_heap_holds_150_mb "InternalError: out of memory" [logs/005546-93-js-lifetime-red.log].
+  fix: PAGE_JS_MEMORY_LIMIT 384 MB (src/c/js_seam.c, about twice the largest measured; longer sessions are a hypothesis).
+  Green: js_lifetime 22/0/0, and the limit still throws past it (QuickJS throws null when even the error does not fit)
+  [logs/005616-93-js-lifetime-green.log].
+- 00:52 PLAYS (measuring build, ALSA "default" = the file plugin over the null device, scripts/drive-linux.sh --alsa-file):
+  results -> click "Me at the zoo" -> /watch?v=jNQXAC9IVRw (SPA), autoplay after the click: readyState 4, paused false;
+  currentTime 12.081 -> 17.121 -> 19.021 (ended) at 2.5 s steps; video region 83.8 % and 70.7 % of pixels changed between
+  frames (reports/youtube/06-playing-t12.png, 07-playing-t17.png); /tmp/drive/audio.raw 7 262 784 bytes = 907 848 frames
+  of 48 kHz stereo float = 18.91 s, peak 0.87, RMS 0.11, 99.8 % non-zero. The null device takes samples as fast as they
+  come, so the media clock ran ~2x real time there (5.04 s of media in 2.49 s); a paced run with the clock sink follows.
+- 00:56-01:05 host suites [logs/005633-93-host-tests-9.log]: "suites failed 0"; wpt_fast 270/268 (regressions 0, improved 10), js_lifetime 22/0/0,
+  js_frames 49/0/0, web_globals 397/0/0, browser 161/0/0, about 72/0/0, linux_smoke 24/0/0. Committed as two commits
+  (document.all; the heap limit with the about:memory table) on this one run.

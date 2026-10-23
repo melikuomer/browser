@@ -171,6 +171,25 @@ static void test_close_with_everything_attached(void)
     js_tab_destroy(tab);
 }
 
+// #93: YouTube's desktop app measured 109 MB of live JS heap on a fresh results page and 186 MB
+// after home -> search -> watch; the old 128 MB page limit failed it with "out of memory". A page
+// holding 150 MB of live data works; past the limit it still gets an exception, not the process.
+static void test_page_heap_holds_youtube(void)
+{
+    JsTab *tab = js_tab_create(process);
+    js_tab_navigate(tab, parse_fixture(fixtures, "dom_page.html"), "file:///dom_page.html");
+    int threw;
+    char *held = evaluate(tab, "var keep = []; for (var i = 0; i < 150; i++) keep.push(new ArrayBuffer(1048576)); String(keep.length)", &threw);
+    check(!threw && held && strcmp(held, "150") == 0, "page_heap_holds_150_mb", held);
+    free(held);
+    // At the limit even the error object may not fit: QuickJS then throws null.
+    char *over = evaluate(tab, "var more = []; try { for (;;) more.push(new ArrayBuffer(16777216)); } catch (e) { more = null;"
+                               " e === null ? 'out of memory (null)' : e.name + ': ' + e.message }", &threw);
+    check(over && strstr(over, "out of memory") != NULL, "page_heap_limit_still_holds", over);
+    free(over);
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -180,6 +199,7 @@ int main(int argc, char **argv)
     test_guard_without_page();
     test_old_listeners_do_not_fire();
     test_close_with_everything_attached();
+    test_page_heap_holds_youtube();
     js_process_destroy(process);
     return check_summary("js_lifetime");
 }

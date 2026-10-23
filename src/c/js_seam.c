@@ -189,6 +189,32 @@ uint32_t js_tab_arenas(JsTab *tab, JsArenaReport *reports, uint32_t capacity)
     return count;
 }
 
+int js_tab_heap(JsTab *tab, JsHeapReport *report)
+{
+    memset(report, 0, sizeof *report);
+    if (!tab->page || !tab->page->runtime)
+        return 0;
+    JSMemoryUsage usage;
+    JS_ComputeMemoryUsage(tab->page->runtime, &usage);
+    report->live_bytes = usage.malloc_size;
+    report->limit_bytes = usage.malloc_limit;
+    report->object_count = usage.obj_count;
+    report->object_bytes = usage.obj_size;
+    report->property_bytes = usage.prop_size;
+    report->shape_bytes = usage.shape_size;
+    report->string_count = usage.str_count;
+    report->string_bytes = usage.str_size;
+    report->atom_count = usage.atom_count;
+    report->atom_bytes = usage.atom_size;
+    report->function_count = usage.js_func_count;
+    report->function_bytes = usage.js_func_size;
+    report->bytecode_bytes = usage.js_func_code_size;
+    report->line_table_bytes = usage.js_func_pc2line_size;
+    report->array_elements = usage.fast_array_elements;
+    report->binary_bytes = usage.binary_object_size;
+    return 1;
+}
+
 void js_process_set_time_budget_ms(JsProcess *process, int64_t milliseconds)
 {
     process->time_budget_ms = milliseconds;
@@ -278,8 +304,12 @@ static const JSMallocFunctions page_malloc_functions = {
 };
 
 // A page's JS heap may not grow past this: a runaway page gets out-of-memory exceptions
-// instead of taking the app (and every other tab) down with it.
-#define PAGE_JS_MEMORY_LIMIT ((size_t)128 * 1024 * 1024)
+// instead of taking the app (and every other tab) down with it. Measured on YouTube's desktop app
+// (#93, about:memory "JS heap"): 109 MB live on a fresh results page, 186 MB after home -> search
+// -> watch -> 19 s of playback, so 128 MB failed it. 384 MB is about twice the largest measured;
+// that it covers longer sessions is a hypothesis, not measured. The arena keeps released blocks
+// on its free lists, so the process holds more than this (355 MB of page arenas for those 186 MB).
+#define PAGE_JS_MEMORY_LIMIT ((size_t)384 * 1024 * 1024)
 
 
 void js_console_append(JsTab *tab, const char *bytes, size_t length)

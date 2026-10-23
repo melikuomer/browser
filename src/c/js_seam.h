@@ -133,6 +133,28 @@ typedef struct JsArenaReport {
 // Writes at most capacity reports; returns how many there are.
 uint32_t js_process_arenas(JsProcess *process, JsArenaReport *reports, uint32_t capacity);
 uint32_t js_tab_arenas(JsTab *tab, JsArenaReport *reports, uint32_t capacity);
+// The tab's JS heap as QuickJS counts it: live bytes against the page's limit (the arena rows
+// above count released blocks too), and by kind (QuickJS's own estimates per kind). Returns 0
+// when the tab has no runtime (JavaScript off, no page).
+typedef struct JsHeapReport {
+    int64_t live_bytes;
+    int64_t limit_bytes;
+    int64_t object_count;
+    int64_t object_bytes;
+    int64_t property_bytes;
+    int64_t shape_bytes;
+    int64_t string_count;
+    int64_t string_bytes;
+    int64_t atom_count;
+    int64_t atom_bytes;
+    int64_t function_count;
+    int64_t function_bytes;
+    int64_t bytecode_bytes;
+    int64_t line_table_bytes;
+    int64_t array_elements;
+    int64_t binary_bytes;
+} JsHeapReport;
+int js_tab_heap(JsTab *tab, JsHeapReport *report);
 // The shown page's URL (pushState changes it), page arena; "" when there is no page.
 const char *js_tab_url(JsTab *tab);
 // The shown page's request times (wall clock ms: fetch start, first response byte, last byte;

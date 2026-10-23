@@ -985,6 +985,41 @@ static void page_memory(AboutWriter *writer, Browser *browser, BrowserTab *inspe
     write_text(writer, "</td><td class=n>");
     write_size(writer, slot_peak);
     write_text(writer, "</td></tr></table>");
+    // The inspected tab's JS heap: what the page's limit is checked against (#93: YouTube's results
+    // page ran out at the limit while its arena showed twice that, released blocks included).
+    JsHeapReport heap;
+    if (inspected && inspected->js && js_tab_heap(inspected->js, &heap)) {
+        write_text(writer, "<h2>JS heap (this tab)</h2><table><tr><th>what</th><th class=n>count</th><th class=n>bytes</th></tr>"
+                           "<tr><td>live, against the limit</td><td class=n></td><td class=n>");
+        write_size(writer, (uint64_t)heap.live_bytes);
+        write_text(writer, " of ");
+        write_size(writer, (uint64_t)heap.limit_bytes);
+        write_text(writer, "</td></tr>");
+        const struct {
+            const char *name;
+            int64_t count;
+            int64_t bytes;
+        } kinds[] = {
+            {"objects", heap.object_count, heap.object_bytes},
+            {"object properties", 0, heap.property_bytes},
+            {"shapes", 0, heap.shape_bytes},
+            {"strings", heap.string_count, heap.string_bytes},
+            {"atoms", heap.atom_count, heap.atom_bytes},
+            {"functions", heap.function_count, heap.function_bytes},
+            {"bytecode", 0, heap.bytecode_bytes},
+            {"line tables", 0, heap.line_table_bytes},
+            {"array buffers and typed arrays", 0, heap.binary_bytes},
+        };
+        for (size_t index = 0; index < sizeof kinds / sizeof kinds[0]; index++) {
+            write_format(writer, "<tr><td>%s</td><td class=n>", kinds[index].name);
+            if (kinds[index].count)
+                write_format(writer, "%lld", (long long)kinds[index].count);
+            write_text(writer, "</td><td class=n>");
+            write_size(writer, (uint64_t)kinds[index].bytes);
+            write_text(writer, "</td></tr>");
+        }
+        write_text(writer, "</table>");
+    }
     write_text(writer, "<h2>Per lifetime</h2><table><tr><th>lifetime</th><th class=n>reserved</th><th class=n>used</th></tr>");
     uint64_t total = 0;
     for (int index = 0; index < 5; index++) {
