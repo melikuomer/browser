@@ -329,7 +329,7 @@
         language: languages[0] || 'en-US',
         languages: languages,
         onLine: true,
-        cookieEnabled: false,
+        cookieEnabled: true,  // the process jar (document.cookie, request cookies); false until m7 had one
         doNotTrack: null,
         maxTouchPoints: env().maxTouchPoints,
         hardwareConcurrency: env().hardwareConcurrency,

@@ -50,6 +50,7 @@ typedef struct HostPlatform {
     uint32_t fixture_count;
     uint32_t fixture_capacity;
     int fixtures_only;         // URLs outside the map answer 404 (no network at all)
+    int log_requests;          // each request's method and URL to stderr (site_probe --log-requests)
     uint32_t fixture_latency_ms;
     // What the core showed last.
     char *display_list;
