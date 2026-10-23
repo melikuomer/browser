@@ -5,21 +5,26 @@
 # libavcodec and zlib. One binary and nothing beside it: the prelude's JS goes in as data
 # (out/linux/embedded_js.c, generated here). Dynamically linked to those system libraries.
 #   scripts/build-linux.sh [label, default dev]      OPT="-O2" by default
+#   LINUX_CC=gcc OPT="-O1 -g -fsanitize=address,undefined" STRIP= scripts/build-linux.sh asan
+#                                                    a sanitized build (unstripped)
 set -euo pipefail
 source "$HOME/tools/env.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 LABEL=${1:-dev}
 OPT=${OPT:--O2}
 CC=${LINUX_CC:-cc}
+STRIP=${STRIP--s}
 OUT=$ROOT/out/linux
+# QuickJS objects per compiler and flags, so a sanitized build never links -O2 objects or back.
+OBJ=$OUT/obj-$(echo "$CC $OPT" | sha256sum | cut -c1-8)
 QJS=$ROOT/vendor/quickjs-ng
 C=$ROOT/src/c
 DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
-mkdir -p "$OUT/obj"
+mkdir -p "$OBJ"
 echo "== $($CC --version 2>&1 | head -1), $OPT"
 # QuickJS: only when its sources change (it takes most of the compile time).
 for name in quickjs libregexp libunicode dtoa; do
-    object=$OUT/obj/qjs-$name.o
+    object=$OBJ/qjs-$name.o
     if [ ! -f "$object" ] || [ "$QJS/$name.c" -nt "$object" ]; then
         echo "== QuickJS $name"
         timeout 900 $CC $OPT $DEFINES -w -c "$QJS/$name.c" -o "$object"
@@ -60,8 +65,8 @@ echo "== core, skin, link -> $BINARY"
 timeout 900 $CC $OPT $DEFINES -DBROWSER_ENGINE_ID=\"linux-$SOURCE_ID\" -DBROWSER_LABEL=\"$LABEL\" -Wall -Wextra -Werror \
     -I"$QJS" -I"$C" -I"$ROOT/src/linux" -I/usr/include/freetype2 \
     $SOURCES "$ROOT"/src/linux/*.c "$OUT/embedded_js.c" \
-    "$OUT/obj/qjs-quickjs.o" "$OUT/obj/qjs-libregexp.o" "$OUT/obj/qjs-libunicode.o" "$OUT/obj/qjs-dtoa.o" \
+    "$OBJ/qjs-quickjs.o" "$OBJ/qjs-libregexp.o" "$OBJ/qjs-libunicode.o" "$OBJ/qjs-dtoa.o" \
     -lX11 -lXext -lssl -lcrypto -lfreetype -lfontconfig -lasound -lavcodec -lswscale -lswresample -lavutil -lz -lm -lpthread \
-    -s -o "$BINARY"
+    $STRIP -o "$BINARY"
 ls -l "$BINARY"
 sha256sum "$BINARY"

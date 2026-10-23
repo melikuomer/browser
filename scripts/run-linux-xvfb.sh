@@ -8,6 +8,7 @@
 #     --profile DIR     XDG data/cache/config under DIR (kept); default a fresh temp directory
 #     --timeout S       give up waiting for the load after S seconds (default 30)
 #     --settle S        after the load looks done, wait S seconds and check it still is (default 1)
+#     --wait-title T    also wait until the active tab's title starts with T
 #     --keep-running    leave the browser running (prints its pid) instead of stopping it
 # Xvfb runs on $LINUX_DISPLAY (default :99): started here (1280x1024x24, no TCP) when nothing
 # listens there, stopped again at the end unless it was already running. The PNG comes from
@@ -23,6 +24,7 @@ PROFILE=
 TIMEOUT=30
 SETTLE=1
 KEEP=0
+WAIT_TITLE=
 DISPLAY_NAME=${LINUX_DISPLAY:-:99}
 URLS=()
 while [ $# -gt 0 ]; do
@@ -33,6 +35,7 @@ while [ $# -gt 0 ]; do
     --profile) PROFILE=$2; shift 2 ;;
     --timeout) TIMEOUT=$2; shift 2 ;;
     --settle) SETTLE=$2; shift 2 ;;
+    --wait-title) WAIT_TITLE=$2; shift 2 ;;
     --keep-running) KEEP=1; shift ;;
     -*) echo "run-linux-xvfb: unknown option $1" >&2; exit 2 ;;
     *) URLS+=("$1"); shift ;;
@@ -83,6 +86,9 @@ loaded() {
     [ -n "$last_chrome" ] && [ -n "$last_paint" ] || return 1
     case $last_chrome in *" loading=0 "*) ;; *) return 1 ;; esac
     case $last_chrome in *" url= title="*) return 1 ;; esac
+    if [ -n "$WAIT_TITLE" ]; then
+        case $last_chrome in *" title=$WAIT_TITLE"*) ;; *) return 1 ;; esac
+    fi
     [ "$last_paint" -gt "${last_chrome%%:*}" ]
 }
 status=1

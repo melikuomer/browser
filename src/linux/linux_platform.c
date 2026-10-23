@@ -490,6 +490,8 @@ static void platform_video_frame(void *context, uint32_t surface, const uint8_t 
         app->video_count++;
     }
     ShownVideo *video = &app->videos[found];
+    if (app->trace && (video->width != width || video->height != height))
+        fprintf(stderr, "video surface=%u %ux%u\n", surface, width, height);
     size_t bytes = (size_t)width * height * 4;
     if (bytes > video->capacity) {
         uint8_t *grown = realloc(video->pixels, bytes);

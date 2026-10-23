@@ -36,7 +36,7 @@ done
 # The browser core (#67) on the host platform (src/host): loads, fetches, tabs, session.
 BROWSER="$ROOT/src/c/browser.c $ROOT/src/c/browser_fetch.c $ROOT/src/c/browser_load.c $ROOT/src/c/browser_tab.c $ROOT/src/c/browser_about.c $ROOT/src/c/browser_commands.c $ROOT/src/c/config.c $ROOT/src/c/config_shipped.c $ROOT/src/c/url.c \
     $ROOT/src/c/session.c $ROOT/src/c/page_store.c $ROOT/src/c/file_io.c $ROOT/src/c/text_decode.c"
-timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/src/win32" -I"$ROOT/tests" \
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/src/win32" -I"$ROOT/src/linux" -I"$ROOT/tests" \
     "$ROOT/tests/test_browser.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_browser"
 # The media element and MSE (#89) through the whole core on the host platform's fake decoder.
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/tests" \
@@ -149,6 +149,7 @@ timeout 120 java -cp "$BUILD/java" dev.meliksah.browser.ShellTest || failed_suit
 # (DisplayList), on the host JVM against the core. Not under SANITIZE: an ASan library inside
 # the JVM needs the runtime preloaded, and the C suites above cover the same code under ASan.
 if [ -n "$SANITIZE" ]; then
+    echo "suite linux_smoke skipped: SANITIZE set (it builds and runs its own -O2 binary under Xvfb)"
     echo "suite DomTest skipped: SANITIZE set"
     echo "suite BrowserTest skipped: SANITIZE set"
     echo "suite raster_diff skipped: SANITIZE set (an -O2 host tool and the JVM; test_raster covers raster.c under ASan)"
@@ -192,5 +193,11 @@ echo "suite kagi_stream: passed $(grep -c ': PASS' "$BUILD/kagi_stream.log") fai
 echo "== suite raster_diff"
 SITES="hackernews github kagi" timeout 900 "$ROOT/tests/raster-diff.sh" > "$BUILD/raster_diff.log" 2>&1 || failed_suites=$((failed_suites + 1))
 grep -E " FAIL$|^suite|rror" "$BUILD/raster_diff.log" || true
+# The Linux skin (#90) end to end under Xvfb: local http/https (gzip, chunked, keep-alive, a
+# streamed fetch), example.com live (skipped when offline), tabs restored across a restart, an
+# H.264 <video> through libavcodec. Builds out/browser-dev-linux first.
+echo "== suite linux_smoke"
+timeout 1200 "$ROOT/tests/linux_smoke/check.sh" > "$BUILD/linux_smoke.log" 2>&1 || failed_suites=$((failed_suites + 1))
+grep -E ": (PASS|FAIL|SKIP)|^suite|^\(binary|rror" "$BUILD/linux_smoke.log" || true
 echo "suites failed $failed_suites"
 exit "$failed_suites"

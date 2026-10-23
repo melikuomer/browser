@@ -326,4 +326,6 @@ void text_release(App *app)
     if (cache->library)
         FT_Done_FreeType(cache->library);
     cache->library = NULL;
+    // fontconfig's own caches (what a leak checker would otherwise report at exit).
+    FcFini();
 }

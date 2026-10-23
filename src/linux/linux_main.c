@@ -1786,6 +1786,8 @@ int main(int argc, char **argv)
     error_log_install_crash_handler(app->files_directory);
     send_viewport(app);
     XMapWindow(app->display, app->window);
+    if (app->trace)
+        fprintf(stderr, "window 0x%lx\n", (unsigned long)app->window);
     int connection = ConnectionNumber(app->display);
     while (!app->quit) {
         while (!app->quit && XPending(app->display) > 0) {

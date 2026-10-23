@@ -1,0 +1,286 @@
+#!/usr/bin/env bash
+# linux_smoke (#90): the Linux skin end to end under Xvfb, through scripts/run-linux-xvfb.sh.
+# Each case is one browser process; the checks read its --trace lines, its PNG
+# (tests/linux_smoke/png_stats.py) and the local server's counters (server.py).
+#   http_page       a page, its gzip+chunked sheet and script, a PNG and a streamed fetch() over
+#                   plain HTTP: the script's title proves the script and the stream arrived whole
+#   http_render     the PNG shows the sheet's red box and the image's blue square
+#   http_keepalive  fewer connections than requests (and the server saw gzip and chunked)
+#   https_page      the same page over TLS, trusting the test's own CA through SSL_CERT_FILE
+#   https_untrusted the same server without that CA: refused, with OpenSSL's verify error
+#   example_live    https://example.com/ from the internet (SKIP, said so, when offline)
+#   tabs_restore    two tabs, SIGTERM, a restart with no URLs: both tabs come back
+#   media           an H.264+AAC <video> through libavcodec: canPlayType says "probably",
+#                   playback passes 0.5 s, and frames reach the screen
+#   input_*         synthetic X events (tests/linux_input.c) into one running browser: typing into
+#                   a page's field, the wheel, a link click, Alt+Left, Ctrl+L + typing + Enter,
+#                   Ctrl+C to another client, Ctrl+V from another client, Ctrl+T, the palette
+#   LINUX_BINARY=path   test that binary instead of building out/browser-dev-linux
+#   LINUX_DISPLAY=:N    Xvfb display (default :99; reused when something already listens there)
+#   KEEP=1              keep the work directory (PNGs, traces, server logs)
+set -uo pipefail
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+HERE=$ROOT/tests/linux_smoke
+WORK=$(mktemp -d /tmp/browser-linux-smoke.XXXXXX)
+DISPLAY_NAME=${LINUX_DISPLAY:-:99}
+export LINUX_DISPLAY=$DISPLAY_NAME
+passed=0
+failed=0
+skipped=0
+pass() { echo "$1: PASS${2:+ ($2)}"; passed=$((passed + 1)); }
+fail() { echo "$1: FAIL ($2)"; failed=$((failed + 1)); }
+skip() { echo "$1: SKIP ($2)"; skipped=$((skipped + 1)); }
+SERVER_PID=
+XVFB_PID=
+finish() {
+    [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2> /dev/null
+    [ -n "$XVFB_PID" ] && kill "$XVFB_PID" 2> /dev/null
+    wait 2> /dev/null
+    if [ "${KEEP:-0}" = 1 ]; then echo "work directory kept: $WORK"; else rm -rf "$WORK"; fi
+    echo "suite linux_smoke: passed $passed failed $failed skipped $skipped"
+    [ "$failed" -eq 0 ]
+    exit $?
+}
+
+BINARY=${LINUX_BINARY:-}
+if [ -z "$BINARY" ]; then
+    BINARY=$ROOT/out/browser-dev-linux
+    if ! timeout 900 "$ROOT/scripts/build-linux.sh" dev > "$WORK/build.log" 2>&1; then
+        tail -20 "$WORK/build.log"
+        fail build "scripts/build-linux.sh failed"
+        finish
+    fi
+fi
+echo "(binary: $BINARY, $(stat -c %s "$BINARY") bytes; display $DISPLAY_NAME; $(openssl version))"
+
+# A throwaway CA and a certificate for 127.0.0.1 and localhost signed by it.
+TLS=$WORK/tls
+mkdir -p "$TLS"
+(
+    cd "$TLS" || exit 1
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout ca.key -out ca.pem -days 2 \
+        -subj "/CN=browser linux smoke CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" &&
+        openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout server.key -out server.csr -subj "/CN=localhost" &&
+        printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > server.ext &&
+        openssl x509 -req -in server.csr -CA ca.pem -CAkey ca.key -CAcreateserial -out server.pem -days 2 -extfile server.ext
+) > "$WORK/tls.log" 2>&1 || {
+    fail certificates "openssl failed: $(tail -1 "$WORK/tls.log")"
+    finish
+}
+
+mkdir -p "$WORK/state"
+python3 "$HERE/server.py" "$HERE/site" "$ROOT/tests/fixtures/media" "$WORK/state" "$TLS/server.pem" "$TLS/server.key" > "$WORK/server.log" 2>&1 &
+SERVER_PID=$!
+for _ in $(seq 50); do
+    [ -f "$WORK/state/ports" ] && break
+    sleep 0.1
+done
+if [ ! -f "$WORK/state/ports" ]; then
+    fail server "server.py did not start: $(tail -1 "$WORK/server.log")"
+    finish
+fi
+read -r HTTP_PORT HTTPS_PORT < "$WORK/state/ports"
+
+SOCKET=/tmp/.X11-unix/X${DISPLAY_NAME#:}
+if [ ! -S "$SOCKET" ]; then
+    Xvfb "$DISPLAY_NAME" -screen 0 1280x1024x24 -nolisten tcp > "$WORK/xvfb.log" 2>&1 &
+    XVFB_PID=$!
+    for _ in $(seq 50); do
+        [ -S "$SOCKET" ] && break
+        sleep 0.1
+    done
+fi
+
+# run NAME [run-linux-xvfb options and URLs]: RUN_STATUS, RUN_TRACE, RUN_PNG, RUN_CHROME (last chrome line).
+run() {
+    local name=$1
+    shift
+    RUN_PNG=$WORK/$name.png
+    timeout 120 "$ROOT/scripts/run-linux-xvfb.sh" --binary "$BINARY" --out "$RUN_PNG" --profile "${PROFILE:-$WORK/profile-$name}" "$@" \
+        > "$WORK/$name.out" 2>&1
+    RUN_STATUS=$?
+    RUN_TRACE=$(grep '^trace ' "$WORK/$name.out" | cut -d' ' -f2)
+    RUN_CHROME=$(grep '^chrome ' "${RUN_TRACE:-/dev/null}" 2> /dev/null | tail -1)
+}
+stat_of() {
+    python3 -c "import json,sys; print(json.load(open('$WORK/state/stats.json'))['$1']['$2'])"
+}
+explain() {
+    echo "  status $RUN_STATUS; last chrome: ${RUN_CHROME:-none}"
+    tail -3 "$WORK/$1.out" | sed 's/^/  /'
+}
+
+# ---- plain HTTP ---------------------------------------------------------------------------------
+run http --wait-title "Linux smoke ok" "http://127.0.0.1:$HTTP_PORT/index.html"
+if [ $RUN_STATUS -eq 0 ] && [[ $RUN_CHROME == *"title=Linux smoke ok 3000"* ]]; then
+    pass http_page "title 'Linux smoke ok 3000': script and 3000-byte streamed body"
+else
+    fail http_page "wanted title 'Linux smoke ok 3000'"
+    explain http
+fi
+# The sheet's 200x100 red box and the 40x40 blue image, at the window's scale 1 (Xvfb's 96 dpi).
+read -r -a counts <<< "$(python3 "$HERE/png_stats.py" "$RUN_PNG" 0 74 1100 726 2> /dev/null)"
+red=${counts[3]:-0}
+blue=${counts[5]:-0}
+if [ "$red" -ge 19000 ] && [ "$blue" -ge 1500 ]; then
+    pass http_render "red $red px, blue $blue px"
+else
+    fail http_render "red $red px (want >= 19000), blue $blue px (want >= 1500); $RUN_PNG"
+fi
+connections=$(stat_of http connections)
+requests=$(stat_of http requests)
+gzipped=$(stat_of http gzip)
+chunked=$(stat_of http chunked)
+if [ "$requests" -ge 5 ] && [ "$connections" -lt "$requests" ] && [ "$gzipped" -ge 4 ] && [ "$chunked" -ge 3 ]; then
+    pass http_keepalive "$requests requests on $connections connections, $gzipped gzip, $chunked chunked"
+else
+    fail http_keepalive "$requests requests on $connections connections, $gzipped gzip, $chunked chunked"
+fi
+
+# ---- HTTPS ----------------------------------------------------------------------------------------
+SSL_CERT_FILE=$TLS/ca.pem run https --wait-title "Linux smoke ok" "https://127.0.0.1:$HTTPS_PORT/index.html"
+https_requests=$(stat_of https requests)
+https_connections=$(stat_of https connections)
+if [ $RUN_STATUS -eq 0 ] && [[ $RUN_CHROME == *"title=Linux smoke ok 3000"* ]] && grep -q 'connection=reused' "$RUN_TRACE"; then
+    pass https_page "$https_requests requests on $https_connections TLS connections"
+else
+    fail https_page "wanted title 'Linux smoke ok 3000' and a reused connection"
+    explain https
+fi
+run https_untrusted --wait-title "Could not load" "https://127.0.0.1:$HTTPS_PORT/index.html"
+verify_error=$(grep -o 'error=SSLHandshakeException: certificate verify failed[^"]*' "${RUN_TRACE:-/dev/null}" | head -1)
+if [ $RUN_STATUS -eq 0 ] && [ -n "$verify_error" ]; then
+    pass https_untrusted "${verify_error#error=}"
+else
+    fail https_untrusted "wanted the error page and a certificate verify failure"
+    explain https_untrusted
+fi
+
+# ---- the internet ----------------------------------------------------------------------------------
+if timeout 10 curl -sS -o /dev/null https://example.com/ 2> /dev/null; then
+    run example --wait-title "Example Domain" https://example.com/
+    read -r -a counts <<< "$(python3 "$HERE/png_stats.py" "$RUN_PNG" 0 74 1100 726 2> /dev/null)"
+    dark=${counts[7]:-0}
+    if [ $RUN_STATUS -eq 0 ] && [[ $RUN_CHROME == *"title=Example Domain"* ]] && [ "$dark" -ge 2000 ]; then
+        pass example_live "title Example Domain, $dark text pixels"
+    else
+        fail example_live "wanted title Example Domain and >= 2000 text pixels (got $dark)"
+        explain example
+    fi
+else
+    skip example_live "https://example.com/ not reachable from this machine (curl, 10 s)"
+fi
+
+# ---- tabs restore ----------------------------------------------------------------------------------
+PROFILE=$WORK/profile-restore run restore_first --wait-title "Second page" "http://127.0.0.1:$HTTP_PORT/index.html" \
+    "http://127.0.0.1:$HTTP_PORT/second.html"
+first_status=$RUN_STATUS
+first_chrome=$RUN_CHROME
+PROFILE=$WORK/profile-restore run restore_second --wait-title "Second page"
+if [ "$first_status" -eq 0 ] && [ $RUN_STATUS -eq 0 ] && [[ $RUN_CHROME == *"tabs=2 "* ]] && [[ $RUN_CHROME == *"labels=Linux smoke"*"|Second page"* ]]; then
+    pass tabs_restore "$(echo "$RUN_CHROME" | grep -o 'tabs=2 active=[0-9]*') after SIGTERM and restart"
+else
+    fail tabs_restore "first run: status $first_status, ${first_chrome:-no chrome}; second run: status $RUN_STATUS, ${RUN_CHROME:-no chrome}"
+fi
+
+# ---- media through libavcodec --------------------------------------------------------------------------
+run media --timeout 40 --wait-title "Media smoke playing" "http://127.0.0.1:$HTTP_PORT/media.html"
+# The <video> box: 320x240 CSS px at the body's 8 px margin, under the 74 px chrome.
+read -r -a counts <<< "$(python3 "$HERE/png_stats.py" "$RUN_PNG" 8 82 320 240 2> /dev/null)"
+box_pixels=${counts[1]:-0}
+box_black=${counts[11]:-0}
+frames=$(grep -c '^video surface=' "${RUN_TRACE:-/dev/null}")
+if [ $RUN_STATUS -eq 0 ] && [[ $RUN_CHROME == *"title=Media smoke playing probably,"* ]] && [ "$frames" -ge 1 ] && [ "$box_pixels" -gt 0 ] &&
+    [ "$box_black" -lt $((box_pixels / 2)) ]; then
+    pass media "$(echo "$RUN_CHROME" | grep -o 'title=.*'); $((box_pixels - box_black)) of $box_pixels box pixels not black"
+else
+    fail media "wanted 'Media smoke playing probably,...', a video frame and a box not mostly black (black $box_black of $box_pixels)"
+    explain media
+fi
+
+# ---- input: synthetic X events (tests/linux_input.c) into one running browser ------------------------
+INPUT=$ROOT/out/linux/linux_input
+if [ ! -x "$INPUT" ] || [ "$ROOT/tests/linux_input.c" -nt "$INPUT" ]; then
+    (source "$HOME/tools/env.sh" && timeout 120 cc -O1 -Wall -Wextra -Werror "$ROOT/tests/linux_input.c" -lX11 -o "$INPUT") > "$WORK/input-build.log" 2>&1
+fi
+INPUT_PROFILE=$WORK/profile-input
+timeout 60 "$ROOT/scripts/run-linux-xvfb.sh" --binary "$BINARY" --out "$WORK/input.png" --profile "$INPUT_PROFILE" --keep-running \
+    --wait-title "Input page" "http://127.0.0.1:$HTTP_PORT/input.html" > "$WORK/input.out" 2>&1
+INPUT_PID=$(grep '^pid ' "$WORK/input.out" | awk '{print $2}')
+TRACE=$INPUT_PROFILE/trace.log
+WINDOW=$(grep -o '^window 0x[0-9a-f]*' "$TRACE" 2> /dev/null | head -1 | cut -d' ' -f2)
+MARK=0
+mark() { MARK=$(wc -l < "$TRACE"); }
+# A trace line after the mark matching an extended regex, within seconds (default 10).
+wait_for() {
+    local deadline=$((SECONDS + ${2:-10}))
+    while [ $SECONDS -lt $deadline ]; do
+        tail -n +$((MARK + 1)) "$TRACE" | grep -q -E "$1" && return 0
+        sleep 0.1
+    done
+    return 1
+}
+send() { DISPLAY=$DISPLAY_NAME "$INPUT" "$WINDOW" "$@"; }
+last_seen() { grep '^chrome ' "$TRACE" | tail -1 | grep -o 'title=.*' | cut -c1-60; }
+if [ -z "$INPUT_PID" ] || [ -z "$WINDOW" ] || [ ! -x "$INPUT" ]; then
+    fail input "the browser did not come up for the input cases: $(tail -2 "$WORK/input.out" | tr '\n' ' ')"
+else
+    mark
+    send click 100 209
+    sleep 0.3
+    send type abc
+    if wait_for ' title=Typed abc'; then pass input_field "click on the <input>, typed abc, the page's input event set the title"; else fail input_field "no 'Typed abc' ($(last_seen))"; fi
+    send key Escape
+    mark
+    send wheel down 2
+    wait_for '^paint .* scroll=0,288$' && wheel_down=1 || wheel_down=0
+    mark
+    send wheel up 2
+    if [ "$wheel_down" = 1 ] && wait_for '^paint .* scroll=0,0$'; then pass input_wheel "2 notches down to 288 px, back to 0"; else fail input_wheel "no scroll=0,288 then 0,0 paint"; fi
+    mark
+    send click 60 110
+    if wait_for ' title=Second page'; then pass input_link "a click on the link navigated"; else fail input_link "no 'Second page' ($(last_seen))"; fi
+    mark
+    send key Left alt
+    if wait_for 'loading=0 .* title=Input page'; then pass input_back "Alt+Left"; else fail input_back "no 'Input page' ($(last_seen))"; fi
+    mark
+    send key l ctrl
+    send type "http://127.0.0.1:$HTTP_PORT/second.html"
+    send key Return
+    if wait_for ' title=Second page'; then pass input_url "Ctrl+L, typed the address, Enter"; else fail input_url "no 'Second page' ($(last_seen))"; fi
+    send key l ctrl
+    send key c ctrl
+    sleep 0.3
+    copied=$(send clipboard-get 2>&1)
+    if [ "$copied" = "http://127.0.0.1:$HTTP_PORT/second.html" ]; then pass input_copy "another client read CLIPBOARD: $copied"; else fail input_copy "CLIPBOARD gave '$copied'"; fi
+    send key Escape
+    # Started directly, not through send(): $! must be the owner itself for the kill below.
+    DISPLAY=$DISPLAY_NAME "$INPUT" "$WINDOW" clipboard-set "http://127.0.0.1:$HTTP_PORT/index.html" 8 &
+    OWNER_PID=$!
+    sleep 0.5
+    mark
+    send key l ctrl
+    send key v ctrl
+    sleep 0.5
+    send key Return
+    if wait_for ' title=Linux smoke ok'; then pass input_paste "Ctrl+V took another client's CLIPBOARD, Enter loaded it"; else fail input_paste "no 'Linux smoke ok' ($(last_seen))"; fi
+    kill "$OWNER_PID" 2> /dev/null
+    mark
+    send key t ctrl
+    if wait_for '^chrome tabs=2 ' && wait_for '^command url.focus'; then pass input_tab_new "Ctrl+T: a second tab, the URL field asked for"; else fail input_tab_new "no tabs=2 + url.focus"; fi
+    send key Escape
+    mark
+    send key p ctrl shift
+    wait_for '^command palette.open' && opened=1 || opened=0
+    send type "tab.close"
+    send key Return
+    if [ "$opened" = 1 ] && wait_for '^chrome tabs=1 '; then pass input_palette "Ctrl+Shift+P, typed tab.close, Enter"; else fail input_palette "palette.open $opened; no tabs=1"; fi
+    kill -TERM "$INPUT_PID" 2> /dev/null
+    for _ in $(seq 100); do
+        kill -0 "$INPUT_PID" 2> /dev/null || break
+        sleep 0.1
+    done
+    grep -q '^exit 0$' "$TRACE" || fail input_exit "no clean exit after SIGTERM: $(tail -1 "$TRACE")"
+fi
+
+finish

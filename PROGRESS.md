@@ -3892,3 +3892,33 @@
 - 21:58 https://example.com/ live [logs/215758-l90-example-live.log]: "Example Domain" drawn (out/linux/example.png),
   trace: GET / 200 new connection gzip, GET /s.js 200 reused connection gzip; "http stop requests=2 opened=1 reused=1
   tls=1 inflated=2"; SIGTERM -> "exit 0".
+- 22:01 linux_smoke written (tests/linux_smoke/{check.sh, server.py, png_stats.py, site/}): first run 8/0/0
+  [logs/220130-l90-smoke-1.log] - http_page (gzip+chunked sheet and script, a streamed gzip fetch of 3000 bytes),
+  http_render (red 20000 px, blue 1600 px), http_keepalive (5 requests on 2 connections), https_page (throwaway CA
+  via SSL_CERT_FILE), https_untrusted ("certificate verify failed: unable to get local issuer certificate"),
+  example_live, tabs_restore (tabs=2 after SIGTERM + restart), media (H.264+AAC through libavcodec: canPlayType
+  "probably" x3, frames on screen). Screens viewed: out of /tmp, the testsrc2 clip shows at 00:00:01.533.
+- 22:05 test_browser gains linux_bindings_resolve + linux_names_only_from_bindings (tests/run.sh: -I src/linux). Red
+  first: a binding renamed "stopp" -> "FAIL linux_bindings_resolve: 28 names, 1 unresolved", "suite browser: passed
+  158 failed 1"; restored -> "passed 159 failed 0" (baseline 157 + 2).
+- 22:08 ASan+UBSan build (gcc 14, -O1 -g; scripts/build-linux.sh now keeps QuickJS objects per compiler+flags and
+  takes STRIP=) [logs/220421-l90-build-asan.log], smoke suite against it with detect_leaks=0: 8/0/0, no ASan or UBSan
+  report in any trace [logs/220745-l90-smoke-asan.log]. Leak pass (two tabs incl. media, SIGTERM exit)
+  [logs/221119-l90-asan-leaks-trace.log]: 14 allocations / 60262 B, every one the core's thread-local caches
+  (style.c compute_styles/plan_restyle, css.c css_scratch_begin) that die with the core thread unfreed; none in
+  src/linux. fontconfig's 320 B went with FcFini() in text_release. Not fixed here (core code; it only shows on a
+  skin whose core thread ends before the process).
+- 22:10 observed, core behaviour, not the skin: a background tab's script-set title reaches its tab label only when
+  the tab is laid out (browser_present reads document_title), so labels of background tabs go stale until shown.
+- 22:12 full host suites with linux_smoke added running [LOG below].
+  [logs/221225-l90-run-1.log]
+- 22:14 input cases (tests/linux_input.c: synthetic X events, since XTest's client library is not installed;
+  input.html with fixed boxes): field typing, wheel, link click, Alt+Left, Ctrl+L + typing + Enter, Ctrl+C read by
+  another client, Ctrl+V from another client, Ctrl+T, palette tab.close. Smoke on :98: 17/0/0
+  [logs/221428-l90-smoke-input.log].
+- 22:30 run 1, full host suites with the Linux additions [logs/221225-l90-run-1.log]: "suites failed 0"; every
+  suite's counts equal the baseline's except browser 159/0/0 (+2: linux_bindings_resolve,
+  linux_names_only_from_bindings) and the new "suite linux_smoke: passed 17 failed 0 skipped 0". wpt_fast "passed 266
+  failed 264 skipped 0 (regressions 0, improved 9)" (as baseline), html5lib_tokenizer 6976/0/60 (standing skips).
+- 22:31 scripts/check-linux.sh (static: ELF, NEEDED set, resolves, newest glibc symbol GLIBC_2.38, stripped, JS
+  embedded, --help and no-display behaviour): "checks passed 9 failed 0" on out/browser-dev-linux.
