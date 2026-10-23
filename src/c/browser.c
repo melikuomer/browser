@@ -19,7 +19,7 @@
 #define COOKIE_FILE_NAME "cookies.bin"
 
 const char *const browser_prelude_modules[BROWSER_PRELUDE_MODULE_COUNT] = {
-    "url", "observers", "net", "intl", "messaging", "canvas", "traversal", "eventtarget", "stylesheets", "customelements", "blob", "selection", "forms", "streams",
+    "url", "observers", "net", "intl", "messaging", "canvas", "traversal", "eventtarget", "stylesheets", "customelements", "blob", "selection", "forms", "streams", "worker", "workerscope",
 };
 
 // ---- clocks ------------------------------------------------------------------------------------
@@ -971,6 +971,15 @@ static void handle_event(Browser *browser, uint32_t kind, const uint8_t *payload
     case EVENT_IMAGE_DECODED:
         tab_image_decoded(browser, payload, length);
         break;
+    case EVENT_WORKER:
+        // One post per batch from any worker of any tab: every tab's workers are polled (a few
+        // handles each), and a tab that heard something runs what follows script.
+        for (uint32_t index = 0; index < browser->tab_count; index++) {
+            BrowserTab *worker_tab = browser->tabs[index];
+            if (worker_tab->js && js_tab_poll_workers(worker_tab->js) > 0)
+                tab_after_script(browser, worker_tab);
+        }
+        break;
     case EVENT_TAB_NAVIGATE:
         tab_navigate_event(browser, payload, length);
         break;
@@ -1252,6 +1261,14 @@ static void default_metrics(FontMetrics *metrics)
     metrics->wide_advance = 1.0f;
 }
 
+// A dedicated worker posted to its page (any thread, #83): the core polls the tabs' workers.
+// The browser outlives every worker thread (js_process_destroy waits for them).
+static void worker_wake(void *opaque)
+{
+    uint32_t nothing = 0;
+    inbox_post_internal(opaque, EVENT_WORKER, &nothing, sizeof nothing, NULL, 0);
+}
+
 Browser *browser_create(const BrowserConfig *config)
 {
     Browser *browser = calloc(1, sizeof *browser);
@@ -1268,6 +1285,7 @@ Browser *browser_create(const BrowserConfig *config)
     }
     pthread_mutex_init(&browser->inbox.lock, NULL);
     pthread_cond_init(&browser->inbox.posted, NULL);
+    js_process_set_wake(browser->js, worker_wake, browser);
     if (config->font_metrics)
         browser->metrics = *config->font_metrics;
     else

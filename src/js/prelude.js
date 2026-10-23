@@ -170,10 +170,25 @@
         lazy(global, name, function () { return streamsModule()[name]; });
         streamGetters[name] = Object.getOwnPropertyDescriptor(global, name).get;
     });
-    // structuredClone (#54): the walk is native (js_web.c clone_value); transfer is not supported.
-    define(global, 'structuredClone', function structuredClone(value) {
+    // structuredClone (#54, #83): serialize and deserialize in C (js_web.c); transfer moves
+    // ArrayBuffers (the source is detached).
+    define(global, 'structuredClone', function structuredClone(value, options) {
         if (arguments.length < 1) throw new TypeError("Failed to execute 'structuredClone' on 'Window': 1 argument required, but only 0 present.");
-        return native.structuredClone(value);
+        var transfer = options === undefined || options === null || options.transfer === undefined ? undefined : Array.from(options.transfer);
+        return native.structuredClone(value, transfer);
+    });
+    // Dedicated workers (#83): src/js/worker.js, read on first use; the worker itself runs on a
+    // thread of its own (js_worker.c). SharedArrayBuffer is not exposed: without cross-origin
+    // isolation browsers do not, and a page that saw it would expect to share it with a worker.
+    delete global.SharedArrayBuffer;
+    var workerExports = null;
+    lazy(global, 'Worker', function () {
+        if (!workerExports)
+            workerExports = native.module('worker')(native, {
+                global: global,
+                objectUrlBlob: function (url) { return blobExports ? blobExports.objectUrlBlob(url) : null; }
+            });
+        return workerExports.Worker;
     });
     ['fetch', 'Headers', 'Request', 'Response', 'XMLHttpRequest', 'AbortController', 'AbortSignal', 'EventSource'].forEach(function (name) {
         lazy(global, name, function () { return netModule()[name]; });
@@ -2717,6 +2732,10 @@
         netChunk: function (id, status, url, headers, body) {
             if (netExports)
                 netExports.chunk(id, status, url, headers, body);
+        },
+        // What a dedicated worker posted (js_worker.c): an event on its Worker object.
+        worker: function (id, kind, a, b, c, d) {
+            return workerExports ? workerExports.event(id, kind, a, b, c, d) : false;
         },
         // A createElement'd <script> was connected (js_dom.c): run it as the standard's
         // "prepare the script element" does for script-inserted scripts. Inline classic

@@ -11,7 +11,7 @@ QJS=$ROOT/vendor/quickjs-ng
 DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
 C=$ROOT/src/c
 CORE="$C/arena.c $C/html_tokenizer.c $C/html_tree.c $C/dom.c $C/layout.c $C/selector.c $C/form.c $C/image.c $C/css.c $C/style.c"
-JS="$C/js_seam.c $C/js_dom.c $C/js_web.c $C/error_log.c $C/cookie.c $C/script_cache.c"
+JS="$C/js_seam.c $C/js_dom.c $C/js_web.c $C/js_worker.c $C/error_log.c $C/cookie.c $C/script_cache.c"
 BROWSER="$C/browser.c $C/browser_fetch.c $C/browser_load.c $C/browser_tab.c $C/url.c $C/session.c $C/page_store.c $C/file_io.c $C/text_decode.c"
 failed=0
 for suite in "$@"; do

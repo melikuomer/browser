@@ -357,7 +357,14 @@
         if (url[URL_PARAMS])
             url[URL_PARAMS]._replace(parsed.search);
     });
+    // A blob: URL's origin is its path's when that is an http(s) URL (URL Standard): what a
+    // worker started from a page's object URL reports as location.origin (#83).
     urlAccessor('origin', function (record) {
+        if (record.protocol === 'blob:') {
+            var inner = parseUrl(record.pathname, null);
+            return inner && (inner.protocol === 'http:' || inner.protocol === 'https:') ? inner.protocol + '//' + inner.hostname + (inner.port ? ':' + inner.port : '')
+                                                                                      : 'null';
+        }
         return isSpecial(record.protocol) && record.protocol !== 'file:' ? record.protocol + '//' + record.hostname + (record.port ? ':' + record.port : '') : 'null';
     });
     urlAccessor('protocol', function (record) { return record.protocol; }, function (record, value) {

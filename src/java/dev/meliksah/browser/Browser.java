@@ -123,7 +123,7 @@ final class Browser {
 
     // The prelude's lazily loaded parts (browser.h browser_prelude_modules), read by the skin.
     static final String[] PRELUDE_MODULES = {"url", "observers", "net", "intl", "messaging", "canvas", "traversal", "eventtarget", "stylesheets",
-        "customelements", "blob", "selection", "forms", "streams"};
+        "customelements", "blob", "selection", "forms", "streams", "worker", "workerscope"};
 
     // ---- request identity the skin decides once per process ------------------------------------
 

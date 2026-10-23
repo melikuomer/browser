@@ -25,7 +25,7 @@ done
 C=$ROOT/src/c
 timeout 600 gcc -O2 -g -shared -fPIC $D -DBROWSER_TIMING -DBROWSER_SAMPLER -I"$QJS" -I"$C" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
     "$ROOT/tests/measure/profile/onload.c" "$ROOT/tests/measure/profile/sampler.c" "$C/timing.c" "$C/jni_bridge.c" "$C/jni_browser.c" "$C/browser.c" "$C/browser_fetch.c" "$C/browser_load.c" "$C/browser_tab.c" "$C/url.c" "$C/session.c" "$C/page_store.c" "$C/file_io.c" "$C/text_decode.c" "$C/js_seam.c" "$C/js_dom.c" "$C/script_cache.c" \
-    "$C/js_web.c" "$C/error_log.c" "$C/cookie.c" "$C/arena.c" "$C/html_tokenizer.c" "$C/html_tree.c" "$C/dom.c" "$C/layout.c" "$C/selector.c" \
+    "$C/js_web.c" "$C/js_worker.c" "$C/error_log.c" "$C/cookie.c" "$C/arena.c" "$C/html_tokenizer.c" "$C/html_tree.c" "$C/dom.c" "$C/layout.c" "$C/selector.c" \
     "$C/form.c" "$C/image.c" "$C/css.c" "$C/style.c" "$B/quickjs.o" "$B/libregexp.o" "$B/libunicode.o" "$B/dtoa.o" -lm -lrt -lpthread -o "$B/libbrowser.so"
 SRC=$ROOT/src/java/dev/meliksah/browser
 timeout 600 javac -encoding UTF-8 -d "$ROOT/out/host/java" "$SRC/Browser.java" "$SRC/DisplayList.java" "$ROOT/tests/HostSkin.java" \
