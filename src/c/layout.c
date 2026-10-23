@@ -270,6 +270,16 @@ typedef struct Layout {
     // item laid out at its measured size): layout_block uses it instead of its own width.
     uint32_t forced_node;
     float forced_width;
+    // A row flex item stretched to its line (align-self stretch, height auto; CSS Flexbox 9.4
+    // step 11): layout_block takes this outer height, less the item's margins, border and
+    // padding, as if it were its set height, and clears the node.
+    uint32_t stretch_node;
+    float stretch_height;
+    int stretch_definite;  // the line's size was definite: so is the item's height, for its children's percentages
+    // The flex container being laid out: its min-height and max-height as content heights (-1:
+    // none), which clamp a single-line container's line (CSS Flexbox 9.4 step 15).
+    float flex_min_height;
+    float flex_max_height;
     // The collapsing border model (#64): the cell (or table) about to be laid out uses these
     // border widths (half of each collapsed grid line) and paints no border of its own; the
     // table paints the lines. layout_block takes them and clears the node.
@@ -3168,6 +3178,11 @@ static float flex_item_max_content(Layout *layout, const FlexItem *item, const S
 static void layout_flex(Layout *layout, uint32_t node, const Style *style, const ComputedStyle *computed)
 {
     const Document *document = layout->document;
+    // Read now: the items' own layouts may be flex containers too.
+    float flex_min_height = layout->flex_min_height;
+    float flex_max_height = layout->flex_max_height;
+    layout->flex_min_height = -1;
+    layout->flex_max_height = -1;
     uint32_t count = 0;
     for (uint32_t child = document_composed_first_child(document, node); child != NODE_NONE; child = document->nodes[child].next_sibling)
         count += document->nodes[child].kind == NODE_ELEMENT || document->nodes[child].kind == NODE_TEXT;
@@ -3428,6 +3443,15 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
                 line_cross = item->cross;
             used_main += item->outer;
         }
+        // A single-line container: a definite height is its line's cross size, else the line is
+        // clamped to its min-height and max-height (CSS Flexbox 9.4 step 15; containing_height
+        // is the container's here).
+        if (!computed->flex_wrap && layout->containing_height >= 0)
+            line_cross = layout->containing_height;
+        else if (!computed->flex_wrap && line_cross < flex_min_height)
+            line_cross = flex_min_height;
+        if (!computed->flex_wrap && flex_max_height >= 0 && line_cross > flex_max_height)
+            line_cross = flex_max_height;
         uint32_t n = line_end - line_start;
         float leftover = available - used_main - main_gap * (float)(n - 1);
         float offset = 0;
@@ -3484,7 +3508,16 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
             float item_x = reverse ? x - item->outer : x;
             float height;
             float right;
+            // Not inside a measure: the measure cache keys a node's result without the stretch.
+            int stretch = (align == ALIGN_AUTO || align == ALIGN_STRETCH) && !layout->measuring && !item->anonymous && item->computed->height.kind == LENGTH_AUTO &&
+                          item->computed->margin[SIDE_TOP].kind != LENGTH_AUTO && item->computed->margin[SIDE_BOTTOM].kind != LENGTH_AUTO;
+            if (stretch) {
+                layout->stretch_node = item->node;
+                layout->stretch_height = line_cross;
+                layout->stretch_definite = !computed->flex_wrap && layout->containing_height >= 0;
+            }
             flex_item_layout(layout, item, style, item_x, item_y, item->outer, item->outer - item->frame, 0, &height, &right);
+            layout->stretch_node = NODE_NONE;
             x = reverse ? item_x - between - trailing : x + item->outer + between + trailing;
         }
         y += line_cross;
@@ -6311,6 +6344,20 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     float own_height = definite_height(layout, &computed->height, vertical_frame);
     float own_min_height = definite_height(layout, &computed->min_height, vertical_frame);
     float own_max_height = definite_height(layout, &computed->max_height, vertical_frame);
+    // A stretched flex item: its height is as if set when its line's size was definite (its
+    // children's percentages resolve against it), else only its used height (CSS Flexbox 9.8).
+    float stretched_height = -1;
+    if (layout->stretch_node == node) {
+        layout->stretch_node = NODE_NONE;
+        float stretched = layout->stretch_height - margin_top - margin_bottom - border[SIDE_TOP] - border[SIDE_BOTTOM] - padding[SIDE_TOP] -
+                          padding[SIDE_BOTTOM];
+        if (stretched < 0)
+            stretched = 0;
+        if (layout->stretch_definite)
+            own_height = stretched;
+        else
+            stretched_height = stretched;
+    }
     int sized = own_height >= 0 || own_min_height > 0;
     if (padding[SIDE_TOP] > 0 || border[SIDE_TOP] > 0 || has_background || sized)
         apply_pending_margin(layout);
@@ -6596,6 +6643,8 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         ListState item_list = list ? *list : (ListState){0, 1, 0};
         layout_children_with_pseudo(layout, node, tag, style, &item_list);
     } else if (computed->display == STYLE_DISPLAY_FLEX || computed->display == STYLE_DISPLAY_INLINE_FLEX) {
+        layout->flex_min_height = own_min_height;
+        layout->flex_max_height = own_max_height;
         layout_flex(layout, node, style, computed);
     } else if (is_table) {
         if (!fixed_table)
@@ -6646,6 +6695,9 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
             content_bottom = content_top + height;
             layout->cursor_y = content_bottom;
         }
+    } else if (stretched_height >= 0) {
+        content_bottom = content_top + stretched_height;
+        layout->cursor_y = content_bottom;
     }
     // max-height caps (what does not fit overflows, visibly), then min-height wins over it.
     if (own_max_height >= 0 && content_bottom > content_top + own_max_height) {
@@ -7066,6 +7118,9 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
     layout->hit_block = NODE_NONE;
     layout->strut_line_height = -1;
     layout->forced_node = NODE_NONE;
+    layout->stretch_node = NODE_NONE;
+    layout->flex_min_height = -1;
+    layout->flex_max_height = -1;
     layout->collapsed_node = NODE_NONE;
     layout->first_letter_block = NODE_NONE;
     layout->containing = UINT32_MAX;

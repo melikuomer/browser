@@ -3262,12 +3262,21 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         float number = parse_number_prefix(value, length, &used);
         if (used != length || used == 0)
             return;
-        if (property == CSS_FLEX_GROW)
+        if (property == CSS_FLEX_GROW) {
             style->flex_grow = number;
-        else if (property == CSS_FLEX_SHRINK)
+            return;
+        }
+        if (property == CSS_FLEX_SHRINK) {
             style->flex_shrink = number;
-        else
-            style->order = (int32_t)number;
+            return;
+        }
+        // order is an <integer>: "1.5" or "1e0" is invalid and the declaration is dropped.
+        for (size_t index = 0; index < length; index++) {
+            char character = value[index];
+            if (!(character >= '0' && character <= '9') && !(index == 0 && (character == '-' || character == '+')))
+                return;
+        }
+        style->order = (int32_t)number;
         return;
     }
     case CSS_FLEX_BASIS:

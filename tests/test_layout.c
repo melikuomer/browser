@@ -783,6 +783,31 @@ static const Item *text_item(const Parsed *parsed, const char *text)
     return NULL;
 }
 
+// #93: a row flex item with align-self stretch (the default) and height auto takes its line's
+// cross size: the container's height when it is single-line and definite, else the tallest item.
+// YouTube's watch page puts its player in such an item, filled only by an absolutely positioned
+// box: unstretched it was 0 high and the player drew the video above the page.
+static void test_flex_stretch(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} b{display:block}</style><div style='display:flex;height:300px'>"
+                                "<i style='flex:1;position:relative;background:#00ff00'><b style='position:absolute;top:0;left:0;width:10px;height:10px;background:#0000ff'></b></i></div>",
+                                400);
+    check(rect_is(nth(&parsed, DISPLAY_RECT, 0), DISPLAY_RECT, 0, 0, 400, 300), "flex_item_stretches_to_definite_height", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0} i{font-style:normal;width:50px}</style><div style='display:flex'>"
+                         "<i style='background:#00ff00'>a</i><i>b<br>c<br>d</i></div>", 400);
+    check(rect_is(nth(&parsed, DISPLAY_RECT, 0), DISPLAY_RECT, 0, 0, 50, 3 * 19.2f), "flex_item_stretches_to_tallest_item", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0} i{font-style:normal;width:50px}</style><div style='display:flex;align-items:flex-start'>"
+                         "<i style='background:#00ff00'>a</i><i>b<br>c<br>d</i></div>", 400);
+    check(rect_is(nth(&parsed, DISPLAY_RECT, 0), DISPLAY_RECT, 0, 0, 50, 19.2f), "flex_start_item_keeps_its_height", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='display:flex;height:200px'>"
+                         "<i style='flex:1;margin-top:20px;padding-bottom:10px'><b style='display:block;height:100%;background:#00ff00'></b></i></div>", 400);
+    check(rect_is(nth(&parsed, DISPLAY_RECT, 0), DISPLAY_RECT, 0, 20, 400, 170), "stretched_item_height_is_definite_for_children", detail);
+    free(parsed.items);
+}
+
 static void test_boxes(void)
 {
     // body margin 0 everywhere: x positions are the boxes' own.
@@ -2132,6 +2157,7 @@ int main(int argument_count, char **arguments)
     test_controls();
     test_styled();
     test_boxes();
+    test_flex_stretch();
     test_tables();
     test_table_model();
     test_overflow();

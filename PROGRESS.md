@@ -4156,3 +4156,30 @@
   page (Polymer _stampTemplate's findTemplateNode returned nothing: a stamped template's node path did not match).
 - 01:19-01:28 host suites [logs/011940-93-host-tests-10.log]: "suites failed 0"; js_lifetime 22/0/0, about 72/0/0, browser 161/0/0, linux_smoke 24/0/0,
   wpt_fast 270/268 (regressions 0, improved 10).
+- Blocker 10 (evidence): on a directly loaded watch page the frames play off screen. Ancestors of the <video>:
+  div#full-bleed-container flex 1100x557 > div#player-full-bleed-container 1100x0 > div#player-container (absolute) 0 high
+  > ytd-player > #movie_player 0 high; YouTube then places the 626x352 video at top -352px. kevlar_base.css:
+  `#player-full-bleed-container.ytd-watch-flexy{position:relative;flex:1}` inside a row flex container with
+  `height:56.25vw;max-height:calc(100vh - 169px)`: the item has height auto and align-self stretch, so CSS gives it the
+  line's 557 px. Probe in the page: display:flex;height:300px around an item holding only an absolute box -> item 0 high;
+  around an item holding a 10 px block -> 10 (no cross-axis stretch in row flex at all; src/c/layout.c layout_flex sized
+  items to their content and lined them up).
+- 01:25 red: layout flex_item_stretches_to_definite_height (h 0, wanted 300), flex_item_stretches_to_tallest_item (19.2,
+  wanted 57.6), stretched_item_height_is_definite_for_children (0, wanted 170); flex_start_item_keeps_its_height passes
+  [logs/012458-93-layout-stretch-red.log].
+- 01:28 fix (src/c/layout.c): a single-line row container with a definite height gives its line that cross size (9.4 step
+  15); an item with align-self auto/stretch, height auto and no auto cross margins is laid out with the line's cross size
+  as its outer height (Layout.stretch_node/stretch_height, taken by layout_block as a set height, so its children's
+  percentages resolve), outside measures only (the measure cache keys results without it). Green: layout 216/0/0
+  [logs/012829-93-layout-stretch-green.log].
+- 01:30-01:34 WPT css/css-flexbox, whole directory, before (HEAD 3d2397a's library) and after: 1394 tests, passed 319 ->
+  424 (107 newly passing, 2 newly failing), subtests 924 -> 939 [logs/012849-93-wpt-flexbox-before.log,
+  logs/013407-93-wpt-flexbox-after2.log; reports/conformance/wpt-flexbox-93-{before,after}.{md,json.gz}]. Along the way:
+  a single-line line is clamped to the container's min-height/max-height (layout_block hands them to layout_flex), a
+  stretched item's height is definite for its children only when the line's size was (flex-basis-011), and `order`
+  takes integers only (style.c; "order: 1.5" was read as 1: flexbox_order-noninteger-invalid). The 2 still newly failing
+  pass before only by accident (items had no height): flexbox-safe-overflow-position-001 needs `safe` alignment (ours
+  reads "safe center" as center), balance/balance-flex-grow needs `flex-wrap: balance` (not supported).
+- 01:35-01:43 host suites [logs/013513-93-host-tests-11.log]: "suites failed 0"; layout 216/0/0, raster_diff 6/0/0, linux_smoke 24/0/0, browser
+  161/0/0, web_globals 397/0/0, wpt_fast 272/266 (regressions 0, improved 12). layout under ASan+UBSan 216/0/0
+  [logs/014407-93-layout-asan.log].
