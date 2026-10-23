@@ -222,6 +222,10 @@ typedef struct JsPage {
     int mutation_observer_count;
     int custom_reactions;
     JSValue hooks;              // the prelude's {mutation, frame}, JS_UNDEFINED without a prelude
+    // The top page's only: one object every realm of the tab reaches (native.realmShared), for what
+    // one realm's functions must find out about another realm's objects (History's internals, #93).
+    // JS_UNDEFINED until asked for and on every other page.
+    JSValue realm_shared;
     CloneRealm clone;           // structuredClone and postMessage in this realm
     JsPageRequests requests;    // for the shell, taken with js_tab_take_requests
     // fetch() and XMLHttpRequest (m7.3): requests waiting for the shell, page arena; strings

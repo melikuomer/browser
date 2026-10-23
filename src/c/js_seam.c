@@ -608,6 +608,7 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
     for (int tag = 0; tag < TAG_COUNT; tag++)
         page->tag_prototypes[tag] = JS_UNDEFINED;
     page->hooks = JS_UNDEFINED;
+    page->realm_shared = JS_UNDEFINED;
     if (!parent && !tab->page_javascript) {
         // JavaScript off (#86): the document, its URL and nothing else. No runtime, no context,
         // no prelude, no handler attributes compiled, no frames (they need the prelude).
@@ -797,7 +798,7 @@ static void frame_destroy(JsPage *frame)
         JSValue *prototypes[] = { &frame->node_prototype, &frame->element_prototype, &frame->text_prototype, &frame->comment_prototype,
                                   &frame->processing_instruction_prototype, &frame->cdata_prototype, &frame->svg_prototype, &frame->shadow_root_prototype, &frame->document_prototype,
                                   &frame->fragment_prototype, &frame->node_list_prototype, &frame->token_list_prototype,
-                                  &frame->style_prototype, &frame->event_prototype, &frame->hooks };
+                                  &frame->style_prototype, &frame->event_prototype, &frame->hooks, &frame->realm_shared };
         for (size_t index = 0; index < sizeof prototypes / sizeof prototypes[0]; index++)
             release_value(context, prototypes[index]);
         js_clone_realm_release(&frame->clone, context);
@@ -862,6 +863,7 @@ JsPage *js_document_page_create(JsPage *page, Document *document)
     made->next_timer_id = 1;
     made->open_select = NODE_NONE;
     made->hooks = JS_UNDEFINED;
+    made->realm_shared = JS_UNDEFINED;
     made->node_prototype = JS_UNDEFINED;
     made->element_prototype = JS_UNDEFINED;
     made->text_prototype = JS_UNDEFINED;

@@ -404,6 +404,26 @@ static void test_frame_event_source_routes(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #93: History's methods act on the History object they are called on (its relevant global
+// object), not on the realm the function came from. YouTube takes pushState and replaceState from
+// a hidden about:blank iframe and binds them to the top window's history; ours acted on the
+// iframe's about:blank document, so a relative URL did not parse and the search never showed.
+static void test_history_methods_follow_this(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>top</p>", "https://example.com/start");
+    EXPECT(tab, "var f = document.createElement('iframe'); document.body.appendChild(f);"
+                " var push = f.contentWindow.history.pushState.bind(window.history);"
+                " var replace = f.contentWindow.history.replaceState.bind(window.history); var failure = 'none';"
+                " try { push({step: 1}, '', '/results?search_query=zoo'); } catch (e) { failure = e.name + ': ' + e.message; }"
+                " [failure, location.pathname + location.search, JSON.stringify(history.state), f.contentWindow.location.href].join(' | ')",
+           "none | /results?search_query=zoo | {\"step\":1} | about:blank", "iframe_push_state_bound_to_top_history");
+    EXPECT(tab, "var failure = 'none'; try { replace({step: 2}, '', 'https://other.example/'); } catch (e) { failure = e.name; }"
+                " var illegal = 'none'; try { history.pushState.call({}, null, '', '/x'); } catch (e) { illegal = e.name; }"
+                " [failure, illegal, location.pathname].join(' | ')",
+           "SecurityError | TypeError | /results", "history_methods_check_this");
+    js_tab_destroy(tab);
+}
+
 // #87: an iframe gets its frame whenever it becomes connected, shadow-including (HTML's insertion
 // steps run for every shadow-including inclusive descendant): one inserted inside a subtree, one
 // in a shadow root (Cloudflare Turnstile puts its iframe in a closed one), one in a shadow tree
@@ -481,6 +501,7 @@ int main(int argc, char **argv)
     test_frame_event_source_routes(process);
     test_frames_in_subtrees_and_shadow_trees(process);
     test_cross_realm_post_message(process);
+    test_history_methods_follow_this(process);
     js_process_destroy(process);
     return check_summary("js_frames");
 }
