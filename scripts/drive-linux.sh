@@ -3,11 +3,16 @@
 # on URLs, run JavaScript in the active tab, run commands, read the console, take screenshots.
 # State lives in $DRIVE (default /tmp/drive): the profile, the trace, the console file, the
 # control FIFO and the pid.
-#   scripts/drive-linux.sh start [--binary PATH] [--size WxH] URL...
+#   scripts/drive-linux.sh start [--binary PATH] [--size WxH] [--alsa-file] URL...
+#       --alsa-file: ALSA's "default" becomes a file plugin over the null device (through the
+#       profile's $XDG_CONFIG_HOME/alsa/asoundrc, which alsa-lib reads), so the samples the browser
+#       hands ALSA land in $DRIVE/audio.raw (float, interleaved) for a VM without a sound card.
 #   scripts/drive-linux.sh js 'JavaScript'        a console line; prints what the console gained
 #   scripts/drive-linux.sh cmd NAME [ARGUMENT]    a command (navigate, tab.new, about.media...)
 #   scripts/drive-linux.sh console                the active tab's whole console text
 #   scripts/drive-linux.sh grab OUT.png [X Y W H]  a screenshot (the whole window by default)
+#   scripts/drive-linux.sh input ARGUMENTS...      tests/linux_input.c into the window: click X Y,
+#                                                  key NAME, type TEXT, wheel down COUNT
 #   scripts/drive-linux.sh stop
 # Lines go through the browser's own console, so what a page sees is what a user typing in the
 # console panel would cause: nothing here reaches into the core another way.
@@ -26,6 +31,7 @@ start)
         case $1 in
         --binary) BINARY=$2; shift 2 ;;
         --size) SIZE=$2; shift 2 ;;
+        --alsa-file) ALSA_FILE=1; shift ;;
         *) break ;;
         esac
     done
@@ -35,6 +41,11 @@ start)
     if [ ! -x "$GRAB" ] || [ "$ROOT/tests/linux_grab.c" -nt "$GRAB" ]; then
         source "$HOME/tools/env.sh"
         timeout 120 cc -O1 -Wall -Wextra -Werror "$ROOT/tests/linux_grab.c" -lX11 -lz -o "$GRAB" || exit 1
+    fi
+    INPUT=$ROOT/out/linux/linux_input
+    if [ ! -x "$INPUT" ] || [ "$ROOT/tests/linux_input.c" -nt "$INPUT" ]; then
+        source "$HOME/tools/env.sh"
+        timeout 120 cc -O1 -Wall -Wextra -Werror "$ROOT/tests/linux_input.c" -lX11 -o "$INPUT" || exit 1
     fi
     SOCKET=/tmp/.X11-unix/X${DISPLAY_NAME#:}
     if [ ! -S "$SOCKET" ]; then
@@ -46,6 +57,11 @@ start)
         done
     fi
     mkfifo "$DRIVE/control"
+    if [ -n "${ALSA_FILE:-}" ]; then
+        mkdir -p "$DRIVE/profile/config/alsa"
+        printf 'pcm.!default {\n    type file\n    slave.pcm "null"\n    file "%s"\n    format "raw"\n}\n' "$DRIVE/audio.raw" \
+            > "$DRIVE/profile/config/alsa/asoundrc"
+    fi
     export XDG_DATA_HOME=$DRIVE/profile/data XDG_CACHE_HOME=$DRIVE/profile/cache XDG_CONFIG_HOME=$DRIVE/profile/config
     "$BINARY" --trace --size "$SIZE" --console-file "$DRIVE/console.txt" --control "$DRIVE/control" "$@" 2> "$DRIVE/trace.log" &
     echo $! > "$DRIVE/pid"
@@ -73,6 +89,10 @@ grab)
     size=$(cat "$DRIVE/size")
     "$ROOT/out/linux/linux_grab" "$1" "${2:-0}" "${3:-0}" "${4:-${size%x*}}" "${5:-${size#*x}}" > /dev/null
     ;;
+input)
+    window=$(grep -m1 -o '^window 0x[0-9a-f]*' "$DRIVE/trace.log" | cut -d' ' -f2)
+    "$ROOT/out/linux/linux_input" "$window" "$@"
+    ;;
 stop)
     [ -f "$DRIVE/pid" ] && kill -TERM "$(cat "$DRIVE/pid")" 2> /dev/null
     sleep 1
@@ -80,7 +100,7 @@ stop)
     echo stopped
     ;;
 *)
-    sed -n '2,12p' "$0"
+    sed -n '2,14p' "$0"
     exit 2
     ;;
 esac

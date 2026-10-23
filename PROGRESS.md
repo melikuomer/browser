@@ -4068,3 +4068,19 @@
   [logs/235842-93-web-globals-green4.log]. Not done: classList [PutForwards=value] has the same shape, no evidence yet.
 - 23:59-00:08 host suites [logs/235904-93-host-tests-5.log]: "suites failed 0"; web_globals 397/0/0, browser 161/0/0, linux_smoke 24/0/0,
   wpt_fast 266/264 (regressions 0, improved 9).
+- Blocker 6 (evidence): on the watch page (https://www.youtube.com/watch?v=jNQXAC9IVRw, "Me at the zoo", 19 s, public)
+  "Uncaught (in promise) ReferenceError: CSS is not defined" at kevlar_base 34878:184 (`(T=CSS)==null||!T.supports("filter:
+  blur(0)")`, a capability check). The CSS namespace (CSSOM escape(), css-conditional supports()) did not exist.
+- 00:06 red (WPT, css/cssom/escape.html and css/css-conditional/js/* added to the sparse checkout: 13 files, 59 677
+  bytes): 7 tests, 0 passed, subtests 128/1564, "CSS is not defined" in 6 [logs/000538-93-wpt-css-namespace-red.log].
+- fix: native.cssSupports (src/c/js_web.c: the rule sheets go through, a known property and css_value_valid) and a lazy
+  `CSS` global in src/js/prelude.js: supports() with the <supports-condition> grammar (not/and/or, selector(),
+  general-enclosed = false, the spec's second try in parentheses), escape() per CSSOM. Green: 3 of 7 pass, subtests
+  1549/1564 [logs/001422-93-wpt-css-namespace-green2.log; 000653 ran the old library: native.cssSupports missing]: escape 10/10, L4 18/18, CSSStyleDeclaration 1495/1495, L3 15/17
+  and L5 7/9 (invalid values reported supported: css_value_valid checks two properties only, the same leniency sheets
+  get; font-format()/font-tech() false: @font-face is not loaded), selector-logical 4/5 (:has in :has), 001.html 0/10
+  (CSSGroupingRule/insertRule, the CSSOM rule tree, not here). The six with passes joined tests/wpt/fast-subset.txt and
+  fast-expected.json; the gate over them: regressions 0 [logs/001448-93-wpt-fast-css-gate.log].
+- tooling: scripts/drive-linux.sh `input` (tests/linux_input.c: click, key, type, wheel) and `start --alsa-file`.
+- 00:15-00:24 host suites [logs/001509-93-host-tests-7.log]: "suites failed 0"; wpt_fast 269/267 (the six new ones in: regressions 0, improved 9),
+  web_globals 397/0/0, browser 161/0/0, linux_smoke 24/0/0.

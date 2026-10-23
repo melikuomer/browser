@@ -2118,5 +2118,29 @@
  "/xhr/setrequestheader-bogus-name.htm": {
   "pass": false,
   "subtests_passed": 0
+ },
+ "/css/cssom/escape.html": {
+  "pass": true,
+  "subtests_passed": 10
+ },
+ "/css/css-conditional/js/CSS-supports-L3.html": {
+  "pass": false,
+  "subtests_passed": 15
+ },
+ "/css/css-conditional/js/CSS-supports-L4.html": {
+  "pass": true,
+  "subtests_passed": 18
+ },
+ "/css/css-conditional/js/CSS-supports-L5.html": {
+  "pass": false,
+  "subtests_passed": 7
+ },
+ "/css/css-conditional/js/CSS-supports-CSSStyleDeclaration.html": {
+  "pass": true,
+  "subtests_passed": 1495
+ },
+ "/css/css-conditional/js/CSS-supports-selector-detecting-invalid-in-logical-combinations.html": {
+  "pass": false,
+  "subtests_passed": 4
  }
 }
