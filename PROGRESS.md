@@ -3431,3 +3431,12 @@
   build [logs/114022-c83-wpt-window-variants.log]: "ran 245 tests: 131 passed, 114 failed; subtests 3495 passed 2042 failed". Only 2 worker variants pass
   fewer subtests than their window twin: xhr/idlharness (14: no XMLHttpRequestEventTarget interface object in workers)
   and url/historical (1).
+- Speedometer through the core [logs/114124-c83-speedometer-suites.log]: 20 of 20 workloads "done true", "no error"
+  on every one (the script's exit 1 is its last empty error grep, as in #77/#80/#81/#82).
+- Page-load A/B (ab-measure, workers unused), the core at m25 6e48e12 vs this tree, load_bench A_KIND=core, 12 sites, 15
+  rounds A/B/A2 [logs/114206-c83-load-ab.log, .verdict.txt]: first paint geomean B/A 1.001 [0.973, 1.039] vs A/A 0.976 [0.953, 1.011];
+  complete 1.002 [0.967, 1.038] vs A/A 0.991 [0.957, 1.020]: within noise; all 24 rows within noise (hackernews complete:
+  floor over 20 %). Another lane's load bench ran during part of it (load 1.6-2.2). Prelude A/B [logs/121212-c83-prelude-ab.log]: navigate within
+  noise (+0.2 % floor 6.9 %, +1.3 % floor 63.8 %), touched within noise (+8.8 % floor 47.3 %, +12.7 % floor 43.7 %, min
+  ratios +11.6/+11.8 %); a base/new/variant rotation [logs/121331-c83-prelude-touched-variants.log] did not pin it on
+  the SharedArrayBuffer delete. Written into NOTES.md "#83 status" with the decision (kept).

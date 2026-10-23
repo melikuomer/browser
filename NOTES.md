@@ -1147,3 +1147,66 @@ handler properties. A page that never names Worker pays one lazy global.
 
 **Bounds.** At most 16 live workers per tab: the 17th Worker object is made but its worker never starts; it fires
 `error` and the console says why (a thread and a heap each; the phone has 2-8 cores and a few GB).
+
+## #83 status (2026-10-23): what landed against the design above
+
+- **Files.** src/c/js_worker.c (mailbox, worker thread, its natives, the owners: a page on the core thread or a parent
+  worker on its own), src/js/workerscope.js (the worker's global scope), src/js/worker.js (the Worker interface, read
+  into a page or a worker on first use), js_web.c (StructuredSerialize/Deserialize replacing the one-walk clone; CloneRealm
+  per realm), browser.c (EVENT_WORKER: a worker's wake polls the tabs' workers), js_seam.c (a page's or frame's end
+  tells its workers; the process waits for its threads), url.js (a blob: URL's origin is its path's).
+- **Changes from the design, and why.**
+  - *Nested workers* went in (a worker's own `new Worker`): the design had them out. WPT counts ~14 tests on them and
+    `'Worker' in self` is a feature check libraries make. A child wakes its parent's thread (the parent's mailbox, held
+    by reference until the child ends); its requests go up as the parent's own under the parent's ids and their answers
+    come back down by a map (ForwardedRequest); children end with their parent. Threads in the process are capped at
+    64 for nested starts (a chain or tree stops there); a page's own are 16 per tab as designed.
+  - *Parse errors* of the worker's script are a plain `error` Event at the Worker (as for a load failure), runtime
+    errors an ErrorEvent (HTML "run a worker"; WPT dedicated-worker-*-parse-error tests). The console says why.
+  - *Error propagation*: an error neither the worker's global nor the Worker object cancelled is fired at the owner's
+    global (window.onerror now gets the five-argument form for ErrorEvents, js_dom.c handler_listener) and only then
+    logged. Cancellation is read after a microtask checkpoint (a promise reaction in the listener may cancel it).
+  - *navigator.cookieEnabled* is true (it was hard-coded false since m6, before the cookie jar existed; Cloudflare's
+    challenge stops at "JavaScript and cookies are required" on it).
+  - Workers get string timer handlers (the page still takes functions only), requestAnimationFrame (a 16 ms timer: no
+    display here), User Timing marks/measures.
+- **Structured serialization.** One implementation for structuredClone and both postMessage directions: a tagged byte
+  record written in the source realm (getters all run before anything is built, as the standard's two steps have it)
+  and read in the target realm with intrinsics taken before any script ran. Added on the way: boxed BigInt,
+  DOMException, ArrayBuffer transfer (bytes copied into the record, source detached), structuredClone's transfer option.
+  Byte order is the host's (the bytes never leave the process). A frame's context has no DOMException global
+  (QuickJS-ng adds it to a runtime's first context only), so a DOMException does not clone in a frame.
+- **Measured** (ab-measure; host, gcc -O2 / clang -O2; a second lane's load bench ran on this 2-core VM during part of
+  both runs, load 1.6-2.2; phone not measured). Page loads, the core at m25 (6e48e12) vs this tree, workers unused
+  (tests/measure/load_bench.sh A_KIND=core, 12 fixture sites, 15 rounds of A, B, A2, 5 loads per site per process)
+  [logs/114206-c83-load-ab.log, .verdict.txt]: first paint geomean B/A 1.001 [95 %: 0.973-1.039] against A/A 0.976 [0.953-1.011]; complete
+  1.002 [0.967-1.038] against A/A 0.991 [0.957-1.020]: within noise; every site within its floor (hackernews complete's
+  floor is over 20 %). Prelude per page (tests/measure/prelude_ab.sh 6e48e12, 15 rounds) [logs/121212-c83-prelude-ab.log]: navigate +0.2 % (floor
+  +-6.9 %) and +1.3 % (floor +-63.8 %), within noise; the "touched" rows (a script reading location and making a
+  MutationObserver) +8.8 % and +12.7 % with floors of +-47 % and +-44 %, within noise, but their min ratios lean the
+  same way (+11.6 %, +11.8 %). A rerun rotating base, new and new-without-the-SharedArrayBuffer-delete (12 rounds, no
+  A/A) [logs/121331-c83-prelude-touched-variants.log]: touched +5.3 % / +8.0 % (mins +3.4 % / +1.5 %) for new,
+  +5.1 % / +1.9 % without the delete: not that line, and not resolved on this machine under load (what the touched
+  path runs that changed: url.js's longer origin accessor, nothing on the observers side). Decision: kept; the
+  page-load A/B the gate asks for shows no cost outside its floor. Not measured: structuredClone's speed through bytes
+  vs the old one-walk clone (no claim either way); anything on a phone or on Windows.
+- **Checked.** tests/test_js_workers.c (50 cases, JS layer, blob: workers: messages, transfer, terminate/close,
+  errors, timers, console, scope shape, limits, nested), tests/test_browser.c worker_cases (17, core + loopback:
+  http/data:/module scripts, importScripts, fetch with cookies, sync XHR, EventSource and streamed bodies, nested
+  requests through the parent, load failures), BrowserTest worker_through_java_platform (the phone's platform code).
+  ASan+UBSan and ThreadSanitizer runs of js_workers clean. WPT workers/ (819e9fa): baseline 1 of 252 tests, 3 subtests ->
+  159 tests, 558 subtests in four rounds, 0 newly failing (reports/conformance/wpt-workers-{baseline,r1..r4}.md); 60 of
+  them in the fast gate. Worker variants of streams/fetch/url/xhr/dom/encoding: 136 of 247 (their window twins 131).
+- **Left out, with reasons.** MessagePort and stream transfer to or from a worker (DataCloneError): ports entangled
+  across threads need a channel object both runtimes can reach and delivery in both event loops; not cheap (WPT: 6
+  tests). SharedWorker, ServiceWorker, SharedArrayBuffer (by design; SharedArrayBuffer left the page global too, Atomics
+  stays). Blob/File cloning (the prelude's Blob is a JS object here, so it is a DataCloneError; browsers clone Blobs).
+  A page's object URLs are not readable from its workers (each realm keeps its own registry; a worker's own blob: URLs
+  work in importScripts). No CORS check on module imports and no CSP (worker-src), as for the page. Worker script URLs
+  with a non-UTF-8 document encoding (WPT encodings/003). unhandledrejection events in workers (the console gets the
+  line, no event fires). A worker inside a long native call (one huge JSON.parse) is interrupted only when it returns.
+- **Challenge (sahibinden.com).** Offline, the day-old fixture now passes the Worker gate and the cookie check and stops
+  at "device clock is wrong" (its issue time is 20 h old). Live, once: the 403 page, the orchestrate script, Turnstile's
+  api.js from challenges.cloudflare.com, the flow POST (200), the URL rewritten to ?__cf_chl_rt_tk=..., then "Performing
+  security verification" with no console error and no further request for the 10 s watched: Turnstile's iframe is never
+  requested (queued as #87).
