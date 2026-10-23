@@ -1717,3 +1717,58 @@ hand over the OS's own APIs; the core is untouched unless a POSIX gap shows up.
   installed here). tests/run.sh gains linux_smoke: local http + https (a throwaway CA through SSL_CERT_FILE) with
   chunked, gzip and keep-alive counted by the server, example.com live (skipped, said so, when offline), and tabs
   restoring across a SIGTERM and a restart.
+
+### #90 status: what landed against the design above
+
+- **Files.** src/linux: linux_main.c 1850 lines (window, event loop, input, clipboard, painting, the chrome as a
+  display list), linux_platform.c 863 (core thread, Platform callbacks, XDG paths, downloads, iconv), linux_http.c 1310,
+  linux_text.c 331, linux_media.c 627, linux_skin.h 421, linux_bindings.h 103. Tools: scripts/build-linux.sh,
+  scripts/run-linux-xvfb.sh, scripts/check-linux.sh, tests/linux_grab.c (XGetImage -> PNG), tests/linux_input.c
+  (synthetic X events), tests/linux_smoke/ (check.sh, server.py, png_stats.py, site/). The core is untouched; shared
+  test code changed in two places: tests/test_browser.c (the Linux binding tables are checked like Win32's) and
+  tests/run.sh (-I src/linux for it; the linux_smoke suite).
+- **out/browser-m36-linux**: 2835816 B stripped, sha256 2a0b916e46800f03ad42286f2f437f6a36728465e7559972361740e0465f81f4,
+  zig cc (clang 22.1.8) -O2, dynamically linked to libX11/libXext, OpenSSL 3 (libssl/libcrypto), FreeType, fontconfig,
+  ALSA, libavcodec 61/libswscale/libswresample/libavutil, zlib, glibc >= 2.38 (newest symbol version used). m36 because
+  #89 reserved m34 (APK) and m35 (exe) at main e242f2c. Not published; there is no Linux download page.
+- **Changes from the design, and why.**
+  - *Exchange threads get 1 MB of stack, not Win32's 256 KB*: glibc carves each thread's static TLS out of its stack and
+    the core's is 332 KB (readelf: TLS MemSiz 0x51160; style.c's share table and match lists, css.c's and selector.c's
+    caches), so 256 KB failed every pthread_create with EINVAL ("IOException: no thread" on the first run). Threads that
+    set their own small stacks inside libraries (libdav1d's workers) pay the same 332 KB; AV1 decodes in the smoke
+    test, nothing bigger was tried.
+  - *At most 6 exchanges in flight per scheme://host:port*, as browsers do on HTTP/1.1: a page of many images reuses a
+    few kept-alive connections instead of opening one each (Hacker News live: 27 requests on 2 TLS connections,
+    logs/223129-l90-hn-live.log). Streams count too, as in Chrome.
+  - *ALSA starts on the first frame written* (sw params start threshold 1). snd_pcm_set_params' default waits for a
+    full buffer, so a device given less than 100 ms after a flush never starts and the audio clock never moves: found
+    red with ALSA's null device (which never starts on its own), the same stall a card would show after a seek into a
+    track's last 100 ms.
+  - *WebP pictures through libavcodec* (decode_image): still WebP with alpha works (premultiplied here); animated WebP
+    is refused by this libavcodec and AVIF has no decoder, so both stay broken as on Windows.
+  - *Screenshots and input without xwd/XTest*: neither x11-apps nor libxtst-dev is installed; tests/linux_grab.c and
+    tests/linux_input.c do the two jobs over plain Xlib (the skin accepts synthetic events).
+- **Tested** (linux_smoke, 24 cases, run against out/browser-m36-linux: 24/0/0, logs/223037-l90-smoke-m36-linux.log; the
+  same under ASan+UBSan with gcc 14: 24/0/0 and no report, logs/222817-l90-smoke-asan-2.log): local http and https
+  (throwaway CA via SSL_CERT_FILE; without it "certificate verify failed"), gzip + chunked + keep-alive counted by the
+  server, a streamed gzip fetch(), a 302 followed by the core, example.com live, tabs restored after SIGTERM, H.264+AAC,
+  VP9+Opus and AV1 <video> through libavcodec (frames on screen), the ALSA null device as sink, a WebP with alpha, the
+  XPutImage path on an Xvfb without MIT-SHM, and synthetic input: typing into a page's field, the wheel, a link click,
+  Alt+Left, Ctrl+L + typing + Enter, CLIPBOARD to and from another client, Ctrl+T, the palette, and a window manager's
+  close. Screens: reports/linux/m36-{example,local-page,media-h264,hackernews-live}.png.
+- **Not done, with reasons.** HTTP/2, proxies (HTTP_PROXY is not read), TLS session resumption, cancelling a DNS
+  lookup. IME: committed text only through XIM (no preedit drawn, no spot location); only plain typing was tested (no
+  IME on the VM). Pastes over 1 MB (INCR) and the PRIMARY selection (middle click). Pages get no key events from the
+  skin (as on Win32), no text selection, no scrollbars or drag scrolling. Colour emoji (the glyph callback is a coverage
+  mask). Opus pre-skip is not trimmed (6.5 ms). A failed ALSA open switches the whole process to the silent clock sink.
+  The chrome code is a copy of win32_main.c's on X11 terms; lifting it into one file both skins include is a follow-up
+  (it touches the Win32 skin, which nothing here can run).
+- **Not measured, no claim:** paint time, page-load time, memory, anything about audio on a real sound card (this VM has
+  none: the clock sink and ALSA's null device were what ran) or A/V sync on one.
+- **Found on the way, core, not fixed here.** (1) The core thread's thread-local caches (style.c compute_styles and
+  plan_restyle, css.c css_scratch_begin) are never freed when the core thread ends: 14 allocations / 60262 B at exit
+  in an ASan leak run with two tabs (logs/221119-l90-asan-leaks-trace.log); only a skin whose core thread ends before
+  the process (this one) shows it. (2) A background tab's script-set title reaches its tab label only when the tab is
+  laid out (browser_present reads document_title), so background labels go stale until shown. (3) Code points past
+  the 768-entry advance table take an 'n' width: Cyrillic 'ы' and U+2019 visibly overlap or gap on Linux's DejaVu
+  (reports/linux/m36-example.png), as the same rule does wherever a skin's font differs from the average.

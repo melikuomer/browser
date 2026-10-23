@@ -1,0 +1,9 @@
+== gcc (Debian 14.2.0-19) 14.2.0, -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/linux/out/browser-asan-linux
+-rwxrwxr-x 1 meliksah meliksah 30929664 Oct 23 22:07 /home/meliksah/projects/browser-wt/linux/out/browser-asan-linux
+3dc47556a5d61b63d673bc31f4bfec85ad06116be0055a3da1ce10c9a488efa0  /home/meliksah/projects/browser-wt/linux/out/browser-asan-linux
