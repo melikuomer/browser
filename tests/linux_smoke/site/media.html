@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Media smoke</title></head>
+<body>
+<video id="video" muted autoplay loop width="320" height="240"></video>
+<script>
+// The title says what the platform's decoders did: canPlayType's answers (H.264, VP9, AV1, AAC,
+// Opus), then playback passing 0.5 s. ?src=FILE picks the clip from tests/fixtures/media.
+var video = document.getElementById('video');
+var answers = [video.canPlayType('video/mp4; codecs="avc1.42E01E"'), video.canPlayType('video/webm; codecs="vp9"'),
+               video.canPlayType('video/mp4; codecs="av01.0.04M.08"'), video.canPlayType('audio/mp4; codecs="mp4a.40.2"'),
+               video.canPlayType('audio/webm; codecs="opus"')].join(',');
+document.title = 'Media smoke ' + answers;
+video.addEventListener('timeupdate', function () {
+    if (video.currentTime > 0.5)
+        document.title = 'Media smoke playing ' + answers;
+});
+video.addEventListener('error', function () {
+    document.title = 'Media smoke error ' + (video.error ? video.error.code : '?') + ' ' + answers;
+});
+video.src = 'media/' + (new URLSearchParams(location.search).get('src') || 'h264-aac.mp4');
+</script>
+</body>
+</html>

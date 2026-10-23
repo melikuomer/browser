@@ -1,0 +1,11 @@
+(binary: out/browser-asan-linux, 30929664 bytes; display :99; OpenSSL 3.5.7 9 Jun 2026 (Library: OpenSSL 3.5.7 9 Jun 2026))
+http_page: PASS (title 'Linux smoke ok 3000': script and 3000-byte streamed body)
+http_render: PASS (red 20000 px, blue 1600 px)
+http_keepalive: PASS (5 requests on 2 connections, 4 gzip, 3 chunked)
+https_page: PASS (5 requests on 2 TLS connections)
+https_untrusted: PASS (SSLHandshakeException: certificate verify failed: unable to get local issuer certificate)
+example_live: PASS (title Example Domain, 12176 text pixels)
+tabs_restore: PASS (tabs=2 active=1 after SIGTERM and restart)
+media: PASS (title=Media smoke playing probably,probably,probably; 76798 of 76800 box pixels not black)
+work directory kept: /tmp/browser-linux-smoke.iIriFV
+suite linux_smoke: passed 8 failed 0 skipped 0
