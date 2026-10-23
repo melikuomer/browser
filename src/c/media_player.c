@@ -81,6 +81,7 @@ enum {
     TASK_LIST,        // an event at a MediaSource's sourceBuffers list
     TASK_APPEND,      // run a SourceBuffer's buffer append
     TASK_REMOVE,      // run a SourceBuffer's range removal
+    TASK_DISCONNECTED,// a media element left its document: at a stable state, paused if still out
 };
 
 typedef struct MediaTask {
@@ -169,7 +170,8 @@ typedef struct MediaPlayer {
     uint8_t ready_state;
     uint8_t paused;
     uint8_t seeking;
-    uint8_t muted;
+    uint8_t muted;             // the setter's value, once muted_latched
+    uint8_t muted_latched;     // the muted setter was used: the content attribute no longer decides
     uint8_t can_autoplay;
     uint8_t loaded_data_fired;
     uint8_t ended_handled;     // the end was reached and its events queued (until the position moves)
@@ -190,6 +192,7 @@ typedef struct MediaPlayer {
     uint32_t load_serial;
     uint32_t pending_promises;
     uint32_t source_child;     // the <source> being tried, NODE_NONE
+    uint32_t revoked_source;   // a MediaSource whose URL was revoked while this element's selection waited
     uint8_t selection_children;
     uint8_t source_kind;
     int64_t last_timeupdate_ms;
@@ -247,11 +250,7 @@ typedef struct MediaPage {
     SourceBufferSlot **slots;      // page arena, grown
     uint32_t slot_count;
     uint32_t slot_capacity;
-    // URLs revoked since the last run: a <video>'s src set just before the revoke still finds its
-    // MediaSource when resource selection runs (browsers resolve it when src is set).
-    MediaUrl *revoked;
-    uint32_t revoked_count;
-    uint32_t revoked_capacity;
+
     MediaTask *tasks;
     uint32_t task_count;
     uint32_t task_capacity;
@@ -262,6 +261,10 @@ typedef struct MediaPage {
 } MediaPage;
 
 // ---- small helpers -------------------------------------------------------------------------------
+
+static int has_attribute(const Document *document, uint32_t node, const char *name);
+struct MediaPlayer;
+static int player_muted(const struct MediaPlayer *player);
 
 static const Platform *platform_of(JsPage *page)
 {
@@ -344,6 +347,13 @@ static void redraw(MediaPlayer *player)
     player->page->document->layout_generation++;
 }
 
+static int player_muted(const MediaPlayer *player)
+{
+    if (player->muted_latched)
+        return player->muted;
+    return has_attribute(player->page->document, player->node, "muted");
+}
+
 static MediaPlayer *player_make(JsPage *page, uint32_t node)
 {
     MediaPlayer *existing = player_for(page, node);
@@ -378,8 +388,7 @@ static MediaPlayer *player_make(JsPage *page, uint32_t node)
     player->played_from_us = -1;
     player->source_child = NODE_NONE;
     player->due_ms = -1;
-    // The muted IDL attribute starts as the content attribute was when the element was made.
-    player->muted = (uint8_t)has_attribute(document, node, "muted");
+    // muted follows the muted content attribute while its state is default, then the setter (HTML).
     JsProcess *process = page->tab->process;
     player->surface = ++process->next_media_surface;
     media->players[media->player_count++] = player;
@@ -761,19 +770,17 @@ static MediaSourceObject *source_for_url(JsPage *page, const char *url)
     MediaPage *media = page->media;
     if (!media)
         return NULL;
-    for (int list = 0; list < 2; list++) {
-        MediaUrl *urls = list == 0 ? media->urls : media->revoked;
-        uint32_t count = list == 0 ? media->url_count : media->revoked_count;
-        for (uint32_t index = 0; index < count; index++) {
-            if (strcmp(urls[index].url, url) != 0)
-                continue;
-            for (uint32_t source = 0; source < media->source_count; source++)
-                if (media->sources[source]->id == urls[index].source)
-                    return media->sources[source];
-        }
+    for (uint32_t index = 0; index < media->url_count; index++) {
+        if (strcmp(media->urls[index].url, url) != 0)
+            continue;
+        for (uint32_t source = 0; source < media->source_count; source++)
+            if (media->sources[source]->id == media->urls[index].source)
+                return media->sources[source];
     }
     return NULL;
 }
+
+static MediaSourceObject *source_by_id(JsPage *page, uint32_t id);
 
 static int codec_query(void *context, const char *codec)
 {
@@ -796,6 +803,9 @@ static int try_url(MediaPlayer *player, const char *raw, size_t raw_length)
     free(player->current_src);
     player->current_src = url;
     MediaSourceObject *source = source_for_url(page, url);
+    if (!source && player->revoked_source)
+        source = source_by_id(page, player->revoked_source);
+    player->revoked_source = 0;
     if (source) {
         if (source->ready_state != 0)
             return -1;  // attached elsewhere already
@@ -860,8 +870,14 @@ static void run_selection(MediaPlayer *player)
     queue_event(player, EV_LOADSTART);
     size_t preload_length = 0;
     const char *preload = document_attribute(document, player->node, "preload", &preload_length);
+    int media_source = 0;
+    if (src && src_length >= 5 && memcmp(src, "blob:", 5) == 0) {
+        char copy[1024];
+        snprintf(copy, sizeof copy, "%.*s", (int)(src_length < sizeof copy - 1 ? src_length : sizeof copy - 1), src);
+        media_source = source_for_url(player->page, copy) != NULL || player->revoked_source != 0;
+    }
     if (preload && preload_length == 4 && strncmp(preload, "none", 4) == 0 && !has_attribute(document, player->node, "autoplay") &&
-        player->paused) {
+        player->paused && !media_source) {
         // preload=none: stop here until play() or load() asks for data.
         player->deferred = 1;
         player->network_state = NETWORK_IDLE;
@@ -1394,7 +1410,7 @@ static void write_pcm(MediaPlayer *player)
     const Platform *platform = platform_of(player->page);
     if (!resource->sink || resource->pcm_frames == 0 || !platform || !platform->audio_write)
         return;
-    float gain = player->muted ? 0.0f : (float)player->volume;
+    float gain = player_muted(player) ? 0.0f : (float)player->volume;
     uint32_t channels = resource->sink_channels;
     if (gain != 1.0f) {
         size_t count = (size_t)resource->pcm_frames * channels;
@@ -1631,6 +1647,8 @@ static void played_commit(MediaPlayer *player)
         return;
     MediaRange range = {player->played_from_us, player->position_us};
     player->played_from_us = -1;
+    if (player->duration_us != DURATION_NAN && player->duration_us != DURATION_INFINITE && range.end_us > player->duration_us)
+        range.end_us = player->duration_us;
     if (range.end_us <= range.start_us)
         return;
     MediaRange merged[17];
@@ -1719,7 +1737,7 @@ static int autoplay_allowed(const MediaPlayer *player)
     const JsPage *top = player->page;
     while (top->parent)
         top = top->parent;
-    return player->muted || player->volume == 0 || top->user_activated || player->page->user_activated ||
+    return player_muted(player) || player->volume == 0 || top->user_activated || player->page->user_activated ||
            player->page->tab->process->media_autoplay;
 }
 
@@ -1750,13 +1768,15 @@ static void set_ready_state(MediaPlayer *player, int ready)
             notify_playing(player);
     }
     if (ready == HAVE_ENOUGH_DATA) {
+        // canplaythrough, then autoplay's play and playing: the order browsers fire (WPT
+        // ready-states/autoplay.html pins it).
+        queue_event(player, EV_CANPLAYTHROUGH);
         if (player->can_autoplay && player->paused && has_attribute(player->page->document, player->node, "autoplay") && autoplay_allowed(player)) {
             set_paused(player, 0);
             queue_event(player, EV_PLAY);
             notify_playing(player);
             player->can_autoplay = 0;
         }
-        queue_event(player, EV_CANPLAYTHROUGH);
     }
 }
 
@@ -2220,8 +2240,6 @@ static int64_t run_page(JsPage *page)
     }
     if (media->task_count > 0)
         next = 0;
-    else
-        media->revoked_count = 0;  // every selection that could want them has run
     return next;
 }
 
@@ -2233,14 +2251,29 @@ void media_stable_state(JsPage *page)
     MediaPage *media = page->media;
     for (uint32_t index = 0; media && index < media->task_count;) {
         MediaTask task = media->tasks[index];
-        if (task.kind != TASK_SELECT) {
+        if (task.kind != TASK_SELECT && task.kind != TASK_DISCONNECTED) {
             index++;
             continue;
         }
         memmove(media->tasks + index, media->tasks + index + 1, (media->task_count - index - 1) * sizeof *media->tasks);
         media->task_count--;
-        if (task.player < media->player_count && media->players[task.player]->load_serial == task.serial)
+        if (task.kind == TASK_SELECT && task.player < media->player_count && media->players[task.player]->load_serial == task.serial)
             run_selection(media->players[task.player]);
+        if (task.kind == TASK_DISCONNECTED && task.player < media->player_count) {
+            MediaPlayer *player = media->players[task.player];
+            // HTML: removed from a Document -> at a stable state, if still out of one, the
+            // internal pause steps (no resource selection).
+            if (!document_is_connected(page->document, player->node)) {
+                player->can_autoplay = 0;
+                if (!player->paused) {
+                    clock_stop(player);
+                    set_paused(player, 1);
+                    queue_event(player, EV_TIMEUPDATE);
+                    queue_event(player, EV_PAUSE);
+                    queue_promises(player, 1);
+                }
+            }
+        }
         media = page->media;
     }
     for (uint32_t index = 0; index < page->frame_count; index++)
@@ -2316,6 +2349,27 @@ void media_node_inserted(JsPage *page, uint32_t parent, uint32_t node)
         try_next_child(player);
 }
 
+void media_subtree_removed(JsPage *page, uint32_t root)
+{
+    MediaPage *media = page->media;
+    if (!media)
+        return;
+    const Document *document = page->document;
+    for (uint32_t index = 0; index < media->player_count; index++) {
+        MediaPlayer *player = media->players[index];
+        uint32_t node = player->node;
+        while (node != NODE_NONE && node != root)
+            node = document->nodes[node].parent;
+        if (node != root)
+            continue;
+        MediaTask *task = task_push(page);
+        if (task) {
+            task->kind = TASK_DISCONNECTED;
+            task->player = player->index;
+        }
+    }
+}
+
 void media_user_activation(JsPage *page)
 {
     page->user_activated = 1;
@@ -2376,7 +2430,7 @@ static JSValue native_get(JSContext *context, JSValueConst this_value, int argum
     case FIELD_VOLUME:
         return JS_NewFloat64(context, player->volume);
     case FIELD_MUTED:
-        return JS_NewBool(context, player->muted);
+        return JS_NewBool(context, player_muted(player));
     case FIELD_RATE:
         return JS_NewFloat64(context, player->playback_rate);
     case FIELD_DEFAULT_RATE:
@@ -2427,8 +2481,10 @@ static JSValue native_set(JSContext *context, JSValueConst this_value, int argum
         break;
     case FIELD_MUTED: {
         int muted = JS_ToBool(context, arguments[2]);
-        if (player->muted != muted) {
-            player->muted = (uint8_t)muted;
+        int was = player_muted(player);
+        player->muted_latched = 1;
+        player->muted = (uint8_t)muted;
+        if (was != muted) {
             queue_event(player, EV_VOLUMECHANGE);
             // Unmuting without a gesture pauses a muted autoplay (the policy's other half).
             if (!muted && !player->paused && !autoplay_allowed(player)) {
@@ -2604,16 +2660,23 @@ static JSValue native_ranges(JSContext *context, JSValueConst this_value, int ar
         if (player->ready_state >= HAVE_METADATA && player->duration_us != DURATION_NAN) {
             MediaResource *resource = player->resource;
             if (player->duration_us == DURATION_INFINITE) {
+                // MSE 2.4.x seekable: the live range united with buffered, else 0 to buffered's end.
+                MediaRange buffered[64];
+                uint32_t buffered_count = element_buffered(player, buffered, 64);
                 if (resource && resource->source && resource->source->has_live_range) {
                     ranges[0].start_us = resource->source->live_start_us;
                     ranges[0].end_us = resource->source->live_end_us;
-                    count = 1;
-                } else {
-                    count = element_buffered(player, ranges, 64);
-                    if (count > 1) {
-                        ranges[0].end_us = ranges[count - 1].end_us;
-                        count = 1;
+                    if (buffered_count > 0) {
+                        if (buffered[0].start_us < ranges[0].start_us)
+                            ranges[0].start_us = buffered[0].start_us;
+                        if (buffered[buffered_count - 1].end_us > ranges[0].end_us)
+                            ranges[0].end_us = buffered[buffered_count - 1].end_us;
                     }
+                    count = 1;
+                } else if (buffered_count > 0) {
+                    ranges[0].start_us = 0;
+                    ranges[0].end_us = buffered[buffered_count - 1].end_us;
+                    count = 1;
                 }
             } else {
                 ranges[0].start_us = 0;
@@ -2962,20 +3025,21 @@ static JSValue native_url_revoke(JSContext *context, JSValueConst this_value, in
     if (!url)
         return JS_EXCEPTION;
     for (uint32_t index = 0; index < media->url_count; index++) {
-        if (strcmp(media->urls[index].url, url) == 0) {
-            if (media->revoked_count == media->revoked_capacity) {
-                uint32_t capacity = media->revoked_capacity ? media->revoked_capacity * 2 : 4;
-                MediaUrl *grown = arena_resize(page->document->arena, media->revoked, (size_t)capacity * sizeof *grown);
-                if (grown) {
-                    media->revoked = grown;
-                    media->revoked_capacity = capacity;
-                }
-            }
-            if (media->revoked_count < media->revoked_capacity)
-                media->revoked[media->revoked_count++] = media->urls[index];
-            media->urls[index] = media->urls[--media->url_count];
-            break;
+        if (strcmp(media->urls[index].url, url) != 0)
+            continue;
+        // An element whose src named this URL before the revoke, with its selection still
+        // waiting for a stable state, gets the MediaSource anyway (browsers resolve it when src
+        // is set). Later uses of the URL find nothing.
+        for (uint32_t player = 0; player < media->player_count; player++) {
+            MediaPlayer *waiting = media->players[player];
+            size_t length = 0;
+            const char *src = document_attribute(page->document, waiting->node, "src", &length);
+            if (src && waiting->network_state == NETWORK_NO_SOURCE && length >= 5 && strstr(url, "blob:") == url &&
+                strlen(url) >= length && memcmp(url + strlen(url) - length, src, length) == 0)
+                waiting->revoked_source = media->urls[index].source;
         }
+        media->urls[index] = media->urls[--media->url_count];
+        break;
     }
     JS_FreeCString(context, url);
     return JS_UNDEFINED;
@@ -3131,6 +3195,12 @@ static JSValue native_buffer_set(JSContext *context, JSValueConst this_value, in
     if (slot->removed || slot->updating)
         return JS_NewString(context, "InvalidStateError");
     MediaSourceObject *source = slot->source;
+    // In the middle of a media segment (MSE append state PARSING_MEDIA_SEGMENT) mode and
+    // timestampOffset cannot change: frames already read used the old ones.
+    const MediaDemuxer *demuxer = &slot->buffer.demuxer;
+    int mid_segment = demuxer->mp4_moof_pending || demuxer->webm_in_cluster || (slot->buffer.input_length > 0 && demuxer->have_init);
+    if ((field == BUFFER_MODE || field == BUFFER_OFFSET) && mid_segment)
+        return JS_NewString(context, "InvalidStateError");
     if (field == BUFFER_MODE) {
         const char *mode = JS_ToCString(context, arguments[2]);
         if (!mode)
@@ -3180,7 +3250,8 @@ static JSValue native_buffer_ranges(JSContext *context, JSValueConst this_value,
     if (!slot || slot->removed)
         return JS_NewArray(context);
     MediaRange ranges[64];
-    uint32_t count = media_source_buffer_ranges(&slot->buffer, slot->source->ready_state == 2 ? source_highest_end(slot->source) : 0, ranges, 64);
+    // A SourceBuffer's own highest end (MSE SourceBuffer.buffered); the element's uses all of them.
+    uint32_t count = media_source_buffer_ranges(&slot->buffer, slot->source->ready_state == 2 ? 1 : 0, ranges, 64);
     return ranges_value(context, ranges, count < 64 ? count : 64);
 }
 
@@ -3220,12 +3291,14 @@ static JSValue native_buffer_change_type(JSContext *context, JSValueConst this_v
     return JS_UNDEFINED;
 }
 
-// MSE's answer: mp4 and WebM need their codecs named (an unnamed one is ambiguous, as browsers
-// say); audio/mpeg must name none (its byte stream format has no codecs parameter).
+// MSE's answer, as WPT pins it: WebM needs its codecs named (VP8, VP9 or AV1 is ambiguous), mp4
+// may leave them out, audio/mpeg must name none (its byte stream format has no codecs parameter).
 static int mse_supported(int answer, int format)
 {
     if (format == MEDIA_FORMAT_MP3)
         return answer == MEDIA_SUPPORT_MAYBE;
+    if (format == MEDIA_FORMAT_MP4)
+        return answer != MEDIA_SUPPORT_NO;
     return answer == MEDIA_SUPPORT_PROBABLY;
 }
 

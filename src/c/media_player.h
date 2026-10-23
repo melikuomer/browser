@@ -36,6 +36,9 @@ void media_attribute_changed(JsPage *page, uint32_t node, const char *name, size
 // A node was inserted (js_dom.c): a <source> into a media element waiting for one restarts
 // resource selection; a media element is collected at the next run.
 void media_node_inserted(JsPage *page, uint32_t parent, uint32_t node);
+// node (and its subtree) left its place in the tree: media elements in it pause at the next
+// stable state if they are still out of the document then (HTML).
+void media_subtree_removed(JsPage *page, uint32_t root);
 // A user gesture reached the page (a tap): unmuted play() is allowed from now on.
 void media_user_activation(JsPage *page);
 // A tap whose click was not cancelled, on node: a media element with controls (or something

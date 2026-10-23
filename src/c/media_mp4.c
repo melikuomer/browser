@@ -986,6 +986,19 @@ static int read_moof(MediaDemuxer *demuxer, Reader moof, uint64_t moof_offset)
     return 0;
 }
 
+// Decode order across a fragment's tracks, ties by where the frame was read (stable): players
+// process a media segment's frames by decode time, and MSE's sequence mode starts a coded frame
+// group at the first frame processed, so a muxed segment's earliest track sets the offset.
+static int by_decode_time(const void *left, const void *right)
+{
+    const MediaFrame *a = left;
+    const MediaFrame *b = right;
+    if (a->dts_us != b->dts_us)
+        return a->dts_us < b->dts_us ? -1 : 1;
+    // offset increases in read order within a fragment: it keeps equal times stable.
+    return a->offset < b->offset ? -1 : a->offset > b->offset;
+}
+
 // The mdat after a moof: its frames go out, each with its bytes (which must lie inside it).
 static int read_mdat(Emitter *emitter, uint64_t data_start, uint64_t data_end)
 {
@@ -993,6 +1006,11 @@ static int read_mdat(Emitter *emitter, uint64_t data_start, uint64_t data_end)
     if (!demuxer->mp4_moof_pending)
         return 0;
     demuxer->mp4_moof_pending = 0;
+    int tracks_seen = 0;
+    for (uint32_t index = 1; index < demuxer->pending_count; index++)
+        tracks_seen |= demuxer->pending[index].track != demuxer->pending[0].track;
+    if (tracks_seen)
+        qsort(demuxer->pending, demuxer->pending_count, sizeof *demuxer->pending, by_decode_time);
     for (uint32_t index = 0; index < demuxer->pending_count; index++) {
         MediaFrame frame = demuxer->pending[index];
         if (frame.offset < data_start || frame.offset > data_end || frame.length > data_end - frame.offset)

@@ -460,7 +460,8 @@
     define(SourceBuffer.prototype, 'appendBuffer', function (data) {
         if (!(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data))
             throw new TypeError("Failed to execute 'appendBuffer' on 'SourceBuffer': The provided value is not of type '(ArrayBuffer or ArrayBufferView)'.");
-        var failure = M.bufferAppend(this._id, data);
+        // A detached buffer (transferred away) appends nothing, as a zero-length one does.
+        var failure = M.bufferAppend(this._id, data.byteLength === 0 ? new ArrayBuffer(0) : data);
         if (failure) {
             var messages = { InvalidStateError: 'This SourceBuffer has been removed from the parent media source, or is still processing an append or remove.',
                              QuotaExceededError: 'The SourceBuffer is full, and cannot free space to append additional buffers.' };

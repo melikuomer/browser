@@ -3837,3 +3837,17 @@
   (sequence mode; setting segments throws TypeError; changeType does the same and reopens an ended source); media
   fragments #t=; played ranges accumulate; isTypeSupported needs codecs for mp4/WebM and none for audio/mpeg.
   media 88/0, media_element 31/0 [logs/202826-89-r1-build.log]. WPT round 2 running [logs/202852-89-wpt-media-r2.log].
+- 20:44 WPT round 2 [logs/202852-89-wpt-media-r2.log, reports/conformance/wpt-media-r2.md]: "ran 332 tests in 954 s:
+  145 passed, 187 failed, 77 skipped; subtests 930 passed 503 failed". Diff r1 -> r2 [logs/204517-89-wpt-diff-r2.log]:
+  newly failing 5: four SourceBuffer-abort tests (isTypeSupported('video/mp4') now false: WPT wants mp4 without codecs
+  supported but WebM without codecs not) and resource-selection-invoke-set-src-in-namespace (setAttributeNS drops the
+  namespace here, so a 'bogus' src loads; it passed before only because nothing loaded: needs namespaced attributes).
+- 20:48 round 3 (more MSE and element details from r2's list): mp4 without codecs supported in MSE; muted follows the
+  muted attribute until the setter is used (HTML's latch); autoplay's play/playing after canplaythrough (WPT's order);
+  a fragment's frames in decode order across tracks (sequence mode's offset comes from the earliest track); seekable
+  for infinite durations (live range united with buffered, else 0 to buffered's end); SourceBuffer.buffered extends to
+  its own highest end; WebM blocks for undeclared tracks are an error; detached buffers append nothing; a media element
+  removed from its document pauses at a stable state; a MediaSource URL revoked while a selection waited still attaches
+  that element (no global stash: later uses fail); preload=none still attaches a MediaSource; mode/timestampOffset throw
+  InvalidStateError mid media segment; played stays within the duration. media 88/0, media_element 31/0
+  [logs/204818-89-r3-build.log]. WPT round 3 running.

@@ -562,6 +562,8 @@ static void report_removal(JsPage *page, uint32_t child, OldPlace place)
 {
     if (page->observer_count > 0 && place.parent != NODE_NONE)
         js_web_child_list(page, place.parent, NULL, 0, &child, 1, place.previous, place.next);
+    if (place.parent != NODE_NONE)
+        media_subtree_removed(page, child);
 }
 
 static void report_insertion(JsPage *page, uint32_t child)

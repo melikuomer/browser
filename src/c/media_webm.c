@@ -297,6 +297,8 @@ static int visit_tracks(MediaDemuxer *demuxer, void *context, uint32_t id, const
     builder.track.duration_us = -1;
     if (each_child(demuxer, data, size, visit_track_entry, &builder) < 0)
         return -1;
+    if (builder.track.id != 0 && demuxer->webm_declared_count < 64)
+        demuxer->webm_declared[demuxer->webm_declared_count++] = builder.track.id;
     if (builder.type != 1 && builder.type != 2)
         return 0;  // subtitles, buttons, metadata
     if (builder.encoded)
@@ -518,8 +520,12 @@ static int read_block(MediaDemuxer *demuxer, const MediaDemuxSink *sink, const u
     if (number_length <= 0 || number == UNKNOWN_SIZE || size < (uint64_t)number_length + 3)
         return fail(demuxer, "short block header");
     int track = find_track(demuxer, number);
-    if (track < 0)
-        return 0;  // a track we did not keep (subtitles): its blocks are skipped
+    if (track < 0) {
+        for (uint32_t index = 0; index < demuxer->webm_declared_count; index++)
+            if (demuxer->webm_declared[index] == number)
+                return 0;  // a track we did not keep (subtitles): its blocks are skipped
+        return fail(demuxer, "a block for a track Tracks did not declare");
+    }
     const uint8_t *at = data + number_length;
     int16_t relative = (int16_t)(at[0] << 8 | at[1]);
     uint8_t flags = at[2];
@@ -768,6 +774,7 @@ long media_webm_feed(MediaDemuxer *demuxer, const uint8_t *bytes, size_t length,
             TracksContext tracks;
             tracks.count = 0;
             demuxer->extra_used = 0;
+            demuxer->webm_declared_count = 0;
             result = each_child(demuxer, data, element.size, visit_tracks, &tracks);
             if (result == 0 && tracks.count == 0)
                 result = fail(demuxer, "no audio or video track");

@@ -132,6 +132,10 @@ typedef struct MediaDemuxer {
         uint32_t capacity;
     } webm_held[MEDIA_MAXIMUM_TRACKS];
     int64_t webm_largest_gap_us[MEDIA_MAXIMUM_TRACKS];
+    // Every TrackNumber Tracks declared, kept or not (a subtitle track's blocks are skipped; a
+    // block for an undeclared number is an error, as MSE's "tracks not identified").
+    uint64_t webm_declared[64];
+    uint32_t webm_declared_count;
     MediaCue *cues;
     uint32_t cue_count;
     uint32_t cue_capacity;
