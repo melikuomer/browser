@@ -3579,3 +3579,6 @@
   macos_compile 30, windows_compile 33, js_workers 50, browser 68, BrowserTest 13, web_globals 388, wpt_fast "passed 202
   failed 265 skipped 0 (regressions 0, improved 5)", kagi_stream 2/0/0, raster_diff 6/0/0; html5lib standing skips 60 +
   27. JDK 21.0.12.1, clang 22.1.8.
+- Speedometer through the core on the merged tree [logs/123645-c88-speedometer-suites.log]: 20 of 20 workloads "done
+  true", "no error" (exit 1 is the script's trailing empty grep). No APK here (#87 builds the next one).
+- Done 2026-10-23 12:41.
