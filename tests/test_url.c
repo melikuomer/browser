@@ -97,6 +97,12 @@ static void typed_urls(void)
     same("address_turkish_tld_host", typed("www.sahibinden.com.tr", SEARCH_GOOGLE), "https://www.sahibinden.com.tr");
     same("address_idn_tld", typed("örnek.рф", SEARCH_GOOGLE), "https://örnek.рф");
     same("typed_empty", typed("   ", SEARCH_GOOGLE), NULL);
+    // about: pages (#84) are the core's own: typed or posted, they are addresses, never searches.
+    same("typed_about_page", typed(" about:dom ", SEARCH_GOOGLE), "about:dom");
+    same("typed_about_scheme_lowercased", typed("ABOUT:Memory?tab=2", SEARCH_GOOGLE), "about:Memory?tab=2");
+    same("typed_about_with_space_is_search", typed("about: dom", SEARCH_GOOGLE), "https://www.google.com/search?q=about%3A+dom");
+    same("posted_about_page", url_normalize_typed(arena, "about:fetch", 11), "about:fetch");
+    check(url_is_about("About:x", 7) && !url_is_about("about", 5) && !url_is_about("https://about:x", 15), "url_is_about_rule", NULL);
 
     const char *custom = "https://kagi.com/search?token=SECRET&q=%s";
     same("search_custom_template", url_from_typed(arena, "a b", 3, SEARCH_CUSTOM, custom), "https://kagi.com/search?token=SECRET&q=a+b");

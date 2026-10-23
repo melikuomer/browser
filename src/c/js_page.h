@@ -72,6 +72,12 @@ typedef struct JsWorker {
     uint32_t id;                    // the owner's number for it (hooks.worker's first argument)
     uint32_t realm_id;              // a page's worker: its network answers come back by this (NetRoute.realm)
     struct WorkerMailbox *mailbox;  // NULL once let go: terminated, ended, or the owner is gone
+    // What it was started with, for about:workers (#84): copies in the owner's arena, since the
+    // thread's own are freed when it ends.
+    char *url;
+    char *name;
+    uint8_t module;
+    int64_t started_ms;             // process clock
 } JsWorker;
 
 // The worker handles of one owner: a page's realm, or a worker (nested workers), in the owner's arena.

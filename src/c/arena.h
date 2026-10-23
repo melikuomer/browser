@@ -28,6 +28,10 @@ typedef struct Arena {
     size_t next_chunk_bytes;  // grows x2 per chunk up to ARENA_MAXIMUM_CHUNK
     size_t reserved_bytes;    // sum of chunk sizes: the arena's real footprint
     size_t pushed_bytes;      // handed out by arena_push (class blocks included): reserved - pushed is chunk tail
+    // The most reserved_bytes reached before an arena_reset (about:memory). Arenas that never
+    // reset peak at reserved_bytes itself; the frame, scratch and fetch-slot arenas reset all
+    // the time and would show only their idle size without it.
+    size_t high_water_bytes;
     uint32_t chunk_count;
     void *free_lists[ARENA_CLASS_COUNT];
 } Arena;

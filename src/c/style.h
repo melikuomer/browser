@@ -252,6 +252,10 @@ uint32_t style_last_restyled(const Document *document);
 uint32_t style_unique_count(const Document *document);
 // Bytes the custom-property chains hold (their own arena, see style.c StyleSet.custom_arena).
 size_t style_custom_bytes(const Document *document);
+// about:memory (#84): that arena (NULL when the page has none yet), and the process-lifetime
+// arena of the user-agent sheet (NULL until the first page asked for it).
+const Arena *style_custom_arena(const Document *document);
+const Arena *style_user_agent_arena(void);
 // Frees what the style code holds outside the page arena; document_destroy calls it.
 void style_destroy(Document *document);
 // ::before (after = 0) / ::after (1) of an element: their style and content text, or NULL when

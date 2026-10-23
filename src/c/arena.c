@@ -136,6 +136,8 @@ static ArenaChunk *home_chunk(Arena *arena)
 
 void arena_reset(Arena *arena)
 {
+    if (arena->reserved_bytes > arena->high_water_bytes)
+        arena->high_water_bytes = arena->reserved_bytes;
     ArenaChunk *home = home_chunk(arena);
     ArenaChunk *chunk = arena->chunk;
     while (chunk) {

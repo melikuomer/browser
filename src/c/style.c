@@ -301,6 +301,16 @@ size_t style_custom_bytes(const Document *document)
     return set && set->custom_arena ? set->custom_arena->reserved_bytes : 0;
 }
 
+const Arena *style_custom_arena(const Document *document)
+{
+    return document->style ? document->style->custom_arena : NULL;
+}
+
+const Arena *style_user_agent_arena(void)
+{
+    return user_agent_arena;
+}
+
 StyleSet *style_set(Document *document)
 {
     if (document->style)

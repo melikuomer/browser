@@ -549,10 +549,14 @@ void fetch_handle_event(Browser *browser, uint32_t kind, const uint8_t *payload,
     FetchSlot *slot = slot_of_id(browser, id);
     if (!slot)
         return;
+    if (kind == EVENT_FETCH_COMPLETE || kind == EVENT_FETCH_BODY)
+        browser->counters.fetch_bytes += body_length;
     if (slot->owner == OWNER_NONE) {
         // Its owner died; a stream's earlier pieces may still come, but the slot is gone.
-        if (kind == EVENT_FETCH_COMPLETE || kind == EVENT_FETCH_END)
+        if (kind == EVENT_FETCH_COMPLETE || kind == EVENT_FETCH_END) {
+            browser->counters.fetch_cancelled++;
             fetch_release(browser, slot);
+        }
         return;
     }
     if (kind == EVENT_FETCH_COMPLETE || kind == EVENT_FETCH_HEAD) {

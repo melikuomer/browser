@@ -3460,7 +3460,122 @@
   2/0/0, raster_diff 6/0/0. JDK 21.0.12.1, host cc clang 22.1.8. No Node in these suites.
 - Done 2026-10-23 12:20. Not done, with reasons: NOTES.md "#83 status", "Left out".
 
+## #84 (worker w-426990): internal about: pages over the core's own state (branch viz)
+
+- Claimed 10:46 (2026-10-23). Worktree ~/projects/browser-wt/viz, branch viz at 1fc9798 (= main then; #83 Web Workers
+  is changing main). Inbox read up to "2026-10-21 coordinator" (nothing newer). Usage: weekly 15 % (claude-usage), under
+  the 95 % guard. Ports for anything served: 8600-8699 (Speedometer mirror on 8631).
+- Read: JOB-RULES.md, INBOX.md, NOTES.md (#67 design + status, #81, #83), browser.h, browser_internal.h, browser_load.c
+  (load_navigate, show), browser_tab.c (tab_tap, queue_navigation), url.c (url_from_typed, url_resolve refuses non-http),
+  layout.h (layout_document, layout_all_boxes), style.h, dom.h, arena.{h,c}, js_seam.h, js_page.h, script_cache.{h,c},
+  error_log.h, timing.h, tests/test_browser.c, tests/run.sh.
+- Design (written into src/c/browser_about.c's head comment and browser_internal.h about_page): an about: URL is a navigation
+  like any other, but browser_load.c load_navigate hands it to start_about before the stored-copy and network paths;
+  about_page (browser_about.c) writes the HTML into the PageLoad arena (page-load lifetime, where a response would be),
+  then the normal parse -> show path renders it. No platform call, no request. The inspected tab: tab=N, else the tab
+  active before (Browser.previous_tab, set in open_tab/switch_to), else the tab itself, whose old page is still shown
+  when the page is made. The URL gets tab= filled in (reload inspects the same tab). Typed/posted about: URLs:
+  url.c url_is_about + about_typed; links between about: pages: browser_tab.c tab_tap (a web page's about: link stays
+  refused by url_resolve).
+- Red tests first. tests/test_arena.c reset_keeps_high_water + smaller_reset_keeps_high_water: red on the old arena.c
+  [logs/105449-c84-arena-red.log: "passed 18 failed 2"], green [logs/105453-c84-arena-green.log: "passed 20 failed 0"].
+  tests/test_url.c typed_about_page, typed_about_scheme_lowercased, posted_about_page: red
+  [logs/105516-c84-url-red.log: "passed 89 failed 3"], green [logs/105528-c84-url-green.log: "passed 92 failed 0"].
+  tests/test_about.c (new suite "about", in tests/run.sh and tests/suite.sh): every page opened from a second tab over
+  the HN fixture, key rows asserted (element count = the page's getElementsByTagName('*').length, a <details> tree, a
+  computed style on <body>, a row per laid-out box at 412 px, a row per display list item = the inspected list's item
+  count, every lifetime in memory, fetch "requests started" = BrowserCounters.fetches, scriptcache entries naming the
+  wikipedia-portal script URL with a cache directory, the log showing a console.error), each page's content width
+  <= 412, no "Uncaught"; navigation rules; and the inspected display list byte-identical before/after. Red against the
+  unchanged core [logs/110532-c84-about-red.log: "suite about: passed 30 failed 35 skipped 0" -- the 30 are the
+  fits/uncaught/unchanged checks a 404 page also passes]; green [logs/110629-c84-about-green.log: "suite about: passed
+  65 failed 0 skipped 0"] (the first run had one test selector looking in the wrong table, logs/110430-c84-about-first.log).
+- Files: src/c/browser_about.c (new: the ten pages), browser_internal.h (about_page, Browser.previous_tab, BrowserTab
+  navigation_started_ms/shown_*_ms), browser.h (BrowserCounters.fetch_bytes, fetch_cancelled), browser.c (previous_tab),
+  browser_fetch.c (the two counters), browser_load.c (start_about, timing stores), browser_tab.c (about links), url.{h,c},
+  arena.{h,c} (high_water_bytes, updated in arena_reset only), js_seam.{h,c} (js_process_arenas, js_tab_arenas, js_tab_url,
+  js_process_script_cache), js_web.c (js_tab_navigation_timing), style.{h,c} (style_custom_arena,
+  style_user_agent_arena), script_cache.{h,c} (script_cache_entries/queue/directory). browser_about.c added to every
+  build list (scripts/build.sh, build-windows.sh, tests/run.sh, suite.sh, build-site-probe.sh, wpt/build-lib.sh,
+  measure/load_bench.sh (A side only when its tree has the file), profile/{phases,sample}.sh, js-speed/workload_ab.sh).
+- Baseline, full host suites on HEAD 414a040 (= main 1fc9798 code) from a git-archive copy (out/c84/base)
+  [logs/105346-c84-host-tests-baseline.log]: "suites failed 0"; arena 18, raster 113, layout 205, url 87, session 33,
+  web_globals 387, browser 51, js_seam 43, ShellTest 11, DomTest 17, BrowserTest 12, macos_compile 28, windows_compile 31,
+  html5lib tokenizer 6976/0 skipped 60 and tree 1765/0 skipped 27 (standing skips), wpt_fast "passed 160 failed 247
+  skipped 0 (regressions 0, improved 3)", kagi_stream 2/0/0, raster_diff 6/0/0. clang 22.1.8, JDK 21.0.12.1.
+- Looked at every page as the phone draws it: tests/Screenshot.java learned name=about:<page> (opens one viewer tab
+  after the page shot before it and keeps that page's tab; later about: shots reuse the viewer)
+  [logs/110819-c84-screens.log, out/c84/screens/*.png, not committed]. Fixed from the pictures: number cells broke
+  mid-number (td.n nowrap; rect/clip as "x,y" over "w×h"), sizes "6144.0 KB" -> MB past 1 MB, summary bold from the
+  UA sheet (summary{font-weight:normal}), the wireframe now fits the whole page in 900 px when it can (HN at 0.51x),
+  layout rows link to about:dom?node=, an empty log says so [logs/111017-c84-screens-2.log]. Seen on the way (not
+  changed): HN's header <table> is 416 px wide inside a 412 px cell (about:layout row "table 0,0 416×42"); the
+  <details> markers U+25B8/U+25BE are not in the host's Roboto (Java2D draws a box; Android falls back to a font that
+  has them, not checked on a device).
+- Suites after the fixes [logs/111145-c84-suites-about-browser.log]: about 65/0/0, browser 51/0/0, url 92/0/0, session
+  33/0/0, arena 20/0/0; macos_compile 29/0/0 and windows_compile 32/0/0 (one more file each)
+  [logs/111308-c84-cross-compile.log].
+- Inbox read up to "2026-10-22 16:12 coordinator" in ~/projects/browser/INBOX.md (the live copy; the committed one stops at
+  2026-10-21): the ab-measure rule applies to the A/B below; nothing else for #84.
+- Merged main at c10c1d5 (#83's dedicated workers had landed, #83 still running) [logs/111506-c84-merge-suites.log]:
+  build-list conflicts only (main's js_worker + this branch's browser_about in each list), PROGRESS.md both sides.
+- about:workers made real (the brief: "if #83 has landed when you merge"). Red first: tests/fixtures/about/worker.html
+  starts a blob: worker named "doubler"; test_about worker_cases (real clock: a virtual one skips ahead while a worker
+  thread works) [logs/111707-c84-workers-red.log: "passed 67 failed 4", the stub page]. Code: JsWorker keeps url/name/
+  module/started_ms as page-arena copies, read before pthread_create (the thread may free its own at once)
+  (src/c/js_worker.c js_native_worker_start, js_page.h); js_tab_workers / js_tab_live_workers /
+  js_process_worker_threads (end of js_worker.c, declared in js_seam.h) read only the page-side handle and the mailbox
+  under its lock (a worker's arena and heap are its thread's; reading them from the core thread would race). Green
+  [logs/111840-c84-workers-green.log: "suite about: passed 71 failed 0 skipped 0"], js_workers 41/0/0
+  [logs/111812-c84-workers-green.log]; macos_compile 30/0/0, windows_compile 33/0/0 [logs/111848-c84-cross-compile-2.log].
+- Read-only, tightened: the inspected tab's title is read from its <title> text in place (document_title takes a block
+  from the inspected page's arena); test_about inspected_page_arena_untouched (page arenas' pushed bytes equal before
+  and after all the pages). about 72/0/0 [logs/112430-c84-about-readonly.log].
+- ASan+UBSan, gcc 14.2.0 (out/c84/tools/asan.sh, not committed: tests/run.sh SANITIZE's flags on four suites)
+  [logs/111937-c84-asan.log]: about 72/0/0, browser 66/0/0, js_workers 41/0/0, arena 20/0/0, no sanitizer report.
+- NOTES.md "#84" written (what each page answers, where the pages come from, which tab, read-only, the hooks on the
+  normal path); A/B numbers follow.
+- Page-load A/B, ab-measure shape (tests/measure/load_bench.sh A_KIND=core BEFORE_REV=c10c1d5: A = main as merged,
+  B = 20cbb85, A2 = A; "gcc" 22.1.8 -O2 both sides, JDK 21.0.12.1, 15 rounds x A,B,A2, 5 loads per site per process
+  after 1 warm-up, 12 site fixtures, no about: page open; host under load from other lanes, load 0.85-2.56; phone not
+  measured) [logs/112446-c84-load-ab.log, verdict logs/112446-c84-load-ab.verdict.txt]: first paint geomean B/A 0.960
+  [95 %: 0.925-1.012] against the A/A 0.960 [0.931-1.007]; complete 0.969 [0.918-1.015] against A/A 0.971
+  [0.931-1.006]. Per site: within noise on 21 of 24 rows (floors 5.9-17.4 %); hackernews (both metrics, floors 21 %
+  and 33 %) and dotnet first paint (26 %) have floors over 20 %, so only "slowest B vs fastest A" stands there
+  (149 %, 151 %, 38 %), no claim. JNI crossings: A and A2 vary run to run as much as B does (kagi complete A 32-47,
+  A2 31-37, B 32-45), so the table's single numbers are timing, not the change. No new allocation on the normal path:
+  by reading (the hooks are stores and adds), not measured.
+- Code style pass: single-call helpers inlined (whitespace test, subtree count, lifetime index, the log row, the page
+  head); parse_request kept as the trust boundary with a comment. about 72/0/0 [logs/115601-c84-about-inlined.log].
+- Speedometer through the core (tests/measure/speedometer-suites.sh, PORT=8631, mirror served from the main worktree's
+  tests/fixtures/speedometer, which this worktree does not have) [logs/115630-c84-speedometer-suites.log]: 20 of 20
+  workloads "done true", "no error" (the script's exit 1 is its trailing empty error grep under pipefail, as in
+  #77/#80/#81/#82).
+- Merged main again at 561bfc2 (#83: nested workers, WPT fast gate with 60 worker tests): js_worker.c/js_page.h
+  conflicted with #83's WorkerOwner/WorkerHandles rewrite; took main's and re-applied the handle fields (copies in the
+  owner's arena, read before pthread_create). The ENDED state went: a worker's children hold references on its
+  mailbox, so the count cannot tell it; nested workers are counted (threads) but not listed (their handles are their
+  parent's). about 72/0/0, browser 68/0/0, js_workers 50/0/0 [logs/115847-c84-merge2-suites.log].
+- Full host suites on the merged tree 6fc6cf6 [logs/115941-c84-host-tests.log]: "suites failed 0". arena 20 (18 + 2),
+  raster 113, html_tokenizer 64, html_tree 73, layout 205, css 29, style 86, cookies 27, url 92 (87 + 5), session 33,
+  forms 62, selector 69, macos_compile 30, windows_compile 33 (one file more each: browser_about.c; js_worker.c came with
+  main), html5lib tokenizer 6976/0 skipped 60 and tree 1765/0 skipped 27 (the standing skips: CDATA-state and
+  xmlViolation tokenizer cases, #script-off tree cases), js_seam 43, js_dom 93, js_lifetime 20, js_timers 30, js_events
+  45, js_scripts 34, js_forms 43, js_frames 32, js_workers 50, images 73, web_globals 388, error_log 19, script_cache 27,
+  browser 68, about 72 (new), ShellTest 11, DomTest 17, BrowserTest 13, wpt_fast "passed 202 failed 265 skipped 0
+  (regressions 0, improved 5)" (main's gate with #83's worker tests), kagi_stream 2/0/0, raster_diff 6/0/0. Every suite
+  0 failed; the only skips are html5lib's standing ones. clang 22.1.8, JDK 21.0.12.1.
+- Screens after the fixes [logs/121342-c84-screens-3.log, out/c84/screens/, not committed]: memory, fetch, workers, log
+  fit 404 px of content; no "Uncaught" on any page's console.
+- Done 2026-10-23 12:20. No APK (the coordinator merges and builds).
+
 ## #88 (worker w-587c61): merge viz (#84 about: pages) into main
 
 - Claimed 12:20 (2026-10-23). Inbox read (nothing after 2026-10-22 16:12). main at f46e2d0 (#83 done), viz at a542a6f
   (#84 done; it merged main up to 561bfc2). Usage under the guard (14 % weekly at 09:53).
+- Merge viz (a542a6f): NOTES.md/PROGRESS.md append conflicts only, both sides kept (#84's sections after #83's, #88's
+  after them); scripts/build.sh merged cleanly (browser_about added to C_NAMES next to #83's js_worker; m26 version
+  kept). Host suites on the merged tree [logs/122112-c88-host-tests-merge.log]: "suites failed 0"; about 72/0/0 (new from #84), arena 20, url 92,
+  macos_compile 30, windows_compile 33, js_workers 50, browser 68, BrowserTest 13, web_globals 388, wpt_fast "passed 202
+  failed 265 skipped 0 (regressions 0, improved 5)", kagi_stream 2/0/0, raster_diff 6/0/0; html5lib standing skips 60 +
+  27. JDK 21.0.12.1, clang 22.1.8.

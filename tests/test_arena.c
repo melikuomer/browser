@@ -24,9 +24,14 @@ static void test_push(void)
     check(big && arena->chunk_count == before + 1, "oversized_gets_own_chunk", NULL);
     unsigned char *after = arena_push(arena, 16);
     check(after != NULL && arena->chunk_count == before + 1, "oversized_keeps_current_chunk", NULL);
+    size_t peak = arena->reserved_bytes;
     arena_reset(arena);
     check(arena->chunk_count == 1 && arena->pushed_bytes == 0, "reset_to_first_chunk", NULL);
     check(arena_push(arena, 64) != NULL, "push_after_reset", NULL);
+    // about:memory's high-water mark: a reset arena keeps the most it ever reserved.
+    check(arena->high_water_bytes == peak && peak > 600 * 1024, "reset_keeps_high_water", NULL);
+    arena_reset(arena);
+    check(arena->high_water_bytes == peak, "smaller_reset_keeps_high_water", NULL);
     arena_destroy(arena);
 }
 

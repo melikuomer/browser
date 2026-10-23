@@ -497,6 +497,76 @@ void script_cache_stats(const ScriptCache *cache, ScriptCacheStats *stats)
     pthread_mutex_unlock((pthread_mutex_t *)&cache->lock);
 }
 
+static int read_whole(int descriptor, unsigned char *buffer, size_t size);
+
+const char *script_cache_directory(const ScriptCache *cache)
+{
+    return cache->directory;
+}
+
+uint32_t script_cache_entries(ScriptCache *cache, ScriptCacheEntry *entries, uint32_t capacity)
+{
+    DIR *listing = opendir(cache->directory);
+    if (!listing)
+        return 0;
+    uint32_t count = 0;
+    for (struct dirent *entry; (entry = readdir(listing));) {
+        if (!ends_with(entry->d_name, ".bc"))
+            continue;
+        count++;
+        if (count > capacity)
+            continue;
+        ScriptCacheEntry *out = &entries[count - 1];
+        memset(out, 0, sizeof *out);
+        char path[1024];
+        snprintf(path, sizeof path, "%s/%s", cache->directory, entry->d_name);
+        int descriptor = open(path, O_RDONLY | OS_OPEN_FLAGS);
+        if (descriptor < 0) {
+            snprintf(out->url, sizeof out->url, "(unreadable: %s)", entry->d_name);
+            continue;
+        }
+        struct stat info;
+        if (fstat(descriptor, &info) == 0) {
+            out->file_bytes = (uint64_t)info.st_size;
+            out->modified_ms = (int64_t)info.st_mtime * 1000;
+        }
+        unsigned char header[HEADER_BYTES];
+        if (read_whole(descriptor, header, HEADER_BYTES) != 0 || memcmp(header, FILE_MAGIC, 4) != 0) {
+            snprintf(out->url, sizeof out->url, "(not a cache file: %s)", entry->d_name);
+            close(descriptor);
+            continue;
+        }
+        uint32_t engine_length = get_u32(header + 16);
+        uint32_t url_length = get_u32(header + 20);
+        out->source_bytes = get_u64(header + 24);
+        out->bytecode_bytes = get_u64(header + 40);
+        out->module = get_u32(header + 48) == JS_EVAL_TYPE_MODULE;
+        size_t take = url_length < sizeof out->url - 1 ? url_length : sizeof out->url - 1;
+        if (lseek(descriptor, (off_t)(HEADER_BYTES + engine_length), SEEK_SET) < 0 || read_whole(descriptor, (unsigned char *)out->url, take) != 0)
+            snprintf(out->url, sizeof out->url, "(unreadable: %s)", entry->d_name);
+        close(descriptor);
+    }
+    closedir(listing);
+    return count;
+}
+
+uint32_t script_cache_queue(ScriptCache *cache, ScriptCacheEntry *jobs, uint32_t capacity)
+{
+    pthread_mutex_lock(&cache->lock);
+    uint32_t count = cache->job_count;
+    for (uint32_t index = 0; index < count && index < capacity; index++) {
+        const WriteJob *job = &cache->jobs[(cache->job_first + index) % SCRIPT_CACHE_QUEUE_JOBS];
+        ScriptCacheEntry *out = &jobs[index];
+        memset(out, 0, sizeof *out);
+        snprintf(out->url, sizeof out->url, "%s", job->source + job->length + 1);
+        out->file_bytes = job->size;
+        out->source_bytes = job->length;
+        out->module = job->eval_type == JS_EVAL_TYPE_MODULE;
+    }
+    pthread_mutex_unlock(&cache->lock);
+    return count;
+}
+
 typedef enum { ENTRY_MISSING, ENTRY_HIT, ENTRY_DIFFERENT, ENTRY_CORRUPT, ENTRY_STALE } EntryState;
 
 static int read_whole(int descriptor, unsigned char *buffer, size_t size)

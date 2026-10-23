@@ -155,6 +155,8 @@ typedef struct BrowserCounters {
     uint64_t chromes;          // of which chrome
     uint64_t fetch_slots;      // slots made so far: the high-water mark (slots are reused, never freed)
     uint64_t fetch_slots_in_use;
+    uint64_t fetch_bytes;      // body bytes the platform answered with (whole answers and stream pieces)
+    uint64_t fetch_cancelled;  // requests whose owner died before the answer, counted when the answer came
 } BrowserCounters;
 void browser_counters(Browser *browser, BrowserCounters *counters);
 

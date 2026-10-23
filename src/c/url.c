@@ -378,6 +378,11 @@ static int is_space(unsigned char character)
     return character == ' ' || (character >= 0x09 && character <= 0x0D) || (character >= 0x1C && character <= 0x1F);
 }
 
+int url_is_about(const char *url, size_t length)
+{
+    return length > 6 && equal_ignoring_case(url, 6, "about:", 6);
+}
+
 int url_looks_like_address(const char *text, size_t length)
 {
     size_t scheme_end;
@@ -452,11 +457,27 @@ int url_looks_like_address(const char *text, size_t length)
     return characters >= 2;
 }
 
+// An about: page as typed: the scheme lowercased, the rest as written. NULL when it holds
+// whitespace: "about: dom" is a search, as in other browsers.
+static char *about_typed(Arena *arena, const char *typed, size_t length)
+{
+    for (size_t index = 0; index < length; index++) {
+        if (is_space((unsigned char)typed[index]))
+            return NULL;
+    }
+    char *copy = copy_text(arena, typed, length);
+    if (copy)
+        memcpy(copy, "about:", 6);
+    return copy;
+}
+
 char *url_normalize_typed(Arena *arena, const char *typed, size_t length)
 {
     trim(&typed, &length);
     if (length == 0)
         return NULL;
+    if (url_is_about(typed, length))
+        return about_typed(arena, typed, length);
     size_t scheme_end;
     char *candidate;
     size_t candidate_length;
@@ -541,6 +562,11 @@ char *url_from_typed(Arena *arena, const char *typed, size_t length, int engine,
     trim(&typed, &length);
     if (length == 0)
         return NULL;
+    if (url_is_about(typed, length)) {
+        char *page = about_typed(arena, typed, length);
+        if (page)
+            return page;
+    }
     if (url_looks_like_address(typed, length)) {
         char *url = url_normalize_typed(arena, typed, length);
         if (url)

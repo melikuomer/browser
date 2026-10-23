@@ -332,6 +332,12 @@ typedef struct BrowserTab {
     float scroll_request_y;
     int32_t pending_scroll_y; // scroll for the next present (PLATFORM_KEEP_SCROLL: none)
     int64_t timer_due;     // monotonic ms, -1: no timer
+    // about:timing, monotonic ms: when the newest navigation began, and for the page shown when
+    // its navigation began, its first paint and its scripts and load events done (0: not yet).
+    int64_t navigation_started_ms;
+    int64_t shown_started_ms;
+    int64_t shown_paint_ms;
+    int64_t shown_done_ms;
     int32_t focus_generation;
     float view_top;
     float view_bottom;
@@ -376,6 +382,7 @@ struct Browser {
     uint32_t tab_count;
     uint32_t tab_capacity;
     uint32_t active;       // index into tabs
+    uint32_t previous_tab; // id of the tab active before the current one (0: none): about: pages inspect it
     uint32_t next_tab_id;
     FetchSlot **fetches;   // each slot malloc'd once and reused: pointers stay valid as the table grows
     uint32_t fetch_count;
@@ -440,6 +447,14 @@ void load_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answer);
 void load_destroy(PageLoad *load);
 void load_frame(Browser *browser, BrowserTab *tab, uint64_t frame, const char *url, size_t length);
 void load_cancel_all(Browser *browser, BrowserTab *tab);
+
+// browser_about.c: the about: pages (#84), generated from the core's own state into arena (the
+// page load's). tab is the tab the page opens in; the page inspects the tab its URL names
+// (tab=N), else the tab active before it, else tab itself, whose page is still the one shown
+// (the about: page replaces it only after this returns). *resolved gets the URL with tab=
+// filled in: what the URL bar and history show, so a reload inspects the same tab. Never
+// NULL unless the arena is out of memory.
+char *about_page(Browser *browser, BrowserTab *tab, Arena *arena, const char *url, size_t *length, char **resolved);
 
 // browser_tab.c
 BrowserTab *tab_create(Browser *browser);

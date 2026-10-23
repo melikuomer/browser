@@ -27,6 +27,9 @@ import java.util.List;
 //                          (<fixture dir>/<name>.<n>.bin) with <fixture dir>/../loads/<name>.map
 //   name=fixture:<f>@<url> offline: the saved fixture <f> (its tests/fixtures/loads/<f>.map),
 //                          URLs not in the map answer 404
+//   name=about:<page>      an about: page (#84) of the page shot before it: the first one opens a
+//                          tab of its own and keeps the page's tab (about: pages inspect the tab
+//                          active before theirs); the ones after it reuse that tab
 //   java -Dsun.awt.fontconfig=out/fonts/fontconfig.properties -Djava.library.path=out/host \
 //        -cp <classes> dev.meliksah.browser.Screenshot <src/js> <fonts dir> <png dir> <fixture dir> name=url...
 // (m18 drove the Java shell classes, and saved fixtures by sheet/script ordinal:
@@ -34,6 +37,7 @@ import java.util.List;
 public final class Screenshot {
     static Font regular;
     static Font monospace;
+    static boolean aboutViewer;
 
     public static void main(String[] arguments) throws Exception {
         Path js = Paths.get(arguments[0]);
@@ -105,7 +109,21 @@ public final class Screenshot {
                 }
             };
         }
-        int tab = HostSkin.freshTab(browser);
+        int tab;
+        if (url.startsWith("about:")) {
+            if (!aboutViewer) {
+                int old = browser.activeTab();
+                browser.openTab();
+                long until = System.nanoTime() + 5_000_000_000L;
+                while (browser.activeTab() == old && System.nanoTime() < until) {
+                    Thread.sleep(1);
+                }
+            }
+            aboutViewer = true;
+        } else {
+            HostSkin.freshTab(browser);
+            aboutViewer = false;
+        }
         browser.navigate(url);
         HostSkin.waitLoaded(browser, 60000);
         tab = browser.activeTab();

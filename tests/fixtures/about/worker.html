@@ -1,0 +1,9 @@
+<!doctype html>
+<title>Worker page</title>
+<p>Starts one dedicated worker from a blob: URL and keeps it running (tests/test_about.c: about:workers).</p>
+<script>
+var source = "onmessage = function (event) { postMessage(event.data * 2); };";
+var worker = new Worker(URL.createObjectURL(new Blob([source], {type: "text/javascript"})), {name: "doubler"});
+worker.onmessage = function (event) { document.title = "answer " + event.data; };
+worker.postMessage(21);
+</script>

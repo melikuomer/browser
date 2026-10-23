@@ -124,6 +124,70 @@ void js_process_script_cache_stats(const JsProcess *process, ScriptCacheStats *s
     script_cache_stats(process->script_cache, stats);
 }
 
+const char *js_tab_url(JsTab *tab)
+{
+    return tab->page && tab->page->url ? tab->page->url : "";
+}
+
+struct ScriptCache *js_process_script_cache(JsProcess *process)
+{
+    return process->script_cache;
+}
+
+static uint32_t report_arena(JsArenaReport *reports, uint32_t count, uint32_t capacity, const char *lifetime, const char *name, const Arena *arena,
+                             uint32_t realm, size_t outside_bytes)
+{
+    if (!arena)
+        return count;
+    if (count < capacity) {
+        reports[count].lifetime = lifetime;
+        reports[count].name = name;
+        reports[count].arena = arena;
+        reports[count].realm = realm;
+        reports[count].outside_bytes = outside_bytes;
+    }
+    return count + 1;
+}
+
+uint32_t js_process_arenas(JsProcess *process, JsArenaReport *reports, uint32_t capacity)
+{
+    uint32_t count = 0;
+    count = report_arena(reports, count, capacity, "process", "localStorage", process->local_storage.arena, 0, 0);
+    if (process->cookies_ready) {
+        pthread_mutex_lock(&process->cookies.lock);
+        count = report_arena(reports, count, capacity, "process", "cookie jar", process->cookies.arena, 0, 0);
+        pthread_mutex_unlock(&process->cookies.lock);
+    }
+    return count;
+}
+
+// The page's own document, then its script-made documents, then its frames, depth first (the
+// order js_page_by_realm searches).
+uint32_t js_tab_arenas(JsTab *tab, JsArenaReport *reports, uint32_t capacity)
+{
+    uint32_t count = 0;
+    count = report_arena(reports, count, capacity, "tab", "sessionStorage", tab->session_storage.arena, 0, 0);
+    count = report_arena(reports, count, capacity, "tab", "geometry scratch (getBoundingClientRect)", tab->box_arena, 0, 0);
+    JsPage *stack[64];
+    uint32_t depth = 0;
+    if (tab->page)
+        stack[depth++] = tab->page;
+    while (depth > 0) {
+        JsPage *page = stack[--depth];
+        const char *name = page->parent ? "frame: DOM, JsPage, wrappers" : "page: DOM, JS heap, wrappers, listeners, timers";
+        count = report_arena(reports, count, capacity, "page", name, page->document->arena, page->realm_id, page->document->decoded_bytes);
+        count = report_arena(reports, count, capacity, "page", "custom properties (style)", style_custom_arena(page->document), page->realm_id, 0);
+        for (uint32_t index = 0; index < page->document_count; index++) {
+            JsPage *made = page->documents[index];
+            count = report_arena(reports, count, capacity, "page", "document made by script", made->document->arena, made->realm_id,
+                                 made->document->decoded_bytes);
+        }
+        for (uint32_t index = 0; index < page->frame_count && depth < 64; index++)
+            stack[depth++] = page->frames[index];
+    }
+    return count;
+}
+
 void js_process_set_time_budget_ms(JsProcess *process, int64_t milliseconds)
 {
     process->time_budget_ms = milliseconds;
