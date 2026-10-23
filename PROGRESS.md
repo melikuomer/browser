@@ -3238,3 +3238,10 @@
   badging versionCode='32' versionName='0.24.0-m24', llvm-readelf per ABI, JNI exports match the dex natives).
   Download page from download-page/notes-m24.html: network calls False, zip member browser-m24.apk sha256 685d609c...
   matches, OK [logs/211346-c81-download-page-m24.log]. Not published. Not run on a device.
+
+## #82 (worker w-587c61): merge compat (#76 PerformanceObserver) into main, build m25
+
+- Claimed 09:53 (2026-10-23). Inbox read up to "2026-10-22 16:12 coordinator" (nothing newer). Usage: weekly 14 %
+  (claude-usage), under the 95 % guard. main at 0361d68, compat at 140888e (one commit past the merge base 6bdad37,
+  which #77 merged). Owner's m24 console: "PerformanceNavigationTiming is not defined", "cannot read property
+  querySelector of undefined" (sahibinden.com challenge, by the brief's guess).
