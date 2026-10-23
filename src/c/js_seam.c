@@ -546,6 +546,8 @@ void js_run_pending_jobs(JsPage *page)
             }
         }
     }
+    // A stable state (#89): resource selection waiting for one runs now.
+    media_stable_state(page);
     // The page's frames share its runtime and so its job queue: each realm reports its own.
     report_unhandled_rejections(page);
     for (uint32_t index = 0; index < page->frame_count; index++) {
@@ -1500,6 +1502,9 @@ static void page_dispatch_loaded(JsPage *page)
     js_dom_dispatch(page, DOCUMENT_NODE_INDEX, "DOMContentLoaded", 1, 0);
     js_run_pending_jobs(page);
     js_budget_end(page);
+    // Media elements delay the load event while resource selection is under way (HTML): their
+    // queued events (loadstart, errors) go before window load.
+    media_page_run(page);
     js_budget_begin(page, budget);
     js_dom_dispatch(page, TARGET_WINDOW, "load", 0, 0);
     js_run_pending_jobs(page);

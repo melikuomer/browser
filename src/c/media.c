@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "media.h"
 #include "media_internal.h"
@@ -522,8 +523,11 @@ int media_type_support(const char *type, size_t length, MediaCodecQuery query, v
                 } else if (value < value_end && (value[0] == '"' || value_end[-1] == '"')) {
                     return MEDIA_SUPPORT_NO;  // an unbalanced quote
                 }
-                codecs = value;
-                codecs_end = value_end;
+                // An empty list names no codec: "maybe", as with no parameter (HTML canPlayType).
+                if (value < value_end) {
+                    codecs = value;
+                    codecs_end = value_end;
+                }
             }
         }
         at = next < end ? next : NULL;
@@ -558,6 +562,10 @@ int media_type_support(const char *type, size_t length, MediaCodecQuery query, v
             return MEDIA_SUPPORT_NO;
         memcpy(name, codec, codec_length);
         name[codec_length] = 0;
+        // mp4 sample entries spell these "Opus" and "fLaC", and pages copy that spelling.
+        if (strcasecmp(name, "opus") == 0 || strcasecmp(name, "flac") == 0 || strcasecmp(name, "vorbis") == 0 || strcasecmp(name, "mp3") == 0)
+            for (size_t index = 0; index < codec_length; index++)
+                name[index] = (char)tolower((unsigned char)name[index]);
         if (!media_codec_valid(name, codec_length) || !codec_in_container(name, container))
             return MEDIA_SUPPORT_NO;
         if (audio_only && codec_is_video(name))
@@ -1050,16 +1058,20 @@ static int on_coded_frame(void *context, const MediaFrame *frame)
     int64_t pts;
     int64_t dts;
     int64_t duration = frame->duration_us > 0 ? frame->duration_us : 0;
+    // Generate timestamps (MSE 3.5.8 step 1.2): every frame starts at 0 before the offset, and
+    // the offset moves to each frame's end (step 21), so frames lie end to end.
+    int64_t frame_pts = buffer->generate_timestamps ? 0 : frame->pts_us;
+    int64_t frame_dts = buffer->generate_timestamps ? 0 : frame->dts_us;
     for (int restarted = 0; restarted < 2; restarted++) {
         if (buffer->mode == MEDIA_APPEND_SEQUENCE && buffer->have_group_start) {
-            buffer->timestamp_offset_us = buffer->group_start_us - frame->pts_us;
+            buffer->timestamp_offset_us = buffer->group_start_us - frame_pts;
             buffer->group_end_us = buffer->group_start_us;
             for (uint32_t index = 0; index < buffer->track_count; index++)
                 buffer->tracks[index].need_random_access = 1;
             buffer->have_group_start = 0;
         }
-        pts = frame->pts_us + buffer->timestamp_offset_us;
-        dts = frame->dts_us + buffer->timestamp_offset_us;
+        pts = frame_pts + buffer->timestamp_offset_us;
+        dts = frame_dts + buffer->timestamp_offset_us;
         // A frame with no duration of its own: the track's longest stands in for the jump test.
         int64_t last_duration = track->last_duration_us > 0 ? track->last_duration_us : track->largest_duration_us;
         if (track->have_last_decode && (dts < track->last_decode_us || dts - track->last_decode_us > 2 * last_duration)) {
@@ -1115,6 +1127,8 @@ static int on_coded_frame(void *context, const MediaFrame *frame)
     }
     if (end > buffer->group_end_us)
         buffer->group_end_us = end;
+    if (buffer->generate_timestamps)
+        buffer->timestamp_offset_us = end;
     if (buffer->result) {
         buffer->result->frames++;
         if (end > buffer->result->group_end_us)
@@ -1266,8 +1280,9 @@ int media_source_buffer_prepare(MediaSourceBuffer *buffer, size_t incoming, int6
     return after + incoming <= buffer->cap_bytes ? 0 : -1;
 }
 
-uint32_t media_source_buffer_ranges(MediaSourceBuffer *buffer, int ended, MediaRange *output, uint32_t capacity)
+uint32_t media_source_buffer_ranges(MediaSourceBuffer *buffer, int64_t ended_end, MediaRange *output, uint32_t capacity)
 {
+    int ended = ended_end > 0;
     if (buffer->track_count == 0)
         return 0;
     int64_t highest = INT64_MIN;
@@ -1277,6 +1292,8 @@ uint32_t media_source_buffer_ranges(MediaSourceBuffer *buffer, int ended, MediaR
         if (count > 0 && ranges[count - 1].end_us > highest)
             highest = ranges[count - 1].end_us;
     }
+    if (ended && ended_end > highest)
+        highest = ended_end;
     // Intersect pairwise through two scratch arrays the size of the first track's ranges.
     uint32_t count;
     const MediaRange *first = track_buffer_ranges(&buffer->tracks[0], &count);

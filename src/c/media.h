@@ -305,6 +305,7 @@ typedef struct MediaSourceBuffer {
     size_t input_capacity;
     uint64_t input_base;      // stream offset of input[0]
     int mode;                 // MEDIA_APPEND_*
+    int generate_timestamps;  // a byte stream without timestamps (audio/mpeg): frames laid end to end
     int64_t timestamp_offset_us;
     int64_t append_window_start_us;
     int64_t append_window_end_us;   // MEDIA_TIME_INFINITE: +Infinity
@@ -338,9 +339,11 @@ int media_source_buffer_append(MediaSourceBuffer *buffer, const uint8_t *bytes, 
 void media_source_buffer_reset(MediaSourceBuffer *buffer);
 // remove(start, end): MSE range removal on every track buffer.
 void media_source_buffer_remove(MediaSourceBuffer *buffer, int64_t start_us, int64_t end_us);
-// buffered: the intersection of the track buffers' ranges; ended: the last range reaches the
-// highest end time (MSE 2.4.x). Returns the count (at most capacity written).
-uint32_t media_source_buffer_ranges(MediaSourceBuffer *buffer, int ended, MediaRange *output, uint32_t capacity);
+// buffered: the intersection of the track buffers' ranges. ended_end > 0 (the MediaSource has
+// ended): each track's last range reaches the highest end time, the larger of its own and
+// ended_end (the highest across the MediaSource's SourceBuffers; MSE "buffered"). Returns the
+// count (at most capacity written).
+uint32_t media_source_buffer_ranges(MediaSourceBuffer *buffer, int64_t ended_end, MediaRange *output, uint32_t capacity);
 size_t media_source_buffer_bytes(const MediaSourceBuffer *buffer);
 // Ranges arithmetic shared with the element: a ∩ b into output; returns the count.
 uint32_t media_ranges_intersect(const MediaRange *a, uint32_t a_count, const MediaRange *b, uint32_t b_count, MediaRange *output,

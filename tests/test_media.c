@@ -611,7 +611,14 @@ static void small_cases(void)
     type_case("audio/webm; codecs=\"opus\"", query_common, MEDIA_SUPPORT_PROBABLY);
     type_case("audio/webm; codecs=\"vp9\"", query_common, MEDIA_SUPPORT_NO);
     type_case("video/webm; codecs=\"avc1.42E01E\"", query_common, MEDIA_SUPPORT_NO);
-    type_case("video/webm; codecs=\"\"", query_common, MEDIA_SUPPORT_NO);
+    type_case("video/webm; codecs=\"\"", query_common, MEDIA_SUPPORT_MAYBE);  // HTML canPlayType: an empty codecs list names none
+    type_case("video/webm;codecs=", query_common, MEDIA_SUPPORT_MAYBE);
+    type_case("video/webm;codecs", query_common, MEDIA_SUPPORT_MAYBE);
+    type_case("video/webm;codecs=\",\"", query_common, MEDIA_SUPPORT_NO);
+    type_case("audio/mp4;codecs=\"Opus\"", query_common, MEDIA_SUPPORT_PROBABLY);  // mp4's sample entry spells it so
+    type_case("AUDIO/WEBM;CODECS=\"vorbis\"", query_common, MEDIA_SUPPORT_PROBABLY);
+    type_case("audio/webm;codecs=vorbis;test=\"6\"", query_common, MEDIA_SUPPORT_PROBABLY);
+    type_case("audio/mp4;codecs=\"mp4a.40.\"", query_common, MEDIA_SUPPORT_NO);
     type_case("video/webm; codecs=\"vp9", query_common, MEDIA_SUPPORT_NO);
     type_case("video/ogg; codecs=\"theora\"", query_common, MEDIA_SUPPORT_NO);
     type_case("audio/mpeg", query_common, MEDIA_SUPPORT_NO);

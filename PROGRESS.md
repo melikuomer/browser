@@ -3820,3 +3820,20 @@
   [logs/194119-89-wpt-media-baseline.log, reports/conformance/wpt-media-baseline.md]: "ran 332 tests in 1476 s: 27
   passed, 305 failed, 77 skipped; subtests 245 passed 1004 failed" (media-elements 250 run 26 passed, media-source 82
   run 1 passed). Run 1 on this tree started [logs/200656-89-wpt-media-r1.log].
+- 20:22 WPT media run 1 on this tree [logs/200656-89-wpt-media-r1.log, reports/conformance/wpt-media-r1.md]: "ran 332
+  tests in 914 s: 114 passed, 218 failed, 77 skipped; subtests 824 passed 609 failed" (baseline 27 / 245). Diff
+  [logs/202251-89-wpt-diff-r1.log]: newly passing 94, newly failing 7: four resource-selection tests (no "await a stable
+  state": selection ran at the next media run, after the next <script>) and three track reftests that passed before
+  only because nothing was drawn in test or reference (now the reference's controls bar shows; the test's addTextTrack
+  throws before it adds controls: they need text tracks).
+- 20:28 round 1 (groups: stable state and the load event, MSE IDL details): MIME red cases (empty codecs list = none,
+  "Opus"/"fLaC" spellings) media 85/3 -> 88/0 [logs/202517-89-r1-mime-red.log, logs/202527-89-r1-mime-green.log]; resource selection's waiting part runs at
+  the microtask checkpoint (media_stable_state from js_run_pending_jobs), media tasks run before window load; MediaSource
+  objects per page 16 -> 1024 (dynamic arrays); revoked MediaSource URLs still found by the selection that was waiting;
+  activeSourceBuffers holds a SourceBuffer once its first init segment came (list events per list); endOfStream('')
+  throws TypeError; MediaSource.duration, timestampOffset and currentTime before metadata keep the exact double;
+  buffered keeps one TimeRanges object while unchanged; an ended MediaSource extends every SourceBuffer's last range to
+  the highest end across them; resize fires when the shown frame's size changes; audio/mpeg in MSE generates timestamps
+  (sequence mode; setting segments throws TypeError; changeType does the same and reopens an ended source); media
+  fragments #t=; played ranges accumulate; isTypeSupported needs codecs for mp4/WebM and none for audio/mpeg.
+  media 88/0, media_element 31/0 [logs/202826-89-r1-build.log]. WPT round 2 running [logs/202852-89-wpt-media-r2.log].

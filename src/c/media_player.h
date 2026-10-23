@@ -27,6 +27,9 @@ void media_page_gone(JsPage *page);
 // New elements are collected, queued media tasks run (events, play promises, appends), players
 // tick (decode, present, the clock). Returns ms until it wants to run again, -1 when idle.
 int64_t media_page_run(JsPage *page);
+// The microtask checkpoint after a script or an event: resource selection steps waiting for a
+// stable state run now (HTML "await a stable state").
+void media_stable_state(JsPage *page);
 // An attribute of a media element or <source> changed (js_dom.c): src starts the load
 // algorithm; muted, controls and poster change what is drawn.
 void media_attribute_changed(JsPage *page, uint32_t node, const char *name, size_t name_length);

@@ -37,6 +37,20 @@
         Object.defineProperty(ranges, '_flat', { value: flat });
         return ranges;
     }
+    // buffered gives the same object back while the ranges are the same (pages compare them).
+    var lastRanges = new WeakMap();  // owner -> { which -> TimeRanges }
+    function sameRanges(owner, which, flat) {
+        var known = lastRanges.get(owner);
+        if (!known) {
+            known = {};
+            lastRanges.set(owner, known);
+        }
+        var previous = known[which];
+        if (previous && previous._flat.length === flat.length && previous._flat.every(function (value, index) { return value === flat[index]; }))
+            return previous;
+        known[which] = timeRanges(flat);
+        return known[which];
+    }
     Object.defineProperty(TimeRanges.prototype, 'length', { get: function () { return this._flat.length / 2; }, configurable: true, enumerable: true });
     function rangeIndex(ranges, index, what) {
         index = Number(index) >>> 0;
@@ -159,7 +173,7 @@
         },
         networkState: { get: function () { return M.get(this, NETWORK_STATE); } },
         preload: reflectEnumerated('preload', ['none', 'metadata', 'auto'], 'metadata', 'auto'),
-        buffered: { get: function () { return timeRanges(M.ranges(this, 0)); } },
+        buffered: { get: function () { return sameRanges(this, 'buffered', M.ranges(this, 0)); } },
         load: { value: function () { M.load(this); } },
         canPlayType: { value: function (type) { return M.canPlayType(String(type)); } },
         readyState: { get: function () { return M.get(this, READY_STATE); } },
@@ -309,9 +323,10 @@
     }
     function listItems(list) {
         var state = M.sourceState(list._source._id);
+        var ids = (list._active ? state[3] : state[2]) || [];
         var items = [];
-        for (var index = 2; index < state.length; index++) {
-            var buffer = buffers.get(state[index]);
+        for (var index = 0; index < ids.length; index++) {
+            var buffer = buffers.get(ids[index]);
             if (buffer) items.push(buffer);
         }
         return items;
@@ -376,7 +391,7 @@
     });
     define(MediaSource.prototype, 'endOfStream', function (error) {
         var reason = error === undefined ? '' : String(error);
-        if (reason !== '' && reason !== 'network' && reason !== 'decode')
+        if (error !== undefined && reason !== 'network' && reason !== 'decode')
             throw new TypeError("Failed to execute 'endOfStream' on 'MediaSource': The provided value '" + reason + "' is not a valid enum value of type EndOfStreamError.");
         var failure = M.sourceEnd(this._id, reason);
         if (failure) throw domError(failure, "Failed to execute 'endOfStream' on 'MediaSource': The MediaSource's readyState is not 'open', or a SourceBuffer is updating.");
@@ -414,7 +429,7 @@
     Object.defineProperty(SourceBuffer.prototype, 'buffered', {
         get: function () {
             if (bufferState(this)[5]) throw domError('InvalidStateError', "Failed to read the 'buffered' property from 'SourceBuffer': This SourceBuffer has been removed from the parent media source.");
-            return timeRanges(M.bufferRanges(this._id));
+            return sameRanges(this, 'buffered', M.bufferRanges(this._id));
         },
         configurable: true, enumerable: true
     });
@@ -503,12 +518,12 @@
             return;
         }
         if (kind === 'list') {
+            // b: 0 sourceBuffers, 1 activeSourceBuffers.
             var owner = sources.get(target);
             if (!owner) return;
-            refreshIndices(owner._lists.all);
-            refreshIndices(owner._lists.active);
-            fire(owner._lists.all, a);
-            fire(owner._lists.active, a);
+            var list = b ? owner._lists.active : owner._lists.all;
+            refreshIndices(list);
+            fire(list, a);
         }
     }
 
