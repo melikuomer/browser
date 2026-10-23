@@ -3453,3 +3453,9 @@
   Download page download-page/index-windows.html from notes-m27.html + template-windows.html (its subtitle said "first
   build, never run"; now "test build, not yet run on Windows"): network calls False, zip member browser-m27.exe sha256
   c0678b7b... matches, OK [logs/121701-c83-download-page-m27.log]. Not published. Not run (no Wine).
+- Final host suites on c92b1be [logs/121716-c83-host-tests-final.log]: "suites failed 0"; js_workers 50/0/0, browser 68/0/0, BrowserTest 13/0/0, ShellTest
+  11, DomTest 17, js_seam 43, web_globals 388, js_frames 32, layout 205, raster 113, macos_compile 29, windows_compile 32,
+  html5lib tokenizer 6976/0 skipped 60 and tree 1765/0 skipped 27 (the standing CDATA-state/xmlViolation and #script-off
+  skips), wpt_fast "passed 202 failed 265 skipped 0 (regressions 0, improved 5)" (60 worker tests added), kagi_stream
+  2/0/0, raster_diff 6/0/0. JDK 21.0.12.1, host cc clang 22.1.8. No Node in these suites.
+- Done 2026-10-23 12:20. Not done, with reasons: NOTES.md "#83 status", "Left out".
