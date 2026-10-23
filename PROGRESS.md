@@ -3294,3 +3294,17 @@
   js_seam 43, ShellTest 11, DomTest 17, BrowserTest 12, layout 205, raster 113, wpt_fast "passed 160 failed 247 skipped 0
   (regressions 0, improved 3)", kagi_stream 2/0/0, raster_diff 6/0/0, macos_compile 28, windows_compile 31; html5lib
   tokenizer 6976/0 skipped 60 and tree 1765/0 skipped 27 (the standing skips). JDK 21.0.12.1, host cc clang 22.1.8.
+- Challenge fixture on the merged tree (out/host/site_probe, --fixtures-only, 8 s run) [logs/095907-c82-challenge-offline-merged.log]:
+  no uncaught error, no console line; neither "PerformanceNavigationTiming is not defined" nor "querySelector of
+  undefined". The page ends on "Tarayıcı desteklenmiyor" (browser not supported). Same binary with m24's src/js (git
+  archive 0361d68 into out/c82/m24-js) [logs/095930-c82-challenge-offline-m24-prelude.log]: "Uncaught TypeError: not a
+  function at hW (https://www.sahibinden.com/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1?ray=a4e886f1ea8aba2b:2:9263)",
+  i.e. #76's PerformanceObserver, now named by URL (#79). So the saved script build does not reproduce the owner's m24
+  wording. Inference, not tested: Cloudflare serves a newly obfuscated orchestrate script per ray, and the owner's copy
+  names PerformanceNavigationTiming as a global (the merged tree defines it); whether their querySelector error followed
+  from that one cannot be told from this fixture.
+- Which gate refuses, merged tree, diagnostic page copy (out/c82/diag, a logging getter per name on window, not in the
+  tree; the getter makes `'Worker' in window` true, the value stays undefined) [logs/100024-c82-challenge-diag-reads.log]: "diag read PerformanceObserver -> function", "diag read Worker ->
+  undefined", then "not supported shown"; it never reads ReadableStream / WritableStream / PerformanceNavigationTiming.
+  The refusal is the challenge's support gate on dedicated Workers (streams landed with #75, so Worker is the first
+  missing piece now). Per the brief: the challenge refusing us, said and stopped; no fix attempted.
