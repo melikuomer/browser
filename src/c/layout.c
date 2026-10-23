@@ -270,9 +270,10 @@ typedef struct Layout {
     // item laid out at its measured size): layout_block uses it instead of its own width.
     uint32_t forced_node;
     float forced_width;
-    // A row flex item stretched to its line (align-self stretch, height auto; CSS Flexbox 9.4
-    // step 11): layout_block takes this outer height, less the item's margins, border and
-    // padding, as if it were its set height, and clears the node.
+    // A box whose height its container decides: a row flex item stretched to its line (align-self
+    // stretch, height auto; CSS Flexbox 9.4 step 11), or an absolute box with top and bottom set
+    // (CSS 2.1 10.6.4). layout_block takes this outer height, less the box's margins, border and
+    // padding, as its height, and clears the node.
     uint32_t stretch_node;
     float stretch_height;
     int stretch_definite;  // the line's size was definite: so is the item's height, for its children's percentages
@@ -4890,6 +4891,10 @@ static void layout_deferred(Layout *layout, float viewport_width)
         float x = left_set ? containing.x + inset_left : right_set ? containing.x + containing.width - inset_right - outer : box.static_x;
         float height;
         float right;
+        // Its percentage heights are of the containing block's height, which is definite (CSS 2.1
+        // 10.5), not of whatever box the layout was in when the box was deferred.
+        float saved_containing_height = layout->containing_height;
+        layout->containing_height = containing.height;
         subtree_layout(layout, box.node, &box.style, 0, 0, outer, content, 1, &height, &right);
         float y = top_set ? containing.y + inset_top : bottom_set ? containing.y + containing.height - inset_bottom - height : box.static_y;
         int fixed = computed->position == POSITION_FIXED;
@@ -4959,7 +4964,17 @@ static void layout_deferred(Layout *layout, float viewport_width)
             emit_clip_push(layout, clip_left, clip_top, clip_width > 0 ? clip_width : 0, clip_height > 0 ? clip_height : 0);
         }
         size_t inner_start = layout->length;
+        // height auto with top and bottom set: the containing block's height less those (CSS 2.1
+        // 10.6.4), as if set, so percentages inside resolve. Not inside a measure (its cache keys
+        // results without this).
+        if (computed->height.kind != LENGTH_FIXED && top_set && bottom_set && !layout->measuring) {
+            layout->stretch_node = box.node;
+            layout->stretch_height = containing.height - inset_top - inset_bottom;
+            layout->stretch_definite = 1;
+        }
         subtree_layout(layout, box.node, &box.style, x, y, outer, content, 0, &height, &right);
+        layout->stretch_node = NODE_NONE;
+        layout->containing_height = saved_containing_height;
         size_t inner_end = layout->length;
         if (self_clipped)
             emit_marker_op(layout, DISPLAY_CLIP_POP, 0);

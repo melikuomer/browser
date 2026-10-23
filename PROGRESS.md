@@ -4183,3 +4183,22 @@
 - 01:35-01:43 host suites [logs/013513-93-host-tests-11.log]: "suites failed 0"; layout 216/0/0, raster_diff 6/0/0, linux_smoke 24/0/0, browser
   161/0/0, web_globals 397/0/0, wpt_fast 272/266 (regressions 0, improved 12). layout under ASan+UBSan 216/0/0
   [logs/014407-93-layout-asan.log].
+- Blocker 11 (evidence, after the stretch fix): #player-full-bleed-container is 557 high now, but #player-container
+  (kevlar_base.css `{position:absolute;top:0;right:0;bottom:0;left:0}`) stayed 0 high: an absolute box with height auto
+  and top and bottom set did not take the containing block's height less those (CSS 2.1 10.6.4); width already did.
+- 01:47 red: layout absolute_height_from_top_and_bottom (h 0, wanted 270), absolute_inset_height_is_definite_for_children
+  (0, wanted 200) [logs/014742-93-layout-abs-red.log]. fix: the deferred absolute box gets that height through the same
+  Layout.stretch_node path, definite for its children. Green 218/0/0 [logs/014757-93-layout-abs-green.log].
+- Blocker 12 (evidence): the player then showed its controls, with three red panels over it: .ytp-progress-linear-live-buffer
+  (background #c00) at 726 px high, inside .ytp-progress-bar (`position:absolute;bottom:0;height:100%` in a 6 px
+  .ytp-progress-bar-container): an absolute box's percentage height resolved against whatever height the layout had when
+  it was deferred (here the viewport's 726), not its containing block's.
+- 01:55 red: layout absolute_percent_height_of_containing_block (y -700 h 800, wanted 90/10)
+  [logs/015556-93-layout-abs-percent-red.log]. fix: the deferred absolute box is laid out with containing_height = its
+  containing block's height. Green 219/0/0 [logs/015610-93-layout-abs-percent-green.log].
+- WPT css/css-position + CSS2 abspos, positioning, visudet, normal-flow (1732 tests): 956 -> 964 passed (9 newly passing, 1
+  newly failing: position-absolute-fit-content passed by accident; max-height: fit-content is not supported), subtests 919
+  -> 923 [logs/014815-93-wpt-position-before.log, logs/015632-93-wpt-position-after2.log, reports/conformance/wpt-position-93-{before,after}.*];
+  css-flexbox again: 425 passed, none newly failing against the stretch run [logs/015818-93-wpt-flexbox-after3.log].
+- 01:59-02:08 host suites [logs/015915-93-host-tests-12.log]: "suites failed 0"; layout 219/0/0, raster_diff 6/0/0, linux_smoke 24/0/0, browser 161/0/0,
+  wpt_fast 272/266 (regressions 0, improved 12). layout under ASan+UBSan [logs/020630-93-layout-asan-2.log].

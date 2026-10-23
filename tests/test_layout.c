@@ -808,6 +808,30 @@ static void test_flex_stretch(void)
     free(parsed.items);
 }
 
+// #93: an absolutely positioned box with height auto and both top and bottom set takes the
+// containing block's height less those (CSS 2.1 10.6.4). YouTube's #player-container is exactly
+// that (top:0; bottom:0) over the player: it was 0 high, and so was everything at 100% in it.
+static void test_absolute_height_from_insets(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;height:300px'>"
+                                "<div style='position:absolute;top:10px;bottom:20px;left:0;right:0;background:#00ff00'></div></div>", 400);
+    check(rect_is(nth(&parsed, DISPLAY_RECT, 0), DISPLAY_RECT, 0, 10, 400, 270), "absolute_height_from_top_and_bottom", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;height:200px'>"
+                         "<div style='position:absolute;top:0;bottom:0;left:0;width:50px'><b style='display:block;height:100%;background:#00ff00'></b></div></div>",
+                         400);
+    check(rect_is(nth(&parsed, DISPLAY_RECT, 0), DISPLAY_RECT, 0, 0, 50, 200), "absolute_inset_height_is_definite_for_children", detail);
+    free(parsed.items);
+    // A percentage height on an absolute box is of its containing block's height (CSS 2.1 10.5),
+    // not of whatever height the layout last had (YouTube's progress bar: height:100% of a 6 px
+    // bar came out as the viewport's height, red over the whole player).
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;height:100px'>"
+                         "<div style='position:absolute;bottom:0;left:0;width:100%;height:10px'>"
+                         "<div style='position:absolute;bottom:0;left:0;width:50px;height:100%;background:#00ff00'></div></div></div>", 400);
+    check(rect_is(nth(&parsed, DISPLAY_RECT, 0), DISPLAY_RECT, 0, 90, 50, 10), "absolute_percent_height_of_containing_block", detail);
+    free(parsed.items);
+}
+
 static void test_boxes(void)
 {
     // body margin 0 everywhere: x positions are the boxes' own.
@@ -2158,6 +2182,7 @@ int main(int argument_count, char **arguments)
     test_styled();
     test_boxes();
     test_flex_stretch();
+    test_absolute_height_from_insets();
     test_tables();
     test_table_model();
     test_overflow();
