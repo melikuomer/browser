@@ -6,6 +6,7 @@
 #include "win32_skin.h"
 
 #include "error_log.h"
+#include "win32_bindings.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,20 +23,8 @@
 #define CONSOLE_LINE 16.0f
 #define SCROLL_LINE 48.0f
 
-enum {
-    HIT_NONE = 0,
-    HIT_TAB,
-    HIT_TAB_CLOSE,
-    HIT_NEW_TAB,
-    HIT_BACK,
-    HIT_FORWARD,
-    HIT_RELOAD,
-    HIT_URL,
-    HIT_CONSOLE_TOGGLE,
-    HIT_CONSOLE_INPUT,
-    HIT_OPTION,
-    HIT_SELECT_BACKDROP,
-};
+#define PALETTE_ROW 30.0f
+#define PALETTE_ROWS_SHOWN 12
 
 typedef struct Hit {
     int kind;
@@ -47,7 +36,7 @@ typedef struct Hit {
 } Hit;
 
 // The UI thread's state beyond App's: the hit regions of the chrome as last drawn.
-static Hit hits[SKIN_TABS * 2 + 32];
+static Hit hits[SKIN_TABS * 2 + 32 + PALETTE_ROWS_SHOWN];
 static uint32_t hit_count;
 
 static App app_storage;
@@ -641,14 +630,20 @@ static void build_chrome(App *app)
     uint32_t disabled = 0xFFBDC1C6u;
     list_text(app, 12, top + 27, 20, 0, chrome->can_go_back ? enabled : disabled, "\xE2\x86\x90", 3);       // ←
     list_text(app, 12 + BUTTON_WIDTH, top + 27, 20, 0, chrome->can_go_forward ? enabled : disabled, "\xE2\x86\x92", 3);  // →
-    list_text(app, 12 + BUTTON_WIDTH * 2, top + 27, 18, 0, enabled, "\xE2\x86\xBB", 3);  // ↻
+    // While a page loads, the reload button is the stop button, as in other browsers.
+    if (chrome->loading)
+        list_text(app, 12 + BUTTON_WIDTH * 2, top + 27, 20, 0, enabled, "\xC3\x97", 2);  // ×
+    else
+        list_text(app, 12 + BUTTON_WIDTH * 2, top + 27, 18, 0, enabled, "\xE2\x86\xBB", 3);  // ↻
     add_hit(HIT_BACK, 4, top, BUTTON_WIDTH, TOOLBAR_HEIGHT, 0);
     add_hit(HIT_FORWARD, 4 + BUTTON_WIDTH, top, BUTTON_WIDTH, TOOLBAR_HEIGHT, 0);
-    add_hit(HIT_RELOAD, 4 + BUTTON_WIDTH * 2, top, BUTTON_WIDTH, TOOLBAR_HEIGHT, 0);
+    add_hit(chrome->loading ? HIT_STOP : HIT_RELOAD, 4 + BUTTON_WIDTH * 2, top, BUTTON_WIDTH, TOOLBAR_HEIGHT, 0);
     float url_x = 8 + BUTTON_WIDTH * 3 + 8;
     float url_width = width - url_x - 8 - BUTTON_WIDTH;
     if (url_width < 40)
         url_width = 40;
+    app->url_x = url_x;
+    app->url_width = url_width;
     int url_focused = app->focus == FOCUS_URL;
     list_rect(app, url_x, top + 6, url_width, TOOLBAR_HEIGHT - 12, url_focused ? 0xFFFFFFFFu : 0xFFF1F3F4u, RECT_ROUND | (56u << 8));
     if (url_focused)
@@ -739,6 +734,40 @@ static void build_select(App *app)
     list_unclip(app);
 }
 
+// The URL field as a palette (#85): what browser_palette lists for its text, hung under the
+// field. The core ranks; this only draws the first rows and keeps which one is highlighted.
+static void build_palette(App *app, const BrowserPalette *palette)
+{
+    float x = app->url_x;
+    float top = TAB_STRIP_HEIGHT + TOOLBAR_HEIGHT - 4;
+    float width = app->url_width;
+    uint32_t rows = palette->count < PALETTE_ROWS_SHOWN ? palette->count : PALETTE_ROWS_SHOWN;
+    float height = PALETTE_ROW * (float)(rows > 0 ? rows : 1) + 8;
+    list_rect(app, x, top, width, height, 0xFFFFFFFFu, RECT_ROUND | (16u << 8));
+    list_rect(app, x, top, width, height, 0xFFDADCE0u, RECT_OUTLINE | RECT_ROUND | (16u << 8));
+    if (rows == 0) {
+        const char *empty = palette->mode == PALETTE_PAGES ? "No about: page by that name; Enter goes to the address" : "No command matches";
+        list_text(app, x + 14, top + 24, CHROME_TEXT, 0, 0xFF5F6368u, empty, strlen(empty));
+        return;
+    }
+    list_clip(app, x, top + 4, width, height - 8);
+    for (uint32_t index = 0; index < rows; index++) {
+        const BrowserPaletteEntry *entry = &palette->entries[index];
+        const BrowserCommand *command = &browser_commands[entry->command];
+        float row_top = top + 4 + PALETTE_ROW * (float)index;
+        if (index == app->palette_selected)
+            list_rect(app, x, row_top, width, PALETTE_ROW, 0xFFE8F0FEu, RECT_FILL);
+        size_t label_length = strlen(entry->label);
+        list_text(app, x + 14, row_top + 20, CHROME_TEXT, 0, 0xFF202124u, entry->label, label_length);
+        float description_x = x + 28 + text_width(app, FONT_FACE_REGULAR, CHROME_TEXT, entry->label, label_length);
+        if (description_x < x + 170)
+            description_x = x + 170;
+        list_text(app, description_x, row_top + 20, 12, 0, 0xFF5F6368u, command->description, strlen(command->description));
+        add_hit(HIT_PALETTE_ENTRY, x, row_top, width, PALETTE_ROW, index);
+    }
+    list_unclip(app);
+}
+
 // The caret of the page's focused field: the page draws the value, the skin the caret, at
 // the field's box (its text measured in the regular face at about the box's text size).
 static void build_field_caret(App *app, float page_top)
@@ -785,6 +814,12 @@ static void paint(App *app)
         build_console(app, CHROME_HEIGHT + page_height(app));
     if (app->select.active)
         build_select(app);
+    if (app->focus == FOCUS_URL) {
+        BrowserPalette palette;
+        browser_palette(app->url_editor.text, app->url_editor.length, &palette);
+        if (palette.mode != PALETTE_ADDRESS)
+            build_palette(app, &palette);
+    }
     draw_list(app, app->chrome_list, app->chrome_list_length, 0, app->height, 0, 0, NULL, 0);
     ReleaseSRWLockShared(&app->lock);
 }
@@ -819,23 +854,68 @@ static void send_field_edit(App *app)
     free(before_caret);
 }
 
-static void select_tab_relative(App *app, int step)
+// Every user action leaves the skin here, by name (#85): keys and buttons through the
+// tables in win32_bindings.h, the URL field through the palette.
+static void post_command(App *app, const char *name, const char *argument, size_t length)
 {
-    AcquireSRWLockShared(&app->lock);
-    uint32_t count = app->chrome.tab_count;
-    uint32_t target = count ? app->chrome.tab_ids[(app->chrome.active + (uint32_t)(step + (int)count)) % count] : 0;
-    ReleaseSRWLockShared(&app->lock);
-    if (count > 1)
-        post(app, browser_post_tab_switch(app->browser, target));
+    if (app->browser)
+        post(app, browser_post_command(app->browser, name, argument, length));
 }
 
-static void close_active_tab(App *app)
+// Enter in the URL field, or a click on a palette row (entry: its index; -1: Enter, which
+// takes the highlighted row when there is one).
+static void run_url_field(App *app, int32_t entry)
 {
-    AcquireSRWLockShared(&app->lock);
-    uint32_t tab = app->chrome.tab_count ? app->chrome.tab_ids[app->chrome.active] : 0;
-    ReleaseSRWLockShared(&app->lock);
-    if (tab)
-        post(app, browser_post_tab_close(app->browser, tab));
+    LineEditor *editor = &app->url_editor;
+    BrowserPalette palette;
+    browser_palette(editor->text, editor->length, &palette);
+    uint32_t chosen = entry >= 0 ? (uint32_t)entry : app->palette_selected;
+    if (palette.mode != PALETTE_ADDRESS && chosen < palette.count) {
+        const BrowserCommand *command = &browser_commands[palette.entries[chosen].command];
+        size_t length = command->argument == COMMAND_ARGUMENT_NONE ? 0 : palette.argument_length;
+        app->focus = FOCUS_PAGE;
+        post_command(app, command->name, palette.argument, length);
+        return;
+    }
+    if (palette.mode == PALETTE_COMMANDS)
+        return;  // nothing matches: the field stays open to fix the word
+    app->focus = FOCUS_PAGE;
+    if (editor->length > 0)
+        post_command(app, WIN32_COMMAND_NAVIGATE, editor->text, editor->length);
+}
+
+static void toggle_console(App *app)
+{
+    app->console_open = !app->console_open;
+    post(app, browser_post_console_open(app->browser, app->console_open));
+    if (app->console_open) {
+        leave_field(app);
+        app->focus = FOCUS_CONSOLE;
+    } else if (app->focus == FOCUS_CONSOLE) {
+        app->focus = FOCUS_PAGE;
+    }
+    send_viewport(app);
+}
+
+// A row the core handed back for this skin (platform_command): the UI thread's part.
+static void run_skin_command(App *app, const SkinCommand *command)
+{
+    if (strcmp(command->name, WIN32_SKIN_URL_FOCUS) == 0) {
+        leave_field(app);
+        focus_url(app);
+    } else if (strcmp(command->name, WIN32_SKIN_PALETTE_OPEN) == 0) {
+        leave_field(app);
+        if (command->length > 0)
+            editor_set(&app->url_editor, command->argument, command->length);
+        else
+            editor_set(&app->url_editor, ">", 1);
+        app->url_editor.select_all = 0;
+        app->palette_selected = 0;
+        app->focus = FOCUS_URL;
+    } else if (strcmp(command->name, WIN32_SKIN_CONSOLE_TOGGLE) == 0) {
+        toggle_console(app);
+    }
+    InvalidateRect(app->window, NULL, FALSE);
 }
 
 static void on_click(App *app, float x, float y)
@@ -858,43 +938,28 @@ static void on_click(App *app, float x, float y)
         return;
     }
     if (hit) {
+        if (hit->kind == HIT_PALETTE_ENTRY) {
+            run_url_field(app, (int32_t)hit->value);
+            InvalidateRect(app->window, NULL, FALSE);
+            return;
+        }
         if (hit->kind != HIT_URL && app->focus == FOCUS_URL)
             app->focus = FOCUS_PAGE;
-        switch (hit->kind) {
-        case HIT_TAB:
-            post(app, browser_post_tab_switch(app->browser, hit->value));
-            break;
-        case HIT_TAB_CLOSE:
-            post(app, browser_post_tab_close(app->browser, hit->value));
-            break;
-        case HIT_NEW_TAB:
-            post(app, browser_post_tab_open(app->browser));
+        for (size_t index = 0; index < sizeof button_bindings / sizeof button_bindings[0]; index++) {
+            if (button_bindings[index].hit != hit->kind)
+                continue;
+            const char *name = button_bindings[index].command;
+            int32_t row = browser_command_find(name, strlen(name));
+            char argument[16] = "";
+            if (row >= 0 && browser_commands[row].argument == COMMAND_ARGUMENT_TAB)
+                snprintf(argument, sizeof argument, "%u", hit->value);
+            post_command(app, name, argument, strlen(argument));
+        }
+        if (hit->kind == HIT_URL && app->focus != FOCUS_URL)
             focus_url(app);
-            break;
-        case HIT_BACK:
-            post(app, browser_post_back(app->browser));
-            break;
-        case HIT_FORWARD:
-            post(app, browser_post_forward(app->browser));
-            break;
-        case HIT_RELOAD:
-            post(app, browser_post_reload(app->browser));
-            break;
-        case HIT_URL:
-            if (app->focus != FOCUS_URL)
-                focus_url(app);
-            break;
-        case HIT_CONSOLE_TOGGLE:
-            app->console_open = !app->console_open;
-            post(app, browser_post_console_open(app->browser, app->console_open));
-            if (!app->console_open && app->focus == FOCUS_CONSOLE)
-                app->focus = FOCUS_PAGE;
-            send_viewport(app);
-            break;
-        case HIT_CONSOLE_INPUT:
+        if (hit->kind == HIT_CONSOLE_INPUT) {
             leave_field(app);
             app->focus = FOCUS_CONSOLE;
-            break;
         }
         InvalidateRect(app->window, NULL, FALSE);
         return;
@@ -919,44 +984,13 @@ static void on_key(App *app, WPARAM key)
     int control = GetKeyState(VK_CONTROL) < 0;
     int alt = GetKeyState(VK_MENU) < 0;
     int shift = GetKeyState(VK_SHIFT) < 0;
-    // Browser-wide keys first.
-    if ((control && key == 'L') || key == VK_F6) {
-        leave_field(app);
-        focus_url(app);
-        return;
-    }
-    if (control && key == 'T') {
-        post(app, browser_post_tab_open(app->browser));
-        focus_url(app);
-        return;
-    }
-    if (control && key == 'W') {
-        close_active_tab(app);
-        return;
-    }
-    if (control && key == VK_TAB) {
-        select_tab_relative(app, shift ? -1 : 1);
-        return;
-    }
-    if (key == VK_F5 || (control && key == 'R')) {
-        post(app, browser_post_reload(app->browser));
-        return;
-    }
-    if (key == VK_F12) {
-        app->console_open = !app->console_open;
-        post(app, browser_post_console_open(app->browser, app->console_open));
-        app->focus = app->console_open ? FOCUS_CONSOLE : FOCUS_PAGE;
-        send_viewport(app);
-        InvalidateRect(app->window, NULL, FALSE);
-        return;
-    }
-    if (alt && key == VK_LEFT) {
-        post(app, browser_post_back(app->browser));
-        return;
-    }
-    if (alt && key == VK_RIGHT) {
-        post(app, browser_post_forward(app->browser));
-        return;
+    // Browser-wide keys first: the binding table, exact modifiers (Ctrl+T is not Ctrl+Shift+T).
+    uint32_t modifiers = (control ? BINDING_CONTROL : 0) | (shift ? BINDING_SHIFT : 0) | (alt ? BINDING_ALT : 0);
+    for (size_t index = 0; index < sizeof key_bindings / sizeof key_bindings[0]; index++) {
+        if (key_bindings[index].key == key && key_bindings[index].modifiers == modifiers) {
+            post_command(app, key_bindings[index].command, "", 0);
+            return;
+        }
     }
     if (app->select.active && key == VK_ESCAPE) {
         AcquireSRWLockExclusive(&app->lock);
@@ -992,11 +1026,20 @@ static void on_key(App *app, WPARAM key)
             InvalidateRect(app->window, NULL, FALSE);
             return;
         }
+        if (app->focus == FOCUS_URL && (key == VK_DOWN || key == VK_UP)) {
+            // The palette's highlighted row (the core keeps no state for it: it is only what
+            // Enter will take).
+            BrowserPalette palette;
+            browser_palette(editor->text, editor->length, &palette);
+            uint32_t shown = palette.count < PALETTE_ROWS_SHOWN ? palette.count : PALETTE_ROWS_SHOWN;
+            if (shown > 0)
+                app->palette_selected = (app->palette_selected + (key == VK_DOWN ? 1 : shown - 1)) % shown;
+            InvalidateRect(app->window, NULL, FALSE);
+            return;
+        }
         if (key == VK_RETURN) {
             if (app->focus == FOCUS_URL) {
-                if (editor->length > 0)
-                    post(app, browser_post_typed(app->browser, editor->text, editor->length));
-                app->focus = FOCUS_PAGE;
+                run_url_field(app, -1);
             } else if (app->focus == FOCUS_CONSOLE) {
                 if (editor->length > 0)
                     post(app, browser_post_console_line(app->browser, editor->text, editor->length));
@@ -1014,6 +1057,8 @@ static void on_key(App *app, WPARAM key)
             // An edit, or only the caret moving: the core keeps both.
             if (app->focus == FOCUS_FIELD)
                 send_field_edit(app);
+            if (app->focus == FOCUS_URL)
+                app->palette_selected = 0;
             InvalidateRect(app->window, NULL, FALSE);
         }
         return;
@@ -1083,6 +1128,8 @@ static void on_character(App *app, wchar_t unit)
     editor_insert(editor, utf8, (size_t)length);
     if (app->focus == FOCUS_FIELD)
         send_field_edit(app);
+    if (app->focus == FOCUS_URL)
+        app->palette_selected = 0;
     InvalidateRect(app->window, NULL, FALSE);
 }
 
@@ -1206,6 +1253,12 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wide,
     case MESSAGE_SHOW:
         on_show(app);
         return 0;
+    case MESSAGE_COMMAND: {
+        SkinCommand *command = (SkinCommand *)long_parameter;
+        run_skin_command(app, command);
+        free(command);
+        return 0;
+    }
     case WM_MOUSEWHEEL: {
         float notches = (float)GET_WHEEL_DELTA_WPARAM(wide) / WHEEL_DELTA;
         if (GetKeyState(VK_SHIFT) < 0)

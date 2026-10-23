@@ -211,44 +211,18 @@ static int post_text(Browser *browser, uint32_t kind, const char *text, size_t l
     return post(browser, kind, &size, sizeof size, parts, lengths, 1);
 }
 
-int browser_post_typed(Browser *browser, const char *text, size_t length)
-{
-    return post_text(browser, EVENT_TYPED, text, length);
-}
-
 int browser_post_navigate(Browser *browser, const char *url, size_t length)
 {
     return post_text(browser, EVENT_NAVIGATE, url, length);
 }
 
-int browser_post_back(Browser *browser)
+int browser_post_command(Browser *browser, const char *name, const char *argument, size_t argument_length)
 {
-    return post_simple(browser, EVENT_BACK, NULL, 0);
-}
-
-int browser_post_forward(Browser *browser)
-{
-    return post_simple(browser, EVENT_FORWARD, NULL, 0);
-}
-
-int browser_post_reload(Browser *browser)
-{
-    return post_simple(browser, EVENT_RELOAD, NULL, 0);
-}
-
-int browser_post_tab_open(Browser *browser)
-{
-    return post_simple(browser, EVENT_TAB_OPEN, NULL, 0);
-}
-
-int browser_post_tab_close(Browser *browser, uint32_t tab)
-{
-    return post_simple(browser, EVENT_TAB_CLOSE, &tab, sizeof tab);
-}
-
-int browser_post_tab_switch(Browser *browser, uint32_t tab)
-{
-    return post_simple(browser, EVENT_TAB_SWITCH, &tab, sizeof tab);
+    CommandEvent event = {(uint32_t)strlen(name), (uint32_t)argument_length};
+    const void *parts[2] = {name, argument ? argument : ""};
+    size_t lengths[2] = {event.name_length, argument ? argument_length : 0};
+    event.argument_length = (uint32_t)lengths[1];
+    return post(browser, EVENT_COMMAND, &event, sizeof event, parts, lengths, 2);
 }
 
 typedef struct EditEvent {
@@ -291,20 +265,6 @@ int browser_post_console_open(Browser *browser, int open)
 {
     int32_t value = open;
     return post_simple(browser, EVENT_CONSOLE_OPEN, &value, sizeof value);
-}
-
-int browser_post_search_engine(Browser *browser, int engine, const char *search_template)
-{
-    int32_t value = engine;
-    size_t length = search_template ? strlen(search_template) : 0;
-    const void *parts[1] = {search_template};
-    size_t lengths[1] = {length};
-    return post(browser, EVENT_SEARCH_ENGINE, &value, sizeof value, parts, lengths, 1);
-}
-
-int browser_post_clear_cookies(Browser *browser)
-{
-    return post_simple(browser, EVENT_CLEAR_COOKIES, NULL, 0);
 }
 
 int browser_post_pause(Browser *browser)
@@ -574,7 +534,7 @@ static void save_session(Browser *browser)
         file_writer_queue(&browser->writer, browser->files_directory, SESSION_FILE_NAME, bytes, length, NULL, NULL);
 }
 
-static void save_cookies(Browser *browser)
+void browser_save_cookies(Browser *browser)
 {
     CookieJar *jar = js_process_cookies(browser->js);
     if (!jar || !browser->files_directory || !browser->writer_started)
@@ -625,7 +585,7 @@ static void restore_session(Browser *browser)
 
 // ---- tabs and navigation input ---------------------------------------------------------------------
 
-static void open_tab(Browser *browser)
+void browser_open_tab(Browser *browser)
 {
     BrowserTab *before = browser_active(browser);
     remember_scroll(browser, before);
@@ -637,7 +597,7 @@ static void open_tab(Browser *browser)
     browser_mark_session(browser);
 }
 
-static void switch_to(Browser *browser, uint32_t index)
+void browser_switch_to(Browser *browser, uint32_t index)
 {
     if (index >= browser->tab_count || index == browser->active)
         return;
@@ -655,7 +615,7 @@ static void switch_to(Browser *browser, uint32_t index)
     browser_present(browser, tab, entry ? entry->scroll_y : 0);
 }
 
-static void close_tab(Browser *browser, uint32_t id)
+void browser_close_tab(Browser *browser, uint32_t id)
 {
     uint32_t index = 0;
     while (index < browser->tab_count && browser->tabs[index]->id != id)
@@ -664,6 +624,18 @@ static void close_tab(Browser *browser, uint32_t id)
         return;
     BrowserTab *tab = browser->tabs[index];
     int was_active = index == browser->active;
+    // tab.reopen brings back where the tab was: its current URL only, not its history (a
+    // URL too long for the slot is not kept). The oldest goes when the list is full.
+    HistoryEntry *closing = tab_current(tab);
+    size_t closing_length = closing && closing->url ? strlen(closing->url) : 0;
+    if (closing_length > 0 && closing_length < CLOSED_TAB_URL_BYTES) {
+        if (browser->closed_count == CLOSED_TAB_LIMIT) {
+            memmove(browser->closed_tabs[0], browser->closed_tabs[1], (CLOSED_TAB_LIMIT - 1) * sizeof browser->closed_tabs[0]);
+            browser->closed_count--;
+        }
+        memcpy(browser->closed_tabs[browser->closed_count], closing->url, closing_length + 1);
+        browser->closed_count++;
+    }
     memmove(&browser->tabs[index], &browser->tabs[index + 1], (browser->tab_count - index - 1) * sizeof *browser->tabs);
     browser->tab_count--;
     if (browser->platform.images_dropped) {
@@ -674,7 +646,7 @@ static void close_tab(Browser *browser, uint32_t id)
     if (browser->tab_count == 0) {
         // Always one tab: an empty strip has no URL field to type into.
         browser->active = 0;
-        open_tab(browser);
+        browser_open_tab(browser);
         return;
     }
     if (index < browser->active || browser->active >= browser->tab_count)
@@ -735,7 +707,7 @@ static int move_in_document(Browser *browser, BrowserTab *tab, int delta)
     return 1;
 }
 
-static void go_back(Browser *browser)
+void browser_go_back(Browser *browser)
 {
     BrowserTab *tab = browser_active(browser);
     if (!tab || tab->history_index <= 0)
@@ -745,7 +717,7 @@ static void go_back(Browser *browser)
     load_navigate(browser, tab, NULL, NAVIGATE_BACK, NULL, 0);
 }
 
-static void go_forward(Browser *browser)
+void browser_go_forward(Browser *browser)
 {
     BrowserTab *tab = browser_active(browser);
     if (!tab || tab->history_index < 0 || (uint32_t)(tab->history_index + 1) >= tab->history_count)
@@ -851,45 +823,17 @@ static void handle_event(Browser *browser, uint32_t kind, const uint8_t *payload
             tab_tap(browser, tab, event.x, event.y, href);
         break;
     }
-    case EVENT_TYPED:
     case EVENT_NAVIGATE: {
         uint32_t text_length;
         memcpy(&text_length, payload, 4);
-        const char *text = (const char *)payload + 4;
-        char *url = kind == EVENT_TYPED ? url_from_typed(browser->scratch, text, text_length, browser->search_engine, browser->search_template)
-                                        : url_normalize_typed(browser->scratch, text, text_length);
+        char *url = url_normalize_typed(browser->scratch, (const char *)payload + 4, text_length);
         if (url && tab)
             load_navigate(browser, tab, url, NAVIGATE_NEW, NULL, 0);
         break;
     }
-    case EVENT_BACK:
-        go_back(browser);
+    case EVENT_COMMAND:
+        command_handle(browser, payload, length);
         break;
-    case EVENT_FORWARD:
-        go_forward(browser);
-        break;
-    case EVENT_RELOAD:
-        if (tab && tab_current(tab))
-            load_navigate(browser, tab, tab_current(tab)->url, NAVIGATE_REPLACE, NULL, 0);
-        break;
-    case EVENT_TAB_OPEN:
-        open_tab(browser);
-        break;
-    case EVENT_TAB_CLOSE: {
-        uint32_t id;
-        memcpy(&id, payload, 4);
-        close_tab(browser, id);
-        break;
-    }
-    case EVENT_TAB_SWITCH: {
-        uint32_t id;
-        memcpy(&id, payload, 4);
-        for (uint32_t index = 0; index < browser->tab_count; index++) {
-            if (browser->tabs[index]->id == id)
-                switch_to(browser, index);
-        }
-        break;
-    }
     case EVENT_EDIT: {
         EditEvent event;
         memcpy(&event, payload, sizeof event);
@@ -942,34 +886,10 @@ static void handle_event(Browser *browser, uint32_t kind, const uint8_t *payload
             tab->console_dirty = 1;
         break;
     }
-    case EVENT_SEARCH_ENGINE: {
-        int32_t engine;
-        memcpy(&engine, payload, 4);
-        size_t template_length = length - 4;
-        if (template_length >= sizeof browser->search_template)
-            break;
-        char candidate[sizeof browser->search_template];
-        memcpy(candidate, payload + 4, template_length);
-        candidate[template_length] = 0;
-        if (engine < 0 || engine >= SEARCH_ENGINE_COUNT || (engine == SEARCH_CUSTOM && !url_is_search_template(candidate)))
-            break;
-        browser->search_engine = engine;
-        if (engine == SEARCH_CUSTOM || template_length > 0)
-            memcpy(browser->search_template, candidate, template_length + 1);
-        browser_mark_session(browser);
-        break;
-    }
-    case EVENT_CLEAR_COOKIES: {
-        CookieJar *jar = js_process_cookies(browser->js);
-        if (jar)
-            cookie_jar_clear(jar);
-        save_cookies(browser);
-        break;
-    }
     case EVENT_PAUSE:
         remember_scroll(browser, tab);
         save_session(browser);
-        save_cookies(browser);
+        browser_save_cookies(browser);
         break;
     case EVENT_IMAGE_DECODED:
         tab_image_decoded(browser, payload, length);
@@ -1343,7 +1263,7 @@ Browser *browser_create(const BrowserConfig *config)
     if (config->restore_session && browser->files_directory)
         restore_session(browser);
     if (browser->tab_count == 0 && config->open_tab)
-        open_tab(browser);
+        browser_open_tab(browser);
     browser_mark_chrome(browser);
     // The restored tab loads in the first browser_run, not here: a skin may not be ready for
     // answers until browser_create has returned (Java stores the handle the answers carry).
@@ -1357,7 +1277,7 @@ void browser_destroy(Browser *browser)
         return;
     if (browser->js && browser->writer_started) {
         save_session(browser);
-        save_cookies(browser);
+        browser_save_cookies(browser);
     }
     while (browser->tab_count > 0) {
         browser->tab_count--;

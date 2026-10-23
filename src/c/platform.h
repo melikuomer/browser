@@ -129,6 +129,10 @@ typedef struct Platform {
     void (*field)(void *context, const PlatformField *field);
     void (*select)(void *context, const PlatformSelect *select);
     void (*download)(void *context, uint32_t tab, const char *name, const char *type, const uint8_t *bytes, size_t length);
+    // A command only the skin can carry out (browser.h BrowserCommand: url.focus, palette.open,
+    // console.toggle, log.export), with its argument (palette.open: the text to put in the
+    // URL field, "" for none). Hop to the UI thread as for chrome.
+    void (*command)(void *context, const char *name, const char *argument, size_t length);
     // rgba premultiplied (pixels from C), or handle (pixels the platform decoded); generation
     // as in the display list's IMAGE items.
     void (*image_ready)(void *context, uint32_t tab, uint32_t index, const uint8_t *rgba, uint32_t width, uint32_t height, uint64_t handle);

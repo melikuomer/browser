@@ -354,12 +354,7 @@ static void parse_request(const char *url, AboutRequest *request)
     }
 }
 
-typedef struct AboutPage {
-    const char *name;
-    const char *question;  // what the page answers (about:about lists them)
-} AboutPage;
-
-static const AboutPage about_pages[] = {
+const AboutPage about_pages[] = {
     {"dom", "What is in the page's document, and which computed style did each element get?"},
     {"layout", "Where did layout put each box, and how big is it?"},
     {"displaylist", "What exactly is drawn, in paint order: kind, rect, clip, colour?"},
@@ -371,7 +366,7 @@ static const AboutPage about_pages[] = {
     {"log", "What went wrong: uncaught errors, console.error, missing web APIs, network and HTTP failures?"},
     {"about", "Which pages there are, and which tab they look at."},
 };
-#define ABOUT_PAGE_COUNT (sizeof about_pages / sizeof about_pages[0])
+const uint32_t about_page_count = sizeof about_pages / sizeof about_pages[0];
 
 // What a tab shows right now: its document's own title and URL. Not the tab's history entry:
 // when an about: page is opened in the tab it inspects, the entry is already the about: URL
@@ -1340,7 +1335,7 @@ static void page_about(AboutWriter *writer, Browser *browser, uint32_t inspected
 {
     write_text(writer, "<p class=note>Views of the browser core's own state, made by the core and drawn by its own engine. They only look: "
                        "the tab they inspect is not changed by opening them. Each is a snapshot; reload to look again.</p><table>");
-    for (size_t index = 0; index < ABOUT_PAGE_COUNT; index++) {
+    for (size_t index = 0; index < about_page_count; index++) {
         write_format(writer, "<tr><td><a href=\"about:%s?tab=%u\">about:%s</a></td><td>%s</td></tr>", about_pages[index].name, inspected_id,
                      about_pages[index].name, about_pages[index].question);
     }
@@ -1373,7 +1368,7 @@ char *about_page(Browser *browser, BrowserTab *tab, Arena *arena, const char *ur
         return empty;
     }
     int known = 0;
-    for (size_t index = 0; index < ABOUT_PAGE_COUNT; index++)
+    for (size_t index = 0; index < about_page_count; index++)
         known |= strcmp(about_pages[index].name, request.name) == 0;
     BrowserTab *previous = browser_find_tab(browser, browser->previous_tab);
     uint32_t inspected_id = request.has_tab ? request.tab : previous && previous != tab ? previous->id : tab->id;
@@ -1401,7 +1396,7 @@ char *about_page(Browser *browser, BrowserTab *tab, Arena *arena, const char *ur
     else
         write_format(&writer, "no tab %u", inspected_id);
     write_text(&writer, "</p><nav>");
-    for (size_t index = 0; index < ABOUT_PAGE_COUNT; index++) {
+    for (size_t index = 0; index < about_page_count; index++) {
         int here = strcmp(about_pages[index].name, request.name) == 0;
         write_format(&writer, "<a%s href=\"about:%s?tab=%u\">%s</a>", here ? " class=here" : "", about_pages[index].name, inspected_id,
                      about_pages[index].name);

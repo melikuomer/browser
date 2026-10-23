@@ -1289,3 +1289,47 @@ behaviour we lacked:
   what Cloudflare's frame document does next is untested (no third live run). If it then refuses, the likely inputs are
   the ones #76 named (a Chrome User-Agent from a non-Blink engine, no client hints) or the frame's own checks:
   inference, not tested.
+
+## #85: every user action is a command; the URL bar is its palette (owner approved 2026-10-23)
+
+- **One table.** src/c/browser_commands.c: each row is a name, a one-line description, an argument kind (none, required
+  text, optional text, a tab id) and the function that runs it. 29 rows: navigate, back, forward, reload, stop, tab.new,
+  tab.close, tab.switch, tab.next, tab.previous, tab.reopen, find, url.focus, palette.open, console.toggle, log.export,
+  cookies.clear, cache.clear, search.engine, and about.<page> for each of the 10 about: pages. Skins post names
+  (browser_post_command, one EVENT_COMMAND in the inbox); the old per-action posts (typed, back, forward, reload,
+  tab_open/close/switch, search_engine, clear_cookies) are gone from browser.h, so a skin that wants an action has no
+  other way in. browser_post_navigate stays for tools (a URL, no search). The per-site toggles (JS, images) are not rows
+  yet: they land with #86's config keys, not as stubs.
+- **Rows only a skin can do** (url.focus, palette.open, console.toggle, log.export) run in the core like any other and
+  come back through a new Platform.command(name, argument) on the core thread. One path for keys, buttons and the
+  palette; the host platform records them, so the end-to-end test sees them. Two uses fall out: tab.new with no address
+  asks the skin for its URL field, and a row that needs text run without it (Ctrl+F: find) opens the palette with
+  "> find " typed. log.export builds the part of the report every platform shares (recent navigations, the error ring,
+  the custom engine's URL redacted as ErrorReport.redact does) and hands it over as the argument: Windows saves it to
+  Downloads; Android keeps its own richer export (device, APK hash, crash file, build-variant timing, the pgo profile).
+- **Bindings are data, and checked.** Windows: src/win32/win32_bindings.h (keys with exact modifiers, chrome buttons,
+  the rows it carries out), no windows.h so the host test compiles it. Android: Browser.Commands constants; the host
+  test reads them from the source. Both skins are scanned for a literal name passed to the post call. Bindings: Ctrl+L/F6
+  url.focus, Ctrl+T tab.new, Ctrl+Shift+T tab.reopen, Ctrl+W tab.close, Ctrl+(Shift+)Tab tab.next/previous, Ctrl+R/F5
+  reload (the button is stop while loading), F12 console.toggle, Alt+Left/Right back/forward, Ctrl+Shift+P palette.open,
+  Ctrl+F find. Android: the bottom bar (back, long-press forward, console), the tab strip (switch, close, +), swipes
+  (tab.switch by id: no wrap, as before), the URL field's long-press menu (engines, reload, stop, find, reopen, all
+  commands, clear cookies, clear cache), the console's Log button.
+- **Palette.** browser_palette(text) is pure and thread-safe: the skin calls it on every edit and draws the rows (Win32:
+  our renderer, a dropdown under the URL field with Up/Down; Android: a list above the bottom bar). '>' lists commands
+  filtered by the word after it, the rest of the line being the argument; "about:" lists the pages; anything else is an
+  address and lists nothing. Ranking: the best subsequence placement (a small DP; names are short), +8 at the name's
+  start, +6 after a '.', +4 for adjacent characters, -1 per character skipped; ties go to the shorter name, then the
+  table's order; an empty query keeps the table's order. Enter takes the highlighted row; with none, an address
+  navigates, '>' with no match does nothing. Picking an about: page opens it in a new tab inspecting the current one
+  (typing a full about: URL that matches no page still navigates in place, as before).
+- **Behaviour that changed.** stop before the new document shows puts the tab's history back on the page still shown
+  (the pushed entry is dropped; title and URL bar follow), so back, the URL bar and the page agree (load_navigate keeps
+  stop_index/stop_pushed for it). tab.reopen brings back the URL a closed tab showed, not its history (10 kept, URLs up
+  to 2047 bytes). find counts matches in drawn text only and scrolls to the top of the box holding the match; no
+  highlight yet, the status line says "Match 2 of 5". cache.clear deletes the compiled-script cache (queue dropped, the
+  file in hand waited for) and the saved pages (writer flushed first); neither skin keeps an HTTP cache. The Android
+  URL field no longer has its text replaced by chrome updates while it is being edited (a page loading meanwhile used to
+  overwrite what was being typed).
+- **Not measured, no claim:** the cost of the palette per keystroke (about 30 rows through a DP of at most 64x64 per row;
+  expected to be well under a millisecond, but not timed) and anything on a phone or on Windows.

@@ -100,7 +100,7 @@ static long evaluate_number(Browser *browser, const char *source)
 
 static void typed(HostPlatform *host, const char *text)
 {
-    browser_post_typed(host->browser, text, strlen(text));
+    browser_post_command(host->browser, "navigate", text, strlen(text));
     host_run_until_loaded(host, 10000);
 }
 
@@ -183,7 +183,7 @@ static void page_cases(void)
         page_pushed_before += strcmp(arenas[index].lifetime, "page") == 0 ? arenas[index].arena->pushed_bytes : 0;
 
     // A second tab: its about: pages inspect the tab that was active before it.
-    browser_post_tab_open(browser);
+    browser_post_command(browser, "tab.new", "", 0);
     host_run_for(&host, 50);
     uint32_t viewer = browser_active_tab(browser);
     check(viewer != inspected, "second_tab_opens", NULL);
@@ -341,7 +341,9 @@ static void page_cases(void)
     free(before);
 
     // A web page cannot send the user to an about: page.
-    browser_post_tab_switch(browser, inspected);
+    char inspected_id[16];
+    snprintf(inspected_id, sizeof inspected_id, "%u", inspected);
+    browser_post_command(browser, "tab.switch", inspected_id, strlen(inspected_id));
     host_run_for(&host, 50);
     browser_post_tap(browser, 5, 99999, "about:dom");
     host_run_until_loaded(&host, 10000);
@@ -357,7 +359,7 @@ static void page_cases(void)
     check(strcmp(active_url(browser), "about:dom?tab=1") == 0, "same_tab_url", active_url(browser));
     check(strstr(evaluate(browser, "document.getElementById('inspected').textContent"), "Example Domain") != NULL,
           "same_tab_inspects_the_page_it_replaces", evaluate(browser, "document.body.textContent.slice(0, 300)"));
-    browser_post_back(browser);
+    browser_post_command(browser, "back", "", 0);
     host_run_until_loaded(&host, 10000);
     check(strcmp(browser_tab_title(browser, browser_active_tab(browser)), "Example Domain") == 0, "back_from_about_page", active_url(browser));
     stop(&host);
@@ -377,7 +379,7 @@ static void script_cache_cases(void)
     // Let the writer thread write what the first visit compiled.
     host_run_for(&host, 500);
     usleep(300 * 1000);
-    browser_post_tab_open(browser);
+    browser_post_command(browser, "tab.new", "", 0);
     host_run_for(&host, 50);
     typed(&host, "about:scriptcache");
     long misses = evaluate_number(browser, "document.querySelector('#summary tr[data-key=misses] td').textContent");
@@ -413,7 +415,7 @@ static void worker_cases(void)
     typed(&host, "https://worker.test/");
     host_run_until(&host, title_is_answer, NULL, 10000);
     check(strcmp(browser_tab_title(browser, 1), "answer 42") == 0, "worker_page_runs", browser_tab_title(browser, 1));
-    browser_post_tab_open(browser);
+    browser_post_command(browser, "tab.new", "", 0);
     host_run_for(&host, 50);
     typed(&host, "about:workers");
     char *rows = evaluate(browser, "[...document.querySelectorAll('tr.worker')].map(r => r.dataset.state + ' ' + r.textContent).join('\\n')");
@@ -424,7 +426,7 @@ static void worker_cases(void)
     check_no_uncaught(browser, "workers");
     evaluate_in(browser, 1, "worker.terminate()");
     host_run_for(&host, 200);
-    browser_post_reload(browser);
+    browser_post_command(browser, "reload", "", 0);
     host_run_until_loaded(&host, 10000);
     rows = evaluate(browser, "[...document.querySelectorAll('tr.worker')].map(r => r.dataset.state).join(',')");
     check(strcmp(rows, "let-go") == 0, "workers_terminated_let_go", rows);

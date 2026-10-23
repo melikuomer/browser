@@ -48,6 +48,9 @@ void script_cache_close(ScriptCache *cache);
 void script_cache_flush(ScriptCache *cache);
 // Holds (1) or releases (0) the writer thread between files, so tests can see a queue fill.
 void script_cache_pause_writer(ScriptCache *cache, int paused);
+// JS thread (the cache.clear command): drops the queued writes, waits for the one in hand,
+// deletes every file. Returns the files deleted. cache may be NULL.
+uint32_t script_cache_clear(ScriptCache *cache);
 
 // What JS_Eval(source, url, eval_type | JS_EVAL_FLAG_COMPILE_ONLY) returns (a function, or
 // a module whose imports are resolved), from the cache when it can. source has a NUL at

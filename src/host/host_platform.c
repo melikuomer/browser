@@ -716,6 +716,24 @@ static void host_download(void *context, uint32_t tab, const char *name, const c
     host->download_length = length;
 }
 
+static void host_command(void *context, const char *name, const char *argument, size_t length)
+{
+    HostPlatform *host = context;
+    host->counters.commands++;
+    size_t room = sizeof host->commands - host->commands_length;
+    int written = length > 100 ? snprintf(host->commands + host->commands_length, room, "%s (%zu bytes)\n", name, length)
+                               : snprintf(host->commands + host->commands_length, room, "%s %.*s\n", name, (int)length, argument);
+    free(host->command_argument);
+    host->command_argument = malloc(length + 1);
+    host->command_argument_length = host->command_argument ? length : 0;
+    if (host->command_argument) {
+        memcpy(host->command_argument, argument, length);
+        host->command_argument[length] = 0;
+    }
+    if (written > 0 && (size_t)written < room)
+        host->commands_length += (size_t)written;
+}
+
 static void host_image_ready(void *context, uint32_t tab, uint32_t index, const uint8_t *rgba, uint32_t width, uint32_t height, uint64_t handle)
 {
     (void)tab;
@@ -794,6 +812,7 @@ Platform host_platform_interface(HostPlatform *host)
     platform.field = host_field;
     platform.select = host_select;
     platform.download = host_download;
+    platform.command = host_command;
     platform.image_ready = host_image_ready;
     platform.images_dropped = host_images_dropped;
     platform.decode_text = host_decode_text;
@@ -824,6 +843,7 @@ void host_platform_destroy(HostPlatform *host)
     free(host->fixtures);
     free(host->display_list);
     free(host->console);
+    free(host->command_argument);
     pthread_mutex_destroy(&host->lock);
     pthread_cond_destroy(&host->changed);
 }

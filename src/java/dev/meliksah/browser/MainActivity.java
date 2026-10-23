@@ -83,6 +83,10 @@ public final class MainActivity extends Activity {
     private Button backButton;
     private EditText urlField;
     private Button tabsButton;
+    // The URL field as a palette (#85): the rows browser_palette lists for its text, above the
+    // bottom bar while the field has focus and starts with '>' or "about:".
+    private ScrollView paletteScroll;
+    private LinearLayout paletteList;
     // The one platform text field behind every page field: the focused form control's value,
     // caret and IME composition live here while it has focus, and every change goes to the
     // core (Browser.edit). See NOTES.md "Forms".
@@ -185,6 +189,16 @@ public final class MainActivity extends Activity {
                 MainActivity shown = activity;
                 if (shown != null) {
                     shown.saveDownload(name, type, bytes);
+                }
+            });
+        }
+
+        @Override
+        public void command(String name, String argument) {
+            ui.post(() -> {
+                MainActivity shown = activity;
+                if (shown != null) {
+                    shown.runSkinCommand(name, argument);
                 }
             });
         }
@@ -594,7 +608,7 @@ public final class MainActivity extends Activity {
         Button exportButton = new Button(this);
         exportButton.setText("Log");
         exportButton.setContentDescription("Export error log");
-        exportButton.setOnClickListener(view -> exportErrorLog(null));
+        exportButton.setOnClickListener(view -> browser.command(Browser.Commands.LOG_EXPORT, ""));
         consoleRow.addView(exportButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         consolePanel.addView(consoleRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(consolePanel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -616,6 +630,14 @@ public final class MainActivity extends Activity {
         loadBar.setVisibility(View.INVISIBLE);
         root.addView(loadBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
 
+        paletteScroll = new ScrollView(this);
+        paletteScroll.setBackgroundColor(0xFFFAFAFC);
+        paletteScroll.setVisibility(View.GONE);
+        paletteList = new LinearLayout(this);
+        paletteList.setOrientation(LinearLayout.VERTICAL);
+        paletteScroll.addView(paletteList);
+        root.addView(paletteScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         bottomBar = new BottomBar(this);
         bottomBar.setOrientation(LinearLayout.HORIZONTAL);
         bottomBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -627,7 +649,7 @@ public final class MainActivity extends Activity {
         backButton.setContentDescription("Back (long press: forward)");
         backButton.setOnClickListener(view -> goBack());
         backButton.setOnLongClickListener(view -> {
-            browser.forward();
+            browser.command(Browser.Commands.FORWARD, "");
             return true;
         });
         bottomBar.addView(backButton, new LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -640,7 +662,27 @@ public final class MainActivity extends Activity {
         urlField.setOnFocusChangeListener((view, focused) -> {
             // Editing shows the URL; at rest the field shows the page title.
             bottomBar.swipesEnabled = !focused;
+            Browser.Chrome chrome = SHELL.chrome;
+            if (focused && chrome != null) {
+                urlField.setText(chrome.url);
+                urlField.selectAll();
+            }
             showAddress();
+            showPalette();
+        });
+        urlField.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable text) {
+                showPalette();
+            }
         });
         urlField.setOnEditorActionListener((view, actionId, event) -> {
             boolean enterKey = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN;
@@ -662,7 +704,7 @@ public final class MainActivity extends Activity {
         Button consoleButton = new Button(this);
         consoleButton.setText(">_");
         consoleButton.setContentDescription("JavaScript console");
-        consoleButton.setOnClickListener(view -> togglePanel(consolePanel));
+        consoleButton.setOnClickListener(view -> browser.command(Browser.Commands.CONSOLE_TOGGLE, ""));
         bottomBar.addView(consoleButton, new LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(bottomBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return root;
@@ -692,7 +734,7 @@ public final class MainActivity extends Activity {
         }
         int next = direction == BottomBar.SWIPE_LEFT ? chrome.active + 1 : chrome.active - 1;
         if (next >= 0 && next < chrome.tabIds.length) {
-            browser.switchTab(chrome.tabIds[next]);
+            browser.command(Browser.Commands.TAB_SWITCH, Integer.toString(chrome.tabIds[next]));
         }
     }
 
@@ -741,7 +783,7 @@ public final class MainActivity extends Activity {
             label.setText(chrome.tabLabels[index]);
             label.setTextColor(Color.BLACK);
             label.setPadding(dp(12), dp(10), dp(4), dp(10));
-            label.setOnClickListener(view -> browser.switchTab(id));
+            label.setOnClickListener(view -> browser.command(Browser.Commands.TAB_SWITCH, Integer.toString(id)));
             chip.addView(label);
             TextView close = new TextView(this);
             close.setText("×");
@@ -749,7 +791,7 @@ public final class MainActivity extends Activity {
             close.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
             close.setTextColor(0xFF555555);
             close.setPadding(dp(6), dp(6), dp(10), dp(6));
-            close.setOnClickListener(view -> browser.closeTab(id));
+            close.setOnClickListener(view -> browser.command(Browser.Commands.TAB_CLOSE, Integer.toString(id)));
             chip.addView(close);
             LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
             chipParams.setMargins(0, 0, dp(1), 0);
@@ -761,26 +803,94 @@ public final class MainActivity extends Activity {
         newTab.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         newTab.setTextColor(Color.BLACK);
         newTab.setPadding(dp(16), dp(4), dp(16), dp(4));
-        newTab.setOnClickListener(view -> {
-            browser.openTab();
-            urlField.requestFocus();
-            showKeyboard(urlField);
-        });
+        // The core asks for the URL field back (url.focus) once the tab is there.
+        newTab.setOnClickListener(view -> browser.command(Browser.Commands.TAB_NEW, ""));
         tabStrip.addView(newTab);
         tabsButton.setText(String.valueOf(chrome.tabIds.length));
     }
 
-    // The field at rest shows where you are (title, else the URL); while editing, the URL.
+    // The field at rest shows where you are (title, else the URL). While it is being edited the
+    // chrome leaves it alone: a page loading meanwhile would replace what is being typed (the
+    // focus listener put the URL in when editing began).
     private void showAddress() {
         Browser.Chrome chrome = SHELL.chrome;
-        if (chrome == null) {
+        if (chrome == null || urlField.hasFocus()) {
             return;
         }
-        if (urlField.hasFocus()) {
-            urlField.setText(chrome.url);
-            urlField.selectAll();
-        } else {
-            urlField.setText(chrome.loading || chrome.title.isEmpty() ? chrome.url : chrome.title);
+        urlField.setText(chrome.loading || chrome.title.isEmpty() ? chrome.url : chrome.title);
+    }
+
+    // The palette under the URL field: rebuilt on each edit (a few dozen rows at most, ranked
+    // by the core; nothing here but the views).
+    private void showPalette() {
+        Browser.Palette palette = urlField.hasFocus() ? Browser.palette(urlField.getText().toString()) : null;
+        paletteList.removeAllViews();
+        if (palette == null || palette.mode == Browser.Palette.ADDRESS) {
+            paletteScroll.setVisibility(View.GONE);
+            return;
+        }
+        int shown = Math.min(palette.names.length, 8);
+        for (int index = 0; index < shown; index++) {
+            int chosen = index;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setPadding(dp(14), dp(6), dp(14), dp(6));
+            if (index == 0) {
+                row.setBackgroundColor(0xFFE8F0FE);  // what Enter takes
+            }
+            TextView label = new TextView(this);
+            label.setText(palette.labels[index]);
+            label.setTextColor(Color.BLACK);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            row.addView(label);
+            TextView description = new TextView(this);
+            description.setText(palette.descriptions[index]);
+            description.setTextColor(0xFF5F6368);
+            description.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            row.addView(description);
+            row.setOnClickListener(view -> runPaletteEntry(palette, chosen));
+            paletteList.addView(row);
+        }
+        if (shown == 0) {
+            TextView empty = new TextView(this);
+            empty.setText(palette.mode == Browser.Palette.PAGES ? "No about: page by that name; Go opens the address" : "No command matches");
+            empty.setTextColor(0xFF5F6368);
+            empty.setPadding(dp(14), dp(10), dp(14), dp(10));
+            paletteList.addView(empty);
+        }
+        paletteScroll.setVisibility(View.VISIBLE);
+    }
+
+    private void runPaletteEntry(Browser.Palette palette, int index) {
+        String argument = palette.argumentKinds[index] == 0 ? "" : palette.argument;
+        hideKeyboard(urlField);
+        urlField.clearFocus();
+        browser.command(palette.names[index], argument);
+    }
+
+    // A command row the core handed back for this skin to carry out (Shell.command). UI.
+    private void runSkinCommand(String name, String argument) {
+        switch (name) {
+            case Browser.Commands.URL_FOCUS:
+                urlField.requestFocus();
+                showKeyboard(urlField);
+                break;
+            case Browser.Commands.PALETTE_OPEN:
+                urlField.requestFocus();
+                urlField.setText(argument.isEmpty() ? ">" : argument);
+                urlField.setSelection(urlField.getText().length());
+                showKeyboard(urlField);
+                break;
+            case Browser.Commands.CONSOLE_TOGGLE:
+                togglePanel(consolePanel);
+                break;
+            case Browser.Commands.LOG_EXPORT:
+                // The core's report is the argument; this skin's own has more in it (the device,
+                // the APK's hash, a crash file, the build variant's timing), so it is used instead.
+                exportErrorLog(null);
+                break;
+            default:
+                break;
         }
     }
 
@@ -811,13 +921,22 @@ public final class MainActivity extends Activity {
         browser.tap(pageX, pageY, nearbyHref);
     }
 
+    // Go in the URL field: the palette's first row when it lists any, else the text is an
+    // address or words to search for (the core decides which).
     private void navigateFromUrlField() {
         String typed = urlField.getText().toString();
+        Browser.Palette palette = Browser.palette(typed);
+        if (palette.mode != Browser.Palette.ADDRESS && palette.names.length > 0) {
+            runPaletteEntry(palette, 0);
+            return;
+        }
+        if (palette.mode == Browser.Palette.COMMANDS) {
+            return;  // nothing matches: the field stays open to fix the word
+        }
         hideKeyboard(urlField);
         urlField.clearFocus();
         if (!typed.trim().isEmpty()) {
-            // An address navigates; anything else is a search with the chosen engine (the core decides).
-            browser.typed(typed);
+            browser.command(Browser.Commands.NAVIGATE, typed);
         }
     }
 
@@ -829,7 +948,7 @@ public final class MainActivity extends Activity {
             moveTaskToBack(true);
             return;
         }
-        browser.back();
+        browser.command(Browser.Commands.BACK, "");
     }
 
     private void runConsoleLine() {
@@ -993,6 +1112,14 @@ public final class MainActivity extends Activity {
 
     private static final int MENU_CLEAR_COOKIES = 1000;
     private static final int MENU_SET_CUSTOM_ENGINE = 1001;
+    private static final int MENU_CLEAR_CACHE = 1002;
+    private static final int MENU_REOPEN_TAB = 1003;
+    private static final int MENU_FIND = 1004;
+    private static final int MENU_RELOAD = 1005;
+    private static final int MENU_STOP = 1006;
+    private static final int MENU_COMMANDS = 1007;
+    // search.engine's argument for each of Browser.SEARCH_ENGINE_NAMES (custom: its template).
+    private static final String[] SEARCH_ENGINE_ARGUMENTS = {"google", "duckduckgo"};
 
     // The custom search engine: a URL with %s for the query (Kagi's "search URL with token", for
     // one). Choosing the custom engine with no template asks for one first.
@@ -1010,7 +1137,7 @@ public final class MainActivity extends Activity {
                         android.widget.Toast.makeText(this, "Needs an http(s) address containing %s", android.widget.Toast.LENGTH_LONG).show();
                         return;
                     }
-                    browser.searchEngine(Browser.SEARCH_CUSTOM, template);
+                    browser.command(Browser.Commands.SEARCH_ENGINE, template);
                 }).setNegativeButton("Cancel", null).show();
     }
 
@@ -1023,19 +1150,49 @@ public final class MainActivity extends Activity {
             menu.getMenu().add(0, choice, choice, "Search with " + Browser.SEARCH_ENGINE_NAMES[choice]).setChecked(choice == engine);
         }
         menu.getMenu().setGroupCheckable(0, true, true);
-        menu.getMenu().add(1, MENU_SET_CUSTOM_ENGINE, Browser.SEARCH_ENGINE_NAMES.length, "Set custom search URL…");
-        menu.getMenu().add(1, MENU_CLEAR_COOKIES, Browser.SEARCH_ENGINE_NAMES.length + 1, "Clear cookies");
+        int order = Browser.SEARCH_ENGINE_NAMES.length;
+        menu.getMenu().add(1, MENU_SET_CUSTOM_ENGINE, order++, "Set custom search URL…");
+        menu.getMenu().add(1, MENU_RELOAD, order++, "Reload");
+        menu.getMenu().add(1, MENU_STOP, order++, "Stop loading");
+        menu.getMenu().add(1, MENU_FIND, order++, "Find in page…");
+        menu.getMenu().add(1, MENU_REOPEN_TAB, order++, "Reopen closed tab");
+        menu.getMenu().add(1, MENU_COMMANDS, order++, "All commands…");
+        menu.getMenu().add(1, MENU_CLEAR_COOKIES, order++, "Clear cookies");
+        menu.getMenu().add(1, MENU_CLEAR_CACHE, order++, "Clear cache");
         menu.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == MENU_CLEAR_COOKIES) {
-                browser.clearCookies();
-                android.widget.Toast.makeText(this, "Cookies cleared", android.widget.Toast.LENGTH_SHORT).show();
-                return true;
+            switch (item.getItemId()) {
+                case MENU_CLEAR_COOKIES:
+                    browser.command(Browser.Commands.COOKIES_CLEAR, "");
+                    android.widget.Toast.makeText(this, "Cookies cleared", android.widget.Toast.LENGTH_SHORT).show();
+                    return true;
+                case MENU_CLEAR_CACHE:
+                    browser.command(Browser.Commands.CACHE_CLEAR, "");
+                    android.widget.Toast.makeText(this, "Cache cleared", android.widget.Toast.LENGTH_SHORT).show();
+                    return true;
+                case MENU_RELOAD:
+                    browser.command(Browser.Commands.RELOAD, "");
+                    return true;
+                case MENU_STOP:
+                    browser.command(Browser.Commands.STOP, "");
+                    return true;
+                case MENU_FIND:
+                    browser.command(Browser.Commands.FIND, "");  // no text: the core opens the palette on it
+                    return true;
+                case MENU_REOPEN_TAB:
+                    browser.command(Browser.Commands.TAB_REOPEN, "");
+                    return true;
+                case MENU_COMMANDS:
+                    browser.command(Browser.Commands.PALETTE_OPEN, "");
+                    return true;
+                default:
+                    break;
             }
             if (item.getItemId() == MENU_SET_CUSTOM_ENGINE || (item.getItemId() == Browser.SEARCH_CUSTOM && !Browser.isSearchTemplate(template))) {
                 askForSearchTemplate();
                 return true;
             }
-            browser.searchEngine(item.getItemId(), template);
+            boolean custom = item.getItemId() == Browser.SEARCH_CUSTOM;
+            browser.command(Browser.Commands.SEARCH_ENGINE, custom ? template : SEARCH_ENGINE_ARGUMENTS[item.getItemId()]);
             return true;
         });
         menu.show();
@@ -1131,8 +1288,7 @@ public final class MainActivity extends Activity {
             if (url.isEmpty() || url.startsWith("#")) {
                 continue;
             }
-            browser.openTab();
-            browser.navigate(url);
+            browser.command(Browser.Commands.TAB_NEW, url);
         }
         try {
             opened.createNewFile();

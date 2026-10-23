@@ -36,10 +36,10 @@ git -C "$ROOT" archive "$BEFORE_REV" src | tar -x -C "$B/m18"
 A_SOURCES=""
 A_NAMES="$COMMON jni_bridge"
 [ "$A_KIND" = core ] && A_NAMES="$COMMON jni_bridge jni_browser browser browser_fetch browser_load browser_tab url session page_store file_io text_decode"
-# js_worker (#83) and browser_about (#84) exist from those items on; a base before them has
-# none to build.
-for name in $A_NAMES js_worker browser_about; do
-    [ "$name" = js_worker -o "$name" = browser_about ] && [ ! -f "$B/m18/src/c/$name.c" ] && continue
+# js_worker (#83), browser_about (#84) and browser_commands (#85) exist from those items on; a
+# base before them has none to build.
+for name in $A_NAMES js_worker browser_about browser_commands; do
+    [ "$name" = js_worker -o "$name" = browser_about -o "$name" = browser_commands ] && [ ! -f "$B/m18/src/c/$name.c" ] && continue
     A_SOURCES="$A_SOURCES $B/m18/src/c/$name.c"
 done
 timeout 600 gcc -O2 -shared -fPIC $D -I"$QJS" -I"$B/m18/src/c" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
@@ -58,7 +58,7 @@ fi
 # B: this tree.
 mkdir -p "$B/b"
 B_SOURCES=""
-for name in $COMMON js_worker jni_bridge jni_browser browser browser_fetch browser_load browser_tab browser_about url session page_store file_io text_decode; do
+for name in $COMMON js_worker jni_bridge jni_browser browser browser_fetch browser_load browser_tab browser_about browser_commands url session page_store file_io text_decode; do
     B_SOURCES="$B_SOURCES $ROOT/src/c/$name.c"
 done
 timeout 600 gcc -O2 -shared -fPIC $D -I"$QJS" -I"$ROOT/src/c" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \

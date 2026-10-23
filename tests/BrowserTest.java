@@ -53,6 +53,15 @@ public final class BrowserTest {
         public void download(int tab, String name, String type, byte[] bytes) {
         }
 
+        final StringBuffer commands = new StringBuffer();
+        volatile String lastArgument = "";
+
+        @Override
+        public void command(String name, String argument) {
+            lastArgument = argument;
+            commands.append(name).append(' ').append(argument.length() > 40 ? "(" + argument.length() + " chars)" : argument).append('\n');
+        }
+
         public void imageReady(int tab, int index, byte[] rgba, int width, int height, long handle) {
         }
 
@@ -330,9 +339,29 @@ public final class BrowserTest {
             System.out.println("  (slots made: " + first[6] + " after round one, " + second[6] + " after round two; the server saw "
                     + hits("/drip-now") + " of " + 2 * CANCEL_COUNT
                     + " fetches and " + hits("/drip-close-now") + " of " + 2 * CANCEL_COUNT + " EventSources cancelled in their own turn)");
-            browser.typed("merhaba dünya");
+            browser.command(Browser.Commands.NAVIGATE, "merhaba dünya");
             Thread.sleep(50);
             check(browser.url(tab).startsWith("https://www.google.com/search?q=merhaba+d%C3%BCnya"), "typed_text_searches", browser.url(tab));
+            // #85: rows the skin carries out come back through the Java platform; the palette is
+            // the core's ranking over JNI.
+            skin.commands.setLength(0);
+            browser.command(Browser.Commands.FIND, "");
+            browser.command(Browser.Commands.LOG_EXPORT, "");
+            for (int waited = 0; waited < 2000 && !skin.commands.toString().contains("log.export"); waited += 20) {
+                Thread.sleep(20);
+            }
+            String commands = skin.commands.toString();
+            check(commands.startsWith("palette.open > find \nlog.export (") && skin.lastArgument.contains("last navigations"),
+                    "skin_commands_through_java_platform", commands.replace('\n', '|'));
+            Browser.Palette palette = Browser.palette("> rel");
+            check(palette.mode == Browser.Palette.COMMANDS && palette.names.length > 0 && palette.names[0].equals(Browser.Commands.RELOAD)
+                    && palette.argumentKinds[0] == 0, "palette_through_jni", palette.names.length > 0 ? palette.names[0] : "(none)");
+            palette = Browser.palette("> nav example.com");
+            check(palette.names.length > 0 && palette.names[0].equals(Browser.Commands.NAVIGATE) && palette.argument.equals("example.com"),
+                    "palette_argument_through_jni", palette.argument);
+            palette = Browser.palette("about:mem");
+            check(palette.mode == Browser.Palette.PAGES && palette.labels.length > 0 && palette.labels[0].equals("about:memory"), "palette_pages_through_jni",
+                    palette.labels.length > 0 ? palette.labels[0] : "(none)");
         } finally {
             browser.close();
             server.stop(0);

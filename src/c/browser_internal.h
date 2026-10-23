@@ -45,27 +45,25 @@ enum {
     EVENT_FRAME,
     EVENT_VIEWPORT,
     EVENT_TAP,
-    EVENT_TYPED,
     EVENT_NAVIGATE,
-    EVENT_BACK,
-    EVENT_FORWARD,
-    EVENT_RELOAD,
-    EVENT_TAB_OPEN,
-    EVENT_TAB_CLOSE,
-    EVENT_TAB_SWITCH,
+    EVENT_COMMAND,        // a user action by name (#85, browser_commands.c)
     EVENT_EDIT,
     EVENT_ENTER,
     EVENT_BLUR,
     EVENT_CHOOSE_OPTION,
     EVENT_CONSOLE_LINE,
     EVENT_CONSOLE_OPEN,
-    EVENT_SEARCH_ENGINE,
-    EVENT_CLEAR_COOKIES,
     EVENT_PAUSE,
     EVENT_IMAGE_DECODED,
     EVENT_TAB_NAVIGATE,   // a navigation script, a link or a form asked for (never run inline)
     EVENT_WORKER,         // a dedicated worker posted to its page (#83): poll the tabs' workers
 };
+
+// EVENT_COMMAND's head; the name's bytes, then the argument's, follow.
+typedef struct CommandEvent {
+    uint32_t name_length;
+    uint32_t argument_length;
+} CommandEvent;
 
 // Every record: this header, then length payload bytes, padded to 8.
 typedef struct EventHeader {
@@ -317,6 +315,11 @@ typedef struct BrowserTab {
     uint8_t has_scroll_request;
     uint8_t console_dirty;
     uint32_t load_generation;
+    // The stop command's way back while a navigation has shown nothing yet: the history index
+    // of the page still shown, and whether the navigation pushed an entry past it. Set by the
+    // first navigation that starts from a shown page (one started meanwhile keeps it).
+    int32_t stop_index;
+    uint8_t stop_pushed;
     PageLoad *load;        // the navigation in progress
     PageLoad *frame_loads;
     char *console;
@@ -367,6 +370,8 @@ typedef struct DecodeWorker {
 // ---- the process -------------------------------------------------------------------------------------
 
 #define RECENT_NAVIGATIONS 20
+#define CLOSED_TAB_LIMIT 10
+#define CLOSED_TAB_URL_BYTES 2048
 
 struct Browser {
     Platform platform;
@@ -412,6 +417,13 @@ struct Browser {
     char recent[RECENT_NAVIGATIONS][320];
     uint32_t recent_count;
     uint32_t recent_next;
+    // tab.reopen (#85): the URLs closed tabs showed, oldest first.
+    char closed_tabs[CLOSED_TAB_LIMIT][CLOSED_TAB_URL_BYTES];
+    uint32_t closed_count;
+    // find (#85): the text looked for last, in which tab, and which match was shown (from 1).
+    char find_text[256];
+    uint32_t find_tab;
+    uint32_t find_match;
     BrowserCounters counters;
 };
 
@@ -428,6 +440,16 @@ void browser_present(Browser *browser, BrowserTab *tab, int32_t scroll_y);
 float browser_layout_width(Browser *browser, BrowserTab *tab);
 float browser_layout_height(Browser *browser, BrowserTab *tab);
 void inbox_post_internal(Browser *browser, uint32_t kind, const void *head, size_t head_length, const void *tail, size_t tail_length);
+// The user's tab and history actions; the commands (browser_commands.c) run them.
+void browser_open_tab(Browser *browser);
+void browser_switch_to(Browser *browser, uint32_t index);
+void browser_close_tab(Browser *browser, uint32_t id);
+void browser_go_back(Browser *browser);
+void browser_go_forward(Browser *browser);
+void browser_save_cookies(Browser *browser);
+
+// browser_commands.c: an EVENT_COMMAND record, on the core thread.
+void command_handle(Browser *browser, const uint8_t *payload, size_t length);
 int inbox_wait_nested(Browser *browser, int64_t timeout_ms, int (*handle)(Browser *, uint32_t, const uint8_t *, size_t, void *), void *opaque);
 
 // browser_fetch.c
@@ -455,6 +477,13 @@ void load_cancel_all(Browser *browser, BrowserTab *tab);
 // filled in: what the URL bar and history show, so a reload inspects the same tab. Never
 // NULL unless the arena is out of memory.
 char *about_page(Browser *browser, BrowserTab *tab, Arena *arena, const char *url, size_t *length, char **resolved);
+// The pages there are, for about:about, the palette's "about:" list and the commands' tests.
+typedef struct AboutPage {
+    const char *name;
+    const char *question;  // what the page answers (about:about lists them)
+} AboutPage;
+extern const AboutPage about_pages[];
+extern const uint32_t about_page_count;
 
 // browser_tab.c
 BrowserTab *tab_create(Browser *browser);

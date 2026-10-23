@@ -1,0 +1,22 @@
+Note: src/java/dev/meliksah/browser/Browser.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+PASS loads_through_java_platform
+PASS redirect_followed_by_core
+PASS present_reaches_skin
+PASS chrome_reaches_skin
+PASS script_and_sheet_ran
+PASS cookie_from_302_sent_by_fetch
+PASS console_text
+  (JNI transitions for this load incl. the test's own queries: 81)
+PASS console_panel_receives_text
+PASS worker_through_java_platform
+PASS cancelled_requests_release_their_slots
+PASS second_round_reuses_slots
+  (slots made: 36 after round one, 36 after round two; the server saw 3 of 24 fetches and 2 of 24 EventSources cancelled in their own turn)
+PASS typed_text_searches
+PASS skin_commands_through_java_platform
+PASS palette_through_jni
+PASS palette_argument_through_jni
+PASS palette_pages_through_jni
+PASS session_written_on_close
+passed 17 failed 0 skipped 0

@@ -2,6 +2,7 @@
 // over WinHTTP. Everything here except the fetch threads runs on the core thread; what the core
 // shows is copied into App's shared fields under app->lock and the window is told to repaint.
 #include "win32_skin.h"
+#include "win32_bindings.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -289,6 +290,34 @@ static void platform_download(void *context, uint32_t tab, const char *name, con
     DWORD written = 0;
     WriteFile(file, bytes, (DWORD)length, &written, NULL);
     CloseHandle(file);
+}
+
+// The core thread. log.export is done here, where the core's report (the argument) already
+// is: it goes to Downloads like a page's download. The others are the UI thread's.
+static void platform_command(void *context, const char *name, const char *argument, size_t length)
+{
+    App *app = context;
+    if (strcmp(name, WIN32_SKIN_LOG_EXPORT) == 0) {
+        SYSTEMTIME now;
+        GetLocalTime(&now);
+        char file_name[64];
+        snprintf(file_name, sizeof file_name, "error-log-%04u%02u%02u-%02u%02u%02u.txt", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute,
+                 now.wSecond);
+        platform_download(context, 0, file_name, "text/plain", (const uint8_t *)argument, length);
+        return;
+    }
+    size_t name_length = strlen(name);
+    if (name_length >= sizeof ((SkinCommand *)0)->name || !app->window)
+        return;
+    SkinCommand *command = malloc(sizeof *command + length + 1);
+    if (!command)
+        return;
+    memcpy(command->name, name, name_length + 1);
+    command->length = length;
+    memcpy(command->argument, argument, length);
+    command->argument[length] = 0;
+    if (!PostMessageW(app->window, MESSAGE_COMMAND, 0, (LPARAM)command))
+        free(command);
 }
 
 static void platform_image_ready(void *context, uint32_t tab, uint32_t index, const uint8_t *rgba, uint32_t width, uint32_t height,
@@ -730,6 +759,7 @@ static Platform platform_interface(App *app)
     platform.field = platform_field;
     platform.select = platform_select;
     platform.download = platform_download;
+    platform.command = platform_command;
     platform.image_ready = platform_image_ready;
     platform.images_dropped = platform_images_dropped;
     // decode_image stays NULL: no WebP or AVIF decoder on this skin yet (those images stay

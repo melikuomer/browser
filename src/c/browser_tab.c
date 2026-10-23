@@ -40,6 +40,7 @@ BrowserTab *tab_create(Browser *browser)
     }
     tab->id = browser->next_tab_id++;
     tab->history_index = -1;
+    tab->stop_index = -1;
     tab->loaded = 1;
     tab->timer_due = -1;
     tab->pending_scroll_y = PLATFORM_KEEP_SCROLL;

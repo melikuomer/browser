@@ -1,0 +1,260 @@
+== suite browser
+FAIL command_names_unique: 0 rows, 0 duplicates
+PASS command_rows_complete
+PASS command_find_by_name
+PASS command_find_rejects_other_names
+  (no command navigate)
+  (no command back)
+  (no command forward)
+  (no command reload)
+  (no command stop)
+  (no command tab.new)
+  (no command tab.close)
+  (no command tab.switch)
+  (no command tab.next)
+  (no command tab.previous)
+  (no command tab.reopen)
+  (no command find)
+  (no command log.export)
+  (no command cookies.clear)
+  (no command cache.clear)
+  (no command search.engine)
+  (no command url.focus)
+  (no command palette.open)
+  (no command console.toggle)
+FAIL command_table_has_every_action: 
+  (about page dom has no row opening it)
+  (about page layout has no row opening it)
+  (about page displaylist has no row opening it)
+  (about page memory has no row opening it)
+  (about page fetch has no row opening it)
+  (about page scriptcache has no row opening it)
+  (about page workers has no row opening it)
+  (about page timing has no row opening it)
+  (about page log has no row opening it)
+  (about page about has no row opening it)
+FAIL command_rows_match_about_pages: 10 pages, 0 page rows, 10 mismatches
+PASS palette_holds_every_command
+FAIL palette_lists_every_command_in_table_order: 
+FAIL palette_prefix_ranks_first: (none)
+FAIL palette_word_starts_rank_first: (none)
+FAIL palette_needs_no_space: (none)
+FAIL palette_ignores_case: (none)
+FAIL palette_subsequence_across_words: (none)
+FAIL palette_ties_go_to_the_shorter_name: (none)
+FAIL palette_no_match_lists_nothing: 
+FAIL palette_argument_after_the_word: 
+FAIL palette_trims_spaces: 
+FAIL palette_lists_about_pages: 
+FAIL palette_filters_about_pages: (none)
+FAIL palette_unknown_page_is_an_address: 
+PASS palette_address_lists_nothing
+  (win32 key 76 names url.focus: no such command)
+  (win32 key 117 names url.focus: no such command)
+  (win32 key 84 names tab.new: no such command)
+  (win32 key 84 names tab.reopen: no such command)
+  (win32 key 87 names tab.close: no such command)
+  (win32 key 9 names tab.next: no such command)
+  (win32 key 9 names tab.previous: no such command)
+  (win32 key 82 names reload: no such command)
+  (win32 key 116 names reload: no such command)
+  (win32 key 123 names console.toggle: no such command)
+  (win32 key 37 names back: no such command)
+  (win32 key 39 names forward: no such command)
+  (win32 key 80 names palette.open: no such command)
+  (win32 key 70 names find: no such command)
+  (win32 button 1 names tab.switch: no such command)
+  (win32 button 2 names tab.close: no such command)
+  (win32 button 3 names tab.new: no such command)
+  (win32 button 4 names back: no such command)
+  (win32 button 5 names forward: no such command)
+  (win32 button 6 names reload: no such command)
+  (win32 button 7 names stop: no such command)
+  (win32 button 9 names console.toggle: no such command)
+FAIL win32_bindings_resolve: 22 names, 23 unresolved
+FAIL win32_names_only_from_bindings: a literal command name in win32_main.c
+FAIL android_bindings_resolve: 0 names, 0 unresolved
+FAIL android_names_only_from_constants: a literal command name in MainActivity.java
+PASS fixture_example_loads
+PASS fixture_example_title
+PASS fixture_example_presented
+PASS fixture_example_chrome
+FAIL typed_address_loads_hackernews: Example Domain
+FAIL hackernews_sheet_applied: rgba(0, 0, 0, 0)
+FAIL typed_url_in_chrome: https://example.com/
+PASS back_returns
+PASS console_collapses_repeats_unit
+PASS console_collapses_across_appends
+PASS console_form_feed_clears
+PASS console_repeat_after_clear
+PASS console_partial_line_not_collapsed
+PASS console_capped_on_character_boundary
+PASS redirect_location_percent_encoded
+PASS status_429_keeps_page
+PASS navigation_sec_fetch_headers
+PASS script_sec_fetch_headers
+PASS inserted_script_fetched_like_m18
+PASS fetch_for_script
+PASS request_url_percent_encoded
+PASS cookie_from_redirect_sent_on_next_hop
+PASS charset_from_header_windows_1254
+PASS charset_from_meta_iso_8859_9
+PASS first_paint_before_scripts
+PASS repeated_sheet_fetched_once
+PASS repeated_sheet_at_last_position
+PASS sheets_fetched_in_parallel
+PASS scripts_keep_document_order
+PASS scripts_fetched_in_parallel
+PASS script_navigation_lands
+PASS form_post_submission
+PASS console_collapses_repeats
+PASS event_source_pieces_arrive
+PASS synchronous_xhr_waits_for_its_fetch
+PASS send_beacon_posts_through_core
+PASS tap_focuses_field_for_the_platform
+PASS platform_edit_reaches_page
+PASS worker_script_over_http
+PASS import_scripts_in_order
+PASS import_scripts_missing_is_network_error
+PASS import_scripts_needs_javascript_type
+PASS fetch_in_worker_through_core
+PASS worker_fetch_sends_same_origin_cookies
+PASS sync_xhr_in_worker
+PASS module_worker_imports
+PASS event_source_in_worker
+PASS streamed_body_in_worker
+PASS data_url_worker
+PASS nested_worker_requests_go_through_parent
+PASS nested_worker_stream_through_parent
+PASS missing_worker_script_fires_error
+PASS html_worker_script_refused
+PASS load_failure_said_on_console
+PASS workers_after_navigation
+FAIL command_navigate_address: 
+FAIL command_navigate_words_search: 
+FAIL command_back: 
+FAIL command_forward: 
+FAIL command_search_engine_custom: 
+FAIL command_bad_argument_is_reported: 
+PASS command_search_engine_named
+FAIL command_reload: number
+FAIL command_stop: was loading 0, loading 0, title , chrome loading 0
+FAIL command_tab_new: 
+FAIL command_tab_new_with_address: 
+FAIL command_tab_next_previous_wrap: 
+PASS command_tab_switch
+FAIL command_tab_close_and_reopen: 
+FAIL command_tab_close_by_id: 
+FAIL command_tab_reopen_until_empty: 
+FAIL command_find_first:  (scroll 0)
+FAIL command_find_next_scrolls:  (scroll 0)
+FAIL command_find_wraps: 
+FAIL command_find_none: 
+FAIL command_without_its_text_opens_the_palette: 
+PASS command_cookies_clear
+FAIL command_cache_clear: pages 0 -> 0, planted script file kept
+FAIL command_about_page_in_new_tab: 
+FAIL command_skin_rows_reach_the_skin: 
+FAIL command_unknown_is_reported: 
+FAIL push_state_entry: http://127.0.0.1:45297/pushed
+FAIL back_from_pushed_entry: http://127.0.0.1:45297/pushed
+FAIL switch_tab_shows_its_page: Şişli ğ
+FAIL session_restores_tabs: 
+FAIL restore_shows_stored_copy_first: status '', url http://127.0.0.1:45297/pushed, title 'HTTP 404', chromes 2, presents 2
+  trace:
+chrome 46 status '' progress 0.05 loading 1
+present 51 tab 1 scroll 0
+present 51 tab 1 scroll -2147483648
+chrome 51 status '' progress 1.00 loading 0
+PASS network_copy_replaces_stored
+FAIL restored_history_goes_back: HTTP 404
+PASS close_tab
+FAIL cancelled_requests_release_their_slots: 12 of 60 slots in use
+FAIL second_round_reuses_slots: 12 of 72 slots in use, 60 made after round one
+  (slots made: 60 after round one, 72 after round two; the server saw 2 of 24 fetches and 1 of 24 EventSources cancelled in their own turn, 150 platform cancels in all)
+PASS page_made_at_most_four_slots
+PASS four_streams_fill_the_table
+  (full table, page side: {"fetch":"TypeError: Failed to fetch: out of memory","xhr":"error 0","script":"error","image":"error"})
+  (full table, navigation to /landing: tab url http://127.0.0.1:45297/landing, title "", loading 1; chrome url http://127.0.0.1:45297/landing, loading 1, progress 0.05)
+  (full table, console: )
+PASS navigation_after_the_table_frees
+suite browser: passed 65 failed 54 skipped 0
+== suite about
+FAIL inspected_page_loads: 
+FAIL second_tab_opens: 
+FAIL about_url_names_the_previous_tab: 
+FAIL about_heading: 
+FAIL about_links_every_page: 
+FAIL about_names_inspected_tab: 
+PASS about_fits_412
+PASS about_no_uncaught
+FAIL dom_url: 
+FAIL dom_counts_every_element: page says 0, inspected tab has 3
+FAIL dom_tree_is_collapsible: 0
+FAIL dom_rows_name_tags: 
+FAIL dom_body_has_computed_style: TypeError: cannot read property 'querySelector' of undefined
+    at <eval> (<test>:1:47)
+PASS dom_fits_412
+PASS dom_no_uncaught
+FAIL dom_subtree_roots_at_node: 
+FAIL layout_row_per_box: boxes 0 rows 0
+FAIL layout_at_inspected_width: TypeError: cannot read property 'textContent' of null
+    at <eval> (<test>:1:9)
+FAIL layout_wireframe: 0
+PASS layout_fits_412
+PASS layout_no_uncaught
+PASS displaylist_row_per_item
+FAIL displaylist_kinds: 
+PASS displaylist_clip_column
+PASS displaylist_fits_412
+PASS displaylist_no_uncaught
+FAIL memory_every_lifetime: 
+FAIL memory_high_water: 
+FAIL memory_inspected_page_arena: 
+PASS memory_fits_412
+PASS memory_no_uncaught
+FAIL fetch_requests_started: page 0, counters 0
+FAIL fetch_bytes_received: TypeError: cannot read property 'textContent' of null
+    at <eval> (<test>:1:9)
+FAIL fetch_none_in_flight: TypeError: cannot read property 'textContent' of null
+    at <eval> (<test>:1:9)
+PASS fetch_cancelled_row
+PASS fetch_fits_412
+PASS fetch_no_uncaught
+FAIL scriptcache_none_without_directory: 
+PASS scriptcache_fits_412
+FAIL workers_page: 
+PASS workers_fits_412
+FAIL timing_layout_passes: 
+PASS timing_inspected_first_paint
+PASS timing_fits_412
+PASS timing_no_uncaught
+FAIL log_shows_entries: 
+PASS log_fits_412
+PASS log_no_uncaught
+FAIL about_link_followed_from_about_page: 
+FAIL unknown_about_page: 
+FAIL explicit_tab_wins: null
+FAIL missing_tab_said: 
+PASS navigate_post_takes_about
+FAIL about_blank_is_empty: about:timing?tab=1
+FAIL inspected_display_list_unchanged: 
+FAIL inspected_page_arena_untouched: page arenas handed out 935472 bytes before, 941456 after
+FAIL inspected_dom_unchanged: 
+FAIL web_page_link_to_about_refused: about:dom · tab 1
+FAIL same_tab_url: 
+FAIL same_tab_inspects_the_page_it_replaces: 
+FAIL back_from_about_page: 
+FAIL scriptcache_misses: 
+FAIL scriptcache_entries_name_urls: 
+PASS scriptcache_writer_queue_row
+PASS scriptcache_entries_fits_412
+PASS scriptcache_no_uncaught
+FAIL worker_page_runs: 
+FAIL workers_lists_running_worker: 
+FAIL workers_counts_threads: 
+PASS workers_list_fits_412
+PASS workers_no_uncaught
+FAIL workers_terminated_let_go: 
+suite about: passed 28 failed 44 skipped 0
+suites failed 2

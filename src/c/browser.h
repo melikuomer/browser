@@ -93,25 +93,79 @@ int browser_post_viewport(Browser *browser, float width, float height, float scr
 // A tap at CSS px on the page as shown; nearby_href: the link within finger slop the skin
 // found in the display list (NULL: none), used when the tap itself hit nothing.
 int browser_post_tap(Browser *browser, float x, float y, const char *nearby_href);
-int browser_post_typed(Browser *browser, const char *text, size_t length);
+// Tools (the WPT runner, site probes, tests): load url in the active tab. A user's navigation
+// is the "navigate" command, which also takes words to search for.
 int browser_post_navigate(Browser *browser, const char *url, size_t length);
-int browser_post_back(Browser *browser);
-int browser_post_forward(Browser *browser);
-int browser_post_reload(Browser *browser);
-int browser_post_tab_open(Browser *browser);
-int browser_post_tab_close(Browser *browser, uint32_t tab);
-int browser_post_tab_switch(Browser *browser, uint32_t tab);
 // The platform text field changed: its whole UTF-16 text, caret and composition (-1: none).
 int browser_post_edit(Browser *browser, const uint16_t *text, size_t units, int32_t caret, int32_t composition_start, int32_t composition_end);
 int browser_post_enter(Browser *browser);
 int browser_post_blur(Browser *browser);
 int browser_post_choose_option(Browser *browser, uint32_t select, int32_t index);
 int browser_post_console_line(Browser *browser, const char *text, size_t length);
+// The skin's console panel opened or closed: the core sends the console text only while open.
 int browser_post_console_open(Browser *browser, int open);
-int browser_post_search_engine(Browser *browser, int engine, const char *search_template);
-int browser_post_clear_cookies(Browser *browser);
 // The app goes to the background: session and cookies are written now.
 int browser_post_pause(Browser *browser);
+
+// ---- commands (#85): every user action, by name -------------------------------------------
+//
+// One table (browser_commands.c) holds every action a user can take. Skins bind buttons and
+// keys to a row's name and post the name; they never call the action's code, so a new action
+// is one row, and the palette (the URL bar after '>') lists it with nothing else to change.
+// Rows that change the core run on the core thread. Rows only a skin can carry out (focus its
+// URL field, open its console panel, export its log with the platform's details) come back to
+// the skin through Platform.command, so a key, a button and the palette reach them the same way.
+
+enum {
+    COMMAND_ARGUMENT_NONE = 0,
+    COMMAND_ARGUMENT_TEXT = 1,      // required: run without one, the palette opens with "> name " typed
+    COMMAND_ARGUMENT_OPTIONAL = 2,  // free text that may be empty
+    COMMAND_ARGUMENT_TAB = 3,       // a tab id in decimal; empty: the active tab
+};
+
+typedef struct BrowserCommand {
+    const char *name;         // lowercase words joined by '.': "tab.close"
+    const char *description;  // one line, for the palette
+    int argument;             // COMMAND_ARGUMENT_*
+    const char *page;         // the about: page an about.* row opens ("about:dom"); else NULL
+    // Core thread. argument: length bytes, NUL-terminated, "" for none.
+    void (*run)(Browser *browser, const struct BrowserCommand *command, const char *argument, size_t length);
+} BrowserCommand;
+
+extern const BrowserCommand browser_commands[];
+extern const uint32_t browser_command_count;
+// Any thread: the row named by length bytes of name, or -1.
+int32_t browser_command_find(const char *name, size_t length);
+// Any thread. An unknown name is reported in the active tab's console when it is handled.
+int browser_post_command(Browser *browser, const char *name, const char *argument, size_t argument_length);
+
+// The URL bar as a palette. Any thread, no Browser: the skin calls it on every edit of its URL
+// field and lists the entries under it; Enter (or a tap) posts the chosen entry's command with
+// palette.argument. ">" lists the commands, fuzzy-filtered by the word after it (a subsequence
+// match, ranked); what follows that word is the argument. "about:" lists the about: pages.
+// Anything else is an address: mode PALETTE_ADDRESS, no entries, Enter posts "navigate".
+enum {
+    PALETTE_ADDRESS = 0,
+    PALETTE_COMMANDS = 1,
+    PALETTE_PAGES = 2,
+};
+#define BROWSER_PALETTE_LIMIT 48
+
+typedef struct BrowserPaletteEntry {
+    uint32_t command;   // index into browser_commands
+    int32_t score;      // higher ranks first
+    const char *label;  // the row's name, or for pages its page ("about:dom")
+} BrowserPaletteEntry;
+
+typedef struct BrowserPalette {
+    int mode;                  // PALETTE_*
+    uint32_t count;
+    BrowserPaletteEntry entries[BROWSER_PALETTE_LIMIT];
+    const char *argument;      // into typed (commands mode): the text after the command word, or ""
+    size_t argument_length;
+} BrowserPalette;
+
+void browser_palette(const char *typed, size_t length, BrowserPalette *palette);
 
 // ---- queries and test hooks: core thread ----------------------------------------------------
 

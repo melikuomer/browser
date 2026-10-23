@@ -34,6 +34,7 @@ typedef struct JavaSkin {
     jmethodID field;
     jmethodID select;
     jmethodID download;
+    jmethodID skin_command;
     jmethodID image_ready;
     jmethodID images_dropped;
     jmethodID decode_image;
@@ -320,6 +321,22 @@ static void skin_download(void *context, uint32_t tab, const char *name, const c
         (*env)->DeleteLocalRef(env, content);
 }
 
+static void skin_command(void *context, const char *name, const char *argument, size_t length)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env)
+        return;
+    jbyteArray name_array = bytes_of(env, name, strlen(name));
+    jbyteArray argument_array = bytes_of(env, argument, length);
+    (*env)->CallVoidMethod(env, skin->self, skin->skin_command, name_array, argument_array);
+    clear_exception(env);
+    if (name_array)
+        (*env)->DeleteLocalRef(env, name_array);
+    if (argument_array)
+        (*env)->DeleteLocalRef(env, argument_array);
+}
+
 static void skin_image_ready(void *context, uint32_t tab, uint32_t index, const uint8_t *rgba, uint32_t width, uint32_t height, uint64_t handle)
 {
     JavaSkin *skin = context;
@@ -481,6 +498,7 @@ static int find_methods(JNIEnv *env, jclass type, JavaSkin *skin)
     METHOD(field, "field", "([B)V");
     METHOD(select, "select", "([B)V");
     METHOD(download, "download", "(I[B[B[B)V");
+    METHOD(skin_command, "skinCommand", "([B[B)V");
     METHOD(image_ready, "imageReady", "(II[BIIJ)V");
     METHOD(images_dropped, "imagesDropped", "(I[I)V");
     METHOD(decode_image, "decodeImage", "([BII[I)J");
@@ -554,6 +572,7 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
     platform.field = skin_field;
     platform.select = skin_select;
     platform.download = skin_download;
+    platform.command = skin_command;
     platform.image_ready = skin_image_ready;
     platform.images_dropped = skin_images_dropped;
     platform.decode_image = skin_decode_image;
@@ -725,12 +744,6 @@ static jboolean post_bytes(JNIEnv *env, jlong handle, jbyteArray bytes, TextPost
     return was_empty ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postTyped(JNIEnv *env, jclass type, jlong handle, jbyteArray text)
-{
-    (void)type;
-    return post_bytes(env, handle, text, browser_post_typed);
-}
-
 JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postNavigate(JNIEnv *env, jclass type, jlong handle, jbyteArray url)
 {
     (void)type;
@@ -751,25 +764,8 @@ JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postSimple(JNIEnv *
     int was_empty = 0;
     if (!browser)
         return JNI_FALSE;
+    // 0-5 and 9 were user actions; they are commands now (#85).
     switch (what) {
-    case 0:
-        was_empty = browser_post_back(browser);
-        break;
-    case 1:
-        was_empty = browser_post_forward(browser);
-        break;
-    case 2:
-        was_empty = browser_post_reload(browser);
-        break;
-    case 3:
-        was_empty = browser_post_tab_open(browser);
-        break;
-    case 4:
-        was_empty = browser_post_tab_close(browser, (uint32_t)argument);
-        break;
-    case 5:
-        was_empty = browser_post_tab_switch(browser, (uint32_t)argument);
-        break;
     case 6:
         was_empty = browser_post_enter(browser);
         break;
@@ -778,9 +774,6 @@ JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postSimple(JNIEnv *
         break;
     case 8:
         was_empty = browser_post_console_open(browser, argument);
-        break;
-    case 9:
-        was_empty = browser_post_clear_cookies(browser);
         break;
     case 10:
         was_empty = browser_post_pause(browser);
@@ -813,17 +806,60 @@ JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postChooseOption(JN
     return core(handle) && browser_post_choose_option(core(handle), (uint32_t)select, index) ? JNI_TRUE : JNI_FALSE;
 }
 
-JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postSearchEngine(JNIEnv *env, jclass type, jlong handle, jint engine,
-                                                                                jbyteArray search_template)
+JNIEXPORT jboolean JNICALL Java_dev_meliksah_browser_Browser_postCommand(JNIEnv *env, jclass type, jlong handle, jbyteArray name,
+                                                                           jbyteArray argument)
 {
     (void)type;
     if (!core(handle))
         return JNI_FALSE;
-    size_t length = 0;
-    char *text = copy_bytes(env, search_template, &length);
-    int was_empty = browser_post_search_engine(core(handle), engine, text ? text : "");
-    free(text);
+    size_t name_length = 0;
+    size_t argument_length = 0;
+    char *name_text = copy_bytes(env, name, &name_length);
+    char *argument_text = argument ? copy_bytes(env, argument, &argument_length) : NULL;
+    int was_empty = name_text ? browser_post_command(core(handle), name_text, argument_text ? argument_text : "", argument_length) : 0;
+    free(name_text);
+    free(argument_text);
     return was_empty ? JNI_TRUE : JNI_FALSE;
+}
+
+// The URL field's palette (browser.h browser_palette), any thread. Big-endian: i32 mode, i32
+// count, text argument, then per entry texts name, label, description and i32 argument kind.
+JNIEXPORT jbyteArray JNICALL Java_dev_meliksah_browser_Browser_palette(JNIEnv *env, jclass type, jbyteArray typed)
+{
+    (void)type;
+    size_t length = 0;
+    char *text = copy_bytes(env, typed, &length);
+    if (!text)
+        return NULL;
+    BrowserPalette palette;
+    browser_palette(text, length, &palette);
+    size_t size = 12 + palette.argument_length;
+    for (uint32_t index = 0; index < palette.count; index++) {
+        const BrowserCommand *command = &browser_commands[palette.entries[index].command];
+        size += 16 + strlen(command->name) + strlen(palette.entries[index].label) + strlen(command->description);
+    }
+    uint8_t *packed = malloc(size);
+    if (!packed) {
+        free(text);
+        return NULL;
+    }
+    put_be32(packed, (uint32_t)palette.mode);
+    put_be32(packed + 4, palette.count);
+    put_be32(packed + 8, (uint32_t)palette.argument_length);
+    memcpy(packed + 12, palette.argument, palette.argument_length);
+    size_t at = 12 + palette.argument_length;
+    for (uint32_t index = 0; index < palette.count; index++) {
+        const BrowserCommand *command = &browser_commands[palette.entries[index].command];
+        at += put_text(packed + at, command->name);
+        at += put_text(packed + at, palette.entries[index].label);
+        at += put_text(packed + at, command->description);
+        put_be32(packed + at, (uint32_t)command->argument);
+        at += 4;
+    }
+    free(text);
+    jbyteArray array = bytes_of(env, packed, at);
+    free(packed);
+    return array;
 }
 
 // ---- core-thread queries (tools and the export) -------------------------------------------------------

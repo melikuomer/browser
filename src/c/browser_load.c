@@ -863,12 +863,17 @@ void load_navigate(Browser *browser, BrowserTab *tab, const char *url, int kind,
 {
     if (tab == browser_active(browser) && tab_current(tab) && tab->loaded && !tab->loading)
         tab_current(tab)->scroll_y = (int32_t)(browser->scroll_y + 0.5f);
+    if (!tab->loading) {
+        tab->stop_index = tab->history_index;
+        tab->stop_pushed = 0;
+    }
     if (kind == NAVIGATE_NEW) {
         tab_history_trim_forward(tab);
         HistoryEntry *current = tab_current(tab);
-        if (!current || strcmp(current->url, url) != 0)
+        if (!current || strcmp(current->url, url) != 0) {
             tab_history_push(tab, url, strlen(url), "", 0);
-        else
+            tab->stop_pushed = 1;
+        } else
             current->scroll_y = 0;  // the same URL again is a reload from the top
     } else if (kind == NAVIGATE_BACK) {
         tab->history_index--;

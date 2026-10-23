@@ -20,6 +20,8 @@
 #include "check.h"
 #include "host_platform.h"
 #include "layout.h"
+#include "url.h"
+#include "win32_bindings.h"
 
 static const char *fixtures;
 static char *prelude;
@@ -112,6 +114,12 @@ static char *evaluate(Browser *browser, const char *source)
     return text;
 }
 
+// Every user action goes in by name (#85), as the skins post it.
+static void post_command(Browser *browser, const char *name, const char *argument)
+{
+    browser_post_command(browser, name, argument ? argument : "", argument ? strlen(argument) : 0);
+}
+
 // ---- fixtures ---------------------------------------------------------------------------------------------
 
 static void fixture_loads(void)
@@ -135,7 +143,7 @@ static void fixture_loads(void)
     check(host.counters.presents >= 1 && magic == DISPLAY_LIST_MAGIC, "fixture_example_presented", NULL);
     check(strcmp(host.title, "Example Domain") == 0 && strcmp(host.url, "https://example.com/") == 0 && !host.loading, "fixture_example_chrome",
           host.url);
-    browser_post_typed(browser, "news.ycombinator.com", 20);
+    post_command(browser, "navigate", "news.ycombinator.com");
     host_run_until_loaded(&host, 10000);
     check(strcmp(browser_tab_title(browser, browser_active_tab(browser)), "Hacker News") == 0, "typed_address_loads_hackernews",
           browser_tab_title(browser, browser_active_tab(browser)));
@@ -143,7 +151,7 @@ static void fixture_loads(void)
     char *color = evaluate(browser, "getComputedStyle(document.querySelector('td[bgcolor]') || document.body).backgroundColor");
     check(strstr(color, "255, 102, 0") != NULL, "hackernews_sheet_applied", color);
     check(strcmp(host.url, "https://news.ycombinator.com") == 0, "typed_url_in_chrome", host.url);
-    browser_post_back(browser);
+    post_command(browser, "back", NULL);
     host_run_until_loaded(&host, 10000);
     check(strcmp(browser_tab_title(browser, browser_active_tab(browser)), "Example Domain") == 0, "back_returns", NULL);
     if (console_has(browser, "Uncaught"))
@@ -442,6 +450,11 @@ static void *serve_connection(void *argument)
             snprintf(type, sizeof type, "Content-Type: %s\r\n", files[index].type);
             respond(connection, 200, type, files[index].body, strlen(files[index].body));
         }
+    } else if (strcmp(path, "/find-page") == 0) {
+        // #85 find: two matches a screen apart, one inside a script (not drawn: not a match).
+        const char *page = "<title>find</title><p>Alpha one</p><script>var alpha = 1;</script><div style='height:3000px'></div>"
+                           "<p>beta</p><p>the second ALPHA</p>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
     } else if (strcmp(path, "/cancel-images") == 0) {
         const char *page = "<title>images</title><img src='/slow?i1' width=20 height=20><img src='/slow?i2' width=20 height=20>"
                            "<img src='/slow?i3' width=20 height=20><img src='/slow?i4' width=20 height=20>";
@@ -652,19 +665,23 @@ static void session_cases(void)
     Browser *browser = start(&host, 0, directory);
     go(&host, "/headers");
     go(&host, "/logs");
-    browser_post_tab_open(browser);
+    post_command(browser, "tab.new", NULL);
     host_run_for(&host, 50);
     go(&host, "/turkish-meta");
     evaluate(browser, "history.pushState({}, '', '/pushed')");
     host_run_for(&host, 50);
     check(browser_tab_count(browser) == 2 && strstr(browser_tab_url(browser, browser_active_tab(browser)), "/pushed") != NULL, "push_state_entry",
           browser_tab_url(browser, browser_active_tab(browser)));
-    browser_post_back(browser);
+    post_command(browser, "back", NULL);
     host_run_until_loaded(&host, 5000);
     check(strstr(browser_tab_url(browser, browser_active_tab(browser)), "/turkish-meta") != NULL, "back_from_pushed_entry",
           browser_tab_url(browser, browser_active_tab(browser)));
     uint32_t first = browser_tab_id(browser, 0);
-    browser_post_tab_switch(browser, first);
+    {
+        char id[16];
+        snprintf(id, sizeof id, "%u", first);
+        post_command(browser, "tab.switch", id);
+    }
     host_run_until_loaded(&host, 5000);
     check(browser_active_tab(browser) == first && strcmp(title_of(browser), "logs") == 0, "switch_tab_shows_its_page", title_of(browser));
     stop(&host);
@@ -682,10 +699,14 @@ static void session_cases(void)
     if (!strstr(host.last_status_shown, "Saved copy from"))
         printf("  trace:\n%s", host.trace);
     check(host.status[0] == 0, "network_copy_replaces_stored", host.status);
-    browser_post_back(browser);
+    post_command(browser, "back", NULL);
     host_run_until_loaded(&host, 5000);
     check(strcmp(title_of(browser), "document navigate none ?1") == 0, "restored_history_goes_back", title_of(browser));
-    browser_post_tab_close(browser, browser_tab_id(browser, 1));
+    {
+        char id[16];
+        snprintf(id, sizeof id, "%u", browser_tab_id(browser, 1));
+        post_command(browser, "tab.close", id);
+    }
     host_run_for(&host, 30);
     check(browser_tab_count(browser) == 1, "close_tab", NULL);
     stop(&host);
@@ -805,14 +826,14 @@ static void cancel_round(HostPlatform *host)
     post_path(host, "/landing?3");
     host_run_until(host, tab_settled, NULL, 5000);
     // A tab closed with streams and XHRs open.
-    browser_post_tab_open(browser);
+    post_command(browser, "tab.new", NULL);
     host_run_for(host, 20);
     open_path(host, "/cancel-page");
     snprintf(source, sizeof source, "keepOpen(%d, '/hold-tab')", CANCEL_COUNT);
     evaluate(browser, source);
     expected = CANCEL_COUNT;
     host_run_until(host, stopped_reaches, &expected, 5000);
-    browser_post_tab_close(browser, browser_active_tab(browser));
+    post_command(browser, "tab.close", NULL);
     // Well under the 10 s a held stream lasts and the 300 s stream timeout: the platform must
     // end them, not the server.
     host_run_until(host, no_slot_in_use, NULL, 3000);
@@ -942,6 +963,429 @@ static void slot_table_full_cases(void)
     stop(&host);
 }
 
+
+// ---- commands and the palette (#85) -----------------------------------------------------------------------
+
+static int command_name_is_plain(const char *name)
+{
+    size_t length = strlen(name);
+    if (length == 0 || name[0] == '.' || name[length - 1] == '.')
+        return 0;
+    for (size_t at = 0; at < length; at++) {
+        char character = name[at];
+        int plain = (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '.';
+        if (!plain || (character == '.' && name[at + 1] == '.'))
+            return 0;
+    }
+    return 1;
+}
+
+static void command_table_cases(void)
+{
+    uint32_t duplicates = 0;
+    uint32_t malformed = 0;
+    uint32_t unfound = 0;
+    for (uint32_t index = 0; index < browser_command_count; index++) {
+        const BrowserCommand *row = &browser_commands[index];
+        for (uint32_t other = index + 1; other < browser_command_count; other++) {
+            if (strcmp(row->name, browser_commands[other].name) == 0) {
+                printf("  (duplicate command %s)\n", row->name);
+                duplicates++;
+            }
+        }
+        int complete = command_name_is_plain(row->name) && row->description && row->description[0] && row->run
+                       && row->argument >= COMMAND_ARGUMENT_NONE && row->argument <= COMMAND_ARGUMENT_TAB;
+        if (!complete) {
+            printf("  (incomplete command row %s)\n", row->name);
+            malformed++;
+        }
+        if (browser_command_find(row->name, strlen(row->name)) != (int32_t)index)
+            unfound++;
+    }
+    char counts[128];
+    snprintf(counts, sizeof counts, "%u rows, %u duplicates", browser_command_count, duplicates);
+    check(browser_command_count > 0 && duplicates == 0, "command_names_unique", counts);
+    check(malformed == 0, "command_rows_complete", NULL);
+    check(unfound == 0, "command_find_by_name", NULL);
+    check(browser_command_find("tab", 3) == -1 && browser_command_find("no.such", 7) == -1 && browser_command_find("tab.closex", 10) == -1
+              && browser_command_find("tab.closex", 9) == browser_command_find("tab.close", 9) && browser_command_find("", 0) == -1,
+          "command_find_rejects_other_names", NULL);
+    // The actions the brief lists, each a row.
+    static const char *const required[] = {"navigate", "back", "forward", "reload", "stop", "tab.new", "tab.close", "tab.switch", "tab.next",
+                                           "tab.previous", "tab.reopen", "find", "log.export", "cookies.clear", "cache.clear", "search.engine",
+                                           "url.focus", "palette.open", "console.toggle"};
+    uint32_t missing = 0;
+    for (size_t index = 0; index < sizeof required / sizeof required[0]; index++) {
+        if (browser_command_find(required[index], strlen(required[index])) < 0) {
+            printf("  (no command %s)\n", required[index]);
+            missing++;
+        }
+    }
+    check(missing == 0, "command_table_has_every_action", NULL);
+    // One row per about: page, and no row for a page that is not there.
+    uint32_t page_mismatches = 0;
+    for (uint32_t index = 0; index < about_page_count; index++) {
+        char name[64];
+        char page[64];
+        snprintf(name, sizeof name, "about.%s", about_pages[index].name);
+        snprintf(page, sizeof page, "about:%s", about_pages[index].name);
+        int32_t row = browser_command_find(name, strlen(name));
+        if (row < 0 || !browser_commands[row].page || strcmp(browser_commands[row].page, page) != 0) {
+            printf("  (about page %s has no row opening it)\n", about_pages[index].name);
+            page_mismatches++;
+        }
+    }
+    uint32_t page_rows = 0;
+    for (uint32_t index = 0; index < browser_command_count; index++) {
+        const BrowserCommand *row = &browser_commands[index];
+        if (strncmp(row->name, "about.", 6) != 0) {
+            page_mismatches += row->page != NULL;
+            continue;
+        }
+        page_rows++;
+        int known = 0;
+        for (uint32_t page = 0; page < about_page_count; page++)
+            known |= row->page && strcmp(row->page + 6, about_pages[page].name) == 0 && strcmp(row->name + 6, about_pages[page].name) == 0;
+        if (!known) {
+            printf("  (row %s opens no about: page)\n", row->name);
+            page_mismatches++;
+        }
+    }
+    snprintf(counts, sizeof counts, "%u pages, %u page rows, %u mismatches", about_page_count, page_rows, page_mismatches);
+    check(page_mismatches == 0 && page_rows == about_page_count, "command_rows_match_about_pages", counts);
+    check(browser_command_count <= BROWSER_PALETTE_LIMIT, "palette_holds_every_command", counts);
+}
+
+static char *read_source(const char *relative)
+{
+    char path[1200];
+    snprintf(path, sizeof path, "%s/../../%s", fixtures, relative);
+    size_t length = 0;
+    return read_file(path, &length);
+}
+
+// Every name a skin posts is a row of the table: Win32's binding tables (compiled in here) and
+// Android's Browser.Commands constants (read from the source). And neither skin spells a name
+// inline where this check cannot see it.
+static void skin_binding_cases(void)
+{
+    uint32_t names = 0;
+    uint32_t unresolved = 0;
+    for (size_t index = 0; index < sizeof key_bindings / sizeof key_bindings[0]; index++, names++) {
+        if (browser_command_find(key_bindings[index].command, strlen(key_bindings[index].command)) < 0) {
+            printf("  (win32 key %u names %s: no such command)\n", key_bindings[index].key, key_bindings[index].command);
+            unresolved++;
+        }
+    }
+    for (size_t index = 0; index < sizeof button_bindings / sizeof button_bindings[0]; index++, names++) {
+        if (browser_command_find(button_bindings[index].command, strlen(button_bindings[index].command)) < 0) {
+            printf("  (win32 button %d names %s: no such command)\n", button_bindings[index].hit, button_bindings[index].command);
+            unresolved++;
+        }
+    }
+    for (size_t index = 0; index < sizeof skin_commands / sizeof skin_commands[0]; index++, names++) {
+        if (browser_command_find(skin_commands[index], strlen(skin_commands[index])) < 0) {
+            printf("  (win32 carries out %s: no such command)\n", skin_commands[index]);
+            unresolved++;
+        }
+    }
+    unresolved += browser_command_find(WIN32_COMMAND_NAVIGATE, strlen(WIN32_COMMAND_NAVIGATE)) < 0;
+    char counts[96];
+    snprintf(counts, sizeof counts, "%u names, %u unresolved", names, unresolved);
+    check(names >= 20 && unresolved == 0, "win32_bindings_resolve", counts);
+    char *win32 = read_source("src/win32/win32_main.c");
+    check(win32 && strstr(win32, "browser_post_command(") && !strstr(win32, "browser_post_command(app->browser, \""), "win32_names_only_from_bindings",
+          win32 ? "a literal command name in win32_main.c" : "win32_main.c unreadable");
+    free(win32);
+
+    char *java = read_source("src/java/dev/meliksah/browser/Browser.java");
+    const char *start = java ? strstr(java, "static final class Commands {") : NULL;
+    const char *end = start ? strstr(start, "\n    }\n") : NULL;
+    names = 0;
+    unresolved = 0;
+    for (const char *at = start; at && at < end && (at = strstr(at, "= \"")) != NULL && at < end;) {
+        at += 3;
+        const char *close = strchr(at, '"');
+        if (!close)
+            break;
+        names++;
+        if (browser_command_find(at, (size_t)(close - at)) < 0) {
+            printf("  (android names %.*s: no such command)\n", (int)(close - at), at);
+            unresolved++;
+        }
+        at = close + 1;
+    }
+    snprintf(counts, sizeof counts, "%u names, %u unresolved", names, unresolved);
+    check(names >= 15 && unresolved == 0, "android_bindings_resolve", counts);
+    free(java);
+    char *activity = read_source("src/java/dev/meliksah/browser/MainActivity.java");
+    check(activity && strstr(activity, ".command(") && !strstr(activity, ".command(\""), "android_names_only_from_constants",
+          activity ? "a literal command name in MainActivity.java" : "MainActivity.java unreadable");
+    free(activity);
+}
+
+static const char *palette_top(const char *typed, BrowserPalette *palette)
+{
+    browser_palette(typed, strlen(typed), palette);
+    return palette->count > 0 ? palette->entries[0].label : "(none)";
+}
+
+static void palette_cases(void)
+{
+    BrowserPalette palette;
+    browser_palette(">", 1, &palette);
+    int in_order = palette.mode == PALETTE_COMMANDS && palette.count == browser_command_count;
+    for (uint32_t index = 0; in_order && index < palette.count; index++)
+        in_order = palette.entries[index].command == index && strcmp(palette.entries[index].label, browser_commands[index].name) == 0;
+    check(in_order, "palette_lists_every_command_in_table_order", NULL);
+    check(strcmp(palette_top("> rel", &palette), "reload") == 0, "palette_prefix_ranks_first", palette_top("> rel", &palette));
+    check(strcmp(palette_top("> tc", &palette), "tab.close") == 0, "palette_word_starts_rank_first", palette_top("> tc", &palette));
+    check(strcmp(palette_top(">back", &palette), "back") == 0, "palette_needs_no_space", palette_top(">back", &palette));
+    check(strcmp(palette_top("> FWD", &palette), "forward") == 0, "palette_ignores_case", palette_top("> FWD", &palette));
+    check(strcmp(palette_top("> cc", &palette), "cache.clear") == 0 && strcmp(palette_top("> coc", &palette), "cookies.clear") == 0,
+          "palette_subsequence_across_words", palette_top("> coc", &palette));
+    browser_palette("> tab", 5, &palette);
+    int tabs_first = palette.count >= 6 && strcmp(palette.entries[0].label, "tab.new") == 0;
+    for (uint32_t index = 0; tabs_first && index < 6; index++)
+        tabs_first = strncmp(palette.entries[index].label, "tab.", 4) == 0;
+    check(tabs_first, "palette_ties_go_to_the_shorter_name", palette.count ? palette.entries[0].label : "(none)");
+    browser_palette("> qqq", 5, &palette);
+    check(palette.mode == PALETTE_COMMANDS && palette.count == 0, "palette_no_match_lists_nothing", NULL);
+    browser_palette("> navigate example.com/a b", 26, &palette);
+    char argument[64];
+    snprintf(argument, sizeof argument, "%.*s", (int)palette.argument_length, palette.argument);
+    check(palette.count > 0 && strcmp(palette.entries[0].label, "navigate") == 0 && strcmp(argument, "example.com/a b") == 0,
+          "palette_argument_after_the_word", argument);
+    browser_palette("  >  nav   x ", 13, &palette);
+    snprintf(argument, sizeof argument, "%.*s", (int)palette.argument_length, palette.argument);
+    check(palette.count > 0 && strcmp(palette.entries[0].label, "navigate") == 0 && strcmp(argument, "x") == 0, "palette_trims_spaces", argument);
+    browser_palette("about:", 6, &palette);
+    int pages = palette.mode == PALETTE_PAGES && palette.count == about_page_count;
+    for (uint32_t index = 0; pages && index < palette.count; index++) {
+        const BrowserCommand *row = &browser_commands[palette.entries[index].command];
+        pages = row->page && strcmp(row->page, palette.entries[index].label) == 0 && strncmp(palette.entries[index].label, "about:", 6) == 0;
+    }
+    check(pages, "palette_lists_about_pages", NULL);
+    check(strcmp(palette_top("about:mem", &palette), "about:memory") == 0 && strcmp(palette_top("about:sc", &palette), "about:scriptcache") == 0,
+          "palette_filters_about_pages", palette_top("about:sc", &palette));
+    browser_palette("about:blank", 11, &palette);
+    check(palette.mode == PALETTE_PAGES && palette.count == 0, "palette_unknown_page_is_an_address", NULL);
+    browser_palette("example.com", 11, &palette);
+    int address = palette.mode == PALETTE_ADDRESS && palette.count == 0;
+    browser_palette("a > b", 5, &palette);
+    address = address && palette.mode == PALETTE_ADDRESS;
+    check(address, "palette_address_lists_nothing", NULL);
+}
+
+static int skin_commands_arrived(HostPlatform *host, void *opaque)
+{
+    return host->counters.commands >= *(uint64_t *)opaque;
+}
+
+static void command_cases(void)
+{
+    char directory[] = "/tmp/browser-commands-XXXXXX";
+    if (!mkdtemp(directory)) {
+        check(0, "commands_directory", NULL);
+        return;
+    }
+    HostPlatform host;
+    Browser *browser = start(&host, 0, directory);
+    char scripts[1100];
+    snprintf(scripts, sizeof scripts, "%s/scripts", directory);
+    js_process_set_script_cache(browser->js, scripts, "test", 1u << 20);
+    char url[256];
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/landing", server.port);
+    post_command(browser, "navigate", url);
+    host_run_until_loaded(&host, 10000);
+    check(strcmp(title_of(browser), "landed") == 0, "command_navigate_address", title_of(browser));
+
+    post_command(browser, "search.engine", "duckduckgo");
+    post_command(browser, "navigate", "two words");
+    host_run_for(&host, 100);
+    const char *searched = browser_tab_url(browser, browser_active_tab(browser));
+    check(browser->search_engine == SEARCH_DUCKDUCKGO && strstr(searched, "duckduckgo.com") && strstr(searched, "two"), "command_navigate_words_search",
+          searched);
+    post_command(browser, "back", NULL);
+    host_run_until_loaded(&host, 10000);
+    check(strcmp(title_of(browser), "landed") == 0, "command_back", title_of(browser));
+    post_command(browser, "forward", NULL);
+    host_run_for(&host, 100);
+    check(strstr(browser_tab_url(browser, browser_active_tab(browser)), "duckduckgo.com") != NULL, "command_forward",
+          browser_tab_url(browser, browser_active_tab(browser)));
+    post_command(browser, "back", NULL);
+    host_run_until_loaded(&host, 10000);
+    post_command(browser, "search.engine", "https://example.com/find?q=%s");
+    host_run_for(&host, 20);
+    check(browser->search_engine == SEARCH_CUSTOM && strcmp(browser->search_template, "https://example.com/find?q=%s") == 0,
+          "command_search_engine_custom", browser->search_template);
+    post_command(browser, "search.engine", "nonsense");
+    host_run_for(&host, 20);
+    check(browser->search_engine == SEARCH_CUSTOM && console_has(browser, "search.engine"), "command_bad_argument_is_reported", NULL);
+    post_command(browser, "search.engine", "google");
+    host_run_for(&host, 20);
+    check(browser->search_engine == SEARCH_GOOGLE, "command_search_engine_named", NULL);
+
+    // Reload: the page runs again (its globals are new).
+    evaluate(browser, "window.marker = 1");
+    post_command(browser, "reload", NULL);
+    host_run_until_loaded(&host, 10000);
+    check(strcmp(evaluate(browser, "typeof window.marker"), "undefined") == 0 && strcmp(title_of(browser), "landed") == 0, "command_reload",
+          evaluate(browser, "typeof window.marker"));
+
+    // Stop: the slow document never replaces the page.
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/slow-doc", server.port);
+    post_command(browser, "navigate", url);
+    host_run_for(&host, 100);
+    int was_loading = browser_tab_loading(browser, browser_active_tab(browser));
+    post_command(browser, "stop", NULL);
+    host_run_for(&host, 900);
+    char stopped[160];
+    snprintf(stopped, sizeof stopped, "was loading %d, loading %d, title %s, chrome loading %d, url %s", was_loading,
+             browser_tab_loading(browser, browser_active_tab(browser)), title_of(browser), host.loading, host.url);
+    check(was_loading && !browser_tab_loading(browser, browser_active_tab(browser)) && strcmp(title_of(browser), "landed") == 0 && !host.loading
+              && strstr(host.url, "/landing") != NULL,
+          "command_stop_keeps_the_shown_page", stopped);
+
+    // Tabs: new (the skin is asked to focus its URL field), new with an address (it is not),
+    // previous/next (wrapping), switch by id, close, reopen.
+    host.commands_length = 0;
+    uint32_t first = browser_active_tab(browser);
+    post_command(browser, "tab.new", NULL);
+    host_run_for(&host, 30);
+    check(browser_tab_count(browser) == 2 && browser_active_tab(browser) != first && strcmp(host.commands, "url.focus \n") == 0, "command_tab_new",
+          host.commands);
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/logs", server.port);
+    post_command(browser, "tab.new", url);
+    host_run_until_loaded(&host, 10000);
+    check(browser_tab_count(browser) == 3 && strcmp(title_of(browser), "logs") == 0 && strcmp(host.commands, "url.focus \n") == 0,
+          "command_tab_new_with_address", title_of(browser));
+    uint32_t logs_tab = browser_active_tab(browser);
+    post_command(browser, "tab.previous", NULL);
+    host_run_for(&host, 30);
+    int previous_ok = browser_active_tab(browser) == browser_tab_id(browser, 1);
+    post_command(browser, "tab.next", NULL);
+    post_command(browser, "tab.next", NULL);
+    host_run_until_loaded(&host, 10000);
+    check(previous_ok && browser_active_tab(browser) == first, "command_tab_next_previous_wrap", NULL);
+    char id[16];
+    snprintf(id, sizeof id, "%u", logs_tab);
+    post_command(browser, "tab.switch", id);
+    host_run_for(&host, 30);
+    check(browser_active_tab(browser) == logs_tab, "command_tab_switch", NULL);
+    post_command(browser, "tab.close", NULL);
+    host_run_for(&host, 30);
+    int closed = browser_tab_count(browser) == 2 && browser_find_tab(browser, logs_tab) == NULL;
+    post_command(browser, "tab.reopen", NULL);
+    host_run_until_loaded(&host, 10000);
+    check(closed && browser_tab_count(browser) == 3 && strstr(browser_tab_url(browser, browser_active_tab(browser)), "/logs")
+              && strcmp(title_of(browser), "logs") == 0,
+          "command_tab_close_and_reopen", browser_tab_url(browser, browser_active_tab(browser)));
+    snprintf(id, sizeof id, "%u", first);
+    post_command(browser, "tab.close", id);
+    host_run_for(&host, 30);
+    check(browser_tab_count(browser) == 2 && browser_find_tab(browser, first) == NULL, "command_tab_close_by_id", NULL);
+    post_command(browser, "tab.reopen", NULL);
+    host_run_until_loaded(&host, 10000);
+    post_command(browser, "tab.reopen", NULL);
+    host_run_for(&host, 30);
+    check(browser_tab_count(browser) == 3 && strcmp(title_of(browser), "landed") == 0, "command_tab_reopen_until_empty", title_of(browser));
+
+    // Find: a match, the next (a screen down), wrapping, none, and no text: the palette.
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/find-page", server.port);
+    post_command(browser, "navigate", url);
+    host_run_until_loaded(&host, 10000);
+    host_run_for(&host, 50);
+    post_command(browser, "find", "alpha");
+    host_run_for(&host, 50);
+    char first_find[256];
+    snprintf(first_find, sizeof first_find, "%s (scroll %d)", host.status, host.last_scroll_y);
+    int first_scroll = host.last_scroll_y;
+    post_command(browser, "find", "alpha");
+    host_run_for(&host, 50);
+    char second_find[256];
+    snprintf(second_find, sizeof second_find, "%s (scroll %d)", host.status, host.last_scroll_y);
+    check(strstr(first_find, "1 of 2") != NULL, "command_find_first", first_find);
+    check(strstr(second_find, "2 of 2") != NULL && host.last_scroll_y > first_scroll + 1000, "command_find_next_scrolls", second_find);
+    post_command(browser, "find", "alpha");
+    host_run_for(&host, 50);
+    check(strstr(host.status, "1 of 2") != NULL, "command_find_wraps", host.status);
+    post_command(browser, "find", "zebra");
+    host_run_for(&host, 50);
+    check(strstr(host.status, "No matches") != NULL, "command_find_none", host.status);
+    host.commands_length = 0;
+    host.commands[0] = 0;
+    post_command(browser, "find", NULL);
+    host_run_for(&host, 30);
+    check(strcmp(host.commands, "palette.open > find \n") == 0, "command_without_its_text_opens_the_palette", host.commands);
+
+    // Cookies and caches.
+    evaluate(browser, "document.cookie = 'kept=1; max-age=999'");
+    post_command(browser, "cookies.clear", NULL);
+    host_run_for(&host, 30);
+    check(strcmp(evaluate(browser, "document.cookie"), "") == 0, "command_cookies_clear", evaluate(browser, "document.cookie"));
+    file_writer_flush(&browser->writer);
+    uint32_t pages_before = 0;
+    uint64_t bytes = 0;
+    page_store_usage(&browser->store, &pages_before, &bytes);
+    char planted[1200];
+    snprintf(planted, sizeof planted, "%s/planted.bc", scripts);
+    FILE *file = fopen(planted, "wb");
+    if (file) {
+        fputs("not bytecode", file);
+        fclose(file);
+    }
+    post_command(browser, "cache.clear", NULL);
+    host_run_for(&host, 50);
+    uint32_t pages_after = 0;
+    page_store_usage(&browser->store, &pages_after, &bytes);
+    char caches[128];
+    snprintf(caches, sizeof caches, "pages %u -> %u, planted script file %s", pages_before, pages_after, access(planted, F_OK) == 0 ? "kept" : "gone");
+    check(pages_before > 0 && pages_after == 0 && access(planted, F_OK) != 0, "command_cache_clear", caches);
+
+    // An about: page opens in a new tab, inspecting the tab it was opened from.
+    uint32_t inspected = browser_active_tab(browser);
+    post_command(browser, "about.memory", NULL);
+    host_run_until_loaded(&host, 10000);
+    char expected[64];
+    snprintf(expected, sizeof expected, "about:memory?tab=%u", inspected);
+    check(browser_active_tab(browser) != inspected && strncmp(browser_tab_url(browser, browser_active_tab(browser)), expected, strlen(expected)) == 0,
+          "command_about_page_in_new_tab", browser_tab_url(browser, browser_active_tab(browser)));
+
+    // Rows the skin carries out arrive at Platform.command, in order, with their argument.
+    host.commands_length = 0;
+    host.commands[0] = 0;
+    uint64_t wanted = host.counters.commands + 4;
+    post_command(browser, "console.toggle", NULL);
+    post_command(browser, "log.export", NULL);
+    post_command(browser, "palette.open", "> ta");
+    post_command(browser, "url.focus", NULL);
+    host_run_until(&host, skin_commands_arrived, &wanted, 2000);
+    const char *log_line = strstr(host.commands, "\nlog.export (");
+    check(strncmp(host.commands, "console.toggle \n", 16) == 0 && log_line && strstr(log_line, " bytes)\npalette.open > ta\nurl.focus \n"),
+          "command_skin_rows_reach_the_skin", host.commands);
+    // log.export hands the skin the shared part of the report; the custom engine's token,
+    // in a searched URL and in the error that URL logged, never appears in it.
+    post_command(browser, "search.engine", "https://example.com/find?q=%s&token=SECRET42");
+    post_command(browser, "navigate", "private words");
+    host_run_for(&host, 100);
+    wanted = host.counters.commands + 1;
+    post_command(browser, "log.export", NULL);
+    host_run_until(&host, skin_commands_arrived, &wanted, 2000);
+    const char *report = host.command_argument ? host.command_argument : "";
+    check(strstr(report, "last navigations") && strstr(report, "/landing") && strstr(report, "errors (") && strstr(report, "[custom search]")
+              && !strstr(report, "SECRET42"),
+          "command_log_export_report_redacted", report);
+    post_command(browser, "no.such", NULL);
+    host_run_for(&host, 30);
+    check(console_has(browser, "unknown command no.such"), "command_unknown_is_reported", NULL);
+    stop(&host);
+    char command[256];
+    snprintf(command, sizeof command, "rm -rf '%s'", directory);
+    if (system(command) != 0)
+        printf("  (could not remove %s)\n", directory);
+}
+
 int main(int argument_count, char **arguments)
 {
     fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -964,12 +1408,16 @@ int main(int argument_count, char **arguments)
         modules[module_count].length = length;
         module_count++;
     }
+    command_table_cases();
+    palette_cases();
+    skin_binding_cases();
     fixture_loads();
     console_cases();
     if (server_start() == 0) {
         network_cases();
         request_and_input_cases();
         worker_cases();
+        command_cases();
         session_cases();
         cancel_cases();
         slot_table_full_cases();

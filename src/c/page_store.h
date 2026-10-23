@@ -65,4 +65,8 @@ int page_store_save(PageStore *store, FileWriter *writer, const StoredPage *page
 // Pages and bytes on disk now (tests, measurement).
 void page_store_usage(const PageStore *store, uint32_t *pages, uint64_t *bytes);
 
+// Deletes every page (the cache.clear command). Flush the writer first: a save still queued
+// would write its page back after this. Returns the pages deleted.
+uint32_t page_store_clear(PageStore *store);
+
 #endif

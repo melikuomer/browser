@@ -3670,3 +3670,26 @@
 
 - Claimed 13:28 (2026-10-23). Inbox read (nothing after 2026-10-22 16:12). main at 4025422 (#87 done; #84 about: pages
   merged by #88, so about: commands can come from the table directly). Next numbers: APK m30, Windows exe m31.
+- 13:42 red: tests/test_browser.c command_table_cases/palette_cases/skin_binding_cases/command_cases + test_about.c on
+  commands, against a stub table (src/c/browser_commands.c, no rows): browser passed 65 failed 54, about passed 28
+  failed 44 ([log](logs/134150-85-red.log)). API in src/c/browser.h "commands (#85)"; Platform.command in platform.h; Win32
+  bindings as data in src/win32/win32_bindings.h.
+- 13:51 core green: src/c/browser_commands.c (29 rows: 19 actions + 10 about pages; palette ranking; find; stop rolls
+  history back to the page shown, browser_load.c load_navigate stop_index/stop_pushed; cache.clear =
+  script_cache_clear + page_store_clear; log.export builds the shared report, redacted, and hands it to the skin);
+  browser.c: EVENT_COMMAND replaces EVENT_TYPED/BACK/FORWARD/RELOAD/TAB_*/SEARCH_ENGINE/CLEAR_COOKIES (posts removed
+  from browser.h; browser_post_navigate stays for tools). browser passed 117 failed 3 (the 3: skins not converted
+  yet), about passed 72 failed 0 ([log](logs/135054-85-green3.log), [about](logs/134917-85-green2.log)).
+- 14:00 skins: Win32 (src/win32/win32_main.c: key/button tables, palette dropdown drawn by our renderer, Up/Down/Enter,
+  stop button while loading; win32_platform.c platform_command: log.export to Downloads, the rest posted to the UI
+  thread as MESSAGE_COMMAND); Android (Browser.java: command(), Commands constants, Palette over JNI, Skin.command
+  default; jni_browser.c postCommand/palette/skinCommand; MainActivity: names only, palette list above the bottom bar,
+  long-press menu gains reload/stop/find/reopen/all commands/clear cache, URL field not overwritten while edited).
+  windows_compile passed 34 failed 0 [logs/135303-85-windows-compile.log]. BrowserTest passed 17 failed 0
+  [logs/140315-85-browsertest.log] (JDK 21.0.12.1).
+- 14:03 Speedometer through the core [logs/140347-85-speedometer-suites.log]: 20 of 20 workloads "done true", 20 "no error".
+- 14:12 host suites [logs/140419-85-host-tests.log]: "suites failed 0"; browser passed 120 failed 0, about 72/0, BrowserTest
+  17/0, DomTest 17/0, ShellTest 11/0, web_globals 390/0, js_workers 50/0, windows_compile 34/0, macos_compile 31/0,
+  raster_diff 6/0, kagi_stream 2/0; wpt_fast "passed 202 failed 265 skipped 0 (regressions 0, improved 9)" (same as #87's
+  end); html5lib tokenizer 6976/0 skipped 60 and tree 1765/0 skipped 27 (skips unchanged from earlier runs: corpus cases
+  the runner does not run). clang 22.1.8, JDK 21.0.12.1. Committed green; next: APK m30, exe m31.

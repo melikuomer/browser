@@ -258,3 +258,17 @@ void page_store_usage(const PageStore *store, uint32_t *pages, uint64_t *bytes)
         *bytes += files[index].bytes;
     free(files);
 }
+
+uint32_t page_store_clear(PageStore *store)
+{
+    uint32_t count = 0;
+    PageFile *files = list_pages(store->directory, &count);
+    uint32_t deleted = 0;
+    for (uint32_t index = 0; index < count && files; index++) {
+        char path[1200];
+        if (file_path(path, sizeof path, store->directory, files[index].name) == 0 && unlink(path) == 0)
+            deleted++;
+    }
+    free(files);
+    return deleted;
+}

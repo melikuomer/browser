@@ -475,6 +475,41 @@ void script_cache_flush(ScriptCache *cache)
     pthread_mutex_unlock(&cache->lock);
 }
 
+uint32_t script_cache_clear(ScriptCache *cache)
+{
+    if (!cache)
+        return 0;
+    pthread_mutex_lock(&cache->lock);
+    while (cache->job_count > 0) {
+        WriteJob *job = &cache->jobs[cache->job_first];
+        free(job->source);
+        cache->job_first = (cache->job_first + 1) % SCRIPT_CACHE_QUEUE_JOBS;
+        cache->job_count--;
+    }
+    cache->queued_bytes = 0;
+    while (cache->busy)
+        pthread_cond_wait(&cache->idle, &cache->lock);
+    pthread_mutex_unlock(&cache->lock);
+    // Not under the lock (it is never held across a file operation): nothing is queued, and
+    // only the caller's thread, the JS thread, queues, so the writer stays idle meanwhile.
+    uint32_t deleted = 0;
+    DIR *listing = opendir(cache->directory);
+    for (struct dirent *entry; listing && (entry = readdir(listing));) {
+        if (!ends_with(entry->d_name, ".bc") && !ends_with(entry->d_name, ".tmp"))
+            continue;
+        char path[1024];
+        snprintf(path, sizeof path, "%s/%s", cache->directory, entry->d_name);
+        if (unlink(path) == 0)
+            deleted++;
+    }
+    if (listing)
+        closedir(listing);
+    pthread_mutex_lock(&cache->lock);
+    cache->stats.bytes = 0;
+    pthread_mutex_unlock(&cache->lock);
+    return deleted;
+}
+
 void script_cache_pause_writer(ScriptCache *cache, int paused)
 {
     if (!cache)

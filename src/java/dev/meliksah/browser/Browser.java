@@ -71,6 +71,76 @@ final class Browser {
         long decodeImage(byte[] bytes, int maximumWidth, int maximumHeight, int[] sizes);
 
         void imageDiscard(long handle);
+
+        // A command row only the skin can carry out (Commands.URL_FOCUS, PALETTE_OPEN,
+        // CONSOLE_TOGGLE, LOG_EXPORT; #85). Tools have no URL field or panels: they ignore it.
+        default void command(String name, String argument) {
+        }
+    }
+
+    // The command names this skin posts and carries out (src/c/browser_commands.c has the rows,
+    // #85). The skin names a command only through these: the host test reads this class and
+    // checks every name is a row, so a renamed command fails a test, not a button.
+    static final class Commands {
+        static final String NAVIGATE = "navigate";
+        static final String BACK = "back";
+        static final String FORWARD = "forward";
+        static final String RELOAD = "reload";
+        static final String STOP = "stop";
+        static final String TAB_NEW = "tab.new";
+        static final String TAB_CLOSE = "tab.close";
+        static final String TAB_SWITCH = "tab.switch";
+        static final String TAB_REOPEN = "tab.reopen";
+        static final String FIND = "find";
+        static final String COOKIES_CLEAR = "cookies.clear";
+        static final String CACHE_CLEAR = "cache.clear";
+        static final String SEARCH_ENGINE = "search.engine";
+        static final String URL_FOCUS = "url.focus";
+        static final String PALETTE_OPEN = "palette.open";
+        static final String CONSOLE_TOGGLE = "console.toggle";
+        static final String LOG_EXPORT = "log.export";
+    }
+
+    // What the URL field lists for its text (browser.h browser_palette): mode 0 an address
+    // (nothing listed), 1 commands ('>'), 2 about: pages. Enter or a tap posts names[i] with
+    // argument (or "" when argumentKinds[i] is 0, no argument).
+    static final class Palette {
+        static final int ADDRESS = 0;
+        static final int COMMANDS = 1;
+        static final int PAGES = 2;
+        int mode;
+        String argument;
+        String[] names;
+        String[] labels;
+        String[] descriptions;
+        int[] argumentKinds;
+    }
+
+    // Any thread (the UI thread, on each edit of the URL field): no core state is read.
+    static Palette palette(String typed) {
+        Palette palette = new Palette();
+        byte[] packed = palette(utf8(typed));
+        if (packed == null) {
+            palette.argument = "";
+            palette.names = palette.labels = palette.descriptions = new String[0];
+            palette.argumentKinds = new int[0];
+            return palette;
+        }
+        ByteBuffer buffer = ByteBuffer.wrap(packed);
+        palette.mode = buffer.getInt();
+        int count = buffer.getInt();
+        palette.argument = readText(buffer);
+        palette.names = new String[count];
+        palette.labels = new String[count];
+        palette.descriptions = new String[count];
+        palette.argumentKinds = new int[count];
+        for (int index = 0; index < count; index++) {
+            palette.names[index] = readText(buffer);
+            palette.labels[index] = readText(buffer);
+            palette.descriptions[index] = readText(buffer);
+            palette.argumentKinds[index] = buffer.getInt();
+        }
+        return palette;
     }
 
     static final class Chrome {
@@ -356,36 +426,22 @@ final class Browser {
         posted(postTap(handle, x, y, utf8(nearbyHref)));
     }
 
-    void typed(String text) {
-        posted(postTyped(handle, utf8(text)));
-    }
-
     void navigate(String url) {
         posted(postNavigate(handle, utf8(url)));
     }
 
-    void back() {
-        posted(postSimple(handle, 0, 0));
+    // A user action by name (Commands; #85). argument: "" or null for none.
+    void command(String name, String argument) {
+        posted(postCommand(handle, utf8(name), utf8(argument == null ? "" : argument)));
     }
 
-    void forward() {
-        posted(postSimple(handle, 1, 0));
-    }
-
-    void reload() {
-        posted(postSimple(handle, 2, 0));
-    }
-
+    // Tools' shorthands (HostSkin, Screenshot, tests), through the same commands.
     void openTab() {
-        posted(postSimple(handle, 3, 0));
+        command(Commands.TAB_NEW, "");
     }
 
     void closeTab(int tab) {
-        posted(postSimple(handle, 4, tab));
-    }
-
-    void switchTab(int tab) {
-        posted(postSimple(handle, 5, tab));
+        command(Commands.TAB_CLOSE, Integer.toString(tab));
     }
 
     void enter() {
@@ -398,10 +454,6 @@ final class Browser {
 
     void consoleOpen(boolean open) {
         posted(postSimple(handle, 8, open ? 1 : 0));
-    }
-
-    void clearCookies() {
-        posted(postSimple(handle, 9, 0));
     }
 
     void pause() {
@@ -418,10 +470,6 @@ final class Browser {
 
     void consoleLine(String text) {
         posted(postConsoleLine(handle, utf8(text)));
-    }
-
-    void searchEngine(int engine, String template) {
-        posted(postSearchEngine(handle, engine, utf8(template == null ? "" : template)));
     }
 
     // ---- core-thread queries for tools (they hop to the core thread themselves) ----------------
@@ -650,6 +698,11 @@ final class Browser {
         skin.select(select);
     }
 
+    void skinCommand(byte[] name, byte[] argument) {
+        transitions.incrementAndGet();
+        skin.command(new String(name, StandardCharsets.UTF_8), new String(argument, StandardCharsets.UTF_8));
+    }
+
     void download(int tab, byte[] name, byte[] type, byte[] bytes) {
         transitions.incrementAndGet();
         skin.download(tab, new String(name, StandardCharsets.UTF_8), new String(type, StandardCharsets.UTF_8), bytes);
@@ -846,21 +899,21 @@ final class Browser {
 
     private static native boolean postTap(long handle, float x, float y, byte[] nearbyHref);
 
-    private static native boolean postTyped(long handle, byte[] text);
-
     private static native boolean postNavigate(long handle, byte[] url);
 
     private static native boolean postConsoleLine(long handle, byte[] text);
 
-    // 0 back, 1 forward, 2 reload, 3 open tab, 4 close tab, 5 switch tab, 6 enter, 7 blur,
-    // 8 console open (argument 1/0), 9 clear cookies, 10 pause.
+    // 6 enter, 7 blur, 8 console open (argument 1/0), 10 pause. (0-5 and 9 were user actions:
+    // postCommand since #85.)
     private static native boolean postSimple(long handle, int what, int argument);
+
+    private static native boolean postCommand(long handle, byte[] name, byte[] argument);
+
+    private static native byte[] palette(byte[] typed);
 
     private static native boolean postEdit(long handle, String text, int caret, int compositionStart, int compositionEnd);
 
     private static native boolean postChooseOption(long handle, int select, int index);
-
-    private static native boolean postSearchEngine(long handle, int engine, byte[] template);
 
     private static native int activeTab(long handle);
 

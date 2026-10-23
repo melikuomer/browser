@@ -30,7 +30,16 @@
 // Window messages from the other threads to the UI thread.
 enum {
     MESSAGE_SHOW = WM_APP + 1,  // Shared changed: repaint (and pick up scroll instructions)
+    MESSAGE_COMMAND = WM_APP + 2,  // a command for the skin to carry out; lparam: SkinCommand *, the UI thread frees it
 };
+
+// A row the core handed back (Platform.command), on its way from the core thread to the UI
+// thread: the message owns it.
+typedef struct SkinCommand {
+    char name[32];
+    size_t length;
+    char argument[];  // length bytes and a NUL
+} SkinCommand;
 
 // What the core last showed for one tab: copies made on the core thread under the lock. Tab
 // lifetime in the skin: dropped when the tab leaves chrome's list.
@@ -206,6 +215,9 @@ typedef struct App {
     LineEditor field_editor;
     uint32_t field_serial;      // ShownField.serial the editor was loaded from
     int console_open;
+    uint32_t palette_selected;  // the highlighted palette entry while the URL field lists some
+    float url_x;                // the URL field as last drawn, CSS px: the palette hangs under it
+    float url_width;
     float scroll_x;             // CSS px of the active tab's page at the view's top-left
     float scroll_y;
     uint32_t scrolled_tab;      // the tab scroll_x/y belong to

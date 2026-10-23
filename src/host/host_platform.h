@@ -29,6 +29,7 @@ typedef struct HostCounters {
     uint64_t fields;
     uint64_t selects;
     uint64_t downloads;
+    uint64_t commands;         // Platform.command calls: commands the skin carries out
     uint64_t images_ready;
     uint64_t images_dropped;
     uint64_t posts;            // browser_post_* calls this platform made
@@ -72,6 +73,12 @@ typedef struct HostPlatform {
     char field_value[1024];
     char download_name[256];
     size_t download_length;
+    // Skin commands the core handed over, "name argument\n" each, oldest first (cut when full);
+    // an argument over 100 bytes is listed as "(N bytes)".
+    char commands[2048];
+    size_t commands_length;
+    char *command_argument;        // the latest one's whole argument (malloc'd, freed by destroy)
+    size_t command_argument_length;
     // HTTP exchanges in flight (host_platform.c HttpJob), under lock. A cancel marks its job and
     // shuts the socket down, so a read blocked on a silent stream returns now rather than at the
     // stream timeout; the job's thread then posts its one end or complete (platform.h).
