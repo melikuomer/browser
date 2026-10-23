@@ -3665,3 +3665,8 @@
   [logs/132533-c87-check-windows-m29.log]; index-windows.html from notes-m29.html verified (network calls False, sha matches)
   [logs/132542-c87-download-page-m29.log]. Neither published nor run on a device / Windows.
 - NOTES.md "#87" written. Done 2026-10-23 13:26.
+
+## #85 (worker w-587c61): command table + URL bar as palette
+
+- Claimed 13:28 (2026-10-23). Inbox read (nothing after 2026-10-22 16:12). main at 4025422 (#87 done; #84 about: pages
+  merged by #88, so about: commands can come from the table directly). Next numbers: APK m30, Windows exe m31.
