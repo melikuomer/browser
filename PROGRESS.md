@@ -3881,3 +3881,13 @@
   B/A 1.026 [0.927, 1.083] vs A/A 1.059 [0.935, 1.265]; complete 1.009 [0.918, 1.071] vs 1.052 [0.941, 1.257]:
   within noise (host loaded by two other lanes compiling; min ratios lean slow: a few-% cost not ruled out, NOTES).
   Prelude A/B [logs/224155-89-prelude-ab.log]: within noise, floors 56-107 %, uninformative under that load.
+- 22:44 claude-usage weekly 38 % (guard 85 %). APK m34 (versionCode 38, 0.34.0-m34) [logs/224419-89-build-m34.log]: out/browser-m34.apk
+  4851412 B, sha256 531733fc6070f0ba2bc3db60c727c011f789cdb8a57b92b019f4b906f91064a2; check.sh "checks passed 19 failed
+  0" [logs/224621-89-check-m34.log]; download-page/index.html from notes-m34.html: network calls False, zip member sha256 matches, OK
+  [logs/224626-89-download-page-m34.log].
+- Windows exe m35 [logs/224633-89-build-windows-m35.log]: out/browser-m35.exe 3314176 B, sha256
+  92407890c24c4741cb7597d8c0ace9d510a131b6ac080d9cc9c3c67b74ec7d2d; check-windows.sh out/browser-m35.exe "checks passed 6
+  failed 0" [logs/224801-89-check-windows-m35.log] (run on the m35 file: without an argument the script checks out/browser-dev.exe);
+  index-windows.html (template-windows.html, notes-m35.html): network calls False, sha matches, OK [logs/224801-89-download-page-m35.log].
+  Neither published nor run on a device or on Windows. Video plays on neither (no decoder on Android or Windows yet).
+- Done 2026-10-23 22:50.

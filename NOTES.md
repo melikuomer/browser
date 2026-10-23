@@ -1690,3 +1690,11 @@ under load from two other lanes compiling in ~/projects/browser-wt (load 2.0-2.9
   check. The prelude A/B on the same machine [logs/224155-89-prelude-ab.log, .verdict.txt] could not resolve it
   (floors 56-107 % with the other lanes compiling). Kept; if a quieter run shows a cost, the forwarders can be
   installed when the page first makes a media element instead of with every page.
+- **Released** (not published, not run on a device): out/browser-m34.apk (versionCode 38, 4 851 412 B, sha256
+  531733fc...), checks 19/0; out/browser-m35.exe (3 314 176 B, sha256 92407890...), checks 6/0; both download pages
+  verified. Neither plays video: Android needs MediaCodec, Windows Media Foundation (later items); until then both
+  platforms report no decoders.
+- **Next parts, in the order YouTube needs them:** the Android decoder seam (MediaCodec through Java, a SurfaceView or
+  a texture for the VIDEO rect, AudioTrack as the sink), then YouTube's own player traffic (range requests and its
+  googlevideo URLs, which this part's 64 MB whole-file rule does not cover), then text tracks if captions are wanted
+  natively (YouTube draws its own).
