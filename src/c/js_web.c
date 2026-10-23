@@ -791,7 +791,7 @@ static void platform_prototype_add(JSContext *context, JSValueConst prototype)
 // native.evalScript(text, url): a script-inserted classic script, in global scope, named by url
 // in errors and stack traces; what it throws is thrown. (0, eval) named every one "<input>",
 // which is all the owner's Cloudflare challenge log said (#79).
-static JSValue native_eval_script(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+JSValue js_native_eval_script(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
 {
     (void)this_value;
     if (argument_count < 2)
@@ -2880,7 +2880,7 @@ void js_web_install(JsPage *page)
         {"scriptStarted", native_script_started, 1}, {"setCurrentScript", native_set_current_script, 1},
         {"setElementSheet", native_set_element_sheet, 2},
         {"defineSheet", native_define_sheet, 2}, {"adoptSheets", native_adopt_sheets, 2},
-        {"platformPrototype", js_native_platform_prototype, 1}, {"evalScript", native_eval_script, 2},
+        {"platformPrototype", js_native_platform_prototype, 1}, {"evalScript", js_native_eval_script, 2},
         {"workerStart", js_native_worker_start, 5}, {"workerPost", js_native_worker_post, 3},
         {"workerTerminate", js_native_worker_terminate, 1},
     };

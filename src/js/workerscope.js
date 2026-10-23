@@ -404,7 +404,8 @@
             enumerable: true, configurable: true
         });
     }
-    replaceable('self', function () { return global; });
+    // self is readonly (not [Replaceable] as a window's is): assigning it does nothing.
+    Object.defineProperty(global, 'self', { get: function () { return global; }, enumerable: true, configurable: true });
 
     // ---- URL, Blob, net, streams, messaging, Intl: the prelude's own modules, on first use -------
 
@@ -492,9 +493,9 @@
             }
             return String(value);
         };
-        var FormData = function FormData(form) {
+        var FormData = function FormData() {
             if (!new.target) throw new TypeError("Failed to construct 'FormData': Please use the 'new' operator");
-            if (form !== undefined) throw new TypeError("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.");
+            if (arguments[0] !== undefined) throw new TypeError("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.");
             Object.defineProperty(this, '_entries', { value: [] });
         };
         var proto = FormData.prototype;
@@ -560,6 +561,7 @@
     define(WorkerLocation.prototype, 'toString', function toString() { return locationRecord().href; });
     tag(WorkerLocation.prototype, 'WorkerLocation');
     var location = Object.create(WorkerLocation.prototype);
+    native.platformPrototype(WorkerLocation.prototype);
     define(global, 'WorkerLocation', WorkerLocation);
     Object.defineProperty(global, 'location', { get: function () { return location; }, enumerable: true, configurable: true });
 
@@ -582,11 +584,10 @@
         Object.defineProperty(WorkerNavigator.prototype, name, { get: navigatorValues[name], enumerable: true, configurable: true });
     });
     var navigator = Object.create(WorkerNavigator.prototype);
+    native.platformPrototype(WorkerNavigator.prototype);
     define(global, 'WorkerNavigator', WorkerNavigator);
     Object.defineProperty(global, 'navigator', { get: function () { return navigator; }, enumerable: true, configurable: true });
-    Object.defineProperty(DedicatedWorkerGlobalScope.prototype, 'name', {
-        get: function () { return native.name; }, enumerable: true, configurable: true
-    });
+    replaceable('name', function () { return native.name; });
     replaceable('origin', function () { var origin = locationRecord().origin; return origin; });
     Object.defineProperty(global, 'isSecureContext', {
         get: function () { var record = locationRecord(); return record.protocol === 'https:' || record.hostname === 'localhost' || record.hostname === '127.0.0.1'; },
@@ -596,15 +597,17 @@
 
     // ---- messages, errors, closing ---------------------------------------------------------------
 
-    // postMessage's second argument: a sequence (the transfer list) or {transfer}.
+    // postMessage's second argument: a sequence of objects (the transfer list) or {transfer}.
     function transferList(argument) {
         if (argument === undefined || argument === null)
             return undefined;
         if (typeof argument !== 'object' && typeof argument !== 'function')
             throw new TypeError("Failed to execute 'postMessage': The provided value cannot be converted to a sequence.");
-        if (typeof argument[Symbol.iterator] === 'function')
-            return Array.from(argument);
-        return argument.transfer === undefined ? undefined : Array.from(argument.transfer);
+        var list = typeof argument[Symbol.iterator] === 'function' ? Array.from(argument)
+                                                                   : argument.transfer === undefined ? undefined : Array.from(argument.transfer);
+        if (list && list.some(function (item) { return item === null || (typeof item !== 'object' && typeof item !== 'function'); }))
+            throw new TypeError("Failed to execute 'postMessage': Value in the transfer list is not an object.");
+        return list;
     }
     define(global, 'postMessage', function postMessage(message, transfer) {
         if (arguments.length < 1)
@@ -634,12 +637,16 @@
         } catch (failure) {
             stack = null;
         }
-        if (stack) {
-            var match = /\((.*):(\d+):(\d+)\)/.exec(stack) || /at (\S+):(\d+):(\d+)/.exec(stack);
-            if (match) {
+        // The first frame in a script with a URL: frames in this scope's own code (named
+        // workerscope.js, net.js...) are the machinery, not where the error is.
+        var lines = stack ? stack.split('\n') : [];
+        for (var index = 0; index < lines.length; index++) {
+            var match = /\((.*):(\d+):(\d+)\)\s*$/.exec(lines[index]) || /at (\S+):(\d+):(\d+)\s*$/.exec(lines[index]);
+            if (match && /^[a-z][a-z0-9+.\-]*:/i.test(match[1])) {
                 filename = match[1];
                 lineno = +match[2];
                 colno = +match[3];
+                break;
             }
         }
         return { message: message, filename: filename, lineno: lineno, colno: colno };
@@ -683,15 +690,68 @@
                 throw domError('SyntaxError', "Failed to execute 'importScripts' on 'WorkerGlobalScope': The URL '" + arguments[index] + "' is invalid.");
             }
         }
-        urls.forEach(function (url) { native.importScript(url); });
+        urls.forEach(function (url) {
+            // An object URL this worker made is in its own registry, not on the network.
+            var blob = url.slice(0, 5) === 'blob:' && blobExports ? blobExports.objectUrlBlob(url) : null;
+            if (blob) {
+                native.evalScript(new (blobModule().TextDecoder)().decode(blob._bytes), url);
+                return;
+            }
+            native.importScript(url);
+        });
     });
 
     // ---- timers, microtasks, cloning, base64, crypto, performance --------------------------------
 
-    define(global, 'setTimeout', native.setTimeout);
-    define(global, 'setInterval', native.setInterval);
-    define(global, 'clearTimeout', native.clearTimer);
-    define(global, 'clearInterval', native.clearTimer);
+    // A string handler is script, compiled when the timer fires (HTML's timer initialization
+    // steps); the page's timers take functions only, a worker's take both.
+    function timerHandler(handler) {
+        if (typeof handler === 'function')
+            return handler;
+        var source = String(handler);
+        return function () { native.evalScript(source, locationRecord().href); };
+    }
+    define(global, 'setTimeout', function setTimeout(handler, timeout) {
+        var parts = Array.prototype.slice.call(arguments);
+        parts[0] = timerHandler(handler);
+        return native.setTimeout.apply(undefined, parts);
+    });
+    define(global, 'setInterval', function setInterval(handler, timeout) {
+        var parts = Array.prototype.slice.call(arguments);
+        parts[0] = timerHandler(handler);
+        return native.setInterval.apply(undefined, parts);
+    });
+    define(global, 'clearTimeout', function clearTimeout(id) { native.clearTimer(id); });
+    define(global, 'clearInterval', function clearInterval(id) { native.clearTimer(id); });
+    // requestAnimationFrame in a dedicated worker (as Chrome and Firefox have it): there is no
+    // display to sync with here, so frames come every 16 ms from a timer, the callbacks of one
+    // frame sharing its timestamp.
+    var frameCallbacks = new Map();
+    var nextFrameId = 1;
+    var frameTimer = 0;
+    function runFrame() {
+        frameTimer = 0;
+        var due = frameCallbacks;
+        frameCallbacks = new Map();
+        var timestamp = native.now();
+        due.forEach(function (callback) {
+            try {
+                callback(timestamp);
+            } catch (error) {
+                reportException(error);
+            }
+        });
+    }
+    define(global, 'requestAnimationFrame', function requestAnimationFrame(callback) {
+        if (typeof callback !== 'function')
+            throw new TypeError("Failed to execute 'requestAnimationFrame': The callback provided as parameter 1 is not a function.");
+        var id = nextFrameId++;
+        frameCallbacks.set(id, callback);
+        if (!frameTimer)
+            frameTimer = native.setTimeout(runFrame, 16);
+        return id;
+    });
+    define(global, 'cancelAnimationFrame', function cancelAnimationFrame(id) { frameCallbacks['delete'](id); });
     define(global, 'queueMicrotask', function queueMicrotask(callback) {
         if (typeof callback !== 'function')
             throw new TypeError("Failed to execute 'queueMicrotask': The callback provided as parameter 1 is not a function.");
@@ -746,6 +806,7 @@
     var Crypto = illegalConstructor('Crypto');
     tag(Crypto.prototype, 'Crypto');
     var crypto = Object.create(Crypto.prototype);
+    native.platformPrototype(Crypto.prototype);
     define(crypto, 'getRandomValues', function getRandomValues(array) {
         var integer = array instanceof Int8Array || array instanceof Uint8Array || array instanceof Uint8ClampedArray || array instanceof Int16Array ||
             array instanceof Uint16Array || array instanceof Int32Array || array instanceof Uint32Array ||
@@ -773,16 +834,76 @@
     Performance.prototype = Object.create(EventTarget.prototype, { constructor: { value: Performance, writable: true, configurable: true } });
     tag(Performance.prototype, 'Performance');
     var performance = Object.create(Performance.prototype);
+    native.platformPrototype(Performance.prototype);
     define(performance, 'now', function now() { return native.now(); });
     Object.defineProperty(performance, 'timeOrigin', { get: function () { return native.timeOrigin; }, enumerable: true, configurable: true });
-    define(performance, 'mark', function () {});
-    define(performance, 'measure', function () {});
-    define(performance, 'clearMarks', function () {});
-    define(performance, 'clearMeasures', function () {});
-    define(performance, 'getEntries', function () { return []; });
-    define(performance, 'getEntriesByType', function () { return []; });
-    define(performance, 'getEntriesByName', function () { return []; });
+    // User Timing: marks and measures, the worker's whole performance timeline (no resource
+    // entries: fetches are timed by the core, not recorded here).
+    var PerformanceEntry = illegalConstructor('PerformanceEntry');
+    tag(PerformanceEntry.prototype, 'PerformanceEntry');
+    define(PerformanceEntry.prototype, 'toJSON', function toJSON() {
+        return { name: this.name, entryType: this.entryType, startTime: this.startTime, duration: this.duration };
+    });
+    var PerformanceMark = illegalConstructor('PerformanceMark');
+    PerformanceMark.prototype = Object.create(PerformanceEntry.prototype, { constructor: { value: PerformanceMark, writable: true, configurable: true } });
+    tag(PerformanceMark.prototype, 'PerformanceMark');
+    var PerformanceMeasure = illegalConstructor('PerformanceMeasure');
+    PerformanceMeasure.prototype = Object.create(PerformanceEntry.prototype, { constructor: { value: PerformanceMeasure, writable: true, configurable: true } });
+    tag(PerformanceMeasure.prototype, 'PerformanceMeasure');
+    var timeline = [];
+    function timelineEntry(prototype, name, entryType, startTime, duration, detail) {
+        var entry = Object.create(prototype);
+        ['name', 'entryType', 'startTime', 'duration', 'detail'].forEach(function (key, index) {
+            Object.defineProperty(entry, key, { value: [name, entryType, startTime, duration, detail][index], enumerable: true });
+        });
+        timeline.push(entry);
+        return entry;
+    }
+    function markTime(name) {
+        for (var index = timeline.length - 1; index >= 0; index--) {
+            if (timeline[index].entryType === 'mark' && timeline[index].name === name)
+                return timeline[index].startTime;
+        }
+        throw domError('SyntaxError', "Failed to execute 'measure' on 'Performance': The mark '" + name + "' does not exist.");
+    }
+    define(performance, 'mark', function mark(name, options) {
+        if (arguments.length < 1)
+            throw new TypeError("Failed to execute 'mark' on 'Performance': 1 argument required, but only 0 present.");
+        var start = options && options.startTime !== undefined ? +options.startTime : native.now();
+        return timelineEntry(PerformanceMark.prototype, String(name), 'mark', start, 0, options && options.detail !== undefined ? options.detail : null);
+    });
+    define(performance, 'measure', function measure(name, start, end) {
+        var options = start !== null && typeof start === 'object' ? start : null;
+        var from = options ? (options.start !== undefined ? options.start : 0) : start;
+        var to = options ? options.end : end;
+        var startTime = from === undefined ? 0 : typeof from === 'number' ? from : markTime(String(from));
+        var endTime = to === undefined ? (options && options.duration !== undefined ? startTime + options.duration : native.now())
+                                       : typeof to === 'number' ? to : markTime(String(to));
+        return timelineEntry(PerformanceMeasure.prototype, String(name), 'measure', startTime, endTime - startTime,
+                             options && options.detail !== undefined ? options.detail : null);
+    });
+    function clearEntries(type) {
+        return function (name) {
+            timeline = timeline.filter(function (entry) { return entry.entryType !== type || (name !== undefined && entry.name !== String(name)); });
+        };
+    }
+    define(performance, 'clearMarks', clearEntries('mark'));
+    define(performance, 'clearMeasures', clearEntries('measure'));
+    function sorted(entries) {
+        return entries.slice().sort(function (a, b) { return a.startTime - b.startTime; });
+    }
+    define(performance, 'getEntries', function getEntries() { return sorted(timeline); });
+    define(performance, 'getEntriesByType', function getEntriesByType(type) {
+        return sorted(timeline.filter(function (entry) { return entry.entryType === String(type); }));
+    });
+    define(performance, 'getEntriesByName', function getEntriesByName(name, type) {
+        return sorted(timeline.filter(function (entry) { return entry.name === String(name) && (type === undefined || entry.entryType === String(type)); }));
+    });
     define(performance, 'toJSON', function () { return { timeOrigin: native.timeOrigin }; });
+    [['PerformanceEntry', PerformanceEntry], ['PerformanceMark', PerformanceMark], ['PerformanceMeasure', PerformanceMeasure]].forEach(function (pair) {
+        define(global, pair[0], pair[1]);
+        native.platformPrototype(pair[1].prototype);
+    });
     define(global, 'Performance', Performance);
     replaceable('performance', function () { return performance; });
 
@@ -791,7 +912,9 @@
     return {
         // A message from the page, deserialized in this realm (js_worker.c).
         message: function (data) {
-            dispatchTrusted(global, new MessageEvent('message', { data: data }));
+            var event = new MessageEvent('message');
+            event[STATE].fields.data = data;  // as sent, undefined included
+            dispatchTrusted(global, event);
         },
         // A message that could not be deserialized here.
         messageError: function () {

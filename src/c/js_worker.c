@@ -625,10 +625,12 @@ static int javascript_mime(const char *type, size_t length)
     return 0;
 }
 
-// A worker script or an imported one, fetched as the standard's "fetch a classic worker(-
-// imported) script" does: an ok status, and from http(s) a JavaScript MIME type. On success
-// *source is a malloc'd NUL-terminated copy of the body; else NULL and a reason.
-static char *fetch_script(WorkerThread *thread, const char *url, size_t *length, char *reason, size_t reason_size)
+// A worker script, an imported one or a module, fetched as the standard's "fetch a classic
+// worker script" and friends do: an ok status and a JavaScript MIME type. every_scheme: the type is
+// checked whatever the scheme (importScripts and modules); else only for http(s) (a classic
+// worker's own script: `new Worker('data:,postMessage(1)')` is text/plain and runs). On success a
+// malloc'd NUL-terminated copy of the body; else NULL and a reason.
+static char *fetch_script(WorkerThread *thread, const char *url, size_t *length, char *reason, size_t reason_size, int every_scheme)
 {
     BlockingAnswer answer;
     reason[0] = 0;
@@ -642,7 +644,7 @@ static char *fetch_script(WorkerThread *thread, const char *url, size_t *length,
     } else if (answer.status < 200 || answer.status > 299) {
         snprintf(reason, reason_size, "HTTP %d", answer.status);
     } else {
-        int checked = strncmp(url, "http:", 5) == 0 || strncmp(url, "https:", 6) == 0;
+        int checked = every_scheme || strncmp(url, "http:", 5) == 0 || strncmp(url, "https:", 6) == 0;
         size_t type_length = 0;
         const char *type = header_value(answer.headers, answer.headers_length, "content-type", &type_length);
         if (checked && (!type || !javascript_mime(type, type_length))) {
@@ -804,7 +806,7 @@ static JSValue worker_import_script(JSContext *context, JSValueConst this_value,
         return JS_EXCEPTION;
     char reason[300];
     size_t length = 0;
-    char *source = fetch_script(thread, url, &length, reason, sizeof reason);
+    char *source = fetch_script(thread, url, &length, reason, sizeof reason, 1);
     JSValue result;
     if (!source) {
         if (terminating(thread->mailbox))
@@ -1008,7 +1010,7 @@ static JSModuleDef *worker_module_load(JSContext *context, const char *url, void
     WorkerThread *thread = opaque;
     char reason[300];
     size_t length = 0;
-    char *source = fetch_script(thread, url, &length, reason, sizeof reason);
+    char *source = fetch_script(thread, url, &length, reason, sizeof reason, 1);
     if (!source) {
         JS_ThrowTypeError(context, "Failed to fetch module %s (%s)", url, reason);
         return NULL;
@@ -1189,7 +1191,7 @@ static int install_scope(WorkerThread *thread)
         {"clearTimer", worker_clear_timer, 1},
         {"module", js_native_module, 1},  {"platformPrototype", js_native_platform_prototype, 1},
         {"structuredClone", js_native_structured_clone, 2}, {"random", js_native_random, 1},
-        {"decodeUtf8", js_native_decode_utf8, 1},
+        {"decodeUtf8", js_native_decode_utf8, 1}, {"evalScript", js_native_eval_script, 2},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
         JS_SetPropertyStr(context, native, functions[index].name,
@@ -1260,39 +1262,50 @@ static void worker_run(WorkerThread *thread)
         thread->script = NULL;
     } else {
         char reason[300];
-        source = fetch_script(thread, thread->url, &source_length, reason, sizeof reason);
+        source = fetch_script(thread, thread->url, &source_length, reason, sizeof reason, thread->module);
         if (!source) {
             if (!terminating(mailbox))
                 post_load_failed(thread, reason);
             return;
         }
     }
+    // A script that does not parse never started: the page hears a plain `error` Event, as for
+    // one that did not load (HTML "run a worker"); a module whose import fails to load or parse
+    // is the same. What throws while running is an ErrorEvent.
+    JSValue compiled = JS_Eval(context, source, source_length, thread->url,
+                               (thread->module ? JS_EVAL_TYPE_MODULE : JS_EVAL_TYPE_GLOBAL) | JS_EVAL_FLAG_COMPILE_ONLY);
+    free(source);
+    if (JS_IsException(compiled)) {
+        JSValue exception = JS_GetException(context);
+        size_t length = 0;
+        char *text = js_display_string(context, thread->arena, exception, &length);
+        JS_FreeValue(context, exception);
+        char reason[400];
+        snprintf(reason, sizeof reason, "%.*s", text ? (int)(strcspn(text, "\n") < 380 ? strcspn(text, "\n") : 380) : 8, text ? text : "no parse");
+        if (!terminating(mailbox))
+            post_load_failed(thread, reason);
+        return;
+    }
     if (thread->module) {
-        JSValue compiled = JS_Eval(context, source, source_length, thread->url, JS_EVAL_TYPE_MODULE | JS_EVAL_FLAG_COMPILE_ONLY);
-        if (JS_IsException(compiled)) {
+        js_set_import_meta_url(context, JS_VALUE_GET_PTR(compiled), thread->url);
+        // Links and evaluates; a throw in the module body is the promise's rejection.
+        JSValue promise = JS_EvalFunction(context, compiled);
+        if (JS_IsException(promise)) {
             report_exception(thread);
         } else {
-            js_set_import_meta_url(context, JS_VALUE_GET_PTR(compiled), thread->url);
-            // Links and evaluates; a throw in the module body is the promise's rejection.
-            JSValue promise = JS_EvalFunction(context, compiled);
-            if (JS_IsException(promise)) {
+            run_jobs(thread);
+            if (JS_PromiseState(context, promise) == JS_PROMISE_REJECTED) {
+                JS_Throw(context, JS_PromiseResult(context, promise));
                 report_exception(thread);
-            } else {
-                run_jobs(thread);
-                if (JS_PromiseState(context, promise) == JS_PROMISE_REJECTED) {
-                    JS_Throw(context, JS_PromiseResult(context, promise));
-                    report_exception(thread);
-                }
-                JS_FreeValue(context, promise);
             }
+            JS_FreeValue(context, promise);
         }
     } else {
-        JSValue result = JS_Eval(context, source, source_length, thread->url, JS_EVAL_TYPE_GLOBAL);
+        JSValue result = JS_EvalFunction(context, compiled);
         if (JS_IsException(result))
             report_exception(thread);
         JS_FreeValue(context, result);
     }
-    free(source);
     run_jobs(thread);
     // The event loop: records from the page (messages, network answers) and timers, until
     // close() or the page lets go.

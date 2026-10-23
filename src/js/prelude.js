@@ -1590,6 +1590,7 @@
             var modifierFields = { ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
             var eventClass = function (name, parent, fields) {
                 var constructor = function (type, init) {
+                    if (!new.target) throw new TypeError("Failed to construct '" + name + "': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
                     if (arguments.length < 1) throw new TypeError(name + ': 1 argument required');
                     var event = new EventConstructor(type, init);
                     Object.setPrototypeOf(event, constructor.prototype);
@@ -1601,6 +1602,8 @@
                 };
                 Object.defineProperty(constructor, 'name', { value: name });
                 constructor.prototype = Object.create(parent.prototype, { constructor: { value: constructor, writable: true, configurable: true } });
+                // "[object MessageEvent]" and the like, as browsers say (#83: worker tests check it).
+                Object.defineProperty(constructor.prototype, Symbol.toStringTag, { value: name, configurable: true });
                 constructor.fields = parent.fields ? Object.assign({}, parent.fields, fields) : fields;
                 fields = constructor.fields;
                 eventClasses[name] = constructor;

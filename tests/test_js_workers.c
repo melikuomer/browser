@@ -249,9 +249,16 @@ static void test_errors(JsProcess *process)
                       "crossOrigin === 'error'", "cross_origin_script_fires_error_event");
     check(throws_with(tab, "new Worker('https://test:test')", "SyntaxError"), "unparsable_url_throws_syntax_error", NULL);
     check(throws_with(tab, "new Worker('x.js', { type: 'shared' })", "TypeError"), "bad_type_throws_type_error", NULL);
+    // A script that does not parse never started: a plain Event, and the console says why.
     expect_eventually(tab,
-                      "var syntax = null; var sy = " WORKER("'this is not javascript'") "; sy.onerror = function (e) { syntax = e.message; e.preventDefault(); };",
-                      "typeof syntax === 'string' && syntax.indexOf('SyntaxError') >= 0", "parse_error_reported_as_error_event");
+                      "var syntax = null; var sy = " WORKER("'this is not javascript'") "; sy.onerror = function (e) { syntax = e.constructor.name; };",
+                      "syntax === 'Event'", "parse_error_is_a_plain_error_event");
+    console = take_console(tab);
+    check(strstr(console, "did not load: SyntaxError") != NULL, "parse_error_said_on_console", console);
+    free(console);
+    expect_eventually(tab,
+                      "var runtime = null; var ru = " WORKER("'JSON.parse(\"{\")'") "; ru.onerror = function (e) { runtime = e.constructor.name; e.preventDefault(); };",
+                      "runtime === 'ErrorEvent'", "runtime_syntax_error_is_an_error_event");
     js_tab_destroy(tab);
 }
 

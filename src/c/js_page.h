@@ -397,6 +397,7 @@ JSValue js_native_platform_prototype(JSContext *context, JSValueConst this_value
 JSValue js_native_module(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
 JSValue js_native_random(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
 JSValue js_native_decode_utf8(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
+JSValue js_native_eval_script(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments);
 
 // js_seam.c, shared with the workers' console and module loader.
 // Display form of a value in arena (console.log's): NULL when even toString threw.

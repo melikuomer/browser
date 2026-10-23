@@ -3373,3 +3373,18 @@
   typeof importScripts is 'function' in a module worker; calling it throws TypeError, which the case now checks).
 - tests/BrowserTest.java worker_through_java_platform (the phone's platform: the worker thread's wake reaches the skin,
   its fetch goes out through Browser.java) [logs/105647-c83-browsertest-worker.log]: "passed 13 failed 0 skipped 0".
+- WPT workers/ round 1 (workers in, harness unchanged) [logs/105751-c83-wpt-workers-r1.log]: "ran 252 tests: 120 passed, 132 failed, 48 skipped;
+  subtests 451 passed 354 failed"; --diff against the baseline: newly passing 119, newly failing 0
+  (reports/conformance/wpt-workers-r1.{md,json.gz}).
+- Round 2 fixes: page event classes say [object MessageEvent] and need new; a worker's message data as sent (undefined
+  stays undefined, page and worker); a script that does not parse is a plain Event (classic and module), runtime errors
+  ErrorEvents; string timer handlers in workers; requestAnimationFrame in workers (16 ms timer); User Timing marks and
+  measures in workers; self readonly, name replaceable and own; transfer lists of non-objects throw TypeError;
+  WorkerNavigator/WorkerLocation/Crypto/Performance refuse cloning; importScripts checks the MIME type for every scheme
+  and reads the worker's own blob: URLs; error filename from the first frame with a URL; FormData.length 0; <base href>
+  for the script URL; an unhandled worker error is fired at the window (window.onerror gets the five-argument form for
+  ErrorEvents, js_dom.c handler_listener). js_workers 41/0 (two new cases: parse error is a plain Event + console line;
+  JSON.parse error is an ErrorEvent).
+- Round 2 [logs/110406-c83-wpt-workers-r2.log]: "ran 252 tests: 147 passed, 105 failed, 48 skipped; subtests 503 passed 302 failed"; --diff r1 -> r2:
+  newly passing 27, newly failing 0. Host suites [logs/110544-c83-host-tests-3.log]: "suites failed 0"; js_workers 41, browser 66, wpt_fast "passed 160
+  failed 247 skipped 0 (regressions 0, improved 5)". JDK 21.0.12.1.

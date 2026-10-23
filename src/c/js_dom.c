@@ -2628,6 +2628,37 @@ static JSValue handler_listener(JSContext *context, JSValueConst this_value, int
         JS_FreeValue(context, handler);
         return JS_UNDEFINED;
     }
+    // window.onerror is an OnErrorEventHandler: for an ErrorEvent (one with filename and
+    // lineno, as a worker's unhandled error re-fired at the window, #83) it gets (message,
+    // source, lineno, colno, error), and returning true cancels.
+    if (page->handlers[index].target == TARGET_WINDOW && strcmp(handler_types[page->handlers[index].type], "error") == 0 && argument_count > 0 &&
+        JS_IsObject(arguments[0])) {
+        JSAtom filename_atom = JS_NewAtom(context, "filename");
+        JSAtom lineno_atom = JS_NewAtom(context, "lineno");
+        int error_event = JS_HasProperty(context, arguments[0], filename_atom) > 0 && JS_HasProperty(context, arguments[0], lineno_atom) > 0;
+        JS_FreeAtom(context, filename_atom);
+        JS_FreeAtom(context, lineno_atom);
+        if (error_event) {
+            static const char *const names[] = {"message", "filename", "lineno", "colno", "error"};
+            JSValue values[5];
+            for (int field = 0; field < 5; field++)
+                values[field] = JS_GetPropertyStr(context, arguments[0], names[field]);
+            JSValue answer = JS_Call(context, handler, this_value, 5, (JSValueConst *)values);
+            for (int field = 0; field < 5; field++)
+                JS_FreeValue(context, values[field]);
+            JS_FreeValue(context, handler);
+            if (JS_IsException(answer))
+                return answer;
+            if (JS_IsBool(answer) && JS_ToBool(context, answer)) {
+                JSValue prevent = JS_GetPropertyStr(context, arguments[0], "preventDefault");
+                JSValue ignored = JS_Call(context, prevent, arguments[0], 0, NULL);
+                JS_FreeValue(context, ignored);
+                JS_FreeValue(context, prevent);
+            }
+            JS_FreeValue(context, answer);
+            return JS_UNDEFINED;
+        }
+    }
     JSValue result = JS_Call(context, handler, this_value, argument_count, arguments);
     JS_FreeValue(context, handler);
     if (JS_IsException(result))

@@ -13,6 +13,30 @@
     var EventTarget = global.EventTarget;
     var live = new Map();  // id -> Worker, while its worker may still post
 
+    // The document's base URL: its first <base href>, resolved against the document's URL.
+    function documentBase() {
+        var base = global.document.querySelector('base[href]');
+        if (!base)
+            return global.location.href;
+        try {
+            return new global.URL(base.getAttribute('href'), global.location.href).href;
+        } catch (error) {
+            return global.location.href;
+        }
+    }
+    // postMessage's second argument: a sequence of objects (the transfer list) or {transfer}.
+    function transferList(transfer) {
+        if (transfer === undefined || transfer === null)
+            return undefined;
+        if (typeof transfer !== 'object' && typeof transfer !== 'function')
+            throw new TypeError("Failed to execute 'postMessage' on 'Worker': The provided value cannot be converted to a sequence.");
+        var list = typeof transfer[Symbol.iterator] === 'function' ? Array.from(transfer)
+                                                                   : transfer.transfer === undefined ? undefined : Array.from(transfer.transfer);
+        if (list && list.some(function (item) { return item === null || (typeof item !== 'object' && typeof item !== 'function'); }))
+            throw new TypeError("Failed to execute 'postMessage' on 'Worker': Value at index of the transfer list is not an object.");
+        return list;
+    }
+
     function Worker(scriptURL, options) {
         if (!new.target)
             throw new TypeError("Failed to construct 'Worker': Please use the 'new' operator, this DOM object constructor cannot be called as a function.");
@@ -30,7 +54,7 @@
         var name = options.name === undefined ? '' : String(options.name);
         var url;
         try {
-            url = new global.URL(String(scriptURL), global.document.baseURI || global.location.href);
+            url = new global.URL(String(scriptURL), documentBase());
         } catch (error) {
             throw new global.DOMException("Failed to construct 'Worker': The URL '" + scriptURL + "' is invalid.", 'SyntaxError');
         }
@@ -69,14 +93,7 @@
     Worker.prototype.postMessage = function postMessage(message, transfer) {
         if (arguments.length < 1)
             throw new TypeError("Failed to execute 'postMessage' on 'Worker': 1 argument required, but only 0 present.");
-        var list;
-        if (transfer !== undefined && transfer !== null) {
-            if (typeof transfer !== 'object' && typeof transfer !== 'function')
-                throw new TypeError("Failed to execute 'postMessage' on 'Worker': The provided value cannot be converted to a sequence.");
-            list = typeof transfer[Symbol.iterator] === 'function' ? Array.from(transfer)
-                                                                   : transfer.transfer === undefined ? undefined : Array.from(transfer.transfer);
-        }
-        native.workerPost(this._id, message, list);
+        native.workerPost(this._id, message, transferList(transfer));
     };
     Worker.prototype.terminate = function terminate() {
         if (this._id) {
@@ -116,13 +133,24 @@
         if (!worker)
             return false;
         if (kind === 'message' || kind === 'messageerror') {
-            worker.dispatchEvent(new global.MessageEvent(kind, { data: kind === 'message' ? a : null }));
+            var message = new global.MessageEvent(kind);
+            // The value as sent, undefined included (the init dictionary would make that null).
+            if (kind === 'message')
+                Object.defineProperty(message, 'data', { value: a, writable: true, enumerable: true, configurable: true });
+            worker.dispatchEvent(message);
             return false;
         }
         if (kind === 'error') {
-            var error = new global.ErrorEvent('error', { message: a, filename: b, lineno: c, colno: d, cancelable: true });
+            // Not cancelled at the Worker: the error is this window's, as if its own script had
+            // thrown it (window.onerror sees it); not cancelled there either: the console's.
+            var init = { message: a, filename: b, lineno: c, colno: d, cancelable: true };
+            var error = new global.ErrorEvent('error', init);
             worker.dispatchEvent(error);
-            return error.defaultPrevented;
+            if (error.defaultPrevented)
+                return true;
+            var windowError = new global.ErrorEvent('error', init);
+            global.dispatchEvent(windowError);
+            return windowError.defaultPrevented;
         }
         if (kind === 'loadfailed') {
             live['delete'](id);
