@@ -3613,7 +3613,7 @@
   (GET https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f/av0/rch/nmixe/0x4AAAAAAADnPIDROrmt1Wwj/
   light/fbE/new/normal?lang=auto, 200, 272819 B); then nothing more for the 30 s run, no console error, the page stays on
   "Performing security verification". api.js (fetched copy) accepts a frame's message only when
-   (function Eu) and the origin is a challenges.cloudflare.com one (Tu -> wi(e.origin)); ours made
+  e.isTrusted && ... (function Eu) and the origin is a challenges.cloudflare.com one (Tu -> wi(e.origin)); ours made
   every window message untrusted, with the receiver's own origin and window as origin and source (prelude.js
   postMessage: "the caller's realm is not known here").
 - Red (tests/test_js_frames.c test_cross_realm_post_message: frame -> parent, parent -> frame, same window, targetOrigin
