@@ -1260,3 +1260,32 @@ What each answers (the owner's list; about:about shows the same):
 - **What opening one costs** (host, -O1 test build, HN fixture as the inspected page; not measured on the phone):
   about:dom 215 KB of HTML in 3 ms, about:displaylist about 10 700 display items of its own for HN's 752. The pages are as big as
   what they show: a 3000-row cap keeps a big page's dom or displaylist under a few MB of HTML.
+
+## #87: Cloudflare Turnstile on sahibinden.com (2026-10-23)
+
+Rules kept (#76's): standard APIs only, no spoofing, no faking Chrome, nothing aimed at the challenge's checks; two live
+runs; diagnostic copies under out/c87, never in the tree. What stopped the widget, in the order it showed, each a standard
+behaviour we lacked:
+- **Iframes in shadow trees never loaded.** api.js puts its iframe in a closed shadow root; only an iframe inserted by
+  itself into the light tree got a frame (js_dom.c insert_node), and every frame check asked for light-tree ancestry. Now
+  connect_subtree runs HTML's insertion steps for the shadow-including inclusive descendants of what was inserted (one
+  walk: pending scripts as before, every iframe attached once connected), and js_seam.c's frame checks use
+  document_is_connected. Scripts inserted into shadow trees still do not run (unchanged, not needed here).
+- **window.postMessage did not say who sent it.** api.js takes a frame's message only when isTrusted and from a
+  challenges.cloudflare.com origin (and from the iframe's window). Ours was a script-made event with the receiver's own
+  origin and window. A C function runs in its own realm in QuickJS, so the caller was unknowable; a QuickJS browser patch
+  adds JS_GetIncumbentRealm(ctx, skip) (the realm of the innermost bytecode function after skipping n; the prelude's
+  postMessage calls the natives directly, skip 1 is its caller). postMessage now follows HTML: clone from the caller's
+  realm into the receiver's, '/', '*' or a URL origin (parsed without a base: a relative one is a SyntaxError), checked
+  when the task runs, a trusted MessageEvent with the caller's origin and window. Consequence seen in WPT: transferring a
+  ReadableStream through window.postMessage now throws DataCloneError (stream transfer is not implemented, #75), where
+  the object used to be handed over by reference: streams/transferable/reason.html 21 -> 2 subtests, readable-stream.html
+  8 -> 0 (fast gate expectation lowered with that reason).
+- **document.scripts, document.styleSheets** (and the other named collections, <link>.sheet) were missing: api.js reads
+  both lengths when the widget asks for its parameters. Snapshots, not live; a linked sheet's rules are not readable here.
+- **Where it stands.** Live (run 2, before the last two fixes): 403 page, orchestrate script, api.js, the flow POST, the
+  widget iframe (200, ~271 KB), its first message accepted, then api.js threw on document.scripts. Offline after the
+  fixes (the harness evals parent.postMessage in the widget frame's realm): api.js answers with extraParams and execute;
+  what Cloudflare's frame document does next is untested (no third live run). If it then refuses, the likely inputs are
+  the ones #76 named (a Chrome User-Agent from a non-Blink engine, no client hints) or the frame's own checks:
+  inference, not tested.

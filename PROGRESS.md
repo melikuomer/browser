@@ -3655,3 +3655,13 @@
   so only a live run shows it; not done (two live runs were the brief's limit).
 - Host suites [logs/131825-c87-host-tests-3.log]: "suites failed 0"; web_globals 390, js_frames 47, js_workers 50, browser 68, about 72, wpt_fast "passed
   202 failed 265 skipped 0 (regressions 0, improved 9)", kagi_stream 2/0/0. JDK 21.0.12.1, clang 22.1.8.
+- Speedometer [logs/132126-c87-speedometer-suites.log]: 20 of 20 "done true", "no error".
+- APK m28 (versionCode 35, 0.28.0-m28; m27 is #83's exe) [logs/132151-c87-build-m28.log]: out/browser-m28.apk 4515479 B,
+  sha256 cced1d5befb1f52bde8effec696bd90ae2025f325c1c4b1d3dd4c7231bbd9010 (QuickJS recompiled for both ABIs with the #87
+  patch; carries #84's about: pages). check.sh "checks passed 19 failed 0" [logs/132357-c87-check-m28.log]. Download page from
+  notes-m28.html: network calls False, zip member sha256 matches, OK [logs/132411-c87-download-page-m28.log].
+- Windows exe m29 [logs/132412-c87-build-windows-m29.log]: out/browser-m29.exe 3092480 B, sha256
+  1d47da04d1e8112675f357c21620c06692dc2fa70b7342a4b8cef03b1bebe9a3; check-windows.sh "checks passed 6 failed 0"
+  [logs/132533-c87-check-windows-m29.log]; index-windows.html from notes-m29.html verified (network calls False, sha matches)
+  [logs/132542-c87-download-page-m29.log]. Neither published nor run on a device / Windows.
+- NOTES.md "#87" written. Done 2026-10-23 13:26.
