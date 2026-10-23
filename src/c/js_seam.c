@@ -81,11 +81,15 @@ JsProcess *js_process_create(void)
     JsProcess *process = calloc(1, sizeof *process);
     if (!process)
         return NULL;
-    process->time_budget_ms = 5000;
+    // A script run, a task or a job that is still running this long is a runaway: it is
+    // interrupted and reported. 5 s until #93 stopped real work: YouTube's watch page has runs of
+    // 2.6, 3.3 and 4.1 s on this 2-core VM under load (a player script evaluated from a string,
+    // interrupted once at 5 s), and a phone is slower (not measured). 20 s is about five times
+    // the longest measured; the cost is that a real runaway holds the tab's thread that long.
+    process->time_budget_ms = 20000;
     // A timer task gets what any task gets. It was 50 ms until milestone 8: that stopped
-    // real work (React's first render in a Speedometer frame) on the host, and a phone is
-    // slower still. A runaway is still stopped, 5 s in, and reported.
-    process->timer_budget_ms = 5000;
+    // real work (React's first render in a Speedometer frame) on the host.
+    process->timer_budget_ms = 20000;
     process->clock = monotonic_clock;
     process->cookies_ready = cookie_jar_init(&process->cookies) == 0;
     pthread_mutex_init(&process->worker_lock, NULL);

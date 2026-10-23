@@ -4202,3 +4202,20 @@
   css-flexbox again: 425 passed, none newly failing against the stretch run [logs/015818-93-wpt-flexbox-after3.log].
 - 01:59-02:08 host suites [logs/015915-93-host-tests-12.log]: "suites failed 0"; layout 219/0/0, raster_diff 6/0/0, linux_smoke 24/0/0, browser 161/0/0,
   wpt_fast 272/266 (regressions 0, improved 12). layout under ASan+UBSan [logs/020630-93-layout-asan-2.log].
+- 02:13 PLAYS on a directly loaded watch page too (ALSA file plugin over null): the player area shows the video centred
+  (743x557, 4:3), YouTube's control bar, progress bar and its own captions; currentTime 0.641, 0.961, 2.201, 5.441, 9.081,
+  13.721 (the null device paces nothing, so faster than real time there); 58.7 % of the player's pixels changed between
+  frames (reports/youtube/09-, 10-direct-watch-playing-*.png); audio.raw 19.01 s of 48 kHz stereo float, peak 0.87, RMS
+  0.11, 99.8 % non-zero. The time display stays "0:00 / 0:19" (not looked into).
+- Blocker 13 (evidence): that run logged "Uncaught (in job) InternalError: interrupted" in a script evaluated from a string
+  (<input>:5936, from player base.js) and in two jobs after it: the 5 s script budget. A measuring build (budget 120 s,
+  a stderr line per run over 500 ms; not committed) on the same page: 11 runs over 500 ms, longest 4100, 3253, 2592 ms,
+  no interrupts; load average 4.70 on 2 vCPUs (other lanes) [/tmp/drive/trace.log, MEASURE lines]. fix: the time and
+  timer budgets are 20 s (src/c/js_seam.c, about five times the longest measured). No red test: a policy constant; the
+  tests that need a budget set their own.
+- 02:12-02:21 host suites [logs/021224-93-host-tests-13.log]: "suites failed 0"; js_timers 30/0/0, js_events 45/0/0, browser 161/0/0, linux_smoke
+  24/0/0 (display :99, before reading INBOX 01:15), wpt_fast 272/266 (regressions 0).
+- INBOX 01:15 read at 02:22 (Xvfb :99 is shared; #94's screenshot caught #93's window): my driven browser on :99 is
+  stopped; from here my runs use a private display, :193 (LINUX_DISPLAY=:193 for drive-linux.sh and the suites).
+  Release numbers: m38 is taken (#91's APK on branch amedia, b659253); the next free ones are checked right before each
+  build.
