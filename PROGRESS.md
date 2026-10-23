@@ -3742,3 +3742,13 @@
 - 15:45 host suites [logs/153346-86-host-tests-2.log] (after tab_create/user_agent_for take the default UA from the config): "suites failed 0";
   browser 157/0, about 72/0, config 35/0, session 36/0, html_tree 73/0, html5lib_tree 1792/0 skipped 0,
   windows_compile 36/0, macos_compile 33/0; wpt_fast "passed 202 failed 265 skipped 0 (regressions 0, improved 9)".
+- APK m32 (versionCode 37, 0.32.0-m32) [logs/154656-86-build-m32.log]: out/browser-m32.apk 4585111 B, sha256
+  713800699116a5f2af9088ec7648f0f7e02564486d9eab071c094f3b15ec87a1; check.sh "checks passed 19 failed 0"
+  [logs/154751-86-check-m32.log]; download-page/index.html from notes-m32.html: network calls False, zip member sha256
+  matches, OK [logs/154849-86-download-page-m32.log].
+- Windows exe m33 [logs/154759-86-build-windows-m33.log]: out/browser-m33.exe 3127808 B, sha256
+  121c2d66b6a3a1780d75b637028cbadbafc252949ecfc7e2766560904507d991 (honest UA "Browser/m33"); check-windows.sh "checks
+  passed 6 failed 0" [logs/154837-86-check-windows-m33.log]; index-windows.html (template-windows.html, notes-m33.html):
+  network calls False, sha matches, OK [logs/154841-86-download-page-m33.log]. Neither published nor run on a device or
+  on Windows.
+- Done 2026-10-23 15:49.
