@@ -311,6 +311,9 @@ typedef struct AboutRequest {
     int has_from;
 } AboutRequest;
 
+// One caller, kept apart because it is the trust boundary: the URL is typed, comes from a link
+// or from a restored session, and every field is bounded here (the name to 31 bytes, numbers
+// to 32 bits; anything else in the query is ignored).
 static void parse_request(const char *url, AboutRequest *request)
 {
     memset(request, 0, sizeof *request);
@@ -424,28 +427,6 @@ static const char about_style[] =
     "a.tag{text-decoration:none}"
     "tr.mine td{font-weight:bold}";
 
-static void write_head(AboutWriter *writer, const AboutRequest *request, BrowserTab *inspected, uint32_t inspected_id)
-{
-    write_text(writer, "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>about:");
-    write_escaped(writer, request->name, strlen(request->name), 31);
-    write_format(writer, " \xC2\xB7 tab %u</title><style>", inspected_id);
-    write_text(writer, about_style);
-    write_text(writer, "</style></head><body><h1>about:");
-    write_escaped(writer, request->name, strlen(request->name), 31);
-    write_text(writer, "</h1><p id=inspected>");
-    if (inspected)
-        write_tab_identity(writer, inspected);
-    else
-        write_format(writer, "no tab %u", inspected_id);
-    write_text(writer, "</p><nav>");
-    for (size_t index = 0; index < ABOUT_PAGE_COUNT; index++) {
-        int here = strcmp(about_pages[index].name, request->name) == 0;
-        write_format(writer, "<a%s href=\"about:%s?tab=%u\">%s</a>", here ? " class=here" : "", about_pages[index].name, inspected_id,
-                     about_pages[index].name);
-    }
-    write_text(writer, "</nav>");
-}
-
 static float inspected_width(Browser *browser, BrowserTab *inspected)
 {
     return inspected->display_width > 0 ? inspected->display_width : browser_layout_width(browser, inspected);
@@ -474,23 +455,6 @@ static int is_composed_ancestor(const Document *document, uint32_t ancestor, uin
     return 0;
 }
 
-static int only_whitespace(const char *text, size_t length)
-{
-    for (size_t index = 0; index < length; index++) {
-        if ((unsigned char)text[index] > 0x20)
-            return 0;
-    }
-    return 1;
-}
-
-static uint32_t subtree_size(const Document *document, uint32_t root)
-{
-    uint32_t count = 0;
-    for (uint32_t node = root; node != NODE_NONE; node = document_next_composed_in(document, root, node))
-        count++;
-    return count;
-}
-
 static void dom_walk(DomWalk *walk, uint32_t node, uint32_t depth)
 {
     if (walk->stopped_at != NODE_NONE)
@@ -506,7 +470,10 @@ static void dom_walk(DomWalk *walk, uint32_t node, uint32_t depth)
     const Node *item = &document->nodes[node];
     if (item->kind == NODE_TEXT || item->kind == NODE_CDATA_SECTION) {
         const char *text = document->strings + item->data_offset;
-        if (only_whitespace(text, item->data_length)) {
+        int blank = 1;
+        for (size_t index = 0; index < item->data_length && blank; index++)
+            blank = (unsigned char)text[index] <= 0x20;
+        if (blank) {
             walk->whitespace++;
             return;
         }
@@ -539,10 +506,15 @@ static void dom_walk(DomWalk *walk, uint32_t node, uint32_t depth)
     uint32_t shadow = element && (item->flags & NODE_FLAG_SHADOW_HOST) ? document_shadow_root(document, node) : NODE_NONE;
     int has_children = item->first_child != NODE_NONE || shadow != NODE_NONE;
     if (element && has_children && depth >= ABOUT_DEPTH_LIMIT) {
+        // These subtrees are disjoint (the walk stops descending here), so counting them all
+        // is one more pass over the tree at most.
+        uint32_t below = 0;
+        for (uint32_t at = document_next_composed_in(document, node, node); at != NODE_NONE; at = document_next_composed_in(document, node, at))
+            below++;
         write_format(writer, "<div class=leaf data-node=%u><span class=tag>", node);
         write_tag(writer, document, node);
         write_format(writer, "</span> <a class=k href=\"about:dom?tab=%u&amp;node=%u\">\xE2\x96\xB8 %u nodes below: open here</a></div>", walk->tab,
-                     node, subtree_size(document, node) - 1);
+                     node, below);
         return;
     }
     if (element && !has_children) {
@@ -928,22 +900,15 @@ typedef struct MemoryTotals {
 
 static const char *const lifetimes[] = {"process", "tab", "page", "page load", "request"};
 
-static int lifetime_index(const char *lifetime)
-{
-    for (int index = 0; index < 5; index++) {
-        if (strcmp(lifetimes[index], lifetime) == 0)
-            return index;
-    }
-    return 0;
-}
-
 static void write_arena_row(AboutWriter *writer, MemoryTotals *totals, const char *lifetime, uint32_t tab, int mine, const char *name,
                             const Arena *arena)
 {
     if (!arena)
         return;
     size_t high_water = arena->high_water_bytes > arena->reserved_bytes ? arena->high_water_bytes : arena->reserved_bytes;
-    int index = lifetime_index(lifetime);
+    int index = 0;
+    while (index < 4 && strcmp(lifetimes[index], lifetime) != 0)
+        index++;
     totals->reserved[index] += arena->reserved_bytes;
     totals->pushed[index] += arena->pushed_bytes;
     write_format(writer, "<tr class=\"arena%s\" data-tab=%u data-high-water=%llu><td class=lifetime>%s</td><td>", mine ? " mine" : "", tab,
@@ -1297,47 +1262,6 @@ static void page_timing(AboutWriter *writer, Browser *browser, BrowserTab *inspe
 
 // ---- about:log ------------------------------------------------------------------------------------
 
-// One "<wall> +<ms> tab <n> <kind> <url> <source> | <message>" line (error_log_format).
-static void write_log_row(AboutWriter *writer, const char *line, size_t length, uint32_t inspected)
-{
-    const char *fields[6];
-    size_t lengths[6];
-    size_t at = 0;
-    for (int field = 0; field < 6; field++) {
-        fields[field] = line + at;
-        size_t end = at;
-        while (end < length && line[end] != ' ')
-            end++;
-        lengths[field] = end - at;
-        at = end < length ? end + 1 : end;
-    }
-    const char *bar = os_find_bytes(line + at, length - at, " | ", 3);
-    const char *source = line + at;
-    size_t source_length = bar ? (size_t)(bar - source) : 0;
-    const char *message = bar ? bar + 3 : line + at;
-    size_t message_length = (size_t)(line + length - message);
-    uint32_t tab = (uint32_t)strtoul(fields[3], NULL, 10);
-    write_format(writer, "<tr class=\"entry%s\"><td class=m>", tab == inspected ? " mine" : "");
-    // The time of day of "YYYY-MM-DDTHH:MM:SS.mmmZ" (UTC).
-    if (lengths[0] >= 19)
-        write_escaped(writer, fields[0] + 11, 8, 8);
-    write_format(writer, "</td><td class=n>%u</td><td>", tab);
-    write_escaped(writer, fields[4], lengths[4], 40);
-    write_text(writer, "</td><td class=m>");
-    write_escaped(writer, message, message_length, 700);
-    if (lengths[5] > 1 || source_length > 1) {
-        write_text(writer, "<br><span class=note>");
-        if (lengths[5] > 1)
-            write_escaped(writer, fields[5], lengths[5], 200);
-        if (source_length > 1) {
-            write_text(writer, " ");
-            write_escaped(writer, source, source_length, 100);
-        }
-        write_text(writer, "</span>");
-    }
-    write_text(writer, "</td></tr>");
-}
-
 static void page_log(AboutWriter *writer, BrowserTab *inspected)
 {
     size_t capacity = (size_t)ERROR_LOG_SLOTS * ERROR_LOG_SLOT_BYTES + 1;
@@ -1355,7 +1279,8 @@ static void page_log(AboutWriter *writer, BrowserTab *inspected)
         return;
     }
     write_text(writer, "<table><tr><th>time</th><th class=n>tab</th><th>kind</th><th>message</th></tr>");
-    // Oldest first in the text: walk the lines from the end.
+    // Oldest first in the text: walk the lines from the end. Each is
+    // "<wall> +<ms> tab <n> <kind> <url> <source> | <message>" (error_log_format).
     size_t end = length;
     while (end > 0) {
         size_t start = end - 1;
@@ -1364,9 +1289,47 @@ static void page_log(AboutWriter *writer, BrowserTab *inspected)
         size_t line_end = end;
         if (line_end > start && text[line_end - 1] == '\n')
             line_end--;
-        if (line_end > start)
-            write_log_row(writer, text + start, line_end - start, inspected->id);
+        const char *line = text + start;
+        size_t line_length = line_end - start;
         end = start;
+        if (line_length == 0)
+            continue;
+        const char *fields[6];
+        size_t lengths[6];
+        size_t at = 0;
+        for (int field = 0; field < 6; field++) {
+            fields[field] = line + at;
+            size_t field_end = at;
+            while (field_end < line_length && line[field_end] != ' ')
+                field_end++;
+            lengths[field] = field_end - at;
+            at = field_end < line_length ? field_end + 1 : field_end;
+        }
+        const char *bar = os_find_bytes(line + at, line_length - at, " | ", 3);
+        const char *source = line + at;
+        size_t source_length = bar ? (size_t)(bar - source) : 0;
+        const char *message = bar ? bar + 3 : line + at;
+        size_t message_length = (size_t)(line + line_length - message);
+        uint32_t tab = (uint32_t)strtoul(fields[3], NULL, 10);
+        write_format(writer, "<tr class=\"entry%s\"><td class=m>", tab == inspected->id ? " mine" : "");
+        // The time of day of "YYYY-MM-DDTHH:MM:SS.mmmZ" (UTC).
+        if (lengths[0] >= 19)
+            write_escaped(writer, fields[0] + 11, 8, 8);
+        write_format(writer, "</td><td class=n>%u</td><td>", tab);
+        write_escaped(writer, fields[4], lengths[4], 40);
+        write_text(writer, "</td><td class=m>");
+        write_escaped(writer, message, message_length, 700);
+        if (lengths[5] > 1 || source_length > 1) {
+            write_text(writer, "<br><span class=note>");
+            if (lengths[5] > 1)
+                write_escaped(writer, fields[5], lengths[5], 200);
+            if (source_length > 1) {
+                write_text(writer, " ");
+                write_escaped(writer, source, source_length, 100);
+            }
+            write_text(writer, "</span>");
+        }
+        write_text(writer, "</td></tr>");
     }
     write_text(writer, "</table>");
 }
@@ -1426,7 +1389,24 @@ char *about_page(Browser *browser, BrowserTab *tab, Arena *arena, const char *ur
         if (*resolved)
             memcpy(*resolved, canonical, strlen(canonical) + 1);
     }
-    write_head(&writer, &request, inspected, inspected_id);
+    write_text(&writer, "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>about:");
+    write_escaped(&writer, request.name, strlen(request.name), 31);
+    write_format(&writer, " \xC2\xB7 tab %u</title><style>", inspected_id);
+    write_text(&writer, about_style);
+    write_text(&writer, "</style></head><body><h1>about:");
+    write_escaped(&writer, request.name, strlen(request.name), 31);
+    write_text(&writer, "</h1><p id=inspected>");
+    if (inspected)
+        write_tab_identity(&writer, inspected);
+    else
+        write_format(&writer, "no tab %u", inspected_id);
+    write_text(&writer, "</p><nav>");
+    for (size_t index = 0; index < ABOUT_PAGE_COUNT; index++) {
+        int here = strcmp(about_pages[index].name, request.name) == 0;
+        write_format(&writer, "<a%s href=\"about:%s?tab=%u\">%s</a>", here ? " class=here" : "", about_pages[index].name, inspected_id,
+                     about_pages[index].name);
+    }
+    write_text(&writer, "</nav>");
     if (!known) {
         write_text(&writer, "<p>There is no about: page named <b>");
         write_escaped(&writer, request.name, strlen(request.name), 31);

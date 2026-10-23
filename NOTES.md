@@ -1188,3 +1188,13 @@ What each answers (the owner's list; about:about shows the same):
   size), two counter adds per fetch answer (BrowserCounters.fetch_bytes, fetch_cancelled), four clock stores per page
   load (BrowserTab.navigation_started_ms, shown_*), one store per tab switch (previous_tab), and four fields copied when
   a Worker starts. No allocation.
+- **Measured, no about: page open** (tests/measure/load_bench.sh, A = c10c1d5 without these hooks, B = the branch,
+  A2 = A; 15 rounds x 5 loads x 12 site fixtures, host under load from other lanes, phone not measured;
+  logs/112446-c84-load-ab.log + .verdict.txt): first paint geomean B/A 0.960 [95 %: 0.925-1.012] against the A/A
+  floor 0.960 [0.931-1.007]; complete 0.969 [0.918-1.015] against 0.971 [0.931-1.006]. Within noise: no cost shows
+  above a floor of about 4-7 % on the geomean, 5.9-17.4 % per site (hackernews and dotnet first paint had floors over
+  20 % and say nothing). Kept: the hooks cost nothing measurable, and the pages cost only when opened.
+- **What opening one costs** (host, -O1 test build, HN fixture as the inspected page; not measured on the phone):
+  about:dom 215 KB of HTML in 3 ms, about:displaylist about 13 000 items of its own for HN's 752. The pages are as big as
+  what they show: a 3000-row cap keeps a big page's dom or displaylist under a few MB of HTML.
+

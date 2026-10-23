@@ -3464,3 +3464,15 @@
   [logs/111937-c84-asan.log]: about 72/0/0, browser 66/0/0, js_workers 41/0/0, arena 20/0/0, no sanitizer report.
 - NOTES.md "#84" written (what each page answers, where the pages come from, which tab, read-only, the hooks on the
   normal path); A/B numbers follow.
+- Page-load A/B, ab-measure shape (tests/measure/load_bench.sh A_KIND=core BEFORE_REV=c10c1d5: A = main as merged,
+  B = 20cbb85, A2 = A; "gcc" 22.1.8 -O2 both sides, JDK 21.0.12.1, 15 rounds x A,B,A2, 5 loads per site per process
+  after 1 warm-up, 12 site fixtures, no about: page open; host under load from other lanes, load 0.85-2.56; phone not
+  measured) [logs/112446-c84-load-ab.log, verdict logs/112446-c84-load-ab.verdict.txt]: first paint geomean B/A 0.960
+  [95 %: 0.925-1.012] against the A/A 0.960 [0.931-1.007]; complete 0.969 [0.918-1.015] against A/A 0.971
+  [0.931-1.006]. Per site: within noise on 21 of 24 rows (floors 5.9-17.4 %); hackernews (both metrics, floors 21 %
+  and 33 %) and dotnet first paint (26 %) have floors over 20 %, so only "slowest B vs fastest A" stands there
+  (149 %, 151 %, 38 %), no claim. JNI crossings: A and A2 vary run to run as much as B does (kagi complete A 32-47,
+  A2 31-37, B 32-45), so the table's single numbers are timing, not the change. No new allocation on the normal path:
+  by reading (the hooks are stores and adds), not measured.
+- Code style pass: single-call helpers inlined (whitespace test, subtree count, lifetime index, the log row, the page
+  head); parse_request kept as the trust boundary with a comment. about 72/0/0 [logs/115601-c84-about-inlined.log].
