@@ -14,9 +14,12 @@
 #define SOURCES_PER_PAGE 1024          // MediaSource objects a page may make (test pages make dozens)
 #define SOURCE_BUFFERS_PER_SOURCE 4
 #define PROGRESSIVE_CAP ((size_t)64 << 20)
-#define VIDEO_OUTSTANDING 8          // samples fed and not answered
+// Samples fed and not answered. A hardware H.264 decoder may hold a whole DPB (16 frames when
+// the stream's VUI does not say how much it reorders) before its first output, so a cap below
+// that never sees one (#91); the platform's own input queue is the real limit (feed says full).
+#define VIDEO_OUTSTANDING 24
 #define AUDIO_OUTSTANDING 16
-#define DECODED_FRAMES 4             // decoded video frames waiting to be shown
+#define DECODED_FRAMES PLATFORM_MEDIA_HELD_FRAMES  // decoded video frames waiting to be shown
 #define PCM_RING_SECONDS 1
 #define TIMEUPDATE_MS 250
 #define PROGRESS_MS 350
@@ -1307,6 +1310,7 @@ static int open_decoder(MediaPlayer *player, MediaPipe *pipe, uint16_t config_in
     open.sample_rate = config->sample_rate;
     open.channels = config->channels;
     open.codec_delay_us = config->codec_delay_us;
+    open.surface = config->kind == MEDIA_TRACK_VIDEO ? player->surface : 0;
     pipe->decoder = platform->decoder_open(platform->context, &open);
     pipe->decoder_config = config_index;
     if (!pipe->decoder) {

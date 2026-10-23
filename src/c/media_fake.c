@@ -1,4 +1,5 @@
 // The codec-free decoder and sink (#89); media_fake.h has the contract.
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -275,4 +276,19 @@ void media_fake_audio_close(MediaFake *fake, uint64_t handle)
         return;
     sink->used = 0;
     fake->sinks_closed++;
+}
+
+void media_fake_status(MediaFake *fake, char *text, size_t capacity)
+{
+    uint32_t decoders = 0;
+    for (uint32_t index = 0; index < MEDIA_FAKE_DECODERS; index++)
+        decoders += fake->decoders[index].used ? 1 : 0;
+    uint32_t sinks = 0;
+    for (uint32_t index = 0; index < MEDIA_FAKE_SINKS; index++)
+        sinks += fake->sinks[index].used ? 1 : 0;
+    snprintf(text, capacity,
+             "the fake decoder (no codec: solid frames and silence); decoders %u open (%llu opened, %llu closed); "
+             "audio sinks %u open (%llu opened, %llu closed)",
+             decoders, (unsigned long long)fake->decoders_opened, (unsigned long long)fake->decoders_closed, sinks,
+             (unsigned long long)fake->sinks_opened, (unsigned long long)fake->sinks_closed);
 }

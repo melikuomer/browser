@@ -115,6 +115,16 @@ typedef struct PlatformImage {
 // asks for output when it wants it (MediaCodec and Media Foundation are queues a caller
 // drains). So a flush is exact: nothing decoded before it is ever handed out after it. A
 // platform decoding on its own threads calls wake when output becomes ready.
+//
+// Video output on a platform surface (#91, MediaCodec rendering straight into the skin's
+// view): the output's surface handle names a decoded picture the platform still holds. The
+// core keeps at most PLATFORM_MEDIA_HELD_FRAMES of them, and asks for more output only while
+// it holds fewer; it shows one by passing its handle to video_frame and never names a handle
+// again once a newer one was shown. So a platform lets go of a held picture (unshown) when a
+// newer one is shown, when it would hold more than PLATFORM_MEDIA_HELD_FRAMES, at a flush, and
+// at close: the pictures the core dropped (passed by the clock, before a seek target) are
+// exactly the oldest ones.
+#define PLATFORM_MEDIA_HELD_FRAMES 4
 
 typedef struct PlatformMediaConfig {
     int kind;                      // 1 video, 2 audio (media.h MEDIA_TRACK_*)
@@ -126,6 +136,8 @@ typedef struct PlatformMediaConfig {
     uint32_t sample_rate;          // audio
     uint32_t channels;
     int64_t codec_delay_us;        // decoded but never heard (Opus pre-skip)
+    uint32_t surface;              // video: the element's surface (video_frame's), for a platform that
+                                   // decodes straight into the skin's view of it (#91); 0 for audio
 } PlatformMediaConfig;
 
 typedef struct PlatformMediaSample {
@@ -219,6 +231,10 @@ typedef struct Platform {
     // per surface and repaints. bgra NULL and handle 0: the surface is gone, forget it.
     void (*video_frame)(void *context, uint32_t surface, const uint8_t *bgra, uint32_t width, uint32_t height, uint32_t stride,
                         uint64_t handle);
+    // about:media's platform line (#91): what decodes here and how many decoders, sinks and
+    // surfaces are open now and were ever opened, so a leak shows as an open count that stays
+    // up after the page is gone. Writes text (UTF-8, no markup), at most capacity bytes with its 0.
+    void (*media_status)(void *context, char *text, size_t capacity);
 } Platform;
 
 #endif

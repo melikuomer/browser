@@ -513,6 +513,11 @@ static void skin_audio_close(void *context, uint64_t sink)
     media_fake_audio_close(&((JavaSkin *)context)->media, sink);
 }
 
+static void skin_media_status(void *context, char *text, size_t capacity)
+{
+    media_fake_status(&((JavaSkin *)context)->media, text, capacity);
+}
+
 // ---- natives --------------------------------------------------------------------------------------------
 
 typedef struct JavaBrowser {
@@ -669,6 +674,7 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
         platform.audio_pause = skin_audio_pause;
         platform.audio_flush = skin_audio_flush;
         platform.audio_close = skin_audio_close;
+        platform.media_status = skin_media_status;
     }
     BrowserConfig config;
     memset(&config, 0, sizeof config);

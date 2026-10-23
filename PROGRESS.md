@@ -3880,3 +3880,10 @@
   [logs/220258-91-mediacodec-asan.log]. Oracle: ffmpeg h264_mp4toannexb / hevc_mp4toannexb on the fixtures (csd and
   first-sample lengths + Adler-32 in the test's header). Opus csd-2 = 80 ms: C2SoftOpusDec keeps each input's timestamp
   on its output and discards the pre-roll after a flush (read from AOSP main, C2SoftOpusDec.cpp onFlush_sm/process).
+- 22:08 seam (platform.h): PlatformMediaConfig.surface (the element's surface, for a decoder that renders into the
+  skin's view), PLATFORM_MEDIA_HELD_FRAMES 4 with the held-picture contract written down (media_player.c's
+  DECODED_FRAMES is now that constant), Platform.media_status (about:media's platform line: open/opened/closed counts).
+  media_player.c: open.surface; VIDEO_OUTSTANDING 8 -> 24 (a hardware H.264 decoder may hold 16 frames before its
+  first output; the fake still says full at 8, so host behaviour is unchanged). Red against HEAD's media_player.c and
+  browser_about.c: "suite media_element: passed 31 failed 2" [logs/220504-91-media-element-red.log]; green "passed 33
+  failed 0" [logs/220705-91-media-element-green.log]; about "passed 72 failed 0" [logs/220713-91-about.log].

@@ -92,6 +92,7 @@ typedef struct HostPlatform {
     MediaFake media;
     int no_media;                  // set before browser_create: this platform decodes nothing
     uint32_t last_surface;
+    uint32_t last_decoder_surface;  // PlatformMediaConfig.surface of the last video decoder opened (#91)
     uint32_t last_frame_width;
     uint32_t last_frame_height;
     uint32_t last_frame_pixel;

@@ -140,6 +140,10 @@ static void progressive_cases(void)
              host.last_frame_width, host.last_frame_height);
     // 48 frames in the file; every one decoded, and shown or (virtual clock steps) skipped.
     check(host.counters.video_frames >= 24 && host.last_frame_width == 160 && host.last_frame_height == 120, "frames_reach_the_skin", detail);
+    // #91: the video decoder is told the element's surface, so a platform that decodes straight
+    // into the skin's view (MediaCodec on a SurfaceTexture) knows which view it draws.
+    snprintf(detail, sizeof detail, "decoder opened for surface %u, frames went to surface %u", host.last_decoder_surface, host.last_surface);
+    check(host.last_surface != 0 && host.last_decoder_surface == host.last_surface, "video_decoder_knows_its_surface", detail);
     expect(&host, "playback_quality", "var q = v.getVideoPlaybackQuality(); [q.totalVideoFrames, q.corruptedVideoFrames].join(' ')", "48 0", 1000);
     snprintf(detail, sizeof detail, "sinks %llu, frames written %llu", (unsigned long long)host.media.sinks_opened,
              (unsigned long long)host.media.frames_written);
@@ -184,6 +188,14 @@ static void progressive_cases(void)
     check(opened > 0 && host.media.decoders_closed == host.media.decoders_opened && host.media.sinks_closed == host.media.sinks_opened &&
               host.counters.surfaces_gone >= 1,
           "navigation_ends_media_resources", detail);
+    // #91: about:media carries the platform's own counts, the phone's leak check: nothing open
+    // once the page with the video is gone.
+    browser_post_navigate(browser, "about:media", 11);
+    host_run_until_loaded(&host, 5000);
+    expect(&host, "about_media_platform_counts",
+           "var p = document.getElementById('media-platform'); p ? [/decoders 0 open/.test(p.textContent),"
+           " /audio sinks 0 open/.test(p.textContent), /\\(([1-9][0-9]*) opened, \\1 closed\\)/.test(p.textContent)].join(' ') : 'no line'",
+           "true true true", 2000);
     stop(&host);
 }
 
