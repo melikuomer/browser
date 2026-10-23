@@ -3702,3 +3702,8 @@
   [logs/140924-85-check-windows-m31.log]; index-windows.html (template-windows.html, notes-m31.html): network calls
   False, sha matches, OK [logs/140924-85-download-page-m31.log]. Neither published nor run on a device / Windows.
 - Done 2026-10-23 14:10.
+
+## #86 (worker w-587c61): config tree, per-site features, User-Agent policy
+
+- Claimed 14:11 (2026-10-23). claude-usage: weekly all-models 22 % (guard 95 %). INBOX read (nothing after 2026-10-22
+  16:12). main at 5028396 (#85 done). Next numbers: APK m32, Windows exe m33. Design first: NOTES.md "#86".

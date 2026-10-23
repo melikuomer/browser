@@ -1333,3 +1333,79 @@ behaviour we lacked:
   overwrite what was being typed).
 - **Not measured, no claim:** the cost of the palette per keystroke (about 30 rows through a DP of at most 64x64 per row;
   expected to be well under a millisecond, but not timed) and anything on a phone or on Windows.
+
+## #86: one config tree, per-site features, the User-Agent (owner approved 2026-10-23; design written before code)
+
+**What exists.** The only settings today are the search engine and its custom template, inside session.bin v3 next to
+the tabs. The page store has no index file (the directory listing is its index, #67), so it has nothing to migrate; its
+files must come through untouched. The User-Agent is one string per process from the skin (Chrome's, #76 left whether to
+keep claiming Chrome to the owner), and navigator.userAgent repeats it from the process-wide environment JSON.
+
+**File.** files_directory/config.txt, UTF-8, one entry per line, so `grep javascript config.txt` shows every place
+JavaScript is set:
+
+    config 1
+    # comment lines start with '#'; blank lines are ignored
+    global search.engine custom
+    global search.template https://kagi.com/search?token=...&q=%s
+    site example.com javascript off
+    site m.example.com images on
+
+A line is `<scope> [<target>] <key> <value>`: scope global (no target), site (a host, lowercase), tab (a tab id; held in
+memory, never written: tab ids are not stable across restarts and a tab entry dies with its tab). The value is the rest
+of the line, trimmed, so values may hold spaces and '#'; comments are whole lines only. `config <n>` comes first: a
+newer version is refused (never half-read), older versions get migrated by code when there are any.
+
+**Keys** are rows of one C table (src/c/config.c): name, type (on/off, one of a list, text), default, the scopes it may
+appear in, one line of description. An unknown key, a key in a scope it does not allow, or a bad value fails the whole
+parse with "line N: ..." (never carried along silently). First keys: search.engine (global), search.template (global;
+a secret: never in the error log or an about: page), javascript, images, workers, script.cache (global/site/tab), ua
+(global/site/tab; honest or chrome).
+
+**Resolution**, fixed: tab > site > global > the table's default. A site entry is looked up by the exact host first,
+then by its registrable domain (cookie_registrable_domain): the more specific entry wins, so `site example.com
+javascript off` covers every subdomain and `site m.example.com javascript on` can still make an exception. (The brief's
+order lists "registrable domain, then exact host"; read the other way a subdomain exception could not be written, so
+this is my reading, flagged for the owner.) Shipped defaults (src/c/config_shipped.c, the same text format, with each
+entry's reason as a comment above it) are the layer under the user's file: a user entry for the same scope, target and
+key replaces the shipped one; only the user's entries are written back.
+
+**Lifetimes.** A tree generation is one arena holding its entries and strings, and a reference count. The Browser holds
+the current generation; an edit (a command, a migration) builds a whole new generation from the current one plus the
+change and swaps it in; a failed parse leaves the current one in place and returns the message. Readers hold a
+snapshot: a page load takes one when its navigation starts and every decision of that load (UA for each redirect hop,
+whether to make a JS context, request images, allow workers, use the script cache) comes from it; the tab keeps the
+snapshot its shown page was loaded under, so a toggle applies from the next load of that page (the site commands reload
+the tab for that reason). A generation is freed when it is no longer current and no reader holds it. Core thread only:
+no locks.
+
+**Migration.** session.bin v4 drops the search engine and template; the reader still takes v1-v3, and when config.txt
+does not exist yet, their engine and template become global entries of the user's tree, written to config.txt at once
+(before the next session write, which no longer carries them). Tabs, history and consoles are carried as before;
+cookies.bin and pages/ are not touched. A config.txt that fails to parse at start is renamed config.bad (as with
+session.bad) and the error logged, so a later save never overwrites what the user wrote. Red test: a profile written by
+m24's own code (4a9ef7e's session.c, cookie.c, page_store.c, built by tests/make-m24-profile.sh) round-trips: tabs,
+history, scroll, consoles, the engine and template, stored pages served, cookies sent; pages and cookies.bin
+byte-identical after two starts.
+
+**Per-site features that are gone, not flagged.**
+- javascript off: the page gets no QuickJS runtime or context at all (a scriptless JsPage: document and URL only),
+  scripts are not requested, inline scripts and event handler attributes never compile, iframes stay empty (frames
+  need the prelude). Taps still follow links and submit forms through the C defaults; the console says JavaScript is
+  off. Workers and the script cache follow (no scripts).
+- images off: no image requests at all (the pump never asks), images lay out as their placeholders.
+- workers off: `Worker` is not defined in the page (`'Worker' in window` is false), and the native start refuses, so no
+  thread can be made from that page even by a script that kept a reference.
+- script.cache off: that page's scripts compile without the cache: no read, no write queued.
+- ua: chrome (today's string) or honest (our own product token, Mobile kept): the User-Agent header of every request of
+  the load and navigator.userAgent/appVersion/vendor in that page and its workers agree.
+
+**Commands** (#85's table): site.javascript, site.images, site.workers, site.scriptcache (toggle for the active tab's
+site, then reload), site.ua (honest, chrome or default), config.set (one line in the file's grammar: the way to set any
+key, tab scope included).
+
+**User-Agent policy: measure first.** Every saved site fixture (tests/fixtures/loads/*.map, through site_probe: shows
+client-side sniffing, the responses are recorded) and a handful of live sites (through the Java SiteProbe, one load per
+UA each: shows what servers do) with the Chrome UA and the honest one; per site: status, bytes, title, display-list
+size, console errors. Default: honest, unless a site breaks; each site that breaks gets `site <host> ua chrome` in the
+shipped defaults with the reason above it. The table goes into this section and the result.
