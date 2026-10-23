@@ -1084,3 +1084,66 @@ From ~/projects/browser-review/bughunt-m17.md, each with a red test that failed 
   reproduce on the fixture even with m24's JS: there it dies earlier, on `new PerformanceObserver` at 2:9263. Inference:
   the orchestrate script is re-obfuscated per ray and the owner's copy names PerformanceNavigationTiming as a global; the
   merged tree defines it. If the querySelector error recurs on m25, a fresh fixture fetched then is the way to find it.
+
+## #83: dedicated Web Workers (owner said yes 2026-10-23; design written before code)
+
+Why now: Cloudflare's managed challenge (sahibinden.com, #76/#82) reads `Worker` first and refuses the browser without
+it; dedicated workers from blob: URLs are the one standard API between us and its next step. Scope: dedicated workers
+only (classic and module, from same-origin http(s), blob: and data: URLs). No SharedWorker, ServiceWorker,
+SharedArrayBuffer: `'SharedWorker' in self` stays false, and SharedArrayBuffer leaves the page and worker globals
+(without cross-origin isolation browsers do not expose it; a page that sees it would expect to share it).
+
+**Lifetimes and owners.**
+- *Worker thread* (one per worker): owns its Arena, its QuickJS runtime and context allocated in that arena (as a page
+  does: the thread ends in one arena_destroy, no JS_FreeRuntime), its timers, its importScripts/module fetch waits.
+  QuickJS runtimes are single-threaded; nothing in it is touched by another thread.
+- *Mailbox* (malloc'd, shared, two references: the page's handle and the thread): one mutex and condvar, two byte
+  queues (to the worker, to the page) of records, the `terminating` and `closing` flags. The last side to let go frees
+  it. Records own their bytes (malloc), never point into either heap.
+- *Page handle* (JsWorker, in the owning page's arena: the top page or the frame that called `new Worker`): id, realm
+  id, mailbox reference. The page dies -> every handle sets `terminating`, signals, drops its reference; the page does
+  not wait for the thread (a navigation never blocks on a worker). terminate() does the same at once.
+- *Process* (JsProcess): counts live worker threads; js_process_destroy waits for that count to reach 0 before
+  freeing the prelude/module bytecode the threads read. Progress is guaranteed by the worker's interrupt handler (it
+  stops JS when `terminating` is set) and by every wait in the thread waking on the condvar.
+
+**Threads.** The worker thread runs a loop: wait (condvar, timeout = next timer) -> take its records -> run each as a
+task (message, network answer) -> due timers -> microtasks after each. The page side runs on the core thread only:
+records for the page are taken in `js_tab_poll_workers` (core thread) when the process's `wake` callback (set by
+browser.c to an inbox post, EVENT_WORKER) says a worker posted. Threads are pthreads (Android, the host and Win32 via
+winpthreads, as os.h says), 4 MB stack, QuickJS stack limit 3 MB, JS heap limit 64 MB per worker.
+
+**Messages.** structuredClone becomes StructuredSerialize + StructuredDeserialize through bytes (js_web.c): one walk
+writes a tagged byte record of the value in the source realm, a second builds it in the target realm with that realm's
+intrinsics (taken before page or worker script runs, as #72 F19 requires). The same two functions serve
+structuredClone, worker.postMessage and self.postMessage. Transfer: ArrayBuffers (copied into the record, the source
+detached: same observable result as a move, one memcpy). MessagePort and stream transfer: DataCloneError, said so.
+A record that cannot be deserialized on the other side fires messageerror there.
+
+**Network.** A worker's fetch/XHR/EventSource/importScripts/module imports go through the core like the page's: the
+worker posts a request record; the core thread moves it into the owning page's request list with a route (request id
+-> worker realm, worker's own id), poll_net starts it with the page as the site; deliver_net finds the route and
+forwards the answer (whole or piece by piece) into the worker's mailbox. Cookies, redirects, CORS checks: as for the
+page. Synchronous needs (importScripts, sync XHR, module imports, the worker script itself for http(s) URLs) wait on
+the worker thread's own condvar for that one answer; other records keep their order.
+
+**Scripts.** blob: URLs are read in the page (its object-URL registry) and data: URLs decoded there; their bytes go
+with the start record. http(s) URLs: same origin as the page only; the worker thread fetches its script. Classic
+scripts run as global code named by their URL; module workers compile as modules (imports resolved against the
+script URL, fetched through the worker's blocking path). Errors: a script that fails to load fires a plain `error`
+Event at the Worker; an uncaught exception fires ErrorEvent at the worker global first and, if not cancelled, at the
+Worker object in the page (message, filename, lineno, colno), and if that is not cancelled it is reported to the
+console and error log as an uncaught error from the worker's URL.
+
+**Global scope** (src/js/workerscope.js, a prelude module, evaluated per worker): DedicatedWorkerGlobalScope >
+WorkerGlobalScope > EventTarget prototypes on the global; self, name, location (WorkerLocation), navigator
+(WorkerNavigator from the environment JSON), postMessage/close, onmessage/onmessageerror/onerror, importScripts,
+timers (C), queueMicrotask, structuredClone, atob/btoa, crypto.getRandomValues/randomUUID, performance (now,
+timeOrigin), console (lines go to the page's console), reportError, Event/EventTarget/MessageEvent/ErrorEvent in JS,
+and the prelude's own modules for fetch/XHR/EventSource/Headers/Request/Response/AbortController (net.js), streams,
+Blob/File/TextEncoder/TextDecoder/URL.createObjectURL (blob.js), URL (url.js), Intl. The page side (src/js/worker.js,
+read on first use of `Worker`) is the Worker interface: an EventTarget with postMessage, terminate and the three
+handler properties. A page that never names Worker pays one lazy global.
+
+**Bounds.** At most 16 live workers per tab: the 17th Worker object is made but its worker never starts; it fires
+`error` and the console says why (a thread and a heap each; the phone has 2-8 cores and a few GB).

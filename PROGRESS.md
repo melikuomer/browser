@@ -3318,3 +3318,16 @@
   Download page from download-page/notes-m25.html: network calls False, zip member browser-m25.apk sha256 6c054176...
   matches, OK [logs/100253-c82-download-page-m25.log]. Not published. Not run on a device.
 - NOTES.md "#82" written. Done 2026-10-23 10:03.
+
+## #83 (worker w-587c61): Web Workers (dedicated), owner said yes 2026-10-23
+
+- Claimed 10:05 (2026-10-23). Inbox read up to "2026-10-22 16:12 coordinator" (nothing newer). Usage: weekly 14 %
+  (claude-usage, 09:53), under the 95 % guard. main at 6e48e12 (#82: compat merged, m25 built). Next APK number: m26;
+  the Windows exe after it: m27 (INBOX 2026-10-21: numbers follow build order, never reused).
+- Read: JOB-RULES.md, INBOX.md, NOTES.md (#67 design + status, #75 streams, #76/#82 challenge, #68, #81),
+  conformance-loop and ab-measure skills.
+- Design written: NOTES.md "#83" (lifetimes: worker thread owns its arena/runtime, a shared mailbox with two references,
+  the page handle in the owner page's arena, the process waits for live threads; messages through
+  StructuredSerialize/Deserialize bytes; worker network through the core with routes; scripts; global scope; cap 16).
+- WPT workers/ sized before fetching: 607 files, 411630 B content (GitHub trees API, tree 19e03cc of 819e9fa); added
+  to the sparse checkout (git sparse-checkout add /workers/): 2.6 MB on disk. Under the ~100 MB line.
