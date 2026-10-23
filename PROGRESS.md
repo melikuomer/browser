@@ -3982,3 +3982,10 @@
   159/0 (the Linux binding tables now checked), media 88/0, media_element 31/0, about 72/0, ShellTest 11/0, DomTest 17/0,
   BrowserTest 17/0, html5lib tokenizer 6976/0 skipped 60 (standing), tree 1792/0; wpt_fast "passed 266 failed 264 skipped
   0 (regressions 0, improved 9)". clang 22.1.8, JDK 21.0.12.1.
+- 23:20 Speedometer through the core [logs/225910-92-speedometer-suites.log]: 20 of 20 "done true", 20 "no error" (exit 1
+  is the script's last grep, as always).
+- Linux binary m37 (next number after m36-linux) [logs/225917-92-build-linux-m37.log]: out/browser-m37-linux 2835816 B stripped, sha256
+  8c408e3f6aa11a587c267b7ab68bcdcc2f2f10005db785796dfb9af532b626bd; check-linux.sh "checks passed 9 failed 0"
+  [logs/230045-92-check-linux-m37.log]; linux_smoke against it 24/0/0 [logs/230059-92-smoke-m37-linux.log]. Not published (no Linux page). No
+  APK or exe here.
+- Done 2026-10-23 23:21.

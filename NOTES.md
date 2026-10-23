@@ -1797,3 +1797,6 @@ hand over the OS's own APIs; the core is untouched unless a POSIX gap shows up.
   laid out (browser_present reads document_title), so background labels go stale until shown. (3) Code points past
   the 768-entry advance table take an 'n' width: Cyrillic 'ы' and U+2019 visibly overlap or gap on Linux's DejaVu
   (reports/linux/m36-example.png), as the same rule does wherever a skin's font differs from the average.
+- **#92 merge** (2026-10-23): branch linux merged into main at 1b0e534 (conflicts only in the NOTES/PROGRESS appends);
+  host suites failed 0 with linux_smoke 24/0/0; Linux binary m37 (2835816 B, sha256 8c408e3f...) built from main,
+  checks 9/0, smoke 24/0/0 against it.
