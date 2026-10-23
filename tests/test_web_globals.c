@@ -791,6 +791,11 @@ static void test_event_source(JsProcess *process)
 static void test_reflected_per_interface(JsProcess *process)
 {
     JsTab *tab = open(process, "<p>x</p>", "https://www.youtube.example/");
+    // #93: style is [PutForwards=cssText]. YouTube's yt-icon observes its style attribute and
+    // assigns the value back to the property in strict code; without a setter that threw.
+    EXPECT(tab, "(function () { 'use strict'; var d = document.createElement('div'); d.style = 'color: red; margin-left: 2px';"
+                " return [d.style.color, d.style.marginLeft, d.getAttribute('style').indexOf('color') >= 0].join(); })()",
+           "red,2px,true", "style_put_forwards_css_text");
     EXPECT(tab, "function S() {} S.prototype = Object.create(HTMLElement.prototype);"
                 " S.prototype.async = function () { return 'own'; }; S.prototype.open = function () { return 'opened'; };"
                 " S.prototype.size = 3; S.prototype.start = 4;"

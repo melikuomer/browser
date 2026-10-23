@@ -728,6 +728,19 @@ static JSValue node_get(JSContext *context, JSValueConst this_value, int magic)
     }
 }
 
+// style is [PutForwards=cssText]: el.style = "color: red" replaces the declarations, as in
+// every browser. YouTube's yt-icon observes its style attribute and assigns it back to the
+// property from strict code, which threw without a setter (#93).
+static JSValue element_style_set(JSContext *context, JSValueConst this_value, JSValueConst value, int magic)
+{
+    JSValue style = node_get(context, this_value, magic);
+    if (JS_IsException(style))
+        return style;
+    int status = JS_SetPropertyStr(context, style, "cssText", JS_DupValue(context, value));
+    JS_FreeValue(context, style);
+    return status < 0 ? JS_EXCEPTION : JS_UNDEFINED;
+}
+
 static JSValue node_set(JSContext *context, JSValueConst this_value, JSValueConst value, int magic)
 {
     JsPage *page;
@@ -4063,7 +4076,7 @@ static const JSCFunctionListEntry element_functions[] = {
     JS_CGETSET_MAGIC_DEF("nextElementSibling", node_get, NULL, PROPERTY_NEXT_ELEMENT_SIBLING),
     JS_CGETSET_MAGIC_DEF("previousElementSibling", node_get, NULL, PROPERTY_PREVIOUS_ELEMENT_SIBLING),
     JS_CGETSET_MAGIC_DEF("classList", node_get, NULL, PROPERTY_CLASS_LIST),
-    JS_CGETSET_MAGIC_DEF("style", node_get, NULL, PROPERTY_STYLE),
+    JS_CGETSET_MAGIC_DEF("style", node_get, element_style_set, PROPERTY_STYLE),
     JS_CFUNC_DEF("getAttribute", 1, element_get_attribute),
     JS_CFUNC_DEF("setAttribute", 2, element_set_attribute),
     JS_CFUNC_DEF("removeAttribute", 1, element_remove_attribute),

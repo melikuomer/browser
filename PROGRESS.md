@@ -4056,3 +4056,15 @@
   (the standard marks it failed and gives it none); the "detached" error above is that, after the failed construct.
 - 23:51-00:00 host suites [logs/235131-93-host-tests-4.log]: "suites failed 0"; web_globals 396/0/0, browser 161/0/0, linux_smoke 24/0/0,
   wpt_fast 266/264 (regressions 0, improved 9).
+- 00:00 after blocker 4: the logged-out home renders (masthead, guide, "Try searching to get started"):
+  reports/youtube/01-home-try-searching.png.
+- Blocker 5 (evidence): "Uncaught TypeError: no setter for property" x2 at kevlar_base 8725:184 (Polymer
+  _attributeToProperty: `this[name] = value` for an observed attribute) from attributeChangedCallback via an attribute
+  mutation. In the page, the only observed attribute whose property has a getter and no setter on a standard prototype
+  is yt-icon's `style` (also visibility-observer -> YouTube's own visibilityObserver accessor). `style` is
+  [PutForwards=cssText] in the standard; ours was getter-only (src/c/js_dom.c element_functions).
+- 23:58 red: web_globals style_put_forwards_css_text "threw TypeError: no setter for property"
+  [logs/235828-93-web-globals-red4.log]. Fix: element_style_set forwards to style.cssText. Green 397/0/0
+  [logs/235842-93-web-globals-green4.log]. Not done: classList [PutForwards=value] has the same shape, no evidence yet.
+- 23:59-00:08 host suites [logs/235904-93-host-tests-5.log]: "suites failed 0"; web_globals 397/0/0, browser 161/0/0, linux_smoke 24/0/0,
+  wpt_fast 266/264 (regressions 0, improved 9).
