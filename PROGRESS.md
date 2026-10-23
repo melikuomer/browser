@@ -3582,3 +3582,10 @@
 - Speedometer through the core on the merged tree [logs/123645-c88-speedometer-suites.log]: 20 of 20 workloads "done
   true", "no error" (exit 1 is the script's trailing empty grep). No APK here (#87 builds the next one).
 - Done 2026-10-23 12:41.
+
+## #87 (worker w-587c61): Turnstile investigation (why the challenge never requests its iframe)
+
+- Claimed 12:43 (2026-10-23). Inbox read (nothing after 2026-10-22 16:12). Usage: weekly 20 % (claude-usage), under the
+  95 % guard. main at f2c78a2 (#83 workers, #88 viz merged). Read: #76 and #83 results, NOTES "#76", "#82", "#83 status".
+  Hard rules (#76): standard APIs only, no fingerprint spoofing, no faking Chrome, no defeating or reversing the
+  challenge's detection, no automated solving, a handful of fresh live requests, never the owner's cookies.
