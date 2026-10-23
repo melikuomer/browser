@@ -4030,3 +4030,15 @@
 - 23:28-23:36 host suites [logs/232846-93-host-tests-2.log]: "suites failed 0"; web_globals 394/0/0, js_dom 93/0/0,
   browser 161/0/0, media_element 31/0/0, linux_smoke 24/0/0, wpt_fast 266/264 (regressions 0, improved 9, as before).
   web_globals under ASan+UBSan (gcc) 394/0/0 [logs/233731-93-web-globals-asan.log].
+- Blocker 3 (evidence, after blocker 2's fix): kevlar_base runs; the next modules die with "Uncaught (in job)
+  InternalError: interrupted" (the 5 s script budget, src/c/js_seam.c:84) inside customElements.define -> visit ->
+  sort (customelements.js:125) from base_module_set m=late,app:624, and in m=base:3783. Measured in the page: one
+  define() took 21 ms at 1224 elements. define() ran visit(document) over every name defined so far (querySelectorAll
+  per 16-name group), so each define cost names x elements and a few hundred defines in one task ran past 5 s.
+- 23:41 red: web_globals define_many_into_a_big_document (800 defines into 1200 elements, bound 1500 ms) "threw
+  InternalError: interrupted" [logs/234127-93-web-globals-red2.log].
+- 23:42 fix: visit/visitOne take the selector lists to look for; define passes only its own selector (the standard's
+  upgrade candidates: that definition's elements), insertion/clone/upgrade() keep every name. Green: web_globals
+  395/0/0 [logs/234237-93-web-globals-green2.log].
+- 23:43-23:52 host suites [logs/234251-93-host-tests-3.log]: "suites failed 0"; web_globals 395/0/0, browser 161/0/0, linux_smoke 24/0/0, wpt_fast
+  266/264 (regressions 0, improved 9).

@@ -95,32 +95,34 @@
         return true;
     }
 
-    // Every element of a defined name in root's subtree and, through hosts, in their shadow
-    // trees, root itself first: upgraded, then fn(element, upgradedNow) for each custom one.
-    function visitOne(element, fn) {
+    // Every element matching selectors (a list of selector lists: names, every defined name, or
+    // one definition's) in root's subtree and, through hosts, in their shadow trees, root itself
+    // first: upgraded, then fn(element, upgradedNow) for each custom one.
+    function visitOne(element, fn, selectors) {
         var now = upgrade(element);
         if (fn && upgraded.has(element))
             fn(element, now);
         var shadow = native.shadowRoot(element);
         if (shadow)
-            visit(shadow, fn);
+            visit(shadow, fn, selectors);
     }
-    function visit(root, fn) {
+    function visit(root, fn, selectors) {
+        selectors = selectors || names;
         if (root.nodeType === 1) {
             if (definitionOf(root))
-                visitOne(root, fn);
+                visitOne(root, fn, selectors);
             else if (native.shadowRoot(root))
-                visit(native.shadowRoot(root), fn);
+                visit(native.shadowRoot(root), fn, selectors);
         }
         if (nameCount === 0 || (root.nodeType !== 1 && root.nodeType !== 11 && root.nodeType !== 9) || !root.firstChild)
             return;
         // Shadow-including tree order: the defined elements and the shadow hosts under root,
         // merged into tree order, each host's shadow tree walked where the host stands.
         var found = [];
-        for (var list = 0; list < names.length; list++)
-            Array.prototype.push.apply(found, root.querySelectorAll(names[list]));
+        for (var list = 0; list < selectors.length; list++)
+            Array.prototype.push.apply(found, root.querySelectorAll(selectors[list]));
         var hosts = native.shadowHosts(root);
-        if (hosts.length || names.length > 1) {
+        if (hosts.length || selectors.length > 1) {
             found = Array.from(new Set(found.concat(hosts)));
             found.sort(function (a, b) {
                 return a === b ? 0 : (a.compareDocumentPosition(b) & 4 ? -1 : 1);
@@ -129,9 +131,9 @@
         for (var index = 0; index < found.length; index++) {
             var element = found[index];
             if (definitionOf(element))
-                visitOne(element, fn);
+                visitOne(element, fn, selectors);
             else if (native.shadowRoot(element))
-                visit(native.shadowRoot(element), fn);
+                visit(native.shadowRoot(element), fn, selectors);
         }
     }
 
@@ -295,8 +297,11 @@
                 names[names.length - 1] += ',' + selector;
             nameCount++;
             native.customReactions(1);
-            // Upgrade what is already in the document, in its shadow trees too.
-            visit(global.document, null);
+            // Upgrade what is already in the document, in its shadow trees too. The candidates are
+            // this definition's elements only, as the standard says: looking for every name defined
+            // so far made each define cost names x elements, and YouTube's few hundred defines in
+            // one task ran past the script budget (#93).
+            visit(global.document, null, [selector]);
             var waiting = pending.get(name);
             if (waiting) {
                 pending.delete(name);

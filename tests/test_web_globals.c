@@ -1695,6 +1695,14 @@ static void test_custom_element_define_order(JsProcess *process)
                 "customElements.define('proxy-element', proxy); calls.join()",
            "prototype,disabledFeatures,formAssociated", "define_reads_in_standard_order");
     EXPECT(tab, "customElements.whenDefined('later-one') === customElements.whenDefined('later-one')", "true", "when_defined_same_promise");
+    // #93: YouTube defines hundreds of elements in one task into a document of ~1200 elements. Each
+    // define() looked again for every name defined so far (names x elements per call) and the task
+    // ran into the 5 s script budget. A define's upgrade candidates are its own name's elements.
+    EXPECT(tab, "var box = document.createElement('div'); for (var i = 0; i < 1200; i++) box.appendChild(document.createElement(i % 2 ? 'span' : 'p'));"
+                " document.body.appendChild(box); var started = Date.now();"
+                " for (var n = 0; n < 800; n++) customElements.define('many-' + n, class extends HTMLElement {});"
+                " var spent = Date.now() - started; spent < 1500 ? 'fast' : 'slow ' + spent",
+           "fast", "define_many_into_a_big_document");
     js_tab_destroy(tab);
 }
 
