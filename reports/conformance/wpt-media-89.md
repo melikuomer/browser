@@ -44,4 +44,4 @@ testdriver 3, cross-origin isolation 1).
 64 of the passing media tests (314 subtests) joined tests/wpt/fast-subset.txt and fast-expected.json: picked from
 r4 by excluding playback, seeking and timing-dependent names, then run three times in a row at the gate's default
 4000 ms timeout: 64 passed each time [logs/212118-89-media-fast-trials.log]. Raising one expectation
-(mediasource-closed.html 10 -> 11 subtests) makes the suite fail with exit 1 [logs/113751-c83-wpt-fast-gate-raised.log].
+(mediasource-closed.html 10 -> 11 subtests) makes the suite fail with exit 1 [logs/212148-89-gate-raised.log].
