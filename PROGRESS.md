@@ -3861,3 +3861,19 @@
 - 21:21 gate: 64 media tests (314 subtests) added to tests/wpt/fast-subset.txt + fast-expected.json after three
   identical runs at 4000 ms [logs/212118-89-media-fast-trials.log]; a raised expectation fails the suite (exit 1)
   [logs/212148-89-gate-raised.log].
+- 21:23-21:58 host suites [logs/212240-89-host-tests-2.log]: "suites failed 0"; media 88/0, media_element 31/0,
+  layout 212/0, raster 116/0, browser 157/0, about 72/0, web_globals 390/0, js_dom 93/0, js_frames 47/0, js_workers
+  50/0, macos_compile 38/0, windows_compile 41/0, ShellTest 11/0, DomTest 17/0, BrowserTest 17/0, html5lib tokenizer
+  6976/0 skipped 60 (standing), tree 1792/0 skipped 0; wpt_fast "passed 266 failed 264 skipped 0 (regressions 0,
+  improved 9)". clang 22.1.8, JDK 21.0.12.1.
+- 21:58 Speedometer through the core [logs/213318-89-speedometer-suites.log]: 20 of 20 "done true", 20 "no error" (the
+  script's exit status 1 is its last grep finding no error, as in every earlier run). Ran beside the ASan suites.
+- 22:05 INBOX read up to 2026-10-23 21:40 (usage guard now 85 % weekly, checked before each long step). claude-usage:
+  weekly all-models 34 %.
+- 22:00 ASan+UBSan suites (gcc 14.2.0) [logs/213311-89-asan-suites.log]: every C suite green (media 88/0, media_element
+  31/0, layout 212/0, raster 116/0, browser 157/0, about 72/0, web_globals 390/0, js_* all 0 failed) except script_cache
+  26/1: flush_returns_when_paused_mid_job ("flush still waiting 2 s after the paused writer finished its job"), with
+  Speedometer running beside it. Not #89's: alternating this tree's and 2045509's ASan builds of that suite on a quiet
+  machine, six each [logs/220351-89-asan-script-cache-compare.log]: this tree 6/6 green, the base 5/6 (the same
+  failure once). A timing flake in the F12 test (writer at nice 10 under ASan), pre-existing; worth its own item.
+  (The SEGV in the log is test_error_log's deliberate crash child, which passes.)

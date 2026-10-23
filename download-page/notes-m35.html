@@ -1,0 +1,8 @@
+<p>The Windows build of the same C core as Android m34: the media core (video and audio elements, Media Source Extensions, MP4/WebM/MP3 readers) is in, but Windows has no decoder yet (Media Foundation is a later part), so video does not play here either: video boxes are black or show their poster, and pages are told honestly that video is not supported.</p>
+<h2>Please check</h2>
+<ol>
+  <li>A page with a <code>&lt;video poster="..."&gt;</code>: the poster shows in the video's box, at the video's size.</li>
+  <li>Ctrl+Shift+P, <code>about.media</code>: the page's media elements are listed, with "no decoders on this platform".</li>
+  <li>Sites you use: do they look the same as in m33 (video boxes now take their place on the page)?</li>
+</ol>
+<p><b>Not yet:</b> any video or audio playback (no decoder on Windows), WebP/AVIF images, emoji, text selection. Built and checked on Linux; it has not been run on Windows yet.</p>
