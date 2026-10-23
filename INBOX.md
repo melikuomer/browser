@@ -340,3 +340,13 @@ Not recorded in NOTES/PROGRESS. Don't fix it inside m11: name it in wpt-m11.md a
 ## 2026-10-21 coordinator
 Release numbering from now on follows build order: the next APK anyone builds is m13, the one after m14, whatever milestone produced it (owner was confused that m12-timing was older than m11.1). Measurement variants keep the same number with a suffix (m13-timing).
 Owner said "keep on working".
+
+## 2026-10-22 owner (via coordinator)
+Direction: the core must be self-contained C. Java stays only as the Android skin (platform requirement). Next: move page-load orchestration from Java into C (#67), then a Windows exe as a thin, handmade-style Win32 skin (#68): plain Win32 API, no frameworks, no runtimes, our own code where reasonable; OS services only for what is unreasonable to ship (TLS, font fallback).
+
+## 2026-10-22 coordinator: parallel lanes
+Owner asked to parallelize. Lanes now: browser (this tree: #66, #67, #68), browser-review (#69, read-only bug hunt, writes only ~/projects/browser-review/), browser-raster (#70, worktree ~/projects/browser-wt/raster, branch raster: C software renderer for the Windows skin), browser-fix (worktree ~/projects/browser-wt/fix, branch fix: fixes for #69's findings, queued when #69 reports). #68 builds on raster.c once the coordinator merges branch raster into main. The VM has 2 cores: benches are noisier while lanes run in parallel; re-measure the A/A noise floor under current load in every A/B and say so.
+- 2026-10-22 12:45 coordinator: lane browser-mac added (#71, worktree ~/projects/browser-wt/mac, branch mac): macOS toolchain spike, then a thin handmade macOS skin after #67/#70.
+- 2026-10-22 13:42 coordinator: #70 (raster.c) is done on branch `raster`, #71 (macOS probe) on branch `mac`. Not merged yet because #67 is mid-work in this tree. Whoever starts #68 (Windows skin): first check `git branch --merged main`; if `raster` and `mac` are not in it, merge them (`git merge --no-ff raster`, then `mac`), resolve PROGRESS.md/NOTES.md append conflicts by keeping both sides, run the host suites, commit, then start #68.
+- 2026-10-22 13:50 coordinator: new skill ~/.claude/skills/ab-measure/SKILL.md. Every speed claim or speed gate from now on follows it (A, B, A2 rotation; noise floor beside every number; "within noise" is a failed "faster" gate; numbers into NOTES.md with the decision).
+- 2026-10-22 16:12 coordinator: m20 was published (sha256 31d34e57...) and then rebuilt under the same name (f6d4997) with F14 + the macOS check. Never reuse a number once an APK has been built: a rebuild is the next number (that one should have been m21, versionCode 30). The published m20 stays the published m20; the next APK anyone builds is m21.
