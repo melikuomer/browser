@@ -8,6 +8,7 @@
 //   linux_input WINDOW wheel up|down COUNT             button 4/5 clicks
 //   linux_input WINDOW clipboard-get                   prints the CLIPBOARD text the window owns
 //   linux_input WINDOW clipboard-set TEXT SECONDS      owns CLIPBOARD with TEXT, serving requests
+//   linux_input WINDOW close                           WM_DELETE_WINDOW, as a window manager's close
 // WINDOW is the id the skin prints with --trace ("window 0x...").
 #include <stdio.h>
 #include <stdlib.h>
@@ -116,6 +117,16 @@ int main(int argc, char **argv)
         int count = atoi(argv[4]);
         for (int index = 0; index < count; index++)
             send_button(strcmp(argv[3], "up") == 0 ? 4 : 5, 100, 300);
+    } else if (strcmp(command, "close") == 0) {
+        XEvent event;
+        memset(&event, 0, sizeof event);
+        event.xclient.type = ClientMessage;
+        event.xclient.window = target;
+        event.xclient.message_type = XInternAtom(display, "WM_PROTOCOLS", False);
+        event.xclient.format = 32;
+        event.xclient.data.l[0] = (long)XInternAtom(display, "WM_DELETE_WINDOW", False);
+        event.xclient.data.l[1] = CurrentTime;
+        XSendEvent(display, target, False, NoEventMask, &event);
     } else if (strcmp(command, "clipboard-get") == 0 || (strcmp(command, "clipboard-set") == 0 && argc == 5)) {
         Window own = XCreateSimpleWindow(display, DefaultRootWindow(display), 0, 0, 1, 1, 0, 0, 0);
         Atom clipboard = XInternAtom(display, "CLIPBOARD", False);

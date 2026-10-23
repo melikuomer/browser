@@ -21,7 +21,8 @@
 #   no_shm          the page on an Xvfb without MIT-SHM: the XPutImage path draws it
 #   input_*         synthetic X events (tests/linux_input.c) into one running browser: typing into
 #                   a page's field, the wheel, a link click, Alt+Left, Ctrl+L + typing + Enter,
-#                   Ctrl+C to another client, Ctrl+V from another client, Ctrl+T, the palette
+#                   Ctrl+C to another client, Ctrl+V from another client, Ctrl+T, the palette,
+#                   and closing the window as a window manager does (WM_DELETE_WINDOW)
 #   LINUX_BINARY=path   test that binary instead of building out/browser-dev-linux
 #   LINUX_DISPLAY=:N    Xvfb display (default :99; reused when something already listens there)
 #   KEEP=1              keep the work directory (PNGs, traces, server logs)
@@ -348,12 +349,18 @@ else
     send type "tab.close"
     send key Return
     if [ "$opened" = 1 ] && wait_for '^chrome tabs=1 '; then pass input_palette "Ctrl+Shift+P, typed tab.close, Enter"; else fail input_palette "palette.open $opened; no tabs=1"; fi
-    kill -TERM "$INPUT_PID" 2> /dev/null
+    # Closed the way a window manager closes it (the other runs end with SIGTERM).
+    send close
     for _ in $(seq 100); do
         kill -0 "$INPUT_PID" 2> /dev/null || break
         sleep 0.1
     done
-    grep -q '^exit 0$' "$TRACE" || fail input_exit "no clean exit after SIGTERM: $(tail -1 "$TRACE")"
+    if grep -q '^exit 0$' "$TRACE"; then
+        pass input_close "WM_DELETE_WINDOW: $(grep -o '^http stop .*' "$TRACE")"
+    else
+        fail input_close "no clean exit after WM_DELETE_WINDOW: $(tail -1 "$TRACE")"
+        kill -TERM "$INPUT_PID" 2> /dev/null
+    fi
 fi
 
 finish
