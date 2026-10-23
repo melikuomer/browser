@@ -784,6 +784,33 @@ static void test_event_source(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #93: reflected attributes live on the interface the HTML standard gives them, not on every
+// element. YouTube's ES5 build assigns S.prototype.async = function () {...} on a class whose
+// prototype inherits HTMLElement.prototype; an inherited accessor turns that assignment into a
+// setter call on a non-node ("TypeError: not a DOM node") and the app script stops there.
+static void test_reflected_per_interface(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://www.youtube.example/");
+    EXPECT(tab, "function S() {} S.prototype = Object.create(HTMLElement.prototype);"
+                " S.prototype.async = function () { return 'own'; }; S.prototype.open = function () { return 'opened'; };"
+                " S.prototype.size = 3; S.prototype.start = 4;"
+                " [S.prototype.async(), S.prototype.open(), S.prototype.size, S.prototype.start].join()",
+           "own,opened,3,4", "custom_prototype_takes_reflected_names");
+    EXPECT(tab, "var div = document.createElement('div');"
+                " ['async', 'src', 'href', 'open', 'size', 'start', 'width', 'content'].filter(function (name) { return name in div; }).join()",
+           "", "div_has_no_per_interface_attributes");
+    EXPECT(tab, "[HTMLScriptElement.prototype.hasOwnProperty('async'), HTMLImageElement.prototype.hasOwnProperty('src'),"
+                " HTMLAnchorElement.prototype.hasOwnProperty('href'), HTMLDetailsElement.prototype.hasOwnProperty('open'),"
+                " HTMLElement.prototype.hasOwnProperty('title'), HTMLElement.prototype.hasOwnProperty('hidden'),"
+                " Element.prototype.hasOwnProperty('slot'), HTMLElement.prototype.hasOwnProperty('src')].join()",
+           "true,true,true,true,true,true,true,false", "reflected_on_their_interfaces");
+    EXPECT(tab, "var s = document.createElement('script'); s.async = false; var t = document.createElement('td'); t.colSpan = 2;"
+                " var o = document.createElement('ol'); o.start = 5; var d = document.createElement('dialog'); d.open = true;"
+                " [s.async, t.getAttribute('colspan'), o.getAttribute('start'), d.hasAttribute('open'), 'colSpan' in document.createElement('th')].join()",
+           "false,2,5,true,true", "per_interface_reflection_works");
+    js_tab_destroy(tab);
+}
+
 // #54 (2): label.control / label.form (Kagi's settings dropdowns set d.control.onclick) and
 // ARIA reflection (the same code sets dropdown.ariaExpanded).
 static void test_label_control_and_aria(JsProcess *process)
@@ -2103,6 +2130,7 @@ int main(int argc, char **argv)
     test_event_source(process);
     test_element_load_stays_off_window(process);
     test_label_control_and_aria(process);
+    test_reflected_per_interface(process);
     test_structured_clone(process);
     test_intl_and_timing(process);
     test_speedometer_gaps(process);

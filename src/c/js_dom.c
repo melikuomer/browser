@@ -1215,8 +1215,13 @@ static JSValue element_get_attribute_names(JSContext *context, JSValueConst this
 // Properties that mirror a content attribute (a.href, script.src, img.alt, el.hidden...).
 // A table read by one getter/setter pair through the magic index: defined in JS they cost
 // ~0.5 ms per page load (measured, logs/181831-measure-prelude-m73.log and the split after
-// it), here they are C functions made with the element prototype. They live on every
-// element, not per interface (img.href reads "" like any absent attribute).
+// it), here they are C functions. Each lives where the HTML standard puts it: `tags` NULL is
+// every element (HTMLElement and Element are one prototype here), otherwise the tags whose
+// interface prototypes get it when the prelude hands them over (native.tagPrototype). Not on
+// every element: a class whose prototype inherits HTMLElement.prototype must be able to assign
+// S.prototype.async = function... (YouTube's ES5 build does, #93), and an inherited accessor
+// turns that assignment into a setter call on a non-node. Media elements' attributes are
+// media.js's (on HTMLMediaElement.prototype, which a per-tag one would shadow).
 
 // REFLECT_NULLABLE: a DOMString? (ARIA reflection): null when absent, null removes it.
 enum { REFLECT_STRING, REFLECT_URL, REFLECT_BOOLEAN, REFLECT_NUMBER, REFLECT_NULLABLE };
@@ -1224,27 +1229,74 @@ enum { REFLECT_STRING, REFLECT_URL, REFLECT_BOOLEAN, REFLECT_NUMBER, REFLECT_NUL
 static const struct {
     const char *attribute;
     uint8_t kind;
+    const char *tags;
 } reflected[] = {
-    {"title", REFLECT_STRING},    {"lang", REFLECT_STRING},        {"dir", REFLECT_STRING},        {"accesskey", REFLECT_STRING},
-    {"slot", REFLECT_STRING},     {"role", REFLECT_STRING},        {"hidden", REFLECT_BOOLEAN},    {"tabindex", REFLECT_NUMBER},
-    {"href", REFLECT_URL},        {"target", REFLECT_STRING},      {"rel", REFLECT_STRING},        {"download", REFLECT_STRING},
-    {"hreflang", REFLECT_STRING}, {"referrerpolicy", REFLECT_STRING}, {"alt", REFLECT_STRING},      {"media", REFLECT_STRING},
-    {"as", REFLECT_STRING},       {"crossorigin", REFLECT_STRING}, {"integrity", REFLECT_STRING},  {"src", REFLECT_URL},
-    {"async", REFLECT_BOOLEAN},   {"defer", REFLECT_BOOLEAN},      {"nomodule", REFLECT_BOOLEAN},  {"charset", REFLECT_STRING},
-    {"srcset", REFLECT_STRING},   {"sizes", REFLECT_STRING},       {"loading", REFLECT_STRING},    {"decoding", REFLECT_STRING},
-    {"usemap", REFLECT_STRING},   {"width", REFLECT_NUMBER},       {"height", REFLECT_NUMBER},     {"allow", REFLECT_STRING},
-    {"poster", REFLECT_URL},      {"autoplay", REFLECT_BOOLEAN},   {"loop", REFLECT_BOOLEAN},      {"muted", REFLECT_BOOLEAN},
-    {"controls", REFLECT_BOOLEAN}, {"kind", REFLECT_STRING},       {"label", REFLECT_STRING},      {"srclang", REFLECT_STRING},
-    {"data", REFLECT_URL},        {"action", REFLECT_URL},         {"method", REFLECT_STRING},     {"enctype", REFLECT_STRING},
-    {"novalidate", REFLECT_BOOLEAN}, {"autocomplete", REFLECT_STRING}, {"content", REFLECT_STRING}, {"http-equiv", REFLECT_STRING},
-    {"for", REFLECT_STRING},      {"open", REFLECT_BOOLEAN},       {"start", REFLECT_NUMBER},      {"reversed", REFLECT_BOOLEAN},
-    {"accept", REFLECT_STRING},   {"required", REFLECT_BOOLEAN},   {"readonly", REFLECT_BOOLEAN},  {"multiple", REFLECT_BOOLEAN},
-    {"min", REFLECT_STRING},      {"max", REFLECT_STRING},         {"step", REFLECT_STRING},       {"pattern", REFLECT_STRING},
-    {"maxlength", REFLECT_NUMBER}, {"size", REFLECT_NUMBER},       {"inputmode", REFLECT_STRING},  {"rows", REFLECT_NUMBER},
-    {"cols", REFLECT_NUMBER},     {"wrap", REFLECT_STRING},        {"formaction", REFLECT_URL},    {"colspan", REFLECT_NUMBER},
-    {"rowspan", REFLECT_NUMBER},
+    {"title", REFLECT_STRING, NULL},
+    {"lang", REFLECT_STRING, NULL},
+    {"dir", REFLECT_STRING, NULL},
+    {"accesskey", REFLECT_STRING, NULL},
+    {"slot", REFLECT_STRING, NULL},
+    {"role", REFLECT_STRING, NULL},
+    {"hidden", REFLECT_BOOLEAN, NULL},
+    {"tabindex", REFLECT_NUMBER, NULL},
+    {"href", REFLECT_URL, "a area link base"},
+    {"target", REFLECT_STRING, "a area base form"},
+    {"rel", REFLECT_STRING, "a area link form"},
+    {"download", REFLECT_STRING, "a area"},
+    {"hreflang", REFLECT_STRING, "a link"},
+    {"referrerpolicy", REFLECT_STRING, "a area iframe img link script"},
+    {"alt", REFLECT_STRING, "img area input"},
+    {"media", REFLECT_STRING, "link source style meta"},
+    {"as", REFLECT_STRING, "link"},
+    {"crossorigin", REFLECT_STRING, "img link script"},
+    {"integrity", REFLECT_STRING, "link script"},
+    {"src", REFLECT_URL, "img script iframe embed input source track frame"},
+    {"async", REFLECT_BOOLEAN, "script"},
+    {"defer", REFLECT_BOOLEAN, "script"},
+    {"nomodule", REFLECT_BOOLEAN, "script"},
+    {"charset", REFLECT_STRING, "script a link"},
+    {"srcset", REFLECT_STRING, "img source"},
+    {"sizes", REFLECT_STRING, "img link source"},
+    {"loading", REFLECT_STRING, "img iframe"},
+    {"decoding", REFLECT_STRING, "img"},
+    {"usemap", REFLECT_STRING, "img input object"},
+    {"width", REFLECT_NUMBER, "img iframe embed object canvas source input"},
+    {"height", REFLECT_NUMBER, "img iframe embed object canvas source input"},
+    {"allow", REFLECT_STRING, "iframe"},
+    {"kind", REFLECT_STRING, "track"},
+    {"label", REFLECT_STRING, "track option optgroup"},
+    {"srclang", REFLECT_STRING, "track"},
+    {"data", REFLECT_URL, "object"},
+    {"action", REFLECT_URL, "form"},
+    {"method", REFLECT_STRING, "form"},
+    {"enctype", REFLECT_STRING, "form"},
+    {"novalidate", REFLECT_BOOLEAN, "form"},
+    {"autocomplete", REFLECT_STRING, "form input select textarea"},
+    {"content", REFLECT_STRING, "meta"},
+    {"http-equiv", REFLECT_STRING, "meta"},
+    {"for", REFLECT_STRING, "label output"},
+    {"open", REFLECT_BOOLEAN, "details dialog"},
+    {"start", REFLECT_NUMBER, "ol"},
+    {"reversed", REFLECT_BOOLEAN, "ol"},
+    {"accept", REFLECT_STRING, "input"},
+    {"required", REFLECT_BOOLEAN, "input select textarea"},
+    {"readonly", REFLECT_BOOLEAN, "input textarea"},
+    {"multiple", REFLECT_BOOLEAN, "input select"},
+    {"min", REFLECT_STRING, "input"},
+    {"max", REFLECT_STRING, "input"},
+    {"step", REFLECT_STRING, "input"},
+    {"pattern", REFLECT_STRING, "input"},
+    {"maxlength", REFLECT_NUMBER, "input textarea"},
+    {"size", REFLECT_NUMBER, "input select"},
+    {"inputmode", REFLECT_STRING, NULL},
+    {"rows", REFLECT_NUMBER, "textarea"},
+    {"cols", REFLECT_NUMBER, "textarea"},
+    {"wrap", REFLECT_STRING, "textarea"},
+    {"formaction", REFLECT_URL, "input button"},
+    {"colspan", REFLECT_NUMBER, "td th"},
+    {"rowspan", REFLECT_NUMBER, "td th"},
     // ARIAMixin (#54): every element, aria-* attributes as nullable strings.
-    {"aria-atomic", REFLECT_NULLABLE}, {"aria-autocomplete", REFLECT_NULLABLE}, {"aria-braillelabel", REFLECT_NULLABLE}, {"aria-brailleroledescription", REFLECT_NULLABLE}, {"aria-busy", REFLECT_NULLABLE}, {"aria-checked", REFLECT_NULLABLE}, {"aria-colcount", REFLECT_NULLABLE}, {"aria-colindex", REFLECT_NULLABLE}, {"aria-colindextext", REFLECT_NULLABLE}, {"aria-colspan", REFLECT_NULLABLE}, {"aria-current", REFLECT_NULLABLE}, {"aria-description", REFLECT_NULLABLE}, {"aria-disabled", REFLECT_NULLABLE}, {"aria-expanded", REFLECT_NULLABLE}, {"aria-haspopup", REFLECT_NULLABLE}, {"aria-hidden", REFLECT_NULLABLE}, {"aria-invalid", REFLECT_NULLABLE}, {"aria-keyshortcuts", REFLECT_NULLABLE}, {"aria-label", REFLECT_NULLABLE}, {"aria-level", REFLECT_NULLABLE}, {"aria-live", REFLECT_NULLABLE}, {"aria-modal", REFLECT_NULLABLE}, {"aria-multiline", REFLECT_NULLABLE}, {"aria-multiselectable", REFLECT_NULLABLE}, {"aria-orientation", REFLECT_NULLABLE}, {"aria-placeholder", REFLECT_NULLABLE}, {"aria-posinset", REFLECT_NULLABLE}, {"aria-pressed", REFLECT_NULLABLE}, {"aria-readonly", REFLECT_NULLABLE}, {"aria-required", REFLECT_NULLABLE}, {"aria-roledescription", REFLECT_NULLABLE}, {"aria-rowcount", REFLECT_NULLABLE}, {"aria-rowindex", REFLECT_NULLABLE}, {"aria-rowindextext", REFLECT_NULLABLE}, {"aria-rowspan", REFLECT_NULLABLE}, {"aria-selected", REFLECT_NULLABLE}, {"aria-setsize", REFLECT_NULLABLE}, {"aria-sort", REFLECT_NULLABLE}, {"aria-valuemax", REFLECT_NULLABLE}, {"aria-valuemin", REFLECT_NULLABLE}, {"aria-valuenow", REFLECT_NULLABLE}, {"aria-valuetext", REFLECT_NULLABLE},
+    {"aria-atomic", REFLECT_NULLABLE, NULL}, {"aria-autocomplete", REFLECT_NULLABLE, NULL}, {"aria-braillelabel", REFLECT_NULLABLE, NULL}, {"aria-brailleroledescription", REFLECT_NULLABLE, NULL}, {"aria-busy", REFLECT_NULLABLE, NULL}, {"aria-checked", REFLECT_NULLABLE, NULL}, {"aria-colcount", REFLECT_NULLABLE, NULL}, {"aria-colindex", REFLECT_NULLABLE, NULL}, {"aria-colindextext", REFLECT_NULLABLE, NULL}, {"aria-colspan", REFLECT_NULLABLE, NULL}, {"aria-current", REFLECT_NULLABLE, NULL}, {"aria-description", REFLECT_NULLABLE, NULL}, {"aria-disabled", REFLECT_NULLABLE, NULL}, {"aria-expanded", REFLECT_NULLABLE, NULL}, {"aria-haspopup", REFLECT_NULLABLE, NULL}, {"aria-hidden", REFLECT_NULLABLE, NULL}, {"aria-invalid", REFLECT_NULLABLE, NULL}, {"aria-keyshortcuts", REFLECT_NULLABLE, NULL}, {"aria-label", REFLECT_NULLABLE, NULL}, {"aria-level", REFLECT_NULLABLE, NULL}, {"aria-live", REFLECT_NULLABLE, NULL}, {"aria-modal", REFLECT_NULLABLE, NULL}, {"aria-multiline", REFLECT_NULLABLE, NULL}, {"aria-multiselectable", REFLECT_NULLABLE, NULL}, {"aria-orientation", REFLECT_NULLABLE, NULL}, {"aria-placeholder", REFLECT_NULLABLE, NULL}, {"aria-posinset", REFLECT_NULLABLE, NULL}, {"aria-pressed", REFLECT_NULLABLE, NULL}, {"aria-readonly", REFLECT_NULLABLE, NULL}, {"aria-required", REFLECT_NULLABLE, NULL}, {"aria-roledescription", REFLECT_NULLABLE, NULL}, {"aria-rowcount", REFLECT_NULLABLE, NULL}, {"aria-rowindex", REFLECT_NULLABLE, NULL}, {"aria-rowindextext", REFLECT_NULLABLE, NULL}, {"aria-rowspan", REFLECT_NULLABLE, NULL}, {"aria-selected", REFLECT_NULLABLE, NULL}, {"aria-setsize", REFLECT_NULLABLE, NULL}, {"aria-sort", REFLECT_NULLABLE, NULL}, {"aria-valuemax", REFLECT_NULLABLE, NULL}, {"aria-valuemin", REFLECT_NULLABLE, NULL}, {"aria-valuenow", REFLECT_NULLABLE, NULL}, {"aria-valuetext", REFLECT_NULLABLE, NULL},
 };
 
 static JSValue reflected_get(JSContext *context, JSValueConst this_value, int magic)
@@ -1336,19 +1388,35 @@ static JSValue reflected_set(JSContext *context, JSValueConst this_value, JSValu
 static const char *const reflected_names[] = {
     "title", "lang", "dir", "accessKey", "slot", "role", "hidden", "tabIndex", "href", "target", "rel", "download", "hreflang",
     "referrerPolicy", "alt", "media", "as", "crossOrigin", "integrity", "src", "async", "defer", "noModule", "charset", "srcset",
-    "sizes", "loading", "decoding", "useMap", "width", "height", "allow", "poster", "autoplay", "loop", "muted", "controls", "kind",
+    "sizes", "loading", "decoding", "useMap", "width", "height", "allow", "kind",
     "label", "srclang", "data", "action", "method", "enctype", "noValidate", "autocomplete", "content", "httpEquiv", "htmlFor",
     "open", "start", "reversed", "accept", "required", "readOnly", "multiple", "min", "max", "step", "pattern", "maxLength", "size",
     "inputMode", "rows", "cols", "wrap", "formAction", "colSpan", "rowSpan",
     "ariaAtomic", "ariaAutoComplete", "ariaBrailleLabel", "ariaBrailleRoleDescription", "ariaBusy", "ariaChecked", "ariaColCount", "ariaColIndex", "ariaColIndexText", "ariaColSpan", "ariaCurrent", "ariaDescription", "ariaDisabled", "ariaExpanded", "ariaHasPopup", "ariaHidden", "ariaInvalid", "ariaKeyShortcuts", "ariaLabel", "ariaLevel", "ariaLive", "ariaModal", "ariaMultiLine", "ariaMultiSelectable", "ariaOrientation", "ariaPlaceholder", "ariaPosInSet", "ariaPressed", "ariaReadOnly", "ariaRequired", "ariaRoleDescription", "ariaRowCount", "ariaRowIndex", "ariaRowIndexText", "ariaRowSpan", "ariaSelected", "ariaSetSize", "ariaSort", "ariaValueMax", "ariaValueMin", "ariaValueNow", "ariaValueText",
 };
 
-// Defines every reflected property the prototype does not already have (id, className,
-// value, name... stay the C bindings').
-static int install_reflected(JSContext *context, JSValueConst prototype)
+// Defines the reflected properties that belong on prototype and that it does not already have
+// (id, className, value, name... stay the C bindings'). tag NULL: the element prototype's own
+// (tags NULL in the table); otherwise the entries listing that tag. Tags sharing an interface
+// (td th, h1-h6) hand over one prototype more than once; the second finds its properties there.
+void js_dom_install_reflected(JSContext *context, JSValueConst prototype, const char *tag, size_t tag_length)
 {
     _Static_assert(sizeof reflected / sizeof reflected[0] == sizeof reflected_names / sizeof reflected_names[0], "one name per attribute");
     for (int index = 0; index < (int)(sizeof reflected / sizeof reflected[0]); index++) {
+        const char *tags = reflected[index].tags;
+        if (!tag != !tags)
+            continue;
+        if (tag) {
+            int listed = 0;
+            for (const char *word = tags; *word && !listed;) {
+                size_t word_length = strcspn(word, " ");
+                listed = word_length == tag_length && memcmp(word, tag, tag_length) == 0;
+                word += word_length;
+                word += *word == ' ';
+            }
+            if (!listed)
+                continue;
+        }
         JSAtom atom = JS_NewAtom(context, reflected_names[index]);
         int exists = JS_GetOwnProperty(context, NULL, prototype, atom);
         if (!exists) {
@@ -1360,7 +1428,6 @@ static int install_reflected(JSContext *context, JSValueConst prototype)
         }
         JS_FreeAtom(context, atom);
     }
-    return 0;
 }
 
 static JSValue element_has_attribute(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
@@ -4160,7 +4227,7 @@ int js_dom_install(JsPage *page)
     page->shadow_root_prototype = JS_IsException(page->fragment_prototype) ? JS_EXCEPTION
                                   : new_prototype(context, page->fragment_prototype, shadow_root_functions, COUNT_OF(shadow_root_functions));
     if (!JS_IsException(page->element_prototype))
-        install_reflected(context, page->element_prototype);
+        js_dom_install_reflected(context, page->element_prototype, NULL, 0);
     JSValue sample = JS_NewArray(context);
     JSValue array_prototype = JS_IsException(sample) ? JS_EXCEPTION : JS_GetPrototype(context, sample);
     JS_FreeValue(context, sample);

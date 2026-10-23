@@ -4012,3 +4012,21 @@
   (/url/failure.html 249 -> 215), every other suite 0 failed (browser 161/0/0, linux_smoke 24/0/0, media 88/0/0,
   media_element 31/0/0). url/failure alone three times: regressions 0 each [logs/231948-, 232027-, 232058-93-wpt-url-
   failure-{1,2,3}.log]; the same load-sensitive test as PROGRESS c74 (lines ~2638, ~2805). Not this change.
+- Blocker 2 (evidence, after blocker 1's fix): kevlar_base now runs to "Uncaught TypeError: not a DOM node / at async
+  (native) / at <anonymous> (kevlar_base...:9211:1)". Line 9211 is `S.prototype.async=function(U,r){...}` on a class whose
+  prototype inherits HTMLElement.prototype. Every reflected attribute (async, src, href, open, size, start, ...) was one
+  accessor on the shared element prototype (src/c/js_dom.c reflected[], "They live on every element"), so the
+  assignment called the async setter with this = a prototype. kevlar.js also assigns .prototype.open (5x), .size (9x),
+  .start (20x), .width, .height, .content.
+- 23:26 red: web_globals custom_prototype_takes_reflected_names ("threw TypeError: not a DOM node"),
+  div_has_no_per_interface_attributes, reflected_on_their_interfaces, per_interface_reflection_works: 390/4
+  [logs/232613-93-web-globals-red.log].
+- 23:28 fix: reflected[] gains a `tags` field (NULL = every element: title lang dir accessKey slot role hidden tabIndex
+  inputMode aria-*; otherwise the HTML standard's interfaces by tag), installed per interface when the prelude hands a
+  tag prototype over (native.tagPrototype -> js_dom_install_reflected, src/c/js_web.c). poster/autoplay/loop/muted/
+  controls left the table: media.js owns them on HTMLMediaElement.prototype. Green: web_globals 394/0/0
+  [logs/232818-93-web-globals-green.log]. Seen on the way, not fixed (not YouTube's): th.colSpan reads 0 without the
+  attribute (the standard: 1); value/type/name/disabled/checked... are still C accessors on every element.
+- 23:28-23:36 host suites [logs/232846-93-host-tests-2.log]: "suites failed 0"; web_globals 394/0/0, js_dom 93/0/0,
+  browser 161/0/0, media_element 31/0/0, linux_smoke 24/0/0, wpt_fast 266/264 (regressions 0, improved 9, as before).
+  web_globals under ASan+UBSan (gcc) 394/0/0 [logs/233731-93-web-globals-asan.log].

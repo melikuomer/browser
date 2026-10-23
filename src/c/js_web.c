@@ -2705,6 +2705,8 @@ static JSValue native_tag_prototype(JSContext *context, JSValueConst this_value,
         return JS_UNDEFINED;
     }
     TagId tag = length ? tag_lookup(name, length) : TAG_UNKNOWN;
+    if (length && tag != TAG_UNKNOWN)
+        js_dom_install_reflected(context, arguments[1], name, length);
     JS_FreeCString(context, name);
     if (length && tag == TAG_UNKNOWN)
         return JS_UNDEFINED;  // a name the tree builder does not know: those are unknown elements anyway
