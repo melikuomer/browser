@@ -1755,13 +1755,48 @@
         };
         lazy(global, 'MessageChannel', function () { return buildMessagePorts().MessageChannel; });
         lazy(global, 'MessagePort', function () { return buildMessagePorts().MessagePort; });
-        // window.postMessage: a 'message' event at this window, as a task. source is this
-        // window: the caller's realm is not known here, and same-window posting is the common
-        // use. targetOrigin is not checked against anything (one origin per page here).
-        define(global, 'postMessage', function (message) {
-            if (arguments.length < 1) throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required");
+        // window.postMessage (HTML; #87): the message is cloned from the calling realm into this one,
+        // the event is trusted and says who sent it (origin and source are the caller's: a frame
+        // posting to its parent, the parent to a frame, or this window itself), and targetOrigin
+        // is checked against this window when the task runs. Cloudflare Turnstile's api.js drops
+        // a message that fails any of these. native.incumbent and native.windowClone must be
+        // called from here directly: they find the caller as the next function after this one.
+        define(global, 'postMessage', function postMessage(message, targetOrigin, transfer) {
+            if (arguments.length < 1) throw new TypeError("Failed to execute 'postMessage' on 'Window': 1 argument required, but only 0 present.");
+            var caller = native.incumbent();
+            var options = targetOrigin !== null && typeof targetOrigin === 'object' ? targetOrigin : null;
+            var target = options ? (options.targetOrigin === undefined ? '/' : String(options.targetOrigin)) : arguments.length < 2 ? '/' : String(targetOrigin);
+            var list = options ? options.transfer : transfer;
+            if (list !== undefined && list !== null) {
+                list = Array.from(list);
+                if (list.some(function (item) { return item === null || (typeof item !== 'object' && typeof item !== 'function'); }))
+                    throw new TypeError("Failed to execute 'postMessage' on 'Window': Value in the transfer list is not an object.");
+            } else {
+                list = undefined;
+            }
+            var URLConstructor = urlModule().URL;
+            var callerOrigin = 'null';
+            try {
+                callerOrigin = new URLConstructor(caller[1]).origin;
+            } catch (error) {
+                callerOrigin = 'null';
+            }
+            if (target === '/') {
+                target = callerOrigin;
+            } else if (target !== '*') {
+                try {
+                    target = new URLConstructor(target).origin;  // no base: a relative one is an error
+                } catch (error) {
+                    throw domError('SyntaxError', "Failed to execute 'postMessage' on 'Window': Invalid target origin '" + target + "' in a call to 'postMessage'.");
+                }
+            }
+            var data = native.windowClone(message, list);
             global.setTimeout(function () {
-                var event = new (buildEventClasses().MessageEvent)('message', { data: message, origin: global.location.origin, source: global });
+                if (target !== '*' && target !== global.location.origin)
+                    return;
+                var event = new (buildEventClasses().MessageEvent)('message', { origin: callerOrigin, source: caller[0] });
+                Object.defineProperty(event, 'data', { value: data, writable: true, enumerable: true, configurable: true });
+                native.trustEvent(event);
                 global.dispatchEvent(event);
             }, 0);
         });

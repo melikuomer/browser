@@ -31851,6 +31851,26 @@ static int js_link_module(JSContext *ctx, JSModuleDef *m)
 
 /* return JS_ATOM_NULL if the name cannot be found. Only works with
    not striped bytecode functions. */
+/* browser patch (#87): see quickjs.h. */
+JSContext *JS_GetIncumbentRealm(JSContext *ctx, int skip)
+{
+    JSStackFrame *sf;
+    for (sf = ctx->rt->current_stack_frame; sf != NULL; sf = sf->prev_frame) {
+        JSObject *p;
+        if (JS_VALUE_GET_TAG(sf->cur_func) != JS_TAG_OBJECT)
+            continue;
+        p = JS_VALUE_GET_OBJ(sf->cur_func);
+        if (!js_class_has_bytecode(p->class_id))
+            continue;
+        if (skip > 0) {
+            skip--;
+            continue;
+        }
+        return p->u.func.function_bytecode->realm;
+    }
+    return ctx;
+}
+
 JSAtom JS_GetScriptOrModuleName(JSContext *ctx, int n_stack_levels)
 {
     JSStackFrame *sf;

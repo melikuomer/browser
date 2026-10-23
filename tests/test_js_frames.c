@@ -430,6 +430,42 @@ static void test_frames_in_subtrees_and_shadow_trees(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #87: window.postMessage between realms, as HTML has it: the message is cloned, the event is
+// trusted, origin is the caller's and source the caller's window, and targetOrigin is checked
+// against the receiver. Cloudflare Turnstile's api.js drops any message that fails those.
+static void test_cross_realm_post_message(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>parent</p>", "https://parent.example/");
+    EXPECT(tab, "var f = document.createElement('iframe'); document.body.appendChild(f); f.src = 'https://frames.example/w.html'; window.got = [];"
+                " addEventListener('message', function (e) { got.push([e.data.n, e.origin, e.source === f.contentWindow, e.isTrusted,"
+                " e.data !== f.contentWindow.sent].join()); }); 'ok'",
+           "ok", "post_message_parent_ready");
+    char url[256];
+    uint64_t frame = take_frame_load(tab, url, sizeof url);
+    static const char html[] = "<p>frame</p>";
+    js_tab_frame_navigate(tab, frame, html_parse(html, sizeof html - 1), url);
+    static const char up[] = "window.sent = { n: 1 }; window.down = []; addEventListener('message', function (e) {"
+                             " down.push([e.data.m, e.origin, e.source === parent, e.isTrusted].join()); });"
+                             " parent.postMessage(sent, '*'); parent.postMessage({ n: 2 }, 'https://elsewhere.example');"
+                             " parent.postMessage({ n: 3 }, 'https://parent.example'); parent.postMessage({ n: 4 }, '/');";
+    js_tab_frame_run_script(tab, frame, up, sizeof up - 1, "https://frames.example/w.js");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "got.join(';')", "1,https://frames.example,true,true,true;3,https://frames.example,true,true,true", "frame_to_parent_message");
+    EXPECT(tab, "f.contentWindow.postMessage({ m: 'down' }, 'https://frames.example'); f.contentWindow.postMessage({ m: 'wrong' }, 'https://parent.example');"
+                " f.contentWindow.postMessage({ m: 'any' }, { targetOrigin: '*' }); 'sent'",
+           "sent", "parent_posts_down");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "f.contentWindow.down.join(';')", "down,https://parent.example,true,true;any,https://parent.example,true,true", "parent_to_frame_message");
+    EXPECT(tab, "window.own = []; addEventListener('message', function (e) { if (e.data === 'me') own.push([e.origin, e.source === window, e.isTrusted].join()); });"
+                " postMessage('me'); postMessage('me', '/'); 'posted'",
+           "posted", "same_window_post");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "own.join(';')", "https://parent.example,true,true;https://parent.example,true,true", "same_window_message");
+    check(throws_with(tab, "postMessage('x', 'not a url')", "SyntaxError"), "bad_target_origin_is_syntax_error", NULL);
+    check(throws_with(tab, "postMessage(function () {}, '*')", "DataCloneError"), "uncloneable_window_message", NULL);
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     const char *fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -444,6 +480,7 @@ int main(int argc, char **argv)
     test_parsed_iframe_loads(process);
     test_frame_event_source_routes(process);
     test_frames_in_subtrees_and_shadow_trees(process);
+    test_cross_realm_post_message(process);
     js_process_destroy(process);
     return check_summary("js_frames");
 }

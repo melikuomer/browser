@@ -1305,6 +1305,11 @@ JS_EXTERN JSValue JS_ReadObjectWithSource(JSContext *ctx, const uint8_t *buf, si
 
 /* only exported for os.Worker() */
 JS_EXTERN JSAtom JS_GetScriptOrModuleName(JSContext *ctx, int n_stack_levels);
+/* browser patch (#87): the realm of the innermost bytecode function on the stack after skipping
+   `skip` of them: from inside a C function called by script, the caller's realm (HTML's
+   incumbent realm, which window.postMessage reports as the message's origin and source).
+   ctx when no such function is running. */
+JS_EXTERN JSContext *JS_GetIncumbentRealm(JSContext *ctx, int skip);
 /* only exported for os.Worker() */
 JS_EXTERN JSValue JS_LoadModule(JSContext *ctx, const char *basename,
                                 const char *filename);

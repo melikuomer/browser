@@ -99,3 +99,12 @@ Local patch (2026-10-22, queue item #65, bytecode cache), quickjs.c and quickjs.
   quickjs.h sha256 before: cf2ca8f1e080e4071189dd726792dafa0a63d2e1dc0deb65779c652d2064c777
   quickjs.h sha256 after:  887476c3b73946c5379789aee7a088b47e2d92e734942dbd08ea1123bfa74c40
   Copies before: snapshots/c65/quickjs.c.pre-c65, snapshots/c65/quickjs.h.pre-c65
+
+Local patch (2026-10-23, #87), quickjs.c and quickjs.h, marked "browser patch (#87)":
+  JS_GetIncumbentRealm(ctx, skip): the realm of the innermost bytecode function on the stack after
+  skipping `skip` of them. A C function runs in its own realm (js_call_c_function switches ctx), so
+  window.postMessage (a prelude function calling a native) could not tell which realm called it;
+  HTML reports that realm's origin and window as the message's origin and source. No behaviour
+  change for anything else. Test: tests/test_js_frames.c test_cross_realm_post_message.
+  quickjs.c sha256 before: 642f4ce0d619b711b7daaffe8f6a43b19e4af702ae3b81e6dc6dab3b27355656
+  quickjs.c sha256 after:  d54a4c2bccfd5d94d83e7251d51e5c6f59c7b5fd948f464b4e3578e058b4d905

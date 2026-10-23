@@ -3609,3 +3609,28 @@
   in-test timeout; alone 5 of 5 runs pass on the after build: a timing flake, not this change). No WPT case covers an
   iframe in a shadow tree loading. Host suites [logs/125119-c87-host-tests.log]: "suites failed 0"; js_frames 39, about 72, browser 68, js_workers 50,
   wpt_fast "passed 202 failed 265 skipped 0 (regressions 0, improved 6)", kagi_stream 2/0/0. JDK 21.0.12.1.
+- Live run 1 with the iframe fix [logs/125501-c87-challenge-live-1.log]: the Turnstile iframe is now requested and loads
+  (GET https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/f/av0/rch/nmixe/0x4AAAAAAADnPIDROrmt1Wwj/
+  light/fbE/new/normal?lang=auto, 200, 272819 B); then nothing more for the 30 s run, no console error, the page stays on
+  "Performing security verification". api.js (fetched copy) accepts a frame's message only when
+   (function Eu) and the origin is a challenges.cloudflare.com one (Tu -> wi(e.origin)); ours made
+  every window message untrusted, with the receiver's own origin and window as origin and source (prelude.js
+  postMessage: "the caller's realm is not known here").
+- Red (tests/test_js_frames.c test_cross_realm_post_message: frame -> parent, parent -> frame, same window, targetOrigin
+  '*', '/', a URL, a mismatch, a bad one, an uncloneable message) [logs/125802-c87-post-message-red.log]: "passed 42
+  failed 5". Fix: QuickJS browser patch (#87) JS_GetIncumbentRealm(ctx, skip) (VENDORED.txt has it and the sha256s): the
+  realm of the innermost bytecode function after skipping n; js_web.c natives incumbent (the caller's window and URL),
+  windowClone (StructuredSerialize in the caller's realm, Deserialize in the receiver's), trustEvent (js_dom.c
+  js_dom_mark_trusted); prelude.js postMessage per HTML (options dictionary, '/', '*', origin parse without a base ->
+  SyntaxError, transfer list, targetOrigin checked when the task runs, trusted MessageEvent with the caller's origin and
+  source, data as cloned). Green [logs/130019-c87-post-message-green.log]: js_frames 47/0, web_globals 388, js_workers 50.
+- Host suites [logs/130036-c87-host-tests-2.log]: one wpt_fast regression, /streams/transferable/reason.html 21 -> 2 subtests: it transfers a
+  ReadableStream with window.postMessage(rs, '*', [rs]); before, postMessage handed the object over by reference, so the
+  "transferred" stream was the original and 19 subtests passed for that reason only; stream transfer is not
+  implemented (#75 notes) and the transfer list now throws DataCloneError for it. Expectation lowered to 2 (this note is
+  the reason). Every WPT test in the checkout that uses postMessage outside workers (31, from the source), the frozen
+  9bd194e build vs this one [logs/130648-c87-wpt-postmessage-before.log, logs/130829-c87-wpt-postmessage-after.log]:
+  subtests 8 -> 7; --diff newly passing 0, newly failing 0; per test: streams/transferable/readable-stream.html 8 -> 0
+  (same by-reference reason), transfer-with-messageport.window.html 0 -> 3, transform-stream.html 0 -> 3,
+  writable-stream.html 0 -> 1. wpt_fast after the expectation change [logs/131013-c87-wpt-fast.log]: "passed 202 failed
+  265 skipped 0 (regressions 0, improved 8)".

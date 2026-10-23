@@ -3024,6 +3024,17 @@ static int invoke_listeners(JsPage *page, JSValueConst event, EventState *state,
     return status;
 }
 
+// An event the prelude made for the browser (a window message, #87) is the browser's: trusted.
+// 0, or -1 when value is no Event.
+int js_dom_mark_trusted(JSValueConst value)
+{
+    EventState *state = JS_GetOpaque(value, event_class_id);
+    if (!state)
+        return -1;
+    state->trusted = 1;
+    return 0;
+}
+
 // A new event object owning a new EventState (the finalizer frees it), or JS_EXCEPTION.
 static JSValue event_new(JsPage *page, JSAtom type, int bubbles, int cancelable, int trusted, EventState **made)
 {

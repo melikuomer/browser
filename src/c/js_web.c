@@ -2841,6 +2841,65 @@ static JSValue native_report_error(JSContext *context, JSValueConst this_value, 
     return JS_UNDEFINED;
 }
 
+// ---- window.postMessage between realms (#87) ------------------------------------------------
+// The prelude's postMessage calls these two directly, so the realm that called postMessage is the
+// next bytecode function's after it (JS_GetIncumbentRealm skip 1): a frame posting to its parent,
+// or the parent to a frame. HTML reports that realm's origin and window with the message.
+
+static JsPage *incumbent_page(JSContext *context, JSContext **incumbent)
+{
+    *incumbent = JS_GetIncumbentRealm(context, 1);
+    JsPage *page = JS_GetContextOpaque(*incumbent);
+    if (!page) {
+        *incumbent = context;
+        page = JS_GetContextOpaque(context);
+    }
+    return page;
+}
+
+// native.incumbent() -> [the calling realm's window, its URL]
+static JSValue native_incumbent(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    (void)argument_count;
+    (void)arguments;
+    JSContext *incumbent;
+    JsPage *page = incumbent_page(context, &incumbent);
+    JSValue array = JS_NewArray(context);
+    JS_SetPropertyUint32(context, array, 0, JS_GetGlobalObject(incumbent));
+    JS_SetPropertyUint32(context, array, 1, page && page->url ? JS_NewStringLen(context, page->url, page->url_length) : JS_NewString(context, "about:blank"));
+    return array;
+}
+
+// native.windowClone(message, transfer): serialized in the calling realm (its intrinsics, its
+// platform interfaces; a DataCloneError is the caller's), built in this one.
+static JSValue native_window_clone(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JSContext *incumbent;
+    JsPage *source = incumbent_page(context, &incumbent);
+    JsPage *target = JS_GetContextOpaque(context);
+    if (!source || !target)
+        return JS_ThrowTypeError(context, "postMessage: page gone");
+    size_t length = 0;
+    uint8_t *bytes = js_clone_serialize(incumbent, &source->clone, argument_count > 0 ? arguments[0] : JS_UNDEFINED,
+                                        argument_count > 1 ? arguments[1] : JS_UNDEFINED, &length);
+    if (!bytes)
+        return JS_EXCEPTION;
+    JSValue value = js_clone_deserialize(context, &target->clone, bytes, length);
+    free(bytes);
+    return value;
+}
+
+// native.trustEvent(event): the prelude's window message event is the browser's.
+static JSValue native_trust_event(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    if (argument_count < 1 || js_dom_mark_trusted(arguments[0]) != 0)
+        return JS_ThrowTypeError(context, "trustEvent: not an Event");
+    return JS_UNDEFINED;
+}
+
 // ---- install --------------------------------------------------------------------------------
 
 void js_web_install(JsPage *page)
@@ -2888,6 +2947,7 @@ void js_web_install(JsPage *page)
         {"platformPrototype", js_native_platform_prototype, 1}, {"evalScript", js_native_eval_script, 2},
         {"workerStart", js_native_worker_start, 5}, {"workerPost", js_native_worker_post, 3},
         {"workerTerminate", js_native_worker_terminate, 1},
+        {"incumbent", native_incumbent, 0}, {"windowClone", native_window_clone, 2}, {"trustEvent", native_trust_event, 1},
     };
     for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++) {
         TIMING_REGISTER_FUNCTION(functions[index].function);
