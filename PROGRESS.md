@@ -3338,3 +3338,13 @@
   "ran 252 tests in 258 s: 1 passed, 251 failed, 48 skipped; subtests 3 passed 435 failed"
   (reports/conformance/wpt-workers-baseline.{md,json.gz}). Top causes: "Worker is not defined" 130 tests, harness
   TIMEOUT 61, "SharedWorker is not defined" 57 (stays: no SharedWorker by design). JDK 21.0.12.1.
+
+## #84 (worker w-426990): internal about: pages over the core's own state (branch viz)
+
+- Claimed 10:46 (2026-10-23). Worktree ~/projects/browser-wt/viz, branch viz at 1fc9798 (= main then; #83 Web Workers
+  is changing main). Inbox read up to "2026-10-21 coordinator" (nothing newer). Usage: weekly 15 % (claude-usage), under
+  the 95 % guard. Ports for anything served: 8600-8699 (Speedometer mirror on 8631).
+- Read: JOB-RULES.md, INBOX.md, NOTES.md (#67 design + status, #81, #83), browser.h, browser_internal.h, browser_load.c
+  (load_navigate, show), browser_tab.c (tab_tap, queue_navigation), url.c (url_from_typed, url_resolve refuses non-http),
+  layout.h (layout_document, layout_all_boxes), style.h, dom.h, arena.{h,c}, js_seam.h, js_page.h, script_cache.{h,c},
+  error_log.h, timing.h, tests/test_browser.c, tests/run.sh.
