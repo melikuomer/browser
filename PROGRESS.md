@@ -3634,3 +3634,24 @@
   (same by-reference reason), transfer-with-messageport.window.html 0 -> 3, transform-stream.html 0 -> 3,
   writable-stream.html 0 -> 1. wpt_fast after the expectation change [logs/131013-c87-wpt-fast.log]: "passed 202 failed
   265 skipped 0 (regressions 0, improved 8)".
+- Live run 2 with the postMessage fix [logs/131159-c87-challenge-live-2.log]: the iframe loads again (200, 271228 B), its
+  first message now reaches api.js, which throws "Uncaught TypeError: cannot read property 'length' of undefined at P
+  (api.js 2:63779)": its requestExtraParams handler reads document.scripts.length; we had none of the document's named
+  collections. That was the second and last live run the brief allows; what follows is offline.
+- Red [logs/131323-c87-collections-red.log]: web_globals 388/1 (document_named_collections). Fix: document.scripts, images,
+  forms, links, anchors, embeds, plugins (snapshot collections like getElementsByTagName's; a new one each read, not live:
+  WPT's liveness checks still fail). Green [logs/131335-c87-collections-green.log]: 389/0. WPT html/dom before (frozen
+  9bd194e) / after [logs/131343-c87-wpt-accessors-before.log, logs/131511-c87-wpt-accessors-after.log]: 110/110 tests, subtests
+  34761 -> 34768; newly passing 0, newly failing 0.
+- Offline, driving that handler with a message from the frame's own realm (the harness evals parent.postMessage(...) in
+  the widget iframe, whose URL is challenges.cloudflare.com's: origin, source and isTrusted as a real one) [logs/131705-c87-
+  turnstile-harness-extra-params.log]: next "cannot read property 'length' of undefined at iu (2:44777)":
+  document.styleSheets.length. Red [logs/131747-c87-stylesheets-red.log]: web_globals 389/1 (document_style_sheets).
+  Fix: document.styleSheets (style and link rel=stylesheet sheets in document order) and <link>.sheet (a CSSStyleSheet with
+  href and ownerNode; its rules are not readable here, cssRules empty: a sharp edge). Green [logs/131802-c87-stylesheets-green.log]:
+  390/0, js_frames 47, js_dom 93. Harness again [logs/131810-c87-turnstile-harness-extra-params-2.log]: no error; api.js
+  answers the frame with "extraParams" (action, apiJsResourceTiming, appearance, cData, chlPageData...) and "execute":
+  the parent side of the widget protocol runs. What the widget frame does next needs its document (Cloudflare's, 271 KB),
+  so only a live run shows it; not done (two live runs were the brief's limit).
+- Host suites [logs/131825-c87-host-tests-3.log]: "suites failed 0"; web_globals 390, js_frames 47, js_workers 50, browser 68, about 72, wpt_fast "passed
+  202 failed 265 skipped 0 (regressions 0, improved 9)", kagi_stream 2/0/0. JDK 21.0.12.1, clang 22.1.8.

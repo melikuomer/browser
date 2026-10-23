@@ -382,6 +382,29 @@ static void test_site_check_gaps(JsProcess *process)
 // m.facebook.com inline script 4:5:1126 (INBOX 23:05-5, saved as tests/fixtures/sites/facebook.html):
 // `document.getElementsByTagName("html")[0]` - "not a function". Also #40's (a). Snapshot
 // arrays like querySelectorAll, not live HTMLCollections.
+// #87: the document's named collections (Cloudflare Turnstile's api.js reads
+// document.scripts.length when its widget asks for its parameters).
+static void test_document_collections(JsProcess *process)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<script>1</script><img><img name=n><form></form><a href=/x>x</a><a name=y>y</a><area href=/z><embed><script>2</script>";
+    js_tab_navigate(tab, html_parse(html, sizeof html - 1), "https://example.com/");
+    EXPECT(tab, "[document.scripts.length, document.scripts instanceof HTMLCollection, document.scripts[1].textContent, document.images.length,"
+                " document.forms.length, document.links.length, document.anchors.length, document.embeds.length, document.plugins.length].join()",
+           "2,true,2,2,1,2,1,1,1", "document_named_collections");
+    js_tab_destroy(tab);
+    // document.styleSheets (api.js reads its length too): <style> and <link rel=stylesheet>
+    // sheets in document order; a linked sheet is a CSSStyleSheet with its href and owner.
+    tab = js_tab_create(process);
+    static const char sheets[] = "<style>p { color: red }</style><link rel=stylesheet href=/a.css><link rel=icon href=/i.png><style>b {}</style>";
+    js_tab_navigate(tab, html_parse(sheets, sizeof sheets - 1), "https://example.com/page");
+    EXPECT(tab, "var list = document.styleSheets; [list.length, list[0].ownerNode.localName, list[0].cssRules.length, list[1].href,"
+                " list[1] === document.querySelector('link').sheet, list[1] instanceof CSSStyleSheet, list.item(2).ownerNode === document.querySelectorAll('style')[1],"
+                " document.querySelector('link[rel=icon]').sheet].join()",
+           "3,style,1,https://example.com/a.css,true,true,true,", "document_style_sheets");
+    js_tab_destroy(tab);
+}
+
 static void test_get_elements_by(JsProcess *process)
 {
     JsTab *tab = open(process, "<div id=d class='a b'><p class=a>1</p><P class='b a'>2</P><span class=b>3</span></div><p>4</p>", "https://example.com/");
@@ -2071,6 +2094,7 @@ int main(int argc, char **argv)
     test_current_script_null_outside(process);
     test_site_check_gaps(process);
     test_get_elements_by(process);
+    test_document_collections(process);
     test_triage_dom_methods(process);
     test_dotnet_gaps(process);
     test_kagi_gaps(process);

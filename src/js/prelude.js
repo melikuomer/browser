@@ -1280,6 +1280,15 @@
                 }).replace(/^\.([0-9])/, '.\\3$1 ');
             }).join(''));
         };
+        // The document's named collections (HTML "DOM tree accessors"; #87: Cloudflare Turnstile's
+        // api.js reads document.scripts.length). Snapshots like the collections above, not live,
+        // and a new one each read (browsers return the same live object).
+        [['scripts', 'script'], ['images', 'img'], ['forms', 'form'], ['links', 'a[href], area[href]'], ['anchors', 'a[name]'],
+         ['embeds', 'embed'], ['plugins', 'embed']].forEach(function (pair) {
+            Object.defineProperty(documentPrototype, pair[0], {
+                get: function () { return this.querySelectorAll(pair[1]); }, enumerable: true, configurable: true
+            });
+        });
         // DocumentFragment (jQuery's support checks, prism): `new DocumentFragment()` makes one
         // in this document, as document.createDocumentFragment() does.
         var fragmentPrototype = Object.getPrototypeOf(global.document.createDocumentFragment());
@@ -1431,6 +1440,39 @@
                 sheetOwners.set(sheet, this);
                 elementSheets.set(this, { text: text, sheet: sheet });
                 return sheet;
+            },
+            configurable: true, enumerable: true
+        });
+        // <link rel=stylesheet>.sheet and document.styleSheets (#87: Cloudflare Turnstile's api.js
+        // reads document.styleSheets.length). A linked sheet is a CSSStyleSheet with its href and
+        // owner, made on the first read; its rules are not readable here (the core keeps the
+        // text it applied): cssRules is empty, a sharp edge for scripts that read linked rules.
+        var linkSheets = new WeakMap();
+        var isStylesheetLink = function (link) {
+            return /(^|\s)stylesheet(\s|$)/i.test(link.getAttribute('rel') || '') && link.hasAttribute('href');
+        };
+        Object.defineProperty(global.HTMLLinkElement.prototype, 'sheet', {
+            get: function () {
+                if (!this.isConnected || !isStylesheetLink(this)) return null;
+                var made = linkSheets.get(this);
+                if (made && made.href === this.href) return made.sheet;
+                var sheet = new global.CSSStyleSheet();
+                Object.defineProperty(sheet, 'ownerNode', { value: this, configurable: true });
+                Object.defineProperty(sheet, 'href', { value: this.href, configurable: true, enumerable: true });
+                linkSheets.set(this, { href: this.href, sheet: sheet });
+                return sheet;
+            },
+            configurable: true, enumerable: true
+        });
+        Object.defineProperty(documentPrototype, 'styleSheets', {
+            get: function () {
+                var list = [];
+                var owners = this.querySelectorAll('style, link');
+                for (var index = 0; index < owners.length; index++) {
+                    var sheet = owners[index].sheet;
+                    if (sheet) list.push(sheet);
+                }
+                return Object.setPrototypeOf(list, collectionPrototype);
             },
             configurable: true, enumerable: true
         });
