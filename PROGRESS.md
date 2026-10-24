@@ -4648,3 +4648,151 @@
   out/tmp-w-b91a6a/{base,prefix} removed (git worktree list 12 -> 10 lines) and the scratch dir with them (34 entries).
   Left on purpose: out/host-sanitized (493 MB, tests/run.sh's ASan build dir, new with this item's run; reused by the
   next sanitizer run). INBOX read to 01:15 (nothing newer). Nothing published.
+
+## #99 (worker w-1c48ab): YouTube watch page shifted right on the phone (m46), avatar discs; Android playback stuck on the first frame
+
+- Claimed 08:2x (2026-10-24). claude-usage weekly 51 % (guard 85 %). INBOX read to 01:15 (nothing newer). main at d50f47e.
+  Evidence: reports/phone/2026-10-24/youtube-watch-m46.jpg (my reading of it: the left ~165 CSS px are blank white and the
+  content there is cut, e.g. the title shows "...cial Music Video)" starting at x~165 and the topbar's right-hand items
+  sit at the right edge as they should: so it looks like a white cover or a clip over x 0..165, not a translated page;
+  to be checked), console-m46.txt (no YouTube errors).
+- Coordinator addition (while working): the m46 ad got stuck on its first frame on the phone (Android playback stalls
+  after one picture; Linux plays). Reproduce with the fake-NDK media_android test, red test, fix; about:media to show
+  clock source, last advance, frames queued/rendered/dropped per decoder.
+- Coordinator correction: videos DO play on the phone; only ADS stick on their first frame. First check on Linux
+  whether a pre-roll ad stalls too (core: MSE ad->content switch) or not (Android-only).
+- Finding 1 (evidence, Linux m48 at 412x915, m.youtube.com/?app=m&persist_app=1, drive dir /tmp/drive-w-1c48ab):
+  the blank left band is YouTube's side drawer, `DIV.ytmDrawerLayoutContainerDrawerLayout` (position:fixed, white
+  background, z-index 2 inside the fixed host's z-index 5), laid out at x -412, 576.8 px wide (getBoundingClientRect),
+  so it covers x 0..164.8 over everything. Its rule (ytmweb CSS, fetched to /tmp/w-1c48ab/yt/ytmweb.css):
+  `.ytmDrawerLayoutContainerDrawerLayout{top:0;height:100%;width:70%;position:fixed;...;z-index:2;left:-100%}`
+  (width:360px only at min-width 550px portrait). Browsers: width 70% of the viewport = 288.4, at x -412: off screen.
+  Ours: 576.8 = 70 % of 824 = 70 % of (412 - left). Cause: src/c/layout.c layout_deferred passes
+  `containing.width - inset_left` to content_width_for, which resolves percentage widths (and margins, paddings,
+  max-width) against that "available" width instead of the containing block's width.
+- Finding 2 (evidence, same session): the black and white discs (topbar, "more" menus, like bar) are YouTube's touch
+  feedback layers, `.ytSpecTouchFeedbackShapeFill,.ytSpecTouchFeedbackShapeStroke{will-change:opacity;opacity:0;
+  border-radius:inherit;position:absolute;inset 0}` with a black (TouchResponse) or white (OverlayTouchResponse)
+  background and a 1 px border. getComputedStyle(...).opacity is "0", but layout.c never emits OPACITY (layout.h:48:
+  "layout.c does not emit them yet"), so an opacity-0 box paints at full alpha.
+  Screens: reports/youtube/99/01-home-412.png, 02-results-412.png, 03-watch-412-before.png (m48, 412x915, private Xvfb).
+- Finding 3 (evidence, not yet understood): m48 died with "malloc(): corrupted top size" on the watch page
+  (Adele - Hello, paused, after googlevideo videoplayback POSTs and a doubleclick request) while I was pulling the
+  DOM out through console lines of 50 KB [logs/084257-99-m48-crash-trace.log, logs/084257-99-m48-crash-console.txt].
+  Next: an ASan+UBSan Linux build to catch it.
+- Red [logs/084413-99-layout-red.log]: tests/test_layout.c test_positioned_percent_width + test_opacity_zero:
+  "FAIL fixed_percent_width_of_viewport_with_negative_left: drawer x -400.00 width 560.00 (right edge 160.00)",
+  "FAIL absolute_percent_width_of_containing_block_with_negative_left: x -50.00 width 125.00",
+  "FAIL opacity_zero_absolute_paints_nothing: black rects 5", "FAIL opacity_zero_subtree_paints_nothing: red 1, gone 1,
+  bold 1, abs 1, ..."; guards (shrink-to-fit room right of a negative left, link kept, opacity 0.5 paints) pass.
+  "suite layout: passed 240 failed 4 skipped 0".
+- Fix 1 (src/c/layout.c content_width_for): percentages of `containing`, shrink-to-fit limited by `available`; only
+  layout_deferred passes two different values. Fix 2 (layout.c PaintSegment.transparent, PaintWriter.transparent/
+  dropped, paint_op/paint_own/paint_segment): an opacity-0 stacking context's drawing ops are dropped in
+  paint_reorder; LINK, CLIP and LAYER ops kept; item count adjusted. Hit testing is its own pass: still tappable.
+- Finding 4 (found writing fix 2, red [logs/084602-99-layout-video-red.log]): layout.c op_size did not know VIDEO
+  (36 bytes, sized as an 8-byte marker) and shift_items did not move it: a <video> with a frame inside a
+  position:relative box with top:10px stayed put, and the text after it did not move either (the walk desynced):
+  "FAIL video_moves_with_relative_offset: video y 8.00 (unshifted 8.00), after y 163.20 (unshifted 163.20)".
+  Fix: op_size VIDEO = 36, shift_items moves it. Green: "suite layout: passed 245 failed 0 skipped 0"
+  [logs/084619-99-layout-green.log] (zig cc, -O1).
+- Fixture: tests/fixtures/sites/youtube-watch-412.html (1.3 MB): the watch page's DOM as the ASan Linux build held it
+  after YouTube's scripts ran (fresh profile, no account; DOM posted by fetch() to a localhost sink, scripts removed),
+  its c3 and player stylesheets inlined (tools in /tmp/w-1c48ab/tools/make_fixture.py). test_youtube_watch_fixture at
+  412 px against the pre-fix layout.c [logs/085357-99-layout-fixture-pre.log]: "FAIL youtube_watch_drawer_off_screen:
+  drawer node 1670 drawn 1 at x -412.0 width 576.8 (right edge 164.8)" (the phone's 165 px) and "FAIL
+  youtube_watch_touch_feedback_not_painted: 74 touch feedback layers, 70 rects painted over their boxes"; with the fixes
+  "suite layout: passed 247 failed 0 skipped 0" [logs/085219-99-layout-fixture-fix.log].
+- After (ASan Linux build with the fixes, 412x915): /tmp/w-1c48ab/asan-watch.png: logo, search and menu icons drawn, no
+  discs, no blank band. Finding 3 did not reproduce under ASan (same page, the same 50 KB console slices, a 625 KB
+  fetch() POST): no report. Note: my slices stalled because the console sits at its 200 000-byte cap, so the drive
+  script saw no growth; the m48 crash came while the page sat between my calls (cause unknown).
+- Commits on branch yt99 (worktree out/tmp-w-1c48ab/wt), each with the layout suite green: 2150c36 (finding 1),
+  then finding 2, then finding 4 + fixture (pending the full gate). Full host suites on the tip running in the
+  worktree.
+- Media on Linux (ASan build, 412x915, host suites running beside it): watch?v=YQHsXMglC9A, tap on the player: a 6 s
+  pre-roll ad (duration 6.061) played (t 0 -> 2.84 -> end) and the same <video> went on to the content (duration
+  366.861, t 0.09 -> 3.60; getVideoPlaybackQuality 238 frames, 15 dropped under ASan and load). So the ad -> content
+  switch in the core plays on Linux: the ad stall is on the Android side (MediaCodec/AAudio/TextureView), not
+  MediaSource in the core. Kids song (tVlcKp3bWH8): no pre-roll, content played.
+- Reading of the phone's about:media (inference, mine): platform "pictures let go unrendered 744" against the content
+  decoder's 788 outputs, of which the core counted 582 shown and 206 dropped. If every "shown" picture had been
+  rendered, unrendered would be about 206. The ~538 more are pictures the core handed to video_frame that the
+  platform let go with render=false (media_android.c android_media_video_frame: render = viewed || !waiting, where
+  viewed is MainActivity's Video.viewed, true only while the shown display list has a VIDEO item for that surface
+  and its TextureView is attached). One picture rendered, then nothing while viewed is false = "stuck on the first
+  frame". Not proven: no device here.
+- Media diagnostics (main tree, uncommitted): media_player.c counts per player the longest gap between ticks while the
+  clock runs, the times the sink ran dry (all written audio heard while more was due), superseded frames (passed over
+  because a newer one was due by the tick), and per resource when the clock last moved; browser.c counts the core
+  thread's longest browser_run and runs over 100 ms; about:media shows them. media_android.c's status line now
+  splits "let go unrendered" into no view / passed over / over the hold limit / flushed, counts rendered pictures, and
+  shows each open sink's real AAudio buffer (frames, ms), capacity and AAudioStream_getXRunCount.
+- Linux dev99 (zig cc -O2, main tree with these counters; host suites running in the yt99 worktree beside it, load
+  1.7-2.4 on 2 vCPUs), m.youtube.com/watch?v=YQHsXMglC9A, tap to play, sampled every 5 s:
+  * the 6 s pre-roll ad sat at readyState 0, t 0.00 for ~15 s; its four media requests (SABR POSTs to rr3/rr5
+    googlevideo, rn=2/3 and 5/6 with fallback_count=1) ended "IOException: Canceled" (the page aborted them), then
+    YouTube went on to the content. Under ASan at 08:5x the same ad played after ~6 s. So on Linux an ad can stall
+    at HAVE_NOTHING (its fetches are cut by the page); the phone's ad stalled after one picture: different stage.
+  * content 0 -> 59.92 s, getVideoPlaybackQuality 1437 frames, 0 dropped; then buffered stayed 0-60.00, readyState 2,
+    nothing in flight (about:fetch), and YouTube showed "Something went wrong. Refresh or try again later." and
+    emptied the element. Not investigated yet (the owner did not report it on the phone).
+  * about:media: core thread "longest run 904 ms; 25 runs over 100 ms" over ~1.5 min of YouTube (loaded VM). The
+    phone's AAudio sink asks for 0.5 s of buffer (media_android.c open_stream): any core run longer than what the
+    sink holds starves it, and with the audio clock the picture stops with it. Phone: not measured.
+  * Subscribe button drawn as a solid pink bar (YouTube's Lottie "subscribe" animation SVG drawn statically; same
+    pink bar on the owner's screenshot). Not fixed.
+  Screens: /tmp/w-1c48ab/about-media-1.png, about-media-2.png, yt-after-stall.png, about-fetch.png.
+- 08:55-09:17 host suites on the yt99 tip (worktree, frozen: commits 1-2 + finding 4 + fixture, uncommitted there)
+  [logs/085509-99-host-tests.log]: "suites failed 0", exit 0; clang 22.1.8; layout 247/0/0, browser 179/0/0, web_globals
+  398/0/0, media 88/0/0, media_android 41/0/0, about 72/0/0, raster 116/0/0, html5lib_tokenizer 6976/0/60 (standing
+  skips), html5lib_tree 1792/0/0, wpt_fast "passed 272 failed 266 skipped 0 (regressions 0, improved 12)". ASan+UBSan
+  run on the same tree started 09:19 [logs/091933-99-asan.log].
+- Finding 5 (red, the owner's "video and audio lag at the same time"; coordinator's hypothesis): the phone's sink
+  held only what AAudio's buffer held (blocking writes, 0.5 s asked for), filled by the core thread, which also runs
+  page script (Linux: runs up to 904 ms on YouTube). tests/test_media_android.c stall_cases against the pre-#99
+  media_android.c [logs/091852-99-media-android-red.log]: "FAIL a 1 s core stall: the device plays on from the ring,
+  the clock moves: taken 24000, position 0 -> 24000 after 1 s" (the device ran dry halfway; the clock and so the
+  picture stopped). Fix: an AAudio data callback pulls from a 4 s PCM ring the core fills (SPSC, atomics, no locks
+  in the callback); the clock counts only ring frames as held in the device (silence after them is not); volume
+  applied in the callback through a new optional seam call Platform.audio_volume (else a mute would wait 4 s);
+  streams stopped before close. Green: "suite media_android: passed 45 failed 0 skipped 0"
+  [logs/091901-99-media-android-green.log], gcc ASan+UBSan the same [logs/091921-99-media-android-asan.log].
+  Phone: not run (no device); what to read on the phone is in about:media's platform line ("ring N of 4000 ms, ran
+  short N times; AAudio buffer N ms, xruns N").
+- Finding 6 (the pink bar over Subscribe, also on the owner's screenshot): YouTube's Lottie animation SVG keeps a pink
+  (rgb(255,39,145)) layer under mask="url(#__lottie_element_48_1)" whose content is a <use> of a group holding only a
+  display:none group: in browsers the layer is invisible (an empty mask), ours drew it (no mask support). Red
+  [logs/092254-99-layout-mask-red.log]: "FAIL svg_empty_mask_hides: pink paths 1, green 1". Fix (layout.c
+  svg_mask_hides/svg_draws_something): a mask whose content draws nothing hides what it masks; masks with content
+  still draw unmasked (as before). Green: "suite layout: passed 249 failed 0 skipped 0" [logs/092329-99-layout-mask-green.log].
+- Refinement of finding 2 (risk I saw, no report): pages fade content in with "opacity:0; animation: x forwards";
+  animations do not run here, so hiding opacity-0 boxes would hide such content for good. style.c now records
+  animation / animation-name other than none (ComputedStyle.animated; CSS.supports still says no for them) and an
+  animated opacity-0 box is painted. Test opacity_zero_with_animation_still_paints; layout 250/0/0, css 29/0/0,
+  style 86/0/0 [logs/092620-99-layout-animated.log, logs/*-99-css-style.log].
+- Finding 7 (red [logs/092934-99-layout-transform-red.log]): after the drawer fix a 12 px grey square sat at the top left of every m.youtube.com page:
+  the drawer's hidden button (position:fixed; top:0; left:0) inside the drawer, which has transform:
+  translateX(0px). A transform makes the box the containing block for fixed descendants too (CSS Transforms 1, 2);
+  ours used the viewport. "FAIL fixed_child_of_transformed_box_sits_in_it: button at 0.0,5.0", "FAIL
+  absolute_child_of_transformed_box_sits_in_it: box at 0.0,0.0". Fix: ComputedStyle.transformed (any transform but
+  none), layout_block pushes a positioned box for it and sets Layout.fixed_containing; a fixed box held by one is laid
+  out and painted as an absolute one in it (no LAYER_FIXED). Green: layout 253/0/0, css 29/0/0, style 86/0/0
+  [logs/093012-99-layout-transform-green.log].
+- 09:33-09:41 a false alarm, recorded so nobody repeats it: the first screenshots of out/browser-dev99b-linux (all fixes)
+  had no icons, and a bisect build without the transform change (dev99c) had them. A later screenshot of dev99b had all
+  icons and the channel avatars too: YouTube draws its icons a few seconds after the load, and 4 s was too early. The
+  probe on the serialized DOM (/tmp/w-1c48ab/probe/count_paths.c) showed the same PATH items with and without the
+  change. Screenshots from here wait 15 s or more. reports/youtube/99/05-results-412-after.png is the later one.
+- tests/test_media_element.c: volume_cases (a platform with audio_volume is told 0 when muted, 0.5 after
+  volume = 0.5, and not again without a change) and about_media_shows_the_pace (the core-thread line, "clock ...
+  moved N ms ago", the tick gap, "audio ran dry", "superseded"): "suite media_element: passed 38 failed 0 skipped 0"
+  [logs/094425-99-media-element.log].
+- Screens: reports/youtube/99/watch-412-before-after.png (m48 on the left, out/browser-dev99b-linux with every fix on
+  the right, both 412x915, the same watch page), 06-watch-412-after.png, 05-results-412-after.png. Notes pages:
+  download-page/notes-m49.html (APK), notes-m50.html (exe).
+- 09:58 ASan+UBSan on the yt99 tip [logs/091933-99-asan.log]: "suites failed 0", exit 0; gcc 14.2; layout 247/0/0,
+  browser 179/0/0, web_globals 398/0/0, media_android 41/0/0, media_element 33/0/0, about 72/0/0; skipped under SANITIZE:
+  linux_smoke, DomTest, BrowserTest, raster_diff (standing); error_log's SEGV report is its deliberate crash child.
+- 09:59 yt99: 7071ed7 (finding 4 + fixture). main fast-forwarded d50f47e -> 7071ed7 (2150c36, 98b0f81, 7071ed7). The
+  later work (animation refinement, findings 6-7, media) stays uncommitted in main until its own gate.
