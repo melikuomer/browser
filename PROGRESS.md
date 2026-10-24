@@ -5244,3 +5244,15 @@
   [logs/142915-108-red-media-windows.log]; fix: win32_media_thread_begin (COM on the media thread) plugged as
   Platform.media_thread_begin; green 64/0/0 [logs/142927-108-green-media-windows.log]. No build made (owner's rule):
   the merged tree's gate runs the suites only.
+- 14:30-15:42 Gate for the merge on a frozen worktree of the merged tree (4b2360f's tree): tests/run.sh "suites failed
+  0", wpt_fast regressions 0, layout 254/0/0, media_windows 64/0/0, windows_compile 43/0/0, media_element 61/0/0,
+  linux_smoke 28/0/0 [logs/142956-108-merge-host-suites.log]; ASan+UBSan "suites failed 0"
+  [logs/145354-108-merge-asan.log]; TSan media_element 60/0/0, about 72/0/0, browser 179/0/0, 1 report (the
+  pre-existing browser.c counter read, as before) [logs/152051-108-merge-tsan.log]. Committed as the merge 4b2360f.
+- main moved again during that gate (#118 merged #100 and #103); a trial merge of the current main conflicts only in
+  PROGRESS.md (appends); the code merges on its own. Left to the coordinator.
+- Cleanup: frozen worktrees removed (out/tmp-w-e3bf35); the Linux binaries the measurements and gates made deleted
+  (out/browser-dev-linux, browser-vthread-after-linux, browser-vthread-asan-linux; out/ 63 MB -> the suites' caches);
+  scratch /tmp/w-e3bf35-v and /tmp/drive-w-e3bf35-* removed at the end. No numbered build, nothing published.
+- Done 15:45. Branch vthread: d8df4f3 (design), 49c4f4c (core), 9632d59 (harness), 8b11ee5 (skins), 4b2360f (merge),
+  this PROGRESS commit. INBOX read to 2026-10-24 14:15.
