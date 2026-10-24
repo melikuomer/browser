@@ -344,6 +344,41 @@ static void test_nested(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// The page-side test (test_web_globals.c) has the page swap its timers out; a worker script
+// can do the same to its own scope, and the scope's internal tasks (port delivery, timeout
+// signals, an XHR that fails, a nested worker that cannot start) must not go through them.
+static void test_internal_tasks_ignore_worker_timers(JsProcess *process)
+{
+    JsTab *tab = open_page(process);
+    run_script(tab, "var internal = []; var it = " WORKER("'self.setTimeout = function () { return 0; }; self.clearTimeout = function () {};"
+                    " var channel = new MessageChannel(); channel.port1.onmessage = function (e) { postMessage(\"port:\" + e.data); };"
+                    " channel.port2.postMessage(\"a\");"
+                    " AbortSignal.timeout(0).onabort = function () { postMessage(\"signal-timeout\"); };"
+                    " var request = new XMLHttpRequest(); request.open(\"GET\", \"ftp://example.com/x\");"
+                    " request.onerror = function () { postMessage(\"xhr-error\"); }; request.send();"
+                    " var refused = new Worker(\"https://elsewhere.example/w.js\"); refused.onerror = function () { postMessage(\"worker-error\"); };'") ";"
+                    " it.onmessage = function (e) { internal.push(e.data); };"
+                    " it.onerror = function (e) { internal.push('threw: ' + e.message); };");
+    static const char *const wanted[] = {"port:a", "signal-timeout", "xhr-error", "worker-error"};
+    static const char *const names[] = {"worker_message_port_without_worker_timers", "worker_signal_timeout_without_worker_timers",
+                                        "worker_xhr_failure_without_worker_timers", "worker_start_failure_without_worker_timers"};
+    for (size_t i = 0; i < sizeof wanted / sizeof wanted[0]; i++) {
+        char condition[128];
+        snprintf(condition, sizeof condition, "internal.indexOf('%s') >= 0", wanted[i]);
+        int held = run_until(tab, condition, 3000);
+        if (!held) {
+            int threw;
+            char *seen = evaluate(tab, "internal.join(' | ')", &threw);
+            printf("  (%s: seen %s)\n", names[i], seen ? seen : "?");
+            free(seen);
+        }
+        check(held, names[i], condition);
+    }
+    run_script(tab, "it.terminate();");
+    check(threads_drain(process, 3000), "timer_swapping_worker_gone", NULL);
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -354,6 +389,7 @@ int main(int argc, char **argv)
     test_errors(process);
     test_lifetimes(process);
     test_nested(process);
+    test_internal_tasks_ignore_worker_timers(process);
     js_process_destroy(process);
     return check_summary("js_workers");
 }

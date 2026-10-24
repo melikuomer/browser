@@ -1,0 +1,9 @@
+  (worker_message_port_without_worker_timers: seen threw: Uncaught TypeError: cannot read property 'setTimeout' of undefined)
+FAIL worker_message_port_without_worker_timers: internal.indexOf('port:a') >= 0
+  (worker_signal_timeout_without_worker_timers: seen threw: Uncaught TypeError: cannot read property 'setTimeout' of undefined)
+FAIL worker_signal_timeout_without_worker_timers: internal.indexOf('signal-timeout') >= 0
+  (worker_xhr_failure_without_worker_timers: seen threw: Uncaught TypeError: cannot read property 'setTimeout' of undefined)
+FAIL worker_xhr_failure_without_worker_timers: internal.indexOf('xhr-error') >= 0
+  (worker_start_failure_without_worker_timers: seen threw: Uncaught TypeError: cannot read property 'setTimeout' of undefined)
+FAIL worker_start_failure_without_worker_timers: internal.indexOf('worker-error') >= 0
+suite js_workers: passed 51 failed 4 skipped 0

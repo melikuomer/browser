@@ -436,7 +436,7 @@
     var netExports = null;
     function netModule() {
         if (!netExports)
-            netExports = native.module('net')(native, { define: define, reportError: reportException, streams: streamsModule, blob: blobModule });
+            netExports = native.module('net')(native, { define: define, reportError: reportException, streams: streamsModule, blob: blobModule, intrinsics: intrinsics });
         return netExports;
     }
     ['fetch', 'Headers', 'Request', 'Response', 'XMLHttpRequest', 'AbortController', 'AbortSignal', 'EventSource'].forEach(function (name) {
@@ -471,7 +471,7 @@
     var messagePorts = null;
     function buildMessagePorts() {
         if (!messagePorts)
-            messagePorts = native.module('messaging')(native, { global: global, MessageEvent: MessageEvent, reportError: reportException });
+            messagePorts = native.module('messaging')(native, { global: global, MessageEvent: MessageEvent, reportError: reportException, intrinsics: intrinsics });
         return messagePorts;
     }
     // Nested workers: the page's Worker interface (worker.js), in this realm.
@@ -480,6 +480,7 @@
         if (!workerExports)
             workerExports = native.module('worker')(native, {
                 global: global,
+                intrinsics: intrinsics,
                 objectUrlBlob: function (url) { return blobExports ? blobExports.objectUrlBlob(url) : null; },
                 base: function () { return locationRecord().href; },
                 propagate: function (init) {
@@ -747,6 +748,11 @@
     });
     define(global, 'clearTimeout', function clearTimeout(id) { native.clearTimer(id); });
     define(global, 'clearInterval', function clearInterval(id) { native.clearTimer(id); });
+    // Kept before the worker's script runs: the scope's internal tasks (port delivery, timeout
+    // signals, a failed XHR, a nested worker that cannot start) go through these, never through
+    // a setTimeout the script swapped in. Same reason as the prelude's copy.
+    intrinsics.setTimeout = global.setTimeout;
+    intrinsics.clearTimeout = global.clearTimeout;
     // requestAnimationFrame in a dedicated worker (as Chrome and Firefox have it): there is no
     // display to sync with here, so frames come every 16 ms from a timer, the callbacks of one
     // frame sharing its timestamp.
