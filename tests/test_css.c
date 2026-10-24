@@ -237,6 +237,37 @@ static void test_deep_background_image_nesting(void)
     check(image_set_valid && cross_fade_valid, "background_image_shallow_nesting_still_valid", NULL);
 }
 
+// The class name of the rule at index, as the sheet stores it ("" when the first part is not a class).
+static int rule_class_is(uint32_t rule, const char *name)
+{
+    if (rule >= style.rule_count)
+        return 0;
+    const SelectorPart *part = &style.parts[style.compounds[style.complexes[style.rules[rule].complex].first_compound].first_part];
+    int same = part->kind == SELECTOR_CLASS && part->name_length == strlen(name) && memcmp(part->name, name, part->name_length) == 0;
+    if (!same)
+        printf("  (rule %u: kind %u '%.*s', wanted class '%s')\n", rule, part->kind, (int)part->name_length, part->name, name);
+    return same;
+}
+
+// #100: escaped selectors keep their rules (Tailwind's .md\:flex; kagi's
+// .font-\[Arial\,sans-serif\], whose escaped comma must not split the selector list), and the
+// decoded names outlive the parse: they are copied into the style's arena, not left in the
+// stack SelectorList css.c parsed them into.
+static void test_escaped_selectors(void)
+{
+    parse(".md\\:flex { display: flex } .font-\\[Arial\\,sans-serif\\] { color: red } .a\\{b { color: blue } .w-1\\/2, .x { width: 50% }"
+          " .q\\\"r { color: green } p { margin: 0 }");
+    check(style.dropped_rules == 0, "escaped_selectors_not_dropped", NULL);
+    char count[32];
+    snprintf(count, sizeof count, "%u rules", style.rule_count);
+    check(style.rule_count == 7, "escaped_selector_rule_count", count);
+    check(rule_class_is(0, "md:flex") && rule_class_is(1, "font-[Arial,sans-serif]") && rule_class_is(2, "a{b") && rule_class_is(3, "w-1/2") &&
+              rule_class_is(4, "x") && rule_class_is(5, "q\"r"),
+          "escaped_class_names_decoded", NULL);
+    check(style.declaration_count >= 6 && value_is(1, CSS_COLOR, "red") && value_is(2, CSS_COLOR, "blue") && value_is(4, CSS_COLOR, "green"),
+          "escaped_selector_blocks_intact", NULL);
+}
+
 int main(void)
 {
     test_basics();
@@ -247,6 +278,7 @@ int main(void)
     test_inline();
     test_invalid_background_values();
     test_deep_background_image_nesting();
+    test_escaped_selectors();
     arena_destroy(arena);
     return check_summary("css");
 }
