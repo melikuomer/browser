@@ -2124,3 +2124,24 @@ errors at the owner's exact positions on the pre-fix tree (PROGRESS.md "#100").
   "#100".
 - **Facebook's "8H9JaCQIU3P.js:71:4234"** in the same console is #74's known site bug (MViewport never initialised), as
   the owner's log already notes.
+- **Cost, measured (layout_ab, ab-measure; clang 22.1.8 -O2, base d50f47e vs this branch, 15 rounds x 21 first frames,
+  base/new/base2, one other lane building, load 1.2-2.2 on 2 vCPUs; phone: not measured).** style_bench's "style" is
+  layout_compute_styles, which parses the page's sheets on first use, so sheet parsing is inside it.
+  | run | hackernews style | wikipedia style | kagi style | marginalia style | log |
+  |---|---|---|---|---|---|
+  | as committed (6052da0 + PROGRESS) | +1.7 % (+-2.9) | +4.5 % (+-2.3) SLOWER | +5.5 % (+-1.1) SLOWER | +7.1 % (+-3.3) SLOWER | logs/134805-100-layout-ab.log |
+  | value test moved out of part_matches (noinline, cold) | +0.1 % (+-3.3) | +5.4 % (+-3.0) SLOWER | +5.5 % (+-3.5) SLOWER | +6.3 % (+-4.9) SLOWER | logs/135100-100-layout-ab-2.log |
+  | matching_brace fast path (kept) | +1.6 % (+-5.4) | +6.8 % (+-4.7) SLOWER | +2.7 % (+-4.8) within noise | +5.4 % (+-4.8) SLOWER | logs/135701-100-layout-ab-3.log |
+
+  Layout and hackernews stay within noise in all three. The sampler (pc_sampler, 300 wikipedia frames a side, one run
+  each, logs/*-100-profile-wikipedia.log) put the largest single change in css.c matching_brace (449 -> 597 us a frame):
+  the escape test made it four compares for every byte of every declaration block, the only scanner without the
+  "kind 0: next byte" fast path. With that path it is 363 us (under the base), and kagi's style cost falls within noise.
+  The noinline move of the i-flag value test changed nothing measurable: reverted, patch in
+  reports/selectors/patches/100-folded-value-test-noinline.patch. Left, not explained: wikipedia and marginalia style
+  +5-7 % (the sampler's next rows are the matching functions, compound_matches/part_matches/consider +50-60 us a frame
+  each in single runs; a quick file bisect, logs/*-100-bisect-selector.log, pointed at css.c rather than selector.c but
+  its spread is as wide as the effect). Neither page gained rules (same page arena and frame list sizes), so this is
+  not more work done for a correct reason. **Not decided here:** escapes are what the sahibinden login (and Tailwind
+  sites) need; whether the remaining 5-7 % on two pages is accepted or chased (as #97/#98 did for #94) is the owner's
+  call.

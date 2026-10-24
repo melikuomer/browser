@@ -4777,3 +4777,18 @@
 - RESUMED 13:48 by w-9f071a (after #101 and #116). claude-usage 71 % weekly all-models (guard 85 %). INBOX read to
   2026-10-24 11:16 (redroid stays stopped; nothing for this item). compat at c993651 (main has moved to 182181c; not merged:
   the coordinator merges). One other lane running (vthread, a TSan build), load 1.7-2.2.
+- 13:48-14:05 layout A/B (tests/measure/layout_ab.sh out/c100/base 15 'hackernews wikipedia kagi marginalia', clang
+  22.1.8) on the committed tree [logs/134805-100-layout-ab.log + -verdict.log]: layout within noise everywhere; style
+  wikipedia +4.5 % (floor +-2.3), kagi +5.5 % (+-1.1), marginalia +7.1 % (+-3.3) SLOWER, hackernews within noise. No rule
+  added on wikipedia (page arena and frame list sizes identical). Attempt 1: the i-flag value test out of part_matches
+  (noinline, cold) [logs/135100-100-layout-ab-2.log]: no change; reverted, patch kept in
+  reports/selectors/patches/100-folded-value-test-noinline.patch. Profile (pc_sampler, LD_PRELOAD inside `timeout`: put
+  outside, the sampler profiled `timeout` and wrote over the bench's file) [logs/*-100-profile-wikipedia.log]:
+  matching_brace 449 -> 597 us a frame, the one css.c scanner without the "kind 0" fast path. Attempt 2, kept: the fast
+  path (css 33/0/0): matching_brace 363 us; A/B [logs/135701-100-layout-ab-3.log]: kagi style within noise, wikipedia
+  +6.8 % (+-4.7), marginalia +5.4 % (+-4.8) still SLOWER. Remaining cost written in NOTES "#100" as the owner's decision.
+- 13:59-14:16 host suites on the frozen tree with the fast path [logs/135941-100-host-tests-2.log]: "suites failed 0", exit 0; css 33/0/0, selector
+  100/0/0, style 86/0/0, layout 237/0/0, web_globals 418/0/0, browser 182/0/0, wpt_fast "passed 273 failed 265 skipped 0
+  (regressions 0, improved 14)", linux_smoke 25/0/0. gcc ASan+UBSan on css/selector/style: 33/0/0, 100/0/0, 86/0/0 [logs/140556-100-asan-css-selector-style.log].
+  Scratch: out/c100/base (worktree) and out/c100/prof, out/c100/bisect removed below. #100 done; compat not merged with
+  main (the coordinator merges).

@@ -332,6 +332,12 @@ static size_t matching_brace(const char *text, size_t open, size_t end)
     size_t position = open;
     while (position < end) {
         unsigned kind = byte_class[(unsigned char)text[position]];
+        // Most bytes of a block are none of these: one test for them, as the other scanners do
+        // (#100: a fourth compare per byte here cost wikipedia's style +4.5 %).
+        if (!kind) {
+            position++;
+            continue;
+        }
         if (kind == BYTE_QUOTE) {
             position = skip_string(text, position, end);
             continue;

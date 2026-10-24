@@ -1,0 +1,28 @@
+out/c100/prof/style_bench_base: 59808 samples, 44409 in the executable (14803.0 us/frame)
+out/c100/prof/style_bench_new: 59267 samples, 45400 in the executable (15133.3 us/frame)
+    change      first     second  (us/frame)
+   +147.00     449.67     596.67  matching_brace
+    +55.00     618.67     673.67  part_matches
+    +51.33     673.33     724.67  compound_matches
+    +43.33      91.67     135.00  read_identifier
+    +32.67     566.33     599.00  match_from
+    +31.67     610.00     641.67  find_at_depth_zero
+    -26.67     308.67     282.00  append_name_run
+    -22.67     152.33     129.67  document_add_node
+    -22.33     203.33     181.00  compute_element
+    +19.33     158.33     177.67  run_matches
+    +19.00     189.33     208.33  selector_complex_matches_in
+    -18.67     456.33     437.67  read_tag
+    -18.00      60.33      42.33  arena_alloc
+    -17.67     417.33     399.67  consider_bucket
+    -17.67      66.33      48.67  subtree_layout
+    +17.33     262.00     279.33  css_property_lookup
+    -16.67     417.00     400.33  html_decode_reference
+    +16.33      68.67      85.00  keyword
+    +16.00      37.67      53.67  process
+    -14.00     151.67     137.67  feed_text
+    +13.67     183.67     197.33  tag_lookup
+    +13.33      53.67      67.00  body_text
+    +12.33      42.67      55.00  substitute
+    +11.00     377.00     388.00  match_rules
+    -10.67      70.67      60.00  is_identifier_byte
