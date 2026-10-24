@@ -2166,3 +2166,67 @@ the Linux UA stays honest). PROGRESS.md "#99" has every log.
   platform); partial opacity; the ad stall's cause (no device; the diagnostics above are the way in); YouTube's
   "Something went wrong" after 60 s on Linux. Commits: 2150c36, 98b0f81, 7071ed7, 4b4531c, cda6274, ec0fddb, 18ab2c6;
   release m49 (APK) and m52 (Linux); m50 reserved and never built; no exe (m51 is #101's).
+
+## #108: video pictures released off the core thread (owner 2026-10-24 "Queue", after #99; design written before code)
+
+The problem, as #99 measured it: the core thread is the media thread. Page script, layout and MSE appends run on it, and
+so do the player's ticks, which feed and drain the decoders, write the PCM and pick the picture (media_player.c tick:
+pipe_feed, pipe_drain, write_pcm, present). YouTube's watch page held it 904 ms in one run on Linux; for that long no
+picture changes, then frames are skipped to catch up ("superseded"). On the phone the 4 s AAudio ring (#99) keeps the
+sound going, so the picture freezes while the sound plays on; on Linux the ~100 ms ALSA buffer runs dry too.
+
+**Design: one media thread per process runs the pipeline; the media lock is the boundary.**
+- *What moves.* The whole tick (feed, drain, the PCM ring and the sink writes, the clock, presentation, the element's
+  ready-state ladder and timeupdate) runs on a media thread the core starts (JsProcess, process lifetime). It ticks every
+  player of every page that has media, sleeps until the earliest due tick (condition variable with a deadline), and is
+  woken by the core whenever the core changed something a tick depends on. Page script cannot block it: the core holds
+  the media lock only inside media code (natives, the media task drain, appends, net answers, DOM hooks, page end,
+  about:media), never while page script runs. Decoding moves with it, not only presentation: a picture released on time
+  for a whole second needs that second's pictures decoded during it, and 1 s of decoded BGRA is 28 MB at 360p and 250 MB at
+  1080p (or more output buffers than a hardware codec has), so decoding ahead cannot stand in for it.
+- *Owners.* MediaResource still owns its decoders and sink; the media lock serialises every call on them. Most platform
+  media calls come from the media thread (decoder_open/feed/output, audio_open/write, video_frame); a few still come
+  from the core thread with the lock held, at the moment the element's state demands them (decoder_flush and audio_flush
+  at a seek, audio_pause at pause, decoder_close/audio_close at a new load or the page's end, audio_position for
+  currentTime). So calls on one decoder or sink never overlap, but may come from two threads, one at a time. That is
+  the platform.h contract from now on, stated there; media_supports and media_status stay on the core thread.
+- *What the media thread must not touch* (core thread, no lock): the DOM, the document arena, layout state, the JS
+  context. So: (1) the media task queue (events, promise settlements) leaves the document arena for malloc'd memory
+  under the lock, and the media thread wakes the core (Platform.wake) instead of setting page->requests; (2) the
+  attributes a tick reads (loop, autoplay, controls) are mirrored into the player at creation and in
+  media_attribute_changed; user activation is mirrored into MediaPage; (3) what a tick changes for drawing (has_frame,
+  the natural size, the paused glyph) goes into the player and is copied into DocumentMedia, with the redraw, by the
+  core in media_page_run (directly when the change is made on the core thread).
+- *JS outside the lock.* The media task drain pops a task under the lock and dispatches events, promise settlements and
+  the MSE hooks with the lock released, so a listener that runs for a second does not stop the pictures either.
+- *Opt-in, and inline for the deterministic tests.* Platform.media_threaded = 1 makes the core start the thread (Linux,
+  Android and Win32 skins; the host platform when a test asks). With 0 the same pass runs inline from browser_run as
+  today: the virtual-clock media tests (test_media_element's 33, WPT on the JVM tools) stay deterministic. Optional
+  Platform.media_thread_begin/end run on the media thread at its start and end (Android attaches it to the JVM;
+  Windows could initialise COM there).
+- *Clock and A/V sync.* Unchanged rules (#89: audio is the master; a frame shows when the clock reaches it; frames passed
+  by the clock are dropped and counted); what changes is that the ticks keep running during page script. Stated bound:
+  a shown picture's timestamp within one frame duration + 10 ms of the audio clock at the moment it is handed to the
+  platform, page script running or not.
+- *about:media.* Dropped frames split into "late" (out of the decoder already passed by the clock, or over the queue)
+  and "superseded" (queued but a newer one was due by the tick); the longest gap between two pictures shown while
+  playing; the media thread's line (threaded or inline, passes, longest pass).
+
+**What each platform must do.**
+- Android (media_android.c): environment() gets the JNIEnv of the calling thread; the media thread is attached in
+  media_thread_begin and detached in media_thread_end (decoder_open calls the skin's videoSurface through JNI). The
+  AAudio ring keeps one producer: audio_write comes only from ticks, now the media thread. Nothing else changes.
+- Linux (linux_media.c, linux_platform.c video_frame): libavcodec and ALSA are used by one thread at a time; the ALSA
+  writes now come from the media thread, so a core stall no longer drains the 100 ms buffer. video_frame copies into
+  the skin's store under its lock from the media thread.
+- Windows (#101, wmedia branch): win32_media.h already allows "a media thread tomorrow"; com_on_this_thread must run
+  on every first arrival of a thread (the media thread opens decoders, the core thread may flush or close them), and
+  media_thread_end can CoUninitialize. The WASAPI render thread is unchanged.
+
+**Tests (red first, host, fake decoder and sink).** In threaded mode, real clock: a page plays a video and runs a 1 s
+busy loop; the pictures handed to the platform during that second (count, longest gap, each one's timestamp against the
+audio clock) against inline mode (today: none for the whole second). Seek during playback, a src change mid-play (the
+ad -> content switch in one element), an MSE quality switch (a new init segment), pause/play: no picture from before a
+seek or from the old source shown after it, events in spec order. about:media's new counts. TSan on the media suites.
+Measured on Linux under a scripted stall (the same busy loop, frames reaching the skin per stalled second), phone: not
+measured.
