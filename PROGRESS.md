@@ -4367,7 +4367,7 @@
   a85618ca57cb236e8dedab395988dc8ec3ec3fa18de9dd66934b13c7e7833678, versionCode 41, 0.42.0-m42.
   check.sh run 1 "checks passed 29 failed 1" [logs/033712-96-check-m42.log]: "media imports missing: AMediaCodec_start" on
   arm64-v8a, yet llvm-readelf lists AMediaCodec_start as imported on both ABIs; runs 2 and 3 "checks passed 30 failed 0"
-  [logs/0337..-96-check-m42-run{2,3}.log]. Cause: `echo "$undefined" | grep -qx` under pipefail: grep -q exits at the first
+  [logs/033744-, 033746-96-check-m42-run{2,3}.log]. Cause: `echo "$undefined" | grep -qx` under pipefail: grep -q exits at the first
   match and the writer can take SIGPIPE, so a matched check fails. Fix: every `echo "$x" | grep -q...` in check.sh,
   check-linux.sh and check-windows.sh reads a here-string instead. After it: check.sh on m42 30/0
   [logs/033823-96-check-m42-herestring.log]; check-windows.sh and check-linux.sh on fresh dev builds of the merged tree 6/0
