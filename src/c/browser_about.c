@@ -1269,7 +1269,7 @@ static void page_media(AboutWriter *writer, Browser *browser, BrowserTab *inspec
                                           : "none on this platform: nothing plays, canPlayType answers \"\"");
     // The platform's own counts (#91): open decoders, sinks and surfaces across every tab, so a
     // leak is an open count that stays up after its page is gone.
-    char status[600];
+    char status[1600];
     status[0] = 0;
     if (platform->media_status)
         platform->media_status(platform->context, status, sizeof status);
@@ -1278,6 +1278,10 @@ static void page_media(AboutWriter *writer, Browser *browser, BrowserTab *inspec
         write_escaped(writer, status, strlen(status), sizeof status);
         write_text(writer, "</td></tr>");
     }
+    // Page script, layout and media share the core thread: while one run lasts, no video tick
+    // and no audio refill happens (#99).
+    write_format(writer, "<tr><th>core thread</th><td id=media-core>longest run %lld ms; %llu runs over 100 ms</td></tr>",
+                 (long long)browser->counters.run_longest_ms, (unsigned long long)browser->counters.runs_over_100_ms);
     write_text(writer, "</table>");
     MediaReport reports[32];
     uint32_t count = inspected->js ? js_tab_media_reports(inspected->js, reports, 32) : 0;
@@ -1326,17 +1330,25 @@ static void page_media(AboutWriter *writer, Browser *browser, BrowserTab *inspec
             write_escaped(writer, report->codecs[track], strlen(report->codecs[track]), 64);
             write_text(writer, "<br>");
         }
-        write_format(writer, "video decoder %s, audio decoder %s<br>audio sink %s, clock %s</td>",
+        write_format(writer, "video decoder %s, audio decoder %s<br>audio sink %s, clock %s",
                      report->decoder_failed[0] ? "failed" : report->decoder_open[0] ? "open" : "closed",
                      report->decoder_failed[1] ? "failed" : report->decoder_open[1] ? "open" : "closed", report->sink_open ? "open" : "closed",
                      report->clock_audio ? "audio" : "wall");
-        write_format(writer, "<td class=n>%llu decoded<br>%llu shown<br>%llu dropped</td></tr>", (unsigned long long)report->frames_decoded,
-                     (unsigned long long)report->frames_shown, (unsigned long long)report->frames_dropped);
+        if (report->clock_moved_ago_ms >= 0)
+            write_format(writer, "<br>clock %s, moved %lld ms ago", report->clock_running ? "running" : "stopped", (long long)report->clock_moved_ago_ms);
+        write_format(writer, "<br>longest gap between ticks %lld ms<br>audio ran dry %u times</td>", (long long)report->tick_gap_max_ms,
+                     report->sink_dry);
+        write_format(writer, "<td class=n>%llu decoded<br>%llu shown<br>%llu dropped<br>(%llu superseded)</td></tr>",
+                     (unsigned long long)report->frames_decoded, (unsigned long long)report->frames_shown, (unsigned long long)report->frames_dropped,
+                     (unsigned long long)report->frames_superseded);
     }
     write_text(writer, "</table><p class=note>buffered: the element's (a MediaSource's is the intersection of its SourceBuffers'); "
                        "bytes: a file's downloaded bytes against the 64 MB a progressive file may have, or the SourceBuffers' against "
                        "their caps (48 MB with video, 8 MB audio only). Dropped: decoded frames the clock passed before they could be "
-                       "shown.</p>");
+                       "shown; superseded: those of them passed over because a newer frame was already due when a tick came (ticks "
+                       "late: the core thread was busy). Ticks: the player's turns on the core thread while the clock runs (about every "
+                       "20 ms with audio); a gap is time no frame could be shown and no audio written. Audio ran dry: the sink had played "
+                       "everything written while more was due, an underrun (sound and, with an audio clock, picture stop).</p>");
 }
 
 // ---- about:timing ---------------------------------------------------------------------------------

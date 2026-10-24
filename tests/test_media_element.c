@@ -178,6 +178,11 @@ static void progressive_cases(void)
            "var t = document.body.textContent; [/h264-aac\\.mp4/.test(t), /HAVE_ENOUGH_DATA/.test(t), /avc1\\.64000b/.test(t), /mp4a\\.40\\.2/.test(t),"
            " /[0-9]+ decoded/.test(t)].join(' ')",
            "true true true true true", 2000);
+    // #99: the core thread's pace and the player's: what the owner reads while playback is stuck.
+    expect(&host, "about_media_shows_the_pace",
+           "var t = document.body.textContent; [/longest run [0-9]+ ms; [0-9]+ runs over 100 ms/.test(t), /clock (running|stopped), moved [0-9]+ ms ago/.test(t),"
+           " /longest gap between ticks [0-9]+ ms/.test(t), /audio ran dry [0-9]+ times/.test(t), /\\([0-9]+ superseded\\)/.test(t)].join(' ')",
+           "true true true true true", 2000);
     go(&host, "element.html");
     // Leaving the page ends every media resource: decoders and sinks closed, surfaces given back.
     uint64_t opened = host.media.decoders_opened;
@@ -223,6 +228,56 @@ static void audio_cases(void)
            "ended true true", 4000);
     expect(&host, "audio_element_has_no_video_size", "[a instanceof HTMLAudioElement, a.preload, typeof a.videoWidth].join(' ')", "true auto undefined",
            500);
+    stop(&host);
+}
+
+// #99: a sink that holds seconds of PCM (the phone's ring) applies the volume itself: the core
+// tells it (Platform.audio_volume) instead of scaling what it writes, so a mute is heard at once.
+static float told_gain = -1;
+static int volume_calls;
+
+static void recording_volume(void *context, uint64_t sink, float gain)
+{
+    (void)context;
+    (void)sink;
+    told_gain = gain;
+    volume_calls++;
+}
+
+static void volume_cases(void)
+{
+    HostPlatform host;
+    host_platform_init(&host, 1);
+    add_media_fixtures(&host);
+    BrowserConfig config;
+    memset(&config, 0, sizeof config);
+    config.platform = host_platform_interface(&host);
+    config.platform.audio_volume = recording_volume;
+    config.user_agent = "Mozilla/5.0 (test)";
+    config.prelude = prelude;
+    config.prelude_length = prelude_length;
+    config.modules = modules;
+    config.module_count = module_count;
+    config.open_tab = 1;
+    config.viewport_width = 412;
+    config.viewport_height = 780;
+    config.device_pixel_ratio = 2;
+    Browser *browser = browser_create(&config);
+    host.browser = browser;
+    go(&host, "blank.html");
+    evaluate(browser, "var a = new Audio('sine.mp3'); a.muted = true; a.loop = true; a.play(); 'ok'");
+    expect(&host, "muted_audio_plays", "a.currentTime > 0.1", "true", 3000);
+    char detail[160];
+    snprintf(detail, sizeof detail, "gain %.2f after %d calls", (double)told_gain, volume_calls);
+    check(volume_calls >= 1 && told_gain == 0.0f, "sink_told_muted", detail);
+    evaluate(browser, "a.muted = false; a.volume = 0.5; 'ok'");
+    host_run_for(&host, 200);
+    snprintf(detail, sizeof detail, "gain %.2f after %d calls", (double)told_gain, volume_calls);
+    check(told_gain == 0.5f, "sink_told_new_volume", detail);
+    int calls = volume_calls;
+    host_run_for(&host, 500);
+    snprintf(detail, sizeof detail, "%d calls in 500 ms with no change", volume_calls - calls);
+    check(volume_calls == calls, "sink_told_only_on_change", detail);
     stop(&host);
 }
 
@@ -324,6 +379,7 @@ int main(int argument_count, char **arguments)
     progressive_cases();
     source_cases();
     audio_cases();
+    volume_cases();
     controls_cases();
     no_decoder_cases();
     mse_cases();

@@ -232,6 +232,11 @@ typedef struct Platform {
     void (*audio_pause)(void *context, uint64_t sink, int paused);
     // Drops what was written and not played yet (a seek).
     void (*audio_flush)(void *context, uint64_t sink);
+    // Optional: the sink applies the volume itself as it plays (a sink that holds seconds of PCM,
+    // Android's, #99: scaled before writing, a mute would be heard seconds late). When set, the
+    // core writes unscaled PCM and calls this whenever the volume or muted state changes;
+    // when NULL, the core scales what it writes.
+    void (*audio_volume)(void *context, uint64_t sink, float gain);
     void (*audio_close)(void *context, uint64_t sink);
     // The newest frame of a <video>'s surface (process-unique ids, named by the display list's
     // VIDEO items): BGRA pixels (opaque) or the decoder's surface handle. The skin keeps one frame

@@ -13,6 +13,7 @@
 #define FAKE_INPUTS 8
 #define FAKE_OUTPUTS 6
 #define FAKE_PENDING 64
+#define FAKE_AUDIO_BURST 960               // frames per callback in callback mode (20 ms at 48 kHz)
 
 typedef struct FakeCodec {
     char name[64];
@@ -68,5 +69,9 @@ void fake_audio_play(void *stream, int64_t frames);
 // The device went away: AAudio's error callback fires.
 void fake_audio_disconnect(void *stream);
 int fake_audio_streams_open(void);
+// Callback mode: frames the device pulled that were silence (whole bursts), and how far ahead of
+// what it presents it keeps pulling.
+int64_t fake_audio_silent(void *stream);
+void fake_audio_set_ahead(void *stream, int32_t frames);
 
 #endif
