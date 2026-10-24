@@ -2372,6 +2372,37 @@ static void test_youtube_watch_fixture(const char *fixtures)
     free(html);
 }
 
+// #99, a small grey square at the top left of every m.youtube.com page once the drawer was off
+// screen: the drawer (transform: translateX(0px), set by its script) holds a 12 px button at
+// `position:fixed; top:0; left:0`. A transform makes its box the containing block of every
+// positioned descendant, fixed ones too (CSS Transforms 1, 2): the button sits in the drawer, off
+// screen, and scrolls with it rather than staying on the viewport.
+static void test_transform_containing_block(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style><div style='position:fixed;left:-400px;top:0;width:280px;height:100px;"
+                                "transform:translateX(0px)'><i style='position:fixed;top:5px;left:0;width:12px;height:12px;background:#00ff00'></i></div>"
+                                "<p>page</p>",
+                                400);
+    const Item *button = nth(&parsed, DISPLAY_RECT, 0);
+    snprintf(detail, sizeof detail, "button at %.1f,%.1f", button ? button->x : -1, button ? button->y : -1);
+    check(button && near(button->x, -400) && near(button->y, 5), "fixed_child_of_transformed_box_sits_in_it", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='margin:30px 0 0 50px;transform:translate(0,0)'>"
+                         "<i style='position:absolute;top:0;left:0;width:10px;height:10px;background:#00ff00'></i>text</div>",
+                         400);
+    button = nth(&parsed, DISPLAY_RECT, 0);
+    snprintf(detail, sizeof detail, "box at %.1f,%.1f", button ? button->x : -1, button ? button->y : -1);
+    check(button && near(button->x, 50) && near(button->y, 30), "absolute_child_of_transformed_box_sits_in_it", detail);
+    free(parsed.items);
+    // transform: none is no containing block.
+    parsed = layout_html("<style>body{margin:0}</style><div style='margin-left:50px;transform:none'>"
+                         "<i style='position:fixed;top:0;left:0;width:10px;height:10px;background:#00ff00'></i>text</div>",
+                         400);
+    button = nth(&parsed, DISPLAY_RECT, 0);
+    check(button && near(button->x, 0), "transform_none_is_no_containing_block", NULL);
+    free(parsed.items);
+}
+
 static uint32_t count_paths_of_color(const Parsed *parsed, uint32_t color)
 {
     uint32_t total = 0;
@@ -2610,5 +2641,6 @@ int main(int argument_count, char **arguments)
     test_video_op_walked();
     test_youtube_watch_fixture(fixtures);
     test_svg_empty_mask();
+    test_transform_containing_block();
     return check_summary("layout");
 }

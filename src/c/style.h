@@ -152,6 +152,9 @@ typedef struct ComputedStyle {
     // applied by layout as a shift of what the box drew. Other transforms are ignored.
     Length translate_x;
     Length translate_y;
+    // Any transform but none, translateX(0) included: the box is the containing block of every
+    // positioned descendant, fixed ones too (CSS Transforms 1, 2).
+    uint8_t transformed;
     // background-image: the url() text as written (quotes and spaces trimmed; the page
     // resolves it), in the sheet's text in the page arena; NULL for none (gradients too).
     const char *background_image;

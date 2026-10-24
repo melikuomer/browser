@@ -294,6 +294,7 @@ typedef struct Layout {
     uint32_t positioned_count;
     uint32_t positioned_capacity;
     uint32_t containing;  // index into positioned for the current subtree, UINT32_MAX = viewport
+    uint32_t fixed_containing;  // the same for fixed boxes: the nearest transformed ancestor, else the viewport
     struct DeferredBox *deferred;
     uint32_t deferred_count;
     uint32_t deferred_capacity;
@@ -377,7 +378,7 @@ typedef struct PositionedBox {
 
 typedef struct DeferredBox {
     uint32_t node;
-    uint32_t containing;  // positioned index or UINT32_MAX (viewport; fixed always uses the viewport)
+    uint32_t containing;  // positioned index or UINT32_MAX (the viewport: a fixed box with no transformed ancestor)
     float static_x;
     float static_y;
     Style style;          // the parent's text style, for inheritance in the sublayout
@@ -3883,7 +3884,7 @@ static void defer_box(Layout *layout, uint32_t node, const Style *parent_style, 
     }
     DeferredBox *box = &layout->deferred[layout->deferred_count++];
     box->node = node;
-    box->containing = computed->position == POSITION_FIXED ? UINT32_MAX : layout->containing;
+    box->containing = computed->position == POSITION_FIXED ? layout->fixed_containing : layout->containing;
     box->static_x = layout->line_left + (layout->line_item_count ? layout->line_x : 0);
     box->static_y = layout->cursor_y + layout->pending_margin;
     box->style = *parent_style;
@@ -5235,7 +5236,9 @@ static void layout_deferred(Layout *layout, float viewport_width)
         layout->containing_height = containing.height;
         subtree_layout(layout, box.node, &box.style, 0, 0, outer, content, 1, &height, &right);
         float y = top_set ? containing.y + inset_top : bottom_set ? containing.y + containing.height - inset_bottom - height : box.static_y;
-        int fixed = computed->position == POSITION_FIXED;
+        // Fixed to the viewport, unless a transformed ancestor holds it (then it scrolls like an
+        // absolute box in that ancestor).
+        int fixed = computed->position == POSITION_FIXED && box.containing == UINT32_MAX;
         // The box's segment (made where it was deferred) covers its layer and clip wrappers;
         // positioned boxes inside it belong to it.
         uint32_t saved_segment = layout->open_segment;
@@ -6901,11 +6904,15 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         }
     }
     uint32_t saved_containing = layout->containing;
+    uint32_t saved_fixed_containing = layout->fixed_containing;
     uint32_t positioned_index = UINT32_MAX;
-    if (computed->position != POSITION_STATIC) {
+    if (computed->position != POSITION_STATIC || computed->transformed) {
         positioned_index = push_positioned(layout, box_left, block_top, box_width);
-        if (positioned_index != UINT32_MAX)
+        if (positioned_index != UINT32_MAX) {
             layout->containing = positioned_index;
+            if (computed->transformed)
+                layout->fixed_containing = positioned_index;
+        }
     }
     // overflow other than visible clips to the padding box (not on the root: it scrolls).
     uint32_t parent = layout->document->nodes[node].parent;
@@ -7112,6 +7119,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         layout->positioned[positioned_index].clip[3] = block_bottom - block_top - border[SIDE_TOP] - border[SIDE_BOTTOM];
     }
     layout->containing = saved_containing;
+    layout->fixed_containing = saved_fixed_containing;
     layout->clip_right = saved_clip_right;
     if (has_border && !layout->hit_testing) {
         // Each side as a filled strip, in the order they were emitted above (SIDE_* order):
@@ -7477,6 +7485,7 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
     layout->collapsed_node = NODE_NONE;
     layout->first_letter_block = NODE_NONE;
     layout->containing = UINT32_MAX;
+    layout->fixed_containing = UINT32_MAX;
     layout->open_segment = UINT32_MAX;
     layout->clip_top = UINT32_MAX;
     layout->flex_item = NODE_NONE;
