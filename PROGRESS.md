@@ -5593,6 +5593,43 @@
   display:none there), so the owner's exact element is not reproduced; the fix covers the kinds of box Kagi hides menus
   with. Layout A/B [logs/163222-115-layout-ab.log + verdict]: all rows within noise. NOTES "#115". #115 done (no build: owner, INBOX 14:15).
 
+## #123 (worker w-9f071a): the prelude's internal tasks no longer go through the page's setTimeout (branch wa)
+
+- Claimed 16:4x. claude-usage 82 % weekly (guard 85 %). INBOX read to 2026-10-24 14:15 (no builds). Phase 0: main merged
+  into wa (clean). 
+- RED [logs/*-123-red.log, then the final test text against the old src/js: logs/*-123-red-final-tests.log]:
+  tests/test_web_globals.c test_internal_tasks_ignore_page_timers: a page replaces setTimeout/setInterval/clearTimeout/
+  queueMicrotask/requestAnimationFrame with no-ops, then MessagePort, window.postMessage, an inserted script with an empty
+  src, location.hash, PerformanceObserver (mark), input.select(), dialog.close(), selectionchange, a Worker that cannot
+  start, AbortSignal.timeout(0); plus #114's scheduler-on-MessageChannel fixture. Old JS: "suite web_globals: passed 420
+  failed 12 skipped 0" (every case, and the prelude called the page's setTimeout).
+- Fix: prelude.js intrinsics capture the C setTimeout/clearTimeout before any page script (beside the Promise ones);
+  every internal task uses them: prelude.js (hashchange, PerformanceObserver delivery, requestIdleCallback and
+  cancelIdleCallback, window.postMessage, the inserted-script queueTask), messaging.js (MessagePort delivery), selection.js
+  (selectionchange), forms.js (select, dialog close), worker.js (start failure), net.js (AbortSignal.timeout, XHR's async
+  failure, EventSource's reconnect timer); those modules now get `intrinsics` in their shared object. Found on the way:
+  an empty src attribute fetched the document's own URL as a script (script.src resolves '' to it); now it is the error
+  event HTML asks for. GREEN [logs/*-123-green.log]: "suite web_globals: passed 432 failed 0 skipped 0".
+- 17:22 usage weekly all-models 84 % (guard lifted for #123 by owner 17:10 via coordinator; still recorded). ASan run in progress since 17:02.
+- Host suites [logs/164101-123-host-tests.log; clang 22.1.8, openjdk 21.0.12.1]: "suites failed 0", exit 0. web_globals
+  432/0/0, js_dom 93/0/0, js_timers 30/0/0, js_events 45/0/0, js_scripts 34/0/0, js_forms 43/0/0, js_frames 49/0/0,
+  js_workers 50/0/0, browser 183/0/0, about 114/0/0, media_element 38/0/0, script_cache 27/0/0, linux_smoke 28/0/0;
+  "suite wpt_fast: passed 273 failed 265 skipped 0 (regressions 0, improved 14)"; html5lib_tokenizer 6976/0/60 (the
+  standing 60), html5lib_tree 1792/0/0.
+- ASan+UBSan [logs/170246-123-asan.log; gcc 14.2.0]: "suites failed 1", and that one is script_cache 26/1/0,
+  flush_returns_when_paused_mid_job, the pre-existing ASan failure recorded in main's PROGRESS (3875, 5041, 5500); rerun
+  5/5 the same [logs/172758-123-asan-script-cache-rerun.log]. #123 touches no C. Every suite #123 touched is clean under
+  ASan: web_globals 432/0/0, js_dom 93/0/0, js_timers 30/0/0, js_events 45/0/0, js_scripts 34/0/0, js_forms 43/0/0,
+  js_frames 49/0/0, js_workers 50/0/0, browser 183/0/0, about 114/0/0. error_log 19/0/0 (its SEGV is the deliberate
+  crash child). Skipped under SANITIZE by design: linux_smoke, DomTest, BrowserTest, raster_diff.
+- No builds (INBOX 14:15). Not pushed. Next: #121 merges wa and layout before its gates.
+- 17:4x found during the result write-up: the worker scope (workerscope.js) loads net, messaging and worker without `intrinsics`, so 9f1cf6e broke MessageChannel, AbortSignal.timeout, XHR failure and nested-worker failure INSIDE workers (TypeError "cannot read property 'setTimeout' of undefined"); js_workers had no such case. RED [logs/*-123-worker-red.log]: test_js_workers.c test_internal_tasks_ignore_worker_timers "passed 51 failed 4". Fix: workerscope.js keeps its own setTimeout/clearTimeout as intrinsics (right after defining them, before the worker script runs) and passes intrinsics to net, messaging, worker. GREEN [logs/*-123-worker-green.log]: "suite js_workers: passed 55 failed 0 skipped 0". Usage 84 %. Rerunning host suites + js_workers under ASan.
+- Gates after the worker fix: host [logs/173159-123-host-tests-2.log; clang 22.1.8, openjdk 21.0.12.1] "suites failed 0",
+  exit 0; js_workers 55/0/0, web_globals 432/0/0, every other suite as in the first run; "suite wpt_fast: passed 273
+  failed 265 skipped 0 (regressions 0, improved 14)". ASan+UBSan js_workers [logs/173552-123-asan-js-workers.log; gcc
+  14.2.0]: "suite js_workers: passed 55 failed 0 skipped 0". EventSource's reconnect timer (net.js) has no test with
+  swapped timers: it needs a live stream fixture; same intrinsic as the covered net.js sites.
+
 ## #121 (worker w-9f071a): release after the merges: layout (#115) and wa (#114, #123) into main, gates, APK m55, exe m56, Linux m57
 
 - Claimed 17:38. claude-usage 84 % weekly all-models (guard lifted for #121 by the owner 17:10, INBOX 7a10e11; still

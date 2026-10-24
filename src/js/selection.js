@@ -392,7 +392,7 @@
         if (changePending)
             return;
         changePending = true;
-        global.setTimeout(function () {
+        shared.intrinsics.setTimeout(function () {
             changePending = false;
             selection._document.dispatchEvent(new global.Event('selectionchange'));
         }, 0);

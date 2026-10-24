@@ -1,0 +1,12 @@
+== honest: Mozilla/5.0 (X11; Linux x86_64) Browser/m54
+status=200 size=13700 url=https://web.whatsapp.com/
+HTTP/2 200 
+content-encoding: gzip
+vary: Accept-Encoding, User-Agent, Accept-Language
+vary: Accept-Encoding
+== chrome: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36
+status=200 size=113691 url=https://web.whatsapp.com/
+HTTP/2 200 
+content-encoding: gzip
+vary: Accept-Encoding, User-Agent, Accept-Language
+vary: Accept-Encoding

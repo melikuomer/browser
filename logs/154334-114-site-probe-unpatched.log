@@ -1,0 +1,4 @@
+[request] GET https://web.whatsapp.com/
+==== https://web.whatsapp.com/ -> https://web.whatsapp.com/ (Could not load this page, load 6 ms)
+  [presents] 1, 1 fetches
+  [end] require failed: ReferenceError: require is not defined mount=none splash=false href=https://web.whatsapp.com/

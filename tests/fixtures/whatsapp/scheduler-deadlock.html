@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<title>FAIL: the scheduler never ran</title>
+<script>
+// Reduced from WhatsApp Web (queue #114, reports/whatsapp/needs.md "First blocker"). Its
+// replaceNativeTimer module swaps window.setTimeout for one that queues the callback on React's
+// Scheduler, and the Scheduler drives its own work loop with a MessageChannel post. If the
+// browser delivers MessagePort messages by calling the page's window.setTimeout, the post waits
+// on the Scheduler and the Scheduler waits on the post: nothing throws and nothing runs again.
+// Expected: the title becomes "PASS" within a few event-loop turns. Today (m54, src/js/messaging.js:39)
+// it stays at the FAIL title above.
+var channel = new MessageChannel();
+var queue = [];
+var loopRunning = false;
+channel.port1.onmessage = function () {
+    loopRunning = false;
+    var tasks = queue;
+    queue = [];
+    for (var index = 0; index < tasks.length; index++)
+        tasks[index]();
+};
+function scheduleTask(task) {
+    queue.push(task);
+    if (!loopRunning) {
+        loopRunning = true;
+        channel.port2.postMessage(null);
+    }
+}
+window.setTimeout = function (callback, delay) {
+    var extra = Array.prototype.slice.call(arguments, 2);
+    scheduleTask(function () { callback.apply(null, extra); });
+    return 1;
+};
+scheduleTask(function () { document.title = 'PASS'; });
+</script>
+<p>MessageChannel delivery must not depend on the page's own setTimeout.</p>

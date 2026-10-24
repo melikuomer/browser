@@ -1,0 +1,73 @@
+image 1100x800 shared memory
+ready files=/tmp/drive-w-a350e3/profile/data/browser cache=/tmp/drive-w-a350e3/profile/cache/browser core=up
+window 0x200001
+paint 1 1100x800 tab=0 scroll=0,0
+present tab=1 bytes=16 items=0 height=8
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=about:blank url=about:blank title=
+present tab=1 bytes=16 items=0 height=8
+paint 2 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=about:blank url=about:blank title=
+paint 3 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=1 forward=0 labels=Loading… url=https://web.whatsapp.com/ title=
+paint 4 1100x800 tab=1 scroll=0,0
+http 65537 GET https://web.whatsapp.com/ status=200 connection=new encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.30 back=1 forward=0 labels=Loading… url=https://web.whatsapp.com/ title=
+paint 5 1100x800 tab=1 scroll=0,0
+http 65539 GET https://static.whatsapp.net/rsrc.php/v4/yP/r/cr8VofRaGJy.js status=200 connection=new encoding=gzip
+http 65538 GET https://static.whatsapp.net/rsrc.php/v4/yU/r/WTkqok0RSi-.js status=200 connection=new encoding=gzip
+http 65543 GET https://static.whatsapp.net/rsrc.php/v4iMIC4/yk/l/en_GB-j/gJQ95wADYdSFRWzsSYliye1LWau9eXDkYKv7g6hkZbVb6sfx2jV25_DXJjlnme1vtD2Px67ruRd1hSV_WBoRpJClw8aPpBTCuTzAdJ3AfoINSWjOub5vjgs7GDyrXBF3zVKIQOtWCB9FfibGuzYX7xgpAXZcSVj9A_2VfXWnbkD6s7QpdKQoxderLE57KJoSQKFgmFa-L_5NlmNyfOYAuspDhlhzZk-PQqXYsbbzdZJywGwzJ65ppBHKUBaVgi9SaU-4ORb_j0YAvs-ocQZpbPf3aTPigwkb0pXIL6h44yX5uCHgEKa9yOH-C4OrXQ66BntxvDIW9Z.js status=200 connection=new encoding=gzip
+http 65541 GET https://static.whatsapp.net/rsrc.php/v4/y4/r/sZA7w_i3t99.js status=200 connection=new encoding=gzip
+http 65540 GET https://static.whatsapp.net/rsrc.php/v4im0G4/yN/l/en_GB-j/I7CWtNAzu2dJ81U9dXLl3__CNhTMi2adE7n__kaLPa3O10sPn3UVMiBPLdtGOMpRrWnhyXeOa3JV_5PkAeldQ8TsmYT-V10erhj1xb3-XOhxLxibJkO_PKzLnRAS2jPAnPHIe0qnL2dG90HzAzEyj3AcqzfibXh0vdaWGso6pjbbzH2bV9RKrJiDbsG.js status=200 connection=new encoding=gzip
+http 65542 GET https://static.whatsapp.net/rsrc.php/v4iaEf4/yU/l/en_GB-j/VXZ4WoSQxfrBA7IDq0QmCSKSzrmqSrTtd6rNDBe_wQTJtI1V2mxrKYYJwUvmavsS0GMaCiouZJWEFOmex1l3EZC6bQS1MP9SD0G-F0WJZ04G2s9wOG39rwPJYRMFMwBgdZyBDkk39f6FpLI3xvNBvuh3gkJ4JUsPT2RvL6gZfHQw5zR7vUEGrmrgvKwt-hDR7Tl7le1dQyUYjx7AhvFw0tVWLYd4rd2fiFyDeE2lOHn_bicOsU.js status=200 connection=new encoding=gzip
+http 65544 GET https://static.whatsapp.net/rsrc.php/v5/yk/l/0,cross/ruC2DQ6LJbbGRLM5ENHN5kOB_OY8k1KqH.css status=200 connection=reused encoding=gzip
+http 131073 GET https://static.whatsapp.net/rsrc.php/v4iWey4/y0/l/en_GB-j/lzMpiiHa4fsVCQnNwLMVJjqLHCXmPk0ZWbiWL4VgRlwLnb6aw0ClWWNZ07z_oxDc9zkkBYpWzQSeXkUk7TvXO3n10VvL-05nzETumSafWX700iO2Nt78DRQhVu42KEF_oJJC_zLe6F-7n-SdfEZ8E0s3VjXblFJBK_hgcO0p0WS4vo-kZQNY2c-tTWg4QMMBK4ERxFhAwq_P-04_NdaU_PBV41NUlSOJmFB6VcBoAel9pC5kVrGlblDVDR7WXeVwEQr_QueAtuh4wos9pBTdQFq66uj0hpGop8hGdngWfBy57olT7s-XCwamb14RsoKZiCZp8pgh5q.js status=200 connection=reused encoding=gzip
+http 131075 GET https://static.whatsapp.net/rsrc.php/v4i-zP4/yr/l/en_GB-j/OXwCk_mXbAm.js status=200 connection=reused encoding=gzip
+http 131074 GET https://static.whatsapp.net/rsrc.php/v4/y9/r/cQdVPmCANhX.js status=200 connection=reused encoding=gzip
+present tab=1 bytes=2164 items=14 height=726
+paint 6 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=0.80 back=1 forward=0 labels=WhatsApp Web url=https://web.whatsapp.com/ title=WhatsApp Web
+paint 7 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=2164 items=14 height=726
+paint 8 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=1 forward=0 labels=WhatsApp Web url=https://web.whatsapp.com/ title=WhatsApp Web
+paint 9 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=2164 items=14 height=726
+paint 10 1100x800 tab=1 scroll=0,0
+paint 11 1100x800 tab=1 scroll=0,0
+paint 12 1100x800 tab=1 scroll=0,0
+paint 13 1100x800 tab=1 scroll=0,0
+paint 14 1100x800 tab=1 scroll=0,0
+paint 15 1100x800 tab=1 scroll=0,0
+paint 16 1100x800 tab=1 scroll=0,0
+paint 17 1100x800 tab=1 scroll=0,0
+paint 18 1100x800 tab=1 scroll=0,0
+paint 19 1100x800 tab=1 scroll=0,0
+paint 20 1100x800 tab=1 scroll=0,0
+paint 21 1100x800 tab=1 scroll=0,0
+paint 22 1100x800 tab=1 scroll=0,0
+paint 23 1100x800 tab=1 scroll=0,0
+paint 24 1100x800 tab=1 scroll=0,0
+paint 25 1100x800 tab=1 scroll=0,0
+paint 26 1100x800 tab=1 scroll=0,0
+paint 27 1100x800 tab=1 scroll=0,0
+paint 28 1100x800 tab=1 scroll=0,0
+paint 29 1100x800 tab=1 scroll=0,0
+paint 30 1100x800 tab=1 scroll=0,0
+paint 31 1100x800 tab=1 scroll=0,0
+paint 32 1100x800 tab=1 scroll=0,0
+paint 33 1100x800 tab=1 scroll=0,0
+paint 34 1100x800 tab=1 scroll=0,0
+paint 35 1100x800 tab=1 scroll=0,0
+paint 36 1100x800 tab=1 scroll=0,0
+paint 37 1100x800 tab=1 scroll=0,0
+paint 38 1100x800 tab=1 scroll=0,0
+paint 39 1100x800 tab=1 scroll=0,0
+paint 40 1100x800 tab=1 scroll=0,0
+paint 41 1100x800 tab=1 scroll=0,0
+paint 42 1100x800 tab=1 scroll=0,0
+paint 43 1100x800 tab=1 scroll=0,0
+paint 44 1100x800 tab=1 scroll=0,0
+paint 45 1100x800 tab=1 scroll=0,0
+paint 46 1100x800 tab=1 scroll=0,0
+paint 47 1100x800 tab=1 scroll=0,0
+paint 48 1100x800 tab=1 scroll=0,0

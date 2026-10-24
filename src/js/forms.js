@@ -268,7 +268,7 @@
         state.end = end;
         state.direction = direction === 'forward' || direction === 'backward' ? direction : 'none';
         if (changed) {
-            global.setTimeout(function () { element.dispatchEvent(new global.Event('select', { bubbles: true })); }, 0);
+            shared.intrinsics.setTimeout(function () { element.dispatchEvent(new global.Event('select', { bubbles: true })); }, 0);
         }
     }
     function refuse(element, what) {
@@ -385,7 +385,7 @@
             modal.delete(this);
             if (value !== undefined) returnValues.set(this, String(value));
             var self = this;
-            global.setTimeout(function () { self.dispatchEvent(new global.Event('close')); }, 0);
+            shared.intrinsics.setTimeout(function () { self.dispatchEvent(new global.Event('close')); }, 0);
         } },
         requestClose: { value: function (value) {
             if (!this.hasAttribute('open')) return;

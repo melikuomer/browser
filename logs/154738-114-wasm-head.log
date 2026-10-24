@@ -1,0 +1,12 @@
+== https://static.whatsapp.net/rsrc.php/yX/r/rZjS1cDvGxc.wasm
+HTTP/2 200 
+content-encoding: gzip
+content-type: application/wasm
+x-content-type-options: nosniff
+content-length: 1546965
+== https://static.whatsapp.net/rsrc.php/ye/r/-5fSEd7-h_f.wasm
+HTTP/2 200 
+content-encoding: gzip
+content-type: application/wasm
+x-content-type-options: nosniff
+content-length: 15815
