@@ -4862,3 +4862,11 @@
   fixture and probe tools, the drive dirs, out/tmp-w-1c48ab, out/browser-{dev99,dev99b,asan99}-linux). Left on
   purpose: out/host-sanitized is main's own (untouched), out/linux/obj-* compiler caches. INBOX read to 11:16 (nothing
   newer). Nothing published; nothing ran on a phone; redroid not used.
+
+## #108: video pictures released off the core thread (worker w-e3bf35, branch vthread, 2026-10-24)
+- Start 12:15. Usage guard: weekly all-models 65 % (< 85 %). Branch vthread = main 0fdf6c6 (phase 0: nothing to merge).
+  INBOX read to 2026-10-24 11:16 (redroid stays stopped; this item uses no device).
+- 12:40 Design written and committed (NOTES.md "#108", d8df4f3): one media thread per process runs the whole tick under
+  a media lock; the core holds the lock only inside media code; Platform.media_threaded opts in (inline otherwise, for
+  the virtual-clock tests); DOM-facing effects mirrored or deferred to the core; platform calls serialised by the lock.
+  Next: red test in tests/test_media_element.c (threaded host, real clock, 1 s busy loop), then the core change.
