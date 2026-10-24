@@ -4826,3 +4826,16 @@
 - 10:37 merged main 1a20221 (#99's layout fixes 2150c36, 98b0f81, 7071ed7) into wmedia; conflict only in PROGRESS.md
   (both kept). #99's media part (audio_volume, the AAudio ring) is still uncommitted in main: not merged, not plugged.
   NOTES "#101 status" and the owner's checklist written. INBOX read to 2026-10-24 01:15 (nothing newer).
+- 10:36-11:16 host suites on the merged tree 1ac9e09 (frozen) [logs/103605-101-host-tests-merged.log]: clang 22.1.8, JDK as
+  env.sh (unchanged), load 5.5-7.6 on 2 vCPUs (five tests/run.sh from other lanes at once). "suites failed 1": every
+  suite 0 failed (media_windows 58/0/0, media_android 41/0/0, media 88/0/0, mediacodec 114/0/0, media_element 33/0/0,
+  about 72/0/0, browser 179/0/0, layout 247/0/0, windows_compile 43/0/0, macos_compile 39/0/0, linux_smoke 25/0/0,
+  html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0, web_globals 398/0/0) except wpt_fast "passed 272
+  failed 266 skipped 0 (regressions 1, improved 12)": /url/failure.html 0 subtests (expected 249). The recorded
+  load flake (#67, c75: thousands of subtests in one promise job against a 4 s budget): alone at load 5.5 with the default
+  timeout still 0 [logs/111646-101-wpt-url-failure-rerun.log]; with --timeout 30000, 249 = expected, "regressions 0"
+  [logs/111742-101-wpt-url-failure-30s.log], twice more 68 s wall each [logs/*-101-wpt-url-failure-timed.log]. #99's
+  final run on main's code hit the same (logs in main: 104012-99-host-tests-final-tail.log). My branch changes no file
+  under src/c, src/js, src/java, src/linux, src/host or vendor against main (git diff --stat main HEAD: empty there), so
+  the core WPT runs is main's.
+- INBOX read to 2026-10-24 11:16 (redroid stays stopped when idle: this item uses no device).
