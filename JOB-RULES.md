@@ -24,6 +24,12 @@ device at the same time.
   adb are used here: read `~/tools/redroid-lxc/setup.sh` and
   `~/projects/daily-learn/scripts/` (read only — never edit daily-learn).
   Pipe `sudo lxc-attach` output, never let it write files directly.
+- **redroid stays STOPPED when idle (owner, 2026-10-24).** Whoever starts it
+  stops it, inside the same lock, so it is never stopped under someone else:
+  `exec 8>~/.claude/locks/device.lock; flock -w 1800 8; ...start, use...;
+  timeout 90 ~/tools/redroid-lxc/redroid stop; sudo -n lxc-info -n redroid -s`
+  (must print `State: STOPPED`; say so in PROGRESS). It was found running with
+  nobody holding the lock, using ~290 MB of this 4 GB VM.
 - **Timeouts on every step** (`timeout 600` for builds, `timeout 120` for
   device steps). Nothing long runs in the foreground without one.
 - **Read `INBOX.md`** at the start and at every checkpoint below. Its
