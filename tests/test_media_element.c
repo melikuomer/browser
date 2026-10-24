@@ -9,6 +9,7 @@
 #include "browser.h"
 #include "check.h"
 #include "host_platform.h"
+#include "media_player.h"
 
 static const char *fixtures;
 static char *prelude;
@@ -50,10 +51,13 @@ static void add_media_fixtures(HostPlatform *host)
     host->fixtures_only = 1;
 }
 
-static Browser *start(HostPlatform *host, int no_media)
+// virtual_clock 0: the host's real clock (the #108 cases, which time what reaches the skin);
+// threaded: Platform.media_threaded, the core's media thread.
+static Browser *start_with(HostPlatform *host, int no_media, int virtual_clock, int threaded)
 {
-    host_platform_init(host, 1);
+    host_platform_init(host, virtual_clock);
     host->no_media = no_media;
+    host->media_threaded = threaded;
     add_media_fixtures(host);
     BrowserConfig config;
     memset(&config, 0, sizeof config);
@@ -70,6 +74,11 @@ static Browser *start(HostPlatform *host, int no_media)
     Browser *browser = browser_create(&config);
     host->browser = browser;
     return browser;
+}
+
+static Browser *start(HostPlatform *host, int no_media)
+{
+    return start_with(host, no_media, 1, 0);
 }
 
 static void stop(HostPlatform *host)
@@ -181,8 +190,10 @@ static void progressive_cases(void)
     // #99: the core thread's pace and the player's: what the owner reads while playback is stuck.
     expect(&host, "about_media_shows_the_pace",
            "var t = document.body.textContent; [/longest run [0-9]+ ms; [0-9]+ runs over 100 ms/.test(t), /clock (running|stopped), moved [0-9]+ ms ago/.test(t),"
-           " /longest gap between ticks [0-9]+ ms/.test(t), /audio ran dry [0-9]+ times/.test(t), /\\([0-9]+ superseded\\)/.test(t)].join(' ')",
-           "true true true true true", 2000);
+           " /longest gap between ticks [0-9]+ ms/.test(t), /audio ran dry [0-9]+ times/.test(t), /\\([0-9]+ superseded, [0-9]+ late\\)/.test(t),"
+           " /longest gap between pictures [0-9]+ ms/.test(t), /off \\(players tick on the core thread\\); [0-9]+ passes/.test(t),"
+           " /other: [0-9]+, longest [0-9.]+ ms, p99 [0-9.]+ ms/.test(t)].join(' ')",
+           "true true true true true true true true", 2000);
     go(&host, "element.html");
     // Leaving the page ends every media resource: decoders and sinks closed, surfaces given back.
     uint64_t opened = host.media.decoders_opened;
@@ -350,6 +361,273 @@ static void mse_cases(void)
     stop(&host);
 }
 
+// ---- #108: the media thread -----------------------------------------------------------------------
+
+typedef struct PictureStats {
+    uint32_t shown;
+    int64_t longest_gap_ms;   // between consecutive pictures, the window's edges counted as pictures
+    int64_t worst_sync_ms;    // the largest |timestamp - audio clock| when a picture was handed over
+    uint32_t sync_checked;
+    int64_t first_pts_ms;
+    int64_t last_pts_ms;
+    uint32_t backwards;       // pictures older than the one before them
+} PictureStats;
+
+// What reached the skin in [from_ms, to_ms] of the host clock.
+static PictureStats pictures_between(HostPlatform *host, int64_t from_ms, int64_t to_ms)
+{
+    PictureStats stats;
+    memset(&stats, 0, sizeof stats);
+    stats.first_pts_ms = -1;
+    stats.last_pts_ms = -1;
+    int64_t previous_at = from_ms;
+    int64_t previous_pts = -1;
+    pthread_mutex_lock(&host->lock);
+    for (uint32_t index = 0; index < host->picture_count; index++) {
+        const HostPicture *picture = &host->pictures[index];
+        if (picture->at_ms < from_ms || picture->at_ms > to_ms)
+            continue;
+        stats.shown++;
+        if (picture->at_ms - previous_at > stats.longest_gap_ms)
+            stats.longest_gap_ms = picture->at_ms - previous_at;
+        previous_at = picture->at_ms;
+        if (stats.first_pts_ms < 0)
+            stats.first_pts_ms = picture->pts_ms;
+        if (previous_pts >= 0 && picture->pts_ms < previous_pts)
+            stats.backwards++;
+        previous_pts = picture->pts_ms;
+        stats.last_pts_ms = picture->pts_ms;
+        if (picture->audio_ms >= 0) {
+            int64_t off = picture->pts_ms - picture->audio_ms;
+            if (off < 0)
+                off = -off;
+            if (off > stats.worst_sync_ms)
+                stats.worst_sync_ms = off;
+            stats.sync_checked++;
+        }
+    }
+    pthread_mutex_unlock(&host->lock);
+    if (to_ms - previous_at > stats.longest_gap_ms)
+        stats.longest_gap_ms = to_ms - previous_at;
+    return stats;
+}
+
+static int64_t picture_count(HostPlatform *host)
+{
+    pthread_mutex_lock(&host->lock);
+    int64_t count = host->picture_count;
+    pthread_mutex_unlock(&host->lock);
+    return count;
+}
+
+// element.html's 24 fps video plays on the real clock; once it has played 0.3 s, page script
+// holds the core thread for a second (a busy loop in a timer, as YouTube's 904 ms run did). What
+// reached the skin in that second, its first and last 100 ms left out.
+static PictureStats stall_second(int threaded, int64_t *stall_ms)
+{
+    HostPlatform host;
+    Browser *browser = start_with(&host, 0, 0, threaded);
+    go(&host, "element.html");
+    evaluate(browser, "var v = document.getElementById('v'); v.play(); 'ok'");
+    until_value(&host, "v.currentTime > 0.3", "true", 5000);
+    host.longest_run_start = 0;
+    host.longest_run_end = 0;
+    // 50 ms out, so it runs in the run loop's browser_run (timed there), not inside evaluate.
+    evaluate(browser, "setTimeout(function () { var end = Date.now() + 1000; while (Date.now() < end) {} }, 50); 'ok'");
+    host_run_for(&host, 1400);
+    *stall_ms = host.longest_run_end - host.longest_run_start;
+    PictureStats stats = pictures_between(&host, host.longest_run_start + 100, host.longest_run_end - 100);
+    stop(&host);
+    return stats;
+}
+
+// The stated bound (NOTES "#108"): one frame duration (24 fps: 41.7 ms) + 10 ms.
+#define SYNC_BOUND_MS 52
+// Two frames late, and a tick's slack: the longest a picture may stand while the clock runs.
+#define GAP_BOUND_MS 100
+
+static void threaded_stall_cases(void)
+{
+    char detail[512];
+    int64_t inline_stall = 0;
+    int64_t threaded_stall = 0;
+    PictureStats inline_stats = stall_second(0, &inline_stall);
+    PictureStats stats = stall_second(1, &threaded_stall);
+    snprintf(detail, sizeof detail,
+             "stalled %lld ms: inline (before #108) %u pictures, longest gap %lld ms; media thread %u pictures, longest gap %lld ms, "
+             "worst A/V %lld ms over %u",
+             (long long)threaded_stall, inline_stats.shown, (long long)inline_stats.longest_gap_ms, stats.shown, (long long)stats.longest_gap_ms,
+             (long long)stats.worst_sync_ms, stats.sync_checked);
+    printf("  (%s; inline stall %lld ms)\n", detail, (long long)inline_stall);
+    // 800 ms at 24 fps is 19 pictures; 15 leaves room for a loaded machine.
+    check(threaded_stall >= 900 && stats.shown >= 15, "stall_pictures_keep_coming", detail);
+    check(threaded_stall >= 900 && stats.longest_gap_ms <= GAP_BOUND_MS, "stall_longest_picture_gap", detail);
+    check(stats.sync_checked >= 15 && stats.worst_sync_ms <= SYNC_BOUND_MS, "stall_av_sync_within_bound", detail);
+}
+
+static void threaded_switch_cases(void)
+{
+    char detail[512];
+    HostPlatform host;
+    Browser *browser = start_with(&host, 0, 0, 1);
+    go(&host, "element.html");
+    evaluate(browser, "var v = document.getElementById('v'); v.play(); 'ok'");
+    until_value(&host, "v.currentTime > 0.5", "true", 5000);
+    // A seek while playing: nothing from before the target reaches the skin once seeked fired.
+    evaluate(browser, "log.length = 0; v.currentTime = 1.5; 'ok'");
+    expect(&host, "threaded_seek_events", "events().indexOf('seeking,timeupdate,seeked') == 0", "true", 3000);
+    int64_t seeked_at = host_now(&host);
+    host_run_for(&host, 300);
+    PictureStats after_seek = pictures_between(&host, seeked_at, host_now(&host));
+    snprintf(detail, sizeof detail, "after seeked: %u pictures, pts %lld..%lld ms, %u backwards", after_seek.shown, (long long)after_seek.first_pts_ms,
+             (long long)after_seek.last_pts_ms, after_seek.backwards);
+    check(after_seek.shown > 0 && after_seek.first_pts_ms >= 1500 - 42 && after_seek.backwards == 0, "threaded_seek_shows_nothing_older", detail);
+    // A new source in the playing element (an ad, then the video): the old one's pictures stop.
+    evaluate(browser, "v.src = 'vp9-opus.webm'; v.play(); 'ok'");
+    int64_t switched_at = host_now(&host);
+    expect(&host, "threaded_switch_plays", "v.currentTime > 0.5 && /vp9-opus/.test(v.currentSrc)", "true", 5000);
+    PictureStats after_switch = pictures_between(&host, switched_at, host_now(&host));
+    snprintf(detail, sizeof detail, "after the switch: %u pictures, pts %lld..%lld ms, %u backwards", after_switch.shown,
+             (long long)after_switch.first_pts_ms, (long long)after_switch.last_pts_ms, after_switch.backwards);
+    check(after_switch.shown > 5 && after_switch.first_pts_ms < 300 && after_switch.backwards == 0, "threaded_switch_old_pictures_stop", detail);
+    // The media thread's events reach the page with no script asking (a skin calls nothing but
+    // browser_run): timeupdate's listener runs on time while the run loop alone turns.
+    evaluate(browser, "window.stamps = []; v.addEventListener('timeupdate', function () { stamps.push(performance.now()); }); 'ok'");
+    host_run_for(&host, 1500);
+    snprintf(detail, sizeof detail, "%s", evaluate(browser, "stamps.length + ' timeupdates, spread ' + (stamps.length > 1 ? (stamps[stamps.length - 1] - stamps[0]).toFixed(0) : 0) + ' ms'"));
+    check(atoi(detail) >= 4 && strstr(detail, "spread ") && atoi(strstr(detail, "spread ") + 7) >= 750, "threaded_events_reach_the_page_on_time", detail);
+    // Pause stops the pictures; play resumes them.
+    evaluate(browser, "v.pause(); 'ok'");
+    host_run_for(&host, 100);
+    int64_t before_pause = picture_count(&host);
+    host_run_for(&host, 400);
+    int64_t during_pause = picture_count(&host) - before_pause;
+    evaluate(browser, "v.play(); 'ok'");
+    host_run_for(&host, 400);
+    int64_t after_play = picture_count(&host) - before_pause - during_pause;
+    snprintf(detail, sizeof detail, "while paused %lld pictures, after play %lld", (long long)during_pause, (long long)after_play);
+    check(during_pause == 0 && after_play >= 5, "threaded_pause_play", detail);
+    // about:media says who ticks.
+    browser_post_navigate(browser, "about:media", 11);
+    host_run_until_loaded(&host, 5000);
+    expect(&host, "about_media_threaded", "/on \\(players tick off the core thread\\); [0-9]+ passes/.test(document.body.textContent)",
+           "true", 2000);
+    stop(&host);
+}
+
+// A 30 MB append while the video plays: a due picture waits at most GAP_BOUND_MS for the core
+// thread's hold of the media lock (the coordinator's case on #108). Inline (threaded 0) is
+// today's behaviour, reported, not checked: the picture waits for the whole append.
+static void threaded_mse_cases(int threaded)
+{
+    char detail[600];
+    HostPlatform host;
+    Browser *browser = start_with(&host, 0, 0, threaded);
+    go(&host, "blank.html");
+    evaluate(browser,
+             "var ms = new MediaSource(); var v = document.createElement('video'); v.muted = true; document.body.appendChild(v);"
+             " window.stage = 'open';"
+             " ms.addEventListener('sourceopen', function () {"
+             "   var sb = window.sb = ms.addSourceBuffer('video/mp4; codecs=\"avc1.4d400b\"');"
+             "   fetch('h264-frag.mp4').then(function (r) { return r.arrayBuffer(); }).then(function (bytes) {"
+             "     window.frag = new Uint8Array(bytes); sb.appendBuffer(bytes);"
+             "     sb.addEventListener('updateend', function once() { sb.removeEventListener('updateend', once); stage = 'h264'; v.play(); }); });"
+             " });"
+             " v.src = URL.createObjectURL(ms); 'ok'");
+    expect(&host, threaded ? "threaded_mse_plays" : "inline_mse_plays", "stage + ' ' + (v.currentTime > 0.2)", "h264 true", 5000);
+    // 30 MB in one append: the fixture's media part (after its init segment) repeated, in sequence
+    // mode so the copies follow one another. Built in a timer, so the build and the append run in
+    // the run loop's browser_run calls and not inside evaluate.
+    evaluate(browser,
+             "setTimeout(function () {"
+             " var start = 0; for (var i = 0; i + 8 <= frag.length; i++) { if (frag[i + 4] == 0x6d && frag[i + 5] == 0x6f && frag[i + 6] == 0x6f &&"
+             " frag[i + 7] == 0x66) { start = i; break; } }"
+             " var part = frag.subarray(start); var copies = Math.ceil(30e6 / part.length); var huge = new Uint8Array(part.length * copies);"
+             " for (var c = 0; c < copies; c++) huge.set(part, c * part.length); window.hugeLength = huge.length;"
+             " sb.mode = 'sequence'; sb.appendBuffer(frag.subarray(0, start));"
+             " sb.addEventListener('updateend', function once() { sb.removeEventListener('updateend', once);"
+             "   window.appendFrom = performance.now(); sb.appendBuffer(huge);"
+             "   sb.addEventListener('updateend', function done() { sb.removeEventListener('updateend', done); stage = 'huge';"
+             "     window.appendTook = performance.now() - appendFrom; }); }); }, 50); 'ok'");
+    expect(&host, threaded ? "threaded_mse_huge_appended" : "inline_mse_huge_appended", "stage", "huge", 30000);
+    // performance.now() against the host clock, to find the append's span in host time.
+    int64_t host_before = host_now(&host);
+    double page_now = atof(evaluate(browser, "performance.now()"));
+    int64_t offset = host_before - (int64_t)page_now;
+    double from = atof(evaluate(browser, "appendFrom"));
+    double took = atof(evaluate(browser, "appendTook"));
+    PictureStats during = pictures_between(&host, offset + (int64_t)from, offset + (int64_t)(from + took));
+    MediaRuntimeReport runtime;
+    js_tab_media_runtime(browser_tab_js(browser, browser_active_tab(browser)), &runtime);
+    snprintf(detail, sizeof detail,
+             "%s: %s bytes appended in %.0f ms (append task to updateend); pictures in that span %u, longest gap %lld ms; core holds of the "
+             "media lock: append %llu, longest %.1f ms, p99 %.1f ms; other longest %.1f ms",
+             threaded ? "media thread" : "inline", evaluate(browser, "hugeLength"), took, during.shown, (long long)during.longest_gap_ms,
+             (unsigned long long)runtime.holds[0].count, (double)runtime.holds[0].longest_us / 1000.0, (double)runtime.holds[0].p99_us / 1000.0,
+             (double)runtime.holds[4].longest_us / 1000.0);
+    printf("  (%s)\n", detail);
+#if defined(__SANITIZE_THREAD__) || defined(__SANITIZE_ADDRESS__)
+    // Sanitized builds run several times slower: the races are what they check here, not the time.
+    (void)threaded;
+#else
+    if (threaded)
+        check(during.longest_gap_ms <= GAP_BOUND_MS && runtime.holds[0].longest_us <= GAP_BOUND_MS * 1000, "threaded_huge_append_keeps_pictures",
+              detail);
+#endif
+    stop(&host);
+}
+
+// An MSE representation switch on the media thread: a new init segment whose configuration
+// differs (the SPS's last byte changed: the fake decoder decodes anything) and the media after it
+// at the old one's end (offset 2 s: the fixture's first frame is at 83 ms, its last ends at 2.083 s). The decoder reopens where the configuration changes; pictures keep coming
+// across it, never an older one after a newer one. The reopen itself costs the pictures the old
+// decoder still held (it is closed, not drained: pre-existing, NOTES "#108"), the same inline and
+// threaded, so the gap there is reported against inline's rather than held to GAP_BOUND_MS.
+static int64_t inline_switch_gap_ms = -1;
+
+static void threaded_mse_switch_cases(int threaded)
+{
+    char detail[512];
+    HostPlatform host;
+    Browser *browser = start_with(&host, 0, 0, threaded);
+    go(&host, "blank.html");
+    evaluate(browser,
+             "var ms = new MediaSource(); var v = document.createElement('video'); v.muted = true; document.body.appendChild(v);"
+             " window.stage = 'open';"
+             " ms.addEventListener('sourceopen', function () {"
+             "   var sb = window.sb = ms.addSourceBuffer('video/mp4; codecs=\"avc1.4d400b\"');"
+             "   fetch('h264-frag.mp4').then(function (r) { return r.arrayBuffer(); }).then(function (bytes) {"
+             "     window.frag = new Uint8Array(bytes); sb.appendBuffer(bytes);"
+             "     sb.addEventListener('updateend', function once() { sb.removeEventListener('updateend', once); stage = 'h264'; v.play(); }); });"
+             " });"
+             " v.src = URL.createObjectURL(ms); 'ok'");
+    expect(&host, "threaded_switch_mse_plays", "stage + ' ' + (v.currentTime > 0.2)", "h264 true", 5000);
+    uint64_t opened_before = host.media.decoders_opened;
+    int64_t switch_from = host_now(&host);
+    evaluate(browser,
+             "var start = 0; for (var i = 0; i + 8 <= frag.length; i++) { if (frag[i + 4] == 0x6d && frag[i + 5] == 0x6f && frag[i + 6] == 0x6f &&"
+             " frag[i + 7] == 0x66) { start = i; break; } }"
+             " var init = frag.slice(0, start); var at = -1; for (var i = 0; i + 4 <= init.length; i++) { if (init[i] == 0x61 && init[i + 1] == 0x76 &&"
+             " init[i + 2] == 0x63 && init[i + 3] == 0x43) { at = i; break; } }"
+             " var spsLength = init[at + 10] << 8 | init[at + 11]; init[at + 12 + spsLength - 1] ^= 1; window.switchAt = at;"
+             " sb.timestampOffset = 2; sb.appendBuffer(init);"
+             " sb.addEventListener('updateend', function once() { sb.removeEventListener('updateend', once); sb.appendBuffer(frag.subarray(start));"
+             "   sb.addEventListener('updateend', function done() { sb.removeEventListener('updateend', done); stage = 'switched'; }); }); 'ok'");
+    expect(&host, "threaded_switch_mse_appended", "stage + ' ' + (switchAt > 0) + ' ' + sb.buffered.length + ' ' + sb.buffered.end(0).toFixed(3)", "switched true 1 4.083", 5000);
+    expect(&host, "threaded_switch_mse_plays_on", "v.currentTime > 2.6", "true", 6000);
+    PictureStats across = pictures_between(&host, switch_from, host_now(&host));
+    snprintf(detail, sizeof detail, "across the switch: %u pictures, pts %lld..%lld ms, longest gap %lld ms, %u backwards; decoders opened %llu -> %llu",
+             across.shown, (long long)across.first_pts_ms, (long long)across.last_pts_ms, (long long)across.longest_gap_ms, across.backwards,
+             (unsigned long long)opened_before, (unsigned long long)host.media.decoders_opened);
+    printf("  (%s: %s)\n", threaded ? "media thread" : "inline", detail);
+    if (!threaded)
+        inline_switch_gap_ms = across.longest_gap_ms;
+    check(across.last_pts_ms > 2500 && across.backwards == 0 && host.media.decoders_opened == opened_before + 1 &&
+              (!threaded || across.longest_gap_ms <= inline_switch_gap_ms + GAP_BOUND_MS),
+          threaded ? "threaded_switch_mse_reopens_once" : "inline_switch_mse_reopens_once", detail);
+    stop(&host);
+}
+
 int main(int argument_count, char **arguments)
 {
     fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -383,5 +661,11 @@ int main(int argument_count, char **arguments)
     controls_cases();
     no_decoder_cases();
     mse_cases();
+    threaded_stall_cases();
+    threaded_switch_cases();
+    threaded_mse_switch_cases(0);
+    threaded_mse_switch_cases(1);
+    threaded_mse_cases(0);
+    threaded_mse_cases(1);
     return check_summary("media_element");
 }

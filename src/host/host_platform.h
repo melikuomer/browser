@@ -19,6 +19,14 @@ typedef struct HostFixture {
     char *path;   // file
 } HostFixture;
 
+typedef struct HostPicture {
+    int64_t at_ms;
+    int64_t pts_ms;
+    int64_t audio_ms;
+    uint32_t width;
+    uint32_t height;
+} HostPicture;
+
 typedef struct HostCounters {
     uint64_t fetch_starts;
     uint64_t fetch_cancels;
@@ -99,6 +107,18 @@ typedef struct HostPlatform {
     uint32_t last_frame_width;
     uint32_t last_frame_height;
     uint32_t last_frame_pixel;
+    // #108: set before browser_create: the core runs media on its own thread (Platform.media_threaded).
+    int media_threaded;
+    // Every picture handed over (video_frame with pixels), under lock: when (host_now), its
+    // timestamp (media_fake writes it into the last pixel), its size, and the audio clock then
+    // (ms of the one open sink's played frames, -1 with no sink or several).
+    HostPicture *pictures;
+    uint32_t picture_count;
+    uint32_t picture_capacity;
+    // The longest browser_run of the run loop (host_now ms at its start and end): page script
+    // holding the core thread shows here.
+    int64_t longest_run_start;
+    int64_t longest_run_end;
 } HostPlatform;
 
 void host_platform_init(HostPlatform *host, int virtual_clock);

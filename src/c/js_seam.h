@@ -44,6 +44,9 @@ void js_process_destroy(JsProcess *process);
 // answers "", MediaSource.isTypeSupported false).
 struct Platform;
 void js_process_set_platform(JsProcess *process, const struct Platform *platform);
+// #108: the media thread queued events or drawing changes since the last call: the core runs the
+// media of every tab now (their timers may not be due). Clears the flag.
+int js_process_media_due(JsProcess *process);
 // Tools only: media plays unmuted without a user gesture (the autoplay policy off).
 void js_process_set_autoplay(JsProcess *process, int allowed);
 // Dedicated workers (#83) post from their own threads; wake is how they say so (any thread, any

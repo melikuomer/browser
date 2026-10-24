@@ -112,6 +112,7 @@ void js_process_destroy(JsProcess *process)
     pthread_cond_destroy(&process->worker_ended);
     script_cache_close(process->script_cache);
     js_web_process_destroy(process);
+    media_process_end(process);  // #108: the media thread stops; every page with media is gone by now
     if (process->cookies_ready)
         cookie_jar_destroy(&process->cookies);
     free(process);

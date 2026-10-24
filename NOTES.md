@@ -2230,3 +2230,63 @@ ad -> content switch in one element), an MSE quality switch (a new init segment)
 seek or from the old source shown after it, events in spec order. about:media's new counts. TSan on the media suites.
 Measured on Linux under a scripted stall (the same busy loop, frames reaching the skin per stalled second), phone: not
 measured.
+
+### #108 status: what landed against the design above
+
+- **Files.** src/c/media_player.c (MediaRuntime: the lock, the media thread, its page list, the core's holds per kind;
+  media_enter/media_leave on every entry point; one trampoline locks every native; run_page lets the lock go around page
+  script; tick_players/media_pass; tick_busy; mirror_attributes; drawing_changed/drawing_sync; the malloc'd task queue),
+  media_player.h (reports), platform.h (media_threaded, media_thread_begin/end, the threads contract), js_seam.{c,h}
+  (media_process_end; js_process_media_due), browser.c (a tab's media runs when the media thread queued work for it),
+  browser_about.c (about:media), media.c/media.h (the staged-marking search), media_fake.c (timestamps in the last
+  pixel), host platform (media_threaded, the pictures record, the longest core run). Skins: jni_browser.c (phone:
+  threaded, the media thread attached to the JVM at its start), linux_media.c (threaded), win32_platform.c (threaded,
+  nothing decodes there until #101).
+- **Changes from the design, and why.**
+  - *The append's work runs with the lock let go.* The coordinator's case (a 30 MB append while a video plays) held the
+    lock 6.2 s at first. Two causes: (1) track_buffer_mark walked every staged frame for every frame appended, so an
+    append was quadratic in its frame count (90 000 frames: 7.1-7.5 s on the pre-#108 core too); staged frames in dts
+    order (almost always) are now searched like merged ones: 84-121 ms. (2) Even then the parse and copy held the lock
+    for that long. media_source_buffer_append and _remove now run with the lock let go (buffer_work_begin/end), and the
+    attached player's ticks keep off its track buffers meanwhile (tick_busy: drain, present, write PCM, the clock held
+    at the end of the range last seen; no feeding, no ready state). appendBuffer's copy of the bytes is outside it too.
+    Holds left for an append: the bookkeeping around it, mostly the buffered ranges (sorted by pts over 90 000 frames):
+    9-15 ms for 30 MB on the host, 6.2 ms longest on YouTube.
+  - *The core is told when the media thread queued events* (js_process_media_due): browser_run runs a tab's media
+    only when its timers are due, and the media thread's ticks are not the core's timers. Found on the Linux build
+    (YouTube's timeupdate listeners never ran), red on the host (threaded_events_reach_the_page_on_time).
+  - *Platform.media_status is called under the lock* (js_process_media_status): the media thread changes what a
+    platform counts.
+- **What #101 (branch wmedia, Windows) must change to merge** (mechanical): win32_media.h's "called by one thread at a
+  time (the core thread today; a media thread tomorrow is fine)" holds as written: the media lock gives one thread at a
+  time, but the thread varies (the media thread for open/feed/output/audio_open/audio_write/video_frame, the core thread
+  for flush/pause/close/audio_position). (1) com_on_this_thread must run on the first arrival of *each* thread in every
+  entry (not only at init): the media thread opens decoders, the core thread may flush or close them; MF and WASAPI
+  objects are agile in the MTA, so either thread may use them. (2) Optionally plug Platform.media_thread_begin /
+  media_thread_end: CoInitializeEx(NULL, COINIT_MULTITHREADED) at begin and CoUninitialize at end, so the media
+  thread's COM lifetime is its own instead of "kept until the thread ends". (3) win32_platform.c already sets
+  media_threaded = 1 (this branch); nothing else in the Win32 skin changes. The WASAPI render thread stays as it is.
+- **Measured.**
+  - Host, fake decoder, real clock (test_media_element, -O1 zig cc; logs/125714-108-media-element-new.log): a 1 s
+    busy loop in page script while a 24 fps video plays: pictures handed over in its middle 800 ms: inline (the pre-#108
+    path) 0, longest gap 799 ms; media thread 19-20, longest gap 42-43 ms, worst |timestamp - audio clock| 1-2 ms over
+    19-20 pictures (bound 52 ms). A 30 MB append while it plays: 83-98 ms, 2 pictures in its span, longest gap 42 ms,
+    longest append hold 9.4-11 ms; on the pre-#108 core 7131 ms with one picture (logs/124355-108-red-media-element.log).
+  - Linux, scripted stall A/B (ab-measure: A = m52, pre-#108; B = this branch; A, B, A2 x 5 rounds, 3 stalls each; host
+    load 2.3-2.9 with a gate compiling; logs/125949-108-linux-stall-ab.log and -verdict.log): paints per second over a
+    console line that holds the core thread 1 s (the call's window is ~1.25 s): A 9.6 (min 6.3), B 26.5 (min 25.2),
+    A2 9.6; A/A floor -0.0 [-2.6, 2.2]; B - A +16.8 [15.4, 18.5], outside the floor. Phone: not measured.
+  - YouTube on Linux (logs/131616-108-youtube-about-media.log): with the core thread's longest run at 836 ms and 16 runs
+    over 100 ms, the element showed 1466 of 1469 pictures, 0 dropped, longest gap between pictures 50 ms; the media
+    lock's core holds: append 624, longest 6.2 ms, p99 4.5 ms; other 54488, longest 4.7 ms; the media thread's longest
+    pass 23.9 ms.
+- **Found on the way, not fixed (pre-existing, same on the pre-#108 core).** (1) An MSE codec switch through changeType
+  from mp4 to WebM (h264-frag, then vp8.webm at timestampOffset 2.083) appends no frames: buffered stays 0.083-2.083.
+  (2) A representation switch reopens the decoder without draining the old one: the pictures it still held are lost
+  (375 ms of pictures at the fake's 8-frame reorder queue, inline and threaded alike); draining before the reopen would
+  keep them. (3) A buffered gap of 83 ms stalled playback for 1.2 s in the same test (the clock stops at a range's end;
+  readiness counts the next range as reachable). (4) The Linux UA gets desktop YouTube on www.youtube.com unless
+  app=m&persist_app=1 is passed.
+- **Not done, with reasons.** Android and Windows are compiled, not run (no device by rule, no Windows); the phone's
+  AAudio sink was already off the core thread (#99), its MediaCodec calls now come from the media thread. TSan covers
+  the host suites that drive the media thread (media_element, about, browser), not the skins.

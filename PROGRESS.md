@@ -4870,3 +4870,58 @@
   a media lock; the core holds the lock only inside media code; Platform.media_threaded opts in (inline otherwise, for
   the virtual-clock tests); DOM-facing effects mirrored or deferred to the core; platform calls serialised by the lock.
   Next: red test in tests/test_media_element.c (threaded host, real clock, 1 s busy loop), then the core change.
+- 12:55 Coordinator (message, on d8df4f3): boundary right; add (1) core-thread hold times of the media lock per kind
+  (append, remove, seek flush, page end), longest and p99, on YouTube and an MSE fixture with large appends, the
+  longest in about:media beside the media thread's longest pass; (2) if an append holds it longer than a frame,
+  demux outside the lock and publish under it; red test: a 30 MB append on the core thread does not delay a due
+  picture past the stated bound; (3) NOTES: what #101 (wmedia) must change for media_thread_begin/end.
+- 12:45-13:43 Core change written (uncommitted yet): src/c/media_player.c MediaRuntime (lock, media thread, page list,
+  core-thread hold stats per kind), media_enter/media_leave on every entry point, one locking trampoline for the
+  natives, run_page drains tasks with the lock let go around page script, tick_players/media_pass, mirrored attributes,
+  drawing deferred to the core (drawing_changed/drawing_sync), malloc'd task queue, tick_busy; platform.h
+  media_threaded + media_thread_begin/end + the threads contract; js_seam.c media_process_end; about:media lines
+  (media thread, holds per kind, late frames, picture gap). Host: media_threaded, pictures recorded (pts stamped by
+  media_fake into the last pixel), longest core run window.
+- Found while measuring the coordinator's 30 MB append: media.c track_buffer_mark walked every staged frame for every
+  frame appended (quadratic): 30 MB = 90 000 frames took 7.1-7.5 s. Staged frames in dts order are now searched like
+  merged ones: 84-121 ms. And the append/removal work now runs with the media lock let go (buffer_work_begin/end).
+- 13:43 RED (tests from this tree, core at b872038 + a js_tab_media_runtime stub) [logs/124355-108-red-media-element.log]:
+  "passed 46 failed 6": stall_pictures_keep_coming / stall_longest_picture_gap / stall_av_sync_within_bound ("stalled
+  999 ms: ... media thread 0 pictures, longest gap 799 ms"), threaded_huge_append_keeps_pictures ("30001884 bytes
+  appended in 7131 ms; pictures in that span 1, longest gap 7130 ms"), about_media_threaded, about_media_shows_the_pace.
+- 13:42 GREEN on this tree (-O1, zig cc) [logs/124239-108-media-element-new.log]: "suite media_element: passed 52
+  failed 0 skipped 0"; stall: inline 0 pictures (gap 799 ms) vs media thread 20 pictures, longest gap 42 ms, worst A/V
+  1 ms over 20; 30 MB append 83 ms, 2 pictures in its span, gap 42 ms, append hold longest 9.7 ms.
+- Seen, pre-existing (same on b872038): an MSE codec switch (h264-frag then changeType vp8 + vp8.webm at
+  timestampOffset 2.083) never plays past 2.083 s inline or threaded; not this item's. Investigating next.
+- 12:55-12:57 Found by running the Linux build: with the media thread, the events it queued reached the page only when
+  something else ran the tab (browser_run runs a tab's timers and media only at timer_due). Red: test_media_element
+  threaded_events_reach_the_page_on_time "0 timeupdates, spread 0 ms" [logs/125618-108-red-events-on-time.log]; fix:
+  js_process_media_due (the media thread's wake marks every tab due once; browser.c); green 61/0/0
+  [logs/125714-108-media-element-new.log].
+- TSan (gcc 14.2 -fsanitize=thread, setarch -R: TSan cannot map memory with this kernel's ASLR) on media_element:
+  0 ThreadSanitizer reports; one timing check (30 MB append bound) fails under TSan's slowdown, so timing bounds are
+  not checked in sanitized builds (said in the test) [logs/124918-108-tsan-media-element.log].
+- NDK clang -fsyntax-only -Werror of jni_browser.c, media_android.c, media_player.c, js_seam.c, browser_about.c for
+  aarch64 and x86_64 API 26: 10 of 10 clean [logs/125408-108-ndk-compile.log].
+- 13:02 Linux A/B under a scripted stall (/tmp tools stall_ab.sh: tests/linux_smoke/site/media.html, looping 24 fps
+  H.264+AAC, a console line holding the core thread 1 s; paints per second over the console call, ~1.25 s of which 1 s
+  stalled; rounds A B A2 x5, 3 stalls each; host load 2.3-2.9 with the core gate compiling)
+  [logs/125949-108-linux-stall-ab.log, -verdict.log]: A = m52 (pre-#108) median 9.6 (min 6.3), B = media thread
+  26.5 (min 25.2), A2 9.6; A/A floor -0.0 [-2.6, 2.2]; B - A +16.8 [15.4, 18.5]: more pictures during a stall,
+  outside the floor. Phone: not measured.
+- 13:16 YouTube on Linux (media thread build, m.youtube.com watch page, AV1 + Opus over MSE, ~2 min, tapped to play)
+  [logs/131616-108-youtube-about-media.log]: core thread longest run 836 ms, 16 runs over 100 ms; the element: 1469
+  decoded, 1466 shown, 0 dropped (0 superseded, 0 late), longest gap between pictures 50 ms, between ticks 40 ms,
+  audio ran dry 0 times; media thread 31325 passes, longest pass 23.9 ms; core holds of the media lock: append 624,
+  longest 6.2 ms, p99 4.5 ms; other 54488, longest 4.7 ms, p99 0.0 ms.
+- 12:58-13:58 Gate for the core commit on the frozen copy (out/tmp-w-e3bf35/frozen-core: HEAD + the core files, no
+  skin opt-ins; clang 22.1.8 zig cc, gcc 14.2.0 for ASan/TSan, openjdk 21.0.12.1; load 2-4 with the Linux A/B and a
+  YouTube session beside it): tests/run.sh "suites failed 0", wpt_fast "passed 272 failed 266 skipped 0 (regressions
+  0, improved 12)", layout 253/0/0, media 88/0/0, media_android 45/0/0, windows_compile 42/0/0, macos_compile 39/0/0,
+  linux_smoke inline (no skin opts in yet) [logs/125825-108-core-host-suites.log]; ASan+UBSan "suites failed 0"
+  (standing skips: linux_smoke, DomTest, BrowserTest, raster_diff) [logs/131926-108-core-asan.log]; TSan
+  [logs/134723-108-core-tsan.log]: 0 ThreadSanitizer reports, media_element 60/0/0 (the 30 MB timing bound is not
+  checked when sanitized), about 72/0/0, browser: SEGV after 82 passes inside host_platform.c http_main's sscanf of
+  the status line: the host HTTP client's receive buffer is not NUL-terminated and glibc's vsscanf reads to a NUL
+  (pre-existing harness bug, not the media thread; fixed in its own commit next).

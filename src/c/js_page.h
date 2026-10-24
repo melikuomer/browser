@@ -369,6 +369,9 @@ struct JsProcess {
     const struct Platform *platform;
     uint32_t next_media_surface;
     uint8_t media_autoplay;  // tools only: no autoplay policy
+    // #108: the media lock, the media thread and the pages it ticks (media_player.c), made with
+    // the first page that has media, ended by js_process_destroy (media_process_end).
+    struct MediaRuntime *media_runtime;
 };
 
 struct JsTab {

@@ -884,6 +884,28 @@ static void host_video_frame(void *context, uint32_t surface, const uint8_t *bgr
     host->last_frame_width = width;
     host->last_frame_height = height;
     host->last_frame_pixel = bgra ? (uint32_t)bgra[0] | (uint32_t)bgra[1] << 8 | (uint32_t)bgra[2] << 16 | (uint32_t)bgra[3] << 24 : 0;
+    if (!bgra || width == 0 || height == 0)
+        return;
+    // #108: when each picture reached the skin and what it was, for the A/V and stall tests.
+    const uint8_t *last = bgra + (size_t)(height - 1) * stride + (size_t)(width - 1) * 4;
+    HostPicture picture;
+    picture.at_ms = host_now(host);
+    picture.pts_ms = (int64_t)last[0] | (int64_t)last[1] << 8 | (int64_t)last[2] << 16;
+    picture.audio_ms = media_fake_single_sink_ms(&host->media);
+    picture.width = width;
+    picture.height = height;
+    pthread_mutex_lock(&host->lock);
+    if (host->picture_count == host->picture_capacity) {
+        uint32_t capacity = host->picture_capacity ? host->picture_capacity * 2 : 1024;
+        HostPicture *grown = realloc(host->pictures, (size_t)capacity * sizeof *grown);
+        if (grown) {
+            host->pictures = grown;
+            host->picture_capacity = capacity;
+        }
+    }
+    if (host->picture_count < host->picture_capacity)
+        host->pictures[host->picture_count++] = picture;
+    pthread_mutex_unlock(&host->lock);
 }
 
 static void host_media_status(void *context, char *text, size_t capacity)
@@ -1003,6 +1025,7 @@ Platform host_platform_interface(HostPlatform *host)
     platform.audio_close = host_audio_close;
     platform.video_frame = host_video_frame;
     platform.media_status = host_media_status;
+    platform.media_threaded = host->media_threaded;
     return platform;
 }
 
@@ -1032,6 +1055,7 @@ void host_platform_destroy(HostPlatform *host)
     free(host->display_list);
     free(host->console);
     free(host->command_argument);
+    free(host->pictures);
     media_fake_free(&host->media);
     pthread_mutex_destroy(&host->lock);
     pthread_cond_destroy(&host->changed);
@@ -1046,7 +1070,13 @@ int host_run_until(HostPlatform *host, int (*done)(HostPlatform *, void *), void
         pthread_mutex_lock(&host->lock);
         host->pending_wake = 0;
         pthread_mutex_unlock(&host->lock);
+        int64_t run_start = host_now(host);
         int64_t next = browser_run(host->browser);
+        int64_t run_end = host_now(host);
+        if (run_end - run_start > host->longest_run_end - host->longest_run_start) {
+            host->longest_run_start = run_start;
+            host->longest_run_end = run_end;
+        }
         if (done && done(host, opaque))
             return 1;
         int64_t now = host_now(host);

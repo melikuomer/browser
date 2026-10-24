@@ -1131,11 +1131,13 @@ int64_t browser_run(Browser *browser)
         inbox->front = inbox->deferred;
         inbox->deferred = swap;
     }
-    // Timers that are due, in every tab.
+    // Timers that are due, in every tab; every tab when the media thread queued events for its
+    // pages (#108: its ticks are not the core's timers, so no due time says so).
     int64_t now = browser_now(browser);
+    int media_due = js_process_media_due(browser->js);
     for (uint32_t index = 0; index < browser->tab_count; index++) {
         BrowserTab *tab = browser->tabs[index];
-        if (tab->timer_due >= 0 && tab->timer_due <= now && tab->js)
+        if (((tab->timer_due >= 0 && tab->timer_due <= now) || media_due) && tab->js)
             tab_after_script(browser, tab);
     }
     send_console(browser);

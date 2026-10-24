@@ -1,0 +1,56 @@
+PASS parsed_video_event_sequence
+PASS metadata_attributes
+PASS progress_seen
+PASS play_promise_resolves
+PASS plays_to_the_end
+PASS event_sequence_through_end
+PASS frames_reach_the_skin
+PASS video_decoder_knows_its_surface
+PASS playback_quality
+PASS audio_sink_drives_the_clock
+PASS seek_events
+PASS seek_position
+PASS loop_seeks_to_start
+PASS unmuted_play_without_gesture_rejects
+PASS can_play_type
+PASS errors_not_media_and_missing
+PASS about_media_lists_the_element
+PASS about_media_shows_the_pace
+PASS navigation_ends_media_resources
+PASS about_media_platform_counts
+PASS source_children_selection
+PASS mp3_audio_plays_to_its_end
+PASS audio_element_has_no_video_size
+PASS muted_audio_plays
+PASS sink_told_muted
+PASS sink_told_new_volume
+PASS sink_told_only_on_change
+PASS controls_video_ready
+PASS tap_on_controls_plays_unmuted
+PASS second_tap_pauses
+PASS no_decoders_can_play_type
+PASS no_decoders_element_errors
+PASS is_type_supported
+PASS mse_open_append_end
+PASS mse_element_ready
+PASS mse_plays_to_the_end
+PASS mse_add_source_buffer_unsupported
+PASS mse_not_supported_error
+  (stalled 1000 ms: inline (before #108) 0 pictures, longest gap 799 ms; media thread 20 pictures, longest gap 42 ms, worst A/V 1 ms over 20; inline stall 999 ms)
+PASS stall_pictures_keep_coming
+PASS stall_longest_picture_gap
+PASS stall_av_sync_within_bound
+PASS threaded_seek_events
+PASS threaded_seek_shows_nothing_older
+PASS threaded_switch_plays
+PASS threaded_switch_old_pictures_stop
+PASS threaded_pause_play
+PASS about_media_threaded
+PASS inline_mse_plays
+PASS inline_mse_huge_appended
+  (inline: 30001884 bytes appended in 84 ms (append task to updateend); pictures in that span 0, longest gap 83 ms; core holds of the media lock: append 6, longest 11.4 ms, p99 11.4 ms; other longest 18.1 ms)
+PASS threaded_mse_plays
+PASS threaded_mse_huge_appended
+  (media thread: 30001884 bytes appended in 83 ms (append task to updateend); pictures in that span 2, longest gap 42 ms; core holds of the media lock: append 6, longest 9.7 ms, p99 9.7 ms; other longest 15.3 ms)
+PASS threaded_huge_append_keeps_pictures
+suite media_element: passed 52 failed 0 skipped 0
