@@ -4350,3 +4350,30 @@
   expected), media_android 41/0/0, media 88/0/0, media_element 33/0/0, about 72/0/0, web_globals 398/0/0, browser
   161/0/0, linux_smoke 24/0/0, html5lib_tokenizer 6976/0/60 (standing skips), wpt_fast 272/266 (regressions 0, improved
   12).
+- 03:29 Speedometer on the merged tree [logs/032943-96-speedometer-suites.log]: 20 of 20 "done true", 20 "no error".
+- m42 APK number claimed by #96 (w-ede378): checked free in every worktree and branch; versionCode 41 (m39 used 40).
+  Page-load A/B not run here: both sides were measured on their own (#93: NOTES "#93"; #91 on amedia), and this merge
+  changes no code of either.
+- 03:30 MISTAKE: the m42 build was run as `scripts/build.sh --clean`, which is `rm -rf out/` first. It deleted the main
+  tree's out/: the build outputs (host test binaries, objects, PGO data) and the artifacts kept there: browser-m29.exe,
+  m30.apk, m31.exe, m32.apk, m33.exe, m34.apk, m35.exe, m37-linux, and #93's m39.apk, m40.exe, m41-linux (plus my
+  scratch files). Worktrees have their own out/ and were not touched. Restored bit-exact: m39.apk (2f92decb...) and
+  m40.exe (bde49681...) from the payloads of their verified download pages (now also kept as
+  download-page/index-m39.html and index-windows-m40.html), m41-linux (6782b698...) by rebuilding commit 7b4a429 in a
+  scratch worktree (the Linux build is reproducible: the same sha256). Not restored: m29-m35 and m37-linux (their hashes
+  are in this file; the exe and Linux builds can be rebuilt bit-exact from their commits the same way, the APKs maybe
+  not). Next time: no --clean in the main tree.
+- 03:33 m42 APK built from clean (the --clean above) [logs/033033-96-build-m42.log]: out/browser-m42.apk 4949716 B, sha256
+  a85618ca57cb236e8dedab395988dc8ec3ec3fa18de9dd66934b13c7e7833678, versionCode 41, 0.42.0-m42.
+  check.sh run 1 "checks passed 29 failed 1" [logs/033712-96-check-m42.log]: "media imports missing: AMediaCodec_start" on
+  arm64-v8a, yet llvm-readelf lists AMediaCodec_start as imported on both ABIs; runs 2 and 3 "checks passed 30 failed 0"
+  [logs/0337..-96-check-m42-run{2,3}.log]. Cause: `echo "$undefined" | grep -qx` under pipefail: grep -q exits at the first
+  match and the writer can take SIGPIPE, so a matched check fails. Fix: every `echo "$x" | grep -q...` in check.sh,
+  check-linux.sh and check-windows.sh reads a here-string instead. After it: check.sh on m42 30/0
+  [logs/033823-96-check-m42-herestring.log]; check-windows.sh and check-linux.sh on fresh dev builds of the merged tree 6/0
+  and 9/0 [logs/033939-, 033941-96-check-*-dev-herestring.log] (on the m40/m41 files they fail only "prelude and modules
+  embedded", which reads out/windows|linux/embedded_js.c: deleted by the --clean).
+  Download page: download-page/index.html from notes-m42.html, network calls False, zip member sha256 matches, OK
+  [logs/033714-96-download-page-m42.log]. The m39 page is kept as download-page/index-m39.html. Not published; nothing ran
+  on a phone.
+- Done 2026-10-24 03:42.

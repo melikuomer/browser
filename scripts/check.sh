@@ -4,6 +4,8 @@
 # "CHECK ok|FAIL <name>" and the script ends with "checks passed N failed N".
 #   scripts/check.sh [apk]
 set -uo pipefail
+# grep -q reads a here-string, never a pipe: under pipefail an early grep -q exit can SIGPIPE the
+# writer and fail a check that matched (m42's arm64 media imports failed once that way, #96).
 source "$HOME/tools/env.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 APK=${1:-$ROOT/out/browser-m38.apk}
@@ -42,17 +44,17 @@ result $? "native libraries stored uncompressed"
 
 badging=$(timeout 120 "$BUILD_TOOLS/aapt2" dump badging "$APK" 2>&1)
 echo "$badging" | grep -E "^(package|sdkVersion|minSdkVersion|targetSdkVersion|launchable-activity|native-code|uses-permission)"
-echo "$badging" | grep -q "^package: name='dev.meliksah.browser'"
+grep -q "^package: name='dev.meliksah.browser'" <<< "$badging"
 result $? "package dev.meliksah.browser"
-echo "$badging" | grep -qE "^(sdkVersion|minSdkVersion):'26'"
+grep -qE "^(sdkVersion|minSdkVersion):'26'" <<< "$badging"
 result $? "minSdk 26"
-echo "$badging" | grep -q "^targetSdkVersion:'36'"
+grep -q "^targetSdkVersion:'36'" <<< "$badging"
 result $? "targetSdk 36"
-echo "$badging" | grep -q "^launchable-activity: name='dev.meliksah.browser.MainActivity'"
+grep -q "^launchable-activity: name='dev.meliksah.browser.MainActivity'" <<< "$badging"
 result $? "launcher activity dev.meliksah.browser.MainActivity"
-echo "$badging" | grep -q "^native-code: 'arm64-v8a' 'x86_64'"
+grep -q "^native-code: 'arm64-v8a' 'x86_64'" <<< "$badging"
 result $? "native-code arm64-v8a x86_64"
-echo "$badging" | grep -q "uses-permission: name='android.permission.INTERNET'"
+grep -q "uses-permission: name='android.permission.INTERNET'" <<< "$badging"
 result $? "INTERNET permission"
 
 # The prelude and every module the skin reads (Browser.PRELUDE_MODULES) are in the assets: a
@@ -62,7 +64,7 @@ modules=$(sed -n '/PRELUDE_MODULES = {/,/};/p' "$ROOT/src/java/dev/meliksah/brow
 listing=$(unzip -l "$APK")
 missing_modules=""
 for module in prelude $modules; do
-    echo "$listing" | grep -q " assets/$module.js$" || missing_modules="$missing_modules $module"
+    grep -q " assets/$module.js$" <<< "$listing" || missing_modules="$missing_modules $module"
 done
 echo "prelude modules listed: $(echo $modules | wc -w); missing from assets:${missing_modules:- none}"
 [ -n "$modules" ] && [ -z "$missing_modules" ]
@@ -84,7 +86,7 @@ browser_methods=$(timeout 120 "$BUILD_TOOLS/dexdump" -d "$work/classes.dex" 2>/d
     | awk '/Class descriptor/ {class = $4} /name *:/ {name = $3} /type *:/ {if (class ~ /dev\/meliksah\/browser\/Browser;/) print name " " $3}' | tr -d "'")
 missing_methods=""
 for method in "videoSurface (I)Ljava/lang/Object;" "videoShown (III)Z" "videoGone (I)V" "videoPixels (ILjava/nio/ByteBuffer;II)V"; do
-    echo "$browser_methods" | grep -qxF "$method" || missing_methods="$missing_methods [$method]"
+    grep -qxF "$method" <<< "$browser_methods" || missing_methods="$missing_methods [$method]"
 done
 echo "Browser video methods missing:${missing_methods:- none}"
 [ -z "$missing_methods" ]
@@ -100,7 +102,7 @@ for abi in arm64-v8a x86_64; do
     # Captured first: grep -q exits early and pipefail would count readelf's SIGPIPE.
     header=$(timeout 60 "$LLVM/llvm-readelf" -h "$so")
     echo "$header" | grep "Machine:"
-    echo "$header" | grep -q "Machine:.*$machine"
+    grep -q "Machine:.*$machine" <<< "$header"
     result $? "$abi: ELF machine $machine"
     timeout 60 "$LLVM/llvm-readelf" -d "$so" | grep -E 'NEEDED|SONAME|FLAGS'
     needed=$(timeout 60 "$LLVM/llvm-readelf" -d "$so" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p')
@@ -127,7 +129,7 @@ for abi in arm64-v8a x86_64; do
     # import they would fail to load below their level, and the check above would not see it
     # on a phone that has them).
     for library in libmediandk.so libaaudio.so libandroid.so; do
-        echo "$needed" | grep -qx "$library"
+        grep -qx "$library" <<< "$needed"
         result $? "$abi: NEEDED $library"
     done
     media_imports="AMediaCodec_createDecoderByType AMediaCodec_createCodecByName AMediaCodec_configure AMediaCodec_start
@@ -138,7 +140,7 @@ for abi in arm64-v8a x86_64; do
         ANativeWindow_release dlsym"
     missing_imports=""
     for symbol in $media_imports; do
-        echo "$undefined" | grep -qx "$symbol" || missing_imports="$missing_imports $symbol"
+        grep -qx "$symbol" <<< "$undefined" || missing_imports="$missing_imports $symbol"
     done
     echo "media imports missing:${missing_imports:- none}"
     [ -z "$missing_imports" ]

@@ -4,6 +4,8 @@
 # "checks passed N failed N".
 #   scripts/check-linux.sh [out/browser-<label>-linux]
 set -uo pipefail
+# grep -q reads a here-string, never a pipe: under pipefail an early grep -q exit can SIGPIPE the
+# writer and fail a check that matched (m42's arm64 media imports failed once that way, #96).
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 BINARY=${1:-$ROOT/out/browser-dev-linux}
 passed=0
@@ -17,9 +19,9 @@ result() {
 }
 echo "binary: $BINARY ($(stat -c %s "$BINARY") bytes, sha256 $(sha256sum "$BINARY" | cut -d' ' -f1))"
 header=$(readelf -h "$BINARY")
-echo "$header" | grep -q 'Class: *ELF64' && echo "$header" | grep -q 'Machine: *Advanced Micro Devices X86-64'
+grep -q 'Class: *ELF64' <<< "$header" && grep -q 'Machine: *Advanced Micro Devices X86-64' <<< "$header"
 result $? "ELF64 x86-64"
-echo "$header" | grep -qE 'Type: *(DYN|EXEC)'
+grep -qE 'Type: *(DYN|EXEC)' <<< "$header"
 result $? "an executable ($(echo "$header" | awk -F: '/Type:/ {gsub(/^ +/, "", $2); print $2}'))"
 # Only the system libraries the skin is written against (Debian package names in NOTES "#90");
 # anything else would be a dependency nobody decided on.
@@ -48,11 +50,11 @@ echo "modules listed: $(echo $modules | wc -w); missing from the embedded JS:${m
 [ -n "$modules" ] && [ -z "$missing" ]
 result $? "prelude and modules embedded"
 help=$(timeout 10 "$BINARY" --help 2>&1)
-[ $? -eq 0 ] && echo "$help" | grep -q '^usage: browser'
+[ $? -eq 0 ] && grep -q '^usage: browser' <<< "$help"
 result $? "--help answers without a display"
 no_display=$(env -u DISPLAY timeout 10 "$BINARY" 2>&1)
 status=$?
-[ $status -eq 1 ] && echo "$no_display" | grep -q 'cannot open the X display'
+[ $status -eq 1 ] && grep -q 'cannot open the X display' <<< "$no_display"
 result $? "no display: exit 1 with the reason (status $status)"
 echo "checks passed $passed failed $failed"
 [ "$failed" = 0 ]

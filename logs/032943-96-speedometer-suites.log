@@ -1,0 +1,40 @@
+== TodoMVC-JavaScript-ES5 | finished 3/3 done true total 365.8 at TodoMVC-JavaScript-ES5 | no error
+     [presents] 7, 23 fetches
+== TodoMVC-JavaScript-ES6-Webpack-Complex-DOM | finished 3/3 done true total 408.5 at TodoMVC-JavaScript-ES6-Webpack-Complex-DOM | no error
+     [presents] 7, 17 fetches
+== TodoMVC-WebComponents | finished 3/3 done true total 127.6 at TodoMVC-WebComponents | no error
+     [presents] 9, 39 fetches
+== TodoMVC-React-Complex-DOM | finished 3/3 done true total 824.1 at TodoMVC-React-Complex-DOM | no error
+     [presents] 7, 17 fetches
+== TodoMVC-React-Redux | finished 3/3 done true total 1131.3 at TodoMVC-React-Redux | no error
+     [presents] 7, 16 fetches
+== TodoMVC-Backbone | finished 3/3 done true total 208.7 at TodoMVC-Backbone | no error
+     [presents] 7, 26 fetches
+== TodoMVC-Angular-Complex-DOM | finished 3/3 done true total 385.5 at TodoMVC-Angular-Complex-DOM | no error
+     [presents] 10, 20 fetches
+== TodoMVC-Vue | finished 3/3 done true total 235.2 at TodoMVC-Vue | no error
+     [presents] 7, 17 fetches
+== TodoMVC-jQuery | finished 3/3 done true total 1976.0 at TodoMVC-jQuery | no error
+     [presents] 7, 21 fetches
+== TodoMVC-Preact-Complex-DOM | finished 3/3 done true total 111.9 at TodoMVC-Preact-Complex-DOM | no error
+     [presents] 9, 18 fetches
+== TodoMVC-Svelte-Complex-DOM | finished 3/3 done true total 80.8 at TodoMVC-Svelte-Complex-DOM | no error
+     [presents] 9, 18 fetches
+== TodoMVC-Lit-Complex-DOM | finished 3/3 done true total 330.9 at TodoMVC-Lit-Complex-DOM | no error
+     [presents] 7, 20 fetches
+== NewsSite-Next | finished 3/3 done true total 633.7 at NewsSite-Next | no error
+     [presents] 7, 24 fetches
+== NewsSite-Nuxt | finished 3/3 done true total 926.1 at NewsSite-Nuxt | no error
+     [presents] 7, 16 fetches
+== Editor-CodeMirror | finished 2/2 done true total 336.6 at Editor-CodeMirror | no error
+     [presents] 9, 18 fetches
+== Editor-TipTap | finished 2/2 done true total 308.1 at Editor-TipTap | no error
+     [presents] 6, 17 fetches
+== Charts-observable-plot | finished 3/3 done true total 406.1 at Charts-observable-plot | no error
+     [presents] 8, 17 fetches
+== Charts-chartjs | finished 3/3 done true total 556.1 at Charts-chartjs | no error
+     [presents] 6, 16 fetches
+== React-Stockcharts-SVG | finished 3/3 done true total 935.9 at React-Stockcharts-SVG | no error
+     [presents] 7, 16 fetches
+== Perf-Dashboard | finished 3/3 done true total 604.6 at Perf-Dashboard | no error
+     [presents] 9, 29 fetches

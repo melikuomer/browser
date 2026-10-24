@@ -1,0 +1,14 @@
+exe: out/browser-dev.exe (3337728 bytes, sha256 f8f6d16e535d2ba13c6fe5cfa13c280d21a7fd077d6f0b62de6b62f2881bef04)
+  Machine: IMAGE_FILE_MACHINE_AMD64 (0x8664)
+  MajorOperatingSystemVersion: 6
+  MajorSubsystemVersion: 6
+  Subsystem: IMAGE_SUBSYSTEM_WINDOWS_GUI (0x2)
+CHECK ok   x86-64 (AMD64) image
+CHECK ok   GUI subsystem (no console window)
+imports: api-ms-win-crt-convert-l1-1-0.dll api-ms-win-crt-environment-l1-1-0.dll api-ms-win-crt-filesystem-l1-1-0.dll api-ms-win-crt-heap-l1-1-0.dll api-ms-win-crt-locale-l1-1-0.dll api-ms-win-crt-math-l1-1-0.dll api-ms-win-crt-private-l1-1-0.dll api-ms-win-crt-runtime-l1-1-0.dll api-ms-win-crt-stdio-l1-1-0.dll api-ms-win-crt-string-l1-1-0.dll api-ms-win-crt-time-l1-1-0.dll api-ms-win-crt-utility-l1-1-0.dll bcrypt.dll GDI32.dll KERNEL32.dll USER32.dll WINHTTP.dll
+CHECK ok   imports only system DLLs and the UCRT
+CHECK ok   manifest resource embedded
+CHECK ok   manifest has bytes (1125)
+modules listed: 17; missing from the embedded JS: none
+CHECK ok   prelude and modules embedded
+checks passed 6 failed 0

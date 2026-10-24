@@ -4,6 +4,8 @@
 # Prints "CHECK ok|FAIL <name>" per check and ends with "checks passed N failed N".
 #   scripts/check-windows.sh [out/browser-<label>.exe]
 set -uo pipefail
+# grep -q reads a here-string, never a pipe: under pipefail an early grep -q exit can SIGPIPE the
+# writer and fail a check that matched (m42's arm64 media imports failed once that way, #96).
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 EXE=${1:-$ROOT/out/browser-dev.exe}
 READOBJ=$HOME/tools/android-sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readobj
@@ -19,9 +21,9 @@ result() {
 echo "exe: $EXE ($(stat -c %s "$EXE") bytes, sha256 $(sha256sum "$EXE" | cut -d' ' -f1))"
 headers=$(timeout 60 "$READOBJ" --file-headers "$EXE")
 echo "$headers" | grep -E 'Machine:|Subsystem:|MajorOperatingSystemVersion|MajorSubsystemVersion' | sed 's/^ */  /'
-echo "$headers" | grep -q 'Machine: IMAGE_FILE_MACHINE_AMD64'
+grep -q 'Machine: IMAGE_FILE_MACHINE_AMD64' <<< "$headers"
 result $? "x86-64 (AMD64) image"
-echo "$headers" | grep -q 'Subsystem: IMAGE_SUBSYSTEM_WINDOWS_GUI'
+grep -q 'Subsystem: IMAGE_SUBSYSTEM_WINDOWS_GUI' <<< "$headers"
 result $? "GUI subsystem (no console window)"
 # Only what every Windows 10 has: the system DLLs and the Universal CRT's api sets. Anything
 # else would be a DLL to ship beside the exe.
@@ -31,7 +33,7 @@ unexpected=$(echo "$imports" | grep -viE '^(kernel32|user32|gdi32|winhttp|bcrypt
 [ -z "$unexpected" ]
 result $? "imports only system DLLs and the UCRT${unexpected:+ (unexpected: $(echo $unexpected))}"
 resources=$(timeout 60 "$READOBJ" --coff-resources "$EXE")
-echo "$resources" | grep -q 'Type: MANIFEST (ID 24)'
+grep -q 'Type: MANIFEST (ID 24)' <<< "$resources"
 result $? "manifest resource embedded"
 manifest_bytes=$(echo "$resources" | awk '/Type: MANIFEST/ {found = 1} found && /DataSize:/ {print $2; exit}')
 [ "${manifest_bytes:-0}" -gt 0 ]

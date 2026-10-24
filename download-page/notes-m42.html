@@ -1,0 +1,16 @@
+<ul>
+  <li><b>Both of the last two test builds in one:</b> m38 (videos and sound on the phone) and m39 (YouTube fixes and layout), merged. m40 was the Windows build and m41 the Linux one.</li>
+  <li><b>Videos and sound play on the phone</b> through its own decoders (Android MediaCodec and AAudio, no Java in between): H.264, HEVC, VP9, AV1, AAC, Opus, MP3, Vorbis and FLAC, whatever this phone has. Pages are told the truth about what plays; HDR is answered "no" for now.</li>
+  <li><b>YouTube gets much further:</b> on the Linux build of the same engine, the logged-out home page, search, the results and a watch page all load and the video plays with sound. Fourteen engine blockers were fixed for every platform (scripts over 5 MB, attributes on the right elements, custom elements, <code>CSS.supports()</code>, <code>history.pushState</code> across frames, <code>document.all</code>, template copies, and more).</li>
+  <li><b>Layout:</b> flex rows now stretch their items to the row's height, as every browser does, and absolutely positioned boxes size from <code>top</code> + <code>bottom</code>. This touches many sites.</li>
+  <li>A page may use up to 320 MB of script memory and run a script for up to 20 s. <code>about:memory</code> shows the page's script memory (live, peak, by kind). <code>about:media</code> shows the phone's decoders, audio streams and video surfaces.</li>
+  <li><b>Please try, in this order</b> (nothing here ran on a phone):
+    <ol>
+      <li>m.youtube.com: home, then search for something, open a video. Does it play, with its controls on top? Seek? Rotate?</li>
+      <li>https://www.w3schools.com/html/html5_video.asp: tap the video's play bar. Picture moving, sound, in sync?</li>
+      <li>While playing: switch tabs, go to the home screen and back, lock and unlock. Then leave the page and open <code>about:media</code>: "decoders 0 open", "AAudio sinks 0 open", "surfaces 0 held"?</li>
+      <li>Two or three sites you use often: columns and sidebars look the same or better? Anything stretched too tall is the flex change.</li>
+    </ol>
+    Copy <code>about:media</code> and <code>about:memory</code> and export the error log after each, whatever happened.</li>
+  <li>Known: YouTube's search thumbnails are not drawn; video rotation and non-square pixels are ignored; protected (DRM) videos do not play; sound keeps playing when its tab is in the background.</li>
+</ul>
