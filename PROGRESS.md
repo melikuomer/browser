@@ -4551,3 +4551,9 @@
   passed 30 failed 0" [logs/052159-97-check-m43.log]. Download page: download-page/index.html from notes-m43.html, network
   calls False, zip member sha256 matches, OK [logs/052211-97-download-page-m43.log]; m42's page kept as
   download-page/index-m42.html (verified OK against a85618ca...). Not published; nothing ran on a phone.
+- m44 exe number claimed by #97 (w-b91a6a) at 05:22:24: checked free in every worktree, branch and out/.
+- 05:22-05:23 exe m44 [logs/052224-97-build-windows-m44.log]: out/browser-m44.exe 3346432 B, sha256
+  edb57e417b077f6a1c94714e6f4b91044af298ee7d5aaae61ec127d270e8ddc7; check-windows.sh "checks passed 6 failed 0"
+  [logs/052315-97-check-windows-m44.log]. Page: download-page/index-windows.html from notes-m44.html, network calls False,
+  zip member sha256 matches, OK [logs/052320-97-download-page-m44.log]; m40's page stays as index-windows-m40.html
+  (identical to the index-windows.html it replaced, by cmp). Not published; not run on Windows.

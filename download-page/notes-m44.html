@@ -1,0 +1,9 @@
+<p>The Windows build of the same C core as Android m43. Since m40: text past Latin (Russian, Greek, Armenian, Hebrew, Thai and the rest) is laid out at the widths Windows' own fonts give (GDI), so letters no longer overlap or leave gaps, and accents take no room of their own; a background tab shows the title its page sets. Latin pages: layout measured about 2.4 % slower on the build machine, the page's style plus layout total within the noise.</p>
+<h2>Please check</h2>
+<ol>
+  <li>ru.wikipedia.org, any article: letters evenly spaced, no overlaps or gaps inside words.</li>
+  <li>A Greek and a Hebrew page: the same. Hebrew is still drawn left to right (no right-to-left yet).</li>
+  <li>Two tabs, a page loading in the background one: its tab label shows the page's title.</li>
+  <li>Sites you use: they look the same as in m40.</li>
+</ol>
+<p><b>Not yet:</b> right-to-left text and shaping, any video or audio playback (no decoder on Windows), YouTube's search thumbnails. Built and checked on Linux; it has not been run on Windows yet.</p>
