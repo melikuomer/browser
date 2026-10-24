@@ -4870,3 +4870,29 @@
   console. QuickJS words a missing method as "<class>.open is not a function": `window.open()`, `({}).open()` and
   `w=window; w.open()` all give "TypeError: Object.open is not a function"; typeof window.open, indexedDB, caches:
   all "undefined" (checked in this build's console).
+- (1) continued, YouTube's stop, Linux (honest UA, the codec answers narrowed by a throwaway env switch in a local
+  build, out/browser-dev101x-linux, linux_media.c patch not committed): with AV1 refused (Windows m51's answers: H.264,
+  VP9, Opus yes, AV1 no) YouTube picks VP9 webm (fmt 247/244) + Opus (251) and stops like the owner's: buffered stops at
+  exactly 0-60.00, the element is emptied at ~58 s, "Something went wrong. Refresh or try again later."
+  (/tmp/w-9f071a/shots/yt-noav1-stop.png). Same thing #99 saw on Linux. So not Windows-specific.
+  * Why the buffer stops at 60 s: from ~27 s of media on, every SABR POST answer is 107 bytes of UMP and no media:
+    part 47 (12 B), part 58 STREAM_PROTECTION_STATUS = {status 3, max retries 10} (3 = attestation required, as the
+    public googlevideo protocol notes name it), part 35 NEXT_REQUEST_POLICY (read with a page-level hook on
+    ReadableStreamDefaultReader.read; QoE pings show bwm 107 bytes per request and buffer health falling to 0, "vps ER").
+  * The requests' streamer context carries a PO token. Sessions where it is 81 bytes fail at 60 s; sessions where it is
+    89 bytes play on (bodies captured with a page-level Request wrapper and decoded as protobuf: failing vp9-1, vp9-2:
+    81 B from the first request to the last; passing vp9-3, an earlier VP9 run and the H.264 run: 89 B)
+    [reports/windows/101/session-*; logs/*-101-yt-sessions.log]. Tally on this VM: VP9 5 fail / 2 pass, AV1 2/2 pass,
+    H.264 1/1 pass (small n: the codec link is not established; the token size is).
+  * My reading (inference, not verified): the 89-byte token is the one YouTube's attestation (BotGuard) mints; the
+    81-byte one is what the player sends when that minting did not complete or did not pass in this engine, and the
+    server stops serving after 60 s without a good one. GenerateIT (POST /api/jnn/v1/GenerateIT) answered 200 in passing
+    and failing sessions alike. What in our engine makes the attestation fail sometimes is not found: no console error
+    differs between passing and failing sessions. Not fixed. Fixing means finding which web API or behaviour the page's
+    attestation script trips on, as a browser bug (never forging or replaying tokens).
+  * Found on the way: a native crash (SIGSEGV, crash-1792832628-11.log kept in /tmp/w-9f071a/) right after a page script
+    wrapped fetch to clone() googlevideo responses during playback (a Response.clone() of a streamed body, likely).
+    Not reproduced since, not investigated further: its own item.
+  * Declined by the permission system, so not done: a run with the Windows User-Agent on Linux to see whether YouTube
+    throws "Object.open is not a function" there (flagged as bot-check circumvention). (2) therefore rests on the
+    owner's exported error log (file:line).
