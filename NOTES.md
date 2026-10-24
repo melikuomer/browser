@@ -2190,6 +2190,22 @@ imported, mfplat not imported but named for LoadLibrary. The owner's checklist i
     mfuuid or uuid: the brief's "mfuuid" import does not exist as a DLL, and mf.dll is not needed (no media session).
   - *`ahead` counts the frames the same wake queued* (found by a mutant that survived: the extrapolation cap was
     computed before the fill, so it was smaller than what the device held).
+- **After the owner's m51 run on Windows** (2026-10-24; about:media screenshot reports/windows/m51-owner-about-media-youtube.jpg):
+  YouTube played (Media Foundation and WASAPI work there) and stopped after ~40-60 s: reproduced on Linux with the same
+  codec answers, a YouTube attestation cut-off, not this platform (PROGRESS "#101", its own item now). Three changes here:
+  - *The H.264 MFT in low-latency mode* (CODECAPI_AVLowLatencyMode = 1, VT_UI4, Windows 8+): it otherwise may hold a
+    whole DPB (16 pictures at small sizes) plus its decode threads, and the core stops feeding at 24 samples without
+    output, so a picture could stay on its first frame ("25 in, 1 out" was seen; there it was a paused element, which is
+    normal, but the margin was too thin to leave).
+  - *A sink gets a device and a render thread at its first play*, not at open: the core opens a sink when an element's
+    first PCM is decoded, also while it only preloads (YouTube's four search sounds held four WASAPI streams and four
+    threads, never played). Until then only the ring exists.
+  - *No device: the ring drains silently on the QPC clock* (a device is looked for every 0.5 s): with no speakers at
+    play, or after the last device went away, the clock and the video go on instead of waiting for a device.
+  - about:media's counts are process-wide: "decoders N open in all tabs", "WASAPI sinks N open in all tabs (M on a
+    device ...)", each sink's state ("not played yet, no device", "on a device", "no device: playing silently"). The
+    owner's "decoders 8 open" after YouTube emptied its element were w3schools' two paused videos in another tab (H.264
+    320x176 + AAC 48 kHz each, the BBB clip) and YouTube's four preloaded sounds: no leak.
 - **Threads, for #99's media thread.** Every seam function may be called from any one thread at a time: COM is
   initialised on the calling thread at first use, and video_frame takes App.lock and posts to the window. If #99 moves
   decoder calls to a media thread while about:media's status stays on the core thread, win32_media_status reads the

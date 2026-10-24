@@ -102,6 +102,7 @@ extern float fake_heard[1 << 20];  // first channel of every frame a listener he
 extern int64_t fake_heard_count;
 extern int64_t fake_now;           // 100 ns: QPC
 extern int fake_events_set;
+extern int fake_threads_started;   // start_thread calls (a render thread per sink that played)
 
 void fake_win32_reset(void);
 // An MFT MFTEnumEx lists for this subtype. accepts_user_data: -1 decodes any configuration.

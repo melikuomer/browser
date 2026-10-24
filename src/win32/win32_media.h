@@ -12,10 +12,11 @@
 //   WindowsDecoder  one per decoder_open, until decoder_close (the core: one per track per
 //                   element, closed at the resource's end: a new load, navigation, tab close).
 //   WindowsSink     one per audio_open, until audio_close. Its ring is malloc'd at open and
-//                   freed at close after its render thread was joined. Its WASAPI objects are
-//                   the opening thread's until the render thread starts, the render thread's
-//                   while it runs (it replaces them when the device goes away), the closing
-//                   thread's after the join.
+//                   freed at close after its render thread was joined. The render thread and
+//                   the device stream only exist once the sink was asked to play: a preloaded
+//                   element that never plays holds a ring and nothing of the OS's. Its WASAPI
+//                   objects are the render thread's (it opens them, replaces them when the
+//                   device goes away), and the closing thread's after the join.
 // about:media's platform line (win32_media_status) counts decoders and sinks, opened and closed.
 //
 // Every OS call goes through WindowsMediaApi (mfplat's exports, COM's, events, threads, the
@@ -156,6 +157,7 @@ typedef struct WindowsSink {
     _Atomic int64_t flush_to;      // the ring frame a flush skips to
     _Atomic uint32_t flush_asked;  // flush_generation, published after flush_to
     _Atomic int want_paused;
+    _Atomic int played;            // play was asked once: until then no device and no render thread (a preload)
     _Atomic int closing;
     _Atomic uint32_t gain_bits;    // the volume as a float's bits, applied as frames go to the device
     // The render thread's own.
@@ -167,7 +169,9 @@ typedef struct WindowsSink {
     UINT32 period_frames;          // its default period
     UINT64 clock_frequency;        // IAudioClock's units per second
     int running;                   // the client is started
-    int lost;                      // the device went away and no new one opened yet
+    int lost;                      // no device: not opened yet, or it went away and no new one opened since
+    int64_t retry_at;              // QPC (100 ns): the next device open attempt while lost
+    int64_t silent_time;           // QPC up to which the ring was drained silently (no device); 0: not draining
     int was_short;                 // the last wake padded with silence
     int64_t given;                 // device frames handed over since its position was 0
     int64_t ring_read;             // the next ring frame for the device
@@ -186,6 +190,7 @@ typedef struct WindowsSink {
     _Atomic uint32_t ran_short;         // wakes that found the ring short while playing
     _Atomic uint32_t reopened;          // device losses survived
     _Atomic uint32_t render_error;      // the render thread's last failed WASAPI call (an HRESULT), for about:media
+    _Atomic int device_state;           // about:media: 0 not played yet (no device), 1 on a device, 2 no device: silent
 } WindowsSink;
 
 // A codec's answer, kept for the process: 0 not asked yet, 1 yes, -1 no. For the codecs whose

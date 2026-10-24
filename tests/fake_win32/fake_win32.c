@@ -32,6 +32,7 @@ float fake_heard[1 << 20];
 int64_t fake_heard_count;
 int64_t fake_now;
 int fake_events_set;
+int fake_threads_started;
 
 static pthread_mutex_t fake_lock = PTHREAD_MUTEX_INITIALIZER;
 static int com_balance;  // initialisations not yet undone, all threads (CoUninitialize must match)
@@ -1285,6 +1286,7 @@ static void *thread_main(void *argument)
 static HANDLE fake_start_thread(WindowsThreadEntry entry, void *argument)
 {
     FakeThread *thread = calloc(1, sizeof *thread);
+    fake_threads_started++;
     thread->entry = entry;
     thread->argument = argument;
     if (threaded_mode) {
@@ -1348,6 +1350,7 @@ void fake_win32_reset(void)
     fake_heard_count = 0;
     fake_now = 1000000000;
     fake_events_set = 0;
+    fake_threads_started = 0;
     registry_count = 0;
     devices_alive = 0;
 }

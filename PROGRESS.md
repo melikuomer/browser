@@ -4913,3 +4913,12 @@
   test h264_hold_cases (a fake MFT holding 30, fed like the core, 24 in flight): "fed 24, pictures 0, in flight 24"
   [logs/123206-101-media-windows-hold-red.log]. Fix: CODECAPI_AVLowLatencyMode = 1 (VT_UI4) on the H.264 MFT before its input type. Green: "suite
   media_windows: passed 60 failed 0 skipped 0" [logs/123221-101-media-windows-hold-green.log]; win32_media.c compiles for Windows -O2.
+- (d) Paused, preloaded <audio> each held a WASAPI stream and a render thread (the core opens a sink at the first decoded
+  PCM, preload included). Red [logs/123328-101-media-windows-sink-red.log]: "preload: the ring takes PCM, no device and no render thread yet: sink 1, taken
+  24000, clients 1, threads 1", the four-sounds case, and with no audio device audio_open said no (now: silent
+  playback on the clock). Fix in win32_media.c: audio_open makes the ring only; the first audio_pause(0) starts the
+  render thread, which opens the device; with none (at play, or after the last one went away) it drains the ring
+  silently on QPC and looks for a device every 0.5 s. about:media: "in all tabs", sinks "on a device", each sink's
+  state. Green: "suite media_windows: passed 62 failed 0 skipped 0" [logs/123429-101-media-windows-sink-green.log], gcc ASan+UBSan and TSan the same
+  [logs/*-101-media-windows-{asan,tsan}-sink.log], windows_compile 43/0/0 [logs/*-101-windows-compile-sink.log];
+  mutants 17 of 17 caught, the four new ones included [logs/123501-101-media-windows-mutants-2.log].

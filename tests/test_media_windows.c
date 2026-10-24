@@ -214,7 +214,7 @@ static void h264_cases(void)
     snprintf(detail, sizeof detail, "flushes %d, output after flush %d", transform->flushes, after_flush);
     check(transform->flushes == 1 && after_flush == 0, "flush: the MFT is flushed and 'drained' is forgotten", detail);
     status(detail, sizeof detail);
-    check(strstr(detail, "decoders 1 open (1 opened, 0 closed)") && strstr(detail, "Microsoft H264 Video Decoder MFT (NV12 64x48;"),
+    check(strstr(detail, "decoders 1 open in all tabs (1 opened, 0 closed)") && strstr(detail, "Microsoft H264 Video Decoder MFT (NV12 64x48;"),
           "about:media names the MFT, its output and the open count", detail);
     win32_media_decoder_close(&media, decoder);
     status(detail, sizeof detail);
@@ -222,7 +222,7 @@ static void h264_cases(void)
     snprintf(counts, sizeof counts, "transforms %d, activates %d, shutdowns %d, types %d, samples %d, buffers %d", fake_transforms_alive,
              fake_activates_alive, fake_shutdowns, fake_types_alive, fake_samples_alive, fake_buffers_alive);
     check(fake_transforms_alive == 0 && fake_activates_alive == 0 && fake_shutdowns >= 1 && fake_types_alive == 0 && fake_samples_alive == 0 &&
-              fake_buffers_alive == 0 && strstr(detail, "decoders 0 open (1 opened, 1 closed)"),
+              fake_buffers_alive == 0 && strstr(detail, "decoders 0 open in all tabs (1 opened, 1 closed)"),
           "close: the transform, its activation object (shut down), every type, sample and buffer released", counts);
     win32_media_free(&media);
 
@@ -469,28 +469,31 @@ static void sink_cases(void)
     highest_position = 0;
     position_went_back = 0;
     uint64_t sink = win32_media_audio_open(&media, 48000, 2);
-    FakeClient *client = fake_client_count > 0 ? fake_clients[0] : NULL;
-    snprintf(detail, sizeof detail, "sink %llu, format tag %u, %u ch, %u Hz, %u bits, flags 0x%x, duration %lld, buffer %u",
-             (unsigned long long)sink, client ? client->format.wFormatTag : 0, client ? client->format.nChannels : 0,
-             client ? client->format.nSamplesPerSec : 0, client ? client->format.wBitsPerSample : 0, client ? (unsigned)client->flags : 0,
-             client ? (long long)client->duration : 0, client ? client->buffer_frames : 0);
-    check(sink && client && client->format.wFormatTag == WAVE_FORMAT_IEEE_FLOAT && client->format.nChannels == 2 && client->format.nSamplesPerSec == 48000 &&
-              client->format.wBitsPerSample == 32 &&
-              (client->flags & (AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY)) ==
-                  (AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY) &&
-              client->duration == 1000000 && client->event != NULL,
-          "open: shared-mode float at the stream's rate (the engine converts), event driven, 100 ms buffer", detail);
-    if (!sink || !client)
-        return;
-    // Half a second written before play (the core fills ahead), the device pre-filled, not started.
+    // Half a second written before play (the core fills ahead while an element preloads): only
+    // the ring is used; no device stream and no render thread until it plays (owner's m51: four
+    // preloaded, never played <audio> each held a WASAPI stream and a thread).
     uint32_t taken = write_ramp(sink, 1, 24000);
-    win32_media_sink_render(&media, sink_of(sink));
-    snprintf(detail, sizeof detail, "taken %u, device holds %lld, started %d, position %lld", taken, (long long)client->written, client->started,
-             (long long)position(sink));
-    check(taken == 24000 && client->written == 4800 && client->started == 0, "paused: the device buffer is pre-filled from the ring, not started", detail);
+    snprintf(detail, sizeof detail, "sink %llu, taken %u, clients %d, threads %d, position %lld", (unsigned long long)sink, taken, fake_client_count,
+             fake_threads_started, (long long)position(sink));
+    check(sink && taken == 24000 && fake_client_count == 0 && fake_threads_started == 0, "preload: the ring takes PCM, no device and no render thread yet",
+          detail);
     win32_media_audio_pause(&media, sink, 0);
     win32_media_sink_render(&media, sink_of(sink));
-    check(client->started == 1 && client->starts == 1, "play: the render thread starts the client once it holds audio", NULL);
+    FakeClient *client = fake_client_count > 0 ? fake_clients[0] : NULL;
+    snprintf(detail, sizeof detail, "threads %d, format tag %u, %u ch, %u Hz, %u bits, flags 0x%x, duration %lld, buffer %u, holds %lld, started %d",
+             fake_threads_started, client ? client->format.wFormatTag : 0, client ? client->format.nChannels : 0,
+             client ? client->format.nSamplesPerSec : 0, client ? client->format.wBitsPerSample : 0, client ? (unsigned)client->flags : 0,
+             client ? (long long)client->duration : 0, client ? client->buffer_frames : 0, client ? (long long)client->written : -1ll,
+             client ? client->started : -1);
+    check(fake_threads_started == 1 && client && client->format.wFormatTag == WAVE_FORMAT_IEEE_FLOAT && client->format.nChannels == 2 &&
+              client->format.nSamplesPerSec == 48000 && client->format.wBitsPerSample == 32 &&
+              (client->flags & (AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY)) ==
+                  (AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY) &&
+              client->duration == 1000000 && client->event != NULL && client->written == 4800 && client->started == 1 && client->starts == 1,
+          "play: the render thread opens the device (shared-mode float at the stream's rate, event driven, 100 ms), fills it and starts it",
+          detail);
+    if (!sink || !client)
+        return;
     play_step(sink, 2400);
     int64_t at = position(sink);
     fake_advance(100000);
@@ -619,18 +622,65 @@ static void sink_cases(void)
           "device lost: the old client is released, a new one opened and started, the clock moves on", detail);
     check(!position_went_back, "the position never went back", NULL);
     status(detail, sizeof detail);
-    check(strstr(detail, "WASAPI sinks 1 open (1 opened, 0 closed)") && strstr(detail, "48000 Hz 2 ch: ring") && strstr(detail, "devices lost 1"),
+    check(strstr(detail, "WASAPI sinks 1 open in all tabs (1 on a device; 1 opened, 0 closed)") && strstr(detail, "48000 Hz 2 ch (on a device): ring") && strstr(detail, "devices lost 1"),
           "about:media shows the sink, its ring and the device loss", detail);
     win32_media_audio_close(&media, sink);
     status(detail, sizeof detail);
     char counts[700];
     snprintf(counts, sizeof counts, "clients alive %d; %s", fake_clients_alive, detail);
-    check(fake_clients_alive == 0 && strstr(detail, "WASAPI sinks 0 open (1 opened, 1 closed)"), "close: the client released, the slot free", counts);
-    // No speakers: open says no (the core then plays on its wall clock).
+    check(fake_clients_alive == 0 && strstr(detail, "WASAPI sinks 0 open in all tabs (0 on a device; 1 opened, 1 closed)"), "close: the client released, the slot free", counts);
+    // No speakers when it plays: the sink plays silently on the clock (the ring is drained at the
+    // stream's rate), so the video goes on; a device that appears later is picked up.
     fake_no_audio_device = 1;
-    uint64_t none = win32_media_audio_open(&media, 48000, 2);
+    highest_position = 0;
+    position_went_back = 0;
+    uint64_t quiet = win32_media_audio_open(&media, 48000, 2);
+    write_ramp(quiet, 1, 48000);
+    win32_media_audio_pause(&media, quiet, 0);
+    for (int step = 0; step < 50; step++) {
+        fake_advance(100000);
+        win32_media_sink_render(&media, sink_of(quiet));
+    }
+    int64_t silent_at = position(quiet);
     status(detail, sizeof detail);
-    check(none == 0 && strstr(detail, "WASAPI open 48000 Hz 2 ch failed (0x80070490)"), "no audio device: no sink, and the reason", detail);
+    char line[900];
+    snprintf(line, sizeof line, "position %lld after 500 ms; %s", (long long)silent_at, detail);
+    check(quiet && silent_at >= 23000 && silent_at <= 24000 && strstr(detail, "no device: playing silently") != NULL,
+          "no audio device at play: the clock runs through the ring silently, and about:media says so", line);
+    int clients_before = fake_client_count;
+    fake_no_audio_device = 0;
+    for (int step = 0; step < 60; step++) {
+        fake_advance(100000);
+        fake_device_play(480);
+        win32_media_sink_render(&media, sink_of(quiet));
+    }
+    int64_t later_at = position(quiet);
+    FakeClient *found = fake_client_count > clients_before ? fake_clients[fake_client_count - 1] : NULL;
+    snprintf(line, sizeof line, "clients %d -> %d, started %d, position %lld -> %lld, went back %d", clients_before, fake_client_count,
+             found ? found->started : -1, (long long)silent_at, (long long)later_at, position_went_back);
+    check(found && found->started == 1 && later_at > silent_at && !position_went_back,
+          "a device that appears is opened within half a second and the clock goes on from where the silence left it", line);
+    win32_media_audio_close(&media, quiet);
+    win32_media_free(&media);
+
+    // Four preloaded <audio> that never play (YouTube's search sounds): four rings, no device, no thread.
+    start(0);
+    uint64_t sounds[4];
+    for (int index = 0; index < 4; index++) {
+        sounds[index] = win32_media_audio_open(&media, 44100, 1);
+        float pcm[441];
+        memset(pcm, 0, sizeof pcm);
+        win32_media_audio_write(&media, sounds[index], pcm, 441);
+        win32_media_audio_pause(&media, sounds[index], 1);
+    }
+    status(detail, sizeof detail);
+    snprintf(line, sizeof line, "clients %d, threads %d; %s", fake_client_count, fake_threads_started, detail);
+    check(sounds[3] && fake_client_count == 0 && fake_threads_started == 0 && strstr(detail, "WASAPI sinks 4 open in all tabs (0 on a device"),
+          "preloaded sinks that never played hold no device stream and no thread", line);
+    for (int index = 0; index < 4; index++)
+        win32_media_audio_close(&media, sounds[index]);
+    status(detail, sizeof detail);
+    check(strstr(detail, "WASAPI sinks 0 open in all tabs") != NULL, "closing never-played sinks", detail);
     win32_media_free(&media);
 }
 

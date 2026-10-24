@@ -1232,6 +1232,8 @@ static HRESULT open_device(WindowsMedia *media, WindowsSink *sink)
     sink->given = 0;
     sink->run_count = 0;
     sink->lost = 0;
+    sink->silent_time = 0;
+    atomic_store_explicit(&sink->device_state, 1, memory_order_relaxed);
     return S_OK;
 }
 
@@ -1243,7 +1245,8 @@ static DWORD WINAPI sink_thread(void *argument)
     HANDLE task = media->api.priority_begin ? media->api.priority_begin() : NULL;
     while (!atomic_load_explicit(&sink->closing, memory_order_acquire)) {
         win32_media_sink_render(media, sink);
-        media->api.wait(sink->device_event, sink->command, sink->lost ? 500 : 200);
+        // Without a device the ring drains on the clock: wake often enough for a smooth one.
+        media->api.wait(sink->device_event, sink->command, sink->lost ? 10 : 200);
     }
     if (sink->running && sink->client)
         IAudioClient_Stop(sink->client);
@@ -1279,19 +1282,13 @@ uint64_t win32_media_audio_open(WindowsMedia *media, uint32_t sample_rate, uint3
     memcpy(&bits, &unity, sizeof bits);
     atomic_store(&sink->gain_bits, bits);
     atomic_store(&sink->want_paused, 1);
+    // The ring only: the device stream and the render thread wait for the first play, so a
+    // preloaded element that never plays costs the OS nothing (the owner's m51 had four).
     float *ring = malloc((size_t)sink->ring_frames * channels * sizeof *ring);
     sink->command = media->api.create_event();
     sink->device_event = media->api.create_event();
-    HRESULT result = ring && sink->command && sink->device_event ? open_device(media, sink) : E_OUTOFMEMORY;
-    if (SUCCEEDED(result)) {
-        sink->ring = ring;
-        sink->thread = media->api.start_thread(sink_thread, sink);
-    }
-    if (FAILED(result) || !sink->thread) {
-        char text[160];
-        snprintf(text, sizeof text, "WASAPI open %u Hz %u ch failed (0x%08lx)", sample_rate, channels, (unsigned long)(uint32_t)result);
-        set_error(media, text);
-        release_device(sink);
+    if (!ring || !sink->command || !sink->device_event) {
+        set_error(media, "out of memory for an audio sink");
         if (sink->command)
             media->api.close_handle(sink->command);
         if (sink->device_event)
@@ -1300,6 +1297,8 @@ uint64_t win32_media_audio_open(WindowsMedia *media, uint32_t sample_rate, uint3
         memset(sink, 0, sizeof *sink);
         return 0;
     }
+    sink->ring = ring;
+    sink->lost = 1;
     media->sinks_opened++;
     return (uint64_t)(sink - media->sinks) + 1;
 }
@@ -1376,6 +1375,12 @@ void win32_media_audio_pause(WindowsMedia *media, uint64_t handle, int paused)
         win32_media_audio_position(media, handle);  // the position stays where it was heard
     sink->paused = paused;
     atomic_store_explicit(&sink->want_paused, paused, memory_order_release);
+    if (!paused && !sink->thread) {
+        atomic_store_explicit(&sink->played, 1, memory_order_release);
+        sink->thread = media->api.start_thread(sink_thread, sink);
+        if (!sink->thread)
+            set_error(media, "the audio render thread did not start: this sink stays silent");
+    }
     media->api.set_event(sink->command);
 }
 
@@ -1414,8 +1419,10 @@ void win32_media_audio_close(WindowsMedia *media, uint64_t handle)
         return;
     atomic_store_explicit(&sink->closing, 1, memory_order_release);
     media->api.set_event(sink->command);
-    media->api.join_thread(sink->thread);
-    media->api.close_handle(sink->thread);
+    if (sink->thread) {
+        media->api.join_thread(sink->thread);
+        media->api.close_handle(sink->thread);
+    }
     // The render thread has ended: the device objects are this thread's again.
     if (sink->running && sink->client)
         IAudioClient_Stop(sink->client);
@@ -1429,7 +1436,7 @@ void win32_media_audio_close(WindowsMedia *media, uint64_t handle)
 
 // ---- the audio sink: the render thread -------------------------------------------------------------------
 
-static void publish(WindowsMedia *media, WindowsSink *sink, int64_t time, int64_t ahead)
+static void publish(WindowsMedia *media, WindowsSink *sink, int64_t time, int64_t ahead, int running)
 {
     (void)media;
     uint32_t sequence = atomic_load_explicit(&sink->sequence, memory_order_relaxed);
@@ -1439,7 +1446,7 @@ static void publish(WindowsMedia *media, WindowsSink *sink, int64_t time, int64_
     atomic_store_explicit(&sink->published_time, time, memory_order_relaxed);
     atomic_store_explicit(&sink->published_ahead, ahead, memory_order_relaxed);
     atomic_store_explicit(&sink->published_flush, sink->flush_done, memory_order_relaxed);
-    atomic_store_explicit(&sink->published_running, sink->running, memory_order_relaxed);
+    atomic_store_explicit(&sink->published_running, running, memory_order_relaxed);
     atomic_store_explicit(&sink->sequence, sequence + 2, memory_order_release);
 }
 
@@ -1457,8 +1464,30 @@ static void lose_device(WindowsMedia *media, WindowsSink *sink, HRESULT result)
     sink->run_count = 0;
     sink->lost = 1;
     atomic_fetch_add_explicit(&sink->reopened, 1, memory_order_relaxed);
-    if (SUCCEEDED(open_device(media, sink)))
-        sink->lost = 0;
+    if (FAILED(open_device(media, sink)))
+        sink->retry_at = media->api.now_100ns() + 5000000;
+}
+
+// No device (none at play, or the last one went away and no other opened): the ring drains at
+// the stream's rate on the QPC clock, unheard, so the media clock and the video go on as they
+// would with no sound card; a device is looked for every half second.
+static void render_silently(WindowsMedia *media, WindowsSink *sink, int64_t now, int want_paused)
+{
+    atomic_store_explicit(&sink->device_state, 2, memory_order_relaxed);
+    int64_t available = atomic_load_explicit(&sink->ring_written, memory_order_acquire) - sink->ring_read;
+    if (want_paused || sink->silent_time == 0) {
+        sink->silent_time = want_paused ? 0 : now;
+        publish(media, sink, now, available, !want_paused);
+        return;
+    }
+    int64_t due = (now - sink->silent_time) * (int64_t)sink->sample_rate / 10000000;
+    int64_t take = due < available ? due : available;
+    sink->ring_read += take;
+    sink->heard = sink->ring_read;
+    atomic_store_explicit(&sink->read_position, sink->ring_read, memory_order_release);
+    // The clock waits where the ring ran dry, as a device does: no burst when audio comes back.
+    sink->silent_time = take < due ? now : sink->silent_time + take * 10000000 / (int64_t)sink->sample_rate;
+    publish(media, sink, now, available - take, 1);
 }
 
 static void add_run(WindowsSink *sink, int64_t device_start, int64_t length, int64_t ring_start)
@@ -1506,13 +1535,19 @@ void win32_media_sink_render(WindowsMedia *media, WindowsSink *sink)
         sink->flush_done = asked;
     }
     int64_t now = media->api.now_100ns();
+    int want_paused = atomic_load_explicit(&sink->want_paused, memory_order_acquire);
     if (sink->lost) {
-        if (FAILED(open_device(media, sink))) {
-            publish(media, sink, now, 0);
+        if (!atomic_load_explicit(&sink->played, memory_order_acquire)) {
+            publish(media, sink, now, 0, 0);  // a preload: no device until it plays
+            return;
+        }
+        if (now >= sink->retry_at && FAILED(open_device(media, sink)))
+            sink->retry_at = now + 5000000;
+        if (sink->lost) {
+            render_silently(media, sink, now, want_paused);
             return;
         }
     }
-    int want_paused = atomic_load_explicit(&sink->want_paused, memory_order_acquire);
     if (want_paused && sink->running) {
         IAudioClient_Stop(sink->client);
         sink->running = 0;
@@ -1529,7 +1564,7 @@ void win32_media_sink_render(WindowsMedia *media, WindowsSink *sink)
         HRESULT result = IAudioClock_GetPosition(sink->clock, &position, &counter);
         if (FAILED(result)) {
             lose_device(media, sink, result);
-            publish(media, sink, now, 0);
+            publish(media, sink, now, 0, 0);
             return;
         }
         int64_t played = (int64_t)(position * sink->sample_rate / sink->clock_frequency);
@@ -1569,7 +1604,7 @@ void win32_media_sink_render(WindowsMedia *media, WindowsSink *sink)
     HRESULT result = IAudioClient_GetCurrentPadding(sink->client, &padding);
     if (FAILED(result)) {
         lose_device(media, sink, result);
-        publish(media, sink, now, 0);
+        publish(media, sink, now, 0, 0);
         return;
     }
     UINT32 room = padding < sink->device_frames ? sink->device_frames - padding : 0;
@@ -1589,7 +1624,7 @@ void win32_media_sink_render(WindowsMedia *media, WindowsSink *sink)
         result = IAudioRenderClient_GetBuffer(sink->render, take + silence, &data);
         if (FAILED(result) || !data) {
             lose_device(media, sink, FAILED(result) ? result : E_FAIL);
-            publish(media, sink, now, 0);
+            publish(media, sink, now, 0, 0);
             return;
         }
         float *out = (float *)data;
@@ -1607,7 +1642,7 @@ void win32_media_sink_render(WindowsMedia *media, WindowsSink *sink)
         result = IAudioRenderClient_ReleaseBuffer(sink->render, take + silence, 0);
         if (FAILED(result)) {
             lose_device(media, sink, result);
-            publish(media, sink, now, 0);
+            publish(media, sink, now, 0, 0);
             return;
         }
         if (take > 0)
@@ -1624,13 +1659,13 @@ void win32_media_sink_render(WindowsMedia *media, WindowsSink *sink)
         result = IAudioClient_Start(sink->client);
         if (FAILED(result)) {
             lose_device(media, sink, result);
-            publish(media, sink, now, 0);
+            publish(media, sink, now, 0, 0);
             return;
         }
         sink->running = 1;
         time = media->api.now_100ns();
     }
-    publish(media, sink, time, ahead);
+    publish(media, sink, time, ahead, sink->running);
 }
 
 // ---- about:media and the end ------------------------------------------------------------------------
@@ -1663,7 +1698,7 @@ void win32_media_status(WindowsMedia *media, char *text, size_t capacity)
         at += written > 0 ? (size_t)written : 0;
     }
     if (at < capacity) {
-        written = snprintf(text + at, capacity - at, "; decoders %u open (%llu opened, %llu closed)", decoders,
+        written = snprintf(text + at, capacity - at, "; decoders %u open in all tabs (%llu opened, %llu closed)", decoders,
                            (unsigned long long)media->decoders_opened, (unsigned long long)media->decoders_closed);
         at += written > 0 ? (size_t)written : 0;
     }
@@ -1675,8 +1710,11 @@ void win32_media_status(WindowsMedia *media, char *text, size_t capacity)
                            (unsigned long long)decoder->samples, (unsigned long long)decoder->outputs);
         at += written > 0 ? (size_t)written : 0;
     }
+    uint32_t on_device = 0;
+    for (uint32_t index = 0; index < WINDOWS_MEDIA_SINKS; index++)
+        on_device += media->sinks[index].ring && atomic_load_explicit(&media->sinks[index].device_state, memory_order_relaxed) == 1 ? 1 : 0;
     if (at < capacity) {
-        written = snprintf(text + at, capacity - at, "; WASAPI sinks %u open (%llu opened, %llu closed)", sinks,
+        written = snprintf(text + at, capacity - at, "; WASAPI sinks %u open in all tabs (%u on a device; %llu opened, %llu closed)", sinks, on_device,
                            (unsigned long long)media->sinks_opened, (unsigned long long)media->sinks_closed);
         at += written > 0 ? (size_t)written : 0;
     }
@@ -1687,9 +1725,11 @@ void win32_media_status(WindowsMedia *media, char *text, size_t capacity)
         int64_t read = atomic_load_explicit(&sink->read_position, memory_order_acquire);
         int64_t held = sink->written - read;
         uint32_t error = atomic_load_explicit(&sink->render_error, memory_order_relaxed);
-        written = snprintf(text + at, capacity - at, "; %u Hz %u ch: ring %lld of %u ms, ran short %u, devices lost %u%s", sink->sample_rate,
-                           sink->channels, (long long)(held * 1000 / sink->sample_rate), WINDOWS_SINK_RING_SECONDS * 1000,
-                           (unsigned)atomic_load_explicit(&sink->ran_short, memory_order_relaxed),
+        static const char *states[3] = {"not played yet, no device", "on a device", "no device: playing silently"};
+        int state = atomic_load_explicit(&sink->device_state, memory_order_relaxed);
+        written = snprintf(text + at, capacity - at, "; %u Hz %u ch (%s): ring %lld of %u ms, ran short %u, devices lost %u%s", sink->sample_rate,
+                           sink->channels, states[state >= 0 && state <= 2 ? state : 0], (long long)(held * 1000 / sink->sample_rate),
+                           WINDOWS_SINK_RING_SECONDS * 1000, (unsigned)atomic_load_explicit(&sink->ran_short, memory_order_relaxed),
                            (unsigned)atomic_load_explicit(&sink->reopened, memory_order_relaxed), sink->paused ? ", paused" : "");
         at += written > 0 ? (size_t)written : 0;
         if (error && at < capacity) {
