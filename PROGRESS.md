@@ -4847,3 +4847,8 @@
   and verify-download-page.py "OK" [logs/*-101-download-page-m51.log, logs/*-101-verify-page-m51.log]. Not published,
   not run on Windows. media_windows on the merged tree also under gcc ASan+UBSan and TSan: 58/0/0 each
   [logs/*-101-media-windows-*-merged.log]. Speedometer not rerun: the core here is main's byte for byte.
+- Known in m51, found writing the release note: without #99's Platform.audio_volume the core scales the PCM before it
+  writes, and this sink takes up to 4 s of it, so a volume or mute change is heard up to ~4 s late (the reason #99 made
+  volume a sink call). win32_media_audio_volume exists and is tested (the device hears half at 0.5); plugging it is one
+  forwarder once #99's seam is on main. Waiting for #99's media commits to land on main (11:27: still uncommitted there),
+  then: merge, plug, suites, the next exe.
