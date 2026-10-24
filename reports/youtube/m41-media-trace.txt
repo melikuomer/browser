@@ -1,0 +1,35 @@
+http 131082 GET https://www.youtube.com/s/search/audio/open.mp3 status=200 connection=reused encoding=-
+http 131081 GET https://www.youtube.com/s/search/audio/no_input.mp3 status=200 connection=reused encoding=-
+http 131083 GET https://www.youtube.com/s/search/audio/success.mp3 status=200 connection=reused encoding=-
+http 196613 GET https://www.youtube.com/s/search/audio/failure.mp3 status=200 connection=reused encoding=-
+audio sink 1: ALSA default 44100 Hz 1 channels, pauses
+audio sink 2: ALSA default 44100 Hz 1 channels, pauses
+audio sink 3: ALSA default 44100 Hz 1 channels, pauses
+audio sink 4: ALSA default 44100 Hz 1 channels, pauses
+http 131079 GET https://rr5---sn-hgn7yn76.googlevideo.com/videoplayback?expire=7472420366&ei=a45MezO2oZcNNyhML3qakJ2&ip=63.27.77.34&id=o-AFCUyWRjNyFQA6VNvvKBwjf
+http 131078 GET https://rr5---sn-hgn7yn76.googlevideo.com/videoplayback?expire=7472420366&ei=a45MezO2oZcNNyhML3qakJ2&ip=63.27.77.34&id=o-AFCUyWRjNyFQA6VNvvKBwjf
+http 65615 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/video_camera_add/v2/24px.svg status=200 connection=reused encoding=gzip
+http 65613 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/video/v3/24px.svg status=200 connection=reused encoding=gzip
+http 65565 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/audio/v14/24px.svg status=200 connection=reused encoding=gzip
+http 65614 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/video/v3/24px.svg status=200 connection=reused encoding=gzip
+http 65566 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/audio/v14/24px.svg status=200 connection=reused encoding=gzip
+http 262146 GET https://rr5---sn-hgn7yn76.googlevideo.com/videoplayback?expire=7472420366&ei=a45MezO2oZcNNyhML3qakJ2&ip=63.27.77.34&id=o-AFCUyWRjNyFQA6VNvvKBwjf
+http 196612 GET https://rr5---sn-hgn7yn76.googlevideo.com/videoplayback?expire=7472420366&ei=a45MezO2oZcNNyhML3qakJ2&ip=63.27.77.34&id=o-AFCUyWRjNyFQA6VNvvKBwjf
+http 327683 GET https://rr5---sn-hgn7yn76.googlevideo.com/videoplayback?expire=7472420366&ei=a45MezO2oZcNNyhML3qakJ2&ip=63.27.77.34&id=o-AFCUyWRjNyFQA6VNvvKBwjf
+http 327682 GET https://rr5---sn-hgn7yn76.googlevideo.com/videoplayback?expire=7472420366&ei=a45MezO2oZcNNyhML3qakJ2&ip=63.27.77.34&id=o-AFCUyWRjNyFQA6VNvvKBwjf
+http 393222 GET https://rr7---sn-u0g3jxaa-xnce.googlevideo.com/generate_204 status=204 connection=new encoding=-
+http 458754 POST https://rr7---sn-u0g3jxaa-xnce.googlevideo.com/videoplayback?expire=1792822526&ei=nvjbavHAObrK6dsPir6_wQM&ip=85.153.227.96&id=o-AKqMtOkIJUYiKZk
+http 524291 GET https://rr7---sn-u0g3jxaa-xnce.googlevideo.com/generate_204 status=204 connection=new encoding=-
+http 262151 POST https://rr2---sn-ajnv4c-5w.googlevideo.com/videoplayback?expire=1792822526&ei=nvjbavHAObrK6dsPir6_wQM&ip=85.153.227.96&id=o-AKqMtOkIJUYiKZkg0tt
+http 589826 POST https://rr7---sn-u0g3jxaa-xnce.googlevideo.com/videoplayback?expire=1792822526&ei=nvjbavHAObrK6dsPir6_wQM&ip=85.153.227.96&id=o-AKqMtOkIJUYiKZk
+audio sink 5: ALSA default 48000 Hz 2 channels, pauses
+video surface=6 320x240
+http 393224 GET https://www.youtube.com/ptracking?html5=1&video_id=jNQXAC9IVRw&cpn=Sklmb2JhKZzQOEkR&ei=nvjbavHAObrK6dsPir6_wQM&ptk=youtube_single&oid=dFIR5Xizh4
+http 1048578 POST https://rr8---sn-u0g3jxaa-xncl.googlevideo.com/videoplayback?expire=1792822575&ei=z_jbasv6LPHtqvgPwoiuyAw&ip=85.153.227.96&id=o-AFOuDUf4nsNW6c
+http 458759 POST https://rr4---sn-nv47lns7.googlevideo.com/videoplayback?expire=1792822575&ei=z_jbasv6LPHtqvgPwoiuyAw&ip=85.153.227.96&id=o-AFOuDUf4nsNW6cIv2937
+http 1376257 POST https://rr8---sn-u0g3jxaa-xncl.googlevideo.com/videoplayback?expire=1792822575&ei=z_jbasv6LPHtqvgPwoiuyAw&ip=85.153.227.96&id=o-AFOuDUf4nsNW6c
+audio sink 5: ALSA default 48000 Hz 2 channels, pauses
+video surface=6 640x360
+http 851973 GET https://www.youtube.com/ptracking?html5=1&video_id=NT3LKGucXfc&cpn=16TEOBttKQeW4nXu&ei=z_jbasv6LPHtqvgPwoiuyAw&ptk=youtube_none&pltype=contentug
+http 524296 POST https://rr8---sn-u0g3jxaa-xncl.googlevideo.com/videoplayback?expire=1792822575&ei=z_jbasv6LPHtqvgPwoiuyAw&ip=85.153.227.96&id=o-AFOuDUf4nsNW6cI
+http 1179650 POST https://rr8---sn-u0g3jxaa-xncl.googlevideo.com/videoplayback?expire=1792822575&ei=z_jbasv6LPHtqvgPwoiuyAw&ip=85.153.227.96&id=o-AFOuDUf4nsNW6c

@@ -1,0 +1,8 @@
+<p>The Windows build of the same C core as Android m39, with the fourteen fixes found while making YouTube play on the Linux build: scripts over 5 MB, attributes on the right elements, custom elements, <code>element.style = "..."</code>, <code>CSS.supports()</code> / <code>CSS.escape()</code>, <code>history.pushState</code> across frames, <code>document.all</code>, template copies, a 320 MB script memory limit and a 20 s script time limit. Layout: flex rows stretch their items to the row's height, and absolutely positioned boxes size from <code>top</code> + <code>bottom</code>.</p>
+<h2>Please check</h2>
+<ol>
+  <li>youtube.com: the home page and a search show (logged out). Video does not play on Windows yet (no decoder here).</li>
+  <li>Sites you use: columns, sidebars and buttons look the same or better than in m35; anything stretched too tall is the flex change.</li>
+  <li>Ctrl+Shift+P, <code>about.memory</code>: the "JS heap" table shows live and peak script memory.</li>
+</ol>
+<p><b>Not yet:</b> any video or audio playback (no decoder on Windows), YouTube's search thumbnails. Built and checked on Linux; it has not been run on Windows yet.</p>

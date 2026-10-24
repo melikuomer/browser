@@ -1,0 +1,66 @@
+LegacyDataMixin will be applied to all legacy elements.
+Set `_legacyUndefinedCheck: true` on element class to enable.
+Polymer::Attributes: couldn't decode Array as JSON: [[shownItems]]
+Polymer::Attributes: couldn't decode Array as JSON: [[data.filters]]
+Polymer::Attributes: couldn't decode Array as JSON: [[data.detailedMetadataSnippets]]
+Polymer::Attributes: couldn't decode Array as JSON: [[getMetadata(data)]]
+Polymer::Attributes: couldn't decode Array as JSON: [[data.additionalMetadatas]]
+PerformanceObserver.observe: no supported entry type in longtask; ignored.
+> (function(){var v=document.querySelector('video'); return 'STATE '+Date.now()+' t='+(v?v.currentTime.toFixed(3):'-')+' paused='+(v?v.paused:'-')})()
+< STATE 1792800931789 t=0.000 paused=false
+Polymer::Attributes: couldn't decode Array as JSON: [[data]]
+Polymer::Attributes: couldn't decode Array as JSON: [[sourceAttributions]]
+Uncaught TypeError: cannot set property '__dataHost' of undefined
+    at <anonymous> (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:8832:169)
+    at RZ (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:8989:51)
+    at apply (native)
+    at H (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:13160:76)
+    at apply (native)
+    at S (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:13166:70)
+    at apply (native)
+    at U (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:2021:111)
+    at apply (native)
+    at Q (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:2031:302)
+    at <anonymous> (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:9059:123)
+    at <anonymous> (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:9060:65)
+    at <anonymous> (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:9055:304)
+    at <anonymous> (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:9048:180)
+    at <anonymous> (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:8937:161)
+    at J2b (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:1921:77)
+    at call (native)
+    at deliverMutations (observers.js:74:60)
+> (function(){var v=document.querySelector('video'); return 'STATE '+Date.now()+' t='+(v?v.currentTime.toFixed(3):'-')+' paused='+(v?v.paused:'-')})()
+< STATE 1792800939082 t=0.000 paused=false
+> (function(){var v=document.querySelector('video'); return 'STATE '+Date.now()+' t='+(v?v.currentTime.toFixed(3):'-')+' paused='+(v?v.paused:'-')})()
+< STATE 1792800941479 t=0.000 paused=false
+> (function(){var v=document.querySelector('video'); return 'STATE '+Date.now()+' t='+(v?v.currentTime.toFixed(3):'-')+' paused='+(v?v.paused:'-')})()
+< STATE 1792800944291 t=0.000 paused=false
+> (function(){var v=document.querySelector('video'); return 'STATE '+Date.now()+' t='+(v?v.currentTime.toFixed(3):'-')+' paused='+(v?v.paused:'-')})()
+< STATE 1792800951164 t=1.601 paused=false
+> (function(){var v=document.querySelector('video'); return 'STATE '+Date.now()+' t='+(v?v.currentTime.toFixed(3):'-')+' paused='+(v?v.paused:'-')})()
+< STATE 1792800954511 t=1.961 paused=false
+> (function(){var v=document.querySelector('video'); return 'STATE '+Date.now()+' t='+(v?v.currentTime.toFixed(3):'-')+' paused='+(v?v.paused:'-')})()
+< STATE 1792800957384 t=5.121 paused=false
+> (function(){var v=document.querySelector('video'); return 'STATE '+Date.now()+' t='+(v?v.currentTime.toFixed(3):'-')+' paused='+(v?v.paused:'-')})()
+< STATE 1792800959721 t=7.401 paused=false
+> (function(){var v=document.querySelector('video'); return 'STATE2 t='+v.currentTime.toFixed(3)+' ended='+v.ended})()
+< STATE2 t=0.000 ended=false
+Uncaught TypeError: cannot set property '__dataHost' of undefined
+    at <anonymous> (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:8832:169)
+    at RZ (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:8989:51)
+    at apply (native)
+    at H (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:13160:76)
+    at apply (native)
+    at S (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:13166:70)
+    at apply (native)
+    at U (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:2021:111)
+    at apply (native)
+    at Q (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:2031:302)
+    at <anonymous> (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:9059:123)
+    at <anonymous> (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:9060:65)
+    at <anonymous> (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:9055:304)
+    at <anonymous> (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:9048:180)
+    at <anonymous> (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:8937:161)
+    at J2b (https://www.youtube.com/s/_/ytmainappweb/_/js/k=ytmainappweb.kevlar_base.en_US.S-3XIVWH93E.es5.O/am=AAAAEAAAEICU/d=1/rs=AGKMywEymXHB80m60_9V4p8T8EDMf-ZwZA/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:1921:77)
+    at call (native)
+    at deliverMutations (observers.js:74:60)

@@ -4149,7 +4149,7 @@
 - 01:05 paced playback (clock sink, no ALSA), direct watch page: currentTime 1.201, 2.497, 4.825, 7.157, 9.532, 11.858,
   14.229, 16.559, 18.889 at ~2.33 s wall steps (1.0x), then ended at 19.021. But that page draws the frames off screen:
   the <video> box is at y=-296 (626x352) while #movie_player measures 0 high, so the player area stays black
-  (reports/youtube/08-, 09-direct-watch-playing-*.png, identical). Through search (SPA) the video is drawn and frames
+  (reports/youtube/08-direct-watch-black-before-layout-fix-{a,b}.png, identical). Through search (SPA) the video is drawn and frames
   change (reports/youtube/06-, 07-). Next: why #movie_player has no height on a direct load.
 - Seen, not fixed: Back from a pushState entry reloads the page (one GET /results) instead of firing popstate in the same
   document; search result thumbnails are not drawn; one "cannot set property '__dataHost' of undefined" on the watch
@@ -4249,3 +4249,35 @@
   browser 161/0/0, linux_smoke 24/0/0 (display :193), html5lib_tokenizer 6976/0/60 (the standing skips), wpt_fast
   272/266 (regressions 0, improved 12); clang 22.1.8. ASan+UBSan this item: web_globals, js_frames, js_lifetime, layout
   (logs above).
+- m39 APK number claimed by #93 (w-ede378) at 03:09:33
+- m40 exe number claimed by #93 (w-ede378) at 03:11:31
+- m41 Linux number claimed by #93 (w-ede378) at 03:12:43
+- 03:09-03:13 release (browser-release phase 3), numbers checked free in every worktree and branch right before each build:
+  APK m39 (versionCode 40, 0.39.0-m39; m38 = #91's on amedia used 39) [logs/030933-93-build-m39.log]: out/browser-m39.apk
+  4875988 B, sha256 2f92decbf106968d5215a893c38c9eae575c76883795ea31bbaa0339c1380eb6; check.sh "checks passed 19 failed 0"
+  [logs/031115-93-check-m39.log]; download-page/index.html from notes-m39.html: network calls False, zip member sha256
+  matches, OK [logs/031123-93-download-page-m39.log].
+  exe m40 [logs/031131-93-build-windows-m40.log]: out/browser-m40.exe 3336704 B, sha256
+  bde49681b30918014ab8e3707559db6ba87cd936a67b91b413f118f2287ed66e; check-windows.sh out/browser-m40.exe "checks passed 6
+  failed 0" [logs/031226-93-check-windows-m40.log]; download-page/index-windows.html from notes-m40.html: OK
+  [logs/031231-93-download-page-m40.log].
+  Linux m41 [logs/031243-93-build-linux-m41.log]: out/browser-m41-linux 2859304 B, sha256
+  6782b698f9ba964d4287be6bff5601f704b7bdebdff5dc859441ae0afe53d9ac; check-linux.sh "checks passed 9 failed 0"
+  [logs/031335-93-check-linux-m41.log]; linux_smoke against it 24/0/0 on :193 [logs/031335-93-smoke-m41-linux.log].
+  Nothing published. Nothing run on a phone or on Windows.
+- 03:14 final end to end on out/browser-m41-linux (display :193, ALSA "default" = file plugin over the null device):
+  m.youtube.com -> www.youtube.com/?app=desktop (reports/youtube/11-m41-home.png), masthead search "me at the zoo" -> results
+  (12-m41-results.png), click "Me at the zoo" -> /watch?v=jNQXAC9IVRw (SPA), autoplay after the click: currentTime 1.601,
+  1.961, 5.121, 7.401 at ~2.4-3 s samples (the null device is not paced; the clock sink run earlier was 1.0x: 2.33 s media
+  per 2.33 s wall), player frames 13-m41-playing-a.png vs 14-m41-playing-b.png: 65.3 % of the player's pixels changed,
+  captions and progress bar drawn; audio reaching ALSA: 912648 frames = 19.01 s of 48 kHz stereo float, peak 0.87, RMS
+  0.11, 99.8 % non-zero; console: one "cannot set property '__dataHost' of undefined" (base_module_set m=late,app)
+  [reports/youtube/m41-console.txt, m41-media-trace.txt]. Requests: 4 videos' pages opened in all of #93 (one video, many
+  loads of its page), no account, no loops.
+- Left (not fixed here, with evidence above): the late module's __dataHost error; YouTube's time display stays at 0:0x;
+  search thumbnails not drawn; Back from an in-app (pushState) entry reloads the page instead of popstate; `safe`
+  alignment, `flex-wrap: balance`, `max-height: fit-content` unsupported; th.colSpan default 0; value/type/name/... still C
+  accessors on every element; Element.outerHTML missing; frames lack DOMException; iframe.sandbox not reflected; a
+  cross-origin frame's location.href is readable (same-origin policy hole: worth its own item first); the null ALSA
+  device runs the media clock fast (no pacing); the page-load cost of a few % (NOTES "#93").
+- Done 2026-10-24 03:15.
