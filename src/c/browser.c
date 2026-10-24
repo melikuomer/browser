@@ -1520,8 +1520,7 @@ int browser_tab_busy(Browser *browser, uint32_t id)
     return busy;
 }
 
-// The lowercase host of url into host (capacity bytes), "" when it has none (about:, data:).
-static void url_host(const char *url, char *host, size_t capacity)
+void browser_url_host(const char *url, char *host, size_t capacity)
 {
     host[0] = 0;
     UrlParts parts;
@@ -1538,7 +1537,7 @@ static void url_host(const char *url, char *host, size_t capacity)
 const char *browser_page_user_agent(Browser *browser, const ConfigTree *tree, uint32_t tab, const char *url)
 {
     char host[256];
-    url_host(url, host, sizeof host);
+    browser_url_host(url, host, sizeof host);
     int honest = strcmp(config_value(tree, CONFIG_UA, tab, host[0] ? host : NULL), "honest") == 0;
     return honest ? browser->honest_user_agent : browser->user_agent;
 }
@@ -1546,12 +1545,19 @@ const char *browser_page_user_agent(Browser *browser, const ConfigTree *tree, ui
 void browser_decide_page(Browser *browser, const ConfigTree *tree, uint32_t tab, const char *url, PageDecision *decision)
 {
     char host[256];
-    url_host(url, host, sizeof host);
+    browser_url_host(url, host, sizeof host);
     const char *site = host[0] ? host : NULL;
     decision->javascript = (uint8_t)config_switch(tree, CONFIG_JAVASCRIPT, tab, site);
     decision->images = (uint8_t)config_switch(tree, CONFIG_IMAGES, tab, site);
     decision->workers = (uint8_t)config_switch(tree, CONFIG_WORKERS, tab, site);
     decision->script_cache = (uint8_t)config_switch(tree, CONFIG_SCRIPT_CACHE, tab, site);
+    // about:config runs nothing (#103): with no engine in the page, only the user's own taps
+    // and keys can submit its forms, and the console cannot evaluate there either.
+    if (about_is_config(url)) {
+        decision->javascript = 0;
+        decision->workers = 0;
+        decision->script_cache = 0;
+    }
     int honest = strcmp(config_value(tree, CONFIG_UA, tab, site), "honest") == 0;
     decision->user_agent = honest ? browser->honest_user_agent : browser->user_agent;
     decision->environment = honest ? browser->environment_honest : browser->environment_chrome;

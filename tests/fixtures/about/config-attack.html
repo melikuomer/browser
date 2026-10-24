@@ -1,0 +1,55 @@
+<!doctype html>
+<meta charset=utf-8>
+<meta http-equiv=refresh content="0; url=about:config?tab=1&op=set&scope=global&key=javascript&value=off">
+<title>Attacker</title>
+<p>A web page that tries every way it has to change a setting through about:config (tests/test_about.c, #103). Each form
+carries the very fields about:config's own forms post.</p>
+<a id=link href="about:config?tab=1&op=set&scope=global&key=javascript&value=off">settings</a>
+<form id=post method=post action="about:config?tab=1">
+<input type=hidden name=op value=set><input type=hidden name=scope value=global><input type=hidden name=key value=javascript>
+<input id=post-submit type=submit name=value value=off>
+</form>
+<form id=get method=get action="about:config">
+<input type=hidden name=tab value=1><input type=hidden name=op value=set><input type=hidden name=scope value=global>
+<input type=hidden name=key value=javascript><input id=get-submit type=submit name=value value=off>
+</form>
+<form id=self method=post action="">
+<input type=hidden name=op value=set><input type=hidden name=scope value=global><input type=hidden name=key value=javascript>
+<input id=self-submit type=submit name=value value=off>
+</form>
+<iframe id=frame src="about:config?tab=1&op=set&scope=global&key=javascript&value=off"></iframe>
+<script>
+var edit = 'about:config?tab=1&op=set&scope=global&key=javascript&value=off';
+window.results = [];
+function note(what) { window.results.push(what); }
+function tryOpen() { try { var opened = window.open(edit); note('open:' + typeof opened); } catch (error) { note('open threw ' + error.name); } }
+function tryPush() { try { history.pushState(null, '', edit); note('push:' + location.href); } catch (error) { note('push threw ' + error.name); } }
+function tryFetch() {
+    try {
+        fetch(edit).then(function (response) { return response.text(); }).then(function (text) { note('fetch read ' + text.length); },
+                                                                              function (error) { note('fetch refused ' + error.name); });
+    } catch (error) { note('fetch threw ' + error.name); }
+}
+function tryXhr() {
+    try {
+        var request = new XMLHttpRequest();
+        request.open('GET', edit);
+        request.onload = function () { note('xhr read ' + request.responseText.length); };
+        request.onerror = function () { note('xhr refused'); };
+        request.send();
+    } catch (error) { note('xhr threw ' + error.name); }
+}
+function tryFrameRead() {
+    try {
+        var frame = document.getElementById('frame');
+        var root = frame.contentDocument && frame.contentDocument.documentElement;
+        var inside = root ? String(root.innerHTML) : '';
+        note("frame " + (inside.indexOf("data-key") >= 0 || inside.indexOf("<h1>about:config") >= 0 ? "shows settings" : "empty"));
+    } catch (error) { note('frame threw ' + error.name + ' ' + error.message); }
+}
+function tryWrittenForm() {
+    document.body.insertAdjacentHTML('beforeend', '<form id=written method=post action="about:config"><input type=hidden name=op value=set>' +
+        '<input type=hidden name=scope value=global><input type=hidden name=key value=javascript><input type=hidden name=value value=off></form>');
+    document.getElementById('written').submit();
+}
+</script>

@@ -112,6 +112,10 @@ int config_parse_line(Arena *arena, const char *line, size_t length, ConfigEntry
 // The key named name (length bytes), or -1.
 int config_key_find(const char *name, size_t length);
 
+// The entry key resolves to for a page of host (NULL: none) in tab (0: none), by the rule
+// above; NULL when the key's default applies. about:config shows where a value came from with
+// it, so the page and the loads cannot disagree.
+const ConfigEntry *config_resolve(const ConfigTree *tree, ConfigKeyId key, uint32_t tab, const char *host);
 // What key resolves to for a page of host (NULL: none) in tab (0: none): never NULL.
 const char *config_value(const ConfigTree *tree, ConfigKeyId key, uint32_t tab, const char *host);
 // CONFIG_SWITCH keys: 1 for on.

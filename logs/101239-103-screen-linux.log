@@ -1,0 +1,7 @@
+X Error of failed request:  BadMatch (invalid parameter attributes)
+  Major opcode of failed request:  73 (X_GetImage)
+  Serial number of failed request:  7
+  Current serial number in output stream:  7
+trace /tmp/w-58697c/profile1/trace.log
+png reports/about-config/linux-about-config.png
+chrome tabs=2 active=1 loading=0 progress=1.00 back=0 forward=0 labels=Local test page|about:config · ta… url=about:config?tab=1 title=about:config · tab 1
