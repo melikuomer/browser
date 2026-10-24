@@ -4774,3 +4774,6 @@
   out/c100/base 15 'hackernews wikipedia kagi marginalia'` and tests/measure/layout_ab.py on its log, on a quieter host;
   (2) optional prelude A/B rerun on a quiet host; (3) the queue result. Not fixed on purpose (NOTES.md "#100"):
   attribute-name case in selectors (pre-existing), visualViewport/crypto still frozen, no Referer sent anywhere.
+- RESUMED 13:48 by w-9f071a (after #101 and #116). claude-usage 71 % weekly all-models (guard 85 %). INBOX read to
+  2026-10-24 11:16 (redroid stays stopped; nothing for this item). compat at c993651 (main has moved to 182181c; not merged:
+  the coordinator merges). One other lane running (vthread, a TSan build), load 1.7-2.2.
