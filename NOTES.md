@@ -2147,5 +2147,9 @@ page is made again in place (NAVIGATE_REPLACE of its own URL). Pages already ope
 - **Not done.** Live filtering as you type (the page has no script by design; the filter is a GET on Enter). Choosing
   the scope of a new entry other than site (tab entries come from config.set). Reloading the inspected tab after an
   edit: the page says the inspected tab was loaded under earlier settings instead.
-- **Not measured, no claim:** the cost added to the normal load path (one 12-byte compare per page decision in
-  browser_decide_page, one store per show, one compare per form submission) and anything on a phone or on Windows.
+- **Measured: the normal load path** (one 12-byte compare per page decision in browser_decide_page, one store per show,
+  one compare per form submission). tests/measure/load_bench.sh A_KIND=core BEFORE_REV=d50f47e, 12 site fixtures, 15
+  rounds of A, B, A2, 5 loads per site per process, gcc -O2 both sides, the same JVM; host load 1.7-2.3 on 2 vCPUs with one
+  other lane; phone and Windows: not measured [logs/144027-103-load-ab.log, .verdict.txt]: first paint geomean B/A
+  0.977 [0.950, 1.011] against the A/A floor 0.994 [0.966, 1.020]; complete 0.985 [0.956, 1.006] against 1.005
+  [0.966, 1.030]; all 24 per-site rows within noise (floors 4.1-13.4 %). No cost shown; none claimed below the floor.

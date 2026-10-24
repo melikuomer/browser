@@ -4734,3 +4734,16 @@
 - RESUMED 14:2x by w-9f071a. claude-usage 72 % weekly all-models (guard 85 %). INBOX read to 2026-10-24 11:16 (redroid
   stays stopped; nothing for this item). viz at ba6c5fc (WIP), not merged with main (the coordinator merges). Plan: host
   suites, then ASan+UBSan, on the frozen tree; the url/failure.html question; the result.
+- 14:08-14:13 host suites on the frozen tree 496e69b (= ba6c5fc's code) [logs/140858-103-host-tests-2.log]: "suites failed 0", exit 0; clang 22.1.8,
+  load 1.4-1.9. about 114/0/0, browser 180/0/0, config 36/0/0, web_globals 398/0/0, layout 237/0/0, windows_compile 42/0/0,
+  html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0, wpt_fast "passed 272 failed 266 skipped 0
+  (regressions 0, improved 12)", linux_smoke 25/0/0. /url/failure.html passes here at this load: the earlier 0-subtest
+  run was the recorded load flake (#67, c75; seen again this morning at load 6-8 in #101 and #99's runs), not this item.
+- 14:13-14:40 gcc 14.2 ASan+UBSan tests/run.sh on the same tree [logs/141311-103-asan.log]: "suites failed 0", exit 0; about 114/0/0, browser
+  180/0/0, config 36/0/0, layout 237/0/0, web_globals 398/0/0; the one SEGV report is test_error_log's deliberate crash
+  child (test_error_log.c:140); skipped under SANITIZE, standing: linux_smoke, DomTest, BrowserTest, raster_diff.
+- 14:40-15:1x page-load A/B (A_KIND=core BEFORE_REV=d50f47e, 15 rounds x 5 loads x 12 sites) [logs/144027-103-load-ab.log, .verdict.txt]: first
+  paint 0.977 [0.950, 1.011] vs floor 0.994 [0.966, 1.020], complete 0.985 [0.956, 1.006] vs 1.005 [0.966, 1.030]: within
+  noise, every site row too. (JNI counts differ on dotnet's first paint, 42 -> 60, and github by 2: the point where the
+  first paint falls, not a call added per page; not investigated.) NOTES "#103 status" updated.
+- Scratch removed: /tmp/w-58697c (the earlier worker's; it asked for that at the end), /tmp/w-9f071a-103-gates.sh. #103 done.
