@@ -85,6 +85,9 @@ typedef struct ShownField {
     size_t value_length;
     int32_t caret;         // UTF-16 units
     int32_t maximum_length;
+    // CSS px on the page. Unread for now (an IME candidate window would be placed by it). Never
+    // a caret: the core draws the field's caret with its text (layout.c draw_control); the one
+    // this skin drew from the box, at a guessed font size, was a second caret beside it (#102).
     float box[4];
     uint32_t serial;       // bumped per field() call, so the UI thread reloads its editor
 } ShownField;

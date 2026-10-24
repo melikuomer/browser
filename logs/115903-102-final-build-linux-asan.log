@@ -1,0 +1,9 @@
+== clang version 22.1.8, -O1 -g -fsanitize=address,undefined
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/wcaret/out/browser-wcaret-asan-linux
+-rwxrwxr-x 1 meliksah meliksah 22586104 Oct 24 12:03 /home/meliksah/projects/browser-wt/wcaret/out/browser-wcaret-asan-linux
+173b828bf199c85aa0ec57a75e7d599353f6893d968565d6c9e14f62dddab1d8  /home/meliksah/projects/browser-wt/wcaret/out/browser-wcaret-asan-linux

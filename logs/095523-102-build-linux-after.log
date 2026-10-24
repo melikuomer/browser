@@ -1,0 +1,5 @@
+== clang version 22.1.8, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/wcaret/out/browser-wcaret-after-linux
+-rwxrwxr-x 1 meliksah meliksah 2868696 Oct 24 09:56 /home/meliksah/projects/browser-wt/wcaret/out/browser-wcaret-after-linux
+d0d7ec5ec4ae1d62f0dd361eaf988187ad610ad43af7e69d414f976f593ce7f2  /home/meliksah/projects/browser-wt/wcaret/out/browser-wcaret-after-linux

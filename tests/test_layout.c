@@ -736,6 +736,30 @@ static void test_controls(void)
     check(!layout_find_box(document, &test_metrics, 400, test_frame, DOCUMENT_NODE_INDEX, box), "find_box_nothing_for_document", NULL);
     arena_reset(test_frame);
     document_destroy(document);
+
+    // #102: a field taller than its text line (a search box at height: 44px) centers the line
+    // in the box; the caret belongs on that line, beside the text, not at the box's top.
+    const char *tall_html = "<style>body{margin:0}</style><input id=t value=abc style='height:44px;font-size:16px'>";
+    Document *tall = html_parse(tall_html, strlen(tall_html));
+    form_focus(tall, find_id(tall, "t"));
+    parsed = layout_document_now(tall, 400);
+    const Item *tall_caret = NULL;
+    const Item *tall_text = NULL;
+    for (uint32_t position = 0; position < parsed.count; position++) {
+        if (parsed.items[position].kind == DISPLAY_RECT && near(parsed.items[position].size, 1.5f))
+            tall_caret = &parsed.items[position];
+        if (parsed.items[position].kind == DISPLAY_TEXT && strcmp(parsed.items[position].text, "abc") == 0)
+            tall_text = &parsed.items[position];
+    }
+    // The text's line: its baseline less the control font's ascent (16 x 0.8333 x 0.95), one
+    // line (x 1.2) tall.
+    float line_top = tall_text ? tall_text->y - 16 * 0.8333f * 0.95f : 0;
+    if (tall_caret && tall_text)
+        snprintf(detail, sizeof detail, "caret y %.2f height %.2f, text line top %.2f", tall_caret->y, tall_caret->height, line_top);
+    check(tall_caret && tall_text && near(tall_caret->y, line_top) && near(tall_caret->height, 16 * 0.8333f * 1.2f),
+          "control_caret_on_text_line_in_tall_box", detail);
+    free(parsed.items);
+    document_destroy(tall);
 }
 
 // Milestone 7: layout driven by computed style.

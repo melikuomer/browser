@@ -1954,7 +1954,9 @@ static void draw_control(Layout *layout, const LineItem *item, float x, float ba
                   TEXT_COLOR, "\xE2\x96\xBE", 3);
     }
     if (focused && item->caret_x >= 0) {
-        float caret_top = top + CONTROL_PADDING + item->caret_line * line_height;
+        // On the text's line, measured from the baseline the text is drawn on: add_control centers
+        // that line in a box the page made taller (a 44 px search box), so top + padding is not it.
+        float caret_top = baseline - item->font_size * ASCENT + item->caret_line * line_height;
         emit_rect(layout, text_x + item->caret_x, caret_top, 1.5f, line_height, TEXT_COLOR, RECT_FILL);
     }
     if (focused && item->composition_x1 > item->composition_x0) {

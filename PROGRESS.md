@@ -4862,3 +4862,121 @@
   fixture and probe tools, the drive dirs, out/tmp-w-1c48ab, out/browser-{dev99,dev99b,asan99}-linux). Left on
   purpose: out/host-sanitized is main's own (untouched), out/linux/obj-* compiler caches. INBOX read to 11:16 (nothing
   newer). Nothing published; nothing ran on a phone; redroid not used.
+
+## #102: double, misplaced text caret in search boxes on Windows (worker w-e3bf35, branch wcaret, 2026-10-24)
+- Start 09:36. Usage guard: weekly all-models 53 % (< 85 %). Branch wcaret = main d50f47e (phase 0 sync: nothing to merge).
+  INBOX read to 2026-10-24 01:15 (nothing on the caret yet; no screenshot from the owner).
+- 09:40 Read (facts, file:line): BOTH raster skins draw a second caret for the page's focused field on top of the core's:
+  src/win32/win32_main.c:775-793 build_field_caret (called from paint, :810) and its copy src/linux/linux_main.c:831-849
+  (called :866). The skin's caret sits at box_x + 3 + width of the field's text in the regular face at a size guessed
+  from the box (0.6 x box height, clamped 10..20 px), y = box_top + 0.2 x height; the core's (src/c/layout.c:1949-1951,
+  draw_control) at box_x + CONTROL_PADDING (5) + the text measured at the control font (font-size x 0.8333). Added in
+  #68 (0cee71c, comment "the page draws the value, the skin the caret"); the core has drawn its own since m5 (bf6c61e).
+  Android hides its mirror EditText's cursor (MainActivity.java:1276), so the phone has one caret.
+- 09:41 Core finding, red: draw_control puts the caret at top + CONTROL_PADDING (layout.c:1950), but add_control centers
+  the text line in a box taller than the line (layout.c:2161-2166, CSS height set). tests/test_layout.c
+  control_caret_on_text_line_in_tall_box (input height:44px, font 16px): "FAIL ... caret y 5.00 height 16.00, text line
+  top 14.00", suite layout 237/1/0 [logs/094148-102-red-layout.log].
+- 09:43-09:55 Live reproduction on the Linux build of the unchanged branch (out/browser-wcaret-before-linux, sha256
+  3ef7db31..., [logs/093955-102-build-linux-before.log]), private Xvfb :100 via scripts/drive-linux.sh
+  (DRIVE=/tmp/drive-w-e3bf35), 1100x800, scale 1, honest UA "Mozilla/5.0 (X11; Linux x86_64) Browser/wcaret-before":
+  - DuckDuckGo home: click the <textarea name=q>, type "weather": TWO carets, the core's right after the text and a
+    thinner one ~7 px to its right (reports/caret/ddg-before-typed.png, -zoom4.png).
+  - DuckDuckGo, then a click on the URL bar + End: the URL bar's caret AND the page field's caret and focus ring
+    (document.activeElement still the TEXTAREA: the click posted no blur) (reports/caret/ddg-before-urlbar*.png).
+  - Google (served its basic page to this UA): a click at the box's middle hit DIV.ds, not the <input>
+    (document.elementFromPoint(200,213) = DIV.ds: separate hit-test finding); focused from the console instead, typed
+    "weather": TWO carets, the skin's ~10 px right of the core's (reports/caret/google-before-typed*.png).
+  - Bing: the textarea is laid out at page y 980 under a full-page SVG, the click did not focus it; the core thread
+    then ran at 100 % for minutes with console and commands unanswered (SIGTERM not enough, KILLed) - separate
+    finding, stack in logs/094747-102-bing-hang-gdb.log (stripped; symbolizing). Not usable for the caret.
+  - kagi.com: no text field without a login (reports/caret/kagi-before-loaded.png). www.wikipedia.org: HTTP 403
+    "Please respect our robot policy" for this UA (reports/caret/wikipedia-before-loaded.png). Not usable.
+- 09:53 Red tests in the tree (fix-findings phase 2.1):
+  - F3 core, tests/test_layout.c control_caret_on_text_line_in_tall_box: red 237/1/0 [logs/094148-102-red-layout.log].
+  - F1 skins' second caret + F3 seen end to end + F2 URL click: tests/linux_smoke (input.html gains #search, a
+    400x44 field with a 16 px font; tests/linux_smoke/caret_stats.py counts caret bars) against the unchanged binary:
+    "passed 25 failed 3 skipped 0" [logs/095311-102-red-smoke-before.log]:
+    "input_caret_one: FAIL (want 1 caret in the field, got: carets 2 at 80-80/249-264 105-105/253-278 ink_right 79" -
+    the core's bar right after the ink but 5 px under the box top (text line starts 14 px under it), the skin's 25 px to
+    the right; "input_caret_url_blur: FAIL (no blur after the URL click (title=Searched weather); field: carets 1".
+    Screens: reports/caret/smoke-before-{search44,urlclick}*.png.
+- 09:53 F3 fix: src/c/layout.c draw_control, caret_top = baseline - font_size x ASCENT (+ line) instead of top +
+  CONTROL_PADDING (identical whenever the box is not taller than its line). test_layout 238/0/0
+  [logs/095320-102-green-layout.log].
+- 09:58 F1 fix (both skins): build_field_caret deleted (src/linux/linux_main.c, src/win32/win32_main.c) with its call in
+  paint; ShownField.box commented "never a caret" (linux_skin.h, win32_skin.h). F2 fix (both skins): on_click's URL
+  hit calls leave_field before focus_url, as the Ctrl+L path already did.
+- 09:56-10:03 All three fixes: out/browser-wcaret-after-linux (sha256 d0d7ec5e..., [logs/095523-102-build-linux-after.log]);
+  linux_smoke "passed 28 failed 0 skipped 0" [logs/095646-102-smoke-after.log]: "input_caret_one: PASS (carets 1 at
+  80-80/258-273 ink_right 79)", "input_caret_place: PASS (top 258 (box 244), left 80 after ink at 79)",
+  "input_caret_url_blur: PASS (blurred, carets 0 ...)". Screens reports/caret/smoke-after-{search44,urlclick}*.png.
+- 10:03-10:05 Live, fixed binary (same private display, same honest UA): DuckDuckGo "weather" -> one caret right after
+  the ink ("carets 1 at 364-365/119-134 ink_right 363"); URL bar click + End -> the page field blurred
+  (activeElement BODY), "carets 0" in it, only the URL bar's caret (reports/caret/ddg-after-*.png). Google (focused
+  from the console, the click still hits DIV.ds) -> "carets 1 at 72-72/278-295 ink_right 71" against before's "carets 2
+  at 72-72/277-294 82-82/278-295" (reports/caret/google-after-typed*.png).
+- 10:01 Display scaling (hypothesis b), smoke page #search on a private Xvfb with Xft.dpi 120 / 144 (-noreset, or the
+  property dies with the last client) [logs/100100-102-scaled-caret.log, 100 %: logs/095918-102-scaled-caret.log]:
+  before: 2 carets at every scale, the skin's 25 / 31 / 37 device px right of the core's at 100 / 125 / 150 %;
+  after: 1 caret at ink_right + 1 at every scale, top 14 CSS px under the box (17.5 / 21 device px). Scaling is not a
+  cause of its own on Linux; it magnifies the skin's offset. Screens reports/caret/scaled-{before,after}-{120,144}*.png.
+- 10:02-10:06 Commits sliced per finding from the final files (/tmp/w-e3bf35/final; tree written per state). Gate for
+  F1 on the frozen F1 tree (skins' caret deleted; smoke has input_caret_one only): Linux build
+  [logs/100238-102-f1-build-linux.log]; linux_smoke "passed 26 failed 0 skipped 0" with "input_caret_one: PASS (carets 1
+  at 80-80/249-264 ink_right 79)" (the core's caret, still at the box's top + 5 until F3) [logs/100437-102-f1-smoke.log];
+  windows_compile "passed 42 failed 0 skipped 0" [logs/100543-102-f1-windows-compile.log]. The host C suites do not
+  compile src/linux/*.c or src/win32/*.c (run.sh builds them only through linux_smoke and windows_compile); the full
+  suites and sanitizers run on the final tree (F3's gate).
+- Bing stack symbolization abandoned: an unstripped rebuild of the same tree does not give the same .text (cmp differs
+  at byte 24; [logs/094758-102-build-linux-before-sym.log, logs/095051-102-build-linux-before-unstripped.log]); the raw
+  stack stays in logs/094747-102-bing-hang-gdb.log.
+- 10:07-10:12 Gate for F2 on the frozen F2 tree (F1 + on_click's URL hit calls leave_field; smoke adds
+  input_caret_url_blur): Linux build [logs/100725-102-f2-build-linux.log]; linux_smoke "passed 27 failed 0 skipped 0",
+  "input_caret_url_blur: PASS (blurred, carets 0 at - ink_right 79)" [logs/101000-102-f2-smoke.log]; windows_compile
+  "passed 42 failed 0 skipped 0" [logs/101126-102-f2-windows-compile.log]. Red was "input_caret_url_blur: FAIL (no blur
+  after the URL click (title=Searched weather); field: carets 1" [logs/095311-102-red-smoke-before.log].
+- 10:12-11:12 Gate for F3 on the frozen final tree (F1 + F2 + F3 + NOTES "#102"), host under load from other lanes
+  (load average 5-7 on 2 vCPUs): tests/run.sh [logs/101249-102-final-host-suites.log] cut by my own `timeout 3600`
+  during raster_diff (exit 124), so raster_diff and linux_smoke did not run in it (run separately below). Every suite
+  that ran: failed 0 - arena 20/0/0, raster 116/0/0, html_tokenizer 64/0/0, html_tree 73/0/0, layout 238/0/0, css 29/0/0,
+  style 86/0/0, cookies 27/0/0, url 92/0/0, media 88/0/0, mediacodec 114/0/0, media_android 41/0/0, config 35/0/0,
+  session 36/0/0, forms 62/0/0, selector 69/0/0, macos_compile 39/0/0, windows_compile 42/0/0, html5lib_tokenizer
+  6976/0/60 (standing skips), html5lib_tree 1792/0/0, js_seam 43/0/0, js_dom 93/0/0, js_lifetime 22/0/0, js_timers
+  30/0/0, js_events 45/0/0, js_scripts 34/0/0, js_forms 43/0/0, js_frames 49/0/0, js_workers 50/0/0, images 73/0/0,
+  web_globals 398/0/0, error_log 19/0/0, script_cache 27/0/0, browser 179/0/0, media_element 33/0/0, about 72/0/0,
+  ShellTest 14/0/0, DomTest 17/0/0, BrowserTest 17/0/0, kagi_stream 2/0/0; wpt_fast "passed 272 failed 266 skipped 0
+  (regressions 1, improved 12)".
+- 11:13 The one wpt_fast regression, /url/failure.html (expected 249 subtests, got 0): alone with the suite's 4 s
+  per-test timeout it again gives 0 [logs/111333-102-wpt-url-failure.log]; with --timeout 20000 it gives its expected
+  "subtests 249 passed 926 failed", the run taking 71 s at load 7.4 [logs/111430-102-wpt-url-failure-timeout20s.log].
+  A timeout under load, not a result change: the test parses URLs and has no form control (the only code F3 touches).
+- 11:17-11:59 The gate's ASan+UBSan host suites (gcc 14.2.0) on the same frozen tree [logs/111723-102-final-asan.log]
+  (the first attempt, logs/111250-102-final-asan.log, was stopped by me 4 min in to give it a longer timeout): "suites failed 1";
+  every suite failed 0 (layout 238/0/0, browser 179/0/0, web_globals 398/0/0, forms 62/0/0, js_forms 43/0/0, ...)
+  except script_cache 26/1/0: flush_returns_when_paused_mid_job "flush still waiting 2 s after the paused writer
+  finished its job" - the pre-existing timing flake #89 recorded (PROGRESS "22:00", base failing it too); this tree
+  does not touch script_cache.c. Rerun of the same ASan binary three times: 27/0/0 each
+  [logs/115938-102-asan-script-cache-rerun.log]. The SEGV line is test_error_log's deliberate crash child (passes).
+  Skipped under SANITIZE, standing: linux_smoke, DomTest, BrowserTest, raster_diff.
+- 11:59-12:12 The rest of the F3 gate on the same frozen tree (/tmp/w-e3bf35/tools/gate-final-2.sh):
+  - Linux skin under ASan+UBSan (gcc 14.2.0 -O1 -g) [logs/115903-102-final-build-linux-asan.log]; linux_smoke against
+    it with detect_leaks=0: "passed 28 failed 0 skipped 0", 0 sanitizer reports in the kept traces
+    [logs/120358-102-final-smoke-asan.log].
+  - Windows: scripts/build-windows.sh wcaret -> out/browser-wcaret.exe 3346432 B, sha256 7a52dc70...
+    [logs/120451-102-final-build-windows.log]; check-windows.sh "checks passed 6 failed 0"
+    [logs/120626-102-final-check-windows.log]. Not numbered, not published, not run (no Windows here).
+  - run.sh's last two suites, as run.sh runs them: raster_diff "passed 6 failed 0 skipped 0"
+    [logs/120626-102-final-raster-diff.log]; linux_smoke (its own -O2 dev build) "passed 28 failed 0 skipped 0" with
+    input_caret_one / input_caret_place / input_caret_url_blur PASS [logs/120710-102-final-linux-smoke.log].
+  - Tools: clang 22.1.8 (zig cc), gcc 14.2.0 for ASan, openjdk 21.0.12.1. No Node in this project.
+- 12:08 main moved during the item (#99, now 0fdf6c6). Not merged into wcaret (the coordinator merges); trial merge in a
+  temp worktree (out/tmp-w-e3bf35/merged, removed after; worktree list 15 -> 14 lines): conflicts only in
+  NOTES.md/PROGRESS.md appends (union keeps both), layout.c and test_layout.c merge clean. On the merged tree: layout
+  "passed 254 failed 0 skipped 0" [logs/120959-102-merged-main-layout.log], linux_smoke "passed 28 failed 0 skipped 0"
+  with the three caret cases PASS [logs/121034-102-merged-main-smoke.log].
+- Cleanup: out/ 793 MB -> 70 MB (my builds: out/host, out/host-sanitized, the before/f1/f2/asan/dev Linux binaries);
+  kept out/browser-wcaret-after-linux and out/browser-wcaret.exe (the proof builds, unnumbered). Scratch /tmp/w-e3bf35
+  and /tmp/drive-w-e3bf35* removed at the end. INBOX read to 2026-10-24 11:16 (redroid entry; no device used here).
+- Done 12:14. Branch wcaret: 123f2ea (F1), 3b0b2c9 (F2), 52d7dc0 (F3), this PROGRESS commit. Nothing published, no
+  release build, no number claimed.
