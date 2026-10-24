@@ -24,7 +24,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #define UNICODE  // IDC_ARROW and friends as wide resource names, for the W calls used throughout
-#include "win32_media.h"  // after the three above: it brings windows.h (and the MF headers) in
+#include "win32_media.h"  // after the three above: it brings windows.h in (the MF headers stay in win32_media.c)
 #include <windows.h>
 #include <winhttp.h>
 

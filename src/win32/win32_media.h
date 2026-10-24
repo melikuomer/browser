@@ -68,8 +68,10 @@ typedef struct WindowsMediaApi {
     // 0 when mfplat's functions are filled in; writes why not into why.
     int (*load)(struct WindowsMediaApi *api, char *why, size_t capacity);
     void (*unload)(struct WindowsMediaApi *api);
-    // CoInitializeEx(NULL, COINIT_MULTITHREADED) on the calling thread.
+    // CoInitializeEx(NULL, COINIT_MULTITHREADED) on the calling thread, and its CoUninitialize
+    // (the render threads, which end with their sink; the core thread keeps COM to its end).
     HRESULT (*com_initialize)(void);
+    void (*com_uninitialize)(void);
     HRESULT (*create_device_enumerator)(struct IMMDeviceEnumerator **enumerator);
     void (*task_memory_free)(void *memory);  // CoTaskMemFree
     // An auto-reset event; set; wait for either of two (second may be NULL): 0 first, 1

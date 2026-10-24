@@ -110,5 +110,7 @@ void fake_advance(int64_t delta_100ns);
 // threaded: real pthreads behind start_thread, events and waits (else nothing runs by itself:
 // the test calls win32_media_sink_render).
 WindowsMediaApi fake_api(int threaded);
+// CoInitializeEx calls not matched by CoUninitialize, over all threads.
+int fake_com_balance(void);
 
 #endif

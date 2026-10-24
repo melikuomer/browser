@@ -1216,7 +1216,7 @@ static DWORD WINAPI sink_thread(void *argument)
 {
     WindowsSink *sink = argument;
     WindowsMedia *media = (WindowsMedia *)sink->owner;
-    media->api.com_initialize();
+    HRESULT com = media->api.com_initialize();
     HANDLE task = media->api.priority_begin ? media->api.priority_begin() : NULL;
     while (!atomic_load_explicit(&sink->closing, memory_order_acquire)) {
         win32_media_sink_render(media, sink);
@@ -1227,6 +1227,8 @@ static DWORD WINAPI sink_thread(void *argument)
     sink->running = 0;
     if (task && media->api.priority_end)
         media->api.priority_end(task);
+    if (SUCCEEDED(com))
+        media->api.com_uninitialize();
     return 0;
 }
 
@@ -1747,6 +1749,11 @@ static HRESULT windows_com_initialize(void)
     return CoInitializeEx(NULL, COINIT_MULTITHREADED);
 }
 
+static void windows_com_uninitialize(void)
+{
+    CoUninitialize();
+}
+
 static HRESULT windows_device_enumerator(IMMDeviceEnumerator **enumerator)
 {
     return CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL, &IID_IMMDeviceEnumerator, (void **)enumerator);
@@ -1823,6 +1830,7 @@ WindowsMediaApi win32_media_windows_api(void)
     api.load = windows_load;
     api.unload = windows_unload;
     api.com_initialize = windows_com_initialize;
+    api.com_uninitialize = windows_com_uninitialize;
     api.create_device_enumerator = windows_device_enumerator;
     api.task_memory_free = windows_task_memory_free;
     api.create_event = windows_create_event;

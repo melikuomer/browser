@@ -18,11 +18,13 @@
 #include "win32_media.h"
 
 static WindowsMedia media;
+static int com_before;
 
 static void start(int threaded)
 {
     fake_win32_reset();
     WindowsMediaApi api = fake_api(threaded);
+    com_before = fake_com_balance();
     win32_media_init(&media, &api);
 }
 
@@ -642,7 +644,9 @@ static void threaded_case(void)
     check(!broken && expected - 1 > 0 && !position_went_back && at <= written && at >= (int64_t)(expected - 1) - 4800,
           "threaded: every frame heard once and in order across ring wraps; the clock monotonic", detail);
     win32_media_audio_close(&media, sink);
-    check(fake_clients_alive == 0, "threaded: close joins the render thread and releases the client", NULL);
+    snprintf(detail, sizeof detail, "clients alive %d, COM initialisations left by the render thread %d", fake_clients_alive, fake_com_balance() - com_before);
+    check(fake_clients_alive == 0 && fake_com_balance() - com_before == 0, "threaded: close joins the render thread (which undid its COM) and releases the client",
+          detail);
     win32_media_free(&media);
 }
 

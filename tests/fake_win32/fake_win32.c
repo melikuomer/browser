@@ -33,6 +33,7 @@ int64_t fake_now;
 int fake_events_set;
 
 static pthread_mutex_t fake_lock = PTHREAD_MUTEX_INITIALIZER;
+static int com_balance;  // initialisations not yet undone, all threads (CoUninitialize must match)
 
 typedef struct Registered {
     int kind;
@@ -849,7 +850,13 @@ static void fake_unload(WindowsMediaApi *api)
 
 static HRESULT fake_com_initialize(void)
 {
+    __atomic_fetch_add(&com_balance, 1, __ATOMIC_RELAXED);
     return S_OK;
+}
+
+static void fake_com_uninitialize(void)
+{
+    __atomic_fetch_sub(&com_balance, 1, __ATOMIC_RELAXED);
 }
 
 static void fake_task_memory_free(void *memory)
@@ -1377,6 +1384,7 @@ WindowsMediaApi fake_api(int threaded)
     api.load = fake_load;
     api.unload = fake_unload;
     api.com_initialize = fake_com_initialize;
+    api.com_uninitialize = fake_com_uninitialize;
     api.create_device_enumerator = fake_device_enumerator;
     api.task_memory_free = fake_task_memory_free;
     api.create_event = fake_create_event;
@@ -1387,4 +1395,9 @@ WindowsMediaApi fake_api(int threaded)
     api.close_handle = fake_close_handle;
     api.now_100ns = fake_now_100ns;
     return api;
+}
+
+int fake_com_balance(void)
+{
+    return __atomic_load_n(&com_balance, __ATOMIC_RELAXED);
 }
