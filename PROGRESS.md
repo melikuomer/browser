@@ -4282,3 +4282,9 @@
   cross-origin frame's location.href is readable (same-origin policy hole: worth its own item first); the null ALSA
   device runs the media clock fast (no pacing); the page-load cost of a few % (NOTES "#93").
 - Done 2026-10-24 03:15.
+
+## #96 (worker w-ede378): merge branch amedia (#91 Android decode, b659253) into main
+
+- Claimed 03:18 (2026-10-24) right after #93 (done 4eb1e5b). claude-usage weekly 47 % (guard 85 %). INBOX read to 01:15.
+  amedia brings 07f2691, 087acd4, a60f2d2, def5972 (main #89 merged into it), b659253 (m38 APK); merge base 7192700.
+  #93 already built m39/m40/m41 after its own changes, so this builds the next APK number with both.
