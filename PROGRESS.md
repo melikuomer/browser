@@ -4852,3 +4852,8 @@
   volume a sink call). win32_media_audio_volume exists and is tested (the device hears half at 0.5); plugging it is one
   forwarder once #99's seam is on main. Waiting for #99's media commits to land on main (11:27: still uncommitted there),
   then: merge, plug, suites, the next exe.
+- 11:5x coordinator: the owner ran m51 on Windows: "Youtube plays fine. It just says Object.open is not a function and
+  stop after some seconds"; w3schools html5_video.asp "cant open that video ... detectIncognito cannot determine
+  browser". Media Foundation + WASAPI work on real Windows. Taken into #101, in order: (1) YouTube stops after some
+  seconds (Linux first), (2) "Object.open is not a function" (find the call site), (3) w3schools' video on Linux.
+  Build nothing new for release, publish nothing; the next exe comes from main after the merges.
