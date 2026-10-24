@@ -4769,6 +4769,66 @@ static void svg_children(SvgWalk *walk, uint32_t parent, SvgMatrix matrix, float
 
 // One element of an svg subtree: a group recursed into, a shape emitted, anything else
 // skipped. viewport_width/height resolve percentages.
+// Whether node would draw anything at all (a shape, text or image not under display:none),
+// through groups and <use>. Bounded like the walk: each node looked at counts as an instance.
+static int svg_draws_something(SvgWalk *walk, uint32_t node, int depth)
+{
+    const Document *document = walk->document;
+    if (walk->layout->svg_instances >= SVG_INSTANCE_LIMIT || depth > SVG_DEPTH_LIMIT)
+        return 0;
+    walk->layout->svg_instances++;
+    const ComputedStyle *style = style_of(document, node);
+    if (!style || style->display == STYLE_DISPLAY_NONE)
+        return 0;
+    if (svg_name_is(document, node, "use")) {
+        uint32_t target = svg_href(walk->layout, node);
+        return target != NODE_NONE && !document_is_inclusive_ancestor(document, target, node) && svg_draws_something(walk, target, depth + 1);
+    }
+    if (svg_name_is(document, node, "g") || svg_name_is(document, node, "a") || svg_name_is(document, node, "switch") ||
+        svg_name_is(document, node, "svg") || svg_name_is(document, node, "symbol")) {
+        for (uint32_t child = document->nodes[node].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling)
+            if (document->nodes[child].kind == NODE_ELEMENT && svg_draws_something(walk, child, depth + 1))
+                return 1;
+        return 0;
+    }
+    return 1;
+}
+
+// mask="url(#id)" naming a <mask> whose content draws nothing: the element is fully transparent
+// (#99: Lottie animations park layers behind such masks, YouTube's pink Subscribe bar). Masks are
+// not composited otherwise: under a mask with content, the element is drawn unmasked.
+static int svg_mask_hides(SvgWalk *walk, uint32_t node, int depth)
+{
+    const Document *document = walk->document;
+    size_t length;
+    const char *value = document_attribute(document, node, "mask", &length);
+    if (!value || length < 6)
+        return 0;
+    size_t at = 0;
+    while (at + 4 <= length && memcmp(value + at, "url(", 4) != 0)
+        at++;
+    if (at + 4 > length)
+        return 0;
+    at += 4;
+    size_t end = at;
+    while (end < length && value[end] != ')')
+        end++;
+    const char *reference = value + at;
+    size_t reference_length = end - at;
+    if (reference_length >= 2 && (reference[0] == '"' || reference[0] == '\'') && reference[reference_length - 1] == reference[0]) {
+        reference++;
+        reference_length -= 2;
+    }
+    uint32_t mask = svg_reference(walk->layout, reference, reference_length);
+    if (mask == NODE_NONE || !svg_name_is(document, mask, "mask"))
+        return 0;
+    // The mask's own display does not matter (masks are never drawn themselves); its content's does.
+    for (uint32_t child = document->nodes[mask].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling)
+        if (document->nodes[child].kind == NODE_ELEMENT && svg_draws_something(walk, child, depth + 1))
+            return 0;
+    return 1;
+}
+
 static void svg_element(SvgWalk *walk, uint32_t node, SvgMatrix matrix, float opacity, int depth, float viewport_width, float viewport_height)
 {
     const Document *document = walk->document;
@@ -4777,6 +4837,8 @@ static void svg_element(SvgWalk *walk, uint32_t node, SvgMatrix matrix, float op
     walk->layout->svg_instances++;
     const ComputedStyle *style = style_of(document, node);
     if (!style || style->display == STYLE_DISPLAY_NONE || depth > SVG_DEPTH_LIMIT)
+        return;
+    if (svg_mask_hides(walk, node, depth))
         return;
     matrix = svg_multiply(matrix, svg_transform(document, node, svg_identity));
     opacity *= style->opacity;

@@ -2372,6 +2372,35 @@ static void test_youtube_watch_fixture(const char *fixtures)
     free(html);
 }
 
+static uint32_t count_paths_of_color(const Parsed *parsed, uint32_t color)
+{
+    uint32_t total = 0;
+    for (uint32_t position = 0; position < parsed->count; position++)
+        total += parsed->items[position].kind == DISPLAY_PATH && parsed->items[position].color == color;
+    return total;
+}
+
+// #99, the solid pink bar over YouTube's Subscribe button: its Lottie animation keeps a pink
+// layer behind mask="url(#m)" where the mask's content is a group with display:none until the
+// animation runs. A mask that draws nothing hides what it masks (fully transparent). Masks are
+// not composited here otherwise: an element under a mask with content is drawn unmasked.
+static void test_svg_empty_mask(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style><svg width=100 height=100><defs><g id=m><g style='display:none'><rect width=100"
+                                " height=100 fill='#ffffff'/></g></g><mask id=k mask-type=alpha><use href='#m'/></mask></defs>"
+                                "<g mask='url(#k)'><path fill='rgb(255,39,145)' d='M0 0H100V100H0Z'/></g><rect width=10 height=10 fill='#00ff00'/></svg>",
+                                400);
+    snprintf(detail, sizeof detail, "pink paths %u, green %u", count_paths_of_color(&parsed, 0xFFFF2791u), count_paths_of_color(&parsed, 0xFF00FF00u));
+    check(count_paths_of_color(&parsed, 0xFFFF2791u) == 0 && count_paths_of_color(&parsed, 0xFF00FF00u) == 1, "svg_empty_mask_hides", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><svg width=100 height=100><defs><mask id=k><rect width=50 height=50 fill='#ffffff'/></mask>"
+                         "</defs><g mask='url(#k)'><path fill='rgb(255,39,145)' d='M0 0H100V100H0Z'/></g></svg>",
+                         400);
+    snprintf(detail, sizeof detail, "pink paths %u", count_paths_of_color(&parsed, 0xFFFF2791u));
+    check(count_paths_of_color(&parsed, 0xFFFF2791u) == 1, "svg_mask_with_content_still_draws", detail);
+    free(parsed.items);
+}
+
 // #99: walkers of the written list (shift_items for position: relative and shifted flex lines,
 // paint_reorder's op-by-op copies) sized a VIDEO op as an 8-byte marker, 28 bytes short, so the
 // picture stayed where it was first put and every op after it in the walk was read 4 bytes off.
@@ -2580,5 +2609,6 @@ int main(int argument_count, char **arguments)
     test_opacity_zero();
     test_video_op_walked();
     test_youtube_watch_fixture(fixtures);
+    test_svg_empty_mask();
     return check_summary("layout");
 }
