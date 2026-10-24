@@ -1,0 +1,7 @@
+start: 2026-10-24 18:48:38, load: 1.29 1.00 0.87, tree: a8affef
+== clang version 22.1.8, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser/out/browser-m57-linux
+-rwxrwxr-x 1 meliksah meliksah 2914024 Oct 24 18:49 /home/meliksah/projects/browser/out/browser-m57-linux
+ce1791ecda7b271fb672f2bd527cfc71b3135b33a541429ce3cc1d8ae25d28da  /home/meliksah/projects/browser/out/browser-m57-linux
+exit 0

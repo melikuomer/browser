@@ -5679,3 +5679,19 @@
 - 18:44-18:45 Speedometer, with the fixtures symlinked [logs/*-121-speedometer-2.log]: 20 of 20 workloads "done true"
   with "no error", every step finished (3/3; the two Editor workloads 2/2). The log ends "exit 1": that is the script's
   last pipeline (a grep that finds no error lines, under pipefail), as in m49's run [logs/115451-99-speedometer.log].
+- 18:46 Phase 3 started in main (code = 4a5e8cf; scripts/build.sh now names m55, versionCode 45, 0.55.0-m55): APK m55, exe m56, Linux m57, checks, linux_smoke against m57. Usage 85 % (guard lifted for #121).
+- 18:46 m55 (APK): out/browser-m55.apk 5039828 B, sha256 c704ab5c04bc065109ebbc51c3484cb225278f0def17db5c115c43d1df0d9c22,
+  versionCode 45, versionName 0.55.0-m55 [logs/184640-121-build-m55.log]; check.sh "checks passed 30 failed 0"
+  [logs/184748-121-check-m55.log]. Page download-page/index.html with notes-m55.html (m49's page kept as index-m49.html)
+  [logs/*-121-download-page-m55.log]; verify-download-page.py "OK" [logs/*-121-verify-page-m55.log].
+- 18:47 m56 (exe): out/browser-m56.exe 3435520 B, sha256 d4e12df907986676ba9be89ac67a8f818e530f77e6cb943ef3e82543893713dc,
+  zig 0.17.0 -O2 [logs/184749-121-build-windows-m56.log]; check-windows.sh "checks passed 8 failed 0"
+  [logs/184837-121-check-windows-m56.log]. Page download-page/index-windows.html with notes-m56.html (m53's page kept as
+  index-windows-m53.html) [logs/*-121-download-page-m56.log]; verify-download-page.py "OK" [logs/*-121-verify-page-m56.log].
+- 18:48 m57 (Linux, for local use): out/browser-m57-linux 2914024 B, sha256
+  ce1791ecda7b271fb672f2bd527cfc71b3135b33a541429ce3cc1d8ae25d28da (clang 22.1.8 -O2) [logs/184838-121-build-linux-m57.log];
+  check-linux.sh "checks passed 9 failed 0" [logs/184922-121-check-linux-m57.log]; linux_smoke against it "suite
+  linux_smoke: passed 28 failed 0 skipped 0" [logs/184922-121-smoke-m57.log]. No Linux download page.
+- All three built at a8affef (code = 4a5e8cf, the gated tree) with only scripts/build.sh's number changed. Nothing run on a
+  phone or on Windows; redroid not touched. Not published: the coordinator verifies and asks the peer session to
+  republish. Usage 85 %. INBOX read to 17:10.

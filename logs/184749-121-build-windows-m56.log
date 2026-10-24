@@ -1,0 +1,7 @@
+start: 2026-10-24 18:47:49, load: 1.47 0.98 0.85, tree: a8affef
+== zig 0.17.0, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser/out/browser-m56.exe
+-rwxrwxr-x 1 meliksah meliksah 3435520 Oct 24 18:48 /home/meliksah/projects/browser/out/browser-m56.exe
+d4e12df907986676ba9be89ac67a8f818e530f77e6cb943ef3e82543893713dc  /home/meliksah/projects/browser/out/browser-m56.exe
+exit 0
