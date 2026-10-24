@@ -233,6 +233,8 @@ typedef struct TrackBuffer {
     MediaSample *staged;       // added by the append in progress
     uint32_t staged_count;
     uint32_t staged_capacity;
+    int64_t staged_last_dts_us;  // the last staged frame's dts, and whether staged left dts order:
+    uint8_t staged_unsorted;     // in order, overlap marking searches it instead of walking it all
     uint8_t *bytes;            // NULL when borrowed
     size_t bytes_length;
     size_t bytes_capacity;

@@ -671,6 +671,9 @@ int track_buffer_stage(TrackBuffer *track, const MediaSample *sample, const uint
         copy.offset = track->bytes_length;
         track->bytes_length += sample->length;
     }
+    if (track->staged_count > 0 && copy.dts_us < track->staged_last_dts_us)
+        track->staged_unsorted = 1;
+    track->staged_last_dts_us = copy.dts_us;
     track->staged[track->staged_count++] = copy;
     int64_t reorder = copy.pts_us - copy.dts_us;
     if (reorder > track->reorder_us)
@@ -681,13 +684,14 @@ int track_buffer_stage(TrackBuffer *track, const MediaSample *sample, const uint
     return 0;
 }
 
-uint32_t track_buffer_index_at_dts(const TrackBuffer *track, int64_t dts_us)
+// The first of list[0, count) (in dts order) with dts at or after dts_us.
+static uint32_t index_at_dts(const MediaSample *list, uint32_t count, int64_t dts_us)
 {
     uint32_t low = 0;
-    uint32_t high = track->count;
+    uint32_t high = count;
     while (low < high) {
         uint32_t middle = low + (high - low) / 2;
-        if (track->samples[middle].dts_us < dts_us)
+        if (list[middle].dts_us < dts_us)
             low = middle + 1;
         else
             high = middle;
@@ -695,9 +699,15 @@ uint32_t track_buffer_index_at_dts(const TrackBuffer *track, int64_t dts_us)
     return low;
 }
 
+uint32_t track_buffer_index_at_dts(const TrackBuffer *track, int64_t dts_us)
+{
+    return index_at_dts(track->samples, track->count, dts_us);
+}
+
 // Marks frames of list[from, count) with pts in [start, end) and their dependents (later
-// non-keyframes up to the next keyframe). Stops past `end` in decode order once no dependents
-// are being removed. Returns the number marked.
+// non-keyframes up to the next keyframe). In a list in dts order (`committed`: the merged
+// samples, or staged ones still in order) it stops past `end` once no dependents are being
+// removed. Returns the number marked.
 static uint32_t mark_in(TrackBuffer *track, MediaSample *list, uint32_t from, uint32_t count, int64_t start_us, int64_t end_us, int committed)
 {
     uint32_t marked = 0;
@@ -732,7 +742,11 @@ uint32_t track_buffer_mark(TrackBuffer *track, int64_t start_us, int64_t end_us)
     uint32_t from = earliest == INT64_MIN ? 0 : track_buffer_index_at_dts(track, earliest);
     uint32_t marked = mark_in(track, track->samples, from, track->count, start_us, end_us, 1);
     track->removed_count += marked;
-    uint32_t staged = mark_in(track, track->staged, 0, track->staged_count, start_us, end_us, 0);
+    // Staged frames are almost always in dts order; then they are searched like the merged ones.
+    // Walking them all for every frame made a 30 MB append quadratic: 90 000 frames, 6 s (#108).
+    int sorted = !track->staged_unsorted;
+    uint32_t staged_from = sorted && earliest != INT64_MIN ? index_at_dts(track->staged, track->staged_count, earliest) : 0;
+    uint32_t staged = mark_in(track, track->staged, staged_from, track->staged_count, start_us, end_us, sorted);
     if (marked + staged > 0)
         track->ranges_valid = 0;
     return marked + staged;
@@ -788,6 +802,7 @@ int track_buffer_merge(TrackBuffer *track)
         if (!track->staged[index].removed)
             track->staged[staged++] = track->staged[index];
     track->staged_count = 0;
+    track->staged_unsorted = 0;
     if (staged > 0) {
         // Stable insertion sort by dts: an append's frames are almost always in order already.
         for (uint32_t index = 1; index < staged; index++) {

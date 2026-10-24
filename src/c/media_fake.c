@@ -128,6 +128,12 @@ int media_fake_decoder_output(MediaFake *fake, uint64_t handle, PlatformMediaOut
         uint32_t *pixels = (uint32_t *)decoder->pixels;
         for (size_t index = 0; index < count; index++)
             pixels[index] = pixel;
+        // The last pixel carries the timestamp in ms (24 bits, alpha opaque): a test reads which
+        // picture reached the skin when (#108's A/V and stall tests).
+        if (count > 0) {
+            uint32_t milliseconds = (uint32_t)(taken.pts_us / 1000) & 0xFFFFFFu;
+            pixels[count - 1] = 0xFF000000u | milliseconds;
+        }
         output->bgra = decoder->pixels;
         output->width = decoder->width;
         output->height = decoder->height;
@@ -243,6 +249,21 @@ uint32_t media_fake_audio_write(MediaFake *fake, uint64_t handle, const float *p
     sink->written += frames;
     fake->frames_written += frames;
     return frames;
+}
+
+int64_t media_fake_single_sink_ms(MediaFake *fake)
+{
+    MediaFakeSink *only = NULL;
+    for (uint32_t index = 0; index < MEDIA_FAKE_SINKS; index++) {
+        if (!fake->sinks[index].used)
+            continue;
+        if (only)
+            return -1;
+        only = &fake->sinks[index];
+    }
+    if (!only || only->sample_rate == 0)
+        return -1;
+    return played(fake, only) * 1000 / only->sample_rate;
 }
 
 int64_t media_fake_audio_position(MediaFake *fake, uint64_t handle)

@@ -4863,6 +4863,90 @@
   purpose: out/host-sanitized is main's own (untouched), out/linux/obj-* compiler caches. INBOX read to 11:16 (nothing
   newer). Nothing published; nothing ran on a phone; redroid not used.
 
+## #108: video pictures released off the core thread (worker w-e3bf35, branch vthread, 2026-10-24)
+- Start 12:15. Usage guard: weekly all-models 65 % (< 85 %). Branch vthread = main 0fdf6c6 (phase 0: nothing to merge).
+  INBOX read to 2026-10-24 11:16 (redroid stays stopped; this item uses no device).
+- 12:40 Design written and committed (NOTES.md "#108", d8df4f3): one media thread per process runs the whole tick under
+  a media lock; the core holds the lock only inside media code; Platform.media_threaded opts in (inline otherwise, for
+  the virtual-clock tests); DOM-facing effects mirrored or deferred to the core; platform calls serialised by the lock.
+  Next: red test in tests/test_media_element.c (threaded host, real clock, 1 s busy loop), then the core change.
+- 12:55 Coordinator (message, on d8df4f3): boundary right; add (1) core-thread hold times of the media lock per kind
+  (append, remove, seek flush, page end), longest and p99, on YouTube and an MSE fixture with large appends, the
+  longest in about:media beside the media thread's longest pass; (2) if an append holds it longer than a frame,
+  demux outside the lock and publish under it; red test: a 30 MB append on the core thread does not delay a due
+  picture past the stated bound; (3) NOTES: what #101 (wmedia) must change for media_thread_begin/end.
+- 12:45-13:43 Core change written (uncommitted yet): src/c/media_player.c MediaRuntime (lock, media thread, page list,
+  core-thread hold stats per kind), media_enter/media_leave on every entry point, one locking trampoline for the
+  natives, run_page drains tasks with the lock let go around page script, tick_players/media_pass, mirrored attributes,
+  drawing deferred to the core (drawing_changed/drawing_sync), malloc'd task queue, tick_busy; platform.h
+  media_threaded + media_thread_begin/end + the threads contract; js_seam.c media_process_end; about:media lines
+  (media thread, holds per kind, late frames, picture gap). Host: media_threaded, pictures recorded (pts stamped by
+  media_fake into the last pixel), longest core run window.
+- Found while measuring the coordinator's 30 MB append: media.c track_buffer_mark walked every staged frame for every
+  frame appended (quadratic): 30 MB = 90 000 frames took 7.1-7.5 s. Staged frames in dts order are now searched like
+  merged ones: 84-121 ms. And the append/removal work now runs with the media lock let go (buffer_work_begin/end).
+- 13:43 RED (tests from this tree, core at b872038 + a js_tab_media_runtime stub) [logs/124355-108-red-media-element.log]:
+  "passed 46 failed 6": stall_pictures_keep_coming / stall_longest_picture_gap / stall_av_sync_within_bound ("stalled
+  999 ms: ... media thread 0 pictures, longest gap 799 ms"), threaded_huge_append_keeps_pictures ("30001884 bytes
+  appended in 7131 ms; pictures in that span 1, longest gap 7130 ms"), about_media_threaded, about_media_shows_the_pace.
+- 13:42 GREEN on this tree (-O1, zig cc) [logs/124239-108-media-element-new.log]: "suite media_element: passed 52
+  failed 0 skipped 0"; stall: inline 0 pictures (gap 799 ms) vs media thread 20 pictures, longest gap 42 ms, worst A/V
+  1 ms over 20; 30 MB append 83 ms, 2 pictures in its span, gap 42 ms, append hold longest 9.7 ms.
+- Seen, pre-existing (same on b872038): an MSE codec switch (h264-frag then changeType vp8 + vp8.webm at
+  timestampOffset 2.083) never plays past 2.083 s inline or threaded; not this item's. Investigating next.
+- 12:55-12:57 Found by running the Linux build: with the media thread, the events it queued reached the page only when
+  something else ran the tab (browser_run runs a tab's timers and media only at timer_due). Red: test_media_element
+  threaded_events_reach_the_page_on_time "0 timeupdates, spread 0 ms" [logs/125618-108-red-events-on-time.log]; fix:
+  js_process_media_due (the media thread's wake marks every tab due once; browser.c); green 61/0/0
+  [logs/125714-108-media-element-new.log].
+- TSan (gcc 14.2 -fsanitize=thread, setarch -R: TSan cannot map memory with this kernel's ASLR) on media_element:
+  0 ThreadSanitizer reports; one timing check (30 MB append bound) fails under TSan's slowdown, so timing bounds are
+  not checked in sanitized builds (said in the test) [logs/124918-108-tsan-media-element.log].
+- NDK clang -fsyntax-only -Werror of jni_browser.c, media_android.c, media_player.c, js_seam.c, browser_about.c for
+  aarch64 and x86_64 API 26: 10 of 10 clean [logs/125408-108-ndk-compile.log].
+- 13:02 Linux A/B under a scripted stall (/tmp tools stall_ab.sh: tests/linux_smoke/site/media.html, looping 24 fps
+  H.264+AAC, a console line holding the core thread 1 s; paints per second over the console call, ~1.25 s of which 1 s
+  stalled; rounds A B A2 x5, 3 stalls each; host load 2.3-2.9 with the core gate compiling)
+  [logs/125949-108-linux-stall-ab.log, -verdict.log]: A = m52 (pre-#108) median 9.6 (min 6.3), B = media thread
+  26.5 (min 25.2), A2 9.6; A/A floor -0.0 [-2.6, 2.2]; B - A +16.8 [15.4, 18.5]: more pictures during a stall,
+  outside the floor. Phone: not measured.
+- 13:16 YouTube on Linux (media thread build, m.youtube.com watch page, AV1 + Opus over MSE, ~2 min, tapped to play)
+  [logs/131616-108-youtube-about-media.log]: core thread longest run 836 ms, 16 runs over 100 ms; the element: 1469
+  decoded, 1466 shown, 0 dropped (0 superseded, 0 late), longest gap between pictures 50 ms, between ticks 40 ms,
+  audio ran dry 0 times; media thread 31325 passes, longest pass 23.9 ms; core holds of the media lock: append 624,
+  longest 6.2 ms, p99 4.5 ms; other 54488, longest 4.7 ms, p99 0.0 ms.
+- 12:58-13:58 Gate for the core commit on the frozen copy (out/tmp-w-e3bf35/frozen-core: HEAD + the core files, no
+  skin opt-ins; clang 22.1.8 zig cc, gcc 14.2.0 for ASan/TSan, openjdk 21.0.12.1; load 2-4 with the Linux A/B and a
+  YouTube session beside it): tests/run.sh "suites failed 0", wpt_fast "passed 272 failed 266 skipped 0 (regressions
+  0, improved 12)", layout 253/0/0, media 88/0/0, media_android 45/0/0, windows_compile 42/0/0, macos_compile 39/0/0,
+  linux_smoke inline (no skin opts in yet) [logs/125825-108-core-host-suites.log]; ASan+UBSan "suites failed 0"
+  (standing skips: linux_smoke, DomTest, BrowserTest, raster_diff) [logs/131926-108-core-asan.log]; TSan
+  [logs/134723-108-core-tsan.log]: 0 ThreadSanitizer reports, media_element 60/0/0 (the 30 MB timing bound is not
+  checked when sanitized), about 72/0/0, browser: SEGV after 82 passes inside host_platform.c http_main's sscanf of
+  the status line: the host HTTP client's receive buffer is not NUL-terminated and glibc's vsscanf reads to a NUL
+  (pre-existing harness bug, not the media thread; fixed in its own commit next).
+- 13:52-14:20 Harness fix (src/host/host_platform.c): receive_more keeps a NUL after the received bytes (glibc's
+  sscanf reads its input to a NUL; under TSan test_browser died in http_main after 82 passes,
+  logs/134723-108-core-tsan.log). With it, TSan browser runs 179/0/0 but reports 14 data races, all on
+  host->counters.posts++ from the HTTP threads and the run loop (harness statistics, not product code; e.g.
+  host_platform.c:327 vs :1093) [logs/135151-108-harness-gate.log: plain browser 179/0/0, media_element 61/0/0, about
+  72/0/0; ASan the same with media_element 60/0/0; TSan media_element 60/0/0 and about 72/0/0 with 0 reports]. posts is
+  now added to atomically; rerun under way.
+- 14:04-14:17 Rerun with posts atomic [logs/140453-108-harness-gate2.log]: plain browser 179/0/0, media_element
+  61/0/0, about 72/0/0; ASan browser 179/0/0, media_element 60/0/0, about 72/0/0; TSan browser 179/0/0 with 1 report,
+  pre-existing and not media: browser.c:103 post() writes a counter under the inbox lock while test_browser.c:823
+  counters_of reads browser_counters (browser.c:1618) unlocked; TSan about 72/0/0, 0 reports; TSan media_element
+  59/1: threaded_pause_play (timing: under TSan the video had reached its end, and play() restarting from there took
+  longer than the fixed 400 ms). The check now plays from 0.2 s and waits for progress: plain 61/0/0, TSan 60/0/0 twice
+  with 0 reports [logs/141452-108-tsan-media-element-2.log], ASan 60/0/0 [logs/141633-108-asan-media-element-2.log].
+- 14:18-14:26 Gate for the skins commit (jni_browser.c phone: media_threaded + the media thread attached to the JVM at
+  its start; media_android.h and Browser.java thread notes; linux_media.c media_threaded; linux_platform.c note;
+  win32_platform.c media_threaded): linux_smoke on its own -O2 build, Linux media now threaded, "passed 25 failed 0
+  skipped 0" (H.264+AAC, VP9+Opus, AV1, ALSA null device, the input cases) [logs/141857-108-skins-linux-smoke.log];
+  the Linux skin under ASan+UBSan (gcc 14.2) linux_smoke 25/0/0, 0 sanitizer reports in the kept traces
+  [logs/142431-108-skins-linux-smoke-asan.log]; windows_compile 42/0/0 [logs/142520-108-skins-windows-compile.log];
+  NDK clang -fsyntax-only -Werror aarch64 + x86_64 API 26: 12 of 12 [logs/142544-108-skins-ndk-compile.log]; javac
+  of src/java against android-36: clean [logs/*-108-skins-javac.log]. Not run on a phone or on Windows.
 ## #102: double, misplaced text caret in search boxes on Windows (worker w-e3bf35, branch wcaret, 2026-10-24)
 - Start 09:36. Usage guard: weekly all-models 53 % (< 85 %). Branch wcaret = main d50f47e (phase 0 sync: nothing to merge).
   INBOX read to 2026-10-24 01:15 (nothing on the caret yet; no screenshot from the owner).
@@ -5420,3 +5504,27 @@
   A timing-sensitive test (a 2 s window, a nice-10 writer, a 10 ms pause race) or a real flush race: its own item, not
   looked into here. Skipped under SANITIZE, standing: linux_smoke, DomTest, BrowserTest, raster_diff, wpt_fast.
 - No builds (owner, INBOX 14:15). #118 done.
+
+## #108 (continued; worker w-e3bf35, branch vthread): the merge of main into vthread and its gate
+
+- 14:27-14:30 main moved (#101 Windows media and #102 merged, m53/m54; INBOX 14:15 owner: no builds until the
+  coordinator says so, gates as usual). Merged main into vthread: conflicts only in NOTES/PROGRESS (union) and
+  src/win32/win32_platform.c (#101's media plugging + this branch's media_threaded: both kept). Main's
+  win32_media.c initialises COM in media_ready/audio_open only, and canPlayType's answer is cached from the core
+  thread, so decoder_open on the media thread would make MF objects without COM: red test_media_windows
+  media_thread_case "opened 1, MF objects made without COM on that thread: 2" (the fake now tracks COM per thread)
+  [logs/142915-108-red-media-windows.log]; fix: win32_media_thread_begin (COM on the media thread) plugged as
+  Platform.media_thread_begin; green 64/0/0 [logs/142927-108-green-media-windows.log]. No build made (owner's rule):
+  the merged tree's gate runs the suites only.
+- 14:30-15:42 Gate for the merge on a frozen worktree of the merged tree (4b2360f's tree): tests/run.sh "suites failed
+  0", wpt_fast regressions 0, layout 254/0/0, media_windows 64/0/0, windows_compile 43/0/0, media_element 61/0/0,
+  linux_smoke 28/0/0 [logs/142956-108-merge-host-suites.log]; ASan+UBSan "suites failed 0"
+  [logs/145354-108-merge-asan.log]; TSan media_element 60/0/0, about 72/0/0, browser 179/0/0, 1 report (the
+  pre-existing browser.c counter read, as before) [logs/152051-108-merge-tsan.log]. Committed as the merge 4b2360f.
+- main moved again during that gate (#118 merged #100 and #103); a trial merge of the current main conflicts only in
+  PROGRESS.md (appends); the code merges on its own. Left to the coordinator.
+- Cleanup: frozen worktrees removed (out/tmp-w-e3bf35); the Linux binaries the measurements and gates made deleted
+  (out/browser-dev-linux, browser-vthread-after-linux, browser-vthread-asan-linux; out/ 63 MB -> the suites' caches);
+  scratch /tmp/w-e3bf35-v and /tmp/drive-w-e3bf35-* removed at the end. No numbered build, nothing published.
+- Done 15:45. Branch vthread: d8df4f3 (design), 49c4f4c (core), 9632d59 (harness), 8b11ee5 (skins), 4b2360f (merge),
+  this PROGRESS commit. INBOX read to 2026-10-24 14:15.

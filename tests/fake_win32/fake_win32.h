@@ -117,5 +117,6 @@ void fake_advance(int64_t delta_100ns);
 WindowsMediaApi fake_api(int threaded);
 // CoInitializeEx calls not matched by CoUninitialize, over all threads.
 int fake_com_balance(void);
+extern int fake_calls_without_com;  // MF objects made on a thread without COM (#108)
 
 #endif

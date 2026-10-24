@@ -3,8 +3,10 @@
 // decodes), a WASAPI shared-mode stream as the audio sink and the media clock, and pictures
 // converted to BGRA here (mediacodec_config.c's converter) for the skin's frame store.
 //
-// Threads: the functions below are called by one thread at a time (the core thread today; a
-// media thread tomorrow is fine: COM is initialised on whichever thread arrives). Each sink has
+// Threads: the functions below are called by one thread at a time, under the core's media lock
+// (#108): the core's media thread (decoder_open/feed/output, audio_open/write, video frames; COM
+// initialised on it by win32_media_thread_begin, Platform.media_thread_begin) or the core thread
+// (canPlayType, flushes at a seek, pauses, closes; COM on its first media question). Each sink has
 // its own render thread, which pulls PCM from the sink's ring and is the only other thread
 // that touches a sink; it never touches a decoder.
 //
@@ -237,6 +239,8 @@ void win32_media_audio_flush(WindowsMedia *media, uint64_t sink);
 void win32_media_audio_volume(WindowsMedia *media, uint64_t sink, float gain);
 void win32_media_audio_close(WindowsMedia *media, uint64_t sink);
 void win32_media_status(WindowsMedia *media, char *text, size_t capacity);
+// Platform.media_thread_begin (#108): the core's media thread, before its first media call.
+void win32_media_thread_begin(WindowsMedia *media);
 
 // One wake of a sink's render thread: requests, the clock, the device buffer filled. The
 // thread loops on it; the host test calls it directly to step the device deterministically.

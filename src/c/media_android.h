@@ -5,10 +5,13 @@
 // When the skin cannot give a surface, video comes out of the decoder as YUV, is converted to
 // BGRA here (mediacodec_config.c) and handed over as pixels instead: the fallback, slower.
 //
-// Threads: every function is called on the core thread, which is a Java thread (Browser.java
-// owns it), so JNI is at hand with GetEnv. The other threads are AAudio's: its error callback,
-// which sets one atomic flag, and its data callback, which reads the sink's PCM ring (#99:
-// playback no longer stops while the core thread is busy for up to SINK_RING_SECONDS).
+// Threads: the functions are called one at a time under the core's media lock (#108): from the
+// core's media thread, attached to the JVM at its start (jni_browser.c media_thread_begin), or
+// from the core thread, a Java thread (Browser.java owns it); either way JNI is at hand with
+// GetEnv. audio_write comes only from the media thread's ticks, so the ring keeps one writer.
+// The other threads are AAudio's: its error callback, which sets one atomic flag, and its data
+// callback, which reads the sink's PCM ring (#99: playback no longer stops while the thread that
+// writes is busy for up to SINK_RING_SECONDS).
 //
 // Lifetimes (one owner each; AndroidMedia is the skin's, process lifetime, in fixed arrays):
 //   AndroidDecoder  one per decoder_open, until decoder_close (the core: one per track per
@@ -96,7 +99,7 @@ typedef struct AndroidSink {
     int64_t written;               // frames taken since open, less any a flush dropped (the core's numbering)
     int64_t reported;              // the last position handed out: never goes back
     int64_t resumed_ns;            // CLOCK_MONOTONIC at the last start: older timestamps are stale
-    // The ring (media_android.c "the audio sink"): the core thread writes, AAudio's callback
+    // The ring (media_android.c "the audio sink"): the media thread writes (#108), AAudio's callback
     // thread reads. Counters run forever (frames), positions in the ring are them mod ring_frames.
     int64_t ring_written_own;      // core: its own copy of ring_written
     int64_t flush_to;              // core: its own copy of ring_flush_to

@@ -812,6 +812,13 @@ static void platform_audio_close(void *context, uint64_t sink)
     win32_media_audio_close(&((App *)context)->media, sink);
 }
 
+// #108: the core's media thread opens decoders and writes the sinks; COM (multithreaded) on it
+// before its first media call. The core thread got COM when canPlayType first asked.
+static void platform_media_thread_begin(void *context)
+{
+    win32_media_thread_begin(&((App *)context)->media);
+}
+
 static void platform_media_status(void *context, char *text, size_t capacity)
 {
     win32_media_status(&((App *)context)->media, text, capacity);
@@ -911,6 +918,10 @@ static Platform platform_interface(App *app)
     platform.audio_close = platform_audio_close;
     platform.video_frame = platform_video_frame;
     platform.media_status = platform_media_status;
+    // #108: media ticks on the core's media thread: page script on the core thread does not stop
+    // the pictures. COM is initialised on that thread when it starts (decoders open there).
+    platform.media_threaded = 1;
+    platform.media_thread_begin = platform_media_thread_begin;
     return platform;
 }
 

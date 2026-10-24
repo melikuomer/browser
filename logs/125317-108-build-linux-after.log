@@ -1,0 +1,9 @@
+== clang version 22.1.8, -O2
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/vthread/out/browser-vthread-after-linux
+-rwxrwxr-x 1 meliksah meliksah 2875912 Oct 24 12:54 /home/meliksah/projects/browser-wt/vthread/out/browser-vthread-after-linux
+2f51338b675ade5d8b99d9ffae942c5cb52ddc23bec2133b95d293171fcb000d  /home/meliksah/projects/browser-wt/vthread/out/browser-vthread-after-linux

@@ -1,7 +1,8 @@
 // The platform half of the Linux skin (#90): the core thread, platform.h's callbacks, paths and
 // identity. Everything here except platform_wake/platform_tell_ui runs on the core thread (or
-// before it starts); what the core shows is copied into App's shared fields under app->lock and
-// the UI thread is told through its pipe. HTTP is linux_http.c, media linux_media.c.
+// before it starts), and platform_video_frame, which the core's media thread calls (#108); what
+// the core shows is copied into App's shared fields under app->lock and the UI thread is told
+// through its pipe. HTTP is linux_http.c, media linux_media.c.
 #include "browser.h"
 #include "error_log.h"
 #include "linux_bindings.h"

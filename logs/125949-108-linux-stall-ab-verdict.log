@@ -1,0 +1,5 @@
+A  n=15 median 9.6 min 6.3 max 12.5 pictures per stalled second
+B  n=15 median 26.5 min 25.2 max 27.8 pictures per stalled second
+A2 n=15 median 9.6 min 5.5 max 11.8 pictures per stalled second
+A/A floor (A2 - A median): -0.0 [-2.6, 2.2]
+B - A median: 16.8 [15.4, 18.5]

@@ -1670,6 +1670,13 @@ void win32_media_sink_render(WindowsMedia *media, WindowsSink *sink)
 
 // ---- about:media and the end ------------------------------------------------------------------------
 
+// canPlayType's answers are cached from the core thread, so the media thread's way to the MFTs
+// (decoder_open) would otherwise make MF objects on a thread that never initialised COM.
+void win32_media_thread_begin(WindowsMedia *media)
+{
+    com_on_this_thread(media);
+}
+
 void win32_media_status(WindowsMedia *media, char *text, size_t capacity)
 {
     if (capacity == 0)

@@ -686,6 +686,33 @@ static void sink_cases(void)
 
 // ---- the sink with a real render thread (TSan: the ring, the published clock) ----------------------
 
+// #108: the core's media thread opens decoders. Platform.media_thread_begin runs on it first
+// (win32_media_thread_begin: COM there); canPlayType's answer came from the core thread and is cached,
+// so nothing else on the media thread's way to MFTs would initialise COM.
+static void *media_thread_open(void *argument)
+{
+    (void)argument;
+    win32_media_thread_begin(&media);
+    uint64_t decoder = open_h264();
+    if (decoder)
+        win32_media_decoder_close(&media, decoder);
+    return (void *)(uintptr_t)(decoder != 0);
+}
+
+static void media_thread_case(void)
+{
+    char detail[200];
+    start(0);
+    fake_register(1, &MFVideoFormat_H264, "Microsoft H264 Video Decoder MFT", -1);
+    check(win32_media_supports(&media, "avc1.64001f") == 1, "media_thread: the core thread's canPlayType", NULL);
+    pthread_t thread;
+    void *opened = NULL;
+    pthread_create(&thread, NULL, media_thread_open, NULL);
+    pthread_join(thread, &opened);
+    snprintf(detail, sizeof detail, "opened %d, MF objects made without COM on that thread: %d", opened != NULL, fake_calls_without_com);
+    check(opened != NULL && fake_calls_without_com == 0, "media_thread: a decoder opens with COM on the media thread", detail);
+}
+
 static void threaded_case(void)
 {
     char detail[300];
@@ -750,6 +777,7 @@ int main(void)
     aac_cases();
     av1_cases();
     sink_cases();
+    media_thread_case();
     threaded_case();
     return check_summary("media_windows");
 }

@@ -198,8 +198,20 @@ static FakeType *type_new(void)
     return type;
 }
 
+// #108: COM is per thread on Windows; an MF object made on a thread that never called
+// CoInitializeEx fails there. The fake counts such calls instead (the media thread opens decoders).
+static _Thread_local int thread_com;
+int fake_calls_without_com;
+
+static void need_com(void)
+{
+    if (!thread_com)
+        __atomic_fetch_add(&fake_calls_without_com, 1, __ATOMIC_RELAXED);
+}
+
 static HRESULT fake_create_media_type(IMFMediaType **type)
 {
+    need_com();
     *type = &type_new()->iface;
     return S_OK;
 }
@@ -777,6 +789,7 @@ static ULONG activate_release(IMFActivate *self)
 
 static HRESULT activate_object(IMFActivate *self, REFIID riid, void **object)
 {
+    need_com();
     FakeActivate *activate = (FakeActivate *)self;
     if (!IsEqualGUID(riid, &IID_IMFTransform) || fake_transform_count == 64)
         return E_NOINTERFACE;
@@ -881,6 +894,7 @@ static void fake_unload(WindowsMediaApi *api)
 
 static HRESULT fake_com_initialize(void)
 {
+    thread_com = 1;
     __atomic_fetch_add(&com_balance, 1, __ATOMIC_RELAXED);
     return S_OK;
 }
@@ -1322,6 +1336,7 @@ static int64_t fake_now_100ns(void)
 
 void fake_win32_reset(void)
 {
+    fake_calls_without_com = 0;
     for (int index = 0; index < fake_transform_count; index++)
         free(fake_transforms[index]);
     for (int index = 0; index < fake_client_count; index++) {
