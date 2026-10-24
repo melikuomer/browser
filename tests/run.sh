@@ -86,6 +86,11 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/tests/fake_ndk/incl
     -I"$JAVA_HOME/include/linux" -I"$ROOT/src/c" -I"$ROOT/tests" -Ddlopen=fake_dlopen -Ddlsym=fake_dlsym -Dclock_gettime=fake_clock_gettime \
     "$ROOT/tests/test_media_android.c" "$ROOT/tests/fake_ndk/fake_ndk.c" "$ROOT/src/c/media_android.c" "$ROOT/src/c/mediacodec_config.c" \
     -o "$BUILD/test_media_android"
+# Windows' media platform (#101, src/win32/win32_media.c) on fake MFTs and a fake WASAPI endpoint
+# (tests/fake_win32: stand-ins for the Windows headers it includes, and the objects behind them).
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/tests/fake_win32/include" -I"$ROOT/tests/fake_win32" -I"$ROOT/src/c" -I"$ROOT/src/win32" \
+    -I"$ROOT/tests" "$ROOT/tests/test_media_windows.c" "$ROOT/tests/fake_win32/fake_win32.c" "$ROOT/src/win32/win32_media.c" \
+    "$ROOT/src/c/mediacodec_config.c" -lpthread -o "$BUILD/test_media_windows"
 # The config tree (#86): grammar, resolution, generations.
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_config.c" "$ROOT/src/c/config.c" "$ROOT/src/c/config_shipped.c" "$ROOT/src/c/cookie.c" "$ROOT/src/c/url.c" \
@@ -120,6 +125,8 @@ echo "== suite mediacodec"
 timeout 120 "$BUILD/test_mediacodec" "$FIXTURES" || failed_suites=$((failed_suites + 1))
 echo "== suite media_android"
 timeout 120 "$BUILD/test_media_android" || failed_suites=$((failed_suites + 1))
+echo "== suite media_windows"
+timeout 300 "$BUILD/test_media_windows" || failed_suites=$((failed_suites + 1))
 echo "== suite config"
 timeout 120 "$BUILD/test_config" || failed_suites=$((failed_suites + 1))
 echo "== suite session"

@@ -4648,3 +4648,28 @@
   out/tmp-w-b91a6a/{base,prefix} removed (git worktree list 12 -> 10 lines) and the scratch dir with them (34 entries).
   Left on purpose: out/host-sanitized (493 MB, tests/run.sh's ASan build dir, new with this item's run; reused by the
   next sanitizer run). INBOX read to 01:15 (nothing newer). Nothing published.
+
+## #101 (worker w-9f071a): Windows media playback (Media Foundation decoders, WASAPI sink), branch wmedia
+
+- Claimed 2026-10-24 ~09:4x. claude-usage weekly all-models 52 % (guard 85 %). INBOX read to 2026-10-24 01:15 (nothing
+  newer; main's INBOX is identical). Worktree ~/projects/browser-wt/wmedia at d50f47e (= main HEAD). #99 is running on
+  main (uncommitted there: media_android.c AAudio data callback pulling a 4 s PCM ring, optional seam call
+  Platform.audio_volume, about:media counters); the Windows sink is designed for that model from the start.
+- Design in NOTES.md "#101" (commit 42ea259). MF rules checked against Microsoft's pages: AAC decoder (MF_MT_USER_DATA =
+  HEAACWAVEINFO tail + ASC, float/PCM16 out, stereo fold-down offered), H.264 decoder (Annex B, SPS/PPS in band,
+  Baseline/Main/High to 5.1, STREAM_CHANGE before the first picture), MP3 decoder (no user data documented); Opus and FLAC
+  user data are not documented anywhere I found -> a probe decode picks the layout (packets made with ffmpeg 7.0.2:
+  /tmp/w-9f071a/tools/probe_bytes.py).
+- Code: src/win32/win32_media.{h,c} (MFTEnumEx sync MFTs, mfplat via LoadLibraryExW, WASAPI shared/event/AUTOCONVERTPCM
+  sink with a 4 s ring and a render thread, clock from IAudioClock over ring runs), win32_platform.c (forwarders, frame
+  store, init/free), win32_main.c (video_callback), win32_skin.h (App.media, ShownVideo). Build: build-windows.sh adds
+  mediacodec_config.c, -lole32 -lavrt. win32_media.h includes only windows.h: the MF headers pull msxml.h, whose
+  NODE_ELEMENT collides with dom.h (found by windows_compile: 3 skin files failed).
+- Tests: tests/fake_win32/ (include/ stand-ins for the Windows headers, fake_win32.{h,c}), tests/test_media_windows.c,
+  tests/run.sh suite media_windows. "suite media_windows: passed 58 failed 0 skipped 0" (zig cc) and the same under gcc
+  14.2 ASan+UBSan and TSan (TSan run under setarch -R: "unexpected memory mapping" otherwise)
+  [logs/*-101-media-windows.log, -asan.log, -tsan.log]. Mutants: 13 of 13 caught [logs/*-101-media-windows-mutants.log]
+  (first round 10 of 12: the dry-ring and extrapolation-cap cases were masked by the written cap; tests strengthened, and
+  `ahead` now includes the frames this wake queued).
+- windows_compile 43/0/0 [logs/*-101-windows-compile.log]; dev exe out/browser-dev101.exe 3388416 B, check-windows 8/0
+  [logs/*-101-check-windows-dev.log]; the same checks on m47: 6/2 (the two new media checks fail, as they should).

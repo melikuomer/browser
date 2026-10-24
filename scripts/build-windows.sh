@@ -51,7 +51,7 @@ open(output_path, 'w').write('\n'.join(lines) + '\n')
 PYTHON
 # The bytecode cache never reads entries another engine build wrote (scripts/build.sh does the same).
 SOURCE_ID=$( (cat "$QJS"/*.c "$QJS"/*.h "$C"/*.c "$C"/*.h; echo "$OPT $DEFINES windows") | sha256sum | cut -c1-16)
-NAMES="arena error_log cookie script_cache media media_mp4 media_webm media_player media_fake js_seam js_dom js_web js_worker selector css style html_tokenizer html_tree dom layout form image timing
+NAMES="arena error_log cookie script_cache media media_mp4 media_webm media_player media_fake mediacodec_config js_seam js_dom js_web js_worker selector css style html_tokenizer html_tree dom layout form image timing
        browser browser_fetch browser_load browser_tab browser_about browser_commands config config_shipped url session page_store file_io text_decode raster os_windows"
 SOURCES=""
 for name in $NAMES; do SOURCES="$SOURCES $C/$name.c"; done
@@ -60,6 +60,6 @@ echo "== core, skin, link -> $EXE"
 timeout 900 $ZIG cc $TARGET $OPT $DEFINES -DBROWSER_ENGINE_ID=\"win32-$SOURCE_ID\" -DBROWSER_LABEL=\"$LABEL\" -Wall -Wextra -Werror -I"$QJS" -I"$C" -I"$ROOT/src/win32" \
     $SOURCES "$ROOT"/src/win32/*.c "$OUT/embedded_js.c" "$ROOT/src/win32/browser.rc" \
     "$OUT/obj/qjs-quickjs.o" "$OUT/obj/qjs-libregexp.o" "$OUT/obj/qjs-libunicode.o" "$OUT/obj/qjs-dtoa.o" \
-    -lwinhttp -lgdi32 -luser32 -lbcrypt -Wl,--subsystem,windows -s -o "$EXE"
+    -lwinhttp -lgdi32 -luser32 -lbcrypt -lole32 -lavrt -Wl,--subsystem,windows -s -o "$EXE"
 ls -l "$EXE"
 sha256sum "$EXE"
