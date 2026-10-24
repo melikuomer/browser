@@ -4639,3 +4639,8 @@
   [logs/061532-98-check-windows-m47.log]. Page: download-page/index-windows.html from notes-m47.html, OK
   [logs/061542-98-download-page-m47.log]; m44's page kept as index-windows-m44.html (verified OK). Not published; not run
   on Windows.
+- m48 Linux number claimed by #98 (w-b91a6a) at 06:15:52: checked free in every worktree, branch and out/.
+- 06:15-06:18 Linux m48 [logs/061552-98-build-linux-m48.log]: out/browser-m48-linux 2869064 B, sha256
+  9540ddc72d1c40871a2a3130bd9e4efbf38fdd605d268ed2081e6d4c82fbed8b; check-linux.sh "checks passed 9 failed 0"
+  [logs/061636-98-check-linux-m48.log]; linux_smoke against it "passed 25 failed 0 skipped 0", text_widths 10 10 10 10 10
+  [logs/061637-98-smoke-m48-linux.log]. Xvfb processes 1 before, 1 after. No Linux download page (as m41/m45). Not published.
