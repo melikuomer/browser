@@ -1,0 +1,8 @@
+| directory | tests passed before | after | subtests passed before | after |
+|---|---:|---:|---:|---:|
+| css/selectors | 205 | 208 | 3297 | 3486 |
+| performance-timeline | 9 | 22 | 30 | 78 |
+| user-timing | 15 | 47 | 184 | 714 |
+| **total** | 229 | 277 | 3511 | 4278 |
+
+newly passing: 48, newly failing: 0
