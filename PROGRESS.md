@@ -4896,3 +4896,20 @@
   * Declined by the permission system, so not done: a run with the Windows User-Agent on Linux to see whether YouTube
     throws "Object.open is not a function" there (flagged as bot-check circumvention). (2) therefore rests on the
     owner's exported error log (file:line).
+- 12:2x coordinator: the attestation thread is its own item now (never forge, replay or spoof); finish #101 with the
+  decoder findings from the owner's about:media. Crash log kept: logs/121000-101-linux-sigsegv-crash-1792832628-11.log
+  (the session's console and trace were overwritten by the next drive start; only the crash file survived).
+- (3) w3schools html5_video.asp on Linux (out/browser-dev-linux, honest UA): two <video> of mov_bbb.mp4 (H.264 Main
+  320x176 25 fps + AAC LC 48 kHz stereo, 10.03 s: ffmpeg on a downloaded copy), both readyState 4, paused, no error; a
+  click on the first one's play bar played it to the end (t 10.03, ended). The console has only the ad script's
+  (flashb.id) "Invalid XPath" errors; no detectIncognito throw here. So on Linux the video plays; nothing blocks it.
+- (c) The owner's "decoders 8 open" after the YouTube element was emptied: about:media's platform line counts every tab
+  (the rows below it are this tab's). 8 = w3schools' two paused videos in the other tab (two H.264 MFTs at 320x176, the
+  BBB clip's size, and their AAC 48 kHz stereo decoders: "218 in, 216 out" is the 4 s ring + 0.5 s queue filled while
+  paused) + YouTube's four preloaded <audio> (AAC 44.1 kHz mono). No leak shown; the line now says "in all tabs".
+- (b) "25 in, 1 out" on the w3schools H.264 MFT: a paused element that showed its first picture stops asking for
+  output, so that state alone is normal. But 24 in flight is exactly the core's cap (VIDEO_OUTSTANDING), and the H.264 MFT
+  without low-latency mode may hold a whole DPB (16 at that size) plus decode threads before the next picture: red
+  test h264_hold_cases (a fake MFT holding 30, fed like the core, 24 in flight): "fed 24, pictures 0, in flight 24"
+  [logs/123206-101-media-windows-hold-red.log]. Fix: CODECAPI_AVLowLatencyMode = 1 (VT_UI4) on the H.264 MFT before its input type. Green: "suite
+  media_windows: passed 60 failed 0 skipped 0" [logs/123221-101-media-windows-hold-green.log]; win32_media.c compiles for Windows -O2.

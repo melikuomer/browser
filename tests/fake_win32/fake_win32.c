@@ -23,6 +23,7 @@ int fake_offer_i420_only;
 int fake_provide_samples;
 uint8_t fake_picture_yuv[3] = {126, 128, 128};
 int fake_queue_limit = 6;
+int fake_video_hold = 2;
 FakeClient *fake_clients[16];
 int fake_client_count;
 int fake_clients_alive;
@@ -635,7 +636,8 @@ static int ready_index(FakeTransform *transform)
     for (int index = 1; index < transform->pending_count; index++)
         if (transform->pending[index] < transform->pending[lowest])
             lowest = index;
-    if (!is_video(transform) || transform->draining || transform->pending_count > 2)
+    int hold = transform->low_latency || fake_video_hold < 2 ? 2 : fake_video_hold;
+    if (!is_video(transform) || transform->draining || transform->pending_count > hold)
         return lowest;
     return -1;
 }
@@ -723,7 +725,34 @@ static HRESULT transform_output(IMFTransform *self, DWORD flags, DWORD count, MF
     return S_OK;
 }
 
-static const IMFTransformVtbl transform_vtable = {transform_release, transform_output_info, transform_available, transform_set_input, transform_set_output,
+static FakeTransform *transform_of_attributes(IMFAttributes *attributes)
+{
+    return (FakeTransform *)((char *)attributes - offsetof(FakeTransform, attributes));
+}
+
+static ULONG attributes_release(IMFAttributes *self)
+{
+    return transform_release(&transform_of_attributes(self)->iface);
+}
+
+static HRESULT attributes_set_u32(IMFAttributes *self, REFGUID key, UINT32 value)
+{
+    if (IsEqualGUID(key, &CODECAPI_AVLowLatencyMode))
+        transform_of_attributes(self)->low_latency = value != 0;
+    return S_OK;
+}
+
+static const IMFAttributesVtbl attributes_vtable = {attributes_release, attributes_set_u32};
+
+static HRESULT transform_attributes(IMFTransform *self, IMFAttributes **attributes)
+{
+    FakeTransform *transform = (FakeTransform *)self;
+    transform->references++;
+    *attributes = &transform->attributes;
+    return S_OK;
+}
+
+static const IMFTransformVtbl transform_vtable = {transform_release, transform_attributes, transform_output_info, transform_available, transform_set_input, transform_set_output,
                                                   transform_current, transform_message,     transform_input,     transform_output};
 
 // ---- IMFActivate ----
@@ -752,6 +781,7 @@ static HRESULT activate_object(IMFActivate *self, REFIID riid, void **object)
         return E_NOINTERFACE;
     FakeTransform *transform = calloc(1, sizeof *transform);
     transform->iface.lpVtbl = &transform_vtable;
+    transform->attributes.lpVtbl = &attributes_vtable;
     transform->references = 1;
     transform->kind = activate->registered.kind;
     transform->subtype = activate->registered.subtype;
@@ -1311,6 +1341,7 @@ void fake_win32_reset(void)
     fake_picture_yuv[1] = 128;
     fake_picture_yuv[2] = 128;
     fake_queue_limit = 6;
+    fake_video_hold = 2;
     fake_client_count = 0;
     fake_clients_alive = 0;
     fake_no_audio_device = 0;

@@ -464,6 +464,25 @@ static void release_decoder(WindowsDecoder *decoder)
     memset(decoder, 0, sizeof *decoder);
 }
 
+// CODECAPI_AVLowLatencyMode (codecapi.h's value; that header's C spelling of it goes through
+// DEFINE_GUIDSTRUCT, so the GUID is written out here).
+static const GUID low_latency_mode = {0x9c27891a, 0xed7a, 0x40e1, {0x88, 0xe8, 0xb2, 0x27, 0x27, 0xa0, 0x24, 0xee}};
+
+// The H.264 MFT in low-latency mode (Windows 8+): a picture leaves as soon as the stream's own
+// reordering allows, instead of when the DPB is full (16 pictures at small sizes) plus what its
+// decode threads hold. The core keeps at most 24 samples in a decoder that gives nothing back
+// (media_player.c VIDEO_OUTSTANDING): an MFT that holds more never gets the input it waits for,
+// and the picture stays on its first frame (the owner's m51: "25 in, 1 out"). The H.264 MFT reads
+// this property as VT_UI4 (the property page's warning), so SetUINT32. Refusal is harmless.
+static void ask_low_latency(IMFTransform *transform)
+{
+    IMFAttributes *attributes = NULL;
+    if (FAILED(IMFTransform_GetAttributes(transform, &attributes)) || !attributes)
+        return;
+    IMFAttributes_SetUINT32(attributes, &low_latency_mode, 1);
+    IMFAttributes_Release(attributes);
+}
+
 // The first MFT MFTEnumEx lists that takes this input type, into decoder.
 static int activate_transform(WindowsMedia *media, WindowsDecoder *decoder, int index, IMFMediaType *input, char *why, size_t capacity)
 {
@@ -490,6 +509,8 @@ static int activate_transform(WindowsMedia *media, WindowsDecoder *decoder, int 
         }
         IMFTransform *transform = NULL;
         result = IMFActivate_ActivateObject(activate, &IID_IMFTransform, (void **)&transform);
+        if (SUCCEEDED(result) && transform && codec->subtype == &MFVideoFormat_H264)
+            ask_low_latency(transform);
         if (SUCCEEDED(result) && transform)
             result = IMFTransform_SetInputType(transform, 0, input, 0);
         if (SUCCEEDED(result) && transform) {

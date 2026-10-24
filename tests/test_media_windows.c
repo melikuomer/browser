@@ -257,6 +257,48 @@ static void h264_cases(void)
     win32_media_free(&media);
 }
 
+// The owner's m51 about:media: "Microsoft H264 Video Decoder MFT (NV12 320x176; 25 in, 1 out)". The
+// core keeps at most 24 video samples in a decoder without output (media_player.c
+// VIDEO_OUTSTANDING); an MFT that holds more pictures than that before it lets the next one go
+// never gets the input it waits for, and the picture stays on the first frame. The H.264 MFT
+// holds up to a full DPB (16 at small sizes) plus its decode threads unless low-latency mode is
+// set (CODECAPI_AVLowLatencyMode, Windows 8+, VT_UI4 for that MFT).
+static void h264_hold_cases(void)
+{
+    char detail[300];
+    start(0);
+    fake_register(1, &MFVideoFormat_H264, "Microsoft H264 Video Decoder MFT", -1);
+    fake_video_hold = 30;
+    fake_queue_limit = 64;
+    uint64_t decoder = open_h264();
+    FakeTransform *transform = last_transform();
+    check(decoder && transform && transform->low_latency, "H.264: the MFT is put in low-latency mode before streaming", NULL);
+    // Feed the way the core does: up to 24 samples in flight, output taken whenever there is some.
+    int outstanding = 0;
+    int pictures = 0;
+    int next = 0;
+    for (int round = 0; round < 200 && next < 80; round++) {
+        while (outstanding < 24 && next < 80) {
+            int result = feed_h264(decoder, (int64_t)next * 40000, next == 0);
+            if (result != 0)
+                break;
+            outstanding++;
+            next++;
+        }
+        PlatformMediaOutput output;
+        while (win32_media_decoder_output(&media, decoder, &output) == 1) {
+            outstanding--;
+            pictures++;
+        }
+        if (outstanding >= 24 && pictures == 0)
+            break;  // the core would wait here for good
+    }
+    snprintf(detail, sizeof detail, "fed %d, pictures %d, in flight %d", next, pictures, outstanding);
+    check(pictures >= 70, "an MFT that would hold 30 pictures still gives them back with 24 in flight", detail);
+    win32_media_decoder_close(&media, decoder);
+    win32_media_free(&media);
+}
+
 // ---- AAC and AV1 ------------------------------------------------------------------------------------
 
 static void aac_cases(void)
@@ -654,6 +696,7 @@ int main(void)
 {
     support_cases();
     h264_cases();
+    h264_hold_cases();
     aac_cases();
     av1_cases();
     sink_cases();

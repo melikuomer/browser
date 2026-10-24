@@ -85,6 +85,7 @@ FAKE_GUID(IID_IAudioRenderClient, 0xf294acfc, 0x3146, 0x4483, 0xa7, 0xbf, 0xad, 
 FAKE_GUID(IID_IAudioClock, 0xcd63314f, 0x3fba, 0x4a1b, 0x81, 0x2c, 0xef, 0x96, 0x35, 0x87, 0x28, 0xe7)
 FAKE_GUID(CLSID_MMDeviceEnumerator, 0xbcde0395, 0xe52f, 0x467c, 0x8e, 0x3d, 0xc4, 0x57, 0x92, 0x91, 0x69, 0x2e)
 FAKE_GUID(IID_IMMDeviceEnumerator, 0xa95664d2, 0x9614, 0x4f35, 0xa7, 0x46, 0xde, 0x8d, 0xb6, 0x36, 0x17, 0xe6)
+FAKE_GUID(CODECAPI_AVLowLatencyMode, 0x9c27891a, 0xed7a, 0x40e1, 0x88, 0xe8, 0xb2, 0x27, 0x27, 0xa0, 0x24, 0xee)
 
 FAKE_MEDIA_GUID(MFVideoFormat_H264, FAKE_FOURCC('H', '2', '6', '4'))
 FAKE_MEDIA_GUID(MFVideoFormat_HEVC, FAKE_FOURCC('H', 'E', 'V', 'C'))
@@ -183,6 +184,7 @@ typedef struct IMFMediaType IMFMediaType;
 typedef struct IMFMediaBuffer IMFMediaBuffer;
 typedef struct IMF2DBuffer IMF2DBuffer;
 typedef struct IMFCollection IMFCollection;
+typedef struct IMFAttributes IMFAttributes;
 typedef struct IMMDeviceEnumerator IMMDeviceEnumerator;
 typedef struct IMMDevice IMMDevice;
 typedef struct IAudioClient IAudioClient;
@@ -286,8 +288,19 @@ struct IMFCollection {
 };
 #define IMFCollection_Release(This) (This)->lpVtbl->Release(This)
 
+typedef struct IMFAttributesVtbl {
+    ULONG (*Release)(IMFAttributes *This);
+    HRESULT (*SetUINT32)(IMFAttributes *This, REFGUID key, UINT32 value);
+} IMFAttributesVtbl;
+struct IMFAttributes {
+    const IMFAttributesVtbl *lpVtbl;
+};
+#define IMFAttributes_Release(This) (This)->lpVtbl->Release(This)
+#define IMFAttributes_SetUINT32(This, key, value) (This)->lpVtbl->SetUINT32(This, key, value)
+
 typedef struct IMFTransformVtbl {
     ULONG (*Release)(IMFTransform *This);
+    HRESULT (*GetAttributes)(IMFTransform *This, IMFAttributes **attributes);
     HRESULT (*GetOutputStreamInfo)(IMFTransform *This, DWORD stream, MFT_OUTPUT_STREAM_INFO *info);
     HRESULT (*GetOutputAvailableType)(IMFTransform *This, DWORD stream, DWORD index, IMFMediaType **type);
     HRESULT (*SetInputType)(IMFTransform *This, DWORD stream, IMFMediaType *type, DWORD flags);
@@ -301,6 +314,7 @@ struct IMFTransform {
     const IMFTransformVtbl *lpVtbl;
 };
 #define IMFTransform_Release(This) (This)->lpVtbl->Release(This)
+#define IMFTransform_GetAttributes(This, attributes) (This)->lpVtbl->GetAttributes(This, attributes)
 #define IMFTransform_GetOutputStreamInfo(This, stream, info) (This)->lpVtbl->GetOutputStreamInfo(This, stream, info)
 #define IMFTransform_GetOutputAvailableType(This, stream, index, type) (This)->lpVtbl->GetOutputAvailableType(This, stream, index, type)
 #define IMFTransform_SetInputType(This, stream, type, flags) (This)->lpVtbl->SetInputType(This, stream, type, flags)

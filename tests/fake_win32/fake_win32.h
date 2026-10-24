@@ -53,6 +53,8 @@ typedef struct FakeTransform {
     int64_t inputs_time[FAKE_INPUTS_KEPT];
     int outputs;
     int not_accepting;             // ProcessInput answered MF_E_NOTACCEPTING this many times
+    IMFAttributes attributes;      // GetAttributes' object (lives with the transform)
+    int low_latency;               // CODECAPI_AVLowLatencyMode set through SetUINT32 (VT_UI4, as the H.264 MFT wants)
 } FakeTransform;
 
 typedef struct FakeClient {
@@ -89,6 +91,8 @@ extern int fake_offer_i420_only;   // the video MFT offers I420 (and YUY2) but n
 extern int fake_provide_samples;   // the video MFT gives its own samples, as 2D buffers with a wide pitch
 extern uint8_t fake_picture_yuv[3];  // the colour of every decoded picture
 extern int fake_queue_limit;       // ProcessInput says NOTACCEPTING with this many pictures pending
+extern int fake_video_hold;        // pictures a video MFT keeps before the first leaves (a DPB that is not
+                                   // bumped early, plus decode threads); low-latency mode: the stream's 2
 
 extern FakeClient *fake_clients[16];
 extern int fake_client_count;
