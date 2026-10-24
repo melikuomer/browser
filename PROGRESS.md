@@ -5695,3 +5695,4 @@
 - All three built at a8affef (code = 4a5e8cf, the gated tree) with only scripts/build.sh's number changed. Nothing run on a
   phone or on Windows; redroid not touched. Not published: the coordinator verifies and asks the peer session to
   republish. Usage 85 %. INBOX read to 17:10.
+- Cleanup: the frozen and base worktrees (out/tmp-w-9f071a) removed; main's tests/fixtures/speedometer untouched; redroid "State: STOPPED" (not used). #121 done.
