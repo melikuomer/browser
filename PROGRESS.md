@@ -4533,3 +4533,15 @@
   logs/040818-97-layout-ab-kagi-pooled.log by tests/measure/layout_ab.py [logs/051237-97-layout-ab-pooled-verdict.log],
   same numbers (layout hackernews +2.4 % +-2.1, kagi +2.4 % +-1.2, SLOWER; totals within noise). Decision written:
   NOTES.md "#97 decision".
+- 05:13-05:18 host suites on 1ff1fa7 (code identical to 9ace090; no tracked edit during the run), TMPDIR=out/tmp-w-b91a6a,
+  LINUX_DISPLAY unset [logs/051335-97-host-tests-release.log]: "suites failed 0", exit 0; clang 22.1.8, openjdk 21.0.12.1.
+  layout 236/0/0, raster 116/0/0, browser 179/0/0, web_globals 398/0/0, mediacodec 114/0/0, media_android 41/0/0,
+  js_frames 49/0/0, about 72/0/0, raster_diff 6/0/0, linux_smoke 25/0/0, html5lib_tokenizer 6976/0/60 (the standing
+  skips: CDATA-state starts and xmlViolation, tests/html5lib.py:14), html5lib_tree 1792/0/0, wpt_fast "passed 272 failed
+  266 skipped 0 (regressions 0, improved 12)". No other skip in the log.
+- 05:19 Speedometer on 1ff1fa7 [logs/051933-97-speedometer-release.log]: 20 of 20 "done true", 20 "no error". The script's
+  exit status 1 is its last statement: the error-line grep for the last workload finds nothing, and under pipefail
+  that pipeline exits 1 (tests/measure/speedometer-suites.sh, the final `grep -E ... | sort | ...`); not a failure.
+- Layout A/B gate: decided by the owner (accepted, NOTES.md "#97 decision"). Page-load A/B: not rerun; #93 and #94
+  each measured their own change, and this merge changes no code of either beyond the conflict resolution (both
+  sides kept).
