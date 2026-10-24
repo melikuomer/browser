@@ -5400,3 +5400,6 @@
   noise, every site row too. (JNI counts differ on dotnet's first paint, 42 -> 60, and github by 2: the point where the
   first paint falls, not a call added per page; not investigated.) NOTES "#103 status" updated.
 - Scratch removed: /tmp/w-58697c (the earlier worker's; it asked for that at the end), /tmp/w-9f071a-103-gates.sh. #103 done.
+- Coordinator: viz (#103, about:config, 3bbb400) merged in the same item, then one set of gates; about and config added
+  to the ASan list. Merge commit after compat's: see git log ("#118: merge branch viz"); conflicts only in the
+  NOTES/PROGRESS appends; src/c/browser.c, browser_about.c, tests/test_browser.c merged clean.
