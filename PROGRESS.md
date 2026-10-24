@@ -4563,3 +4563,6 @@
   [logs/052419-97-check-linux-m45.log]; linux_smoke against it (LINUX_BINARY, its own private display from :100)
   "suite linux_smoke: passed 25 failed 0 skipped 0", text_widths 10 10 10 10 10 [logs/052419-97-smoke-m45-linux.log].
   Xvfb processes 1 before and 1 after (the old :99 only). No download page for Linux builds (as m41). Not published.
+- Done 05:27. main: 663b1f6 + 1ff1fa7 (NOTES "#97 decision"), fe10892 (gates), 130cb7e (m43), 7d3a0d9 (m44), 663c834 (m45).
+  Scratch out/tmp-w-b91a6a removed (5 entries: two notes drafts, now in download-page/). INBOX read to 01:15 (nothing
+  newer). Nothing published: the coordinator verifies and has the peer session republish both pages.
