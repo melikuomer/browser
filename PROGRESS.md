@@ -4833,9 +4833,17 @@
   html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0, web_globals 398/0/0) except wpt_fast "passed 272
   failed 266 skipped 0 (regressions 1, improved 12)": /url/failure.html 0 subtests (expected 249). The recorded
   load flake (#67, c75: thousands of subtests in one promise job against a 4 s budget): alone at load 5.5 with the default
-  timeout still 0 [logs/111646-101-wpt-url-failure-rerun.log]; with --timeout 30000, 249 = expected, "regressions 0"
+  timeout still 0 [logs/111645-101-wpt-url-failure-rerun.log]; with --timeout 30000, 249 = expected, "regressions 0"
   [logs/111742-101-wpt-url-failure-30s.log], twice more 68 s wall each [logs/*-101-wpt-url-failure-timed.log]. #99's
   final run on main's code hit the same (logs in main: 104012-99-host-tests-final-tail.log). My branch changes no file
   under src/c, src/js, src/java, src/linux, src/host or vendor against main (git diff --stat main HEAD: empty there), so
   the core WPT runs is main's.
 - INBOX read to 2026-10-24 11:16 (redroid stays stopped when idle: this item uses no device).
+- 11:23-11:26 release (browser-release; the exe only: this branch changes no APK/Linux code, and #99 reserved m49 APK
+  and m50 exe for main's changes): out/browser-m51.exe 3388416 B (m47: 3346944), sha256
+  754b7cc339dfe81b41964cc720544af9b780a12f9e5092a5b9a28de19a9ee19d, zig 0.17.0 -O2, built at 5ea210c (= 1ac9e09's code)
+  [logs/112306-101-build-windows-m51.log]; check-windows "checks passed 8 failed 0" (two new: MF loaded at first use,
+  ole32/avrt imported) [logs/*-101-check-windows-m51.log]; download page download-page/index-windows.html (notes-m51.html)
+  and verify-download-page.py "OK" [logs/*-101-download-page-m51.log, logs/*-101-verify-page-m51.log]. Not published,
+  not run on Windows. media_windows on the merged tree also under gcc ASan+UBSan and TSan: 58/0/0 each
+  [logs/*-101-media-windows-*-merged.log]. Speedometer not rerun: the core here is main's byte for byte.
