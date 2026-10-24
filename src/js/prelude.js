@@ -20,7 +20,11 @@
     // Promise and friends as they are before any page script runs: streams.js must not see a
     // page's patched Promise.prototype.then (the Streams standard says so, and WPT checks it).
     var intrinsics = {
-        Promise: Promise, then: Promise.prototype.then, resolve: Promise.resolve, reject: Promise.reject, apply: Reflect.apply
+        Promise: Promise, then: Promise.prototype.then, resolve: Promise.resolve, reject: Promise.reject, apply: Reflect.apply,
+        // The C timers, for the prelude's own tasks (#123): a page may replace window.setTimeout
+        // (WhatsApp puts React's Scheduler behind it, and that Scheduler runs on a MessageChannel:
+        // if MessagePort delivery went through the page's setTimeout, each would wait on the other).
+        setTimeout: global.setTimeout, clearTimeout: global.clearTimeout
     };
     // Parsed on first use (navigator, screen, devicePixelRatio).
     var parsedEnvironment = null;
@@ -146,7 +150,7 @@
     function netModule() {
         if (!netExports)
             netExports = native.module('net')(native, { define: define, reportError: function (error) { native.reportError(error); }, streams: streamsModule,
-                                                        blob: blobModule });
+                                                        blob: blobModule, intrinsics: intrinsics });
         return netExports;
     }
     // ReadableStream, WritableStream, TransformStream and friends (#75): streams.js, read on
@@ -197,6 +201,7 @@
         if (!workerExports)
             workerExports = native.module('worker')(native, {
                 global: global,
+                intrinsics: intrinsics,
                 objectUrlBlob: function (url) { return blobExports ? blobExports.objectUrlBlob(url) : null; },
                 // The document's base URL: its first <base href>, resolved against its URL.
                 base: function () {
@@ -257,7 +262,7 @@
             native.request(replace ? REQUEST_HISTORY_REPLACE : REQUEST_HISTORY_PUSH, next, 0, 0);
             // hashchange as a task, when the fragment changed (the spec's rule).
             if (record.hash !== base.hash) {
-                global.setTimeout(function () {
+                intrinsics.setTimeout(function () {
                     var init = { oldURL: previous, newURL: next };
                     var event = global.HashChangeEvent ? new global.HashChangeEvent('hashchange', init) : Object.assign(new global.Event('hashchange'), init);
                     global.dispatchEvent(event);
@@ -716,7 +721,7 @@
         observer._buffer = observer._buffer.concat(entries);
         if (observer._queued) return;
         observer._queued = true;
-        global.setTimeout(function () {
+        intrinsics.setTimeout(function () {
             observer._queued = false;
             if (!observer._buffer.length) return;
             var delivered = observer._buffer;
@@ -830,9 +835,9 @@
     });
     define(global, 'cancelAnimationFrame', function (id) { frameCallbacks.delete(id); });
     define(global, 'requestIdleCallback', function (callback) {
-        return setTimeout(function () { callback({ didTimeout: false, timeRemaining: function () { return 0; } }); }, 1);
+        return intrinsics.setTimeout(function () { callback({ didTimeout: false, timeRemaining: function () { return 0; } }); }, 1);
     });
-    define(global, 'cancelIdleCallback', function (id) { clearTimeout(id); });
+    define(global, 'cancelIdleCallback', function (id) { intrinsics.clearTimeout(id); });
 
     // ---- base64 ------------------------------------------------------------------------
 
@@ -2093,7 +2098,7 @@
         // Range and Selection: selection.js, read on first use.
         var selectionExports = null;
         var selectionModule = function () {
-            if (!selectionExports) selectionExports = native.module('selection')(native, { global: global });
+            if (!selectionExports) selectionExports = native.module('selection')(native, { global: global, intrinsics: intrinsics });
             return selectionExports;
         };
         lazy(global, 'Range', function () { return selectionModule().Range; });
@@ -2314,7 +2319,7 @@
         var messagePorts = null;
         var buildMessagePorts = function () {
             if (!messagePorts)
-                messagePorts = native.module('messaging')(native, { global: global, MessageEvent: buildEventClasses().MessageEvent, reportError: reportError });
+                messagePorts = native.module('messaging')(native, { global: global, MessageEvent: buildEventClasses().MessageEvent, reportError: reportError, intrinsics: intrinsics });
             return messagePorts;
         };
         lazy(global, 'MessageChannel', function () { return buildMessagePorts().MessageChannel; });
@@ -2355,7 +2360,7 @@
                 }
             }
             var data = native.windowClone(message, list);
-            global.setTimeout(function () {
+            intrinsics.setTimeout(function () {
                 if (target !== '*' && target !== global.location.origin)
                     return;
                 var event = new (buildEventClasses().MessageEvent)('message', { origin: callerOrigin, source: caller[0] });
@@ -2937,7 +2942,7 @@
         // forms.js, read on first use; the members here forward to it.
         var formsExports = null;
         var formsModule = function () {
-            if (!formsExports) formsExports = native.module('forms')(native, { global: global, domError: domError });
+            if (!formsExports) formsExports = native.module('forms')(native, { global: global, domError: domError, intrinsics: intrinsics });
             return formsExports;
         };
         var forward = function (prototype, group, names) {
@@ -3260,7 +3265,7 @@
     // Scripts whose async was set false before insertion run in insertion order.
     var orderedScripts = new WeakSet();
     var orderedChain = Promise.resolve();
-    var queueTask = function (callback) { global.setTimeout(callback, 0); };
+    var queueTask = function (callback) { intrinsics.setTimeout(callback, 0); };
     // A classic script's text, in global scope, as document.currentScript: errors go to
     // the window's error event, as an uncaught error in a parsed script does. url names it in
     // stack traces and the error log: the script's own, or the document's for inline text.
@@ -3390,7 +3395,9 @@
                 return;
             }
             var url = script.src;
-            if (url === '') {
+            // An empty src attribute is an error event (HTML "prepare the script element"), not a
+            // fetch of the document's own URL, which is what script.src resolves '' to.
+            if (url === '' || script.getAttribute('src') === '') {
                 queueTask(function () { fire('error'); });
                 return;
             }

@@ -5420,3 +5420,34 @@
   A timing-sensitive test (a 2 s window, a nice-10 writer, a 10 ms pause race) or a real flush race: its own item, not
   looked into here. Skipped under SANITIZE, standing: linux_smoke, DomTest, BrowserTest, raster_diff, wpt_fast.
 - No builds (owner, INBOX 14:15). #118 done.
+
+## #123 (worker w-9f071a): the prelude's internal tasks no longer go through the page's setTimeout (branch wa)
+
+- Claimed 16:4x. claude-usage 82 % weekly (guard 85 %). INBOX read to 2026-10-24 14:15 (no builds). Phase 0: main merged
+  into wa (clean). 
+- RED [logs/*-123-red.log, then the final test text against the old src/js: logs/*-123-red-final-tests.log]:
+  tests/test_web_globals.c test_internal_tasks_ignore_page_timers: a page replaces setTimeout/setInterval/clearTimeout/
+  queueMicrotask/requestAnimationFrame with no-ops, then MessagePort, window.postMessage, an inserted script with an empty
+  src, location.hash, PerformanceObserver (mark), input.select(), dialog.close(), selectionchange, a Worker that cannot
+  start, AbortSignal.timeout(0); plus #114's scheduler-on-MessageChannel fixture. Old JS: "suite web_globals: passed 420
+  failed 12 skipped 0" (every case, and the prelude called the page's setTimeout).
+- Fix: prelude.js intrinsics capture the C setTimeout/clearTimeout before any page script (beside the Promise ones);
+  every internal task uses them: prelude.js (hashchange, PerformanceObserver delivery, requestIdleCallback and
+  cancelIdleCallback, window.postMessage, the inserted-script queueTask), messaging.js (MessagePort delivery), selection.js
+  (selectionchange), forms.js (select, dialog close), worker.js (start failure), net.js (AbortSignal.timeout, XHR's async
+  failure, EventSource's reconnect timer); those modules now get `intrinsics` in their shared object. Found on the way:
+  an empty src attribute fetched the document's own URL as a script (script.src resolves '' to it); now it is the error
+  event HTML asks for. GREEN [logs/*-123-green.log]: "suite web_globals: passed 432 failed 0 skipped 0".
+- 17:22 usage weekly all-models 84 % (guard lifted for #123 by owner 17:10 via coordinator; still recorded). ASan run in progress since 17:02.
+- Host suites [logs/164101-123-host-tests.log; clang 22.1.8, openjdk 21.0.12.1]: "suites failed 0", exit 0. web_globals
+  432/0/0, js_dom 93/0/0, js_timers 30/0/0, js_events 45/0/0, js_scripts 34/0/0, js_forms 43/0/0, js_frames 49/0/0,
+  js_workers 50/0/0, browser 183/0/0, about 114/0/0, media_element 38/0/0, script_cache 27/0/0, linux_smoke 28/0/0;
+  "suite wpt_fast: passed 273 failed 265 skipped 0 (regressions 0, improved 14)"; html5lib_tokenizer 6976/0/60 (the
+  standing 60), html5lib_tree 1792/0/0.
+- ASan+UBSan [logs/170246-123-asan.log; gcc 14.2.0]: "suites failed 1", and that one is script_cache 26/1/0,
+  flush_returns_when_paused_mid_job, the pre-existing ASan failure recorded in main's PROGRESS (3875, 5041, 5500); rerun
+  5/5 the same [logs/172758-123-asan-script-cache-rerun.log]. #123 touches no C. Every suite #123 touched is clean under
+  ASan: web_globals 432/0/0, js_dom 93/0/0, js_timers 30/0/0, js_events 45/0/0, js_scripts 34/0/0, js_forms 43/0/0,
+  js_frames 49/0/0, js_workers 50/0/0, browser 183/0/0, about 114/0/0. error_log 19/0/0 (its SEGV is the deliberate
+  crash child). Skipped under SANITIZE by design: linux_smoke, DomTest, BrowserTest, raster_diff.
+- No builds (INBOX 14:15). Not pushed. Next: #121 merges wa and layout before its gates.

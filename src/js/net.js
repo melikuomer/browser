@@ -129,7 +129,7 @@
     AbortSignal.abort = function (reason) { var signal = new AbortSignal(); signalAbort(signal, reason); return signal; };
     AbortSignal.timeout = function (milliseconds) {
         var signal = new AbortSignal();
-        setTimeout(function () { signalAbort(signal, domError('TimeoutError', 'signal timed out')); }, milliseconds);
+        shared.intrinsics.setTimeout(function () { signalAbort(signal, domError('TimeoutError', 'signal timed out')); }, milliseconds);
         return signal;
     };
     function AbortController() {
@@ -1015,7 +1015,7 @@
             fire(xhr, 'loadend');
         };
         if (scheme !== 'http' && scheme !== 'https') {
-            setTimeout(function () { if (state.generation === generation) fail('error'); }, 0);
+            shared.intrinsics.setTimeout(function () { if (state.generation === generation) fail('error'); }, 0);
             return;
         }
         var payload = state.method === 'GET' || state.method === 'HEAD' ? null : body;
@@ -1146,7 +1146,7 @@
     EventSource.prototype.close = function () {
         if (this.readyState === 2) return;
         this.readyState = 2;
-        if (this._timer) { clearTimeout(this._timer); this._timer = 0; }
+        if (this._timer) { shared.intrinsics.clearTimeout(this._timer); this._timer = 0; }
         if (this._request) {
             streamedRequests['delete'](this._request);
             native.netCancel(this._request);
@@ -1166,7 +1166,7 @@
         source.readyState = 0;
         eventSourceFire(source, 'error');
         if (source.readyState === 2) return;  // closed by the error handler
-        source._timer = setTimeout(function () {
+        source._timer = shared.intrinsics.setTimeout(function () {
             source._timer = 0;
             if (source.readyState === 0) eventSourceConnect(source);
         }, source._retry);

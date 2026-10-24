@@ -1023,6 +1023,66 @@ static void test_messaging(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #123 (#114's WhatsApp blocker): the prelude's own tasks must not go through the page's
+// timers. A page may replace window.setTimeout (WhatsApp's replaceNativeTimer puts React's
+// Scheduler behind it, and the Scheduler drives itself with a MessageChannel); if MessagePort
+// delivery then calls the page's setTimeout, each waits for the other and nothing runs again.
+// Every internal task is checked with the page's timers replaced by no-ops.
+static void test_internal_tasks_ignore_page_timers(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p id=p>text text</p>", "https://example.com/page");
+    EXPECT(tab, "var seen = [];"
+                "window.setTimeout = function () { seen.push('page setTimeout'); return 1; };"
+                "window.setInterval = function () { return 1; }; window.clearTimeout = function () {}; window.clearInterval = function () {};"
+                "window.queueMicrotask = function () {}; window.requestAnimationFrame = function () { return 1; };"
+                "var channel = new MessageChannel(); channel.port1.onmessage = function (e) { seen.push('port:' + e.data); };"
+                "channel.port2.postMessage('a');"
+                "window.onmessage = function (e) { seen.push('window:' + e.data); }; window.postMessage('w', '*');"
+                "var bad = document.createElement('script'); bad.setAttribute('src', ''); bad.onerror = function () { seen.push('script-error'); };"
+                "document.body.appendChild(bad);"
+                "window.onhashchange = function () { seen.push('hashchange'); }; location.hash = 'frag';"
+                "new PerformanceObserver(function (list) { seen.push('perf:' + list.getEntries()[0].name); }).observe({ entryTypes: ['mark'] });"
+                "performance.mark('m');"
+                "var input = document.createElement('input'); input.value = 'abc'; document.body.appendChild(input);"
+                "input.onselect = function () { seen.push('select'); }; input.select();"
+                "var dialog = document.createElement('dialog'); document.body.appendChild(dialog); dialog.show();"
+                "dialog.onclose = function () { seen.push('close'); }; dialog.close();"
+                "document.onselectionchange = function () { seen.push('selectionchange'); }; getSelection().selectAllChildren(document.getElementById('p'));"
+                "var worker = new Worker('blob:https://example.com/no-such-blob'); worker.onerror = function () { seen.push('worker-error'); };"
+                "AbortSignal.timeout(0).onabort = function () { seen.push('signal-timeout'); };"
+                "'set'",
+           "set", "internal_tasks_page_timers_replaced");
+    js_tab_run_timers(tab);
+    js_tab_run_timers(tab);
+    js_tab_run_timers(tab);
+    static const char *const wanted[] = {"port:a", "window:w", "script-error", "hashchange", "perf:m", "select", "close", "selectionchange", "worker-error", "signal-timeout"};
+    static const char *const names[] = {"message_port_without_page_timers", "window_post_message_without_page_timers",
+                                        "inserted_script_error_without_page_timers", "hashchange_without_page_timers",
+                                        "performance_observer_without_page_timers", "select_event_without_page_timers",
+                                        "dialog_close_without_page_timers", "selectionchange_without_page_timers",
+                                        "worker_error_without_page_timers", "abort_signal_timeout_without_page_timers"};
+    for (size_t index = 0; index < sizeof wanted / sizeof wanted[0]; index++) {
+        char source[160];
+        snprintf(source, sizeof source, "seen.indexOf('%s') >= 0 ? 'yes' : seen.join(' ')", wanted[index]);
+        EXPECT(tab, source, "yes", names[index]);
+    }
+    EXPECT(tab, "seen.indexOf('page setTimeout') >= 0 ? seen.join(' ') : 'untouched'", "untouched", "page_set_timeout_never_called_by_the_prelude");
+    js_tab_destroy(tab);
+    // The fixture from #114 (tests/fixtures/whatsapp/scheduler-deadlock.html): a scheduler on a
+    // MessageChannel behind window.setTimeout.
+    tab = open(process, "<p>w</p>", "https://example.com/wa");
+    EXPECT(tab, "var channel = new MessageChannel(); var queue = []; var loopRunning = false;"
+                "channel.port1.onmessage = function () { loopRunning = false; var tasks = queue; queue = []; for (var i = 0; i < tasks.length; i++) tasks[i](); };"
+                "function scheduleTask(task) { queue.push(task); if (!loopRunning) { loopRunning = true; channel.port2.postMessage(null); } }"
+                "window.setTimeout = function (callback) { var extra = Array.prototype.slice.call(arguments, 2); scheduleTask(function () { callback.apply(null, extra); }); return 1; };"
+                "scheduleTask(function () { document.title = 'PASS'; }); 'scheduled'",
+           "scheduled", "scheduler_on_message_channel_set_up");
+    js_tab_run_timers(tab);
+    js_tab_run_timers(tab);
+    EXPECT(tab, "document.title", "PASS", "scheduler_deadlock_fixture_runs");
+    js_tab_destroy(tab);
+}
+
 // Comment nodes (G6): Vue, Angular, Lit and Nuxt mark where a list or a conditional block
 // goes with an empty comment and insert before it.
 static void test_comments(JsProcess *process)
@@ -2276,6 +2336,7 @@ int main(int argc, char **argv)
     test_intl_and_timing(process);
     test_speedometer_gaps(process);
     test_messaging(process);
+    test_internal_tasks_ignore_page_timers(process);
     test_comments(process);
     test_element_ns(process);
     test_newssite_gaps(process);
