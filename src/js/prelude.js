@@ -1620,6 +1620,7 @@
         // wrapper below): YouTube's Polymer stamps clones of templates (#93).
         var templateContents = new WeakMap();
         var templateContentSet = new WeakSet();
+        var templateContentCount = 0;  // contents made in this realm: none, and a clone has none to copy
         var innerHTMLDescriptor = Object.getOwnPropertyDescriptor(elementPrototype, 'innerHTML');
         var contentOf = function (template) {
             var content = templateContents.get(template);
@@ -1627,6 +1628,7 @@
                 content = template.ownerDocument.createDocumentFragment();
                 templateContents.set(template, content);
                 templateContentSet.add(content);
+                templateContentCount++;
             }
             while (template.firstChild) content.appendChild(template.firstChild);
             return content;
@@ -1654,7 +1656,7 @@
         var cloneWithContents = nodePrototype.cloneNode;
         define(nodePrototype, 'cloneNode', function cloneNode(deep) {
             var copy = cloneWithContents.call(this, deep);
-            if (!deep || (this.nodeType !== 1 && this.nodeType !== 11))
+            if (!deep || templateContentCount === 0 || (this.nodeType !== 1 && this.nodeType !== 11))
                 return copy;
             var sources = Array.prototype.slice.call(this.querySelectorAll('template'));
             var copies = Array.prototype.slice.call(copy.querySelectorAll('template'));

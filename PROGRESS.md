@@ -4231,3 +4231,21 @@
   [logs/022112-93-web-globals-green5.log].
 - 02:21-02:31 host suites, LINUX_DISPLAY=:193 [logs/022133-93-host-tests-14.log]: "suites failed 0"; web_globals 398/0/0, js_dom 93/0/0, browser
   161/0/0, linux_smoke 24/0/0 (display :193), wpt_fast 272/266 (regressions 0, improved 12).
+- 02:33 watch page after e1cade3 (display :193): the kevlar_base __dataHost error is gone; the same text remains, twice,
+  from another script, base_module_set m=late,app:953 (YouTube's late module), not looked into. The video was playing
+  when read (currentTime 9.681, paused false).
+- Release phase 2 (browser-release): 02:29 Speedometer through the core [logs/022903-93-speedometer-suites.log]: 20 of 20
+  "done true", 20 "no error" (exit 1 is the script's last grep, as always). Page-load A/B (A_KIND=core BEFORE_REV=1769159,
+  15 rounds x A,B,A2, 5 loads per site) and prelude A/B (base 1769159) running, load average 4.2-4.6 at start (other lanes).
+- 03:01 page-load A/B [logs/022932-93-load-ab.log, .verdict.txt]: first paint geomean B/A 1.050 [1.019, 1.075] vs A/A 1.023
+  [0.998, 1.037]; complete 1.040 [1.012, 1.060] vs 1.008 [0.988, 1.029]; 22/24 rows within noise, google-home complete
+  +7.4 % (floor 6.1), marginalia complete +11.2 % (floor 7.8); load 4.7-5.9 on 2 vCPUs. Prelude A/B
+  [logs/030153-93-prelude-ab.log, .verdict.txt]: 4/4 within noise (+0.4 to +4.5 %, floors 4.4-6.1 %), arena +64 KB
+  touched. Decision in NOTES.md "#93 ... what it cost": a few-% cost likely, kept; the deep-clone template walk now only
+  runs once a template's contents exist (web_globals 398/0/0 [logs/030318-93-web-globals-clone-guard.log]).
+- /tmp (2 GB tmpfs, shared) ran full at 02:5x (tool outputs lost; other lanes' files, mine were ~55 MB): my downloads moved
+  to out/w-ede378-yt-src, my temp files deleted; my builds from here use TMPDIR=out/tmp-w-ede378.
+- 03:04-03:13 host suites, frozen tree for the release [logs/030348-93-host-tests-15.log]: "suites failed 0"; layout 219/0/0, web_globals 398/0/0,
+  browser 161/0/0, linux_smoke 24/0/0 (display :193), html5lib_tokenizer 6976/0/60 (the standing skips), wpt_fast
+  272/266 (regressions 0, improved 12); clang 22.1.8. ASan+UBSan this item: web_globals, js_frames, js_lifetime, layout
+  (logs above).

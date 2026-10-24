@@ -1800,3 +1800,22 @@ hand over the OS's own APIs; the core is untouched unless a POSIX gap shows up.
 - **#92 merge** (2026-10-23): branch linux merged into main at 1b0e534 (conflicts only in the NOTES/PROGRESS appends);
   host suites failed 0 with linux_smoke 24/0/0; Linux binary m37 (2835816 B, sha256 8c408e3f...) built from main,
   checks 9/0, smoke 24/0/0 against it.
+
+## #93 YouTube on the Linux build: what it changed and what it cost
+
+- Page-load A/B (tests/measure/load_bench.sh A_KIND=core BEFORE_REV=1769159, B = e1cade3, 12 sites, 15 rounds x A, B, A2,
+  5 loads per site per process; host loaded by other lanes, load average 4.7-5.9 on 2 vCPUs at start)
+  [logs/022932-93-load-ab.log, .verdict.txt]: first paint geomean B/A 1.050 [1.019, 1.075] against the A/A floor 1.023
+  [0.998, 1.037]; complete 1.040 [1.012, 1.060] against 1.008 [0.988, 1.029]. Per site 22 of 24 rows within noise;
+  google-home complete slower by 7.4 % (floor 6.1), marginalia complete slower by 11.2 % (floor 7.8). Reading: a cost of
+  a few % is likely but not pinned down under this load. Prelude A/B (tests/measure/prelude_ab.sh 1769159)
+  [logs/030153-93-prelude-ab.log, .verdict.txt]: 4 of 4 rows within noise (medians +0.4 to +4.5 %, floors 4.4-6.1 %),
+  page arena +64 KB on "touched" pages. Suspects, not measured one by one: reflected attributes now installed per tag
+  interface (about 2-3x the getter/setter function objects per realm), the per-realm History map, flex stretch layouts.
+  One cost removed after the A/B: the template-contents walk on deep clones ran on every deep clone; it now runs only
+  once a template's contents exist in the realm. Kept: these are standard behaviour YouTube needs; re-measure on a quiet
+  machine, and per suspect, if the cost matters.
+- Limits set from YouTube measurements: page JS heap 320 MB (205 MB high-water x 1.5; about:memory "JS heap"), script
+  and timer budget 20 s (longest run 4.1 s here, about five times that), whole-body fetch cap 32 MB (its app script is
+  10.8 MB). One heap cap for every platform: a page needs the same heap on a phone; the sum over many tabs is not bounded
+  by a per-page cap.
