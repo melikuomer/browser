@@ -1,0 +1,102 @@
+(host cc: clang version 22.1.8; sanitize: none)
+(java: openjdk version "21.0.12.1" 2026-08-18 LTS)
+Note: /home/meliksah/projects/browser/out/tmp-w-1c48ab/wt/src/java/dev/meliksah/browser/Browser.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+== suite ShellTest
+PASS chrome_shaped_user_agent
+PASS user_agent_model_cannot_break_parentheses
+PASS accept_language_from_locales
+PASS accept_language_en_us
+PASS accept_language_empty_list_default
+PASS no_unknown_browser_token
+PASS search_template_validated
+PASS export_redacts_custom_search
+PASS export_without_template_unchanged
+PASS error_report_format
+PASS error_report_empty
+PASS display_list_video_items
+PASS video_picture_letterboxed
+PASS video_picture_unknown_size_fills_the_box
+passed 14 failed 0 skipped 0
+Note: /home/meliksah/projects/browser/out/tmp-w-1c48ab/wt/src/java/dev/meliksah/browser/Browser.java uses or overrides a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+== suite DomTest
+PASS title_utf8_across_jni
+PASS console_utf8_across_jni
+PASS scripts_through_core
+PASS layout_text_runs
+PASS layout_link_box
+PASS link_hit_inside
+PASS link_miss_outside
+PASS link_hit_within_slop
+PASS link_miss_beyond_slop
+PASS layout_content_height
+PASS tap_resolves_against_base
+PASS meta_viewport_width_through_core
+PASS link_sheet_applied
+PASS example_com_fixture_through_core
+PASS hostile_fixture_through_core
+PASS display_list_bad_magic_rejected
+PASS display_list_null_rejected
+passed 17 failed 0 skipped 0
+== suite BrowserTest
+PASS loads_through_java_platform
+PASS redirect_followed_by_core
+PASS present_reaches_skin
+PASS chrome_reaches_skin
+PASS script_and_sheet_ran
+PASS cookie_from_302_sent_by_fetch
+PASS console_text
+  (JNI transitions for this load incl. the test's own queries: 154)
+PASS console_panel_receives_text
+PASS worker_through_java_platform
+PASS cancelled_requests_release_their_slots
+PASS second_round_reuses_slots
+  (slots made: 36 after round one, 36 after round two; the server saw 1 of 24 fetches and 0 of 24 EventSources cancelled in their own turn)
+PASS typed_text_searches
+PASS skin_commands_through_java_platform
+PASS palette_through_jni
+PASS palette_argument_through_jni
+PASS palette_pages_through_jni
+PASS session_written_on_close
+passed 17 failed 0 skipped 0
+== suite wpt_fast
+REGRESSION /url/failure.html (expected {'pass': False, 'subtests_passed': 249}, got {'pass': False, 'subtests_passed': 0})
+REGRESSION /css/css-conditional/js/CSS-supports-CSSStyleDeclaration.html (expected {'pass': True, 'subtests_passed': 1495}, got {'pass': False, 'subtests_passed': 1492})
+suite wpt_fast: passed 271 failed 267 skipped 0 (regressions 2, improved 12)
+== suite kagi_stream
+SiteProbe (Java platform): PASS (7 events, first message 1260 ms before close, abort -> AbortError)
+site_probe (host C platform): PASS (7 events, first message 1263 ms before close, abort -> AbortError)
+suite kagi_stream: passed 2 failed 0 skipped 0
+== suite raster_diff
+suite raster_diff: passed 6 failed 0 skipped 0
+== suite linux_smoke
+(binary: /home/meliksah/projects/browser/out/tmp-w-1c48ab/wt/out/browser-dev-linux, 2870840 bytes; display a free one from :100; OpenSSL 3.5.7 9 Jun 2026 (Library: OpenSSL 3.5.7 9 Jun 2026))
+http_page: PASS (title 'Linux smoke ok 3000': script and 3000-byte streamed body)
+http_render: PASS (red 20000 px, blue 1600 px)
+http_keepalive: PASS (5 requests on 2 connections, 4 gzip, 3 chunked)
+https_page: PASS (5 requests on 2 TLS connections)
+https_untrusted: PASS (SSLHandshakeException: certificate verify failed: unable to get local issuer certificate)
+example_live: PASS (title Example Domain, 12648 text pixels)
+text_widths: PASS (ink runs per line: 10 10 10 10 10 (ш ж ω Մ, bold ш))
+tabs_restore: PASS (tabs=2 active=1 after SIGTERM and restart)
+media: PASS (title=Media smoke playing probably,probably,probably,probably,probably; 76792 of 76800 box pixels not black)
+media_vp9: PASS (vp9-opus.webm: video surface=1 160x120, 76756 of 76800 box pixels not black)
+media_av1: PASS (av1.webm: video surface=1 160x120, 76791 of 76800 box pixels not black)
+audio_alsa: PASS (audio sink 1: ALSA default 48000 Hz 1 channels, pauses)
+redirect: PASS (302 from the platform, the core followed it to /second.html)
+webp: PASS (green 19800 px, half-alpha red over white 19600 px)
+no_shm: PASS (XPutImage path, red 20000 px)
+input_field: PASS (click on the <input>, typed abc, the page's input event set the title)
+input_wheel: PASS (2 notches down to 288 px, back to 0)
+input_link: PASS (a click on the link navigated)
+input_back: PASS (Alt+Left)
+input_url: PASS (Ctrl+L, typed the address, Enter)
+input_copy: PASS (another client read CLIPBOARD: http://127.0.0.1:43393/second.html)
+input_paste: PASS (Ctrl+V took another client's CLIPBOARD, Enter loaded it)
+input_tab_new: PASS (Ctrl+T: a second tab, the URL field asked for)
+input_palette: PASS (Ctrl+Shift+P, typed tab.close, Enter)
+input_close: PASS (WM_DELETE_WINDOW: http stop requests=9 opened=2 reused=7 retries=0 tls=0 inflated=8)
+suite linux_smoke: passed 25 failed 0 skipped 0
+suites failed 1
+exit 1

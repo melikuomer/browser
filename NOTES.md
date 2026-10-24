@@ -2080,6 +2080,92 @@ Android drawText draws the run with its real widths, so the run's end lands past
 - **Also.** tests/measure/layout_ab.py printed "gate PASS" for a log with no rows (a bench killed after its header by
   a SIGPIPE); a missing gate site now fails.
 
+## #99: YouTube on the phone (m46): the page drawn shifted, discs, a pink bar; the ad stuck, A/V lag (2026-10-24)
+
+Evidence: reports/phone/2026-10-24/ (the owner's screenshot, console and about:media), reproduced on the Linux build at
+the phone's 412x915 under a private Xvfb (m.youtube.com/?app=m&persist_app=1: YouTube's own switch to its mobile site;
+the Linux UA stays honest). PROGRESS.md "#99" has every log.
+
+**What was wrong in layout and paint (proved: a red test each, then fixed).**
+- *The blank left 40 %.* Not a shift: YouTube's side drawer, `position:fixed; left:-100%; width:70%`, white, z-index 2,
+  is meant to sit wholly off screen (288 px wide at x -412). layout.c layout_deferred handed content_width_for the
+  room right of the left inset (412 + 412) and content_width_for resolved the percentage against it: 70 % of 824 =
+  576.8 px, right edge at 164.8 px, white over everything (the phone's 165 px). Percentages of an absolute or fixed
+  box are of its containing block (CSS 2.1 10.2); only shrink-to-fit gets the room right of the inset (10.3.7).
+  content_width_for now takes both.
+- *Black and white discs and squares* over the topbar and every icon button: YouTube's touch-feedback layers
+  (opacity 0 until a finger is down). Layout never emitted opacity (layout.h: OPACITY waits for the phone's painter).
+  An opacity-0 box is now a stacking context whose drawing ops paint_reorder drops (with everything painted inside
+  it, positioned descendants and visibility:visible children included); its LINK, CLIP and LAYER ops stay, and hit
+  testing is a pass of its own, so it still takes taps as in browsers. Opacity strictly between 0 and 1 still paints
+  opaque: that needs OPACITY in both painters (a follow-up).
+  One exception: an opacity-0 box with a CSS animation (animation or animation-name not none) is painted. Pages fade
+  content in with "opacity:0; animation: appear forwards"; animations do not run here, and hiding such boxes would
+  hide that content for good, so they show as they would end. style.c reads those two properties for that alone
+  (ComputedStyle.animated); CSS.supports still answers no for them.
+- *A <video> under position:relative did not move* (found writing the above): op_size did not know VIDEO (36 bytes)
+  and shift_items did not move it; the walk then read every later op 28 bytes off.
+- *A grey square at the top left* (visible once the drawer was off screen): the drawer, which has
+  transform: translateX(0px), holds a 12 px button at position:fixed; top:0; left:0. A transform (anything but none)
+  makes the box the containing block of its positioned descendants, fixed ones included (CSS Transforms 1, 2): the
+  button belongs in the drawer, off screen. ComputedStyle.transformed; layout_block pushes a positioned box for a
+  transformed block and sets Layout.fixed_containing; a fixed box held by one is laid out and painted like an absolute
+  box in it (no fixed layer). Not done: a translate() still shifts only what the box drew in flow, not its deferred
+  (absolute, fixed) descendants, as before.
+- *The pink bar over Subscribe*: YouTube's Lottie SVG keeps a pink layer under a mask whose content is display:none
+  (an empty mask: nothing shows). We have no mask compositing; a mask that draws nothing now hides what it masks;
+  under a mask with content the element is still drawn unmasked.
+- Fixture: tests/fixtures/sites/youtube-watch-412.html (the watch page's DOM after its scripts, scripts removed, both
+  stylesheets inlined; fresh profile, no account); test_youtube_watch_fixture lays it out at 412 px.
+
+**The media half (the owner: the ad sticks on its first frame; "video and audio lag at the same time", 360p).**
+- *The core thread is the media thread.* Page script, layout, MSE appends and the player's ticks share it; nothing
+  else on it runs during one browser_run. Linux, YouTube watch page, ~1.5 min: longest run 904 ms, 25 runs over
+  100 ms (about:media's new core-thread line; a 2-vCPU VM with other work running; the phone: not measured, slower).
+  The phone's audio sink was AAudio's own buffer (blocking writes, 0.5 s asked for, the device may give less) filled
+  by that thread: a run longer than the buffer starves it, and with the audio clock the picture stops with the sound.
+- *Fix (proved on the fake NDK only):* the sink is an AAudio data callback pulling from a 4 s PCM ring the core fills
+  whenever it runs (single producer, single consumer, atomics; the callback copies, applies the volume, counts
+  underruns; no locks, no allocation, no JNI). The clock counts as held only ring frames handed to AAudio and not yet
+  presented, so silence a short callback filled in is not counted. The volume moved into the callback through a new
+  optional seam call, Platform.audio_volume (a 4 s ring would otherwise delay a mute 4 s); platforms without it keep
+  the core scaling the PCM. Red: a 1 s core stall heard 24000 of 48000 frames (the device ran dry halfway); green:
+  48000, no silence. Video during such a run still freezes (frames are shown by the core's ticks) and is caught up
+  by skipping frames ("superseded" in about:media); moving presentation off the core thread (release at a time,
+  MediaCodec's releaseOutputBufferAtTime, from a media thread) is the next step, not done.
+- *The ad stuck on its first frame: not reproduced, not proved.* Linux plays the same ad -> content switch in one
+  <video> (ASan build: a 6 s ad, then the content); once the ad sat at readyState 0 for 15 s because the page
+  aborted its four SABR media requests ("IOException: Canceled") and went on to the content. On the phone a first
+  picture was shown, so data came. The phone's numbers (744 pictures let go unrendered against 788 decoded, 582
+  "shown") fit pictures handed to the platform and let go with render=false (MainActivity's Video.viewed false: no
+  VIDEO item for that surface in the shown display list, or its TextureView not attached), but nothing here can tell
+  that apart from the audio clock not moving. about:media now tells them apart (below).
+- *about:media additions* (what to read while it is stuck): the platform line splits "let go unrendered" into no
+  view / passed over / over the hold limit / flushed and counts rendered pictures; each sink shows its ring fill (ms
+  of 4000), how often it ran short, AAudio's buffer and xruns; each element shows "clock running/stopped, moved N ms
+  ago", the longest gap between ticks, how often audio ran dry, and superseded frames; the summary shows the core
+  thread's longest run.
+- Also seen on Linux, not fixed: after ~60 s of content YouTube showed "Something went wrong. Refresh or try again
+  later." and emptied the element (buffered stopped at exactly 60.00 s, nothing in flight). The owner did not report
+  it on the phone.
+- **Measured.** Layout A/B (clang 22.1.8, base d50f47e vs 18ab2c6, 15 rounds x 21 first frames, base/new/base2; host
+  load 3.5-3.9 with other lanes; phone not measured; logs/120051-99-layout-ab.log and its verdict): layout hackernews
+  -1.7 % (floor +-2.0 %), wikipedia +2.4 % (+-3.8 %), kagi -1.5 % (+-1.0 %, not claimed as faster), totals within their
+  floors: within noise, gate PASS. The opacity-0 drop works op by op only inside such contexts, so pages without
+  opacity 0 pay one compare per segment. The page-load path gained two clock reads per browser_run; not measured.
+  Speedometer 20/20. The 4 s ring is 1.5 MB of PCM per open sink at 48 kHz stereo (malloc'd at open, freed at close).
+- **What the owner reads on the phone (about:media in another tab while it stutters or sticks).** The core thread line:
+  a longest run in the seconds says page script holds the thread. The platform line, per sink: "ring N of 4000 ms"
+  near 0 and "ran short" growing means the core could not keep up even with 4 s; "AAudio buffer" and "xruns" are the
+  device's own. Pictures: "no view" growing while a video plays = the picture is decoded but the skin has no view for
+  it (the TextureView/display-list path; the ad case if it is that); "passed over" = shown late and skipped. The
+  element row: "clock running, moved N ms ago" with N growing = the clock is stuck (audio side); "longest gap between
+  ticks" = how long the player waited for the core thread; "audio ran dry" = underruns the core saw.
+- **Not done, with reasons.** Video presentation off the core thread (frames still freeze for a long run and are then
+  skipped); a reproduction of the phone's 26 % drop ratio in the fake (it comes from the core's tick timing, not the
+  platform); partial opacity; the ad stall's cause (no device; the diagnostics above are the way in); YouTube's
+  "Something went wrong" after 60 s on Linux. Commits: 2150c36, 98b0f81, 7071ed7, 4b4531c, cda6274, ec0fddb, 18ab2c6;
+  release m49 (APK) and m52 (Linux); m50 reserved and never built; no exe (m51 is #101's).
 ## #101: video and audio on Windows: Media Foundation decoders, a WASAPI sink (2026-10-24, branch wmedia; design written before code)
 
 The YouTube goal's Windows half: platform.h's media calls (#89) on Win32, in C over plain Win32/COM (no C++, no
