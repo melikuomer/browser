@@ -4925,3 +4925,17 @@
   checked when sanitized), about 72/0/0, browser: SEGV after 82 passes inside host_platform.c http_main's sscanf of
   the status line: the host HTTP client's receive buffer is not NUL-terminated and glibc's vsscanf reads to a NUL
   (pre-existing harness bug, not the media thread; fixed in its own commit next).
+- 13:52-14:20 Harness fix (src/host/host_platform.c): receive_more keeps a NUL after the received bytes (glibc's
+  sscanf reads its input to a NUL; under TSan test_browser died in http_main after 82 passes,
+  logs/134723-108-core-tsan.log). With it, TSan browser runs 179/0/0 but reports 14 data races, all on
+  host->counters.posts++ from the HTTP threads and the run loop (harness statistics, not product code; e.g.
+  host_platform.c:327 vs :1093) [logs/135151-108-harness-gate.log: plain browser 179/0/0, media_element 61/0/0, about
+  72/0/0; ASan the same with media_element 60/0/0; TSan media_element 60/0/0 and about 72/0/0 with 0 reports]. posts is
+  now added to atomically; rerun under way.
+- 14:04-14:17 Rerun with posts atomic [logs/140453-108-harness-gate2.log]: plain browser 179/0/0, media_element
+  61/0/0, about 72/0/0; ASan browser 179/0/0, media_element 60/0/0, about 72/0/0; TSan browser 179/0/0 with 1 report,
+  pre-existing and not media: browser.c:103 post() writes a counter under the inbox lock while test_browser.c:823
+  counters_of reads browser_counters (browser.c:1618) unlocked; TSan about 72/0/0, 0 reports; TSan media_element
+  59/1: threaded_pause_play (timing: under TSan the video had reached its end, and play() restarting from there took
+  longer than the fixed 400 ms). The check now plays from 0.2 s and waits for progress: plain 61/0/0, TSan 60/0/0 twice
+  with 0 reports [logs/141452-108-tsan-media-element-2.log], ASan 60/0/0 [logs/141633-108-asan-media-element-2.log].

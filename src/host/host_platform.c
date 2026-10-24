@@ -153,7 +153,7 @@ static int is_cancelled(HostPlatform *host, HttpJob *job)
 static void post_complete(HostPlatform *host, uint32_t id, int status, const char *headers, size_t headers_length, const uint8_t *body,
                           size_t body_length, const char *error)
 {
-    host->counters.posts++;
+    __atomic_add_fetch(&host->counters.posts, 1, __ATOMIC_RELAXED);
     browser_post_fetch_complete(host->browser, id, status, headers, headers_length, body, body_length, error);
     wake_loop(host);
 }
@@ -188,12 +188,15 @@ static int receive_more(int socket_descriptor, Received *received)
         received->bytes = grown;
         received->capacity = capacity;
     }
-    ssize_t count = recv(socket_descriptor, received->bytes + received->length, received->capacity - received->length, 0);
+    // One byte kept for a NUL after what arrived: http_main sscanf's the status line, and glibc's
+    // sscanf reads its input to a NUL (under TSan that ran off the buffer's mapping: #108).
+    ssize_t count = recv(socket_descriptor, received->bytes + received->length, received->capacity - received->length - 1, 0);
     if (count < 0 && errno == EINTR)
         return 1;
     if (count < 0)
         return -2;
     received->length += (size_t)count;
+    received->bytes[received->length] = 0;
     return count == 0 ? 0 : 1;
 }
 
@@ -321,7 +324,7 @@ static void *http_main(void *argument)
     int no_body = strcmp(job->method, "HEAD") == 0 || status_code == 204 || status_code == 304 || (status_code >= 100 && status_code < 200);
     size_t body_start = header_end;
     if (job->stream) {
-        host->counters.posts++;
+        __atomic_add_fetch(&host->counters.posts, 1, __ATOMIC_RELAXED);
         browser_post_fetch_head(host->browser, job->id, status_code, lines, lines_length);
         wake_loop(host);
         // The body as it arrives, framing taken off: chunked pieces, else up to Content-Length,
@@ -352,7 +355,7 @@ static void *http_main(void *argument)
                     if (!chunked && length_left >= 0 && take > (size_t)length_left)
                         take = (size_t)length_left;
                     if (take > 0) {
-                        host->counters.posts++;
+                        __atomic_add_fetch(&host->counters.posts, 1, __ATOMIC_RELAXED);
                         browser_post_fetch_body(host->browser, job->id, received.bytes + consumed, take);
                         wake_loop(host);
                         consumed += take;
@@ -392,7 +395,7 @@ static void *http_main(void *argument)
         }
         if (is_cancelled(host, job))
             stream_error = CANCELLED;
-        host->counters.posts++;
+        __atomic_add_fetch(&host->counters.posts, 1, __ATOMIC_RELAXED);
         browser_post_fetch_end(host->browser, job->id, stream_error);
         wake_loop(host);
         free(lines);
@@ -456,7 +459,7 @@ done:
     if (is_cancelled(host, job))
         snprintf(error, sizeof error, CANCELLED);
     if (job->stream && error[0]) {
-        host->counters.posts++;
+        __atomic_add_fetch(&host->counters.posts, 1, __ATOMIC_RELAXED);
         browser_post_fetch_end(host->browser, job->id, error);
         wake_loop(host);
     } else {
@@ -1087,7 +1090,7 @@ int host_run_until(HostPlatform *host, int (*done)(HostPlatform *, void *), void
         if (host->frame_requested && now >= host->next_frame) {
             host->frame_requested = 0;
             host->next_frame = now + 16;
-            host->counters.posts++;
+            __atomic_add_fetch(&host->counters.posts, 1, __ATOMIC_RELAXED);
             browser_post_frame(host->browser, (double)now);
             continue;
         }

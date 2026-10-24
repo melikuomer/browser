@@ -496,14 +496,16 @@ static void threaded_switch_cases(void)
     host_run_for(&host, 1500);
     snprintf(detail, sizeof detail, "%s", evaluate(browser, "stamps.length + ' timeupdates, spread ' + (stamps.length > 1 ? (stamps[stamps.length - 1] - stamps[0]).toFixed(0) : 0) + ' ms'"));
     check(atoi(detail) >= 4 && strstr(detail, "spread ") && atoi(strstr(detail, "spread ") + 7) >= 750, "threaded_events_reach_the_page_on_time", detail);
-    // Pause stops the pictures; play resumes them.
+    // Pause stops the pictures; play resumes them (from 0.2 s, clear of the end the run above reached).
+    evaluate(browser, "v.currentTime = 0.2; v.play(); 'ok'");
+    until_value(&host, "v.currentTime > 0.3 && !v.seeking", "true", 5000);
     evaluate(browser, "v.pause(); 'ok'");
     host_run_for(&host, 100);
     int64_t before_pause = picture_count(&host);
     host_run_for(&host, 400);
     int64_t during_pause = picture_count(&host) - before_pause;
-    evaluate(browser, "v.play(); 'ok'");
-    host_run_for(&host, 400);
+    evaluate(browser, "window.resumedAt = v.currentTime; v.play(); 'ok'");
+    until_value(&host, "v.currentTime > resumedAt + 0.3", "true", 5000);
     int64_t after_play = picture_count(&host) - before_pause - during_pause;
     snprintf(detail, sizeof detail, "while paused %lld pictures, after play %lld", (long long)during_pause, (long long)after_play);
     check(during_pause == 0 && after_play >= 5, "threaded_pause_play", detail);

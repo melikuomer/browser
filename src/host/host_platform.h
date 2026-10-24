@@ -41,7 +41,7 @@ typedef struct HostCounters {
     uint64_t commands;         // Platform.command calls: commands the skin carries out
     uint64_t images_ready;
     uint64_t images_dropped;
-    uint64_t posts;            // browser_post_* calls this platform made
+    uint64_t posts;            // browser_post_* calls this platform made (added to atomically: the HTTP threads post too)
     uint64_t video_frames;     // Platform.video_frame calls with pixels (#89)
     uint64_t surfaces_gone;    // ... and with none: a surface the core let go of
     uint64_t advance_calls;        // Platform.measure_advances calls (#94)
