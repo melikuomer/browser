@@ -4820,3 +4820,9 @@
   `ahead` now includes the frames this wake queued).
 - windows_compile 43/0/0 [logs/*-101-windows-compile.log]; dev exe out/browser-dev101.exe 3388416 B, check-windows 8/0
   [logs/*-101-check-windows-dev.log]; the same checks on m47: 6/2 (the two new media checks fail, as they should).
+- 10:05-10:35 host suites on a9c3aa1 [logs/100517-101-host-tests.log]: killed by the 30 min background limit while still
+  compiling (five tests/run.sh from other lanes at once, load 6-8 on 2 vCPUs): no suite ran, no result. Rerun after the
+  merge with a 2 h limit.
+- 10:37 merged main 1a20221 (#99's layout fixes 2150c36, 98b0f81, 7071ed7) into wmedia; conflict only in PROGRESS.md
+  (both kept). #99's media part (audio_volume, the AAudio ring) is still uncommitted in main: not merged, not plugged.
+  NOTES "#101 status" and the owner's checklist written. INBOX read to 2026-10-24 01:15 (nothing newer).
