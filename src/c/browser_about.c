@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 #include "browser_internal.h"
 #include "error_log.h"
@@ -310,6 +311,9 @@ typedef struct AboutRequest {
     uint32_t node;        // NODE_NONE: the document
     uint32_t from;        // NODE_NONE / 0: from the start
     int has_from;
+    // about:config: lowercase letters, digits, ". - _ :" and spaces only (anything else is
+    // dropped), so it goes back into the URL and the page without escaping.
+    char filter[64];
 } AboutRequest;
 
 // One caller, kept apart because it is the trust boundary: the URL is typed, comes from a link
@@ -347,6 +351,22 @@ static void parse_request(const char *url, AboutRequest *request)
         } else if (numeric && key_length == 4 && memcmp(query, "from", 4) == 0) {
             request->from = (uint32_t)number;
             request->has_from = 1;
+        } else if (value && key_length == 6 && memcmp(query, "filter", 6) == 0) {
+            size_t used = 0;
+            for (const char *at = value; *at && *at != '&' && *at != '#' && used + 1 < sizeof request->filter; at++) {
+                char character = *at == '+' ? ' ' : *at;
+                if (character == '%' && at[1] && at[2]) {
+                    char hex[3] = {at[1], at[2], 0};
+                    character = (char)strtoul(hex, NULL, 16);
+                    at += 2;
+                }
+                character = (char)(character >= 'A' && character <= 'Z' ? character + 32 : character);
+                int kept = (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '.' ||
+                           character == '-' || character == '_' || character == ':' || character == ' ';
+                if (kept)
+                    request->filter[used++] = character;
+            }
+            request->filter[used] = 0;
         }
         while (*query && *query != '&' && *query != '#')
             query++;
@@ -366,6 +386,7 @@ const AboutPage about_pages[] = {
     {"media", "Which media elements play what: state, buffered ranges, decoders, frames shown and dropped?"},
     {"timing", "Where did the page's load time go, and what has the engine counted so far?"},
     {"log", "What went wrong: uncaught errors, console.error, missing web APIs, network and HTTP failures?"},
+    {"config", "Which settings are in effect for this tab's site, where does each come from? Change them here."},
     {"about", "Which pages there are, and which tab they look at."},
 };
 const uint32_t about_page_count = sizeof about_pages / sizeof about_pages[0];
@@ -422,7 +443,12 @@ static const char about_style[] =
     ".text{color:#2a6b2a;font-family:monospace;font-size:11px;word-break:break-all}"
     "a.k{color:#888;font-size:11px;text-decoration:none}"
     "a.tag{text-decoration:none}"
-    "tr.mine td{font-weight:bold}";
+    "tr.mine td{font-weight:bold}"
+    "form.edit{display:inline}"
+    "input{font-size:12px;margin:1px 4px 1px 0}"
+    "input.chosen{font-weight:bold;background:#1a4fb4;color:#fff}"
+    "#outcome{padding:4px 6px;border:1px solid #8bc48b;background:#eef8ee}"
+    "#outcome.refused{border-color:#d08a8a;background:#fbeeee}";
 
 static float inspected_width(Browser *browser, BrowserTab *inspected)
 {
@@ -1396,6 +1422,55 @@ static void page_timing(AboutWriter *writer, Browser *browser, BrowserTab *inspe
 
 // ---- about:log ------------------------------------------------------------------------------------
 
+// One line of error_log_format's text: "<wall> +<ms> tab <n> <kind> <url> <source> | <message>".
+typedef struct LogLine {
+    const char *fields[6];  // wall time, +ms, "tab", the tab id, kind, URL
+    size_t lengths[6];
+    const char *source;
+    size_t source_length;
+    const char *message;
+    size_t message_length;
+} LogLine;
+
+static void split_log_line(const char *line, size_t line_length, LogLine *parsed)
+{
+    size_t at = 0;
+    for (int field = 0; field < 6; field++) {
+        parsed->fields[field] = line + at;
+        size_t field_end = at;
+        while (field_end < line_length && line[field_end] != ' ')
+            field_end++;
+        parsed->lengths[field] = field_end - at;
+        at = field_end < line_length ? field_end + 1 : field_end;
+    }
+    const char *bar = os_find_bytes(line + at, line_length - at, " | ", 3);
+    parsed->source = line + at;
+    parsed->source_length = bar ? (size_t)(bar - parsed->source) : 0;
+    parsed->message = bar ? bar + 3 : line + at;
+    parsed->message_length = (size_t)(line + line_length - parsed->message);
+}
+
+// The line before end in text (newest first: error_log_format writes oldest first), without its
+// newline. 0 when there is none left.
+static int previous_log_line(const char *text, size_t *end, const char **line, size_t *line_length)
+{
+    while (*end > 0) {
+        size_t start = *end - 1;
+        while (start > 0 && text[start - 1] != '\n')
+            start--;
+        size_t line_end = *end;
+        if (line_end > start && text[line_end - 1] == '\n')
+            line_end--;
+        *end = start;
+        if (line_end > start) {
+            *line = text + start;
+            *line_length = line_end - start;
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void page_log(AboutWriter *writer, BrowserTab *inspected)
 {
     size_t capacity = (size_t)ERROR_LOG_SLOTS * ERROR_LOG_SLOT_BYTES + 1;
@@ -1413,37 +1488,18 @@ static void page_log(AboutWriter *writer, BrowserTab *inspected)
         return;
     }
     write_text(writer, "<table><tr><th>time</th><th class=n>tab</th><th>kind</th><th>message</th></tr>");
-    // Oldest first in the text: walk the lines from the end. Each is
-    // "<wall> +<ms> tab <n> <kind> <url> <source> | <message>" (error_log_format).
     size_t end = length;
-    while (end > 0) {
-        size_t start = end - 1;
-        while (start > 0 && text[start - 1] != '\n')
-            start--;
-        size_t line_end = end;
-        if (line_end > start && text[line_end - 1] == '\n')
-            line_end--;
-        const char *line = text + start;
-        size_t line_length = line_end - start;
-        end = start;
-        if (line_length == 0)
-            continue;
-        const char *fields[6];
-        size_t lengths[6];
-        size_t at = 0;
-        for (int field = 0; field < 6; field++) {
-            fields[field] = line + at;
-            size_t field_end = at;
-            while (field_end < line_length && line[field_end] != ' ')
-                field_end++;
-            lengths[field] = field_end - at;
-            at = field_end < line_length ? field_end + 1 : field_end;
-        }
-        const char *bar = os_find_bytes(line + at, line_length - at, " | ", 3);
-        const char *source = line + at;
-        size_t source_length = bar ? (size_t)(bar - source) : 0;
-        const char *message = bar ? bar + 3 : line + at;
-        size_t message_length = (size_t)(line + line_length - message);
+    const char *line = NULL;
+    size_t line_length = 0;
+    while (previous_log_line(text, &end, &line, &line_length)) {
+        LogLine parsed;
+        split_log_line(line, line_length, &parsed);
+        const char *const *fields = parsed.fields;
+        const size_t *lengths = parsed.lengths;
+        const char *source = parsed.source;
+        size_t source_length = parsed.source_length;
+        const char *message = parsed.message;
+        size_t message_length = parsed.message_length;
         uint32_t tab = (uint32_t)strtoul(fields[3], NULL, 10);
         write_format(writer, "<tr class=\"entry%s\"><td class=m>", tab == inspected->id ? " mine" : "");
         // The time of day of "YYYY-MM-DDTHH:MM:SS.mmmZ" (UTC).
@@ -1468,12 +1524,454 @@ static void page_log(AboutWriter *writer, BrowserTab *inspected)
     write_text(writer, "</table>");
 }
 
+// ---- about:config (#103) --------------------------------------------------------------------------
+//
+// The settings (config.c's tree) for the inspected tab and its site, and the one place in the
+// browser where a page may change them. Why only this page can, and only by the user's hand:
+// NOTES.md "#103". In short: no URL can carry an edit (the request takes tab= and filter=
+// only), tab_poll_forms takes a POST as an edit only from this page's own instance (its page
+// serial), and the page gets no JavaScript engine (browser_decide_page), so nothing but the
+// user's taps and keys can submit its forms.
+
+int about_is_config(const char *url)
+{
+    return url && strncasecmp(url, "about:config", 12) == 0 && (url[12] == 0 || url[12] == '?' || url[12] == '#');
+}
+
+static const char *scope_name(uint8_t scope)
+{
+    return scope == CONFIG_SCOPE_SITE ? "site" : scope == CONFIG_SCOPE_TAB ? "tab" : "global";
+}
+
+static char lower(char character)
+{
+    return character >= 'A' && character <= 'Z' ? (char)(character + 32) : character;
+}
+
+// filter is lowercase; "" matches everything.
+static int matches_filter(const char *filter, const char *text)
+{
+    size_t filter_length = strlen(filter);
+    size_t length = strlen(text);
+    for (size_t at = 0; at + filter_length <= length; at++) {
+        size_t index = 0;
+        while (index < filter_length && lower(text[at + index]) == filter[index])
+            index++;
+        if (index == filter_length)
+            return 1;
+    }
+    return 0;
+}
+
+// An edit form: method POST, no action (the page's own URL; tab_poll_forms never sends it
+// there), and the hidden fields naming the slot. data-* are for tests and about:dom readers.
+static void write_edit_form(AboutWriter *writer, const char *op, uint8_t scope, const char *target, int key)
+{
+    write_format(writer, "<form method=post class=edit data-op=%s data-scope=%s data-key=\"%s\"><input type=hidden name=op value=%s>"
+                         "<input type=hidden name=scope value=%s>",
+                 op, scope_name(scope), config_keys[key].name, op, scope_name(scope));
+    if (target && target[0]) {
+        write_text(writer, "<input type=hidden name=target value=\"");
+        write_escaped(writer, target, strlen(target), 260);
+        write_text(writer, "\">");
+    }
+    write_format(writer, "<input type=hidden name=key value=\"%s\">", config_keys[key].name);
+}
+
+// One submit button per value an enumerated key takes (the button's own name=value is the
+// value posted); the current one drawn as chosen. A text key gets a field that is never
+// filled in: search.template's text is a secret.
+static void write_value_controls(AboutWriter *writer, int key, const char *current, const char *set_label)
+{
+    const ConfigKey *row = &config_keys[key];
+    if (row->type == CONFIG_TEXT) {
+        write_format(writer, "<input name=value value=\"\" placeholder=\"https://...?q=%%s\"><input type=submit value=\"%s\">", set_label);
+        return;
+    }
+    const char *choices = row->type == CONFIG_SWITCH ? "on off" : row->choices;
+    for (const char *at = choices; *at;) {
+        size_t span = strcspn(at, " ");
+        int chosen = current && strlen(current) == span && memcmp(current, at, span) == 0;
+        write_format(writer, "<input type=submit name=value value=\"%.*s\"%s>", (int)span, at, chosen ? " class=chosen" : "");
+        at += span;
+        while (*at == ' ')
+            at++;
+    }
+}
+
+static int is_secret(int key)
+{
+    return key == CONFIG_SEARCH_TEMPLATE;
+}
+
+// A value as the page may show it: the secret only as set or empty.
+static void write_value(AboutWriter *writer, int key, const char *value)
+{
+    if (is_secret(key))
+        write_text(writer, value[0] ? "set (hidden: it may hold a token)" : "empty");
+    else
+        write_escaped(writer, value, strlen(value), 200);
+}
+
+static void write_entry_row(AboutWriter *writer, const ConfigEntry *entry, const char *target)
+{
+    write_format(writer, "<tr class=entry data-scope=%s data-target=\"", scope_name(entry->scope));
+    write_escaped(writer, target, strlen(target), 260);
+    write_format(writer, "\" data-key=\"%s\" data-value=\"", config_keys[entry->key].name);
+    write_value(writer, entry->key, entry->value);
+    write_format(writer, "\" data-shipped=%d><td class=m>%s</td><td>", entry->shipped, config_keys[entry->key].name);
+    write_edit_form(writer, "set", entry->scope, target, entry->key);
+    write_value_controls(writer, entry->key, entry->value, "Set");
+    write_text(writer, "</form></td><td>");
+    if (entry->shipped) {
+        write_text(writer, "<span class=note>shipped: a value set here overrides it</span>");
+    } else {
+        write_edit_form(writer, "remove", entry->scope, target, entry->key);
+        write_text(writer, "<input type=submit value=Remove></form>");
+    }
+    write_text(writer, "</td></tr>");
+}
+
+static void page_config(AboutWriter *writer, Browser *browser, BrowserTab *tab, BrowserTab *inspected, uint32_t inspected_id,
+                        const AboutRequest *request)
+{
+    const ConfigTree *tree = browser->config;
+    if (!tree) {
+        write_text(writer, "<p>There are no settings in this process (the config tree could not be made).</p>");
+        return;
+    }
+    // What the last edit made from this tab's about:config did: said once, then dropped.
+    if (tab->about_config_outcome) {
+        write_format(writer, "<p id=outcome class=%s data-outcome=%s>", tab->about_config_refused ? "refused" : "saved",
+                     tab->about_config_refused ? "refused" : "saved");
+        write_escaped(writer, tab->about_config_outcome, strlen(tab->about_config_outcome), 700);
+        write_text(writer, "</p>");
+        arena_release(tab->arena, tab->about_config_outcome);
+        tab->about_config_outcome = NULL;
+    }
+    char host[256];
+    const char *inspected_url = inspected && inspected->js ? js_tab_url(inspected->js) : "";
+    browser_url_host(inspected_url, host, sizeof host);
+    const char *site = host[0] ? host : NULL;
+    uint32_t tab_id = inspected ? inspected->id : 0;
+    write_format(writer, "<p class=note id=scope>Values in effect for tab %u", inspected_id);
+    if (site) {
+        write_text(writer, " on <b>");
+        write_escaped(writer, site, strlen(site), 255);
+        write_text(writer, "</b>");
+    } else {
+        write_text(writer, " (its page has no site: global and tab entries only)");
+    }
+    write_text(writer, ". The order: the tab's entry, the site's for the exact host, then for its registrable domain, the global one, the "
+                       "default; yours before the shipped ones. Pages already open keep the settings they were loaded with until they "
+                       "load again.</p>");
+    if (inspected && inspected->config && inspected->config != tree)
+        write_format(writer, "<p class=note id=stale>Tab %u's page was loaded under earlier settings: reload it to apply these.</p>", inspected_id);
+    write_format(writer, "<form id=filter method=get><input type=hidden name=tab value=%u><input name=filter value=\"", inspected_id);
+    write_escaped(writer, request->filter, strlen(request->filter), 63);
+    write_text(writer, "\" placeholder=\"filter: a key, a word or a host\"><input type=submit value=Filter></form>");
+
+    // Every key, with the value in effect and where it came from.
+    write_text(writer, "<h2>Settings</h2><table id=keys>");
+    for (int key = 0; key < CONFIG_KEY_COUNT; key++) {
+        const ConfigKey *row = &config_keys[key];
+        if (!matches_filter(request->filter, row->name) && !matches_filter(request->filter, row->description))
+            continue;
+        const ConfigEntry *entry = config_resolve(tree, (ConfigKeyId)key, tab_id, site);
+        const char *value = entry ? entry->value : row->default_value;
+        const char *from = "default";
+        if (entry && entry->scope == CONFIG_SCOPE_TAB)
+            from = "tab";
+        else if (entry && entry->scope == CONFIG_SCOPE_SITE)
+            from = site && strcmp(entry->target, site) == 0 ? "site-host" : "site-domain";
+        else if (entry)
+            from = entry->shipped ? "shipped" : "global";
+        write_format(writer, "<tr class=key data-key=\"%s\" data-value=\"", row->name);
+        write_value(writer, key, value);
+        write_format(writer, "\" data-from=%s><td><b class=m>%s</b><br>%s<br><span class=note>", from, row->name, row->description);
+        if (row->type == CONFIG_SWITCH)
+            write_text(writer, "on or off");
+        else if (row->type == CONFIG_CHOICE)
+            write_format(writer, "one of: %s", row->choices);
+        else
+            write_text(writer, "text");
+        write_format(writer, " \xC2\xB7 set per:%s%s%s \xC2\xB7 default ", (row->scopes & CONFIG_SCOPE_GLOBAL) ? " global" : "",
+                     (row->scopes & CONFIG_SCOPE_SITE) ? " site" : "", (row->scopes & CONFIG_SCOPE_TAB) ? " tab" : "");
+        write_value(writer, key, row->default_value);
+        write_text(writer, "</span></td><td class=effect><b>");
+        write_value(writer, key, value);
+        write_text(writer, "</b><br><span class=note>");
+        if (!entry) {
+            write_text(writer, "the default");
+        } else if (entry->scope == CONFIG_SCOPE_TAB) {
+            write_format(writer, "tab %u's entry", entry->tab);
+        } else if (entry->scope == CONFIG_SCOPE_SITE) {
+            write_text(writer, entry->shipped ? "shipped entry for " : "site entry for ");
+            write_escaped(writer, entry->target, strlen(entry->target), 255);
+            write_text(writer, strcmp(from, "site-host") == 0 ? " (this exact host)" : " (the registrable domain)");
+        } else {
+            write_text(writer, entry->shipped ? "shipped with the browser" : "your global setting");
+        }
+        write_text(writer, "</span></td></tr>");
+        if (!(row->scopes & CONFIG_SCOPE_GLOBAL))
+            continue;
+        // The global value: what every page gets without a site or tab entry.
+        const ConfigEntry *global = config_resolve(tree, (ConfigKeyId)key, 0, NULL);
+        int user_global = 0;
+        for (uint32_t index = 0; index < tree->count; index++) {
+            const ConfigEntry *candidate = &tree->entries[index];
+            user_global |= candidate->key == key && candidate->scope == CONFIG_SCOPE_GLOBAL && !candidate->shipped;
+        }
+        write_format(writer, "<tr class=edit data-key=\"%s\"><td colspan=2><span class=note>global:</span> ", row->name);
+        write_edit_form(writer, "set", CONFIG_SCOPE_GLOBAL, NULL, key);
+        write_value_controls(writer, key, global ? global->value : row->default_value, "Set");
+        write_text(writer, "</form>");
+        if (user_global) {
+            write_edit_form(writer, "remove", CONFIG_SCOPE_GLOBAL, NULL, key);
+            write_text(writer, "<input type=submit value=\"Reset to default\"></form>");
+        }
+        write_text(writer, "</td></tr>");
+    }
+    write_text(writer, "</table>");
+
+    // Every site and tab entry, grouped by site, then by tab.
+    write_text(writer, "<h2>Site and tab entries</h2><table id=entries>");
+    // Site entries (user and shipped) by host, then the key table's order, the user's before the
+    // shipped: an insertion sort over indices (a profile holds dozens of entries, not thousands,
+    // and qsort would need the tree in a global to compare).
+    uint32_t *order = arena_push(writer->arena, (tree->count ? tree->count : 1) * sizeof *order);
+    uint32_t site_count = 0;
+    for (uint32_t index = 0; order && index < tree->count; index++) {
+        const ConfigEntry *entry = &tree->entries[index];
+        if (entry->key == CONFIG_COMMENT || entry->scope != CONFIG_SCOPE_SITE)
+            continue;
+        uint32_t place = site_count++;
+        while (place > 0) {
+            const ConfigEntry *before = &tree->entries[order[place - 1]];
+            int compared = strcmp(before->target, entry->target);
+            if (compared == 0)
+                compared = before->key != entry->key ? (int)before->key - (int)entry->key : (int)before->shipped - (int)entry->shipped;
+            if (compared <= 0)
+                break;
+            order[place] = order[place - 1];
+            place--;
+        }
+        order[place] = index;
+    }
+    uint32_t rows = 0;
+    const char *group = NULL;
+    for (uint32_t index = 0; index < site_count; index++) {
+        const ConfigEntry *entry = &tree->entries[order[index]];
+        if (!matches_filter(request->filter, entry->target) && !matches_filter(request->filter, config_keys[entry->key].name))
+            continue;
+        if (!group || strcmp(group, entry->target) != 0) {
+            group = entry->target;
+            write_text(writer, "<tr class=group data-site=\"");
+            write_escaped(writer, group, strlen(group), 260);
+            write_text(writer, "\"><th colspan=3>");
+            write_escaped(writer, group, strlen(group), 260);
+            write_text(writer, "</th></tr>");
+        }
+        write_entry_row(writer, entry, entry->target);
+        rows++;
+    }
+    for (uint32_t index = 0; index < browser->tab_count; index++) {
+        uint32_t id = browser->tabs[index]->id;
+        char target[16];
+        snprintf(target, sizeof target, "%u", id);
+        int grouped = 0;
+        for (uint32_t at = 0; at < tree->count; at++) {
+            const ConfigEntry *entry = &tree->entries[at];
+            if (entry->key == CONFIG_COMMENT || entry->scope != CONFIG_SCOPE_TAB || entry->tab != id ||
+                !matches_filter(request->filter, config_keys[entry->key].name))
+                continue;
+            if (!grouped)
+                write_format(writer, "<tr class=group data-tab=%u><th colspan=3>tab %u (until it closes; never written)</th></tr>", id, id);
+            grouped = 1;
+            write_entry_row(writer, entry, target);
+            rows++;
+        }
+    }
+    write_text(writer, "</table>");
+    if (!rows)
+        write_text(writer, request->filter[0] ? "<p class=note>No entry matches the filter.</p>" : "<p class=note>No site or tab entries.</p>");
+
+    // A new site entry: everything typed, checked by the file's own grammar.
+    write_text(writer, "<h2>Add a site entry</h2><form id=add method=post class=edit data-op=set data-scope=site>"
+                       "<input type=hidden name=op value=set><input type=hidden name=scope value=site><input name=target value=\"");
+    if (site)
+        write_escaped(writer, site, strlen(site), 255);
+    write_text(writer, "\" placeholder=\"host, e.g. example.com\"><select name=key>");
+    for (int key = 0; key < CONFIG_KEY_COUNT; key++) {
+        if (config_keys[key].scopes & CONFIG_SCOPE_SITE)
+            write_format(writer, "<option value=\"%s\">%s</option>", config_keys[key].name, config_keys[key].name);
+    }
+    write_text(writer, "</select><input name=value placeholder=\"value, e.g. off\"><input type=submit value=Add></form>"
+                       "<p class=note>An entry for a registrable domain (example.com) covers its subdomains; one for an exact host "
+                       "(m.example.com) wins over it.</p>");
+
+    // The file, and what went wrong reading it.
+    write_text(writer, "<h2>The file</h2><div id=file>");
+    char path[1100];
+    if (!browser->files_directory || file_path(path, sizeof path, browser->files_directory, CONFIG_FILE_NAME) != 0) {
+        write_text(writer, "<p class=note>This run has no files directory (tests and tools): the settings live in memory and are not "
+                           "written.</p>");
+    } else {
+        write_text(writer, "<p><span class=m>");
+        write_escaped(writer, path, strlen(path), 1100);
+        write_text(writer, "</span><br><span class=note>Your entries and comments, one per line, rewritten after every change made here or "
+                           "by a command; shipped and tab entries are not in it.</span></p>");
+        struct stat status;
+        if (file_path(path, sizeof path, browser->files_directory, CONFIG_BAD_FILE_NAME) == 0 && stat(path, &status) == 0) {
+            write_text(writer, "<p>A config.bad is kept beside it: <span class=m>");
+            write_escaped(writer, path, strlen(path), 1100);
+            write_text(writer, "</span><br><span class=note>a config.txt that did not parse, as it was (never overwritten); the browser "
+                               "started from the defaults.</span></p>");
+        }
+    }
+    size_t capacity = (size_t)ERROR_LOG_SLOTS * ERROR_LOG_SLOT_BYTES + 1;
+    char *text = arena_push(writer->arena, capacity);
+    size_t length = text ? error_log_format(text, capacity) : 0;
+    if (length >= capacity)
+        length = capacity - 1;
+    size_t end = length;
+    const char *line = NULL;
+    size_t line_length = 0;
+    uint32_t errors = 0;
+    while (text && previous_log_line(text, &end, &line, &line_length)) {
+        LogLine parsed;
+        split_log_line(line, line_length, &parsed);
+        if (parsed.lengths[4] != 6 || memcmp(parsed.fields[4], "config", 6) != 0)
+            continue;
+        if (!errors)
+            write_text(writer, "<table id=errors><tr><th>time (UTC)</th><th>reading it failed</th></tr>");
+        errors++;
+        write_text(writer, "<tr class=config-error><td class=m>");
+        if (parsed.lengths[0] >= 19)
+            write_escaped(writer, parsed.fields[0] + 11, 8, 8);
+        write_text(writer, "</td><td class=m>");
+        write_escaped(writer, parsed.message, parsed.message_length, 700);
+        write_text(writer, "</td></tr>");
+    }
+    write_text(writer, errors ? "</table>" : "<p class=note>No errors reading it in this run (about:log keeps the last of them).</p>");
+    write_text(writer, "</div>");
+}
+
+static int hex_digit(char character)
+{
+    if (character >= '0' && character <= '9')
+        return character - '0';
+    character = lower(character);
+    return character >= 'a' && character <= 'f' ? character - 'a' + 10 : -1;
+}
+
+// Field name of the posted body, decoded into output ('+' a space, %XX a byte); "" when the
+// body has none. -1 when it does not fit or holds a control byte: no field of these forms has
+// one (each is one line), and a newline in a value would end its line in config.txt, so the
+// next start would refuse the whole file.
+static int form_field(const char *body, size_t length, const char *name, char *output, size_t capacity)
+{
+    size_t name_length = strlen(name);
+    output[0] = 0;
+    for (size_t at = 0; at < length;) {
+        size_t end = at;
+        while (end < length && body[end] != '&')
+            end++;
+        int named = end - at > name_length && memcmp(body + at, name, name_length) == 0 && body[at + name_length] == '=';
+        if (!named) {
+            at = end + 1;
+            continue;
+        }
+        size_t used = 0;
+        for (size_t index = at + name_length + 1; index < end; index++) {
+            int byte = (unsigned char)body[index];
+            if (byte == '+') {
+                byte = ' ';
+            } else if (byte == '%') {
+                int high = index + 2 < end ? hex_digit(body[index + 1]) : -1;
+                int low = index + 2 < end ? hex_digit(body[index + 2]) : -1;
+                if (high < 0 || low < 0)
+                    return -1;
+                byte = high * 16 + low;
+                index += 2;
+            }
+            if (byte < 0x20 || byte == 0x7F || used + 1 >= capacity)
+                return -1;
+            output[used++] = (char)byte;
+        }
+        output[used] = 0;
+        return 0;
+    }
+    return 0;
+}
+
+// The trust boundary for edits: body is whatever the form posted (the user typed some of it),
+// so every field is bounded and the line it becomes is judged by config_parse_line alone.
+void about_config_submit(Browser *browser, BrowserTab *tab, const char *body, size_t length)
+{
+    char op[16];
+    char scope[16];
+    char target[256];
+    char key[64];
+    char value[2048];
+    char outcome[800];
+    int refused = 1;
+    if (form_field(body, length, "op", op, sizeof op) != 0 || form_field(body, length, "scope", scope, sizeof scope) != 0 ||
+        form_field(body, length, "target", target, sizeof target) != 0 || form_field(body, length, "key", key, sizeof key) != 0 ||
+        form_field(body, length, "value", value, sizeof value) != 0) {
+        snprintf(outcome, sizeof outcome, "Not saved: a field is too long or holds a control character.");
+    } else if (strcmp(op, "set") != 0 && strcmp(op, "remove") != 0) {
+        snprintf(outcome, sizeof outcome, "Not saved: '%s' is not an edit (set or remove).", op);
+    } else if (strcmp(scope, "global") != 0 && (target[0] == 0 || strchr(target, ' '))) {
+        snprintf(outcome, sizeof outcome, "Not saved: '%s' is not a %s.", target, strcmp(scope, "tab") == 0 ? "tab id" : "host");
+    } else {
+        int remove = strcmp(op, "remove") == 0;
+        // Hosts are compared lowercase and the grammar wants them so; a phone keyboard
+        // capitalises the first letter typed.
+        for (char *at = target; *at; at++)
+            *at = lower(*at);
+        int found = config_key_find(key, strlen(key));
+        // A removal names a slot, not a value: the key's own default stands in, so the line
+        // always parses (config.set's "default" does the same).
+        const char *line_value = remove && found >= 0 ? config_keys[found].default_value : value;
+        char line[2600];
+        int written = strcmp(scope, "global") == 0 ? snprintf(line, sizeof line, "global %s %s", key, line_value)
+                                                   : snprintf(line, sizeof line, "%s %s %s %s", scope, target, key, line_value);
+        ConfigEntry entry;
+        char why[300];
+        if (written <= 0 || (size_t)written >= sizeof line) {
+            snprintf(outcome, sizeof outcome, "Not saved: the line is too long.");
+        } else if (config_parse_line(browser->scratch, line, (size_t)written, &entry, why, sizeof why) != 0) {
+            snprintf(outcome, sizeof outcome, "Not saved: %s.", why);
+        } else if (entry.scope == CONFIG_SCOPE_TAB && !browser_find_tab(browser, entry.tab)) {
+            snprintf(outcome, sizeof outcome, "Not saved: there is no tab %u.", entry.tab);
+        } else if (browser_config_edit(browser, &entry, remove) != 0) {
+            snprintf(outcome, sizeof outcome, "Not saved: out of memory.");
+        } else {
+            refused = 0;
+            const char *shown = is_secret(entry.key) ? "(hidden)" : entry.value;
+            if (remove && entry.scope == CONFIG_SCOPE_GLOBAL)
+                snprintf(outcome, sizeof outcome, "Reset: global %s is back to %s.", key,
+                         is_secret(entry.key) ? "its default" : config_value(browser->config, entry.key, 0, NULL));
+            else if (remove)
+                snprintf(outcome, sizeof outcome, "Removed: %s %s %s.", scope, target, key);
+            else if (entry.scope == CONFIG_SCOPE_GLOBAL)
+                snprintf(outcome, sizeof outcome, "Saved: global %s %s.", key, shown);
+            else
+                snprintf(outcome, sizeof outcome, "Saved: %s %s %s %s.", scope, target, key, shown);
+        }
+    }
+    tab_set_text(tab, &tab->about_config_outcome, outcome, strlen(outcome));
+    tab->about_config_refused = (uint8_t)refused;
+}
+
 // ---- about:about ----------------------------------------------------------------------------------
 
 static void page_about(AboutWriter *writer, Browser *browser, uint32_t inspected_id)
 {
     write_text(writer, "<p class=note>Views of the browser core's own state, made by the core and drawn by its own engine. They only look: "
-                       "the tab they inspect is not changed by opening them. Each is a snapshot; reload to look again.</p><table>");
+                       "the tab they inspect is not changed by opening them. Each is a snapshot; reload to look again. about:config also "
+                       "changes settings, through its own forms only.</p><table>");
     for (size_t index = 0; index < about_page_count; index++) {
         write_format(writer, "<tr><td><a href=\"about:%s?tab=%u\">about:%s</a></td><td>%s</td></tr>", about_pages[index].name, inspected_id,
                      about_pages[index].name, about_pages[index].question);
@@ -1518,7 +2016,14 @@ char *about_page(Browser *browser, BrowserTab *tab, Arena *arena, const char *ur
         if (request.node != NODE_NONE)
             written += snprintf(canonical + written, sizeof canonical - (size_t)written, "&node=%u", request.node);
         if (request.has_from)
-            snprintf(canonical + written, sizeof canonical - (size_t)written, "&from=%u", request.from);
+            written += snprintf(canonical + written, sizeof canonical - (size_t)written, "&from=%u", request.from);
+        // The filter's characters need no escaping (parse_request keeps only safe ones).
+        for (size_t at = 0; request.filter[at] && (size_t)written + 8 < sizeof canonical; at++) {
+            if (at == 0)
+                written += snprintf(canonical + written, sizeof canonical - (size_t)written, "&filter=");
+            canonical[written++] = request.filter[at] == ' ' ? '+' : request.filter[at];
+            canonical[written] = 0;
+        }
         *resolved = arena_push(arena, strlen(canonical) + 1);
         if (*resolved)
             memcpy(*resolved, canonical, strlen(canonical) + 1);
@@ -1545,6 +2050,9 @@ char *about_page(Browser *browser, BrowserTab *tab, Arena *arena, const char *ur
         write_text(&writer, "<p>There is no about: page named <b>");
         write_escaped(&writer, request.name, strlen(request.name), 31);
         write_format(&writer, "</b>. <a href=\"about:about?tab=%u\">about:about</a> lists them.</p>", inspected_id);
+    } else if (strcmp(request.name, "config") == 0) {
+        // The settings are the process's: shown even when the tab named has no page.
+        page_config(&writer, browser, tab, inspected, inspected_id, &request);
     } else if (!inspected || !inspected->js || !js_tab_document(inspected->js)) {
         write_format(&writer, "<p>There is no tab %u (or it shows no page). <a href=\"about:about?tab=%u\">about:about</a> lists the tabs.</p>",
                      inspected_id, tab->id);

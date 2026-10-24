@@ -4658,3 +4658,75 @@
   browser_tab.c tab_poll_forms :374 / tab_tap about-link rule :721 / poll_requests location :444, url.c url_resolve
   :203 / url_submission :588, js_seam.c queue_frame_load :1046 (frame src is NOT run through url_resolve), browser_load.c
   load_frame :521, prelude history.pushState origin check :343, window.open: not defined in the prelude.
+- 10:02 tests first (tests/test_about.c config_view_cases / config_edit_cases / config_security_cases, fixture
+  tests/fixtures/about/config-attack.html, a loopback 302/307 server in the test; tests/test_config.c
+  resolve_names_the_entry) against the tree without about:config [logs/100252-103-red-before.log]: config "passed 36
+  failed 0" (config_resolve added first: the refactor of config_value, test green), about "passed 88 failed 23": every
+  view and edit case red, the security control config_control_user_edit_works red, config_url_cannot_edit red (no page).
+  The attack cases themselves pass already (nothing to attack yet): they become evidence by the mutation run after the
+  guard lands. out/host QuickJS objects rebuilt (they predated vendor/quickjs-ng/quickjs.c's JS_GetIncumbentRealm).
+- 10:08 implementation (design: NOTES.md "#103", written before the code): config.c config_resolve (config_value now
+  goes through it), browser_about.c page_config / about_config_submit / about_is_config / the filter in parse_request /
+  "config" in about_pages, browser.c browser_decide_page (about:config: no JavaScript, workers, script cache) and
+  browser_url_host (was static url_host), browser_load.c start_about (PageLoad.about_config) and show
+  (BrowserTab.about_config_page = page serial, else 0), browser_tab.c tab_poll_forms (a POST from that page instance
+  -> about_config_submit, then NAVIGATE_REPLACE of its own URL), browser_commands.c (about.config row, "settings" row,
+  open_about_page shared). First build: about "passed 110 failed 1" [logs/100806-103-first-build.log] (the fixture's
+  frame read used outerHTML, undefined on a frame's documentElement here: fixture now reads innerHTML), then about
+  114/0/0 with two more security cases (console line in the config tab; the same tab after it left about:config),
+  browser 180/0/0 (+palette_finds_settings), config 36/0/0.
+- 10:12 Linux binary out/browser-dev-linux (dev label, not a release) [logs/100915-103-build-linux-dev.log]; screenshots on
+  a private Xvfb :100 (started and stopped by scripts/run-linux-xvfb.sh / by pid; Xvfb :99 belongs to another worker,
+  untouched) against a loopback page (python http.server 127.0.0.1:18731): reports/about-config/linux-about-config.png
+  (after F5: tab 1 on localhost, javascript off from "site entry for localhost (this exact host)"),
+  linux-about-config-lower.png (entries grouped by site, the add form, the file), linux-about-config-refused.png (typed
+  "maybe" + Add by synthetic X input: "Not saved: javascript is on or off, not 'maybe'.", config.txt unchanged),
+  linux-about-config-saved.png (tap "off" on workers: "Saved: global workers off.", config.txt gained "global workers
+  off", the stale-settings note shown), linux-palette-settings.png (Ctrl+Shift+P "settings": Enter opened a third tab at
+  about:config?tab=1), linux-about-config-narrow{,-lower}.png (440 px window: fits). Logs
+  logs/1015*-103-screen-linux*.log.
+- 10:22 mutation runs (tests/test_about.c built from a copy of the tree with one guard removed; the worktree untouched)
+  [logs/102225-103-mutants.log]: (1) tab_poll_forms takes any POST as an edit -> about "passed 99 failed 15", first red
+  attack_same_fields_from_web_page_ignored ("off"), the rest follow from javascript being off; (2) about:config given a
+  JavaScript engine -> "passed 111 failed 3": config_page_has_no_javascript, attack_console_in_config_tab_runs_nothing
+  (a console line clicked the page's own button and the edit was taken). Both guards are load-bearing and tested.
+- 10:29-11:28 host suites on the finished tree (74a4b50 + the uncommitted #103 diff, nothing edited during the run)
+  [logs/102930-103-host-tests.log]: "suites failed 1"; clang 22.1.8, openjdk 21.0.12.1. about 114/0/0, browser 180/0/0,
+  config 36/0/0, web_globals 398/0/0, layout 237/0/0, html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree
+  1792/0/0, macos_compile 39/0/0, windows_compile 42/0/0, kagi_stream 2/0/0, raster_diff 6/0/0, linux_smoke 25/0/0, every
+  other C suite 0 failed. The one red suite: wpt_fast "passed 272 failed 266 skipped 0 (regressions 1, improved 12)", the
+  regression /url/failure.html 249 -> 0 subtests. Not #103's: rerun alone it fails the same way on this tree
+  [logs/112847-103-wpt-url-failure.log] AND on main d50f47e's own library built in a copy
+  [logs/113154-103-wpt-url-failure-base.log], where #98's run at 05:39 had it passing; the WPT checkout is unchanged
+  (files dated 2026-10-20). Its first subtest fetches resources/urltestdata.json: something in this environment, not the
+  core, changed since 05:39 (not investigated: the pause came first).
+- 10:45 PAUSED by the coordinator (2-core limit; max_workers 2, #99 and #101 keep running). The chained ASan+UBSan run
+  was stopped before it started (suites.sh killed after the host run had begun; the host run finished on its own).
+
+### #103 resume point (paused 2026-10-24 11:35, worker w-58697c)
+
+- **Done, in the WIP commit on branch viz** ("#103 WIP: ..."): the whole feature as designed in NOTES.md "#103" (design and
+  status sections): about:config page, edits (set, reset, remove, add) through browser_config_edit, filter, "settings"
+  palette row, the protection (tab_poll_forms page-serial check, no JavaScript in the page, no edit fields in the URL),
+  tests (test_about config_view_cases / config_edit_cases / config_security_cases, test_config resolve_names_the_entry,
+  test_browser palette_finds_settings), Linux screenshots in reports/about-config/.
+- **Security tests' state:** written first and run red against the tree without the page (logs/100252-103-red-before.log:
+  about 88/23); green since (about 114/0/0). The attack cases passed before the page existed (nothing to attack); the
+  mutation runs make them evidence: serial check removed -> about 99/15, page given JavaScript -> about 111/3
+  (logs/102225-103-mutants.log; the script is /tmp/w-58697c/mutant.sh, kept for the resume: copy src+tests, sed one
+  guard, build test_about, run; the two sed expressions are the diff lines in that log).
+- **Left, in order:** (1) the ASan+UBSan gate on this commit: `HOST_CC=/usr/bin/gcc SANITIZE="-fsanitize=address,undefined
+  -fno-sanitize-recover=undefined" tests/run.sh 2>&1 | tee logs/<HHMMSS>-103-asan.log` (out/host-sanitized exists from
+  #98). gcc 14 already compiles the changed files with -Wall -Wextra -Werror under -fsanitize (checked 10:14, objects
+  only). (2) wpt_fast's /url/failure.html: confirm it is environmental (it fails on main d50f47e too), then re-run the
+  host suites; if green, amend nothing: make the next commit "#103: about:config, the settings page" with the counts.
+  (3) Optional, per ab-measure: a page-load A/B (tests/measure/load_bench.sh A_KIND=core BEFORE_REV=d50f47e, ~30 min) for
+  the normal-path hooks (one 12-byte compare per page decision, one store per show); NOTES "#103 status" says "not
+  measured, no claim" until then. (4) The result for the queue: what the page shows, the protection with file:line
+  (NOTES "#103 status" lists them), the screenshots, the owner's checklist for Windows and Android.
+- **Servers and scratch:** none running. The loopback page server (python http.server 127.0.0.1:18731) was stopped
+  (1 before, 0 after); my Linux browsers and private Xvfb :100 stopped (0 left; Xvfb :99 is another worker's, untouched).
+  Scratch left on purpose for the resume: /tmp/w-58697c (build-one.sh: one host suite of this tree; mutant.sh; suites.sh:
+  host suites then ASan into logs/; one.txt: the WPT list with /url/failure.html); delete it when the item is done. The
+  Linux profiles, the page server's site and the d50f47e copy used for the WPT comparison are already deleted. out/host's
+  QuickJS objects were rebuilt (they predated quickjs.c); out/browser-dev-linux is a dev build, not a release.

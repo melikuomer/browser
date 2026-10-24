@@ -396,6 +396,9 @@ static void show(Browser *browser, BrowserTab *tab, PageLoad *load)
     Document *document = load->document;
     load->document = NULL;
     js_tab_navigate(js, document, load->final_url);
+    // Whatever the tab showed before is gone: only an about:config page made by start_about
+    // may edit settings, and only while it is the page shown (#103).
+    tab->about_config_page = load->about_config ? js_tab_page_serial(js) : 0;
     tab->focus_generation = -1;
     js_tab_set_history_length(js, (int)tab->history_count);
     // Scripts read innerWidth/innerHeight before the first layout; scroll starts at 0.
@@ -876,6 +879,8 @@ static void start_about(Browser *browser, BrowserTab *tab, const char *url, int3
         load->final_url = resolved;
         load->base_url = resolved;
     }
+    // The one place an about:config page is made: show() hands its forms the settings.
+    load->about_config = (uint8_t)about_is_config(load->final_url);
     tab->load = load;
     if (!load->html || parse(browser, load) != 0) {
         tab->load = NULL;

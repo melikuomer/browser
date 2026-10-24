@@ -1,0 +1,4 @@
+pid 579366 display :100 profile /tmp/w-58697c/profile4 xvfb 579352
+trace /tmp/w-58697c/profile4/trace.log
+png /tmp/w-58697c/start4.png
+chrome tabs=2 active=1 loading=0 progress=1.00 back=0 forward=0 labels=Local test page|about:config · ta… url=about:config?tab=1 title=about:config · tab 1

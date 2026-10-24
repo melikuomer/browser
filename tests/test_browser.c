@@ -1237,6 +1237,9 @@ static void palette_cases(void)
     check(strcmp(palette_top("> FWD", &palette), "forward") == 0, "palette_ignores_case", palette_top("> FWD", &palette));
     check(strcmp(palette_top("> cc", &palette), "cache.clear") == 0 && strcmp(palette_top("> coc", &palette), "cookies.clear") == 0,
           "palette_subsequence_across_words", palette_top("> coc", &palette));
+    // #103: the settings page under its everyday name, and as an about: page.
+    check(strcmp(palette_top("> sett", &palette), "settings") == 0 && strcmp(palette_top("about:conf", &palette), "about:config") == 0,
+          "palette_finds_settings", palette_top("> sett", &palette));
     browser_palette("> tab", 5, &palette);
     int tabs_first = palette.count >= 6 && strcmp(palette.entries[0].label, "tab.new") == 0;
     for (uint32_t index = 0; tabs_first && index < 6; index++)

@@ -261,6 +261,7 @@ typedef struct PageLoad {
     uint8_t xhtml;
     uint8_t store;         // save the answer in the page store
     uint8_t navigation_kind;
+    uint8_t about_config;  // start_about made this about:config: show() lets its forms edit settings (#103)
     char *url;
     char *final_url;
     char *base_url;
@@ -357,6 +358,13 @@ typedef struct BrowserTab {
     int64_t shown_paint_ms;
     int64_t shown_done_ms;
     int32_t focus_generation;
+    // about:config (#103): the page serial (js_tab_page_serial) of the about:config page this tab
+    // shows, 0 when it shows anything else. Set and cleared by show(); tab_poll_forms gives a
+    // POST to the settings only from that page. outcome: what the last edit made from it did,
+    // shown once by the next about:config made in this tab (tab arena; NULL: nothing to say).
+    uint32_t about_config_page;
+    uint8_t about_config_refused;
+    char *about_config_outcome;
     float view_top;
     float view_bottom;
     float last_image_pump_top;
@@ -467,6 +475,8 @@ typedef struct PageDecision {
 void browser_decide_page(Browser *browser, const ConfigTree *tree, uint32_t tab, const char *url, PageDecision *decision);
 // The User-Agent alone (per request: one lookup, not five).
 const char *browser_page_user_agent(Browser *browser, const ConfigTree *tree, uint32_t tab, const char *url);
+// The lowercase host of url into host (capacity bytes); "" when it has none (about:, data:).
+void browser_url_host(const char *url, char *host, size_t capacity);
 int64_t browser_now(Browser *browser);
 int64_t browser_wall(Browser *browser);
 BrowserTab *browser_find_tab(Browser *browser, uint32_t id);
@@ -526,6 +536,14 @@ typedef struct AboutPage {
 } AboutPage;
 extern const AboutPage about_pages[];
 extern const uint32_t about_page_count;
+// "about:config", alone or with a query: the page that gets no JavaScript engine and whose
+// forms may edit settings (#103).
+int about_is_config(const char *url);
+// A POST made by about:config's own page (tab_poll_forms checked that): its form body
+// (application/x-www-form-urlencoded) applied as one config edit and the outcome kept on tab
+// for the next about:config made there (the caller makes the page again, in place). What was
+// posted never becomes a URL or a request.
+void about_config_submit(Browser *browser, BrowserTab *tab, const char *body, size_t length);
 
 // browser_tab.c
 BrowserTab *tab_create(Browser *browser);

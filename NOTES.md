@@ -2079,3 +2079,73 @@ Android drawText draws the run with its real widths, so the run's end lands past
   paying less than the bench showed (not measured on them). With the fix none of the three spill in the Latin loop.
 - **Also.** tests/measure/layout_ab.py printed "gate PASS" for a log with no rows (a bench killed after its header by
   a SIGPIPE); a missing gate site now fails.
+
+## #103: about:config, the settings page (owner 2026-10-24: "yes about config page pls"; design written before code)
+
+The desktop skins have no settings UI: the palette's site.* / config.set commands and config.txt itself are the way in.
+about:config is the eleventh about: page (#84), made by the core in browser_about.c like the others, so every skin has it.
+
+**What it shows.** For the tab it inspects (the about: rules: ?tab=N, else the tab active before): every row of config.c's
+key table (name, description, type and choices, the scopes it takes, its default), the value in effect for that tab and
+its site, and where that value came from: the key's default, a shipped entry, the user's global entry, a site entry for
+the exact host or for the registrable domain (each user or shipped), or a tab entry. Resolution is config_value's own
+(config.c), split into config_resolve returning the entry it found, so the page cannot disagree with what loads decide.
+Then every site and tab entry grouped by site (shipped ones marked, not removable: they are overridden), the add form,
+config.txt's path (or that this run has no files directory), whether config.bad exists, and the ERROR_CONFIG entries of the
+error ring (what about:log shows for the file). search.template stays a secret (#86): shown as "set" or "empty", never its
+text, and its field is never filled in. A filter box (a GET form: about:config?tab=N&filter=word, letters, digits and
+". - _ :" only, 63 bytes) keeps the keys, entries and hosts whose text contains the word.
+
+**Editing.** Every control is a POST form in the page: an enumerated key (on/off, or a choice) is one submit button per
+choice, a text key is a field and a Set button; Reset (the user's global entry dropped), Remove (a site or tab entry
+dropped), Add (host, key, value typed). The body is (op, scope, target, key, value); the handler rebuilds one line of
+config.txt's grammar from it and hands it to config_parse_line, so the page accepts exactly what the file and config.set
+accept and refuses with the same reason, which the page then shows. The edit goes through browser_config_edit (config.txt
+rewritten by the writer, as the palette's commands do). The outcome is kept on the tab (tab lifetime, shown once) and the
+page is made again in place (NAVIGATE_REPLACE of its own URL). Pages already open keep the settings they were loaded with
+(#86) until reloaded; the page says so instead of reloading other tabs behind the user's back.
+
+**How an edit is protected (the hard requirement).** Three facts, each with a test:
+1. *No URL can change a setting.* The page's URL takes tab= and filter= only (parse_request ignores the rest), so
+   whatever can make a tab load an about: URL (a typed address, back/forward, a restored session, about: links) can at
+   most show the page. Links, location, redirects, form actions and <base> from web pages never get that far:
+   url_resolve takes http(s) only. Frames, fetch(), XHR, images, scripts and sheets go through send_hop, which refuses
+   anything but http(s). window.open is not defined; pushState checks the origin in the prelude.
+2. *Only the page itself can submit an edit.* tab_poll_forms hands a POST to the about:config handler only when the
+   tab's shown page is the about:config page this core made: show() records its page serial (js_tab_page_serial) from a
+   flag start_about put on the load, and every other show clears it. Not the URL, not a field name: a web page posting
+   the very same fields is an ordinary submission of a web page and goes where web pages' posts go.
+3. *Nothing runs inside the page.* about:config gets no JavaScript engine (browser_decide_page: javascript, workers and
+   the script cache off for it), so the only thing that can submit its forms is the user's own tap or key, delivered by
+   the skin through browser_post_tap/edit/enter; the tab console cannot evaluate there either. Every string it shows
+   (hosts, values, error messages) goes through write_escaped. No token in the forms: anything that could read the page
+   to learn one could already submit its forms, and with no script inside and no way to frame or fetch it, nothing can.
+
+### #103 status: what landed against the design above
+
+- **Files.** src/c/browser_about.c (page_config, about_config_submit, about_is_config, the filter in parse_request, the
+  error log line split shared with about:log), config.{h,c} (config_resolve; config_value goes through it),
+  browser.c (browser_decide_page: no JavaScript, workers or script cache for about:config; url_host exported as
+  browser_url_host), browser_load.c (PageLoad.about_config set in start_about; show() sets or clears
+  BrowserTab.about_config_page), browser_tab.c (tab_poll_forms: the edit path, then NAVIGATE_REPLACE of the page's own
+  URL through the inbox), browser_commands.c (about.config row, "settings" row; open_about_page shared). No skin
+  changed: the page, its forms and the palette row are the core's, so Android, Windows and Linux get them as they are.
+- **Where the protection lives** (each line a test in tests/test_about.c config_security_cases):
+  browser_tab.c tab_poll_forms (`settings_edit = is_post && tab->about_config_page != 0 && tab->about_config_page ==
+  js_tab_page_serial(tab->js)`), browser_load.c show() (the serial set only for a load start_about marked, cleared by
+  every other show), browser.c browser_decide_page (the JavaScript override), browser_about.c parse_request (no edit
+  fields in the URL), url.c url_resolve (http(s) only: links, location, form actions, redirects), browser_fetch.c
+  send_hop ("not an http(s) URL": frames, fetch, XHR), the prelude's pushState origin check. Mutation runs
+  (logs/102225-103-mutants.log): with the serial check removed, a web page posting the same fields to its own URL
+  turned JavaScript off (about "passed 99 failed 15"); with the page given an engine, a line typed into its console
+  clicked its own button and the edit went through ("passed 111 failed 3").
+- **Changes from the design, and why.** The edit handler does not navigate itself: tab_poll_forms queues the redraw
+  through the inbox like every form (a navigation inline would end the page whose tap is still on the stack). The add
+  form lowercases the host before the grammar sees it (a phone keyboard capitalises the first letter; the grammar
+  refuses uppercase on purpose, the file being what grep sees). Edits of a site entry the shipped text owns make a user
+  entry beside it (config_tree_edit's rule); shipped entries offer no Remove.
+- **Not done.** Live filtering as you type (the page has no script by design; the filter is a GET on Enter). Choosing
+  the scope of a new entry other than site (tab entries come from config.set). Reloading the inspected tab after an
+  edit: the page says the inspected tab was loaded under earlier settings instead.
+- **Not measured, no claim:** the cost added to the normal load path (one 12-byte compare per page decision in
+  browser_decide_page, one store per show, one compare per form submission) and anything on a phone or on Windows.
