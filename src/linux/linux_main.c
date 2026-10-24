@@ -1273,8 +1273,12 @@ static void on_click(App *app, float x, float y)
                 snprintf(argument, sizeof argument, "%u", hit->value);
             post_command(app, name, argument, strlen(argument));
         }
-        if (hit->kind == LINUX_HIT_URL && app->focus != FOCUS_URL)
+        if (hit->kind == LINUX_HIT_URL && app->focus != FOCUS_URL) {
+            // As Ctrl+L does: the page's field is blurred first, or its caret stays drawn (the core
+            // still has it focused) beside the URL field's, and two carets show (#102).
+            leave_field(app);
             focus_url(app);
+        }
         if (hit->kind == LINUX_HIT_CONSOLE_INPUT) {
             leave_field(app);
             app->focus = FOCUS_CONSOLE;

@@ -23,7 +23,8 @@
 #   webp            a lossless WebP with alpha through the platform's decode_image (libavcodec)
 #   no_shm          the page on an Xvfb without MIT-SHM: the XPutImage path draws it
 #   input_*         synthetic X events (tests/linux_input.c) into one running browser: typing into
-#                   a page's field, one caret in a 44 px search-sized field (#102,
+#                   a page's field, one caret in a 44 px search-sized field and none left in the
+#                   page once a click gives the URL field the keyboard (#102,
 #                   tests/linux_smoke/caret_stats.py), the wheel, a link click, Alt+Left, Ctrl+L + typing + Enter,
 #                   Ctrl+C to another client, Ctrl+V from another client, Ctrl+T, the palette,
 #                   and closing the window as a window manager does (WM_DELETE_WINDOW)
@@ -353,6 +354,21 @@ else
         caret=(carets "?" at "-" ink_right -1)
     fi
     if [ "${caret[1]}" = 1 ]; then pass input_caret_one "${caret[*]}"; else fail input_caret_one "want 1 caret in the field, got: ${caret[*]} ($(last_seen)); $WORK/caret.png"; fi
+    # A click on the URL field takes the keyboard from the page: the field is blurred (its listener
+    # retitles the page) and no caret is left in it beside the URL field's.
+    mark
+    send click 300 54
+    if wait_for ' title=Blurred weather'; then
+        mark
+        wait_for '^paint ' 2
+        DISPLAY=$DISPLAY_NAME "$GRAB" "$WORK/caret-url.png" 0 0 1100 800 > /dev/null
+        read -r -a caret <<< "$(python3 "$HERE/caret_stats.py" "$WORK/caret-url.png" $CARET_REGION 14 2> /dev/null)"
+        if [ "${caret[1]}" = 0 ]; then pass input_caret_url_blur "blurred, ${caret[*]}"; else fail input_caret_url_blur "blurred but ${caret[*]}; $WORK/caret-url.png"; fi
+    else
+        DISPLAY=$DISPLAY_NAME "$GRAB" "$WORK/caret-url.png" 0 0 1100 800 > /dev/null
+        read -r -a caret <<< "$(python3 "$HERE/caret_stats.py" "$WORK/caret-url.png" $CARET_REGION 14 2> /dev/null)"
+        fail input_caret_url_blur "no blur after the URL click ($(last_seen)); field: ${caret[*]}; $WORK/caret-url.png"
+    fi
     send key Escape
     mark
     send wheel down 2

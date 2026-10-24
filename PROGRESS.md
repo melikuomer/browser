@@ -4717,3 +4717,8 @@
 - Bing stack symbolization abandoned: an unstripped rebuild of the same tree does not give the same .text (cmp differs
   at byte 24; [logs/094758-102-build-linux-before-sym.log, logs/095051-102-build-linux-before-unstripped.log]); the raw
   stack stays in logs/094747-102-bing-hang-gdb.log.
+- 10:07-10:12 Gate for F2 on the frozen F2 tree (F1 + on_click's URL hit calls leave_field; smoke adds
+  input_caret_url_blur): Linux build [logs/100725-102-f2-build-linux.log]; linux_smoke "passed 27 failed 0 skipped 0",
+  "input_caret_url_blur: PASS (blurred, carets 0 at - ink_right 79)" [logs/101000-102-f2-smoke.log]; windows_compile
+  "passed 42 failed 0 skipped 0" [logs/101126-102-f2-windows-compile.log]. Red was "input_caret_url_blur: FAIL (no blur
+  after the URL click (title=Searched weather); field: carets 1" [logs/095311-102-red-smoke-before.log].
