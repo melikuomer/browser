@@ -1,0 +1,586 @@
+start: 2026-10-24 16:55:06, load: 1.81 2.05 2.02
+(tsan cc: gcc (Debian 14.2.0-19) 14.2.0; tree: e197b6d)
+/home/meliksah/projects/browser/out/tmp-w-a350e3/frozen-merge/src/c/error_log.c: In function ‘format_into’:
+/home/meliksah/projects/browser/out/tmp-w-a350e3/frozen-merge/src/c/error_log.c:229:13: warning: ‘atomic_thread_fence’ is not supported with ‘-fsanitize=thread’ [-Wtsan]
+  229 |             __atomic_thread_fence(__ATOMIC_ACQUIRE);
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/meliksah/projects/browser/out/tmp-w-a350e3/frozen-merge/src/c/error_log.c: In function ‘format_into’:
+/home/meliksah/projects/browser/out/tmp-w-a350e3/frozen-merge/src/c/error_log.c:229:13: warning: ‘atomic_thread_fence’ is not supported with ‘-fsanitize=thread’ [-Wtsan]
+  229 |             __atomic_thread_fence(__ATOMIC_ACQUIRE);
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+/home/meliksah/projects/browser/out/tmp-w-a350e3/frozen-merge/src/c/error_log.c: In function ‘format_into’:
+/home/meliksah/projects/browser/out/tmp-w-a350e3/frozen-merge/src/c/error_log.c:229:13: warning: ‘atomic_thread_fence’ is not supported with ‘-fsanitize=thread’ [-Wtsan]
+  229 |             __atomic_thread_fence(__ATOMIC_ACQUIRE);
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+tsan build status 0
+== tsan media_element
+suite media_element: passed 60 failed 0 skipped 0
+tsan media_element: exit 0, ThreadSanitizer reports 0
+== tsan about
+suite about: passed 114 failed 0 skipped 0
+tsan about: exit 0, ThreadSanitizer reports 0
+== tsan browser
+suite browser: passed 183 failed 0 skipped 0
+tsan browser: exit 0, ThreadSanitizer reports 0
+== tsan media_android
+suite media_android: passed 45 failed 0 skipped 0
+tsan media_android: exit 0, ThreadSanitizer reports 0
+== tsan media_windows
+suite media_windows: passed 64 failed 0 skipped 0
+tsan media_windows: exit 0, ThreadSanitizer reports 0
+tsan suites failed 0
+exit=0
+end: 2026-10-24 16:59:13
+
+==== full output: out/host-tsan/tsan-media_element.log
+PASS parsed_video_event_sequence
+PASS metadata_attributes
+PASS progress_seen
+PASS play_promise_resolves
+PASS plays_to_the_end
+PASS event_sequence_through_end
+PASS frames_reach_the_skin
+PASS video_decoder_knows_its_surface
+PASS playback_quality
+PASS audio_sink_drives_the_clock
+PASS seek_events
+PASS seek_position
+PASS loop_seeks_to_start
+PASS unmuted_play_without_gesture_rejects
+PASS can_play_type
+PASS errors_not_media_and_missing
+PASS about_media_lists_the_element
+PASS about_media_shows_the_pace
+PASS navigation_ends_media_resources
+PASS about_media_platform_counts
+PASS source_children_selection
+PASS mp3_audio_plays_to_its_end
+PASS audio_element_has_no_video_size
+PASS muted_audio_plays
+PASS sink_told_muted
+PASS sink_told_new_volume
+PASS sink_told_only_on_change
+PASS controls_video_ready
+PASS tap_on_controls_plays_unmuted
+PASS second_tap_pauses
+PASS no_decoders_can_play_type
+PASS no_decoders_element_errors
+PASS is_type_supported
+PASS mse_open_append_end
+PASS mse_element_ready
+PASS mse_plays_to_the_end
+PASS mse_add_source_buffer_unsupported
+PASS mse_not_supported_error
+  (stalled 1003 ms: inline (before #108) 0 pictures, longest gap 803 ms; media thread 20 pictures, longest gap 45 ms, worst A/V 6 ms over 20; inline stall 1003 ms)
+PASS stall_pictures_keep_coming
+PASS stall_longest_picture_gap
+PASS stall_av_sync_within_bound
+PASS threaded_seek_events
+PASS threaded_seek_shows_nothing_older
+PASS threaded_switch_plays
+PASS threaded_switch_old_pictures_stop
+PASS threaded_events_reach_the_page_on_time
+PASS threaded_pause_play
+PASS about_media_threaded
+PASS threaded_switch_mse_plays
+PASS threaded_switch_mse_appended
+PASS threaded_switch_mse_plays_on
+  (inline: across the switch: 50 pictures, pts 208..2583 ms, longest gap 376 ms, 0 backwards; decoders opened 1 -> 2)
+PASS inline_switch_mse_reopens_once
+PASS threaded_switch_mse_plays
+PASS threaded_switch_mse_appended
+PASS threaded_switch_mse_plays_on
+  (media thread: across the switch: 50 pictures, pts 208..2583 ms, longest gap 372 ms, 0 backwards; decoders opened 1 -> 2)
+PASS threaded_switch_mse_reopens_once
+PASS inline_mse_plays
+PASS inline_mse_huge_appended
+  (inline: 30001884 bytes appended in 852 ms (append task to updateend); pictures in that span 0, longest gap 852 ms; core holds of the media lock: append 6, longest 59.4 ms, p99 59.4 ms; other longest 2.5 ms)
+PASS threaded_mse_plays
+PASS threaded_mse_huge_appended
+  (media thread: 30001884 bytes appended in 808 ms (append task to updateend); pictures in that span 12, longest gap 354 ms; core holds of the media lock: append 6, longest 57.1 ms, p99 57.1 ms; other longest 1.5 ms)
+suite media_element: passed 60 failed 0 skipped 0
+
+==== full output: out/host-tsan/tsan-about.log
+PASS inspected_page_loads
+PASS second_tab_opens
+PASS about_url_names_the_previous_tab
+PASS about_heading
+PASS about_links_every_page
+PASS about_names_inspected_tab
+PASS about_fits_412
+PASS about_no_uncaught
+PASS dom_url
+PASS dom_counts_every_element
+PASS dom_tree_is_collapsible
+PASS dom_rows_name_tags
+PASS dom_body_has_computed_style
+PASS dom_fits_412
+PASS dom_no_uncaught
+PASS dom_subtree_roots_at_node
+PASS layout_row_per_box
+PASS layout_at_inspected_width
+PASS layout_wireframe
+PASS layout_fits_412
+PASS layout_no_uncaught
+PASS displaylist_row_per_item
+PASS displaylist_kinds
+PASS displaylist_clip_column
+PASS displaylist_fits_412
+PASS displaylist_no_uncaught
+PASS memory_every_lifetime
+PASS memory_high_water
+PASS memory_inspected_page_arena
+PASS memory_fits_412
+PASS memory_no_uncaught
+PASS fetch_requests_started
+PASS fetch_bytes_received
+PASS fetch_none_in_flight
+PASS fetch_cancelled_row
+PASS fetch_fits_412
+PASS fetch_no_uncaught
+PASS scriptcache_none_without_directory
+PASS scriptcache_fits_412
+PASS workers_page
+PASS workers_fits_412
+PASS timing_layout_passes
+PASS timing_inspected_first_paint
+PASS timing_fits_412
+PASS timing_no_uncaught
+PASS log_shows_entries
+PASS log_fits_412
+PASS log_no_uncaught
+PASS about_link_followed_from_about_page
+PASS unknown_about_page
+PASS explicit_tab_wins
+PASS missing_tab_said
+PASS navigate_post_takes_about
+PASS about_blank_is_empty
+PASS inspected_display_list_unchanged
+PASS inspected_page_arena_untouched
+PASS inspected_dom_unchanged
+PASS web_page_link_to_about_refused
+PASS same_tab_url
+PASS same_tab_inspects_the_page_it_replaces
+PASS back_from_about_page
+PASS scriptcache_misses
+PASS scriptcache_entries_name_urls
+PASS scriptcache_writer_queue_row
+PASS scriptcache_entries_fits_412
+PASS scriptcache_no_uncaught
+PASS worker_page_runs
+PASS workers_lists_running_worker
+PASS workers_counts_threads
+PASS workers_list_fits_412
+PASS workers_no_uncaught
+PASS workers_terminated_let_go
+PASS settings_command_opens_config
+PASS config_heading
+PASS config_lists_every_key_with_description
+PASS config_value_and_where_it_came_from
+PASS config_names_the_site_entry
+PASS config_overrides_grouped_by_site
+PASS config_template_never_shown
+PASS config_names_the_file
+PASS config_page_has_no_javascript
+PASS config_fits_412
+PASS config_shows_parse_errors
+PASS config_edit_set
+PASS config_edit_redraws_in_place
+PASS config_edit_set_shown
+PASS config_edit_reset
+PASS config_edit_add_site
+PASS config_edit_set_site
+PASS config_edit_remove_site
+PASS config_edit_invalid_refused_with_reason
+PASS config_edit_bad_host_refused_escaped
+PASS config_edit_text_key_kept_secret
+PASS config_filter
+PASS attack_page_loads
+PASS attack_link_refused
+PASS attack_nearby_link_refused
+PASS attack_form_post_refused
+PASS attack_form_get_refused
+PASS attack_same_fields_from_web_page_ignored
+PASS attack_script_form_submit_refused
+PASS attack_location_refused
+PASS attack_window_open_refused
+PASS attack_push_state_refused
+PASS attack_cannot_read_config
+PASS attack_cannot_frame_config
+PASS attack_scripts_changed_nothing
+PASS attack_redirect_refused
+PASS config_url_cannot_edit
+PASS attacks_wrote_nothing
+PASS attack_console_in_config_tab_runs_nothing
+PASS attack_after_config_in_same_tab_ignored
+PASS config_back_to_page
+PASS config_control_user_edit_works
+suite about: passed 114 failed 0 skipped 0
+
+==== full output: out/host-tsan/tsan-browser.log
+PASS command_names_unique
+PASS command_rows_complete
+PASS command_find_by_name
+PASS command_find_rejects_other_names
+PASS command_table_has_every_action
+PASS command_rows_match_about_pages
+PASS palette_holds_every_command
+PASS palette_lists_every_command_in_table_order
+PASS palette_prefix_ranks_first
+PASS palette_word_starts_rank_first
+PASS palette_needs_no_space
+PASS palette_ignores_case
+PASS palette_subsequence_across_words
+PASS palette_finds_settings
+PASS palette_ties_go_to_the_shorter_name
+PASS palette_no_match_lists_nothing
+PASS palette_argument_after_the_word
+PASS palette_trims_spaces
+PASS palette_lists_about_pages
+PASS palette_filters_about_pages
+PASS palette_unknown_page_is_an_address
+PASS palette_address_lists_nothing
+PASS win32_bindings_resolve
+PASS win32_names_only_from_bindings
+PASS android_bindings_resolve
+PASS android_names_only_from_constants
+PASS linux_bindings_resolve
+PASS linux_names_only_from_bindings
+PASS m24_profile_copied
+PASS m24_first_start_tabs
+PASS m24_first_start_history
+PASS m24_first_start_console
+PASS m24_first_start_stored_page_served
+PASS m24_first_start_cookies_sent
+PASS m24_first_start_search_engine_in_config
+PASS m24_config_written
+PASS m24_session_v4_without_settings
+PASS m24_second_start_tabs
+PASS m24_second_start_history
+PASS m24_second_start_console
+PASS m24_second_start_stored_page_served
+PASS m24_second_start_cookies_sent
+PASS m24_second_start_search_engine_in_config
+PASS m24_pages_and_cookies_untouched
+PASS fixture_example_loads
+PASS fixture_example_title
+PASS fixture_example_presented
+PASS fixture_example_chrome
+PASS typed_address_loads_hackernews
+PASS hackernews_sheet_applied
+PASS typed_url_in_chrome
+PASS back_returns
+PASS sahibinden_login_loads
+PASS sahibinden_login_no_owner_errors
+PASS sahibinden_login_angular_ran
+PASS text_width_cyrillic_regular
+PASS text_width_cyrillic_bold
+PASS text_width_cyrillic_accent_regular
+PASS text_width_cyrillic_accent_bold
+PASS text_width_greek_regular
+PASS text_width_greek_bold
+PASS text_width_armenian_regular
+PASS text_width_armenian_bold
+PASS text_width_hebrew_points_regular
+PASS text_width_hebrew_points_bold
+PASS text_width_thai_regular
+PASS text_width_thai_bold
+PASS text_each_letter_measured_once
+PASS text_relayout_measures_nothing
+PASS text_canvas_measure
+PASS background_title_starts
+PASS background_tab_title_updates_label
+PASS core_thread_scratch_freed
+PASS console_collapses_repeats_unit
+PASS console_collapses_across_appends
+PASS console_form_feed_clears
+PASS console_repeat_after_clear
+PASS console_partial_line_not_collapsed
+PASS console_capped_on_character_boundary
+PASS redirect_location_percent_encoded
+PASS status_429_keeps_page
+PASS navigation_sec_fetch_headers
+PASS script_sec_fetch_headers
+PASS inserted_script_fetched_like_m18
+PASS fetch_for_script
+PASS script_over_5_mb_runs_whole
+PASS fetch_body_over_5_mb_whole
+PASS request_url_percent_encoded
+PASS cookie_from_redirect_sent_on_next_hop
+PASS charset_from_header_windows_1254
+PASS charset_from_meta_iso_8859_9
+PASS first_paint_before_scripts
+PASS repeated_sheet_fetched_once
+PASS repeated_sheet_at_last_position
+PASS sheets_fetched_in_parallel
+PASS scripts_keep_document_order
+PASS scripts_fetched_in_parallel
+PASS script_navigation_lands
+PASS form_post_submission
+PASS console_collapses_repeats
+PASS event_source_pieces_arrive
+PASS synchronous_xhr_waits_for_its_fetch
+PASS send_beacon_posts_through_core
+PASS tap_focuses_field_for_the_platform
+PASS platform_edit_reaches_page
+PASS worker_script_over_http
+PASS import_scripts_in_order
+PASS import_scripts_missing_is_network_error
+PASS import_scripts_needs_javascript_type
+PASS fetch_in_worker_through_core
+PASS worker_fetch_sends_same_origin_cookies
+PASS sync_xhr_in_worker
+PASS module_worker_imports
+PASS event_source_in_worker
+PASS streamed_body_in_worker
+PASS data_url_worker
+PASS nested_worker_requests_go_through_parent
+PASS nested_worker_stream_through_parent
+PASS missing_worker_script_fires_error
+PASS html_worker_script_refused
+PASS load_failure_said_on_console
+PASS workers_after_navigation
+PASS command_navigate_address
+PASS command_navigate_words_search
+PASS command_back
+PASS command_forward
+PASS command_search_engine_custom
+PASS command_bad_argument_is_reported
+PASS command_search_engine_named
+PASS command_reload
+PASS command_stop_keeps_the_shown_page
+PASS command_tab_new
+PASS command_tab_new_with_address
+PASS command_tab_next_previous_wrap
+PASS command_tab_switch
+PASS command_tab_close_and_reopen
+PASS command_tab_close_by_id
+PASS command_tab_reopen_until_empty
+PASS command_find_first
+PASS command_find_next_scrolls
+PASS command_find_wraps
+PASS command_find_none
+PASS command_without_its_text_opens_the_palette
+PASS command_cookies_clear
+PASS command_cache_clear
+PASS command_about_page_in_new_tab
+PASS command_skin_rows_reach_the_skin
+PASS command_log_export_report_redacted
+PASS command_unknown_is_reported
+PASS features_on_baseline
+PASS javascript_off_no_context
+PASS javascript_off_script_never_requested
+PASS javascript_off_console_says_so
+PASS javascript_off_noscript_is_content
+PASS javascript_off_link_followed
+PASS javascript_off_form_submits
+PASS tab_entry_over_site_entry
+PASS images_off_never_requested
+PASS workers_off_no_worker
+PASS workers_off_no_thread
+PASS script_cache_off_untouched
+PASS script_cache_on_writes
+PASS ua_honest_everywhere
+PASS ua_honest_no_vendor_claim
+PASS ua_chrome_everywhere
+PASS site_javascript_toggles_and_reloads
+PASS site_javascript_toggles_back
+PASS config_set_refuses_unknown_key
+PASS config_file_has_site_entries
+PASS bad_config_kept_as_config_bad
+PASS push_state_entry
+PASS back_from_pushed_entry
+PASS switch_tab_shows_its_page
+PASS session_restores_tabs
+PASS restore_shows_stored_copy_first
+PASS network_copy_replaces_stored
+PASS restored_history_goes_back
+PASS close_tab
+PASS cancelled_requests_release_their_slots
+PASS second_round_reuses_slots
+  (slots made: 60 after round one, 60 after round two; the server saw 6 of 24 fetches and 12 of 24 EventSources cancelled in their own turn, 186 platform cancels in all)
+PASS page_made_at_most_four_slots
+PASS four_streams_fill_the_table
+  (full table, page side: {"fetch":"TypeError: Failed to fetch: out of memory","xhr":"error 0","script":"error","image":"error"})
+  (full table, navigation to /landing: tab url http://127.0.0.1:43497/landing, title "", loading 1; chrome url http://127.0.0.1:43497/landing, loading 1, progress 0.05)
+  (full table, console: )
+PASS navigation_after_the_table_frees
+suite browser: passed 183 failed 0 skipped 0
+
+==== full output: out/host-tsan/tsan-media_android.log
+PASS store answers avc1.640028
+PASS store answers avc1.42e01e
+PASS store answers avc1.640033
+PASS store answers avc1.6e0028
+PASS store answers vp09.00.10.08
+PASS store answers vp09.01.10.08
+PASS store answers opus
+PASS store answers mp4a.40.2
+PASS store answers hvc1.1.6.L93.B0
+PASS store answers vp09.02.10.10.01.09.16.09.01
+PASS store answers ac-3
+PASS no store and no codec list: nothing claimed
+PASS open: the store's non-secure decoder, on the skin's surface, SPS and PPS as csd
+PASS samples reach the codec with start codes
+PASS unshown pictures: at most four held, the codec never stalls
+PASS video_frame renders its picture and lets the older ones go
+PASS a handle let go earlier is ignored
+PASS a flush voids the handles before it
+PASS the end of stream waits for a free input, then drains
+PASS drained stays drained
+PASS close keeps a pictured surface for the core's word
+PASS surface gone: window released, skin told once
+PASS an unpictured surface goes with its decoder
+PASS with no view one picture waits, the rest are not rendered
+PASS nothing left open
+PASS no surface: output as bytes, and why
+PASS a YUV output becomes BGRA, its buffer handed straight back
+PASS BGRA pictures reach the skin as RGBA
+PASS bytes mode: gone still reaches the skin
+PASS Opus: the store's decoder, OpusHead, delay and pre-roll
+PASS 16-bit PCM out of the decoder becomes float
+PASS a sink opens an AAudio stream
+PASS the ring takes it all before playing; nothing heard yet
+PASS position: the timestamp carried to now, never back
+PASS paused: the position stays
+PASS flush: no jump either way, new frames count from there
+PASS a disconnected stream is replaced, the clock goes on
+PASS a flush before the first start
+PASS closed sinks close their streams
+PASS status line counts
+PASS a 1 s core stall: the device plays on from the ring, the clock moves
+PASS the core tops the ring up after its run
+PASS a mute is heard at once, not after the ring
+PASS the ring runs out: the clock stops at what was written, one underrun
+PASS nothing left open
+suite media_android: passed 45 failed 0 skipped 0
+
+==== full output: out/host-tsan/tsan-media_windows.log
+PASS MFTEnumEx and the documented limits answer avc1.64001f
+PASS MFTEnumEx and the documented limits answer avc1.640033
+PASS MFTEnumEx and the documented limits answer avc1.640034
+PASS MFTEnumEx and the documented limits answer avc1.6e0028
+PASS MFTEnumEx and the documented limits answer avc1.58001e
+PASS MFTEnumEx and the documented limits answer avc1.42e01e
+PASS MFTEnumEx and the documented limits answer mp4a.40.2
+PASS MFTEnumEx and the documented limits answer mp4a.40.5
+PASS MFTEnumEx and the documented limits answer mp4a.40.1
+PASS MFTEnumEx and the documented limits answer opus
+PASS MFTEnumEx and the documented limits answer flac
+PASS MFTEnumEx and the documented limits answer mp3
+PASS MFTEnumEx and the documented limits answer vp09.00.10.08
+PASS MFTEnumEx and the documented limits answer vorbis
+PASS MFTEnumEx and the documented limits answer hvc1.1.6.L93.B0
+PASS MFTEnumEx and the documented limits answer avc1.64001F
+PASS MFTEnumEx and the documented limits answer vp09.02.10.10.01.09.16.09.01
+PASS the probe kept Opus's second layout, refused FLAC after three, and said so
+PASS probes release every MF object and are not counted as decoders
+PASS the Opus probe's second layout is the OpusHead after "OpusHead" (version 1, 2 channels) and decoded
+PASS MFShutdown at the end
+PASS no Media Foundation: nothing claimed, about:media says why
+PASS open: the input type has the container's size, mixed interlacing, and streaming began
+PASS Annex B: SPS and PPS with start codes in front of the keyframe only, NAL lengths become start codes
+PASS MF_E_NOTACCEPTING is the seam's 1 (full: take output, feed again)
+PASS drain: all twelve pictures in presentation order with their times in us, then 2 (drained) for good
+PASS pictures: the 64x48 crop of the padded 64x64 NV12 frame (no padding rows), grey 128 from Y 126 (BT.601 limited)
+PASS flush: the MFT is flushed and 'drained' is forgotten
+PASS about:media names the MFT, its output and the open count
+PASS close: the transform, its activation object (shut down), every type, sample and buffer released
+PASS I420 in the MFT's own 2D buffers (pitch 128): red stays red
+PASS the MFT's own samples are released after each picture
+PASS H.264: the MFT is put in low-latency mode before streaming
+PASS an MFT that would hold 30 pictures still gives them back with 24 in flight
+PASS AAC: HEAACWAVEINFO's 12 bytes (raw, profile 0xFE) + the AudioSpecificConfig; rate and channels from the ASC
+PASS AAC: float PCM out, 1024 frames, the sample's time
+PASS AAC 5.1: the decoder folds down to stereo float
+PASS AV1: opens on an AV1 MFT
+PASS AV1: the sequence header goes in front of keyframes that lack one, after a temporal delimiter, never twice
+PASS AV1: a temporal delimiter longer than its sample is a decode error
+PASS preload: the ring takes PCM, no device and no render thread yet
+PASS play: the render thread opens the device (shared-mode float at the stream's rate, event driven, 100 ms), fills it and starts it
+PASS the clock: IAudioClock's position in ring frames, carried forward by QPC between wakes
+PASS the clock is carried at most as far as the ring frames queued in the device
+PASS a 400 ms stall of the writer: the device plays on from the ring and the clock moves
+PASS dry: silence is padded (one period at a time) and never counted as heard
+PASS refilled while the device plays silence: the clock still says 24000
+PASS refilled: the next real frame follows at most one period of silence; the clock counts it from 24000
+PASS flush: the client is stopped then Reset, nothing from before is heard after, the clock goes on from where it was heard
+PASS pause: the clock holds, the client stops, play starts it again
+PASS volume 0.5: the device hears half
+PASS device lost: the old client is released, a new one opened and started, the clock moves on
+PASS the position never went back
+PASS about:media shows the sink, its ring and the device loss
+PASS close: the client released, the slot free
+PASS no audio device at play: the clock runs through the ring silently, and about:media says so
+PASS a device that appears is opened within half a second and the clock goes on from where the silence left it
+PASS preloaded sinks that never played hold no device stream and no thread
+PASS closing never-played sinks
+PASS media_thread: the core thread's canPlayType
+PASS media_thread: a decoder opens with COM on the media thread
+PASS threaded: open starts a render thread
+PASS threaded: every frame heard once and in order across ring wraps; the clock monotonic
+PASS threaded: close joins the render thread (which undid its COM) and releases the client
+suite media_windows: passed 64 failed 0 skipped 0
+
+==== the script that built and ran these (out/tmp-w-a350e3/tsan.sh, removed after the gate)
+#!/usr/bin/env bash
+# TSan gate for #120: the five suites with threads (browser, media_element, about, media_android,
+# media_windows), built exactly as tests/run.sh builds them but with gcc -fsanitize=thread into
+# ROOT/out/host-tsan, run under setarch -R (TSan cannot map its shadow with this kernel's ASLR).
+#   tsan.sh ROOT
+set -uo pipefail
+source "$HOME/tools/env.sh"
+ROOT=$1
+BUILD=$ROOT/out/host-tsan
+mkdir -p "$BUILD"
+QJS=$ROOT/vendor/quickjs-ng
+CC=/usr/bin/gcc
+SANITIZE="-fsanitize=thread"
+DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
+WARNINGS="-Wall -Wextra -Werror -Wno-error=tsan"
+FIXTURES=$ROOT/tests/fixtures
+CORE="$ROOT/src/c/arena.c $ROOT/src/c/html_tokenizer.c $ROOT/src/c/html_tree.c $ROOT/src/c/dom.c $ROOT/src/c/layout.c $ROOT/src/c/selector.c $ROOT/src/c/form.c $ROOT/src/c/image.c $ROOT/src/c/css.c $ROOT/src/c/style.c"
+JS="$ROOT/src/c/js_seam.c $ROOT/src/c/js_dom.c $ROOT/src/c/js_web.c $ROOT/src/c/js_worker.c $ROOT/src/c/error_log.c $ROOT/src/c/cookie.c $ROOT/src/c/script_cache.c $ROOT/src/c/media.c $ROOT/src/c/media_mp4.c $ROOT/src/c/media_webm.c $ROOT/src/c/media_player.c $ROOT/src/c/media_fake.c"
+BROWSER="$ROOT/src/c/browser.c $ROOT/src/c/browser_fetch.c $ROOT/src/c/browser_load.c $ROOT/src/c/browser_tab.c $ROOT/src/c/browser_about.c $ROOT/src/c/browser_commands.c $ROOT/src/c/config.c $ROOT/src/c/config_shipped.c $ROOT/src/c/url.c \
+    $ROOT/src/c/session.c $ROOT/src/c/page_store.c $ROOT/src/c/file_io.c $ROOT/src/c/text_decode.c"
+echo "(tsan cc: $($CC --version | head -1); tree: $(git -C "$ROOT" log -1 --format='%h'))"
+for name in quickjs libregexp libunicode dtoa; do
+    if [ ! -f "$BUILD/$name.o" ] || [ "$QJS/$name.c" -nt "$BUILD/$name.o" ]; then
+        timeout 600 $CC -O1 -g -fPIC $SANITIZE $DEFINES -w -c "$QJS/$name.c" -o "$BUILD/$name.o" || exit 1
+    fi
+done
+QJS_OBJECTS="$BUILD/quickjs.o $BUILD/libregexp.o $BUILD/libunicode.o $BUILD/dtoa.o"
+build_status=0
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/src/win32" -I"$ROOT/src/linux" -I"$ROOT/tests" \
+    "$ROOT/tests/test_browser.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_browser" || build_status=1
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/tests" \
+    "$ROOT/tests/test_media_element.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_media_element" || build_status=1
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/tests" \
+    "$ROOT/tests/test_about.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_about" || build_status=1
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/tests/fake_ndk/include" -I"$ROOT/tests/fake_ndk" -I"$JAVA_HOME/include" \
+    -I"$JAVA_HOME/include/linux" -I"$ROOT/src/c" -I"$ROOT/tests" -Ddlopen=fake_dlopen -Ddlsym=fake_dlsym -Dclock_gettime=fake_clock_gettime \
+    "$ROOT/tests/test_media_android.c" "$ROOT/tests/fake_ndk/fake_ndk.c" "$ROOT/src/c/media_android.c" "$ROOT/src/c/mediacodec_config.c" \
+    -o "$BUILD/test_media_android" || build_status=1
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/tests/fake_win32/include" -I"$ROOT/tests/fake_win32" -I"$ROOT/src/c" -I"$ROOT/src/win32" \
+    -I"$ROOT/tests" "$ROOT/tests/test_media_windows.c" "$ROOT/tests/fake_win32/fake_win32.c" "$ROOT/src/win32/win32_media.c" \
+    "$ROOT/src/c/mediacodec_config.c" -lpthread -o "$BUILD/test_media_windows" || build_status=1
+echo "tsan build status $build_status"
+[ "$build_status" -eq 0 ] || exit 1
+failed=0
+run_suite() {
+    local suite=$1
+    shift
+    local log=$BUILD/tsan-$suite.log
+    echo "== tsan $suite"
+    TSAN_OPTIONS="halt_on_error=0 second_deadlock_stack=1" timeout 900 setarch "$(uname -m)" -R "$BUILD/test_$suite" "$@" > "$log" 2>&1
+    local status=$?
+    grep -E "^suite |FAIL" "$log"
+    echo "tsan $suite: exit $status, ThreadSanitizer reports $(grep -c 'WARNING: ThreadSanitizer' "$log")"
+    [ "$status" -eq 0 ] || failed=$((failed + 1))
+}
+run_suite media_element "$FIXTURES" "$ROOT/src/js/prelude.js"
+run_suite about "$FIXTURES" "$ROOT/src/js/prelude.js"
+run_suite browser "$FIXTURES" "$ROOT/src/js/prelude.js"
+run_suite media_android
+run_suite media_windows
+echo "tsan suites failed $failed"

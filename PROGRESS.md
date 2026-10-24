@@ -5528,3 +5528,34 @@
   scratch /tmp/w-e3bf35-v and /tmp/drive-w-e3bf35-* removed at the end. No numbered build, nothing published.
 - Done 15:45. Branch vthread: d8df4f3 (design), 49c4f4c (core), 9632d59 (harness), 8b11ee5 (skins), 4b2360f (merge),
   this PROGRESS commit. INBOX read to 2026-10-24 14:15.
+
+## #120 (worker w-a350e3): merge vthread (#108, media thread) into main; gates only (owner: no builds for a while)
+
+- 16:03 claimed. JOB-RULES.md and INBOX.md read (to 2026-10-24 14:15: no builds; gates as usual); NOTES "#108" (on
+  vthread) read; claude-usage 80 % weekly (guard 85 %). #118 was done (15:57), so main was e8a7b4d.
+- 16:05 Merge made on a frozen detached worktree of main (out/tmp-w-a350e3/frozen-merge) so main stayed put until the
+  gates were green: `git merge --no-ff vthread`, conflict only in PROGRESS.md (appends), both sides kept, vthread's tail
+  under "## #108 (continued ...)" so it does not read as #118's; NOTES.md, src/c/browser.c and src/c/browser_about.c
+  merged on their own. Merge commit e197b6d (parents e8a7b4d, 00595ff). main fast-forwarded to it at 16:59 after the
+  gates below (`git merge --ff-only e197b6d`; main had not moved).
+- 16:01-16:26 Host suites on e197b6d's tree (zig cc = clang 22.1.8, openjdk 21.0.12.1; load 1.0-2.3, the layout lane
+  compiling beside it): "suites failed 0"; all 44 suites failed 0, among them browser 183/0/0, media_element 61/0/0,
+  about 114/0/0, media_android 45/0/0, media_windows 64/0/0, layout 254/0/0, js_workers 50/0/0, windows_compile 43/0/0,
+  macos_compile 39/0/0, DomTest 17/0/0, BrowserTest 17/0/0, ShellTest 14/0/0, kagi_stream 2/0/0, raster_diff 6/0/0,
+  linux_smoke 28/0/0; wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 14)"; skips: html5lib_tokenizer
+  60 (standing), nothing else [logs/160148-120-merge-host-suites.log].
+- 16:26-16:54 ASan+UBSan (gcc 14.2.0) on the same tree: "suites failed 0"; 36 suites all failed 0 (browser 183/0/0,
+  media_element 60/0/0, about 114/0/0, media_android 45/0/0, media_windows 64/0/0, script_cache 27/0/0). Skipped by name
+  under SANITIZE: linux_smoke, DomTest, BrowserTest, raster_diff. wpt_fast and kagi_stream do not run under SANITIZE
+  either and run.sh does not say so (it exits at run.sh:173-180, before them): a reporting gap, not fixed here.
+  Sanitizer reports: 1, test_error_log's deliberate crash child (test_error_log.c:140), as in #118; UBSan 0, leaks 0
+  [logs/162622-120-merge-asan.log]. script_cache's flush test, failing under ASan for #118, passed this time (27/0/0).
+- 16:55-16:59 TSan (gcc 14.2.0 -fsanitize=thread, run under `setarch x86_64 -R`; the five suites built with run.sh's
+  own lines into out/host-tsan, plus -Wno-error=tsan for error_log.c:229's atomic_thread_fence warning): media_element
+  60/0/0, about 114/0/0, browser 183/0/0, media_android 45/0/0, media_windows 64/0/0; "tsan suites failed 0";
+  ThreadSanitizer reports: 0 in every suite [logs/165502-120-merge-tsan.log: summary, then each suite's full output,
+  then the script]. Known pre-existing item, named and not fixed (brief): browser_counters (src/c/browser.c:1622-1624)
+  copies browser->counters without the inbox lock while post() (browser.c:103) increments counters.posts under it
+  from other threads; test_browser.c:845 counters_of reads it. #108's TSan runs reported it once; this run did not
+  (TSan only reports a race whose two accesses it sees within its history, so one clean run is not proof).
+- No builds (INBOX 14:15). Nothing published. Cleanup: the frozen worktree and its out/ removed after this commit.
