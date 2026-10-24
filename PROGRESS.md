@@ -5118,3 +5118,12 @@
   are all undefined here; Linux YouTube sessions with the honest UA never logged it.
 - Cleanup: /tmp/w-9f071a, /tmp/drive-w-9f071a, out/browser-dev101x-linux (the throwaway codec-refusing build),
   out/browser-dev101.exe and out/host-tsan101 removed. #101 done.
+
+## #116 (worker w-9f071a): merge wcaret (#102) and wmedia (#101) into main, then the next Windows exe (m53) and Linux m54
+
+- Claimed 13:0x (2026-10-24). claude-usage weekly all-models 67 % (guard 85 %). INBOX read to 2026-10-24 11:16 (nothing
+  newer). main at e179a4b (the owner's Windows m51 error log, redacted).
+- bac00e2: merge wcaret; 05d9477: merge wmedia. Conflicts only in NOTES.md/PROGRESS.md appends (kept in order: #99, #102,
+  #101); src/win32/win32_main.c and win32_skin.h merged clean (#102's caret lines and #101's video callback/frame store
+  are apart). windows_compile on 05d9477: "suite windows_compile: passed 43 failed 0 skipped 0"
+  [logs/*-116-windows-compile.log].
