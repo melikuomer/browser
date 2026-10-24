@@ -1,0 +1,4 @@
+tests/test_media_android.c:405:5: error: call to undeclared function 'android_media_audio_volume'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+  405 |     android_media_audio_volume(&media, sink, 0.0f);
+      |     ^
+1 error generated.
