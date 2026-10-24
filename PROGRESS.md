@@ -4633,3 +4633,9 @@
   [logs/061419-98-check-m46.log]. Page: download-page/index.html from notes-m46.html, network calls False, zip member
   sha256 matches, OK [logs/061435-98-download-page-m46.log]; m43's page kept as download-page/index-m43.html (verified OK).
   Not published; nothing ran on a phone.
+- m47 exe number claimed by #98 (w-b91a6a) at 06:14:46: checked free in every worktree, branch and out/.
+- 06:14-06:16 exe m47 [logs/061446-98-build-windows-m47.log]: out/browser-m47.exe 3346944 B, sha256
+  cb5c5194ed084a624ae13add56e3cd9b29fd54ed6e72f17ab915bcd979756d22; check-windows.sh "checks passed 6 failed 0"
+  [logs/061532-98-check-windows-m47.log]. Page: download-page/index-windows.html from notes-m47.html, OK
+  [logs/061542-98-download-page-m47.log]; m44's page kept as index-windows-m44.html (verified OK). Not published; not run
+  on Windows.

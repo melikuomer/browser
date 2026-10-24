@@ -1,0 +1,7 @@
+<p>The Windows build of the same C core as Android m46. Since m44: one change, a speed fix. m44's text measuring for non-Latin scripts had made layout of Latin pages about 1-2 % slower on the build machine; the Latin path is back to what it was before (within the measurement noise there), and text in other scripts is measured exactly as in m44.</p>
+<h2>Please check</h2>
+<ol>
+  <li>The m44 checks, if not done yet: ru.wikipedia.org, a Greek and a Hebrew page (even spacing, no overlaps; Hebrew still left to right), a background tab's title.</li>
+  <li>Sites you use: they look the same as in m44.</li>
+</ol>
+<p><b>Not yet:</b> right-to-left text and shaping, any video or audio playback (no decoder on Windows), YouTube's search thumbnails. Built and checked on Linux; it has not been run on Windows yet.</p>

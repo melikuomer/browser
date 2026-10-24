@@ -1,0 +1,5 @@
+== zig 0.17.0, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser/out/browser-m47.exe
+-rwxrwxr-x 1 meliksah meliksah 3346944 Oct 24 06:15 /home/meliksah/projects/browser/out/browser-m47.exe
+cb5c5194ed084a624ae13add56e3cd9b29fd54ed6e72f17ab915bcd979756d22  /home/meliksah/projects/browser/out/browser-m47.exe
