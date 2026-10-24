@@ -125,6 +125,7 @@ for abi in arm64-v8a x86_64; do
     [ -z "$missing" ]
     result $? "$abi: no missing symbols"
     # The phone's decoders (#91, media_android.c): MediaCodec, AAudio and ANativeWindow linked
+    # (#99: AAudio pulls through a data callback, so no AAudioStream_write any more)
     # at API 26; the API 36 codec store and the API 28 calls only by name through dlsym (as an
     # import they would fail to load below their level, and the check above would not see it
     # on a phone that has them).
@@ -135,8 +136,9 @@ for abi in arm64-v8a x86_64; do
     media_imports="AMediaCodec_createDecoderByType AMediaCodec_createCodecByName AMediaCodec_configure AMediaCodec_start
         AMediaCodec_dequeueInputBuffer AMediaCodec_queueInputBuffer AMediaCodec_dequeueOutputBuffer AMediaCodec_releaseOutputBuffer
         AMediaCodec_getOutputFormat AMediaCodec_flush AMediaCodec_stop AMediaCodec_delete AMediaFormat_setBuffer AMediaFormat_getBuffer
-        AAudio_createStreamBuilder AAudioStreamBuilder_openStream AAudioStream_write AAudioStream_getTimestamp AAudioStream_getFramesWritten
-        AAudioStream_requestStart AAudioStream_requestPause AAudioStream_requestFlush AAudioStream_close ANativeWindow_fromSurface
+        AAudio_createStreamBuilder AAudioStreamBuilder_openStream AAudioStreamBuilder_setDataCallback AAudioStream_getTimestamp
+        AAudioStream_getXRunCount AAudioStream_getBufferSizeInFrames AAudioStream_requestStart AAudioStream_requestPause
+        AAudioStream_requestFlush AAudioStream_requestStop AAudioStream_close ANativeWindow_fromSurface
         ANativeWindow_release dlsym"
     missing_imports=""
     for symbol in $media_imports; do

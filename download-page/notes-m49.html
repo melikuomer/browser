@@ -1,0 +1,14 @@
+<ul>
+  <li><b>YouTube's page, as on your m46 screenshot:</b> the white band over the left 40 % of every m.youtube.com page is gone (it was YouTube's side menu, meant to sit off screen, drawn 577 px wide instead of 288). The black and white discs and squares over the top bar and the menu buttons are gone (touch highlights that only show while a finger is down), and so is the pink bar over Subscribe (an animation layer that should be invisible) and a small grey square at the top left.</li>
+  <li><b>Sound no longer stops while the page is busy:</b> sound is now played from a 4-second buffer the phone's audio system reads on its own, so YouTube's scripts running for a second or two no longer stop the sound, and with it the picture (your "video and audio lag at the same time"). Mute and volume still act at once. During such a moment the picture may still pause and then skip ahead; the sound should not. Not tried on a phone.</li>
+  <li><b>The ad stuck on its first frame:</b> not reproduced here (on the computer the same ad plays and the video follows). The about:media page now says where playback stops: please open it in another tab while an ad is stuck.</li>
+  <li><b>Please try</b> (nothing here ran on a phone):
+    <ol>
+      <li>m.youtube.com: the home page, a search, a video page. The whole width is used; no discs over the buttons; Subscribe is a black button.</li>
+      <li>Play a video for a minute with sound. Does it still lag? Then open about:media in another tab and send a screenshot of the whole page: the "core thread" line, the platform line (look for "ring ... ms", "ran short N times", "AAudio buffer", "xruns", "pictures rendered", "no view") and the video's row ("clock running, moved N ms ago", "longest gap between ticks", "audio ran dry", "superseded").</li>
+      <li>If an ad sticks on its first frame: open about:media while it is stuck and send the screenshot. "no view" growing points at the picture not being shown; "clock ... moved" growing (thousands of ms) with "ran short" points at the sound clock.</li>
+      <li>Mute and unmute a playing video: it should be immediate.</li>
+    </ol>
+    Export the error log after each, whatever happened.</li>
+  <li>Known: on the computer YouTube sometimes stops a video after about a minute with "Something went wrong" (not seen on your phone yet; tell me if you see it); thumbnails on the search page are still grey; boxes that are half transparent are drawn solid; protected (DRM) videos do not play.</li>
+</ul>
