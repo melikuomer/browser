@@ -5147,3 +5147,7 @@
   0.17.0 -O2, built at b33e836 (code = 6f5e374) [logs/134420-116-build-windows-m53.log]; check-windows "checks passed 8 failed 0" [logs/134521-116-check-windows-m53.log]; page
   download-page/index-windows.html with notes-m53.html [logs/134522-116-download-page-m53.log], verify-download-page.py "OK" [logs/134522-116-verify-page-m53.log]. Not published, not run
   on Windows. claude-usage 71 % before the builds.
+- 13:46 m54 (Linux, for local use): out/browser-m54-linux 2870440 B, sha256
+  9760cfeb5d86e61b02d34e8e7b54f6013c1011724c522245590cc58c2a96fa85 (zig cc -O2) [logs/134528-116-build-linux-m54.log]; check-linux.sh "checks passed 9
+  failed 0" [logs/134619-116-check-linux-m54.log]; linux_smoke against it "suite linux_smoke: passed 28 failed 0 skipped 0" [logs/134620-116-smoke-m54.log]. No Linux download page.
+  No APK (see the APK question above). Nothing published. INBOX read to 11:16 (nothing newer). #116 done.
