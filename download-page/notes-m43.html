@@ -1,0 +1,16 @@
+<ul>
+  <li><b>m42 plus text in any script:</b> everything in m42 (videos and sound on the phone, the YouTube fixes, the flex layout change), and now letters past Latin are measured by the phone's own fonts. m44 is the Windows build and m45 the Linux one, same engine.</li>
+  <li><b>Russian, Greek, Armenian, Hebrew, Thai and other non-Latin text</b> is laid out at the widths the phone draws it with. Before, every such letter got the width of an "n", so words overlapped or had gaps. Accents and other combining marks no longer take room of their own. Right-to-left order and shaping (Arabic joining, Indic clusters) are not done yet.</li>
+  <li>A tab in the background now shows the title its page sets, without having to be opened first.</li>
+  <li>The cost: on Latin pages, layout measured about 2.4 % slower on the build machine (tens of microseconds per page; the page's style plus layout total did not move beyond the noise). Not measured on a phone.</li>
+  <li><b>Please try, in this order</b> (nothing here ran on a phone):
+    <ol>
+      <li>ru.wikipedia.org, any article: letters evenly spaced, no overlaps, no gaps inside words? Line ends where they should be?</li>
+      <li>A Greek and a Hebrew page (el.wikipedia.org, he.wikipedia.org): the same check. Hebrew is still drawn left to right.</li>
+      <li>Open two tabs, load a page in the background one: does its tab label show the page's title?</li>
+      <li>Two or three Latin sites you use often: they look and feel as in m42?</li>
+      <li>The m42 checks still stand: m.youtube.com video with sound, the w3schools video, <code>about:media</code> back to zero after leaving.</li>
+    </ol>
+    Export the error log after each, whatever happened.</li>
+  <li>Known: right-to-left text is drawn in logical order; YouTube's search thumbnails are not drawn; protected (DRM) videos do not play; sound keeps playing when its tab is in the background.</li>
+</ul>

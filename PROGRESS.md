@@ -4545,3 +4545,9 @@
 - Layout A/B gate: decided by the owner (accepted, NOTES.md "#97 decision"). Page-load A/B: not rerun; #93 and #94
   each measured their own change, and this merge changes no code of either beyond the conflict resolution (both
   sides kept).
+- m43 APK number claimed by #97 (w-b91a6a) at 05:20:39: checked free in every worktree, branch and out/; versionCode 42 (m42 used 41).
+- 05:20-05:22 APK m43 (versionCode 42, 0.43.0-m43; incremental, no --clean) [logs/052039-97-build-m43.log]:
+  out/browser-m43.apk 4970196 B, sha256 4d549122fe9ac95dd9be439e535f9de2b0b87bc73feefce6d7af4a1ccb8a9cf4; check.sh "checks
+  passed 30 failed 0" [logs/052159-97-check-m43.log]. Download page: download-page/index.html from notes-m43.html, network
+  calls False, zip member sha256 matches, OK [logs/052211-97-download-page-m43.log]; m42's page kept as
+  download-page/index-m42.html (verified OK against a85618ca...). Not published; nothing ran on a phone.
