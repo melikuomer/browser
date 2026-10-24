@@ -800,6 +800,13 @@ static void platform_audio_flush(void *context, uint64_t sink)
     win32_media_audio_flush(&((App *)context)->media, sink);
 }
 
+// The sink applies the volume as frames leave its 4 s ring (platform.h audio_volume, #99), so a
+// mute is heard within a device period instead of after everything queued.
+static void platform_audio_volume(void *context, uint64_t sink, float gain)
+{
+    win32_media_audio_volume(&((App *)context)->media, sink, gain);
+}
+
 static void platform_audio_close(void *context, uint64_t sink)
 {
     win32_media_audio_close(&((App *)context)->media, sink);
@@ -900,6 +907,7 @@ static Platform platform_interface(App *app)
     platform.audio_position = platform_audio_position;
     platform.audio_pause = platform_audio_pause;
     platform.audio_flush = platform_audio_flush;
+    platform.audio_volume = platform_audio_volume;
     platform.audio_close = platform_audio_close;
     platform.video_frame = platform_video_frame;
     platform.media_status = platform_media_status;

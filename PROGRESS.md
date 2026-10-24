@@ -4857,3 +4857,16 @@
   browser". Media Foundation + WASAPI work on real Windows. Taken into #101, in order: (1) YouTube stops after some
   seconds (Linux first), (2) "Object.open is not a function" (find the call site), (3) w3schools' video on Linux.
   Build nothing new for release, publish nothing; the next exe comes from main after the merges.
+- 12:0x #99's media landed on main (18ab2c6: the AAudio ring, Platform.audio_volume, about:media's pace). Merged into
+  wmedia (clean); win32_platform.c plugs audio_volume -> win32_media_audio_volume (the sink scales frames leaving the
+  ring, so m51's ~4 s mute lag is gone in the next exe). windows_compile 43/0/0 [logs/*-101-windows-compile-99.log],
+  media_windows 58/0/0 [logs/*-101-media-windows-99.log]. Full suites on this merge: after the YouTube investigation
+  (the VM is shared; live playback and a suite run at once would disturb both).
+- (1) Linux, out/browser-dev-linux built at 5ea210c's code (main 1a20221 + #101), honest UA, 1280x800, ALSA file sink,
+  www.youtube.com/watch?v=YQHsXMglC9A, click play: sampled every ~5-10 s, t 0.88 -> 263.16 s of 366.9, readyState 4
+  throughout, buffered 0-366.86 by the end, 6310 frames / 11 dropped, no error [logs/*-101-yt-linux-1.log]. No stop.
+  YouTube picked AV1 (video/mp4 av01.0.04M.08) + Opus (audio/webm) here (about:media), which Windows may not offer
+  (Media Foundation: H.264/AAC built in, VP9/AV1/Opus only with extensions). No "open is not a function" in the
+  console. QuickJS words a missing method as "<class>.open is not a function": `window.open()`, `({}).open()` and
+  `w=window; w.open()` all give "TypeError: Object.open is not a function"; typeof window.open, indexedDB, caches:
+  all "undefined" (checked in this build's console).

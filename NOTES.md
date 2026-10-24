@@ -2152,8 +2152,9 @@ the sound (Linux measured runs up to 904 ms on YouTube, #99).
   it never goes back. Pause stops the client (the published clock stops with it); a flush bumps a generation the
   render thread acts on (Stop, Reset, skip the ring to the flush point), and until it has, the core reports the last
   position (frames dropped by a flush were never heard, as on Android).
-- *Volume* is applied by the render thread from an atomic gain (win32_media_audio_volume): plugged as
-  Platform.audio_volume once #99's seam call is on main; until then the core scales the PCM (the gain stays 1).
+- *Volume* is applied by the render thread from an atomic gain (win32_media_audio_volume), plugged as
+  Platform.audio_volume after #99 landed (18ab2c6): the core writes unscaled PCM and tells the sink the gain. m51 was
+  built before that, so there a mute was heard up to ~4 s late.
 - *The device going away* (AUDCLNT_E_DEVICE_INVALIDATED: headphones out): the render thread reopens the default
   endpoint; the frames the old buffer held count as heard (the clock moves past them, that bit of sound is skipped).
   Switching the default device in Settings without unplugging is not followed (no IMMNotificationClient): a limit.

@@ -227,7 +227,8 @@ uint32_t win32_media_audio_write(WindowsMedia *media, uint64_t sink, const float
 int64_t win32_media_audio_position(WindowsMedia *media, uint64_t sink);
 void win32_media_audio_pause(WindowsMedia *media, uint64_t sink, int paused);
 void win32_media_audio_flush(WindowsMedia *media, uint64_t sink);
-// The sink applies the volume as it plays (platform.h audio_volume once #99's seam has it).
+// The sink applies the volume as it plays (platform.h audio_volume, #99): frames already in
+// the ring are scaled on their way to the device, so a change is heard within a period.
 void win32_media_audio_volume(WindowsMedia *media, uint64_t sink, float gain);
 void win32_media_audio_close(WindowsMedia *media, uint64_t sink);
 void win32_media_status(WindowsMedia *media, char *text, size_t capacity);
