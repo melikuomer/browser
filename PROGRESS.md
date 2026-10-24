@@ -4988,3 +4988,14 @@
   state. Green: "suite media_windows: passed 62 failed 0 skipped 0" [logs/123429-101-media-windows-sink-green.log], gcc ASan+UBSan and TSan the same
   [logs/*-101-media-windows-{asan,tsan}-sink.log], windows_compile 43/0/0 [logs/*-101-windows-compile-sink.log];
   mutants 17 of 17 caught, the four new ones included [logs/123501-101-media-windows-mutants-2.log].
+- 12:36-12:53 host suites on the final tree d93a7aa (frozen; main 0fdf6c6 merged; load 0.4-1.7)
+  [logs/123638-101-host-tests-final.log]: "suites failed 0", exit 0; clang 22.1.8, OpenJDK 21.0.12.1. media_windows 62/0/0,
+  media_android 45/0/0, media_element 38/0/0, media 88/0/0, mediacodec 114/0/0, about 72/0/0, browser 179/0/0, layout
+  253/0/0, windows_compile 43/0/0, macos_compile 39/0/0, html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree
+  1792/0/0, web_globals 398/0/0, wpt_fast "passed 272 failed 266 skipped 0 (regressions 0, improved 12)", kagi_stream
+  2/0/0, raster_diff 6/0/0, linux_smoke 25/0/0. No new exe (coordinator: one exe from main after the merges).
+- (2) "Object.open is not a function": pending the owner's exported error log (file:line). Facts: QuickJS words any
+  missing method on a plain object or the global as "Object.<name> is not a function"; window.open, indexedDB and caches
+  are all undefined here; Linux YouTube sessions with the honest UA never logged it.
+- Cleanup: /tmp/w-9f071a, /tmp/drive-w-9f071a, out/browser-dev101x-linux (the throwaway codec-refusing build),
+  out/browser-dev101.exe and out/host-tsan101 removed. #101 done.
