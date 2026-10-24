@@ -4513,3 +4513,16 @@
   Xvfb)"; no_shm PASS on a second private one; both gone afterwards), html5lib_tokenizer 6976/0/60, wpt_fast 272/266
   (regressions 0, improved 12). My leftover Xvfb :193 stopped (Xvfb count 2 -> 1); :99 (pid 4193492, started by my
   #93 drive script yesterday) left running in case another worker still uses it.
+- 04:08 Speedometer on the merged tree [logs/040832-97-speedometer-suites.log]: 20 of 20 "done true", 20 "no error".
+- 04:05-04:08 layout A/B on Latin sites (tests/measure/layout_ab.sh, gcc 14.2 -O2, base 237094d = main before the text
+  merge, new 9ace090, 21 first frames per process, 15 rounds x base/new/base2; load 4.1-4.7 on 2 vCPUs, other lanes):
+  run 1 [logs/040519-97-layout-ab.log, verdict logs/040643-97-layout-ab-verdict.log]: layout hackernews +1.9 % (floor
+  +-3.5), wikipedia +3.1 % (+-4.3) within noise, kagi +3.5 % (+-1.7) SLOWER; totals: kagi +3.1 % (+-1.9) SLOWER, the
+  others within noise. run 2, kagi and hackernews [logs/040652-97-layout-ab-kagi-2.log, verdict
+  logs/040758-97-layout-ab-kagi-2-verdict.log]: layout kagi +1.7 % (+-3.4), hackernews +2.2 % (+-2.9), within noise.
+  Both runs pooled, 30 rounds per side [logs/040818-97-layout-ab-kagi-pooled.log]: layout hackernews +2.4 % (floor +-2.1)
+  SLOWER, kagi +2.4 % (+-1.2) SLOWER; style+layout totals within noise (+2.3 % +-4.7, +0.7 % +-3.8). Reading: #94's text
+  path costs about 2.4 % of layout time on Latin pages (every median was positive, +1.7 to +3.5 %); #94's own A/B on its
+  branch had the same sign within wider floors (+0.8 to +1.4 %). The item's gate (within noise) is not met.
+- Blocked 04:10 with the question; the merge (3034f42) and the display change (9ace090) are committed on main, suites
+  green; no release built for #97.
