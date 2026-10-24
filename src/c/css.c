@@ -45,6 +45,7 @@ static const char *const property_names[CSS_PROPERTY_COUNT] = {
     [CSS_FILL] = "fill", [CSS_STROKE] = "stroke", [CSS_STROKE_WIDTH] = "stroke-width", [CSS_STROKE_LINECAP] = "stroke-linecap",
     [CSS_STROKE_LINEJOIN] = "stroke-linejoin", [CSS_FILL_RULE] = "fill-rule", [CSS_FILL_OPACITY] = "fill-opacity",
     [CSS_STROKE_OPACITY] = "stroke-opacity", [CSS_TEXT_OVERFLOW] = "text-overflow", [CSS_CAPTION_SIDE] = "caption-side", [CSS_TABLE_LAYOUT] = "table-layout", [CSS_BORDER_COLLAPSE] = "border-collapse", [CSS_EMPTY_CELLS] = "empty-cells",
+    [CSS_ANIMATION] = "animation", [CSS_ANIMATION_NAME] = "animation-name",
 };
 
 static char lower(char character)
@@ -57,14 +58,17 @@ static int is_space(char character)
     return character == ' ' || character == '\t' || character == '\n' || character == '\r' || character == '\f';
 }
 
-CssProperty css_property_lookup(const char *name, size_t length)
+// Names below `end`. The sheet parser knows every one; script (CSSStyleDeclaration, CSS.supports)
+// stops before CSS_ANIMATION: animation and animation-name are read only to know an element is
+// animated (#99), animations do not run, and script sees them as unknown as before.
+static CssProperty property_lookup(const char *name, size_t length, int end)
 {
     if (length >= 2 && name[0] == '-' && name[1] == '-')
         return CSS_CUSTOM;
     if (length == 0)
         return CSS_UNKNOWN;
     char first = lower(name[0]);
-    for (int property = CSS_DISPLAY; property < CSS_PROPERTY_COUNT; property++) {
+    for (int property = CSS_DISPLAY; property < end; property++) {
         const char *candidate = property_names[property];
         if (candidate[0] != first)
             continue;  // most candidates go here, before strlen
@@ -78,6 +82,11 @@ CssProperty css_property_lookup(const char *name, size_t length)
             return (CssProperty)property;
     }
     return CSS_UNKNOWN;
+}
+
+CssProperty css_property_lookup(const char *name, size_t length)
+{
+    return property_lookup(name, length, CSS_ANIMATION);
 }
 
 const char *css_property_name(CssProperty property)
@@ -826,7 +835,7 @@ static int parse_declarations(CssStyle *style, const char *text, size_t start, s
         trim(text, &value_start, &value_end);
         if (name_end == name_start)
             continue;
-        CssProperty property = css_property_lookup(text + name_start, name_end - name_start);
+        CssProperty property = property_lookup(text + name_start, name_end - name_start, CSS_PROPERTY_COUNT);
         if (property == CSS_UNKNOWN)
             continue;
         int important = 0;

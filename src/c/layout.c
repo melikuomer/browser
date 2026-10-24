@@ -294,6 +294,7 @@ typedef struct Layout {
     uint32_t positioned_count;
     uint32_t positioned_capacity;
     uint32_t containing;  // index into positioned for the current subtree, UINT32_MAX = viewport
+    uint32_t fixed_containing;  // the same for fixed boxes: the nearest transformed ancestor, else the viewport
     struct DeferredBox *deferred;
     uint32_t deferred_count;
     uint32_t deferred_capacity;
@@ -377,7 +378,7 @@ typedef struct PositionedBox {
 
 typedef struct DeferredBox {
     uint32_t node;
-    uint32_t containing;  // positioned index or UINT32_MAX (viewport; fixed always uses the viewport)
+    uint32_t containing;  // positioned index or UINT32_MAX (the viewport: a fixed box with no transformed ancestor)
     float static_x;
     float static_y;
     Style style;          // the parent's text style, for inheritance in the sublayout
@@ -3867,7 +3868,7 @@ static uint32_t paint_segment_open(Layout *layout, uint32_t node, const Computed
     segment->context = stacked || computed->position == POSITION_FIXED || computed->position == POSITION_STICKY || computed->opacity < 1 ||
                        translated;
     segment->deferred = (uint8_t)always;
-    segment->transparent = computed->opacity <= 0;
+    segment->transparent = computed->opacity <= 0 && !computed->animated;
     return layout->segment_count++;
 }
 
@@ -3883,7 +3884,7 @@ static void defer_box(Layout *layout, uint32_t node, const Style *parent_style, 
     }
     DeferredBox *box = &layout->deferred[layout->deferred_count++];
     box->node = node;
-    box->containing = computed->position == POSITION_FIXED ? UINT32_MAX : layout->containing;
+    box->containing = computed->position == POSITION_FIXED ? layout->fixed_containing : layout->containing;
     box->static_x = layout->line_left + (layout->line_item_count ? layout->line_x : 0);
     box->static_y = layout->cursor_y + layout->pending_margin;
     box->style = *parent_style;
@@ -4769,6 +4770,66 @@ static void svg_children(SvgWalk *walk, uint32_t parent, SvgMatrix matrix, float
 
 // One element of an svg subtree: a group recursed into, a shape emitted, anything else
 // skipped. viewport_width/height resolve percentages.
+// Whether node would draw anything at all (a shape, text or image not under display:none),
+// through groups and <use>. Bounded like the walk: each node looked at counts as an instance.
+static int svg_draws_something(SvgWalk *walk, uint32_t node, int depth)
+{
+    const Document *document = walk->document;
+    if (walk->layout->svg_instances >= SVG_INSTANCE_LIMIT || depth > SVG_DEPTH_LIMIT)
+        return 0;
+    walk->layout->svg_instances++;
+    const ComputedStyle *style = style_of(document, node);
+    if (!style || style->display == STYLE_DISPLAY_NONE)
+        return 0;
+    if (svg_name_is(document, node, "use")) {
+        uint32_t target = svg_href(walk->layout, node);
+        return target != NODE_NONE && !document_is_inclusive_ancestor(document, target, node) && svg_draws_something(walk, target, depth + 1);
+    }
+    if (svg_name_is(document, node, "g") || svg_name_is(document, node, "a") || svg_name_is(document, node, "switch") ||
+        svg_name_is(document, node, "svg") || svg_name_is(document, node, "symbol")) {
+        for (uint32_t child = document->nodes[node].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling)
+            if (document->nodes[child].kind == NODE_ELEMENT && svg_draws_something(walk, child, depth + 1))
+                return 1;
+        return 0;
+    }
+    return 1;
+}
+
+// mask="url(#id)" naming a <mask> whose content draws nothing: the element is fully transparent
+// (#99: Lottie animations park layers behind such masks, YouTube's pink Subscribe bar). Masks are
+// not composited otherwise: under a mask with content, the element is drawn unmasked.
+static int svg_mask_hides(SvgWalk *walk, uint32_t node, int depth)
+{
+    const Document *document = walk->document;
+    size_t length;
+    const char *value = document_attribute(document, node, "mask", &length);
+    if (!value || length < 6)
+        return 0;
+    size_t at = 0;
+    while (at + 4 <= length && memcmp(value + at, "url(", 4) != 0)
+        at++;
+    if (at + 4 > length)
+        return 0;
+    at += 4;
+    size_t end = at;
+    while (end < length && value[end] != ')')
+        end++;
+    const char *reference = value + at;
+    size_t reference_length = end - at;
+    if (reference_length >= 2 && (reference[0] == '"' || reference[0] == '\'') && reference[reference_length - 1] == reference[0]) {
+        reference++;
+        reference_length -= 2;
+    }
+    uint32_t mask = svg_reference(walk->layout, reference, reference_length);
+    if (mask == NODE_NONE || !svg_name_is(document, mask, "mask"))
+        return 0;
+    // The mask's own display does not matter (masks are never drawn themselves); its content's does.
+    for (uint32_t child = document->nodes[mask].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling)
+        if (document->nodes[child].kind == NODE_ELEMENT && svg_draws_something(walk, child, depth + 1))
+            return 0;
+    return 1;
+}
+
 static void svg_element(SvgWalk *walk, uint32_t node, SvgMatrix matrix, float opacity, int depth, float viewport_width, float viewport_height)
 {
     const Document *document = walk->document;
@@ -4777,6 +4838,8 @@ static void svg_element(SvgWalk *walk, uint32_t node, SvgMatrix matrix, float op
     walk->layout->svg_instances++;
     const ComputedStyle *style = style_of(document, node);
     if (!style || style->display == STYLE_DISPLAY_NONE || depth > SVG_DEPTH_LIMIT)
+        return;
+    if (svg_mask_hides(walk, node, depth))
         return;
     matrix = svg_multiply(matrix, svg_transform(document, node, svg_identity));
     opacity *= style->opacity;
@@ -5173,7 +5236,9 @@ static void layout_deferred(Layout *layout, float viewport_width)
         layout->containing_height = containing.height;
         subtree_layout(layout, box.node, &box.style, 0, 0, outer, content, 1, &height, &right);
         float y = top_set ? containing.y + inset_top : bottom_set ? containing.y + containing.height - inset_bottom - height : box.static_y;
-        int fixed = computed->position == POSITION_FIXED;
+        // Fixed to the viewport, unless a transformed ancestor holds it (then it scrolls like an
+        // absolute box in that ancestor).
+        int fixed = computed->position == POSITION_FIXED && box.containing == UINT32_MAX;
         // The box's segment (made where it was deferred) covers its layer and clip wrappers;
         // positioned boxes inside it belong to it.
         uint32_t saved_segment = layout->open_segment;
@@ -6839,11 +6904,15 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         }
     }
     uint32_t saved_containing = layout->containing;
+    uint32_t saved_fixed_containing = layout->fixed_containing;
     uint32_t positioned_index = UINT32_MAX;
-    if (computed->position != POSITION_STATIC) {
+    if (computed->position != POSITION_STATIC || computed->transformed) {
         positioned_index = push_positioned(layout, box_left, block_top, box_width);
-        if (positioned_index != UINT32_MAX)
+        if (positioned_index != UINT32_MAX) {
             layout->containing = positioned_index;
+            if (computed->transformed)
+                layout->fixed_containing = positioned_index;
+        }
     }
     // overflow other than visible clips to the padding box (not on the root: it scrolls).
     uint32_t parent = layout->document->nodes[node].parent;
@@ -7050,6 +7119,7 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         layout->positioned[positioned_index].clip[3] = block_bottom - block_top - border[SIDE_TOP] - border[SIDE_BOTTOM];
     }
     layout->containing = saved_containing;
+    layout->fixed_containing = saved_fixed_containing;
     layout->clip_right = saved_clip_right;
     if (has_border && !layout->hit_testing) {
         // Each side as a filled strip, in the order they were emitted above (SIDE_* order):
@@ -7415,6 +7485,7 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
     layout->collapsed_node = NODE_NONE;
     layout->first_letter_block = NODE_NONE;
     layout->containing = UINT32_MAX;
+    layout->fixed_containing = UINT32_MAX;
     layout->open_segment = UINT32_MAX;
     layout->clip_top = UINT32_MAX;
     layout->flex_item = NODE_NONE;

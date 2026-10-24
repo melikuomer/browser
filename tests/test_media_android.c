@@ -295,13 +295,16 @@ static void sink_cases(void)
     if (!sink)
         return;
     static float pcm[30000 * 2];
+    for (size_t index = 0; index < sizeof pcm / sizeof pcm[0]; index++)
+        pcm[index] = 0.25f;
+    void *stream = media.sinks[sink - 1].stream;
+    fake_audio_set_ahead(stream, 4800);  // the device pulls 100 ms past what it has played
     android_media_audio_pause(&media, sink, 1);  // as the core opens it: paused
     uint32_t taken = android_media_audio_write(&media, sink, pcm, 30000);
     int64_t before = android_media_audio_position(&media, sink);
     snprintf(detail, sizeof detail, "taken %u, position %lld", taken, (long long)before);
-    check(taken == 24000 && before == 0, "half a second fits before playing; nothing heard yet", detail);
+    check(taken == 30000 && before == 0, "the ring takes it all before playing; nothing heard yet", detail);
     android_media_audio_pause(&media, sink, 0);
-    void *stream = media.sinks[sink - 1].stream;
     fake_now_ns += 100000000;
     fake_audio_play(stream, 4800);
     int64_t heard = android_media_audio_position(&media, sink);
@@ -352,6 +355,73 @@ static void sink_cases(void)
     android_media_free(&media);
 }
 
+// #99: the core thread also runs page script and layout; on YouTube its runs reached 904 ms on
+// Linux (about:media, a loaded 2-vCPU VM; the phone is slower, not measured). Audio decoded ahead
+// before such a run must carry through it: the device keeps playing ring frames, never silence,
+// and the clock keeps moving. Before the ring, the sink held what AAudio's buffer did (half a
+// second asked for): the device ran dry halfway and the clock, and the picture with it, stopped.
+static void stall_cases(void)
+{
+    char detail[2000];
+    start(1);
+    uint64_t sink = android_media_audio_open(&media, 48000, 2);
+    if (!sink) {
+        check(0, "a 1 s core stall: sink opens", NULL);
+        return;
+    }
+    static float pcm[48000 * 3 * 2];
+    for (size_t index = 0; index < sizeof pcm / sizeof pcm[0]; index++)
+        pcm[index] = 0.25f;
+    android_media_audio_pause(&media, sink, 1);
+    // write_pcm offers all it has decoded each tick (here 3 s ahead); the sink takes what fits.
+    uint32_t taken = android_media_audio_write(&media, sink, pcm, 48000 * 3);
+    android_media_audio_pause(&media, sink, 0);
+    void *stream = media.sinks[sink - 1].stream;
+    int64_t before = android_media_audio_position(&media, sink);
+    // One core run of a second: no call from the core; the device plays on in 20 ms steps.
+    for (int step = 0; step < 50; step++) {
+        fake_now_ns += 20000000;
+        fake_audio_play(stream, 960);
+    }
+    int64_t heard = android_media_audio_position(&media, sink);
+    char status[1600];
+    android_media_status(&media, status, sizeof status);
+    snprintf(detail, sizeof detail, "taken %u, position %lld -> %lld after 1 s, silent %lld frames, AAudio xruns in status: %s", taken,
+             (long long)before, (long long)heard, (long long)fake_audio_silent(stream), strstr(status, "xruns 0") ? "0" : "not 0");
+    check(taken >= 48000 * 3 && heard >= 48000 - 960 && heard <= 48000 && fake_audio_silent(stream) == 0 && strstr(status, "xruns 0") &&
+              strstr(status, "ran short 0 times"),
+          "a 1 s core stall: the device plays on from the ring, the clock moves", detail);
+    // The core comes back and tops the ring up: still no gap.
+    taken = android_media_audio_write(&media, sink, pcm, 48000);
+    for (int step = 0; step < 50; step++) {
+        fake_now_ns += 20000000;
+        fake_audio_play(stream, 960);
+    }
+    int64_t later = android_media_audio_position(&media, sink);
+    snprintf(detail, sizeof detail, "taken %u, position %lld, silent %lld", taken, (long long)later, (long long)fake_audio_silent(stream));
+    check(taken == 48000 && later >= 96000 - 960 && later <= 96000 && fake_audio_silent(stream) == 0, "the core tops the ring up after its run",
+          detail);
+    // A mute is heard at once (the callback applies it), not after the seconds the ring holds.
+    android_media_audio_volume(&media, sink, 0.0f);
+    int64_t silent_before = fake_audio_silent(stream);
+    fake_now_ns += 20000000;
+    fake_audio_play(stream, 960 * 4);
+    snprintf(detail, sizeof detail, "silent bursts after mute %lld", (long long)(fake_audio_silent(stream) - silent_before) / 960);
+    check(fake_audio_silent(stream) - silent_before >= 960 * 4, "a mute is heard at once, not after the ring", detail);
+    // The ring runs out (no more media): one underrun counted, the clock stops at what was written.
+    for (int step = 0; step < 200; step++) {
+        fake_now_ns += 20000000;
+        fake_audio_play(stream, 960);
+    }
+    int64_t end = android_media_audio_position(&media, sink);
+    android_media_status(&media, status, sizeof status);
+    snprintf(detail, sizeof detail, "position %lld of %lld written; %s", (long long)end, (long long)(48000 * 4), status);
+    check(end == 48000 * 4 && strstr(status, "ran short 1 times"), "the ring runs out: the clock stops at what was written, one underrun",
+          detail);
+    android_media_audio_close(&media, sink);
+    android_media_free(&media);
+}
+
 static void leak_cases(void)
 {
     char detail[200];
@@ -373,6 +443,7 @@ int main(void)
     bytes_cases();
     audio_cases();
     sink_cases();
+    stall_cases();
     leak_cases();
     fake_ndk_reset();
     return check_summary("media_android");

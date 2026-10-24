@@ -219,6 +219,11 @@ typedef struct BrowserCounters {
     uint64_t fetch_slots_in_use;
     uint64_t fetch_bytes;      // body bytes the platform answered with (whole answers and stream pieces)
     uint64_t fetch_cancelled;  // requests whose owner died before the answer, counted when the answer came
+    // The core thread's longest browser_run, real time (#99): page script, layout and media all
+    // run inside one, so nothing else on the core thread (a video tick, an audio refill) can
+    // happen for that long. about:media shows it.
+    int64_t run_longest_ms;
+    uint64_t runs_over_100_ms;
 } BrowserCounters;
 void browser_counters(Browser *browser, BrowserCounters *counters);
 

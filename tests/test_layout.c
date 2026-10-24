@@ -2293,6 +2293,14 @@ static void test_opacity_zero(void)
           "opacity_zero_subtree_paints_nothing", detail);
     check(count_kind(&parsed, DISPLAY_LINK) == 1, "opacity_zero_link_still_tappable", detail);
     free(parsed.items);
+    // opacity:0 with a CSS animation is how pages fade content in; animations do not run here, so
+    // the box is painted as it would end up, not hidden for good.
+    parsed = layout_html("<style>body{margin:0} .in{opacity:0;animation:appear 1s ease forwards;background:#ff0000}"
+                         " @keyframes appear{to{opacity:1}}</style><div class=in>faded in</div>",
+                         400);
+    check(count_rects_of_color(&parsed, 0xFFFF0000u) == 1 && text_item(&parsed, "faded in") != NULL, "opacity_zero_with_animation_still_paints",
+          NULL);
+    free(parsed.items);
     // Opacity between 0 and 1 still paints (drawn opaque until the painters learn OPACITY).
     parsed = layout_html("<style>body{margin:0}</style><div style='opacity:0.5;background:#ff0000'>half</div>", 400);
     check(count_rects_of_color(&parsed, 0xFFFF0000u) == 1 && text_item(&parsed, "half") != NULL, "opacity_half_still_paints", NULL);
@@ -2362,6 +2370,66 @@ static void test_youtube_watch_fixture(const char *fixtures)
     free(parsed.items);
     document_destroy(document);
     free(html);
+}
+
+// #99, a small grey square at the top left of every m.youtube.com page once the drawer was off
+// screen: the drawer (transform: translateX(0px), set by its script) holds a 12 px button at
+// `position:fixed; top:0; left:0`. A transform makes its box the containing block of every
+// positioned descendant, fixed ones too (CSS Transforms 1, 2): the button sits in the drawer, off
+// screen, and scrolls with it rather than staying on the viewport.
+static void test_transform_containing_block(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style><div style='position:fixed;left:-400px;top:0;width:280px;height:100px;"
+                                "transform:translateX(0px)'><i style='position:fixed;top:5px;left:0;width:12px;height:12px;background:#00ff00'></i></div>"
+                                "<p>page</p>",
+                                400);
+    const Item *button = nth(&parsed, DISPLAY_RECT, 0);
+    snprintf(detail, sizeof detail, "button at %.1f,%.1f", button ? button->x : -1, button ? button->y : -1);
+    check(button && near(button->x, -400) && near(button->y, 5), "fixed_child_of_transformed_box_sits_in_it", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='margin:30px 0 0 50px;transform:translate(0,0)'>"
+                         "<i style='position:absolute;top:0;left:0;width:10px;height:10px;background:#00ff00'></i>text</div>",
+                         400);
+    button = nth(&parsed, DISPLAY_RECT, 0);
+    snprintf(detail, sizeof detail, "box at %.1f,%.1f", button ? button->x : -1, button ? button->y : -1);
+    check(button && near(button->x, 50) && near(button->y, 30), "absolute_child_of_transformed_box_sits_in_it", detail);
+    free(parsed.items);
+    // transform: none is no containing block.
+    parsed = layout_html("<style>body{margin:0}</style><div style='margin-left:50px;transform:none'>"
+                         "<i style='position:fixed;top:0;left:0;width:10px;height:10px;background:#00ff00'></i>text</div>",
+                         400);
+    button = nth(&parsed, DISPLAY_RECT, 0);
+    check(button && near(button->x, 0), "transform_none_is_no_containing_block", NULL);
+    free(parsed.items);
+}
+
+static uint32_t count_paths_of_color(const Parsed *parsed, uint32_t color)
+{
+    uint32_t total = 0;
+    for (uint32_t position = 0; position < parsed->count; position++)
+        total += parsed->items[position].kind == DISPLAY_PATH && parsed->items[position].color == color;
+    return total;
+}
+
+// #99, the solid pink bar over YouTube's Subscribe button: its Lottie animation keeps a pink
+// layer behind mask="url(#m)" where the mask's content is a group with display:none until the
+// animation runs. A mask that draws nothing hides what it masks (fully transparent). Masks are
+// not composited here otherwise: an element under a mask with content is drawn unmasked.
+static void test_svg_empty_mask(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style><svg width=100 height=100><defs><g id=m><g style='display:none'><rect width=100"
+                                " height=100 fill='#ffffff'/></g></g><mask id=k mask-type=alpha><use href='#m'/></mask></defs>"
+                                "<g mask='url(#k)'><path fill='rgb(255,39,145)' d='M0 0H100V100H0Z'/></g><rect width=10 height=10 fill='#00ff00'/></svg>",
+                                400);
+    snprintf(detail, sizeof detail, "pink paths %u, green %u", count_paths_of_color(&parsed, 0xFFFF2791u), count_paths_of_color(&parsed, 0xFF00FF00u));
+    check(count_paths_of_color(&parsed, 0xFFFF2791u) == 0 && count_paths_of_color(&parsed, 0xFF00FF00u) == 1, "svg_empty_mask_hides", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><svg width=100 height=100><defs><mask id=k><rect width=50 height=50 fill='#ffffff'/></mask>"
+                         "</defs><g mask='url(#k)'><path fill='rgb(255,39,145)' d='M0 0H100V100H0Z'/></g></svg>",
+                         400);
+    snprintf(detail, sizeof detail, "pink paths %u", count_paths_of_color(&parsed, 0xFFFF2791u));
+    check(count_paths_of_color(&parsed, 0xFFFF2791u) == 1, "svg_mask_with_content_still_draws", detail);
+    free(parsed.items);
 }
 
 // #99: walkers of the written list (shift_items for position: relative and shifted flex lines,
@@ -2572,5 +2640,7 @@ int main(int argument_count, char **arguments)
     test_opacity_zero();
     test_video_op_walked();
     test_youtube_watch_fixture(fixtures);
+    test_svg_empty_mask();
+    test_transform_containing_block();
     return check_summary("layout");
 }

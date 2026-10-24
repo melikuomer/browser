@@ -1108,6 +1108,7 @@ int64_t browser_run(Browser *browser)
 {
     browser->counters.runs++;
     browser->in_run = 1;
+    int64_t run_started = system_monotonic_ms();
     Inbox *inbox = &browser->inbox;
     pthread_mutex_lock(&inbox->lock);
     ByteBuffer taken = inbox->back;
@@ -1143,6 +1144,10 @@ int64_t browser_run(Browser *browser)
     if (browser->session_dirty)
         save_session(browser);
     browser->in_run = 0;
+    int64_t run_length = system_monotonic_ms() - run_started;
+    if (run_length > browser->counters.run_longest_ms)
+        browser->counters.run_longest_ms = run_length;
+    browser->counters.runs_over_100_ms += run_length > 100;
     // The core posted to itself (a navigation script asked for, a decoded image): run again
     // at once rather than at the next deadline.
     pthread_mutex_lock(&inbox->lock);

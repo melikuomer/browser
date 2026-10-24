@@ -74,8 +74,13 @@ typedef struct MediaReport {
     uint64_t frames_decoded;
     uint64_t frames_shown;
     uint64_t frames_dropped;
+    uint64_t frames_superseded;  // of the dropped: passed over because a newer one was due by the tick
     int sink_open;
     int clock_audio;            // 1: the audio sink drives the clock
+    int clock_running;
+    int64_t clock_moved_ago_ms;  // since the clock last moved forward (-1: never)
+    int64_t tick_gap_max_ms;     // the longest gap between two ticks while it ran
+    uint32_t sink_dry;           // underruns the core saw: all audio written was heard, more was due
     size_t bytes_held;          // file bytes or SourceBuffer bytes
     size_t bytes_cap;
     uint32_t buffered_count;

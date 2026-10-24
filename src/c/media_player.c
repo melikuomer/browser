@@ -156,11 +156,19 @@ typedef struct MediaResource {
     int64_t pcm_start_us;      // media time of pcm's first frame
     int64_t sink_written;      // frames written to the sink since it opened (flushes count as played)
     int64_t sink_end_us;       // media time just past the last frame written
+    float sink_gain;           // the volume last told a sink that applies it (platform audio_volume); -1 none yet
     // The clock.
     int clock_running;
     int clock_audio;
     int64_t anchor_media_us;
     int64_t anchor_ms;
+    // The pace the core thread kept, for about:media (#99): playback freezes when ticks stop
+    // coming (page script on the same thread). The worst of it is kept on the player, which
+    // outlives its resources (an ad, then the video, in one element).
+    int64_t last_tick_ms;      // the last tick with the clock running (0: none since it started)
+    int64_t clock_seen_us;     // the furthest the clock has been
+    int64_t clock_moved_ms;    // when it last moved forward (0: never)
+    uint8_t sink_was_dry;
 } MediaResource;
 
 typedef struct MediaPlayer {
@@ -202,7 +210,10 @@ typedef struct MediaPlayer {
     MediaResource *resource;
     uint64_t frames_decoded;
     uint64_t frames_shown;
-    uint64_t frames_dropped;
+    uint64_t frames_dropped;     // every decoded frame never shown (getVideoPlaybackQuality's)
+    uint64_t frames_superseded;  // of which: a newer frame was already due when a tick came
+    int64_t tick_gap_max_ms;     // the longest gap between two ticks while the clock ran
+    uint32_t sink_dry;           // times the sink had played everything written while more was due
     int64_t due_ms;            // when it wants to tick, -1 never
 } MediaPlayer;
 
@@ -1404,6 +1415,7 @@ static void ensure_sink(MediaPlayer *player, uint32_t rate, uint32_t channels)
         return;
     resource->sink_rate = rate;
     resource->sink_channels = channels;
+    resource->sink_gain = -1.0f;
     resource->sink_written = platform->audio_position ? platform->audio_position(platform->context, resource->sink) : 0;
     if (resource->sink_written < 0)
         resource->sink_written = 0;
@@ -1450,14 +1462,24 @@ static void take_pcm(MediaPlayer *player, const PlatformMediaOutput *output)
     resource->pcm_frames += frames;
 }
 
-// Volume and mute go in here, so every platform hears the same thing.
+// Volume and mute go in here, so every platform hears the same thing: scaled into the PCM, or
+// told to a sink that applies it as it plays (one that holds seconds: a mute must not wait them).
 static void write_pcm(MediaPlayer *player)
 {
     MediaResource *resource = player->resource;
     const Platform *platform = platform_of(player->page);
-    if (!resource->sink || resource->pcm_frames == 0 || !platform || !platform->audio_write)
+    if (!resource->sink || !platform || !platform->audio_write)
         return;
     float gain = player_muted(player) ? 0.0f : (float)player->volume;
+    if (platform->audio_volume) {
+        if (gain != resource->sink_gain) {
+            platform->audio_volume(platform->context, resource->sink, gain);
+            resource->sink_gain = gain;
+        }
+        gain = 1.0f;
+    }
+    if (resource->pcm_frames == 0)
+        return;
     uint32_t channels = resource->sink_channels;
     if (gain != 1.0f) {
         size_t count = (size_t)resource->pcm_frames * channels;
@@ -1581,6 +1603,7 @@ static void present(MediaPlayer *player, int64_t time_us)
         chosen = 0;  // nothing shown yet: the first frame is the picture until playback
     }
     player->frames_dropped += chosen;
+    player->frames_superseded += chosen;
     DecodedFrame frame = resource->frames[chosen];
     const Platform *platform = platform_of(player->page);
     if (platform && platform->video_frame)
@@ -1655,6 +1678,11 @@ static int64_t clock_now(MediaPlayer *player)
             int64_t queued = resource->sink_written - position;
             if (queued < 0)
                 queued = 0;
+            // Dry: everything written was heard while more was due (not the end of the audio).
+            int dry = queued == 0 && !(resource->audio.output_ended && resource->pcm_frames == 0);
+            if (dry && !resource->sink_was_dry)
+                player->sink_dry++;
+            resource->sink_was_dry = (uint8_t)dry;
             int64_t time = resource->sink_end_us - queued * 1000000 / resource->sink_rate;
             return time > resource->anchor_media_us ? time : resource->anchor_media_us;
         }
@@ -1735,6 +1763,7 @@ static void clock_start(MediaPlayer *player)
     resource->clock_running = 1;
     resource->anchor_media_us = player->position_us;
     resource->anchor_ms = now_ms(player->page);
+    resource->last_tick_ms = 0;
     // Audio drives the clock at rate 1 while there is audio to play; otherwise wall time.
     resource->clock_audio = resource->audio.track && !resource->audio.decoder_failed && player->playback_rate == 1.0 && platform &&
                             platform->audio_open && !(resource->audio.output_ended && resource->pcm_frames == 0);
@@ -1939,8 +1968,15 @@ static int64_t tick(MediaPlayer *player, int64_t now)
             if (heard >= resource->sink_written || !resource->sink)
                 clock_to_wall(player);
         }
+        if (resource->last_tick_ms > 0 && now - resource->last_tick_ms > player->tick_gap_max_ms)
+            player->tick_gap_max_ms = now - resource->last_tick_ms;
+        resource->last_tick_ms = now;
         write_pcm(player);
         int64_t time = clock_now(player);
+        if (time > resource->clock_seen_us || resource->clock_moved_ms == 0) {
+            resource->clock_seen_us = time;
+            resource->clock_moved_ms = now;
+        }
         // The clock never passes buffered data: at its end it waits (or the media ended).
         MediaRange ranges[64];
         uint32_t count = element_buffered(player, ranges, 64);
@@ -3415,8 +3451,14 @@ static uint32_t reports_of(JsPage *page, MediaReport *reports, uint32_t at, uint
         report->frames_decoded = player->frames_decoded;
         report->frames_shown = player->frames_shown;
         report->frames_dropped = player->frames_dropped;
+        report->frames_superseded = player->frames_superseded;
+        report->tick_gap_max_ms = player->tick_gap_max_ms;
+        report->sink_dry = player->sink_dry;
+        report->clock_moved_ago_ms = -1;
         if (!resource)
             continue;
+        report->clock_running = resource->clock_running;
+        report->clock_moved_ago_ms = resource->clock_moved_ms > 0 ? now_ms(page) - resource->clock_moved_ms : -1;
         MediaPipe *pipes[2] = {&resource->video, &resource->audio};
         for (int kind = 0; kind < 2; kind++) {
             report->decoder_open[kind] = pipes[kind]->decoder != 0;

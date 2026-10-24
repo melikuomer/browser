@@ -125,6 +125,10 @@ typedef struct ComputedStyle {
     float line_height_number;
     float letter_spacing;      // px
     float opacity;
+    // animation or animation-name other than none: a CSS animation, which this engine does not
+    // run. An opacity-0 box with one is painted (#99): "opacity:0; animation: fade-in forwards"
+    // is how pages fade content in, and its end state is what a reader should see.
+    uint8_t animated;
     float border_width[4];     // px (0 when the style is none)
     float border_radius;       // px
     float border_spacing;      // px, inherited: the gap around and between table cells
@@ -148,6 +152,9 @@ typedef struct ComputedStyle {
     // applied by layout as a shift of what the box drew. Other transforms are ignored.
     Length translate_x;
     Length translate_y;
+    // Any transform but none, translateX(0) included: the box is the containing block of every
+    // positioned descendant, fixed ones too (CSS Transforms 1, 2).
+    uint8_t transformed;
     // background-image: the url() text as written (quotes and spaces trimmed; the page
     // resolves it), in the sheet's text in the page arena; NULL for none (gradients too).
     const char *background_image;

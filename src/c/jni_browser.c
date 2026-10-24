@@ -609,6 +609,11 @@ static void phone_audio_flush(void *context, uint64_t sink)
     android_media_audio_flush(&((JavaSkin *)context)->android_media, sink);
 }
 
+static void phone_audio_volume(void *context, uint64_t sink, float gain)
+{
+    android_media_audio_volume(&((JavaSkin *)context)->android_media, sink, gain);
+}
+
 static void phone_audio_close(void *context, uint64_t sink)
 {
     android_media_audio_close(&((JavaSkin *)context)->android_media, sink);
@@ -801,6 +806,7 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
         platform.audio_position = phone_audio_position;
         platform.audio_pause = phone_audio_pause;
         platform.audio_flush = phone_audio_flush;
+        platform.audio_volume = phone_audio_volume;
         platform.audio_close = phone_audio_close;
         platform.video_frame = phone_video_frame;
         platform.media_status = phone_media_status;

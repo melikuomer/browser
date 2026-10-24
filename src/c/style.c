@@ -2359,6 +2359,10 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         case CSS_EMPTY_CELLS:
             style->empty_cells_hide = source->empty_cells_hide;
             return;
+        case CSS_ANIMATION:
+        case CSS_ANIMATION_NAME:
+            style->animated = source->animated;
+            return;
         case CSS_DISPLAY:
             style->display = source->display;
             return;
@@ -2585,6 +2589,7 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         case CSS_TRANSFORM:
             style->translate_x = source->translate_x;
             style->translate_y = source->translate_y;
+            style->transformed = source->transformed;
             break;
         case CSS_Z_INDEX:
             style->z_index = source->z_index;
@@ -2962,6 +2967,10 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         if (keyword(value, length, "hide") || keyword(value, length, "show"))
             style->empty_cells_hide = keyword(value, length, "hide");
         return;
+    case CSS_ANIMATION:
+    case CSS_ANIMATION_NAME:
+        style->animated = length > 0 && !keyword(value, length, "none");
+        return;
     case CSS_CAPTION_SIDE:
         // block-start / block-end are top / bottom in horizontal writing (the only mode here).
         if (keyword(value, length, "top") || keyword(value, length, "block-start"))
@@ -3289,6 +3298,7 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         style->translate_x.kind = LENGTH_FIXED;
         style->translate_x.px = style->translate_x.percent = 0;
         style->translate_y = style->translate_x;
+        style->transformed = !keyword(value, length, "none");
         size_t position = 0;
         while (position < length) {
             size_t open = position;
