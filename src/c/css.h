@@ -227,6 +227,10 @@ int css_parse_sheet_in_place(CssStyle *style, char *text, size_t length, uint8_t
 // return 0, or -1 out of memory.
 int css_scratch_begin(CssStyle *style);
 int css_scratch_commit(CssStyle *style);
+// Frees this thread's scratch (it grows again on the next begin). Call on a thread that is done
+// with pages: the core thread at browser_destroy (#90: a skin's core thread ends before the
+// process, and its thread-local buffers were left behind).
+void css_release_thread_scratch(void);
 
 CssProperty css_property_lookup(const char *name, size_t length);
 const char *css_property_name(CssProperty property);

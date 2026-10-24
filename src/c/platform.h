@@ -199,6 +199,13 @@ typedef struct Platform {
     void (*image_discard)(void *context, uint64_t handle);
     // Core thread. Legacy multi-byte charsets (text_decode.h): utf8 malloc'd, 0 on success.
     int (*decode_text)(void *context, const char *label, const uint8_t *bytes, size_t length, char **utf8, size_t *utf8_length);
+    // Core thread (#94). Advances in em of code points past the FontMetrics table in a face
+    // (FONT_FACE_*), each measured alone with the font the skin draws that face with (its
+    // fallback included), so drawn text lands where layout put it. A negative advance: could not
+    // measure. Layout asks for each (face, code point) once per process, a text run's new ones in
+    // one call, and never for marks or other zero-width code points (it gives those 0 itself).
+    // NULL: code points past the table take FontMetrics' estimates.
+    void (*measure_advances)(void *context, int face, const uint32_t *code_points, uint32_t count, float *advances);
 
     // Media (#89), core thread. NULL media_supports: this platform decodes nothing (canPlayType
     // answers "", isTypeSupported false: honest, not a guess).

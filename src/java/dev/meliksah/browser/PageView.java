@@ -531,6 +531,23 @@ final class PageView extends View {
         canvas.restore();
     }
 
+    // Advances in em of code points past FONT_TABLE_SIZE (#94), each measured alone, in the
+    // Typeface drawText draws that face with, so a Cyrillic run ends where layout put the next
+    // item. paint belongs to the calling thread (the core thread's, MainActivity.Shell).
+    // getTextWidths gives a surrogate pair's advance on its first unit and 0 on the second.
+    static boolean measureAdvances(Paint paint, int face, int[] codePoints, float[] advances) {
+        paint.setTypeface(FACES[face]);
+        paint.setTextSize(100);
+        char[] units = new char[2];
+        float[] widths = new float[2];
+        for (int index = 0; index < codePoints.length; index++) {
+            int count = Character.toChars(codePoints[index], units, 0);
+            paint.getTextWidths(units, 0, count, widths);
+            advances[index] = (widths[0] + (count == 2 ? widths[1] : 0)) / 100f;
+        }
+        return true;
+    }
+
     // Advance widths in em for every code point below FONT_TABLE_SIZE in each of the four
     // faces, then a fallback per face and a wide advance, in the order Dom.setFontMetrics
     // wants. Measured at 100 px so rounding inside measureText stays below 1%. Any thread:

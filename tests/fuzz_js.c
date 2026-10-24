@@ -515,6 +515,7 @@ int main(int argument_count, char **arguments)
         }
     }
     FontMetrics metrics;
+    memset(&metrics, 0, sizeof metrics);
     for (int face = 0; face < FONT_FACE_COUNT; face++) {
         for (int code_point = 0; code_point < FONT_TABLE_SIZE; code_point++)
             metrics.advance[face][code_point] = 0.3f + 0.4f * (float)((code_point * 7 + face) % 5) / 4.0f;

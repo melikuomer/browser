@@ -96,8 +96,8 @@ void css_style_init(CssStyle *style, Arena *arena)
 // arrays live in per-thread malloc scratch and grow by doubling there; the commit copies them
 // into the page arena once, at their exact size. Growing them in the arena directly left
 // every outgrown half behind (an arena block is never returned early): wikipedia's sheets
-// cost 1.46 MB of page arena that way. The scratch buffers are process lifetime and reused
-// page after page.
+// cost 1.46 MB of page arena that way. The scratch buffers are reused page after page and
+// live until the thread is done with pages (css_release_thread_scratch).
 enum { CSS_ARRAY_COUNT = 6 };
 
 static _Thread_local struct {
@@ -152,6 +152,15 @@ int css_scratch_begin(CssStyle *style)
     }
     style->in_scratch = 1;
     return 0;
+}
+
+void css_release_thread_scratch(void)
+{
+    for (int index = 0; index < CSS_ARRAY_COUNT; index++) {
+        free(scratch.buffers[index]);
+        scratch.buffers[index] = NULL;
+        scratch.capacities[index] = 0;
+    }
 }
 
 int css_scratch_commit(CssStyle *style)

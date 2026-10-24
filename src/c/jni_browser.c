@@ -51,6 +51,7 @@ typedef struct JavaSkin {
     jmethodID decode_image;
     jmethodID image_discard;
     jmethodID decode_text;
+    jmethodID measure_advances;
 } JavaSkin;
 
 static pthread_key_t attached_key;
@@ -449,6 +450,32 @@ static int skin_decode_text(void *context, const char *label, const uint8_t *byt
     return 0;
 }
 
+// Core thread (#94): one crossing per batch; Paint.getTextWidths on the Java side.
+static void skin_measure_advances(void *context, int face, const uint32_t *code_points, uint32_t count, float *advances)
+{
+    JavaSkin *skin = context;
+    JNIEnv *env = environment(skin);
+    if (!env || count > 0x7FFFFFFF)
+        return;
+    jintArray points = (*env)->NewIntArray(env, (jsize)count);
+    jfloatArray widths = (*env)->NewFloatArray(env, (jsize)count);
+    if (points && widths) {
+        (*env)->SetIntArrayRegion(env, points, 0, (jsize)count, (const jint *)code_points);
+        jboolean measured = (*env)->CallBooleanMethod(env, skin->self, skin->measure_advances, (jint)face, points, widths);
+        if ((*env)->ExceptionCheck(env))
+            measured = JNI_FALSE;
+        clear_exception(env);
+        // Not measured: advances keep what the core put there (negative: its estimates).
+        if (measured)
+            (*env)->GetFloatArrayRegion(env, widths, 0, (jsize)count, advances);
+    }
+    clear_exception(env);
+    if (points)
+        (*env)->DeleteLocalRef(env, points);
+    if (widths)
+        (*env)->DeleteLocalRef(env, widths);
+}
+
 // ---- tools only: media_fake.c (#89) ---------------------------------------------------------------------
 
 static int64_t fake_clock(void *opaque)
@@ -666,6 +693,7 @@ static int find_methods(JNIEnv *env, jclass type, JavaSkin *skin)
     METHOD(decode_image, "decodeImage", "([BII[I)J");
     METHOD(image_discard, "imageDiscard", "(J)V");
     METHOD(decode_text, "decodeText", "(Ljava/lang/String;[B)[B");
+    METHOD(measure_advances, "measureAdvances", "(I[I[F)Z");
     return 0;
 }
 
@@ -689,6 +717,7 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
     (void)type;
     skin->self = (*env)->NewGlobalRef(env, self);
     FontMetrics metrics;
+    memset(&metrics, 0, sizeof metrics);
     int have_metrics = 0;
     jsize expected = FONT_FACE_COUNT * FONT_TABLE_SIZE + FONT_FACE_COUNT + 1;
     if (font_metrics && (*env)->GetArrayLength(env, font_metrics) >= expected) {
@@ -742,6 +771,7 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
     platform.decode_image = skin_decode_image;
     platform.image_discard = skin_image_discard;
     platform.decode_text = skin_decode_text;
+    platform.measure_advances = skin_measure_advances;
     if (tool_flags & 2) {
         media_fake_init(&skin->media, fake_clock, NULL);
         platform.media_supports = skin_media_supports;

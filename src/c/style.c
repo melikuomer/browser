@@ -4561,6 +4561,51 @@ static int plan_restyle(StyleSet *set, Document *document)
 }
 
 // style_compute's work, when something changed.
+// compute_styles' per-thread scratch: the styles of a walk before the unique ones go to the
+// page arena, the matcher's per-element cache, and the walk's pseudo styles. Grown to the
+// largest page the thread has styled; style_release_thread_scratch gives it back when the
+// thread is done with pages (the core thread, at browser_destroy).
+static _Thread_local ComputedStyle *scratch;
+static _Thread_local uint32_t scratch_capacity;
+static _Thread_local struct {
+    const char **id_value;
+    uint32_t *id_length;
+    const char **class_value;
+    uint32_t *class_length;
+    uint32_t *class_first;
+    uint32_t *class_count;
+    uint32_t *class_hashes;
+    uint32_t node_capacity;
+    uint32_t hash_capacity;
+} selector_scratch;
+static _Thread_local PseudoStyle *pseudo_scratch;
+static _Thread_local uint32_t pseudo_scratch_capacity;
+
+void style_release_thread_scratch(void)
+{
+    free(scratch);
+    scratch = NULL;
+    scratch_capacity = 0;
+    free(selector_scratch.id_value);
+    free(selector_scratch.id_length);
+    free(selector_scratch.class_value);
+    free(selector_scratch.class_length);
+    free(selector_scratch.class_first);
+    free(selector_scratch.class_count);
+    free(selector_scratch.class_hashes);
+    memset(&selector_scratch, 0, sizeof selector_scratch);
+    free(pseudo_scratch);
+    pseudo_scratch = NULL;
+    pseudo_scratch_capacity = 0;
+    free(scope_of);
+    scope_of = NULL;
+    scope_capacity = 0;
+    free(restyle_mark);
+    restyle_mark = NULL;
+    mark_capacity = 0;
+    restyle_root_count = 0;
+}
+
 static void compute_styles(Document *document, StyleSet *set, const MediaEnvironment *environment, int partial)
 {
     if (set->buckets_stale)
@@ -4587,10 +4632,8 @@ static void compute_styles(Document *document, StyleSet *set, const MediaEnviron
     uint32_t needed = old_count + element_count;
     // Styles are computed into a per-thread scratch array sized for every element (parents'
     // styles must stay put while children read them), then the unique ones are copied into
-    // the page arena at their exact count. The scratch is process lifetime: one malloc when a
-    // page has more elements than any before it on this thread.
-    static _Thread_local ComputedStyle *scratch;
-    static _Thread_local uint32_t scratch_capacity;
+    // the page arena at their exact count. One malloc when a page has more elements than any
+    // before it on this thread.
     if (needed > scratch_capacity) {
         uint32_t capacity = needed + needed / 4 + 64;
         ComputedStyle *grown = realloc(scratch, (size_t)capacity * sizeof *grown);
@@ -4611,58 +4654,47 @@ static void compute_styles(Document *document, StyleSet *set, const MediaEnviron
     }
     // The matcher's per-element cache (selector.h): ids, class strings and class-name
     // hashes, read once here instead of once per selector test. Per-thread scratch like the
-    // styles: grown to the largest page seen, never freed (process lifetime).
-    static _Thread_local struct {
-        const char **id_value;
-        uint32_t *id_length;
-        const char **class_value;
-        uint32_t *class_length;
-        uint32_t *class_first;
-        uint32_t *class_count;
-        uint32_t *class_hashes;
-        uint32_t node_capacity;
-        uint32_t hash_capacity;
-    } cache;
-    if (document->node_count > cache.node_capacity) {
+    // styles: grown to the largest page seen.
+    if (document->node_count > selector_scratch.node_capacity) {
         uint32_t capacity = document->node_count + document->node_count / 4 + 64;
-        const char **id_value = realloc(cache.id_value, (size_t)capacity * sizeof *id_value);
+        const char **id_value = realloc(selector_scratch.id_value, (size_t)capacity * sizeof *id_value);
         if (id_value)
-            cache.id_value = id_value;
-        uint32_t *id_length = realloc(cache.id_length, (size_t)capacity * sizeof *id_length);
+            selector_scratch.id_value = id_value;
+        uint32_t *id_length = realloc(selector_scratch.id_length, (size_t)capacity * sizeof *id_length);
         if (id_length)
-            cache.id_length = id_length;
-        const char **class_value = realloc(cache.class_value, (size_t)capacity * sizeof *class_value);
+            selector_scratch.id_length = id_length;
+        const char **class_value = realloc(selector_scratch.class_value, (size_t)capacity * sizeof *class_value);
         if (class_value)
-            cache.class_value = class_value;
-        uint32_t *class_length = realloc(cache.class_length, (size_t)capacity * sizeof *class_length);
+            selector_scratch.class_value = class_value;
+        uint32_t *class_length = realloc(selector_scratch.class_length, (size_t)capacity * sizeof *class_length);
         if (class_length)
-            cache.class_length = class_length;
-        uint32_t *class_first = realloc(cache.class_first, (size_t)capacity * sizeof *class_first);
+            selector_scratch.class_length = class_length;
+        uint32_t *class_first = realloc(selector_scratch.class_first, (size_t)capacity * sizeof *class_first);
         if (class_first)
-            cache.class_first = class_first;
-        uint32_t *class_count = realloc(cache.class_count, (size_t)capacity * sizeof *class_count);
+            selector_scratch.class_first = class_first;
+        uint32_t *class_count = realloc(selector_scratch.class_count, (size_t)capacity * sizeof *class_count);
         if (class_count)
-            cache.class_count = class_count;
+            selector_scratch.class_count = class_count;
         if (!id_value || !id_length || !class_value || !class_length || !class_first || !class_count)
             return;
-        cache.node_capacity = capacity;
+        selector_scratch.node_capacity = capacity;
     }
     uint32_t hash_count = 0;
     for (uint32_t node = 0; node < document->node_count; node++) {
-        cache.id_value[node] = NULL;
-        cache.id_length[node] = 0;
-        cache.class_value[node] = NULL;
-        cache.class_length[node] = 0;
-        cache.class_first[node] = hash_count;
-        cache.class_count[node] = 0;
+        selector_scratch.id_value[node] = NULL;
+        selector_scratch.id_length[node] = 0;
+        selector_scratch.class_value[node] = NULL;
+        selector_scratch.class_length[node] = 0;
+        selector_scratch.class_first[node] = hash_count;
+        selector_scratch.class_count[node] = 0;
         if (document->nodes[node].kind != NODE_ELEMENT)
             continue;
         size_t length;
-        cache.id_value[node] = document_attribute(document, node, "id", &length);
-        cache.id_length[node] = (uint32_t)length;
+        selector_scratch.id_value[node] = document_attribute(document, node, "id", &length);
+        selector_scratch.id_length[node] = (uint32_t)length;
         const char *classes = document_attribute(document, node, "class", &length);
-        cache.class_value[node] = classes;
-        cache.class_length[node] = (uint32_t)length;
+        selector_scratch.class_value[node] = classes;
+        selector_scratch.class_length[node] = (uint32_t)length;
         size_t position = 0;
         while (classes && position < length) {
             while (position < length && is_space(classes[position]))
@@ -4672,20 +4704,20 @@ static void compute_styles(Document *document, StyleSet *set, const MediaEnviron
                 position++;
             if (position == start)
                 continue;
-            if (hash_count == cache.hash_capacity) {
-                uint32_t capacity = cache.hash_capacity ? cache.hash_capacity * 2 : 4096;
-                uint32_t *grown = realloc(cache.class_hashes, (size_t)capacity * sizeof *grown);
+            if (hash_count == selector_scratch.hash_capacity) {
+                uint32_t capacity = selector_scratch.hash_capacity ? selector_scratch.hash_capacity * 2 : 4096;
+                uint32_t *grown = realloc(selector_scratch.class_hashes, (size_t)capacity * sizeof *grown);
                 if (!grown)
                     return;
-                cache.class_hashes = grown;
-                cache.hash_capacity = capacity;
+                selector_scratch.class_hashes = grown;
+                selector_scratch.hash_capacity = capacity;
             }
-            cache.class_hashes[hash_count++] = selector_name_hash(classes + start, position - start);
-            cache.class_count[node]++;
+            selector_scratch.class_hashes[hash_count++] = selector_name_hash(classes + start, position - start);
+            selector_scratch.class_count[node]++;
         }
     }
-    SelectorCache selector_cache = {cache.id_value, cache.id_length, cache.class_value, cache.class_length, cache.class_first,
-                                    cache.class_count, cache.class_hashes};
+    SelectorCache selector_cache = {selector_scratch.id_value, selector_scratch.id_length, selector_scratch.class_value, selector_scratch.class_length, selector_scratch.class_first,
+                                    selector_scratch.class_count, selector_scratch.class_hashes};
     document->selector_cache = &selector_cache;
     // Slots of nodes made since the last compute start empty; a full restyle empties all.
     uint32_t first_unset = partial ? set->slot_valid_count : 0;
@@ -4694,8 +4726,6 @@ static void compute_styles(Document *document, StyleSet *set, const MediaEnviron
     set->slot_valid_count = document->node_count;
     uint32_t next_slot = old_count;
     // Pseudo styles go to per-thread scratch for the walk, like the element styles.
-    static _Thread_local PseudoStyle *pseudo_scratch;
-    static _Thread_local uint32_t pseudo_scratch_capacity;
     PseudoStyle *old_pseudos = set->pseudos;
     uint32_t old_pseudo_count = partial ? set->pseudo_count : 0;
     set->pseudos = pseudo_scratch;

@@ -584,6 +584,7 @@ static Platform platform_interface(App *app)
     platform.image_ready = platform_image_ready;
     platform.images_dropped = platform_images_dropped;
     platform.decode_text = platform_decode_text;
+    platform.measure_advances = text_measure_advances;
     platform.video_frame = platform_video_frame;
     media_install(app, &platform);
     return platform;

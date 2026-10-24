@@ -5,6 +5,8 @@
 // copies, history, session restore, script-driven navigations.
 #include <arpa/inet.h>
 #include <errno.h>
+#include <malloc.h>
+#include <math.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -1830,6 +1832,197 @@ static void site_feature_cases(void)
         printf("  (could not remove %s)\n", directory);
 }
 
+// ---- pages written by the test ----------------------------------------------------------------------
+
+// A page only this test serves: written into directory, answered from the fixture map at url.
+static void fixture_page(HostPlatform *host, const char *directory, const char *url, const char *html)
+{
+    char path[1100];
+    snprintf(path, sizeof path, "%s/page-%u.html", directory, host->fixture_count);
+    FILE *file = fopen(path, "wb");
+    if (file) {
+        fputs(html, file);
+        fclose(file);
+    }
+    host_platform_add_fixture(host, url, path);
+}
+
+static void open_fixture(HostPlatform *host, const char *url)
+{
+    browser_post_navigate(host->browser, url, strlen(url));
+    host_run_until_loaded(host, 10000);
+}
+
+// ---- #90's core findings ------------------------------------------------------------------------------------
+
+// A background tab whose script changes its title shows the new title in its tab label without
+// being brought to the front (the title used to be read only when a tab was laid out).
+static void background_title_cases(void)
+{
+    char directory[] = "/tmp/browser-title-XXXXXX";
+    if (!mkdtemp(directory)) {
+        check(0, "title_directory", NULL);
+        return;
+    }
+    // The real clock: page timers run on it (the host's virtual clock moves only the core's).
+    HostPlatform host;
+    Browser *browser = start(&host, 0, NULL);
+    host.fixtures_only = 1;
+    fixture_page(&host, directory, "https://title.test/later",
+                 "<!DOCTYPE html><title>Before</title><p>page<script>setTimeout(function () { document.title = 'After'; }, 100)</script>");
+    open_fixture(&host, "https://title.test/later");
+    uint32_t first = browser_active_tab(browser);
+    check(strcmp(browser_tab_title(browser, first), "Before") == 0, "background_title_starts", browser_tab_title(browser, first));
+    post_command(browser, "tab.new", NULL);
+    host_run_for(&host, 600);
+    char detail[700];
+    snprintf(detail, sizeof detail, "title '%s', labels '%s'", browser_tab_title(browser, first), host.tab_labels);
+    check(browser_active_tab(browser) != first && strcmp(browser_tab_title(browser, first), "After") == 0 && strncmp(host.tab_labels, "After\n", 6) == 0,
+          "background_tab_title_updates_label", detail);
+    stop(&host);
+    char command[1100];
+    snprintf(command, sizeof command, "rm -rf '%s'", directory);
+    if (system(command) != 0)
+        printf("  (could not remove %s)\n", directory);
+}
+
+// The core thread's per-thread scratch (style.c's computed styles, selector caches, restyle
+// marks; css.c's sheet arrays) belongs to that thread's browser: a skin whose core thread ends
+// before the process (Linux, Win32) left it behind. A browser lives and dies on a thread of its
+// own twice; the heap after the second must be where it was after the first (the first warms
+// what is process lifetime on purpose). Under ASan the leak checker sees the same thing.
+static void *core_thread_life(void *argument)
+{
+    (void)argument;
+    HostPlatform host;
+    Browser *browser = start(&host, 1, NULL);
+    char map[1024];
+    snprintf(map, sizeof map, "%s/loads/hackernews.map", fixtures);
+    host_platform_load_map(&host, map, fixtures);
+    host.fixtures_only = 1;
+    post_command(browser, "navigate", "news.ycombinator.com");
+    host_run_until_loaded(&host, 10000);
+    stop(&host);
+    return NULL;
+}
+
+static size_t heap_in_use(void)
+{
+    struct mallinfo2 heap = mallinfo2();
+    return heap.uordblks + heap.hblkhd;
+}
+
+static void core_thread_scratch_cases(void)
+{
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, core_thread_life, NULL) != 0) {
+        check(0, "core_thread_starts", NULL);
+        return;
+    }
+    pthread_join(thread, NULL);
+    size_t before = heap_in_use();
+    if (pthread_create(&thread, NULL, core_thread_life, NULL) != 0) {
+        check(0, "core_thread_starts", NULL);
+        return;
+    }
+    pthread_join(thread, NULL);
+    size_t after = heap_in_use();
+    char detail[128];
+    snprintf(detail, sizeof detail, "heap %zu bytes before, %zu after (%+lld)", before, after, (long long)after - (long long)before);
+    // mallinfo2 counts nothing under ASan (its allocator is its own): there, leak checking does.
+    check(after <= before + 4096, "core_thread_scratch_freed", detail);
+}
+
+// ---- text widths past Latin (#94) -------------------------------------------------------------------------
+
+// Lines with no code point under the advance table's 768 (no spaces, no ASCII), so every width
+// in them comes from the platform: the combining acute in the second, the Hebrew points and
+// the Thai vowel and tone marks are marks, which take no room in a line.
+static const struct {
+    const char *name;
+    const char *line;
+} TEXT_LINES[] = {
+    {"cyrillic", "\xD0\xA1\xD1\x8A\xD0\xB5\xD1\x88\xD1\x8C\xD0\xB6\xD0\xB5\xD0\xB5\xD1\x89\xD1\x91\xD1\x8D\xD1\x82\xD0\xB8\xD1\x85\xD0\xBC\xD1\x8F"
+                 "\xD0\xB3\xD0\xBA\xD0\xB8\xD1\x85\xD1\x84\xD1\x80\xD0\xB0\xD0\xBD\xD1\x86\xD1\x83\xD0\xB7\xD1\x81\xD0\xBA\xD0\xB8\xD1\x85\xD0\xB1\xD1\x83"
+                 "\xD0\xBB\xD0\xBE\xD0\xBA"},
+    {"cyrillic_accent", "\xD0\xBC\xD0\xBE\xD1\x81\xD0\xBA\xD0\xBE\xCC\x81\xD0\xB2\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9"},
+    {"greek", "\xCE\x9E\xCE\xB5\xCF\x83\xCE\xBA\xCE\xB5\xCF\x80\xCE\xAC\xCE\xB6\xCF\x89\xCF\x84\xCE\xB7\xCE\xBD\xCF\x88\xCF\x85\xCF\x87\xCE\xBF"
+              "\xCF\x86\xCE\xB8\xCF\x8C\xCF\x81\xCE\xB1"},
+    {"armenian", "\xD4\xB2\xD5\xA1\xD6\x80\xD6\x87\xD5\xA1\xD5\xB7\xD5\xAD\xD5\xA1\xD6\x80\xD5\xB0"},
+    {"hebrew_points", "\xD7\xA9\xD7\x81\xD6\xB8\xD7\x9C\xD7\x95\xD6\xB9\xD7\x9D\xD7\xA2\xD7\x95\xD6\xB9\xD7\x9C\xD6\xB8\xD7\x9D"},
+    {"thai", "\xE0\xB8\xAA\xE0\xB8\xA7\xE0\xB8\xB1\xE0\xB8\xAA\xE0\xB8\x94\xE0\xB8\xB5\xE0\xB8\x8A\xE0\xB8\xB2\xE0\xB8\xA7\xE0\xB9\x82\xE0\xB8\xA5"
+             "\xE0\xB8\x81"},
+};
+
+static void text_width_cases(void)
+{
+    char directory[] = "/tmp/browser-text-XXXXXX";
+    if (!mkdtemp(directory)) {
+        check(0, "text_directory", NULL);
+        return;
+    }
+    HostPlatform host;
+    Browser *browser = start(&host, 1, NULL);
+    host.fixtures_only = 1;
+    // Each line in the regular face (a span) and the bold one (b): layout's width of the run
+    // against the platform's own measure of the whole line.
+    for (uint32_t index = 0; index < sizeof TEXT_LINES / sizeof TEXT_LINES[0]; index++) {
+        for (int bold = 0; bold <= 1; bold++) {
+            char html[1024];
+            snprintf(html, sizeof html,
+                     "<!DOCTYPE html><meta charset=utf-8><body style=\"margin:0\"><p style=\"white-space:nowrap\">%s%s%s</p>",
+                     bold ? "<b>" : "<span>", TEXT_LINES[index].line, bold ? "</b>" : "</span>");
+            char url[256];
+            snprintf(url, sizeof url, "https://text.test/%s/%s", TEXT_LINES[index].name, bold ? "bold" : "regular");
+            fixture_page(&host, directory, url, html);
+            open_fixture(&host, url);
+            float box[4] = {0, 0, 0, 0};
+            int found = element_box(browser, bold ? TAG_B : TAG_SPAN, box);
+            const char *line = TEXT_LINES[index].line;
+            float expected = host_measure_line(bold ? FONT_FACE_BOLD : FONT_FACE_REGULAR, 16, line, strlen(line));
+            char name[128];
+            snprintf(name, sizeof name, "text_width_%s_%s", TEXT_LINES[index].name, bold ? "bold" : "regular");
+            char detail[256];
+            snprintf(detail, sizeof detail, "laid out %.2f px wide, the platform measures the line %.2f px", box[2], expected);
+            check(found && fabsf(box[2] - expected) < 0.05f, name, detail);
+        }
+    }
+    stop(&host);
+
+    // A page in Russian asks for each distinct letter once per face, one call per run, and a
+    // second layout of the same page asks for nothing. а б в regular (3), а б bold (2).
+    browser = start(&host, 1, NULL);
+    host.fixtures_only = 1;
+    fixture_page(&host, directory, "https://text.test/letters",
+                 "<!DOCTYPE html><meta charset=utf-8><p>\xD0\xB0\xD0\xB0\xD0\xB1\xD0\xB1\xD0\xB2\xD0\xB2</p>"
+                 "<p><b>\xD0\xB0\xD0\xB1</b></p>");
+    uint64_t calls = host.counters.advance_calls;
+    uint64_t code_points = host.counters.advance_code_points;
+    open_fixture(&host, "https://text.test/letters");
+    uint64_t first_calls = host.counters.advance_calls - calls;
+    uint64_t first_code_points = host.counters.advance_code_points - code_points;
+    char detail[256];
+    snprintf(detail, sizeof detail, "%llu calls asking for %llu code points", (unsigned long long)first_calls, (unsigned long long)first_code_points);
+    check(first_calls == 2 && first_code_points == 5, "text_each_letter_measured_once", detail);
+    uint64_t presents = host.counters.presents;
+    browser_post_viewport(browser, 300, 780, 0, 0, 2.625f);
+    host_run_for(&host, 200);
+    snprintf(detail, sizeof detail, "%llu more calls, %llu more presents", (unsigned long long)(host.counters.advance_calls - calls - first_calls),
+             (unsigned long long)(host.counters.presents - presents));
+    check(host.counters.advance_calls == calls + first_calls && host.counters.presents > presents, "text_relayout_measures_nothing", detail);
+    // Canvas measureText measures as layout does (10px sans-serif: two 'ж').
+    char *width = evaluate(browser, "document.createElement('canvas').getContext('2d').measureText('\xD0\xB6\xD0\xB6').width.toFixed(2)");
+    char expected[32];
+    snprintf(expected, sizeof expected, "%.2f", 2 * host_advance(FONT_FACE_REGULAR, 0x436) * 10);
+    snprintf(detail, sizeof detail, "measureText %s, the platform %s", width, expected);
+    check(strcmp(width, expected) == 0, "text_canvas_measure", detail);
+    stop(&host);
+    char command[1100];
+    snprintf(command, sizeof command, "rm -rf '%s'", directory);
+    if (system(command) != 0)
+        printf("  (could not remove %s)\n", directory);
+}
+
 int main(int argument_count, char **arguments)
 {
     fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -1857,6 +2050,9 @@ int main(int argument_count, char **arguments)
     skin_binding_cases();
     profile_migration_cases();
     fixture_loads();
+    text_width_cases();
+    background_title_cases();
+    core_thread_scratch_cases();
     console_cases();
     if (server_start() == 0) {
         network_cases();

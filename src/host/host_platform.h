@@ -36,6 +36,8 @@ typedef struct HostCounters {
     uint64_t posts;            // browser_post_* calls this platform made
     uint64_t video_frames;     // Platform.video_frame calls with pixels (#89)
     uint64_t surfaces_gone;    // ... and with none: a surface the core let go of
+    uint64_t advance_calls;        // Platform.measure_advances calls (#94)
+    uint64_t advance_code_points;  // ... and the code points they asked about, all faces
 } HostCounters;
 
 typedef struct HostPlatform {
@@ -70,6 +72,7 @@ typedef struct HostPlatform {
     float progress;
     int loading;
     uint32_t tab_count;
+    char tab_labels[512];          // the last chrome's tab labels, one per line, in strip order
     char *console;
     size_t console_length;
     int field_shown;
@@ -114,5 +117,14 @@ void host_run_for(HostPlatform *host, int64_t duration_ms);
 // Until the active tab's load has finished (document, sheets, scripts) and nothing is in flight.
 int host_run_until_loaded(HostPlatform *host, int64_t timeout_ms);
 int64_t host_now(HostPlatform *host);
+
+// The font this platform measures with (#94): a deterministic table, so tests know every width.
+// host_advance is a code point measured alone, in em (face: FONT_FACE_*). Marks get an advance of
+// their own here, as on a real platform asked about an isolated mark (a dotted circle);
+// host_measure_line is the platform's own measure of a line in px, as a shaper sees it: marks and
+// other zero-width code points add nothing. Code points under FONT_TABLE_SIZE are the skin's
+// table's business, not this font's: lines handed to host_measure_line hold none.
+float host_advance(int face, uint32_t code_point);
+float host_measure_line(int face, float size, const char *text, size_t length);
 
 #endif

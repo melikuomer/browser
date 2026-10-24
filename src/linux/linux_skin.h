@@ -157,13 +157,20 @@ typedef struct FallbackFont {
 } FallbackFont;
 
 typedef struct GlyphCache {
+    // The FreeType library, faces and fallbacks are used from two threads: the UI thread draws
+    // (rasterize) and measures for its chrome, the core thread measures page text past the
+    // advance table (Platform.measure_advances, #94). This lock is held around every FreeType
+    // call; the masks and entries below are the UI thread's alone and need none.
+    pthread_mutex_t lock;
     FT_Library library;
     FT_Face faces[TEXT_FACES];
     int synthetic_bold[TEXT_FACES];    // the matched font is not bold: embolden the outline
     int synthetic_italic[TEXT_FACES];  // ... not italic: shear it
     char *face_paths[TEXT_FACES];
+    float missing_advance[FONT_FACE_COUNT];  // .notdef's, for code points no installed font has
     FallbackFont *fallbacks;
     uint32_t fallback_count;
+    Arena *arena;                      // process lifetime, UI thread: the chrome's advance cache (#94)
     GlyphCacheEntry entries[GLYPH_CACHE_SLOTS];
     uint32_t entry_count;
     uint8_t *masks;
@@ -411,8 +418,12 @@ void http_fetch_cancel(void *context, uint32_t id);
 // ---- linux_text.c ---------------------------------------------------------------------------------------
 
 // Opens the faces and fills metrics, as PageView.measureFontMetrics does on Android. UI thread,
-// before the core starts. 0 on success.
+// before the core starts. 0 on success. metrics.measured is then the UI thread's own advance
+// cache (the chrome's text and the pen's advance in text_glyph); the core makes its own.
 int text_start(App *app);
+// Platform.measure_advances and the UI cache's measuring function (context: App): each code
+// point's unhinted advance in its face, or in the fontconfig fallback that has it. Any thread.
+void text_measure_advances(void *context, int face, const uint32_t *code_points, uint32_t count, float *advances);
 // raster.h's glyph function over FreeType (context: App).
 int text_glyph(void *context, uint32_t code_point, uint32_t text_flags, float size, float subpixel, RasterGlyph *glyph);
 void text_release(App *app);

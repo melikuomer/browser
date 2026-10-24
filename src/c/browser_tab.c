@@ -617,6 +617,7 @@ void tab_after_script(Browser *browser, BrowserTab *tab)
         // One layout per frame no matter how many mutations: the first asks for the frame,
         // later ones ride along with it.
         tab->relayout_pending = 1;
+        tab->title_stale = 1;
         browser_request_frame(browser);
     }
     tab_poll_forms(browser, tab);

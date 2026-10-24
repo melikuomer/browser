@@ -1,16 +1,21 @@
-// Text for the Win32 skin (#68): the advance table layout measures with, and glyph coverage
-// masks for raster.c, both from GDI so measuring and drawing use the same fonts. UI thread.
+// Text for the Win32 skin (#68): the advance table layout measures with, the advances past it
+// (#94), and glyph coverage masks for raster.c, all from GDI so measuring and drawing use the
+// same fonts. The UI thread draws and measures its chrome; the core thread measures page text
+// past the table with a DC of its own (TextMeasurer).
 //
 // Faces: Segoe UI for the proportional faces, Consolas for the monospace ones (the system's
 // UI and code fonts since Vista). A code point the face lacks is drawn from the first font in
 // FALLBACK_FAMILIES that has it (GDI's own linking applies to TextOut, not to the glyph
 // outlines read here). Code points past the BMP (emoji, historic scripts) are not drawn:
-// GetGlyphOutlineW takes one UTF-16 unit. Their advance still comes from layout's table, so
-// text after them stays where layout put it.
+// GetGlyphOutlineW takes one UTF-16 unit. Their advance still comes from layout, so text after
+// them stays where layout put it.
 //
-// Advances come from the metrics table times the size, not from GDI's hinted, whole-pixel
-// advance at that size: raster moves the pen by what the glyph function says, and layout
-// broke lines with the table, so anything else would let drawn text drift off its lines.
+// Advances are what layout measured times the size, not GDI's hinted, whole-pixel advance at
+// that size: raster moves the pen by what the glyph function says, and layout broke lines with
+// the same numbers, so anything else would let drawn text drift off its lines. Past the table
+// both threads measure the same way: GetCharABCWidthsFloatW at MEASURE_EM in the face's family,
+// or in the first fallback family that has the glyph (rasterize's order), so the width layout
+// gives a letter is the width of the glyph drawn for it. Not run here: this VM has no Windows.
 #include "win32_skin.h"
 
 #include <stdlib.h>
@@ -21,6 +26,7 @@ static const wchar_t *const FALLBACK_FAMILIES[] = {
     L"Microsoft Himalaya", L"Mongolian Baiti", L"Segoe UI Historic", L"Arial Unicode MS",
 };
 #define FALLBACK_COUNT ((int)(sizeof FALLBACK_FAMILIES / sizeof FALLBACK_FAMILIES[0]))
+_Static_assert(sizeof FALLBACK_FAMILIES / sizeof FALLBACK_FAMILIES[0] == MEASURE_FALLBACKS, "TextMeasurer holds one font per fallback family");
 
 // The em size the advance table is measured at: large, so GDI's whole-pixel advances are
 // within 1/2048 em of the design widths.
@@ -41,6 +47,8 @@ static HFONT create_font(int pixel_size, int bold, int italic, int monospace, co
     wcsncpy(description.lfFaceName, name, LF_FACESIZE - 1);
     return CreateFontIndirectW(&description);
 }
+
+static void measure_on_ui_thread(void *context, int face, const uint32_t *code_points, uint32_t count, float *advances);
 
 void text_measure_metrics(App *app)
 {
@@ -66,7 +74,8 @@ void text_measure_metrics(App *app)
         // Control characters draw nothing and take no room.
         for (int code_point = 0; code_point < 32; code_point++)
             metrics->advance[face][code_point] = 0;
-        // Past the table: most other alphabets average about an 'n' (PageView does the same).
+        // Past the table GDI measures (#94); these are only the estimates for a cache that is
+        // full: most other alphabets average about an 'n' (PageView does the same).
         metrics->fallback_advance[face] = metrics->advance[face]['n'];
         SelectObject(cache->dc, previous);
         DeleteObject(font);
@@ -80,6 +89,8 @@ void text_measure_metrics(App *app)
         metrics->wide_advance = 1.0f;
     SelectObject(cache->dc, previous);
     DeleteObject(wide_font);
+    app->text_arena = arena_create(16 * 1024);
+    metrics->measured = app->text_arena ? font_advance_cache_create(app->text_arena, measure_on_ui_thread, app) : NULL;
 }
 
 static int face_of(uint32_t text_flags)
@@ -88,19 +99,6 @@ static int face_of(uint32_t text_flags)
     if (text_flags & TEXT_MONOSPACE)
         return bold ? FONT_FACE_MONOSPACE_BOLD : FONT_FACE_MONOSPACE;
     return bold ? FONT_FACE_BOLD : FONT_FACE_REGULAR;
-}
-
-static float table_advance(const FontMetrics *metrics, int face, uint32_t code_point)
-{
-    if (code_point < FONT_TABLE_SIZE)
-        return metrics->advance[face][code_point];
-    // The ranges layout.c counts as wide (CJK, Hangul, full-width forms, emoji).
-    if ((code_point >= 0x1100 && code_point <= 0x115F) || (code_point >= 0x2E80 && code_point <= 0xA4CF) ||
-        (code_point >= 0xAC00 && code_point <= 0xD7A3) || (code_point >= 0xF900 && code_point <= 0xFAFF) ||
-        (code_point >= 0xFE30 && code_point <= 0xFE4F) || (code_point >= 0xFF00 && code_point <= 0xFF60) ||
-        (code_point >= 0xFFE0 && code_point <= 0xFFE6) || code_point >= 0x1F300)
-        return metrics->wide_advance;
-    return metrics->fallback_advance[face];
 }
 
 // The font for a face key and size, made once (fallback: index into FALLBACK_FAMILIES, -1 the
@@ -129,14 +127,94 @@ static HFONT font_for(GlyphCache *cache, uint32_t key, int fallback)
     return font;
 }
 
-static int font_has(GlyphCache *cache, HFONT font, uint32_t code_point)
+static int font_has(HDC dc, HFONT font, uint32_t code_point)
 {
-    SelectObject(cache->dc, font);
+    SelectObject(dc, font);
     WCHAR unit = (WCHAR)code_point;
     WORD index = 0xFFFF;
-    if (GetGlyphIndicesW(cache->dc, &unit, 1, &index, GGI_MARK_NONEXISTING_GLYPHS) == GDI_ERROR)
+    if (GetGlyphIndicesW(dc, &unit, 1, &index, GGI_MARK_NONEXISTING_GLYPHS) == GDI_ERROR)
         return 0;
     return index != 0xFFFF;
+}
+
+// ---- advances past the table (#94) ----------------------------------------------------------------
+
+// The measuring font of a face (fallback -1: its own family), made on first use.
+static HFONT measure_font(TextMeasurer *measurer, int face, int fallback)
+{
+    HFONT *slot = &measurer->fonts[face][fallback + 1];
+    if (!*slot) {
+        int bold = face == FONT_FACE_BOLD || face == FONT_FACE_MONOSPACE_BOLD;
+        int monospace = face == FONT_FACE_MONOSPACE || face == FONT_FACE_MONOSPACE_BOLD;
+        *slot = create_font(MEASURE_EM, bold, 0, monospace, fallback >= 0 ? FALLBACK_FAMILIES[fallback] : NULL);
+    }
+    return *slot;
+}
+
+static float measure_with(TextMeasurer *measurer, int face, uint32_t code_point)
+{
+    if (!measurer->dc)
+        measurer->dc = CreateCompatibleDC(NULL);
+    HFONT own = measure_font(measurer, face, -1);
+    if (!measurer->dc || !own)
+        return -1;
+    if (code_point > 0xFFFF) {
+        // One UTF-16 unit is all GetCharABCWidthsFloatW takes: the surrogate pair's extent in the
+        // face's own font (rasterize draws nothing past the BMP, so no fallback to agree with).
+        uint32_t offset = code_point - 0x10000;
+        WCHAR pair[2] = {(WCHAR)(0xD800 + (offset >> 10)), (WCHAR)(0xDC00 + (offset & 0x3FF))};
+        SIZE extent;
+        SelectObject(measurer->dc, own);
+        return GetTextExtentPoint32W(measurer->dc, pair, 2, &extent) ? (float)extent.cx / MEASURE_EM : -1;
+    }
+    HFONT font = own;
+    if (!font_has(measurer->dc, own, code_point)) {
+        for (int fallback = 0; fallback < FALLBACK_COUNT; fallback++) {
+            HFONT other = measure_font(measurer, face, fallback);
+            if (other && font_has(measurer->dc, other, code_point)) {
+                font = other;
+                break;
+            }
+        }
+    }
+    SelectObject(measurer->dc, font);
+    ABCFLOAT width;
+    if (!GetCharABCWidthsFloatW(measurer->dc, code_point, code_point, &width))
+        return -1;
+    return (width.abcfA + width.abcfB + width.abcfC) / MEASURE_EM;
+}
+
+static void release_measurer(TextMeasurer *measurer)
+{
+    if (measurer->dc)
+        DeleteDC(measurer->dc);
+    for (int face = 0; face < FONT_FACE_COUNT; face++) {
+        for (int font = 0; font < 1 + MEASURE_FALLBACKS; font++) {
+            if (measurer->fonts[face][font])
+                DeleteObject(measurer->fonts[face][font]);
+        }
+    }
+    memset(measurer, 0, sizeof *measurer);
+}
+
+void text_measure_advances(void *context, int face, const uint32_t *code_points, uint32_t count, float *advances)
+{
+    App *app = context;
+    for (uint32_t index = 0; index < count; index++)
+        advances[index] = measure_with(&app->core_measurer, face, code_points[index]);
+}
+
+void text_release_core_measurer(App *app)
+{
+    release_measurer(&app->core_measurer);
+}
+
+// The UI thread's cache asks through its own measurer.
+static void measure_on_ui_thread(void *context, int face, const uint32_t *code_points, uint32_t count, float *advances)
+{
+    App *app = context;
+    for (uint32_t index = 0; index < count; index++)
+        advances[index] = measure_with(&app->ui_measurer, face, code_points[index]);
 }
 
 static GlyphCacheEntry *cache_slot(GlyphCache *cache, uint32_t code_point, uint32_t key)
@@ -158,10 +236,10 @@ static int rasterize(GlyphCache *cache, GlyphCacheEntry *entry, uint32_t code_po
     HFONT font = font_for(cache, key, -1);
     if (!font)
         return -1;
-    if (code_point >= 0x20 && !font_has(cache, font, code_point)) {
+    if (code_point >= 0x20 && !font_has(cache->dc, font, code_point)) {
         for (int fallback = 0; fallback < FALLBACK_COUNT; fallback++) {
             HFONT other = font_for(cache, key, fallback);
-            if (other && font_has(cache, other, code_point)) {
+            if (other && font_has(cache->dc, other, code_point)) {
                 font = other;
                 break;
             }
@@ -228,7 +306,7 @@ int text_glyph(void *context, uint32_t code_point, uint32_t text_flags, float si
     App *app = context;
     GlyphCache *cache = &app->glyphs;
     int face = face_of(text_flags);
-    glyph->advance = table_advance(&app->metrics, face, code_point) * size;
+    glyph->advance = layout_code_point_advance(&app->metrics, face, code_point) * size;
     int pixel_size = (int)(size + 0.5f);
     if (pixel_size < 1 || pixel_size > 4096 || code_point > 0xFFFF || (code_point >= 0xD800 && code_point <= 0xDFFF))
         return 0;
@@ -272,6 +350,11 @@ int text_glyph(void *context, uint32_t code_point, uint32_t text_flags, float si
 
 void text_release(App *app)
 {
+    release_measurer(&app->ui_measurer);
+    app->metrics.measured = NULL;
+    if (app->text_arena)
+        arena_destroy(app->text_arena);
+    app->text_arena = NULL;
     GlyphCache *cache = &app->glyphs;
     for (uint32_t index = 0; index < cache->font_count; index++)
         DeleteObject(cache->fonts[index].font);

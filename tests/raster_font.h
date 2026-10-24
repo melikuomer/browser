@@ -119,6 +119,7 @@ static int test_font_face(const TestFont *font, uint32_t flags)
 // the synthetic bold here keeps the advance).
 static void test_font_metrics(const TestFont *font, FontMetrics *metrics)
 {
+    memset(metrics, 0, sizeof *metrics);  // measured: none (#94), estimates past the table
     int faces[FONT_FACE_COUNT] = { TEST_FACE_REGULAR, TEST_FACE_REGULAR, TEST_FACE_MONOSPACE, TEST_FACE_MONOSPACE };
     for (int face = 0; face < FONT_FACE_COUNT; face++) {
         const stbtt_fontinfo *info = &font->faces[faces[face]];

@@ -1,0 +1,7 @@
+built test_layout
+built test_browser
+suite layout: passed 212 failed 0 skipped 0
+PASS background_title_starts
+PASS background_tab_title_updates_label
+PASS core_thread_scratch_freed
+suite browser: passed 162 failed 0 skipped 0

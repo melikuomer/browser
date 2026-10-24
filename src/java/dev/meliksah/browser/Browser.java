@@ -97,6 +97,14 @@ final class Browser {
         // A picture as RGBA pixels (the fallback when there is no surface), valid during the call.
         default void videoPixels(int surface, ByteBuffer rgba, int width, int height) {
         }
+
+        // Advances in em of code points past the font table (#94; platform.h measure_advances):
+        // each measured alone in face 0..3 (regular, bold, monospace, monospace bold) with the
+        // font the skin draws it with. false: this skin cannot (tools without fonts), and layout
+        // keeps its estimates. One call per text run's new code points; never marks.
+        default boolean measureAdvances(int face, int[] codePoints, float[] advances) {
+            return false;
+        }
     }
 
     // The command names this skin posts and carries out (src/c/browser_commands.c has the rows,
@@ -787,6 +795,11 @@ final class Browser {
     void videoPixels(int surface, ByteBuffer rgba, int width, int height) {
         transitions.incrementAndGet();
         skin.videoPixels(surface, rgba, width, height);
+    }
+
+    boolean measureAdvances(int face, int[] codePoints, float[] advances) {
+        transitions.incrementAndGet();
+        return skin.measureAdvances(face, codePoints, advances);
     }
 
     // Charsets the core leaves to the platform (Shift_JIS, GBK, Big5, ...): Java has them all.

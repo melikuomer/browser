@@ -270,6 +270,17 @@ public final class MainActivity extends Activity {
             }));
         }
 
+        // Core thread only (Paint is not thread-safe; the UI thread draws with its own).
+        private android.graphics.Paint measuring;
+
+        @Override
+        public boolean measureAdvances(int face, int[] codePoints, float[] advances) {
+            if (measuring == null) {
+                measuring = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.SUBPIXEL_TEXT_FLAG);
+            }
+            return PageView.measureAdvances(measuring, face, codePoints, advances);
+        }
+
         // WebP / AVIF: the one platform image service (no C decoder exists for either; NOTES.md
         // "#67"). Decoded to fit maximumWidth x maximumHeight (0 = unbounded), never up.
         @Override

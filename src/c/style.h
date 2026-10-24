@@ -258,6 +258,10 @@ const Arena *style_custom_arena(const Document *document);
 const Arena *style_user_agent_arena(void);
 // Frees what the style code holds outside the page arena; document_destroy calls it.
 void style_destroy(Document *document);
+// Frees this thread's style scratch (computed styles of a walk, the matcher's per-element cache,
+// pseudo styles, restyle marks). It grows again on the next style_compute. Call on a thread
+// that is done with pages and holds no document: the core thread at browser_destroy.
+void style_release_thread_scratch(void);
 // ::before (after = 0) / ::after (1) of an element: their style and content text, or NULL when
 // there is none. after = 2: its ::first-letter style (content NULL).
 const ComputedStyle *style_pseudo(const Document *document, uint32_t element, int after, const char **content, size_t *content_length);

@@ -325,6 +325,7 @@ typedef struct BrowserTab {
     uint8_t loaded;        // 0: restored from the session, loads when first shown
     uint8_t scripts_pending;
     uint8_t relayout_pending;
+    uint8_t title_stale;           // the page changed since its title was last read (background tabs read it at the frame)
     uint8_t script_frame_pending;
     uint8_t has_scroll_request;
     uint8_t console_dirty;
