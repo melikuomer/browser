@@ -2079,3 +2079,37 @@ Android drawText draws the run with its real widths, so the run's end lands past
   paying less than the bench showed (not measured on them). With the fix none of the three spill in the Latin loop.
 - **Also.** tests/measure/layout_ab.py printed "gate PASS" for a log with no rows (a bench killed after its header by
   a SIGPIPE); a missing gate site now fails.
+
+## #102: the double, misplaced caret in search boxes (owner's Windows m47 report, 2026-10-24)
+
+- **Causes, as facts.** (1) Both raster skins drew a caret of their own for the page's focused field on top of the
+  one the core draws with the text (layout.c draw_control): src/win32/win32_main.c build_field_caret (from #68, whose
+  comment said "the page draws the value, the skin the caret") and its copy in src/linux/linux_main.c (#90). The core
+  has drawn the caret since m5. The skin's was placed from the field's box with its own guesses: 3 px in instead of
+  CONTROL_PADDING's 5, the text measured at 0.6 x the box height (clamped 10..20 px) instead of the control font
+  (font-size x 0.8333), 0.2 x the height down. So it ran ahead of the text the longer the word: 7-10 px after
+  "weather" on DuckDuckGo and Google live, 25 px on a 44 px search-sized field, 31 / 37 device px at 125 / 150 %
+  scaling. Android never had it (its mirror EditText hides its cursor). (2) A click on the URL field did not blur the
+  page's field (Ctrl+L did): the core kept it focused and kept drawing its caret and focus ring next to the URL field's
+  caret. (3) The core's own caret sat at the box's top + CONTROL_PADDING, but add_control centers the text line in a
+  box the page made taller than the line (CSS height): 9 px above the text in a 44 px box.
+- **Fixes.** (1) The skins' function is deleted: one caret, the core's, drawn with the text it belongs to, scrolled,
+  clipped and scaled with the page. ShownField.box stays (an IME window would be placed by it) with a comment that
+  it is never a caret. (2) on_click's URL hit calls leave_field first, both skins. (3) The caret's top is the
+  baseline less the control font's ascent: the line the text is drawn on, equal to the old value whenever the box is
+  not taller than its line.
+- **Scaling (hypothesis b) and page CSS (c).** Not causes of their own. raster.c accumulates the pen in float and
+  places each glyph at the pen (Win32 drops only the quarter-pixel offset, under 1 px, no drift); the core's caret
+  rect goes through the same device_x. Measured on Linux at Xft.dpi 120 and 144: one caret at ink_right + 1 device px.
+  Page padding, text-indent and text-align move neither text nor caret (both start at CONTROL_PADDING): a fidelity gap
+  (Chrome draws the text at the page's padding), not a caret bug. (d) one focused node per document: not seen.
+- **Tests.** test_layout control_caret_on_text_line_in_tall_box; linux_smoke input_caret_one, input_caret_place,
+  input_caret_url_blur (a 400x44 field in site/input.html, caret bars counted by tests/linux_smoke/caret_stats.py).
+  Windows: compiled (windows_compile, build-windows.sh + check-windows.sh), not run: the Win32 change is the same
+  deletion and the same one-line leave_field as Linux's.
+- **Found on the way, not fixed here.** (a) Bing home on the Linux build: the textarea is laid out at page y 980 under
+  a page-sized SVG, and after a click and typing the core thread ran at 100 % for minutes, console and commands
+  unanswered, SIGTERM not enough (logs/094747-102-bing-hang-gdb.log, stripped stack). (b) Google's basic page: a
+  click in the middle of the search input hits DIV.ds, its wrapper (document.elementFromPoint gives DIV.ds), so the
+  field cannot be focused by clicking on Linux. (c) www.wikipedia.org answers 403 "Please respect our robot policy" to
+  the Linux build's User-Agent.

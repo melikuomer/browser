@@ -4722,3 +4722,37 @@
   "input_caret_url_blur: PASS (blurred, carets 0 at - ink_right 79)" [logs/101000-102-f2-smoke.log]; windows_compile
   "passed 42 failed 0 skipped 0" [logs/101126-102-f2-windows-compile.log]. Red was "input_caret_url_blur: FAIL (no blur
   after the URL click (title=Searched weather); field: carets 1" [logs/095311-102-red-smoke-before.log].
+- 10:12-11:12 Gate for F3 on the frozen final tree (F1 + F2 + F3 + NOTES "#102"), host under load from other lanes
+  (load average 5-7 on 2 vCPUs): tests/run.sh [logs/101249-102-final-host-suites.log] cut by my own `timeout 3600`
+  during raster_diff (exit 124), so raster_diff and linux_smoke did not run in it (run separately below). Every suite
+  that ran: failed 0 - arena 20/0/0, raster 116/0/0, html_tokenizer 64/0/0, html_tree 73/0/0, layout 238/0/0, css 29/0/0,
+  style 86/0/0, cookies 27/0/0, url 92/0/0, media 88/0/0, mediacodec 114/0/0, media_android 41/0/0, config 35/0/0,
+  session 36/0/0, forms 62/0/0, selector 69/0/0, macos_compile 39/0/0, windows_compile 42/0/0, html5lib_tokenizer
+  6976/0/60 (standing skips), html5lib_tree 1792/0/0, js_seam 43/0/0, js_dom 93/0/0, js_lifetime 22/0/0, js_timers
+  30/0/0, js_events 45/0/0, js_scripts 34/0/0, js_forms 43/0/0, js_frames 49/0/0, js_workers 50/0/0, images 73/0/0,
+  web_globals 398/0/0, error_log 19/0/0, script_cache 27/0/0, browser 179/0/0, media_element 33/0/0, about 72/0/0,
+  ShellTest 14/0/0, DomTest 17/0/0, BrowserTest 17/0/0, kagi_stream 2/0/0; wpt_fast "passed 272 failed 266 skipped 0
+  (regressions 1, improved 12)".
+- 11:13 The one wpt_fast regression, /url/failure.html (expected 249 subtests, got 0): alone with the suite's 4 s
+  per-test timeout it again gives 0 [logs/111333-102-wpt-url-failure.log]; with --timeout 20000 it gives its expected
+  "subtests 249 passed 926 failed", the run taking 71 s at load 7.4 [logs/111430-102-wpt-url-failure-timeout20s.log].
+  A timeout under load, not a result change: the test parses URLs and has no form control (the only code F3 touches).
+- 11:17-11:59 The gate's ASan+UBSan host suites (gcc 14.2.0) on the same frozen tree [logs/111723-102-final-asan.log]
+  (the first attempt, logs/111250-102-final-asan.log, was stopped by me 4 min in to give it a longer timeout): "suites failed 1";
+  every suite failed 0 (layout 238/0/0, browser 179/0/0, web_globals 398/0/0, forms 62/0/0, js_forms 43/0/0, ...)
+  except script_cache 26/1/0: flush_returns_when_paused_mid_job "flush still waiting 2 s after the paused writer
+  finished its job" - the pre-existing timing flake #89 recorded (PROGRESS "22:00", base failing it too); this tree
+  does not touch script_cache.c. Rerun of the same ASan binary three times: 27/0/0 each
+  [logs/115938-102-asan-script-cache-rerun.log]. The SEGV line is test_error_log's deliberate crash child (passes).
+  Skipped under SANITIZE, standing: linux_smoke, DomTest, BrowserTest, raster_diff.
+- 11:59-12:12 The rest of the F3 gate on the same frozen tree (/tmp/w-e3bf35/tools/gate-final-2.sh):
+  - Linux skin under ASan+UBSan (gcc 14.2.0 -O1 -g) [logs/115903-102-final-build-linux-asan.log]; linux_smoke against
+    it with detect_leaks=0: "passed 28 failed 0 skipped 0", 0 sanitizer reports in the kept traces
+    [logs/120358-102-final-smoke-asan.log].
+  - Windows: scripts/build-windows.sh wcaret -> out/browser-wcaret.exe 3346432 B, sha256 7a52dc70...
+    [logs/120451-102-final-build-windows.log]; check-windows.sh "checks passed 6 failed 0"
+    [logs/120626-102-final-check-windows.log]. Not numbered, not published, not run (no Windows here).
+  - run.sh's last two suites, as run.sh runs them: raster_diff "passed 6 failed 0 skipped 0"
+    [logs/120626-102-final-raster-diff.log]; linux_smoke (its own -O2 dev build) "passed 28 failed 0 skipped 0" with
+    input_caret_one / input_caret_place / input_caret_url_blur PASS [logs/120710-102-final-linux-smoke.log].
+  - Tools: clang 22.1.8 (zig cc), gcc 14.2.0 for ASan, openjdk 21.0.12.1. No Node in this project.

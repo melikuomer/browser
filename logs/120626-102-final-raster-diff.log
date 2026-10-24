@@ -1,0 +1,16 @@
+(cc: gcc (Debian 14.2.0-19) 14.2.0; java: openjdk version "21.0.12.1" 2026-08-18 LTS; tree 3b0b2c9+dirty; tolerance 16/255 for 0.9999 of non-text pixels)
+---- layout width 412, viewport 915, scale 2, first 2400 CSS px
+hackernews        width  412 sheets  1 | list    29460 B,    752 items, content  1772 px | drawn 824x3544 @2x: whole, 0 culled, 3383 glyphs, 4 paths, scratch 8192 B | layout 3.1 ms, raster 18.8 ms (cold glyph cache)
+hackernews-412             824x3544 @2.00x | other 1211975 px: exact 100.000 %, <=2 100.000 %, <=8 100.000 %, <=16 100.0000 %, <=32 100.0000 %, max 0 | text 1698096 px: mean |diff| 4.51, ink raster/java 0.997 | strokes 10185 px, 2456 over | java2d 155 ms | PASS
+github            width  412 sheets 28 | list   175944 B,   2052 items, content 11188 px | drawn 824x4800 @2x: whole, 1224 culled, 669 glyphs, 35 paths, scratch 82688 B | layout 221.5 ms, raster 15.8 ms (cold glyph cache)
+github-412                 824x4800 @2.00x | other 3094969 px: exact 99.803 %, <=2 99.923 %, <=8 99.993 %, <=16 99.9999 %, <=32 100.0000 %, max 28 (over tolerance in 385,69-440,2438) | text 833314 px: mean |diff| 3.08, ink raster/java 1.001 | strokes 26917 px, 3385 over | java2d 222 ms | PASS
+kagi              width  412 sheets  3 | list    22632 B,    441 items, content  7321 px | drawn 824x4800 @2x: whole, 199 culled, 1214 glyphs, 20 paths, scratch 28928 B | layout 6.2 ms, raster 16.7 ms (cold glyph cache)
+kagi-412                   824x4800 @2.00x | other 2764385 px: exact 99.831 %, <=2 99.910 %, <=8 99.938 %, <=16 100.0000 %, <=32 100.0000 %, max 17 (over tolerance in 46,72-46,72) | text 1179727 px: mean |diff| 17.18, ink raster/java 0.985 | strokes 11088 px, 1328 over | java2d 127 ms | PASS
+---- layout width 1920, viewport 1080, scale 1, first 2400 CSS px
+hackernews        width 1920 sheets  1 | list    27928 B,    728 items, content  1249 px | drawn 1920x1249 @1x: whole, 0 culled, 3383 glyphs, 4 paths, scratch 4096 B | layout 3.1 ms, raster 10.9 ms (cold glyph cache)
+hackernews-1920            1920x1249 @1.00x | other 2022559 px: exact 100.000 %, <=2 100.000 %, <=8 100.000 %, <=16 100.0000 %, <=32 100.0000 %, max 0 | text 373623 px: mean |diff| 8.11, ink raster/java 0.980 | strokes 1898 px, 554 over | java2d 82 ms | PASS
+github            width 1920 sheets 28 | list   177960 B,   2083 items, content 11402 px | drawn 1920x2400 @1x: whole, 1183 culled, 736 glyphs, 67 paths, scratch 89856 B | layout 233.7 ms, raster 17.2 ms (cold glyph cache)
+github-1920                1920x2400 @1.00x | other 4270486 px: exact 99.867 %, <=2 99.962 %, <=8 99.997 %, <=16 100.0000 %, <=32 100.0000 %, max 65 (over tolerance in 192,1165-192,1165) | text 329223 px: mean |diff| 4.47, ink raster/java 1.002 | strokes 8291 px, 1454 over | java2d 187 ms | PASS
+kagi              width 1920 sheets  3 | list    21756 B,    406 items, content  6503 px | drawn 1920x2400 @1x: whole, 160 culled, 1401 glyphs, 23 paths, scratch 20224 B | layout 6.4 ms, raster 13.9 ms (cold glyph cache)
+kagi-1920                  1920x2400 @1.00x | other 4154516 px: exact 99.842 %, <=2 99.876 %, <=8 99.937 %, <=16 99.9998 %, <=32 100.0000 %, max 19 (over tolerance in 408,1042-531,1502) | text 450509 px: mean |diff| 23.80, ink raster/java 0.982 | strokes 2975 px, 232 over | java2d 237 ms | PASS
+suite raster_diff: passed 6 failed 0 skipped 0

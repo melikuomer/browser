@@ -23,8 +23,8 @@
 #   webp            a lossless WebP with alpha through the platform's decode_image (libavcodec)
 #   no_shm          the page on an Xvfb without MIT-SHM: the XPutImage path draws it
 #   input_*         synthetic X events (tests/linux_input.c) into one running browser: typing into
-#                   a page's field, one caret in a 44 px search-sized field and none left in the
-#                   page once a click gives the URL field the keyboard (#102,
+#                   a page's field, one caret on the text's line in a 44 px search-sized field and
+#                   none left in the page once a click gives the URL field the keyboard (#102,
 #                   tests/linux_smoke/caret_stats.py), the wheel, a link click, Alt+Left, Ctrl+L + typing + Enter,
 #                   Ctrl+C to another client, Ctrl+V from another client, Ctrl+T, the palette,
 #                   and closing the window as a window manager does (WM_DELETE_WINDOW)
@@ -354,6 +354,17 @@ else
         caret=(carets "?" at "-" ink_right -1)
     fi
     if [ "${caret[1]}" = 1 ]; then pass input_caret_one "${caret[*]}"; else fail input_caret_one "want 1 caret in the field, got: ${caret[*]} ($(last_seen)); $WORK/caret.png"; fi
+    # The one caret on the text's line: that line (16 x 0.8333 x 1.2 = 16 px) is centered in the 44 px
+    # box, so its top is 14 px under the box's (244), give or take 2; its left edge 1..4 px past the ink.
+    caret_top=$(echo "${caret[3]:-}" | sed -n 's|^[0-9]*-[0-9]*/\([0-9]*\)-[0-9]*$|\1|p')
+    caret_left=$(echo "${caret[3]:-}" | sed -n 's|^\([0-9]*\)-.*|\1|p')
+    ink_right=${caret[5]:--1}
+    if [ "${caret[1]}" = 1 ] && [ -n "$caret_top" ] && [ "$caret_top" -ge 256 ] && [ "$caret_top" -le 260 ] &&
+        [ "$((caret_left - ink_right))" -ge 1 ] && [ "$((caret_left - ink_right))" -le 4 ]; then
+        pass input_caret_place "top $caret_top (box 244), left $caret_left after ink at $ink_right"
+    else
+        fail input_caret_place "want top 256..260 and 1..4 px after the ink: ${caret[*]}; $WORK/caret.png"
+    fi
     # A click on the URL field takes the keyboard from the page: the field is blurred (its listener
     # retitles the page) and no caret is left in it beside the URL field's.
     mark
