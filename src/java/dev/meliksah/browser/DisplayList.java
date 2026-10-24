@@ -31,8 +31,10 @@ final class DisplayList {
     // below. Points are already in CSS px (layout.c paint_svg flattened everything into
     // move/line/cubic/close), so drawing replays them.
     static final int PATH = 9;
-    // A <video>'s box (#89): x, y, width, height; flags the surface. The phone has no decoder yet,
-    // so PageView draws it black (a poster, when there is one, arrives as an IMAGE instead).
+    // A <video>'s box (#89): x, y, width, height; flags the surface (platform.h video_frame's id),
+    // fontSize the ordinal into the video arrays below. PageView draws it black until the surface
+    // has a picture (a poster, when there is one, arrives as an IMAGE instead), then leaves the
+    // picture's rectangle transparent over the TextureView the shell put under it (#91).
     static final int VIDEO = 13;
     static final int PATH_EVENODD = 1;
     static final int PATH_MOVE = 0;
@@ -80,6 +82,12 @@ final class DisplayList {
     float[] pathData = new float[0];
     int pathCount;
     int pathDataUsed;
+    // VIDEO only (#91): per video its item index, natural width and height (0 unknown), and
+    // whether it sits in a fixed layer (viewport coordinates, not scrolled).
+    int[] videoItems = new int[0];
+    int[] videoNatural = new int[0];
+    boolean[] videoFixed = new boolean[0];
+    int videoCount;
 
     private DisplayList(int count, float contentWidth, float contentHeight) {
         this.count = count;
@@ -114,6 +122,7 @@ final class DisplayList {
             throw new IllegalArgumentException("display list count " + count);
         }
         DisplayList list = new DisplayList(count, buffer.getFloat(), buffer.getFloat());
+        boolean fixed = false;
         for (int index = 0; index < count; index++) {
             int kind = buffer.getInt();
             list.kinds[index] = kind;
@@ -219,15 +228,28 @@ final class DisplayList {
                 list.fontSize[index] = ordinal;
             } else if (kind == CLIP_POP || kind == LAYER) {
                 list.flags[index] = buffer.getInt();
+                if (kind == LAYER) {
+                    fixed = list.flags[index] == LAYER_FIXED;
+                }
             } else if (kind == VIDEO) {
                 list.x[index] = buffer.getFloat();
                 list.y[index] = buffer.getFloat();
                 list.width[index] = buffer.getFloat();
                 list.height[index] = buffer.getFloat();
                 list.flags[index] = buffer.getInt();
-                buffer.getInt();
-                buffer.getInt();
-                buffer.getInt();
+                int ordinal = list.videoCount++;
+                if (ordinal >= list.videoItems.length) {
+                    int capacity = Math.max(2, list.videoItems.length * 2);
+                    list.videoItems = java.util.Arrays.copyOf(list.videoItems, capacity);
+                    list.videoNatural = java.util.Arrays.copyOf(list.videoNatural, capacity * 2);
+                    list.videoFixed = java.util.Arrays.copyOf(list.videoFixed, capacity);
+                }
+                list.videoItems[ordinal] = index;
+                list.videoNatural[ordinal * 2] = buffer.getInt();
+                list.videoNatural[ordinal * 2 + 1] = buffer.getInt();
+                buffer.getInt();  // object-fit: 0 (contain) is the only value layout writes
+                list.videoFixed[ordinal] = fixed;
+                list.fontSize[index] = ordinal;
                 list.colors[index] = 0xFF000000;
             } else {
                 throw new IllegalArgumentException("display list item kind " + kind);
@@ -237,6 +259,29 @@ final class DisplayList {
             throw new IllegalArgumentException("display list has " + buffer.remaining() + " trailing bytes");
         }
         return list;
+    }
+
+    // Where video `ordinal`'s picture goes inside its box (object-fit: contain, centred), CSS px,
+    // into out[0..3] as left, top, right, bottom. The box itself when the size is unknown.
+    void videoPicture(int ordinal, int pictureWidth, int pictureHeight, float[] out) {
+        int index = videoItems[ordinal];
+        float boxWidth = width[index];
+        float boxHeight = height[index];
+        float left = x[index];
+        float top = y[index];
+        if (pictureWidth > 0 && pictureHeight > 0 && boxWidth > 0 && boxHeight > 0) {
+            float fit = Math.min(boxWidth / pictureWidth, boxHeight / pictureHeight);
+            float shownWidth = pictureWidth * fit;
+            float shownHeight = pictureHeight * fit;
+            left += (boxWidth - shownWidth) / 2;
+            top += (boxHeight - shownHeight) / 2;
+            boxWidth = shownWidth;
+            boxHeight = shownHeight;
+        }
+        out[0] = left;
+        out[1] = top;
+        out[2] = left + boxWidth;
+        out[3] = top + boxHeight;
     }
 
     private static String readString(ByteBuffer buffer, byte[] bytes) {

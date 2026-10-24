@@ -1,0 +1,4 @@
+tests/test_media_android.c:14:10: fatal error: 'fake_ndk.h' file not found
+   14 | #include "fake_ndk.h"
+      |          ^~~~~~~~~~~~
+1 error generated.

@@ -1,0 +1,5 @@
+suite media_element: passed 33 failed 0 skipped 0
+suite about: passed 72 failed 0 skipped 0
+== mediacodec + media_android (gcc ASan+UBSan, earlier the same tree)
+suite media_android: passed 41 failed 0 skipped 0
+suite mediacodec: passed 114 failed 0 skipped 0

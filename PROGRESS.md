@@ -4283,8 +4283,70 @@
   device runs the media clock fast (no pacing); the page-load cost of a few % (NOTES "#93").
 - Done 2026-10-24 03:15.
 
+## #91: real decode on Android (AMediaCodec, AAudio, a native video surface), branch amedia (2026-10-23)
+
+- 21:45 start. claude-usage: weekly all-models 33 % (guard 85 %), session 24 %. Read INBOX up to 2026-10-23 21:40,
+  JOB-RULES.md, NOTES.md "#89", skills browser-release and ab-measure. #89 still running on main (amedia = main at
+  0163158); main gets merged in when #89 is done. Highest artifact built anywhere: m33 (exe), so the APK is m34 or later.
+  Plan: (1) src/c/mediacodec_config.{h,c}, platform-free, host red tests first (codec string -> MIME/profile/level,
+  avcC/hvcC/av1C/vpcC/ASC/OpusHead/Vorbis -> csd-N, length-prefixed NALs -> Annex B, I420/NV12 -> BGRA);
+  (2) src/c/media_android.c: AMediaCodec decoders (synchronous dequeue = the seam's pull model), AAudio sink and clock,
+  AMediaCodecStore support answers (API 36, dlsym) with MediaCodecList.findDecoderForFormat over JNI below 36;
+  (3) the skin: a SurfaceTexture per <video> surface (process lifetime, survives the Activity), a TextureView under
+  PageView at the VIDEO rect, PageView clips the rect out of what is drawn before the VIDEO item; BGRA fallback;
+  (4) check.sh checks for the new libraries/symbols; (5) phone checklist; (6) release per browser-release.
+- 22:03 src/c/mediacodec_config.{h,c} + tests/test_mediacodec.c (wired into tests/run.sh). Red first against stubs:
+  "suite mediacodec: passed 37 failed 77" [logs/215902-91-mediacodec-red.log] (the 37 are refusal cases a stub passes).
+  Implemented: "passed 114 failed 0 skipped 0" [logs/220256-91-mediacodec-green.log], gcc ASan+UBSan the same
+  [logs/220258-91-mediacodec-asan.log]. Oracle: ffmpeg h264_mp4toannexb / hevc_mp4toannexb on the fixtures (csd and
+  first-sample lengths + Adler-32 in the test's header). Opus csd-2 = 80 ms: C2SoftOpusDec keeps each input's timestamp
+  on its output and discards the pre-roll after a flush (read from AOSP main, C2SoftOpusDec.cpp onFlush_sm/process).
+- 22:08 seam (platform.h): PlatformMediaConfig.surface (the element's surface, for a decoder that renders into the
+  skin's view), PLATFORM_MEDIA_HELD_FRAMES 4 with the held-picture contract written down (media_player.c's
+  DECODED_FRAMES is now that constant), Platform.media_status (about:media's platform line: open/opened/closed counts).
+  media_player.c: open.surface; VIDEO_OUTSTANDING 8 -> 24 (a hardware H.264 decoder may hold 16 frames before its
+  first output; the fake still says full at 8, so host behaviour is unchanged). Red against HEAD's media_player.c and
+  browser_about.c: "suite media_element: passed 31 failed 2" [logs/220504-91-media-element-red.log]; green "passed 33
+  failed 0" [logs/220705-91-media-element-green.log]; about "passed 72 failed 0" [logs/220713-91-about.log].
+- 22:20-23:10 src/c/media_android.{h,c} (AMediaCodec sync decoders, codec store via dlsym / MediaCodecList over JNI,
+  AAudio sink and clock, surfaces), jni_browser.c plugs it on Android, build.sh links libmediandk/libaaudio/libandroid/
+  libdl. Dev NDK link of both ABIs with -Werror: no symbol unresolved against API 26, no API 28/36 import
+  [logs/222026-91-ndk-dev-link.log]. Java: Browser.Skin video calls, Shell.Video (SurfaceTexture per surface),
+  TextureView layer under PageView, PageView's CLEAR rectangle in a hardware layer, DisplayList VIDEO side table
+  (ShellTest 14/0 incl. 3 new). check.sh: NEEDED libraries, media imports, store by dlsym only, Browser video methods.
+  tests/test_media_android.c on tests/fake_ndk: "passed 41 failed 0" [logs/222836-91-media-android.log], ASan+UBSan the
+  same [logs/222914-91-media-android-asan.log]; mutants (no held limit; no pending end) fail it
+  [logs/222850-91-media-android-mutations.log]. macos/windows compile skip media_android.c (NDK only).
+  Full host run [logs/223052-91-run-full.log]: every suite failed 0; wpt_fast "passed 266 failed 264 skipped 0
+  (regressions 0, improved 9)"; html5lib tokenizer skipped 60 (standing); "suites failed 0"; java openjdk 21.0.12.1.
+- 22:56 merged main (#89 done at 7192700: m34 APK, m35 exe) into amedia (def5972; NOTES/PROGRESS both sides kept).
+  Release suites on the merged tree [logs/225859-91-release-suites.log]: every suite failed 0 (mediacodec 114/0,
+  media_android 41/0, media 88/0, media_element 33/0, about 72/0, browser 157/0, ShellTest 14/0, DomTest 17/0,
+  BrowserTest 17/0, html5lib_tokenizer skipped 60 standing); wpt_fast "passed 266 failed 264 skipped 0 (regressions 0,
+  improved 9)"; "suites failed 0"; host cc clang 22.1.8 (zig), java openjdk 21.0.12.1. Read INBOX (main tree) up to
+  2026-10-23 21:40: nothing new.
+- 23:05 ASan+UBSan (gcc) on the touched core suites [logs/230338-91-release-asan.log]: media_element 33/0, about 72/0
+  (mediacodec 114/0 and media_android 41/0 earlier on the same code). Speedometer [logs/231005-91-speedometer.log]:
+  20 of 20 workloads "done true", 20 "no error" (port 8041, main's fixture). Page-load A/B not run: the load path is
+  untouched (media_player.c's constants and open.surface, about:media's line; pages without media never reach them).
+- 23:08 release number: m36 and m37 are the Linux builds (#90, #92), so the APK is m38 (versionCode 39). Dry merge of
+  today's main (1769159, Linux merged) into amedia: only NOTES.md/PROGRESS.md append conflicts.
+- 23:16 m38 built from clean [logs/231109-91-build-m38.log]: out/browser-m38.apk 4925140 B, sha256
+  6cb66659a1ccd5819c9719012d0ddadbd2fbb06b7ea2fd776a0b5d55576f1f20, versionCode 39. check.sh "checks passed 30 failed 0"
+  [logs/231607-91-check-m38.log] (11 new: NEEDED libmediandk/libaaudio/libandroid per ABI, media imports per ABI,
+  the API 36 store by dlsym only per ABI, the Browser video methods in the dex). Page: download-page.py ->
+  download-page/index.html (notes-m38.html), verify-download-page.py "network calls False ... OK"
+  [logs/231618-91-download-page-m38.log]. Not published; nothing ran on a device.
+
 ## #96 (worker w-ede378): merge branch amedia (#91 Android decode, b659253) into main
 
 - Claimed 03:18 (2026-10-24) right after #93 (done 4eb1e5b). claude-usage weekly 47 % (guard 85 %). INBOX read to 01:15.
   amedia brings 07f2691, 087acd4, a60f2d2, def5972 (main #89 merged into it), b659253 (m38 APK); merge base 7192700.
   #93 already built m39/m40/m41 after its own changes, so this builds the next APK number with both.
+- 03:22 merge: conflicts only in NOTES.md and PROGRESS.md (appends: both sides kept; #96's section moved after #91's)
+  and scripts/build.sh (the version lines only: main's m39/versionCode 40 kept until this item's build sets the next
+  number); src/c/browser_about.c, tests/run.sh and the rest merged without conflict.
+- 03:19-03:30 host suites on the merged tree, LINUX_DISPLAY=:193 [logs/031919-96-host-tests.log]: "suites failed 0"; mediacodec 114/0/0 (as
+  expected), media_android 41/0/0, media 88/0/0, media_element 33/0/0, about 72/0/0, web_globals 398/0/0, browser
+  161/0/0, linux_smoke 24/0/0, html5lib_tokenizer 6976/0/60 (standing skips), wpt_fast 272/266 (regressions 0, improved
+  12).

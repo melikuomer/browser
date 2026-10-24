@@ -17,6 +17,7 @@
 #ifndef BROWSER_MEDIA_FAKE_H
 #define BROWSER_MEDIA_FAKE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "platform.h"
@@ -85,5 +86,7 @@ int64_t media_fake_audio_position(MediaFake *fake, uint64_t sink);
 void media_fake_audio_pause(MediaFake *fake, uint64_t sink, int paused);
 void media_fake_audio_flush(MediaFake *fake, uint64_t sink);
 void media_fake_audio_close(MediaFake *fake, uint64_t sink);
+// Platform.media_status's line for this decoder: open, opened and closed counts.
+void media_fake_status(MediaFake *fake, char *text, size_t capacity);
 
 #endif

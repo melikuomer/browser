@@ -1,0 +1,46 @@
+tests/fake_ndk/fake_ndk.c: In function ‘AMediaCodec_configure’:
+tests/fake_ndk/fake_ndk.c:169:52: error: ‘%s’ directive output may be truncated writing up to 47 bytes into a region of size 32 [-Werror=format-truncation=]
+  169 |     snprintf(visible->mime, sizeof visible->mime, "%s", mime->text);
+      |                                                    ^~
+tests/fake_ndk/fake_ndk.c:169:5: note: ‘snprintf’ output between 1 and 48 bytes into a destination of size 32
+  169 |     snprintf(visible->mime, sizeof visible->mime, "%s", mime->text);
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+tests/fake_ndk/fake_ndk.c:176:40: error: ‘%d’ directive output may be truncated writing between 1 and 11 bytes into a region of size 4 [-Werror=format-truncation=]
+  176 |         snprintf(key, sizeof key, "csd-%d", index);
+      |                                        ^~
+tests/fake_ndk/fake_ndk.c:176:35: note: directive argument in the range [-2147483646, 2]
+  176 |         snprintf(key, sizeof key, "csd-%d", index);
+      |                                   ^~~~~~~~
+tests/fake_ndk/fake_ndk.c:176:9: note: ‘snprintf’ output between 6 and 16 bytes into a destination of size 8
+  176 |         snprintf(key, sizeof key, "csd-%d", index);
+      |         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+cc1: all warnings being treated as errors
+src/c/media_android.c: In function ‘android_media_decoder_open’:
+src/c/media_android.c:428:40: error: ‘%u’ directive output may be truncated writing between 1 and 10 bytes into a region of size 4 [-Werror=format-truncation=]
+  428 |         snprintf(key, sizeof key, "csd-%u", index);
+      |                                        ^~
+src/c/media_android.c:428:35: note: directive argument in the range [0, 4294967294]
+  428 |         snprintf(key, sizeof key, "csd-%u", index);
+      |                                   ^~~~~~~~
+src/c/media_android.c:428:9: note: ‘snprintf’ output between 6 and 15 bytes into a destination of size 8
+  428 |         snprintf(key, sizeof key, "csd-%u", index);
+      |         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+src/c/media_android.c: In function ‘android_media_decoder_feed’:
+src/c/media_android.c:533:99: error: ‘-byte input buffer’ directive output may be truncated writing 18 bytes into a region of size between 0 and 105 [-Werror=format-truncation=]
+  533 |         snprintf(text, sizeof text, "%s: a sample of %zu bytes is malformed or larger than the %zu-byte input buffer", decoder->name, sample->length,
+      |                                                                                                   ^~~~~~~~~~~~~~~~~~
+src/c/media_android.c:533:9: note: ‘snprintf’ output between 74 and 207 bytes into a destination of size 160
+  533 |         snprintf(text, sizeof text, "%s: a sample of %zu bytes is malformed or larger than the %zu-byte input buffer", decoder->name, sample->length,
+      |         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  534 |                  capacity);
+      |                  ~~~~~~~~~
+src/c/media_android.c:514:40: error: ‘: dequeueInputBuffer failed .’ directive output may be truncated writing 29 bytes into a region of size between 25 and 120 [-Werror=format-truncation=]
+  514 |         snprintf(text, sizeof text, "%s: dequeueInputBuffer failed (%zd)", decoder->name, index);
+      |                                        ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+src/c/media_android.c:514:37: note: directive argument in the range [-9223372036854775808, -2]
+  514 |         snprintf(text, sizeof text, "%s: dequeueInputBuffer failed (%zd)", decoder->name, index);
+      |                                     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+src/c/media_android.c:514:9: note: ‘snprintf’ output between 33 and 146 bytes into a destination of size 120
+  514 |         snprintf(text, sizeof text, "%s: dequeueInputBuffer failed (%zd)", decoder->name, index);
+      |         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+cc1: all warnings being treated as errors

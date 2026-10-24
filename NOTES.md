@@ -1819,3 +1819,113 @@ hand over the OS's own APIs; the core is untouched unless a POSIX gap shows up.
   and timer budget 20 s (longest run 4.1 s here, about five times that), whole-body fetch cap 32 MB (its app script is
   10.8 MB). One heap cap for every platform: a page needs the same heap on a phone; the sum over many tabs is not bounded
   by a per-page cap.
+
+## #91: video and audio on the phone: MediaCodec, AAudio, a native video surface (2026-10-23, branch amedia)
+
+The YouTube goal's Android half: platform.h's media calls (#89) on the phone, in C through the NDK. Nothing here ran
+on a device (owner rule: no emulator); what was checked, and how, is at the end with the owner's phone checklist.
+
+**Files.** src/c/mediacodec_config.{h,c}: what MediaCodec is handed, platform-free byte transforms (codec string ->
+MIME type, profile, level; configuration record -> csd-N; length-prefixed NAL units -> start codes; YUV layouts ->
+BGRA; PCM -> float). src/c/media_android.{h,c}: the Platform media functions on AMediaCodec, AAudio and ANativeWindow,
+plugged by jni_browser.c on Android (tools mode keeps the fake decoder). Java: Browser.Skin's four video calls
+(videoSurface, videoShown, videoGone, videoPixels; host skins inherit no-op defaults), MainActivity.Shell.Video (a
+SurfaceTexture per <video> surface), the TextureView layer under PageView, PageView's transparent picture rectangle,
+DisplayList's VIDEO side table. Seam (platform.h): PlatformMediaConfig.surface, PLATFORM_MEDIA_HELD_FRAMES and its
+contract, Platform.media_status (about:media's platform line). Tests: tests/test_mediacodec.c, tests/test_media_android.c
+on tests/fake_ndk (headers and fakes for the NDK calls used), ShellTest's VIDEO cases, check.sh's media checks.
+
+**Decoders.** AMediaCodec in synchronous mode: dequeue with timeout 0 is exactly the seam's pull model, and the core
+already polls (5 ms while a picture is pending, the frame/PCM ticks while playing), so no wake and no callback thread.
+Which decoder: on API 36 the codec store from C (AMediaCodecStore_findNextDecoderForFormat with mime, profile, level,
+and the track's size at open; reached by dlsym because the APK's minSdk is 26; secure-only decoders skipped); below 36
+MediaCodecList.findDecoderForFormat called over JNI from C (the framework's answer, no Java of ours); with neither,
+createDecoderByType at open and canPlayType says "" (no guess). The same question answers canPlayType and
+MediaSource.isTypeSupported, so the answer is the device's, per profile and level. Refused before asking: PQ and HLG
+transfer functions in vp09/av01 strings (the TextureView composes in SDR: YouTube would send HDR and the owner would
+see washed-out colour), AV1 High/Professional and HEVC range extensions (Android has no constant for them).
+Constrained Baseline/High ask for Baseline/High (a superset decoder decodes them; not every decoder lists the
+constrained constants).
+
+**csd per Android's MediaCodec table.** H.264: SPS -> csd-0, PPS -> csd-1, Annex B. HEVC: every hvcC array (VPS, SPS,
+PPS, SEI) -> csd-0. AV1: the av1C record. VP9: WebM's CodecPrivate feature list, made from an mp4 vpcC (WebM's passes
+as it is). AAC: the AudioSpecificConfig. Opus: OpusHead, the codec delay in ns, the seek pre-roll (80 ms) in ns: AOSP's
+C2SoftOpusDec (read on main) keeps each input's timestamp on its output and discards the delay at the start and the
+pre-roll after a flush, so what the core places by timestamp stays in sync (after a seek the first 80 ms are not
+heard). Vorbis: identification and setup headers out of the Xiph lacing. FLAC: fLaC and its blocks. Samples' NAL
+length prefixes are rewritten to start codes straight into the codec's input buffer (no extra copy). Checked against
+ffmpeg's h264_mp4toannexb / hevc_mp4toannexb output for the fixtures (lengths and Adler-32 in test_mediacodec.c).
+
+**Video out: a native surface, no CPU copy.** The core now names the element's surface when it opens a video decoder.
+The skin makes a SurfaceTexture for it on the core thread, detached from any GL context (the API 26 constructor), and
+a Surface over it; C takes its ANativeWindow and configures the decoder on it. A TextureView under PageView shows the
+texture at the picture's rectangle (object-fit contain from the VIDEO item's natural size). While such a view is
+placed, PageView draws into a hardware layer and clears the picture's rectangle (PorterDuff CLEAR): what the page draws
+after the <video> (YouTube's own controls) lands on top, what it drew before stays under, and the page's clips and
+fixed layers apply to the hole for free. The texture lives as long as the core needs it (process lifetime, like the
+core): a recreated Activity or the background keeps decoding into it, the next Activity makes a new TextureView over
+the same texture (onSurfaceTextureDestroyed answers false: the texture is not the view's).
+- *Why not SurfaceView:* its surface dies with the window (background, a new Activity), so the codec would need a
+  placeholder surface and setOutputSurface swaps synchronised with the UI thread's surfaceDestroyed. A TextureView
+  over our own texture has none of that. Its cost: composition through the GPU, and PageView's hardware layer
+  (a full-view texture) while a video is shown. Not measured on a phone.
+- *Held pictures* (platform.h's contract): the core keeps at most 4 decoded pictures and drops the ones the clock
+  passed (and all before a seek target) without a word. The platform lets the oldest go beyond 4, the older ones when
+  a newer one is shown, all of them at a flush or close. Without that rule a codec stalls for good: the fake with 6
+  output buffers stopped after 6 pictures taken before a seek target (a mutation run of test_media_android:
+  "taken 6, codec stalls 34", logs/222850-91-media-android-mutations.log). Handles carry a per-output serial, so a
+  handle never names a reused buffer.
+- *No view on the texture* (another tab, the app in the background): one picture is rendered to wait there, later
+  ones are let go unrendered, so the codec never queues into a texture nobody consumes.
+- *Fallback, bytes:* when the skin gives no Surface (the SurfaceTexture threw) or configure on the window fails, the
+  decoder outputs YUV (COLOR_FormatYUV420Flexible asked; layout from the output format's image-data MediaImage2, else
+  color-format 19/21/0x7FA30C04 with stride and slice-height), converted to BGRA in C (BT.601/709/2020 from
+  color-standard, limited or full from color-range), through the core to the skin as RGBA into two Bitmaps PageView
+  draws. about:media's platform line names each decoder's mode and why.
+
+**Audio.** One AAudio stream per sink: float, the decoder's rate and channels (at most 2: AAC decoders mix down with
+max-output-channel_count 2, anything wider is mixed down in C), PERFORMANCE_MODE_NONE (steady periods, regular
+timestamps), half a second of buffer so a core thread busy with page script does not starve it (not measured on a
+phone). The clock: frames written less what the stream still holds, where "holds" is the stream's frames written less
+its presented position (an AAudio timestamp carried to now, at most 200 ms and only if taken since the last start,
+else frames read); it never goes back, and frames from before a flush never count as held. A flush before the first
+start reopens the stream (AAudio flushes only a paused one). A device that goes away (headphones): the error callback
+sets a flag, the next call opens a new stream, and the frames the old one held count as heard (the core numbered them
+written; the clock moves past them).
+
+**Core change.** media_player.c's VIDEO_OUTSTANDING 8 -> 24: a hardware H.264 decoder may hold a whole DPB (16
+frames when the VUI does not bound reordering) before its first output; with 8 in flight it would never give one.
+The codec's input queue is the real limit (feed answers full). The fake decoder still says full at 8: host behaviour
+is unchanged (media_element 33/0).
+
+**Leaks.** Decoders, sinks and surfaces are fixed slots in AndroidMedia (the skin's, process lifetime). about:media's
+platform line counts each open, opened and closed, and the pictures let go unrendered: after leaving a page with
+video, "decoders 0 open", "AAudio sinks 0 open", "surfaces 0 held" is the phone's leak check.
+
+**Known limits.** Rotation metadata and pixel aspect ratio ignored. HDR refused. During a fling the TextureView may
+trail the page by one frame (its translation is set from computeScroll). An MSE quality switch (a new init segment)
+reopens the decoder: possibly a flash at the switch. No DRM (Widevine): protected content does not play. Audio in a
+background tab keeps playing (nothing pauses media when its tab is hidden).
+
+**Checked here** (host, no device): mediacodec 114/0 and media_android 41/0 (both also under gcc ASan+UBSan; two
+mutants of media_android.c caught), media_element 33/0 and about 72/0 with the seam change, ShellTest's VIDEO cases,
+the NDK compile of both ABIs with -Werror, check.sh: libmediandk/libaaudio/libandroid NEEDED, the media imports
+resolved against API 26 stubs, the API 36 store reached by dlsym and never imported, the Browser video methods in the
+dex with the signatures C looks up.
+
+**Phone checklist (owner).** Report what each step showed; about:media's platform line is the one to copy.
+1. Open about:media: the platform line reads "MediaCodec on API 36 (decoders chosen by the codec store); decoders 0
+   open ...". On another phone below Android 16: "... chosen by MediaCodecList".
+2. A plain mp4 <video>: https://www.w3schools.com/html/html5_video.asp (H.264 + AAC). Tap the video's play bar:
+   picture moves, sound plays, in sync. about:media in another tab: the decoders' names and "surface N", frames
+   shown rising, dropped low, clock "audio". Scroll while it plays: the picture stays inside its box; the page's text
+   above/below stays on top of nothing it should not cover.
+3. An MSE page: https://nickdesaulniers.github.io/netfix/demo/bufferAll.html (fragmented mp4 through MediaSource).
+   It should play like step 2.
+4. m.youtube.com: open a video. Does the player load, play, show its own controls on top of the picture, seek?
+   Copy about:media and export the error log afterwards either way.
+5. While a video plays: switch tabs and back, put the app in the background and back, lock the screen and unlock.
+   Expected: sound continues in the background; the picture is back when the tab/app is (it may show a stale frame
+   for an instant).
+6. Leave the page (navigate, or close the tab), then about:media: "decoders 0 open", "AAudio sinks 0 open", "surfaces
+   0 held". Anything above 0 there is a leak: report the line.

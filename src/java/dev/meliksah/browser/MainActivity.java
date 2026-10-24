@@ -70,6 +70,11 @@ public final class MainActivity extends Activity {
     static final long SCRIPT_CACHE_BYTES = 64L << 20;
 
     private PageView pageView;
+    // Media (#91): TextureViews of the playing videos, under the page (PageView leaves their
+    // pictures' rectangles transparent).
+    private FrameLayout videoLayer;
+    private boolean started;
+    private final float[] videoBox = new float[4];
     private TextView statusLine;
     private LinearLayout consolePanel;
     private TextView consoleView;
@@ -312,6 +317,140 @@ public final class MainActivity extends Activity {
                 bitmap.recycle();
             }
         }
+
+        // ---- media (#91): the phone's decoders are media_android.c -----------------------------
+
+        // One per <video> surface the core named. The SurfaceTexture and its Surface live as long
+        // as the core needs them (process lifetime, like the core): MediaCodec keeps rendering
+        // into them while an Activity is recreated or the app sits in the background. The
+        // TextureView that shows one belongs to the attached Activity and is made again by the
+        // next one.
+        static final class Video {
+            final int id;
+            // Overlay: MediaCodec renders into texture through surface (both made on the core thread).
+            android.graphics.SurfaceTexture texture;
+            android.view.Surface surface;
+            // The last picture's size, and whether there is one. Core thread writes, UI reads.
+            volatile int width;
+            volatile int height;
+            volatile boolean pictured;
+            // A TextureView shows texture now. UI writes, the core reads it as videoShown's answer:
+            // with false the decoder keeps at most one picture waiting in the texture.
+            volatile boolean viewed;
+            // UI: the attached Activity's view of the texture.
+            android.view.TextureView view;
+            // The fallback (no surface): pictures as pixels, two bitmaps so the core fills one
+            // while the UI draws the other.
+            final android.graphics.Bitmap[] pixels = new android.graphics.Bitmap[2];
+            volatile int front = -1;
+
+            Video(int id) {
+                this.id = id;
+            }
+        }
+
+        final java.util.concurrent.ConcurrentHashMap<Integer, Video> videos = new java.util.concurrent.ConcurrentHashMap<>();
+
+        // Core thread.
+        @Override
+        public Object videoSurface(int id) {
+            android.graphics.SurfaceTexture texture;
+            android.view.Surface surface;
+            try {
+                // Detached from any GL context (API 26): the TextureView that shows it attaches it.
+                texture = new android.graphics.SurfaceTexture(false);
+                surface = new android.view.Surface(texture);
+            } catch (RuntimeException failed) {
+                android.util.Log.e("browser", "video surface " + id + ": " + failed);
+                return null;
+            }
+            Video video = new Video(id);
+            video.texture = texture;
+            video.surface = surface;
+            Video replaced = videos.put(id, video);
+            if (replaced != null) {
+                ui.post(() -> forget(replaced));
+            }
+            return surface;
+        }
+
+        // Core thread, once per picture rendered: cheap unless the size changed.
+        @Override
+        public boolean videoShown(int id, int width, int height) {
+            Video video = videos.get(id);
+            if (video == null) {
+                return false;
+            }
+            if (!video.pictured || video.width != width || video.height != height) {
+                video.width = width;
+                video.height = height;
+                video.pictured = true;
+                ui.post(() -> {
+                    MainActivity shown = activity;
+                    if (shown != null) {
+                        shown.placeVideos();
+                    }
+                });
+            }
+            return video.viewed;
+        }
+
+        // Core thread. Taken out of the table now, so a new surface under the same id (the
+        // element's next load) is never the one the UI then forgets.
+        @Override
+        public void videoGone(int id) {
+            Video video = videos.remove(id);
+            if (video != null) {
+                ui.post(() -> forget(video));
+            }
+        }
+
+        // Core thread: the fallback's pictures, RGBA as ARGB_8888 holds them in memory.
+        @Override
+        public void videoPixels(int id, java.nio.ByteBuffer rgba, int width, int height) {
+            Video video = videos.computeIfAbsent(id, Video::new);
+            int back = video.front == 0 ? 1 : 0;
+            android.graphics.Bitmap bitmap = video.pixels[back];
+            if (bitmap == null || bitmap.getWidth() != width || bitmap.getHeight() != height) {
+                bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888);
+                video.pixels[back] = bitmap;
+            }
+            rgba.rewind();
+            bitmap.copyPixelsFromBuffer(rgba);
+            video.width = width;
+            video.height = height;
+            video.pictured = true;
+            video.front = back;
+            ui.post(() -> {
+                MainActivity shown = activity;
+                if (shown != null) {
+                    shown.pageView.invalidate();
+                }
+            });
+        }
+
+        // UI: the view goes, then what the core no longer renders into.
+        private void forget(Video video) {
+            if (video.view != null && video.view.getParent() instanceof ViewGroup) {
+                ((ViewGroup) video.view.getParent()).removeView(video.view);
+            }
+            video.view = null;
+            video.viewed = false;
+            if (video.surface != null) {
+                video.surface.release();
+            }
+            if (video.texture != null) {
+                video.texture.release();
+            }
+            video.pixels[0] = null;
+            video.pixels[1] = null;
+            video.front = -1;
+            MainActivity shown = activity;
+            if (shown != null) {
+                shown.placeVideos();
+                shown.pageView.invalidate();
+            }
+        }
     }
 
     // ---- lifecycle ---------------------------------------------------------------------------------
@@ -400,6 +539,21 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        started = true;
+        placeVideos();
+    }
+
+    // In the background no view shows a texture: decoders keep one picture waiting, not more.
+    @Override
+    protected void onStop() {
+        started = false;
+        placeVideos();
+        super.onStop();
+    }
+
+    @Override
     protected void onPause() {
         Browser core = browser;
         if (core != null) {
@@ -415,6 +569,13 @@ public final class MainActivity extends Activity {
         }
         if (SHELL.activity == this) {
             SHELL.activity = null;
+        }
+        // The TextureViews die with this Activity; the textures stay with the shell.
+        for (Shell.Video video : SHELL.videos.values()) {
+            if (video.view != null && video.view.getContext() == this) {
+                video.view = null;
+                video.viewed = false;
+            }
         }
         super.onDestroy();
     }
@@ -550,14 +711,20 @@ public final class MainActivity extends Activity {
 
         pageView = new PageView(this);
         pageView.setTapListener(this::onPageTapped);
-        pageView.setWidthListener(this::onViewportChanged);
+        pageView.setWidthListener(this::onPageMoved);
         pageView.setShrinkListener(this::revealFocusedField);
-        pageView.setScrollListener(this::onViewportChanged);
+        pageView.setScrollListener(this::onPageMoved);
+        pageView.setVideos(SHELL.videos);
         fieldMirror = buildFieldMirror();
         // The mirror sits under the page, 1 px and transparent: it must be a real, attached,
         // focusable view for the IME to talk to, but the page draws the field the user sees.
         FrameLayout pageFrame = new FrameLayout(this);
         pageFrame.addView(fieldMirror, new FrameLayout.LayoutParams(1, 1));
+        // No background and GONE until a video is placed: under an opaque page it would only be
+        // one more full-screen fill per frame.
+        videoLayer = new FrameLayout(this);
+        videoLayer.setVisibility(View.GONE);
+        pageFrame.addView(videoLayer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         pageFrame.addView(pageView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(pageFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
@@ -752,6 +919,97 @@ public final class MainActivity extends Activity {
         pageView.setImages(SHELL.bitmapsOf(SHELL.shownTab));
         pageView.setDisplayList(SHELL.list, scrollCssY);
         onViewportChanged();
+        placeVideos();
+    }
+
+    // The page scrolled or changed size: the core learns the viewport, the videos follow the page.
+    private void onPageMoved() {
+        onViewportChanged();
+        placeVideos();
+    }
+
+    // Media (#91): a TextureView per pictured video of the shown list, at its picture's
+    // rectangle in view pixels, under the page. Called on every scroll: with no video it is one
+    // check. A video not in the list (another tab, gone) is hidden and not viewed: its decoder
+    // then keeps one picture waiting instead of queueing them.
+    void placeVideos() {
+        if (videoLayer == null) {
+            return;
+        }
+        if (SHELL.videos.isEmpty() && videoLayer.getVisibility() == View.GONE) {
+            return;
+        }
+        DisplayList list = SHELL.list;
+        float scale = pageView.scale();
+        int scrollX = pageView.getScrollX();
+        int scrollY = pageView.getScrollY();
+        boolean any = false;
+        for (Shell.Video video : SHELL.videos.values()) {
+            int ordinal = -1;
+            for (int at = 0; at < list.videoCount && ordinal < 0; at++) {
+                if (list.flags[list.videoItems[at]] == video.id) {
+                    ordinal = at;
+                }
+            }
+            if (ordinal < 0 || video.texture == null || !video.pictured || !started) {
+                if (video.view != null) {
+                    video.view.setVisibility(View.INVISIBLE);
+                }
+                video.viewed = false;
+                continue;
+            }
+            if (video.view == null) {
+                video.view = makeVideoView(video);
+                videoLayer.addView(video.view, new FrameLayout.LayoutParams(1, 1));
+            }
+            list.videoPicture(ordinal, video.width, video.height, videoBox);
+            int left = Math.round(videoBox[0] * scale);
+            int top = Math.round(videoBox[1] * scale);
+            int width = Math.max(1, Math.round(videoBox[2] * scale) - left);
+            int height = Math.max(1, Math.round(videoBox[3] * scale) - top);
+            ViewGroup.LayoutParams params = video.view.getLayoutParams();
+            if (params.width != width || params.height != height) {
+                params.width = width;
+                params.height = height;
+                video.view.setLayoutParams(params);
+            }
+            // Fixed layers undo the vertical scroll only, as PageView draws them.
+            video.view.setTranslationX(left - scrollX);
+            video.view.setTranslationY(list.videoFixed[ordinal] ? top : top - scrollY);
+            video.view.setVisibility(View.VISIBLE);
+            video.viewed = video.view.isAttachedToWindow();
+            any = true;
+        }
+        int layerVisibility = any ? View.VISIBLE : View.GONE;
+        if (videoLayer.getVisibility() != layerVisibility) {
+            videoLayer.setVisibility(layerVisibility);
+        }
+        pageView.setOverlayVideos(any);
+    }
+
+    private android.view.TextureView makeVideoView(Shell.Video video) {
+        android.view.TextureView view = new android.view.TextureView(this);
+        // False from onSurfaceTextureDestroyed: the texture is the shell's, it outlives this view.
+        view.setSurfaceTextureListener(new android.view.TextureView.SurfaceTextureListener() {
+            @Override
+            public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture texture, int width, int height) {
+            }
+
+            @Override
+            public void onSurfaceTextureSizeChanged(android.graphics.SurfaceTexture texture, int width, int height) {
+            }
+
+            @Override
+            public boolean onSurfaceTextureDestroyed(android.graphics.SurfaceTexture texture) {
+                return false;
+            }
+
+            @Override
+            public void onSurfaceTextureUpdated(android.graphics.SurfaceTexture texture) {
+            }
+        });
+        view.setSurfaceTexture(video.texture);
+        return view;
     }
 
     private void showChrome() {

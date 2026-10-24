@@ -18,6 +18,9 @@
 #include "browser.h"
 #include "error_log.h"
 #include "media_fake.h"
+#ifdef __ANDROID__
+#include "media_android.h"
+#endif
 
 #ifndef BROWSER_ENGINE_ID
 #define BROWSER_ENGINE_ID "unversioned"
@@ -26,9 +29,12 @@
 typedef struct JavaSkin {
     JavaVM *vm;
     jobject self;  // the Browser object, a global reference
-    // Tools only (#89): the codec-free decoder (WPT on the JVM). The phone has no decoder yet,
-    // so its platform leaves the media calls NULL and canPlayType answers "".
+    // Tools only (#89): the codec-free decoder (WPT on the JVM, BrowserTest).
     MediaFake media;
+#ifdef __ANDROID__
+    // The phone (#91): MediaCodec, AAudio and the skin's video surfaces (media_android.h).
+    AndroidMedia android_media;
+#endif
     jmethodID fetch_start;
     jmethodID fetch_cancel;
     jmethodID wake;
@@ -513,6 +519,87 @@ static void skin_audio_close(void *context, uint64_t sink)
     media_fake_audio_close(&((JavaSkin *)context)->media, sink);
 }
 
+static void skin_media_status(void *context, char *text, size_t capacity)
+{
+    media_fake_status(&((JavaSkin *)context)->media, text, capacity);
+}
+
+// ---- the phone's decoders (#91): media_android.c -------------------------------------------------------
+#ifdef __ANDROID__
+
+static int phone_media_supports(void *context, const char *codec)
+{
+    return android_media_supports(&((JavaSkin *)context)->android_media, codec);
+}
+
+static uint64_t phone_decoder_open(void *context, const PlatformMediaConfig *config)
+{
+    return android_media_decoder_open(&((JavaSkin *)context)->android_media, config);
+}
+
+static int phone_decoder_feed(void *context, uint64_t decoder, const PlatformMediaSample *sample)
+{
+    return android_media_decoder_feed(&((JavaSkin *)context)->android_media, decoder, sample);
+}
+
+static int phone_decoder_output(void *context, uint64_t decoder, PlatformMediaOutput *output)
+{
+    return android_media_decoder_output(&((JavaSkin *)context)->android_media, decoder, output);
+}
+
+static void phone_decoder_flush(void *context, uint64_t decoder)
+{
+    android_media_decoder_flush(&((JavaSkin *)context)->android_media, decoder);
+}
+
+static void phone_decoder_close(void *context, uint64_t decoder)
+{
+    android_media_decoder_close(&((JavaSkin *)context)->android_media, decoder);
+}
+
+static uint64_t phone_audio_open(void *context, uint32_t sample_rate, uint32_t channels)
+{
+    return android_media_audio_open(&((JavaSkin *)context)->android_media, sample_rate, channels);
+}
+
+static uint32_t phone_audio_write(void *context, uint64_t sink, const float *pcm, uint32_t frames)
+{
+    return android_media_audio_write(&((JavaSkin *)context)->android_media, sink, pcm, frames);
+}
+
+static int64_t phone_audio_position(void *context, uint64_t sink)
+{
+    return android_media_audio_position(&((JavaSkin *)context)->android_media, sink);
+}
+
+static void phone_audio_pause(void *context, uint64_t sink, int paused)
+{
+    android_media_audio_pause(&((JavaSkin *)context)->android_media, sink, paused);
+}
+
+static void phone_audio_flush(void *context, uint64_t sink)
+{
+    android_media_audio_flush(&((JavaSkin *)context)->android_media, sink);
+}
+
+static void phone_audio_close(void *context, uint64_t sink)
+{
+    android_media_audio_close(&((JavaSkin *)context)->android_media, sink);
+}
+
+static void phone_video_frame(void *context, uint32_t surface, const uint8_t *bgra, uint32_t width, uint32_t height, uint32_t stride,
+                              uint64_t handle)
+{
+    android_media_video_frame(&((JavaSkin *)context)->android_media, surface, bgra, width, height, stride, handle);
+}
+
+static void phone_media_status(void *context, char *text, size_t capacity)
+{
+    android_media_status(&((JavaSkin *)context)->android_media, text, capacity);
+}
+
+#endif
+
 // ---- natives --------------------------------------------------------------------------------------------
 
 typedef struct JavaBrowser {
@@ -669,6 +756,25 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
         platform.audio_pause = skin_audio_pause;
         platform.audio_flush = skin_audio_flush;
         platform.audio_close = skin_audio_close;
+        platform.media_status = skin_media_status;
+    } else {
+#ifdef __ANDROID__
+        android_media_init(&skin->android_media, env, skin->vm, skin->self);
+        platform.media_supports = phone_media_supports;
+        platform.decoder_open = phone_decoder_open;
+        platform.decoder_feed = phone_decoder_feed;
+        platform.decoder_output = phone_decoder_output;
+        platform.decoder_flush = phone_decoder_flush;
+        platform.decoder_close = phone_decoder_close;
+        platform.audio_open = phone_audio_open;
+        platform.audio_write = phone_audio_write;
+        platform.audio_position = phone_audio_position;
+        platform.audio_pause = phone_audio_pause;
+        platform.audio_flush = phone_audio_flush;
+        platform.audio_close = phone_audio_close;
+        platform.video_frame = phone_video_frame;
+        platform.media_status = phone_media_status;
+#endif
     }
     BrowserConfig config;
     memset(&config, 0, sizeof config);
@@ -723,6 +829,9 @@ JNIEXPORT void JNICALL Java_dev_meliksah_browser_Browser_destroy(JNIEnv *env, jc
         return;
     browser_destroy(java->browser);
     media_fake_free(&java->skin.media);
+#ifdef __ANDROID__
+    android_media_free(&java->skin.android_media);
+#endif
     (*env)->DeleteGlobalRef(env, java->skin.self);
     free(java);
 }

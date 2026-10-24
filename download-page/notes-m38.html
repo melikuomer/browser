@@ -1,0 +1,17 @@
+<ul>
+  <li>Since m34 (the last APK; m35 was the Windows build, m36/m37 the Linux ones).</li>
+  <li><b>New: videos and sound play on the phone.</b> The browser now uses the phone's own video and audio decoders (Android MediaCodec, through C, no Java in between) for H.264, HEVC, VP9, AV1, AAC, Opus, MP3, Vorbis and FLAC, whatever this phone has. The picture goes straight from the decoder to the screen (no copying), and the page's own buttons stay drawn on top of it. Sound goes through Android's AAudio and keeps the picture in sync.</li>
+  <li><b>Pages are told the truth</b> about what plays: "can you play this?" is answered by asking this phone's decoders, profile and level included. HDR video is answered "no" for now (it would look washed out).</li>
+  <li><code>about:media</code> has a new "platform" line: which decoders are open, how many were opened and closed, the audio streams, the video surfaces. After you leave a page with a video it should say 0 open; anything else is a leak, please send the line.</li>
+  <li><b>Please try, in this order</b> (nothing here ran on a phone; it was checked on a computer with a stand-in for the phone's decoders):
+    <ol>
+      <li><code>about:media</code>: the platform line starts "MediaCodec on API 36".</li>
+      <li>https://www.w3schools.com/html/html5_video.asp: tap the video's play bar. Picture moving, sound, in sync? Scroll while it plays.</li>
+      <li>https://nickdesaulniers.github.io/netfix/demo/bufferAll.html (the way YouTube feeds video).</li>
+      <li>m.youtube.com: open a video. Does it play, with its controls on top? Seek?</li>
+      <li>While playing: switch tabs, go to the home screen and back, lock and unlock.</li>
+      <li>Leave the page, then <code>about:media</code>: "decoders 0 open", "AAudio sinks 0 open", "surfaces 0 held"?</li>
+    </ol>
+    Copy the <code>about:media</code> page and export the error log after each, whatever happened.</li>
+  <li>Known: video rotation and non-square pixels are ignored; protected (DRM) videos do not play; a quality change on YouTube may flash; sound keeps playing when its tab is in the background.</li>
+</ul>

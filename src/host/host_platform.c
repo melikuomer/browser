@@ -806,6 +806,8 @@ static int host_media_supports(void *context, const char *codec)
 static uint64_t host_decoder_open(void *context, const PlatformMediaConfig *config)
 {
     HostPlatform *host = context;
+    if (config->kind == 1)
+        host->last_decoder_surface = config->surface;
     return host->no_media ? 0 : media_fake_decoder_open(&host->media, config);
 }
 
@@ -875,6 +877,15 @@ static void host_video_frame(void *context, uint32_t surface, const uint8_t *bgr
     host->last_frame_pixel = bgra ? (uint32_t)bgra[0] | (uint32_t)bgra[1] << 8 | (uint32_t)bgra[2] << 16 | (uint32_t)bgra[3] << 24 : 0;
 }
 
+static void host_media_status(void *context, char *text, size_t capacity)
+{
+    HostPlatform *host = context;
+    if (host->no_media)
+        snprintf(text, capacity, "none: this host platform was told to decode nothing");
+    else
+        media_fake_status(&host->media, text, capacity);
+}
+
 static int64_t media_clock(void *opaque)
 {
     return host_now(opaque);
@@ -914,6 +925,7 @@ Platform host_platform_interface(HostPlatform *host)
     platform.audio_flush = host_audio_flush;
     platform.audio_close = host_audio_close;
     platform.video_frame = host_video_frame;
+    platform.media_status = host_media_status;
     return platform;
 }
 

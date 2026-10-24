@@ -1264,9 +1264,21 @@ static void page_media(AboutWriter *writer, Browser *browser, BrowserTab *inspec
     static const char *const ready[] = {"HAVE_NOTHING", "HAVE_METADATA", "HAVE_CURRENT_DATA", "HAVE_FUTURE_DATA", "HAVE_ENOUGH_DATA"};
     static const char *const sources[] = {"none", "progressive file", "MediaSource"};
     const Platform *platform = &browser->platform;
-    write_format(writer, "<table id=summary><tr><th>decoders</th><td>%s</td></tr></table>",
+    write_format(writer, "<table id=summary><tr><th>decoders</th><td>%s</td></tr>",
                  platform->media_supports ? "this platform's (canPlayType and isTypeSupported ask it)"
                                           : "none on this platform: nothing plays, canPlayType answers \"\"");
+    // The platform's own counts (#91): open decoders, sinks and surfaces across every tab, so a
+    // leak is an open count that stays up after its page is gone.
+    char status[600];
+    status[0] = 0;
+    if (platform->media_status)
+        platform->media_status(platform->context, status, sizeof status);
+    if (status[0]) {
+        write_text(writer, "<tr><th>platform</th><td id=media-platform>");
+        write_escaped(writer, status, strlen(status), sizeof status);
+        write_text(writer, "</td></tr>");
+    }
+    write_text(writer, "</table>");
     MediaReport reports[32];
     uint32_t count = inspected->js ? js_tab_media_reports(inspected->js, reports, 32) : 0;
     if (count == 0) {

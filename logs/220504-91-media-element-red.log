@@ -1,0 +1,34 @@
+PASS parsed_video_event_sequence
+PASS metadata_attributes
+PASS progress_seen
+PASS play_promise_resolves
+PASS plays_to_the_end
+PASS event_sequence_through_end
+PASS frames_reach_the_skin
+FAIL video_decoder_knows_its_surface: decoder opened for surface 0, frames went to surface 1
+PASS playback_quality
+PASS audio_sink_drives_the_clock
+PASS seek_events
+PASS seek_position
+PASS loop_seeks_to_start
+PASS unmuted_play_without_gesture_rejects
+PASS can_play_type
+PASS errors_not_media_and_missing
+PASS about_media_lists_the_element
+PASS navigation_ends_media_resources
+FAIL about_media_platform_counts: var p = document.getElementById('media-platform'); p ? [/decoders 0 open/.test(p.textContent), /audio sinks 0 open/.test(p.textContent), /\(([1-9][0-9]*) opened, \1 closed\)/.test(p.textContent)].join(' ') : 'no line' -> no line (wanted true true true)
+PASS source_children_selection
+PASS mp3_audio_plays_to_its_end
+PASS audio_element_has_no_video_size
+PASS controls_video_ready
+PASS tap_on_controls_plays_unmuted
+PASS second_tap_pauses
+PASS no_decoders_can_play_type
+PASS no_decoders_element_errors
+PASS is_type_supported
+PASS mse_open_append_end
+PASS mse_element_ready
+PASS mse_plays_to_the_end
+PASS mse_add_source_buffer_unsupported
+PASS mse_not_supported_error
+suite media_element: passed 31 failed 2 skipped 0
