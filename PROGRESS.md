@@ -4648,3 +4648,72 @@
   out/tmp-w-b91a6a/{base,prefix} removed (git worktree list 12 -> 10 lines) and the scratch dir with them (34 entries).
   Left on purpose: out/host-sanitized (493 MB, tests/run.sh's ASan build dir, new with this item's run; reused by the
   next sanitizer run). INBOX read to 01:15 (nothing newer). Nothing published.
+
+## #102: double, misplaced text caret in search boxes on Windows (worker w-e3bf35, branch wcaret, 2026-10-24)
+- Start 09:36. Usage guard: weekly all-models 53 % (< 85 %). Branch wcaret = main d50f47e (phase 0 sync: nothing to merge).
+  INBOX read to 2026-10-24 01:15 (nothing on the caret yet; no screenshot from the owner).
+- 09:40 Read (facts, file:line): BOTH raster skins draw a second caret for the page's focused field on top of the core's:
+  src/win32/win32_main.c:775-793 build_field_caret (called from paint, :810) and its copy src/linux/linux_main.c:831-849
+  (called :866). The skin's caret sits at box_x + 3 + width of the field's text in the regular face at a size guessed
+  from the box (0.6 x box height, clamped 10..20 px), y = box_top + 0.2 x height; the core's (src/c/layout.c:1949-1951,
+  draw_control) at box_x + CONTROL_PADDING (5) + the text measured at the control font (font-size x 0.8333). Added in
+  #68 (0cee71c, comment "the page draws the value, the skin the caret"); the core has drawn its own since m5 (bf6c61e).
+  Android hides its mirror EditText's cursor (MainActivity.java:1276), so the phone has one caret.
+- 09:41 Core finding, red: draw_control puts the caret at top + CONTROL_PADDING (layout.c:1950), but add_control centers
+  the text line in a box taller than the line (layout.c:2161-2166, CSS height set). tests/test_layout.c
+  control_caret_on_text_line_in_tall_box (input height:44px, font 16px): "FAIL ... caret y 5.00 height 16.00, text line
+  top 14.00", suite layout 237/1/0 [logs/094148-102-red-layout.log].
+- 09:43-09:55 Live reproduction on the Linux build of the unchanged branch (out/browser-wcaret-before-linux, sha256
+  3ef7db31..., [logs/093955-102-build-linux-before.log]), private Xvfb :100 via scripts/drive-linux.sh
+  (DRIVE=/tmp/drive-w-e3bf35), 1100x800, scale 1, honest UA "Mozilla/5.0 (X11; Linux x86_64) Browser/wcaret-before":
+  - DuckDuckGo home: click the <textarea name=q>, type "weather": TWO carets, the core's right after the text and a
+    thinner one ~7 px to its right (reports/caret/ddg-before-typed.png, -zoom4.png).
+  - DuckDuckGo, then a click on the URL bar + End: the URL bar's caret AND the page field's caret and focus ring
+    (document.activeElement still the TEXTAREA: the click posted no blur) (reports/caret/ddg-before-urlbar*.png).
+  - Google (served its basic page to this UA): a click at the box's middle hit DIV.ds, not the <input>
+    (document.elementFromPoint(200,213) = DIV.ds: separate hit-test finding); focused from the console instead, typed
+    "weather": TWO carets, the skin's ~10 px right of the core's (reports/caret/google-before-typed*.png).
+  - Bing: the textarea is laid out at page y 980 under a full-page SVG, the click did not focus it; the core thread
+    then ran at 100 % for minutes with console and commands unanswered (SIGTERM not enough, KILLed) - separate
+    finding, stack in logs/094747-102-bing-hang-gdb.log (stripped; symbolizing). Not usable for the caret.
+  - kagi.com: no text field without a login (reports/caret/kagi-before-loaded.png). www.wikipedia.org: HTTP 403
+    "Please respect our robot policy" for this UA (reports/caret/wikipedia-before-loaded.png). Not usable.
+- 09:53 Red tests in the tree (fix-findings phase 2.1):
+  - F3 core, tests/test_layout.c control_caret_on_text_line_in_tall_box: red 237/1/0 [logs/094148-102-red-layout.log].
+  - F1 skins' second caret + F3 seen end to end + F2 URL click: tests/linux_smoke (input.html gains #search, a
+    400x44 field with a 16 px font; tests/linux_smoke/caret_stats.py counts caret bars) against the unchanged binary:
+    "passed 25 failed 3 skipped 0" [logs/095311-102-red-smoke-before.log]:
+    "input_caret_one: FAIL (want 1 caret in the field, got: carets 2 at 80-80/249-264 105-105/253-278 ink_right 79" -
+    the core's bar right after the ink but 5 px under the box top (text line starts 14 px under it), the skin's 25 px to
+    the right; "input_caret_url_blur: FAIL (no blur after the URL click (title=Searched weather); field: carets 1".
+    Screens: reports/caret/smoke-before-{search44,urlclick}*.png.
+- 09:53 F3 fix: src/c/layout.c draw_control, caret_top = baseline - font_size x ASCENT (+ line) instead of top +
+  CONTROL_PADDING (identical whenever the box is not taller than its line). test_layout 238/0/0
+  [logs/095320-102-green-layout.log].
+- 09:58 F1 fix (both skins): build_field_caret deleted (src/linux/linux_main.c, src/win32/win32_main.c) with its call in
+  paint; ShownField.box commented "never a caret" (linux_skin.h, win32_skin.h). F2 fix (both skins): on_click's URL
+  hit calls leave_field before focus_url, as the Ctrl+L path already did.
+- 09:56-10:03 All three fixes: out/browser-wcaret-after-linux (sha256 d0d7ec5e..., [logs/095523-102-build-linux-after.log]);
+  linux_smoke "passed 28 failed 0 skipped 0" [logs/095646-102-smoke-after.log]: "input_caret_one: PASS (carets 1 at
+  80-80/258-273 ink_right 79)", "input_caret_place: PASS (top 258 (box 244), left 80 after ink at 79)",
+  "input_caret_url_blur: PASS (blurred, carets 0 ...)". Screens reports/caret/smoke-after-{search44,urlclick}*.png.
+- 10:03-10:05 Live, fixed binary (same private display, same honest UA): DuckDuckGo "weather" -> one caret right after
+  the ink ("carets 1 at 364-365/119-134 ink_right 363"); URL bar click + End -> the page field blurred
+  (activeElement BODY), "carets 0" in it, only the URL bar's caret (reports/caret/ddg-after-*.png). Google (focused
+  from the console, the click still hits DIV.ds) -> "carets 1 at 72-72/278-295 ink_right 71" against before's "carets 2
+  at 72-72/277-294 82-82/278-295" (reports/caret/google-after-typed*.png).
+- 10:01 Display scaling (hypothesis b), smoke page #search on a private Xvfb with Xft.dpi 120 / 144 (-noreset, or the
+  property dies with the last client) [logs/100100-102-scaled-caret.log, 100 %: logs/095918-102-scaled-caret.log]:
+  before: 2 carets at every scale, the skin's 25 / 31 / 37 device px right of the core's at 100 / 125 / 150 %;
+  after: 1 caret at ink_right + 1 at every scale, top 14 CSS px under the box (17.5 / 21 device px). Scaling is not a
+  cause of its own on Linux; it magnifies the skin's offset. Screens reports/caret/scaled-{before,after}-{120,144}*.png.
+- 10:02-10:06 Commits sliced per finding from the final files (/tmp/w-e3bf35/final; tree written per state). Gate for
+  F1 on the frozen F1 tree (skins' caret deleted; smoke has input_caret_one only): Linux build
+  [logs/100238-102-f1-build-linux.log]; linux_smoke "passed 26 failed 0 skipped 0" with "input_caret_one: PASS (carets 1
+  at 80-80/249-264 ink_right 79)" (the core's caret, still at the box's top + 5 until F3) [logs/100437-102-f1-smoke.log];
+  windows_compile "passed 42 failed 0 skipped 0" [logs/100543-102-f1-windows-compile.log]. The host C suites do not
+  compile src/linux/*.c or src/win32/*.c (run.sh builds them only through linux_smoke and windows_compile); the full
+  suites and sanitizers run on the final tree (F3's gate).
+- Bing stack symbolization abandoned: an unstripped rebuild of the same tree does not give the same .text (cmp differs
+  at byte 24; [logs/094758-102-build-linux-before-sym.log, logs/095051-102-build-linux-before-unstripped.log]); the raw
+  stack stays in logs/094747-102-bing-hang-gdb.log.

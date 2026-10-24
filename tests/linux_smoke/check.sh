@@ -23,7 +23,8 @@
 #   webp            a lossless WebP with alpha through the platform's decode_image (libavcodec)
 #   no_shm          the page on an Xvfb without MIT-SHM: the XPutImage path draws it
 #   input_*         synthetic X events (tests/linux_input.c) into one running browser: typing into
-#                   a page's field, the wheel, a link click, Alt+Left, Ctrl+L + typing + Enter,
+#                   a page's field, one caret in a 44 px search-sized field (#102,
+#                   tests/linux_smoke/caret_stats.py), the wheel, a link click, Alt+Left, Ctrl+L + typing + Enter,
 #                   Ctrl+C to another client, Ctrl+V from another client, Ctrl+T, the palette,
 #                   and closing the window as a window manager does (WM_DELETE_WINDOW)
 #   LINUX_BINARY=path   test that binary instead of building out/browser-dev-linux
@@ -333,6 +334,25 @@ else
     sleep 0.3
     send type abc
     if wait_for ' title=Typed abc'; then pass input_field "click on the <input>, typed abc, the page's input event set the title"; else fail input_field "no 'Typed abc' ($(last_seen))"; fi
+    send key Escape
+    # #102: the core draws the field's caret; the skin used to draw a second one beside it (the
+    # Windows report: "double cursor dislocated"). #search is 400x44 at page 20,170, so 20,244 in
+    # the window under the 74 px chrome; the region is its inside (border and a px of room left out).
+    GRAB=$ROOT/out/linux/linux_grab
+    CARET_REGION="22 246 396 40"
+    mark
+    send click 220 266
+    sleep 0.3
+    send type weather
+    if wait_for ' title=Searched weather'; then
+        mark
+        wait_for '^paint ' 2
+        DISPLAY=$DISPLAY_NAME "$GRAB" "$WORK/caret.png" 0 0 1100 800 > /dev/null
+        read -r -a caret <<< "$(python3 "$HERE/caret_stats.py" "$WORK/caret.png" $CARET_REGION 14 2> /dev/null)"
+    else
+        caret=(carets "?" at "-" ink_right -1)
+    fi
+    if [ "${caret[1]}" = 1 ]; then pass input_caret_one "${caret[*]}"; else fail input_caret_one "want 1 caret in the field, got: ${caret[*]} ($(last_seen)); $WORK/caret.png"; fi
     send key Escape
     mark
     send wheel down 2

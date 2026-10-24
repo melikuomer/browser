@@ -1,0 +1,9 @@
+== clang version 22.1.8, -O2
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/wcaret/out/browser-wcaret-before-linux
+-rwxrwxr-x 1 meliksah meliksah 2869080 Oct 24 09:43 /home/meliksah/projects/browser-wt/wcaret/out/browser-wcaret-before-linux
+3ef7db316baaa84b7fa159232fad29c0b21323982b6f12addfd8d3e2a964edde  /home/meliksah/projects/browser-wt/wcaret/out/browser-wcaret-before-linux

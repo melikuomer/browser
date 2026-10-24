@@ -772,27 +772,6 @@ static void build_palette(App *app, const BrowserPalette *palette)
     list_unclip(app);
 }
 
-// The caret of the page's focused field: the page draws the value, the skin the caret, at
-// the field's box (its text measured in the regular face at about the box's text size).
-static void build_field_caret(App *app, float page_top)
-{
-    const ShownField *field = &app->field;
-    if (app->focus != FOCUS_FIELD || !field->active || field->box[3] <= 0)
-        return;
-    float size = field->box[3] * 0.6f;
-    if (size > 20)
-        size = 20;
-    if (size < 10)
-        size = 10;
-    float x = field->box[0] + 3 + text_width(app, FONT_FACE_REGULAR, size, app->field_editor.text, app->field_editor.caret) - app->scroll_x;
-    float y = field->box[1] - app->scroll_y + page_top + field->box[3] * 0.2f;
-    if (field->hint == FIELD_HINT_PASSWORD)
-        x = field->box[0] + 3 + size * 0.6f * (float)app->field_editor.caret - app->scroll_x;
-    if (y + field->box[3] * 0.6f < page_top || y > page_top + page_height(app))
-        return;
-    list_rect(app, x, y, 1, field->box[3] * 0.6f, 0xFF202124u, RECT_FILL);
-}
-
 static void paint(App *app)
 {
     if (!app->pixels)
@@ -807,7 +786,6 @@ static void paint(App *app)
     else
         draw_list(app, NULL, 0, chrome_pixels, page_pixels, 0, 0, NULL, 0xFFFFFFFFu);
     build_chrome(app);
-    build_field_caret(app, CHROME_HEIGHT);
     if (app->chrome.status[0]) {
         float width = text_width(app, FONT_FACE_REGULAR, 12, app->chrome.status, strlen(app->chrome.status)) + 16;
         float top = CHROME_HEIGHT + page_height(app) - 22;
