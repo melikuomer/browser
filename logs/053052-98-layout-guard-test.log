@@ -1,0 +1,17 @@
+== before (out/tmp-w-b91a6a/guard/before/src/c/layout.c)
+out/tmp-w-b91a6a/guard/before/src/c/image.c:32:10: fatal error: '../../vendor/stb/stb_image.h' file not found
+   32 | #include "../../vendor/stb/stb_image.h"
+      |          ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+1 error generated.
+== after (src/c/layout.c)
+PASS advance_cache_one_call_per_run
+PASS advance_cache_second_measure_asks_nothing
+PASS advance_cache_per_face
+PASS advance_cache_latin_and_marks_not_asked
+PASS advance_cache_code_point_hit
+PASS advance_cache_code_point_miss_once
+PASS advance_cache_latin_then_past_table
+PASS advance_cache_batches_and_grows
+PASS advance_cache_cap_linear
+PASS advance_cache_refused_keeps_estimate
+suite layout: passed 237 failed 0 skipped 0

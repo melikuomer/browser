@@ -2043,3 +2043,39 @@ Android drawText draws the run with its real widths, so the run's end lands past
   have (punctuation, symbols) now go through past_table_advance (a cache probe; the bench runs with a measuring
   function, tests/measure/style_bench.c:97), and code generation in the hot loops around the new call. If the cost
   starts to matter, count past-table code points per fixture and profile one site on a quiet machine first.
+
+## #98: #94's Latin layout cost won back (2026-10-24)
+
+- **Where it went.** Not the cache, not the zero-width table, not batching: Latin code points never reach any of them.
+  It was register allocation. layout_measure_text's loop gained a call to past_table_advance, which can call the
+  platform through a function pointer (cache->measure). Every xmm register is caller-saved on x86-64, so gcc 14 -O2 kept
+  the running total on the stack for the whole loop: a load, an add and a store per Latin code point, plus a bigger
+  prologue and epilogue on every call. Before #94 the loop only called decode_utf8 and is_wide, static functions gcc
+  can see into (IPA register allocation), so the total stayed in %xmm1. Seen in the disassembly of both benches, and
+  in the sampler (tests/measure/profile/pc_sampler, hackernews, 900 frames a side): layout_measure_text 131.6 + 13.4
+  -> 176.3 us a frame, the new time on the add, the decode line and the epilogue (logs/052846-98-profile-hackernews.log,
+  logs/052854-98-profile-hackernews-lines.log).
+- **The fix.** The Latin loop reads the table and nothing else. At the first code point past the table it hands the
+  rest of the run, and its running total, to measure_past_table (noinline), which is the old loop. The sum is added
+  in the same order as before, so widths do not change. A run with nothing past Latin never leaves the fast loop: that
+  is the "one branch per run", with no pre-pass over the bytes. Guard test test_layout advance_cache_latin_then_past_table
+  (Latin, then Greek, then Latin in one run).
+- **Measured** (tests/measure/layout_ab.sh, 15 rounds x 21 first frames, base/new/base2, quiet host: load 0.9-1.1 on 2
+  vCPUs, no other lane running; phone: not measured):
+
+  | A/B | compiler | layout hackernews | wikipedia | kagi | log |
+  |---|---|---|---|---|---|
+  | pre-#94 237094d vs fix (the gate) | gcc 14.2 -O2 | -0.3 % (+-1.2) | +0.7 % (+-2.4) | -0.0 % (+-1.2) | logs/053319-98-layout-ab-gate.log |
+  | pre-#94 vs fix | clang 22.1.8 -O2 | +2.0 % (+-2.6) | +1.8 % (+-4.6) | +0.2 % (+-1.4) | logs/053803-98-layout-ab-gate-clang.log |
+  | pre-#94 vs #94 code c7de456 (control) | gcc 14.2 -O2 | +1.4 % (+-1.1) SLOWER | +0.4 % (+-4.3) | +0.7 % (+-3.9) | logs/053604-98-layout-ab-base-vs-prefix.log |
+  | #94 code vs fix | gcc 14.2 -O2 | -1.0 % (+-1.1) | -1.5 % (+-3.0) | -0.8 % (+-1.4) | logs/053444-98-layout-ab-prefix-vs-fix.log |
+
+  Verdicts beside each log (-verdict.log). Gate met: layout within noise of pre-#94 on all three sites. On this quiet
+  host the #94 cost itself was +1.4 % on hackernews (#97 measured +2.4 % under load 4.1-4.7); fix vs #94 code is within
+  noise with every median negative, so "the fix is faster than #94" is not claimed, only "within noise of pre-#94".
+- **What the product compilers did.** -O2 -S of the #94 loop: clang 22 x86_64 (Linux and Windows builds) already kept
+  the total in a register and spilled it only around the cold call; NDK clang aarch64 kept it in s9 (d8-d15 are
+  callee-saved under AAPCS64). So the per-letter store was gcc's, the bench compiler's; the shipped builds were likely
+  paying less than the bench showed (not measured on them). With the fix none of the three spill in the Latin loop.
+- **Also.** tests/measure/layout_ab.py printed "gate PASS" for a log with no rows (a bench killed after its header by
+  a SIGPIPE); a missing gate site now fails.

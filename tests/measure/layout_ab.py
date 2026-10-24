@@ -35,7 +35,9 @@ def main():
         total, style, layout = float(match.group(3)), float(match.group(4)), float(match.group(5))
         for metric, value in (('layout', layout), ('style', style), ('total', total)):
             values.setdefault((site, metric), {}).setdefault(side, []).append(value)
-    failed = False
+    # A log cut short (the bench killed, or a SIGPIPE from `| head`) has no rows for the gate
+    # site; without this the loop below never sets failed and the gate printed PASS (#98).
+    failed = (gate, 'layout') not in values
     for (site, metric), sides in values.items():
         base = statistics.median(sides['base'])
         low, high = interval(sides['base'], sides['base2'])

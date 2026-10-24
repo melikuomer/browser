@@ -905,10 +905,15 @@ float layout_code_point_advance(const FontMetrics *metrics, int face, uint32_t c
     return past_table_advance(metrics, face, code_point, bytes, length);
 }
 
-float layout_measure_text(const FontMetrics *metrics, int face, float size, const char *text, size_t length)
+// The rest of a run, from its first code point past the table on. The running total comes in
+// so the sum is added in the same order as one loop over the whole run would add it.
+// Out of line on purpose: past_table_advance can call the platform through a function pointer,
+// and every xmm register is caller-saved, so with that call inside the Latin loop gcc 14 -O2
+// kept the running total in memory for every letter (a load, add and store per code point):
+// +2.4 % layout on Latin pages (NOTES.md "#98"). The Latin loop below calls nothing unknown.
+__attribute__((noinline)) static float measure_past_table(const FontMetrics *metrics, int face, const char *text, size_t position, size_t length,
+                                                          float total)
 {
-    float total = 0;
-    size_t position = 0;
     while (position < length) {
         uint32_t code_point;
         size_t start = position;
@@ -917,6 +922,21 @@ float layout_measure_text(const FontMetrics *metrics, int face, float size, cons
             total += metrics->advance[face][code_point];
         else
             total += past_table_advance(metrics, face, code_point, text + start, length - start);
+    }
+    return total;
+}
+
+float layout_measure_text(const FontMetrics *metrics, int face, float size, const char *text, size_t length)
+{
+    float total = 0;
+    size_t position = 0;
+    while (position < length) {
+        uint32_t code_point;
+        size_t step = decode_utf8((const unsigned char *)text + position, length - position, &code_point);
+        if (code_point >= FONT_TABLE_SIZE)
+            return measure_past_table(metrics, face, text, position, length, total) * size;
+        total += metrics->advance[face][code_point];
+        position += step;
     }
     return total * size;
 }

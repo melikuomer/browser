@@ -1,0 +1,33 @@
+out/tmp-w-b91a6a/prof/style_bench_base: 29192 samples, 25069 in the executable (2785.4 us/frame)
+out/tmp-w-b91a6a/prof/style_bench_new: 31779 samples, 26171 in the executable (2907.9 us/frame)
+    change      first     second  (us/frame)
+    +44.78     131.56     176.33  layout_measure_text
+    +27.11      50.44      77.56  subtree_layout
+    +17.00      14.00      31.00  put_u32
+    -13.44      13.44       0.00  code_point_advance
+    +12.00      10.22      22.22  arena_alloc
+    +10.44     153.00     163.44  layout_block
+     -8.00      70.89      62.89  consider
+     +7.44      64.11      71.56  layout_children
+     -7.33      91.22      83.89  finish_line
+     -7.22      58.78      51.56  place_word
+     +6.00      60.67      66.67  style_from_computed
+     +5.33      30.56      35.89  style_of
+     +5.00      30.56      35.56  compound_matches
+     -4.89      44.11      39.22  sublayout_begin
+     +4.89      30.22      35.11  match_rules
+     +4.56      33.89      38.44  style_subtree
+     +4.44      30.44      34.89  append_value_run
+     -4.44      20.22      15.78  consider_bucket
+     -4.33      36.00      31.67  decode_utf8
+     +4.33      11.11      15.44  process
+     -4.00      22.11      18.11  html_tokenizer_next
+     +4.00     103.33     107.33  document_attribute
+     +3.78      55.67      59.44  resolve_length
+     -3.56       9.56       6.00  buffer_append
+     +3.56      31.33      34.89  bucket_find
+     +3.44      45.00      48.44  tag_lookup
+     +3.22      19.22      22.44  body_text
+     -2.78      31.44      28.67  store_line_text
+     -2.56      61.22      58.67  add_text
+     +2.44      14.89      17.33  layout_children_with_pseudo

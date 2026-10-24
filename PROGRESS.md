@@ -4566,3 +4566,63 @@
 - Done 05:27. main: 663b1f6 + 1ff1fa7 (NOTES "#97 decision"), fe10892 (gates), 130cb7e (m43), 7d3a0d9 (m44), 663c834 (m45).
   Scratch out/tmp-w-b91a6a removed (5 entries: two notes drafts, now in download-page/). INBOX read to 01:15 (nothing
   newer). Nothing published: the coordinator verifies and has the peer session republish both pages.
+
+## #98 (worker w-b91a6a): win back #94's layout cost on Latin pages
+
+- Claimed 05:26 (2026-10-24) right after #97 (done c7de456). claude-usage weekly 49 % (guard 85 %). INBOX read to 01:15.
+  Base for the gate: 237094d (main before the text merge, as #97's A/B). Work in this tree (main).
+- 05:28 profile (tests/measure/profile/pc_sampler, gcc 14.2 -O2 -g style_bench, base 237094d in a detached worktree
+  out/tmp-w-b91a6a/base vs 1ff1fa7-equivalent code, 3 x 300 frames per side alternating, load 0.4-0.6)
+  [logs/052822-98-profile-runs.log; per function logs/052846-98-profile-hackernews.log; per line
+  logs/052854-98-profile-hackernews-lines.log]. (A first attempt preloaded the sampler into `timeout` too, whose exit
+  overwrote the samples: logs/052731-98-profile-runs.log; preload with `timeout env LD_PRELOAD=...`.) hackernews:
+  layout_measure_text 131.6 -> 176.3 us/frame (+44.8; base's code_point_advance -13.4 folded into it: net +31). By line
+  (new src/c/layout.c:909-922): the table add 56.4, decode line 36.0, the epilogue 29.1.
+- Mechanism, from the disassembly (gdb disassemble layout_measure_text, both binaries): base keeps the running total in
+  %xmm1 for the whole loop (decode_utf8 and is_wide are static in the TU, so gcc's IPA register allocation knows they
+  leave xmm registers alone). After #94 the loop holds a call to past_table_advance, which can reach the platform
+  through cache->measure (a function pointer, so every xmm register is clobbered): gcc keeps `total` at 0xc(%rsp) for the
+  whole loop, a movss load, addss, movss store per Latin code point, plus `size` and `face` spilled. Not the cache probe
+  (code points < 768 never reach it), not zero-width lookups, not batching: the Latin path calls none of them.
+- Fix (src/c/layout.c): layout_measure_text's loop does only the table, and hands the rest of the run to a noinline
+  measure_past_table at the first code point past the table, the running total carried in (same summation order).
+  Disassembly after: total in %xmm0 through the loop, `addss (%rbx,%rdx,4),%xmm0`, no store; size spilled once per call.
+  Guard test (not red: it pins the new hand-over mid-run) test_layout advance_cache_latin_then_past_table: "ab" + U+03B1
+  U+03B2 + "cd" measures 4 x 0.5 + both Greek advances, one platform call for 2 code points. PASS on the pre-fix layout.c
+  and on the fix: "suite layout: passed 237 failed 0 skipped 0" both [logs/053146-98-layout-guard-test-before.log,
+  logs/053052-98-layout-guard-test.log (its "before" half failed to compile from a scratch copy: stb include path; the
+  -before log is the valid run)].
+- tests/measure/layout_ab.py: a log with no rows for the gate site printed "gate ... PASS" (seen at 05:32 when a
+  `| head -1` SIGPIPE killed layout_ab.sh after its header; that log and verdict were deleted, never used). Now a
+  missing gate site fails: an empty log -> "gate hackernews layout: FAIL", exit 1; logs/040519-97-layout-ab.log reads as
+  before.
+- 05:33-05:39 layout A/Bs (tests/measure/layout_ab.sh, 21 first frames per process, 15 rounds of base/new/base2, load
+  0.86-1.09 on 2 vCPUs: quiet, no other lane running):
+  - GATE, gcc 14.2 -O2, base 237094d (pre-#94) vs the fix [logs/053319-98-layout-ab-gate.log, verdict
+    logs/053319-98-layout-ab-gate-verdict.log]: layout hackernews 1392.8 -> 1388.8 us, -0.3 % (floor +-1.2 %); wikipedia
+    +0.7 % (+-2.4 %); kagi -0.0 % (+-1.2 %): all within noise. Totals within noise (+0.1, +0.7, +0.3 %). One style row
+    outside its floor: hackernews style +0.8 % (floor +-0.7 %); style.c is not touched by the fix, and the control run
+    below has the same row at -0.0 % (+-1.1 %).
+  - control, gcc, base 237094d vs c7de456 (the #94 code, run from the worktree out/tmp-w-b91a6a/prefix)
+    [logs/053604-98-layout-ab-base-vs-prefix.log, -verdict.log]: layout hackernews +1.4 % (floor +-1.1 %) SLOWER, gate
+    FAIL; wikipedia +0.4 % (+-4.3 %), kagi +0.7 % (+-3.9 %) within noise. The cost reproduces on a quiet machine on
+    hackernews, smaller than #97's +2.4 % under load.
+  - fix vs the #94 code, gcc [logs/053444-98-layout-ab-prefix-vs-fix.log, -verdict.log]: layout hackernews -1.0 %
+    (+-1.1 %), wikipedia -1.5 % (+-3.0 %), kagi -0.8 % (+-1.4 %): within noise, every median negative.
+  - GATE again with clang 22.1.8 (zig cc, the compiler of the Linux and Windows builds; HOST_CC=~/tools/bin/cc)
+    [logs/053803-98-layout-ab-gate-clang.log, -verdict.log]: layout hackernews +2.0 % (+-2.6 %), wikipedia +1.8 %
+    (+-4.6 %), kagi +0.2 % (+-1.4 %): within noise.
+- Codegen of the #94 loop under the product compilers (-O2 -S, out/tmp-w-b91a6a/clang): clang 22 x86_64 already kept
+  the total in %xmm1 and spilled it only around the past_table_advance call; NDK clang aarch64 kept it in s9
+  (callee-saved d8-d15 under AAPCS64). The per-letter store was gcc's. With the fix all three keep it in a register
+  and spill nothing in the Latin loop. Phone: not measured.
+- 05:39-05:45 host suites on c7de456 + the fix (frozen: no edits during the run) [logs/053935-98-host-tests.log]: "suites failed
+  0", exit 0; clang 22.1.8, openjdk 21.0.12.1. layout 237/0/0 (+1: advance_cache_latin_then_past_table), browser 179/0/0,
+  web_globals 398/0/0, html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0, wpt_fast "passed 272 failed
+  266 skipped 0 (regressions 0, improved 12)", linux_smoke 25/0/0 with text_widths "ink runs per line: 10 10 10 10 10 (ш ж
+  ω Մ, bold ш)" (Cyrillic, Greek, Armenian still measured).
+- 05:45-06:12 the same tree under ASan+UBSan, gcc 14.2 [logs/053935-98-asan.log]: "suites failed 0", exit 0; layout
+  237/0/0, browser 179/0/0, web_globals 398/0/0, error_log 19/0/0 (its SEGV report is the deliberate crash child,
+  tests/test_error_log.c:140 test_crash_child). Skipped under SANITIZE, as always: linux_smoke, DomTest, BrowserTest,
+  raster_diff.
+- Decision written: NOTES.md "#98".

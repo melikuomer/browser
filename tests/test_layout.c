@@ -2257,6 +2257,16 @@ static void test_advance_cache(void)
     check(near(layout_code_point_advance(&metrics, FONT_FACE_REGULAR, 0x10D0), test_advance(0x10D0)) && log.calls == 4 &&
               near(layout_code_point_advance(&metrics, FONT_FACE_REGULAR, 0x10D0), test_advance(0x10D0)) && log.calls == 4,
           "advance_cache_code_point_miss_once", NULL);
+    // Latin first, then letters past the table, then Latin again: the Latin loop hands the rest
+    // of the run over at the first Greek letter (#98), which asks once for the two new ones and
+    // goes on summing from where the Latin loop stopped.
+    const char *mixed = "ab\xCE\xB1\xCE\xB2" "cd";  // a b U+03B1 U+03B2 c d
+    float mixed_width = layout_measure_text(&metrics, FONT_FACE_REGULAR, 16, mixed, strlen(mixed));
+    float mixed_expected = (4 * 0.5f + test_advance(0x3B1) + test_advance(0x3B2)) * 16;
+    snprintf(detail, sizeof detail, "%.3f px (want %.3f), %u calls for %u code points", mixed_width, mixed_expected, log.calls,
+             log.code_points);
+    check(near(mixed_width, mixed_expected) && log.calls == 5 && log.code_points == 10, "advance_cache_latin_then_past_table",
+          detail);
 
     // 600 distinct code points in one run: batches of at most 256 (3 calls), the table regrown
     // past its first 256 slots, every width right.

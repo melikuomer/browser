@@ -1,0 +1,4 @@
+== before: layout.c from HEAD (pre-fix), everything else this tree
+PASS advance_cache_latin_and_marks_not_asked
+PASS advance_cache_latin_then_past_table
+suite layout: passed 237 failed 0 skipped 0

@@ -1,0 +1,28 @@
+out/tmp-w-b91a6a/prof/style_bench_base: 29192 samples, 25069 in the executable (2785.4 us/frame)
+out/tmp-w-b91a6a/prof/style_bench_new: 31779 samples, 26171 in the executable (2907.9 us/frame)
+    change      first     second  (us/frame)
+    +56.44       0.00      56.44  layout_measure_text layout.c:917
+    -39.89      39.89       0.00  layout_measure_text layout.c:672
+    +36.00       0.00      36.00  layout_measure_text layout.c:915
+    -31.22      31.22       0.00  layout_measure_text layout.c:670
+    -29.33      29.33       0.00  layout_measure_text layout.c:673
+    +29.11       0.00      29.11  layout_measure_text layout.c:922
+    +27.11      50.44      77.56  subtree_layout
+    +26.67       0.00      26.67  layout_measure_text layout.c:912
+    -21.78      21.78       0.00  layout_measure_text layout.c:676
+    +17.00      14.00      31.00  put_u32
+    +12.00      10.22      22.22  arena_alloc
+    +10.89       0.00      10.89  layout_measure_text layout.c:916
+    +10.44     153.00     163.44  layout_block
+     +9.56       0.00       9.56  layout_measure_text layout.c:909
+     +9.44       0.00       9.44  decode_utf8 layout.c:639
+     -8.22       8.22       0.00  layout_measure_text layout.c:667
+     -8.00      70.89      62.89  consider
+     -7.78       7.78       0.00  decode_utf8 layout.c:596
+     -7.67       7.67       0.00  code_point_advance layout.c:660
+     +7.44      64.11      71.56  layout_children
+     -7.33      91.22      83.89  finish_line
+     -7.22      58.78      51.56  place_word
+     -6.56       6.56       0.00  decode_utf8 layout.c:638
+     +6.22       0.00       6.22  layout_measure_text layout.c:921
+     +6.00      60.67      66.67  style_from_computed
