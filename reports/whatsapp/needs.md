@@ -1,6 +1,6 @@
 # WhatsApp Web: what it needs from the browser (queue #114, probe only)
 
-Worker w-a350e3, 2026-10-24 15:31-16:20. No product code: committed are this report, one test fixture
+Worker w-a350e3, 2026-10-24 15:31-15:59. No product code: committed are this report, one test fixture
 (tests/fixtures/whatsapp/scheduler-deadlock.html) and the logs/*-114-*.log files it cites. Facts are marked as observed (with the
 log); readings of minified code and all sizes are marked as mine. Our own file:line references are at this
 branch's base, e179a4b (main has moved since: prelude.js lines shift by about 180 there).
@@ -245,7 +245,7 @@ fix for what the owner sees today.
     [logs/154512-114-probe-fixture-patched.log]. That is the SECOND blocker:
     WAWebFeatureDetectionRedirectIfMissingCapabilities (012.js @3562589).
 - 15:46 Linux run stopped (browser and its Xvfb gone); its trace/console: logs/154547-114-linux-run-{trace,console}.log.
-- 15:50 static scan (out/whatsapp/tools/features.py -> out/whatsapp/features/<feature>.txt, logs/154625-114-features.log;
+- 15:48 static scan (out/whatsapp/tools/features.py -> out/whatsapp/features/<feature>.txt, logs/154625-114-features.log;
   module index out/whatsapp/modules-index.txt: 6506 modules in the 9 bundles). Findings so far, module @offset in the
   fetched copy (bundle numbering of out/whatsapp/scripts-chrome/INDEX.txt; bundles are re-partitioned per page load,
   module names are the stable reference):
@@ -271,7 +271,7 @@ fix for what the owner sees today.
     signal-storage, jobs-storage, worker-storage, lru-media-storage-idb, fts-storage, offd-storage, status-storage,
     guest-events-storage, wawc, sw. Uses inline/auto-increment/composite primary keys, plain/unique/multiEntry/compound
     indexes, versionchange upgrades, cursors incl. continuePrimaryKey, getAll/getAllKeys/count, databases(), durability.
-- 16:05 more static (same tools): Cache API is load-bearing (WAWebKeyValueCacheStore 012.js @1479456: caches.open/
+- 15:52 more static (same tools): Cache API is load-bearing (WAWebKeyValueCacheStore 012.js @1479456: caches.open/
   match{ignoreSearch,ignoreMethod,ignoreVary}/put(Response JSON)/delete, caches.delete; WAWebUserPrefsCacheStorage
   @1483338 keeps the Noise keys NOISE_INFO/NOISE_INFO_IV/WEB_ENC_SALT there and in localStorage; open failure ->
   StorageCmd "cache_storage_open_failed" -> WAWebCacheStorageOpenFailedPopupLoadable @3435010). Service worker optional
@@ -284,11 +284,11 @@ fix for what the owner sees today.
   except a bare `Notification!==void 0` in WAWebAppMutexCore 012.js @3281401 (requestFocusOnOtherTab).
   Media WASM worker: file hash falls back to the main thread after a 30 s connect timeout
   (WAWebMediaWasmWorkerClient 014.js @119, WAWebCryptoCalculateFilehash 015.js @1511256).
-- 16:08 FIXTURE (the only file added besides this report): tests/fixtures/whatsapp/scheduler-deadlock.html, 30 lines,
+- 15:53 FIXTURE (the only non-log file added besides this report): tests/fixtures/whatsapp/scheduler-deadlock.html, 30 lines,
   reduced from the deadlock. site_probe [logs/155323-114-fixture-deadlock.log]: main's src/js -> title stays "FAIL: the scheduler never
   ran"; the experimental prelude -> "PASS". messaging.js is unchanged since m8 (5eb0f24, 2026-10-19), so the
   owner's Windows m51 has the same delivery path (my inference: same prelude, same page, same symptom).
-- 16:20 report written above (needs table, both blockers, order of work with estimated sizes). Committed with the
+- 15:58 report written above (needs table, both blockers, order of work with estimated sizes). Committed with the
   fixture and the 12 logs/*-114-*.log files it cites (logs are tracked in this repo; the brief's "only a report"
   read as "no product code"). Nothing built; redroid not touched; the Linux run's browser and Xvfb are stopped.
 
