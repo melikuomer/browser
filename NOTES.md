@@ -2079,3 +2079,95 @@ Android drawText draws the run with its real widths, so the run's end lands past
   paying less than the bench showed (not measured on them). With the fix none of the three spill in the Latin loop.
 - **Also.** tests/measure/layout_ab.py printed "gate PASS" for a log with no rows (a bench killed after its header by
   a SIGPIPE); a missing gate site now fails.
+
+## #101: video and audio on Windows: Media Foundation decoders, a WASAPI sink (2026-10-24, branch wmedia; design written before code)
+
+The YouTube goal's Windows half: platform.h's media calls (#89) on Win32, in C over plain Win32/COM (no C++, no
+WinRT). Nothing here can run (no Windows, no Wine on this VM); what is checked, and how, is at the end. #99 (main,
+running) moves Android's sink to a PCM ring the device pulls from and makes the core's volume a sink call; this sink is
+that model from the start, so the merge is a plug, not a redesign.
+
+**Files.** src/win32/win32_media.{h,c}: the Platform media functions (decoders, sink, about:media's line) over a table
+of the OS calls they make (WindowsMediaApi: mfplat's exports, CoCreateInstance, events, threads, the QPC clock) and the
+COM objects those return. win32_platform.c plugs them (one-line forwarders) and keeps the frame store; win32_main.c's
+paint draws VIDEO items from it. tests/fake_win32/ (headers declaring the few COM interfaces used, in mingw's C layout,
+and fakes of an H.264-like decoder MFT, an AAC-like one and a WASAPI endpoint with a clock the test moves) and
+tests/test_media_windows.c run win32_media.c on the host, as tests/fake_ndk does for media_android.c.
+
+**Loading.** mfplat.dll is loaded at the first media question (LoadLibraryExW, system32 only) and its five functions
+looked up, not imported: Windows N/KN editions ship without Media Foundation unless the Media Feature Pack is
+installed, and a static import would stop the whole browser from starting there, not only video. Without it every
+codec answers no and about:media says why. ole32 (COM) and avrt (MMCSS) are on every Windows and are imported.
+COM is initialised multithreaded, lazily, once per thread that reaches win32_media (the core thread today; a media
+thread #99 may add tomorrow), never by the skin elsewhere.
+
+**Decoders: MFTEnumEx, synchronous software MFTs.** media_supports parses the codec string with mediacodec_type (the
+same parser and refusals as Android: PQ/HLG are refused because this skin draws 8-bit SDR BGRA too), applies what the
+Windows decoders document (H.264 Baseline/Main/High up to level 5.1; HEVC Main and Main 10; VP9 profiles 0 and 2; AV1
+Main), maps the type to an MF subtype (H264, HEVC, VP90, VP80, AV01, AAC, MP3, Opus, FLAC; Vorbis has no Windows
+decoder) and asks MFTEnumEx(VIDEO/AUDIO_DECODER, SYNCMFT | LOCALMFT | SORTANDFILTER) for it. The answer is cached per
+subtype for the process. decoder_open activates the first MFT that takes the input type.
+- *Not hardware, and why.* The hardware MFTs are asynchronous (an event model: METransformNeedInput/HaveOutput) and
+  give D3D11 textures; drawing them here means a D3D11 device, a DXGI device manager and a staging copy back to memory
+  for raster.c, none of which can be exercised on this VM. Not cheap, so not now. The Microsoft H.264 MFT decodes in
+  software when no D3D manager is set (to 4096x2304 since Windows 8). Cost: CPU decode plus our conversion; not measured.
+- *Input, per MF's rules.* H.264 and HEVC: the MFTs want Annex B with the parameter sets in band ("the decoder skips
+  bytes until it finds a valid SPS and PPS"), so samples' length prefixes become start codes (mediacodec_annexb) and
+  the avcC/hvcC parameter sets (mediacodec_setup's csd, already Annex B) go in front of every keyframe, so a flush or
+  an MSE quality switch always lands on them. AV1: the av1C's configOBUs (the sequence header) in front of every
+  keyframe that does not start with one. VP8/VP9: frames as they are. AAC: MF_MT_USER_DATA = the 12 bytes of
+  HEAACWAVEINFO after its WAVEFORMATEX (payload 0 raw, profile 0xFE) + the AudioSpecificConfig, rate and channels from
+  the ASC (MF wants them before SBR/PS) — the AAC decoder page's own example. MP3: rate and channels.
+- *Opus, FLAC (and MP3's user data) are not documented.* MS documents the subtypes (Windows 10) but not what their
+  decoders want in MF_MT_USER_DATA. Guessing wrong would be worse than saying no: YouTube picks Opus whenever
+  isTypeSupported says yes, and a decoder that rejects every packet leaves the video silent or broken. So the first
+  support question for these three runs a probe: for each candidate layout in turn (Opus: the OpusHead; the OpusHead
+  without its magic; nothing. FLAC: "fLaC" and its blocks; the STREAMINFO body; nothing. MP3: nothing; the 12-byte
+  MPEGLAYER3WAVEFORMAT tail) open the MFT with a synthetic config, feed packets we build (Opus TOC-only packets, a
+  FLAC frame with a constant subframe and its CRCs, a silent MPEG-1 Layer III frame), drain, and keep the first
+  layout that gives PCM. No layout: "no". The layout is the process's for that codec.
+- *Output.* Video: the first available of NV12, I420/IYUV, YV12, P010; frame size, crop (MF_MT_MINIMUM_DISPLAY_APERTURE),
+  stride (IMF2DBuffer::Lock2D's pitch, else MF_MT_DEFAULT_STRIDE), matrix (MF_MT_YUV_MATRIX, else 709 from 720 lines
+  up) and range (MF_MT_VIDEO_NOMINAL_RANGE) read from the output type after every MF_E_TRANSFORM_STREAM_CHANGE, then
+  mediacodec_picture_to_bgra (our converter, the one Android's byte fallback uses) into the decoder's BGRA buffer.
+  Audio: float if offered, else 16-bit PCM; stereo if offered (AAC folds down 5.1), else mediacodec_pcm_to_float mixes
+  down (WAVEFORMATEXTENSIBLE order is Android's). Timestamps: 100 ns units in and out.
+- *Protocol.* feed: ProcessInput (a new IMFSample per sample: an MFT may keep a reference to its input) -> 0,
+  MF_E_NOTACCEPTING -> 1 full; end of stream: MFT_MESSAGE_COMMAND_DRAIN, then outputs until NEED_MORE_INPUT -> 2.
+  output: ProcessOutput into the decoder's own output sample (or the MFT's when it provides samples) -> 1; NEED_MORE_INPUT
+  -> 0; STREAM_CHANGE -> renegotiate and retry. flush: MFT_MESSAGE_COMMAND_FLUSH. close: Release, the activation
+  object's ShutdownObject.
+
+**Audio: WASAPI shared mode, a ring the device pulls from.** audio_open makes the default render endpoint's IAudioClient
+(shared, event driven, AUTOCONVERTPCM + SRC_DEFAULT_QUALITY so the engine converts our float rate/channels to its mix
+format; 100 ms device buffer), a 4 s float ring, and a render thread (MMCSS "Playback"). audio_write copies into the
+ring (single producer, single consumer, atomics, no lock); the render thread wakes on the device's event and moves
+ring frames into the device buffer, applying the volume; when the ring runs short it adds silence for one period only
+(a longer pad would delay the next real audio). So a core thread busy with page script for up to 4 s no longer stops
+the sound (Linux measured runs up to 904 ms on YouTube, #99).
+- *The clock* counts only ring frames, never silence: the render thread keeps the list of what it gave the device
+  (ring runs and silence runs, by device frame), reads IAudioClock::GetPosition with its QPC time on each wake, and
+  publishes {ring frames heard, their QPC time, ring frames queued right behind them} under a sequence counter. The
+  position the core reads is that, carried forward to now by QPC at most 200 ms and never past the queued ring frames;
+  it never goes back. Pause stops the client (the published clock stops with it); a flush bumps a generation the
+  render thread acts on (Stop, Reset, skip the ring to the flush point), and until it has, the core reports the last
+  position (frames dropped by a flush were never heard, as on Android).
+- *Volume* is applied by the render thread from an atomic gain (win32_media_audio_volume): plugged as
+  Platform.audio_volume once #99's seam call is on main; until then the core scales the PCM (the gain stays 1).
+- *The device going away* (AUDCLNT_E_DEVICE_INVALIDATED: headphones out): the render thread reopens the default
+  endpoint; the frames the old buffer held count as heard (the clock moves past them, that bit of sound is skipped).
+  Switching the default device in Settings without unplugging is not followed (no IMMNotificationClient): a limit.
+
+**Lifetimes and owners.** WindowsMedia is the skin's (App, process lifetime): fixed slots (16 decoders, 8 sinks), the
+mfplat module, the support cache, counters, the last error; freed after the core thread ended (leftovers closed,
+MFShutdown, FreeLibrary). WindowsDecoder: decoder_open to decoder_close (the transform, its activation object, the
+output sample, the BGRA and PCM buffers). WindowsSink: audio_open to audio_close; its ring is malloc'd at open and freed
+at close after the render thread was joined; the WASAPI objects belong to the opening thread until the render thread
+starts, to the render thread while it runs (it replaces them after a device loss), and to the closing thread after the
+join. The frame store (ShownVideo, under App.lock, one BGRA buffer per surface) lives until the core says the surface
+is gone or the platform stops. about:media's platform line counts decoders, sinks and frames converted, opened and
+closed: after leaving a page with video it must read "decoders 0 open", "WASAPI sinks 0 open".
+
+**Verification here.** zig cross-compile with -Werror (windows_compile and the exe), the host suite media_windows on
+the fakes (plus gcc ASan+UBSan, and TSan on a case with a real render thread), check-windows.sh: ole32 and avrt
+imported, mfplat not imported but named for LoadLibrary. The owner's checklist is in the release notes and the result.
