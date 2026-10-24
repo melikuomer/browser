@@ -4730,3 +4730,7 @@
   host suites then ASan into logs/; one.txt: the WPT list with /url/failure.html); delete it when the item is done. The
   Linux profiles, the page server's site and the d50f47e copy used for the WPT comparison are already deleted. out/host's
   QuickJS objects were rebuilt (they predated quickjs.c); out/browser-dev-linux is a dev build, not a release.
+
+- RESUMED 14:2x by w-9f071a. claude-usage 72 % weekly all-models (guard 85 %). INBOX read to 2026-10-24 11:16 (redroid
+  stays stopped; nothing for this item). viz at ba6c5fc (WIP), not merged with main (the coordinator merges). Plan: host
+  suites, then ASan+UBSan, on the frozen tree; the url/failure.html question; the result.
