@@ -2224,6 +2224,41 @@ static void append_utf8(char *output, size_t *length, uint32_t code_point)
     }
 }
 
+// #99, m.youtube.com at 412 px on the phone: the left 40 % of every page was blank. YouTube's side
+// drawer, `.ytmDrawerLayoutContainerDrawerLayout{position:fixed;top:0;height:100%;width:70%;
+// left:-100%;background-color:<white>;z-index:2}`, is meant to sit entirely off screen (288 px wide
+// at x -412). A percentage width of an absolute or fixed box is of its containing block's width
+// (CSS 2.1 10.2), not of the room left after a negative left: ours came out 70 % of 824, 577 px,
+// and reached 165 px into the page, white over everything.
+static void test_positioned_percent_width(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} .host{position:fixed;z-index:5} .drawer{top:0;height:100%;width:70%;position:fixed;"
+                                "background-color:#00ff00;z-index:2;left:-100%}</style><div class=host><div class=drawer>menu</div></div><p>page</p>",
+                                400);
+    const Item *drawer = nth(&parsed, DISPLAY_RECT, 0);
+    if (drawer)
+        snprintf(detail, sizeof detail, "drawer x %.2f width %.2f (right edge %.2f)", drawer->x, drawer->size, drawer->x + drawer->size);
+    check(drawer && drawer->color == 0xFF00FF00u && near(drawer->x, -400) && near(drawer->size, 280), "fixed_percent_width_of_viewport_with_negative_left",
+          detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;width:200px;height:50px'>"
+                         "<div style='position:absolute;left:-50px;top:0;width:50%;height:10px;background:#00ff00'></div></div>",
+                         400);
+    drawer = nth(&parsed, DISPLAY_RECT, 0);
+    if (drawer)
+        snprintf(detail, sizeof detail, "x %.2f width %.2f", drawer->x, drawer->size);
+    check(drawer && near(drawer->x, -50) && near(drawer->size, 100), "absolute_percent_width_of_containing_block_with_negative_left", detail);
+    free(parsed.items);
+    // Shrink-to-fit still gets the room right of a negative left (CSS 2.1 10.3.7: available
+    // width with right set to 0), so a long line does not wrap early.
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;width:200px;height:50px'>"
+                         "<div style='position:absolute;left:-50px;top:0'>aaaa bbbb cccc dddd eeee ffff</div></div>",
+                         400);
+    const Item *line = text_item(&parsed, "aaaa bbbb cccc dddd eeee ffff");
+    check(line != NULL, "absolute_shrink_to_fit_room_right_of_negative_left", NULL);
+    free(parsed.items);
+}
+
 static void test_advance_cache(void)
 {
     Arena *arena = arena_create(4096);
@@ -2380,5 +2415,6 @@ int main(int argument_count, char **arguments)
     test_ellipsis_after_box();
     test_zero_width_code_points();
     test_advance_cache();
+    test_positioned_percent_width();
     return check_summary("layout");
 }

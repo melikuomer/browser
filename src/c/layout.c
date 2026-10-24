@@ -3173,14 +3173,17 @@ static float horizontal_frame(const ComputedStyle *computed, float containing, f
 }
 
 // Content width a box takes: its width when set, else shrink-to-fit (max-content, at most
-// what is available).
-static float content_width_for(Layout *layout, uint32_t node, const Style *style, const ComputedStyle *computed, float available)
+// what is available). Percentages (width, max-width, margins, paddings) are of `containing`, the
+// containing block's width; `available` is the room shrink-to-fit may fill. They differ only for
+// an absolute or fixed box with a left inset: its room is what lies right of it (CSS 2.1 10.3.7),
+// its percentages are still of the whole block (YouTube's drawer, left:-100%; width:70%: #99).
+static float content_width_for(Layout *layout, uint32_t node, const Style *style, const ComputedStyle *computed, float containing, float available)
 {
     float left_part;
-    float frame = horizontal_frame(computed, available, &left_part);
-    float padding_border = frame - resolve_length(&computed->margin[SIDE_LEFT], available) - resolve_length(&computed->margin[SIDE_RIGHT], available);
-    if (definite_length(&computed->width, available)) {
-        float width = resolve_length(&computed->width, available);
+    float frame = horizontal_frame(computed, containing, &left_part);
+    float padding_border = frame - resolve_length(&computed->margin[SIDE_LEFT], containing) - resolve_length(&computed->margin[SIDE_RIGHT], containing);
+    if (definite_length(&computed->width, containing)) {
+        float width = resolve_length(&computed->width, containing);
         return computed->border_box ? width - padding_border : width;
     }
     float height;
@@ -3188,8 +3191,8 @@ static float content_width_for(Layout *layout, uint32_t node, const Style *style
     subtree_layout(layout, node, style, 0, 0, UNBOUNDED_WIDTH, -1, 1, &height, &right);
     float preferred = right - left_part;
     float limit = available - frame;
-    if (definite_length(&computed->max_width, available)) {
-        float maximum = resolve_length(&computed->max_width, available) - (computed->border_box ? padding_border : 0);
+    if (definite_length(&computed->max_width, containing)) {
+        float maximum = resolve_length(&computed->max_width, containing) - (computed->border_box ? padding_border : 0);
         if (limit > maximum)
             limit = maximum;
     }
@@ -3202,7 +3205,7 @@ static float content_width_for(Layout *layout, uint32_t node, const Style *style
 static void add_atom(Layout *layout, uint32_t node, const Style *parent_style, const ComputedStyle *computed)
 {
     float available = layout->line_width;
-    float content = content_width_for(layout, node, parent_style, computed, available);
+    float content = content_width_for(layout, node, parent_style, computed, available, available);
     float left_part;
     float frame = horizontal_frame(computed, available, &left_part);
     float outer = content + frame;
@@ -3247,7 +3250,7 @@ static void layout_float(Layout *layout, uint32_t node, const Style *parent_styl
 {
     float block_left = layout->line_shortened ? layout->line_block_left : layout->line_left;
     float block_width = layout->line_shortened ? layout->line_block_width : layout->line_width;
-    float content = content_width_for(layout, node, parent_style, computed, block_width);
+    float content = content_width_for(layout, node, parent_style, computed, block_width, block_width);
     float left_part;
     float frame = horizontal_frame(computed, block_width, &left_part);
     float outer = content + frame;
@@ -3432,7 +3435,7 @@ static void flex_item_layout(Layout *layout, const FlexItem *item, const Style *
 static float flex_item_max_content(Layout *layout, const FlexItem *item, const Style *style, float available)
 {
     if (!item->anonymous)
-        return content_width_for(layout, item->node, style, item->computed, available);
+        return content_width_for(layout, item->node, style, item->computed, available, available);
     float height;
     float right;
     flex_item_layout(layout, item, style, 0, 0, UNBOUNDED_WIDTH, -1, 1, &height, &right);
@@ -3579,7 +3582,7 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
                            resolve_length(&item->computed->margin[SIDE_RIGHT], available);
         } else if (definite_length(&item->computed->width, available)) {
             // flex-basis auto with a width: the width, a percentage of this container.
-            content = content_width_for(layout, item->node, style, item->computed, available);
+            content = content_width_for(layout, item->node, style, item->computed, available, available);
         } else {
             // Max-content; an overflowing nowrap line is shrunk below.
             content = flex_item_max_content(layout, item, style, UNBOUNDED_WIDTH);
@@ -5150,7 +5153,7 @@ static void layout_deferred(Layout *layout, float viewport_width)
         if (computed->width.kind != LENGTH_FIXED && left_set && right_set)
             content = containing.width - inset_left - inset_right - frame;
         else
-            content = content_width_for(layout, box.node, &box.style, computed, containing.width - (left_set ? inset_left : 0));
+            content = content_width_for(layout, box.node, &box.style, computed, containing.width, containing.width - (left_set ? inset_left : 0));
         if (content < 0)
             content = 0;
         float outer = content + frame;
@@ -6185,7 +6188,7 @@ static int table_measure(Layout *layout, TableGrid *grid, const Style *table_sty
         } else {
             ComputedStyle unsized = *computed;
             unsized.width.kind = LENGTH_AUTO;  // a percentage width: measured as auto
-            cell->maximum = content_width_for(layout, cell->node, table_style, &unsized, UNBOUNDED_WIDTH) + frame;
+            cell->maximum = content_width_for(layout, cell->node, table_style, &unsized, UNBOUNDED_WIDTH, UNBOUNDED_WIDTH) + frame;
             if (cell->maximum < cell->minimum)
                 cell->maximum = cell->minimum;
         }
