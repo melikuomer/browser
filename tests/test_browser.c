@@ -170,6 +170,31 @@ static void fixture_loads(void)
     stop(&host);
 }
 
+// #100: the owner's m46 console on sahibinden.com's login page, through the whole load path.
+// The fixture is a reconstruction around the four real scripts (sites/sahibinden-login.html
+// says why). Before the fix this printed the owner's three errors at the owner's positions:
+// "unsupported selector" (AngularJS's [ng\:jq] probe), 'controller' of undefined (the login
+// controller, after the bundle died) and 'length' of undefined (analytics reading
+// document.referrer from a requestAnimationFrame poll, hence the run after load).
+static void sahibinden_login_loads(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, 1, NULL);
+    char map[1024];
+    snprintf(map, sizeof map, "%s/loads/sahibinden-login.map", fixtures);
+    host_platform_load_map(&host, map, fixtures);
+    host.fixtures_only = 1;
+    browser_post_navigate(browser, "https://secure.sahibinden.com/login", 35);
+    check(host_run_until_loaded(&host, 15000), "sahibinden_login_loads", NULL);
+    host_run_for(&host, 2000);
+    int clean = !console_has(browser, "unsupported selector") && !console_has(browser, "'controller'") && !console_has(browser, "'length'");
+    check(clean, "sahibinden_login_no_owner_errors", NULL);
+    if (!clean)
+        print_console(browser);
+    check(strcmp(evaluate(browser, "[typeof responsiveApp, typeof angular.element(document.body).injector].join()"), "object,function") == 0,
+          "sahibinden_login_angular_ran", evaluate(browser, "typeof responsiveApp"));
+    stop(&host);
+}
 
 // ---- a loopback HTTP server ----------------------------------------------------------------------------
 //
@@ -2050,6 +2075,7 @@ int main(int argument_count, char **arguments)
     skin_binding_cases();
     profile_migration_cases();
     fixture_loads();
+    sahibinden_login_loads();
     text_width_cases();
     background_title_cases();
     core_thread_scratch_cases();

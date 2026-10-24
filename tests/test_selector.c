@@ -43,7 +43,7 @@ static void test_parse_errors(void)
     static const char *const rejected[] = {
         "", " ", ",", "a,", ",a", "a > ", "> a", "a >> b", "#", ".", "[", "[a=]", "[a%=b]", "a:unknown", "::marker",
         "a::before b", "a::before.x", ":not(a, )", ":has()", ":is(a::before)", ":nth-child(x)", ":nth-child(2n+)", "a + ", "~ a",
-        "a!", "[a=\"b\\\"c\"]", "*.", "a..b",
+        "a!", "*.", "a..b", ".a\\\nb", "#a\\\n",
     };
     int all = 1;
     for (size_t index = 0; index < sizeof rejected / sizeof rejected[0]; index++) {
@@ -59,6 +59,7 @@ static void test_parse_errors(void)
         "[a~=b]", "[a^=b]", "[a$='b']", "[a*=b]", "[lang|=en]", "[a=b i]", "a:hover", "a + b", "a ~ b", "a+b~c>d e",
         "::before", "p::after", "a:before", "li:first-child", "li:nth-child(2n+1)", "li:nth-child( -n + 3 )", "li:nth-child(odd)",
         ":not(.x)", "div:not([hidden]):not(.a.b)", ":root", "input:checked", "button:disabled", "a:link", "a:visited", "p:empty",
+        "[a=\"b\\\"c\"]", "[ng\\:jq]", ".md\\:flex", "#\\31 23", "[a=b s]", "[a=b S]",
     };
     all = 1;
     for (size_t index = 0; index < sizeof accepted / sizeof accepted[0]; index++) {
@@ -253,6 +254,62 @@ static void test_lang_and_dir(void)
     document_destroy(document);
 }
 
+// #100: CSS escapes (CSS Syntax 3, "consume an escaped code point") in names and strings.
+// AngularJS 1.x runs `document.querySelector("[" + "ng:".replace(":", "\\:") + "jq]")` on
+// every page that loads it (sahibinden.com's responsive bundle, the owner's m46 console): the
+// backslash made the selector a SyntaxError, which killed the whole bundle. Tailwind's class
+// names (.md\:flex, .w-1\/2) are the same mechanism in stylesheets.
+static void test_escapes(void)
+{
+    const char *html = "<div id=app ng:jq=jqLite class='md:flex w-1/2 !mt-0 a,b [&>*]:p-4'>"
+                       "<p id=123 title='say \"hi\"' data-x='caf\xc3\xa9' data-role='x y'>1</p>"
+                       "<span data-r='\xef\xbf\xbd'>2</span></div>";
+    Document *document = html_parse(html, strlen(html));
+    expect_count(document, "[ng\\:jq]", 1, "escaped_colon_in_attribute_name");
+    expect_count(document, "[ng-jq], [data-ng-jq], [ng\\:jq], [x-ng-jq]", 1, "angular_jq_probe_list");
+    expect_count(document, "[ng\\:jq=jqLite]", 1, "escaped_name_with_value");
+    expect_count(document, ".md\\:flex", 1, "escaped_colon_in_class");
+    expect_count(document, ".w-1\\/2", 1, "escaped_slash_in_class");
+    expect_count(document, ".\\!mt-0", 1, "escape_starts_class");
+    expect_count(document, ".a\\,b", 1, "escaped_comma_in_class");
+    expect_count(document, ".\\[\\&\\>\\*\\]\\:p-4", 1, "tailwind_arbitrary_variant");
+    expect_count(document, "#\\31 23", 1, "hex_escape_space_terminated");
+    expect_count(document, "#\\00003123", 1, "hex_escape_stops_at_six_digits");
+    expect_count(document, "\\64iv", 1, "hex_escape_in_tag_name");
+    expect_count(document, "D\\49 V", 1, "escaped_tag_name_case_insensitive");
+    expect_count(document, "[title=\"say \\\"hi\\\"\"]", 1, "escaped_quote_in_string");
+    expect_count(document, "[title='say \\\"hi\\\"']", 1, "escaped_quote_in_other_string");
+    expect_count(document, "[data-x=caf\\e9]", 1, "hex_escape_to_utf8_in_identifier");
+    expect_count(document, "[data-x=\"caf\\0000e9\"]", 1, "hex_escape_to_utf8_in_string");
+    expect_count(document, "[data-x=\"caf\\\n\xc3\xa9\"]", 1, "string_line_continuation");
+    expect_count(document, "[data-r=\\0]", 1, "zero_escape_is_replacement_character");
+    expect_count(document, "[data-r=\\d800]", 1, "surrogate_escape_is_replacement_character");
+    expect_count(document, "[data-r=\\110000]", 1, "out_of_range_escape_is_replacement_character");
+    expect_count(document, ":is(.md\\:flex) > p", 1, "escape_inside_is");
+    expect_count(document, ":is([data-role=\"x y\"])", 1, "string_inside_is");
+    expect_count(document, "div:has(> [title=\"say \\\"hi\\\"\"])", 1, "string_inside_has");
+    expect_count(document, "p:not([data-role='x y'], .md\\:flex)", 0, "string_and_escape_inside_not_list");
+    expect_count(document, ":is([data-role=\")\"], p)", 1, "parenthesis_inside_string_inside_is");
+    // The attribute flags: i folds ASCII case for every operator, s keeps it (the default for
+    // every attribute the selector engine knows here).
+    expect_count(document, "[data-role='X Y' i]", 1, "flag_i_equals");
+    expect_count(document, "[data-role^='X' i]", 1, "flag_i_prefix");
+    expect_count(document, "[data-role~='Y' i]", 1, "flag_i_word");
+    expect_count(document, "[data-role='X Y' s]", 0, "flag_s_case_sensitive");
+    expect_count(document, "[data-role='x y' s]", 1, "flag_s_matches_exact");
+    // A decoded name longer than the list's buffer is refused, not truncated.
+    char long_selector[1200];
+    size_t length = 0;
+    long_selector[length++] = '.';
+    while (length < sizeof long_selector - 8) {
+        memcpy(long_selector + length, "\\61", 3);
+        length += 3;
+    }
+    long_selector[length] = 0;
+    check(!parses(long_selector), "escape_buffer_overflow_refused", NULL);
+    document_destroy(document);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -262,5 +319,6 @@ int main(int argc, char **argv)
     test_extended();
     test_selectors_4();
     test_lang_and_dir();
+    test_escapes();
     return check_summary("selector");
 }

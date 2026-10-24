@@ -84,7 +84,8 @@ static void test_window_and_navigator(JsProcess *process)
            "0", "navigator_absent_features");
     // m7.3: fetch and XMLHttpRequest exist (src/js/net.js); WebSocket still does not.
     EXPECT(tab, "typeof fetch + typeof XMLHttpRequest + typeof WebSocket", "functionfunctionundefined", "fetch_and_xhr_no_websocket");
-    EXPECT(tab, "Object.isFrozen(navigator)", "true", "navigator_frozen");
+    // Not frozen (#100): pages write expandos on navigator (OneTrust's navigator.sayswho).
+    EXPECT(tab, "Object.isFrozen(navigator)", "false", "navigator_not_frozen");
     js_tab_destroy(tab);
 }
 
@@ -2101,7 +2102,7 @@ static void test_performance_observer(JsProcess *process)
                 " seen.push(list.getEntries().map(function (e) { return e.entryType; }).join('+'), self === observer, list instanceof PerformanceObserverEntryList); });"
                 "observer.observe({ entryTypes: ['resource', 'navigation'] });"
                 "[typeof PerformanceObserver, PerformanceObserver.supportedEntryTypes.join(), observer.takeRecords().length, seen.length].join()",
-           "function,navigation,0,0", "performance_observer_observes");
+           "function,mark,measure,navigation,0,0", "performance_observer_observes");
     run_source(tab, "window.dispatchEvent(new Event('load'))");
     js_tab_run_timers(tab);
     EXPECT(tab, "seen.join()", "navigation,true,true", "performance_observer_gets_navigation_after_load");
@@ -2118,6 +2119,110 @@ static void test_performance_observer(JsProcess *process)
                 " function () { o.observe({ type: 'navigation' }); o.observe({ entryTypes: ['navigation'] }); }].forEach(function (f) {"
                 " try { f(); names.push('none'); } catch (e) { names.push(e.name); } }); o.disconnect(); names.join()",
            "TypeError,TypeError,TypeError,InvalidModificationError", "performance_observer_errors");
+    js_tab_destroy(tab);
+}
+
+// #100: the owner's m46 console on sahibinden.com's login page. Each EXPECT replays the line
+// of the site's own code that threw (the scripts are in tests/fixtures/sites/sahibinden-login.*).
+static void test_sahibinden_login(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=app ng:jq=''></div><p>x</p>", "https://secure.sahibinden.com/login");
+    // AngularJS 1.8.2 jq() (responsive.js:216:275): the third probe is [ng\:jq].
+    EXPECT(tab, "var found; ['ng-', 'data-ng-', 'ng:', 'x-ng-'].some(function (prefix) {"
+                " return found = document.querySelector('[' + prefix.replace(':', '\\\\:') + 'jq]'); });"
+                "[found && found.id, document.querySelectorAll('[ng\\\\:jq]').length, document.body.firstChild.matches('[ng\\\\:jq]'),"
+                " document.querySelector('p').closest(':is(body, [ng\\\\:jq])').tagName].join()",
+           "app,1,true,BODY", "angular_jq_probe_escaped_selector");
+    // OneTrust otBannerSdk.js:7:18983: an expando on navigator, read back at once.
+    EXPECT(tab, "navigator.sayswho = 'Chrome 141'; [navigator.sayswho.split(' ')[1], Object.isExtensible(navigator)].join()", "141,true",
+           "navigator_takes_expandos");
+    // WebIDL: attributes are getters on Navigator.prototype; the instance has no own properties.
+    EXPECT(tab, "var d = Object.getOwnPropertyDescriptor(Navigator.prototype, 'userAgent');"
+                "[Object.getOwnPropertyNames(navigator).filter(function (n) { return n !== 'sayswho'; }).length, navigator.hasOwnProperty('webdriver'),"
+                " typeof d.get, d.set, d.enumerable, d.configurable, 'userAgent' in navigator, navigator.webdriver].join()",
+           "0,false,function,,true,true,true,false", "navigator_attributes_on_prototype");
+    EXPECT(tab, "var before = navigator.userAgent; navigator.userAgent = 'x'; var strict = (function () { 'use strict';"
+                " try { navigator.platform = 'x'; return 'assigned'; } catch (e) { return e.name; } })();"
+                "[navigator.userAgent === before, strict, navigator.platform !== 'x'].join()",
+           "true,TypeError,true", "navigator_attributes_read_only");
+    EXPECT(tab, "screen.probe = 1; var w = screen.width; screen.width = 1;"
+                "[screen.probe, screen.width === w, Object.getOwnPropertyNames(screen).length, typeof Object.getOwnPropertyDescriptor(Screen.prototype, 'width').get].join()",
+           "1,true,1,function", "screen_takes_expandos_attributes_on_prototype");
+    // analytics:1.js:29:122: `var g = k.referrer ... 0 < g.length` with k = document. No request
+    // here carries a referrer, so the document has none: the empty string.
+    EXPECT(tab, "var g = document.referrer; [typeof g, 0 < g.length, document.hasOwnProperty('referrer'), 'referrer' in Document.prototype].join()",
+           "string,false,false,true", "document_referrer_is_a_string");
+    js_tab_destroy(tab);
+}
+
+// #100, found while reading element_matches (js_dom.c): it freed the selector's C string
+// right after parsing and matched afterwards, while the parsed names still pointed into it.
+// QuickJS hands out the string's own bytes only for plain ASCII strings; a non-ASCII or
+// concatenated selector gets a fresh copy, which the free released. Use after free; ASan sees it.
+static void test_matches_selector_lifetime(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div title='caf\xc3\xa9'><p class=item>x</p></div>", "https://example.com/");
+    EXPECT(tab, "var p = document.querySelector('p'); var tail = 'f\\u00e9\"]';"
+                "[p.matches('div[title=\"ca' + tail + ' > .item'), p.closest('[title=\"ca' + tail).tagName,"
+                " p.matches({ toString: function () { return '.ite' + 'm'; } })].join()",
+           "true,DIV,true", "matches_and_closest_keep_selector_text");
+    js_tab_destroy(tab);
+}
+
+// #100 (2): User Timing (performance.mark/measure, PerformanceMark/PerformanceMeasure) and its
+// delivery to PerformanceObserver. Facebook's login page observes 'mark' and was told "no
+// supported entry type in [mark]".
+static void test_user_timing(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://m.facebook.com/unified/login_via/app/");
+    EXPECT(tab, "PerformanceObserver.supportedEntryTypes.join()", "mark,measure,navigation", "supported_entry_types_sorted");
+    EXPECT(tab, "var m = performance.mark('a'); [m instanceof PerformanceMark, m instanceof PerformanceEntry, m.name, m.entryType, m.duration,"
+                " m.detail, typeof m.startTime, m.startTime <= performance.now(), Object.prototype.toString.call(m),"
+                " JSON.stringify(Object.keys(m.toJSON()))].join('|')",
+           "true|true|a|mark|0||number|true|[object PerformanceMark]|[\"name\",\"entryType\",\"startTime\",\"duration\"]", "mark_returns_entry");
+    EXPECT(tab, "var detail = { x: 1 }; var c = new PerformanceMark('c', { startTime: 5, detail: detail });"
+                "[c.startTime, c.detail.x, c.detail !== detail, c.detail === c.detail, performance.getEntriesByName('c').length].join()",
+           "5,1,true,true,0", "mark_constructor_clones_detail_not_buffered");
+    EXPECT(tab, "var names = []; [function () { performance.mark('navigationStart'); }, function () { performance.mark('x', { startTime: -1 }); },"
+                " function () { performance.mark(); }, function () { new PerformanceMark('x', { detail: Symbol() }); },"
+                " function () { new PerformanceMeasure(); }].forEach(function (f) {"
+                " try { f(); names.push('none'); } catch (e) { names.push(e.name); } }); names.join()",
+           "SyntaxError,TypeError,TypeError,DataCloneError,TypeError", "mark_errors");
+    EXPECT(tab, "performance.clearMarks(); performance.mark('s', { startTime: 10 }); performance.mark('e', { startTime: 25 });"
+                "var a = performance.measure('a', 's', 'e'); var b = performance.measure('b', { start: 1, end: 4, detail: [7] });"
+                "var c = performance.measure('c', { start: 2, duration: 3 }); var d = performance.measure('d', { duration: 3, end: 10 });"
+                "var e = performance.measure('e', 's'); var f = performance.measure('f');"
+                "[a instanceof PerformanceMeasure, a.entryType, a.startTime, a.duration, b.startTime, b.duration, b.detail[0], c.duration,"
+                " d.startTime, e.startTime, f.startTime, a.detail].join()",
+           "true,measure,10,15,1,3,7,3,7,10,0,", "measure_forms");
+    EXPECT(tab, "var names = []; [function () { performance.measure('x', 'nope'); }, function () { performance.measure('x', { start: 1 }, 'e'); },"
+                " function () { performance.measure('x', { start: 1, end: 2, duration: 1 }); }, function () { performance.measure('x', { detail: 1 }); },"
+                " function () { performance.measure('x', { start: -1 }); }, function () { performance.measure('x', 's', -1); },"
+                " function () { performance.measure('x', 51.15, 's'); }, function () { performance.measure('x', 'loadEventEnd'); }].forEach(function (f) {"
+                " try { f(); names.push('none'); } catch (e) { names.push(e.name); } }); names.join()",
+           "SyntaxError,TypeError,TypeError,TypeError,TypeError,SyntaxError,SyntaxError,InvalidAccessError", "measure_errors");
+    EXPECT(tab, "[performance.measure('n', 'navigationStart').startTime, performance.getEntriesByType('mark').map(function (e) { return e.name; }).join('+'),"
+                " performance.getEntriesByName('a', 'measure').length, performance.getEntries().filter(function (e) { return e.entryType === 'measure'; }).length,"
+                " performance.getEntries()[0].entryType].join()",
+           "0,s+e,1,7,navigation", "timeline_queries_sorted");
+    EXPECT(tab, "performance.clearMarks('s'); var left = performance.getEntriesByType('mark').length; performance.clearMarks();"
+                "performance.clearMeasures('a'); var measures = performance.getEntriesByType('measure').length; performance.clearMeasures();"
+                "[left, performance.getEntriesByType('mark').length, measures, performance.getEntriesByType('measure').length].join()",
+           "1,0,6,0", "clear_marks_and_measures");
+    EXPECT(tab, "var seen = []; var o = new PerformanceObserver(function (list) { seen.push(list.getEntries().map(function (e) { return e.entryType + ':' + e.name; }).join('+')); });"
+                "o.observe({ entryTypes: ['mark', 'measure'] }); performance.mark('one'); performance.measure('two', 'one'); seen.length",
+           "0", "observer_mark_measure_is_a_task");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "seen.join()", "mark:one+measure:two", "observer_gets_mark_and_measure");
+    EXPECT(tab, "var late = []; new PerformanceObserver(function (list) { late.push(list.getEntries().map(function (e) { return e.name; }).join('+')); })"
+                ".observe({ type: 'mark', buffered: true }); var none = []; new PerformanceObserver(function (list) { none.push(1); })"
+                ".observe({ type: 'mark' }); late.length",
+           "0", "observer_buffered_mark_is_a_task");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "[late.join(), none.length].join('|')", "one|0", "observer_buffered_mark_replay");
+    char *console = take_console(tab);
+    check(strstr(console, "no supported entry type") == NULL, "no_unsupported_mark_warning", console);
+    free(console);
     js_tab_destroy(tab);
 }
 
@@ -2196,6 +2301,9 @@ int main(int argc, char **argv)
     test_sync_xhr(process);
     test_document_write(process);
     test_dom_exception(process);
+    test_sahibinden_login(process);
+    test_matches_selector_lifetime(process);
+    test_user_timing(process);
     test_custom_element_define_order(process);
     test_processing_instruction_and_cdata(process);
     test_image_events(process);

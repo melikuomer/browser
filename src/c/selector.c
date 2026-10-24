@@ -52,15 +52,125 @@ static void skip_whitespace(Parser *parser)
         parser->position++;
 }
 
+// A backslash starts an escape unless a newline follows it (CSS Syntax 3, 4.3.8). At the end
+// of the text it still does, and stands for U+FFFD.
+static int starts_escape(const Parser *parser, size_t position)
+{
+    if (position >= parser->length || parser->text[position] != '\\')
+        return 0;
+    if (position + 1 >= parser->length)
+        return 1;
+    char next = parser->text[position + 1];
+    return next != '\n' && next != '\r' && next != '\f';
+}
+
+static int append_unescaped(Parser *parser, const char *bytes, size_t count)
+{
+    SelectorList *list = parser->list;
+    if (count > SELECTOR_MAXIMUM_UNESCAPED - list->unescaped_length)
+        return -1;
+    memcpy(list->unescaped + list->unescaped_length, bytes, count);
+    list->unescaped_length += (uint32_t)count;
+    return 0;
+}
+
+static int hex_digit(char character)
+{
+    if (character >= '0' && character <= '9')
+        return character - '0';
+    character = lower(character);
+    if (character >= 'a' && character <= 'f')
+        return character - 'a' + 10;
+    return -1;
+}
+
+// The escape whose backslash is at parser->position, appended as UTF-8 (CSS Syntax 3, 4.3.7):
+// up to six hex digits and one whitespace after them (CRLF counts as one), where 0, a
+// surrogate and anything past U+10FFFF become U+FFFD; otherwise the next code point itself,
+// all of its UTF-8 bytes.
+static int consume_escape(Parser *parser)
+{
+    parser->position++;
+    if (parser->position >= parser->length)
+        return append_unescaped(parser, "\xef\xbf\xbd", 3);
+    if (hex_digit(parser->text[parser->position]) >= 0) {
+        uint32_t value = 0;
+        int digits = 0;
+        while (digits < 6 && parser->position < parser->length && hex_digit(parser->text[parser->position]) >= 0) {
+            value = value * 16 + (uint32_t)hex_digit(parser->text[parser->position]);
+            parser->position++;
+            digits++;
+        }
+        if (parser->position < parser->length && is_whitespace(parser->text[parser->position])) {
+            int crlf = parser->text[parser->position] == '\r' && parser->position + 1 < parser->length && parser->text[parser->position + 1] == '\n';
+            parser->position += crlf ? 2 : 1;
+        }
+        if (value == 0 || (value >= 0xD800 && value <= 0xDFFF) || value > 0x10FFFF)
+            value = 0xFFFD;
+        char utf8[4];
+        size_t count;
+        if (value < 0x80) {
+            utf8[0] = (char)value;
+            count = 1;
+        } else if (value < 0x800) {
+            utf8[0] = (char)(0xC0 | (value >> 6));
+            utf8[1] = (char)(0x80 | (value & 0x3F));
+            count = 2;
+        } else if (value < 0x10000) {
+            utf8[0] = (char)(0xE0 | (value >> 12));
+            utf8[1] = (char)(0x80 | ((value >> 6) & 0x3F));
+            utf8[2] = (char)(0x80 | (value & 0x3F));
+            count = 3;
+        } else {
+            utf8[0] = (char)(0xF0 | (value >> 18));
+            utf8[1] = (char)(0x80 | ((value >> 12) & 0x3F));
+            utf8[2] = (char)(0x80 | ((value >> 6) & 0x3F));
+            utf8[3] = (char)(0x80 | (value & 0x3F));
+            count = 4;
+        }
+        return append_unescaped(parser, utf8, count);
+    }
+    size_t count = 1;
+    if ((unsigned char)parser->text[parser->position] >= 0x80) {
+        while (parser->position + count < parser->length && ((unsigned char)parser->text[parser->position + count] & 0xC0) == 0x80)
+            count++;
+    }
+    int status = append_unescaped(parser, parser->text + parser->position, count);
+    parser->position += count;
+    return status;
+}
+
+// A name: identifier bytes and escapes. Without escapes it points into the text; with them it
+// is decoded, from its first byte, into the list's unescaped buffer and points there.
 static int read_identifier(Parser *parser, const char **start, uint32_t *length)
 {
     size_t begin = parser->position;
     while (parser->position < parser->length && is_identifier_byte((unsigned char)parser->text[parser->position]))
         parser->position++;
-    if (parser->position == begin)
+    if (!starts_escape(parser, parser->position)) {
+        if (parser->position == begin)
+            return -1;
+        *start = parser->text + begin;
+        *length = (uint32_t)(parser->position - begin);
+        return 0;
+    }
+    uint32_t decoded = parser->list->unescaped_length;
+    if (append_unescaped(parser, parser->text + begin, parser->position - begin) != 0)
         return -1;
-    *start = parser->text + begin;
-    *length = (uint32_t)(parser->position - begin);
+    for (;;) {
+        if (starts_escape(parser, parser->position)) {
+            if (consume_escape(parser) != 0)
+                return -1;
+        } else if (parser->position < parser->length && is_identifier_byte((unsigned char)parser->text[parser->position])) {
+            if (append_unescaped(parser, parser->text + parser->position, 1) != 0)
+                return -1;
+            parser->position++;
+        } else {
+            break;
+        }
+    }
+    *start = parser->list->unescaped + decoded;
+    *length = parser->list->unescaped_length - decoded;
     return 0;
 }
 
@@ -109,24 +219,46 @@ static int parse_attribute(Parser *parser)
     if (quote == '"' || quote == '\'') {
         parser->position++;
         size_t begin = parser->position;
-        while (parser->position < parser->length && parser->text[parser->position] != quote) {
-            if (parser->text[parser->position] == '\\')
-                return -1;  // escapes are not supported
+        while (parser->position < parser->length && parser->text[parser->position] != quote && parser->text[parser->position] != '\\')
             parser->position++;
-        }
         // End of input closes an open string (CSS Syntax: EOF in a string is a parse error
         // that still yields the string); see the ']' below.
         part->value = parser->text + begin;
         part->value_length = (uint32_t)(parser->position - begin);
+        if (parser->position < parser->length && parser->text[parser->position] == '\\') {
+            // Escapes: the string is decoded into the list's buffer. A backslash before a
+            // newline continues the string on the next line; one at the end adds nothing.
+            uint32_t decoded = parser->list->unescaped_length;
+            if (append_unescaped(parser, part->value, part->value_length) != 0)
+                return -1;
+            while (parser->position < parser->length && parser->text[parser->position] != quote) {
+                if (parser->text[parser->position] != '\\') {
+                    if (append_unescaped(parser, parser->text + parser->position, 1) != 0)
+                        return -1;
+                    parser->position++;
+                } else if (parser->position + 1 >= parser->length) {
+                    parser->position++;
+                } else if (!starts_escape(parser, parser->position)) {
+                    int crlf = parser->text[parser->position + 1] == '\r' && parser->position + 2 < parser->length &&
+                               parser->text[parser->position + 2] == '\n';
+                    parser->position += crlf ? 3 : 2;
+                } else if (consume_escape(parser) != 0) {
+                    return -1;
+                }
+            }
+            part->value = parser->list->unescaped + decoded;
+            part->value_length = parser->list->unescaped_length - decoded;
+        }
         if (parser->position < parser->length)
             parser->position++;
     } else if (read_identifier(parser, &part->value, &part->value_length) != 0) {
         return -1;
     }
     skip_whitespace(parser);
-    // The case-insensitivity flag ([a=b i]) is accepted and honoured for =.
-    if (parser->position < parser->length && (parser->text[parser->position] == 'i' || parser->text[parser->position] == 'I')) {
-        part->a = 1;
+    // The flags: i compares the value ASCII case-insensitively, s case-sensitively (the
+    // default for every attribute here).
+    if (parser->position < parser->length && (lower(parser->text[parser->position]) == 'i' || lower(parser->text[parser->position]) == 's')) {
+        part->a = lower(parser->text[parser->position]) == 'i';
         parser->position++;
         skip_whitespace(parser);
     }
@@ -305,16 +437,24 @@ static int parse_pseudo(Parser *parser, int inside_not, uint8_t *pseudo_element)
     if (is_list || is_has || is_not || is_host) {
         size_t start = parser->position;
         int depth = 1;
+        // Parentheses inside strings and escaped ones do not count; parse_nested decodes both.
         while (parser->position < parser->length && depth > 0) {
             char character = parser->text[parser->position];
-            if (character == '(')
+            if (character == '"' || character == '\'') {
+                parser->position++;
+                while (parser->position < parser->length && parser->text[parser->position] != character)
+                    parser->position += parser->text[parser->position] == '\\' ? 2 : 1;
+            } else if (character == '\\') {
+                parser->position++;
+            } else if (character == '(') {
                 depth++;
-            else if (character == ')')
+            } else if (character == ')') {
                 depth--;
-            else if (character == '"' || character == '\'' || character == '\\')
-                return -1;  // quoted or escaped text inside a nested list: not supported
+            }
             parser->position++;
         }
+        if (parser->position > parser->length)
+            parser->position = parser->length;
         // An unclosed '(' at the end of input is closed by it (CSS Syntax).
         int closed = depth == 0;
         SelectorPart *part = new_part(parser, is_host ? SELECTOR_HOST : is_has ? SELECTOR_HAS : is_not ? SELECTOR_NOT_LIST : SELECTOR_IS);
@@ -443,7 +583,8 @@ static int parse_simple_parts(Parser *parser, int inside_not, int *empty, uint8_
     if (parser->position < parser->length && parser->text[parser->position] == '*') {
         parser->position++;
         *empty = 0;
-    } else if (parser->position < parser->length && is_identifier_byte((unsigned char)parser->text[parser->position])) {
+    } else if (parser->position < parser->length &&
+               (is_identifier_byte((unsigned char)parser->text[parser->position]) || starts_escape(parser, parser->position))) {
         SelectorPart *part = new_part(parser, SELECTOR_TAG);
         if (!part || read_identifier(parser, &part->name, &part->name_length) != 0)
             return -1;
@@ -590,6 +731,7 @@ int selector_parse(const char *text, size_t length, SelectorList *list)
     list->part_count = 0;
     list->compound_count = 0;
     list->complex_count = 0;
+    list->unescaped_length = 0;
     Parser parser = {text, length, 0, list};
     for (;;) {
         if (list->complex_count >= SELECTOR_MAXIMUM_COMPLEX)
@@ -927,8 +1069,33 @@ static int part_matches(const MatchContext *context, const SelectorPart *part, u
         if (!value)
             return 0;
         size_t wanted = part->value_length;
+        if (part->a) {
+            // [a op v i]: ASCII case folded. Plain loops: the flag is rare, so none of the fast
+            // paths below are worth repeating for it.
+            if (part->kind == SELECTOR_ATTRIBUTE_EQUALS)
+                return equals_ignoring_case(value, length, part->value, wanted);
+            if (wanted == 0 || length < wanted)
+                return 0;
+            if (part->kind == SELECTOR_ATTRIBUTE_PREFIX)
+                return equals_ignoring_case(value, wanted, part->value, wanted);
+            if (part->kind == SELECTOR_ATTRIBUTE_SUFFIX)
+                return equals_ignoring_case(value + length - wanted, wanted, part->value, wanted);
+            if (part->kind == SELECTOR_ATTRIBUTE_DASH)
+                return equals_ignoring_case(value, wanted, part->value, wanted) && (length == wanted || value[wanted] == '-');
+            for (size_t at = 0; at + wanted <= length; at++) {
+                if (!equals_ignoring_case(value + at, wanted, part->value, wanted))
+                    continue;
+                if (part->kind == SELECTOR_ATTRIBUTE_SUBSTRING)
+                    return 1;
+                int starts_word = at == 0 || is_whitespace(value[at - 1]);
+                int ends_word = at + wanted == length || is_whitespace(value[at + wanted]);
+                if (starts_word && ends_word)
+                    return 1;
+            }
+            return 0;
+        }
         if (part->kind == SELECTOR_ATTRIBUTE_EQUALS)
-            return part->a ? equals_ignoring_case(value, length, part->value, wanted) : length == wanted && memcmp(value, part->value, wanted) == 0;
+            return length == wanted && memcmp(value, part->value, wanted) == 0;
         if (wanted == 0)
             return 0;  // [a^=""] and friends match nothing
         if (part->kind == SELECTOR_ATTRIBUTE_PREFIX)

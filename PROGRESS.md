@@ -5151,3 +5151,147 @@
   9760cfeb5d86e61b02d34e8e7b54f6013c1011724c522245590cc58c2a96fa85 (zig cc -O2) [logs/134528-116-build-linux-m54.log]; check-linux.sh "checks passed 9
   failed 0" [logs/134619-116-check-linux-m54.log]; linux_smoke against it "suite linux_smoke: passed 28 failed 0 skipped 0" [logs/134620-116-smoke-m54.log]. No Linux download page.
   No APK (see the APK question above). Nothing published. INBOX read to 11:16 (nothing newer). #116 done.
+
+## #100 (worker w-a44fbf, branch compat): owner's m46 phone console (sahibinden login selector + follow-ons, User Timing)
+
+- Start 2026-10-24 08:29 (VM clock), worktree ~/projects/browser-wt/compat at d50f47e (= main). Usage 51 % weekly
+  all-models (claude-usage), under the 85 % guard. Read JOB-RULES.md, INBOX.md (to "2026-10-24 01:15 coordinator"),
+  NOTES.md #74/#76/#82/#87. Input: ~/projects/browser/reports/phone/2026-10-24/console-m46.txt. Other lane running:
+  #99 (w-1c48ab, main tree). Private display/ports for this item: Xvfb :140, ports 8400-8499.
+- Fixtures fetched 08:30-08:35 from this host, logged out, Chrome-for-Android UA, into out/c100/fetch (not the tree yet):
+  s0.shbdn.com/assets/responsive:4e4a0c78e20300e7216cf9c0688b45e6.js (200, 533365 B, same hash as the owner's log),
+  responsiveLogin:4e97c966dad38ae2cb4f740a93d104ed.js (200), static.sahibinden.com/assets/analytics:1.js?t=996010 (200),
+  cdn-ukwest.onetrust.com/scripttemplates/202605.1.0/otBannerSdk.js (200). secure.sahibinden.com/login answers this host
+  with Cloudflare's 403 "Just a moment..." (cf-mitigated: challenge), so the mobile login HTML cannot be fetched here; the
+  newest archived logged-out copy (web.archive.org 20261017134610) is the desktop variant (common/login/lastScripts, not
+  responsive), so the page fixture will be a reconstruction around the four scripts (said so in it).
+- (1) the selector, read: responsive.js:216:275 is AngularJS 1.8.2's jq() (`gc`): for each of ["ng-","data-ng-","ng:",
+  "x-ng-"] it calls `document.querySelector("[" + prefix.replace(":", "\\:") + "jq]")`; the first two find nothing and
+  the third is **`[ng\:jq]`**, a CSS escape in an attribute name. selector.c rejects every backslash (selector.h: "escapes
+  included, is a parse error"), so querySelector throws SyntaxError. Same function shape at angular's csp() probe
+  (`[ng\:csp]`, line ~216).
+- Follow-ons, read: responsiveLogin.js:1:1 is `responsiveApp.controller(...)`; responsiveApp is assigned at responsive.js:537,
+  after angular's IIFE (ends 365) threw, so it is undefined: downstream of (1), no browser change (to confirm on the host).
+  analytics:1.js:29:122 is `var g = k.referrer ... 0 < g.length` with k = document (the IIFE's second argument):
+  **document.referrer does not exist here** (grep: no 'referrer' in src/js or js_*.c besides referrerPolicy). OneTrust
+  otBannerSdk.js:7:18983 is `navigator.sayswho.split(" ")` right after `navigator.sayswho = ...`: an expando on navigator;
+  **prelude.js:389 returns Object.freeze(navigator)**, so the sloppy-mode write is dropped silently and the read is
+  undefined. None of the brief's guesses (language(s), cookie, attribute). screen, visualViewport, crypto are frozen the
+  same way (prelude.js:392, 419, 1475); WebIDL platform objects are extensible.
+- WPT sparse checkout (~/tools/wpt, shared, blob:none): sized via the GitHub trees API before adding: user-timing 43 files
+  105952 B, performance-timeline 70 files 86062 B; added with `git sparse-checkout add /user-timing/ /performance-timeline/`
+  (42 -> 44 patterns; on disk 216 KB + 292 KB). css/selectors was already in it.
+- WPT baseline started 08:42 in a detached worktree out/c100/base at d50f47e (its own QuickJS objects + libbrowser.so),
+  css/selectors user-timing performance-timeline -> out/c100/wpt-before [logs/084208-100-wpt-before.log].
+- RED 08:47 [logs/084726-100-red.log] (out/c100/build-suites.sh: run.sh's flags, zig cc): "suite selector: passed 70 failed 30"
+  (tests/test_selector.c test_escapes: [ng\:jq] and 26 more escape/string-in-nested-list/flag cases, plus "[a=\"b\\\"c\"]" moved
+  from the rejected to the accepted list); "suite css: passed 29 failed 4" (test_escaped_selectors: Tailwind/kagi escaped
+  selectors dropped); "suite web_globals: passed 399 failed 18" (test_sahibinden_login: the angular jq() loop throws
+  SyntaxError, navigator.sayswho -> "cannot read property 'split' of undefined", document.referrer -> "'length' of
+  undefined", the owner's exact messages; test_user_timing: PerformanceMark not defined, supportedEntryTypes; the old
+  navigator_frozen expectation flipped to false; performance_observer_observes now expects mark,measure,navigation).
+- WPT baseline done 08:42-08:47 [logs/084208-100-wpt-before.log, out/c100/wpt-before.{md,json.gz}]: 573 tests in 196 s,
+  229 passed 344 failed 82 skipped; subtests 3511/2704. css/selectors 205/245 (skip 74), user-timing 15/44,
+  performance-timeline 9/55 (skip 8). Causes include "unsupported selector" x26, "PerformanceObserver is not defined" x24
+  (worker scopes), "PerformanceMark is not defined" x5.
+- RED for the matches()/closest() lifetime bug 08:51 under gcc ASan+UBSan [logs/085129-100-red-asan-matches.log]:
+  tests/test_web_globals.c test_matches_selector_lifetime -> "AddressSanitizer: use-after-poison" READ in has_word
+  (selector.c) <- element_matches js_dom.c:1645: element_matches freed the selector's C string right after
+  selector_parse and matched afterwards; QuickJS copies non-ASCII or concatenated strings, so the parsed names pointed
+  into freed memory. Found while reading the path, not from the owner's log.
+- Fixes written 08:52-08:58: src/c/selector.{h,c} (escapes in names and strings decoded into SelectorList.unescaped,
+  256 B; strings and escapes skipped inside :is/:not/:has arguments; flag i on every operator, flag s), src/c/css.c
+  (append_complex copies decoded bytes into the arena and rebases the parts; the depth/brace/comment scanners skip the
+  byte after a backslash: byte_class widened to uint16_t, BYTE_ESCAPE), src/c/js_dom.c element_matches (free after the
+  match), src/js/prelude.js (navigator and screen as getters on their prototypes over an extensible object;
+  document.referrer ''; User Timing: PerformanceMark/PerformanceMeasure, mark/measure/clear*/getEntries*, observer
+  delivery and buffered replay, supportedEntryTypes mark,measure,navigation).
+- GREEN 08:58-09:00 [logs/085833-100-green-1.log, logs/090026-100-green-css.log]: "suite selector: passed 100 failed 0
+  skipped 0", "suite css: passed 33 failed 0 skipped 0" (my own test had counted 6 rules where the sheet has 7),
+  "suite web_globals: passed 418 failed 0 skipped 0". After the red run one test expectation was corrected to the IDL:
+  measure('x', 's', -1) is a SyntaxError (endMark is a DOMString, "-1" names no mark), TypeError comes from {start: -1}.
+- Fixture 09:01-09:05: tests/fixtures/sites/sahibinden-login.html (a RECONSTRUCTION, said so in its header comment: the
+  real mobile page is behind the challenge for this host; head/cmpData$/pageTrackData from the archived desktop copy,
+  the site's analytics loader with t fixed to the owner's 996010, OneTrust's stub), sahibinden-login.script.0-3.js (the
+  four real scripts of the owner's log), sahibinden-login.onetrust.{stub.js,domain.json} (curl, logged out); map
+  tests/fixtures/loads/sahibinden-login.map. site_probe built for base and the fix [logs/090140-100-site-probe-build.log].
+- Probe, --fixtures-only, 4 s: BEFORE (base d50f47e) [logs/090547-100-login-probe-before.log]: the owner's three
+  sahibinden errors at the owner's exact positions: SyntaxError unsupported selector at gc 216:275 <- C 25:423 <- 363:175 <-
+  365:473; 'controller' of undefined at responsiveLogin 1:1; 'length' of undefined at analytics O 29:122 <- 36:223 <- h
+  18:316 <- prelude.js:3248:30. AFTER [logs/090552-100-login-probe-after.log]: none of them; responsiveApp and angular
+  defined, angular.element(document.body).injector present. Both runs also print "'Domain' of undefined" in
+  otSDKStub.js:1:43367: a harness artifact, not the owner's error: fixture answers carry no headers, so OneTrust's
+  cross-origin config fetch fails CORS (net.js fail) and the stub reads the missing answer. The host platform has no TLS,
+  so a live run is not possible either: the OneTrust line stays covered by the replay test (navigator_takes_expandos).
+- WPT after 09:00-09:03 [logs/090046-100-wpt-after.log, out/c100/wpt-after.*], diff [logs/090612-100-wpt-diff.log]: tests passed
+  229 -> 277, subtests 3511 -> 4278, "newly passing: 48, newly failing: 0"; css/selectors 205 -> 208 tests (3297 -> 3486
+  subtests), user-timing 15 -> 47 (184 -> 714), performance-timeline 9 -> 22 (30 -> 78). Per-subtest check (script over
+  the two json.gz): 54 tests gain subtests; exactly one subtest went PASS -> FAIL: attribute-case/semantics.html
+  "[foo='bar' s] <div FOO=\"bar\"> in standards mode". It passed vacuously before (the s flag did not parse, the sheet
+  dropped the rule, "visible" was expected); now it fails for the reason its i twin already failed before and after:
+  selector.c matches attribute names ASCII-case-insensitively, while HTML wants the selector's name lowercased and
+  compared exactly, so a setAttributeNS("", "FOO") attribute matches [foo]. Pre-existing, not fixed here (the same
+  test goes 207 -> 327 of 955 subtests).
+- test_browser.c sahibinden_login_loads (the fixture through the whole load path, 2 s after load): RED on base d50f47e
+  [logs/090928-100-browser-red-base-2.log]: "suite browser: passed 180 failed 2" with all three owner errors in the
+  console (500 ms was too short for the analytics rAF poll: logs/090804-100-browser-red-base.log showed two). GREEN on
+  the fix [logs/090954-100-browser-green.log]: "suite browser: passed 182 failed 0 skipped 0".
+- 09:11-09:33 host suites on the whole change (frozen tree) [logs/091124-100-host-tests.log]: "suites failed 0", clang 22.1.8,
+  openjdk 21.0.12.1 (zig cc; the other lane's ASan run shared the 2 cores). arena 20, raster 116, html_tokenizer 64,
+  html_tree 73, layout 237, css 33, style 86, cookies 27, url 92, media 88, mediacodec 114, media_android 41, config 35,
+  session 36, forms 62, selector 100, macos_compile 39, windows_compile 42, html5lib_tokenizer 6976/0/60 (the standing
+  skips), html5lib_tree 1792, js_seam 43, js_dom 93, js_lifetime 22, js_timers 30, js_events 45, js_scripts 34, js_forms 43,
+  js_frames 49, js_workers 50, images 73, web_globals 418, error_log 19, script_cache 27, browser 182, media_element 33,
+  about 72, ShellTest 14, DomTest 17, BrowserTest 17, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved
+  14)" (#98 on main: 272/266, improved 12; fast-expected.json not rewritten), kagi_stream 2, raster_diff 6, linux_smoke
+  25; every other count "failed 0 skipped 0".
+- 09:33-10:27 the same tree under gcc 14.2 ASan+UBSan [logs/093327-100-asan.log], host under load 4-7 on 2 vCPUs (four
+  other lanes building: wmedia, wcaret, tmp-w-1c48ab): "suites failed 3". Every suite this item touches is clean:
+  selector 100/0/0, css 33/0/0, style 86, layout 237, js_dom 93, browser 182/0/0 (sahibinden_login_loads included);
+  no AddressSanitizer or UBSan report except error_log's deliberate crash child (as in #98). The three failures, each
+  checked against the base: (a) script_cache printed no summary: killed by run.sh's `timeout 120`; run alone it passes,
+  "suite script_cache: passed 27 failed 0 skipped 0" in 216 s [logs/102754-100-asan-rerun-three.log]. (b) about
+  scriptcache_entries_name_urls (waits 800 ms for the bytecode writer thread) and (c) web_globals
+  define_many_into_a_big_document (800 customElements.define < 1500 ms; 1997 ms, rerun 1948 ms) fail the same way on
+  the BASE d50f47e built the same way at the same load [logs/103243-100-asan-base-pair.log]: about 71/1 with the same
+  test, web_globals 397/1 with define_many at 1982 ms. Timing tests under ASan on an overloaded host, not this change.
+  Skipped under SANITIZE, as always: linux_smoke, DomTest, BrowserTest, raster_diff.
+- Commits on compat: 07e19a5 (selector escapes, css.c), 6052da0 (navigator/screen, document.referrer, User Timing,
+  element_matches lifetime, the sahibinden-login fixture and sahibinden_login_loads). Both green (suites above).
+- 10:43-10:58 prelude A/B, base d50f47e vs 6052da0 src/js (tests/measure/prelude_ab.sh, clang 22.1.8, 21 navigations per
+  process, 15 rounds of base/new/base2, host under load 6.4-6.9 from other lanes) [logs/104307-100-prelude-ab.log, verdict
+  logs/104307-100-prelude-ab-verdict.log]: example.com navigate -0.3 % (floor +-15.2 %), touched +5.3 % (+-22.8 %);
+  google-home-tr navigate +2.0 % (+-4.5 %), touched +2.7 % (+-26.7 %): all within noise. Page arena: navigate grows one
+  64 KB chunk on both pages (example 1048576 -> 1114112 B, google 1114112 -> 1179648 B; reserved, as #74's), touched
+  unchanged. Floors this wide say only that no large cost was added; a quiet-machine rerun would bound it tighter.
+- PAUSED 10:59 at the coordinator's request (max_workers 2 for the 2-core VM). The layout A/B that had just started
+  (tests/measure/layout_ab.sh out/c100/base 15 'hackernews wikipedia kagi marginalia', clang) was abandoned while still
+  compiling: logs/104307-100-layout-ab.log has no RUN lines, no verdict. Killed by pid (4 processes -> 0); the scratch
+  base worktree out/c100/base removed (git worktree list 15 -> 14 lines). No servers or Xvfb of this item are running.
+  Scratch left, gitignored: out/c100 (1.5 MB: fetched originals, WPT before/after json+md, helper scripts),
+  out/prelude-ab (11 MB), out/layout-ab (empty).
+- RESUME FROM HERE: all findings of the brief are fixed and committed; nothing is red or uncommitted. Left: (1) the
+  style/layout A/B for the css.c/selector.c change (byte_class uint8 -> uint16, escape handling; kagi and marginalia now
+  apply Tailwind-escaped rules they used to drop, so their style rows may rise for a correct reason): recreate the base
+  with `git worktree add --detach out/c100/base d50f47e`, then `HOST_CC=~/tools/bin/cc tests/measure/layout_ab.sh
+  out/c100/base 15 'hackernews wikipedia kagi marginalia'` and tests/measure/layout_ab.py on its log, on a quieter host;
+  (2) optional prelude A/B rerun on a quiet host; (3) the queue result. Not fixed on purpose (NOTES.md "#100"):
+  attribute-name case in selectors (pre-existing), visualViewport/crypto still frozen, no Referer sent anywhere.
+- RESUMED 13:48 by w-9f071a (after #101 and #116). claude-usage 71 % weekly all-models (guard 85 %). INBOX read to
+  2026-10-24 11:16 (redroid stays stopped; nothing for this item). compat at c993651 (main has moved to 182181c; not merged:
+  the coordinator merges). One other lane running (vthread, a TSan build), load 1.7-2.2.
+- 13:48-14:05 layout A/B (tests/measure/layout_ab.sh out/c100/base 15 'hackernews wikipedia kagi marginalia', clang
+  22.1.8) on the committed tree [logs/134805-100-layout-ab.log + -verdict.log]: layout within noise everywhere; style
+  wikipedia +4.5 % (floor +-2.3), kagi +5.5 % (+-1.1), marginalia +7.1 % (+-3.3) SLOWER, hackernews within noise. No rule
+  added on wikipedia (page arena and frame list sizes identical). Attempt 1: the i-flag value test out of part_matches
+  (noinline, cold) [logs/135100-100-layout-ab-2.log]: no change; reverted, patch kept in
+  reports/selectors/patches/100-folded-value-test-noinline.patch. Profile (pc_sampler, LD_PRELOAD inside `timeout`: put
+  outside, the sampler profiled `timeout` and wrote over the bench's file) [logs/*-100-profile-wikipedia.log]:
+  matching_brace 449 -> 597 us a frame, the one css.c scanner without the "kind 0" fast path. Attempt 2, kept: the fast
+  path (css 33/0/0): matching_brace 363 us; A/B [logs/135701-100-layout-ab-3.log]: kagi style within noise, wikipedia
+  +6.8 % (+-4.7), marginalia +5.4 % (+-4.8) still SLOWER. Remaining cost written in NOTES "#100" as the owner's decision.
+- 13:59-14:16 host suites on the frozen tree with the fast path [logs/135941-100-host-tests-2.log]: "suites failed 0", exit 0; css 33/0/0, selector
+  100/0/0, style 86/0/0, layout 237/0/0, web_globals 418/0/0, browser 182/0/0, wpt_fast "passed 273 failed 265 skipped 0
+  (regressions 0, improved 14)", linux_smoke 25/0/0. gcc ASan+UBSan on css/selector/style: 33/0/0, 100/0/0, 86/0/0 [logs/140556-100-asan-css-selector-style.log].
+  Scratch: out/c100/base (worktree) and out/c100/prof, out/c100/bisect removed below. #100 done; compat not merged with
+  main (the coordinator merges).

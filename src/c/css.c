@@ -235,11 +235,13 @@ enum {
     BYTE_COMMA = 32,
     BYTE_BRACE = 64,     // { }
     BYTE_SLASH = 128,
+    BYTE_ESCAPE = 256,   // \ : the byte after it is never structure (.font-\[Arial\,sans-serif\] is one selector)
 };
 
-static const uint8_t byte_class[256] = {
+static const uint16_t byte_class[256] = {
     ['"'] = BYTE_QUOTE, ['\''] = BYTE_QUOTE, ['('] = BYTE_OPEN, ['['] = BYTE_OPEN, [')'] = BYTE_CLOSE, [']'] = BYTE_CLOSE,
     [';'] = BYTE_SEMICOLON, [':'] = BYTE_COLON, [','] = BYTE_COMMA, ['{'] = BYTE_BRACE, ['}'] = BYTE_BRACE, ['/'] = BYTE_SLASH,
+    ['\\'] = BYTE_ESCAPE,
 };
 
 // Past the string whose quote is at position: the index after its closing quote (a newline
@@ -266,9 +268,13 @@ static char *copy_without_comments(Arena *arena, const char *text, size_t length
     size_t index = 0;
     size_t copied = 0;  // copy[0..copied) is written
     while (index < length) {
-        uint8_t kind = byte_class[(unsigned char)text[index]] & (BYTE_QUOTE | BYTE_SLASH);
+        unsigned kind = byte_class[(unsigned char)text[index]] & (BYTE_QUOTE | BYTE_SLASH | BYTE_ESCAPE);
         if (!kind) {
             index++;
+            continue;
+        }
+        if (kind == BYTE_ESCAPE) {
+            index += 2;
             continue;
         }
         if (kind == BYTE_QUOTE) {
@@ -300,17 +306,21 @@ static char *copy_without_comments(Arena *arena, const char *text, size_t length
 
 // The index of the first byte of class `stops` at depth 0 from position (strings, (), []
 // skipped), or end.
-static size_t find_at_depth_zero(const char *text, size_t position, size_t end, uint8_t stops)
+static size_t find_at_depth_zero(const char *text, size_t position, size_t end, unsigned stops)
 {
     int depth = 0;
     while (position < end) {
-        uint8_t kind = byte_class[(unsigned char)text[position]];
+        unsigned kind = byte_class[(unsigned char)text[position]];
         if (!kind) {
             position++;
             continue;
         }
         if (kind == BYTE_QUOTE) {
             position = skip_string(text, position, end);
+            continue;
+        }
+        if (kind == BYTE_ESCAPE) {
+            position += 2;
             continue;
         }
         if (kind == BYTE_OPEN)
@@ -330,9 +340,19 @@ static size_t matching_brace(const char *text, size_t open, size_t end)
     int depth = 0;
     size_t position = open;
     while (position < end) {
-        uint8_t kind = byte_class[(unsigned char)text[position]];
+        unsigned kind = byte_class[(unsigned char)text[position]];
+        // Most bytes of a block are none of these: one test for them, as the other scanners do
+        // (#100: a fourth compare per byte here cost wikipedia's style +4.5 %).
+        if (!kind) {
+            position++;
+            continue;
+        }
         if (kind == BYTE_QUOTE) {
             position = skip_string(text, position, end);
+            continue;
+        }
+        if (kind == BYTE_ESCAPE) {
+            position += 2;
             continue;
         }
         if (kind == BYTE_BRACE) {
@@ -888,6 +908,23 @@ static uint32_t append_complex(CssStyle *style, const SelectorList *list)
     // undefined (found by tests/fuzz_css.c under UBSan).
     if (list->part_count)
         memcpy(style->parts + part_base, list->parts, list->part_count * sizeof *list->parts);
+    // Escaped names and strings point into the list's own buffer, which dies with this call's
+    // caller: their bytes move to the arena (page lifetime, like the sheet text the other names
+    // point into).
+    if (list->unescaped_length) {
+        char *unescaped = arena_alloc(style->arena, list->unescaped_length);
+        if (!unescaped)
+            return UINT32_MAX;
+        memcpy(unescaped, list->unescaped, list->unescaped_length);
+        const char *buffer_end = list->unescaped + list->unescaped_length;
+        for (uint32_t index = 0; index < list->part_count; index++) {
+            SelectorPart *part = &style->parts[part_base + index];
+            if (part->name >= list->unescaped && part->name <= buffer_end)
+                part->name = unescaped + (part->name - list->unescaped);
+            if (part->value >= list->unescaped && part->value <= buffer_end)
+                part->value = unescaped + (part->value - list->unescaped);
+        }
+    }
     // Nested lists (:is, :not(list), :has) name their compound runs by absolute index.
     for (uint32_t index = 0; index < list->part_count; index++) {
         SelectorPart *part = &style->parts[part_base + index];

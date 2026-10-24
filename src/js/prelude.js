@@ -353,10 +353,21 @@
 
     // ---- navigator, screen, viewport ----------------------------------------------------
 
+    // navigator and screen are WebIDL platform objects: every attribute is a getter on the
+    // interface prototype and the object itself is an ordinary, extensible object with no own
+    // properties. Pages write expandos on them (OneTrust: `navigator.sayswho = ...`, then reads
+    // it back; a frozen navigator dropped the write and the read was undefined, #100), and
+    // challenge scripts treat own properties on navigator as tampering.
+    function platformObject(prototype, values) {
+        Object.keys(values).forEach(function (name) {
+            var value = values[name];
+            getter(prototype, name, function () { return value; });
+        });
+        return Object.create(prototype);
+    }
     lazy(global, 'navigator', buildNavigator);
     function buildNavigator() {
     var languages = Object.freeze(env().languages.slice());
-    var navigator = Object.create(interfacePrototype('Navigator'));
     var navigatorValues = {
         userAgent: env().userAgent,
         appVersion: env().userAgent.replace(/^Mozilla\//, ''),
@@ -378,23 +389,21 @@
         webdriver: false,
         pdfViewerEnabled: false,
     };
-    Object.keys(navigatorValues).forEach(function (name) {
-        Object.defineProperty(navigator, name, { value: navigatorValues[name], enumerable: true });
-    });
-    define(navigator, 'javaEnabled', function () { return false; });
-    // On the prototype, as in browsers (Navigator.prototype.sendBeacon); net.js does the work.
-    define(Object.getPrototypeOf(navigator), 'sendBeacon', function sendBeacon(url, data) {
+    var prototype = interfacePrototype('Navigator');
+    define(prototype, 'javaEnabled', function javaEnabled() { return false; });
+    // net.js does the work.
+    define(prototype, 'sendBeacon', function sendBeacon(url, data) {
         return netModule().sendBeacon.apply(undefined, arguments);
     });
-    return Object.freeze(navigator);
+    return platformObject(prototype, navigatorValues);
     }
 
-    lazy(global, 'screen', function () { return Object.freeze(Object.assign(Object.create(interfacePrototype('Screen')), {
+    lazy(global, 'screen', function () { return platformObject(interfacePrototype('Screen'), {
         width: env().screenWidth, height: env().screenHeight,
         availWidth: env().screenWidth, availHeight: env().screenHeight,
         colorDepth: 24, pixelDepth: 24,
         orientation: Object.freeze({ type: env().screenWidth > env().screenHeight ? 'landscape-primary' : 'portrait-primary', angle: 0 }),
-    })); });
+    }); });
     getter(global, 'devicePixelRatio', function () { return env().devicePixelRatio; });
     getter(global, 'innerWidth', function () { return native.viewport()[0]; });
     getter(global, 'innerHeight', function () { return native.viewport()[1]; });
@@ -486,16 +495,178 @@
             redirectCount: 0, transferSize: 0, encodedBodySize: 0, decodedBodySize: 0, toJSON: function () { return this; }
         }, navigationTimingPrototype());
     }
+    // User Timing (#100): marks and measures, kept in insertion order for the page's life (the
+    // spec's user timing buffer has no limit) and queued to the observers. Facebook's login
+    // page observes 'mark' and was told "no supported entry type in [mark]". The entries keep
+    // their fields in entryFields and read them through getters on the interface prototypes,
+    // as WebIDL attributes do; the prototypes get those getters on the first mark or measure.
+    var userTimingEntries = [];
+    var entryFields = new WeakMap();
+    var userTimingPrototypes = null;
+    function userTimingPrototype(entryType) {
+        if (!userTimingPrototypes) {
+            var entry = interfacePrototype('PerformanceEntry');
+            ['name', 'entryType', 'startTime', 'duration'].forEach(function (key) {
+                getter(entry, key, function () {
+                    var fields = entryFields.get(this);
+                    return fields === undefined ? undefined : fields[key];
+                });
+            });
+            define(entry, 'toJSON', function toJSON() {
+                return { name: this.name, entryType: this.entryType, startTime: this.startTime, duration: this.duration };
+            });
+            userTimingPrototypes = { mark: interfacePrototype('PerformanceMark', entry), measure: interfacePrototype('PerformanceMeasure', entry) };
+            ['mark', 'measure'].forEach(function (type) {
+                getter(userTimingPrototypes[type], 'detail', function () {
+                    var fields = entryFields.get(this);
+                    return fields === undefined ? undefined : fields.detail;
+                });
+            });
+        }
+        return userTimingPrototypes[entryType];
+    }
+    // The entry's own copy of detail (StructuredSerialize, then deserialize): a DataCloneError
+    // for what cannot be cloned.
+    function userTimingEntry(entryType, name, startTime, duration, detail) {
+        var entry = Object.create(userTimingPrototype(entryType));
+        entryFields.set(entry, {
+            name: name, entryType: entryType, startTime: startTime, duration: duration,
+            detail: detail === undefined || detail === null ? null : native.structuredClone(detail, undefined)
+        });
+        return entry;
+    }
+    // The read-only attributes of PerformanceTiming: on a Window these name navigation times,
+    // not marks.
+    var timingAttributes = ['navigationStart', 'unloadEventStart', 'unloadEventEnd', 'redirectStart', 'redirectEnd', 'fetchStart',
+        'domainLookupStart', 'domainLookupEnd', 'connectStart', 'connectEnd', 'secureConnectionStart', 'requestStart', 'responseStart',
+        'responseEnd', 'domLoading', 'domInteractive', 'domContentLoadedEventStart', 'domContentLoadedEventEnd', 'domComplete',
+        'loadEventStart', 'loadEventEnd'];
+    function timeStamp(value, what) {
+        var number = +value;
+        if (!isFinite(number))
+            throw new TypeError("Failed to execute '" + what + "' on 'Performance': The provided double value is non-finite.");
+        if (number < 0)
+            throw new TypeError("Failed to execute '" + what + "' on 'Performance': '" + what + "' cannot have a negative time stamp.");
+        return number;
+    }
+    function createMark(name, options) {
+        name = String(name);
+        if (timingAttributes.indexOf(name) >= 0)
+            throw domError('SyntaxError', "Failed to execute 'mark' on 'Performance': '" + name + "' is part of the PerformanceTiming interface, and cannot be used as a mark name.");
+        options = options === undefined || options === null ? {} : options;
+        var startTime = options.startTime !== undefined ? timeStamp(options.startTime, 'mark') : performance.now();
+        return userTimingEntry('mark', name, startTime, 0, options.detail);
+    }
+    // "Convert a mark to a timestamp": a navigation time by its PerformanceTiming name (0 there
+    // means it has not happened yet), the newest mark of that name, or a number as it is.
+    function markTime(mark) {
+        if (typeof mark === 'number')
+            return timeStamp(mark, 'measure');
+        mark = String(mark);
+        if (timingAttributes.indexOf(mark) >= 0) {
+            var timing = navigationTiming();
+            if (!timing[mark])
+                throw domError('InvalidAccessError', "Failed to execute 'measure' on 'Performance': '" + mark + "' is empty: either the event hasn't happened yet, or it would provide cross-origin timing information.");
+            return timing[mark] - timing.navigationStart;
+        }
+        for (var index = userTimingEntries.length - 1; index >= 0; index--) {
+            var fields = entryFields.get(userTimingEntries[index]);
+            if (fields.entryType === 'mark' && fields.name === mark)
+                return fields.startTime;
+        }
+        throw domError('SyntaxError', "Failed to execute 'measure' on 'Performance': The mark '" + mark + "' does not exist.");
+    }
+    function addUserTimingEntry(entry) {
+        userTimingEntries.push(entry);
+        performanceObservers.forEach(function (observer) { queuePerformanceEntries(observer, [entry]); });
+        return entry;
+    }
+    function clearUserTiming(entryType) {
+        return function (name) {
+            userTimingEntries = userTimingEntries.filter(function (entry) {
+                var fields = entryFields.get(entry);
+                return fields.entryType !== entryType || (name !== undefined && fields.name !== String(name));
+            });
+        };
+    }
+    // The page's timeline: the navigation entry, then marks and measures, by start time (a
+    // stable sort keeps insertion order among equal times).
+    function timeline(keep) {
+        var entries = [navigationEntry()].concat(userTimingEntries).filter(keep);
+        return entries.sort(function (a, b) { return a.startTime - b.startTime; });
+    }
+    lazy(global, 'PerformanceMark', function () {
+        var PerformanceMark = function PerformanceMark(name, options) {
+            if (!new.target) throw new TypeError("Failed to construct 'PerformanceMark': Please use the 'new' operator");
+            if (arguments.length < 1) throw new TypeError("Failed to construct 'PerformanceMark': 1 argument required, but only 0 present.");
+            return createMark(name, options);
+        };
+        PerformanceMark.prototype = userTimingPrototype('mark');
+        define(PerformanceMark.prototype, 'constructor', PerformanceMark);
+        return PerformanceMark;
+    });
+    exposeInterface('PerformanceMeasure', function () { return userTimingPrototype('measure'); });
     var performance = {
         now: function () { return native.now() + (pageStart - timeOrigin); },
         timeOrigin: timeOrigin,
-        mark: function () {},
-        measure: function () {},
-        clearMarks: function () {},
-        clearMeasures: function () {},
-        getEntries: function () { return [navigationEntry()]; },
-        getEntriesByName: function (name) { return name === native.url() ? [navigationEntry()] : []; },
-        getEntriesByType: function (type) { return type === 'navigation' ? [navigationEntry()] : []; },
+        mark: function mark(name, options) {
+            if (arguments.length < 1) throw new TypeError("Failed to execute 'mark' on 'Performance': 1 argument required, but only 0 present.");
+            return addUserTimingEntry(createMark(name, options));
+        },
+        measure: function measure(name, startOrOptions, endMark) {
+            if (arguments.length < 1) throw new TypeError("Failed to execute 'measure' on 'Performance': 1 argument required, but only 0 present.");
+            name = String(name);
+            // (DOMString or PerformanceMeasureOptions): undefined, null and objects are the
+            // dictionary, anything else a mark name.
+            var options = startOrOptions === undefined || startOrOptions === null || typeof startOrOptions === 'object' || typeof startOrOptions === 'function'
+                ? (startOrOptions || {}) : null;
+            var startMark = options ? undefined : String(startOrOptions);
+            var hasStart = options !== null && options.start !== undefined;
+            var hasEnd = options !== null && options.end !== undefined;
+            var hasDuration = options !== null && options.duration !== undefined;
+            if (options && (hasStart || hasEnd || hasDuration || options.detail !== undefined)) {
+                if (endMark !== undefined)
+                    throw new TypeError("Failed to execute 'measure' on 'Performance': If a non-empty PerformanceMeasureOptions object was passed, |end_mark| must not be passed.");
+                if (!hasStart && !hasEnd)
+                    throw new TypeError("Failed to execute 'measure' on 'Performance': If a non-empty PerformanceMeasureOptions object was passed, at least one of its 'start' or 'end' properties must be present.");
+                if (hasStart && hasDuration && hasEnd)
+                    throw new TypeError("Failed to execute 'measure' on 'Performance': If a non-empty PerformanceMeasureOptions object was passed, it must not have all of its 'start', 'duration', and 'end' properties defined");
+            }
+            // (DOMString or DOMHighResTimeStamp) members: a number stays a time, the rest is a name.
+            var member = function (value) { return typeof value === 'number' ? value : String(value); };
+            var endTime;
+            if (endMark !== undefined)
+                endTime = markTime(String(endMark));
+            else if (hasEnd)
+                endTime = markTime(member(options.end));
+            else if (hasStart && hasDuration)
+                endTime = markTime(member(options.start)) + markTime(+options.duration);
+            else
+                endTime = performance.now();
+            var startTime;
+            if (hasStart)
+                startTime = markTime(member(options.start));
+            else if (hasDuration && hasEnd)
+                startTime = markTime(member(options.end)) - markTime(+options.duration);
+            else if (startMark !== undefined)
+                startTime = markTime(startMark);
+            else
+                startTime = 0;
+            return addUserTimingEntry(userTimingEntry('measure', name, startTime, endTime - startTime, options ? options.detail : undefined));
+        },
+        clearMarks: clearUserTiming('mark'),
+        clearMeasures: clearUserTiming('measure'),
+        getEntries: function getEntries() {
+            return timeline(function () { return true; });
+        },
+        getEntriesByName: function getEntriesByName(name, type) {
+            name = String(name);
+            return timeline(function (entry) { return entry.name === name && (type === undefined || entry.entryType === String(type)); });
+        },
+        getEntriesByType: function getEntriesByType(type) {
+            type = String(type);
+            return timeline(function (entry) { return entry.entryType === type; });
+        },
         toJSON: function () { return { timeOrigin: timeOrigin, timing: navigationTiming() }; },
     };
     Object.defineProperty(performance, 'timing', { get: navigationTiming, enumerable: true, configurable: true });
@@ -516,13 +687,13 @@
 
     // PerformanceObserver (#76): Cloudflare's challenge observes entryTypes ['resource',
     // 'navigation'] and died on `new PerformanceObserver` ("not a function"). This page
-    // timeline has one entry, the navigation one (fetches are timed by the shell, not here:
-    // no resource entries yet), so 'navigation' is the supported type. It is queued to the
+    // timeline has the navigation entry and, since #100, marks and measures (fetches are timed
+    // by the shell, not here: no resource entries yet). The navigation entry is queued to the
     // observers registered by the end of the load event, as browsers do, and replayed to
     // observe({type: 'navigation', buffered: true}). Callbacks run as a task, with the
     // entries in a PerformanceObserverEntryList.
     var performanceObservers = [];
-    var supportedEntryTypes = Object.freeze(['navigation']);
+    var supportedEntryTypes = Object.freeze(['mark', 'measure', 'navigation']);
     var entryListPrototype = null;
     function entryList(entries) {
         if (!entryListPrototype) {
@@ -599,7 +770,13 @@
             }
             if (performanceObservers.indexOf(this) < 0) performanceObservers.push(this);
             // The navigation entry exists once the load event ended (lifecycle.loadEnd).
-            if (hasType && options.buffered && lifecycle.loadEnd) queuePerformanceEntries(this, [navigationEntry()]);
+            if (hasType && options.buffered) {
+                var type = types[0];
+                if (type === 'navigation')
+                    queuePerformanceEntries(this, lifecycle.loadEnd ? [navigationEntry()] : []);
+                else
+                    queuePerformanceEntries(this, userTimingEntries.filter(function (entry) { return entry.entryType === type; }));
+            }
         });
         define(prototype, 'disconnect', function disconnect() {
             var index = performanceObservers.indexOf(this);
@@ -1895,7 +2072,11 @@
         // doctype, which is close to the parser's quirks decision for real pages.
         var documentURL = function () { return this === global.document ? global.location.href : 'about:blank'; };
         var utf8 = function () { return 'UTF-8'; };
+        // referrer: no request here carries a referrer (no Referer header is ever sent), so no
+        // document has one, and HTML says that is the empty string. sahibinden.com's analytics
+        // read its length (#100).
         [['URL', documentURL], ['documentURI', documentURL], ['characterSet', utf8], ['charset', utf8], ['inputEncoding', utf8],
+         ['referrer', function () { return ''; }],
          ['contentType', function () { return xmlDocuments.has(this) ? 'application/xml' : 'text/html'; }],
          ['compatMode', function () {
              if (xmlDocuments.has(this)) return 'CSS1Compat';
