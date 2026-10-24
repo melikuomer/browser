@@ -6,10 +6,18 @@
      plus the 74 px chrome above the page. -->
 <a id="link" href="second.html" style="position: absolute; left: 20px; top: 20px; font-size: 30px">Second page link</a>
 <input id="field" style="position: absolute; left: 20px; top: 120px; width: 300px; height: 30px; font-size: 20px">
+<!-- #102: a field as tall as the search engines' (44 px) with a 16 px font, for the caret cases. -->
+<input id="search" style="position: absolute; left: 20px; top: 170px; width: 400px; height: 44px; font-size: 16px; box-sizing: border-box">
 <div style="height: 3000px"></div>
 <script>
 document.getElementById('field').addEventListener('input', function (event) {
     document.title = 'Typed ' + event.target.value;
+});
+document.getElementById('search').addEventListener('input', function (event) {
+    document.title = 'Searched ' + event.target.value;
+});
+document.getElementById('search').addEventListener('blur', function (event) {
+    document.title = 'Blurred ' + event.target.value;
 });
 </script>
 </body>

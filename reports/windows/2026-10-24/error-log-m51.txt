@@ -1,0 +1,71 @@
+Owner's error log from Windows m51 (log.export, pasted 2026-10-24 ~12:45 +03).
+Redacted by the coordinator: Google search tokens (sca_esv, sxsrf, aqs), google.com/url redirect tokens,
+and the google.com/sorry q= value (it encodes the requester's IP). Nothing else changed.
+
+Note: the header's "user agent" is browser->user_agent (the ua=chrome string), printed regardless of the
+ua setting (browser_commands.c:329). Pages heard the honest UA unless the owner set ua chrome somewhere.
+
+dev.meliksah.browser error log
+user agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36
+
+last navigations (oldest first, up to 20):
+2026-10-24 11:33:36 https://www.google.com/search?q=hello
+2026-10-24 11:33:41 https://www.youtube.com/watch?v=YQHsXMglC9A
+2026-10-24 11:34:39 https://www.youtube.com/watch?v=YQHsXMglC9A
+2026-10-24 11:35:41 about:about?tab=8
+2026-10-24 11:35:44 https://object.open
+2026-10-24 11:35:51 https://www.google.com/search?q=object.open+not+a+fun
+2026-10-24 11:35:57 https://www.google.com/search?[redacted]&q=object.open&oq=object.open+not+a+fun
+2026-10-24 11:36:04 https://www.google.com/search?[redacted]&q=object.open+mozilla&oq=object.open
+2026-10-24 11:36:47 https://www.google.com/search?q=w3+school+html5+video+html
+2026-10-24 11:36:50 https://www.google.com/url?[redacted]
+2026-10-24 11:37:09 https://www.google.com/search?q=w3+school+html5+video+html
+2026-10-24 11:37:12 https://www.google.com/url?[redacted]
+2026-10-24 11:37:39 https://w3schools.com/html/html5_video.asp
+2026-10-24 11:38:17 https://www.bigbuckbunny.org/
+2026-10-24 11:38:19 https://www.w3schools.com:443/html/html5_video.asp
+2026-10-24 11:38:21 https://www.w3schools.com:443/html/html5_video.asp
+2026-10-24 11:54:26 https://www.google.com/sorry/index?continue=https://www.google.com/search%3Fq%3Dsa&q=[redacted]
+2026-10-24 11:54:31 about:media?tab=2
+2026-10-24 11:54:34 about:media?tab=1
+2026-10-24 11:54:55 https://www.google.com/sorry/index?continue=https://www.google.com/search%3Fq%3Dsa&q=[redacted]
+
+errors (oldest first; time UTC, +ms since boot, tab, kind, page, source | message):
+2026-10-24T08:33:47.937Z +134212255 tab 1 js-uncaught https://www.youtube.com/watch?v=YQHsXMglC9A ...CsfjadENMDZnhUfBQ/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:8832:169 | TypeError: cannot set property '__dataHost' of undefined
+2026-10-24T08:34:43.809Z +134268127 tab 1 js-uncaught https://www.youtube.com/watch?v=YQHsXMglC9A ...CsfjadENMDZnhUfBQ/m=kevlar_base_module,kevlar_main_module,kevlar_base_sync_mod_chunk:8832:169 | TypeError: cannot set property '__dataHost' of undefined
+2026-10-24T08:34:53.222Z +134277539 tab 1 js-uncaught https://www.youtube.com/watch?v=YQHsXMglC9A https://www.youtube.com/s/player/cbcfbf2f/player_ias.vflset/en_US/base.js:290:61 | TypeError: Object.open is not a function
+2026-10-24T08:34:53.744Z +134278061 tab 1 js-uncaught https://www.youtube.com/watch?v=YQHsXMglC9A https://www.youtube.com/s/player/cbcfbf2f/player_ias.vflset/en_US/base.js:290:61 | TypeError: Object.open is not a function
+2026-10-24T08:34:54.433Z +134278750 tab 1 js-uncaught https://www.youtube.com/watch?v=YQHsXMglC9A https://www.youtube.com/s/player/cbcfbf2f/player_ias.vflset/en_US/base.js:290:61 | TypeError: Object.open is not a function
+2026-10-24T08:34:54.612Z +134278929 tab 1 js-uncaught https://www.youtube.com/watch?v=YQHsXMglC9A https://www.youtube.com/s/player/cbcfbf2f/player_ias.vflset/en_US/base.js:290:61 | TypeError: Object.open is not a function
+2026-10-24T08:35:44.570Z +134328887 tab 6 network https://object.open - | UnknownHostException: Unable to resolve host
+2026-10-24T08:36:52.521Z +134396838 tab 6 js-uncaught https://w3schoolsua.github.io/html/html_youtube_en.html https://w3schoolsua.github.io/scripts/current-year.js:21:3 | TypeError: cannot read property 'setAttribute' of null
+2026-10-24T08:36:52.522Z +134396838 tab 6 js-uncaught https://w3schoolsua.github.io/html/html_youtube_en.html https://w3schoolsua.github.io/lib/w3schools_footer.js:176:16 | TypeError: cannot read property 'style' of null
+2026-10-24T08:36:52.941Z +134397257 tab 6 js-uncaught https://w3schoolsua.github.io/html/html_youtube_en.html ...s://www.google.com/cse/static/element/3735a6ee3000c0cb/cse_element__tr.js?usqp=CAI%3D:149:710 | ReferenceError: XMLSerializer is not defined
+2026-10-24T08:36:52.941Z +134397257 tab 6 missing-web-api https://w3schoolsua.github.io/html/html_youtube_en.html - | XMLSerializer
+2026-10-24T08:36:52.941Z +134397257 tab 6 js-uncaught https://w3schoolsua.github.io/html/html_youtube_en.html https://cse.google.com/cse.js?cx=751c3d18bb8a64f00:14:121 | TypeError: cannot read property 'cse' of undefined
+2026-10-24T08:36:53.043Z +134397359 tab 6 js-uncaught https://w3schoolsua.github.io/html/html_youtube_en.html ...s://www.google.com/cse/static/element/dc6f600a0d4404e5/cse_element__en.js?usqp=CAM%3D:147:710 | ReferenceError: XMLSerializer is not defined
+2026-10-24T08:36:53.043Z +134397359 tab 6 js-uncaught https://w3schoolsua.github.io/html/html_youtube_en.html https://www.google.com/cse/cse.js?cx=012971019331610648934:m2tou3_miwy:14:121 | TypeError: cannot read property 'cse' of undefined
+2026-10-24T08:36:53.073Z +134397389 tab 6 js-console-error https://w3schoolsua.github.io/html/html_youtube_en.html - | There was a problem with the Disqus configuration.
+2026-10-24T08:36:53.506Z +134397823 tab 6 js-console-error https://w3schoolsua.github.io/html/html_youtube_en.html - | QuotaExceededError: the page's DOM is out of memory     at setProperty (native)     at <anonymous> (https://pagead2.googlesyndication.com/pagead/managed/js/adsense/m202610220101/show_ads_impl.js?bust=122881811:161:473)     at Jk (...show_ads_impl.js:157:1471)     at Q (...show_ads_impl.js:161:435)     at z_ (...show_ads_impl.js:716:114)     at N1 (...)
+2026-10-24T08:36:53.548Z +134397864 tab 6 js-uncaught https://w3schoolsua.github.io/html/html_youtube_en.html native | QuotaExceededError: the page's DOM is out of memory
+  (the same QuotaExceededError, js-uncaught or js-console-error, about 25 more times until 08:37:01.717Z; stacks through
+   show_ads_impl.js at createElement (native) aZ 956:77, dl 164:374, FW 595:148, z_ 716:99)
+2026-10-24T08:36:54.464Z +134398780 tab 6 js-uncaught https://googleads.g.doubleclick.net/pagead/ads?client=ca-pub-6358227327561384&output=html&h=1657&slotname=9491119548&... native | SyntaxError: unexpected token in expression: '<'
+2026-10-24T08:36:54.546Z +134398862 tab 6 js-uncaught https://googleads.g.doubleclick.net/pagead/ads?client=ca-pub-6358227327561384&output=html&h=600&slotname=4782209617&... native | SyntaxError: unexpected token in expression: '<'
+2026-10-24T08:37:13.033Z +134417349 tab 6 js-uncaught https://www.w3.org/TR/2011/WD-html5-20110113/video.html https://www.w3.org/TR/2011/WD-html5-20110113/video.html inline script 1:8:8 | ReferenceError: getCookie is not defined
+2026-10-24T08:37:13.033Z +134417349 tab 6 missing-web-api https://www.w3.org/TR/2011/WD-html5-20110113/video.html - | getCookie
+2026-10-24T08:37:13.033Z +134417349 tab 6 js-uncaught https://www.w3.org/TR/2011/WD-html5-20110113/video.html <event handler attribute>:2:1 | ReferenceError: fixBrokenLink is not defined
+2026-10-24T08:37:13.033Z +134417349 tab 6 missing-web-api https://www.w3.org/TR/2011/WD-html5-20110113/video.html - | fixBrokenLink
+2026-10-24T08:37:42.900Z +134447216 tab 6 js-console-error https://www.w3schools.com:443/html/html5_video.asp - | %cHBDBRK%c11:37:42.900
+  (the same "%cHBDBRK%c<time>" console.error 6 more times)
+2026-10-24T08:37:42.981Z +134447297 tab 6 js-uncaught https://www.w3schools.com:443/html/html5_video.asp https://www.flashb.id/assets/js/hbdbrk_97ea3a1e891aae3b8701.js:1:514476 | Error: detectIncognito cannot determine the browser
+  (the same pair again at 08:38:21 and 08:38:23)
+2026-10-24T08:54:27.068Z +135451377 tab 2 http-status https://www.google.com/sorry/index?continue=https://www.google.com/search%3Fq%3Dsa&q=[redacted] - | HTTP 429
+2026-10-24T08:54:27.147Z +135451455 tab 2 js-uncaught https://www.google.com/sorry/index?... <event handler attribute>:2:59 | ReferenceError: solveSimpleChallenge is not defined
+2026-10-24T08:54:27.147Z +135451455 tab 2 missing-web-api https://www.google.com/sorry/index?... - | solveSimpleChallenge
+2026-10-24T08:54:28.201Z +135452509 tab 2 js-uncaught https://www.google.com/recaptcha/enterprise/anchor?ar=1&k=6LfwuyUTAAAAAOAmoS0fdqijC2PbbdH4kjq62Y1b&...&v=NhfdZHzre166o-vFZrWsq3yu&size=normal https://www.gstatic.com/recaptcha/releases/NhfdZHzre166o-vFZrWsq3yu/recaptcha__en.js:1283:73 | TypeError: toPrimitive
+2026-10-24T08:54:28.495Z +135452803 tab 2 js-uncaught https://www.google.com/recaptcha/enterprise/anchor?... https://www.gstatic.com/recaptcha/releases/NhfdZHzre166o-vFZrWsq3yu/recaptcha__en.js:1693:272 | Uncaught DataCloneError: Only ArrayBuffers can be transferred here.
+2026-10-24T08:54:33.200Z +135457508 tab 2 js-uncaught https://www.google.com/recaptcha/enterprise/anchor?... https://www.gstatic.com/recaptcha/releases/NhfdZHzre166o-vFZrWsq3yu/recaptcha__en.js:686:446 | Error: Timed out.
+  (the same three again at 08:54:48-53, and with release NhfdZHzre16wrc2m6BxEdu7J at 08:54:56-55:21: recaptcha__en.js:1267:194
+   TypeError: toPrimitive, 1677:336 DataCloneError: Only ArrayBuffers can be transferred here., 477:72 Error: Timed out.)
+2026-10-24T08:54:55.612Z +135479920 tab 2 http-status https://www.google.com/sorry/index?...&q=[redacted] - | HTTP 429

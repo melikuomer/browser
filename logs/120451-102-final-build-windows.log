@@ -1,0 +1,9 @@
+== zig 0.17.0, -O2
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/wcaret/out/browser-wcaret.exe
+-rwxrwxr-x 1 meliksah meliksah 3346432 Oct 24 12:06 /home/meliksah/projects/browser-wt/wcaret/out/browser-wcaret.exe
+7a52dc703a80a98b38d3a8f93e0d257570c8437f87b43219ea9eecaccc3ee293  /home/meliksah/projects/browser-wt/wcaret/out/browser-wcaret.exe

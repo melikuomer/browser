@@ -1,0 +1,5 @@
+== zig 0.17.0, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/wmedia/out/browser-m51.exe
+-rwxrwxr-x 1 meliksah meliksah 3388416 Oct 24 11:25 /home/meliksah/projects/browser-wt/wmedia/out/browser-m51.exe
+754b7cc339dfe81b41964cc720544af9b780a12f9e5092a5b9a28de19a9ee19d  /home/meliksah/projects/browser-wt/wmedia/out/browser-m51.exe

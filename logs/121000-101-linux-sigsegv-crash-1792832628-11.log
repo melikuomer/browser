@@ -1,0 +1,3 @@
+native crash: signal 11
+2026-10-24T09:00:32.657Z +606267732 tab 1 js-uncaught https://www.youtube.com/watch?v=YQHsXMglC9A ....O/am=AAAAQAAAEICU/d=1/exm=base/ed=1/rs=AGKMywFA1Su73J0pVaHJKf9FNtnfOFzTYw/m=late,app:796:163 | TypeError: cannot set property '__dataHost' of undefined
+2026-10-24T09:03:25.561Z +606440635 tab 1 js-uncaught https://www.youtube.com/watch?v=YQHsXMglC9A ....O/am=AAAAQAAAEICU/d=1/exm=base/ed=1/rs=AGKMywFA1Su73J0pVaHJKf9FNtnfOFzTYw/m=late,app:796:163 | TypeError: cannot set property '__dataHost' of undefined
