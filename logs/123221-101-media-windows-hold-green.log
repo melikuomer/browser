@@ -1,0 +1,61 @@
+PASS MFTEnumEx and the documented limits answer avc1.64001f
+PASS MFTEnumEx and the documented limits answer avc1.640033
+PASS MFTEnumEx and the documented limits answer avc1.640034
+PASS MFTEnumEx and the documented limits answer avc1.6e0028
+PASS MFTEnumEx and the documented limits answer avc1.58001e
+PASS MFTEnumEx and the documented limits answer avc1.42e01e
+PASS MFTEnumEx and the documented limits answer mp4a.40.2
+PASS MFTEnumEx and the documented limits answer mp4a.40.5
+PASS MFTEnumEx and the documented limits answer mp4a.40.1
+PASS MFTEnumEx and the documented limits answer opus
+PASS MFTEnumEx and the documented limits answer flac
+PASS MFTEnumEx and the documented limits answer mp3
+PASS MFTEnumEx and the documented limits answer vp09.00.10.08
+PASS MFTEnumEx and the documented limits answer vorbis
+PASS MFTEnumEx and the documented limits answer hvc1.1.6.L93.B0
+PASS MFTEnumEx and the documented limits answer avc1.64001F
+PASS MFTEnumEx and the documented limits answer vp09.02.10.10.01.09.16.09.01
+PASS the probe kept Opus's second layout, refused FLAC after three, and said so
+PASS probes release every MF object and are not counted as decoders
+PASS the Opus probe's second layout is the OpusHead after "OpusHead" (version 1, 2 channels) and decoded
+PASS MFShutdown at the end
+PASS no Media Foundation: nothing claimed, about:media says why
+PASS open: the input type has the container's size, mixed interlacing, and streaming began
+PASS Annex B: SPS and PPS with start codes in front of the keyframe only, NAL lengths become start codes
+PASS MF_E_NOTACCEPTING is the seam's 1 (full: take output, feed again)
+PASS drain: all twelve pictures in presentation order with their times in us, then 2 (drained) for good
+PASS pictures: the 64x48 crop of the padded 64x64 NV12 frame (no padding rows), grey 128 from Y 126 (BT.601 limited)
+PASS flush: the MFT is flushed and 'drained' is forgotten
+PASS about:media names the MFT, its output and the open count
+PASS close: the transform, its activation object (shut down), every type, sample and buffer released
+PASS I420 in the MFT's own 2D buffers (pitch 128): red stays red
+PASS the MFT's own samples are released after each picture
+PASS H.264: the MFT is put in low-latency mode before streaming
+PASS an MFT that would hold 30 pictures still gives them back with 24 in flight
+PASS AAC: HEAACWAVEINFO's 12 bytes (raw, profile 0xFE) + the AudioSpecificConfig; rate and channels from the ASC
+PASS AAC: float PCM out, 1024 frames, the sample's time
+PASS AAC 5.1: the decoder folds down to stereo float
+PASS AV1: opens on an AV1 MFT
+PASS AV1: the sequence header goes in front of keyframes that lack one, after a temporal delimiter, never twice
+PASS AV1: a temporal delimiter longer than its sample is a decode error
+PASS open: shared-mode float at the stream's rate (the engine converts), event driven, 100 ms buffer
+PASS paused: the device buffer is pre-filled from the ring, not started
+PASS play: the render thread starts the client once it holds audio
+PASS the clock: IAudioClock's position in ring frames, carried forward by QPC between wakes
+PASS the clock is carried at most as far as the ring frames queued in the device
+PASS a 400 ms stall of the writer: the device plays on from the ring and the clock moves
+PASS dry: silence is padded (one period at a time) and never counted as heard
+PASS refilled while the device plays silence: the clock still says 24000
+PASS refilled: the next real frame follows at most one period of silence; the clock counts it from 24000
+PASS flush: the client is stopped then Reset, nothing from before is heard after, the clock goes on from where it was heard
+PASS pause: the clock holds, the client stops, play starts it again
+PASS volume 0.5: the device hears half
+PASS device lost: the old client is released, a new one opened and started, the clock moves on
+PASS the position never went back
+PASS about:media shows the sink, its ring and the device loss
+PASS close: the client released, the slot free
+PASS no audio device: no sink, and the reason
+PASS threaded: open starts a render thread
+PASS threaded: every frame heard once and in order across ring wraps; the clock monotonic
+PASS threaded: close joins the render thread (which undid its COM) and releases the client
+suite media_windows: passed 60 failed 0 skipped 0

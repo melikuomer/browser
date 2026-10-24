@@ -4980,3 +4980,141 @@
   and /tmp/drive-w-e3bf35* removed at the end. INBOX read to 2026-10-24 11:16 (redroid entry; no device used here).
 - Done 12:14. Branch wcaret: 123f2ea (F1), 3b0b2c9 (F2), 52d7dc0 (F3), this PROGRESS commit. Nothing published, no
   release build, no number claimed.
+
+## #101 (worker w-9f071a): Windows media playback (Media Foundation decoders, WASAPI sink), branch wmedia
+
+- Claimed 2026-10-24 ~09:4x. claude-usage weekly all-models 52 % (guard 85 %). INBOX read to 2026-10-24 01:15 (nothing
+  newer; main's INBOX is identical). Worktree ~/projects/browser-wt/wmedia at d50f47e (= main HEAD). #99 is running on
+  main (uncommitted there: media_android.c AAudio data callback pulling a 4 s PCM ring, optional seam call
+  Platform.audio_volume, about:media counters); the Windows sink is designed for that model from the start.
+- Design in NOTES.md "#101" (commit 42ea259). MF rules checked against Microsoft's pages: AAC decoder (MF_MT_USER_DATA =
+  HEAACWAVEINFO tail + ASC, float/PCM16 out, stereo fold-down offered), H.264 decoder (Annex B, SPS/PPS in band,
+  Baseline/Main/High to 5.1, STREAM_CHANGE before the first picture), MP3 decoder (no user data documented); Opus and FLAC
+  user data are not documented anywhere I found -> a probe decode picks the layout (packets made with ffmpeg 7.0.2:
+  /tmp/w-9f071a/tools/probe_bytes.py).
+- Code: src/win32/win32_media.{h,c} (MFTEnumEx sync MFTs, mfplat via LoadLibraryExW, WASAPI shared/event/AUTOCONVERTPCM
+  sink with a 4 s ring and a render thread, clock from IAudioClock over ring runs), win32_platform.c (forwarders, frame
+  store, init/free), win32_main.c (video_callback), win32_skin.h (App.media, ShownVideo). Build: build-windows.sh adds
+  mediacodec_config.c, -lole32 -lavrt. win32_media.h includes only windows.h: the MF headers pull msxml.h, whose
+  NODE_ELEMENT collides with dom.h (found by windows_compile: 3 skin files failed).
+- Tests: tests/fake_win32/ (include/ stand-ins for the Windows headers, fake_win32.{h,c}), tests/test_media_windows.c,
+  tests/run.sh suite media_windows. "suite media_windows: passed 58 failed 0 skipped 0" (zig cc) and the same under gcc
+  14.2 ASan+UBSan and TSan (TSan run under setarch -R: "unexpected memory mapping" otherwise)
+  [logs/*-101-media-windows.log, -asan.log, -tsan.log]. Mutants: 13 of 13 caught [logs/*-101-media-windows-mutants.log]
+  (first round 10 of 12: the dry-ring and extrapolation-cap cases were masked by the written cap; tests strengthened, and
+  `ahead` now includes the frames this wake queued).
+- windows_compile 43/0/0 [logs/*-101-windows-compile.log]; dev exe out/browser-dev101.exe 3388416 B, check-windows 8/0
+  [logs/*-101-check-windows-dev.log]; the same checks on m47: 6/2 (the two new media checks fail, as they should).
+- 10:05-10:35 host suites on a9c3aa1 [logs/100517-101-host-tests.log]: killed by the 30 min background limit while still
+  compiling (five tests/run.sh from other lanes at once, load 6-8 on 2 vCPUs): no suite ran, no result. Rerun after the
+  merge with a 2 h limit.
+- 10:37 merged main 1a20221 (#99's layout fixes 2150c36, 98b0f81, 7071ed7) into wmedia; conflict only in PROGRESS.md
+  (both kept). #99's media part (audio_volume, the AAudio ring) is still uncommitted in main: not merged, not plugged.
+  NOTES "#101 status" and the owner's checklist written. INBOX read to 2026-10-24 01:15 (nothing newer).
+- 10:36-11:16 host suites on the merged tree 1ac9e09 (frozen) [logs/103605-101-host-tests-merged.log]: clang 22.1.8, JDK as
+  env.sh (unchanged), load 5.5-7.6 on 2 vCPUs (five tests/run.sh from other lanes at once). "suites failed 1": every
+  suite 0 failed (media_windows 58/0/0, media_android 41/0/0, media 88/0/0, mediacodec 114/0/0, media_element 33/0/0,
+  about 72/0/0, browser 179/0/0, layout 247/0/0, windows_compile 43/0/0, macos_compile 39/0/0, linux_smoke 25/0/0,
+  html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0, web_globals 398/0/0) except wpt_fast "passed 272
+  failed 266 skipped 0 (regressions 1, improved 12)": /url/failure.html 0 subtests (expected 249). The recorded
+  load flake (#67, c75: thousands of subtests in one promise job against a 4 s budget): alone at load 5.5 with the default
+  timeout still 0 [logs/111645-101-wpt-url-failure-rerun.log]; with --timeout 30000, 249 = expected, "regressions 0"
+  [logs/111742-101-wpt-url-failure-30s.log], twice more 68 s wall each [logs/*-101-wpt-url-failure-timed.log]. #99's
+  final run on main's code hit the same (logs in main: 104012-99-host-tests-final-tail.log). My branch changes no file
+  under src/c, src/js, src/java, src/linux, src/host or vendor against main (git diff --stat main HEAD: empty there), so
+  the core WPT runs is main's.
+- INBOX read to 2026-10-24 11:16 (redroid stays stopped when idle: this item uses no device).
+- 11:23-11:26 release (browser-release; the exe only: this branch changes no APK/Linux code, and #99 reserved m49 APK
+  and m50 exe for main's changes): out/browser-m51.exe 3388416 B (m47: 3346944), sha256
+  754b7cc339dfe81b41964cc720544af9b780a12f9e5092a5b9a28de19a9ee19d, zig 0.17.0 -O2, built at 5ea210c (= 1ac9e09's code)
+  [logs/112306-101-build-windows-m51.log]; check-windows "checks passed 8 failed 0" (two new: MF loaded at first use,
+  ole32/avrt imported) [logs/*-101-check-windows-m51.log]; download page download-page/index-windows.html (notes-m51.html)
+  and verify-download-page.py "OK" [logs/*-101-download-page-m51.log, logs/*-101-verify-page-m51.log]. Not published,
+  not run on Windows. media_windows on the merged tree also under gcc ASan+UBSan and TSan: 58/0/0 each
+  [logs/*-101-media-windows-*-merged.log]. Speedometer not rerun: the core here is main's byte for byte.
+- Known in m51, found writing the release note: without #99's Platform.audio_volume the core scales the PCM before it
+  writes, and this sink takes up to 4 s of it, so a volume or mute change is heard up to ~4 s late (the reason #99 made
+  volume a sink call). win32_media_audio_volume exists and is tested (the device hears half at 0.5); plugging it is one
+  forwarder once #99's seam is on main. Waiting for #99's media commits to land on main (11:27: still uncommitted there),
+  then: merge, plug, suites, the next exe.
+- 11:5x coordinator: the owner ran m51 on Windows: "Youtube plays fine. It just says Object.open is not a function and
+  stop after some seconds"; w3schools html5_video.asp "cant open that video ... detectIncognito cannot determine
+  browser". Media Foundation + WASAPI work on real Windows. Taken into #101, in order: (1) YouTube stops after some
+  seconds (Linux first), (2) "Object.open is not a function" (find the call site), (3) w3schools' video on Linux.
+  Build nothing new for release, publish nothing; the next exe comes from main after the merges.
+- 12:0x #99's media landed on main (18ab2c6: the AAudio ring, Platform.audio_volume, about:media's pace). Merged into
+  wmedia (clean); win32_platform.c plugs audio_volume -> win32_media_audio_volume (the sink scales frames leaving the
+  ring, so m51's ~4 s mute lag is gone in the next exe). windows_compile 43/0/0 [logs/*-101-windows-compile-99.log],
+  media_windows 58/0/0 [logs/*-101-media-windows-99.log]. Full suites on this merge: after the YouTube investigation
+  (the VM is shared; live playback and a suite run at once would disturb both).
+- (1) Linux, out/browser-dev-linux built at 5ea210c's code (main 1a20221 + #101), honest UA, 1280x800, ALSA file sink,
+  www.youtube.com/watch?v=YQHsXMglC9A, click play: sampled every ~5-10 s, t 0.88 -> 263.16 s of 366.9, readyState 4
+  throughout, buffered 0-366.86 by the end, 6310 frames / 11 dropped, no error [logs/*-101-yt-linux-1.log]. No stop.
+  YouTube picked AV1 (video/mp4 av01.0.04M.08) + Opus (audio/webm) here (about:media), which Windows may not offer
+  (Media Foundation: H.264/AAC built in, VP9/AV1/Opus only with extensions). No "open is not a function" in the
+  console. QuickJS words a missing method as "<class>.open is not a function": `window.open()`, `({}).open()` and
+  `w=window; w.open()` all give "TypeError: Object.open is not a function"; typeof window.open, indexedDB, caches:
+  all "undefined" (checked in this build's console).
+- (1) continued, YouTube's stop, Linux (honest UA, the codec answers narrowed by a throwaway env switch in a local
+  build, out/browser-dev101x-linux, linux_media.c patch not committed): with AV1 refused (Windows m51's answers: H.264,
+  VP9, Opus yes, AV1 no) YouTube picks VP9 webm (fmt 247/244) + Opus (251) and stops like the owner's: buffered stops at
+  exactly 0-60.00, the element is emptied at ~58 s, "Something went wrong. Refresh or try again later."
+  (/tmp/w-9f071a/shots/yt-noav1-stop.png). Same thing #99 saw on Linux. So not Windows-specific.
+  * Why the buffer stops at 60 s: from ~27 s of media on, every SABR POST answer is 107 bytes of UMP and no media:
+    part 47 (12 B), part 58 STREAM_PROTECTION_STATUS = {status 3, max retries 10} (3 = attestation required, as the
+    public googlevideo protocol notes name it), part 35 NEXT_REQUEST_POLICY (read with a page-level hook on
+    ReadableStreamDefaultReader.read; QoE pings show bwm 107 bytes per request and buffer health falling to 0, "vps ER").
+  * The requests' streamer context carries a PO token. Sessions where it is 81 bytes fail at 60 s; sessions where it is
+    89 bytes play on (bodies captured with a page-level Request wrapper and decoded as protobuf: failing vp9-1, vp9-2:
+    81 B from the first request to the last; passing vp9-3, an earlier VP9 run and the H.264 run: 89 B)
+    [reports/windows/101/session-*; logs/*-101-yt-sessions.log]. Tally on this VM: VP9 5 fail / 2 pass, AV1 2/2 pass,
+    H.264 1/1 pass (small n: the codec link is not established; the token size is).
+  * My reading (inference, not verified): the 89-byte token is the one YouTube's attestation (BotGuard) mints; the
+    81-byte one is what the player sends when that minting did not complete or did not pass in this engine, and the
+    server stops serving after 60 s without a good one. GenerateIT (POST /api/jnn/v1/GenerateIT) answered 200 in passing
+    and failing sessions alike. What in our engine makes the attestation fail sometimes is not found: no console error
+    differs between passing and failing sessions. Not fixed. Fixing means finding which web API or behaviour the page's
+    attestation script trips on, as a browser bug (never forging or replaying tokens).
+  * Found on the way: a native crash (SIGSEGV, crash-1792832628-11.log kept in /tmp/w-9f071a/) right after a page script
+    wrapped fetch to clone() googlevideo responses during playback (a Response.clone() of a streamed body, likely).
+    Not reproduced since, not investigated further: its own item.
+  * Declined by the permission system, so not done: a run with the Windows User-Agent on Linux to see whether YouTube
+    throws "Object.open is not a function" there (flagged as bot-check circumvention). (2) therefore rests on the
+    owner's exported error log (file:line).
+- 12:2x coordinator: the attestation thread is its own item now (never forge, replay or spoof); finish #101 with the
+  decoder findings from the owner's about:media. Crash log kept: logs/121000-101-linux-sigsegv-crash-1792832628-11.log
+  (the session's console and trace were overwritten by the next drive start; only the crash file survived).
+- (3) w3schools html5_video.asp on Linux (out/browser-dev-linux, honest UA): two <video> of mov_bbb.mp4 (H.264 Main
+  320x176 25 fps + AAC LC 48 kHz stereo, 10.03 s: ffmpeg on a downloaded copy), both readyState 4, paused, no error; a
+  click on the first one's play bar played it to the end (t 10.03, ended). The console has only the ad script's
+  (flashb.id) "Invalid XPath" errors; no detectIncognito throw here. So on Linux the video plays; nothing blocks it.
+- (c) The owner's "decoders 8 open" after the YouTube element was emptied: about:media's platform line counts every tab
+  (the rows below it are this tab's). 8 = w3schools' two paused videos in the other tab (two H.264 MFTs at 320x176, the
+  BBB clip's size, and their AAC 48 kHz stereo decoders: "218 in, 216 out" is the 4 s ring + 0.5 s queue filled while
+  paused) + YouTube's four preloaded <audio> (AAC 44.1 kHz mono). No leak shown; the line now says "in all tabs".
+- (b) "25 in, 1 out" on the w3schools H.264 MFT: a paused element that showed its first picture stops asking for
+  output, so that state alone is normal. But 24 in flight is exactly the core's cap (VIDEO_OUTSTANDING), and the H.264 MFT
+  without low-latency mode may hold a whole DPB (16 at that size) plus decode threads before the next picture: red
+  test h264_hold_cases (a fake MFT holding 30, fed like the core, 24 in flight): "fed 24, pictures 0, in flight 24"
+  [logs/123206-101-media-windows-hold-red.log]. Fix: CODECAPI_AVLowLatencyMode = 1 (VT_UI4) on the H.264 MFT before its input type. Green: "suite
+  media_windows: passed 60 failed 0 skipped 0" [logs/123221-101-media-windows-hold-green.log]; win32_media.c compiles for Windows -O2.
+- (d) Paused, preloaded <audio> each held a WASAPI stream and a render thread (the core opens a sink at the first decoded
+  PCM, preload included). Red [logs/123328-101-media-windows-sink-red.log]: "preload: the ring takes PCM, no device and no render thread yet: sink 1, taken
+  24000, clients 1, threads 1", the four-sounds case, and with no audio device audio_open said no (now: silent
+  playback on the clock). Fix in win32_media.c: audio_open makes the ring only; the first audio_pause(0) starts the
+  render thread, which opens the device; with none (at play, or after the last one went away) it drains the ring
+  silently on QPC and looks for a device every 0.5 s. about:media: "in all tabs", sinks "on a device", each sink's
+  state. Green: "suite media_windows: passed 62 failed 0 skipped 0" [logs/123429-101-media-windows-sink-green.log], gcc ASan+UBSan and TSan the same
+  [logs/*-101-media-windows-{asan,tsan}-sink.log], windows_compile 43/0/0 [logs/*-101-windows-compile-sink.log];
+  mutants 17 of 17 caught, the four new ones included [logs/123501-101-media-windows-mutants-2.log].
+- 12:36-12:53 host suites on the final tree d93a7aa (frozen; main 0fdf6c6 merged; load 0.4-1.7)
+  [logs/123638-101-host-tests-final.log]: "suites failed 0", exit 0; clang 22.1.8, OpenJDK 21.0.12.1. media_windows 62/0/0,
+  media_android 45/0/0, media_element 38/0/0, media 88/0/0, mediacodec 114/0/0, about 72/0/0, browser 179/0/0, layout
+  253/0/0, windows_compile 43/0/0, macos_compile 39/0/0, html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree
+  1792/0/0, web_globals 398/0/0, wpt_fast "passed 272 failed 266 skipped 0 (regressions 0, improved 12)", kagi_stream
+  2/0/0, raster_diff 6/0/0, linux_smoke 25/0/0. No new exe (coordinator: one exe from main after the merges).
+- (2) "Object.open is not a function": pending the owner's exported error log (file:line). Facts: QuickJS words any
+  missing method on a plain object or the global as "Object.<name> is not a function"; window.open, indexedDB and caches
+  are all undefined here; Linux YouTube sessions with the honest UA never logged it.
+- Cleanup: /tmp/w-9f071a, /tmp/drive-w-9f071a, out/browser-dev101x-linux (the throwaway codec-refusing build),
+  out/browser-dev101.exe and out/host-tsan101 removed. #101 done.

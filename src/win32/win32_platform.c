@@ -743,6 +743,133 @@ static void platform_fetch_cancel(void *context, uint32_t id)
     LeaveCriticalSection(&app->jobs_lock);
 }
 
+// ---- media (#101): win32_media.c does the work; these only pick the App's WindowsMedia ---------
+
+static int platform_media_supports(void *context, const char *codec)
+{
+    return win32_media_supports(&((App *)context)->media, codec);
+}
+
+static uint64_t platform_decoder_open(void *context, const PlatformMediaConfig *config)
+{
+    return win32_media_decoder_open(&((App *)context)->media, config);
+}
+
+static int platform_decoder_feed(void *context, uint64_t decoder, const PlatformMediaSample *sample)
+{
+    return win32_media_decoder_feed(&((App *)context)->media, decoder, sample);
+}
+
+static int platform_decoder_output(void *context, uint64_t decoder, PlatformMediaOutput *output)
+{
+    return win32_media_decoder_output(&((App *)context)->media, decoder, output);
+}
+
+static void platform_decoder_flush(void *context, uint64_t decoder)
+{
+    win32_media_decoder_flush(&((App *)context)->media, decoder);
+}
+
+static void platform_decoder_close(void *context, uint64_t decoder)
+{
+    win32_media_decoder_close(&((App *)context)->media, decoder);
+}
+
+static uint64_t platform_audio_open(void *context, uint32_t sample_rate, uint32_t channels)
+{
+    return win32_media_audio_open(&((App *)context)->media, sample_rate, channels);
+}
+
+static uint32_t platform_audio_write(void *context, uint64_t sink, const float *pcm, uint32_t frames)
+{
+    return win32_media_audio_write(&((App *)context)->media, sink, pcm, frames);
+}
+
+static int64_t platform_audio_position(void *context, uint64_t sink)
+{
+    return win32_media_audio_position(&((App *)context)->media, sink);
+}
+
+static void platform_audio_pause(void *context, uint64_t sink, int paused)
+{
+    win32_media_audio_pause(&((App *)context)->media, sink, paused);
+}
+
+static void platform_audio_flush(void *context, uint64_t sink)
+{
+    win32_media_audio_flush(&((App *)context)->media, sink);
+}
+
+// The sink applies the volume as frames leave its 4 s ring (platform.h audio_volume, #99), so a
+// mute is heard within a device period instead of after everything queued.
+static void platform_audio_volume(void *context, uint64_t sink, float gain)
+{
+    win32_media_audio_volume(&((App *)context)->media, sink, gain);
+}
+
+static void platform_audio_close(void *context, uint64_t sink)
+{
+    win32_media_audio_close(&((App *)context)->media, sink);
+}
+
+static void platform_media_status(void *context, char *text, size_t capacity)
+{
+    win32_media_status(&((App *)context)->media, text, capacity);
+}
+
+// The newest frame of a <video> surface: kept per surface (one buffer each, reused while the
+// size holds) for the UI thread's raster video callback, as on Linux.
+static void platform_video_frame(void *context, uint32_t surface, const uint8_t *bgra, uint32_t width, uint32_t height, uint32_t stride,
+                                 uint64_t handle)
+{
+    (void)handle;  // Media Foundation's pictures come as pixels here: no surface handles on this skin
+    App *app = context;
+    AcquireSRWLockExclusive(&app->lock);
+    uint32_t found = app->video_count;
+    for (uint32_t index = 0; index < app->video_count; index++) {
+        if (app->videos[index].surface == surface)
+            found = index;
+    }
+    if (!bgra || width == 0 || height == 0) {
+        if (found < app->video_count) {
+            free(app->videos[found].pixels);
+            app->videos[found] = app->videos[--app->video_count];
+        }
+        ReleaseSRWLockExclusive(&app->lock);
+        tell_window(app);
+        return;
+    }
+    if (found == app->video_count) {
+        if (app->video_count == SKIN_VIDEOS) {
+            // More live surfaces than slots: the oldest stops being drawn (its box goes black).
+            free(app->videos[0].pixels);
+            memmove(app->videos, app->videos + 1, (SKIN_VIDEOS - 1) * sizeof app->videos[0]);
+            app->video_count--;
+            found = app->video_count;
+        }
+        memset(&app->videos[found], 0, sizeof app->videos[found]);
+        app->videos[found].surface = surface;
+        app->video_count++;
+    }
+    ShownVideo *video = &app->videos[found];
+    size_t bytes = (size_t)width * height * 4;
+    if (bytes > video->capacity) {
+        uint8_t *grown = realloc(video->pixels, bytes);
+        if (!grown) {
+            ReleaseSRWLockExclusive(&app->lock);
+            return;
+        }
+        video->pixels = grown;
+        video->capacity = bytes;
+    }
+    for (uint32_t row = 0; row < height; row++)
+        memcpy(video->pixels + (size_t)row * width * 4, bgra + (size_t)row * stride, (size_t)width * 4);
+    video->width = width;
+    video->height = height;
+    ReleaseSRWLockExclusive(&app->lock);
+    tell_window(app);
+}
+
 // ---- the core thread -----------------------------------------------------------------------------------
 
 static Platform platform_interface(App *app)
@@ -769,6 +896,21 @@ static Platform platform_interface(App *app)
     // broken); image_discard goes with it.
     platform.decode_text = platform_decode_text;
     platform.measure_advances = text_measure_advances;
+    platform.media_supports = platform_media_supports;
+    platform.decoder_open = platform_decoder_open;
+    platform.decoder_feed = platform_decoder_feed;
+    platform.decoder_output = platform_decoder_output;
+    platform.decoder_flush = platform_decoder_flush;
+    platform.decoder_close = platform_decoder_close;
+    platform.audio_open = platform_audio_open;
+    platform.audio_write = platform_audio_write;
+    platform.audio_position = platform_audio_position;
+    platform.audio_pause = platform_audio_pause;
+    platform.audio_flush = platform_audio_flush;
+    platform.audio_volume = platform_audio_volume;
+    platform.audio_close = platform_audio_close;
+    platform.video_frame = platform_video_frame;
+    platform.media_status = platform_media_status;
     return platform;
 }
 
@@ -853,6 +995,9 @@ static DWORD WINAPI core_main(void *argument)
         Sleep(10);
     }
     browser_destroy(app->browser);
+    // The pages' players closed their decoders and sinks with the pages; anything left (and
+    // Media Foundation itself) goes here, on the thread that used them.
+    win32_media_free(&app->media);
     text_release_core_measurer(app);
     return 0;
 }
@@ -916,6 +1061,9 @@ int platform_start(App *app)
         protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
         WinHttpSetOption(app->session, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols);
     }
+    // Media Foundation is looked up at the first media question, not here (win32_media.h).
+    WindowsMediaApi media_api = win32_media_windows_api();
+    win32_media_init(&app->media, &media_api);
     app->wake = CreateEventW(NULL, FALSE, FALSE, NULL);
     app->core_ready = CreateEventW(NULL, TRUE, FALSE, NULL);
     // The core runs QuickJS and the parsers: Android gives its core thread 16 MB of stack too.
@@ -936,4 +1084,7 @@ void platform_stop(App *app)
     WaitForSingleObject(app->core_thread, 10000);
     // Fetch threads still running hold the session: closing it fails their calls.
     WinHttpCloseHandle(app->session);
+    for (uint32_t index = 0; index < app->video_count; index++)
+        free(app->videos[index].pixels);
+    app->video_count = 0;
 }

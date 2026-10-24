@@ -535,8 +535,8 @@ static int link_at(const ShownTab *shown, float x, float y, float slop, char *ou
 
 // ---- painting ---------------------------------------------------------------------------------------
 
-// raster.h has one callback context for glyphs and images: the App for the one, the tab whose
-// images these are for the other.
+// raster.h has one callback context for glyphs, images and video: the App for glyphs and video
+// frames, the tab whose images these are for images.
 typedef struct PaintContext {
     App *app;
     const ShownTab *tab;
@@ -559,6 +559,24 @@ static int image_callback(void *context, uint32_t index, uint32_t generation, Ra
     image->height = shown->images[index].height;
     image->stride = shown->images[index].width * 4;
     return 1;
+}
+
+// Called under the read lock (paint holds it), as the shown copies are.
+static int video_callback(void *context, uint32_t surface, RasterImage *image)
+{
+    const App *app = ((const PaintContext *)context)->app;
+    for (uint32_t index = 0; index < app->video_count; index++) {
+        const ShownVideo *video = &app->videos[index];
+        if (video->surface != surface || !video->pixels)
+            continue;
+        image->pixels = video->pixels;
+        image->width = (int32_t)video->width;
+        image->height = (int32_t)video->height;
+        image->stride = (int32_t)video->width * 4;
+        image->bgra = 1;
+        return 1;
+    }
+    return 0;
 }
 
 static void draw_list(App *app, const char *list, size_t length, int32_t top, int32_t height, float scroll_x, float scroll_y, const ShownTab *images,
@@ -584,7 +602,7 @@ static void draw_list(App *app, const char *list, size_t length, int32_t top, in
     RasterPlatform platform;
     platform.glyph = glyph_callback;
     platform.image = image_callback;
-    platform.video = NULL;  // no decoder on this skin yet (#89): video boxes stay black
+    platform.video = video_callback;
     platform.context = &paint;
     RasterStats stats;
     arena_reset(app->frame);
