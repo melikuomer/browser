@@ -4557,3 +4557,9 @@
   [logs/052315-97-check-windows-m44.log]. Page: download-page/index-windows.html from notes-m44.html, network calls False,
   zip member sha256 matches, OK [logs/052320-97-download-page-m44.log]; m40's page stays as index-windows-m40.html
   (identical to the index-windows.html it replaced, by cmp). Not published; not run on Windows.
+- m45 Linux number claimed by #97 (w-b91a6a) at 05:23:30: checked free in every worktree, branch and out/.
+- 05:23-05:26 Linux m45 [logs/052330-97-build-linux-m45.log]: out/browser-m45-linux 2867912 B, sha256
+  2f0072b1149dd34308ef9520a210cdb9af8ed0b61140bd806c27cc16b8229b6e; check-linux.sh "checks passed 9 failed 0"
+  [logs/052419-97-check-linux-m45.log]; linux_smoke against it (LINUX_BINARY, its own private display from :100)
+  "suite linux_smoke: passed 25 failed 0 skipped 0", text_widths 10 10 10 10 10 [logs/052419-97-smoke-m45-linux.log].
+  Xvfb processes 1 before and 1 after (the old :99 only). No download page for Linux builds (as m41). Not published.

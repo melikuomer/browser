@@ -1,0 +1,5 @@
+== clang version 22.1.8, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser/out/browser-m45-linux
+-rwxrwxr-x 1 meliksah meliksah 2867912 Oct 24 05:24 /home/meliksah/projects/browser/out/browser-m45-linux
+2f0072b1149dd34308ef9520a210cdb9af8ed0b61140bd806c27cc16b8229b6e  /home/meliksah/projects/browser/out/browser-m45-linux
