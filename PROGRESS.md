@@ -5559,3 +5559,9 @@
   from other threads; test_browser.c:845 counters_of reads it. #108's TSan runs reported it once; this run did not
   (TSan only reports a race whose two accesses it sees within its history, so one clean run is not proof).
 - No builds (INBOX 14:15). Nothing published. Cleanup: the frozen worktree and its out/ removed after this commit.
+
+## #121 (worker w-9f071a): release after the merges: layout (#115) and wa (#114, #123) into main, gates, APK m55, exe m56, Linux m57
+
+- Claimed 17:38. claude-usage 84 % weekly all-models (guard lifted for #121 by the owner 17:10, INBOX 7a10e11; still
+  recorded at each long step). INBOX read to 17:10. Main before the merges: 7a10e11 (the layout A/B's A). compat, viz,
+  vthread already in main (0 commits outside it each).
