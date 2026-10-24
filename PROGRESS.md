@@ -4377,3 +4377,9 @@
   [logs/033714-96-download-page-m42.log]. The m39 page is kept as download-page/index-m39.html. Not published; nothing ran
   on a phone.
 - Done 2026-10-24 03:42.
+
+## #97 (worker w-ede378): merge branch text (#94) into main, then the release with #91, #93 and #94
+
+- Claimed 03:44 (2026-10-24) after #96 (done fac3c6f). claude-usage weekly 48 % (guard 85 %). INBOX read to 01:15, whose
+  entry gives #97 one more task: run-linux-xvfb.sh and linux_smoke pick a free private display by default.
+  text brings 2682447, b8560dc, e12497b (#94's three), d25be07, and merges of main up to 1900fff; merge base 1900fff.
