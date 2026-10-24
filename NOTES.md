@@ -2014,3 +2014,29 @@ Android drawText draws the run with its real widths, so the run's end lands past
   estimates past the table; Screenshot.java could measure with its AWT fonts the same way if its pictures of
   non-Latin pages start to matter. Win32 is compiled and linked here, not run (no Windows, no Wine). Android is
   compiled (javac, NDK clang), not run (no device by rule): the phone's numbers come from the owner.
+
+## #97 decision: #94's Latin layout cost is accepted (owner 2026-10-24)
+
+- **The decision.** The owner accepted the measured layout cost of #94's text path on Latin pages and asked for the
+  release (m43 APK, m44 exe, m45 Linux) without first optimizing the measuring path or reverting the merge.
+- **The numbers it was decided on.** tests/measure/layout_ab.sh, gcc 14.2 -O2, base 237094d (main before the text
+  merge) vs new 9ace090, 21 first frames per process, rounds of base/new/base2 (base2 = the A/A noise floor), load
+  average 4.1-4.7 on 2 vCPUs with other lanes running. Medians over rounds:
+  - Pooled, 30 rounds per side (logs/040818-97-layout-ab-kagi-pooled.log, verdict
+    logs/051237-97-layout-ab-pooled-verdict.log): layout hackernews 1450.2 -> 1485.1 us, +2.4 % (floor +-2.1 %),
+    SLOWER; kagi 611.1 -> 625.5 us, +2.4 % (floor +-1.2 %), SLOWER. Style+layout totals within noise: hackernews
+    +2.3 % (floor +-4.7 %), kagi +0.7 % (floor +-3.8 %).
+  - Run 1, 15 rounds (logs/040519-97-layout-ab.log, verdict logs/040643-97-layout-ab-verdict.log): layout hackernews
+    +1.9 % (+-3.5 %) and wikipedia +3.1 % (+-4.3 %) within noise, kagi +3.5 % (+-1.7 %) SLOWER; kagi total +3.1 %
+    (+-1.9 %) SLOWER.
+  - Run 2, 15 rounds (logs/040652-97-layout-ab-kagi-2.log, verdict logs/040758-97-layout-ab-kagi-2-verdict.log): layout
+    kagi +1.7 % (+-3.4 %), hackernews +2.2 % (+-2.9 %), within noise.
+  - Every layout median in these runs was positive (+1.7 to +3.5 %); #94's own A/B on its branch had the same sign
+    with wider floors (+0.8 to +1.4 %, "#94 status" above).
+- **What it means in time.** About 15-35 us of layout per first frame on these fixtures (hackernews +34.9 us, kagi
+  +14.4 us pooled), on this x86_64 host. Phone: not measured.
+- **Why it is kept.** The cost buys measured widths for every script past Latin (Cyrillic, Greek, Hebrew, Thai...),
+  which were wrong before (#94's red tests: a Cyrillic line laid out 288 px against the platform's 320 px). The page's
+  style+layout total did not move outside the floor on either site. Suspect, not measured: the Latin path now goes
+  through the FontAdvanceCache lookup in fill_run before the table read it used to be. If the cost starts to matter,
+  measure that hop alone (a Latin-only fast path ahead of the cache) on a quiet machine before changing it.

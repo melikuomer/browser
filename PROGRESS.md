@@ -4526,3 +4526,10 @@
   branch had the same sign within wider floors (+0.8 to +1.4 %). The item's gate (within noise) is not met.
 - Blocked 04:10 with the question; the merge (3034f42) and the display change (9ace090) are committed on main, suites
   green; no release built for #97.
+- 05:12 (worker w-b91a6a) re-claimed after the owner's answer (2026-10-24, in the queue item): accept the +2.4 % layout
+  cost on hackernews/kagi, record it in NOTES.md with the numbers, then build per browser-release (m43 APK, m44 exe,
+  m45 Linux); /tmp was cleaned (1.2 GB free), builds' scratch under out/tmp-w-b91a6a. claude-usage weekly 49 % (guard
+  85 %). INBOX read to 01:15 (nothing newer). The pooled verdict was only in the transcript: recomputed from
+  logs/040818-97-layout-ab-kagi-pooled.log by tests/measure/layout_ab.py [logs/051237-97-layout-ab-pooled-verdict.log],
+  same numbers (layout hackernews +2.4 % +-2.1, kagi +2.4 % +-1.2, SLOWER; totals within noise). Decision written:
+  NOTES.md "#97 decision".
