@@ -2283,6 +2283,7 @@ static void inherit_from(ComputedStyle *style, const ComputedStyle *parent)
 {
     initial_style(style);
     style->visible = parent->visible;
+    style->pointer_events_none = parent->pointer_events_none;
     style->text_align = parent->text_align;
     style->white_space = parent->white_space;
     style->text_transform = parent->text_transform;
@@ -2332,7 +2333,7 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
                                  property == CSS_LETTER_SPACING || property == CSS_VISIBILITY || property == CSS_LIST_STYLE ||
                                  property == CSS_LIST_STYLE_TYPE || property == CSS_BORDER_SPACING || property == CSS_WORD_BREAK ||
                                  property == CSS_LINE_BREAK || property == CSS_CAPTION_SIDE || property == CSS_BORDER_COLLAPSE ||
-                                 property == CSS_EMPTY_CELLS || (property >= CSS_FILL && property <= CSS_STROKE_OPACITY);
+                                 property == CSS_EMPTY_CELLS || property == CSS_POINTER_EVENTS || (property >= CSS_FILL && property <= CSS_STROKE_OPACITY);
         int inherit = keyword(value, length, "inherit") || (inherited_property && !keyword(value, length, "initial"));
         const ComputedStyle *source = inherit ? parent : &initial;
         switch (property) {
@@ -2610,6 +2611,9 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         case CSS_VISIBILITY:
             style->visible = source->visible;
             break;
+        case CSS_POINTER_EVENTS:
+            style->pointer_events_none = source->pointer_events_none;
+            break;
         case CSS_LIST_STYLE:
         case CSS_LIST_STYLE_TYPE:
             style->list_style = source->list_style;
@@ -2676,6 +2680,23 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
     case CSS_VISIBILITY:
         style->visible = keyword(value, length, "visible") ? 1 : keyword(value, length, "hidden") || keyword(value, length, "collapse") ? 0 : style->visible;
         return;
+    case CSS_POINTER_EVENTS: {
+        // CSS UI 4 has auto and none; the SVG values (visiblePainted, fill, all...) choose which
+        // parts of a graphic take events, and for an HTML box they all behave as auto.
+        static const char *const svg_values[] = {"auto", "visiblepainted", "visiblefill", "visiblestroke", "visible", "painted", "fill", "stroke",
+                                                 "all", "bounding-box"};
+        if (keyword(value, length, "none")) {
+            style->pointer_events_none = 1;
+            return;
+        }
+        for (size_t index = 0; index < sizeof svg_values / sizeof svg_values[0]; index++) {
+            if (keyword(value, length, svg_values[index])) {
+                style->pointer_events_none = 0;
+                return;
+            }
+        }
+        return;
+    }
     case CSS_COLOR: {
         uint32_t color;
         if (keyword(value, length, "currentcolor"))
@@ -4980,6 +5001,9 @@ int style_value_text(const ComputedStyle *style, CssProperty property, char *out
         return 1;
     case CSS_VISIBILITY:
         snprintf(output, capacity, "%s", style->visible ? "visible" : "hidden");
+        return 1;
+    case CSS_POINTER_EVENTS:
+        snprintf(output, capacity, "%s", style->pointer_events_none ? "none" : "auto");
         return 1;
     case CSS_WHITE_SPACE: {
         static const char *const spaces[] = {"normal", "nowrap", "pre", "pre-wrap", "pre-line"};

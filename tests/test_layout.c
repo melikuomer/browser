@@ -15,6 +15,7 @@
 
 #include "check.h"
 #include "dom.h"
+#include "selector.h"
 #include "form.h"
 #include "layout.h"
 #include "style.h"
@@ -2262,6 +2263,91 @@ static uint32_t count_rects_of_color(const Parsed *parsed, uint32_t color)
 // at x -412). A percentage width of an absolute or fixed box is of its containing block's width
 // (CSS 2.1 10.2), not of the room left after a negative left: ours came out 70 % of 824, 577 px,
 // and reached 165 px into the page, white over everything.
+// #115, the owner's phone (m49): on Kagi a tap meant for a result landed on the lens menu,
+// which is invisible there. A box that says pointer-events: none, or that is not visible
+// (visibility hidden or collapse), is never the target of a tap; its descendants that say
+// pointer-events: auto or visibility: visible still are (both properties inherit). opacity 0
+// does not count: browsers hit-test it (#99 kept it so).
+static uint32_t first_match(Document *document, const char *selector)
+{
+    static SelectorList list;
+    if (selector_parse(selector, strlen(selector), &list) != 0)
+        return NODE_NONE;
+    return selector_query_first(document, &list, DOCUMENT_NODE_INDEX);
+}
+
+static uint32_t hit_in(const char *html, float x, float y, const char *expected, uint32_t *wanted)
+{
+    Document *document = html_parse(html, strlen(html));
+    uint32_t hit = layout_hit_test(document, &test_metrics, 400, test_frame, x, y);
+    arena_reset(test_frame);
+    *wanted = first_match(document, expected);
+    document_destroy(document);
+    return hit;
+}
+
+static void test_hit_pointer_events(void)
+{
+    static const struct {
+        const char *name;
+        const char *html;
+        float x;
+        float y;
+        const char *expected;
+    } cases[] = {
+        {"hit_skips_pointer_events_none_menu_over_results",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>result text result text</p>"
+         "<div id=m style='position:absolute;top:0;left:0;width:400px;height:100px;opacity:0;pointer-events:none'><a href=/lens>Usenet</a> archive lens</div>",
+         10, 5, "#r"},
+        {"hit_skips_visibility_hidden_dropdown",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>result text result text</p>"
+         "<div id=m style='position:absolute;top:0;left:0;width:400px;height:100px;visibility:hidden'><a href=/lens>Usenet</a> archive lens</div>",
+         10, 5, "#r"},
+        {"hit_visible_child_of_hidden_parent_takes_taps",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>under under under</p>"
+         "<div style='position:absolute;top:0;left:0;width:400px;height:100px;visibility:hidden'><span id=v style='visibility:visible'>shown</span></div>",
+         5, 5, "#v"},
+        {"hit_pointer_events_auto_child_of_none_parent",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>under under under</p>"
+         "<div style='position:absolute;top:0;left:0;width:400px;height:100px;pointer-events:none'><a id=a href=/x style='pointer-events:auto'>link</a></div>",
+         5, 5, "#a"},
+        {"hit_svg_pointer_events_value_is_auto_for_a_box",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>under under under</p>"
+         "<div id=m style='position:absolute;top:0;left:0;width:400px;height:100px;pointer-events:visiblePainted'>menu</div>",
+         5, 5, "#m"},
+        {"hit_opacity_zero_still_takes_taps",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>under under under</p>"
+         "<div id=o style='position:absolute;top:0;left:0;width:400px;height:100px;opacity:0'>invisible but there</div>",
+         5, 5, "#o"},
+        {"hit_positioned_box_where_it_is_placed_not_above",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>result text result text</p>"
+         "<div id=m style='position:absolute;top:200px;left:0;width:400px;height:100px'>menu menu menu</div>",
+         5, 5, "#r"},
+        {"hit_positioned_box_at_its_place",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>result text result text</p>"
+         "<div id=m style='position:absolute;top:200px;left:0;width:400px;height:100px'>menu menu menu</div>",
+         5, 205, "#m"},
+        {"hit_higher_z_index_wins",
+         "<style>body{margin:0}</style><div id=a style='position:absolute;top:0;left:0;width:400px;height:50px;z-index:2'>above above</div>"
+         "<div id=b style='position:absolute;top:0;left:0;width:400px;height:50px;z-index:1'>below below</div>",
+         5, 5, "#a"},
+        {"hit_positioned_empty_overlay_over_flow_text",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>result text result text</p>"
+         "<div id=m style='position:absolute;top:0;left:0;width:400px;height:100px'></div>",
+         5, 5, "#m"},
+        {"hit_pointer_events_none_block_passes_to_the_block_under",
+         "<style>body{margin:0}</style><div id=under style='height:100px'></div>"
+         "<div style='position:absolute;top:0;left:0;width:400px;height:100px;pointer-events:none'></div>",
+         5, 50, "#under"},
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        uint32_t wanted = NODE_NONE;
+        uint32_t hit = hit_in(cases[index].html, cases[index].x, cases[index].y, cases[index].expected, &wanted);
+        snprintf(detail, sizeof detail, "hit node %u, wanted %u (%s)", hit, wanted, cases[index].expected);
+        check(wanted != NODE_NONE && hit == wanted, cases[index].name, detail);
+    }
+}
+
 static void test_positioned_percent_width(void)
 {
     Parsed parsed = layout_html("<style>body{margin:0} .host{position:fixed;z-index:5} .drawer{top:0;height:100%;width:70%;position:fixed;"
@@ -2661,6 +2747,7 @@ int main(int argument_count, char **arguments)
     test_zero_width_code_points();
     test_advance_cache();
     test_positioned_percent_width();
+    test_hit_pointer_events();
     test_opacity_zero();
     test_video_op_walked();
     test_youtube_watch_fixture(fixtures);

@@ -5560,6 +5560,39 @@
   (TSan only reports a race whose two accesses it sees within its history, so one clean run is not proof).
 - No builds (INBOX 14:15). Nothing published. Cleanup: the frozen worktree and its out/ removed after this commit.
 
+## #115 (worker w-9f071a): taps land on invisible things: pointer-events and visibility in hit testing (branch layout)
+
+- Claimed 16:1x. claude-usage 80 % weekly (guard 85 %). INBOX read to 2026-10-24 14:15 (no builds). The owner's screenshot
+  committed (802bc2c). Kagi's own CSS (tests/fixtures/sites/kagi-serp.2.css, the saved copy): the lens dropdown list
+  .k_ui_dropdown_data_list is display:none until .k_ui_dropdown[aria-expanded=true]; Kagi's other hidden menus
+  (._0_more_search_bangs_list_box, the bangs form) are visibility:hidden;opacity:0;pointer-events:none. Cause (facts):
+  layout.c's hit test recorded the last line item under the point and the first block around it with no regard to
+  visibility or pointer-events (layout.c, the two `hit_testing &&` records in the line pass and layout_block); no
+  pointer-events anywhere in css.c/style.c/layout.c. So a hidden positioned menu over results (laid out after them) took
+  the tap. Not reproduced live (the owner's Kagi session is not ours; no live run yet).
+- RED [logs/*-115-hit-red.log]: tests/test_layout.c test_hit_pointer_events: "FAIL
+  hit_skips_pointer_events_none_menu_over_results: hit node 9, wanted 6 (#r)", "FAIL hit_skips_visibility_hidden_dropdown:
+  hit node 9, wanted 6 (#r)"; guards that already pass: a visible child of a hidden parent takes taps, pointer-events:auto
+  under none takes taps, an SVG pointer-events value is auto for a box, opacity 0 still takes taps, a pointer-events:none
+  empty block passes the tap to the block under it. "suite layout: passed 258 failed 2 skipped 0".
+- Fix: pointer-events parsed (css.h CSS_POINTER_EVENTS, inherited; none, auto and SVG's values, which act as auto for a
+  box; getComputedStyle answers none/auto), ComputedStyle.pointer_events_none; layout.c takes_taps() gates both hit
+  records. GREEN [logs/*-115-hit-green.log]: "suite layout: passed 260 failed 0 skipped 0".
+- Paint order, RED [logs/160303-115-hit-order-red.log]: placement and z-index order already held for text (positioned boxes are laid out after the
+  flow, lowest z-index first: layout_deferred), but "FAIL hit_positioned_empty_overlay_over_flow_text: hit node 6, wanted 8
+  (#m)": any line item beat any block, so an empty positioned overlay (a backdrop that closes a menu, a click catcher) let
+  the tap through to the text under it. Fix: hits carry the layer they were made in (0 the flow, then one per deferred box
+  in its z order); a higher layer wins whatever its kind; within a layer the old rules (the last item, else the deepest
+  block). GREEN [logs/160411-115-hit-order-green.log]: "suite layout: passed 264 failed 0 skipped 0".
+- Gates on the frozen tree: host suites [logs/160437-115-host-tests.log]: "suites failed 0", exit 0; layout 264/0/0, style 86/0/0, css 29/0/0,
+  selector 69/0/0, web_globals 398/0/0, browser 179/0/0, html5lib 6976/0/60 and 1792/0/0, wpt_fast "passed 272 failed 266
+  skipped 0 (regressions 0, improved 12)", linux_smoke 25/0/0. gcc ASan+UBSan on layout/style/css/selector: 264/0/0,
+  86/0/0, 29/0/0, 69/0/0, no report [logs/162814-115-asan.log].
+- Kagi: the logged-in results page is the owner's, not ours, so no live run of it; kagi.com's public home has no lens
+  selector. The saved SERP fixture through site_probe [logs/163203-115-kagi-fixture-probe.log]: "hidden-or-none boxes 0, probed 0" (the closed lens list is
+  display:none there), so the owner's exact element is not reproduced; the fix covers the kinds of box Kagi hides menus
+  with. Layout A/B [logs/163222-115-layout-ab.log + verdict]: all rows within noise. NOTES "#115". #115 done (no build: owner, INBOX 14:15).
+
 ## #121 (worker w-9f071a): release after the merges: layout (#115) and wa (#114, #123) into main, gates, APK m55, exe m56, Linux m57
 
 - Claimed 17:38. claude-usage 84 % weekly all-models (guard lifted for #121 by the owner 17:10, INBOX 7a10e11; still

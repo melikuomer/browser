@@ -255,6 +255,13 @@ typedef struct Layout {
     float hit_y;
     uint32_t hit_item;
     uint32_t hit_block;
+    // Paint order for hits (#115): positioned boxes are laid out after the flow, lowest z-index
+    // first (layout_deferred), each in a layer numbered in that order; the flow is layer 0. A
+    // hit in a higher layer wins whatever its kind: an empty overlay over text takes the tap.
+    uint32_t hit_layer;        // the layer being laid out
+    uint32_t hit_layers;       // layers handed out so far
+    uint32_t hit_item_layer;
+    uint32_t hit_block_layer;
     // layout_find_box: the first line item of find_node, in the same hit-test pass.
     uint32_t find_node;
     int found;
@@ -1241,6 +1248,17 @@ static void apply_ellipsis(Layout *layout)
     }
 }
 
+
+// A tap goes to a box only if it is visible and does not say pointer-events: none (#115). Both
+// inherit, so a descendant that says visibility: visible or pointer-events: auto takes taps
+// again (CSS 2.1 11.2, CSS UI 4). opacity is not looked at: an opacity-0 box is hit-tested, as
+// in browsers.
+static int takes_taps(const Document *document, uint32_t node)
+{
+    const ComputedStyle *computed = style_of(document, node);
+    return !computed || (computed->visible && !computed->pointer_events_none);
+}
+
 static void finish_line(Layout *layout)
 {
     layout->pending_space = 0;
@@ -1328,8 +1346,10 @@ static void finish_line(Layout *layout)
         if (item->link != NODE_NONE)
             emit_link(layout, x, top, item->width, height, item->link);
         if (layout->hit_testing && layout->hit_x >= x && layout->hit_x < x + item->width && layout->hit_y >= top &&
-            layout->hit_y < top + height)
+            layout->hit_y < top + height && takes_taps(layout->document, item->node)) {
             layout->hit_item = item->node;
+            layout->hit_item_layer = layout->hit_layer;
+        }
         if (layout->image_tops && (item->is_box == 1 || item->is_box == 3)) {
             const PageImage *image = image_for_node(layout->document, item->node);
             if (image) {
@@ -3031,6 +3051,9 @@ static void sublayout_end(Layout *parent, Layout *child, int measure)
         parent->content_width = child->content_width;
     parent->hit_item = child->hit_item;
     parent->hit_block = child->hit_block;
+    parent->hit_item_layer = child->hit_item_layer;
+    parent->hit_block_layer = child->hit_block_layer;
+    parent->hit_layers = child->hit_layers;
     parent->found = child->found;
     memcpy(parent->found_box, child->found_box, sizeof parent->found_box);
 }
@@ -5315,7 +5338,10 @@ static void layout_deferred(Layout *layout, float viewport_width)
             layout->stretch_height = containing.height - inset_top - inset_bottom;
             layout->stretch_definite = 1;
         }
+        uint32_t saved_layer = layout->hit_layer;
+        layout->hit_layer = ++layout->hit_layers;
         subtree_layout(layout, box.node, &box.style, x, y, outer, content, 0, &height, &right);
+        layout->hit_layer = saved_layer;
         layout->stretch_node = NODE_NONE;
         layout->containing_height = saved_containing_height;
         size_t inner_end = layout->length;
@@ -7208,9 +7234,13 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     if (owns_segment)
         layout->segments[segment_index].end = layout->length;
     layout->open_segment = saved_segment;
-    if (layout->hit_testing && layout->hit_block == NODE_NONE && layout->hit_y >= block_top && layout->hit_y < block_bottom &&
-        layout->hit_x >= box_left && layout->hit_x < box_left + box_width)
+    // Children finish before their parents: within a layer the first block around the point is
+    // the deepest; a higher layer's first one is above it.
+    if (layout->hit_testing && (layout->hit_block == NODE_NONE || layout->hit_layer > layout->hit_block_layer) && layout->hit_y >= block_top &&
+        layout->hit_y < block_bottom && layout->hit_x >= box_left && layout->hit_x < box_left + box_width && takes_taps(layout->document, node)) {
         layout->hit_block = node;
+        layout->hit_block_layer = layout->hit_layer;
+    }
     if (layout->all_boxes && node < layout->document->node_count) {
         float *box = layout->all_boxes + (size_t)node * 4;
         layout->all_found[node] = 1;
@@ -8212,7 +8242,9 @@ uint32_t layout_hit_test(const Document *document, const FontMetrics *metrics, f
     layout_run(&layout);
     arena_release(frame, layout.items);
     arena_release(frame, layout.line_text);
-    return layout.hit_item != NODE_NONE ? layout.hit_item : layout.hit_block;
+    if (layout.hit_item != NODE_NONE && (layout.hit_block == NODE_NONE || layout.hit_item_layer >= layout.hit_block_layer))
+        return layout.hit_item;
+    return layout.hit_block != NODE_NONE ? layout.hit_block : layout.hit_item;
 }
 
 int layout_all_boxes(const Document *document, const FontMetrics *metrics, float width, Arena *frame, float *boxes, uint8_t *found)

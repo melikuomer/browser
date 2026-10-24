@@ -81,6 +81,7 @@ enum { LINEJOIN_MITER = 0, LINEJOIN_ROUND, LINEJOIN_BEVEL };
 typedef struct ComputedStyle {
     uint8_t display;           // DisplayKind
     uint8_t visible;           // visibility: visible (1) / hidden or collapse (0)
+    uint8_t pointer_events_none;  // pointer-events: none (inherited): never the target of a tap (#115)
     uint8_t position;
     uint8_t border_box;        // box-sizing: border-box
     uint8_t overflow_x;

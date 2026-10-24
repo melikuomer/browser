@@ -138,6 +138,7 @@ typedef enum CssProperty {
     CSS_TABLE_LAYOUT,
     CSS_BORDER_COLLAPSE,
     CSS_EMPTY_CELLS,
+    CSS_POINTER_EVENTS,  // #115: none keeps a box (and what inherits it) from taps; every other value is auto for a box
     // Parsed from sheets only to know an element is animated (#99): animations are not run, and
     // css_property_lookup (script's view) does not know them.
     CSS_ANIMATION,

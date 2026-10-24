@@ -2625,3 +2625,25 @@ page is made again in place (NAVIGATE_REPLACE of its own URL). Pages already ope
   other lane; phone and Windows: not measured [logs/144027-103-load-ab.log, .verdict.txt]: first paint geomean B/A
   0.977 [0.950, 1.011] against the A/A floor 0.994 [0.966, 1.020]; complete 0.985 [0.956, 1.006] against 1.005
   [0.966, 1.030]; all 24 per-site rows within noise (floors 4.1-13.4 %). No cost shown; none claimed below the floor.
+
+## #115: taps land on invisible things (owner's m49 on Kagi, 2026-10-24)
+
+- **Cause, as read.** layout_hit_test (layout.c) reran layout and kept the last line item under the point, else the
+  first block around it, with no regard to visibility or pointer-events (pointer-events was parsed nowhere). Positioned
+  boxes are laid out after the flow, lowest z-index first (layout_deferred), so a hidden positioned menu over results won
+  the tap. Kagi hides several menus with `visibility:hidden;opacity:0;pointer-events:none` (kagi-serp.2.css, the saved
+  copy); its lens list itself is display:none until opened. Which element took the owner's tap is not confirmed: the
+  logged-in results page is not ours to load, and in the saved copy no hidden box is laid out (a probe of every hidden or
+  pointer-events:none box with a size found none).
+- **Rules now** (CSS 2.1 11.2, CSS UI 4 pointer-events): a box that is not visible or says pointer-events: none is never a
+  tap's target; both inherit, so a descendant that says visibility: visible or pointer-events: auto is. SVG's values
+  (visiblePainted, fill, all...) act as auto for a box. opacity is not looked at: an opacity-0 box takes taps, as in
+  browsers (#99). Paint order: every hit carries its layer (0 the flow, then one per positioned box in the order
+  layout_deferred lays them out, which is z order); a higher layer wins whatever its kind, so an empty overlay above text
+  (a backdrop) takes the tap; within a layer the old rules stand (the last line item, else the deepest block).
+- **Not done.** Stacking inside a positioned box is still layout order (a z-index on a child of a positioned box orders it
+  only among the deferred boxes, as layout_deferred does). Transformed and relatively offset boxes are hit where layout
+  placed them before the shift is not checked here (the tests place absolute boxes only).
+- **Measured.** Layout A/B (clang 22.1.8, base 0fdf6c6 vs 5e7b4cb, 15 rounds x 21 first frames, load 2.0, one other lane;
+  phone not measured) [logs/163222-115-layout-ab.log + verdict]: every row within noise (hackernews layout +0.4 % +-6.6,
+  wikipedia +0.3 % +-4.8, kagi -0.7 % +-1.2). The hit-test path itself is not timed by that bench (it runs per tap).
