@@ -5295,3 +5295,9 @@
   (regressions 0, improved 14)", linux_smoke 25/0/0. gcc ASan+UBSan on css/selector/style: 33/0/0, 100/0/0, 86/0/0 [logs/140556-100-asan-css-selector-style.log].
   Scratch: out/c100/base (worktree) and out/c100/prof, out/c100/bisect removed below. #100 done; compat not merged with
   main (the coordinator merges).
+
+## #118 (worker w-9f071a): merge compat (#100) into main; gates only (owner: no builds for a while)
+
+- Claimed 15:1x. claude-usage 77 % weekly all-models (guard 85 %). INBOX read to 2026-10-24 14:15 (no builds until the
+  coordinator says so; gates as usual). d3025cc: merge compat; conflicts only in the NOTES.md/PROGRESS.md appends (main's
+  sections kept, then #100's); src/c/css.c merged clean.
