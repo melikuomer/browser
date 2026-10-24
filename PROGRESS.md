@@ -5136,3 +5136,14 @@
   (media_android.*, jni_*.c, mediacodec_config.*, scripts/build.sh): empty. The only core change since m49 is #102's
   caret line in src/c/layout.c (+3 -1: the caret on the text's line in a taller box), which the APK carries too. Per the
   brief: no APK.
+- 13:14-13:43 sanitizers on the same frozen code (6f5e374): HOST_CC=gcc 14.2 ASan+UBSan tests/run.sh [logs/131409-116-asan.log]: "suites failed 0",
+  exit 0; media_windows 62/0/0, layout 254/0/0, windows_compile 43/0/0 (a cross-compile: sanitizers do not apply to it),
+  media_android 45/0/0, media_element 38/0/0, html5lib 6976/0/60 and 1792/0/0; the one ASan SEGV report is test_error_log's
+  deliberate crash child (tests/test_error_log.c:140, PASS crash_reraised_to_previous_handler); skipped under SANITIZE,
+  standing: linux_smoke, DomTest, BrowserTest, raster_diff, wpt_fast. Linux skin under ASan+UBSan (gcc -O1 -g)
+  [logs/134100-116-build-linux-asan.log], linux_smoke against it with detect_leaks=0: "suite linux_smoke: passed 28 failed
+  0 skipped 0", 0 sanitizer reports [logs/134257-116-smoke-asan.log].
+- 13:45 m53: out/browser-m53.exe 3390976 B, sha256 b85170311a9fd6b5ae3e142fc45585e12590417326e4eff16268aeb0f7e7a157, zig
+  0.17.0 -O2, built at b33e836 (code = 6f5e374) [logs/134420-116-build-windows-m53.log]; check-windows "checks passed 8 failed 0" [logs/134521-116-check-windows-m53.log]; page
+  download-page/index-windows.html with notes-m53.html [logs/134522-116-download-page-m53.log], verify-download-page.py "OK" [logs/134522-116-verify-page-m53.log]. Not published, not run
+  on Windows. claude-usage 71 % before the builds.
