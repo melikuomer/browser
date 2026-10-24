@@ -2224,6 +2224,14 @@ static void append_utf8(char *output, size_t *length, uint32_t code_point)
     }
 }
 
+static uint32_t count_rects_of_color(const Parsed *parsed, uint32_t color)
+{
+    uint32_t total = 0;
+    for (uint32_t position = 0; position < parsed->count; position++)
+        total += parsed->items[position].kind == DISPLAY_RECT && parsed->items[position].color == color;
+    return total;
+}
+
 // #99, m.youtube.com at 412 px on the phone: the left 40 % of every page was blank. YouTube's side
 // drawer, `.ytmDrawerLayoutContainerDrawerLayout{position:fixed;top:0;height:100%;width:70%;
 // left:-100%;background-color:<white>;z-index:2}`, is meant to sit entirely off screen (288 px wide
@@ -2256,6 +2264,38 @@ static void test_positioned_percent_width(void)
                          400);
     const Item *line = text_item(&parsed, "aaaa bbbb cccc dddd eeee ffff");
     check(line != NULL, "absolute_shrink_to_fit_room_right_of_negative_left", NULL);
+    free(parsed.items);
+}
+
+// #99, the same pages: black and white discs over YouTube's icon buttons. Its touch feedback
+// layers (`.ytSpecTouchFeedbackShapeFill{opacity:0;position:absolute;inset 0;background:#000}`
+// and a stroke with a 1 px border) only show while a finger is down; layout never emitted
+// opacity, so they painted solid. A box with opacity 0 composites to nothing: it and
+// everything in it, positioned descendants and children that say visibility: visible included.
+// It still takes taps (browsers hit-test it), so its links stay in the list.
+static void test_opacity_zero(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;width:48px;height:48px'>"
+                                "<div style='position:absolute;top:0;left:0;right:0;bottom:0;opacity:0;background:#000000'></div>"
+                                "<div style='position:absolute;top:0;left:0;right:0;bottom:0;opacity:0;border:1px solid #000000'></div></div><p>after</p>",
+                                400);
+    snprintf(detail, sizeof detail, "black rects %u", count_rects_of_color(&parsed, 0xFF000000u));
+    check(count_rects_of_color(&parsed, 0xFF000000u) == 0 && text_item(&parsed, "after") != NULL, "opacity_zero_absolute_paints_nothing", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='opacity:0;background:#ff0000'>gone <b style='visibility:visible'>bold</b>"
+                         " <span style='position:absolute;top:0;left:0'>abs</span> <a href=/tap>link</a></div><p>shown</p>",
+                         400);
+    snprintf(detail, sizeof detail, "red %u, gone %d, bold %d, abs %d, link text %d, links %u, shown %d", count_rects_of_color(&parsed, 0xFFFF0000u),
+             text_item(&parsed, "gone") != NULL, text_item(&parsed, "bold") != NULL, text_item(&parsed, "abs") != NULL,
+             text_item(&parsed, "link") != NULL, count_kind(&parsed, DISPLAY_LINK), text_item(&parsed, "shown") != NULL);
+    check(parsed.valid && count_rects_of_color(&parsed, 0xFFFF0000u) == 0 && !text_item(&parsed, "gone") && !text_item(&parsed, "bold") &&
+              !text_item(&parsed, "abs") && !text_item(&parsed, "link") && text_item(&parsed, "shown") != NULL,
+          "opacity_zero_subtree_paints_nothing", detail);
+    check(count_kind(&parsed, DISPLAY_LINK) == 1, "opacity_zero_link_still_tappable", detail);
+    free(parsed.items);
+    // Opacity between 0 and 1 still paints (drawn opaque until the painters learn OPACITY).
+    parsed = layout_html("<style>body{margin:0}</style><div style='opacity:0.5;background:#ff0000'>half</div>", 400);
+    check(count_rects_of_color(&parsed, 0xFFFF0000u) == 1 && text_item(&parsed, "half") != NULL, "opacity_half_still_paints", NULL);
     free(parsed.items);
 }
 
@@ -2416,5 +2456,6 @@ int main(int argument_count, char **arguments)
     test_zero_width_code_points();
     test_advance_cache();
     test_positioned_percent_width();
+    test_opacity_zero();
     return check_summary("layout");
 }
