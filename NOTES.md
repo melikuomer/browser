@@ -2079,3 +2079,48 @@ Android drawText draws the run with its real widths, so the run's end lands past
   paying less than the bench showed (not measured on them). With the fix none of the three spill in the Latin loop.
 - **Also.** tests/measure/layout_ab.py printed "gate PASS" for a log with no rows (a bench killed after its header by
   a SIGPIPE); a missing gate site now fails.
+
+## #100 notes: the owner's m46 console (sahibinden.com login, Facebook's PerformanceObserver), branch compat
+
+Inputs: ~/projects/browser/reports/phone/2026-10-24/console-m46.txt. Fixture tests/fixtures/sites/sahibinden-login.* is a
+RECONSTRUCTION around the four real scripts the log names: secure.sahibinden.com/login answers this host with Cloudflare's
+403 challenge, and the newest archived logged-out copy is the desktop page. It reproduces the owner's three sahibinden
+errors at the owner's exact positions on the pre-fix tree (PROGRESS.md "#100").
+
+- **The selector was `[ng\:jq]`** (responsive.js:216:275 is AngularJS 1.8.2's jq(): `querySelector("[" +
+  prefix.replace(":", "\\:") + "jq]")` for ng-, data-ng-, ng:, x-ng-). selector.c refused every backslash, so every page
+  that loads AngularJS 1.x died in its bootstrap. Not one of the Selectors 4 features the brief guessed: CSS escapes (CSS
+  Syntax 3 4.3.7). Now names and strings decode escapes into a 256-byte buffer in the SelectorList (only names that have
+  one; the rest still point into the text), css.c copies those bytes into the arena with the parts, and css.c's scanners
+  skip the byte after a backslash (`.font-\[Arial\,sans-serif\]` was split at the escaped comma). Same change: quoted and
+  escaped text inside :is/:not/:has arguments (was refused), the i flag on every operator (was = only) and the s flag.
+  Side effect worth knowing: Tailwind-style escaped rules in real sheets now apply (marginalia 209 `\:`, kagi-serp 152);
+  they were dropped before.
+- **'controller' of undefined (responsiveLogin 1:1): no browser change.** `responsiveApp` is assigned at responsive.js:537,
+  after angular's IIFE threw; it goes away with the selector fix.
+- **analytics:1.js 'length' of undefined: document.referrer did not exist.** `var g = document.referrer; ... 0 < g.length`.
+  It is now the empty string on every document: no request here carries a referrer (no Referer header is ever sent,
+  browser_fetch.c), and HTML says a document without one says "". Sending referrers (header and document.referrer per
+  referrer policy) is a separate decision, not taken here.
+- **OneTrust 'split' of undefined: navigator was frozen.** otBannerSdk.js:7:18983 writes `navigator.sayswho = ...` and
+  reads it back at once; prelude.js returned Object.freeze(navigator), so the sloppy-mode write was dropped. None of the
+  guessed properties. navigator and screen are now WebIDL-shaped: getters on Navigator.prototype / Screen.prototype over an
+  ordinary extensible object with no own properties (challenge scripts treat own properties on navigator as tampering).
+  Still frozen, same class, not touched: visualViewport, crypto, screen.orientation.
+- **User Timing.** performance.mark/measure/clearMarks/clearMeasures, PerformanceMark (constructible) and
+  PerformanceMeasure, getEntries* over the navigation entry plus marks and measures sorted by startTime, delivery to
+  PerformanceObserver as a task and buffered replay; supportedEntryTypes is now mark, measure, navigation. Entries keep
+  their fields in a WeakMap behind prototype getters; detail is structured-cloned once. The worker scope's own simpler
+  copy (workerscope.js, #83) is unchanged: two realms, two copies, a shared module would mean a new entry in every
+  module list (browser.c, Browser.java).
+- **Found on the way: matches()/closest() read freed memory.** element_matches (js_dom.c) freed the selector string
+  before matching while the parsed names pointed into it; QuickJS copies non-ASCII and concatenated strings, so the copy
+  was gone. ASan red, now freed after the match.
+- **Known, not fixed:** attribute names in selectors match ASCII-case-insensitively; HTML wants the selector name
+  lowercased and compared exactly (a setAttributeNS("", "FOO") attribute must not match [foo]). WPT
+  attribute-case/semantics.html shows it for i and, since the s flag parses, for s.
+- **Measured:** WPT css/selectors + user-timing + performance-timeline 229 -> 277 tests, 3511 -> 4278 subtests, no test
+  newly failing (the one subtest that went PASS -> FAIL is the vacuous [foo='bar' s] case above). Suites: PROGRESS.md
+  "#100".
+- **Facebook's "8H9JaCQIU3P.js:71:4234"** in the same console is #74's known site bug (MViewport never initialised), as
+  the owner's log already notes.
