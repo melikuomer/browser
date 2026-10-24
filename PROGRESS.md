@@ -4764,5 +4764,5 @@
 - Cleanup: out/ 793 MB -> 70 MB (my builds: out/host, out/host-sanitized, the before/f1/f2/asan/dev Linux binaries);
   kept out/browser-wcaret-after-linux and out/browser-wcaret.exe (the proof builds, unnumbered). Scratch /tmp/w-e3bf35
   and /tmp/drive-w-e3bf35* removed at the end. INBOX read to 2026-10-24 11:16 (redroid entry; no device used here).
-- Done ~12:25. Branch wcaret: 123f2ea (F1), 3b0b2c9 (F2), 52d7dc0 (F3), this PROGRESS commit. Nothing published, no
+- Done 12:14. Branch wcaret: 123f2ea (F1), 3b0b2c9 (F2), 52d7dc0 (F3), this PROGRESS commit. Nothing published, no
   release build, no number claimed.
