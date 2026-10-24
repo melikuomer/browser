@@ -5127,3 +5127,12 @@
   #101); src/win32/win32_main.c and win32_skin.h merged clean (#102's caret lines and #101's video callback/frame store
   are apart). windows_compile on 05d9477: "suite windows_compile: passed 43 failed 0 skipped 0"
   [logs/*-116-windows-compile.log].
+- 12:55-13:13 Phase 1 on the frozen merged tree 6f5e374 [logs/125545-116-host-tests.log] (load 1.7-2.5; clang 22.1.8; openjdk version "21.0.12.1" 2026-08-18 LTS): "suites failed 0",
+  exit 0. layout 254/0/0, media_windows 62/0/0, media_android 45/0/0, media_element 38/0/0, windows_compile 43/0/0,
+  html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0, wpt_fast "passed 272 failed 266 skipped 0
+  (regressions 0, improved 12)" (no url/failure.html flake this time, so no rerun), linux_smoke 28/0/0; JNI suites
+  ShellTest 14/0/0, DomTest 17/0/0, BrowserTest 17/0/0.
+- APK question: git diff --stat 685fb65 (m49) HEAD -- src/java src/android and the Android media path
+  (media_android.*, jni_*.c, mediacodec_config.*, scripts/build.sh): empty. The only core change since m49 is #102's
+  caret line in src/c/layout.c (+3 -1: the caret on the text's line in a taller box), which the APK carries too. Per the
+  brief: no APK.
