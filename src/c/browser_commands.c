@@ -531,20 +531,34 @@ static void run_site_ua(Browser *browser, const BrowserCommand *command, const c
 
 // An about: page in a new tab, looking at the tab it was opened from (named in its URL, so a
 // reload looks at the same one).
-static void run_about_page(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+static void open_about_page(Browser *browser, const char *page)
 {
-    (void)argument;
-    (void)length;
     BrowserTab *inspected = browser_active(browser);
     char url[96];
     if (inspected)
-        snprintf(url, sizeof url, "%s?tab=%u", command->page, inspected->id);
+        snprintf(url, sizeof url, "%s?tab=%u", page, inspected->id);
     else
-        snprintf(url, sizeof url, "%s", command->page);
+        snprintf(url, sizeof url, "%s", page);
     browser_open_tab(browser);
     BrowserTab *tab = browser_active(browser);
     if (tab && tab != inspected)
         load_navigate(browser, tab, url, NAVIGATE_NEW, NULL, 0);
+}
+
+static void run_about_page(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+{
+    (void)argument;
+    (void)length;
+    open_about_page(browser, command->page);
+}
+
+// The word a user looks for: about:config under its everyday name (#103).
+static void run_settings(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+{
+    (void)command;
+    (void)argument;
+    (void)length;
+    open_about_page(browser, "about:config");
 }
 
 // ---- the table ---------------------------------------------------------------------------------------
@@ -577,6 +591,7 @@ const BrowserCommand browser_commands[] = {
     {"site.scriptcache", "The compiled-script cache on or off for this site", COMMAND_ARGUMENT_NONE, NULL, run_site_switch},
     {"site.ua", "Tell this site our User-Agent (honest), Chrome's, or the default", COMMAND_ARGUMENT_TEXT, NULL, run_site_ua},
     {"config.set", "Set any setting: a line like 'site example.com images off'", COMMAND_ARGUMENT_TEXT, NULL, run_config_set},
+    {"settings", "Open the settings (about:config) for this tab's site", COMMAND_ARGUMENT_NONE, NULL, run_settings},
     ABOUT_ROW("dom", "Inspect: the document and computed styles"),
     ABOUT_ROW("layout", "Inspect: where layout put each box"),
     ABOUT_ROW("displaylist", "Inspect: what is drawn, in paint order"),
@@ -587,6 +602,7 @@ const BrowserCommand browser_commands[] = {
     ABOUT_ROW("media", "Inspect: media elements, buffers, decoders"),
     ABOUT_ROW("timing", "Inspect: where the load time went"),
     ABOUT_ROW("log", "Inspect: the error log"),
+    ABOUT_ROW("config", "Settings: what is in effect here, and change it"),
     ABOUT_ROW("about", "Inspect: the list of about: pages"),
 };
 const uint32_t browser_command_count = sizeof browser_commands / sizeof browser_commands[0];

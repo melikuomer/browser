@@ -1,0 +1,7 @@
+https://secure.sahibinden.com/login	sites/sahibinden-login.html
+https://s0.shbdn.com/assets/responsive:4e4a0c78e20300e7216cf9c0688b45e6.js	sites/sahibinden-login.script.0.js
+https://s0.shbdn.com/assets/responsiveLogin:4e97c966dad38ae2cb4f740a93d104ed.js	sites/sahibinden-login.script.1.js
+https://static.sahibinden.com/assets/analytics:1.js?t=996010	sites/sahibinden-login.script.2.js
+https://cdn-ukwest.onetrust.com/scripttemplates/202605.1.0/otBannerSdk.js	sites/sahibinden-login.script.3.js
+https://cdn-ukwest.onetrust.com/scripttemplates/otSDKStub.js	sites/sahibinden-login.onetrust.stub.js
+https://cdn-ukwest.onetrust.com/consent/9f768f58-cb4a-4de6-83e2-f8d83f22909b/9f768f58-cb4a-4de6-83e2-f8d83f22909b.json	sites/sahibinden-login.onetrust.domain.json

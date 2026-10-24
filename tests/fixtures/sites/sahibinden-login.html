@@ -1,0 +1,54 @@
+<!doctype html>
+<!-- #100: a RECONSTRUCTION, not a saved page. secure.sahibinden.com/login answers this host with
+     Cloudflare's 403 challenge (cf-mitigated: challenge), so the mobile login page of the owner's
+     m46 console (2026-10-24) could not be fetched. The four scripts it names are the real files,
+     fetched logged out on 2026-10-24 (sahibinden-login.script.0-3.js). The head, cmpData$ and
+     pageTrackData are from the newest archived logged-out copy (web.archive.org 20261017134610,
+     the desktop variant). The analytics loader is the site's, with its half-hour cache buster
+     t fixed to the value in the owner's log. OneTrust's stub, its config and the banner SDK it
+     loads (sahibinden-login.onetrust.*) were fetched the same day through this browser's own load
+     path, logged out. -->
+<html lang="en">
+<head>
+<title>sahibinden.com Log In</title>
+<script src="https://cdn-ukwest.onetrust.com/scripttemplates/otSDKStub.js" data-document-language="true" type="text/javascript" charset="UTF-8" data-domain-script="9f768f58-cb4a-4de6-83e2-f8d83f22909b" defer></script>
+<script type="text/javascript">
+    window.cmpData$ = new (function () {
+        var data = {isConsentAccepted: false};
+
+        this.getData = function () {
+            if (window.OptanonActiveGroups) {
+                data.isConsentAccepted = !!OptanonActiveGroups.match(/,C0004,/);
+            }
+            return data;
+        };
+    });
+
+    function OptanonWrapper() {
+        //handle cmp event here
+    };
+</script>
+</head>
+<body ng-controller="LoginForceCtrl">
+<div class="login-container"><form id="loginForm" action="/login" method="post">
+<input id="username" name="username" type="text" placeholder="E-posta adresi veya kullanici adi">
+<input id="password" name="password" type="password" placeholder="Sifre">
+<button type="submit">Giris yap</button></form></div>
+<script id="gaPageViewTrackingData" type="text/javascript">
+        var pageTrackData = {"trackPageview":[],"customVars":[{"index":1,"name":"csra","value":"501","scope":3},{"index":1,"name":"site_preference","value":"desktop","scope":2}],"trackEvent":[],"dmpData":[],"transactionObject":null,"transactionUserItem":null,"gaParisClassified":null,"trackCurrentPage":true,"dc":"gcp0","homepageDesign":null,"route":"login","view":"","viewName":"giris","query":"","categories":[],"locations":[],"classified":null,"searchResult":null,"storeSubdomain":null,"successfulPaymentWithSavedCC":false,"errorCode":null};
+    
+</script>
+<script type="text/javascript">
+    (function () {
+        var an = document.createElement('script'),
+                scr = document.getElementsByTagName('script')[0];
+        an.type = 'text/javascript';
+        an.async = true;
+        an.src = 'https://static.sahibinden.com/assets/analytics:1.js?t=996010';
+        scr.parentNode.insertBefore(an, scr);
+    })();
+</script>
+<script src="https://s0.shbdn.com/assets/responsive:4e4a0c78e20300e7216cf9c0688b45e6.js" type="text/javascript"></script>
+<script src="https://s0.shbdn.com/assets/responsiveLogin:4e97c966dad38ae2cb4f740a93d104ed.js" type="text/javascript"></script>
+</body>
+</html>

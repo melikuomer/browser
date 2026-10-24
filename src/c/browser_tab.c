@@ -396,7 +396,20 @@ void tab_poll_forms(Browser *browser, BrowserTab *tab)
             int is_post = submission.is_post;
             document_release(document, submission.action);
             document_release(document, submission.encoded);
-            if (action && encoded) {
+            // A POST from the about:config page this tab shows is a settings edit (#103), and
+            // nothing else is: the page serial, not the URL or the fields, says where it came
+            // from, and that page has no JavaScript engine, so only the user's taps and keys
+            // reach its forms. Its body is never sent anywhere; the handler makes the page again.
+            int settings_edit = is_post && tab->about_config_page != 0 && tab->about_config_page == js_tab_page_serial(tab->js);
+            if (settings_edit && encoded) {
+                if (browser->platform.field && tab == browser_active(browser)) {
+                    browser->counters.platform_calls++;
+                    browser->platform.field(browser->platform.context, NULL);
+                }
+                about_config_submit(browser, tab, encoded, strlen(encoded));
+                if (tab_current(tab))
+                    queue_navigation(browser, tab, tab_current(tab)->url, NAVIGATE_REPLACE, NULL, 0);
+            } else if (action && encoded) {
                 char *url = url_submission(browser->scratch, tab->base_url ? tab->base_url : "", action, strlen(action), encoded, is_post);
                 if (!url) {
                     char line[2200];

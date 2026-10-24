@@ -1,0 +1,20 @@
+[request] GET https://secure.sahibinden.com/login
+[request] GET https://s0.shbdn.com/assets/responsive:4e4a0c78e20300e7216cf9c0688b45e6.js
+[request] GET https://s0.shbdn.com/assets/responsiveLogin:4e97c966dad38ae2cb4f740a93d104ed.js
+[request] GET https://cdn-ukwest.onetrust.com/scripttemplates/otSDKStub.js
+[request] GET https://static.sahibinden.com/assets/analytics:1.js?t=996010
+[request] GET https://cdn-ukwest.onetrust.com/consent/9f768f58-cb4a-4de6-83e2-f8d83f22909b/9f768f58-cb4a-4de6-83e2-f8d83f22909b.json
+[request] GET https://www.googletagmanager.com/gtm.js?id=GTM-58T6ZP
+==== https://secure.sahibinden.com/login -> https://secure.sahibinden.com/login (sahibinden.com Log In, load 123 ms)
+Uncaught TypeError: cannot read property 'Domain' of undefined
+    at <anonymous> (https://cdn-ukwest.onetrust.com/scripttemplates/otSDKStub.js:1:43367)
+    at <anonymous> (https://cdn-ukwest.onetrust.com/scripttemplates/otSDKStub.js:1:43837)
+    at <anonymous> (https://cdn-ukwest.onetrust.com/scripttemplates/otSDKStub.js:1:46648)
+    at call (native)
+    at fire (net.js:965:37)
+    at fail (net.js:1014:23)
+    at finish (net.js:1038:17)
+    at done (net.js:1343:54)
+    at netDone (prelude.js:3351:65)
+  [presents] 5, 7 fetches
+  [end] object,undefined,20

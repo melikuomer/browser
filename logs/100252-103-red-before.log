@@ -1,0 +1,169 @@
+PASS shipped_defaults_parse
+PASS file_parses
+PASS global_value
+PASS value_is_rest_of_line_with_hash
+PASS spaces_around_words
+PASS unknown_key_refused
+PASS key_in_wrong_scope_refused
+PASS bad_switch_refused
+PASS bad_choice_refused
+PASS bad_scope_refused
+PASS uppercase_host_refused
+PASS bad_tab_refused
+PASS missing_version_refused
+PASS newer_version_refused
+PASS duplicate_refused
+PASS bad_template_refused_unechoed
+PASS layers_parse
+PASS default_when_unset
+PASS global_over_default
+PASS registrable_domain_covers_subdomains
+PASS exact_host_over_domain
+PASS tab_over_site
+PASS other_tab_unaffected
+PASS shipped_site_entry_applies
+PASS user_domain_over_shipped_host
+PASS user_global_over_shipped_global
+PASS global_only_key_ignores_site
+PASS no_tree_is_defaults
+PASS resolve_names_the_entry
+PASS generation_base_parses
+PASS line_parses
+PASS edit_is_a_new_generation
+PASS file_keeps_comments_and_order
+PASS tab_and_shipped_resolve
+PASS closed_tab_entries_dropped
+PASS removing_the_users_entry_uncovers_the_shipped_one
+suite config: passed 36 failed 0 skipped 0
+PASS inspected_page_loads
+PASS second_tab_opens
+PASS about_url_names_the_previous_tab
+PASS about_heading
+PASS about_links_every_page
+PASS about_names_inspected_tab
+PASS about_fits_412
+PASS about_no_uncaught
+PASS dom_url
+PASS dom_counts_every_element
+PASS dom_tree_is_collapsible
+PASS dom_rows_name_tags
+PASS dom_body_has_computed_style
+PASS dom_fits_412
+PASS dom_no_uncaught
+PASS dom_subtree_roots_at_node
+PASS layout_row_per_box
+PASS layout_at_inspected_width
+PASS layout_wireframe
+PASS layout_fits_412
+PASS layout_no_uncaught
+PASS displaylist_row_per_item
+PASS displaylist_kinds
+PASS displaylist_clip_column
+PASS displaylist_fits_412
+PASS displaylist_no_uncaught
+PASS memory_every_lifetime
+PASS memory_high_water
+PASS memory_inspected_page_arena
+PASS memory_fits_412
+PASS memory_no_uncaught
+PASS fetch_requests_started
+PASS fetch_bytes_received
+PASS fetch_none_in_flight
+PASS fetch_cancelled_row
+PASS fetch_fits_412
+PASS fetch_no_uncaught
+PASS scriptcache_none_without_directory
+PASS scriptcache_fits_412
+PASS workers_page
+PASS workers_fits_412
+PASS timing_layout_passes
+PASS timing_inspected_first_paint
+PASS timing_fits_412
+PASS timing_no_uncaught
+PASS log_shows_entries
+PASS log_fits_412
+PASS log_no_uncaught
+PASS about_link_followed_from_about_page
+PASS unknown_about_page
+PASS explicit_tab_wins
+PASS missing_tab_said
+PASS navigate_post_takes_about
+PASS about_blank_is_empty
+PASS inspected_display_list_unchanged
+PASS inspected_page_arena_untouched
+PASS inspected_dom_unchanged
+PASS web_page_link_to_about_refused
+PASS same_tab_url
+PASS same_tab_inspects_the_page_it_replaces
+PASS back_from_about_page
+PASS scriptcache_misses
+PASS scriptcache_entries_name_urls
+PASS scriptcache_writer_queue_row
+PASS scriptcache_entries_fits_412
+PASS scriptcache_no_uncaught
+PASS worker_page_runs
+PASS workers_lists_running_worker
+PASS workers_counts_threads
+PASS workers_list_fits_412
+PASS workers_no_uncaught
+PASS workers_terminated_let_go
+FAIL settings_command_opens_config: https://news.ycombinator.com
+FAIL config_heading: Hacker Newsnew | past | comments | ask | show | jobs | submitlogin1.RepRapMicron (github.com/vikolliver)247 points by RobotToaster 5 hours ago | hide | 37 comments2.Someone behind the software (karrisaarinen.com)100 points by tosh 2 hours ago | hide | 36 comments3.HOA's are making the home crisis worse (hoaspy.com)18 points by lovewins 19 minutes ago | hide | 1 comment4.The Intel 8087 chip: floating-point addition and subtraction (righto.com)50 points by pwg 2 hours ago | hide | 7 comments5.Java sealed classes and exhaustive pattern matching (neilmadden.blog)81 points by hnisjafx40 4 hours ago | hide | 46 comments6.Sigsaly: Churchill's top secret hotline to the President (iwm.org.uk)62 points by stmw 3 hours ago | hide | 6 comments7.Mitos editor is a fork of Helix (mitos.computer)23 points by ambigious7777 1 hour ago | hide | 23 comments8.DeepSeek search and fetch – $0.75 per 1000 successful requests (deepseek.com)462 points by fagnerbrack 12 hours ago | hide | 224 comments9.Legal experts warn Meta's new terms still grant broad scraping permissions (niemanlab.org)195 points by DeepLogin 8 hours ago | hide | 50 comments10.Show HN: The Zelda timeline to catch up before the Ocarina of Time remake (legendofhyrule.com)110 points by jsomau 5 hours ago | hide | 56 comments11.PalmOS Lemmings by Aaron Ardiri (github.com/ardiri)13 points by memalign 1 hour ago | hide | 1 comment12.Open MicroManipulator – A sub-micrometer 3D motion control plattform (github.com/0x23)139 points by _Microft 7 hours ago | hide | 12 comments13.Beyond Tetris: The Other Games of Alexey Pajitnov [video] (youtube.com)21 points by zdw 3 hours ago | hide | discuss14.Namecheap just seized and disabled all my domains (reddit.com)95 points by sashk 2 hours ago | hide | 39 comments15.macOS 15.8.2 Breaks OpenGL (developer.apple.com)205 points by Audiophilip 3 hours ago | hide | 193 comments16.Parser Combinators (t3.at)187 points by schindlabua 10 hours ago | hide | 70 comments17.How the Elizabeth Holmes documentary “You Can See Everything” is deceiving (readtheprofile.com)305 points by MaysonL 15 hours ago | hide | 411 comments18.Will it be a golden age or a dark age for mathematics (and science)? (terrytao.wordpress.com)92 points by smilelamp 3 hours ago | hide | 110 comments19.Voyage of the Paper Canoe: 2500 Miles from Quebec to the Gulf of Mexico, 1874-5 (ibiblio.org)22 points by Eridanus2 4 hours ago | hide | 5 comments20.CKKS – Addition and Multiplication (jeremykun.com)5 points by ibobev 1 hour ago | hide | discuss21.The Electronic Disturbance Theater and Electronic Civil Disobedience (1998) (thing.net)27 points by jruohonen 5 hours ago | hide | 3 comments22.I Electrified My Push Scooter with a Power Drill (eddieabbondanz.io)27 points by speckx 2 hours ago | hide | 15 comments23.CFPB Opens Debanking Investigation into Nine Large National Banks (forbes.com/sites/ajdhaliwal)9 points by iamnothere 33 minutes ago | hide | 1 comment24.Teal – A statically-typed dialect of Lua (teal-language.org)131 points by Lyngbakr 12 hours ago | hide | 56 comments25.Show HN: Sphinx – A hook that quizzes you on your AI's code before shipping (sphinx-six-theta.vercel.app)220 points by critiquebrowser 14 hours ago | hide | 75 comments26.The Brain Sandwich (terriblesoftware.org)48 points by keyle 7 hours ago | hide | 21 comments27.Hatching (Heraldry) (wikipedia.org)61 points by theanonymousone 7 hours ago | hide | 18 comments28.Regex visualized as 3D marble run (regexmarblerun.com)76 points by seizethecheese 10 hours ago | hide | 27 comments29.Dam removals are bringing fish back across the northeastern United States (smithsonianmag.com)343 points by sohkamyung 1 day ago | hide | 87 comments30.Lean now ships with verified kernels (leodemoura.github.io)191 points by matt_d 18 hours ago | hide | 68 commentsMore Consider applying for YC's Winter 2027 batch! Applications are open till November 2. Guidelines | FAQ | Lists | API | Security | Legal | Apply to YC | Contact Search: 
+FAIL config_lists_every_key_with_description: 0 key rows of 7
+FAIL config_value_and_where_it_came_from: javascript , workers , ua , images , script.cache 
+FAIL config_names_the_site_entry: 
+FAIL config_overrides_grouped_by_site: 
+FAIL config_template_never_shown: 
+FAIL config_names_the_file: 
+FAIL config_page_has_no_javascript: 2
+PASS config_fits_412
+FAIL config_shows_parse_errors: 
+  (nothing to tap at form[data-op=set][data-scope=global][data-key=javascript] input[type=submit][value=off])
+FAIL config_edit_set: on
+PASS config_edit_redraws_in_place
+FAIL config_edit_set_shown: 
+  (nothing to tap at form[data-op=remove][data-scope=global][data-key=javascript] input[type=submit])
+FAIL config_edit_reset: (no file)
+  (nothing to tap at #add input[name=target])
+  (no option images in #add select[name=key])
+  (nothing to tap at #add input[name=value])
+  (nothing to tap at #add input[type=submit])
+FAIL config_edit_add_site: 
+  (nothing to tap at tr.entry[data-target="news.ycombinator.com"][data-key=images] input[type=submit][value=on])
+FAIL config_edit_set_site: (no file)
+  (nothing to tap at tr.entry[data-target="news.ycombinator.com"][data-key=images] form[data-op=remove] input[type=submit])
+FAIL config_edit_remove_site: (no file)
+  (nothing to tap at #add input[name=target])
+  (no option javascript in #add select[name=key])
+  (nothing to tap at #add input[name=value])
+  (nothing to tap at #add input[type=submit])
+FAIL config_edit_invalid_refused_with_reason: 
+  (nothing to tap at #add input[name=target])
+  (nothing to tap at #add input[name=value])
+  (nothing to tap at #add input[type=submit])
+FAIL config_edit_bad_host_refused_escaped: 
+  (nothing to tap at form[data-op=set][data-key="search.template"] input[name=value])
+  (nothing to tap at form[data-op=set][data-key="search.template"] input[type=submit])
+FAIL config_edit_text_key_kept_secret: (no file)
+  (nothing to tap at #filter input[name=filter])
+  (nothing to tap at #filter input[type=submit])
+FAIL config_filter: https://example.com
+PASS attack_page_loads
+PASS attack_link_refused
+PASS attack_nearby_link_refused
+PASS attack_form_post_refused
+PASS attack_form_get_refused
+PASS attack_same_fields_from_web_page_ignored
+PASS attack_script_form_submit_refused
+PASS attack_location_refused
+PASS attack_window_open_refused
+PASS attack_push_state_refused
+PASS attack_cannot_read_config
+FAIL attack_cannot_frame_config: open threw TypeError, push threw SecurityError, fetch refused TypeError, xhr refused, frame threw TypeError
+PASS attack_scripts_changed_nothing
+PASS attack_redirect_refused
+FAIL config_url_cannot_edit: about:config?tab=1&op=set&scope=global&key=javascript&value=off
+PASS attacks_wrote_nothing
+  (nothing to tap at form[data-op=set][data-scope=global][data-key=javascript] input[type=submit][value=off])
+FAIL config_control_user_edit_works: on
+suite about: passed 88 failed 23 skipped 0

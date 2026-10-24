@@ -1,0 +1,34 @@
+[request] GET https://secure.sahibinden.com/login
+[request] GET https://cdn-ukwest.onetrust.com/scripttemplates/202605.1.0/otBannerSdk.js
+[request] GET https://s0.shbdn.com/assets/responsive:4e4a0c78e20300e7216cf9c0688b45e6.js
+[request] GET https://s0.shbdn.com/assets/responsiveLogin:4e97c966dad38ae2cb4f740a93d104ed.js
+[request] GET https://static.sahibinden.com/assets/analytics:1.js?t=996010
+[request] GET https://www.googletagmanager.com/gtm.js?id=GTM-58T6ZP
+==== https://secure.sahibinden.com/login -> https://secure.sahibinden.com/login (sahibinden.com Log In, load 181 ms)
+Uncaught (in promise) TypeError: cannot read property 'CookieV2TrackingTechnologies' of undefined
+    at <anonymous> (https://cdn-ukwest.onetrust.com/scripttemplates/202605.1.0/otBannerSdk.js:7:561461)
+    at call (native)
+    at <anonymous> (https://cdn-ukwest.onetrust.com/scripttemplates/202605.1.0/otBannerSdk.js:7:1984)
+    at <anonymous> (https://cdn-ukwest.onetrust.com/scripttemplates/202605.1.0/otBannerSdk.js:7:947)
+    at Promise (native)
+    at F (https://cdn-ukwest.onetrust.com/scripttemplates/202605.1.0/otBannerSdk.js:7:707)
+    at <anonymous> (https://cdn-ukwest.onetrust.com/scripttemplates/202605.1.0/otBannerSdk.js:7:561269)
+    at <anonymous> (https://cdn-ukwest.onetrust.com/scripttemplates/202605.1.0/otBannerSdk.js:7:569019)
+    at <eval> (https://cdn-ukwest.onetrust.com/scripttemplates/202605.1.0/otBannerSdk.js:7:569019)
+Uncaught SyntaxError: unsupported selector
+    at querySelector (native)
+    at gc (https://s0.shbdn.com/assets/responsive:4e4a0c78e20300e7216cf9c0688b45e6.js:216:275)
+    at C (https://s0.shbdn.com/assets/responsive:4e4a0c78e20300e7216cf9c0688b45e6.js:25:423)
+    at <anonymous> (https://s0.shbdn.com/assets/responsive:4e4a0c78e20300e7216cf9c0688b45e6.js:363:175)
+    at <eval> (https://s0.shbdn.com/assets/responsive:4e4a0c78e20300e7216cf9c0688b45e6.js:365:473)
+Uncaught TypeError: cannot read property 'controller' of undefined
+    at <eval> (https://s0.shbdn.com/assets/responsiveLogin:4e97c966dad38ae2cb4f740a93d104ed.js:1:1)
+Uncaught TypeError: cannot read property 'length' of undefined
+    at O (https://static.sahibinden.com/assets/analytics:1.js?t=996010:29:122)
+    at <anonymous> (https://static.sahibinden.com/assets/analytics:1.js?t=996010:36:223)
+    at h (https://static.sahibinden.com/assets/analytics:1.js?t=996010:18:316)
+    at <anonymous> (prelude.js:3248:30)
+    at forEach (native)
+    at frame (prelude.js:3246:25)
+  [presents] 3, 6 fetches
+  [end] undefined,object,17

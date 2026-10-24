@@ -1,0 +1,3 @@
+suite css: passed 33 failed 0 skipped 0
+suite selector: passed 100 failed 0 skipped 0
+suite style: passed 86 failed 0 skipped 0

@@ -1,0 +1,32 @@
+== mutant 1: any POST is an edit (the page-serial check at tab_poll_forms removed)
+403c403
+<             int settings_edit = is_post && tab->about_config_page != 0 && tab->about_config_page == js_tab_page_serial(tab->js);
+---
+>             int settings_edit = is_post;
+FAIL attack_form_post_refused: https://evil.test/
+FAIL attack_form_get_refused: https://evil.test/
+FAIL attack_same_fields_from_web_page_ignored: off
+FAIL attack_script_form_submit_refused: https://evil.test/
+FAIL attack_location_refused: https://evil.test/
+FAIL attack_window_open_refused: JavaScript is off for this site
+FAIL attack_push_state_refused: JavaScript is off for this site
+FAIL attack_cannot_read_config: JavaScript is off for this site
+FAIL attack_cannot_frame_config: JavaScript is off for this site
+FAIL attack_scripts_changed_nothing: off
+FAIL attack_redirect_refused: http://127.0.0.1:37717/307
+FAIL config_url_cannot_edit: about:config?tab=1
+FAIL attacks_wrote_nothing: config 1
+FAIL attack_console_in_config_tab_runs_nothing: off
+FAIL attack_after_config_in_same_tab_ignored: off
+suite about: passed 99 failed 15 skipped 0
+exit 0
+== mutant 2: about:config gets a JavaScript engine (browser_decide_page override removed)
+1551c1551
+<     if (about_is_config(url)) {
+---
+>     if (0 && about_is_config(url)) {
+FAIL config_page_has_no_javascript: 2
+FAIL attack_console_in_config_tab_runs_nothing: off
+FAIL attack_after_config_in_same_tab_ignored: off
+suite about: passed 111 failed 3 skipped 0
+exit 0

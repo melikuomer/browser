@@ -415,10 +415,10 @@ static const ConfigEntry *find_entry(const ConfigTree *tree, ConfigKeyId key, ui
     return NULL;
 }
 
-const char *config_value(const ConfigTree *tree, ConfigKeyId key, uint32_t tab, const char *host)
+const ConfigEntry *config_resolve(const ConfigTree *tree, ConfigKeyId key, uint32_t tab, const char *host)
 {
     if (key >= CONFIG_KEY_COUNT)
-        return "";
+        return NULL;
     const ConfigEntry *entry = NULL;
     if (tree && tab && (config_keys[key].scopes & CONFIG_SCOPE_TAB))
         entry = find_entry(tree, key, CONFIG_SCOPE_TAB, tab, NULL, 0, 0);
@@ -436,6 +436,14 @@ const char *config_value(const ConfigTree *tree, ConfigKeyId key, uint32_t tab, 
     }
     for (int shipped = 0; tree && shipped <= 1 && !entry; shipped++)
         entry = find_entry(tree, key, CONFIG_SCOPE_GLOBAL, 0, NULL, 0, shipped);
+    return entry;
+}
+
+const char *config_value(const ConfigTree *tree, ConfigKeyId key, uint32_t tab, const char *host)
+{
+    if (key >= CONFIG_KEY_COUNT)
+        return "";
+    const ConfigEntry *entry = config_resolve(tree, key, tab, host);
     return entry ? entry->value : config_keys[key].default_value;
 }
 

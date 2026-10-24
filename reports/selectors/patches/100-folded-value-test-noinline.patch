@@ -1,0 +1,74 @@
+diff --git a/src/c/selector.c b/src/c/selector.c
+index 1a080ae..dc21feb 100644
+--- a/src/c/selector.c
++++ b/src/c/selector.c
+@@ -1023,6 +1023,35 @@ static int element_is_rtl(const Document *document, uint32_t element)
+     return 0;
+ }
+ 
++// [a op v i]: the value test ASCII case folded. Plain loops, and kept out of part_matches
++// (noinline, cold): the flag is rare, and grown inline it cost style matching 4-7 % on pages
++// that never use it (#100's layout A/B, logs/134805-100-layout-ab-verdict.log).
++__attribute__((noinline, cold)) static int value_matches_folded(const SelectorPart *part, const char *value, size_t length)
++{
++    size_t wanted = part->value_length;
++    if (part->kind == SELECTOR_ATTRIBUTE_EQUALS)
++        return equals_ignoring_case(value, length, part->value, wanted);
++    if (wanted == 0 || length < wanted)
++        return 0;
++    if (part->kind == SELECTOR_ATTRIBUTE_PREFIX)
++        return equals_ignoring_case(value, wanted, part->value, wanted);
++    if (part->kind == SELECTOR_ATTRIBUTE_SUFFIX)
++        return equals_ignoring_case(value + length - wanted, wanted, part->value, wanted);
++    if (part->kind == SELECTOR_ATTRIBUTE_DASH)
++        return equals_ignoring_case(value, wanted, part->value, wanted) && (length == wanted || value[wanted] == '-');
++    for (size_t at = 0; at + wanted <= length; at++) {
++        if (!equals_ignoring_case(value + at, wanted, part->value, wanted))
++            continue;
++        if (part->kind == SELECTOR_ATTRIBUTE_SUBSTRING)
++            return 1;
++        int starts_word = at == 0 || is_whitespace(value[at - 1]);
++        int ends_word = at + wanted == length || is_whitespace(value[at + wanted]);
++        if (starts_word && ends_word)
++            return 1;
++    }
++    return 0;
++}
++
+ static int part_matches(const MatchContext *context, const SelectorPart *part, uint32_t element)
+ {
+     const Document *document = context->document;
+@@ -1069,31 +1098,8 @@ static int part_matches(const MatchContext *context, const SelectorPart *part, u
+         if (!value)
+             return 0;
+         size_t wanted = part->value_length;
+-        if (part->a) {
+-            // [a op v i]: ASCII case folded. Plain loops: the flag is rare, so none of the fast
+-            // paths below are worth repeating for it.
+-            if (part->kind == SELECTOR_ATTRIBUTE_EQUALS)
+-                return equals_ignoring_case(value, length, part->value, wanted);
+-            if (wanted == 0 || length < wanted)
+-                return 0;
+-            if (part->kind == SELECTOR_ATTRIBUTE_PREFIX)
+-                return equals_ignoring_case(value, wanted, part->value, wanted);
+-            if (part->kind == SELECTOR_ATTRIBUTE_SUFFIX)
+-                return equals_ignoring_case(value + length - wanted, wanted, part->value, wanted);
+-            if (part->kind == SELECTOR_ATTRIBUTE_DASH)
+-                return equals_ignoring_case(value, wanted, part->value, wanted) && (length == wanted || value[wanted] == '-');
+-            for (size_t at = 0; at + wanted <= length; at++) {
+-                if (!equals_ignoring_case(value + at, wanted, part->value, wanted))
+-                    continue;
+-                if (part->kind == SELECTOR_ATTRIBUTE_SUBSTRING)
+-                    return 1;
+-                int starts_word = at == 0 || is_whitespace(value[at - 1]);
+-                int ends_word = at + wanted == length || is_whitespace(value[at + wanted]);
+-                if (starts_word && ends_word)
+-                    return 1;
+-            }
+-            return 0;
+-        }
++        if (part->a)
++            return value_matches_folded(part, value, length);
+         if (part->kind == SELECTOR_ATTRIBUTE_EQUALS)
+             return length == wanted && memcmp(value, part->value, wanted) == 0;
+         if (wanted == 0)

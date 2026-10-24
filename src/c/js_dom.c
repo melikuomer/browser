@@ -1635,20 +1635,29 @@ static JSValue element_matches(JSContext *context, JSValueConst this_value, int 
     const char *text = JS_ToCStringLen(context, &length, arguments[0]);
     if (!text)
         return JS_EXCEPTION;
+    // The parsed names point into text: it is freed after the match, not before (QuickJS
+    // copies a non-ASCII or concatenated string here, and freeing that copy early left the
+    // match reading freed memory).
     SelectorList list;
-    int parsed = selector_parse(text, length, &list);
-    JS_FreeCString(context, text);
-    if (parsed != 0)
+    if (selector_parse(text, length, &list) != 0) {
+        JS_FreeCString(context, text);
         return throw_dom_error(context, "SyntaxError", "unsupported selector");
-    const Document *document = page->document;
-    if (magic == 0)
-        return JS_NewBool(context, selector_matches_scoped(document, &list, node, node));
-    for (uint32_t candidate = node; candidate != NODE_NONE && document->nodes[candidate].kind == NODE_ELEMENT;
-         candidate = document->nodes[candidate].parent) {
-        if (selector_matches_scoped(document, &list, candidate, node))
-            return js_dom_wrap(page, candidate);
     }
-    return JS_NULL;
+    const Document *document = page->document;
+    JSValue result = JS_NULL;
+    if (magic == 0) {
+        result = JS_NewBool(context, selector_matches_scoped(document, &list, node, node));
+    } else {
+        for (uint32_t candidate = node; candidate != NODE_NONE && document->nodes[candidate].kind == NODE_ELEMENT;
+             candidate = document->nodes[candidate].parent) {
+            if (selector_matches_scoped(document, &list, candidate, node)) {
+                result = js_dom_wrap(page, candidate);
+                break;
+            }
+        }
+    }
+    JS_FreeCString(context, text);
+    return result;
 }
 
 static JSValue document_create_fragment(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)

@@ -535,8 +535,8 @@ static int link_at(const ShownTab *shown, float x, float y, float slop, char *ou
 
 // ---- painting ---------------------------------------------------------------------------------------
 
-// raster.h has one callback context for glyphs and images: the App for the one, the tab whose
-// images these are for the other.
+// raster.h has one callback context for glyphs, images and video: the App for glyphs and video
+// frames, the tab whose images these are for images.
 typedef struct PaintContext {
     App *app;
     const ShownTab *tab;
@@ -559,6 +559,24 @@ static int image_callback(void *context, uint32_t index, uint32_t generation, Ra
     image->height = shown->images[index].height;
     image->stride = shown->images[index].width * 4;
     return 1;
+}
+
+// Called under the read lock (paint holds it), as the shown copies are.
+static int video_callback(void *context, uint32_t surface, RasterImage *image)
+{
+    const App *app = ((const PaintContext *)context)->app;
+    for (uint32_t index = 0; index < app->video_count; index++) {
+        const ShownVideo *video = &app->videos[index];
+        if (video->surface != surface || !video->pixels)
+            continue;
+        image->pixels = video->pixels;
+        image->width = (int32_t)video->width;
+        image->height = (int32_t)video->height;
+        image->stride = (int32_t)video->width * 4;
+        image->bgra = 1;
+        return 1;
+    }
+    return 0;
 }
 
 static void draw_list(App *app, const char *list, size_t length, int32_t top, int32_t height, float scroll_x, float scroll_y, const ShownTab *images,
@@ -584,7 +602,7 @@ static void draw_list(App *app, const char *list, size_t length, int32_t top, in
     RasterPlatform platform;
     platform.glyph = glyph_callback;
     platform.image = image_callback;
-    platform.video = NULL;  // no decoder on this skin yet (#89): video boxes stay black
+    platform.video = video_callback;
     platform.context = &paint;
     RasterStats stats;
     arena_reset(app->frame);
@@ -772,27 +790,6 @@ static void build_palette(App *app, const BrowserPalette *palette)
     list_unclip(app);
 }
 
-// The caret of the page's focused field: the page draws the value, the skin the caret, at
-// the field's box (its text measured in the regular face at about the box's text size).
-static void build_field_caret(App *app, float page_top)
-{
-    const ShownField *field = &app->field;
-    if (app->focus != FOCUS_FIELD || !field->active || field->box[3] <= 0)
-        return;
-    float size = field->box[3] * 0.6f;
-    if (size > 20)
-        size = 20;
-    if (size < 10)
-        size = 10;
-    float x = field->box[0] + 3 + text_width(app, FONT_FACE_REGULAR, size, app->field_editor.text, app->field_editor.caret) - app->scroll_x;
-    float y = field->box[1] - app->scroll_y + page_top + field->box[3] * 0.2f;
-    if (field->hint == FIELD_HINT_PASSWORD)
-        x = field->box[0] + 3 + size * 0.6f * (float)app->field_editor.caret - app->scroll_x;
-    if (y + field->box[3] * 0.6f < page_top || y > page_top + page_height(app))
-        return;
-    list_rect(app, x, y, 1, field->box[3] * 0.6f, 0xFF202124u, RECT_FILL);
-}
-
 static void paint(App *app)
 {
     if (!app->pixels)
@@ -807,7 +804,6 @@ static void paint(App *app)
     else
         draw_list(app, NULL, 0, chrome_pixels, page_pixels, 0, 0, NULL, 0xFFFFFFFFu);
     build_chrome(app);
-    build_field_caret(app, CHROME_HEIGHT);
     if (app->chrome.status[0]) {
         float width = text_width(app, FONT_FACE_REGULAR, 12, app->chrome.status, strlen(app->chrome.status)) + 16;
         float top = CHROME_HEIGHT + page_height(app) - 22;
@@ -959,8 +955,12 @@ static void on_click(App *app, float x, float y)
                 snprintf(argument, sizeof argument, "%u", hit->value);
             post_command(app, name, argument, strlen(argument));
         }
-        if (hit->kind == HIT_URL && app->focus != FOCUS_URL)
+        if (hit->kind == HIT_URL && app->focus != FOCUS_URL) {
+            // As Ctrl+L does: the page's field is blurred first, or its caret stays drawn (the core
+            // still has it focused) beside the URL field's, and two carets show (#102).
+            leave_field(app);
             focus_url(app);
+        }
         if (hit->kind == HIT_CONSOLE_INPUT) {
             leave_field(app);
             app->focus = FOCUS_CONSOLE;

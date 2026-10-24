@@ -4862,3 +4862,561 @@
   fixture and probe tools, the drive dirs, out/tmp-w-1c48ab, out/browser-{dev99,dev99b,asan99}-linux). Left on
   purpose: out/host-sanitized is main's own (untouched), out/linux/obj-* compiler caches. INBOX read to 11:16 (nothing
   newer). Nothing published; nothing ran on a phone; redroid not used.
+
+## #102: double, misplaced text caret in search boxes on Windows (worker w-e3bf35, branch wcaret, 2026-10-24)
+- Start 09:36. Usage guard: weekly all-models 53 % (< 85 %). Branch wcaret = main d50f47e (phase 0 sync: nothing to merge).
+  INBOX read to 2026-10-24 01:15 (nothing on the caret yet; no screenshot from the owner).
+- 09:40 Read (facts, file:line): BOTH raster skins draw a second caret for the page's focused field on top of the core's:
+  src/win32/win32_main.c:775-793 build_field_caret (called from paint, :810) and its copy src/linux/linux_main.c:831-849
+  (called :866). The skin's caret sits at box_x + 3 + width of the field's text in the regular face at a size guessed
+  from the box (0.6 x box height, clamped 10..20 px), y = box_top + 0.2 x height; the core's (src/c/layout.c:1949-1951,
+  draw_control) at box_x + CONTROL_PADDING (5) + the text measured at the control font (font-size x 0.8333). Added in
+  #68 (0cee71c, comment "the page draws the value, the skin the caret"); the core has drawn its own since m5 (bf6c61e).
+  Android hides its mirror EditText's cursor (MainActivity.java:1276), so the phone has one caret.
+- 09:41 Core finding, red: draw_control puts the caret at top + CONTROL_PADDING (layout.c:1950), but add_control centers
+  the text line in a box taller than the line (layout.c:2161-2166, CSS height set). tests/test_layout.c
+  control_caret_on_text_line_in_tall_box (input height:44px, font 16px): "FAIL ... caret y 5.00 height 16.00, text line
+  top 14.00", suite layout 237/1/0 [logs/094148-102-red-layout.log].
+- 09:43-09:55 Live reproduction on the Linux build of the unchanged branch (out/browser-wcaret-before-linux, sha256
+  3ef7db31..., [logs/093955-102-build-linux-before.log]), private Xvfb :100 via scripts/drive-linux.sh
+  (DRIVE=/tmp/drive-w-e3bf35), 1100x800, scale 1, honest UA "Mozilla/5.0 (X11; Linux x86_64) Browser/wcaret-before":
+  - DuckDuckGo home: click the <textarea name=q>, type "weather": TWO carets, the core's right after the text and a
+    thinner one ~7 px to its right (reports/caret/ddg-before-typed.png, -zoom4.png).
+  - DuckDuckGo, then a click on the URL bar + End: the URL bar's caret AND the page field's caret and focus ring
+    (document.activeElement still the TEXTAREA: the click posted no blur) (reports/caret/ddg-before-urlbar*.png).
+  - Google (served its basic page to this UA): a click at the box's middle hit DIV.ds, not the <input>
+    (document.elementFromPoint(200,213) = DIV.ds: separate hit-test finding); focused from the console instead, typed
+    "weather": TWO carets, the skin's ~10 px right of the core's (reports/caret/google-before-typed*.png).
+  - Bing: the textarea is laid out at page y 980 under a full-page SVG, the click did not focus it; the core thread
+    then ran at 100 % for minutes with console and commands unanswered (SIGTERM not enough, KILLed) - separate
+    finding, stack in logs/094747-102-bing-hang-gdb.log (stripped; symbolizing). Not usable for the caret.
+  - kagi.com: no text field without a login (reports/caret/kagi-before-loaded.png). www.wikipedia.org: HTTP 403
+    "Please respect our robot policy" for this UA (reports/caret/wikipedia-before-loaded.png). Not usable.
+- 09:53 Red tests in the tree (fix-findings phase 2.1):
+  - F3 core, tests/test_layout.c control_caret_on_text_line_in_tall_box: red 237/1/0 [logs/094148-102-red-layout.log].
+  - F1 skins' second caret + F3 seen end to end + F2 URL click: tests/linux_smoke (input.html gains #search, a
+    400x44 field with a 16 px font; tests/linux_smoke/caret_stats.py counts caret bars) against the unchanged binary:
+    "passed 25 failed 3 skipped 0" [logs/095311-102-red-smoke-before.log]:
+    "input_caret_one: FAIL (want 1 caret in the field, got: carets 2 at 80-80/249-264 105-105/253-278 ink_right 79" -
+    the core's bar right after the ink but 5 px under the box top (text line starts 14 px under it), the skin's 25 px to
+    the right; "input_caret_url_blur: FAIL (no blur after the URL click (title=Searched weather); field: carets 1".
+    Screens: reports/caret/smoke-before-{search44,urlclick}*.png.
+- 09:53 F3 fix: src/c/layout.c draw_control, caret_top = baseline - font_size x ASCENT (+ line) instead of top +
+  CONTROL_PADDING (identical whenever the box is not taller than its line). test_layout 238/0/0
+  [logs/095320-102-green-layout.log].
+- 09:58 F1 fix (both skins): build_field_caret deleted (src/linux/linux_main.c, src/win32/win32_main.c) with its call in
+  paint; ShownField.box commented "never a caret" (linux_skin.h, win32_skin.h). F2 fix (both skins): on_click's URL
+  hit calls leave_field before focus_url, as the Ctrl+L path already did.
+- 09:56-10:03 All three fixes: out/browser-wcaret-after-linux (sha256 d0d7ec5e..., [logs/095523-102-build-linux-after.log]);
+  linux_smoke "passed 28 failed 0 skipped 0" [logs/095646-102-smoke-after.log]: "input_caret_one: PASS (carets 1 at
+  80-80/258-273 ink_right 79)", "input_caret_place: PASS (top 258 (box 244), left 80 after ink at 79)",
+  "input_caret_url_blur: PASS (blurred, carets 0 ...)". Screens reports/caret/smoke-after-{search44,urlclick}*.png.
+- 10:03-10:05 Live, fixed binary (same private display, same honest UA): DuckDuckGo "weather" -> one caret right after
+  the ink ("carets 1 at 364-365/119-134 ink_right 363"); URL bar click + End -> the page field blurred
+  (activeElement BODY), "carets 0" in it, only the URL bar's caret (reports/caret/ddg-after-*.png). Google (focused
+  from the console, the click still hits DIV.ds) -> "carets 1 at 72-72/278-295 ink_right 71" against before's "carets 2
+  at 72-72/277-294 82-82/278-295" (reports/caret/google-after-typed*.png).
+- 10:01 Display scaling (hypothesis b), smoke page #search on a private Xvfb with Xft.dpi 120 / 144 (-noreset, or the
+  property dies with the last client) [logs/100100-102-scaled-caret.log, 100 %: logs/095918-102-scaled-caret.log]:
+  before: 2 carets at every scale, the skin's 25 / 31 / 37 device px right of the core's at 100 / 125 / 150 %;
+  after: 1 caret at ink_right + 1 at every scale, top 14 CSS px under the box (17.5 / 21 device px). Scaling is not a
+  cause of its own on Linux; it magnifies the skin's offset. Screens reports/caret/scaled-{before,after}-{120,144}*.png.
+- 10:02-10:06 Commits sliced per finding from the final files (/tmp/w-e3bf35/final; tree written per state). Gate for
+  F1 on the frozen F1 tree (skins' caret deleted; smoke has input_caret_one only): Linux build
+  [logs/100238-102-f1-build-linux.log]; linux_smoke "passed 26 failed 0 skipped 0" with "input_caret_one: PASS (carets 1
+  at 80-80/249-264 ink_right 79)" (the core's caret, still at the box's top + 5 until F3) [logs/100437-102-f1-smoke.log];
+  windows_compile "passed 42 failed 0 skipped 0" [logs/100543-102-f1-windows-compile.log]. The host C suites do not
+  compile src/linux/*.c or src/win32/*.c (run.sh builds them only through linux_smoke and windows_compile); the full
+  suites and sanitizers run on the final tree (F3's gate).
+- Bing stack symbolization abandoned: an unstripped rebuild of the same tree does not give the same .text (cmp differs
+  at byte 24; [logs/094758-102-build-linux-before-sym.log, logs/095051-102-build-linux-before-unstripped.log]); the raw
+  stack stays in logs/094747-102-bing-hang-gdb.log.
+- 10:07-10:12 Gate for F2 on the frozen F2 tree (F1 + on_click's URL hit calls leave_field; smoke adds
+  input_caret_url_blur): Linux build [logs/100725-102-f2-build-linux.log]; linux_smoke "passed 27 failed 0 skipped 0",
+  "input_caret_url_blur: PASS (blurred, carets 0 at - ink_right 79)" [logs/101000-102-f2-smoke.log]; windows_compile
+  "passed 42 failed 0 skipped 0" [logs/101126-102-f2-windows-compile.log]. Red was "input_caret_url_blur: FAIL (no blur
+  after the URL click (title=Searched weather); field: carets 1" [logs/095311-102-red-smoke-before.log].
+- 10:12-11:12 Gate for F3 on the frozen final tree (F1 + F2 + F3 + NOTES "#102"), host under load from other lanes
+  (load average 5-7 on 2 vCPUs): tests/run.sh [logs/101249-102-final-host-suites.log] cut by my own `timeout 3600`
+  during raster_diff (exit 124), so raster_diff and linux_smoke did not run in it (run separately below). Every suite
+  that ran: failed 0 - arena 20/0/0, raster 116/0/0, html_tokenizer 64/0/0, html_tree 73/0/0, layout 238/0/0, css 29/0/0,
+  style 86/0/0, cookies 27/0/0, url 92/0/0, media 88/0/0, mediacodec 114/0/0, media_android 41/0/0, config 35/0/0,
+  session 36/0/0, forms 62/0/0, selector 69/0/0, macos_compile 39/0/0, windows_compile 42/0/0, html5lib_tokenizer
+  6976/0/60 (standing skips), html5lib_tree 1792/0/0, js_seam 43/0/0, js_dom 93/0/0, js_lifetime 22/0/0, js_timers
+  30/0/0, js_events 45/0/0, js_scripts 34/0/0, js_forms 43/0/0, js_frames 49/0/0, js_workers 50/0/0, images 73/0/0,
+  web_globals 398/0/0, error_log 19/0/0, script_cache 27/0/0, browser 179/0/0, media_element 33/0/0, about 72/0/0,
+  ShellTest 14/0/0, DomTest 17/0/0, BrowserTest 17/0/0, kagi_stream 2/0/0; wpt_fast "passed 272 failed 266 skipped 0
+  (regressions 1, improved 12)".
+- 11:13 The one wpt_fast regression, /url/failure.html (expected 249 subtests, got 0): alone with the suite's 4 s
+  per-test timeout it again gives 0 [logs/111333-102-wpt-url-failure.log]; with --timeout 20000 it gives its expected
+  "subtests 249 passed 926 failed", the run taking 71 s at load 7.4 [logs/111430-102-wpt-url-failure-timeout20s.log].
+  A timeout under load, not a result change: the test parses URLs and has no form control (the only code F3 touches).
+- 11:17-11:59 The gate's ASan+UBSan host suites (gcc 14.2.0) on the same frozen tree [logs/111723-102-final-asan.log]
+  (the first attempt, logs/111250-102-final-asan.log, was stopped by me 4 min in to give it a longer timeout): "suites failed 1";
+  every suite failed 0 (layout 238/0/0, browser 179/0/0, web_globals 398/0/0, forms 62/0/0, js_forms 43/0/0, ...)
+  except script_cache 26/1/0: flush_returns_when_paused_mid_job "flush still waiting 2 s after the paused writer
+  finished its job" - the pre-existing timing flake #89 recorded (PROGRESS "22:00", base failing it too); this tree
+  does not touch script_cache.c. Rerun of the same ASan binary three times: 27/0/0 each
+  [logs/115938-102-asan-script-cache-rerun.log]. The SEGV line is test_error_log's deliberate crash child (passes).
+  Skipped under SANITIZE, standing: linux_smoke, DomTest, BrowserTest, raster_diff.
+- 11:59-12:12 The rest of the F3 gate on the same frozen tree (/tmp/w-e3bf35/tools/gate-final-2.sh):
+  - Linux skin under ASan+UBSan (gcc 14.2.0 -O1 -g) [logs/115903-102-final-build-linux-asan.log]; linux_smoke against
+    it with detect_leaks=0: "passed 28 failed 0 skipped 0", 0 sanitizer reports in the kept traces
+    [logs/120358-102-final-smoke-asan.log].
+  - Windows: scripts/build-windows.sh wcaret -> out/browser-wcaret.exe 3346432 B, sha256 7a52dc70...
+    [logs/120451-102-final-build-windows.log]; check-windows.sh "checks passed 6 failed 0"
+    [logs/120626-102-final-check-windows.log]. Not numbered, not published, not run (no Windows here).
+  - run.sh's last two suites, as run.sh runs them: raster_diff "passed 6 failed 0 skipped 0"
+    [logs/120626-102-final-raster-diff.log]; linux_smoke (its own -O2 dev build) "passed 28 failed 0 skipped 0" with
+    input_caret_one / input_caret_place / input_caret_url_blur PASS [logs/120710-102-final-linux-smoke.log].
+  - Tools: clang 22.1.8 (zig cc), gcc 14.2.0 for ASan, openjdk 21.0.12.1. No Node in this project.
+- 12:08 main moved during the item (#99, now 0fdf6c6). Not merged into wcaret (the coordinator merges); trial merge in a
+  temp worktree (out/tmp-w-e3bf35/merged, removed after; worktree list 15 -> 14 lines): conflicts only in
+  NOTES.md/PROGRESS.md appends (union keeps both), layout.c and test_layout.c merge clean. On the merged tree: layout
+  "passed 254 failed 0 skipped 0" [logs/120959-102-merged-main-layout.log], linux_smoke "passed 28 failed 0 skipped 0"
+  with the three caret cases PASS [logs/121034-102-merged-main-smoke.log].
+- Cleanup: out/ 793 MB -> 70 MB (my builds: out/host, out/host-sanitized, the before/f1/f2/asan/dev Linux binaries);
+  kept out/browser-wcaret-after-linux and out/browser-wcaret.exe (the proof builds, unnumbered). Scratch /tmp/w-e3bf35
+  and /tmp/drive-w-e3bf35* removed at the end. INBOX read to 2026-10-24 11:16 (redroid entry; no device used here).
+- Done 12:14. Branch wcaret: 123f2ea (F1), 3b0b2c9 (F2), 52d7dc0 (F3), this PROGRESS commit. Nothing published, no
+  release build, no number claimed.
+
+## #101 (worker w-9f071a): Windows media playback (Media Foundation decoders, WASAPI sink), branch wmedia
+
+- Claimed 2026-10-24 ~09:4x. claude-usage weekly all-models 52 % (guard 85 %). INBOX read to 2026-10-24 01:15 (nothing
+  newer; main's INBOX is identical). Worktree ~/projects/browser-wt/wmedia at d50f47e (= main HEAD). #99 is running on
+  main (uncommitted there: media_android.c AAudio data callback pulling a 4 s PCM ring, optional seam call
+  Platform.audio_volume, about:media counters); the Windows sink is designed for that model from the start.
+- Design in NOTES.md "#101" (commit 42ea259). MF rules checked against Microsoft's pages: AAC decoder (MF_MT_USER_DATA =
+  HEAACWAVEINFO tail + ASC, float/PCM16 out, stereo fold-down offered), H.264 decoder (Annex B, SPS/PPS in band,
+  Baseline/Main/High to 5.1, STREAM_CHANGE before the first picture), MP3 decoder (no user data documented); Opus and FLAC
+  user data are not documented anywhere I found -> a probe decode picks the layout (packets made with ffmpeg 7.0.2:
+  /tmp/w-9f071a/tools/probe_bytes.py).
+- Code: src/win32/win32_media.{h,c} (MFTEnumEx sync MFTs, mfplat via LoadLibraryExW, WASAPI shared/event/AUTOCONVERTPCM
+  sink with a 4 s ring and a render thread, clock from IAudioClock over ring runs), win32_platform.c (forwarders, frame
+  store, init/free), win32_main.c (video_callback), win32_skin.h (App.media, ShownVideo). Build: build-windows.sh adds
+  mediacodec_config.c, -lole32 -lavrt. win32_media.h includes only windows.h: the MF headers pull msxml.h, whose
+  NODE_ELEMENT collides with dom.h (found by windows_compile: 3 skin files failed).
+- Tests: tests/fake_win32/ (include/ stand-ins for the Windows headers, fake_win32.{h,c}), tests/test_media_windows.c,
+  tests/run.sh suite media_windows. "suite media_windows: passed 58 failed 0 skipped 0" (zig cc) and the same under gcc
+  14.2 ASan+UBSan and TSan (TSan run under setarch -R: "unexpected memory mapping" otherwise)
+  [logs/*-101-media-windows.log, -asan.log, -tsan.log]. Mutants: 13 of 13 caught [logs/*-101-media-windows-mutants.log]
+  (first round 10 of 12: the dry-ring and extrapolation-cap cases were masked by the written cap; tests strengthened, and
+  `ahead` now includes the frames this wake queued).
+- windows_compile 43/0/0 [logs/*-101-windows-compile.log]; dev exe out/browser-dev101.exe 3388416 B, check-windows 8/0
+  [logs/*-101-check-windows-dev.log]; the same checks on m47: 6/2 (the two new media checks fail, as they should).
+- 10:05-10:35 host suites on a9c3aa1 [logs/100517-101-host-tests.log]: killed by the 30 min background limit while still
+  compiling (five tests/run.sh from other lanes at once, load 6-8 on 2 vCPUs): no suite ran, no result. Rerun after the
+  merge with a 2 h limit.
+- 10:37 merged main 1a20221 (#99's layout fixes 2150c36, 98b0f81, 7071ed7) into wmedia; conflict only in PROGRESS.md
+  (both kept). #99's media part (audio_volume, the AAudio ring) is still uncommitted in main: not merged, not plugged.
+  NOTES "#101 status" and the owner's checklist written. INBOX read to 2026-10-24 01:15 (nothing newer).
+- 10:36-11:16 host suites on the merged tree 1ac9e09 (frozen) [logs/103605-101-host-tests-merged.log]: clang 22.1.8, JDK as
+  env.sh (unchanged), load 5.5-7.6 on 2 vCPUs (five tests/run.sh from other lanes at once). "suites failed 1": every
+  suite 0 failed (media_windows 58/0/0, media_android 41/0/0, media 88/0/0, mediacodec 114/0/0, media_element 33/0/0,
+  about 72/0/0, browser 179/0/0, layout 247/0/0, windows_compile 43/0/0, macos_compile 39/0/0, linux_smoke 25/0/0,
+  html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0, web_globals 398/0/0) except wpt_fast "passed 272
+  failed 266 skipped 0 (regressions 1, improved 12)": /url/failure.html 0 subtests (expected 249). The recorded
+  load flake (#67, c75: thousands of subtests in one promise job against a 4 s budget): alone at load 5.5 with the default
+  timeout still 0 [logs/111645-101-wpt-url-failure-rerun.log]; with --timeout 30000, 249 = expected, "regressions 0"
+  [logs/111742-101-wpt-url-failure-30s.log], twice more 68 s wall each [logs/*-101-wpt-url-failure-timed.log]. #99's
+  final run on main's code hit the same (logs in main: 104012-99-host-tests-final-tail.log). My branch changes no file
+  under src/c, src/js, src/java, src/linux, src/host or vendor against main (git diff --stat main HEAD: empty there), so
+  the core WPT runs is main's.
+- INBOX read to 2026-10-24 11:16 (redroid stays stopped when idle: this item uses no device).
+- 11:23-11:26 release (browser-release; the exe only: this branch changes no APK/Linux code, and #99 reserved m49 APK
+  and m50 exe for main's changes): out/browser-m51.exe 3388416 B (m47: 3346944), sha256
+  754b7cc339dfe81b41964cc720544af9b780a12f9e5092a5b9a28de19a9ee19d, zig 0.17.0 -O2, built at 5ea210c (= 1ac9e09's code)
+  [logs/112306-101-build-windows-m51.log]; check-windows "checks passed 8 failed 0" (two new: MF loaded at first use,
+  ole32/avrt imported) [logs/*-101-check-windows-m51.log]; download page download-page/index-windows.html (notes-m51.html)
+  and verify-download-page.py "OK" [logs/*-101-download-page-m51.log, logs/*-101-verify-page-m51.log]. Not published,
+  not run on Windows. media_windows on the merged tree also under gcc ASan+UBSan and TSan: 58/0/0 each
+  [logs/*-101-media-windows-*-merged.log]. Speedometer not rerun: the core here is main's byte for byte.
+- Known in m51, found writing the release note: without #99's Platform.audio_volume the core scales the PCM before it
+  writes, and this sink takes up to 4 s of it, so a volume or mute change is heard up to ~4 s late (the reason #99 made
+  volume a sink call). win32_media_audio_volume exists and is tested (the device hears half at 0.5); plugging it is one
+  forwarder once #99's seam is on main. Waiting for #99's media commits to land on main (11:27: still uncommitted there),
+  then: merge, plug, suites, the next exe.
+- 11:5x coordinator: the owner ran m51 on Windows: "Youtube plays fine. It just says Object.open is not a function and
+  stop after some seconds"; w3schools html5_video.asp "cant open that video ... detectIncognito cannot determine
+  browser". Media Foundation + WASAPI work on real Windows. Taken into #101, in order: (1) YouTube stops after some
+  seconds (Linux first), (2) "Object.open is not a function" (find the call site), (3) w3schools' video on Linux.
+  Build nothing new for release, publish nothing; the next exe comes from main after the merges.
+- 12:0x #99's media landed on main (18ab2c6: the AAudio ring, Platform.audio_volume, about:media's pace). Merged into
+  wmedia (clean); win32_platform.c plugs audio_volume -> win32_media_audio_volume (the sink scales frames leaving the
+  ring, so m51's ~4 s mute lag is gone in the next exe). windows_compile 43/0/0 [logs/*-101-windows-compile-99.log],
+  media_windows 58/0/0 [logs/*-101-media-windows-99.log]. Full suites on this merge: after the YouTube investigation
+  (the VM is shared; live playback and a suite run at once would disturb both).
+- (1) Linux, out/browser-dev-linux built at 5ea210c's code (main 1a20221 + #101), honest UA, 1280x800, ALSA file sink,
+  www.youtube.com/watch?v=YQHsXMglC9A, click play: sampled every ~5-10 s, t 0.88 -> 263.16 s of 366.9, readyState 4
+  throughout, buffered 0-366.86 by the end, 6310 frames / 11 dropped, no error [logs/*-101-yt-linux-1.log]. No stop.
+  YouTube picked AV1 (video/mp4 av01.0.04M.08) + Opus (audio/webm) here (about:media), which Windows may not offer
+  (Media Foundation: H.264/AAC built in, VP9/AV1/Opus only with extensions). No "open is not a function" in the
+  console. QuickJS words a missing method as "<class>.open is not a function": `window.open()`, `({}).open()` and
+  `w=window; w.open()` all give "TypeError: Object.open is not a function"; typeof window.open, indexedDB, caches:
+  all "undefined" (checked in this build's console).
+- (1) continued, YouTube's stop, Linux (honest UA, the codec answers narrowed by a throwaway env switch in a local
+  build, out/browser-dev101x-linux, linux_media.c patch not committed): with AV1 refused (Windows m51's answers: H.264,
+  VP9, Opus yes, AV1 no) YouTube picks VP9 webm (fmt 247/244) + Opus (251) and stops like the owner's: buffered stops at
+  exactly 0-60.00, the element is emptied at ~58 s, "Something went wrong. Refresh or try again later."
+  (/tmp/w-9f071a/shots/yt-noav1-stop.png). Same thing #99 saw on Linux. So not Windows-specific.
+  * Why the buffer stops at 60 s: from ~27 s of media on, every SABR POST answer is 107 bytes of UMP and no media:
+    part 47 (12 B), part 58 STREAM_PROTECTION_STATUS = {status 3, max retries 10} (3 = attestation required, as the
+    public googlevideo protocol notes name it), part 35 NEXT_REQUEST_POLICY (read with a page-level hook on
+    ReadableStreamDefaultReader.read; QoE pings show bwm 107 bytes per request and buffer health falling to 0, "vps ER").
+  * The requests' streamer context carries a PO token. Sessions where it is 81 bytes fail at 60 s; sessions where it is
+    89 bytes play on (bodies captured with a page-level Request wrapper and decoded as protobuf: failing vp9-1, vp9-2:
+    81 B from the first request to the last; passing vp9-3, an earlier VP9 run and the H.264 run: 89 B)
+    [reports/windows/101/session-*; logs/*-101-yt-sessions.log]. Tally on this VM: VP9 5 fail / 2 pass, AV1 2/2 pass,
+    H.264 1/1 pass (small n: the codec link is not established; the token size is).
+  * My reading (inference, not verified): the 89-byte token is the one YouTube's attestation (BotGuard) mints; the
+    81-byte one is what the player sends when that minting did not complete or did not pass in this engine, and the
+    server stops serving after 60 s without a good one. GenerateIT (POST /api/jnn/v1/GenerateIT) answered 200 in passing
+    and failing sessions alike. What in our engine makes the attestation fail sometimes is not found: no console error
+    differs between passing and failing sessions. Not fixed. Fixing means finding which web API or behaviour the page's
+    attestation script trips on, as a browser bug (never forging or replaying tokens).
+  * Found on the way: a native crash (SIGSEGV, crash-1792832628-11.log kept in /tmp/w-9f071a/) right after a page script
+    wrapped fetch to clone() googlevideo responses during playback (a Response.clone() of a streamed body, likely).
+    Not reproduced since, not investigated further: its own item.
+  * Declined by the permission system, so not done: a run with the Windows User-Agent on Linux to see whether YouTube
+    throws "Object.open is not a function" there (flagged as bot-check circumvention). (2) therefore rests on the
+    owner's exported error log (file:line).
+- 12:2x coordinator: the attestation thread is its own item now (never forge, replay or spoof); finish #101 with the
+  decoder findings from the owner's about:media. Crash log kept: logs/121000-101-linux-sigsegv-crash-1792832628-11.log
+  (the session's console and trace were overwritten by the next drive start; only the crash file survived).
+- (3) w3schools html5_video.asp on Linux (out/browser-dev-linux, honest UA): two <video> of mov_bbb.mp4 (H.264 Main
+  320x176 25 fps + AAC LC 48 kHz stereo, 10.03 s: ffmpeg on a downloaded copy), both readyState 4, paused, no error; a
+  click on the first one's play bar played it to the end (t 10.03, ended). The console has only the ad script's
+  (flashb.id) "Invalid XPath" errors; no detectIncognito throw here. So on Linux the video plays; nothing blocks it.
+- (c) The owner's "decoders 8 open" after the YouTube element was emptied: about:media's platform line counts every tab
+  (the rows below it are this tab's). 8 = w3schools' two paused videos in the other tab (two H.264 MFTs at 320x176, the
+  BBB clip's size, and their AAC 48 kHz stereo decoders: "218 in, 216 out" is the 4 s ring + 0.5 s queue filled while
+  paused) + YouTube's four preloaded <audio> (AAC 44.1 kHz mono). No leak shown; the line now says "in all tabs".
+- (b) "25 in, 1 out" on the w3schools H.264 MFT: a paused element that showed its first picture stops asking for
+  output, so that state alone is normal. But 24 in flight is exactly the core's cap (VIDEO_OUTSTANDING), and the H.264 MFT
+  without low-latency mode may hold a whole DPB (16 at that size) plus decode threads before the next picture: red
+  test h264_hold_cases (a fake MFT holding 30, fed like the core, 24 in flight): "fed 24, pictures 0, in flight 24"
+  [logs/123206-101-media-windows-hold-red.log]. Fix: CODECAPI_AVLowLatencyMode = 1 (VT_UI4) on the H.264 MFT before its input type. Green: "suite
+  media_windows: passed 60 failed 0 skipped 0" [logs/123221-101-media-windows-hold-green.log]; win32_media.c compiles for Windows -O2.
+- (d) Paused, preloaded <audio> each held a WASAPI stream and a render thread (the core opens a sink at the first decoded
+  PCM, preload included). Red [logs/123328-101-media-windows-sink-red.log]: "preload: the ring takes PCM, no device and no render thread yet: sink 1, taken
+  24000, clients 1, threads 1", the four-sounds case, and with no audio device audio_open said no (now: silent
+  playback on the clock). Fix in win32_media.c: audio_open makes the ring only; the first audio_pause(0) starts the
+  render thread, which opens the device; with none (at play, or after the last one went away) it drains the ring
+  silently on QPC and looks for a device every 0.5 s. about:media: "in all tabs", sinks "on a device", each sink's
+  state. Green: "suite media_windows: passed 62 failed 0 skipped 0" [logs/123429-101-media-windows-sink-green.log], gcc ASan+UBSan and TSan the same
+  [logs/*-101-media-windows-{asan,tsan}-sink.log], windows_compile 43/0/0 [logs/*-101-windows-compile-sink.log];
+  mutants 17 of 17 caught, the four new ones included [logs/123501-101-media-windows-mutants-2.log].
+- 12:36-12:53 host suites on the final tree d93a7aa (frozen; main 0fdf6c6 merged; load 0.4-1.7)
+  [logs/123638-101-host-tests-final.log]: "suites failed 0", exit 0; clang 22.1.8, OpenJDK 21.0.12.1. media_windows 62/0/0,
+  media_android 45/0/0, media_element 38/0/0, media 88/0/0, mediacodec 114/0/0, about 72/0/0, browser 179/0/0, layout
+  253/0/0, windows_compile 43/0/0, macos_compile 39/0/0, html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree
+  1792/0/0, web_globals 398/0/0, wpt_fast "passed 272 failed 266 skipped 0 (regressions 0, improved 12)", kagi_stream
+  2/0/0, raster_diff 6/0/0, linux_smoke 25/0/0. No new exe (coordinator: one exe from main after the merges).
+- (2) "Object.open is not a function": pending the owner's exported error log (file:line). Facts: QuickJS words any
+  missing method on a plain object or the global as "Object.<name> is not a function"; window.open, indexedDB and caches
+  are all undefined here; Linux YouTube sessions with the honest UA never logged it.
+- Cleanup: /tmp/w-9f071a, /tmp/drive-w-9f071a, out/browser-dev101x-linux (the throwaway codec-refusing build),
+  out/browser-dev101.exe and out/host-tsan101 removed. #101 done.
+
+## #116 (worker w-9f071a): merge wcaret (#102) and wmedia (#101) into main, then the next Windows exe (m53) and Linux m54
+
+- Claimed 13:0x (2026-10-24). claude-usage weekly all-models 67 % (guard 85 %). INBOX read to 2026-10-24 11:16 (nothing
+  newer). main at e179a4b (the owner's Windows m51 error log, redacted).
+- bac00e2: merge wcaret; 05d9477: merge wmedia. Conflicts only in NOTES.md/PROGRESS.md appends (kept in order: #99, #102,
+  #101); src/win32/win32_main.c and win32_skin.h merged clean (#102's caret lines and #101's video callback/frame store
+  are apart). windows_compile on 05d9477: "suite windows_compile: passed 43 failed 0 skipped 0"
+  [logs/*-116-windows-compile.log].
+- 12:55-13:13 Phase 1 on the frozen merged tree 6f5e374 [logs/125545-116-host-tests.log] (load 1.7-2.5; clang 22.1.8; openjdk version "21.0.12.1" 2026-08-18 LTS): "suites failed 0",
+  exit 0. layout 254/0/0, media_windows 62/0/0, media_android 45/0/0, media_element 38/0/0, windows_compile 43/0/0,
+  html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0, wpt_fast "passed 272 failed 266 skipped 0
+  (regressions 0, improved 12)" (no url/failure.html flake this time, so no rerun), linux_smoke 28/0/0; JNI suites
+  ShellTest 14/0/0, DomTest 17/0/0, BrowserTest 17/0/0.
+- APK question: git diff --stat 685fb65 (m49) HEAD -- src/java src/android and the Android media path
+  (media_android.*, jni_*.c, mediacodec_config.*, scripts/build.sh): empty. The only core change since m49 is #102's
+  caret line in src/c/layout.c (+3 -1: the caret on the text's line in a taller box), which the APK carries too. Per the
+  brief: no APK.
+- 13:14-13:43 sanitizers on the same frozen code (6f5e374): HOST_CC=gcc 14.2 ASan+UBSan tests/run.sh [logs/131409-116-asan.log]: "suites failed 0",
+  exit 0; media_windows 62/0/0, layout 254/0/0, windows_compile 43/0/0 (a cross-compile: sanitizers do not apply to it),
+  media_android 45/0/0, media_element 38/0/0, html5lib 6976/0/60 and 1792/0/0; the one ASan SEGV report is test_error_log's
+  deliberate crash child (tests/test_error_log.c:140, PASS crash_reraised_to_previous_handler); skipped under SANITIZE,
+  standing: linux_smoke, DomTest, BrowserTest, raster_diff, wpt_fast. Linux skin under ASan+UBSan (gcc -O1 -g)
+  [logs/134100-116-build-linux-asan.log], linux_smoke against it with detect_leaks=0: "suite linux_smoke: passed 28 failed
+  0 skipped 0", 0 sanitizer reports [logs/134257-116-smoke-asan.log].
+- 13:45 m53: out/browser-m53.exe 3390976 B, sha256 b85170311a9fd6b5ae3e142fc45585e12590417326e4eff16268aeb0f7e7a157, zig
+  0.17.0 -O2, built at b33e836 (code = 6f5e374) [logs/134420-116-build-windows-m53.log]; check-windows "checks passed 8 failed 0" [logs/134521-116-check-windows-m53.log]; page
+  download-page/index-windows.html with notes-m53.html [logs/134522-116-download-page-m53.log], verify-download-page.py "OK" [logs/134522-116-verify-page-m53.log]. Not published, not run
+  on Windows. claude-usage 71 % before the builds.
+- 13:46 m54 (Linux, for local use): out/browser-m54-linux 2870440 B, sha256
+  9760cfeb5d86e61b02d34e8e7b54f6013c1011724c522245590cc58c2a96fa85 (zig cc -O2) [logs/134528-116-build-linux-m54.log]; check-linux.sh "checks passed 9
+  failed 0" [logs/134619-116-check-linux-m54.log]; linux_smoke against it "suite linux_smoke: passed 28 failed 0 skipped 0" [logs/134620-116-smoke-m54.log]. No Linux download page.
+  No APK (see the APK question above). Nothing published. INBOX read to 11:16 (nothing newer). #116 done.
+
+## #100 (worker w-a44fbf, branch compat): owner's m46 phone console (sahibinden login selector + follow-ons, User Timing)
+
+- Start 2026-10-24 08:29 (VM clock), worktree ~/projects/browser-wt/compat at d50f47e (= main). Usage 51 % weekly
+  all-models (claude-usage), under the 85 % guard. Read JOB-RULES.md, INBOX.md (to "2026-10-24 01:15 coordinator"),
+  NOTES.md #74/#76/#82/#87. Input: ~/projects/browser/reports/phone/2026-10-24/console-m46.txt. Other lane running:
+  #99 (w-1c48ab, main tree). Private display/ports for this item: Xvfb :140, ports 8400-8499.
+- Fixtures fetched 08:30-08:35 from this host, logged out, Chrome-for-Android UA, into out/c100/fetch (not the tree yet):
+  s0.shbdn.com/assets/responsive:4e4a0c78e20300e7216cf9c0688b45e6.js (200, 533365 B, same hash as the owner's log),
+  responsiveLogin:4e97c966dad38ae2cb4f740a93d104ed.js (200), static.sahibinden.com/assets/analytics:1.js?t=996010 (200),
+  cdn-ukwest.onetrust.com/scripttemplates/202605.1.0/otBannerSdk.js (200). secure.sahibinden.com/login answers this host
+  with Cloudflare's 403 "Just a moment..." (cf-mitigated: challenge), so the mobile login HTML cannot be fetched here; the
+  newest archived logged-out copy (web.archive.org 20261017134610) is the desktop variant (common/login/lastScripts, not
+  responsive), so the page fixture will be a reconstruction around the four scripts (said so in it).
+- (1) the selector, read: responsive.js:216:275 is AngularJS 1.8.2's jq() (`gc`): for each of ["ng-","data-ng-","ng:",
+  "x-ng-"] it calls `document.querySelector("[" + prefix.replace(":", "\\:") + "jq]")`; the first two find nothing and
+  the third is **`[ng\:jq]`**, a CSS escape in an attribute name. selector.c rejects every backslash (selector.h: "escapes
+  included, is a parse error"), so querySelector throws SyntaxError. Same function shape at angular's csp() probe
+  (`[ng\:csp]`, line ~216).
+- Follow-ons, read: responsiveLogin.js:1:1 is `responsiveApp.controller(...)`; responsiveApp is assigned at responsive.js:537,
+  after angular's IIFE (ends 365) threw, so it is undefined: downstream of (1), no browser change (to confirm on the host).
+  analytics:1.js:29:122 is `var g = k.referrer ... 0 < g.length` with k = document (the IIFE's second argument):
+  **document.referrer does not exist here** (grep: no 'referrer' in src/js or js_*.c besides referrerPolicy). OneTrust
+  otBannerSdk.js:7:18983 is `navigator.sayswho.split(" ")` right after `navigator.sayswho = ...`: an expando on navigator;
+  **prelude.js:389 returns Object.freeze(navigator)**, so the sloppy-mode write is dropped silently and the read is
+  undefined. None of the brief's guesses (language(s), cookie, attribute). screen, visualViewport, crypto are frozen the
+  same way (prelude.js:392, 419, 1475); WebIDL platform objects are extensible.
+- WPT sparse checkout (~/tools/wpt, shared, blob:none): sized via the GitHub trees API before adding: user-timing 43 files
+  105952 B, performance-timeline 70 files 86062 B; added with `git sparse-checkout add /user-timing/ /performance-timeline/`
+  (42 -> 44 patterns; on disk 216 KB + 292 KB). css/selectors was already in it.
+- WPT baseline started 08:42 in a detached worktree out/c100/base at d50f47e (its own QuickJS objects + libbrowser.so),
+  css/selectors user-timing performance-timeline -> out/c100/wpt-before [logs/084208-100-wpt-before.log].
+- RED 08:47 [logs/084726-100-red.log] (out/c100/build-suites.sh: run.sh's flags, zig cc): "suite selector: passed 70 failed 30"
+  (tests/test_selector.c test_escapes: [ng\:jq] and 26 more escape/string-in-nested-list/flag cases, plus "[a=\"b\\\"c\"]" moved
+  from the rejected to the accepted list); "suite css: passed 29 failed 4" (test_escaped_selectors: Tailwind/kagi escaped
+  selectors dropped); "suite web_globals: passed 399 failed 18" (test_sahibinden_login: the angular jq() loop throws
+  SyntaxError, navigator.sayswho -> "cannot read property 'split' of undefined", document.referrer -> "'length' of
+  undefined", the owner's exact messages; test_user_timing: PerformanceMark not defined, supportedEntryTypes; the old
+  navigator_frozen expectation flipped to false; performance_observer_observes now expects mark,measure,navigation).
+- WPT baseline done 08:42-08:47 [logs/084208-100-wpt-before.log, out/c100/wpt-before.{md,json.gz}]: 573 tests in 196 s,
+  229 passed 344 failed 82 skipped; subtests 3511/2704. css/selectors 205/245 (skip 74), user-timing 15/44,
+  performance-timeline 9/55 (skip 8). Causes include "unsupported selector" x26, "PerformanceObserver is not defined" x24
+  (worker scopes), "PerformanceMark is not defined" x5.
+- RED for the matches()/closest() lifetime bug 08:51 under gcc ASan+UBSan [logs/085129-100-red-asan-matches.log]:
+  tests/test_web_globals.c test_matches_selector_lifetime -> "AddressSanitizer: use-after-poison" READ in has_word
+  (selector.c) <- element_matches js_dom.c:1645: element_matches freed the selector's C string right after
+  selector_parse and matched afterwards; QuickJS copies non-ASCII or concatenated strings, so the parsed names pointed
+  into freed memory. Found while reading the path, not from the owner's log.
+- Fixes written 08:52-08:58: src/c/selector.{h,c} (escapes in names and strings decoded into SelectorList.unescaped,
+  256 B; strings and escapes skipped inside :is/:not/:has arguments; flag i on every operator, flag s), src/c/css.c
+  (append_complex copies decoded bytes into the arena and rebases the parts; the depth/brace/comment scanners skip the
+  byte after a backslash: byte_class widened to uint16_t, BYTE_ESCAPE), src/c/js_dom.c element_matches (free after the
+  match), src/js/prelude.js (navigator and screen as getters on their prototypes over an extensible object;
+  document.referrer ''; User Timing: PerformanceMark/PerformanceMeasure, mark/measure/clear*/getEntries*, observer
+  delivery and buffered replay, supportedEntryTypes mark,measure,navigation).
+- GREEN 08:58-09:00 [logs/085833-100-green-1.log, logs/090026-100-green-css.log]: "suite selector: passed 100 failed 0
+  skipped 0", "suite css: passed 33 failed 0 skipped 0" (my own test had counted 6 rules where the sheet has 7),
+  "suite web_globals: passed 418 failed 0 skipped 0". After the red run one test expectation was corrected to the IDL:
+  measure('x', 's', -1) is a SyntaxError (endMark is a DOMString, "-1" names no mark), TypeError comes from {start: -1}.
+- Fixture 09:01-09:05: tests/fixtures/sites/sahibinden-login.html (a RECONSTRUCTION, said so in its header comment: the
+  real mobile page is behind the challenge for this host; head/cmpData$/pageTrackData from the archived desktop copy,
+  the site's analytics loader with t fixed to the owner's 996010, OneTrust's stub), sahibinden-login.script.0-3.js (the
+  four real scripts of the owner's log), sahibinden-login.onetrust.{stub.js,domain.json} (curl, logged out); map
+  tests/fixtures/loads/sahibinden-login.map. site_probe built for base and the fix [logs/090140-100-site-probe-build.log].
+- Probe, --fixtures-only, 4 s: BEFORE (base d50f47e) [logs/090547-100-login-probe-before.log]: the owner's three
+  sahibinden errors at the owner's exact positions: SyntaxError unsupported selector at gc 216:275 <- C 25:423 <- 363:175 <-
+  365:473; 'controller' of undefined at responsiveLogin 1:1; 'length' of undefined at analytics O 29:122 <- 36:223 <- h
+  18:316 <- prelude.js:3248:30. AFTER [logs/090552-100-login-probe-after.log]: none of them; responsiveApp and angular
+  defined, angular.element(document.body).injector present. Both runs also print "'Domain' of undefined" in
+  otSDKStub.js:1:43367: a harness artifact, not the owner's error: fixture answers carry no headers, so OneTrust's
+  cross-origin config fetch fails CORS (net.js fail) and the stub reads the missing answer. The host platform has no TLS,
+  so a live run is not possible either: the OneTrust line stays covered by the replay test (navigator_takes_expandos).
+- WPT after 09:00-09:03 [logs/090046-100-wpt-after.log, out/c100/wpt-after.*], diff [logs/090612-100-wpt-diff.log]: tests passed
+  229 -> 277, subtests 3511 -> 4278, "newly passing: 48, newly failing: 0"; css/selectors 205 -> 208 tests (3297 -> 3486
+  subtests), user-timing 15 -> 47 (184 -> 714), performance-timeline 9 -> 22 (30 -> 78). Per-subtest check (script over
+  the two json.gz): 54 tests gain subtests; exactly one subtest went PASS -> FAIL: attribute-case/semantics.html
+  "[foo='bar' s] <div FOO=\"bar\"> in standards mode". It passed vacuously before (the s flag did not parse, the sheet
+  dropped the rule, "visible" was expected); now it fails for the reason its i twin already failed before and after:
+  selector.c matches attribute names ASCII-case-insensitively, while HTML wants the selector's name lowercased and
+  compared exactly, so a setAttributeNS("", "FOO") attribute matches [foo]. Pre-existing, not fixed here (the same
+  test goes 207 -> 327 of 955 subtests).
+- test_browser.c sahibinden_login_loads (the fixture through the whole load path, 2 s after load): RED on base d50f47e
+  [logs/090928-100-browser-red-base-2.log]: "suite browser: passed 180 failed 2" with all three owner errors in the
+  console (500 ms was too short for the analytics rAF poll: logs/090804-100-browser-red-base.log showed two). GREEN on
+  the fix [logs/090954-100-browser-green.log]: "suite browser: passed 182 failed 0 skipped 0".
+- 09:11-09:33 host suites on the whole change (frozen tree) [logs/091124-100-host-tests.log]: "suites failed 0", clang 22.1.8,
+  openjdk 21.0.12.1 (zig cc; the other lane's ASan run shared the 2 cores). arena 20, raster 116, html_tokenizer 64,
+  html_tree 73, layout 237, css 33, style 86, cookies 27, url 92, media 88, mediacodec 114, media_android 41, config 35,
+  session 36, forms 62, selector 100, macos_compile 39, windows_compile 42, html5lib_tokenizer 6976/0/60 (the standing
+  skips), html5lib_tree 1792, js_seam 43, js_dom 93, js_lifetime 22, js_timers 30, js_events 45, js_scripts 34, js_forms 43,
+  js_frames 49, js_workers 50, images 73, web_globals 418, error_log 19, script_cache 27, browser 182, media_element 33,
+  about 72, ShellTest 14, DomTest 17, BrowserTest 17, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved
+  14)" (#98 on main: 272/266, improved 12; fast-expected.json not rewritten), kagi_stream 2, raster_diff 6, linux_smoke
+  25; every other count "failed 0 skipped 0".
+- 09:33-10:27 the same tree under gcc 14.2 ASan+UBSan [logs/093327-100-asan.log], host under load 4-7 on 2 vCPUs (four
+  other lanes building: wmedia, wcaret, tmp-w-1c48ab): "suites failed 3". Every suite this item touches is clean:
+  selector 100/0/0, css 33/0/0, style 86, layout 237, js_dom 93, browser 182/0/0 (sahibinden_login_loads included);
+  no AddressSanitizer or UBSan report except error_log's deliberate crash child (as in #98). The three failures, each
+  checked against the base: (a) script_cache printed no summary: killed by run.sh's `timeout 120`; run alone it passes,
+  "suite script_cache: passed 27 failed 0 skipped 0" in 216 s [logs/102754-100-asan-rerun-three.log]. (b) about
+  scriptcache_entries_name_urls (waits 800 ms for the bytecode writer thread) and (c) web_globals
+  define_many_into_a_big_document (800 customElements.define < 1500 ms; 1997 ms, rerun 1948 ms) fail the same way on
+  the BASE d50f47e built the same way at the same load [logs/103243-100-asan-base-pair.log]: about 71/1 with the same
+  test, web_globals 397/1 with define_many at 1982 ms. Timing tests under ASan on an overloaded host, not this change.
+  Skipped under SANITIZE, as always: linux_smoke, DomTest, BrowserTest, raster_diff.
+- Commits on compat: 07e19a5 (selector escapes, css.c), 6052da0 (navigator/screen, document.referrer, User Timing,
+  element_matches lifetime, the sahibinden-login fixture and sahibinden_login_loads). Both green (suites above).
+- 10:43-10:58 prelude A/B, base d50f47e vs 6052da0 src/js (tests/measure/prelude_ab.sh, clang 22.1.8, 21 navigations per
+  process, 15 rounds of base/new/base2, host under load 6.4-6.9 from other lanes) [logs/104307-100-prelude-ab.log, verdict
+  logs/104307-100-prelude-ab-verdict.log]: example.com navigate -0.3 % (floor +-15.2 %), touched +5.3 % (+-22.8 %);
+  google-home-tr navigate +2.0 % (+-4.5 %), touched +2.7 % (+-26.7 %): all within noise. Page arena: navigate grows one
+  64 KB chunk on both pages (example 1048576 -> 1114112 B, google 1114112 -> 1179648 B; reserved, as #74's), touched
+  unchanged. Floors this wide say only that no large cost was added; a quiet-machine rerun would bound it tighter.
+- PAUSED 10:59 at the coordinator's request (max_workers 2 for the 2-core VM). The layout A/B that had just started
+  (tests/measure/layout_ab.sh out/c100/base 15 'hackernews wikipedia kagi marginalia', clang) was abandoned while still
+  compiling: logs/104307-100-layout-ab.log has no RUN lines, no verdict. Killed by pid (4 processes -> 0); the scratch
+  base worktree out/c100/base removed (git worktree list 15 -> 14 lines). No servers or Xvfb of this item are running.
+  Scratch left, gitignored: out/c100 (1.5 MB: fetched originals, WPT before/after json+md, helper scripts),
+  out/prelude-ab (11 MB), out/layout-ab (empty).
+- RESUME FROM HERE: all findings of the brief are fixed and committed; nothing is red or uncommitted. Left: (1) the
+  style/layout A/B for the css.c/selector.c change (byte_class uint8 -> uint16, escape handling; kagi and marginalia now
+  apply Tailwind-escaped rules they used to drop, so their style rows may rise for a correct reason): recreate the base
+  with `git worktree add --detach out/c100/base d50f47e`, then `HOST_CC=~/tools/bin/cc tests/measure/layout_ab.sh
+  out/c100/base 15 'hackernews wikipedia kagi marginalia'` and tests/measure/layout_ab.py on its log, on a quieter host;
+  (2) optional prelude A/B rerun on a quiet host; (3) the queue result. Not fixed on purpose (NOTES.md "#100"):
+  attribute-name case in selectors (pre-existing), visualViewport/crypto still frozen, no Referer sent anywhere.
+- RESUMED 13:48 by w-9f071a (after #101 and #116). claude-usage 71 % weekly all-models (guard 85 %). INBOX read to
+  2026-10-24 11:16 (redroid stays stopped; nothing for this item). compat at c993651 (main has moved to 182181c; not merged:
+  the coordinator merges). One other lane running (vthread, a TSan build), load 1.7-2.2.
+- 13:48-14:05 layout A/B (tests/measure/layout_ab.sh out/c100/base 15 'hackernews wikipedia kagi marginalia', clang
+  22.1.8) on the committed tree [logs/134805-100-layout-ab.log + -verdict.log]: layout within noise everywhere; style
+  wikipedia +4.5 % (floor +-2.3), kagi +5.5 % (+-1.1), marginalia +7.1 % (+-3.3) SLOWER, hackernews within noise. No rule
+  added on wikipedia (page arena and frame list sizes identical). Attempt 1: the i-flag value test out of part_matches
+  (noinline, cold) [logs/135100-100-layout-ab-2.log]: no change; reverted, patch kept in
+  reports/selectors/patches/100-folded-value-test-noinline.patch. Profile (pc_sampler, LD_PRELOAD inside `timeout`: put
+  outside, the sampler profiled `timeout` and wrote over the bench's file) [logs/*-100-profile-wikipedia.log]:
+  matching_brace 449 -> 597 us a frame, the one css.c scanner without the "kind 0" fast path. Attempt 2, kept: the fast
+  path (css 33/0/0): matching_brace 363 us; A/B [logs/135701-100-layout-ab-3.log]: kagi style within noise, wikipedia
+  +6.8 % (+-4.7), marginalia +5.4 % (+-4.8) still SLOWER. Remaining cost written in NOTES "#100" as the owner's decision.
+- 13:59-14:16 host suites on the frozen tree with the fast path [logs/135941-100-host-tests-2.log]: "suites failed 0", exit 0; css 33/0/0, selector
+  100/0/0, style 86/0/0, layout 237/0/0, web_globals 418/0/0, browser 182/0/0, wpt_fast "passed 273 failed 265 skipped 0
+  (regressions 0, improved 14)", linux_smoke 25/0/0. gcc ASan+UBSan on css/selector/style: 33/0/0, 100/0/0, 86/0/0 [logs/140556-100-asan-css-selector-style.log].
+  Scratch: out/c100/base (worktree) and out/c100/prof, out/c100/bisect removed below. #100 done; compat not merged with
+  main (the coordinator merges).
+
+## #118 (worker w-9f071a): merge compat (#100) into main; gates only (owner: no builds for a while)
+
+- Claimed 15:1x. claude-usage 77 % weekly all-models (guard 85 %). INBOX read to 2026-10-24 14:15 (no builds until the
+  coordinator says so; gates as usual). d3025cc: merge compat; conflicts only in the NOTES.md/PROGRESS.md appends (main's
+  sections kept, then #100's); src/c/css.c merged clean.
+
+## #103 (worker w-58697c): about:config, the settings page (lane browser-viz, worktree ~/projects/browser-wt/viz, branch viz at main d50f47e)
+
+- 09:50 start. Usage guard: weekly all-models 54 % (< 85 %), session 18 %. INBOX read to 2026-10-24 01:15 (nothing newer;
+  worktree INBOX.md and JOB-RULES.md identical to main's). No release build from this branch (brief).
+- Read: src/c/browser_about.c (pages, parse_request, about_page), config.{h,c} (config_value resolution :418, parse_line
+  :98, tree_edit :336), browser.c browser_config_edit :618, browser_load.c start_about :866 / show :357 / parse :108,
+  browser_tab.c tab_poll_forms :374 / tab_tap about-link rule :721 / poll_requests location :444, url.c url_resolve
+  :203 / url_submission :588, js_seam.c queue_frame_load :1046 (frame src is NOT run through url_resolve), browser_load.c
+  load_frame :521, prelude history.pushState origin check :343, window.open: not defined in the prelude.
+- 10:02 tests first (tests/test_about.c config_view_cases / config_edit_cases / config_security_cases, fixture
+  tests/fixtures/about/config-attack.html, a loopback 302/307 server in the test; tests/test_config.c
+  resolve_names_the_entry) against the tree without about:config [logs/100252-103-red-before.log]: config "passed 36
+  failed 0" (config_resolve added first: the refactor of config_value, test green), about "passed 88 failed 23": every
+  view and edit case red, the security control config_control_user_edit_works red, config_url_cannot_edit red (no page).
+  The attack cases themselves pass already (nothing to attack yet): they become evidence by the mutation run after the
+  guard lands. out/host QuickJS objects rebuilt (they predated vendor/quickjs-ng/quickjs.c's JS_GetIncumbentRealm).
+- 10:08 implementation (design: NOTES.md "#103", written before the code): config.c config_resolve (config_value now
+  goes through it), browser_about.c page_config / about_config_submit / about_is_config / the filter in parse_request /
+  "config" in about_pages, browser.c browser_decide_page (about:config: no JavaScript, workers, script cache) and
+  browser_url_host (was static url_host), browser_load.c start_about (PageLoad.about_config) and show
+  (BrowserTab.about_config_page = page serial, else 0), browser_tab.c tab_poll_forms (a POST from that page instance
+  -> about_config_submit, then NAVIGATE_REPLACE of its own URL), browser_commands.c (about.config row, "settings" row,
+  open_about_page shared). First build: about "passed 110 failed 1" [logs/100806-103-first-build.log] (the fixture's
+  frame read used outerHTML, undefined on a frame's documentElement here: fixture now reads innerHTML), then about
+  114/0/0 with two more security cases (console line in the config tab; the same tab after it left about:config),
+  browser 180/0/0 (+palette_finds_settings), config 36/0/0.
+- 10:12 Linux binary out/browser-dev-linux (dev label, not a release) [logs/100915-103-build-linux-dev.log]; screenshots on
+  a private Xvfb :100 (started and stopped by scripts/run-linux-xvfb.sh / by pid; Xvfb :99 belongs to another worker,
+  untouched) against a loopback page (python http.server 127.0.0.1:18731): reports/about-config/linux-about-config.png
+  (after F5: tab 1 on localhost, javascript off from "site entry for localhost (this exact host)"),
+  linux-about-config-lower.png (entries grouped by site, the add form, the file), linux-about-config-refused.png (typed
+  "maybe" + Add by synthetic X input: "Not saved: javascript is on or off, not 'maybe'.", config.txt unchanged),
+  linux-about-config-saved.png (tap "off" on workers: "Saved: global workers off.", config.txt gained "global workers
+  off", the stale-settings note shown), linux-palette-settings.png (Ctrl+Shift+P "settings": Enter opened a third tab at
+  about:config?tab=1), linux-about-config-narrow{,-lower}.png (440 px window: fits). Logs
+  logs/1015*-103-screen-linux*.log.
+- 10:22 mutation runs (tests/test_about.c built from a copy of the tree with one guard removed; the worktree untouched)
+  [logs/102225-103-mutants.log]: (1) tab_poll_forms takes any POST as an edit -> about "passed 99 failed 15", first red
+  attack_same_fields_from_web_page_ignored ("off"), the rest follow from javascript being off; (2) about:config given a
+  JavaScript engine -> "passed 111 failed 3": config_page_has_no_javascript, attack_console_in_config_tab_runs_nothing
+  (a console line clicked the page's own button and the edit was taken). Both guards are load-bearing and tested.
+- 10:29-11:28 host suites on the finished tree (74a4b50 + the uncommitted #103 diff, nothing edited during the run)
+  [logs/102930-103-host-tests.log]: "suites failed 1"; clang 22.1.8, openjdk 21.0.12.1. about 114/0/0, browser 180/0/0,
+  config 36/0/0, web_globals 398/0/0, layout 237/0/0, html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree
+  1792/0/0, macos_compile 39/0/0, windows_compile 42/0/0, kagi_stream 2/0/0, raster_diff 6/0/0, linux_smoke 25/0/0, every
+  other C suite 0 failed. The one red suite: wpt_fast "passed 272 failed 266 skipped 0 (regressions 1, improved 12)", the
+  regression /url/failure.html 249 -> 0 subtests. Not #103's: rerun alone it fails the same way on this tree
+  [logs/112847-103-wpt-url-failure.log] AND on main d50f47e's own library built in a copy
+  [logs/113154-103-wpt-url-failure-base.log], where #98's run at 05:39 had it passing; the WPT checkout is unchanged
+  (files dated 2026-10-20). Its first subtest fetches resources/urltestdata.json: something in this environment, not the
+  core, changed since 05:39 (not investigated: the pause came first).
+- 10:45 PAUSED by the coordinator (2-core limit; max_workers 2, #99 and #101 keep running). The chained ASan+UBSan run
+  was stopped before it started (suites.sh killed after the host run had begun; the host run finished on its own).
+
+### #103 resume point (paused 2026-10-24 11:35, worker w-58697c)
+
+- **Done, in the WIP commit on branch viz** ("#103 WIP: ..."): the whole feature as designed in NOTES.md "#103" (design and
+  status sections): about:config page, edits (set, reset, remove, add) through browser_config_edit, filter, "settings"
+  palette row, the protection (tab_poll_forms page-serial check, no JavaScript in the page, no edit fields in the URL),
+  tests (test_about config_view_cases / config_edit_cases / config_security_cases, test_config resolve_names_the_entry,
+  test_browser palette_finds_settings), Linux screenshots in reports/about-config/.
+- **Security tests' state:** written first and run red against the tree without the page (logs/100252-103-red-before.log:
+  about 88/23); green since (about 114/0/0). The attack cases passed before the page existed (nothing to attack); the
+  mutation runs make them evidence: serial check removed -> about 99/15, page given JavaScript -> about 111/3
+  (logs/102225-103-mutants.log; the script is /tmp/w-58697c/mutant.sh, kept for the resume: copy src+tests, sed one
+  guard, build test_about, run; the two sed expressions are the diff lines in that log).
+- **Left, in order:** (1) the ASan+UBSan gate on this commit: `HOST_CC=/usr/bin/gcc SANITIZE="-fsanitize=address,undefined
+  -fno-sanitize-recover=undefined" tests/run.sh 2>&1 | tee logs/<HHMMSS>-103-asan.log` (out/host-sanitized exists from
+  #98). gcc 14 already compiles the changed files with -Wall -Wextra -Werror under -fsanitize (checked 10:14, objects
+  only). (2) wpt_fast's /url/failure.html: confirm it is environmental (it fails on main d50f47e too), then re-run the
+  host suites; if green, amend nothing: make the next commit "#103: about:config, the settings page" with the counts.
+  (3) Optional, per ab-measure: a page-load A/B (tests/measure/load_bench.sh A_KIND=core BEFORE_REV=d50f47e, ~30 min) for
+  the normal-path hooks (one 12-byte compare per page decision, one store per show); NOTES "#103 status" says "not
+  measured, no claim" until then. (4) The result for the queue: what the page shows, the protection with file:line
+  (NOTES "#103 status" lists them), the screenshots, the owner's checklist for Windows and Android.
+- **Servers and scratch:** none running. The loopback page server (python http.server 127.0.0.1:18731) was stopped
+  (1 before, 0 after); my Linux browsers and private Xvfb :100 stopped (0 left; Xvfb :99 is another worker's, untouched).
+  Scratch left on purpose for the resume: /tmp/w-58697c (build-one.sh: one host suite of this tree; mutant.sh; suites.sh:
+  host suites then ASan into logs/; one.txt: the WPT list with /url/failure.html); delete it when the item is done. The
+  Linux profiles, the page server's site and the d50f47e copy used for the WPT comparison are already deleted. out/host's
+  QuickJS objects were rebuilt (they predated quickjs.c); out/browser-dev-linux is a dev build, not a release.
+
+- RESUMED 14:2x by w-9f071a. claude-usage 72 % weekly all-models (guard 85 %). INBOX read to 2026-10-24 11:16 (redroid
+  stays stopped; nothing for this item). viz at ba6c5fc (WIP), not merged with main (the coordinator merges). Plan: host
+  suites, then ASan+UBSan, on the frozen tree; the url/failure.html question; the result.
+- 14:08-14:13 host suites on the frozen tree 496e69b (= ba6c5fc's code) [logs/140858-103-host-tests-2.log]: "suites failed 0", exit 0; clang 22.1.8,
+  load 1.4-1.9. about 114/0/0, browser 180/0/0, config 36/0/0, web_globals 398/0/0, layout 237/0/0, windows_compile 42/0/0,
+  html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0, wpt_fast "passed 272 failed 266 skipped 0
+  (regressions 0, improved 12)", linux_smoke 25/0/0. /url/failure.html passes here at this load: the earlier 0-subtest
+  run was the recorded load flake (#67, c75; seen again this morning at load 6-8 in #101 and #99's runs), not this item.
+- 14:13-14:40 gcc 14.2 ASan+UBSan tests/run.sh on the same tree [logs/141311-103-asan.log]: "suites failed 0", exit 0; about 114/0/0, browser
+  180/0/0, config 36/0/0, layout 237/0/0, web_globals 398/0/0; the one SEGV report is test_error_log's deliberate crash
+  child (test_error_log.c:140); skipped under SANITIZE, standing: linux_smoke, DomTest, BrowserTest, raster_diff.
+- 14:40-15:1x page-load A/B (A_KIND=core BEFORE_REV=d50f47e, 15 rounds x 5 loads x 12 sites) [logs/144027-103-load-ab.log, .verdict.txt]: first
+  paint 0.977 [0.950, 1.011] vs floor 0.994 [0.966, 1.020], complete 0.985 [0.956, 1.006] vs 1.005 [0.966, 1.030]: within
+  noise, every site row too. (JNI counts differ on dotnet's first paint, 42 -> 60, and github by 2: the point where the
+  first paint falls, not a call added per page; not investigated.) NOTES "#103 status" updated.
+- Scratch removed: /tmp/w-58697c (the earlier worker's; it asked for that at the end), /tmp/w-9f071a-103-gates.sh. #103 done.
+### #118 (continued, worker w-9f071a)
+
+- Coordinator: viz (#103, about:config, 3bbb400) merged in the same item, then one set of gates; about and config added
+  to the ASan list. Merge commit after compat's: see git log ("#118: merge branch viz"); conflicts only in the
+  NOTES/PROGRESS appends; src/c/browser.c, browser_about.c, tests/test_browser.c merged clean.
+- 15:13-15:30 host suites on the frozen merged tree 1676999 (compat + viz merged; load 1.7) [logs/151316-118-host-tests.log]:
+  "suites failed 0", exit 0; clang 22.1.8. css 33/0/0, selector 100/0/0, style 86/0/0, layout 254/0/0, web_globals
+  418/0/0, browser 183/0/0, about 114/0/0, config 36/0/0, media_windows 62/0/0, script_cache 27/0/0, html5lib_tokenizer
+  6976/0/60 (standing skips), html5lib_tree 1792/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved
+  14)" (no url/failure.html flake, so no rerun), linux_smoke 28/0/0; every other suite 0 failed.
+- 15:30-15:58 gcc 14.2 ASan+UBSan tests/run.sh on the same tree [logs/153026-118-asan.log]: "suites failed 1". The asked
+  suites are clean: css 33/0/0, selector 100/0/0, style 86/0/0, web_globals 418/0/0, browser 183/0/0, about 114/0/0,
+  config 36/0/0; the one SEGV report is test_error_log's deliberate crash child (test_error_log.c:140). The failing
+  suite: script_cache "passed 26 failed 1", "FAIL flush_returns_when_paused_mid_job: flush still waiting 2 s after the
+  paused writer finished its job (writes then 1, at the end 3)". Run alone 3 more times, also at load 0.9: the same 3/3
+  [logs/155432-118-asan-script-cache-rerun.log]. The same test built the same way from pre-merge main 182181c (no file of script_cache or its test differs):
+  the same failure 2/2 [logs/155626-118-asan-script-cache-base.log]. So not from these merges; yet #116's ASan run at 13:14 passed it (27/0/0) on that code.
+  A timing-sensitive test (a 2 s window, a nice-10 writer, a 10 ms pause race) or a real flush race: its own item, not
+  looked into here. Skipped under SANITIZE, standing: linux_smoke, DomTest, BrowserTest, raster_diff, wpt_fast.
+- No builds (owner, INBOX 14:15). #118 done.

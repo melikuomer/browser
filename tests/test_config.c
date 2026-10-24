@@ -92,6 +92,18 @@ static void resolution_cases(void)
     check(config_switch(tree, CONFIG_IMAGES, 0, "any.org"), "user_global_over_shipped_global", NULL);
     check(strcmp(config_value(tree, CONFIG_SEARCH_ENGINE, 0, "example.com"), "google") == 0, "global_only_key_ignores_site", NULL);
     check(strcmp(config_value(NULL, CONFIG_UA, 0, NULL), config_keys[CONFIG_UA].default_value) == 0, "no_tree_is_defaults", NULL);
+    // config_resolve names the entry each answer came from (about:config's "from" column).
+    const ConfigEntry *from_default = config_resolve(tree, CONFIG_WORKERS, 0, "any.org");
+    const ConfigEntry *from_global = config_resolve(tree, CONFIG_JAVASCRIPT, 0, "any.org");
+    const ConfigEntry *from_domain = config_resolve(tree, CONFIG_JAVASCRIPT, 0, "www.example.com");
+    const ConfigEntry *from_host = config_resolve(tree, CONFIG_JAVASCRIPT, 0, "deep.example.com");
+    const ConfigEntry *from_tab = config_resolve(tree, CONFIG_JAVASCRIPT, 7, "deep.example.com");
+    const ConfigEntry *from_shipped_site = config_resolve(tree, CONFIG_UA, 0, "shipped.com");
+    int named = !from_default && from_global && from_global->scope == CONFIG_SCOPE_GLOBAL && !from_global->shipped && from_domain &&
+                from_domain->scope == CONFIG_SCOPE_SITE && strcmp(from_domain->target, "example.com") == 0 && from_host &&
+                strcmp(from_host->target, "deep.example.com") == 0 && from_tab && from_tab->scope == CONFIG_SCOPE_TAB && from_tab->tab == 7 &&
+                from_shipped_site && from_shipped_site->shipped && strcmp(from_shipped_site->target, "shipped.com") == 0;
+    check(named, "resolve_names_the_entry", NULL);
     config_tree_release(tree);
 }
 

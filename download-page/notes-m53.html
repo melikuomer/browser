@@ -1,0 +1,19 @@
+<p>The Windows build after m51, with the fixes from your m51 report and the caret fix. Built and checked on Linux; it has not been run on Windows yet.</p>
+<h2>What changed since m51</h2>
+<ul>
+  <li><b>One text caret.</b> Search boxes showed two carets, the second one running ahead of the text; now there is one, on the line of the text, also in tall search boxes. Clicking the address bar now takes the focus away from the page's field (as Ctrl+L already did), so the page's caret goes away.</li>
+  <li><b>Volume and mute at once.</b> In m51 a volume or mute change was heard up to 4 seconds late; now it applies right away.</li>
+  <li><b>Sound devices only for media that plays.</b> Pages that preload sounds without playing them (YouTube's search sounds) no longer open a sound stream each. With no speakers or headphones at all, video plays on silently instead of waiting.</li>
+  <li><b>H.264 decoding in low-latency mode,</b> so the decoder never holds more pictures than the browser waits for (the "25 in, 1 out" line in your about:media).</li>
+  <li><b>about:media</b> says its decoder and sink counts are for all tabs, and each sink's state (not played yet, on a device, no device).</li>
+  <li>From the phone's YouTube work (#99): a box that starts invisible and is meant to fade in with an animation is drawn (animations do not run yet), an SVG mask that draws nothing hides what it masks (the pink bar over Subscribe), and fixed boxes inside a transformed box stay inside it.</li>
+</ul>
+<h2>Please check</h2>
+<ol>
+  <li>Type in DuckDuckGo's and Google's search box: one caret, right after the last letter. Click the address bar: the page's caret disappears.</li>
+  <li>about:media before anything: "decoders 0 open in all tabs ... WASAPI sinks 0 open in all tabs (0 on a device ...)".</li>
+  <li>A plain mp4 (https://www.w3schools.com/html/html5_video.asp): click the video's play bar; picture and sound in sync. Change the volume or mute in the page's controls: heard at once.</li>
+  <li>YouTube: open a video and press mute and unmute while it plays. Copy about:media (the "WASAPI sinks ... on a device" line) and export the error log.</li>
+  <li>Leave the pages: "decoders 0 open", "WASAPI sinks 0 open".</li>
+</ol>
+<p><b>Known, not fixed here:</b> YouTube still stops after about a minute with "Something went wrong" (YouTube stops sending video when its check of the browser does not pass; it happens on Linux too and is being investigated separately), and the "Object.open is not a function" message from your log is part of that investigation. Decoding is on the CPU; HDR and protected video are not supported.</p>
