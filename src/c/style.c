@@ -2359,6 +2359,10 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         case CSS_EMPTY_CELLS:
             style->empty_cells_hide = source->empty_cells_hide;
             return;
+        case CSS_ANIMATION:
+        case CSS_ANIMATION_NAME:
+            style->animated = source->animated;
+            return;
         case CSS_DISPLAY:
             style->display = source->display;
             return;
@@ -2961,6 +2965,10 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
     case CSS_EMPTY_CELLS:
         if (keyword(value, length, "hide") || keyword(value, length, "show"))
             style->empty_cells_hide = keyword(value, length, "hide");
+        return;
+    case CSS_ANIMATION:
+    case CSS_ANIMATION_NAME:
+        style->animated = length > 0 && !keyword(value, length, "none");
         return;
     case CSS_CAPTION_SIDE:
         // block-start / block-end are top / bottom in horizontal writing (the only mode here).

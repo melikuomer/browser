@@ -3867,7 +3867,7 @@ static uint32_t paint_segment_open(Layout *layout, uint32_t node, const Computed
     segment->context = stacked || computed->position == POSITION_FIXED || computed->position == POSITION_STICKY || computed->opacity < 1 ||
                        translated;
     segment->deferred = (uint8_t)always;
-    segment->transparent = computed->opacity <= 0;
+    segment->transparent = computed->opacity <= 0 && !computed->animated;
     return layout->segment_count++;
 }
 

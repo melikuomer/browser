@@ -2293,6 +2293,14 @@ static void test_opacity_zero(void)
           "opacity_zero_subtree_paints_nothing", detail);
     check(count_kind(&parsed, DISPLAY_LINK) == 1, "opacity_zero_link_still_tappable", detail);
     free(parsed.items);
+    // opacity:0 with a CSS animation is how pages fade content in; animations do not run here, so
+    // the box is painted as it would end up, not hidden for good.
+    parsed = layout_html("<style>body{margin:0} .in{opacity:0;animation:appear 1s ease forwards;background:#ff0000}"
+                         " @keyframes appear{to{opacity:1}}</style><div class=in>faded in</div>",
+                         400);
+    check(count_rects_of_color(&parsed, 0xFFFF0000u) == 1 && text_item(&parsed, "faded in") != NULL, "opacity_zero_with_animation_still_paints",
+          NULL);
+    free(parsed.items);
     // Opacity between 0 and 1 still paints (drawn opaque until the painters learn OPACITY).
     parsed = layout_html("<style>body{margin:0}</style><div style='opacity:0.5;background:#ff0000'>half</div>", 400);
     check(count_rects_of_color(&parsed, 0xFFFF0000u) == 1 && text_item(&parsed, "half") != NULL, "opacity_half_still_paints", NULL);
