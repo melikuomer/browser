@@ -871,6 +871,8 @@ int win32_media_decoder_output(WindowsMedia *media, uint64_t handle, PlatformMed
             continue;
         }
         if (FAILED(result) || !buffer.pSample) {
+            if (decoder->provides_samples && buffer.pSample)
+                IMFSample_Release(buffer.pSample);
             snprintf(text, sizeof text, "%s: ProcessOutput failed (0x%08lx)", decoder->name, (unsigned long)(uint32_t)result);
             set_error(media, text);
             return -1;

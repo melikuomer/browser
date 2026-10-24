@@ -2171,3 +2171,49 @@ closed: after leaving a page with video it must read "decoders 0 open", "WASAPI 
 **Verification here.** zig cross-compile with -Werror (windows_compile and the exe), the host suite media_windows on
 the fakes (plus gcc ASan+UBSan, and TSan on a case with a real render thread), check-windows.sh: ole32 and avrt
 imported, mfplat not imported but named for LoadLibrary. The owner's checklist is in the release notes and the result.
+
+### #101 status: what landed against the design above
+
+- **Files.** src/win32/win32_media.h (WindowsMedia, the decoder and sink records, WindowsMediaApi), win32_media.c (the
+  codec table and Windows' documented limits, input types, output negotiation, the converters' plumbing, the probe,
+  the sink's two sides, about:media, the real WindowsMediaApi under `#ifdef _WIN32`), the skin's forwarders, frame
+  store (ShownVideo under App.lock) and video callback; tests/fake_win32/ (include/ stand-ins for windows.h, mfapi.h,
+  mftransform.h, audioclient.h, mmdeviceapi.h... declaring only what win32_media.c calls, with the real GUID values;
+  fake_win32.c: media types, samples, buffers with a 2D face, MFTs, activation objects, an endpoint, a client with a
+  clock, events and threads as pthreads in threaded mode), tests/test_media_windows.c (suite media_windows).
+- **Changes from the design, and why.**
+  - *win32_media.h includes windows.h only.* The MF headers bring msxml.h, whose NODE_ELEMENT/NODE_TEXT enumerators
+    collide with dom.h's in every skin file that includes both (windows_compile failed three files). The COM types are
+    opaque struct tags there (mingw's tags), and only win32_media.c includes the MF and WASAPI headers.
+  - *The GUIDs are defined in win32_media.c* (initguid.h first; mingw's DEFINE_GUID is selectany), so nothing links
+    mfuuid or uuid: the brief's "mfuuid" import does not exist as a DLL, and mf.dll is not needed (no media session).
+  - *`ahead` counts the frames the same wake queued* (found by a mutant that survived: the extrapolation cap was
+    computed before the fill, so it was smaller than what the device held).
+- **Threads, for #99's media thread.** Every seam function may be called from any one thread at a time: COM is
+  initialised on the calling thread at first use, and video_frame takes App.lock and posts to the window. If #99 moves
+  decoder calls to a media thread while about:media's status stays on the core thread, win32_media_status reads the
+  decoder slots unsynchronised (display only): give it a copy under a lock then.
+- **Not done, with reasons.** Hardware decoding (D3D11, asynchronous MFTs): see the design; software only.
+  IMMNotificationClient (following a default-device change without an unplug). HDR (refused at canPlayType as on
+  Android). Encrypted media (no CDM). Video still paced by the core thread: audio plays on through 4 s of page script,
+  the picture waits for the next tick (#99's media thread would fix both skins). Every new picture repaints the whole
+  window (the skin's one-DIB design): a cost at 60 fps, not measured. The decoders' own threading and the conversion
+  (scalar C, ~2 Mpx per 1080p picture) are not measured: nothing here runs Windows.
+- **Checked here** (Linux, no Windows): media_windows on the fakes (also gcc ASan+UBSan and TSan; 13 mutants of
+  win32_media.c, each caught), windows_compile with -Werror, the exe linked by zig for x86_64-windows-gnu,
+  check-windows.sh: ole32 and AVRT imported, mfplat/mf not imported but mfplat.dll and its six functions named (the
+  same checks fail on m47, as they should).
+
+**Owner's checklist (Windows).** Copy about:media's platform line at each step.
+1. about:media before anything: "Media Foundation, software decoder MFTs (not loaded yet); decoders 0 open ...
+   WASAPI sinks 0 open". Windows N without the Media Feature Pack: "Media Foundation unavailable: mfplat.dll not
+   found ...".
+2. A plain mp4: https://www.w3schools.com/html/html5_video.asp (H.264 + AAC), or a local file served over http (the
+   core has no file:// scheme: `python -m http.server` beside a page with `<video src=clip.mp4 controls>`). Play:
+   picture moves, sound in sync; about:media lists "Microsoft H264 Video Decoder MFT (NV12 WxH; ...)", the AAC MFT,
+   pictures converted rising, "48000 Hz 2 ch: ring N of 4000 ms, ran short N".
+3. An MSE page: https://nickdesaulniers.github.io/netfix/demo/bufferAll.html.
+4. YouTube (www.youtube.com): load, play with sound, its controls over the picture, pause, seek; about:media's codec
+   answers (H.264/VP9/AV1/Opus yes or no, Opus's probe layout) and the error log export either way.
+5. Unplug headphones while playing: sound moves to the speakers, "devices lost 1".
+6. Leave the page: "decoders 0 open", "WASAPI sinks 0 open"; anything above 0 is a leak.
