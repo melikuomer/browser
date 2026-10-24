@@ -1,0 +1,4 @@
+  (pages ok 150/150; writer: writes 76 corrupt 0; reader: hits 75 misses 75 writes 75 corrupt 0)
+FAIL flush_returns_when_paused_mid_job: flush still waiting 2 s after the paused writer finished its job (writes then 1, at the end 3)
+suite script_cache: passed 26 failed 1 skipped 0
+exit 1

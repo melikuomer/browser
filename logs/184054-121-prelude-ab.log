@@ -1,0 +1,184 @@
+start: 2026-10-24 18:40:54, load: 0.98 0.55 0.73, tree: 4a5e8cf
+(cc: clang version 22.1.8); base 7a10e11, new 4a5e8cf; 21 runs per process; 15 rounds; load 1.12 0.63 0.75
+RUN base with prelude    example.com.html + script using location and MutationObserver: median 4138.9 us (min 3867.2, max 4372.0), page arena 1179648 bytes
+RUN base with prelude    example.com.html: navigate median 3555.6 us (min 3351.9, max 4022.7, 21 runs), page arena 1114112 bytes reserved
+RUN base with prelude    google-home-tr.html + script using location and MutationObserver: median 4099.5 us (min 3857.8, max 4397.4), page arena 1245184 bytes
+RUN base with prelude    google-home-tr.html: navigate median 3707.7 us (min 3461.6, max 4477.4, 21 runs), page arena 1179648 bytes reserved
+RUN new with prelude    example.com.html + script using location and MutationObserver: median 3957.0 us (min 3673.9, max 4423.1), page arena 1179648 bytes
+RUN new with prelude    example.com.html: navigate median 3606.8 us (min 3356.4, max 3815.5, 21 runs), page arena 1114112 bytes reserved
+RUN new with prelude    google-home-tr.html + script using location and MutationObserver: median 4097.9 us (min 3823.5, max 4429.5), page arena 1245184 bytes
+RUN new with prelude    google-home-tr.html: navigate median 3686.8 us (min 3438.7, max 3857.7, 21 runs), page arena 1179648 bytes reserved
+RUN base2 with prelude    example.com.html + script using location and MutationObserver: median 4127.9 us (min 3731.2, max 4364.9), page arena 1179648 bytes
+RUN base2 with prelude    example.com.html: navigate median 3593.0 us (min 3345.0, max 3891.9, 21 runs), page arena 1114112 bytes reserved
+RUN base2 with prelude    google-home-tr.html + script using location and MutationObserver: median 4102.0 us (min 3742.0, max 4630.3), page arena 1245184 bytes
+RUN base2 with prelude    google-home-tr.html: navigate median 3719.0 us (min 3437.9, max 3850.3, 21 runs), page arena 1179648 bytes reserved
+RUN new with prelude    example.com.html + script using location and MutationObserver: median 3866.8 us (min 3652.3, max 4366.5), page arena 1179648 bytes
+RUN new with prelude    example.com.html: navigate median 3544.6 us (min 3338.2, max 3950.1, 21 runs), page arena 1114112 bytes reserved
+RUN new with prelude    google-home-tr.html + script using location and MutationObserver: median 4030.6 us (min 3789.2, max 4661.0), page arena 1245184 bytes
+RUN new with prelude    google-home-tr.html: navigate median 3547.6 us (min 3399.8, max 3931.5, 21 runs), page arena 1179648 bytes reserved
+RUN base2 with prelude    example.com.html + script using location and MutationObserver: median 4061.5 us (min 3839.8, max 4300.5), page arena 1179648 bytes
+RUN base2 with prelude    example.com.html: navigate median 3640.9 us (min 3439.3, max 3819.6, 21 runs), page arena 1114112 bytes reserved
+RUN base2 with prelude    google-home-tr.html + script using location and MutationObserver: median 4086.4 us (min 3783.5, max 4695.8), page arena 1245184 bytes
+RUN base2 with prelude    google-home-tr.html: navigate median 3694.4 us (min 3428.1, max 4019.9, 21 runs), page arena 1179648 bytes reserved
+RUN base with prelude    example.com.html + script using location and MutationObserver: median 4118.6 us (min 3878.6, max 4204.3), page arena 1179648 bytes
+RUN base with prelude    example.com.html: navigate median 3501.9 us (min 3337.5, max 3923.3, 21 runs), page arena 1114112 bytes reserved
+RUN base with prelude    google-home-tr.html + script using location and MutationObserver: median 4049.5 us (min 3771.6, max 4864.7), page arena 1245184 bytes
+RUN base with prelude    google-home-tr.html: navigate median 3616.5 us (min 3446.3, max 3912.6, 21 runs), page arena 1179648 bytes reserved
+RUN base2 with prelude    example.com.html + script using location and MutationObserver: median 4035.0 us (min 3926.8, max 4312.3), page arena 1179648 bytes
+RUN base2 with prelude    example.com.html: navigate median 3552.0 us (min 3356.9, max 3861.5, 21 runs), page arena 1114112 bytes reserved
+RUN base2 with prelude    google-home-tr.html + script using location and MutationObserver: median 4111.9 us (min 3750.9, max 4525.5), page arena 1245184 bytes
+RUN base2 with prelude    google-home-tr.html: navigate median 3724.9 us (min 3472.0, max 4016.8, 21 runs), page arena 1179648 bytes reserved
+RUN base with prelude    example.com.html + script using location and MutationObserver: median 4079.7 us (min 3726.7, max 4590.2), page arena 1179648 bytes
+RUN base with prelude    example.com.html: navigate median 3602.9 us (min 3359.3, max 3751.2, 21 runs), page arena 1114112 bytes reserved
+RUN base with prelude    google-home-tr.html + script using location and MutationObserver: median 4019.7 us (min 3740.4, max 4629.1), page arena 1245184 bytes
+RUN base with prelude    google-home-tr.html: navigate median 3518.2 us (min 3418.7, max 3919.0, 21 runs), page arena 1179648 bytes reserved
+RUN new with prelude    example.com.html + script using location and MutationObserver: median 3954.0 us (min 3710.7, max 4055.2), page arena 1179648 bytes
+RUN new with prelude    example.com.html: navigate median 3517.6 us (min 3343.9, max 3707.4, 21 runs), page arena 1114112 bytes reserved
+RUN new with prelude    google-home-tr.html + script using location and MutationObserver: median 4067.4 us (min 3741.9, max 4340.7), page arena 1245184 bytes
+RUN new with prelude    google-home-tr.html: navigate median 3623.9 us (min 3402.2, max 3846.8, 21 runs), page arena 1179648 bytes reserved
+RUN base with prelude    example.com.html + script using location and MutationObserver: median 4220.9 us (min 4006.1, max 4449.4), page arena 1179648 bytes
+RUN base with prelude    example.com.html: navigate median 3579.4 us (min 3372.8, max 3874.6, 21 runs), page arena 1114112 bytes reserved
+RUN base with prelude    google-home-tr.html + script using location and MutationObserver: median 4070.5 us (min 3836.3, max 4319.8), page arena 1245184 bytes
+RUN base with prelude    google-home-tr.html: navigate median 3712.8 us (min 3454.3, max 3889.2, 21 runs), page arena 1179648 bytes reserved
+RUN new with prelude    example.com.html + script using location and MutationObserver: median 3921.4 us (min 3708.2, max 4538.5), page arena 1179648 bytes
+RUN new with prelude    example.com.html: navigate median 3478.6 us (min 3350.7, max 3752.1, 21 runs), page arena 1114112 bytes reserved
+RUN new with prelude    google-home-tr.html + script using location and MutationObserver: median 4012.6 us (min 3896.9, max 4436.5), page arena 1245184 bytes
+RUN new with prelude    google-home-tr.html: navigate median 3597.4 us (min 3435.1, max 3822.9, 21 runs), page arena 1179648 bytes reserved
+RUN base2 with prelude    example.com.html + script using location and MutationObserver: median 4133.7 us (min 3848.4, max 4428.5), page arena 1179648 bytes
+RUN base2 with prelude    example.com.html: navigate median 3492.8 us (min 3346.4, max 3786.0, 21 runs), page arena 1114112 bytes reserved
+RUN base2 with prelude    google-home-tr.html + script using location and MutationObserver: median 4028.1 us (min 3760.4, max 4422.1), page arena 1245184 bytes
+RUN base2 with prelude    google-home-tr.html: navigate median 3742.6 us (min 3586.4, max 4102.5, 21 runs), page arena 1179648 bytes reserved
+RUN new with prelude    example.com.html + script using location and MutationObserver: median 4022.4 us (min 3669.0, max 4534.6), page arena 1179648 bytes
+RUN new with prelude    example.com.html: navigate median 3525.4 us (min 3350.3, max 4063.8, 21 runs), page arena 1114112 bytes reserved
+RUN new with prelude    google-home-tr.html + script using location and MutationObserver: median 4100.0 us (min 3774.5, max 4736.0), page arena 1245184 bytes
+RUN new with prelude    google-home-tr.html: navigate median 3726.7 us (min 3434.5, max 3962.8, 21 runs), page arena 1179648 bytes reserved
+RUN base2 with prelude    example.com.html + script using location and MutationObserver: median 4109.5 us (min 3700.8, max 4401.6), page arena 1179648 bytes
+RUN base2 with prelude    example.com.html: navigate median 3564.0 us (min 3353.1, max 4001.3, 21 runs), page arena 1114112 bytes reserved
+RUN base2 with prelude    google-home-tr.html + script using location and MutationObserver: median 4036.1 us (min 3785.5, max 4424.2), page arena 1245184 bytes
+RUN base2 with prelude    google-home-tr.html: navigate median 3777.7 us (min 3699.6, max 3913.1, 21 runs), page arena 1179648 bytes reserved
+RUN base with prelude    example.com.html + script using location and MutationObserver: median 4538.1 us (min 4088.4, max 4838.9), page arena 1179648 bytes
+RUN base with prelude    example.com.html: navigate median 3992.2 us (min 3878.6, max 4160.4, 21 runs), page arena 1114112 bytes reserved
+RUN base with prelude    google-home-tr.html + script using location and MutationObserver: median 4467.5 us (min 4339.7, max 4875.3), page arena 1245184 bytes
+RUN base with prelude    google-home-tr.html: navigate median 4091.0 us (min 3734.7, max 4250.2, 21 runs), page arena 1179648 bytes reserved
+RUN base2 with prelude    example.com.html + script using location and MutationObserver: median 4623.9 us (min 4344.9, max 5129.9), page arena 1179648 bytes
+RUN base2 with prelude    example.com.html: navigate median 3980.0 us (min 3913.0, max 4160.7, 21 runs), page arena 1114112 bytes reserved
+RUN base2 with prelude    google-home-tr.html + script using location and MutationObserver: median 4566.1 us (min 4419.9, max 5020.2), page arena 1245184 bytes
+RUN base2 with prelude    google-home-tr.html: navigate median 4298.6 us (min 4084.2, max 4554.3, 21 runs), page arena 1179648 bytes reserved
+RUN base with prelude    example.com.html + script using location and MutationObserver: median 4647.9 us (min 4221.0, max 5067.3), page arena 1179648 bytes
+RUN base with prelude    example.com.html: navigate median 3996.6 us (min 3914.7, max 4862.1, 21 runs), page arena 1114112 bytes reserved
+RUN base with prelude    google-home-tr.html + script using location and MutationObserver: median 4073.8 us (min 3725.8, max 4460.9), page arena 1245184 bytes
+RUN base with prelude    google-home-tr.html: navigate median 4218.4 us (min 4002.3, max 5299.3, 21 runs), page arena 1179648 bytes reserved
+RUN new with prelude    example.com.html + script using location and MutationObserver: median 3981.5 us (min 3758.2, max 4232.5), page arena 1179648 bytes
+RUN new with prelude    example.com.html: navigate median 3667.3 us (min 3365.1, max 4691.5, 21 runs), page arena 1114112 bytes reserved
+RUN new with prelude    google-home-tr.html + script using location and MutationObserver: median 4365.2 us (min 3888.2, max 4925.2), page arena 1245184 bytes
+RUN new with prelude    google-home-tr.html: navigate median 3707.8 us (min 3447.6, max 4181.2, 21 runs), page arena 1179648 bytes reserved
+RUN base with prelude    example.com.html + script using location and MutationObserver: median 4067.4 us (min 3932.1, max 4467.7), page arena 1179648 bytes
+RUN base with prelude    example.com.html: navigate median 3537.8 us (min 3330.9, max 3737.7, 21 runs), page arena 1114112 bytes reserved
+RUN base with prelude    google-home-tr.html + script using location and MutationObserver: median 4088.7 us (min 3758.4, max 4430.2), page arena 1245184 bytes
+RUN base with prelude    google-home-tr.html: navigate median 3731.9 us (min 3435.7, max 4006.7, 21 runs), page arena 1179648 bytes reserved
+RUN new with prelude    example.com.html + script using location and MutationObserver: median 3793.4 us (min 3650.3, max 4333.9), page arena 1179648 bytes
+RUN new with prelude    example.com.html: navigate median 3576.6 us (min 3341.6, max 3766.5, 21 runs), page arena 1114112 bytes reserved
+RUN new with prelude    google-home-tr.html + script using location and MutationObserver: median 4078.8 us (min 3715.7, max 4667.1), page arena 1245184 bytes
+RUN new with prelude    google-home-tr.html: navigate median 3633.7 us (min 3416.9, max 4013.4, 21 runs), page arena 1179648 bytes reserved
+RUN base2 with prelude    example.com.html + script using location and MutationObserver: median 4204.9 us (min 3920.4, max 4436.1), page arena 1179648 bytes
+RUN base2 with prelude    example.com.html: navigate median 3623.0 us (min 3346.4, max 3774.3, 21 runs), page arena 1114112 bytes reserved
+RUN base2 with prelude    google-home-tr.html + script using location and MutationObserver: median 4077.7 us (min 3809.8, max 4362.6), page arena 1245184 bytes
+RUN base2 with prelude    google-home-tr.html: navigate median 3733.3 us (min 3428.5, max 3974.5, 21 runs), page arena 1179648 bytes reserved
+RUN new with prelude    example.com.html + script using location and MutationObserver: median 4014.2 us (min 3678.8, max 4130.7), page arena 1179648 bytes
+RUN new with prelude    example.com.html: navigate median 3594.3 us (min 3341.6, max 3897.2, 21 runs), page arena 1114112 bytes reserved
+RUN new with prelude    google-home-tr.html + script using location and MutationObserver: median 4118.1 us (min 3740.6, max 4505.4), page arena 1245184 bytes
+RUN new with prelude    google-home-tr.html: navigate median 3612.7 us (min 3450.9, max 3885.8, 21 runs), page arena 1179648 bytes reserved
+RUN base2 with prelude    example.com.html + script using location and MutationObserver: median 4258.5 us (min 3991.5, max 5056.7), page arena 1179648 bytes
+RUN base2 with prelude    example.com.html: navigate median 3997.9 us (min 3887.8, max 4655.1, 21 runs), page arena 1114112 bytes reserved
+RUN base2 with prelude    google-home-tr.html + script using location and MutationObserver: median 3994.5 us (min 3744.0, max 4479.4), page arena 1245184 bytes
+RUN base2 with prelude    google-home-tr.html: navigate median 3708.1 us (min 3437.9, max 3854.0, 21 runs), page arena 1179648 bytes reserved
+RUN base with prelude    example.com.html + script using location and MutationObserver: median 4082.3 us (min 3900.2, max 4684.1), page arena 1179648 bytes
+RUN base with prelude    example.com.html: navigate median 3605.5 us (min 3481.9, max 3856.2, 21 runs), page arena 1114112 bytes reserved
+RUN base with prelude    google-home-tr.html + script using location and MutationObserver: median 4133.0 us (min 3788.5, max 4481.0), page arena 1245184 bytes
+RUN base with prelude    google-home-tr.html: navigate median 3712.1 us (min 3427.2, max 3856.7, 21 runs), page arena 1179648 bytes reserved
+RUN base2 with prelude    example.com.html + script using location and MutationObserver: median 4146.2 us (min 3909.3, max 4571.9), page arena 1179648 bytes
+RUN base2 with prelude    example.com.html: navigate median 3636.7 us (min 3364.3, max 4150.0, 21 runs), page arena 1114112 bytes reserved
+RUN base2 with prelude    google-home-tr.html + script using location and MutationObserver: median 4000.3 us (min 3742.9, max 4447.2), page arena 1245184 bytes
+RUN base2 with prelude    google-home-tr.html: navigate median 3759.1 us (min 3440.2, max 4100.4, 21 runs), page arena 1179648 bytes reserved
+RUN base with prelude    example.com.html + script using location and MutationObserver: median 4406.5 us (min 3944.7, max 4741.8), page arena 1179648 bytes
+RUN base with prelude    example.com.html: navigate median 3583.7 us (min 3357.1, max 3735.1, 21 runs), page arena 1114112 bytes reserved
+RUN base with prelude    google-home-tr.html + script using location and MutationObserver: median 4270.3 us (min 4069.8, max 12628.9), page arena 1245184 bytes
+RUN base with prelude    google-home-tr.html: navigate median 8228.8 us (min 4037.8, max 12456.8, 21 runs), page arena 1179648 bytes reserved
+RUN new with prelude    example.com.html + script using location and MutationObserver: median 3950.8 us (min 3751.7, max 4504.5), page arena 1179648 bytes
+RUN new with prelude    example.com.html: navigate median 3957.9 us (min 3926.2, max 4214.8, 21 runs), page arena 1114112 bytes reserved
+RUN new with prelude    google-home-tr.html + script using location and MutationObserver: median 4146.1 us (min 3782.1, max 4512.4), page arena 1245184 bytes
+RUN new with prelude    google-home-tr.html: navigate median 3808.7 us (min 3458.3, max 4462.4, 21 runs), page arena 1179648 bytes reserved
+RUN base with prelude    example.com.html + script using location and MutationObserver: median 4123.7 us (min 3938.9, max 4405.7), page arena 1179648 bytes
+RUN base with prelude    example.com.html: navigate median 3617.1 us (min 3351.2, max 3876.4, 21 runs), page arena 1114112 bytes reserved
+RUN base with prelude    google-home-tr.html + script using location and MutationObserver: median 3914.3 us (min 3733.1, max 4385.1), page arena 1245184 bytes
+RUN base with prelude    google-home-tr.html: navigate median 3790.8 us (min 3627.4, max 4017.2, 21 runs), page arena 1179648 bytes reserved
+RUN new with prelude    example.com.html + script using location and MutationObserver: median 3913.3 us (min 3669.0, max 4292.1), page arena 1179648 bytes
+RUN new with prelude    example.com.html: navigate median 3555.7 us (min 3358.4, max 3783.2, 21 runs), page arena 1114112 bytes reserved
+RUN new with prelude    google-home-tr.html + script using location and MutationObserver: median 4136.8 us (min 3796.8, max 4444.0), page arena 1245184 bytes
+RUN new with prelude    google-home-tr.html: navigate median 3966.9 us (min 3705.1, max 4383.6, 21 runs), page arena 1179648 bytes reserved
+RUN base2 with prelude    example.com.html + script using location and MutationObserver: median 4096.6 us (min 3926.8, max 4549.1), page arena 1179648 bytes
+RUN base2 with prelude    example.com.html: navigate median 3635.6 us (min 3350.8, max 3775.0, 21 runs), page arena 1114112 bytes reserved
+RUN base2 with prelude    google-home-tr.html + script using location and MutationObserver: median 4071.5 us (min 3770.3, max 4480.9), page arena 1245184 bytes
+RUN base2 with prelude    google-home-tr.html: navigate median 3741.6 us (min 3593.2, max 4205.5, 21 runs), page arena 1179648 bytes reserved
+RUN new with prelude    example.com.html + script using location and MutationObserver: median 3902.6 us (min 3670.5, max 4332.2), page arena 1179648 bytes
+RUN new with prelude    example.com.html: navigate median 3632.0 us (min 3353.6, max 3781.9, 21 runs), page arena 1114112 bytes reserved
+RUN new with prelude    google-home-tr.html + script using location and MutationObserver: median 4151.4 us (min 3772.8, max 4678.4), page arena 1245184 bytes
+RUN new with prelude    google-home-tr.html: navigate median 3718.9 us (min 3474.2, max 3922.7, 21 runs), page arena 1179648 bytes reserved
+RUN base2 with prelude    example.com.html + script using location and MutationObserver: median 4162.4 us (min 3981.3, max 4436.8), page arena 1179648 bytes
+RUN base2 with prelude    example.com.html: navigate median 3598.1 us (min 3340.4, max 3804.4, 21 runs), page arena 1114112 bytes reserved
+RUN base2 with prelude    google-home-tr.html + script using location and MutationObserver: median 4095.6 us (min 3862.9, max 4391.6), page arena 1245184 bytes
+RUN base2 with prelude    google-home-tr.html: navigate median 3570.3 us (min 3410.2, max 3872.0, 21 runs), page arena 1179648 bytes reserved
+RUN base with prelude    example.com.html + script using location and MutationObserver: median 4138.1 us (min 3960.1, max 4323.2), page arena 1179648 bytes
+RUN base with prelude    example.com.html: navigate median 3650.0 us (min 3359.5, max 3915.7, 21 runs), page arena 1114112 bytes reserved
+RUN base with prelude    google-home-tr.html + script using location and MutationObserver: median 4014.5 us (min 3771.4, max 4546.7), page arena 1245184 bytes
+RUN base with prelude    google-home-tr.html: navigate median 3737.3 us (min 3447.7, max 4008.4, 21 runs), page arena 1179648 bytes reserved
+RUN base2 with prelude    example.com.html + script using location and MutationObserver: median 4165.9 us (min 3979.7, max 4338.7), page arena 1179648 bytes
+RUN base2 with prelude    example.com.html: navigate median 3634.3 us (min 3374.5, max 4012.6, 21 runs), page arena 1114112 bytes reserved
+RUN base2 with prelude    google-home-tr.html + script using location and MutationObserver: median 4060.1 us (min 3757.2, max 4281.9), page arena 1245184 bytes
+RUN base2 with prelude    google-home-tr.html: navigate median 3694.7 us (min 3459.4, max 3866.4, 21 runs), page arena 1179648 bytes reserved
+RUN base with prelude    example.com.html + script using location and MutationObserver: median 4136.1 us (min 3744.8, max 4250.9), page arena 1179648 bytes
+RUN base with prelude    example.com.html: navigate median 3606.2 us (min 3363.2, max 3904.5, 21 runs), page arena 1114112 bytes reserved
+RUN base with prelude    google-home-tr.html + script using location and MutationObserver: median 4028.9 us (min 3759.4, max 4206.5), page arena 1245184 bytes
+RUN base with prelude    google-home-tr.html: navigate median 3702.9 us (min 3502.8, max 3808.7, 21 runs), page arena 1179648 bytes reserved
+RUN new with prelude    example.com.html + script using location and MutationObserver: median 3993.4 us (min 3676.7, max 4414.1), page arena 1179648 bytes
+RUN new with prelude    example.com.html: navigate median 3650.5 us (min 3402.1, max 3915.7, 21 runs), page arena 1114112 bytes reserved
+RUN new with prelude    google-home-tr.html + script using location and MutationObserver: median 4149.0 us (min 3873.1, max 4504.9), page arena 1245184 bytes
+RUN new with prelude    google-home-tr.html: navigate median 3644.9 us (min 3435.7, max 4095.0, 21 runs), page arena 1179648 bytes reserved
+RUN base with prelude    example.com.html + script using location and MutationObserver: median 4071.5 us (min 3897.6, max 4434.3), page arena 1179648 bytes
+RUN base with prelude    example.com.html: navigate median 3516.8 us (min 3337.9, max 3750.4, 21 runs), page arena 1114112 bytes reserved
+RUN base with prelude    google-home-tr.html + script using location and MutationObserver: median 4043.3 us (min 3742.7, max 4411.5), page arena 1245184 bytes
+RUN base with prelude    google-home-tr.html: navigate median 3668.9 us (min 3431.7, max 3877.6, 21 runs), page arena 1179648 bytes reserved
+RUN new with prelude    example.com.html + script using location and MutationObserver: median 3898.4 us (min 3664.3, max 4571.3), page arena 1179648 bytes
+RUN new with prelude    example.com.html: navigate median 3582.0 us (min 3348.4, max 3783.1, 21 runs), page arena 1114112 bytes reserved
+RUN new with prelude    google-home-tr.html + script using location and MutationObserver: median 4429.5 us (min 4115.7, max 4821.8), page arena 1245184 bytes
+RUN new with prelude    google-home-tr.html: navigate median 4052.3 us (min 3950.7, max 4211.9, 21 runs), page arena 1179648 bytes reserved
+RUN base2 with prelude    example.com.html + script using location and MutationObserver: median 4606.7 us (min 4352.0, max 5107.7), page arena 1179648 bytes
+RUN base2 with prelude    example.com.html: navigate median 4009.0 us (min 3934.1, max 4294.1, 21 runs), page arena 1114112 bytes reserved
+RUN base2 with prelude    google-home-tr.html + script using location and MutationObserver: median 4599.2 us (min 4316.3, max 5036.6), page arena 1245184 bytes
+RUN base2 with prelude    google-home-tr.html: navigate median 4102.8 us (min 3961.2, max 4435.4, 21 runs), page arena 1179648 bytes reserved
+RUN new with prelude    example.com.html + script using location and MutationObserver: median 4369.1 us (min 4219.0, max 5269.8), page arena 1179648 bytes
+RUN new with prelude    example.com.html: navigate median 3988.4 us (min 3921.1, max 4297.0, 21 runs), page arena 1114112 bytes reserved
+RUN new with prelude    google-home-tr.html + script using location and MutationObserver: median 4639.8 us (min 4426.9, max 5020.8), page arena 1245184 bytes
+RUN new with prelude    google-home-tr.html: navigate median 4078.1 us (min 3891.1, max 4838.3, 21 runs), page arena 1179648 bytes reserved
+RUN base2 with prelude    example.com.html + script using location and MutationObserver: median 4104.8 us (min 3727.7, max 4348.9), page arena 1179648 bytes
+RUN base2 with prelude    example.com.html: navigate median 3552.8 us (min 3350.2, max 3837.3, 21 runs), page arena 1114112 bytes reserved
+RUN base2 with prelude    google-home-tr.html + script using location and MutationObserver: median 4013.7 us (min 3740.1, max 4465.7), page arena 1245184 bytes
+RUN base2 with prelude    google-home-tr.html: navigate median 3738.6 us (min 3472.4, max 4217.0, 21 runs), page arena 1179648 bytes reserved
+RUN base with prelude    example.com.html + script using location and MutationObserver: median 4195.9 us (min 3907.4, max 4555.0), page arena 1179648 bytes
+RUN base with prelude    example.com.html: navigate median 3647.9 us (min 3495.3, max 4049.2, 21 runs), page arena 1114112 bytes reserved
+RUN base with prelude    google-home-tr.html + script using location and MutationObserver: median 3979.0 us (min 3757.7, max 4227.8), page arena 1245184 bytes
+RUN base with prelude    google-home-tr.html: navigate median 3680.7 us (min 3427.6, max 3796.1, 21 runs), page arena 1179648 bytes reserved
+RUN base2 with prelude    example.com.html + script using location and MutationObserver: median 4203.1 us (min 3974.9, max 4681.5), page arena 1179648 bytes
+RUN base2 with prelude    example.com.html: navigate median 3556.9 us (min 3369.5, max 3835.1, 21 runs), page arena 1114112 bytes reserved
+RUN base2 with prelude    google-home-tr.html + script using location and MutationObserver: median 4052.4 us (min 3728.2, max 4683.5), page arena 1245184 bytes
+RUN base2 with prelude    google-home-tr.html: navigate median 3728.7 us (min 3435.2, max 3855.2, 21 runs), page arena 1179648 bytes reserved
+RUN base with prelude    example.com.html + script using location and MutationObserver: median 4130.5 us (min 3896.7, max 4453.8), page arena 1179648 bytes
+RUN base with prelude    example.com.html: navigate median 3613.2 us (min 3400.6, max 3838.3, 21 runs), page arena 1114112 bytes reserved
+RUN base with prelude    google-home-tr.html + script using location and MutationObserver: median 4016.8 us (min 3745.9, max 4336.7), page arena 1245184 bytes
+RUN base with prelude    google-home-tr.html: navigate median 3665.5 us (min 3409.1, max 3880.1, 21 runs), page arena 1179648 bytes reserved
+RUN new with prelude    example.com.html + script using location and MutationObserver: median 3771.1 us (min 3640.7, max 4083.9), page arena 1179648 bytes
+RUN new with prelude    example.com.html: navigate median 3583.1 us (min 3334.2, max 3791.1, 21 runs), page arena 1114112 bytes reserved
+RUN new with prelude    google-home-tr.html + script using location and MutationObserver: median 4103.6 us (min 3749.2, max 4457.0), page arena 1245184 bytes
+RUN new with prelude    google-home-tr.html: navigate median 3779.1 us (min 3424.9, max 4060.6, 21 runs), page arena 1179648 bytes reserved
+load 1.15 0.67 0.76
+exit 0

@@ -2647,3 +2647,22 @@ page is made again in place (NAVIGATE_REPLACE of its own URL). Pages already ope
 - **Measured.** Layout A/B (clang 22.1.8, base 0fdf6c6 vs 5e7b4cb, 15 rounds x 21 first frames, load 2.0, one other lane;
   phone not measured) [logs/163222-115-layout-ab.log + verdict]: every row within noise (hackernews layout +0.4 % +-6.6,
   wikipedia +0.3 % +-4.8, kagi -0.7 % +-1.2). The hit-test path itself is not timed by that bench (it runs per tap).
+
+## #121: release m55 (APK), m56 (exe), m57 (Linux) after merging layout (#115) and wa (#114, #123)
+
+- **Measured cost, kept (layout_ab, ab-measure; base 7a10e11 = main before the merges, new 4a5e8cf; 15 rounds x 21 first
+  frames, base/new/base2; no other lane running, load 0.4-1.2 on 2 vCPUs; phone: not measured).**
+
+  | run | hackernews style | wikipedia style | kagi style | marginalia style | log |
+  |---|---|---|---|---|---|
+  | gcc 14.2 (layout_ab.sh's default compiler) | -1.4 % (+-2.6) | -0.3 % (+-1.1) | +0.5 % (+-1.4) | -0.4 % (+-2.2) | logs/183939-121-layout-ab.log |
+  | clang 22.1.8 | +0.7 % (+-1.4) | +0.4 % (+-0.7) | +1.1 % (+-1.2) | +1.5 % (+-1.1) SLOWER | logs/184255-121-layout-ab-clang.log |
+  | clang 22.1.8, again | +0.4 % (+-1.5) | +0.2 % (+-1.0) | +1.5 % (+-1.3) SLOWER | +0.6 % (+-1.8) | logs/*-121-layout-ab-clang-2.log |
+
+  Layout time is within noise on every page in every run, and the hackernews layout gate passes. Style on the two pages
+  with the largest sheets per node (kagi, marginalia) is about 1-1.5 % slower in the clang runs. In each clang run one of
+  the two pages crosses the floor, and the gcc run is within noise. My reading, not measured: #115 added pointer-events
+  as a new inherited property, so every element's cascade does a little more. Kept: it is a one-property cost, about 1 %,
+  on top of #100's 5-7 % on wikipedia and marginalia (NOTES "#100"), which is still undecided.
+- Prelude A/B (two runs, logs/*-121-prelude-ab*.log): navigate within noise on example.com and google-home-tr. No cost
+  from #123's timer intrinsics.

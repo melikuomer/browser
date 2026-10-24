@@ -5635,3 +5635,47 @@
 - Claimed 17:38. claude-usage 84 % weekly all-models (guard lifted for #121 by the owner 17:10, INBOX 7a10e11; still
   recorded at each long step). INBOX read to 17:10. Main before the merges: 7a10e11 (the layout A/B's A). compat, viz,
   vthread already in main (0 commits outside it each).
+- Merged: 0107789 layout (#115) and 4a5e8cf wa (#114 report and fixture, #123 timer fix). Conflicts: NOTES.md and
+  PROGRESS.md appends only (both sides kept; the merged sections placed before this one). src/c/css.c, layout.c and
+  tests/test_layout.c auto-merged.
+- 17:41 gates started on the frozen worktree out/tmp-w-9f071a/frozen (4a5e8cf): host suites, then ASan+UBSan (all C suites), then TSan (browser, media_element, about); usage weekly 84 %.
+- 17:41-18:02 Phase 1 host suites on the frozen merged tree 4a5e8cf [logs/174112-121-host-tests.log] (load 0.30 at start; clang 22.1.8; openjdk 21.0.12.1): "suites failed 0", exit 0.
+  layout 265/0/0, css 33/0/0, style 86/0/0, selector 100/0/0, web_globals 432/0/0, js_workers 55/0/0, js_dom 93/0/0,
+  browser 183/0/0, media_element 61/0/0, about 114/0/0, media_windows 64/0/0, media_android 45/0/0, script_cache 27/0/0,
+  html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0, ShellTest 14/0/0, DomTest 17/0/0, BrowserTest
+  17/0/0, "suite wpt_fast: passed 273 failed 265 skipped 0 (regressions 0, improved 14)" (no url/failure.html flake, so no
+  rerun), kagi_stream 2/0/0, raster_diff 6/0/0, linux_smoke 28/0/0. Usage 84 %.
+- 18:02-18:28 ASan+UBSan on the same frozen tree [logs/180245-121-asan.log] (gcc 14.2.0): "suites failed 1", exit 1. The
+  one failure is script_cache 26/1/0, flush_returns_when_paused_mid_job ("flush still waiting 2 s after the paused writer
+  finished its job"), the known one (#122, held); rerun alone once [logs/*-121-asan-script-cache-rerun.log]: the same,
+  "suite script_cache: passed 26 failed 1 skipped 0". Every suite the merges touched is clean: layout 265/0/0, css 33/0/0,
+  style 86/0/0, selector 100/0/0, forms 62/0/0, web_globals 432/0/0, js_dom 93/0/0, js_lifetime 22/0/0, js_timers 30/0/0,
+  js_events 45/0/0, js_scripts 34/0/0, js_forms 43/0/0, js_frames 49/0/0, js_workers 55/0/0, browser 183/0/0,
+  media_element 60/0/0 (61 on the host: threaded_huge_append_keeps_pictures is a time bound compiled out under
+  sanitizers, tests/test_media_element.c:571), about 114/0/0. The one ASan SEGV report is test_error_log's deliberate crash
+  child (tests/test_error_log.c:140). Skipped under SANITIZE by design: linux_smoke, DomTest, BrowserTest, raster_diff.
+- 18:28-18:31 TSan (gcc 14.2.0 -fsanitize=thread -Wno-error=tsan, under setarch x86_64 -R; run.sh's own source lists)
+  [logs/182808-121-tsan.log]: browser 183/0/0, media_element 60/0/0, about 114/0/0; "tsan suites failed 0";
+  ThreadSanitizer reports 0 in each.
+- 18:3x usage weekly all-models 85 % (guard lifted for #121, owner 17:10). Phase 2 started on the frozen tree: Speedometer, layout A/B (base 7a10e11, out/tmp-w-9f071a/base; hackernews wikipedia kagi marginalia, 15 rounds), prelude A/B (base 7a10e11, 15 rounds).
+- 18:33-18:39 Speedometer run INVALID [logs/183301-121-speedometer.log]: tests/fixtures/speedometer is untracked (gitignored)
+  in main, so the frozen worktree had none; speedometer-suites.sh:16 could not cd there, no server came up and every
+  workload read "no client" while waiting out its 180 s. The coordinator stopped it. Rerun below with main's fixtures
+  symlinked into the frozen copy.
+- 18:39-18:40 layout A/B [logs/183939-121-layout-ab.log + -verdict.log]: all 12 rows within noise, "gate hackernews layout:
+  PASS"; but built with /usr/bin/gcc (layout_ab.sh's default; HOST_CC was not set), not clang as #100/#115 measured.
+  Rerun with HOST_CC=~/tools/bin/cc below. Prelude A/B [logs/184054-121-prelude-ab.log + -verdict.log; clang 22.1.8]:
+  navigate within noise on both pages (-0.6 %, -0.1 %, floor +-1.6 %); "touched" example.com faster by 4.5 %,
+  google-home-tr slower by 1.7 % (A/A +0.5 %). Opposite signs on the same change: rerun once to see if either holds.
+- 18:42-18:44 layout A/B, clang 22.1.8 (HOST_CC=~/tools/bin/cc) [logs/184255-121-layout-ab-clang.log + -verdict.log]: "gate
+  hackernews layout: PASS"; 10 of 12 rows within noise; marginalia style +1.5 % (floor +-1.1 %) and total +1.3 % (floor
+  +-1.0 %) SLOWER; kagi style +1.1 % (floor +-1.2 %) within noise. Third run, clang [logs/*-121-layout-ab-clang-2.log +
+  -verdict.log]: "gate hackernews layout: PASS"; kagi style +1.5 % (floor +-1.3 %) and total +1.4 % (floor +-1.0 %)
+  SLOWER; marginalia style +0.6 % (floor +-1.8 %) within noise. Hackernews and wikipedia within noise in all three runs.
+  Recorded as a cost in NOTES "#121".
+- Prelude A/B second run [logs/*-121-prelude-ab-2.log + -verdict.log; clang]: navigate within noise on both pages (-0.3 %,
+  floor +-3.1 %; -0.1 %, floor +-1.7 %); example.com "touched" faster by 5.4 % again; google-home-tr "touched" +1.0 %,
+  within noise (floor +-4.5 %). The first run's google +1.7 % did not repeat: no prelude cost shown.
+- 18:44-18:45 Speedometer, with the fixtures symlinked [logs/*-121-speedometer-2.log]: 20 of 20 workloads "done true"
+  with "no error", every step finished (3/3; the two Editor workloads 2/2). The log ends "exit 1": that is the script's
+  last pipeline (a grep that finds no error lines, under pipefail), as in m49's run [logs/115451-99-speedometer.log].
