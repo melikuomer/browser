@@ -460,6 +460,8 @@ static size_t op_size(const char *bytes, size_t at, size_t end)
         size = 48;
     } else if (kind == DISPLAY_BORDER) {
         size = 88;
+    } else if (kind == DISPLAY_VIDEO) {
+        size = 36;
     } else if (kind == DISPLAY_PATH) {
         if (at + 32 > end)
             return 0;
@@ -3912,7 +3914,7 @@ static void shift_items(Layout *layout, size_t offset, size_t end, float dx, flo
             put_f32(layout->bytes + at + 20, tile_x + dx);
             put_f32(layout->bytes + at + 24, tile_y + dy);
         } else if (kind != DISPLAY_TEXT && kind != DISPLAY_LINK && kind != DISPLAY_RECT && kind != DISPLAY_IMAGE && kind != DISPLAY_CLIP_PUSH &&
-                   kind != DISPLAY_PATH) {
+                   kind != DISPLAY_PATH && kind != DISPLAY_VIDEO) {
             at += size;  // CLIP_POP, LAYER: nothing to move
             continue;
         }

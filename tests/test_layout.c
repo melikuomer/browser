@@ -2299,6 +2299,119 @@ static void test_opacity_zero(void)
     free(parsed.items);
 }
 
+static int class_has(const Document *document, uint32_t node, const char *name)
+{
+    size_t length;
+    const char *value = document_attribute(document, node, "class", &length);
+    size_t name_length = strlen(name);
+    for (size_t at = 0; value && at + name_length <= length; at++) {
+        int starts = at == 0 || value[at - 1] == ' ';
+        int ends = at + name_length == length || value[at + name_length] == ' ';
+        if (starts && ends && memcmp(value + at, name, name_length) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+// #99 on the page itself: m.youtube.com's watch page as our engine held it after its scripts
+// ran (tests/fixtures/sites/youtube-watch-412.html: the DOM serialized, scripts removed, its two
+// stylesheets inlined), laid out at the phone's 412 px. The drawer must end left of the page,
+// and no touch feedback layer (opacity 0) may paint its box.
+static void test_youtube_watch_fixture(const char *fixtures)
+{
+    char path[1024];
+    size_t length;
+    snprintf(path, sizeof path, "%s/sites/youtube-watch-412.html", fixtures);
+    char *html = read_file(path, &length);
+    if (!html) {
+        check(0, "fixture_youtube_watch_readable", path);
+        return;
+    }
+    Document *document = html_parse(html, length);
+    uint32_t drawer = NODE_NONE;
+    uint32_t feedback_count = 0;
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        if (drawer == NODE_NONE && class_has(document, node, "ytmDrawerLayoutContainerDrawerLayout"))
+            drawer = node;
+        feedback_count += class_has(document, node, "ytSpecTouchFeedbackShapeFill") || class_has(document, node, "ytSpecTouchFeedbackShapeStroke");
+    }
+    float box[4] = {0, 0, 0, 0};
+    int drawn = drawer != NODE_NONE && layout_find_box(document, &test_metrics, 412, test_frame, drawer, box);
+    arena_reset(test_frame);
+    snprintf(detail, sizeof detail, "drawer node %u drawn %d at x %.1f width %.1f (right edge %.1f)", drawer, drawn, box[0], box[2], box[0] + box[2]);
+    check(drawer != NODE_NONE && drawn && box[0] + box[2] <= 0.5f, "youtube_watch_drawer_off_screen", detail);
+    size_t list_length;
+    char *bytes = layout_document(document, &test_metrics, 412, test_frame, &list_length);
+    Parsed parsed = parse_list(bytes, list_length);
+    arena_reset(test_frame);
+    uint32_t painted = 0;
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        if (!class_has(document, node, "ytSpecTouchFeedbackShapeFill") && !class_has(document, node, "ytSpecTouchFeedbackShapeStroke"))
+            continue;
+        float feedback[4];
+        int found = layout_find_box(document, &test_metrics, 412, test_frame, node, feedback);
+        arena_reset(test_frame);
+        for (uint32_t index = 0; found && index < parsed.count; index++) {
+            const Item *item = &parsed.items[index];
+            painted += item->kind == DISPLAY_RECT && near(item->x, feedback[0]) && near(item->y, feedback[1]) && near(item->size, feedback[2]) &&
+                       near(item->height, feedback[3]);
+        }
+    }
+    snprintf(detail, sizeof detail, "%u touch feedback layers, %u rects painted over their boxes", feedback_count, painted);
+    check(parsed.valid && feedback_count >= 4 && painted == 0, "youtube_watch_touch_feedback_not_painted", detail);
+    free(parsed.items);
+    document_destroy(document);
+    free(html);
+}
+
+// #99: walkers of the written list (shift_items for position: relative and shifted flex lines,
+// paint_reorder's op-by-op copies) sized a VIDEO op as an 8-byte marker, 28 bytes short, so the
+// picture stayed where it was first put and every op after it in the walk was read 4 bytes off.
+static void test_video_op_walked(void)
+{
+    const char *html = "<div style='position:relative;top:10px'><video id=v width=160 height=120></video><p>after</p></div>";
+    Document *document = html_parse(html, strlen(html));
+    uint32_t video = find_id(document, "v");
+    document->media = arena_alloc(document->arena, sizeof *document->media);
+    memset(document->media, 0, sizeof *document->media);
+    document->media[0].node = video;
+    document->media[0].surface = 7;
+    document->media[0].natural_width = 160;
+    document->media[0].natural_height = 120;
+    document->media[0].has_frame = 1;
+    document->media_count = 1;
+    document->media_capacity = 1;
+    Parsed parsed = layout_document_now(document, 412);
+    Parsed unshifted_parsed = {0};
+    document_destroy(document);
+    html = "<div><video id=v width=160 height=120></video><p>after</p></div>";
+    document = html_parse(html, strlen(html));
+    video = find_id(document, "v");
+    document->media = arena_alloc(document->arena, sizeof *document->media);
+    memset(document->media, 0, sizeof *document->media);
+    document->media[0].node = video;
+    document->media[0].surface = 7;
+    document->media[0].natural_width = 160;
+    document->media[0].natural_height = 120;
+    document->media[0].has_frame = 1;
+    document->media_count = 1;
+    document->media_capacity = 1;
+    unshifted_parsed = layout_document_now(document, 412);
+    document_destroy(document);
+    const Item *frame = nth(&parsed, 13, 0);
+    const Item *unshifted_frame = nth(&unshifted_parsed, 13, 0);
+    const Item *after = text_item(&parsed, "after");
+    const Item *unshifted_after = text_item(&unshifted_parsed, "after");
+    if (frame && unshifted_frame && after && unshifted_after)
+        snprintf(detail, sizeof detail, "video y %.2f (unshifted %.2f), after y %.2f (unshifted %.2f)", frame->y, unshifted_frame->y, after->y,
+                 unshifted_after->y);
+    check(parsed.valid && frame && unshifted_frame && after && unshifted_after && near(frame->y, unshifted_frame->y + 10) &&
+              near(after->y, unshifted_after->y + 10),
+          "video_moves_with_relative_offset", detail);
+    free(parsed.items);
+    free(unshifted_parsed.items);
+}
+
 static void test_advance_cache(void)
 {
     Arena *arena = arena_create(4096);
@@ -2457,5 +2570,7 @@ int main(int argument_count, char **arguments)
     test_advance_cache();
     test_positioned_percent_width();
     test_opacity_zero();
+    test_video_op_walked();
+    test_youtube_watch_fixture(fixtures);
     return check_summary("layout");
 }
