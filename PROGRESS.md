@@ -4272,8 +4272,9 @@
   per 2.33 s wall), player frames 13-m41-playing-a.png vs 14-m41-playing-b.png: 65.3 % of the player's pixels changed,
   captions and progress bar drawn; audio reaching ALSA: 912648 frames = 19.01 s of 48 kHz stereo float, peak 0.87, RMS
   0.11, 99.8 % non-zero; console: one "cannot set property '__dataHost' of undefined" (base_module_set m=late,app)
-  [reports/youtube/m41-console.txt, m41-media-trace.txt]. Requests: 4 videos' pages opened in all of #93 (one video, many
-  loads of its page), no account, no loops.
+  [reports/youtube/m41-console.txt, m41-media-trace.txt]. Requests: one video (jNQXAC9IVRw) in all of #93, its watch
+  page loaded roughly fifteen times over the runs and about ten searches (an estimate: the per-run traces were not kept),
+  no account, no request loops.
 - Left (not fixed here, with evidence above): the late module's __dataHost error; YouTube's time display stays at 0:0x;
   search thumbnails not drawn; Back from an in-app (pushState) entry reloads the page instead of popstate; `safe`
   alignment, `flex-wrap: balance`, `max-height: fit-content` unsupported; th.colSpan default 0; value/type/name/... still C
