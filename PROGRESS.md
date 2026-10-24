@@ -4644,3 +4644,7 @@
   9540ddc72d1c40871a2a3130bd9e4efbf38fdd605d268ed2081e6d4c82fbed8b; check-linux.sh "checks passed 9 failed 0"
   [logs/061636-98-check-linux-m48.log]; linux_smoke against it "passed 25 failed 0 skipped 0", text_widths 10 10 10 10 10
   [logs/061637-98-smoke-m48-linux.log]. Xvfb processes 1 before, 1 after. No Linux download page (as m41/m45). Not published.
+- Done 06:19. main: 17a3cb4 (the fix, NOTES "#98"), 2c9cbc1 (m46), 2aac222 (m47), 8ebf302 (m48). Worktrees
+  out/tmp-w-b91a6a/{base,prefix} removed (git worktree list 12 -> 10 lines) and the scratch dir with them (34 entries).
+  Left on purpose: out/host-sanitized (493 MB, tests/run.sh's ASan build dir, new with this item's run; reused by the
+  next sanitizer run). INBOX read to 01:15 (nothing newer). Nothing published.
