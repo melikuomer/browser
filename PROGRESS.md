@@ -4504,3 +4504,12 @@
   code files where #91 and #94 added code at the same place: src/host/host_platform.c (host_media_status, then #94's
   text block) and src/java/dev/meliksah/browser/Browser.java (the Skin interface's video methods, then measureAdvances;
   Browser's video methods, then measureAdvances): both sides kept, braces closed between them.
+- INBOX 01:15's task: scripts/xvfb-private.sh (sourced; start_private_xvfb: the first free display from :100, Xvfb's own
+  lock settles races) is now the default in scripts/run-linux-xvfb.sh, tests/linux_smoke/check.sh (main display and the
+  no_shm one; LINUX_DISPLAY still overrides) and scripts/drive-linux.sh (start takes one, stop releases it).
+- 03:43-04:0x host suites on the merged tree, LINUX_DISPLAY unset [logs/034341-97-host-tests.log]: "suites failed 0"; layout 236/0/0, raster 116/0/0,
+  browser 179/0/0, web_globals 398/0/0, mediacodec 114/0/0, media_android 41/0/0, js_frames 49/0/0, about 72/0/0,
+  raster_diff 6/0/0, linux_smoke 25/0/0 on its own display :100 (out/host/linux_smoke.log: "(display :100: this run's own
+  Xvfb)"; no_shm PASS on a second private one; both gone afterwards), html5lib_tokenizer 6976/0/60, wpt_fast 272/266
+  (regressions 0, improved 12). My leftover Xvfb :193 stopped (Xvfb count 2 -> 1); :99 (pid 4193492, started by my
+  #93 drive script yesterday) left running in case another worker still uses it.

@@ -27,14 +27,15 @@
 #                   Ctrl+C to another client, Ctrl+V from another client, Ctrl+T, the palette,
 #                   and closing the window as a window manager does (WM_DELETE_WINDOW)
 #   LINUX_BINARY=path   test that binary instead of building out/browser-dev-linux
-#   LINUX_DISPLAY=:N    Xvfb display (default :99; reused when something already listens there)
+#   LINUX_DISPLAY=:N    Xvfb display (reused when something already listens there); unset, the suite
+#                       starts its own on the first free display from :100 (scripts/xvfb-private.sh)
 #   KEEP=1              keep the work directory (PNGs, traces, server logs)
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 HERE=$ROOT/tests/linux_smoke
 WORK=$(mktemp -d /tmp/browser-linux-smoke.XXXXXX)
-DISPLAY_NAME=${LINUX_DISPLAY:-:99}
-export LINUX_DISPLAY=$DISPLAY_NAME
+DISPLAY_NAME=${LINUX_DISPLAY:-}
+source "$ROOT/scripts/xvfb-private.sh"
 passed=0
 failed=0
 skipped=0
@@ -62,7 +63,7 @@ if [ -z "$BINARY" ]; then
         finish
     fi
 fi
-echo "(binary: $BINARY, $(stat -c %s "$BINARY") bytes; display $DISPLAY_NAME; $(openssl version))"
+echo "(binary: $BINARY, $(stat -c %s "$BINARY") bytes; display ${DISPLAY_NAME:-a free one from :100}; $(openssl version))"
 
 # A throwaway CA and a certificate for 127.0.0.1 and localhost signed by it.
 TLS=$WORK/tls
@@ -92,6 +93,11 @@ if [ ! -f "$WORK/state/ports" ]; then
 fi
 read -r HTTP_PORT HTTPS_PORT < "$WORK/state/ports"
 
+if [ -z "$DISPLAY_NAME" ]; then
+    start_private_xvfb "$WORK/xvfb.log" || { fail xvfb "no free display in :100..:199"; finish; }
+    echo "(display $DISPLAY_NAME: this run's own Xvfb)"
+fi
+export LINUX_DISPLAY=$DISPLAY_NAME
 SOCKET=/tmp/.X11-unix/X${DISPLAY_NAME#:}
 if [ ! -S "$SOCKET" ]; then
     Xvfb "$DISPLAY_NAME" -screen 0 1280x1024x24 -nolisten tcp > "$WORK/xvfb.log" 2>&1 &
@@ -269,16 +275,17 @@ if [ $RUN_STATUS -eq 0 ] && [ "$green" -ge 18000 ] && [ "$pink" -ge 18000 ]; the
 else
     fail webp "green $green px, pink $pink px (want >= 18000 each); $RUN_PNG"
 fi
-NO_SHM_DISPLAY=:$((${DISPLAY_NAME#:} + 1))
-if [ -S "/tmp/.X11-unix/X${NO_SHM_DISPLAY#:}" ]; then
-    skip no_shm "display $NO_SHM_DISPLAY is taken by another server"
+# A second Xvfb of its own, without MIT-SHM (start_private_xvfb sets DISPLAY_NAME and XVFB_PID:
+# the main display's are kept aside and put back).
+MAIN_DISPLAY=$DISPLAY_NAME
+MAIN_XVFB_PID=$XVFB_PID
+if ! start_private_xvfb "$WORK/xvfb-no-shm.log" -extension MIT-SHM; then
+    skip no_shm "no free display in :100..:199"
 else
-    Xvfb "$NO_SHM_DISPLAY" -screen 0 1280x1024x24 -nolisten tcp -extension MIT-SHM > "$WORK/xvfb-no-shm.log" 2>&1 &
-    NO_SHM_PID=$!
-    for _ in $(seq 50); do
-        [ -S "/tmp/.X11-unix/X${NO_SHM_DISPLAY#:}" ] && break
-        sleep 0.1
-    done
+    NO_SHM_DISPLAY=$DISPLAY_NAME
+    NO_SHM_PID=$XVFB_PID
+    DISPLAY_NAME=$MAIN_DISPLAY
+    XVFB_PID=$MAIN_XVFB_PID
     LINUX_DISPLAY=$NO_SHM_DISPLAY run no_shm --wait-title "Linux smoke ok" "http://127.0.0.1:$HTTP_PORT/index.html"
     read -r -a counts <<< "$(python3 "$HERE/png_stats.py" "$RUN_PNG" 0 74 1100 726 2> /dev/null)"
     red=${counts[3]:-0}
@@ -291,6 +298,8 @@ else
     kill "$NO_SHM_PID" 2> /dev/null
     wait "$NO_SHM_PID" 2> /dev/null
 fi
+DISPLAY_NAME=$MAIN_DISPLAY
+XVFB_PID=$MAIN_XVFB_PID
 
 # ---- input: synthetic X events (tests/linux_input.c) into one running browser ------------------------
 INPUT=$ROOT/out/linux/linux_input

@@ -10,8 +10,10 @@
 #     --settle S        after the load looks done, wait S seconds and check it still is (default 1)
 #     --wait-title T    also wait until the active tab's title starts with T
 #     --keep-running    leave the browser running (prints its pid) instead of stopping it
-# Xvfb runs on $LINUX_DISPLAY (default :99): started here (1280x1024x24, no TCP) when nothing
-# listens there, stopped again at the end unless it was already running. The PNG comes from
+# Xvfb runs on $LINUX_DISPLAY when that is set: started here (1280x1024x24, no TCP) when nothing
+# listens there, stopped again at the end unless it was already running. Unset, this run starts its
+# own on the first free display from :100 (scripts/xvfb-private.sh) and stops it at the end; with
+# --keep-running it is left running and named in the pid line ("xvfb N"). The PNG comes from
 # out/linux/linux_grab (tests/linux_grab.c; xwd is not installed here). The browser runs with
 # --trace; the trace is PROFILE/trace.log, and its last chrome line says what loaded.
 # Exit status: 0 loaded and grabbed, 1 timeout or grab failure, 2 the browser died.
@@ -25,7 +27,7 @@ TIMEOUT=30
 SETTLE=1
 KEEP=0
 WAIT_TITLE=
-DISPLAY_NAME=${LINUX_DISPLAY:-:99}
+DISPLAY_NAME=${LINUX_DISPLAY:-}
 URLS=()
 while [ $# -gt 0 ]; do
     case $1 in
@@ -49,9 +51,16 @@ if [ ! -x "$GRAB" ] || [ "$ROOT/tests/linux_grab.c" -nt "$GRAB" ]; then
     source "$HOME/tools/env.sh"
     timeout 120 cc -O1 -Wall -Wextra -Werror "$ROOT/tests/linux_grab.c" -lX11 -lz -o "$GRAB" || exit 1
 fi
+XVFB_PID=
+if [ -z "$DISPLAY_NAME" ]; then
+    source "$ROOT/scripts/xvfb-private.sh"
+    if ! start_private_xvfb "$ROOT/out/linux/xvfb-private.log"; then
+        echo "run-linux-xvfb: no free display in :100..:199" >&2
+        exit 1
+    fi
+fi
 export DISPLAY=$DISPLAY_NAME
 SOCKET=/tmp/.X11-unix/X${DISPLAY_NAME#:}
-XVFB_PID=
 if [ ! -S "$SOCKET" ]; then
     Xvfb "$DISPLAY_NAME" -screen 0 1280x1024x24 -nolisten tcp > "$ROOT/out/linux/xvfb-${DISPLAY_NAME#:}.log" 2>&1 &
     XVFB_PID=$!
@@ -115,7 +124,7 @@ if [ $status -ne 0 ]; then
 fi
 "$GRAB" "$OUT" 0 0 "$WIDTH" "$HEIGHT" > /dev/null || status=1
 if [ $KEEP -eq 1 ]; then
-    echo "pid $PID display $DISPLAY_NAME profile $PROFILE"
+    echo "pid $PID display $DISPLAY_NAME profile $PROFILE${XVFB_PID:+ xvfb $XVFB_PID}"
 else
     kill -TERM "$PID" 2> /dev/null
     for _ in $(seq 100); do

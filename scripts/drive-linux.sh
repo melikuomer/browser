@@ -19,7 +19,9 @@
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DRIVE=${DRIVE:-/tmp/drive}
-DISPLAY_NAME=${LINUX_DISPLAY:-:99}
+# The display: $LINUX_DISPLAY if set, else the one `start` took for itself (scripts/xvfb-private.sh,
+# the first free one from :100; written to $DRIVE/display and stopped by `stop`).
+DISPLAY_NAME=${LINUX_DISPLAY:-$(cat "$DRIVE/display" 2> /dev/null)}
 export DISPLAY=$DISPLAY_NAME
 action=${1:-}
 shift || true
@@ -35,8 +37,11 @@ start)
         *) break ;;
         esac
     done
+    [ -f "$DRIVE/pid" ] && kill -TERM "$(cat "$DRIVE/pid")" 2> /dev/null
+    [ -f "$DRIVE/xvfb.pid" ] && kill "$(cat "$DRIVE/xvfb.pid")" 2> /dev/null
     rm -rf "$DRIVE"
     mkdir -p "$DRIVE/profile" "$ROOT/out/linux"
+    DISPLAY_NAME=${LINUX_DISPLAY:-}
     GRAB=$ROOT/out/linux/linux_grab
     if [ ! -x "$GRAB" ] || [ "$ROOT/tests/linux_grab.c" -nt "$GRAB" ]; then
         source "$HOME/tools/env.sh"
@@ -47,15 +52,23 @@ start)
         source "$HOME/tools/env.sh"
         timeout 120 cc -O1 -Wall -Wextra -Werror "$ROOT/tests/linux_input.c" -lX11 -o "$INPUT" || exit 1
     fi
-    SOCKET=/tmp/.X11-unix/X${DISPLAY_NAME#:}
-    if [ ! -S "$SOCKET" ]; then
-        Xvfb "$DISPLAY_NAME" -screen 0 1280x1024x24 -nolisten tcp > "$DRIVE/xvfb.log" 2>&1 &
-        echo $! > "$DRIVE/xvfb.pid"
-        for _ in $(seq 50); do
-            [ -S "$SOCKET" ] && break
-            sleep 0.1
-        done
+    if [ -z "$DISPLAY_NAME" ]; then
+        source "$ROOT/scripts/xvfb-private.sh"
+        start_private_xvfb "$DRIVE/xvfb.log" || { echo "drive-linux: no free display in :100..:199" >&2; exit 1; }
+        echo "$XVFB_PID" > "$DRIVE/xvfb.pid"
+    else
+        SOCKET=/tmp/.X11-unix/X${DISPLAY_NAME#:}
+        if [ ! -S "$SOCKET" ]; then
+            Xvfb "$DISPLAY_NAME" -screen 0 1280x1024x24 -nolisten tcp > "$DRIVE/xvfb.log" 2>&1 &
+            echo $! > "$DRIVE/xvfb.pid"
+            for _ in $(seq 50); do
+                [ -S "$SOCKET" ] && break
+                sleep 0.1
+            done
+        fi
     fi
+    echo "$DISPLAY_NAME" > "$DRIVE/display"
+    export DISPLAY=$DISPLAY_NAME
     mkfifo "$DRIVE/control"
     if [ -n "${ALSA_FILE:-}" ]; then
         mkdir -p "$DRIVE/profile/config/alsa"
@@ -66,7 +79,7 @@ start)
     "$BINARY" --trace --size "$SIZE" --console-file "$DRIVE/console.txt" --control "$DRIVE/control" "$@" 2> "$DRIVE/trace.log" &
     echo $! > "$DRIVE/pid"
     echo "$SIZE" > "$DRIVE/size"
-    echo "started pid $(cat "$DRIVE/pid") in $DRIVE"
+    echo "started pid $(cat "$DRIVE/pid") on display $DISPLAY_NAME in $DRIVE"
     ;;
 js)
     before=$(wc -c < "$DRIVE/console.txt" 2> /dev/null || echo 0)
