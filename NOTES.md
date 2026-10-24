@@ -2037,6 +2037,9 @@ Android drawText draws the run with its real widths, so the run's end lands past
   +14.4 us pooled), on this x86_64 host. Phone: not measured.
 - **Why it is kept.** The cost buys measured widths for every script past Latin (Cyrillic, Greek, Hebrew, Thai...),
   which were wrong before (#94's red tests: a Cyrillic line laid out 288 px against the platform's 320 px). The page's
-  style+layout total did not move outside the floor on either site. Suspect, not measured: the Latin path now goes
-  through the FontAdvanceCache lookup in fill_run before the table read it used to be. If the cost starts to matter,
-  measure that hop alone (a Latin-only fast path ahead of the cache) on a quiet machine before changing it.
+  style+layout total did not move outside the floor on either site. Where the 2.4 % goes is not measured. Code points
+  under FONT_TABLE_SIZE still take the plain table read (src/c/layout.c layout_code_point_advance and
+  layout_measure_text), so the per-letter Latin path is not it. Suspects: the past-table code points these pages do
+  have (punctuation, symbols) now go through past_table_advance (a cache probe; the bench runs with a measuring
+  function, tests/measure/style_bench.c:97), and code generation in the hot loops around the new call. If the cost
+  starts to matter, count past-table code points per fixture and profile one site on a quiet machine first.
