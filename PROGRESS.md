@@ -4626,3 +4626,10 @@
   tests/test_error_log.c:140 test_crash_child). Skipped under SANITIZE, as always: linux_smoke, DomTest, BrowserTest,
   raster_diff.
 - Decision written: NOTES.md "#98".
+- 06:14 Speedometer on 17a3cb4 [logs/061238-98-speedometer.log]: 20 of 20 "done true", 20 "no error" (script exit 1: its trailing grep, as in #97).
+- m46 APK number claimed by #98 (w-b91a6a) at 06:13:03: checked free in every worktree, branch and out/; versionCode 43 (m43 used 42).
+- 06:13-06:15 APK m46 (versionCode 43, 0.46.0-m46; no --clean) [logs/061313-98-build-m46.log]: out/browser-m46.apk 4974292 B,
+  sha256 bb0e4f2146ab8c7e44de8722bf403cf463853f89abda8d5183ffbd8184ed223b; check.sh "checks passed 30 failed 0"
+  [logs/061419-98-check-m46.log]. Page: download-page/index.html from notes-m46.html, network calls False, zip member
+  sha256 matches, OK [logs/061435-98-download-page-m46.log]; m43's page kept as download-page/index-m43.html (verified OK).
+  Not published; nothing ran on a phone.
