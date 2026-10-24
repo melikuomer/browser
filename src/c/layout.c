@@ -358,6 +358,10 @@ typedef struct PaintSegment {
     // in its own ops (layout_deferred). It paints outside every other clip, as it did when
     // all of them came after the flow.
     uint8_t deferred;
+    // opacity: 0. The context composites to nothing: paint_reorder drops its drawing ops and
+    // keeps its links, clips and layers (#99: YouTube's touch feedback layers, always present,
+    // opacity 0 until a finger is down). Other opacities still paint opaque.
+    uint8_t transparent;
 } PaintSegment;
 
 typedef struct PositionedBox {
@@ -456,6 +460,8 @@ static size_t op_size(const char *bytes, size_t at, size_t end)
         size = 48;
     } else if (kind == DISPLAY_BORDER) {
         size = 88;
+    } else if (kind == DISPLAY_VIDEO) {
+        size = 36;
     } else if (kind == DISPLAY_PATH) {
         if (at + 32 > end)
             return 0;
@@ -3173,14 +3179,17 @@ static float horizontal_frame(const ComputedStyle *computed, float containing, f
 }
 
 // Content width a box takes: its width when set, else shrink-to-fit (max-content, at most
-// what is available).
-static float content_width_for(Layout *layout, uint32_t node, const Style *style, const ComputedStyle *computed, float available)
+// what is available). Percentages (width, max-width, margins, paddings) are of `containing`, the
+// containing block's width; `available` is the room shrink-to-fit may fill. They differ only for
+// an absolute or fixed box with a left inset: its room is what lies right of it (CSS 2.1 10.3.7),
+// its percentages are still of the whole block (YouTube's drawer, left:-100%; width:70%: #99).
+static float content_width_for(Layout *layout, uint32_t node, const Style *style, const ComputedStyle *computed, float containing, float available)
 {
     float left_part;
-    float frame = horizontal_frame(computed, available, &left_part);
-    float padding_border = frame - resolve_length(&computed->margin[SIDE_LEFT], available) - resolve_length(&computed->margin[SIDE_RIGHT], available);
-    if (definite_length(&computed->width, available)) {
-        float width = resolve_length(&computed->width, available);
+    float frame = horizontal_frame(computed, containing, &left_part);
+    float padding_border = frame - resolve_length(&computed->margin[SIDE_LEFT], containing) - resolve_length(&computed->margin[SIDE_RIGHT], containing);
+    if (definite_length(&computed->width, containing)) {
+        float width = resolve_length(&computed->width, containing);
         return computed->border_box ? width - padding_border : width;
     }
     float height;
@@ -3188,8 +3197,8 @@ static float content_width_for(Layout *layout, uint32_t node, const Style *style
     subtree_layout(layout, node, style, 0, 0, UNBOUNDED_WIDTH, -1, 1, &height, &right);
     float preferred = right - left_part;
     float limit = available - frame;
-    if (definite_length(&computed->max_width, available)) {
-        float maximum = resolve_length(&computed->max_width, available) - (computed->border_box ? padding_border : 0);
+    if (definite_length(&computed->max_width, containing)) {
+        float maximum = resolve_length(&computed->max_width, containing) - (computed->border_box ? padding_border : 0);
         if (limit > maximum)
             limit = maximum;
     }
@@ -3202,7 +3211,7 @@ static float content_width_for(Layout *layout, uint32_t node, const Style *style
 static void add_atom(Layout *layout, uint32_t node, const Style *parent_style, const ComputedStyle *computed)
 {
     float available = layout->line_width;
-    float content = content_width_for(layout, node, parent_style, computed, available);
+    float content = content_width_for(layout, node, parent_style, computed, available, available);
     float left_part;
     float frame = horizontal_frame(computed, available, &left_part);
     float outer = content + frame;
@@ -3247,7 +3256,7 @@ static void layout_float(Layout *layout, uint32_t node, const Style *parent_styl
 {
     float block_left = layout->line_shortened ? layout->line_block_left : layout->line_left;
     float block_width = layout->line_shortened ? layout->line_block_width : layout->line_width;
-    float content = content_width_for(layout, node, parent_style, computed, block_width);
+    float content = content_width_for(layout, node, parent_style, computed, block_width, block_width);
     float left_part;
     float frame = horizontal_frame(computed, block_width, &left_part);
     float outer = content + frame;
@@ -3432,7 +3441,7 @@ static void flex_item_layout(Layout *layout, const FlexItem *item, const Style *
 static float flex_item_max_content(Layout *layout, const FlexItem *item, const Style *style, float available)
 {
     if (!item->anonymous)
-        return content_width_for(layout, item->node, style, item->computed, available);
+        return content_width_for(layout, item->node, style, item->computed, available, available);
     float height;
     float right;
     flex_item_layout(layout, item, style, 0, 0, UNBOUNDED_WIDTH, -1, 1, &height, &right);
@@ -3579,7 +3588,7 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
                            resolve_length(&item->computed->margin[SIDE_RIGHT], available);
         } else if (definite_length(&item->computed->width, available)) {
             // flex-basis auto with a width: the width, a percentage of this container.
-            content = content_width_for(layout, item->node, style, item->computed, available);
+            content = content_width_for(layout, item->node, style, item->computed, available, available);
         } else {
             // Max-content; an overflowing nowrap line is shrunk below.
             content = flex_item_max_content(layout, item, style, UNBOUNDED_WIDTH);
@@ -3858,6 +3867,7 @@ static uint32_t paint_segment_open(Layout *layout, uint32_t node, const Computed
     segment->context = stacked || computed->position == POSITION_FIXED || computed->position == POSITION_STICKY || computed->opacity < 1 ||
                        translated;
     segment->deferred = (uint8_t)always;
+    segment->transparent = computed->opacity <= 0;
     return layout->segment_count++;
 }
 
@@ -3904,7 +3914,7 @@ static void shift_items(Layout *layout, size_t offset, size_t end, float dx, flo
             put_f32(layout->bytes + at + 20, tile_x + dx);
             put_f32(layout->bytes + at + 24, tile_y + dy);
         } else if (kind != DISPLAY_TEXT && kind != DISPLAY_LINK && kind != DISPLAY_RECT && kind != DISPLAY_IMAGE && kind != DISPLAY_CLIP_PUSH &&
-                   kind != DISPLAY_PATH) {
+                   kind != DISPLAY_PATH && kind != DISPLAY_VIDEO) {
             at += size;  // CLIP_POP, LAYER: nothing to move
             continue;
         }
@@ -5150,7 +5160,7 @@ static void layout_deferred(Layout *layout, float viewport_width)
         if (computed->width.kind != LENGTH_FIXED && left_set && right_set)
             content = containing.width - inset_left - inset_right - frame;
         else
-            content = content_width_for(layout, box.node, &box.style, computed, containing.width - (left_set ? inset_left : 0));
+            content = content_width_for(layout, box.node, &box.style, computed, containing.width, containing.width - (left_set ? inset_left : 0));
         if (content < 0)
             content = 0;
         float outer = content + frame;
@@ -6185,7 +6195,7 @@ static int table_measure(Layout *layout, TableGrid *grid, const Style *table_sty
         } else {
             ComputedStyle unsized = *computed;
             unsized.width.kind = LENGTH_AUTO;  // a percentage width: measured as auto
-            cell->maximum = content_width_for(layout, cell->node, table_style, &unsized, UNBOUNDED_WIDTH) + frame;
+            cell->maximum = content_width_for(layout, cell->node, table_style, &unsized, UNBOUNDED_WIDTH, UNBOUNDED_WIDTH) + frame;
             if (cell->maximum < cell->minimum)
                 cell->maximum = cell->minimum;
         }
@@ -7461,6 +7471,10 @@ typedef struct PaintWriter {
     uint32_t inserted;     // clip ops written again
     uint32_t folded;       // LAYER ops dropped (a fixed layer inside a fixed layer)
     uint32_t fixed_depth;  // fixed layers nested in this one: only the outermost writes its LAYER ops
+    // Inside a transparent context (PaintSegment.transparent): ops are copied one by one and the
+    // drawing ones dropped, counted for the list's item count.
+    uint32_t transparent;
+    uint32_t dropped;
     // The CLIP_PUSH ops still open, as offsets in the old list (every push written is one of
     // its ops), outermost first. Kept from the edges of contexts and the ops written again;
     // the regions copied whole are balanced.
@@ -7526,6 +7540,10 @@ static void paint_op(PaintWriter *writer, size_t source, size_t size)
 {
     uint32_t kind;
     memcpy(&kind, writer->source + source, 4);
+    if (writer->transparent && kind != DISPLAY_LINK && kind != DISPLAY_CLIP_PUSH && kind != DISPLAY_CLIP_POP && kind != DISPLAY_LAYER) {
+        writer->dropped++;
+        return;
+    }
     if (kind == DISPLAY_LAYER) {
         uint32_t mode;
         memcpy(&mode, writer->source + source + 4, 4);
@@ -7573,6 +7591,8 @@ static void paint_ops(PaintWriter *writer, const PaintOrder *order, size_t start
 // `edge`: the region holds unbalanced clip or layer ops and is copied op by op.
 static void paint_own(PaintWriter *writer, const PaintOrder *order, uint32_t owner, size_t from, size_t to, int edge)
 {
+    if (writer->transparent)
+        edge = 1;
     size_t cursor = from;
     for (uint32_t child = order->range_first[owner]; child != UINT32_MAX && cursor < to; child = order->range_next[child]) {
         const PaintSegment *inner = &order->segments[child];
@@ -7644,11 +7664,13 @@ static void paint_segment(PaintWriter *writer, PaintOrder *order, uint32_t index
         writer->inserted++;
         order->open[order->open_top++] = clip;
     }
+    writer->transparent += segment->transparent;
     if (!segment->deferred) {
         if (order->contexts[index])
             paint_context(writer, order, index);
         else
             paint_own(writer, order, index, segment->start, segment->end, 0);
+        writer->transparent -= segment->transparent;
         return;
     }
     // An absolute or fixed box: out of every clip still open (the context's own and its
@@ -7657,6 +7679,7 @@ static void paint_segment(PaintWriter *writer, PaintOrder *order, uint32_t index
     size_t *reopen = depth ? arena_alloc(writer->frame, (size_t)depth * sizeof *reopen) : NULL;
     if (depth && !reopen) {
         writer->failed = 1;
+        writer->transparent -= segment->transparent;
         return;
     }
     if (depth)
@@ -7667,6 +7690,7 @@ static void paint_segment(PaintWriter *writer, PaintOrder *order, uint32_t index
         paint_context(writer, order, index);
     else
         paint_own(writer, order, index, segment->start, segment->end, 0);
+    writer->transparent -= segment->transparent;
     for (uint32_t level = 0; level < depth && !writer->failed; level++) {
         paint_op(writer, reopen[level], 20);
         writer->inserted++;
@@ -7934,7 +7958,7 @@ static void paint_reorder(Layout *layout, size_t root_content)
     arena_release(layout->frame, scratch_bytes);
     arena_release(layout->frame, writer.pieces);
     layout->length = total;
-    layout->item_count = layout->item_count + writer.inserted - writer.folded;
+    layout->item_count = layout->item_count + writer.inserted - writer.folded - writer.dropped;
 }
 
 static void layout_pass(Layout *layout);

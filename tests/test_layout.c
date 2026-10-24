@@ -2224,6 +2224,194 @@ static void append_utf8(char *output, size_t *length, uint32_t code_point)
     }
 }
 
+static uint32_t count_rects_of_color(const Parsed *parsed, uint32_t color)
+{
+    uint32_t total = 0;
+    for (uint32_t position = 0; position < parsed->count; position++)
+        total += parsed->items[position].kind == DISPLAY_RECT && parsed->items[position].color == color;
+    return total;
+}
+
+// #99, m.youtube.com at 412 px on the phone: the left 40 % of every page was blank. YouTube's side
+// drawer, `.ytmDrawerLayoutContainerDrawerLayout{position:fixed;top:0;height:100%;width:70%;
+// left:-100%;background-color:<white>;z-index:2}`, is meant to sit entirely off screen (288 px wide
+// at x -412). A percentage width of an absolute or fixed box is of its containing block's width
+// (CSS 2.1 10.2), not of the room left after a negative left: ours came out 70 % of 824, 577 px,
+// and reached 165 px into the page, white over everything.
+static void test_positioned_percent_width(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} .host{position:fixed;z-index:5} .drawer{top:0;height:100%;width:70%;position:fixed;"
+                                "background-color:#00ff00;z-index:2;left:-100%}</style><div class=host><div class=drawer>menu</div></div><p>page</p>",
+                                400);
+    const Item *drawer = nth(&parsed, DISPLAY_RECT, 0);
+    if (drawer)
+        snprintf(detail, sizeof detail, "drawer x %.2f width %.2f (right edge %.2f)", drawer->x, drawer->size, drawer->x + drawer->size);
+    check(drawer && drawer->color == 0xFF00FF00u && near(drawer->x, -400) && near(drawer->size, 280), "fixed_percent_width_of_viewport_with_negative_left",
+          detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;width:200px;height:50px'>"
+                         "<div style='position:absolute;left:-50px;top:0;width:50%;height:10px;background:#00ff00'></div></div>",
+                         400);
+    drawer = nth(&parsed, DISPLAY_RECT, 0);
+    if (drawer)
+        snprintf(detail, sizeof detail, "x %.2f width %.2f", drawer->x, drawer->size);
+    check(drawer && near(drawer->x, -50) && near(drawer->size, 100), "absolute_percent_width_of_containing_block_with_negative_left", detail);
+    free(parsed.items);
+    // Shrink-to-fit still gets the room right of a negative left (CSS 2.1 10.3.7: available
+    // width with right set to 0), so a long line does not wrap early.
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;width:200px;height:50px'>"
+                         "<div style='position:absolute;left:-50px;top:0'>aaaa bbbb cccc dddd eeee ffff</div></div>",
+                         400);
+    const Item *line = text_item(&parsed, "aaaa bbbb cccc dddd eeee ffff");
+    check(line != NULL, "absolute_shrink_to_fit_room_right_of_negative_left", NULL);
+    free(parsed.items);
+}
+
+// #99, the same pages: black and white discs over YouTube's icon buttons. Its touch feedback
+// layers (`.ytSpecTouchFeedbackShapeFill{opacity:0;position:absolute;inset 0;background:#000}`
+// and a stroke with a 1 px border) only show while a finger is down; layout never emitted
+// opacity, so they painted solid. A box with opacity 0 composites to nothing: it and
+// everything in it, positioned descendants and children that say visibility: visible included.
+// It still takes taps (browsers hit-test it), so its links stay in the list.
+static void test_opacity_zero(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;width:48px;height:48px'>"
+                                "<div style='position:absolute;top:0;left:0;right:0;bottom:0;opacity:0;background:#000000'></div>"
+                                "<div style='position:absolute;top:0;left:0;right:0;bottom:0;opacity:0;border:1px solid #000000'></div></div><p>after</p>",
+                                400);
+    snprintf(detail, sizeof detail, "black rects %u", count_rects_of_color(&parsed, 0xFF000000u));
+    check(count_rects_of_color(&parsed, 0xFF000000u) == 0 && text_item(&parsed, "after") != NULL, "opacity_zero_absolute_paints_nothing", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='opacity:0;background:#ff0000'>gone <b style='visibility:visible'>bold</b>"
+                         " <span style='position:absolute;top:0;left:0'>abs</span> <a href=/tap>link</a></div><p>shown</p>",
+                         400);
+    snprintf(detail, sizeof detail, "red %u, gone %d, bold %d, abs %d, link text %d, links %u, shown %d", count_rects_of_color(&parsed, 0xFFFF0000u),
+             text_item(&parsed, "gone") != NULL, text_item(&parsed, "bold") != NULL, text_item(&parsed, "abs") != NULL,
+             text_item(&parsed, "link") != NULL, count_kind(&parsed, DISPLAY_LINK), text_item(&parsed, "shown") != NULL);
+    check(parsed.valid && count_rects_of_color(&parsed, 0xFFFF0000u) == 0 && !text_item(&parsed, "gone") && !text_item(&parsed, "bold") &&
+              !text_item(&parsed, "abs") && !text_item(&parsed, "link") && text_item(&parsed, "shown") != NULL,
+          "opacity_zero_subtree_paints_nothing", detail);
+    check(count_kind(&parsed, DISPLAY_LINK) == 1, "opacity_zero_link_still_tappable", detail);
+    free(parsed.items);
+    // Opacity between 0 and 1 still paints (drawn opaque until the painters learn OPACITY).
+    parsed = layout_html("<style>body{margin:0}</style><div style='opacity:0.5;background:#ff0000'>half</div>", 400);
+    check(count_rects_of_color(&parsed, 0xFFFF0000u) == 1 && text_item(&parsed, "half") != NULL, "opacity_half_still_paints", NULL);
+    free(parsed.items);
+}
+
+static int class_has(const Document *document, uint32_t node, const char *name)
+{
+    size_t length;
+    const char *value = document_attribute(document, node, "class", &length);
+    size_t name_length = strlen(name);
+    for (size_t at = 0; value && at + name_length <= length; at++) {
+        int starts = at == 0 || value[at - 1] == ' ';
+        int ends = at + name_length == length || value[at + name_length] == ' ';
+        if (starts && ends && memcmp(value + at, name, name_length) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+// #99 on the page itself: m.youtube.com's watch page as our engine held it after its scripts
+// ran (tests/fixtures/sites/youtube-watch-412.html: the DOM serialized, scripts removed, its two
+// stylesheets inlined), laid out at the phone's 412 px. The drawer must end left of the page,
+// and no touch feedback layer (opacity 0) may paint its box.
+static void test_youtube_watch_fixture(const char *fixtures)
+{
+    char path[1024];
+    size_t length;
+    snprintf(path, sizeof path, "%s/sites/youtube-watch-412.html", fixtures);
+    char *html = read_file(path, &length);
+    if (!html) {
+        check(0, "fixture_youtube_watch_readable", path);
+        return;
+    }
+    Document *document = html_parse(html, length);
+    uint32_t drawer = NODE_NONE;
+    uint32_t feedback_count = 0;
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        if (drawer == NODE_NONE && class_has(document, node, "ytmDrawerLayoutContainerDrawerLayout"))
+            drawer = node;
+        feedback_count += class_has(document, node, "ytSpecTouchFeedbackShapeFill") || class_has(document, node, "ytSpecTouchFeedbackShapeStroke");
+    }
+    float box[4] = {0, 0, 0, 0};
+    int drawn = drawer != NODE_NONE && layout_find_box(document, &test_metrics, 412, test_frame, drawer, box);
+    arena_reset(test_frame);
+    snprintf(detail, sizeof detail, "drawer node %u drawn %d at x %.1f width %.1f (right edge %.1f)", drawer, drawn, box[0], box[2], box[0] + box[2]);
+    check(drawer != NODE_NONE && drawn && box[0] + box[2] <= 0.5f, "youtube_watch_drawer_off_screen", detail);
+    size_t list_length;
+    char *bytes = layout_document(document, &test_metrics, 412, test_frame, &list_length);
+    Parsed parsed = parse_list(bytes, list_length);
+    arena_reset(test_frame);
+    uint32_t painted = 0;
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        if (!class_has(document, node, "ytSpecTouchFeedbackShapeFill") && !class_has(document, node, "ytSpecTouchFeedbackShapeStroke"))
+            continue;
+        float feedback[4];
+        int found = layout_find_box(document, &test_metrics, 412, test_frame, node, feedback);
+        arena_reset(test_frame);
+        for (uint32_t index = 0; found && index < parsed.count; index++) {
+            const Item *item = &parsed.items[index];
+            painted += item->kind == DISPLAY_RECT && near(item->x, feedback[0]) && near(item->y, feedback[1]) && near(item->size, feedback[2]) &&
+                       near(item->height, feedback[3]);
+        }
+    }
+    snprintf(detail, sizeof detail, "%u touch feedback layers, %u rects painted over their boxes", feedback_count, painted);
+    check(parsed.valid && feedback_count >= 4 && painted == 0, "youtube_watch_touch_feedback_not_painted", detail);
+    free(parsed.items);
+    document_destroy(document);
+    free(html);
+}
+
+// #99: walkers of the written list (shift_items for position: relative and shifted flex lines,
+// paint_reorder's op-by-op copies) sized a VIDEO op as an 8-byte marker, 28 bytes short, so the
+// picture stayed where it was first put and every op after it in the walk was read 4 bytes off.
+static void test_video_op_walked(void)
+{
+    const char *html = "<div style='position:relative;top:10px'><video id=v width=160 height=120></video><p>after</p></div>";
+    Document *document = html_parse(html, strlen(html));
+    uint32_t video = find_id(document, "v");
+    document->media = arena_alloc(document->arena, sizeof *document->media);
+    memset(document->media, 0, sizeof *document->media);
+    document->media[0].node = video;
+    document->media[0].surface = 7;
+    document->media[0].natural_width = 160;
+    document->media[0].natural_height = 120;
+    document->media[0].has_frame = 1;
+    document->media_count = 1;
+    document->media_capacity = 1;
+    Parsed parsed = layout_document_now(document, 412);
+    Parsed unshifted_parsed = {0};
+    document_destroy(document);
+    html = "<div><video id=v width=160 height=120></video><p>after</p></div>";
+    document = html_parse(html, strlen(html));
+    video = find_id(document, "v");
+    document->media = arena_alloc(document->arena, sizeof *document->media);
+    memset(document->media, 0, sizeof *document->media);
+    document->media[0].node = video;
+    document->media[0].surface = 7;
+    document->media[0].natural_width = 160;
+    document->media[0].natural_height = 120;
+    document->media[0].has_frame = 1;
+    document->media_count = 1;
+    document->media_capacity = 1;
+    unshifted_parsed = layout_document_now(document, 412);
+    document_destroy(document);
+    const Item *frame = nth(&parsed, 13, 0);
+    const Item *unshifted_frame = nth(&unshifted_parsed, 13, 0);
+    const Item *after = text_item(&parsed, "after");
+    const Item *unshifted_after = text_item(&unshifted_parsed, "after");
+    if (frame && unshifted_frame && after && unshifted_after)
+        snprintf(detail, sizeof detail, "video y %.2f (unshifted %.2f), after y %.2f (unshifted %.2f)", frame->y, unshifted_frame->y, after->y,
+                 unshifted_after->y);
+    check(parsed.valid && frame && unshifted_frame && after && unshifted_after && near(frame->y, unshifted_frame->y + 10) &&
+              near(after->y, unshifted_after->y + 10),
+          "video_moves_with_relative_offset", detail);
+    free(parsed.items);
+    free(unshifted_parsed.items);
+}
+
 static void test_advance_cache(void)
 {
     Arena *arena = arena_create(4096);
@@ -2380,5 +2568,9 @@ int main(int argument_count, char **arguments)
     test_ellipsis_after_box();
     test_zero_width_code_points();
     test_advance_cache();
+    test_positioned_percent_width();
+    test_opacity_zero();
+    test_video_op_walked();
+    test_youtube_watch_fixture(fixtures);
     return check_summary("layout");
 }
