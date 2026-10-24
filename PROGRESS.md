@@ -4770,7 +4770,7 @@
   animations do not run here, so hiding opacity-0 boxes would hide such content for good. style.c now records
   animation / animation-name other than none (ComputedStyle.animated; CSS.supports still says no for them) and an
   animated opacity-0 box is painted. Test opacity_zero_with_animation_still_paints; layout 250/0/0, css 29/0/0,
-  style 86/0/0 [logs/092620-99-layout-animated.log, logs/*-99-css-style.log].
+  style 86/0/0 [logs/092620-99-layout-animated.log, logs/092709-99-css-style.log].
 - Finding 7 (red [logs/092934-99-layout-transform-red.log]): after the drawer fix a 12 px grey square sat at the top left of every m.youtube.com page:
   the drawer's hidden button (position:fixed; top:0; left:0) inside the drawer, which has transform:
   translateX(0px). A transform makes the box the containing block for fixed descendants too (CSS Transforms 1, 2);
@@ -4796,3 +4796,69 @@
   linux_smoke, DomTest, BrowserTest, raster_diff (standing); error_log's SEGV report is its deliberate crash child.
 - 09:59 yt99: 7071ed7 (finding 4 + fixture). main fast-forwarded d50f47e -> 7071ed7 (2150c36, 98b0f81, 7071ed7). The
   later work (animation refinement, findings 6-7, media) stays uncommitted in main until its own gate.
+- 09:59 final gates launched on the frozen worktree (main 1a20221 + every later change copied in): host suites
+  [logs/095934-99-host-tests-final.log], ASan+UBSan [logs/095947-99-asan-final.log]. Load 4-6.6 on 2 vCPUs (other
+  lanes: compat c100, wcaret, wmedia #101). Commit split prepared in /tmp/w-1c48ab/split (A animation, B mask, C
+  transform, D media) with tools/pick_hunks.py and tools/test_state2.py. Usage 55 % at 10:00.
+- 09:59-10:50 first final host run [logs/095934-99-host-tests-final.log + logs/104012-99-host-tests-final-tail.log]:
+  the C suites all passed (layout 253/0/0, media_android 45/0/0, media_element 38/0/0, browser 179/0/0, web_globals
+  398/0/0, about 72/0/0, html5lib 6976/0/60 and 1792/0/0); run.sh's own 2400 s timeout cut it after "about" (load
+  5-6.6: three other lanes' run.sh at the same time, wcaret/viz/wmedia), the rest ran from a copy of its tail:
+  ShellTest 14/0/0, DomTest 17/0/0, BrowserTest 17/0/0, kagi_stream 2/0/0, raster_diff 6/0/0, linux_smoke 25/0/0,
+  wpt_fast "passed 271 failed 267 skipped 0 (regressions 2, improved 12)":
+  * /css/css-conditional/js/CSS-supports-CSSStyleDeclaration.html 1495 -> 1492: mine. CSSStyleDeclaration knew
+    "animation" while CSS.supports said no. Fix: css.c property_lookup with an end; the sheet parser knows
+    animation and animation-name, css_property_lookup (script's view) stops before them, js_web.c back as it was.
+    Rerun [logs/105255-99-wpt-two.log]: passes. css 29/0/0, style 86/0/0, layout 253/0/0, web_globals 398/0/0
+    [logs/105530-99-css-lookup-suites.log].
+  * /url/failure.html 249 -> 0 subtests: load, not the change: with --timeout 30000 it ran 59 s and passed 249
+    subtests, as expected [logs/105408-99-wpt-url-long.log] (the default limit is 4 s; load 5.5).
+  The first final ASan run was stopped at 11:00 (its tree was out of date and it was going to hit its timeout).
+- 11:01 gates again on the frozen final tree (wt == main's working tree for src/ and tests/): host
+  [logs/110125-99-host-tests-final2.log], ASan [logs/110127-99-asan-final2.log], 7200 s limits.
+- 11:33 INBOX read to 11:16 (redroid stays stopped when idle; at most 2 workers; split long runs). Coordinator: #101
+  built m51 (Windows exe with media, branch wmedia). For #99: the APK as m49, NO exe. m50: reserved by #99, never
+  built. Linux: the next free number after m51 (m52 if still free when built). Main moved to 34bb08c (JOB-RULES,
+  INBOX only): yt99b gets rebased onto it before main is fast-forwarded.
+- 11:01-11:41 final host gate on the frozen tree [logs/110125-99-host-tests-final2.log]: "suites failed 0", exit 0; clang
+  22.1.8, openjdk 21.0.12.1; layout 253/0/0, css 29/0/0, style 86/0/0, media 88/0/0, mediacodec 114/0/0, media_android
+  45/0/0, js_seam 43/0/0, web_globals 398/0/0, browser 179/0/0, media_element 38/0/0, about 72/0/0, raster 116/0/0,
+  html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0, ShellTest 14/0/0, DomTest 17/0/0,
+  BrowserTest 17/0/0, wpt_fast "passed 272 failed 266 skipped 0 (regressions 0, improved 12)", kagi_stream 2/0/0,
+  raster_diff 6/0/0, linux_smoke 25/0/0.
+- 11:01-11:53 final ASan+UBSan gate [logs/110127-99-asan-final2.log]: "suites failed 0", exit 0; gcc 14.2; layout 253/0/0,
+  media_android 45/0/0, media_element 38/0/0, browser 179/0/0, web_globals 398/0/0, about 72/0/0; skipped under SANITIZE:
+  linux_smoke, DomTest, BrowserTest, raster_diff (standing); error_log's SEGV report is its crash child.
+- Commits (yt99b, rebased onto 34bb08c, each intermediate state with its suites; the gate on the last): 4b4531c
+  (animated opacity-0 paints; css/style/layout [logs/110201-99-commit-A.log]), cda6274 (empty SVG mask, finding 6;
+  [logs/110715-99-commit-B.log]), ec0fddb (transform containing block, finding 7; [logs/110820-99-commit-C.log]), 18ab2c6
+  (media: AAudio ring, audio_volume, about:media pace; finding 5). main fast-forwarded 34bb08c -> 18ab2c6.
+- m49 APK number claimed by #99 (w-1c48ab) at 11:55:12: checked free in every worktree, branch and out/; versionCode 44 (m46 used 43). m50 reserved by #99, never built (coordinator).
+- m52 Linux number claimed by #99 (w-1c48ab) at 11:58:19: checked free in every worktree, branch and out/ (m51 is #101's exe).
+- 11:54-11:57 Speedometer on 18ab2c6 [logs/115451-99-speedometer.log]: 20 of 20 "done true", 20 "no error" (script exit 1: its
+  trailing grep, as in #97/#98). A first try from the worktree had no Speedometer files there (untracked in main) and was
+  stopped.
+- 11:55-11:57 APK m49 (versionCode 44, 0.49.0-m49; no --clean) [logs/115519-99-build-m49.log]: out/browser-m49.apk 4974292 B,
+  sha256 93d8d7bc9ecf1d19ef57fe59d8a31153dc9abb9d25423c48d9334cd057abcd52. check.sh first "checks passed 28 failed 2": the media-imports check still expected AAudioStream_write
+  and getFramesWritten, which the callback sink no longer calls; it now expects setDataCallback, requestStop,
+  getXRunCount and getBufferSizeInFrames (all API 26) [logs/115740-99-check-m49.log is the first run]: then "checks
+  passed 30 failed 0" [logs/115759-99-check-m49.log]. Page: download-page/index.html from notes-m49.html, network
+  calls False, zip member sha256 matches, OK; m46's page kept as download-page/index-m46.html (verified OK)
+  [logs/115807-99-download-page-m49.log]. Not published; nothing ran on a phone. No exe (coordinator).
+- 11:58-11:59 Linux m52 [logs/115819-99-build-linux-m52.log]: out/browser-m52-linux 2870824 B, sha256 aea3dcdd211af15ef38d59c817a42f4fa91e9e6d1850e4dfa58e94adfa5aec90; check-linux.sh
+  "checks passed 9 failed 0" [logs/115924-99-check-linux-m52.log]; linux_smoke against it "passed 25 failed 0 skipped 0",
+  text_widths 10 10 10 10 10 [logs/115929-99-smoke-m52-linux.log]. Xvfb: the one left after is wmedia's (:101), not mine.
+- 12:00 layout A/B (clang 22.1.8, base out/tmp-w-1c48ab/base = d50f47e, new = 18ab2c6) [logs/120051-99-layout-ab.log].
+- 12:00-12:02 layout A/B (tests/measure/layout_ab.sh, clang 22.1.8 -O2, base d50f47e vs 18ab2c6, 21 first frames per
+  process, 15 rounds of base/new/base2; load 3.5-3.9 on 2 vCPUs, other lanes running) [logs/120051-99-layout-ab.log,
+  verdict logs/120252-99-layout-ab-verdict.log]: layout hackernews -1.7 % (floor +-2.0 %), wikipedia +2.4 % (+-3.8 %), kagi -1.5 % (+-1.0 %; the script
+  calls it within noise because it flags only slower; no "faster" is claimed); totals +-1.5/+2.2/+0.2 % within floors
+  of 10.8/4.5/6.0 %. "gate hackernews layout: PASS". Page-load A/B (load_bench.sh) not run: the load path gained two
+  clock reads per browser_run (BrowserCounters.run_longest_ms) and nothing else; its cost is not measured.
+- Done 12:1x. main: 2150c36, 98b0f81, 7071ed7 (layout findings 1, 2, 4 + fixture), 1a20221 (PROGRESS), 4b4531c, cda6274,
+  ec0fddb (animated opacity-0, finding 6, finding 7), 18ab2c6 (finding 5 + about:media), 685fb65 (m49 APK), 4783022
+  (m52 Linux + logs + screens); NOTES "#99". Worktrees out/tmp-w-1c48ab/{wt,wt2,base} removed (git worktree list 15 ->
+  12; the others are other lanes'), branches yt99/yt99b deleted (merged), scratch removed (/tmp/w-1c48ab with the
+  fixture and probe tools, the drive dirs, out/tmp-w-1c48ab, out/browser-{dev99,dev99b,asan99}-linux). Left on
+  purpose: out/host-sanitized is main's own (untouched), out/linux/obj-* compiler caches. INBOX read to 11:16 (nothing
+  newer). Nothing published; nothing ran on a phone; redroid not used.
