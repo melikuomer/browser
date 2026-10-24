@@ -1,0 +1,8 @@
+== unpatched
+==== http://fixture.test/scheduler-deadlock.html -> http://fixture.test/scheduler-deadlock.html (FAIL: the scheduler never ran, load 5 ms)
+  [presents] 2, 1 fetches
+  [end] FAIL: the scheduler never ran
+== patched
+==== http://fixture.test/scheduler-deadlock.html -> http://fixture.test/scheduler-deadlock.html (FAIL: the scheduler never ran, load 5 ms)
+  [presents] 3, 1 fetches
+  [end] PASS

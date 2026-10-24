@@ -1,0 +1,83 @@
+---- navigated to https://web.whatsapp.com/ ----
+> typeof __d + " " + typeof require + " " + typeof requireLazy + " " + typeof __annotator
+< function function function function
+> Object.keys(window._btldr||{}).length + " btldr: " + Object.keys(window._btldr||{}).join(",")
+< 11 btldr: YTRL02s,p4dSSRI,QVQHOxj,po1o3WL,uqlxgVS,0SfcE76,vN3s5db,KW0fnqA,sH4h1va,GGbrk8B,7u94kJF
+> document.body.children.length + " " + Array.from(document.body.children).map(e=>e.tagName+"#"+e.id+"."+e.className).join(" | ")
+< 54 NOSCRIPT#. | DIV#wa_web_initial_startup._apdl | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | SCRIPT#. | DIV#has-finished-comet-page. | DIV#mount_0_0_6H.
+> document.scripts.length
+< 71
+> var m=document.body.lastElementChild; m.innerHTML.length + " " + m.innerHTML.slice(0,600)
+< 0 
+> document.querySelector("progress").value + " / " + document.querySelector("progress").max
+< 0 / 100
+> Array.from(document.querySelectorAll("script[src]")).filter(s=>!s.src.startsWith("data:")).map(s=>s.src.slice(-30)).join(" ")
+< src.php/v4/yU/r/WTkqok0RSi-.js src.php/v4/yP/r/cr8VofRaGJy.js vdaWGso6pjbbzH2bV9RKrJiDbsG.js src.php/v4/y4/r/sZA7w_i3t99.js WLYd4rd2fiFyDeE2lOHn_bicOsU.js gEKa9yOH-C4OrXQ66BntxvDIW9Z.js T7s-XCwamb14RsoKZiCZp8pgh5q.js P4/yr/l/en_GB-j/OXwCk_mXbAm.js src.php/v4/y9/r/cQdVPmCANhX.js
+> JSON.stringify(require("__debug").getCounts())
+< {"numDefined":7363,"numUndefinedUnused":0,"numUndefinedUsed":109,"numUsed":308}
+> var mm=require("__debug").modulesMap; var e=mm["WAWebAppBootstrap"]; e ? Object.keys(e).join(",") : "no entry"
+< id,refcount,exports,defaultExport,factory,factoryLength,factoryFinished,dependencies,depPosition,context,special,hasError,error,ranRecursiveSideEffects,sideEffectDependencyException,nextDepWaitingHead,nextDepWaitingNext,tarjanGeneration,tarjanLow,tarjanIndex,tarjanOnStack,nonJSDeps,wasUsed
+> var mm=require("__debug").modulesMap; Object.keys(mm).filter(k=>mm[k]&&mm[k].hasError).slice(0,40).join(" ")
+< 
+> var mm=require("__debug").modulesMap; ["WAWebAppBootstrap","WAWebAppInitializer.react","WAWebAppWrapper.react","WAWebFeatureDetectionRedirectIfMissingCapabilities","react-dom","WAWebApp.react","WAWebMain","CometRoot.react"].map(n=>{var e=mm[n]; return n+"="+(e?("f:"+(e.factory?1:0)+" fin:"+e.factoryFinished+" used:"+e.wasUsed+" err:"+e.hasError):"none")}).join("  ")
+< WAWebAppBootstrap=f:1 fin:false used:false err:false  WAWebAppInitializer.react=f:1 fin:false used:false err:false  WAWebAppWrapper.react=f:1 fin:false used:false err:false  WAWebFeatureDetectionRedirectIfMissingCapabilities=f:1 fin:false used:false err:false  react-dom=none  WAWebApp.react=f:1 fin:false used:false err:false  WAWebMain=none  CometRoot.react=none
+> var mm=require("__debug").modulesMap; Object.keys(mm).filter(k=>mm[k]&&!mm[k].factory&&!mm[k].factoryFinished).slice(0,120).join(" ")
+< module exports define global require requireInterop importDefault importNamespace requireDynamic requireLazy __getTotalRequireCalls __getModuleTimeDetails WAWebLinkDevicePhoneNumberEntryScreen.react WAWebCountriesUtils WAWebCountryPhoneNumberInput.react WAWebLinkDeviceFlagEmojiSetup useWAWebCountries WDSTextualLink.react cr:2905 WAWebStickerSendWamEvent WAWebWamEnumStickerSendOriginType LexicalHistoryPlugin.prod Lexical.prod LexicalComposerContext.prod LexicalPlainTextPlugin.prod LexicalClearEditorPlugin.prod LexicalSelection.prod LexicalErrorBoundary.prod LexicalContentEditable.prod LexicalUtils.prod useLexicalEditable.prod CometErrorBoundary.react LexicalExtensionComposer.prod LexicalReactExtension.prod useNoopDebuggingInfoComponent CometUserActivity ClickIDDomainBlacklistSVConfigJSModuleWrapper ClickIDURLBlocklistSVConfigJSModuleWrapper FBDomainsSVConfigJSModuleWrapper CometLinkTrackingUtils.facebook VideoPlayerOzImplementationDefaultConditional.react VideoPlayerStateBasedLoggingEventsJSModuleWrapper LexicalHistory.prod LexicalText.prod LexicalDragon.prod LexicalPlainText.prod LexicalExtensionLexicalBuilder.prod LexicalReactProviderExtension.prod LexicalExtensionClearEditorExtension.prod useLexicalSubscription.prod LexicalExtensionGetExtensionDependencyFromEditor.prod VideoPlayerOzImplementationV2.react LexicalExtensionGetPeerDependencyFromEditor.prod LexicalExtensionNamedSignals.prod LexicalExtensionSignals.prod LexicalExtensionWatchedSignal.prod LexicalClipboard.prod LexicalExtensionNormalizeInlineElementsExtension.prod LexicalExtensionNormalizeTripleClickSelectionExtension.prod LexicalExtensionConfig.prod LexicalExtensionInitialStateExtension.prod MaybeNativePromise LexicalHtml.prod LexicalExtensionGetExtensionDependency.prod LexicalExtensionHorizontalRuleExtension.prod LexicalExtensionEditorStateExtension.prod LexicalExtensionNodeSelectionExtension.prod SidneeAbrConfigKadabra useWAWebSubscribedNewslettersStore WAWebNewsletterConversationPanelHeader.react WAWebVoipLinkPreviewCallLink WAWebTPExecReceiveFileCmd WAWebMediaEditPdfButton.react WAWebMediaSearchPdfButton.react useWAWebNoop WAWebWebTPParentPdfFocusManagement.react WAWebTPEditPdfInWhatsappToolbar.react WAWebMediaPdfDocument.react WAWebStatusViewerSearchBar.react VideoPlayerNextgendashImplementation.react VideoPlayerNextgendashHostAPIByMediaSink VideoPlayerNextgendashEngineData WAWebExternalBetaDrawerButton.react WAWebVoipStackInterfaceWeb SidneeAbrConfigWhatsAppWeb WAWebWebTPSensitive WAWebTPMediaPdfEditInWhatsapp.react WAWebPdfPasswordDialog.react WAWebUsePdfLinkDialog VideoPlayerNextgendashWorkerEnvironmentImportUnconditionally CometMaxEnqueuedToastsSitevarConfigJSModuleWrapper WAWebHandleDirtyBits ReactReconcilerConstants.classic ReactReconciler.classic LexicalAutoFocusPlugin.prod ImageWwwCssDependency relay-runtime FBCometRelayEnvironmentFactory handleCometReauthenticationSideEffects preprocessKadabraUserStoppedMessage CometNavigationChainHeaderProvider CometThemeInfraXMDSNeutralGrayThemes BaseCometModal.react CometRelayConfigJSModuleWrapper CometRelayScheduler TransportSelectingClientSingletonRolloutConditional EventListenerImplForCacheStorage ReactReconcilerConstants-prod.classic ReactReconciler-prod.classic CometRelayEnvironmentWWW CometIXTFacebookCDSXfacUniversalTriggerEntryPoint.entrypoint FXAccountsCenterPasskeyCreationUpsellRootQuery$Parameters.facebook WAWebTPDummy.react JsSelfProfilerIdleTraceRunner JsSelfProfilerIdleProfilerSitevarConfigJSModuleWrapper WAWebPerformanceObserver JSSPWAWebConfigInit WAWebTPMediaEditorPreviewPdf.react MetaBrandCaretRightOutline24Icon.react MetaBrandXFilled24Icon.react
+> var mm=require("__debug").modulesMap; ["CometPrelude","JSScheduler","ServerJS","ScheduledApplyEach","CometResourceScheduler","WAWebCometRoot","ScheduledServerJS","ServerJSPayloadListener","Bootloader","RequireDeferredReference","CometBTManifestLoader","DeferredJSResourceScheduler","WAWebMainWrapper"].map(n=>{var e=mm[n]; return n+"="+(e?("f:"+(e.factory?1:0)+" fin:"+e.factoryFinished+" used:"+e.wasUsed+" err:"+e.hasError):"none")}).join("  ")
+< CometPrelude=f:0 fin:true used:true err:false  JSScheduler=f:0 fin:true used:true err:false  ServerJS=f:0 fin:true used:true err:false  ScheduledApplyEach=f:0 fin:true used:true err:false  CometResourceScheduler=f:0 fin:true used:true err:false  WAWebCometRoot=f:0 fin:true used:true err:false  ScheduledServerJS=f:0 fin:true used:true err:false  ServerJSPayloadListener=f:0 fin:true used:true err:false  Bootloader=f:0 fin:true used:true err:false  RequireDeferredReference=f:1 fin:false used:false err:false  CometBTManifestLoader=f:0 fin:false used:false err:false  DeferredJSResourceScheduler=f:0 fin:true used:true err:false  WAWebMainWrapper=f:0 fin:false used:false err:false
+> JSON.stringify(require("__debug").debugUnresolvedDependencies(["WAWebCometRoot"])).slice(0,1500)
+< "WAWebCometRoot is ready"
+> ["MessageChannel","requestIdleCallback","scheduler","queueMicrotask","setImmediate","postMessage","Worker","SharedWorker","WebSocket","indexedDB","IDBKeyRange","caches","BroadcastChannel","Notification","WebAssembly","SharedArrayBuffer","Atomics","OffscreenCanvas","AudioContext","MediaSource","MediaRecorder","ResizeObserver","IntersectionObserver","PerformanceObserver","TextEncoder","TextDecoder","CompressionStream","DecompressionStream","Blob","File","FileReader","URL","fetch","AbortController","ReadableStream","structuredClone","crossOriginIsolated","isSecureContext","customElements","matchMedia","requestAnimationFrame","Intl","WeakRef","FinalizationRegistry","EventTarget","Event","CustomEvent","ErrorEvent","PromiseRejectionEvent"].map(n=>n+":"+(typeof self[n])).join(" ")
+< MessageChannel:function requestIdleCallback:function scheduler:undefined queueMicrotask:function setImmediate:undefined postMessage:function Worker:function SharedWorker:undefined WebSocket:undefined indexedDB:undefined IDBKeyRange:undefined caches:undefined BroadcastChannel:undefined Notification:undefined WebAssembly:undefined SharedArrayBuffer:undefined Atomics:object OffscreenCanvas:undefined AudioContext:undefined MediaSource:function MediaRecorder:undefined ResizeObserver:function IntersectionObserver:function PerformanceObserver:function TextEncoder:function TextDecoder:function CompressionStream:undefined DecompressionStream:undefined Blob:function File:function FileReader:undefined URL:function fetch:function AbortController:function ReadableStream:function structuredClone:function crossOriginIsolated:undefined isSecureContext:boolean customElements:object matchMedia:function requestAnimationFrame:function Intl:object WeakRef:function FinalizationRegistry:function EventTarget:function Event:function CustomEvent:function ErrorEvent:function PromiseRejectionEvent:function
+> ["serviceWorker","locks","storage","permissions","mediaDevices","clipboard","userAgentData","sendBeacon","onLine","hardwareConcurrency","deviceMemory","connection","wakeLock","vibrate","getBattery","scheduling","userActivation"].map(n=>n+":"+(n in navigator)).join(" ")
+< serviceWorker:false locks:false storage:false permissions:false mediaDevices:false clipboard:false userAgentData:false sendBeacon:true onLine:true hardwareConcurrency:true deviceMemory:true connection:false wakeLock:false vibrate:false getBattery:false scheduling:false userActivation:false
+> typeof crypto + " subtle:" + typeof crypto.subtle + " grv:" + typeof crypto.getRandomValues + " uuid:" + typeof crypto.randomUUID
+< object subtle:undefined grv:function uuid:function
+> var mm=require("__debug").modulesMap; ["cr:310","cr:254","cr:375","cr:10199","cr:19576"].map(n=>n+"="+(mm[n]?("f:"+(mm[n].factory?1:0)+" fin:"+mm[n].factoryFinished+" used:"+mm[n].wasUsed):"none")).join("  ")
+< cr:310=f:0 fin:true used:true  cr:254=f:1 fin:false used:false  cr:375=f:1 fin:false used:false  cr:10199=f:1 fin:false used:false  cr:19576=f:1 fin:false used:false
+> var B=require("Bootloader"); Object.keys(B).join(",")
+< loadModules,loadResources,loadTieredResources,requestJSResource_UNSAFE_NEEDS_REVIEW_BY_SECURITY_AND_XFN,done,beDone,handlePayload,enableBootload,undeferBootloads,markComponentsAsImmediate,markSupportDataReadyForImmediateBootloads,setResourceMap,getURLToHashMap,loadPredictedResourceMap,getCSSResources,getBootloadPendingComponents,getComponentDebugState,getBootloadedComponents,notifyManuallyLoadedResourcesInWorker,getResourceState,getComponentTiming,getLoadedResourceCount,getErrorCount,forceFlush,__debug
+> var B=require("Bootloader"); "loaded=" + B.getLoadedResourceCount() + " errors=" + B.getErrorCount() + " pending=" + JSON.stringify(B.getBootloadPendingComponents()).slice(0,800)
+< loaded=15 errors=0 pending={}
+> var d=require("Bootloader").__debug; Object.keys(d).join(",")
+< componentMap,DOMAppendedJSHashes,requestedRsrcIndex,requested,resources,riMap,retries,errors,loaded,bootloaded,notAvailableResources,queuedToMarkAsImmediate,events,offlineFailedResources,_resolveCSRs,revMap,_getQueuedLoadModules,_dequeueLoadModules
+> var d=require("Bootloader").__debug; function sz(x){try{return x instanceof Map||x instanceof Set? x.size : (Array.isArray(x)? x.length : (x&&typeof x=="object"? Object.keys(x).length : String(x)))}catch(e){return "?"}} Object.keys(d).map(k=>k+":"+(typeof d[k]=="function"?"fn":sz(d[k]))).join(" ")
+< componentMap:604 DOMAppendedJSHashes:0 requestedRsrcIndex:0 requested:15 resources:675 riMap:767 retries:0 errors:0 loaded:15 bootloaded:0 notAvailableResources:0 queuedToMarkAsImmediate:0 events:2 offlineFailedResources:0 _resolveCSRs:fn revMap:660 _getQueuedLoadModules:fn _dequeueLoadModules:fn
+> var d=require("Bootloader").__debug; JSON.stringify(Array.from(d.loaded instanceof Map? d.loaded.keys(): (d.loaded instanceof Set? d.loaded: Object.keys(d.loaded)))).slice(0,600)
+< ["QhqzDyB","nxRKQO6","W7CcKyc","678jA6i","YTRL02s","p4dSSRI","QVQHOxj","po1o3WL","uqlxgVS","0SfcE76","vN3s5db","KW0fnqA","sH4h1va","GGbrk8B","7u94kJF"]
+> var d=require("Bootloader").__debug; JSON.stringify(d.events).slice(0,1500)
+< {"$1":{"$1":{},"$2":{},"$3":1,"$4":{}},"$2":{}}
+> var S=require("JSScheduler"); window.__t=0; S.scheduleNormalPriCallback(function(){window.__t=1}); S.scheduleUserBlockingPriCallback(function(){window.__t2=1}); "scheduled"
+< scheduled
+> window.__t + " " + window.__t2
+< 0 undefined
+> var mc=new MessageChannel(); window.__mc=0; mc.port1.onmessage=function(){window.__mc=1}; mc.port2.postMessage(1); "posted"
+< posted
+> window.__mc
+< 0
+> window.__st=0; setTimeout(function(){window.__st=1},10); var mc2=new MessageChannel(); window.__mc2=0; mc2.port1.addEventListener("message",function(){window.__mc2=1}); mc2.port1.start(); mc2.port2.postMessage(1); window.__pm=0; window.addEventListener("message",function(){window.__pm=1}); window.postMessage("x","*"); "ok"
+< ok
+> window.__st + " mc2:" + window.__mc2 + " pm:" + window.__pm + " mc:" + window.__mc
+< 0 mc2:0 pm:0 mc:0
+> String(setTimeout).slice(0,200) + " || " + String(MessageChannel).slice(0,80) + " || " + String(window.postMessage).slice(0,80)
+< function s(t,n){for(var r=(e||(e=o("JSScheduler"))).getCurrentPriorityLevel()===(e||(e=o("JSScheduler"))).priorities.unstable_Idle?(e||(e=o("JSScheduler"))).priorities.unstable_Idle:(e||(e=o("JSSchedu || function MessageChannel() {
+    [native code]
+} || function postMessage() {
+    [native code]
+}
+> String(requestAnimationFrame).slice(0,120) + " || " + String(Promise).slice(0,60)
+< function e(e){function t(t){r("TimerStorage").unset(r("TimerStorage").ANIMATION_FRAME,n),e(t)}r("TimeSlice").copyGuardFo || function Promise() {
+    [native code]
+}
+> window.__p=0; Promise.resolve().then(function(){window.__p=1}); queueMicrotask(function(){window.__q=1}); "q"
+< q
+> window.__p+" "+window.__q
+< 1 1
+> window.__n=0; window.__fbNativeSetTimeout(function(){window.__n=1},10); window.__r=0; window.__fbNativeRequestAnimationFrame(function(){window.__r=1}); "n"
+< n
+> window.__n + " raf:" + window.__r
+< 1 raf:1
+> window.__mcA=0; var c=new MessageChannel(); c.port1.onmessage=function(){window.__mcA=1}; c.port2.postMessage("a"); "m"
+< m
+> window.__mcA + " mc:" + window.__mc + " mc2:" + window.__mc2
+< 0 mc:0 mc2:0
