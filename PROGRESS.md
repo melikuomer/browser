@@ -4753,3 +4753,24 @@
   the BASE d50f47e built the same way at the same load [logs/103243-100-asan-base-pair.log]: about 71/1 with the same
   test, web_globals 397/1 with define_many at 1982 ms. Timing tests under ASan on an overloaded host, not this change.
   Skipped under SANITIZE, as always: linux_smoke, DomTest, BrowserTest, raster_diff.
+- Commits on compat: 07e19a5 (selector escapes, css.c), 6052da0 (navigator/screen, document.referrer, User Timing,
+  element_matches lifetime, the sahibinden-login fixture and sahibinden_login_loads). Both green (suites above).
+- 10:43-10:58 prelude A/B, base d50f47e vs 6052da0 src/js (tests/measure/prelude_ab.sh, clang 22.1.8, 21 navigations per
+  process, 15 rounds of base/new/base2, host under load 6.4-6.9 from other lanes) [logs/104307-100-prelude-ab.log, verdict
+  logs/104307-100-prelude-ab-verdict.log]: example.com navigate -0.3 % (floor +-15.2 %), touched +5.3 % (+-22.8 %);
+  google-home-tr navigate +2.0 % (+-4.5 %), touched +2.7 % (+-26.7 %): all within noise. Page arena: navigate grows one
+  64 KB chunk on both pages (example 1048576 -> 1114112 B, google 1114112 -> 1179648 B; reserved, as #74's), touched
+  unchanged. Floors this wide say only that no large cost was added; a quiet-machine rerun would bound it tighter.
+- PAUSED 10:59 at the coordinator's request (max_workers 2 for the 2-core VM). The layout A/B that had just started
+  (tests/measure/layout_ab.sh out/c100/base 15 'hackernews wikipedia kagi marginalia', clang) was abandoned while still
+  compiling: logs/104307-100-layout-ab.log has no RUN lines, no verdict. Killed by pid (4 processes -> 0); the scratch
+  base worktree out/c100/base removed (git worktree list 15 -> 14 lines). No servers or Xvfb of this item are running.
+  Scratch left, gitignored: out/c100 (1.5 MB: fetched originals, WPT before/after json+md, helper scripts),
+  out/prelude-ab (11 MB), out/layout-ab (empty).
+- RESUME FROM HERE: all findings of the brief are fixed and committed; nothing is red or uncommitted. Left: (1) the
+  style/layout A/B for the css.c/selector.c change (byte_class uint8 -> uint16, escape handling; kagi and marginalia now
+  apply Tailwind-escaped rules they used to drop, so their style rows may rise for a correct reason): recreate the base
+  with `git worktree add --detach out/c100/base d50f47e`, then `HOST_CC=~/tools/bin/cc tests/measure/layout_ab.sh
+  out/c100/base 15 'hackernews wikipedia kagi marginalia'` and tests/measure/layout_ab.py on its log, on a quieter host;
+  (2) optional prelude A/B rerun on a quiet host; (3) the queue result. Not fixed on purpose (NOTES.md "#100"):
+  attribute-name case in selectors (pre-existing), visualViewport/crypto still frozen, no Referer sent anywhere.
