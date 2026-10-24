@@ -4756,3 +4756,13 @@
     [logs/120626-102-final-raster-diff.log]; linux_smoke (its own -O2 dev build) "passed 28 failed 0 skipped 0" with
     input_caret_one / input_caret_place / input_caret_url_blur PASS [logs/120710-102-final-linux-smoke.log].
   - Tools: clang 22.1.8 (zig cc), gcc 14.2.0 for ASan, openjdk 21.0.12.1. No Node in this project.
+- 12:08 main moved during the item (#99, now 0fdf6c6). Not merged into wcaret (the coordinator merges); trial merge in a
+  temp worktree (out/tmp-w-e3bf35/merged, removed after; worktree list 15 -> 14 lines): conflicts only in
+  NOTES.md/PROGRESS.md appends (union keeps both), layout.c and test_layout.c merge clean. On the merged tree: layout
+  "passed 254 failed 0 skipped 0" [logs/120959-102-merged-main-layout.log], linux_smoke "passed 28 failed 0 skipped 0"
+  with the three caret cases PASS [logs/121034-102-merged-main-smoke.log].
+- Cleanup: out/ 793 MB -> 70 MB (my builds: out/host, out/host-sanitized, the before/f1/f2/asan/dev Linux binaries);
+  kept out/browser-wcaret-after-linux and out/browser-wcaret.exe (the proof builds, unnumbered). Scratch /tmp/w-e3bf35
+  and /tmp/drive-w-e3bf35* removed at the end. INBOX read to 2026-10-24 11:16 (redroid entry; no device used here).
+- Done ~12:25. Branch wcaret: 123f2ea (F1), 3b0b2c9 (F2), 52d7dc0 (F3), this PROGRESS commit. Nothing published, no
+  release build, no number claimed.
