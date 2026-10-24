@@ -4939,3 +4939,11 @@
   59/1: threaded_pause_play (timing: under TSan the video had reached its end, and play() restarting from there took
   longer than the fixed 400 ms). The check now plays from 0.2 s and waits for progress: plain 61/0/0, TSan 60/0/0 twice
   with 0 reports [logs/141452-108-tsan-media-element-2.log], ASan 60/0/0 [logs/141633-108-asan-media-element-2.log].
+- 14:18-14:26 Gate for the skins commit (jni_browser.c phone: media_threaded + the media thread attached to the JVM at
+  its start; media_android.h and Browser.java thread notes; linux_media.c media_threaded; linux_platform.c note;
+  win32_platform.c media_threaded): linux_smoke on its own -O2 build, Linux media now threaded, "passed 25 failed 0
+  skipped 0" (H.264+AAC, VP9+Opus, AV1, ALSA null device, the input cases) [logs/141857-108-skins-linux-smoke.log];
+  the Linux skin under ASan+UBSan (gcc 14.2) linux_smoke 25/0/0, 0 sanitizer reports in the kept traces
+  [logs/142431-108-skins-linux-smoke-asan.log]; windows_compile 42/0/0 [logs/142520-108-skins-windows-compile.log];
+  NDK clang -fsyntax-only -Werror aarch64 + x86_64 API 26: 12 of 12 [logs/142544-108-skins-ndk-compile.log]; javac
+  of src/java against android-36: clean [logs/*-108-skins-javac.log]. Not run on a phone or on Windows.

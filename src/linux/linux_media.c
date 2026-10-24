@@ -1,7 +1,9 @@
 // Media for the Linux skin (#90): platform.h's pull seam (#89) over the system's libavcodec
 // (decode only: our own demuxers stay in the core), swscale for BGRA, swresample for float PCM,
-// and an ALSA sink. Everything here runs on the core thread, except media_decode_image, which
-// the core's image decode worker calls.
+// and an ALSA sink. The seam's calls come one at a time under the core's media lock (#108): from
+// the core's media thread (opted in below), or from the core thread at a seek, a pause or a close;
+// so a page's script on the core thread no longer starves the ALSA buffer. media_decode_image is
+// the core's image decode worker's.
 //
 // Decoders: whatever this system's libavcodec build has for the codec strings our demuxers
 // produce (Debian's: H.264, HEVC, VP8, VP9, AV1 through libdav1d, AAC, MP3, Opus, Vorbis, FLAC);
@@ -610,6 +612,7 @@ void media_stop(App *app)
 void media_install(App *app, Platform *platform)
 {
     (void)app;
+    platform->media_threaded = 1;  // #108: the core ticks media on its own thread
     platform->media_supports = media_supports;
     platform->decoder_open = decoder_open;
     platform->decoder_feed = decoder_feed;

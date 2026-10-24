@@ -769,6 +769,9 @@ static Platform platform_interface(App *app)
     // broken); image_discard goes with it.
     platform.decode_text = platform_decode_text;
     platform.measure_advances = text_measure_advances;
+    // #108: media ticks on the core's media thread once a backend is plugged (#101 on branch
+    // wmedia): page script on the core thread then does not stop the pictures. Nothing decodes yet.
+    platform.media_threaded = 1;
     return platform;
 }
 

@@ -625,6 +625,13 @@ static void phone_video_frame(void *context, uint32_t surface, const uint8_t *bg
     android_media_video_frame(&((JavaSkin *)context)->android_media, surface, bgra, width, height, stride, handle);
 }
 
+// #108: the core's media thread calls the decoders, the AAudio sink and the skin's video calls;
+// attached here at its start, detached by the thread key's destructor when it ends.
+static void phone_media_thread_begin(void *context)
+{
+    environment((JavaSkin *)context);
+}
+
 static void phone_media_status(void *context, char *text, size_t capacity)
 {
     android_media_status(&((JavaSkin *)context)->android_media, text, capacity);
@@ -810,6 +817,9 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
         platform.audio_close = phone_audio_close;
         platform.video_frame = phone_video_frame;
         platform.media_status = phone_media_status;
+        // Page script holding the core thread no longer stops the pictures (#108).
+        platform.media_threaded = 1;
+        platform.media_thread_begin = phone_media_thread_begin;
 #endif
     }
     BrowserConfig config;

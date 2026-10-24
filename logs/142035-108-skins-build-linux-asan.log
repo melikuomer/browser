@@ -1,0 +1,9 @@
+== clang version 22.1.8, -O1 -g -fsanitize=address,undefined
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/vthread/out/browser-vthread-asan-linux
+-rwxrwxr-x 1 meliksah meliksah 22695584 Oct 24 14:24 /home/meliksah/projects/browser-wt/vthread/out/browser-vthread-asan-linux
+c098471b753fddd61b0312ff3831d0a7f27d3a5b223589a9ef0324e467dc3323  /home/meliksah/projects/browser-wt/vthread/out/browser-vthread-asan-linux

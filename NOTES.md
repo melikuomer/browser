@@ -2286,7 +2286,9 @@ measured.
   (375 ms of pictures at the fake's 8-frame reorder queue, inline and threaded alike); draining before the reopen would
   keep them. (3) A buffered gap of 83 ms stalled playback for 1.2 s in the same test (the clock stops at a range's end;
   readiness counts the next range as reachable). (4) The Linux UA gets desktop YouTube on www.youtube.com unless
-  app=m&persist_app=1 is passed.
+  app=m&persist_app=1 is passed. (5) TSan, test_browser: browser.c post() counts under the inbox lock while
+  browser_counters() reads the counters unlocked (browser.c:103 vs :1618; a test reads them). (6) The host harness's
+  HTTP client parsed a status line with no NUL after it (fixed in 9632d59, a harness bug TSan found).
 - **Not done, with reasons.** Android and Windows are compiled, not run (no device by rule, no Windows); the phone's
   AAudio sink was already off the core thread (#99), its MediaCodec calls now come from the media thread. TSan covers
   the host suites that drive the media thread (media_element, about, browser), not the skins.
