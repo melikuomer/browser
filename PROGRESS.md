@@ -4891,3 +4891,7 @@
   selector 69/0/0, web_globals 398/0/0, browser 179/0/0, html5lib 6976/0/60 and 1792/0/0, wpt_fast "passed 272 failed 266
   skipped 0 (regressions 0, improved 12)", linux_smoke 25/0/0. gcc ASan+UBSan on layout/style/css/selector: 264/0/0,
   86/0/0, 29/0/0, 69/0/0, no report [logs/162814-115-asan.log].
+- Kagi: the logged-in results page is the owner's, not ours, so no live run of it; kagi.com's public home has no lens
+  selector. The saved SERP fixture through site_probe [logs/163203-115-kagi-fixture-probe.log]: "hidden-or-none boxes 0, probed 0" (the closed lens list is
+  display:none there), so the owner's exact element is not reproduced; the fix covers the kinds of box Kagi hides menus
+  with. Layout A/B [logs/163222-115-layout-ab.log + verdict]: all rows within noise. NOTES "#115". #115 done (no build: owner, INBOX 14:15).
