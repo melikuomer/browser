@@ -4648,3 +4648,13 @@
   out/tmp-w-b91a6a/{base,prefix} removed (git worktree list 12 -> 10 lines) and the scratch dir with them (34 entries).
   Left on purpose: out/host-sanitized (493 MB, tests/run.sh's ASan build dir, new with this item's run; reused by the
   next sanitizer run). INBOX read to 01:15 (nothing newer). Nothing published.
+
+## #103 (worker w-58697c): about:config, the settings page (lane browser-viz, worktree ~/projects/browser-wt/viz, branch viz at main d50f47e)
+
+- 09:50 start. Usage guard: weekly all-models 54 % (< 85 %), session 18 %. INBOX read to 2026-10-24 01:15 (nothing newer;
+  worktree INBOX.md and JOB-RULES.md identical to main's). No release build from this branch (brief).
+- Read: src/c/browser_about.c (pages, parse_request, about_page), config.{h,c} (config_value resolution :418, parse_line
+  :98, tree_edit :336), browser.c browser_config_edit :618, browser_load.c start_about :866 / show :357 / parse :108,
+  browser_tab.c tab_poll_forms :374 / tab_tap about-link rule :721 / poll_requests location :444, url.c url_resolve
+  :203 / url_submission :588, js_seam.c queue_frame_load :1046 (frame src is NOT run through url_resolve), browser_load.c
+  load_frame :521, prelude history.pushState origin check :343, window.open: not defined in the prelude.
