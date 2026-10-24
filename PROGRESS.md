@@ -5405,3 +5405,18 @@
 - Coordinator: viz (#103, about:config, 3bbb400) merged in the same item, then one set of gates; about and config added
   to the ASan list. Merge commit after compat's: see git log ("#118: merge branch viz"); conflicts only in the
   NOTES/PROGRESS appends; src/c/browser.c, browser_about.c, tests/test_browser.c merged clean.
+- 15:13-15:30 host suites on the frozen merged tree 1676999 (compat + viz merged; load 1.7) [logs/151316-118-host-tests.log]:
+  "suites failed 0", exit 0; clang 22.1.8. css 33/0/0, selector 100/0/0, style 86/0/0, layout 254/0/0, web_globals
+  418/0/0, browser 183/0/0, about 114/0/0, config 36/0/0, media_windows 62/0/0, script_cache 27/0/0, html5lib_tokenizer
+  6976/0/60 (standing skips), html5lib_tree 1792/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved
+  14)" (no url/failure.html flake, so no rerun), linux_smoke 28/0/0; every other suite 0 failed.
+- 15:30-15:58 gcc 14.2 ASan+UBSan tests/run.sh on the same tree [logs/153026-118-asan.log]: "suites failed 1". The asked
+  suites are clean: css 33/0/0, selector 100/0/0, style 86/0/0, web_globals 418/0/0, browser 183/0/0, about 114/0/0,
+  config 36/0/0; the one SEGV report is test_error_log's deliberate crash child (test_error_log.c:140). The failing
+  suite: script_cache "passed 26 failed 1", "FAIL flush_returns_when_paused_mid_job: flush still waiting 2 s after the
+  paused writer finished its job (writes then 1, at the end 3)". Run alone 3 more times, also at load 0.9: the same 3/3
+  [logs/155432-118-asan-script-cache-rerun.log]. The same test built the same way from pre-merge main 182181c (no file of script_cache or its test differs):
+  the same failure 2/2 [logs/155626-118-asan-script-cache-base.log]. So not from these merges; yet #116's ASan run at 13:14 passed it (27/0/0) on that code.
+  A timing-sensitive test (a 2 s window, a nice-10 writer, a 10 ms pause race) or a real flush race: its own item, not
+  looked into here. Skipped under SANITIZE, standing: linux_smoke, DomTest, BrowserTest, raster_diff, wpt_fast.
+- No builds (owner, INBOX 14:15). #118 done.
