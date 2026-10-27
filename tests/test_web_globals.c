@@ -1393,6 +1393,12 @@ static void test_selection_and_range(JsProcess *process)
            "1,b,ac,3,", "attribute_nodes");
     // CodeMirror asks whether the page has focus before it reads the selection.
     EXPECT(tab, "typeof document.hasFocus() + ' ' + document.hasFocus()", "boolean true", "document_has_focus");
+    // #125: diff.wikimedia.org's wpDiscuz (Quill) calls document.execCommand('enableObjectResizing', ...) at
+    // DOMContentLoaded. No editing commands are done here: every one answers false, as a browser
+    // does for a command it does not support.
+    EXPECT(tab, "[document.execCommand('enableObjectResizing', false, false), document.queryCommandSupported('bold'),"
+                " document.queryCommandEnabled('bold'), document.queryCommandState('bold'), JSON.stringify(document.queryCommandValue('bold'))].join()",
+           "false,false,false,false,\"\"", "document_exec_command_answers_false");
     EXPECT(tab, "var text = document.createRange(); text.setStart(hello, 0); text.setEnd(hello, 5); var rects = text.getClientRects(); var box = text.getBoundingClientRect();"
                 "[rects.length > 0, rects[0].height > 0, box.width > 0, box.width < p.getBoundingClientRect().width,"
                 " document.caretRangeFromPoint(5, 5) instanceof Range].join()",

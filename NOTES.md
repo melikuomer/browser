@@ -2696,3 +2696,55 @@ page is made again in place (NAVIGATE_REPLACE of its own URL). Pages already ope
   autoplay-muted videos while their box is offscreen and close their decoders (what Chrome does, and what bounds this page
   at the visible players), and/or decode with fewer frame threads. This touches media semantics (play/pause events the
   page sees), so it is left for its own item.
+## #125: Wikipedia (desktop Vector 2022) looked unstyled (owner, Windows m56)
+
+- **Finding: the CSS was never the failure.** Both `load.php?...&only=styles` sheets are fetched (200), parse to their
+  last rule and apply (first and last rules of each checked with tests/probe_page.c and the saved copies). The HTML and
+  its sheet links are byte-identical under the honest and the Chrome UA, so site.ua cannot change anything. The phone
+  never showed this because a mobile UA gets en.m.wikipedia.org (Minerva skin, our wikipedia fixture); a desktop gets
+  Vector 2022, which no fixture had.
+- **What broke was layout, four separate causes:**
+  1. `display: grid` was laid out as a block (style.c, "grid: block for now"). Vector's page is a grid with named areas
+     (contents | article), so the article started below the whole contents list. Fixed: a grid subset (style.h
+     GridStyle; layout.c layout_grid): explicit tracks with lengths, %, fr, auto, min-/max-content, minmax(),
+     repeat(N | auto-fill), grid-template-areas, grid-template, grid-area by name or lines, grid-row/-column with numbers,
+     negative numbers and span, auto-placement row by row, row and column gaps, align-self/align-items, stretch. Not
+     done: named lines, dense, grid-auto-rows/-columns/-flow, justify-self/justify-items, auto-fit's collapsing,
+     subgrid, baseline. A one-column grid of auto rows with auto-placed items takes a short path: each item laid out
+     once, in order.
+  2. A `<ul>`/`<ol>` with display:flex took the list branch in layout_block before the flex branch, so every Vector menu
+     (Article | Talk, Read | Edit | View history, the user links) stacked one item per line. The "accoun/t" in the
+     owner's screenshot is that column, too narrow for the word, plus our mid-word break of a word wider than its line
+     (place_word: browsers let the word overflow unless overflow-wrap says otherwise; not changed here).
+  3. The black box in the search field: Codex draws icons with `@supports (mask-image: none) { background-color:
+     currentColor; mask-image: url(...) }` and keeps a background-image fallback under `@supports not (...)`. Every
+     @supports but a leading "not" was taken as true, so the solid background drew without its mask. Now conditions
+     are evaluated (not/and/or; a declaration is supported when the property is in our table; selector() true;
+     anything else false).
+  4. diff.wikimedia.org: wpDiscuz's Quill calls document.execCommand at DOMContentLoaded. execCommand and the
+     queryCommand* methods now answer false (and "") as for unsupported commands; no editing commands are done.
+- **Not fixed, still visible on the page:** the logo and wordmark are `<img src=*.svg>` (no SVG images: their alt text
+  shows in a box); a `<button>` with element children is still one native box labelled with its whole text, so Codex's
+  visually hidden label shows ("Toggle Production subsection") (layout.c is_atomic: only svg/img inside make a
+  button lay out its content); the header still wraps under the logo because the search input is `width: 100%` and a
+  percentage width counts as the whole unbounded width in max-content measures (content_width_for).
+- **Linux only:** Wikimedia answers 403 ("respect our robot policy") to the Linux skin's TLS ClientHello (OpenSSL with
+  ALPN http/1.1 only; `openssl s_client -alpn http/1.1` gets 403 too, without ALPN 200, curl 200). Windows (WinHTTP) is
+  not affected. Not fixed.
+- **Measured cost, kept (layout_ab, clang 22.1.8, base f8d58f2, 15 rounds x 21 first frames at 412 px, no other lane,
+  load 0.5-1.1; phone not measured).**
+
+  | run | hackernews layout | wikipedia (Minerva) layout | kagi layout | marginalia layout | log |
+  |---|---|---|---|---|---|
+  | A+B, before the one-column path | -0.1 % (+-3.0) | +2.5 % (+-1.6) SLOWER | +45.5 % (+-4.7) SLOWER | -0.1 % (+-3.0) | logs/012732-125-layout-ab.log |
+  | A-D | +2.4 % (+-1.5) SLOWER | +4.8 % (+-1.8) SLOWER | +17.4 % (+-2.9) SLOWER | +2.3 % (+-3.5) | logs/013422-125-layout-ab-2.log |
+  | A-D, again | +1.5 % (+-3.0) | +3.0 % (+-2.5) SLOWER | +15.3 % (+-4.7) SLOWER | +1.9 % (+-0.9) SLOWER | logs/013640-125-layout-ab-3.log |
+
+  Style and total time are within noise everywhere in the last run. Hackernews's display list is byte-identical and its
+  gate passed in two of three runs; the second run's +2.4 % did not repeat. Kagi (514 -> 604-639 us, display list
+  identical) has four grids, one placed by line numbers (the general path measures each item's min- and max-content,
+  then its height, then lays it out, as flex does) and three one-column ones (each item a sublayout instead of block
+  flow). Wikipedia's mobile page now lays its flex lists out as flex. My reading: these are the price of laying grids
+  and flex lists out as such, so they are kept.
+- Prelude A/B for the execCommand stubs (logs/*-125-prelude-ab*.log): with six separate functions, "touched" read +4-6 %
+  twice (floor 5.7-8.8 %, load 4.5 from other jobs); with one shared function, every row within noise. Kept the shared one.

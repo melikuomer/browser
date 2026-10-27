@@ -5735,3 +5735,86 @@
 - A/B: not run. The change adds a walk over the tab's in-flight frame loads per frame navigation (usually 0-2 entries)
   and one compare per frame answer; the main document path is untouched. Decision recorded here, not measured.
 - No APK/exe/Linux release built (brief: not unless the owner says so). Usage 14 %.
+## #125 Wikipedia (Vector 2022) unstyled on Windows m56 (worker w-8050d1, branch wiki, worktree ~/projects/browser-wt/wiki)
+- 00:34 usage 14 %. INBOX read to 2026-10-24 17:10. Linux dev build [logs/003444-125-build-linux-dev.log].
+- Linux on the live page: HTTP 403 "Please respect our robot policy" for the document (curl with the same UA and headers
+  gets 200; `openssl s_client -alpn http/1.1` gets 403, without ALPN 200): Wikimedia refuses the Linux skin's TLS
+  ClientHello (OpenSSL + ALPN http/1.1 only), not the UA. Windows (WinHTTP) gets the page. Noted, not fixed here.
+- Saved copies (curl, 2026-10-28): /wiki/Videodrome is byte-identical under the honest and the Chrome UA (321557 B, same two
+  load.php links, skin=vector-2022): the UA flip cannot matter. Served on loopback, the Linux build shows the owner's
+  screenshot exactly (boxed logo text, "accoun/t", contents list with "Toggle ... subsection" buttons, black box in search).
+- Sheets: both load.php ...only=styles requests answered 200 and are applied: probe_page with the saved sheets applies the
+  first rule of sheet 0 (.mw-ref-follow{display:none}), the last rules of sheet 0 (.cdx-message+.cdx-message) and of
+  sheet 1 (#firstHeading{margin:0}); on the page, .client-js .vector-toc .vector-toc-toggle{display:block} and the
+  toggle's position:absolute;left:calc(-11px) take effect. The CSS is fetched, parsed to the end and applied.
+- What breaks is layout: (1) display:grid is laid out as a block (src/c/style.c:2640-2645 "grid: block for now"): Vector's
+  .mw-header (logo | search+links) and .mw-page-container-inner (contents | article, inside @media min-width:1120px) stack,
+  so the article starts below the whole contents list; (2) the logo is <img src=*.svg>: alt text in a box (no SVG images);
+  (3) a <button> with element children is drawn as its text label (Codex's visually-hidden span + span label shows);
+  (4) the user links break mid-word.
+- 00:49 red tests tests/test_layout.c test_grid: 5 of 6 FAIL [logs/004917-125-red-test-layout.log].
+- 00:55 fix A, grid: src/c/style.h (GridSize/GridTrack/GridTracks/GridAreas/GridStyle; ComputedStyle.grid, .grid_style),
+  src/c/css.h + css.c (grid-template-columns/-rows/-areas, grid-template, grid-area, grid-row, grid-column, *-start/-end),
+  src/c/style.c (grid_size, grid_track, grid_track_list, grid_area_map, grid_parsed cache, intern_grid, grid_line,
+  grid_template_shorthand, apply_grid; display:grid sets ComputedStyle.grid), src/c/layout.c (layout_grid and helpers,
+  dispatched from layout_block). test_grid 6/6 pass, layout 271/0/0 [logs/005630-125-test-layout-grid.log].
+- 00:59 fix B: layout_block took the list branch for <ul>/<ol>/<menu>/<dir> before the flex branch, so a list with
+  display:flex stacked its items (every Vector menu: Article|Talk, Read|Edit|View history, the user links). Red
+  test_list_as_flex 2 FAIL [logs/005940-125-red-test-layout-list.log]; fixed (flex/grid containers first); layout 273/0/0
+  [logs/005959-125-green-test-layout.log]. Screens of the saved page: /tmp only (article beside the contents, tabs and
+  user links in rows).
+- Remaining on the page: logo (SVG <img>), "Toggle ... subsection" labels (<button> children), the black box (see below),
+  the header still wraps (the search box's input has width:100%, and a percentage width counts as the whole unbounded
+  width in max-content measures: content_width_for, src/c/layout.c:3212).
+- 01:01 host suites on A+B started [logs/*-125-host-tests-ab.log].
+- 01:02-01:22 host suites on A+B [logs/010227-125-host-tests-ab.log]: "suites failed 1": css property_lookup, whose check
+  used grid-template as its example of an unknown property; now mask-image is the unknown one and grid-template must be
+  CSS_GRID_TEMPLATE (tests/test_css.c test_inline). css 33/0/0 after. Every other suite as in #121 (wpt_fast passed 273
+  failed 265, regressions 0, improved 14).
+- 01:23 ASan+UBSan css 33/0/0, style 86/0/0, layout 273/0/0, selector 100/0/0, forms 62/0/0 [logs/012342-125-asan-core.log].
+- 01:27 layout A/B 1 (A+B vs f8d58f2, clang 22.1.8, 15 rounds, load 1.1) [logs/012732-125-layout-ab.log + -verdict.log]:
+  hackernews within noise (gate PASS); wikipedia layout +2.5 % (floor 1.6); kagi layout +45.5 % (513 -> 747 us; frame
+  list identical, 23244 B). Kagi's grids (one general, three single-column) cost item measures.
+- 01:29 single-column fast path in layout_grid (item k is row k, laid out once), fr tracks skip the max-content measure,
+  auto tracks stretch over the leftover when there is no fr track (CSS Grid "stretch auto tracks"); test
+  grid_single_column_row_gap; layout 274/0/0.
+- 01:30 fix C, black box in the search field: Codex's icon is `@supports (mask-image: none) { background-color:
+  currentColor; mask-image: url(...) }` with a `@supports not (...)` fallback; src/c/css.c took every @supports as true
+  unless it began with "not", so the mask branch's solid background drew and the fallback never applied. Now
+  supports_condition evaluates not/and/or, a declaration is true when the property is known (css property table), selector()
+  true, anything else false. Red: tests/test_css.c supports_conditions_evaluated against the base css.c: 134568 instead of
+  23568 [logs/013117-125-red-test-css-supports.log]; green css 34/0/0.
+- 01:32 fix D, diff.wikimedia.org "Node.execCommand is not a function": wpdiscuz-combo.min.js line 4 col 134643 is
+  document.execCommand("enableObjectResizing", !1, !1) at DOMContentLoaded (Quill). src/js/prelude.js: execCommand and
+  queryCommandSupported/Enabled/State/Indeterm answer false, queryCommandValue "". Red web_globals 432/1/0
+  [logs/013211-125-red-test-web-globals.log], green 433/0/0 [logs/013237-125-green-test-web-globals.log].
+- 01:34 the saved Videodrome page with A-D: article beside the contents, tabs and user links in rows, no black box
+  [logs/013400-125-videodrome-after.png]. Left: SVG logo, button labels, header wrap.
+- 01:34 layout A/B 2 (A-D) [logs/013422-125-layout-ab-2.log + -verdict.log]: hackernews layout +2.4 % (floor 1.5) -> gate
+  FAIL; wikipedia layout +4.8 %, total +1.8 %; kagi layout +17.4 % (514 -> 604 us); marginalia within noise. HN's display
+  list is byte-identical (29788 B); rerun to see whether it holds.
+- 01:36 layout A/B 3 (A-D again) [logs/013640-125-layout-ab-3.log + -verdict.log]: hackernews layout +1.5 % (floor 3.0)
+  within noise, gate PASS; wikipedia layout +3.0 % (floor 2.5) SLOWER; kagi layout +15.3 % (floor 4.7) SLOWER; marginalia
+  layout +1.9 % (floor 0.9) SLOWER; every total within noise. Recorded as a kept cost in NOTES "#125".
+- 01:37 host suites on A-D [logs/013730-125-host-tests.log] (clang 22.1.8; openjdk 21.0.12.1): "suites failed 0", exit 0.
+  layout 274/0/0, css 34/0/0, style 86/0/0, selector 100/0/0, forms 62/0/0, js_dom 93/0/0, web_globals 433/0/0, browser
+  183/0/0, media_element 61/0/0, about 114/0/0, html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0,
+  ShellTest 14/0/0, DomTest 17/0/0, BrowserTest 17/0/0, "suite wpt_fast: passed 273 failed 265 skipped 0 (regressions 0,
+  improved 14)", raster_diff 6/0/0, linux_smoke 28/0/0.
+- 01:45 ASan+UBSan (gcc 14.2.0) css 34/0/0, style 86/0/0, layout 274/0/0, selector 100/0/0, forms 62/0/0, web_globals
+  433/0/0, js_dom 93/0/0, no reports [logs/014543-125-asan.log].
+- 01:52 tests/fuzz.sh 60 (seed 1793141533) [logs/015213-125-fuzz.log]: fuzz_html aborted "depth past the cap at node
+  1919" (tests/fuzz_html.c:346, the DOM depth invariant). Same seed against the base tree f8d58f2 (main) aborts the same
+  way; seeds 1793141532/34 pass there: a pre-existing html_tree/dom finding, not from this item. Not fixed; queued as a
+  note in the result. Rerun with seed 1793141534 on this tree [logs/*-125-fuzz-2.log].
+- 01:55 fuzz, seed 1793141534, 60 s each [logs/015514-125-fuzz-2.log]: fuzz_html, fuzz_css, fuzz_image, fuzz_js, fuzz_media
+  mp4/webm/mp3 "crashes 0"; exit 0.
+- 02:06 Speedometer [logs/020641-125-speedometer.log]: 20 of 20 "done true", 20 "no error"; "exit 1" is the script's last grep.
+- 02:07 prelude A/B (base f8d58f2, 15 rounds; load 4.5, other jobs' JVMs running) [logs/*-125-prelude-ab.log, -2.log +
+  verdicts]: navigate within noise on both pages; "touched" (location.href + new MutationObserver) +4-6 % in both runs
+  (floor 5.7-8.8 %), example.com touched one 64 KB arena chunk more. The six execCommand functions then share one
+  function object: third run [logs/*-125-prelude-ab-3.log + verdict] within noise on every row (+0.7, +2.5, -0.8, +0.8 %;
+  floors 5.4-8.8 %). web_globals 433/0/0 with that version [logs/*-125-web-globals-shared.log].
+- 02:10 before screenshot with main's layout (the oom worktree's binary) [logs/003900-125-videodrome-before.png].
+- Commits on branch wiki: 7948e23 grid, be54a19 flex/grid lists, 502fdcd @supports, then execCommand + PROGRESS/NOTES.
+  No APK/exe/Linux release built (brief). Usage 15 %.

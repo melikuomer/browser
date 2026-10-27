@@ -1,0 +1,4 @@
+/home/meliksah/projects/browser-wt/wiki/src/c/layout.c:4237:11: error: variable 'sized' set but not used [-Werror,-Wunused-but-set-variable]
+ 4237 |     float sized = 0;
+      |           ^
+1 error generated.
