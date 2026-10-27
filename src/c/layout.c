@@ -3831,6 +3831,607 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
     arena_release(layout->frame, items);
 }
 
+// ---- grid (#125) ------------------------------------------------------------------------------
+//
+// The subset style.h's GridStyle describes, in one pass: place the items (named areas, line
+// numbers, then the rest row by row), size the columns, lay each item out at its columns'
+// width to size the rows, then lay the items out in their areas. Columns: a fixed track takes
+// its size; auto and content tracks take their single-column items' max-content (between the
+// min-content and max-content of all of them when that does not fit); fr tracks share what is
+// left. Rows: fixed rows take their size, the rest their tallest single-row item; an item
+// spanning rows grows the last one it covers; fr rows share a definite height's leftover.
+// Items stretch to their area's height unless aligned otherwise; justify-self is not done
+// (an item with a width sits at its area's start). Implicit tracks are auto.
+
+#define GRID_ROW_LIMIT 1000u
+
+typedef struct GridItem {
+    FlexItem item;  // what flex_item_layout lays out (an element, or a run of text)
+    uint32_t row_start;
+    uint32_t row_end;
+    uint32_t column_start;
+    uint32_t column_end;
+    float height;   // outer height at its columns' width
+} GridItem;
+
+// A side's track range from its lines (style.h GridStyle.lines/spans) over count explicit
+// tracks: 1 if definite (*start set, *end exclusive), 0 if it has to be auto-placed (*span set).
+static int grid_axis(const GridStyle *grid, int start_side, uint32_t count, uint32_t *start, uint32_t *end, uint32_t *span)
+{
+    int16_t start_line = grid ? grid->lines[start_side] : 0;
+    int16_t end_line = grid ? grid->lines[start_side + 2] : 0;
+    uint32_t start_span = grid ? grid->spans[start_side] : 0;
+    uint32_t end_span = grid ? grid->spans[start_side + 2] : 0;
+    // A line as a track edge index: 1 is the first edge, -1 the last explicit one.
+    int64_t first = start_line > 0 ? start_line - 1 : start_line < 0 ? (int64_t)count + 1 + start_line : -1;
+    int64_t last = end_line > 0 ? end_line - 1 : end_line < 0 ? (int64_t)count + 1 + end_line : -1;
+    if (start_line != 0 && first < 0)
+        first = 0;
+    if (end_line != 0 && last < 0)
+        last = 0;
+    *span = start_span ? start_span : end_span ? end_span : 1;
+    if (first >= 0 && last >= 0) {
+        if (last < first) {
+            int64_t swap = first;
+            first = last;
+            last = swap;
+        }
+        if (last == first)
+            last = first + 1;
+    } else if (first >= 0) {
+        last = first + (end_span ? end_span : 1);
+    } else if (last >= 0) {
+        first = last - (start_span ? start_span : 1);
+        if (first < 0)
+            first = 0;
+        if (last <= first)
+            last = first + 1;
+    } else {
+        return 0;
+    }
+    *start = (uint32_t)first;
+    *end = (uint32_t)last;
+    return 1;
+}
+
+static int grid_free(const uint8_t *taken, uint32_t rows, uint32_t columns, uint32_t row, uint32_t column, uint32_t row_span, uint32_t column_span)
+{
+    if (column + column_span > columns || row + row_span > rows)
+        return 0;
+    for (uint32_t at_row = row; at_row < row + row_span; at_row++) {
+        for (uint32_t at_column = column; at_column < column + column_span; at_column++) {
+            if (taken[at_row * columns + at_column])
+                return 0;
+        }
+    }
+    return 1;
+}
+
+static void grid_take(uint8_t *taken, uint32_t rows, uint32_t columns, const GridItem *item)
+{
+    for (uint32_t row = item->row_start; row < item->row_end && row < rows; row++) {
+        for (uint32_t column = item->column_start; column < item->column_end && column < columns; column++)
+            taken[row * columns + column] = 1;
+    }
+}
+
+// An item's outer min-content (minimum 1) or max-content width, as layout_flex measures them.
+static float grid_contribution(Layout *layout, const FlexItem *item, const Style *style, float available, int minimum)
+{
+    float left_part;
+    float frame = horizontal_frame(item->computed, available, &left_part);
+    if (!minimum)
+        return flex_item_max_content(layout, item, style, UNBOUNDED_WIDTH) + frame;
+    if (!item->anonymous && definite_length(&item->computed->width, available))
+        return content_width_for(layout, item->node, style, item->computed, available, available) + frame;
+    float height;
+    float right;
+    int saved_min_content = layout->min_content;
+    layout->min_content = 1;
+    flex_item_layout(layout, item, style, 0, 0, 1 + frame, 1, 1, &height, &right);
+    layout->min_content = saved_min_content;
+    return (right > left_part ? right - left_part : 0) + frame;
+}
+
+// The explicit tracks of one axis into tracks[], auto-fill repeats expanded for `available`.
+static uint32_t grid_tracks(const GridTracks *list, float available, float gap, int unbounded, GridTrack *tracks)
+{
+    if (!list)
+        return 0;
+    uint32_t repetitions = 1;
+    if (list->repeat_count) {
+        float repeated = 0;
+        float others = 0;
+        for (uint32_t index = 0; index < list->count; index++) {
+            const GridTrack *track = &list->tracks[index];
+            const GridSize *size = track->maximum.kind == GRID_SIZE_FIXED ? &track->maximum : &track->minimum;
+            float px = size->kind == GRID_SIZE_FIXED ? size->px + size->percent / 100 * (unbounded ? 0 : available) : 0;
+            if (index >= list->repeat_start && index < (uint32_t)list->repeat_start + list->repeat_count)
+                repeated += px + gap;
+            else
+                others += px + gap;
+        }
+        if (!unbounded && repeated > 0) {
+            float room = available + gap - others;
+            repetitions = room > repeated ? (uint32_t)(room / repeated) : 1;
+        }
+        uint32_t limit = (GRID_TRACK_LIMIT - (list->count - list->repeat_count)) / list->repeat_count;
+        if (repetitions > limit)
+            repetitions = limit;
+        if (repetitions < 1)
+            repetitions = 1;
+    }
+    uint32_t count = 0;
+    for (uint32_t index = 0; index < list->count; index++) {
+        int repeated = list->repeat_count && index >= list->repeat_start && index < (uint32_t)list->repeat_start + list->repeat_count;
+        if (repeated && index == list->repeat_start) {
+            for (uint32_t repetition = 0; repetition < repetitions; repetition++) {
+                for (uint32_t inner = 0; inner < list->repeat_count && count < GRID_TRACK_LIMIT; inner++)
+                    tracks[count++] = list->tracks[list->repeat_start + inner];
+            }
+        }
+        if (!repeated && count < GRID_TRACK_LIMIT)
+            tracks[count++] = list->tracks[index];
+    }
+    return count;
+}
+
+static void layout_grid(Layout *layout, uint32_t node, const Style *style, const ComputedStyle *computed)
+{
+    const Document *document = layout->document;
+    const GridStyle *grid = computed->grid_style;
+    float left = layout->line_left;
+    float available = layout->line_width;
+    int unbounded = available >= UNBOUNDED_WIDTH / 2;
+    float top = layout->cursor_y + layout->pending_margin;
+    layout->pending_margin = 0;
+    layout->pending_negative = 0;
+    float column_gap = resolve_length(&computed->column_gap, unbounded ? 0 : available);
+    float row_gap = resolve_length(&computed->row_gap, unbounded ? 0 : available);
+    if (column_gap < 0)
+        column_gap = 0;
+    if (row_gap < 0)
+        row_gap = 0;
+    // Explicit tracks; the area map can add columns and rows (auto ones).
+    GridTrack columns[GRID_TRACK_LIMIT];
+    GridTrack explicit_rows[GRID_TRACK_LIMIT];
+    uint32_t column_count = grid_tracks(grid ? grid->columns : NULL, available, column_gap, unbounded, columns);
+    uint32_t explicit_row_count = grid_tracks(grid ? grid->rows : NULL, available, row_gap, 1, explicit_rows);
+    const GridAreas *areas = grid ? grid->areas : NULL;
+    static const GridTrack auto_track = {{GRID_SIZE_AUTO, 0, 0}, {GRID_SIZE_AUTO, 0, 0}};
+    while (areas && column_count < areas->columns && column_count < GRID_TRACK_LIMIT)
+        columns[column_count++] = auto_track;
+    while (areas && explicit_row_count < areas->rows && explicit_row_count < GRID_TRACK_LIMIT)
+        explicit_rows[explicit_row_count++] = auto_track;
+    uint32_t explicit_columns = column_count;
+    // The items, as layout_flex collects them (text runs are anonymous items).
+    uint32_t count = 0;
+    for (uint32_t child = document_composed_first_child(document, node); child != NODE_NONE; child = document->nodes[child].next_sibling)
+        count += document->nodes[child].kind == NODE_ELEMENT || document->nodes[child].kind == NODE_TEXT;
+    GridItem *items = count ? arena_alloc(layout->frame, count * sizeof *items) : NULL;
+    if (count && !items)
+        return;
+    ComputedStyle anonymous = *computed;
+    for (int side = 0; side < 4; side++) {
+        anonymous.margin[side] = (Length){0, 0, LENGTH_FIXED};
+        anonymous.padding[side] = (Length){0, 0, LENGTH_FIXED};
+        anonymous.border_width[side] = 0;
+    }
+    anonymous.width = (Length){0, 0, LENGTH_AUTO};
+    anonymous.height = (Length){0, 0, LENGTH_AUTO};
+    anonymous.grid_style = NULL;
+    anonymous.align_self = ALIGN_AUTO;
+    uint32_t used = 0;
+    for (uint32_t child = document_composed_first_child(document, node); child != NODE_NONE; child = document->nodes[child].next_sibling) {
+        if (document->nodes[child].kind == NODE_TEXT) {
+            uint32_t end = child;
+            int blank = 1;
+            while (end != NODE_NONE && document->nodes[end].kind != NODE_ELEMENT) {
+                if (document->nodes[end].kind == NODE_TEXT && !is_blank_text(document, end))
+                    blank = 0;
+                end = document->nodes[end].next_sibling;
+            }
+            if (!blank) {
+                GridItem *item = &items[used++];
+                memset(item, 0, sizeof *item);
+                item->item.node = child;
+                item->item.anonymous = 1;
+                item->item.end = end;
+                item->item.computed = &anonymous;
+            }
+            while (document->nodes[child].next_sibling != end)
+                child = document->nodes[child].next_sibling;
+            continue;
+        }
+        if (document->nodes[child].kind != NODE_ELEMENT)
+            continue;
+        const ComputedStyle *item_style = style_of(document, child);
+        if (!item_style || item_style->display == STYLE_DISPLAY_NONE)
+            continue;
+        if (item_style->position == POSITION_ABSOLUTE || item_style->position == POSITION_FIXED) {
+            layout_node(layout, child, style, NULL);  // deferred by layout_node
+            continue;
+        }
+        GridItem *item = &items[used++];
+        memset(item, 0, sizeof *item);
+        item->item.node = child;
+        item->item.end = NODE_NONE;
+        item->item.computed = item_style;
+        item->item.order = item_style->order;
+    }
+    // One column, auto rows, every item auto-placed (kagi's grids, most card stacks): item k is
+    // row k, each laid out once where it goes, as blocks would be but with the row gap. The
+    // column is the container's width (a fixed track: its size); content wider than that
+    // overflows instead of widening the column, as the block layout before grid did.
+    int single = column_count <= 1 && (!areas || areas->count == 0);
+    for (uint32_t row = 0; single && row < explicit_row_count; row++)
+        single = explicit_rows[row].minimum.kind == GRID_SIZE_AUTO && explicit_rows[row].maximum.kind == GRID_SIZE_AUTO;
+    for (uint32_t index = 0; single && index < used; index++) {
+        const GridStyle *placement = items[index].item.anonymous ? NULL : items[index].item.computed->grid_style;
+        single = !placement || (!placement->area_name && placement->lines[0] == 0 && placement->lines[1] == 0 && placement->lines[2] == 0 &&
+                                placement->lines[3] == 0 && placement->spans[0] <= 1 && placement->spans[1] <= 1 && placement->spans[2] <= 1 &&
+                                placement->spans[3] <= 1);
+    }
+    if (single && column_count == 1) {
+        const GridTrack *track = &columns[0];
+        single = track->maximum.kind == GRID_SIZE_FR || (track->maximum.kind == GRID_SIZE_AUTO && track->minimum.kind == GRID_SIZE_AUTO) ||
+                 (track->maximum.kind == GRID_SIZE_FIXED && track->minimum.kind == GRID_SIZE_FIXED);
+    }
+    if (single) {
+        float width = available;
+        if (column_count == 1 && columns[0].maximum.kind == GRID_SIZE_FIXED)
+            width = columns[0].maximum.px + columns[0].maximum.percent / 100 * (unbounded ? 0 : available);
+        float y = top;
+        for (uint32_t index = 0; index < used; index++) {
+            float height;
+            float right;
+            uint32_t saved_flex_item = layout->flex_item;
+            flex_item_layout(layout, &items[index].item, style, left, y, width, -1, 0, &height, &right);
+            layout->flex_item = saved_flex_item;
+            y += height + (index + 1 < used ? row_gap : 0);
+        }
+        layout->cursor_y = y;
+        arena_release(layout->frame, items);
+        return;
+    }
+    // Placement. Areas and definite lines first, then the rest row by row (order: document
+    // order; the order property is not applied to placement).
+    uint32_t row_count = explicit_row_count;
+    uint8_t *taken = NULL;
+    uint32_t taken_rows = 0;
+    uint8_t *placed = used ? arena_alloc(layout->frame, used) : NULL;
+    if (used && !placed) {
+        arena_release(layout->frame, items);
+        return;
+    }
+    for (int pass = 0; pass < 2; pass++) {
+        for (uint32_t index = 0; index < used; index++) {
+            GridItem *item = &items[index];
+            const GridStyle *placement = item->item.anonymous ? NULL : item->item.computed->grid_style;
+            if (pass == 0) {
+                placed[index] = 0;
+                const GridArea *area = NULL;
+                for (uint32_t at = 0; placement && placement->area_name && areas && at < areas->count && !area; at++) {
+                    if (areas->areas[at].name == placement->area_name || strcmp(areas->areas[at].name, placement->area_name) == 0)
+                        area = &areas->areas[at];
+                }
+                uint32_t row_span;
+                uint32_t column_span;
+                if (area) {
+                    item->row_start = area->row_start;
+                    item->row_end = area->row_end;
+                    item->column_start = area->column_start;
+                    item->column_end = area->column_end;
+                    placed[index] = 1;
+                } else if (grid_axis(placement, GRID_ROW_START, explicit_row_count, &item->row_start, &item->row_end, &row_span) &&
+                           grid_axis(placement, GRID_COLUMN_START, explicit_columns, &item->column_start, &item->column_end, &column_span)) {
+                    placed[index] = 1;
+                }
+                if (placed[index]) {
+                    if (item->column_end > GRID_TRACK_LIMIT) {
+                        item->column_end = GRID_TRACK_LIMIT;
+                        if (item->column_start >= item->column_end)
+                            item->column_start = item->column_end - 1;
+                    }
+                    if (item->row_end > GRID_ROW_LIMIT) {
+                        item->row_end = GRID_ROW_LIMIT;
+                        if (item->row_start >= item->row_end)
+                            item->row_start = item->row_end - 1;
+                    }
+                    while (column_count < item->column_end)
+                        columns[column_count++] = auto_track;
+                    if (row_count < item->row_end)
+                        row_count = item->row_end;
+                }
+                continue;
+            }
+            if (!taken) {
+                // The definite items are known: make the occupancy map.
+                if (column_count == 0)
+                    columns[column_count++] = auto_track;
+                for (uint32_t at = 0; at < used; at++) {
+                    if (!placed[at])
+                        continue;
+                    if (items[at].column_end > column_count)
+                        items[at].column_end = column_count;
+                }
+                // Rows the auto-placed items can reach: past every definite one, one row
+                // (or span) per item at most.
+                uint64_t reach = row_count;
+                for (uint32_t at = 0; at < used; at++) {
+                    if (placed[at])
+                        continue;
+                    uint32_t unused_start;
+                    uint32_t unused_end;
+                    uint32_t span;
+                    const GridStyle *other = items[at].item.anonymous ? NULL : items[at].item.computed->grid_style;
+                    reach += grid_axis(other, GRID_ROW_START, explicit_row_count, &unused_start, &unused_end, &span) ? unused_end : span;
+                }
+                taken_rows = reach < GRID_ROW_LIMIT ? (uint32_t)reach : GRID_ROW_LIMIT;
+                taken = arena_alloc(layout->frame, (size_t)taken_rows * column_count);
+                if (!taken) {
+                    // Out of memory: one row each, stacked below the rest, as blocks would.
+                    for (uint32_t at = 0; at < used; at++) {
+                        if (placed[at])
+                            continue;
+                        items[at].row_start = row_count < GRID_ROW_LIMIT ? row_count++ : GRID_ROW_LIMIT - 1;
+                        items[at].row_end = items[at].row_start + 1;
+                        items[at].column_start = 0;
+                        items[at].column_end = column_count;
+                        placed[at] = 1;
+                    }
+                    break;
+                }
+                memset(taken, 0, (size_t)taken_rows * column_count);
+                for (uint32_t at = 0; at < used; at++) {
+                    if (placed[at])
+                        grid_take(taken, taken_rows, column_count, &items[at]);
+                }
+            }
+            if (placed[index])
+                continue;
+            uint32_t row_start;
+            uint32_t row_end;
+            uint32_t row_span;
+            uint32_t column_start;
+            uint32_t column_end;
+            uint32_t column_span;
+            int row_definite = grid_axis(placement, GRID_ROW_START, explicit_row_count, &row_start, &row_end, &row_span);
+            int column_definite = grid_axis(placement, GRID_COLUMN_START, explicit_columns, &column_start, &column_end, &column_span);
+            if (row_definite)
+                row_span = row_end - row_start;
+            if (column_definite)
+                column_span = column_end - column_start;
+            if (column_span > column_count)
+                column_span = column_count;
+            if (row_span > taken_rows)
+                row_span = taken_rows;
+            int found = 0;
+            for (uint32_t row = row_definite ? row_start : 0; !found && row + row_span <= taken_rows; row++) {
+                for (uint32_t column = column_definite ? column_start : 0; !found && column + column_span <= column_count; column++) {
+                    if (grid_free(taken, taken_rows, column_count, row, column, row_span, column_span)) {
+                        item->row_start = row;
+                        item->column_start = column;
+                        found = 1;
+                    }
+                    if (column_definite)
+                        break;
+                }
+                if (row_definite)
+                    break;
+            }
+            if (!found) {
+                // No room inside the limit: over the last row (drawn on top of what is there).
+                item->row_start = row_definite ? row_start : taken_rows - row_span;
+                item->column_start = column_definite && column_start + column_span <= column_count ? column_start : 0;
+            }
+            item->row_end = item->row_start + row_span;
+            item->column_end = item->column_start + column_span;
+            placed[index] = 1;
+            grid_take(taken, taken_rows, column_count, item);
+            if (row_count < item->row_end)
+                row_count = item->row_end;
+        }
+    }
+    if (column_count == 0)
+        columns[column_count++] = auto_track;
+    for (uint32_t index = 0; index < used; index++) {
+        if (items[index].column_end > column_count)
+            items[index].column_end = column_count;
+        if (items[index].column_start >= items[index].column_end)
+            items[index].column_start = items[index].column_end - 1;
+    }
+    // Column sizes.
+    float column_size[GRID_TRACK_LIMIT];
+    float column_base[GRID_TRACK_LIMIT];
+    float column_limit[GRID_TRACK_LIMIT];
+    float fr_total = 0;
+    float base_total = 0;
+    float limit_total = 0;
+    for (uint32_t column = 0; column < column_count; column++) {
+        const GridTrack *track = &columns[column];
+        float minimum_content = 0;
+        float maximum_content = 0;
+        int needs_content = track->minimum.kind != GRID_SIZE_FIXED || (track->maximum.kind != GRID_SIZE_FIXED && track->maximum.kind != GRID_SIZE_FR) ||
+                            (track->maximum.kind == GRID_SIZE_FR && unbounded);
+        for (uint32_t index = 0; needs_content && index < used; index++) {
+            GridItem *item = &items[index];
+            if (item->column_start != column || item->column_end != column + 1)
+                continue;
+            float minimum = grid_contribution(layout, &item->item, style, unbounded ? 0 : available, 1);
+            // An fr track's max-content is never read (fr shares the space instead).
+            int flexible = track->maximum.kind == GRID_SIZE_FR && !unbounded && track->minimum.kind != GRID_SIZE_MAX_CONTENT;
+            float maximum = flexible ? minimum : grid_contribution(layout, &item->item, style, unbounded ? 0 : available, 0);
+            if (minimum > minimum_content)
+                minimum_content = minimum;
+            if (maximum > maximum_content)
+                maximum_content = maximum;
+        }
+        if (maximum_content < minimum_content)
+            maximum_content = minimum_content;
+        const GridSize *low = &track->minimum;
+        const GridSize *high = &track->maximum;
+        float base = low->kind == GRID_SIZE_FIXED ? low->px + low->percent / 100 * (unbounded ? 0 : available)
+                     : low->kind == GRID_SIZE_MAX_CONTENT ? maximum_content : minimum_content;
+        float limit = high->kind == GRID_SIZE_FIXED ? high->px + high->percent / 100 * (unbounded ? 0 : available)
+                      : high->kind == GRID_SIZE_MIN_CONTENT ? minimum_content : maximum_content;
+        if (base < 0)
+            base = 0;
+        if (limit < base)
+            limit = base;
+        column_base[column] = base;
+        column_limit[column] = limit;
+        if (high->kind == GRID_SIZE_FR && !unbounded) {
+            fr_total += high->px;
+            base_total += base;
+        } else {
+            base_total += base;
+            limit_total += limit - base;
+        }
+    }
+    float gaps = column_gap * (float)(column_count - 1);
+    float room = available - gaps - base_total;
+    float grow = limit_total > 0 ? (room >= limit_total ? 1 : room > 0 ? room / limit_total : 0) : 0;
+    if (unbounded)
+        grow = 1;
+    for (uint32_t column = 0; column < column_count; column++) {
+        int flexible = columns[column].maximum.kind == GRID_SIZE_FR && !unbounded;
+        column_size[column] = flexible ? column_base[column] : column_base[column] + (column_limit[column] - column_base[column]) * grow;
+    }
+    if (fr_total > 0) {
+        // fr shares what the other tracks left (their own minimums count as taken).
+        float free_space = available - gaps;
+        float fixed = 0;
+        for (uint32_t column = 0; column < column_count; column++) {
+            if (columns[column].maximum.kind != GRID_SIZE_FR)
+                fixed += column_size[column];
+        }
+        free_space -= fixed;
+        float unit = fr_total >= 1 ? free_space / fr_total : free_space;
+        for (uint32_t column = 0; column < column_count; column++) {
+            if (columns[column].maximum.kind != GRID_SIZE_FR)
+                continue;
+            float share = unit * columns[column].maximum.px;
+            column_size[column] = share > column_base[column] ? share : column_base[column];
+        }
+    }
+    // No fr track: auto tracks stretch over what is left (justify-content: normal), equally.
+    if (fr_total == 0 && !unbounded) {
+        float used_width = gaps;
+        uint32_t auto_count = 0;
+        for (uint32_t column = 0; column < column_count; column++) {
+            used_width += column_size[column];
+            auto_count += columns[column].maximum.kind == GRID_SIZE_AUTO;
+        }
+        float leftover = available - used_width;
+        for (uint32_t column = 0; leftover > 0 && auto_count > 0 && column < column_count; column++) {
+            if (columns[column].maximum.kind == GRID_SIZE_AUTO)
+                column_size[column] += leftover / (float)auto_count;
+        }
+    }
+    float column_offset[GRID_TRACK_LIMIT + 1];
+    column_offset[0] = 0;
+    for (uint32_t column = 0; column < column_count; column++)
+        column_offset[column + 1] = column_offset[column] + column_size[column] + (column + 1 < column_count ? column_gap : 0);
+    // Row sizes: each item's height at its columns' width.
+    if (row_count == 0)
+        row_count = 1;
+    float *row_size = arena_alloc(layout->frame, (size_t)row_count * 2 * sizeof *row_size);
+    if (!row_size) {
+        arena_release(layout->frame, items);
+        return;
+    }
+    float *row_offset = row_size + row_count;
+    float definite_height = layout->containing_height;
+    float row_fr_total = 0;
+    for (uint32_t row = 0; row < row_count; row++) {
+        const GridTrack *track = row < explicit_row_count ? &explicit_rows[row] : &auto_track;
+        row_size[row] = 0;
+        if (track->maximum.kind == GRID_SIZE_FIXED && track->minimum.kind == GRID_SIZE_FIXED)
+            row_size[row] = track->maximum.px + (definite_height >= 0 ? track->maximum.percent / 100 * definite_height : 0);
+        if (track->maximum.kind == GRID_SIZE_FR)
+            row_fr_total += track->maximum.px;
+    }
+    for (uint32_t index = 0; index < used; index++) {
+        GridItem *item = &items[index];
+        float width = column_offset[item->column_end] - column_offset[item->column_start] -
+                      (item->column_end < column_count ? column_gap : 0);
+        float right;
+        flex_item_layout(layout, &item->item, style, 0, 0, width, -1, 1, &item->height, &right);
+    }
+    for (int spanning = 0; spanning < 2; spanning++) {
+        for (uint32_t index = 0; index < used; index++) {
+            GridItem *item = &items[index];
+            uint32_t span = item->row_end - item->row_start;
+            if ((span == 1) == (spanning == 1) || item->row_start >= row_count)
+                continue;
+            float have = 0;
+            uint32_t grow_row = item->row_end - 1;
+            for (uint32_t row = item->row_start; row < item->row_end && row < row_count; row++) {
+                have += row_size[row] + (row + 1 < item->row_end ? row_gap : 0);
+                const GridTrack *track = row < explicit_row_count ? &explicit_rows[row] : &auto_track;
+                if (track->maximum.kind != GRID_SIZE_FIXED)
+                    grow_row = row;
+            }
+            const GridTrack *grown = grow_row < explicit_row_count ? &explicit_rows[grow_row] : &auto_track;
+            if (item->height > have && grow_row < row_count && grown->maximum.kind != GRID_SIZE_FIXED)
+                row_size[grow_row] += item->height - have;
+        }
+    }
+    if (row_fr_total > 0 && definite_height >= 0) {
+        float total = row_gap * (float)(row_count - 1);
+        for (uint32_t row = 0; row < row_count; row++)
+            total += row_size[row];
+        float leftover = definite_height - total;
+        for (uint32_t row = 0; leftover > 0 && row < row_count && row < explicit_row_count; row++) {
+            if (explicit_rows[row].maximum.kind == GRID_SIZE_FR)
+                row_size[row] += leftover * explicit_rows[row].maximum.px / (row_fr_total >= 1 ? row_fr_total : 1);
+        }
+    }
+    float y = top;
+    for (uint32_t row = 0; row < row_count; row++) {
+        row_offset[row] = y - top;
+        y += row_size[row] + (row + 1 < row_count ? row_gap : 0);
+    }
+    // The items in their areas.
+    for (uint32_t index = 0; index < used; index++) {
+        GridItem *item = &items[index];
+        if (item->row_start >= row_count)
+            continue;
+        uint32_t last_row = item->row_end <= row_count ? item->row_end - 1 : row_count - 1;
+        float area_top = top + row_offset[item->row_start];
+        float area_height = row_offset[last_row] + row_size[last_row] - row_offset[item->row_start];
+        float area_x = left + column_offset[item->column_start];
+        float area_width = column_offset[item->column_end] - column_offset[item->column_start] - (item->column_end < column_count ? column_gap : 0);
+        const ComputedStyle *item_style = item->item.computed;
+        uint8_t align = item_style->align_self != ALIGN_AUTO ? item_style->align_self : computed->align_items;
+        float item_y = area_top;
+        if (align == ALIGN_CENTER)
+            item_y += (area_height - item->height) / 2;
+        else if (align == ALIGN_FLEX_END)
+            item_y += area_height - item->height;
+        int stretch = (align == ALIGN_AUTO || align == ALIGN_STRETCH) && !layout->measuring && !item->item.anonymous &&
+                      item_style->height.kind == LENGTH_AUTO && item_style->margin[SIDE_TOP].kind != LENGTH_AUTO &&
+                      item_style->margin[SIDE_BOTTOM].kind != LENGTH_AUTO;
+        if (stretch) {
+            layout->stretch_node = item->item.node;
+            layout->stretch_height = area_height;
+            layout->stretch_definite = 0;
+        }
+        float height;
+        float right;
+        uint32_t saved_flex_item = layout->flex_item;
+        flex_item_layout(layout, &item->item, style, area_x, item_y, area_width, -1, 0, &height, &right);
+        layout->flex_item = saved_flex_item;
+        layout->stretch_node = NODE_NONE;
+    }
+    layout->cursor_y = y;
+    arena_release(layout->frame, row_size);
+    arena_release(layout->frame, taken);
+    arena_release(layout->frame, placed);
+    arena_release(layout->frame, items);
+}
+
 // ---- positioned boxes -----------------------------------------------------------------------
 
 static uint32_t push_positioned(Layout *layout, float x, float y, float width)
@@ -7034,6 +7635,8 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         layout->flex_min_height = own_min_height;
         layout->flex_max_height = own_max_height;
         layout_flex(layout, node, style, computed);
+    } else if (computed->grid && (computed->display == STYLE_DISPLAY_BLOCK || computed->display == STYLE_DISPLAY_INLINE_BLOCK)) {
+        layout_grid(layout, node, style, computed);
     } else if (is_table) {
         if (!fixed_table)
             table_distribute(&grid, content_width);

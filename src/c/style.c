@@ -230,6 +230,14 @@ struct StyleSet {
     uint32_t *url_lengths;
     uint32_t url_count;
     uint32_t url_capacity;
+    // Grid values (#125): parsed track lists and area maps keyed by their interned text and the
+    // font sizes em and rem took, and the interned GridStyles. Few per page, searched linearly.
+    struct GridParsed *grid_parsed;
+    uint32_t grid_parsed_count;
+    uint32_t grid_parsed_capacity;
+    const GridStyle **grid_styles;
+    uint32_t grid_style_count;
+    uint32_t grid_style_capacity;
     PseudoStyle *pseudos;
     uint32_t pseudo_count;
     uint32_t pseudo_capacity;
@@ -2141,6 +2149,496 @@ static const char *intern_url(struct StyleSet *set, const char *text, size_t len
     return copy;
 }
 
+// ---- grid (#125) -------------------------------------------------------------------------
+
+typedef struct GridParsed {
+    const char *text;  // interned (intern_url): the key, with the font sizes
+    float font_size;
+    float root_font_size;
+    uint8_t areas;     // a GridAreas, else a GridTracks
+    const void *value;
+} GridParsed;
+
+#define GRID_STYLE_SEARCH_LIMIT 1024u  // past this many distinct GridStyles, new ones are not shared
+
+static int grid_size(const char *text, size_t length, const UnitContext *units, GridSize *size)
+{
+    memset(size, 0, sizeof *size);
+    if (keyword(text, length, "auto")) {
+        size->kind = GRID_SIZE_AUTO;
+        return 1;
+    }
+    if (keyword(text, length, "min-content")) {
+        size->kind = GRID_SIZE_MIN_CONTENT;
+        return 1;
+    }
+    if (keyword(text, length, "max-content")) {
+        size->kind = GRID_SIZE_MAX_CONTENT;
+        return 1;
+    }
+    if (length > 2 && lower(text[length - 2]) == 'f' && lower(text[length - 1]) == 'r') {
+        size_t used;
+        float factor = parse_number_prefix(text, length - 2, &used);
+        if (used != length - 2 || factor < 0)
+            return 0;
+        size->kind = GRID_SIZE_FR;
+        size->px = factor;
+        return 1;
+    }
+    Length measured;
+    if (!parse_length(text, length, units, &measured, 0, 0) || measured.kind != LENGTH_FIXED)
+        return 0;
+    size->kind = GRID_SIZE_FIXED;
+    size->px = measured.px;
+    size->percent = measured.percent;
+    return 1;
+}
+
+// The text inside "name(...)" when token is that function, else NULL.
+static const char *grid_function(const char *token, size_t length, const char *name, size_t *inner_length)
+{
+    size_t name_length = strlen(name);
+    if (length < name_length + 2 || token[length - 1] != ')' || token[name_length] != '(' || !keyword(token, name_length, name))
+        return NULL;
+    *inner_length = length - name_length - 2;
+    return token + name_length + 1;
+}
+
+// One track: a size, minmax(min, max) or fit-content(limit) (taken as auto: the content up to
+// the space there is).
+static int grid_track(const char *token, size_t length, const UnitContext *units, GridTrack *track)
+{
+    size_t inner_length;
+    const char *inner = grid_function(token, length, "minmax", &inner_length);
+    if (inner) {
+        const char *parts[3];
+        size_t part_lengths[3];
+        if (split_tokens(inner, inner_length, parts, part_lengths, 3) != 2)
+            return 0;
+        if (!grid_size(parts[0], part_lengths[0], units, &track->minimum) || !grid_size(parts[1], part_lengths[1], units, &track->maximum))
+            return 0;
+        // A flexible minimum is invalid; auto stands in.
+        if (track->minimum.kind == GRID_SIZE_FR)
+            track->minimum.kind = GRID_SIZE_AUTO;
+        return 1;
+    }
+    if (grid_function(token, length, "fit-content", &inner_length)) {
+        track->minimum.kind = GRID_SIZE_AUTO;
+        track->maximum.kind = GRID_SIZE_MAX_CONTENT;
+        return 1;
+    }
+    if (!grid_size(token, length, units, &track->maximum))
+        return 0;
+    track->minimum = track->maximum;
+    if (track->maximum.kind == GRID_SIZE_FR) {
+        memset(&track->minimum, 0, sizeof track->minimum);
+        track->minimum.kind = GRID_SIZE_AUTO;
+    }
+    return 1;
+}
+
+// A track list: sizes, minmax(), repeat(N, ...), repeat(auto-fill | auto-fit, ...); line
+// names ([a b]) are skipped. 0 when invalid or over GRID_TRACK_LIMIT.
+static int grid_track_list(const char *text, size_t length, const UnitContext *units, GridTracks *tracks)
+{
+    memset(tracks, 0, sizeof *tracks);
+    const char *tokens[GRID_TRACK_LIMIT * 2];
+    size_t token_lengths[GRID_TRACK_LIMIT * 2];
+    int count = split_tokens(text, length, tokens, token_lengths, GRID_TRACK_LIMIT * 2);
+    for (int index = 0; index < count; index++) {
+        const char *token = tokens[index];
+        size_t token_length = token_lengths[index];
+        if (token_length > 0 && token[0] == '[') {
+            // A name list can hold spaces: skip tokens to its closing bracket.
+            while (index < count && tokens[index][token_lengths[index] - 1] != ']')
+                index++;
+            continue;
+        }
+        size_t inner_length;
+        const char *inner = grid_function(token, token_length, "repeat", &inner_length);
+        if (!inner) {
+            if (tracks->count == GRID_TRACK_LIMIT || !grid_track(token, token_length, units, &tracks->tracks[tracks->count]))
+                return 0;
+            tracks->count++;
+            continue;
+        }
+        size_t comma = 0;
+        int depth = 0;
+        while (comma < inner_length && !(inner[comma] == ',' && depth == 0)) {
+            depth += inner[comma] == '(';
+            depth -= inner[comma] == ')';
+            comma++;
+        }
+        if (comma == inner_length)
+            return 0;
+        const char *what = inner;
+        size_t what_length = comma;
+        while (what_length && is_space(what[0])) {
+            what++;
+            what_length--;
+        }
+        while (what_length && is_space(what[what_length - 1]))
+            what_length--;
+        int automatic = keyword(what, what_length, "auto-fill") || keyword(what, what_length, "auto-fit");
+        size_t used = 0;
+        float repetitions = automatic ? 1 : parse_number_prefix(what, what_length, &used);
+        if (!automatic && (used != what_length || repetitions < 1 || repetitions != (float)(int)repetitions))
+            return 0;
+        if (automatic && tracks->repeat_count)
+            return 0;  // one automatic repeat per list
+        GridTracks inner_tracks;
+        if (!grid_track_list(inner + comma + 1, inner_length - comma - 1, units, &inner_tracks) || inner_tracks.count == 0 || inner_tracks.repeat_count)
+            return 0;
+        if (automatic) {
+            tracks->repeat_start = (uint8_t)tracks->count;
+            tracks->repeat_count = (uint8_t)inner_tracks.count;
+        }
+        for (int repetition = 0; repetition < (int)repetitions; repetition++) {
+            if (tracks->count + inner_tracks.count > GRID_TRACK_LIMIT)
+                return 0;
+            memcpy(&tracks->tracks[tracks->count], inner_tracks.tracks, inner_tracks.count * sizeof inner_tracks.tracks[0]);
+            tracks->count += inner_tracks.count;
+        }
+    }
+    return 1;
+}
+
+// One row of grid-template-areas (the text inside the quotes) into cells: a name, or "" for a
+// run of dots. Returns the cell count, -1 past the limit.
+static int grid_area_row(const char *text, size_t length, const char **cells, size_t *cell_lengths)
+{
+    int count = 0;
+    size_t position = 0;
+    while (position < length) {
+        while (position < length && is_space(text[position]))
+            position++;
+        if (position >= length)
+            break;
+        size_t start = position;
+        while (position < length && !is_space(text[position]))
+            position++;
+        if (count == GRID_TRACK_LIMIT)
+            return -1;
+        int dots = 1;
+        for (size_t index = start; index < position; index++)
+            dots = dots && text[index] == '.';
+        cells[count] = text + start;
+        cell_lengths[count] = dots ? 0 : position - start;
+        count++;
+    }
+    return count;
+}
+
+// The strings of grid-template-areas (or of the grid-template shorthand, where a row size may
+// follow each string: those go to rows when it is not NULL). 0 when invalid.
+static int grid_area_map(StyleSet *set, const char *text, size_t length, const UnitContext *units, GridAreas *areas, GridTracks *rows)
+{
+    memset(areas, 0, sizeof *areas);
+    if (rows)
+        memset(rows, 0, sizeof *rows);
+    size_t position = 0;
+    while (position < length) {
+        while (position < length && is_space(text[position]))
+            position++;
+        if (position >= length)
+            break;
+        char quote = text[position];
+        if (quote != '"' && quote != '\'') {
+            // A row size after a string (grid-template only).
+            size_t start = position;
+            int depth = 0;
+            while (position < length && (depth > 0 || !is_space(text[position]))) {
+                depth += text[position] == '(';
+                depth -= text[position] == ')';
+                position++;
+            }
+            if (!rows || rows->count == 0 || !grid_track(text + start, position - start, units, &rows->tracks[rows->count - 1]))
+                return 0;
+            continue;
+        }
+        size_t start = ++position;
+        while (position < length && text[position] != quote)
+            position++;
+        if (position >= length || areas->rows == GRID_TRACK_LIMIT)
+            return 0;
+        const char *cells[GRID_TRACK_LIMIT];
+        size_t cell_lengths[GRID_TRACK_LIMIT];
+        int cell_count = grid_area_row(text + start, position - start, cells, cell_lengths);
+        position++;
+        if (cell_count <= 0 || (areas->rows > 0 && (uint32_t)cell_count != areas->columns))
+            return 0;
+        areas->columns = (uint32_t)cell_count;
+        uint32_t row = areas->rows++;
+        if (rows) {
+            rows->tracks[rows->count].minimum.kind = GRID_SIZE_AUTO;
+            rows->tracks[rows->count].maximum.kind = GRID_SIZE_AUTO;
+            rows->count++;
+        }
+        for (int column = 0; column < cell_count; column++) {
+            if (cell_lengths[column] == 0)
+                continue;
+            uint32_t index = 0;
+            while (index < areas->count && !(strlen(areas->areas[index].name) == cell_lengths[column] &&
+                                              memcmp(areas->areas[index].name, cells[column], cell_lengths[column]) == 0))
+                index++;
+            if (index == areas->count) {
+                if (areas->count == GRID_TRACK_LIMIT)
+                    return 0;
+                const char *name = intern_url(set, cells[column], cell_lengths[column]);
+                if (!name)
+                    return 0;
+                GridArea *area = &areas->areas[areas->count++];
+                area->name = name;
+                area->row_start = (uint8_t)row;
+                area->row_end = (uint8_t)(row + 1);
+                area->column_start = (uint8_t)column;
+                area->column_end = (uint8_t)(column + 1);
+                continue;
+            }
+            // Areas are rectangles: grow to cover this cell (a non-rectangle is not refused).
+            GridArea *area = &areas->areas[index];
+            if (row + 1 > area->row_end)
+                area->row_end = (uint8_t)(row + 1);
+            if ((uint32_t)column < area->column_start)
+                area->column_start = (uint8_t)column;
+            if ((uint32_t)column + 1 > area->column_end)
+                area->column_end = (uint8_t)(column + 1);
+        }
+    }
+    return areas->rows > 0;
+}
+
+// A parsed track list (areas 0) or area map (areas 1) for this text, from the page's cache.
+// NULL for none or an invalid value.
+static const void *grid_parsed(StyleSet *set, const char *text, size_t length, const UnitContext *units, int areas)
+{
+    if (keyword(text, length, "none") || length == 0)
+        return NULL;
+    const char *key = intern_url(set, text, length);
+    if (!key)
+        return NULL;
+    for (uint32_t index = 0; index < set->grid_parsed_count; index++) {
+        GridParsed *entry = &set->grid_parsed[index];
+        if (entry->text == key && entry->areas == areas && entry->font_size == units->font_size && entry->root_font_size == units->root_font_size)
+            return entry->value;
+    }
+    void *value = arena_alloc(arena_of(set), areas ? sizeof(GridAreas) : sizeof(GridTracks));
+    if (!value)
+        return NULL;
+    int valid = areas ? grid_area_map(set, text, length, units, value, NULL) : grid_track_list(text, length, units, value);
+    if (!valid) {
+        arena_release(arena_of(set), value);
+        value = NULL;
+    }
+    if (set->grid_parsed_count == set->grid_parsed_capacity) {
+        uint32_t capacity = set->grid_parsed_capacity ? set->grid_parsed_capacity * 2 : 8;
+        GridParsed *grown = arena_resize(arena_of(set), set->grid_parsed, capacity * sizeof *grown);
+        if (!grown)
+            return value;
+        set->grid_parsed = grown;
+        set->grid_parsed_capacity = capacity;
+    }
+    set->grid_parsed[set->grid_parsed_count++] = (GridParsed){key, units->font_size, units->root_font_size, (uint8_t)areas, value};
+    return value;
+}
+
+// The shared copy of a GridStyle (see GridStyle). NULL when it has nothing set.
+static const GridStyle *intern_grid(StyleSet *set, const GridStyle *grid)
+{
+    static const GridStyle empty;
+    if (memcmp(grid, &empty, sizeof empty) == 0)
+        return NULL;
+    uint32_t searched = set->grid_style_count < GRID_STYLE_SEARCH_LIMIT ? set->grid_style_count : GRID_STYLE_SEARCH_LIMIT;
+    for (uint32_t index = 0; index < searched; index++) {
+        if (memcmp(set->grid_styles[index], grid, sizeof *grid) == 0)
+            return set->grid_styles[index];
+    }
+    GridStyle *copy = arena_alloc(arena_of(set), sizeof *copy);
+    if (!copy)
+        return NULL;
+    memcpy(copy, grid, sizeof *copy);
+    if (set->grid_style_count < GRID_STYLE_SEARCH_LIMIT) {
+        if (set->grid_style_count == set->grid_style_capacity) {
+            uint32_t capacity = set->grid_style_capacity ? set->grid_style_capacity * 2 : 8;
+            const GridStyle **grown = arena_resize(arena_of(set), set->grid_styles, capacity * sizeof *grown);
+            if (!grown)
+                return copy;
+            set->grid_styles = grown;
+            set->grid_style_capacity = capacity;
+        }
+        set->grid_styles[set->grid_style_count++] = copy;
+    }
+    return copy;
+}
+
+// One grid line: auto, an integer (negative from the end), "span N" / "N span". 0 when it is
+// none of those (a named line: taken as auto).
+static int grid_line(const char *text, size_t length, int16_t *line, uint8_t *span)
+{
+    *line = 0;
+    *span = 0;
+    const char *tokens[2];
+    size_t token_lengths[2];
+    int count = split_tokens(text, length, tokens, token_lengths, 2);
+    if (count == 0 || (count == 1 && keyword(tokens[0], token_lengths[0], "auto")))
+        return 1;
+    int spanned = 0;
+    const char *number = NULL;
+    size_t number_length = 0;
+    for (int index = 0; index < count; index++) {
+        if (keyword(tokens[index], token_lengths[index], "span"))
+            spanned = 1;
+        else {
+            number = tokens[index];
+            number_length = token_lengths[index];
+        }
+    }
+    size_t used = 0;
+    float value = number ? parse_number_prefix(number, number_length, &used) : 1;
+    if ((number && used != number_length) || value != (float)(int)value || value == 0 || value > 1000 || value < -1000)
+        return 0;
+    if (spanned) {
+        if (value < 1)
+            return 0;
+        *span = (uint8_t)(value > 255 ? 255 : value);
+        return 1;
+    }
+    *line = (int16_t)value;
+    return 1;
+}
+
+// grid-template's "rows / columns", or its area form ("'a b' 40px 'c d' / 1fr 2fr").
+static void grid_template_shorthand(StyleSet *set, const char *value, size_t length, const UnitContext *units, GridStyle *grid)
+{
+    grid->columns = NULL;
+    grid->rows = NULL;
+    grid->areas = NULL;
+    if (keyword(value, length, "none"))
+        return;
+    size_t slash = 0;
+    int depth = 0;
+    char quote = 0;
+    while (slash < length) {
+        char character = value[slash];
+        if (quote)
+            quote = character == quote ? 0 : quote;
+        else if (character == '"' || character == '\'')
+            quote = character;
+        else if (character == '(')
+            depth++;
+        else if (character == ')')
+            depth--;
+        else if (character == '/' && depth == 0)
+            break;
+        slash++;
+    }
+    const char *after = slash < length ? value + slash + 1 : "";
+    size_t after_length = slash < length ? length - slash - 1 : 0;
+    grid->columns = grid_parsed(set, after, after_length, units, 0);
+    if (!memchr(value, '"', slash) && !memchr(value, '\'', slash)) {
+        grid->rows = grid_parsed(set, value, slash, units, 0);
+        return;
+    }
+    // The area form: the strings make the areas and the rows (a size after a string sizes its
+    // row). Not cached: grid-template with strings is rare.
+    GridAreas *areas = arena_alloc(arena_of(set), sizeof *areas);
+    GridTracks *rows = arena_alloc(arena_of(set), sizeof *rows);
+    if (!areas || !rows || !grid_area_map(set, value, slash, units, areas, rows)) {
+        arena_release(arena_of(set), rows);
+        arena_release(arena_of(set), areas);
+        return;
+    }
+    grid->areas = areas;
+    grid->rows = rows;
+}
+
+// A grid property's declaration into style->grid_style.
+static void apply_grid(ApplyContext *context, CssProperty property, const char *value, size_t length)
+{
+    ComputedStyle *style = context->style;
+    GridStyle grid;
+    if (style->grid_style)
+        grid = *style->grid_style;
+    else
+        memset(&grid, 0, sizeof grid);
+    const UnitContext *units = &context->units;
+    const char *parts[4] = {value, "", "", ""};
+    size_t part_lengths[4] = {length, 0, 0, 0};
+    int part_count = 1;
+    if (property == CSS_GRID_AREA || property == CSS_GRID_ROW || property == CSS_GRID_COLUMN) {
+        part_count = 0;
+        size_t start = 0;
+        for (size_t index = 0; index <= length && part_count < 4; index++) {
+            if (index == length || value[index] == '/') {
+                parts[part_count] = value + start;
+                part_lengths[part_count] = index - start;
+                part_count++;
+                start = index + 1;
+            }
+        }
+    }
+    switch (property) {
+    case CSS_GRID_TEMPLATE_COLUMNS:
+        grid.columns = grid_parsed(context->set, value, length, units, 0);
+        break;
+    case CSS_GRID_TEMPLATE_ROWS:
+        grid.rows = grid_parsed(context->set, value, length, units, 0);
+        break;
+    case CSS_GRID_TEMPLATE_AREAS:
+        grid.areas = grid_parsed(context->set, value, length, units, 1);
+        break;
+    case CSS_GRID_TEMPLATE:
+        grid_template_shorthand(context->set, value, length, units, &grid);
+        break;
+    case CSS_GRID_AREA: {
+        const char *first = parts[0];
+        size_t first_length = part_lengths[0];
+        while (first_length && is_space(first[0])) {
+            first++;
+            first_length--;
+        }
+        while (first_length && is_space(first[first_length - 1]))
+            first_length--;
+        int16_t line;
+        uint8_t span;
+        memset(grid.lines, 0, sizeof grid.lines);
+        memset(grid.spans, 0, sizeof grid.spans);
+        grid.area_name = NULL;
+        if (part_count == 1 && first_length > 0 && !grid_line(first, first_length, &line, &span)) {
+            grid.area_name = intern_url(context->set, first, first_length);
+            break;
+        }
+        for (int index = 0; index < part_count; index++)
+            grid_line(parts[index], part_lengths[index], &grid.lines[index], &grid.spans[index]);
+        break;
+    }
+    case CSS_GRID_ROW:
+    case CSS_GRID_COLUMN: {
+        int start_side = property == CSS_GRID_ROW ? GRID_ROW_START : GRID_COLUMN_START;
+        grid_line(parts[0], part_lengths[0], &grid.lines[start_side], &grid.spans[start_side]);
+        grid.lines[start_side + 2] = 0;
+        grid.spans[start_side + 2] = 0;
+        if (part_count > 1)
+            grid_line(parts[1], part_lengths[1], &grid.lines[start_side + 2], &grid.spans[start_side + 2]);
+        grid.area_name = NULL;
+        break;
+    }
+    case CSS_GRID_ROW_START:
+    case CSS_GRID_COLUMN_START:
+    case CSS_GRID_ROW_END:
+    case CSS_GRID_COLUMN_END: {
+        int side = property == CSS_GRID_ROW_START ? GRID_ROW_START : property == CSS_GRID_COLUMN_START ? GRID_COLUMN_START
+                 : property == CSS_GRID_ROW_END ? GRID_ROW_END : GRID_COLUMN_END;
+        grid_line(value, length, &grid.lines[side], &grid.spans[side]);
+        grid.area_name = NULL;
+        break;
+    }
+    default:
+        return;
+    }
+    style->grid_style = intern_grid(context->set, &grid);
+}
+
 // A url(...) token: the URL inside, spaces and quotes trimmed. 0 for anything else.
 static int url_value(const char *text, size_t length, const char **url, size_t *url_length)
 {
@@ -2337,6 +2835,43 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         int inherit = keyword(value, length, "inherit") || (inherited_property && !keyword(value, length, "initial"));
         const ComputedStyle *source = inherit ? parent : &initial;
         switch (property) {
+        case CSS_GRID_TEMPLATE_COLUMNS:
+        case CSS_GRID_TEMPLATE_ROWS:
+        case CSS_GRID_TEMPLATE_AREAS:
+        case CSS_GRID_TEMPLATE:
+        case CSS_GRID_AREA:
+        case CSS_GRID_ROW:
+        case CSS_GRID_COLUMN:
+        case CSS_GRID_ROW_START:
+        case CSS_GRID_COLUMN_START:
+        case CSS_GRID_ROW_END:
+        case CSS_GRID_COLUMN_END: {
+            static const GridStyle none;
+            GridStyle grid = style->grid_style ? *style->grid_style : none;
+            const GridStyle *from = source->grid_style ? source->grid_style : &none;
+            if (property == CSS_GRID_TEMPLATE_COLUMNS || property == CSS_GRID_TEMPLATE)
+                grid.columns = from->columns;
+            if (property == CSS_GRID_TEMPLATE_ROWS || property == CSS_GRID_TEMPLATE)
+                grid.rows = from->rows;
+            if (property == CSS_GRID_TEMPLATE_AREAS || property == CSS_GRID_TEMPLATE)
+                grid.areas = from->areas;
+            for (int side = 0; side < 4; side++) {
+                int row_side = side == GRID_ROW_START || side == GRID_ROW_END;
+                int start_side = side == GRID_ROW_START || side == GRID_COLUMN_START;
+                int takes = property == CSS_GRID_AREA || (property == CSS_GRID_ROW && row_side) || (property == CSS_GRID_COLUMN && !row_side) ||
+                            (property == CSS_GRID_ROW_START && row_side && start_side) || (property == CSS_GRID_ROW_END && row_side && !start_side) ||
+                            (property == CSS_GRID_COLUMN_START && !row_side && start_side) ||
+                            (property == CSS_GRID_COLUMN_END && !row_side && !start_side);
+                if (takes) {
+                    grid.lines[side] = from->lines[side];
+                    grid.spans[side] = from->spans[side];
+                }
+            }
+            if (property == CSS_GRID_AREA)
+                grid.area_name = from->area_name;
+            style->grid_style = intern_grid(context->set, &grid);
+            return;
+        }
         case CSS_COLOR:
             style->color = source->color;
             return;
@@ -2630,6 +3165,19 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
     const char *starts[8];
     size_t token_lengths[8];
     switch (property) {
+    case CSS_GRID_TEMPLATE_COLUMNS:
+    case CSS_GRID_TEMPLATE_ROWS:
+    case CSS_GRID_TEMPLATE_AREAS:
+    case CSS_GRID_TEMPLATE:
+    case CSS_GRID_AREA:
+    case CSS_GRID_ROW:
+    case CSS_GRID_COLUMN:
+    case CSS_GRID_ROW_START:
+    case CSS_GRID_COLUMN_START:
+    case CSS_GRID_ROW_END:
+    case CSS_GRID_COLUMN_END:
+        apply_grid(context, property, value, length);
+        return;
     case CSS_DISPLAY: {
         // "block flex" two-value syntax: the inner value decides here.
         int count = split_tokens(value, length, starts, token_lengths, 2);
@@ -2638,11 +3186,12 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         int outer_inline = count == 2 && keyword(starts[0], token_lengths[0], "inline");
         // flow-root and grid (laid out as blocks) start formatting contexts of their own.
         style->display_root = keyword(word, word_length, "flow-root") || keyword(word, word_length, "grid");
+        style->grid = keyword(word, word_length, "grid") || keyword(word, word_length, "inline-grid");
         if (keyword(word, word_length, "none"))
             style->display = STYLE_DISPLAY_NONE;
         else if (keyword(word, word_length, "block") || keyword(word, word_length, "flow-root") || keyword(word, word_length, "grid") ||
                  keyword(word, word_length, "flow"))
-            style->display = outer_inline ? STYLE_DISPLAY_INLINE_BLOCK : STYLE_DISPLAY_BLOCK;  // grid: block for now
+            style->display = outer_inline ? STYLE_DISPLAY_INLINE_BLOCK : STYLE_DISPLAY_BLOCK;  // grid: a block whose children layout_grid places
         else if (keyword(word, word_length, "table"))
             style->display = outer_inline ? STYLE_DISPLAY_INLINE_TABLE : STYLE_DISPLAY_TABLE;
         else if (keyword(word, word_length, "inline"))

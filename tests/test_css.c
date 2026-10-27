@@ -137,7 +137,7 @@ static void test_inline(void)
     css_parse_inline(&style, "display: none; color: rgb(1, 2, 3) ; bogus: 1", 46, &first, &count);
     check(first == 0 && count == 2 && value_is(1, CSS_COLOR, "rgb(1, 2, 3)"), "inline_declarations", NULL);
     check(css_property_lookup("Background-Color", 16) == CSS_BACKGROUND_COLOR && css_property_lookup("--x", 3) == CSS_CUSTOM &&
-              css_property_lookup("grid-template", 13) == CSS_UNKNOWN,
+              css_property_lookup("mask-image", 10) == CSS_UNKNOWN && css_property_lookup("grid-template", 13) == CSS_GRID_TEMPLATE,
           "property_lookup", NULL);
 }
 

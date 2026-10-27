@@ -139,6 +139,17 @@ typedef enum CssProperty {
     CSS_BORDER_COLLAPSE,
     CSS_EMPTY_CELLS,
     CSS_POINTER_EVENTS,  // #115: none keeps a box (and what inherits it) from taps; every other value is auto for a box
+    CSS_GRID_TEMPLATE_COLUMNS,  // #125: the grid subset style.h describes
+    CSS_GRID_TEMPLATE_ROWS,
+    CSS_GRID_TEMPLATE_AREAS,
+    CSS_GRID_TEMPLATE,
+    CSS_GRID_AREA,
+    CSS_GRID_ROW,
+    CSS_GRID_COLUMN,
+    CSS_GRID_ROW_START,
+    CSS_GRID_COLUMN_START,
+    CSS_GRID_ROW_END,
+    CSS_GRID_COLUMN_END,
     // Parsed from sheets only to know an element is animated (#99): animations are not run, and
     // css_property_lookup (script's view) does not know them.
     CSS_ANIMATION,

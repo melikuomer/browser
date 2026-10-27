@@ -2697,6 +2697,86 @@ static void test_advance_cache(void)
     arena_destroy(arena);
 }
 
+// #125: display: grid. Wikipedia's Vector 2022 skin lays its header and its page out with
+// grid-template-areas (logo | search and links; table of contents | article); laid out as
+// blocks, the areas stacked and the article started below the whole contents list.
+static void test_grid(void)
+{
+    const char *base = "<style>body{margin:0} b,i{display:block;font-style:normal;font-weight:normal}</style>";
+    char html[2048];
+    // Vector's header: a fixed column and minmax(0, 1fr) with a 24 px gap, the items in the
+    // other order in the source.
+    snprintf(html, sizeof html, "%s<div style=\"display:grid;column-gap:24px;grid-template:auto / 100px minmax(0,1fr);"
+                                "grid-template-areas:'start end'\"><i style='grid-area:end'>end</i><b style='grid-area:start'>start</b></div>"
+                                "<b>after</b>", base);
+    Parsed parsed = layout_html(html, 400);
+    const Item *start = text_item(&parsed, "start");
+    const Item *end = text_item(&parsed, "end");
+    const Item *after = text_item(&parsed, "after");
+    snprintf(detail, sizeof detail, "start %.1f,%.1f end %.1f,%.1f after %.1f", start ? start->x : -1, start ? start->y : -1, end ? end->x : -1,
+             end ? end->y : -1, after ? after->y : -1);
+    check(start && end && near(start->x, 0) && near(end->x, 124) && near(start->y, end->y), "grid_named_areas_side_by_side", detail);
+    check(start && after && near(after->y, start->y + 19.2f), "grid_container_is_one_row_tall", detail);
+    free(parsed.items);
+    // Vector's page: a notice across, contents beside the article, a footer across.
+    snprintf(html, sizeof html, "%s<div style=\"display:grid;grid-template-columns:50px 1fr;"
+                                "grid-template-areas:'notice notice' 'side main' 'foot foot'\"><b style='grid-area:notice'>n</b>"
+                                "<b style='grid-area:foot'>f</b><b style='grid-area:main'>m</b><b style='grid-area:side'>s</b></div>", base);
+    parsed = layout_html(html, 400);
+    const Item *notice = text_item(&parsed, "n");
+    const Item *side = text_item(&parsed, "s");
+    const Item *main_area = text_item(&parsed, "m");
+    const Item *foot = text_item(&parsed, "f");
+    snprintf(detail, sizeof detail, "n %.1f,%.1f s %.1f,%.1f m %.1f,%.1f f %.1f,%.1f", notice ? notice->x : -1, notice ? notice->y : -1,
+             side ? side->x : -1, side ? side->y : -1, main_area ? main_area->x : -1, main_area ? main_area->y : -1, foot ? foot->x : -1,
+             foot ? foot->y : -1);
+    check(notice && side && main_area && foot && near(side->x, 0) && near(main_area->x, 50) && near(side->y, main_area->y) &&
+              near(side->y, notice->y + 19.2f) && near(foot->y, side->y + 19.2f) && near(foot->x, 0),
+          "grid_areas_across_rows", detail);
+    free(parsed.items);
+    // Items without a place fill the grid row by row; repeat() and fr share the width.
+    snprintf(html, sizeof html, "%s<div style='display:grid;grid-template-columns:repeat(3, 1fr);width:300px'><b>a</b><b>b</b><b>c</b><b>d</b></div>",
+             base);
+    parsed = layout_html(html, 400);
+    const Item *a = text_item(&parsed, "a");
+    const Item *b = text_item(&parsed, "b");
+    const Item *c = text_item(&parsed, "c");
+    const Item *d = text_item(&parsed, "d");
+    snprintf(detail, sizeof detail, "a %.1f,%.1f b %.1f c %.1f d %.1f,%.1f", a ? a->x : -1, a ? a->y : -1, b ? b->x : -1, c ? c->x : -1,
+             d ? d->x : -1, d ? d->y : -1);
+    check(a && b && c && d && near(b->x, 100) && near(c->x, 200) && near(d->x, 0) && near(d->y, a->y + 19.2f) && near(b->y, a->y),
+          "grid_auto_placement_row_by_row", detail);
+    free(parsed.items);
+    // Line numbers: 1 / -1 spans every column; a numbered row and column place an item there.
+    snprintf(html, sizeof html, "%s<div style='display:grid;grid-template-columns:100px 100px;grid-template-rows:50px auto'>"
+                                "<b style='grid-column:1 / -1'>wide</b><b style='grid-row:2;grid-column:2'>x</b><b>y</b></div>", base);
+    parsed = layout_html(html, 400);
+    const Item *wide = text_item(&parsed, "wide");
+    const Item *x = text_item(&parsed, "x");
+    const Item *y = text_item(&parsed, "y");
+    snprintf(detail, sizeof detail, "wide %.1f,%.1f x %.1f,%.1f y %.1f,%.1f", wide ? wide->x : -1, wide ? wide->y : -1, x ? x->x : -1, x ? x->y : -1,
+             y ? y->x : -1, y ? y->y : -1);
+    check(wide && x && y && near(x->x, 100) && near(x->y, wide->y + 50) && near(y->x, 0) && near(y->y, x->y), "grid_line_numbers_and_fixed_rows",
+          detail);
+    free(parsed.items);
+    // An auto column is as wide as its content's max-content; 1fr takes the rest.
+    snprintf(html, sizeof html, "%s<div style='display:grid;grid-template-columns:auto 1fr'><b>abcd</b><b>rest</b></div>", base);
+    parsed = layout_html(html, 400);
+    const Item *rest = text_item(&parsed, "rest");
+    snprintf(detail, sizeof detail, "rest x %.1f", rest ? rest->x : -1);
+    check(rest && near(rest->x, 32), "grid_auto_column_fits_content", detail);
+    free(parsed.items);
+    // One column: items stack with the row gap between them (the single-column path).
+    snprintf(html, sizeof html, "%s<div style='display:grid;grid-template-columns:minmax(0,1fr);row-gap:10px'><b>p</b><b>q</b></div><b>r</b>", base);
+    parsed = layout_html(html, 400);
+    const Item *p = text_item(&parsed, "p");
+    const Item *q = text_item(&parsed, "q");
+    const Item *r = text_item(&parsed, "r");
+    snprintf(detail, sizeof detail, "p %.1f q %.1f r %.1f", p ? p->y : -1, q ? q->y : -1, r ? r->y : -1);
+    check(p && q && r && near(q->y, p->y + 29.2f) && near(r->y, q->y + 19.2f), "grid_single_column_row_gap", detail);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -2753,5 +2833,6 @@ int main(int argument_count, char **arguments)
     test_youtube_watch_fixture(fixtures);
     test_svg_empty_mask();
     test_transform_containing_block();
+    test_grid();
     return check_summary("layout");
 }

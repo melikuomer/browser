@@ -78,6 +78,66 @@ enum { LINEJOIN_MITER = 0, LINEJOIN_ROUND, LINEJOIN_BEVEL };
 // ARGB nobody writes on purpose (rgba(254,237,192,0) would read as currentColor).
 #define STYLE_CURRENT_COLOR 0x00FEEDC0u
 
+// CSS Grid (#125), the subset page shells use (Wikipedia's Vector 2022 skin: its header and
+// its page are grids with named areas): explicit tracks (lengths, percentages, fr, auto,
+// min-content, max-content, minmax(), repeat(N | auto-fill, ...)), grid-template-areas, and items placed
+// by area name, by line numbers (negative counts from the end, span N), or row by row.
+// Parsed at the cascade, where em and rem are known, into the page arena. Not done: named
+// lines, auto-fit's collapsing, dense packing, grid-auto-rows/-columns (implicit tracks are
+// auto), subgrid, baseline alignment.
+#define GRID_TRACK_LIMIT 32
+enum { GRID_SIZE_FIXED = 0, GRID_SIZE_FR, GRID_SIZE_AUTO, GRID_SIZE_MIN_CONTENT, GRID_SIZE_MAX_CONTENT };
+
+typedef struct GridSize {
+    uint8_t kind;   // GRID_SIZE_*
+    float px;       // FIXED: px (+ percent of the grid's width); FR: the factor
+    float percent;
+} GridSize;
+
+typedef struct GridTrack {
+    GridSize minimum;  // minmax()'s two sides; a plain size is both (1fr is minmax(auto, 1fr))
+    GridSize maximum;
+} GridTrack;
+
+typedef struct GridTracks {
+    uint32_t count;
+    // repeat(auto-fill | auto-fit, ...): tracks[repeat_start .. repeat_start + repeat_count)
+    // are repeated as often as they fit, decided at layout (repeat_count 0: no such repeat).
+    // auto-fit's collapsing of empty repetitions is not done: it acts as auto-fill.
+    uint8_t repeat_start;
+    uint8_t repeat_count;
+    GridTrack tracks[GRID_TRACK_LIMIT];
+} GridTracks;
+
+typedef struct GridArea {
+    const char *name;     // interned, NUL-terminated
+    uint8_t row_start;    // 0-based track indexes, end exclusive
+    uint8_t row_end;
+    uint8_t column_start;
+    uint8_t column_end;
+} GridArea;
+
+typedef struct GridAreas {
+    uint32_t count;
+    uint32_t rows;
+    uint32_t columns;
+    GridArea areas[GRID_TRACK_LIMIT];
+} GridAreas;
+
+enum { GRID_ROW_START = 0, GRID_COLUMN_START, GRID_ROW_END, GRID_COLUMN_END };
+
+// Every grid property of an element in one shared value: the cascade replaces it with an
+// interned copy (style.c intern_grid), so elements that match the same rules point at the
+// same one and a style without grid properties pays one NULL pointer.
+typedef struct GridStyle {
+    const GridTracks *columns;
+    const GridTracks *rows;
+    const GridAreas *areas;
+    const char *area_name;   // grid-area: <name>, interned; NULL otherwise
+    int16_t lines[4];        // GRID_ROW_START...: 0 auto, else a line number (negative from the end)
+    uint8_t spans[4];        // "span N" on that side: N, and lines[] is unused there
+} GridStyle;
+
 typedef struct ComputedStyle {
     uint8_t display;           // DisplayKind
     uint8_t visible;           // visibility: visible (1) / hidden or collapse (0)
@@ -103,12 +163,14 @@ typedef struct ComputedStyle {
     uint8_t float_side;        // 0 none, 1 left, 2 right
     uint8_t clear_side;        // 0 none, 1 left, 2 right, 3 both
     uint8_t display_root;      // display: flow-root or grid: a new block formatting context
+    uint8_t grid;              // display: grid or inline-grid (#125): layout.c's layout_grid lays the children out
     uint8_t word_break;        // WORD_BREAK_*, inherited
     // counter-reset / -increment / -set as written ("name [int] ..."), interned in the page
     // arena like background URLs; NULL for none. layout.c's counter pass reads them.
     const char *counter_reset;
     const char *counter_increment;
     const char *counter_set;
+    const GridStyle *grid_style;  // grid-template-*, grid-area, grid-row, grid-column; NULL for none of them
     uint8_t line_break;        // LINE_BREAK_*, inherited
     uint8_t vertical_align;    // VALIGN_*: only table cells use it
     uint8_t caption_side;      // 0 top, 1 bottom; inherited

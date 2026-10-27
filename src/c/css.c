@@ -45,7 +45,11 @@ static const char *const property_names[CSS_PROPERTY_COUNT] = {
     [CSS_FILL] = "fill", [CSS_STROKE] = "stroke", [CSS_STROKE_WIDTH] = "stroke-width", [CSS_STROKE_LINECAP] = "stroke-linecap",
     [CSS_STROKE_LINEJOIN] = "stroke-linejoin", [CSS_FILL_RULE] = "fill-rule", [CSS_FILL_OPACITY] = "fill-opacity",
     [CSS_STROKE_OPACITY] = "stroke-opacity", [CSS_TEXT_OVERFLOW] = "text-overflow", [CSS_CAPTION_SIDE] = "caption-side", [CSS_TABLE_LAYOUT] = "table-layout", [CSS_BORDER_COLLAPSE] = "border-collapse", [CSS_EMPTY_CELLS] = "empty-cells",
-    [CSS_POINTER_EVENTS] = "pointer-events", [CSS_ANIMATION] = "animation", [CSS_ANIMATION_NAME] = "animation-name",
+    [CSS_POINTER_EVENTS] = "pointer-events", [CSS_GRID_TEMPLATE_COLUMNS] = "grid-template-columns",
+    [CSS_GRID_TEMPLATE_ROWS] = "grid-template-rows", [CSS_GRID_TEMPLATE_AREAS] = "grid-template-areas", [CSS_GRID_TEMPLATE] = "grid-template",
+    [CSS_GRID_AREA] = "grid-area", [CSS_GRID_ROW] = "grid-row", [CSS_GRID_COLUMN] = "grid-column", [CSS_GRID_ROW_START] = "grid-row-start",
+    [CSS_GRID_COLUMN_START] = "grid-column-start", [CSS_GRID_ROW_END] = "grid-row-end", [CSS_GRID_COLUMN_END] = "grid-column-end",
+    [CSS_ANIMATION] = "animation", [CSS_ANIMATION_NAME] = "animation-name",
 };
 
 static char lower(char character)
