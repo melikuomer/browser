@@ -42,7 +42,7 @@ static void links(void)
     resolves("link_garbage_port_rejected", page, "http://host:notaport/", NULL);
     resolves("link_fragment_only", page, "#top", "https://example.com/docs/guide/intro.html?x=1#top");
     resolves("link_empty_is_document", page, "", "https://example.com/docs/guide/intro.html?x=1");
-    resolves("link_scheme_uppercase_lowered", page, "HTTPS://Example.com/A", "https://Example.com/A");
+    resolves("link_scheme_uppercase_lowered", page, "HTTPS://Example.com/A", "https://example.com/A");  // host lowered too since #126
     resolves("link_same_scheme_relative", "http://a/b/c/d;p?q", "http:g", "http://a/b/c/g");
     // RFC 3986 5.4.1 and 5.4.2 against its base.
     const char *rfc = "http://a/b/c/d;p?q";
@@ -80,6 +80,14 @@ static void typed_urls(void)
     same("url_explicit_http_kept", url_normalize_typed(arena, "http://example.com", 18), "http://example.com");
     same("url_empty_rejected", url_normalize_typed(arena, "", 0), NULL);
     same("url_other_scheme_rejected", url_normalize_typed(arena, "ftp://example.com", 17), NULL);
+    // The host is case-insensitive and browsers keep it lowercased (WHATWG host parser). open-slum.org links
+    // "https://Randombook.org": sent as typed, the page's module scripts resolved against a host the JS side had
+    // lowercased, and the Nuxt app never mounted (#126).
+    same("url_typed_host_lowercased", url_normalize_typed(arena, "https://Randombook.ORG/A/B?Q=X", 30), "https://randombook.org/A/B?Q=X");
+    same("url_typed_bare_host_lowercased", url_normalize_typed(arena, "Libgen.PW", 9), "https://libgen.pw");
+    resolves("link_absolute_host_lowercased", "https://example.com/", "HTTPS://User@Mixed.Example:8080/Path?Q#F", "https://User@mixed.example:8080/Path?Q#F");
+    resolves("link_protocol_relative_host_lowercased", "https://example.com/", "//CDN.Example.org/A", "https://cdn.example.org/A");
+    resolves("link_relative_on_upper_base_lowercased", "https://Randombook.org/", "_nuxt/entry.js", "https://randombook.org/_nuxt/entry.js");
     // No "://", so it becomes https://javascript:alert(1), whose port is not a number.
     same("url_javascript_scheme_rejected", url_normalize_typed(arena, "javascript:alert(1)", 19), NULL);
 
