@@ -535,6 +535,23 @@ static void *serve_connection(void *argument)
         const char *page = "<title>images</title><img src='/slow?i1' width=20 height=20><img src='/slow?i2' width=20 height=20>"
                            "<img src='/slow?i3' width=20 height=20><img src='/slow?i4' width=20 height=20>";
         respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/frame-twice") == 0) {
+        // #124: deepmind.google's YouTube embed. The iframe API sets the frame's src, then sets it
+        // again (with &playsinline=1) in a later task, before the first document has answered.
+        const char *page = "<title>frame twice</title><iframe id=f></iframe><script>var f = document.getElementById('f');"
+                           " f.src = '/frame-doc?first'; setTimeout(function () { f.src = '/frame-doc?second'; }, 20);</script>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/frame-doc") == 0) {
+        // The first navigation answers first; the second arrives while the first's external
+        // script is still in flight. Three inline scripts each, so a document parsed twice into
+        // one load shows up as a doubled run count (or a crash: its script array overflows).
+        int first = strstr(target, "first") != NULL;
+        sleep_ms(first ? 50 : 300);
+        snprintf(answer, sizeof answer,
+                 "<title>%s</title><script>window.runs = (window.runs || 0) + 1</script><script>window.runs++</script>"
+                 "<script>window.runs++</script><script src='/slow?frame-%s'></script>",
+                 first ? "first" : "second", first ? "first" : "second");
+        respond(connection, 200, "Content-Type: text/html\r\n", answer, strlen(answer));
     } else {
         respond(connection, 404, "Content-Type: text/html\r\n", "", 0);
     }
@@ -638,6 +655,17 @@ static void network_cases(void)
     host_run_for(&host, 3000);
     char *huge_length = evaluate(browser, "String(window.hugeLength)");
     check(strcmp(huge_length, "11534336") == 0, "fetch_body_over_5_mb_whole", huge_length);
+    // #124: a frame navigated again before its first document answered. Both answers used to
+    // find the newer load (same frame, same generation), so it parsed two documents into one
+    // script array sized for the first: out-of-bounds writes in the load arena, then a SIGSEGV in
+    // prepare_subresources on deepmind.google. The newer navigation must win, the older load
+    // must be gone, and each of the shown document's scripts must run once.
+    go(&host, "/frame-twice");
+    host_run_for(&host, 2500);
+    char *frame_state = evaluate(browser, "[f.contentDocument && f.contentDocument.title, f.contentWindow && f.contentWindow.runs].join()");
+    BrowserTab *frame_tab = browser_find_tab(browser, browser_active_tab(browser));
+    check(strcmp(frame_state, "second,3") == 0, "frame_renavigated_before_answer_newest_wins", frame_state);
+    check(frame_tab && frame_tab->frame_loads == NULL, "frame_renavigated_before_answer_no_stale_load", NULL);
     go(&host, "/typed path?q=a b");
     echo = evaluate(browser, "document.getElementById('echo').textContent");
     check(strcmp(echo, "/typed%20path?q=a%20b") == 0, "request_url_percent_encoded", echo);

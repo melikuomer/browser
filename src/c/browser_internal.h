@@ -291,6 +291,7 @@ typedef struct PageLoad {
     uint32_t inline_count;
     int32_t scroll_y;
     uint64_t frame;
+    uint32_t frame_serial; // a frame load's number: its fetches carry it as their version
     struct PageLoad *next; // the tab's list of frame loads
 } PageLoad;
 
@@ -338,6 +339,9 @@ typedef struct BrowserTab {
     uint8_t stop_pushed;
     PageLoad *load;        // the navigation in progress
     PageLoad *frame_loads;
+    // Numbers each frame load; its fetches carry it (FetchSpec.version), so an answer finds the
+    // load that asked and never a later load of the same frame (#124).
+    uint32_t frame_load_serial;
     char *console;
     uint32_t console_length;
     uint32_t console_capacity;
