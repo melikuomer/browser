@@ -255,6 +255,36 @@ static void test_enter(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #126: libgen.pw's Vue search box submits on keyup.enter (Vue checks event.key) and has no form; React and
+// jQuery sites listen for keydown with keyCode 13. Enter in a field now sends keydown, keypress and keyup
+// (KeyboardEvent, key "Enter", keyCode 13) around the implicit submission, and a keydown whose default is
+// prevented stops the submission, as in other browsers.
+static void test_enter_key_events(void)
+{
+    // KeyboardEvent comes from the prelude, which this suite's own process does not load.
+    JsProcess *process = js_test_process_with_prelude(fixtures);
+    JsTab *tab = open_page(process, "<input id=q><form id=f action=/one><input id=p name=p></form>");
+    evaluates_to(tab, "var seen = []; var record = function (event) { seen.push(event.type + ':' + event.key + ':' + event.keyCode"
+                      " + ':' + (event instanceof KeyboardEvent) + ':' + event.isTrusted + ':' + event.target.id); };"
+                      "['keydown', 'keypress', 'keyup'].forEach(function (type) { document.addEventListener(type, record); }); 1", "1");
+    tap(tab, "q");
+    type_text(tab, "orwell");
+    js_tab_enter(tab);
+    check(evaluates_to(tab, "seen.join(' ')", "keydown:Enter:13:true:true:q keypress:Enter:13:true:true:q keyup:Enter:13:true:true:q"),
+          "enter_dispatches_key_events", NULL);
+    evaluates_to(tab, "seen = []; document.getElementById('p').addEventListener('keydown', function (event) { event.preventDefault(); }); 1", "1");
+    tap(tab, "p");
+    type_text(tab, "x");
+    js_tab_enter(tab);
+    int is_post;
+    char action[64];
+    char *encoded = take_submission(tab, &is_post, action, sizeof action);
+    check(encoded == NULL && evaluates_to(tab, "seen.join(' ')", "keydown:Enter:13:true:true:p keyup:Enter:13:true:true:p"),
+          "enter_keydown_prevented_skips_submission", encoded);
+    free(encoded);
+    js_tab_destroy(tab);    js_process_destroy(process);
+}
+
 static void test_google(JsProcess *process)
 {
     size_t length;
@@ -323,6 +353,7 @@ int main(int argc, char **argv)
     test_submission_events(process);
     test_taps(process);
     test_enter(process);
+    test_enter_key_events();
     test_google(process);
     js_process_destroy(process);
     arena_destroy(frame);

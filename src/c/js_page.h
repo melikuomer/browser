@@ -508,6 +508,7 @@ uint32_t js_dom_node_of(JsPage *page, JSValueConst value);
 // Dispatches an event of `type` at target along target, its ancestors, document, window.
 // Returns 1 when a listener called preventDefault on a cancelable event.
 int js_dom_dispatch(JsPage *page, uint32_t target, const char *type, int bubbles, int cancelable);
+int js_dom_dispatch_key(JsPage *page, uint32_t target, const char *type, const char *key, int key_code, int char_code);
 // Marks a script-made Event trusted (the browser's own: window messages, #87). -1: not an Event.
 int js_dom_mark_trusted(JSValueConst value);
 // Event handler content attributes: one (value NULL: removed) or every on* attribute in

@@ -3286,6 +3286,58 @@ int js_dom_dispatch(JsPage *page, uint32_t target, const char *type, int bubbles
     return prevented;
 }
 
+// A trusted KeyboardEvent the browser sends for a key the user pressed (#126: Enter in a field;
+// Vue's keyup.enter reads event.key, older code keyCode/which). The object is a native Event
+// re-parented onto the page's KeyboardEvent.prototype with the dictionary fields as own
+// properties, the same shape `new KeyboardEvent(...)` builds in the prelude. Returns 1 when a
+// listener prevented the default.
+int js_dom_dispatch_key(JsPage *page, uint32_t target, const char *type, const char *key, int key_code, int char_code)
+{
+    JSContext *context = page->context;
+    if (!context)
+        return 0;
+    JSAtom atom = JS_NewAtom(context, type);
+    EventState *state = NULL;
+    JSValue event = event_new(page, atom, 1, 1, 1, &state);
+    JS_FreeAtom(context, atom);
+    if (JS_IsException(event)) {
+        JSValue discarded = JS_GetException(context);
+        JS_FreeValue(context, discarded);
+        return 0;
+    }
+    state->composed = 1;
+    JSValue global = JS_GetGlobalObject(context);
+    JSValue constructor = JS_GetPropertyStr(context, global, "KeyboardEvent");
+    JSValue prototype = JS_IsObject(constructor) ? JS_GetPropertyStr(context, constructor, "prototype") : JS_UNDEFINED;
+    if (JS_IsObject(prototype))
+        JS_SetPrototype(context, event, prototype);
+    else if (JS_IsException(prototype) || JS_IsException(constructor)) {
+        JSValue discarded = JS_GetException(context);
+        JS_FreeValue(context, discarded);
+    }
+    JS_FreeValue(context, prototype);
+    JS_FreeValue(context, constructor);
+    int flags = JS_PROP_C_W_E;
+    JS_DefinePropertyValueStr(context, event, "view", JS_DupValue(context, global), flags);
+    JS_FreeValue(context, global);
+    JS_DefinePropertyValueStr(context, event, "detail", JS_NewInt32(context, 0), flags);
+    JS_DefinePropertyValueStr(context, event, "key", JS_NewString(context, key), flags);
+    JS_DefinePropertyValueStr(context, event, "code", JS_NewString(context, key), flags);
+    JS_DefinePropertyValueStr(context, event, "location", JS_NewInt32(context, 0), flags);
+    JS_DefinePropertyValueStr(context, event, "repeat", JS_FALSE, flags);
+    JS_DefinePropertyValueStr(context, event, "isComposing", JS_FALSE, flags);
+    JS_DefinePropertyValueStr(context, event, "keyCode", JS_NewInt32(context, key_code), flags);
+    JS_DefinePropertyValueStr(context, event, "which", JS_NewInt32(context, key_code), flags);
+    JS_DefinePropertyValueStr(context, event, "charCode", JS_NewInt32(context, char_code), flags);
+    JS_DefinePropertyValueStr(context, event, "ctrlKey", JS_FALSE, flags);
+    JS_DefinePropertyValueStr(context, event, "shiftKey", JS_FALSE, flags);
+    JS_DefinePropertyValueStr(context, event, "altKey", JS_FALSE, flags);
+    JS_DefinePropertyValueStr(context, event, "metaKey", JS_FALSE, flags);
+    int prevented = dispatch_event(page, target, event, state);
+    JS_FreeValue(context, event);
+    return prevented;
+}
+
 // new Event(type, { bubbles, cancelable }): what script dispatches with dispatchEvent.
 // CustomEvent (prelude) is one of these with a detail property.
 static JSValue event_construct(JSContext *context, JSValueConst new_target, int argument_count, JSValueConst *arguments)
