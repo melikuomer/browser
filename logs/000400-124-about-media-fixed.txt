@@ -1,0 +1,307 @@
+< about:media
+
+tab 1 · Genie 4: A new generation of world simulation — Google DeepMind · https://deepmind.google/blog/genie-4-a-new-generation-of-world-simulation/
+
+domlayoutdisplaylistmemoryfetchscriptcacheworkersmediatiminglogconfigabout
+decoders	this platform's (canPlayType and isTypeSupported ask it)
+core thread	longest run 30680 ms; 7 runs over 100 ms
+media thread	on (players tick off the core thread); 2086 passes, longest pass 428.0 ms
+core holds of the media lock:
+other: 28695, longest 11.7 ms, p99 0.0 ms
+element	state	time	buffered	decoding	frames
+<video> #1457
+https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/G1xRCCXCq4NFRhFG/genie-4__blog__header__motion.webm#t=0.1
+progressive file	IDLE
+HAVE_ENOUGH_DATA
+playing	4.640 s
+of 10.683 s	0.000–10.709
+2.6 MB of 64.0 MB	vp9
+opus
+video decoder open, audio decoder open
+audio sink open, clock audio
+clock running, moved 17583 ms ago
+longest gap between ticks 433 ms
+longest gap between pictures 423 ms
+audio ran dry 1 times	363 decoded
+183 shown
+178 dropped
+(178 superseded, 0 late)
+<video> #1482
+https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/WkNULci6vI-1eQBz/genie-4__hero-film__posterframe.webm
+progressive file	IDLE
+HAVE_ENOUGH_DATA
+playing	2.258 s
+of 11.000 s	0.000–11.000
+3.0 MB of 64.0 MB	vp9
+video decoder open, audio decoder closed
+audio sink closed, clock wall
+clock running, moved 14211 ms ago
+longest gap between ticks 433 ms
+longest gap between pictures 436 ms
+audio ran dry 0 times	363 decoded
+181 shown
+182 dropped
+(182 superseded, 0 late)
+<video> #1512
+
+none	NO_SOURCE
+HAVE_NOTHING
+paused	0.000 s
+of NaN	–
+0 B of 0 B	video decoder closed, audio decoder closed
+audio sink closed, clock wall
+longest gap between ticks 0 ms
+longest gap between pictures 0 ms
+audio ran dry 0 times	0 decoded
+0 shown
+0 dropped
+(0 superseded, 0 late)
+<video> #1570
+https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/6EmGCHuk3yxF-wGH/wm_genie4_demo_island_piano_duet_UI_with_disclaimer_16x9_final.webm#t=0.1
+progressive file	IDLE
+HAVE_ENOUGH_DATA
+playing	7.000 s
+of 35.750 s	0.000–35.750
+10.3 MB of 64.0 MB	vp9
+opus
+video decoder open, audio decoder open
+audio sink open, clock audio
+clock running, moved 288 ms ago
+longest gap between ticks 404 ms
+longest gap between pictures 444 ms
+audio ran dry 1 times	155 decoded
+78 shown
+77 dropped
+(77 superseded, 0 late)
+<video> #1620
+https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/Hx57sxbj0Ia3OXDq/genie4_demo_silk-scarf_UI_with-disclaimer_16x9_final.webm#t=0.1
+progressive file	IDLE
+HAVE_ENOUGH_DATA
+playing	7.000 s
+of 16.792 s	0.000–16.792
+6.8 MB of 64.0 MB	vp9
+opus
+video decoder open, audio decoder open
+audio sink open, clock audio
+clock running, moved 288 ms ago
+longest gap between ticks 404 ms
+longest gap between pictures 448 ms
+audio ran dry 1 times	155 decoded
+77 shown
+78 dropped
+(78 superseded, 0 late)
+<video> #1660
+https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/EAIt62AyeO_ZlSZD/genie4_demo_hot-air-balloon_UI_with-disclaimer_16x9_final.webm#t=0.1
+progressive file	IDLE
+HAVE_ENOUGH_DATA
+playing	7.000 s
+of 14.750 s	0.000–14.750
+5.0 MB of 64.0 MB	vp9
+opus
+video decoder open, audio decoder open
+audio sink open, clock audio
+clock running, moved 288 ms ago
+longest gap between ticks 404 ms
+longest gap between pictures 440 ms
+audio ran dry 1 times	155 decoded
+77 shown
+78 dropped
+(78 superseded, 0 late)
+<video> #1732
+https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/WYS0b0zRNiNoUPSD/genie4_demo_watermelon_UI_with-disclaimer_16x9_final.webm#t=0.1
+progressive file	IDLE
+HAVE_ENOUGH_DATA
+playing	6.960 s
+of 8.917 s	0.000–8.917
+2.6 MB of 64.0 MB	vp9
+opus
+video decoder open, audio decoder open
+audio sink open, clock audio
+clock running, moved 26172 ms ago
+longest gap between ticks 433 ms
+longest gap between pictures 428 ms
+audio ran dry 1 times	382 decoded
+193 shown
+187 dropped
+(187 superseded, 0 late)
+<video> #1772
+https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/iAu-BtCxO97Ng8MH/genie4_demo_maple-seed_UI_with-disclaimer_16x9_final.webm#t=0.1
+progressive file	IDLE
+HAVE_ENOUGH_DATA
+playing	14.400 s
+of 16.875 s	0.000–16.875
+5.4 MB of 64.0 MB	vp9
+opus
+video decoder open, audio decoder open
+audio sink open, clock audio
+clock running, moved 288 ms ago
+longest gap between ticks 433 ms
+longest gap between pictures 428 ms
+audio ran dry 1 times	346 decoded
+179 shown
+165 dropped
+(165 superseded, 0 late)
+<video> #1810
+https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/6M5UjZJz39r6PWJE/wm_genie4_demo_japanese_train_station_UI_with_disclaimer_16x9_final.webm#t=0.1
+progressive file	IDLE
+HAVE_ENOUGH_DATA
+paused	0.100 s
+of 25.000 s	0.000–25.000
+5.6 MB of 64.0 MB	vp9
+opus
+video decoder open, audio decoder open
+audio sink open, clock wall
+longest gap between ticks 0 ms
+longest gap between pictures 0 ms
+audio ran dry 0 times	7 decoded
+2 shown
+1 dropped
+(1 superseded, 0 late)
+<video> #1880
+https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/ImzUsu3YUnkjGByt/wm_genie4_demo_stained_glass_world_UI_with_disclaimer_16x9_final_Stitched_Clip.webm#t=0.1
+progressive file	IDLE
+HAVE_ENOUGH_DATA
+playing	14.480 s
+of 29.000 s	0.000–29.000
+17.2 MB of 64.0 MB	vp9
+opus
+video decoder open, audio decoder open
+audio sink open, clock audio
+clock running, moved 288 ms ago
+longest gap between ticks 433 ms
+longest gap between pictures 431 ms
+audio ran dry 1 times	347 decoded
+180 shown
+166 dropped
+(166 superseded, 0 late)
+<video> #1926
+https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/U2fgq2F4J18EL3hC/wm_genie4_demo_dragon_flight_UI_with_disclaimer_16x9_final.webm#t=0.1
+progressive file	IDLE
+HAVE_ENOUGH_DATA
+playing	14.312 s
+of 44.625 s	0.000–44.625
+18.6 MB of 64.0 MB	vp9
+opus
+video decoder open, audio decoder open
+audio sink open, clock audio
+clock running, moved 288 ms ago
+longest gap between ticks 433 ms
+longest gap between pictures 434 ms
+audio ran dry 0 times	344 decoded
+178 shown
+164 dropped
+(164 superseded, 0 late)
+<video> #1974
+https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/MiidpBWn_XH7Tf66/wm_genie4_demo_motorcycle_hero_UI_with_disclaimer_16x9_final.webm#t=0.1
+progressive file	IDLE
+HAVE_ENOUGH_DATA
+playing	15.184 s
+of 30.500 s	0.000–30.500
+4.7 MB of 64.0 MB	vp9
+opus
+video decoder open, audio decoder open
+audio sink open, clock audio
+clock running, moved 288 ms ago
+longest gap between ticks 433 ms
+longest gap between pictures 447 ms
+audio ran dry 0 times	365 decoded
+189 shown
+174 dropped
+(174 superseded, 0 late)
+<video> #2050
+https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/lh6-ABDF7flJ3HcQ/wm_genie4_demo_robotics_UI_with_disclaimer_16x9_final.webm#t=0.1
+progressive file	IDLE
+HAVE_ENOUGH_DATA
+playing	10.043 s
+of 29.000 s	0.000–29.000
+4.7 MB of 64.0 MB	vp9
+opus
+video decoder open, audio decoder open
+audio sink open, clock audio
+clock running, moved 288 ms ago
+longest gap between ticks 433 ms
+longest gap between pictures 435 ms
+audio ran dry 0 times	242 decoded
+121 shown
+120 dropped
+(120 superseded, 0 late)
+<video> #2088
+https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/FLbHGJDuL6wvFcdv/wm_genie4_demo_1p_magician_UI_with_disclaimer_16x9_final.webm#t=0.1
+progressive file	IDLE
+HAVE_ENOUGH_DATA
+playing	7.704 s
+of 24.000 s	0.000–24.000
+6.0 MB of 64.0 MB	vp9
+opus
+video decoder open, audio decoder open
+audio sink open, clock audio
+clock running, moved 288 ms ago
+longest gap between ticks 433 ms
+longest gap between pictures 434 ms
+audio ran dry 0 times	186 decoded
+96 shown
+89 dropped
+(89 superseded, 0 late)
+<video> #2146
+https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/ivd7jo-kiif9gXGt/wm_genie4_demo_crane_UI_with_disclaimer_16x9_final.webm#t=0.1
+progressive file	IDLE
+HAVE_ENOUGH_DATA
+playing	10.722 s
+of 55.667 s	0.000–55.667
+9.3 MB of 64.0 MB	vp9
+opus
+video decoder open, audio decoder open
+audio sink open, clock audio
+clock running, moved 288 ms ago
+longest gap between ticks 433 ms
+longest gap between pictures 439 ms
+audio ran dry 0 times	260 decoded
+134 shown
+124 dropped
+(124 superseded, 0 late)
+<video> #2210
+
+none	NO_SOURCE
+HAVE_NOTHING
+paused	0.000 s
+of NaN	–
+0 B of 0 B	video decoder closed, audio decoder closed
+audio sink closed, clock wall
+longest gap between ticks 0 ms
+longest gap between pictures 0 ms
+audio ran dry 0 times	0 decoded
+0 shown
+0 dropped
+(0 superseded, 0 late)
+<video> #57
+
+none	EMPTY
+HAVE_NOTHING
+paused	0.000 s
+of NaN	–
+0 B of 0 B	video decoder closed, audio decoder closed
+audio sink closed, clock wall
+longest gap between ticks 0 ms
+longest gap between pictures 0 ms
+audio ran dry 0 times	0 decoded
+0 shown
+0 dropped
+(0 superseded, 0 late)
+<video> #62
+
+none	EMPTY
+HAVE_NOTHING
+paused	0.000 s
+of NaN	–
+0 B of 0 B	video decoder closed, audio decoder closed
+audio sink closed, clock wall
+longest gap between ticks 0 ms
+longest gap between pictures 0 ms
+audio ran dry 0 times	0 decoded
+0 shown
+0 dropped
+(0 superseded, 0 late)
+
+buffered: the element's (a MediaSource's is the intersection of its SourceBuffers'); bytes: a file's downloaded bytes against the 64 MB a progressive file may have, or the SourceBuffers' against their caps (48 MB with video, 8 MB audio only). Dropped: decoded frames the clock passed before they could be shown; superseded: those of them passed over because a newer frame was already due when a tick came (ticks late: the thread that ticks was busy); late: those that came out of the decoder with the queue of decoded frames full. Ticks: the player's turns while the clock runs (about every 20 ms with audio), on the media thread when it is on; a gap is time no frame could be shown and no audio written. Audio ran dry: the sink had played everything written while more was due, an underrun (sound and, with an audio clock, picture stop).
+
+Made in 282 ms, 15.5 KB of HTML.

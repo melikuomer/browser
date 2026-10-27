@@ -1,0 +1,24 @@
+Running as unit: oom124h.scope; invocation ID: 153ccd76baa349c493bfd8df7dac1e4a
+Dprintf 1 at 0x1278451: file /home/meliksah/projects/browser-wt/oom/src/c/browser_load.c, line 526.
+Dprintf 2 at 0x1278745: file /home/meliksah/projects/browser-wt/oom/src/c/browser_load.c, line 710.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+[New Thread 0x7fffed9b56c0 (LWP 656998)]
+[New Thread 0x7fffec9b46c0 (LWP 656999)]
+[New Thread 0x7fffe7fff6c0 (LWP 657000)]
+[New Thread 0x7fffe77fe6c0 (LWP 657001)]
+[New Thread 0x7fffe73fd6c0 (LWP 657002)]
+[Thread 0x7fffe73fd6c0 (LWP 657002) exited]
+[New Thread 0x7fffe73fd6c0 (LWP 657016)]
+[New Thread 0x7fffe72fc6c0 (LWP 657017)]
+[New Thread 0x7fffe71fb6c0 (LWP 657018)]
+[New Thread 0x7fffe70fa6c0 (LWP 657019)]
+[Thread 0x7fffe70fa6c0 (LWP 657019) exited]
+[Thread 0x7fffe72fc6c0 (LWP 657017) exited]
+[Thread 0x7fffe73fd6c0 (LWP 657016) exited]
+[Thread 0x7fffe71fb6c0 (LWP 657018) exited]
+[New Thread 0x7fffe71fb6c0 (LWP 657021)]
+[New Thread 0x7fffe72fc6c0 (LWP 657022)]
+[New Thread 0x7fffe6c9a6c0 (LWP 657023)]
+/tmp/oom-tools/gdb2.cmd:6: Error in sourced command file:
+`*' not supported for precision or width in printf

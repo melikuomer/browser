@@ -203,6 +203,7 @@ static void start_sheets(Browser *browser, PageLoad *load)
         spec.generation = load->generation;
         spec.index = ordinal;
         spec.frame = load->frame;
+        spec.version = load->frame_serial;
         spec.url = sheet->url;
         spec.site = load->final_url;
         spec.accept = "text/css,*/*;q=0.1";
@@ -232,6 +233,7 @@ static void start_scripts(Browser *browser, PageLoad *load)
         spec.generation = load->generation;
         spec.index = ordinal;
         spec.frame = load->frame;
+        spec.version = load->frame_serial;
         spec.url = script->name;
         // A frame's scripts went through Page.fetchScript(url) with no site in m18.
         spec.site = is_frame(load) ? NULL : load->final_url;
@@ -528,10 +530,24 @@ void load_frame(Browser *browser, BrowserTab *tab, uint64_t frame, const char *u
         return;
     memcpy(copy, url, length);
     copy[length] = 0;
+    // A newer navigation of the same frame replaces a load still in flight, as the main
+    // document's does: its answers then find no load and are dropped (#124: YouTube's iframe
+    // API sets the embed's src a second time, with &playsinline=1, before the first answers).
+    PageLoad **link = &tab->frame_loads;
+    while (*link) {
+        PageLoad *older = *link;
+        if (older->frame == frame) {
+            *link = older->next;
+            load_destroy(older);
+        } else {
+            link = &older->next;
+        }
+    }
     PageLoad *load = load_create(browser, tab, LOAD_FRAME, copy);
     if (!load)
         return;
     load->frame = frame;
+    load->frame_serial = ++tab->frame_load_serial;
     load->next = tab->frame_loads;
     tab->frame_loads = load;
     FetchSpec spec;
@@ -542,6 +558,7 @@ void load_frame(Browser *browser, BrowserTab *tab, uint64_t frame, const char *u
     spec.tab = tab->id;
     spec.generation = load->generation;
     spec.frame = frame;
+    spec.version = load->frame_serial;
     spec.url = load->url;
     spec.accept = accept_document;
     if (fetch_start(browser, &spec) == 0) {
@@ -550,10 +567,10 @@ void load_frame(Browser *browser, BrowserTab *tab, uint64_t frame, const char *u
     }
 }
 
-static PageLoad *frame_load_of(BrowserTab *tab, uint64_t frame, uint32_t generation)
+static PageLoad *frame_load_of(BrowserTab *tab, uint64_t frame, uint32_t generation, uint32_t serial)
 {
     for (PageLoad *load = tab->frame_loads; load; load = load->next) {
-        if (load->frame == frame && load->generation == generation)
+        if (load->frame == frame && load->generation == generation && load->frame_serial == serial)
             return load;
     }
     return NULL;
@@ -796,7 +813,7 @@ void load_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answer)
     if (!tab || slot->generation != tab->load_generation)
         return;
     if (slot->owner == OWNER_FRAME_DOCUMENT || slot->owner == OWNER_FRAME_SHEET || slot->owner == OWNER_FRAME_SCRIPT) {
-        PageLoad *load = frame_load_of(tab, slot->frame, slot->generation);
+        PageLoad *load = frame_load_of(tab, slot->frame, slot->generation, slot->version);
         if (!load)
             return;
         if (slot->owner == OWNER_FRAME_DOCUMENT) {

@@ -1,0 +1,911 @@
+Running as unit: oom124g.scope; invocation ID: 59ddc8e9a3ff4c189c75520a65a0bc38
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+image 1100x800 shared memory
+[New Thread 0x7fffed9b56c0 (LWP 656742)]
+[New Thread 0x7fffec9b46c0 (LWP 656743)]
+[New Thread 0x7fffe7fff6c0 (LWP 656744)]
+[New Thread 0x7fffe77fe6c0 (LWP 656745)]
+ready files=/tmp/oom-gdb/profile/data/browser cache=/tmp/oom-gdb/profile/cache/browser core=up
+window 0x200001
+paint 1 1100x800 tab=0 scroll=0,0
+[New Thread 0x7fffec1b36c0 (LWP 656746)]
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://deepmind.google/blog/genie-4-a-new-generation-of-world-simulation/ title=
+paint 2 1100x800 tab=0 scroll=0,0
+http 65537 GET https://deepmind.google/blog/genie-4-a-new-generation-of-world-simulation/ status=200 connection=new encoding=gzip
+[Thread 0x7fffec1b36c0 (LWP 656746) exited]
+[New Thread 0x7fffec1b36c0 (LWP 656757)]
+[New Thread 0x7fffe72fc6c0 (LWP 656758)]
+[New Thread 0x7fffe71fb6c0 (LWP 656759)]
+[New Thread 0x7fffe70fa6c0 (LWP 656760)]
+chrome tabs=1 active=0 loading=1 progress=0.30 back=0 forward=0 labels=Loading… url=https://deepmind.google/blog/genie-4-a-new-generation-of-world-simulation/ title=
+paint 3 1100x800 tab=0 scroll=0,0
+http 65541 GET https://deepmind.google/static/dist/css/site.84f84656.css status=200 connection=reused encoding=gzip
+[Thread 0x7fffe70fa6c0 (LWP 656760) exited]
+chrome tabs=1 active=0 loading=1 progress=0.41 back=0 forward=0 labels=Loading… url=https://deepmind.google/blog/genie-4-a-new-generation-of-world-simulation/ title=
+paint 4 1100x800 tab=0 scroll=0,0
+http 65539 GET https://fonts.googleapis.com/css2?family=Google+Symbols:opsz,wght,FILL,GRAD,ROND@48,100..300,0..1,0,100&display=swap status=200 connection=new encoding=-
+http 65540 GET https://www.gstatic.com/glue/cookienotificationbar/cookienotificationbar.min.css status=200 connection=new encoding=-
+chrome tabs=1 active=0 loading=1 progress=0.52 back=0 forward=0 labels=Loading… url=https://deepmind.google/blog/genie-4-a-new-generation-of-world-simulation/ title=
+[Thread 0x7fffe72fc6c0 (LWP 656758) exited]
+paint 5 1100x800 tab=0 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.64 back=0 forward=0 labels=Loading… url=https://deepmind.google/blog/genie-4-a-new-generation-of-world-simulation/ title=
+[Thread 0x7fffe71fb6c0 (LWP 656759) exited]
+paint 6 1100x800 tab=0 scroll=0,0
+http 65538 GET https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,1..1000&display=swap status=200 connection=new encoding=-
+[Thread 0x7fffec1b36c0 (LWP 656757) exited]
+present tab=1 bytes=62636 items=1535 height=726
+[New Thread 0x7fffec1b36c0 (LWP 656768)]
+paint 7 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fffe71fb6c0 (LWP 656769)]
+[New Thread 0x7fffe6c9a6c0 (LWP 656770)]
+paint 8 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fffe72fc6c0 (LWP 656771)]
+present tab=1 bytes=62644 items=1536 height=726
+paint 9 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fffe70fa6c0 (LWP 656772)]
+[New Thread 0x7fffe6ff96c0 (LWP 656773)]
+[New Thread 0x7fffe64996c0 (LWP 656774)]
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Genie 4: A new ge… url=https://deepmind.google/blog/genie-4-a-new-generation-of-world-simulation/ title=Genie 4: A new generation of world simulation — Google DeepMind
+paint 10 1100x800 tab=1 scroll=0,0
+http 65542 GET https://www.gstatic.com/glue/cookienotificationbar/cookienotificationbar.min.js status=200 connection=reused encoding=-
+http 131077 GET https://deepmind.google/static/dist/site/site-b32e67c74a9d7977988e.js status=200 connection=reused encoding=gzip
+[Thread 0x7fffe70fa6c0 (LWP 656772) exited]
+[Thread 0x7fffe6ff96c0 (LWP 656773) exited]
+[New Thread 0x7fffe6ff96c0 (LWP 656775)]
+[New Thread 0x7fffe70fa6c0 (LWP 656776)]
+[New Thread 0x7fffe6df76c0 (LWP 656777)]
+[New Thread 0x7fffe61d76c0 (LWP 656778)]
+[New Thread 0x7fffe60d66c0 (LWP 656779)]
+[New Thread 0x7fffe5fd56c0 (LWP 656780)]
+[New Thread 0x7fffe5ed46c0 (LWP 656781)]
+[New Thread 0x7fffe5dd36c0 (LWP 656782)]
+[New Thread 0x7fffe5cd26c0 (LWP 656783)]
+[New Thread 0x7fffe5bd16c0 (LWP 656784)]
+[New Thread 0x7fffe5ad06c0 (LWP 656785)]
+[New Thread 0x7fffe59cf6c0 (LWP 656786)]
+[New Thread 0x7fffe58ce6c0 (LWP 656787)]
+paint 11 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fffe57cd6c0 (LWP 656788)]
+present tab=1 bytes=67144 items=1864 height=726
+paint 12 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fffe56cc6c0 (LWP 656792)]
+present tab=1 bytes=67144 items=1864 height=726
+paint 13 1100x800 tab=1 scroll=0,0
+http 196613 GET https://www.gstatic.com/glue/cookienotificationbar/config/2a.json?hl=en status=200 connection=reused encoding=-
+[Thread 0x7fffe57cd6c0 (LWP 656788) exited]
+[New Thread 0x7fffe57cd6c0 (LWP 656793)]
+present tab=1 bytes=67144 items=1864 height=726
+paint 14 1100x800 tab=1 scroll=0,0
+http 65543 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/WkNULci6vI-1eQBz/genie-4__hero-film__posterframe.webm status=200 connection=new encoding=-
+present tab=1 bytes=67144 items=1864 height=726
+paint 15 1100x800 tab=1 scroll=0,0
+http 131076 GET https://www.youtube.com/embed/sFfPkUJd_Jk?enablejsapi=1&rel=0&origin=https%3A%2F%2Fdeepmind.google status=200 connection=new encoding=gzip
+[New Thread 0x7fffe55cb6c0 (LWP 656799)]
+[New Thread 0x7fffe4dca6c0 (LWP 656800)]
+[New Thread 0x7fffaffff6c0 (LWP 656801)]
+[Thread 0x7fffe72fc6c0 (LWP 656771) exited]
+http 131075 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/images/0xBk-c8kzB5UTrWs/nav__gdm-lockup__dark.height-25.svg status=200 connection=new encoding=gzip
+[Thread 0x7fffe71fb6c0 (LWP 656769) exited]
+http 131073 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/images/0xBk-c8kzB5UTrWs/nav__gdm-lockup__light.height-25.svg status=200 connection=new encoding=gzip
+[Thread 0x7fffec1b36c0 (LWP 656768) exited]
+video surface=2 3840x2160
+paint 16 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fffec1b36c0 (LWP 656802)]
+[New Thread 0x7fffe71fb6c0 (LWP 656803)]
+[New Thread 0x7fffe72fc6c0 (LWP 656804)]
+[New Thread 0x7fffacae16c0 (LWP 656805)]
+http 65548 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/iAu-BtCxO97Ng8MH/genie4_demo_maple-seed_UI_with-disclaimer_16x9_final.webm#t=0.1 status=200 connection=reused encoding=-
+http 262149 GET https://www.youtube.com/s/_/ytembeds/_/js/k=ytembeds.base.en_US.6pNp6a3usfE.es5.O/am=AAAAQAAwBg/d=1/excm=base,root/rs=AGKMywFLBsra_YD2JFYYIkX92RyI-bXVvQ/m=root,base status=200 connection=reused encoding=gzip
+http 65553 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/lh6-ABDF7flJ3HcQ/wm_genie4_demo_robotics_UI_with_disclaimer_16x9_final.webm#t=0.1 status=200 connection=reused encoding=-
+[Thread 0x7fffec1b36c0 (LWP 656802) exited]
+[Thread 0x7fffe64996c0 (LWP 656774) exited]
+http 65552 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/MiidpBWn_XH7Tf66/wm_genie4_demo_motorcycle_hero_UI_with_disclaimer_16x9_final.webm#t=0.1 status=200 connection=reused encoding=-
+present tab=1 bytes=67152 items=1864 height=726
+paint 17 1100x800 tab=1 scroll=0,0
+audio: no ALSA device; the clock sink plays silently from now on
+audio sink 1: clock 48000 Hz 2 channels
+paint 18 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fff9a8866c0 (LWP 656806)]
+[New Thread 0x7fff9a0856c0 (LWP 656807)]
+[New Thread 0x7fff998846c0 (LWP 656808)]
+[Thread 0x7fffe5bd16c0 (LWP 656784) exited]
+video surface=8 1920x1080
+audio sink 2: clock 48000 Hz 2 channels
+paint 19 1100x800 tab=1 scroll=0,0
+http 65549 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/6M5UjZJz39r6PWJE/wm_genie4_demo_japanese_train_station_UI_with_disclaimer_16x9_final.webm#t=0.1 status=200 connection=reused encoding=-
+paint 20 1100x800 tab=1 scroll=0,0
+paint 21 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fff960de6c0 (LWP 656809)]
+[New Thread 0x7fff958dd6c0 (LWP 656810)]
+[New Thread 0x7fff950dc6c0 (LWP 656811)]
+audio sink 3: clock 48000 Hz 2 channels
+video surface=12 1920x1080
+paint 22 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fff923366c0 (LWP 656812)]
+[New Thread 0x7fff91b356c0 (LWP 656813)]
+[New Thread 0x7fff913346c0 (LWP 656814)]
+video surface=13 1920x1080
+[Thread 0x7fffe5ed46c0 (LWP 656781) exited]
+paint 23 1100x800 tab=1 scroll=0,0
+http 131078 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/G1xRCCXCq4NFRhFG/genie-4__blog__header__motion.webm#t=0.1 status=200 connection=reused encoding=-
+paint 24 1100x800 tab=1 scroll=0,0
+paint 25 1100x800 tab=1 scroll=0,0
+[Thread 0x7fffe56cc6c0 (LWP 656792) exited]
+paint 26 1100x800 tab=1 scroll=0,0
+paint 27 1100x800 tab=1 scroll=0,0
+paint 28 1100x800 tab=1 scroll=0,0
+http 65550 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/ImzUsu3YUnkjGByt/wm_genie4_demo_stained_glass_world_UI_with_disclaimer_16x9_final_Stitched_Clip.webm#t=0.1 status=200 connection=reused encoding=-
+paint 29 1100x800 tab=1 scroll=0,0
+paint 30 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=67104 items=1863 height=726
+paint 31 1100x800 tab=1 scroll=0,0
+[Thread 0x7fffe5fd56c0 (LWP 656780) exited]
+paint 32 1100x800 tab=1 scroll=0,0
+[Thread 0x7fffe5ad06c0 (LWP 656785) exited]
+paint 33 1100x800 tab=1 scroll=0,0
+http 65555 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/ivd7jo-kiif9gXGt/wm_genie4_demo_crane_UI_with_disclaimer_16x9_final.webm#t=0.1 status=200 connection=reused encoding=-
+paint 34 1100x800 tab=1 scroll=0,0
+paint 35 1100x800 tab=1 scroll=0,0
+http 65547 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/WYS0b0zRNiNoUPSD/genie4_demo_watermelon_UI_with-disclaimer_16x9_final.webm#t=0.1 status=200 connection=reused encoding=-
+paint 36 1100x800 tab=1 scroll=0,0
+paint 37 1100x800 tab=1 scroll=0,0
+http 65545 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/Hx57sxbj0Ia3OXDq/genie4_demo_silk-scarf_UI_with-disclaimer_16x9_final.webm#t=0.1 status=200 connection=new encoding=-
+http 65546 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/EAIt62AyeO_ZlSZD/genie4_demo_hot-air-balloon_UI_with-disclaimer_16x9_final.webm#t=0.1 status=200 connection=new encoding=-
+paint 38 1100x800 tab=1 scroll=0,0
+http 65544 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/6EmGCHuk3yxF-wGH/wm_genie4_demo_island_piano_duet_UI_with_disclaimer_16x9_final.webm#t=0.1 status=200 connection=new encoding=-
+paint 39 1100x800 tab=1 scroll=0,0
+http 131074 GET https://www.youtube.com/embed/sFfPkUJd_Jk?enablejsapi=1&rel=0&origin=https%3A%2F%2Fdeepmind.google&playsinline=1 status=200 connection=new encoding=gzip
+[New Thread 0x7fff877e26c0 (LWP 656815)]
+[New Thread 0x7fff86fe16c0 (LWP 656816)]
+paint 40 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fff867e06c0 (LWP 656817)]
+http 65556 GET https://www.googletagmanager.com/gtm.js?id=GTM-NRDHXJGK status=200 connection=new encoding=-
+[Thread 0x7fffe60d66c0 (LWP 656779) exited]
+audio sink 4: clock 48000 Hz 2 channels
+video surface=9 1920x1080
+paint 41 1100x800 tab=1 scroll=0,0
+paint 42 1100x800 tab=1 scroll=0,0
+http 65554 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/FLbHGJDuL6wvFcdv/wm_genie4_demo_1p_magician_UI_with_disclaimer_16x9_final.webm#t=0.1 status=200 connection=reused encoding=-
+paint 43 1100x800 tab=1 scroll=0,0
+paint 44 1100x800 tab=1 scroll=0,0
+paint 45 1100x800 tab=1 scroll=0,0
+[Thread 0x7fffe6ff96c0 (LWP 656775) exited]
+paint 46 1100x800 tab=1 scroll=0,0
+paint 47 1100x800 tab=1 scroll=0,0
+paint 48 1100x800 tab=1 scroll=0,0
+[Thread 0x7fffe5dd36c0 (LWP 656782) exited]
+paint 49 1100x800 tab=1 scroll=0,0
+[Thread 0x7fffe58ce6c0 (LWP 656787) exited]
+paint 50 1100x800 tab=1 scroll=0,0
+paint 51 1100x800 tab=1 scroll=0,0
+http 65551 GET https://storage.googleapis.com/gdm-deepmind-com-prod-public/media/U2fgq2F4J18EL3hC/wm_genie4_demo_dragon_flight_UI_with_disclaimer_16x9_final.webm#t=0.1 status=200 connection=reused encoding=-
+[Thread 0x7fffe59cf6c0 (LWP 656786) exited]
+paint 52 1100x800 tab=1 scroll=0,0
+paint 53 1100x800 tab=1 scroll=0,0
+paint 54 1100x800 tab=1 scroll=0,0
+paint 55 1100x800 tab=1 scroll=0,0
+[Thread 0x7fffe57cd6c0 (LWP 656793) exited]
+paint 56 1100x800 tab=1 scroll=0,0
+paint 57 1100x800 tab=1 scroll=0,0
+paint 58 1100x800 tab=1 scroll=0,0
+paint 59 1100x800 tab=1 scroll=0,0
+paint 60 1100x800 tab=1 scroll=0,0
+paint 61 1100x800 tab=1 scroll=0,0
+paint 62 1100x800 tab=1 scroll=0,0
+paint 63 1100x800 tab=1 scroll=0,0
+paint 64 1100x800 tab=1 scroll=0,0
+paint 65 1100x800 tab=1 scroll=0,0
+paint 66 1100x800 tab=1 scroll=0,0
+paint 67 1100x800 tab=1 scroll=0,0
+paint 68 1100x800 tab=1 scroll=0,0
+paint 69 1100x800 tab=1 scroll=0,0
+[Thread 0x7fffe5cd26c0 (LWP 656783) exited]
+paint 70 1100x800 tab=1 scroll=0,0
+paint 71 1100x800 tab=1 scroll=0,0
+paint 72 1100x800 tab=1 scroll=0,0
+paint 73 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fff84ff46c0 (LWP 656821)]
+[New Thread 0x7fff847f36c0 (LWP 656822)]
+[New Thread 0x7fff81c356c0 (LWP 656823)]
+[Thread 0x7fffe6df76c0 (LWP 656777) exited]
+audio sink 5: clock 48000 Hz 2 channels
+video surface=1 1920x1080
+paint 74 1100x800 tab=1 scroll=0,0
+paint 75 1100x800 tab=1 scroll=0,0
+paint 76 1100x800 tab=1 scroll=0,0
+[Thread 0x7fffe70fa6c0 (LWP 656776) exited]
+paint 77 1100x800 tab=1 scroll=0,0
+paint 78 1100x800 tab=1 scroll=0,0
+paint 79 1100x800 tab=1 scroll=0,0
+paint 80 1100x800 tab=1 scroll=0,0
+paint 81 1100x800 tab=1 scroll=0,0
+paint 82 1100x800 tab=1 scroll=0,0
+paint 83 1100x800 tab=1 scroll=0,0
+paint 84 1100x800 tab=1 scroll=0,0
+paint 85 1100x800 tab=1 scroll=0,0
+paint 86 1100x800 tab=1 scroll=0,0
+paint 87 1100x800 tab=1 scroll=0,0
+paint 88 1100x800 tab=1 scroll=0,0
+paint 89 1100x800 tab=1 scroll=0,0
+paint 90 1100x800 tab=1 scroll=0,0
+paint 91 1100x800 tab=1 scroll=0,0
+paint 92 1100x800 tab=1 scroll=0,0
+paint 93 1100x800 tab=1 scroll=0,0
+paint 94 1100x800 tab=1 scroll=0,0
+paint 95 1100x800 tab=1 scroll=0,0
+paint 96 1100x800 tab=1 scroll=0,0
+paint 97 1100x800 tab=1 scroll=0,0
+paint 98 1100x800 tab=1 scroll=0,0
+paint 99 1100x800 tab=1 scroll=0,0
+paint 100 1100x800 tab=1 scroll=0,0
+paint 101 1100x800 tab=1 scroll=0,0
+paint 102 1100x800 tab=1 scroll=0,0
+paint 103 1100x800 tab=1 scroll=0,0
+paint 104 1100x800 tab=1 scroll=0,0
+paint 105 1100x800 tab=1 scroll=0,0
+paint 106 1100x800 tab=1 scroll=0,0
+paint 107 1100x800 tab=1 scroll=0,0
+paint 108 1100x800 tab=1 scroll=0,0
+paint 109 1100x800 tab=1 scroll=0,0
+paint 110 1100x800 tab=1 scroll=0,0
+paint 111 1100x800 tab=1 scroll=0,0
+paint 112 1100x800 tab=1 scroll=0,0
+[Thread 0x7fffe61d76c0 (LWP 656778) exited]
+paint 113 1100x800 tab=1 scroll=0,0
+paint 114 1100x800 tab=1 scroll=0,0
+paint 115 1100x800 tab=1 scroll=0,0
+paint 116 1100x800 tab=1 scroll=0,0
+paint 117 1100x800 tab=1 scroll=0,0
+paint 118 1100x800 tab=1 scroll=0,0
+paint 119 1100x800 tab=1 scroll=0,0
+paint 120 1100x800 tab=1 scroll=0,0
+paint 121 1100x800 tab=1 scroll=0,0
+paint 122 1100x800 tab=1 scroll=0,0
+paint 123 1100x800 tab=1 scroll=0,0
+paint 124 1100x800 tab=1 scroll=0,0
+paint 125 1100x800 tab=1 scroll=0,0
+paint 126 1100x800 tab=1 scroll=0,0
+paint 127 1100x800 tab=1 scroll=0,0
+paint 128 1100x800 tab=1 scroll=0,0
+paint 129 1100x800 tab=1 scroll=0,0
+paint 130 1100x800 tab=1 scroll=0,0
+paint 131 1100x800 tab=1 scroll=0,0
+paint 132 1100x800 tab=1 scroll=0,0
+paint 133 1100x800 tab=1 scroll=0,0
+paint 134 1100x800 tab=1 scroll=0,0
+audio sink 6: clock 48000 Hz 2 channels
+paint 135 1100x800 tab=1 scroll=0,0
+paint 136 1100x800 tab=1 scroll=0,0
+paint 137 1100x800 tab=1 scroll=0,0
+paint 138 1100x800 tab=1 scroll=0,0
+paint 139 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fff74c486c0 (LWP 656827)]
+[New Thread 0x7fff744476c0 (LWP 656828)]
+[New Thread 0x7fff73c466c0 (LWP 656829)]
+video surface=10 1920x1080
+paint 140 1100x800 tab=1 scroll=0,0
+paint 141 1100x800 tab=1 scroll=0,0
+paint 142 1100x800 tab=1 scroll=0,0
+paint 143 1100x800 tab=1 scroll=0,0
+paint 144 1100x800 tab=1 scroll=0,0
+paint 145 1100x800 tab=1 scroll=0,0
+paint 146 1100x800 tab=1 scroll=0,0
+paint 147 1100x800 tab=1 scroll=0,0
+paint 148 1100x800 tab=1 scroll=0,0
+paint 149 1100x800 tab=1 scroll=0,0
+paint 150 1100x800 tab=1 scroll=0,0
+paint 151 1100x800 tab=1 scroll=0,0
+paint 152 1100x800 tab=1 scroll=0,0
+paint 153 1100x800 tab=1 scroll=0,0
+paint 154 1100x800 tab=1 scroll=0,0
+paint 155 1100x800 tab=1 scroll=0,0
+paint 156 1100x800 tab=1 scroll=0,0
+paint 157 1100x800 tab=1 scroll=0,0
+paint 158 1100x800 tab=1 scroll=0,0
+paint 159 1100x800 tab=1 scroll=0,0
+paint 160 1100x800 tab=1 scroll=0,0
+paint 161 1100x800 tab=1 scroll=0,0
+paint 162 1100x800 tab=1 scroll=0,0
+paint 163 1100x800 tab=1 scroll=0,0
+paint 164 1100x800 tab=1 scroll=0,0
+http 65558 GET https://www.youtube.com/s/player/f29b1e87/www-player.css status=200 connection=new encoding=gzip
+http 65559 GET https://www.youtube.com/s/_/ytembeds/_/ss/k=ytembeds.base.TQOg--IkqL8.L.X.O/am=AAAAQAAwBg/d=1/rs=AGKMywHMCXS9KZ5Y1HnM9cuvdeyiiOuaSQ/m=root,base status=200 connection=new encoding=gzip
+[Thread 0x7fffacae16c0 (LWP 656805) exited]
+paint 165 1100x800 tab=1 scroll=0,0
+http 65557 GET https://www.youtube.com/s/player/f29b1e87/player_embed.vflset/en_US/base.js status=200 connection=new encoding=gzip
+paint 166 1100x800 tab=1 scroll=0,0
+paint 167 1100x800 tab=1 scroll=0,0
+[Thread 0x7fffe72fc6c0 (LWP 656804) exited]
+paint 168 1100x800 tab=1 scroll=0,0
+paint 169 1100x800 tab=1 scroll=0,0
+paint 170 1100x800 tab=1 scroll=0,0
+paint 171 1100x800 tab=1 scroll=0,0
+paint 172 1100x800 tab=1 scroll=0,0
+paint 173 1100x800 tab=1 scroll=0,0
+[Thread 0x7fffe71fb6c0 (LWP 656803) exited]
+paint 174 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=67096 items=1865 height=726
+paint 175 1100x800 tab=1 scroll=0,0
+paint 176 1100x800 tab=1 scroll=0,0
+paint 177 1100x800 tab=1 scroll=0,0
+paint 178 1100x800 tab=1 scroll=0,0
+paint 179 1100x800 tab=1 scroll=0,0
+paint 180 1100x800 tab=1 scroll=0,0
+paint 181 1100x800 tab=1 scroll=0,0
+paint 182 1100x800 tab=1 scroll=0,0
+paint 183 1100x800 tab=1 scroll=0,0
+paint 184 1100x800 tab=1 scroll=0,0
+paint 185 1100x800 tab=1 scroll=0,0
+paint 186 1100x800 tab=1 scroll=0,0
+paint 187 1100x800 tab=1 scroll=0,0
+paint 188 1100x800 tab=1 scroll=0,0
+paint 189 1100x800 tab=1 scroll=0,0
+paint 190 1100x800 tab=1 scroll=0,0
+paint 191 1100x800 tab=1 scroll=0,0
+paint 192 1100x800 tab=1 scroll=0,0
+paint 193 1100x800 tab=1 scroll=0,0
+paint 194 1100x800 tab=1 scroll=0,0
+paint 195 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fff6ecc86c0 (LWP 656831)]
+paint 196 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fff6e4c76c0 (LWP 656832)]
+[New Thread 0x7fff6dcc66c0 (LWP 656833)]
+audio sink 7: clock 48000 Hz 2 channels
+video surface=15 1920x1080
+paint 197 1100x800 tab=1 scroll=0,0
+paint 198 1100x800 tab=1 scroll=0,0
+paint 199 1100x800 tab=1 scroll=0,0
+paint 200 1100x800 tab=1 scroll=0,0
+paint 201 1100x800 tab=1 scroll=0,0
+paint 202 1100x800 tab=1 scroll=0,0
+paint 203 1100x800 tab=1 scroll=0,0
+paint 204 1100x800 tab=1 scroll=0,0
+paint 205 1100x800 tab=1 scroll=0,0
+paint 206 1100x800 tab=1 scroll=0,0
+paint 207 1100x800 tab=1 scroll=0,0
+paint 208 1100x800 tab=1 scroll=0,0
+paint 209 1100x800 tab=1 scroll=0,0
+paint 210 1100x800 tab=1 scroll=0,0
+paint 211 1100x800 tab=1 scroll=0,0
+paint 212 1100x800 tab=1 scroll=0,0
+paint 213 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fff6ad336c0 (LWP 656834)]
+[New Thread 0x7fff6a5326c0 (LWP 656835)]
+[New Thread 0x7fff69d316c0 (LWP 656836)]
+audio sink 8: clock 48000 Hz 2 channels
+video surface=7 1920x1080
+paint 214 1100x800 tab=1 scroll=0,0
+paint 215 1100x800 tab=1 scroll=0,0
+paint 216 1100x800 tab=1 scroll=0,0
+paint 217 1100x800 tab=1 scroll=0,0
+paint 218 1100x800 tab=1 scroll=0,0
+paint 219 1100x800 tab=1 scroll=0,0
+paint 220 1100x800 tab=1 scroll=0,0
+paint 221 1100x800 tab=1 scroll=0,0
+paint 222 1100x800 tab=1 scroll=0,0
+paint 223 1100x800 tab=1 scroll=0,0
+paint 224 1100x800 tab=1 scroll=0,0
+paint 225 1100x800 tab=1 scroll=0,0
+paint 226 1100x800 tab=1 scroll=0,0
+paint 227 1100x800 tab=1 scroll=0,0
+paint 228 1100x800 tab=1 scroll=0,0
+paint 229 1100x800 tab=1 scroll=0,0
+paint 230 1100x800 tab=1 scroll=0,0
+paint 231 1100x800 tab=1 scroll=0,0
+paint 232 1100x800 tab=1 scroll=0,0
+paint 233 1100x800 tab=1 scroll=0,0
+paint 234 1100x800 tab=1 scroll=0,0
+paint 235 1100x800 tab=1 scroll=0,0
+paint 236 1100x800 tab=1 scroll=0,0
+paint 237 1100x800 tab=1 scroll=0,0
+paint 238 1100x800 tab=1 scroll=0,0
+paint 239 1100x800 tab=1 scroll=0,0
+paint 240 1100x800 tab=1 scroll=0,0
+paint 241 1100x800 tab=1 scroll=0,0
+paint 242 1100x800 tab=1 scroll=0,0
+paint 243 1100x800 tab=1 scroll=0,0
+paint 244 1100x800 tab=1 scroll=0,0
+paint 245 1100x800 tab=1 scroll=0,0
+paint 246 1100x800 tab=1 scroll=0,0
+paint 247 1100x800 tab=1 scroll=0,0
+paint 248 1100x800 tab=1 scroll=0,0
+paint 249 1100x800 tab=1 scroll=0,0
+paint 250 1100x800 tab=1 scroll=0,0
+paint 251 1100x800 tab=1 scroll=0,0
+paint 252 1100x800 tab=1 scroll=0,0
+paint 253 1100x800 tab=1 scroll=0,0
+paint 254 1100x800 tab=1 scroll=0,0
+paint 255 1100x800 tab=1 scroll=0,0
+paint 256 1100x800 tab=1 scroll=0,0
+paint 257 1100x800 tab=1 scroll=0,0
+paint 258 1100x800 tab=1 scroll=0,0
+paint 259 1100x800 tab=1 scroll=0,0
+paint 260 1100x800 tab=1 scroll=0,0
+paint 261 1100x800 tab=1 scroll=0,0
+paint 262 1100x800 tab=1 scroll=0,0
+paint 263 1100x800 tab=1 scroll=0,0
+paint 264 1100x800 tab=1 scroll=0,0
+paint 265 1100x800 tab=1 scroll=0,0
+paint 266 1100x800 tab=1 scroll=0,0
+paint 267 1100x800 tab=1 scroll=0,0
+paint 268 1100x800 tab=1 scroll=0,0
+paint 269 1100x800 tab=1 scroll=0,0
+paint 270 1100x800 tab=1 scroll=0,0
+paint 271 1100x800 tab=1 scroll=0,0
+paint 272 1100x800 tab=1 scroll=0,0
+paint 273 1100x800 tab=1 scroll=0,0
+paint 274 1100x800 tab=1 scroll=0,0
+paint 275 1100x800 tab=1 scroll=0,0
+paint 276 1100x800 tab=1 scroll=0,0
+paint 277 1100x800 tab=1 scroll=0,0
+paint 278 1100x800 tab=1 scroll=0,0
+paint 279 1100x800 tab=1 scroll=0,0
+paint 280 1100x800 tab=1 scroll=0,0
+paint 281 1100x800 tab=1 scroll=0,0
+paint 282 1100x800 tab=1 scroll=0,0
+paint 283 1100x800 tab=1 scroll=0,0
+paint 284 1100x800 tab=1 scroll=0,0
+paint 285 1100x800 tab=1 scroll=0,0
+paint 286 1100x800 tab=1 scroll=0,0
+paint 287 1100x800 tab=1 scroll=0,0
+paint 288 1100x800 tab=1 scroll=0,0
+paint 289 1100x800 tab=1 scroll=0,0
+paint 290 1100x800 tab=1 scroll=0,0
+paint 291 1100x800 tab=1 scroll=0,0
+paint 292 1100x800 tab=1 scroll=0,0
+paint 293 1100x800 tab=1 scroll=0,0
+paint 294 1100x800 tab=1 scroll=0,0
+paint 295 1100x800 tab=1 scroll=0,0
+paint 296 1100x800 tab=1 scroll=0,0
+paint 297 1100x800 tab=1 scroll=0,0
+paint 298 1100x800 tab=1 scroll=0,0
+paint 299 1100x800 tab=1 scroll=0,0
+paint 300 1100x800 tab=1 scroll=0,0
+paint 301 1100x800 tab=1 scroll=0,0
+paint 302 1100x800 tab=1 scroll=0,0
+paint 303 1100x800 tab=1 scroll=0,0
+paint 304 1100x800 tab=1 scroll=0,0
+paint 305 1100x800 tab=1 scroll=0,0
+paint 306 1100x800 tab=1 scroll=0,0
+paint 307 1100x800 tab=1 scroll=0,0
+paint 308 1100x800 tab=1 scroll=0,0
+paint 309 1100x800 tab=1 scroll=0,0
+paint 310 1100x800 tab=1 scroll=0,0
+paint 311 1100x800 tab=1 scroll=0,0
+paint 312 1100x800 tab=1 scroll=0,0
+paint 313 1100x800 tab=1 scroll=0,0
+paint 314 1100x800 tab=1 scroll=0,0
+paint 315 1100x800 tab=1 scroll=0,0
+paint 316 1100x800 tab=1 scroll=0,0
+paint 317 1100x800 tab=1 scroll=0,0
+audio sink 9: clock 48000 Hz 2 channels
+paint 318 1100x800 tab=1 scroll=0,0
+paint 319 1100x800 tab=1 scroll=0,0
+paint 320 1100x800 tab=1 scroll=0,0
+paint 321 1100x800 tab=1 scroll=0,0
+paint 322 1100x800 tab=1 scroll=0,0
+paint 323 1100x800 tab=1 scroll=0,0
+paint 324 1100x800 tab=1 scroll=0,0
+paint 325 1100x800 tab=1 scroll=0,0
+paint 326 1100x800 tab=1 scroll=0,0
+paint 327 1100x800 tab=1 scroll=0,0
+paint 328 1100x800 tab=1 scroll=0,0
+paint 329 1100x800 tab=1 scroll=0,0
+paint 330 1100x800 tab=1 scroll=0,0
+paint 331 1100x800 tab=1 scroll=0,0
+paint 332 1100x800 tab=1 scroll=0,0
+paint 333 1100x800 tab=1 scroll=0,0
+audio sink 10: clock 48000 Hz 2 channels
+paint 334 1100x800 tab=1 scroll=0,0
+paint 335 1100x800 tab=1 scroll=0,0
+paint 336 1100x800 tab=1 scroll=0,0
+paint 337 1100x800 tab=1 scroll=0,0
+paint 338 1100x800 tab=1 scroll=0,0
+paint 339 1100x800 tab=1 scroll=0,0
+paint 340 1100x800 tab=1 scroll=0,0
+paint 341 1100x800 tab=1 scroll=0,0
+paint 342 1100x800 tab=1 scroll=0,0
+paint 343 1100x800 tab=1 scroll=0,0
+paint 344 1100x800 tab=1 scroll=0,0
+paint 345 1100x800 tab=1 scroll=0,0
+paint 346 1100x800 tab=1 scroll=0,0
+paint 347 1100x800 tab=1 scroll=0,0
+paint 348 1100x800 tab=1 scroll=0,0
+paint 349 1100x800 tab=1 scroll=0,0
+paint 350 1100x800 tab=1 scroll=0,0
+paint 351 1100x800 tab=1 scroll=0,0
+paint 352 1100x800 tab=1 scroll=0,0
+paint 353 1100x800 tab=1 scroll=0,0
+paint 354 1100x800 tab=1 scroll=0,0
+paint 355 1100x800 tab=1 scroll=0,0
+paint 356 1100x800 tab=1 scroll=0,0
+paint 357 1100x800 tab=1 scroll=0,0
+paint 358 1100x800 tab=1 scroll=0,0
+paint 359 1100x800 tab=1 scroll=0,0
+paint 360 1100x800 tab=1 scroll=0,0
+paint 361 1100x800 tab=1 scroll=0,0
+paint 362 1100x800 tab=1 scroll=0,0
+paint 363 1100x800 tab=1 scroll=0,0
+paint 364 1100x800 tab=1 scroll=0,0
+paint 365 1100x800 tab=1 scroll=0,0
+paint 366 1100x800 tab=1 scroll=0,0
+paint 367 1100x800 tab=1 scroll=0,0
+paint 368 1100x800 tab=1 scroll=0,0
+paint 369 1100x800 tab=1 scroll=0,0
+paint 370 1100x800 tab=1 scroll=0,0
+paint 371 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fff6f8ca6c0 (LWP 656845)]
+[New Thread 0x7fff645c86c0 (LWP 656846)]
+[New Thread 0x7fff63dc76c0 (LWP 656847)]
+audio sink 11: clock 48000 Hz 2 channels
+video surface=14 1920x1080
+paint 372 1100x800 tab=1 scroll=0,0
+paint 373 1100x800 tab=1 scroll=0,0
+paint 374 1100x800 tab=1 scroll=0,0
+paint 375 1100x800 tab=1 scroll=0,0
+[New Thread 0x7fff6161e6c0 (LWP 656848)]
+[New Thread 0x7fff60e1d6c0 (LWP 656849)]
+[New Thread 0x7fff6061c6c0 (LWP 656850)]
+video surface=4 1920x1080
+paint 376 1100x800 tab=1 scroll=0,0
+paint 377 1100x800 tab=1 scroll=0,0
+paint 378 1100x800 tab=1 scroll=0,0
+paint 379 1100x800 tab=1 scroll=0,0
+paint 380 1100x800 tab=1 scroll=0,0
+paint 381 1100x800 tab=1 scroll=0,0
+paint 382 1100x800 tab=1 scroll=0,0
+paint 383 1100x800 tab=1 scroll=0,0
+paint 384 1100x800 tab=1 scroll=0,0
+paint 385 1100x800 tab=1 scroll=0,0
+paint 386 1100x800 tab=1 scroll=0,0
+paint 387 1100x800 tab=1 scroll=0,0
+paint 388 1100x800 tab=1 scroll=0,0
+paint 389 1100x800 tab=1 scroll=0,0
+paint 390 1100x800 tab=1 scroll=0,0
+paint 391 1100x800 tab=1 scroll=0,0
+paint 392 1100x800 tab=1 scroll=0,0
+paint 393 1100x800 tab=1 scroll=0,0
+paint 394 1100x800 tab=1 scroll=0,0
+paint 395 1100x800 tab=1 scroll=0,0
+paint 396 1100x800 tab=1 scroll=0,0
+paint 397 1100x800 tab=1 scroll=0,0
+paint 398 1100x800 tab=1 scroll=0,0
+paint 399 1100x800 tab=1 scroll=0,0
+paint 400 1100x800 tab=1 scroll=0,0
+
+Thread 2 "browser-dbg-lin" received signal SIGSEGV, Segmentation fault.
+[Switching to Thread 0x7fffed9b56c0 (LWP 656742)]
+url_data_bytes (arena=0x7fffe9371c70, url=0xde198dfaa3d6b9a2 <error: Cannot access memory at address 0xde198dfaa3d6b9a2>, length=8301890361708504817, byte_length=byte_length@entry=0x7fffed962810, type=type@entry=0x0) at /home/meliksah/projects/browser-wt/oom/src/c/url.c:636
+636	    if (length < 5 || !equal_ignoring_case(url, 5, "data:", 5))
+
+==== CRASH ====
+#0  url_data_bytes (arena=0x7fffe9371c70, url=0xde198dfaa3d6b9a2 <error: Cannot access memory at address 0xde198dfaa3d6b9a2>, length=8301890361708504817, byte_length=byte_length@entry=0x7fffed962810, type=type@entry=0x0) at /home/meliksah/projects/browser-wt/oom/src/c/url.c:636
+#1  0x000000000127a5c4 in prepare_subresources (browser=browser@entry=0x7fffe8000b70, load=load@entry=0x7fffe9372020) at /home/meliksah/projects/browser-wt/oom/src/c/browser_load.c:272
+#2  0x000000000127892f in frame_document_answer (browser=0x7fffe8000b70, tab=0x7fffe8162220, load=0x7fffe9372020, answer=0x7fffed9631f0) at /home/meliksah/projects/browser-wt/oom/src/c/browser_load.c:725
+#3  load_answer (browser=0x7fffe8000b70, slot=slot@entry=0x7fffe81645e0, answer=0x7fffed9631f0) at /home/meliksah/projects/browser-wt/oom/src/c/browser_load.c:803
+#4  0x0000000001277fc9 in deliver (browser=0x7fffe9371c70, slot=slot@entry=0x7fffe81645e0, answer=0x73363d4c75dfe6f1) at /home/meliksah/projects/browser-wt/oom/src/c/browser_fetch.c:436
+#5  0x0000000001277b75 in fetch_handle_event (browser=<optimized out>, kind=2, payload=<optimized out>, length=<optimized out>) at /home/meliksah/projects/browser-wt/oom/src/c/browser_fetch.c:627
+#6  0x000000000127115e in handle_event (browser=0x7fffe8000b70, kind=2748758434, payload=0x73363d4c75dfe6f1 <error: Cannot access memory at address 0x73363d4c75dfe6f1>, length=146689) at /home/meliksah/projects/browser-wt/oom/src/c/browser.c:935
+#7  process_buffer (browser=0x7fffe8000b70, buffer=0x7fffe8003db8) at /home/meliksah/projects/browser-wt/oom/src/c/browser.c:1060
+#8  browser_run (browser=browser@entry=0x7fffe8000b70) at /home/meliksah/projects/browser-wt/oom/src/c/browser.c:1127
+#9  0x00000000012adba8 in core_main (argument=0x136c920 <app_storage>) at /home/meliksah/projects/browser-wt/oom/src/linux/linux_platform.c:688
+#10 0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#11 0x00007ffff4a2c538 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+rip            0x12958ba           0x12958ba <url_data_bytes+10>
+
+Thread 70 (Thread 0x7fff6061c6c0 (LWP 656850) "av:vp9:df2"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 69 (Thread 0x7fff60e1d6c0 (LWP 656849) "av:vp9:df1"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 68 (Thread 0x7fff6161e6c0 (LWP 656848) "av:vp9:df0"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 67 (Thread 0x7fff63dc76c0 (LWP 656847) "av:vp9:df2"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 66 (Thread 0x7fff645c86c0 (LWP 656846) "av:vp9:df1"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 65 (Thread 0x7fff6f8ca6c0 (LWP 656845) "av:vp9:df0"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 64 (Thread 0x7fff69d316c0 (LWP 656836) "av:vp9:df2"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 63 (Thread 0x7fff6a5326c0 (LWP 656835) "av:vp9:df1"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 62 (Thread 0x7fff6ad336c0 (LWP 656834) "av:vp9:df0"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 61 (Thread 0x7fff6dcc66c0 (LWP 656833) "av:vp9:df2"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 60 (Thread 0x7fff6e4c76c0 (LWP 656832) "av:vp9:df1"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 59 (Thread 0x7fff6ecc86c0 (LWP 656831) "av:vp9:df0"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 58 (Thread 0x7fff73c466c0 (LWP 656829) "av:vp9:df2"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 57 (Thread 0x7fff744476c0 (LWP 656828) "av:vp9:df1"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 56 (Thread 0x7fff74c486c0 (LWP 656827) "av:vp9:df0"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 55 (Thread 0x7fff81c356c0 (LWP 656823) "av:vp9:df2"):
+#0  0x00007ffff67a7abd in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#1  0x00007ffff67efc9b in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#2  0x00007ffff673cf35 in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#3  0x00007ffff67285b4 in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#4  0x00007ffff6728880 in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff672900e in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+
+Thread 54 (Thread 0x7fff847f36c0 (LWP 656822) "av:vp9:df1"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 53 (Thread 0x7fff84ff46c0 (LWP 656821) "av:vp9:df0"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 52 (Thread 0x7fff867e06c0 (LWP 656817) "av:vp9:df2"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 51 (Thread 0x7fff86fe16c0 (LWP 656816) "av:vp9:df1"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 50 (Thread 0x7fff877e26c0 (LWP 656815) "av:vp9:df0"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 49 (Thread 0x7fff913346c0 (LWP 656814) "av:vp9:df2"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 48 (Thread 0x7fff91b356c0 (LWP 656813) "av:vp9:df1"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 47 (Thread 0x7fff923366c0 (LWP 656812) "av:vp9:df0"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 46 (Thread 0x7fff950dc6c0 (LWP 656811) "av:vp9:df2"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 45 (Thread 0x7fff958dd6c0 (LWP 656810) "av:vp9:df1"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 44 (Thread 0x7fff960de6c0 (LWP 656809) "av:vp9:df0"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 43 (Thread 0x7fff998846c0 (LWP 656808) "av:vp9:df2"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 42 (Thread 0x7fff9a0856c0 (LWP 656807) "av:vp9:df1"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 41 (Thread 0x7fff9a8866c0 (LWP 656806) "av:vp9:df0"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 36 (Thread 0x7fffaffff6c0 (LWP 656801) "av:vp9:df2"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 35 (Thread 0x7fffe4dca6c0 (LWP 656800) "av:vp9:df1"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 34 (Thread 0x7fffe55cb6c0 (LWP 656799) "av:vp9:df0"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff6517bbe in ?? () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 13 (Thread 0x7fffe6c9a6c0 (LWP 656770) "browser-dbg-lin"):
+#0  0x00007ffff49c9f1b in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00000000011dd70a in take_frame (player=0x7fffe8acecb0, output=0x7fffe6c48320) at /home/meliksah/projects/browser-wt/oom/src/c/media_player.c:1896
+#2  pipe_drain (player=player@entry=0x7fffe8acecb0, pipe=pipe@entry=0x7fffe8068038, video=video@entry=1) at /home/meliksah/projects/browser-wt/oom/src/c/media_player.c:1937
+#3  0x00000000011dc6f6 in tick (player=0x7fffe8acecb0, now=267109060) at /home/meliksah/projects/browser-wt/oom/src/c/media_player.c:2339
+#4  tick_players (page=<optimized out>) at /home/meliksah/projects/browser-wt/oom/src/c/media_player.c:2726
+#5  0x00000000011dc3b0 in media_pass (runtime=0x7fffe81b6d50) at /home/meliksah/projects/browser-wt/oom/src/c/media_player.c:2739
+
+Thread 5 (Thread 0x7fffe77fe6c0 (LWP 656745) "browser-dbg-lin"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00000000011c9fc8 in writer_main (argument=0x7fffe8063f80) at /home/meliksah/projects/browser-wt/oom/src/c/script_cache.c:394
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 4 (Thread 0x7fffe7fff6c0 (LWP 656744) "browser-dbg-lin"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x000000000127e13f in decode_main (argument=0x7fffe80042d0) at /home/meliksah/projects/browser-wt/oom/src/c/browser_tab.c:906
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 3 (Thread 0x7fffec9b46c0 (LWP 656743) "browser-dbg-lin"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x0000000001298115 in writer_main (argument=0x7fffe8003e00) at /home/meliksah/projects/browser-wt/oom/src/c/file_io.c:152
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 2 (Thread 0x7fffed9b56c0 (LWP 656742) "browser-dbg-lin"):
+#0  url_data_bytes (arena=0x7fffe9371c70, url=0xde198dfaa3d6b9a2 <error: Cannot access memory at address 0xde198dfaa3d6b9a2>, length=8301890361708504817, byte_length=byte_length@entry=0x7fffed962810, type=type@entry=0x0) at /home/meliksah/projects/browser-wt/oom/src/c/url.c:636
+#1  0x000000000127a5c4 in prepare_subresources (browser=browser@entry=0x7fffe8000b70, load=load@entry=0x7fffe9372020) at /home/meliksah/projects/browser-wt/oom/src/c/browser_load.c:272
+#2  0x000000000127892f in frame_document_answer (browser=0x7fffe8000b70, tab=0x7fffe8162220, load=0x7fffe9372020, answer=0x7fffed9631f0) at /home/meliksah/projects/browser-wt/oom/src/c/browser_load.c:725
+#3  load_answer (browser=0x7fffe8000b70, slot=slot@entry=0x7fffe81645e0, answer=0x7fffed9631f0) at /home/meliksah/projects/browser-wt/oom/src/c/browser_load.c:803
+#4  0x0000000001277fc9 in deliver (browser=0x7fffe9371c70, slot=slot@entry=0x7fffe81645e0, answer=0x73363d4c75dfe6f1) at /home/meliksah/projects/browser-wt/oom/src/c/browser_fetch.c:436
+#5  0x0000000001277b75 in fetch_handle_event (browser=<optimized out>, kind=2, payload=<optimized out>, length=<optimized out>) at /home/meliksah/projects/browser-wt/oom/src/c/browser_fetch.c:627
+
+Thread 1 (Thread 0x7fffeea7ad80 (LWP 656739) "browser-dbg-lin"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab3cd in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff4a1f746 in poll () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00000000012a7dcf in main (argc=<optimized out>, argv=<optimized out>) at /home/meliksah/projects/browser-wt/oom/src/linux/linux_main.c:1861
+A debugging session is active.
+
+	Inferior 1 [process 656739] will be killed.
+
+Quit anyway? (y or n) [answered Y; input not from terminal]
