@@ -1,0 +1,8 @@
+url https://wbsg8v.xyz
+load_seconds 6
+alive yes
+< {"title":"","href":"https://wbsg8v.xyz/","nodes":3,"text":129,"forms":0,"inputs":0}
+-- document/http lines
+http 65537 GET https://wbsg8v.xyz status=403 connection=new encoding=-
+-- last chrome line
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=wbsg8v.xyz url=https://wbsg8v.xyz title=

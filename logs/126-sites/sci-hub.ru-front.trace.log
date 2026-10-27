@@ -1,0 +1,28 @@
+image 1100x800 shared memory
+ready files=/tmp/drive-126/profile/data/browser cache=/tmp/drive-126/profile/cache/browser core=up
+window 0x200001
+paint 1 1100x800 tab=0 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://sci-hub.ru title=
+paint 2 1100x800 tab=0 scroll=0,0
+http 65537 GET https://sci-hub.ru status=302 connection=new encoding=gzip
+http 131073 GET https://sci-hub.ist/ status=200 connection=new encoding=gzip
+present tab=1 bytes=304188 items=5616 height=27670
+paint 3 1100x800 tab=1 scroll=0,0
+paint 4 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=304188 items=5616 height=27670
+paint 5 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Sci-Hub url=https://sci-hub.ist/ title=Sci-Hub
+paint 6 1100x800 tab=1 scroll=0,0
+http 65539 GET https://sci-hub.ist/pictures/key.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=304188 items=5616 height=27670
+paint 7 1100x800 tab=1 scroll=0,0
+http 196609 GET https://sci-hub.ist/pictures/bot_en.png status=200 connection=reused encoding=-
+paint 8 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=304152 items=5615 height=27670
+paint 9 1100x800 tab=1 scroll=0,0
+http 65540 GET https://sci-hub.ist/pictures/heart.svg status=200 connection=new encoding=gzip
+http 65538 GET https://sci-hub.ist/pictures/sci-hub%20red.svg status=200 connection=new encoding=gzip
+http 65541 GET https://sci-hub.ist/pictures/protest_red.svg status=200 connection=new encoding=gzip
+paint 10 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=304152 items=5615 height=27670
+paint 11 1100x800 tab=1 scroll=0,0

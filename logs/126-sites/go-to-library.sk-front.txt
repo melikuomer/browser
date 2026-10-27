@@ -1,0 +1,10 @@
+url https://go-to-library.sk
+load_seconds 7
+alive yes
+< {"title":"Verifying your browser | DiamWall","href":"https://go-to-library.sk/","nodes":11,"text":0,"forms":0,"inputs":0}
+-- document/http lines
+http 65537 GET https://go-to-library.sk status=307 connection=new encoding=-
+http 131073 GET https://go-to-library.sk/ status=513 connection=reused encoding=-
+http 65538 GET https://go-to-library.sk/cdn-cgi/mitigation/v2/chl/chlb.lib?bdt=0&b12=0&brc=0 status=513 connection=reused encoding=-
+-- last chrome line
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Verifying your br… url=https://go-to-library.sk/ title=Verifying your browser | DiamWall
