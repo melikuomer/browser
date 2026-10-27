@@ -394,6 +394,17 @@ static void test_document_collections(JsProcess *process)
                 " document.forms.length, document.links.length, document.anchors.length, document.embeds.length, document.plugins.length].join()",
            "2,true,2,2,1,2,1,1,1", "document_named_collections");
     js_tab_destroy(tab);
+    // #126: libgen's dark-mode-switch.js reads document.forms["formlibgen"] (the form's id) and died on
+    // "removeAttribute of undefined". HTMLCollection answers by id, then by name; a name never hides a
+    // member of the collection's prototype (length, item).
+    tab = js_tab_create(process);
+    static const char named[] = "<form id=formlibgen></form><form name=byname></form><form id=length></form><img name=pic><img id=7>";
+    js_tab_navigate(tab, html_parse(named, sizeof named - 1), "https://example.com/");
+    EXPECT(tab, "[document.forms['formlibgen'] === document.querySelector('#formlibgen'), document.forms.byname === document.querySelector('[name=byname]'),"
+                " document.forms.length, typeof document.forms.item, document.images.pic === document.querySelector('img'), document.images['7'] === undefined,"
+                " Object.keys(document.forms).join('|'), document.forms.nothere].join()",
+           "true,true,3,function,true,true,0|1|2,", "document_collections_named_access");
+    js_tab_destroy(tab);
     // document.styleSheets (api.js reads its length too): <style> and <link rel=stylesheet>
     // sheets in document order; a linked sheet is a CSSStyleSheet with its href and owner.
     tab = js_tab_create(process);

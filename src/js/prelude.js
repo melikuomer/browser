@@ -1681,10 +1681,25 @@
         // The document's named collections (HTML "DOM tree accessors"; #87: Cloudflare Turnstile's
         // api.js reads document.scripts.length). Snapshots like the collections above, not live,
         // and a new one each read (browsers return the same live object).
+        // They answer by id and name too, as HTMLCollection does: document.forms["formlibgen"] is
+        // how libgen's dark-mode script finds its form (#126). Named entries are non-enumerable
+        // own properties added on each read, and never shadow what the prototype or an index has.
+        var addNamedEntries = function (list) {
+            for (var index = 0; index < list.length; index++) {
+                var element = list[index];
+                var keys = [element.getAttribute('id'), element.getAttribute('name')];
+                for (var which = 0; which < 2; which++) {
+                    var key = keys[which];
+                    if (!key || key in list || allIndex(key) >= 0) continue;
+                    Object.defineProperty(list, key, { value: element, writable: false, enumerable: false, configurable: true });
+                }
+            }
+            return list;
+        };
         [['scripts', 'script'], ['images', 'img'], ['forms', 'form'], ['links', 'a[href], area[href]'], ['anchors', 'a[name]'],
          ['embeds', 'embed'], ['plugins', 'embed']].forEach(function (pair) {
             Object.defineProperty(documentPrototype, pair[0], {
-                get: function () { return this.querySelectorAll(pair[1]); }, enumerable: true, configurable: true
+                get: function () { return addNamedEntries(this.querySelectorAll(pair[1])); }, enumerable: true, configurable: true
             });
         });
         // document.all (HTML's HTMLAllCollection): every element in tree order, by index and by id
