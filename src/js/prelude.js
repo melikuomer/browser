@@ -2110,6 +2110,13 @@
         // The tab on screen is the focused window: there is one window per tab and scripts
         // only run in the visible one.
         define(documentPrototype, 'hasFocus', function () { return true; });
+        // Editing commands are not done here (no contenteditable editing): each answers as a browser
+        // does for a command it does not support. wpDiscuz's Quill calls execCommand at load (#125).
+        var unsupportedCommand = function () { return false; };
+        ['execCommand', 'queryCommandSupported', 'queryCommandEnabled', 'queryCommandState', 'queryCommandIndeterm'].forEach(function (name) {
+            define(documentPrototype, name, unsupportedCommand);
+        });
+        define(documentPrototype, 'queryCommandValue', function () { return ''; });
         // compareDocumentPosition: the DOCUMENT_POSITION_* bits for this vs other.
         var positionNames = ['DISCONNECTED', 'PRECEDING', 'FOLLOWING', 'CONTAINS', 'CONTAINED_BY', 'IMPLEMENTATION_SPECIFIC'];
         // The Node constants live on the interface and its prototype (node.ELEMENT_NODE).

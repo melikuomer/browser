@@ -1,0 +1,4 @@
+tests/test_css.c:160:115: error: use of undeclared identifier 'CSS_GRID_TEMPLATE'
+  160 |               css_property_lookup("mask-image", 10) == CSS_UNKNOWN && css_property_lookup("grid-template", 13) == CSS_GRID_TEMPLATE,
+      |                                                                                                                   ^~~~~~~~~~~~~~~~~
+1 error generated.

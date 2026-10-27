@@ -126,6 +126,26 @@ static void test_recovery(void)
     check(css_parse_sheet(&style, hostile, length, CSS_ORIGIN_AUTHOR) == 0 && style.rule_count == 0, "hostile_input_no_rules_no_crash", NULL);
 }
 
+// #125: @supports is evaluated: a property this engine does not know is unsupported, so a
+// page's fallback branch applies (Codex's mask-image icons were solid squares).
+static void test_supports(void)
+{
+    parse("@supports (mask-image: none) { a { color: red } }\n"
+          "@supports not ((-webkit-mask-image: none) or (mask-image: none)) { b { color: green } }\n"
+          "@supports (display: flex) and (gap: 1px) { c { color: green } }\n"
+          "@supports (backdrop-filter: blur(2px)) or (-webkit-backdrop-filter: blur(2px)) { d { color: red } }\n"
+          "@supports selector(:has(a)) { e { color: green } }\n"
+          "@supports (--brand: 1) { f { color: green } }\n"
+          "@supports not (display: grid) { g { color: red } }\n"
+          "@supports ((display: grid) and (not (mask-image: none))) { h { color: green } }\n");
+    uint32_t names = 0;
+    for (uint32_t index = 0; index < style.rule_count; index++)
+        names = names * 10 + (uint32_t)(style.parts[style.compounds[style.complexes[style.rules[index].complex].first_compound].first_part].name[0] - 'a' + 1);
+    char text[32];
+    snprintf(text, sizeof text, "%u", names);
+    check(names == 23568, "supports_conditions_evaluated", text);
+}
+
 static void test_inline(void)
 {
     if (arena)
@@ -137,7 +157,7 @@ static void test_inline(void)
     css_parse_inline(&style, "display: none; color: rgb(1, 2, 3) ; bogus: 1", 46, &first, &count);
     check(first == 0 && count == 2 && value_is(1, CSS_COLOR, "rgb(1, 2, 3)"), "inline_declarations", NULL);
     check(css_property_lookup("Background-Color", 16) == CSS_BACKGROUND_COLOR && css_property_lookup("--x", 3) == CSS_CUSTOM &&
-              css_property_lookup("grid-template", 13) == CSS_UNKNOWN,
+              css_property_lookup("mask-image", 10) == CSS_UNKNOWN && css_property_lookup("grid-template", 13) == CSS_GRID_TEMPLATE,
           "property_lookup", NULL);
 }
 
@@ -272,6 +292,7 @@ int main(void)
 {
     test_basics();
     test_at_rules_and_comments();
+    test_supports();
     test_partless_first_selector();
     test_comments_inside();
     test_recovery();
