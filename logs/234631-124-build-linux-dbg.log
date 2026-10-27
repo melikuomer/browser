@@ -1,0 +1,9 @@
+== clang version 22.1.8, -O1 -g
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/oom/out/browser-dbg-linux
+-rwxrwxr-x 1 meliksah meliksah 11874296 Oct 27 23:48 /home/meliksah/projects/browser-wt/oom/out/browser-dbg-linux
+462a25366b0e8f6b28b7edc7ced95b3afda09c14a8fbeb30fe876eda63c1cb23  /home/meliksah/projects/browser-wt/oom/out/browser-dbg-linux

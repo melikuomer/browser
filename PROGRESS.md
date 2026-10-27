@@ -5696,3 +5696,42 @@
   phone or on Windows; redroid not touched. Not published: the coordinator verifies and asks the peer session to
   republish. Usage 85 %. INBOX read to 17:10.
 - Cleanup: the frozen and base worktrees (out/tmp-w-9f071a) removed; main's tests/fixtures/speedometer untouched; redroid "State: STOPPED" (not used). #121 done.
+
+## #124 deepmind.google genie-4 crash / OOM (worker w-8050d1, branch oom, worktree ~/projects/browser-wt/oom)
+- 23:40 usage weekly all-models 13 %. INBOX read to 2026-10-24 17:10 (nothing newer). Worktree from main f8d58f2.
+- Page: 224 KB HTML, 21 <video> (17 distinct webm, 1920x1080 VP9, 2.7-19.5 MB each, ~118 MB total), one YouTube embed iframe.
+- 23:43 Linux dev build [logs/234256-124-build-linux-dev.log]. Run 1 under a 1.8 GB cgroup cap (systemd-run scope, swap 0):
+  the browser died after ~13 s with cgroup peak 1000 MB, oom_kill 0: not an OOM kill. Crash log in the profile: "native crash: signal 11".
+- 23:48 -O1 -g build [logs/234631-124-build-linux-dbg.log] under gdb [logs/234835-124-gdb-run1.log]: SIGSEGV in url_data_bytes
+  <- prepare_subresources (src/c/browser_load.c:272) <- frame_document_answer (:725) <- load_answer (:803).
+  gdb dprintf trace [logs/235029-124-gdb-run2.log]: load_frame twice for the same frame (YouTube embed URL, then the same URL with
+  &playsinline=1); BOTH answers reach the same (newer) PageLoad: frame_load_of (browser_load.c:553) matches frame+generation only,
+  so the second answer re-parses into a load that already parsed: parse() (:139-157) pushes a new script array sized for the new
+  count but script_count keeps the old count -> writes past the array, then garbage script->text -> SIGSEGV. The older load never
+  hears its answer and stays in tab->frame_loads until the page dies.
+- 23:54 red test tests/test_browser.c network_cases "frame_renavigated_before_answer_*" (/frame-twice, /frame-doc): SIGSEGV at the same
+  frame, browser_load.c:272 [logs/235441-124-red-test-browser.log].
+- 23:56 fix: src/c/browser_load.c load_frame (supersede the frame's in-flight load; number each frame load),
+  frame_load_of (+serial), start_sheets/start_scripts/load_frame (spec.version = load->frame_serial);
+  src/c/browser_internal.h (PageLoad.frame_serial, BrowserTab.frame_load_serial). test_browser 185/0/0 with the two new
+  checks passing [logs/235615-124-green-test-browser.log].
+- 23:58-00:03 fixed Linux build [logs/235654-124-build-linux-dev-fixed.log] on the live page under the 2.2 GB cap: alive
+  after 266 s (90 s sitting, 40 x 5 wheel steps, 30 s more). RSS levels at ~1.57 GB from 60 s
+  [logs/235800-124-rss-fixed-sit-scroll.txt]; JS heap 33.6 MB, arenas 75.2 MB, images 0 at every checkpoint
+  [logs/235800-124-heap-fixed-sit-scroll.txt]; about:media: 14 VP9 1080p decoders open, 13 playing, 12 of them offscreen
+  [logs/000400-124-about-media-fixed.txt]. Per-player cost: N=1 127 MB, N=4 356 MB -> ~76 MB per 1080p player
+  [logs/000600-124-rss-{1,4}-videos.txt]. NOTES "#124".
+- 00:07 usage 14 %. Gates started: tests/run.sh [logs/000753-124-host-tests.log].
+- 00:08-00:27 host suites [logs/000753-124-host-tests.log] (clang 22.1.8; openjdk 21.0.12.1): "suites failed 0", exit 0.
+  browser 185/0/0 (183 + the 2 new checks), layout 265/0/0, js_frames 49/0/0, js_seam 43/0/0, web_globals 432/0/0,
+  media_element 61/0/0, about 114/0/0, html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0,
+  ShellTest 14/0/0, DomTest 17/0/0, BrowserTest 17/0/0, "suite wpt_fast: passed 273 failed 265 skipped 0 (regressions 0,
+  improved 14)", linux_smoke 28/0/0; no other skips.
+- 00:28 ASan+UBSan (gcc 14.2.0) test_browser [logs/002847-124-asan-browser.log]: "suite browser: passed 185 failed 0 skipped 0",
+  no sanitizer report. 00:31 TSan (gcc -fsanitize=thread, setarch -R) test_browser [logs/003059-124-tsan-browser.log]:
+  185/0/0, ThreadSanitizer warnings 0. Only browser_load.c / browser_internal.h changed, so only test_browser was sanitized.
+- 00:33 Speedometer [logs/003313-124-speedometer.log]: 20 of 20 workloads "done true", "no error" (its runner loads each
+  workload in an iframe, so the frame path ran 20 times); "exit 1" is the script's last grep, as in #121.
+- A/B: not run. The change adds a walk over the tab's in-flight frame loads per frame navigation (usually 0-2 entries)
+  and one compare per frame answer; the main document path is untouched. Decision recorded here, not measured.
+- No APK/exe/Linux release built (brief: not unless the owner says so). Usage 14 %.

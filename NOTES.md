@@ -2666,3 +2666,33 @@ page is made again in place (NAVIGATE_REPLACE of its own URL). Pages already ope
   on top of #100's 5-7 % on wikipedia and marginalia (NOTES "#100"), which is still undecided.
 - Prelude A/B (two runs, logs/*-121-prelude-ab*.log): navigate within noise on example.com and google-home-tr. No cost
   from #123's timer intrinsics.
+
+## #124: deepmind.google/blog/genie-4 crashes (owner, Windows m56)
+
+- **Root cause: a frame navigated twice before its first document answered.** YouTube's iframe API sets the embed's src,
+  then sets it again with `&playsinline=1` in a later task. load_frame made a second PageLoad for the same frame;
+  frame_load_of matched an answer by frame and tab generation only, so both document answers reached the newer load. The
+  second parse() pushed a script array sized for its own document while script_count still held the first document's
+  count, wrote past the array into the load arena, and prepare_subresources then read a garbage script->text: SIGSEGV in
+  url_data_bytes (gdb, logs/234835-124-gdb-run1.log). The older load never heard its answer and stayed in
+  tab->frame_loads until the page died.
+- **Fix.** Each frame load gets a per-tab number (PageLoad.frame_serial, BrowserTab.frame_load_serial); its document,
+  sheet and script fetches carry it in FetchSpec.version (until now only images used that field), and frame_load_of
+  matches it. A newer navigation of a frame destroys the frame's load still in flight, as a newer main navigation does;
+  that load's answers then find nothing and are dropped. Test: tests/test_browser.c
+  frame_renavigated_before_answer_newest_wins / _no_stale_load (SIGSEGV before, pass after).
+- **Memory on that page (Linux -O2 build, 1100x800, no sound card, one run each; phone and Windows not measured).**
+  RSS climbs to 1.14 GB at 30 s and levels at about 1.57 GB from 60 s; scrolling 200 wheel steps over 2 min adds 7 MB.
+  No growth after the plateau within the 266 s watched (logs/235800-124-rss-fixed-sit-scroll.txt). about:memory at the
+  same points (logs/235800-124-heap-fixed-sit-scroll.txt): JS heap 33.6 MB live of 320 MB (peak 38.6 MB), all arenas
+  75.2 MB, decoded images 0. The rest is media: about:media (logs/000400-124-about-media-fixed.txt) shows 18 video
+  elements, 14 VP9 1920x1080 decoders open and 13 playing, 101.8 MB of webm downloaded. Of the 13 playing, only the
+  first is in the 726 px viewport; the other 12 sit 823-3339 px down and play anyway (the site's lazy
+  loader starts them; we never pause an offscreen muted autoplay video, which Chrome does). Measured per player with a
+  local page of N autoplay muted 1080p VP9 copies (2.7 MB file): N=1 127 MB, N=4 356 MB RSS at 45 s, so about 76 MB per
+  playing 1080p player (libavcodec's VP9 frame threads, 3 per decoder, plus our BGRA picture and the core's held frames)
+  (logs/000600-124-rss-{1,4}-videos.txt). 14 x 76 MB accounts for most of the 1.57 GB.
+- **Not done (needs a decision).** The crash is fixed; the 1.5 GB plateau is not. Candidates, not measured: pause
+  autoplay-muted videos while their box is offscreen and close their decoders (what Chrome does, and what bounds this page
+  at the visible players), and/or decode with fewer frame threads. This touches media semantics (play/pause events the
+  page sees), so it is left for its own item.
