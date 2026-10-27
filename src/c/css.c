@@ -996,6 +996,74 @@ static int parse_rule(CssStyle *style, const char *text, size_t prelude_start, s
     return 0;
 }
 
+// ---- @supports (#125) -------------------------------------------------------------------------
+//
+// A declaration test is true when this engine knows the property, whatever the value (values
+// are mostly read at cascade time: see "value grammar"); selector() is true; anything else
+// (font-tech(), unknown functions) is false. Before, every condition but a leading "not" was
+// taken as true, so Codex's icons (@supports (mask-image: none) { background-color:
+// currentColor; mask-image: url(icon.svg) }) drew as solid squares: masks are not drawn here,
+// and the fallback branch (@supports not (...mask-image...)) never applied.
+
+static int supports_condition(const char *text, size_t start, size_t end, int depth);
+
+static int supports_in_parens(const char *text, size_t start, size_t end, int depth)
+{
+    trim(text, &start, &end);
+    if (end - start > 9 && contains_ignoring_case(text + start, 9, "selector("))
+        return 1;
+    if (end - start < 2 || text[start] != '(' || text[end - 1] != ')')
+        return 0;
+    size_t inner_start = start + 1;
+    size_t inner_end = end - 1;
+    trim(text, &inner_start, &inner_end);
+    if (inner_start >= inner_end)
+        return 0;
+    size_t colon = find_at_depth_zero(text, inner_start, inner_end, BYTE_COLON);
+    if (text[inner_start] == '(' || colon >= inner_end)
+        return supports_condition(text, inner_start, inner_end, depth + 1);
+    size_t name_end = colon;
+    size_t name_start = inner_start;
+    trim(text, &name_start, &name_end);
+    return property_lookup(text + name_start, name_end - name_start, CSS_PROPERTY_COUNT) != CSS_UNKNOWN;
+}
+
+// "not X", or terms joined by "and" / "or" (CSS allows one kind per level without parentheses).
+static int supports_condition(const char *text, size_t start, size_t end, int depth)
+{
+    trim(text, &start, &end);
+    if (depth > 16 || start >= end)
+        return 0;
+    if (end - start > 3 && contains_ignoring_case(text + start, 3, "not") && (is_space(text[start + 3]) || text[start + 3] == '('))
+        return !supports_in_parens(text, start + 3, end, depth + 1);
+    int result = -1;
+    int any = 0;
+    size_t position = start;
+    while (position < end) {
+        while (position < end && is_space(text[position]))
+            position++;
+        if (position >= end)
+            break;
+        size_t term_start = position;
+        while (position < end && !is_space(text[position]) && text[position] != '(')
+            position++;
+        if (position < end && text[position] == '(')
+            position = find_at_depth_zero(text, position + 1, end, BYTE_CLOSE) + 1;
+        if (position > end)
+            position = end;
+        size_t term_length = position - term_start;
+        if (term_length == 3 && contains_ignoring_case(text + term_start, 3, "and"))
+            continue;
+        if (term_length == 2 && contains_ignoring_case(text + term_start, 2, "or")) {
+            any = 1;
+            continue;
+        }
+        int value = supports_in_parens(text, term_start, position, depth + 1);
+        result = result < 0 ? value : any ? (result || value) : (result && value);
+    }
+    return result > 0;
+}
+
 static int parse_rules(CssStyle *style, const char *text, size_t start, size_t end, uint32_t media, uint8_t origin, int depth)
 {
     size_t position = start;
@@ -1047,10 +1115,9 @@ static int parse_rules(CssStyle *style, const char *text, size_t start, size_t e
                     entry->parent = media;
                     inner_media = style->media_count++;
                 }
-                // @supports: taken as true unless it is a "not (...)" condition; we cannot
-                // evaluate feature support well, and most @supports guard modern features we
-                // half-support anyway. @layer: contents apply, layer order is not modelled.
-                int skip = is_supports && prelude_end - prelude_start >= 3 && contains_ignoring_case(text + prelude_start, 3, "not");
+                // @supports: see supports_condition. @layer: contents apply, layer order is not
+                // modelled.
+                int skip = is_supports && !supports_condition(text, prelude_start, prelude_end, 0);
                 if (!skip && parse_rules(style, text, inner_start, close, inner_media, origin, depth + 1) != 0)
                     return -1;
             }
