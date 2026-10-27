@@ -2777,6 +2777,26 @@ static void test_grid(void)
     free(parsed.items);
 }
 
+// #125: a list that is a flex (or grid) container lays its items out as one. Wikipedia's
+// menus are <ul style=display:flex> (Article | Talk, Read | Edit | View history, the user
+// links); the list branch came first, so their items stacked one per line.
+static void test_list_as_flex(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} ul{list-style:none;margin:0;padding:0}</style>"
+                                "<ul style='display:flex'><li>Donate</li><li>Log in</li></ul>"
+                                "<ol style='display:grid;grid-template-columns:100px 100px'><li>one</li><li>two</li></ol>", 400);
+    const Item *donate = text_item(&parsed, "Donate");
+    const Item *log_in = text_item(&parsed, "Log in");
+    snprintf(detail, sizeof detail, "Donate %.1f,%.1f Log in %.1f,%.1f", donate ? donate->x : -1, donate ? donate->y : -1, log_in ? log_in->x : -1,
+             log_in ? log_in->y : -1);
+    check(donate && log_in && near(log_in->x, 48) && near(log_in->y, donate->y), "flex_list_items_side_by_side", detail);
+    const Item *one = text_item(&parsed, "one");
+    const Item *two = text_item(&parsed, "two");
+    snprintf(detail, sizeof detail, "one %.1f,%.1f two %.1f,%.1f", one ? one->x : -1, one ? one->y : -1, two ? two->x : -1, two ? two->y : -1);
+    check(one && two && near(two->x - one->x, 100) && near(two->y, one->y), "grid_list_items_side_by_side", detail);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -2834,5 +2854,6 @@ int main(int argument_count, char **arguments)
     test_svg_empty_mask();
     test_transform_containing_block();
     test_grid();
+    test_list_as_flex();
     return check_summary("layout");
 }

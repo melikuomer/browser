@@ -7613,7 +7613,11 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     }
     if (computed->display == STYLE_DISPLAY_LIST_ITEM && list && list->counter < INT32_MAX)
         list->counter++;
-    if (tag == TAG_UL || tag == TAG_OL || tag == TAG_MENU || tag == TAG_DIR) {
+    // A flex or grid container lays its children out as items whatever its tag: a list with
+    // display: flex is a menu (#125, Wikipedia's tabs and user links), not a list.
+    int item_container = computed->display == STYLE_DISPLAY_FLEX || computed->display == STYLE_DISPLAY_INLINE_FLEX ||
+                         (computed->grid && (computed->display == STYLE_DISPLAY_BLOCK || computed->display == STYLE_DISPLAY_INLINE_BLOCK));
+    if (!item_container && (tag == TAG_UL || tag == TAG_OL || tag == TAG_MENU || tag == TAG_DIR)) {
         ListState inner;
         inner.ordered = tag == TAG_OL;
         inner.counter = 1;
