@@ -2936,3 +2936,16 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
   about 4 % faster (logs/175242-133-prelude-ab-variant-no-execcommand-verdict.log). The slower number is only the
   first page loop of each bench process. Hypothesis, not measured: QuickJS's GC threshold falls in a different loop.
   Kept; whether to chase it is the owner's call.
+- **Manual checks for the owner (Windows exe built from this branch; nothing here ran on Windows):**
+  1. Drag across two paragraphs of a text page: blue highlight over exactly the dragged glyphs; Ctrl+C, paste into
+     Notepad: the text with a line break between the paragraphs.
+  2. Double click a word: only the word highlights; triple click: the whole paragraph. Ctrl+C after each.
+  3. Click once, then Shift+click further down: the span between highlights.
+  4. Ctrl+A on the page (no field focused), Ctrl+C: all visible page text in Notepad.
+  5. Right-click on the page: menu with Copy (greyed when nothing is selected) and Select all; Copy puts the text on
+     the clipboard.
+  6. A plain click on a link still follows it; a click into a search field still focuses it, and Ctrl+C / Ctrl+V in
+     the field work as before (whole field).
+  7. A site's "copy" button (for example a code block's copy icon on GitHub or a docs site) puts its text on the
+     clipboard.
+  8. Drag-select, then scroll: the highlight stays on the same text; reload: the selection goes away.
