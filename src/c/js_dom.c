@@ -1561,6 +1561,100 @@ static JSValue element_remove_attribute(JSContext *context, JSValueConst this_va
 
 // ---- queries ------------------------------------------------------------------------
 
+// A selector list as script hands it. One SelectorList holds 16 complex selectors; GitLab
+// passes querySelectorAll an array of 26 class names (WebIDL joins it with commas, #126) and
+// resets in scripts are as long. A list past the limits is split at its top-level commas and
+// each piece parsed alone, the way css.c splits a rule's prelude; any bad piece still makes
+// the whole list a SyntaxError.
+typedef struct QuerySelectors {
+    SelectorList single;
+    SelectorList *lists;  // js_malloc'd pieces when split; NULL otherwise
+    uint32_t count;       // pieces in lists; 0 means single holds the whole list
+} QuerySelectors;
+
+// The next comma at depth zero (outside (), [] and quotes; a backslash escapes) at or after
+// position, or length when there is none.
+static size_t selector_text_comma(const char *text, size_t position, size_t length)
+{
+    int depth = 0;
+    char quote = 0;
+    for (size_t index = position; index < length; index++) {
+        char character = text[index];
+        if (character == '\\') {
+            index++;
+            continue;
+        }
+        if (quote) {
+            if (character == quote)
+                quote = 0;
+            continue;
+        }
+        if (character == '"' || character == '\'')
+            quote = character;
+        else if (character == '(' || character == '[')
+            depth++;
+        else if ((character == ')' || character == ']') && depth > 0)
+            depth--;
+        else if (character == ',' && depth == 0)
+            return index;
+    }
+    return length;
+}
+
+static int query_selectors_parse(JSContext *context, const char *text, size_t length, QuerySelectors *query)
+{
+    query->lists = NULL;
+    query->count = 0;
+    if (selector_parse(text, length, &query->single) == 0)
+        return 0;
+    uint32_t pieces = 1;
+    for (size_t comma = selector_text_comma(text, 0, length); comma < length; comma = selector_text_comma(text, comma + 1, length))
+        pieces++;
+    if (pieces < 2)
+        return -1;
+    query->lists = js_malloc(context, (size_t)pieces * sizeof *query->lists);
+    if (!query->lists)
+        return -1;
+    size_t position = 0;
+    while (query->count < pieces) {
+        size_t comma = selector_text_comma(text, position, length);
+        size_t start = position;
+        size_t end = comma;
+        while (start < end && (text[start] == ' ' || text[start] == '\t' || text[start] == '\n' || text[start] == '\r' || text[start] == '\f'))
+            start++;
+        while (end > start && (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\n' || text[end - 1] == '\r' || text[end - 1] == '\f'))
+            end--;
+        if (end == start || selector_parse(text + start, end - start, &query->lists[query->count]) != 0) {
+            js_free(context, query->lists);
+            query->lists = NULL;
+            query->count = 0;
+            return -1;
+        }
+        query->count++;
+        position = comma + 1;
+    }
+    return 0;
+}
+
+static int query_selectors_match(const Document *document, const QuerySelectors *query, uint32_t element, uint32_t scope)
+{
+    if (query->count == 0)
+        return selector_matches_scoped(document, &query->single, element, scope);
+    for (uint32_t index = 0; index < query->count; index++) {
+        if (selector_matches_scoped(document, &query->lists[index], element, scope))
+            return 1;
+    }
+    return 0;
+}
+
+static void query_selectors_free(JSContext *context, QuerySelectors *query)
+{
+    if (query->lists)
+        js_free(context, query->lists);
+    query->lists = NULL;
+    query->count = 0;
+}
+
 // magic 0: querySelector, 1: querySelectorAll. On elements and the document.
 static JSValue node_query_selector(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int magic)
 {
@@ -1574,23 +1668,33 @@ static JSValue node_query_selector(JSContext *context, JSValueConst this_value, 
     const char *text = JS_ToCStringLen(context, &length, arguments[0]);
     if (!text)
         return JS_EXCEPTION;
-    SelectorList list;
-    if (selector_parse(text, length, &list) != 0) {
+    QuerySelectors query;
+    if (query_selectors_parse(context, text, length, &query) != 0) {
         JS_FreeCString(context, text);
         return throw_dom_error(context, "SyntaxError",
                                "unsupported selector");
     }
     const Document *document = page->document;
+    // On the document :scope is the root element, as on a stylesheet.
+    uint32_t scope = root == DOCUMENT_NODE_INDEX ? NODE_NONE : root;
     JSValue result;
-    if (magic == 0) {
-        result = js_dom_wrap(page, selector_query_first(document, &list, root));
+    if (magic == 0 && query.count == 0) {
+        result = js_dom_wrap(page, selector_query_first(document, &query.single, root));
+    } else if (magic == 0) {
+        uint32_t found = NODE_NONE;
+        for (uint32_t node = document->nodes[root].first_child; node != NODE_NONE; node = document_next_queryable(document, root, node)) {
+            if (query_selectors_match(document, &query, node, scope)) {
+                found = node;
+                break;
+            }
+        }
+        result = js_dom_wrap(page, found);
     } else {
         result = node_list_new(page);
         uint32_t count = 0;
         for (uint32_t node = document->nodes[root].first_child; node != NODE_NONE && !JS_IsException(result);
              node = document_next_queryable(document, root, node)) {
-            // On the document :scope is the root element, as on a stylesheet.
-            if (!selector_matches_scoped(document, &list, node, root == DOCUMENT_NODE_INDEX ? NODE_NONE : root))
+            if (!query_selectors_match(document, &query, node, scope))
                 continue;
             JSValue wrapper = js_dom_wrap(page, node);
             if (JS_IsException(wrapper) || JS_SetPropertyUint32(context, result, count, wrapper) < 0) {
@@ -1601,6 +1705,7 @@ static JSValue node_query_selector(JSContext *context, JSValueConst this_value, 
             count++;
         }
     }
+    query_selectors_free(context, &query);
     JS_FreeCString(context, text);
     return result;
 }
@@ -1638,24 +1743,25 @@ static JSValue element_matches(JSContext *context, JSValueConst this_value, int 
     // The parsed names point into text: it is freed after the match, not before (QuickJS
     // copies a non-ASCII or concatenated string here, and freeing that copy early left the
     // match reading freed memory).
-    SelectorList list;
-    if (selector_parse(text, length, &list) != 0) {
+    QuerySelectors query;
+    if (query_selectors_parse(context, text, length, &query) != 0) {
         JS_FreeCString(context, text);
         return throw_dom_error(context, "SyntaxError", "unsupported selector");
     }
     const Document *document = page->document;
     JSValue result = JS_NULL;
     if (magic == 0) {
-        result = JS_NewBool(context, selector_matches_scoped(document, &list, node, node));
+        result = JS_NewBool(context, query_selectors_match(document, &query, node, node));
     } else {
         for (uint32_t candidate = node; candidate != NODE_NONE && document->nodes[candidate].kind == NODE_ELEMENT;
              candidate = document->nodes[candidate].parent) {
-            if (selector_matches_scoped(document, &list, candidate, node)) {
+            if (query_selectors_match(document, &query, candidate, node)) {
                 result = js_dom_wrap(page, candidate);
                 break;
             }
         }
     }
+    query_selectors_free(context, &query);
     JS_FreeCString(context, text);
     return result;
 }

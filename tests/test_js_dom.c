@@ -59,6 +59,18 @@ static void test_queries(void)
     check(evaluates_to(tab, "document.getElementById('side').querySelector('li')", "null"), "element_query_excludes_outside", NULL);
     check(throws_with(tab, "document.querySelector('li::marker')", "SyntaxError"), "query_unsupported_throws", NULL);
     check(evaluates_to(tab, "try { document.querySelector('a:unknown') } catch (e) { e.name }", "SyntaxError"), "query_error_name", NULL);
+    // #126: GitLab passes querySelectorAll an array of 26 class selectors (WebIDL makes it one comma list),
+    // past the 16 complex selectors one SelectorList holds; it threw "unsupported selector" and the page's
+    // callout setup stopped. Long lists match like short ones, in document order, for matches/closest too.
+    check(evaluates_to(tab, "var many = []; for (var index = 0; index < 30; index++) many.push('.none' + index); many.push('.item');"
+                            "[document.querySelectorAll(many).length, document.querySelector(many.join(', ')).textContent,"
+                            " document.querySelector('li.done').matches(many.join()), document.querySelector('li.done').closest(['.nope', '#list'].concat(many.slice(0, 20))).id,"
+                            " document.querySelectorAll(many.concat(['#list > li', 'li:not(.a, .b)'])).length].join()",
+                       "3,one,true,list,3"),
+          "query_long_selector_lists", NULL);
+    check(evaluates_to(tab, "var bad = []; for (var index = 0; index < 20; index++) bad.push('.x' + index); bad.push('a:unknown');"
+                            "try { document.querySelectorAll(bad); 'no error' } catch (e) { e.name }", "SyntaxError"),
+          "query_long_list_with_bad_selector_throws", NULL);
     js_tab_destroy(tab);
 }
 
