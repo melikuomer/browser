@@ -398,6 +398,18 @@ else
     send type "http://127.0.0.1:$HTTP_PORT/second.html"
     send key Return
     if wait_for ' title=Second page'; then pass input_url "Ctrl+L, typed the address, Enter"; else fail input_url "no 'Second page' ($(last_seen))"; fi
+    # Page text selection (#133): Ctrl+A then Ctrl+C on the page, then a double click on a word.
+    sleep 0.3
+    send key a ctrl
+    send key c ctrl
+    sleep 0.3
+    copied=$(send clipboard-get 2>&1)
+    if [ "$copied" = "$(printf 'Second page\nThe other tab of the restore case.')" ]; then pass input_select_all_copy "Ctrl+A, Ctrl+C on the page: '$copied'"; else fail input_select_all_copy "CLIPBOARD gave '$copied'"; fi
+    send clicks 30 150 2
+    send key c ctrl
+    sleep 0.3
+    copied=$(send clipboard-get 2>&1)
+    if [ "$copied" = "The" ]; then pass input_select_word "a double click on 'The' copied it"; else fail input_select_word "CLIPBOARD gave '$copied'"; fi
     send key l ctrl
     send key c ctrl
     sleep 0.3

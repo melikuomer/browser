@@ -6033,3 +6033,18 @@
   test_text_selection_over_layout (select-all and double-click over real layout runs): layout 282/0/0, text_select
   24/0/0 [logs/163452-133-green-layout-text-select.log]; gcc ASan+UBSan text_select 24/0/0
   [logs/163538-133-asan-text-select.log]. tests/run.sh and tests/suite.sh: suite text_select; text_select.c in CORE.
+- Skins: src/linux/linux_main.c + linux_skin.h and src/win32/win32_main.c + win32_skin.h: button-1 press on the page
+  starts a selection (2 presses = word, 3 = paragraph; Linux by X event time and 400 ms / 4 px, synthetic CurrentTime
+  never counts; Win32 by GetDoubleClickTime / SM_CX/CYDOUBLECLK), motion extends, shift-press extends, a release after
+  a drag/word/paragraph/extension is not a click (links and fields get plain clicks only, as before), Ctrl+A / Ctrl+C
+  when the page has the keyboard (fields keep their editor's keys), highlight #3390FF at 40 % over the page after
+  raster_draw, kept while text_selection_holds. Win32 only: SetCapture during the drag, right-click menu Copy (greyed
+  when empty) / Select all. scripts/build-linux.sh and build-windows.sh list text_select. tests/linux_input.c: `clicks
+  X Y N [shift]` and `drag X1 Y1 X2 Y2 [steps]` with event times.
+- Linux checks by hand on a loopback page (/tmp only): drag across two paragraphs copied "world from the selection
+  test.\nSecond paragraph with bo", double click "bold", triple click the paragraph, Ctrl+A all three blocks, click +
+  shift-click copied the span, a plain click on a link still navigated (#x). Builds: Linux
+  [logs/163922-133-build-linux-dev.log and later], exe [logs/164748-133-build-windows-dev.log] (compiles; nothing run
+  on Windows: no Windows or Wine here).
+- linux_smoke gains input_select_all_copy and input_select_word: 30/0/0 [logs/165025-133-linux-smoke.log] (new feature
+  checks: green on first run, not counted as red tests).

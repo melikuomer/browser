@@ -1,0 +1,17 @@
+== clang version 22.1.8, -O2
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/select/out/browser-dev-linux
+/home/meliksah/projects/browser-wt/select/src/linux/linux_main.c:842:9: error: call to undeclared function 'paint_selection'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+  842 |         paint_selection(app, chrome_pixels, chrome_pixels + page_pixels);
+      |         ^
+/home/meliksah/projects/browser-wt/select/src/linux/linux_main.c:1349:13: error: static declaration of 'paint_selection' follows non-static declaration
+ 1349 | static void paint_selection(App *app, int32_t top, int32_t bottom)
+      |             ^
+/home/meliksah/projects/browser-wt/select/src/linux/linux_main.c:842:9: note: previous implicit declaration is here
+  842 |         paint_selection(app, chrome_pixels, chrome_pixels + page_pixels);
+      |         ^
+2 errors generated.
