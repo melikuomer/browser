@@ -441,6 +441,11 @@ static void poll_requests(Browser *browser, BrowserTab *tab)
     for (uint32_t index = 0; index < requests.frame_navigation_count; index++)
         load_frame(browser, tab, requests.frame_navigations[index].frame, requests.frame_navigations[index].url,
                    requests.frame_navigations[index].url_length);
+    // #133: the page's clipboard text goes to the skin as the clipboard.write row (Platform.command).
+    if (requests.has_clipboard && browser->platform.command) {
+        browser->counters.platform_calls++;
+        browser->platform.command(browser->platform.context, "clipboard.write", requests.clipboard_text, requests.clipboard_text_length);
+    }
     if (requests.has_download && browser->platform.download) {
         char *name = arena_push(browser->scratch, requests.download_name_length + 1);
         char *type = arena_push(browser->scratch, requests.download_type_length + 1);

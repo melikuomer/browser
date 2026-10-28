@@ -6048,3 +6048,15 @@
   on Windows: no Windows or Wine here).
 - linux_smoke gains input_select_all_copy and input_select_word: 30/0/0 [logs/165025-133-linux-smoke.log] (new feature
   checks: green on first run, not counted as red tests).
+- DOM copy path. Red: test_web_globals test_copy_commands 9 FAIL [logs/165400-133-red-copy-commands.log]; test_browser
+  clipboard_case FAIL [logs/165709-133-red-browser-clipboard.log]. Fix: src/c/js_seam.h JsPageRequests.has_clipboard /
+  clipboard_text; src/c/js_web.c native.clipboardWrite + take/free; src/js/prelude.js execCommand('copy') (ClipboardEvent
+  'copy' with a clipboardData at the focused element else body; setData + preventDefault wins, else the focused field's
+  selected text, else getSelection().toString(); true only when text was written), queryCommandSupported/Enabled('copy')
+  true, navigator.clipboard (writeText resolves; readText/read/write reject NotAllowedError; Clipboard interface);
+  src/c/browser_tab.c sends it as Platform.command "clipboard.write"; browser_commands.c row clipboard.write
+  (run_in_skin); win32/linux bindings + run_skin_command put it on the clipboard. navigator_absent_features now leaves
+  clipboard out (intended). tests/suite.sh: -I src/linux for the browser/about/media_element build (the gap #132 hit).
+  Green: browser 187/0/0, web_globals 450/0/0 [logs/165903-133-green-browser-clipboard.log; web_globals alone
+  logs/165554-133-green-copy-commands.log]. Linux live: a button doing execCommand('copy') set the title "copied true"
+  and another X client read "Text the button copies." from CLIPBOARD. exe rebuilt (compiles).

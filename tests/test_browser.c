@@ -1909,6 +1909,35 @@ static void open_fixture(HostPlatform *host, const char *url)
     host_run_until_loaded(host, 10000);
 }
 
+// #133: text a page puts on the clipboard (navigator.clipboard.writeText, execCommand('copy'))
+// reaches the skin as the clipboard.write row with the text as its argument.
+static void clipboard_case(void)
+{
+    char directory[] = "/tmp/browser-clipboard-XXXXXX";
+    if (!mkdtemp(directory)) {
+        check(0, "clipboard_directory", NULL);
+        return;
+    }
+    HostPlatform host;
+    start(&host, 0, directory);
+    fixture_page(&host, directory, "https://clipboard.test/",
+                 "<p id=p>Copied words</p><script>navigator.clipboard.writeText('from the page');"
+                 "var range = document.createRange(); range.selectNodeContents(document.getElementById('p'));"
+                 "getSelection().addRange(range); setTimeout(function () { document.execCommand('copy'); }, 10);</script>");
+    host.commands_length = 0;
+    host.commands[0] = 0;
+    uint64_t wanted = host.counters.commands + 2;
+    open_fixture(&host, "https://clipboard.test/");
+    host_run_until(&host, skin_commands_arrived, &wanted, 2000);
+    check(strstr(host.commands, "clipboard.write from the page\nclipboard.write Copied words\n") != NULL, "page_clipboard_text_reaches_the_skin",
+          host.commands);
+    stop(&host);
+    char command[256];
+    snprintf(command, sizeof command, "rm -rf '%s'", directory);
+    if (system(command) != 0)
+        printf("  (could not remove %s)\n", directory);
+}
+
 // ---- #90's core findings ------------------------------------------------------------------------------------
 
 // A background tab whose script changes its title shows the new title in its tab label without
@@ -2125,6 +2154,7 @@ int main(int argument_count, char **arguments)
         request_and_input_cases();
         worker_cases();
         command_cases();
+        clipboard_case();
         site_feature_cases();
         session_cases();
         cancel_cases();

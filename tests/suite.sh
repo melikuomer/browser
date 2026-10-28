@@ -19,7 +19,7 @@ failed=0
 for suite in "$@"; do
     case $suite in
     browser|about|media_element)
-        timeout 600 cc -O1 -g $DEFINES -Wall -Wextra -Werror -I"$QJS" -I"$C" -I"$ROOT/src/host" -I"$ROOT/src/win32" -I"$ROOT/tests" "$ROOT/tests/test_$suite.c" \
+        timeout 600 cc -O1 -g $DEFINES -Wall -Wextra -Werror -I"$QJS" -I"$C" -I"$ROOT/src/host" -I"$ROOT/src/win32" -I"$ROOT/src/linux" -I"$ROOT/tests" "$ROOT/tests/test_$suite.c" \
             "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE "$BUILD/quickjs.o" "$BUILD/libregexp.o" "$BUILD/libunicode.o" "$BUILD/dtoa.o" \
             -lm -lpthread -o "$BUILD/test_$suite" ;;
     config)

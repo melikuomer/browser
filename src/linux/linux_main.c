@@ -1235,6 +1235,10 @@ static void run_skin_command(App *app, const SkinCommand *command)
         app->focus = FOCUS_URL;
     } else if (strcmp(command->name, LINUX_SKIN_CONSOLE_TOGGLE) == 0) {
         toggle_console(app);
+    } else if (strcmp(command->name, LINUX_SKIN_CLIPBOARD_WRITE) == 0) {
+        // No event to take a time from (the page asked): CurrentTime, which ICCCM frowns on and
+        // every server accepts.
+        clipboard_copy(app, command->argument, command->length, CurrentTime);
     }
     app->dirty = 1;
 }
