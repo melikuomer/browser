@@ -1403,6 +1403,18 @@
         define(elementPrototype, 'getAttributeNS', function (space, name) { return this.getAttribute(nsName.call(this, space, name)); });
         define(elementPrototype, 'hasAttributeNS', function (space, name) { return this.hasAttribute(nsName.call(this, space, name)); });
         define(elementPrototype, 'removeAttributeNS', function (space, name) { this.removeAttribute(nsName.call(this, space, name)); });
+        define(elementPrototype, 'toggleAttribute', function (name, force) {
+            var qualified = String(name);
+            var forced = arguments.length > 1 ? Boolean(force) : undefined;
+            if (this.hasAttribute(qualified)) {
+                if (forced === true) return true;
+                this.removeAttribute(qualified);
+                return false;
+            }
+            if (forced === false) return false;
+            this.setAttribute(qualified, '');
+            return true;
+        });
         // One interface per tag family, each prototype inheriting the element prototype,
         // so `x instanceof HTMLDetailsElement` holds for <details> only (kagi checks it).
         // Tags not listed (section, nav, b...) are plain HTMLElements; tags the tree builder

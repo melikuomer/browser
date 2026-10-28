@@ -6038,3 +6038,10 @@
   [logs/151106-132-green-layout-overflow.log]. Linux via the proxy: wheel scrolls (scrollY 1440, then 12853 at the
   footer) [logs/151215-132-build-linux-dev-2.log]. Seen, not fixed: the David Cronenberg navbox rows run past the
   table's right edge.
+- Host suites after (1) [logs/151426-132-host-tests-1.log] (clang 22.1.8 = zig cc; openjdk 21): "suites failed 0";
+  layout 284/0/0, web_globals 439/0/0, browser 186/0/0, html5lib_tokenizer 6976/0/60 (standing skips), "suite wpt_fast:
+  passed 273 failed 265 skipped 0 (regressions 0, improved 14)" (same as #129), linux_smoke 28/0/0.
+- (2a) toggleAttribute: missing (deepmind labs_bookcase.js:1:2376, abc_canvas.js:1:10439). Red: test_toggle_attribute
+  FAIL "not a function" [logs/153528-132-red-web-globals.log, together with (5)'s red]. Fix: Element.toggleAttribute
+  (name, force) in src/js/prelude.js beside removeAttributeNS. Green: web_globals 440/0/0, js_dom 95/0/0
+  [logs/153641-132-green-toggle-attribute.log].

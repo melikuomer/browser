@@ -1137,6 +1137,20 @@ static void test_element_ns(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// deepmind.google (owner 2026-10-28): its labs_bookcase and abc_canvas components call
+// el.toggleAttribute(name, force), which did not exist.
+static void test_toggle_attribute(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=d hidden></div>", "https://example.com/");
+    EXPECT(tab, "var d = document.getElementById('d');"
+                "[d.toggleAttribute('hidden'), d.hasAttribute('hidden'), d.toggleAttribute('hidden'), d.getAttribute('hidden'),"
+                " d.toggleAttribute('data-on', true), d.toggleAttribute('data-on', true), d.toggleAttribute('data-on', false),"
+                " d.hasAttribute('data-on'), d.toggleAttribute('data-x', false), d.hasAttribute('data-x'), d.toggleAttribute('ARIA-busy'),"
+                " d.hasAttribute('aria-busy'), typeof Element.prototype.toggleAttribute].join()",
+           "false,false,true,,true,true,false,false,false,false,true,true,function", "toggle_attribute");
+    js_tab_destroy(tab);
+}
+
 // NewsSite-Nuxt/Next after createElementNS: Vue's reactive() proxies anything whose
 // Object.prototype.toString tag is "Object", and a proxied element breaks every native
 // getter (the receiver is the Proxy); browsers tag DOM objects with their interface name.
@@ -2430,6 +2444,7 @@ int main(int argc, char **argv)
     test_style_element_sheet(process);
     test_send_beacon(process);
     test_performance_observer(process);
+    test_toggle_attribute(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }
