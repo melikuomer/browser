@@ -1339,6 +1339,18 @@
         illegalConstructor('SVGSVGElement', Object.create(global.SVGGraphicsElement.prototype), true);
         native.tagPrototype('#svg', global.SVGGraphicsElement.prototype);
         native.tagPrototype('svg', global.SVGSVGElement.prototype);
+        // SVGAnimatedString: what an SVG <a>'s href is. None is made here (parsed SVG is not in
+        // the SVG namespace), but VitePress asks `link.href instanceof SVGAnimatedString` for
+        // every link it may prefetch (fmhy.net, #126), so the interface has to exist.
+        lazy(global, 'SVGAnimatedString', function () {
+            var constructor = function SVGAnimatedString() { throw new TypeError('Illegal constructor'); };
+            var prototype = constructor.prototype;
+            Object.defineProperty(prototype, Symbol.toStringTag, { value: 'SVGAnimatedString', configurable: true });
+            ['baseVal', 'animVal'].forEach(function (name) {
+                Object.defineProperty(prototype, name, { get: function () { return ''; }, enumerable: true, configurable: true });
+            });
+            return constructor;
+        });
         var zeroBox = function () { return { x: 0, y: 0, width: 0, height: 0 }; };
         define(svgPrototype, 'getBBox', zeroBox);
         define(svgPrototype, 'getComputedTextLength', function () { return 0; });

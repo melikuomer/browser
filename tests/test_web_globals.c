@@ -1410,6 +1410,12 @@ static void test_selection_and_range(JsProcess *process)
     EXPECT(tab, "[document.execCommand('enableObjectResizing', false, false), document.queryCommandSupported('bold'),"
                 " document.queryCommandEnabled('bold'), document.queryCommandState('bold'), JSON.stringify(document.queryCommandValue('bold'))].join()",
            "false,false,false,false,\"\"", "document_exec_command_answers_false");
+    // #126: VitePress (fmhy.net) asks `a.href instanceof SVGAnimatedString` for every link it may prefetch;
+    // without the interface that line threw and the prefetcher stopped.
+    EXPECT(tab, "var made = 'none'; try { new SVGAnimatedString(); } catch (error) { made = error.name; }"
+                "[typeof SVGAnimatedString, document.createElement('a').href instanceof SVGAnimatedString, 'x' instanceof SVGAnimatedString, made,"
+                " Object.prototype.toString.call(SVGAnimatedString.prototype)].join()",
+           "function,false,false,TypeError,[object SVGAnimatedString]", "svg_animated_string_interface");
     EXPECT(tab, "var text = document.createRange(); text.setStart(hello, 0); text.setEnd(hello, 5); var rects = text.getClientRects(); var box = text.getBoundingClientRect();"
                 "[rects.length > 0, rects[0].height > 0, box.width > 0, box.width < p.getBoundingClientRect().width,"
                 " document.caretRangeFromPoint(5, 5) instanceof Range].join()",
