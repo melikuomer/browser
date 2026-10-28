@@ -1966,8 +1966,8 @@ static void download_cases(void)
     char expected[1200];
     snprintf(expected, sizeof expected, "%s/report.txt", directory);
     char detail[1600];
-    snprintf(detail, sizeof detail, "path %s, written %llu, failed %d, title %s, url %s", host.download_path, (unsigned long long)host.download_written,
-             host.download_failed, title_of(browser), host.url);
+    snprintf(detail, sizeof detail, "path %.600s, written %llu, failed %d, title %.80s, url %.300s", host.download_path,
+             (unsigned long long)host.download_written, host.download_failed, title_of(browser), host.url);
     check(strcmp(host.download_path, expected) == 0 && host.download_written == 11 && !host.download_failed && file_size(expected) == 11,
           "attachment_saved_under_its_name", detail);
     check(strcmp(title_of(browser), "downloads") == 0 && strstr(host.url, "/dl-page") && !browser_tab_loading(browser, browser_active_tab(browser)),
@@ -2006,7 +2006,7 @@ static void download_cases(void)
         browser_post_tap(browser, box[0] + 5, box[1] + 5, NULL);
     host_run_until(&host, download_closed, &wanted, 5000);
     snprintf(expected, sizeof expected, "%s/chosen.bin", directory);
-    snprintf(detail, sizeof detail, "found %d, path %s, title %s", found, host.download_path, title_of(browser));
+    snprintf(detail, sizeof detail, "found %d, path %.600s, title %.80s", found, host.download_path, title_of(browser));
     check(found && strcmp(host.download_path, expected) == 0 && file_size(expected) > 0 && strcmp(title_of(browser), "downloads") == 0,
           "download_attribute_saves_html", detail);
     // about:downloads lists them, newest last, with the paths and a failed one's reason.

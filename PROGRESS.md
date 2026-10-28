@@ -6053,3 +6053,11 @@
 - Linux live (HOME=/tmp/w134-home): clicking a 3 MB zip link saved Downloads/big.zip (cmp identical), page stayed;
   <a download="saved.html"> saved; the zip again -> "big (1).zip"; about:downloads and about: render (screenshots /tmp
   only) [logs/183150-134-build-linux-dev.log]; exe compiles [logs/183321-134-build-windows-dev.log].
+- Phase 1 host suites on f600001 [logs/183745-134-host-tests.log] (clang 22.1.8 = zig cc; openjdk 21.0.12.1): "suites
+  failed 0"; download 40/0/0, browser 195/0/0, about 114/0/0, url 97/0/0, web_globals 439/0/0, media_element 71/0/0,
+  windows_compile 45/0/0, macos_compile 41/0/0, html5lib_tokenizer 6976/0/60 (standing skips), "suite wpt_fast: passed
+  273 failed 265 skipped 0 (regressions 0, improved 14)", kagi_stream 2/0/0, linux_smoke 28/0/0 (45 suites).
+- ASan+UBSan: first attempt did not compile under gcc (-Werror=format-truncation in my test_browser detail strings)
+  [logs/185829-134-asan.log]; bounded the formats. Rerun [logs/191558-134-asan.log]: "suites failed 1" = the known #122
+  script_cache flush flake (flush_returns_when_paused_mid_job; script_cache untouched); download 40/0/0, browser
+  195/0/0, about 114/0/0, url 97/0/0, web_globals 439/0/0 clean; the one SEGV is test_error_log's deliberate crash child.
