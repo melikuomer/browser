@@ -11,6 +11,8 @@
 // Not the device's numbers: a lead for where the time goes, and the A/B workload.
 //   resize_bench <fixture dir> <sweeps> name...
 // One "RUN"-style line per site and sweep: tests/measure/resize_ab.{sh,py} read them.
+// RESIZE_BENCH_HASH=1 also prints an FNV-1a hash of every step's display list, so two trees can
+// be shown to draw byte-identical lists across the whole sweep.
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,6 +72,16 @@ static double mean_of(const double *values, int count)
     return sum / count;
 }
 
+static uint64_t list_hash(const char *bytes, size_t length)
+{
+    uint64_t hash = 14695981039346656037ull;
+    for (size_t index = 0; index < length; index++) {
+        hash ^= (unsigned char)bytes[index];
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
 static uint8_t glyph_box[16 * 16];
 
 static int box_glyph(void *context, uint32_t code_point, uint32_t text_flags, float size, float subpixel, RasterGlyph *glyph)
@@ -96,6 +108,7 @@ int main(int argc, char **argv)
     }
     const char *directory = argv[1];
     int sweeps = atoi(argv[2]);
+    int print_hashes = getenv("RESIZE_BENCH_HASH") != NULL;
     memset(glyph_box, 0xFF, sizeof glyph_box);
     FontMetrics metrics;
     memset(&metrics, 0, sizeof metrics);
@@ -157,6 +170,8 @@ int main(int argc, char **argv)
                 if (list)
                     raster_draw(&target, &view, &platform, list, length, paint_frame, &stats);
                 double painted = now_us();
+                if (print_hashes && sweep == 0)
+                    printf("HASH %s %d %.0f %016llx %zu\n", name, step, width, list ? (unsigned long long)list_hash(list, length) : 0ull, length);
                 style[step] = styled - started;
                 layout[step] = laid_out - styled;
                 paint[step] = painted - laid_out;
