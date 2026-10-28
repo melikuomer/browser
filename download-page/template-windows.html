@@ -59,8 +59,8 @@
     {{NOTES_HTML}}
   </section>
   <section class="card">
-    <h2>SHA-256 of the exe</h2>
-    <div class="hash">{{SHA256}}</div>
+    <h2>Commit and SHA-256 of the exe</h2>
+    <div class="hash">commit {{LABEL}}<br>sha256 {{SHA256}}</div>
     <p class="note">Unsigned. Built on Linux and checked statically (imports, manifest, subsystem) and through the renderer's pixel tests; it has never run on Windows or under Wine. You are its first run: if it crashes, send <code>%LOCALAPPDATA%\Browser\crash-*.log</code>.</p>
   </section>
 </main>

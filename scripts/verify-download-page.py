@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # Checks a download page before it is published: prints the page text (payload stripped), confirms the
 # download script makes no network calls, and decodes the embedded zip to print each member's size and
-# SHA-256 so it can be compared with the hash the page claims. Builds are named by the first 12 hex digits
-# of their sha256 (owner, 2026-10-28): a member whose name disagrees with its bytes fails, and so does a
-# page whose save filename is not browser-<hash12>.zip.
+# SHA-256 so it can be compared with the hash the page claims. Releases are named by the 12-char commit
+# they were built from (owner, 2026-10-28), which says nothing about the bytes: the member's sha256 is
+# what gets checked (against the argument, and it must be the one the page shows beside the commit).
+# The member must be named browser-<commit12>[-variant].apk/.exe/-linux, the page must show that commit,
+# and the save filename must be the member's name as a zip (browser-<commit12>-apk.zip and so on).
 #   verify-download-page.py [download-page/index.html] [expected-sha256]
 import base64
 import hashlib
@@ -33,13 +35,20 @@ for name in archive.namelist():
     data = archive.read(name)
     digest = hashlib.sha256(data).hexdigest()
     print(f"zip member {name} {len(data)} B sha256 {digest}")
-    label = digest[:12]
-    if name not in (f"browser-{label}.apk", f"browser-{label}.exe", f"browser-{label}-linux"):
+    name_match = re.fullmatch(r"browser-([0-9a-f]{12})((-[a-z][a-z-]*)?\.apk|\.exe|-linux)", name)
+    if not name_match:
         ok = False
-        print(f"NAME MISMATCH: its sha256 starts {label}, so it should be named browser-{label}.apk/.exe/-linux")
-    if filenames != [f"browser-{label}.zip"]:
+        print(f"NAME MISMATCH: {name} is not browser-<commit12>[-variant].apk/.exe/-linux")
+    elif f"commit {name_match.group(1)}" not in text:
         ok = False
-        print(f"FILENAME MISMATCH: the page saves {filenames}, expected ['browser-{label}.zip']")
+        print(f"COMMIT NOT SHOWN: the page text has no 'commit {name_match.group(1)}'")
+    if digest not in text:
+        ok = False
+        print("SHA256 NOT SHOWN: the page text does not carry the member's sha256")
+    zip_name = name.replace(".", "-") + ".zip"
+    if filenames != [zip_name]:
+        ok = False
+        print(f"FILENAME MISMATCH: the page saves {filenames}, expected ['{zip_name}']")
     if expected and digest != expected:
         ok = False
         print(f"MISMATCH: expected {expected}")

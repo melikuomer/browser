@@ -1,0 +1,41 @@
+$ download-page.py out/browser-ec1a9794d89a.apk (sha-named, not a commit)
+out/browser-ec1a9794d89a.apk: ec1a9794d89a is not a commit in this repo
+exit 1
+$ download-page.py out/browser-m58.apk
+out/browser-m58.apk: a release is named browser-<commit12>[-variant].apk/.exe/-linux
+exit 1
+$ verify-download-page.py snapshots/131/index.html (the #130 page)
+zip member browser-ec1a9794d89a.apk 5109460 B sha256 ec1a9794d89ad0c0f91d833e62f4c498097dc7f73e02a356193140aab50cbf12
+COMMIT NOT SHOWN: the page text has no 'commit ec1a9794d89a'
+FILENAME MISMATCH: the page saves ['browser-ec1a9794d89a.zip'], expected ['browser-ec1a9794d89a-apk.zip']
+NOT OK
+exit 1
+$ verify-download-page.py download-page/index.html <exe sha256> (wrong expected)
+MISMATCH: expected ea73def976797e5ea0034094af898104a318796d705f0f24bb86800626b564d8
+NOT OK
+exit 1
+$ build-linux.sh release on the uncommitted tree
+refusing a release build: src, vendor or scripts differ from HEAD, so out/browser-<commit>.* would name code it was not built from. Commit first:
+ M scripts/build-linux.sh
+ M scripts/build-windows.sh
+ M scripts/build.sh
+ M scripts/check.sh
+ M scripts/download-page.py
+ M scripts/verify-download-page.py
+?? scripts/release-name.sh
+exit 4
+$ build-windows.sh release on the uncommitted tree
+ M scripts/download-page.py
+ M scripts/verify-download-page.py
+?? scripts/release-name.sh
+exit 4
+$ build.sh on the uncommitted tree
+ M scripts/download-page.py
+ M scripts/verify-download-page.py
+?? scripts/release-name.sh
+exit 4
+$ release_place over an existing name with other bytes
+refusing to replace /tmp/w131-target: it already holds other bytes of this commit (sha256 3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d); this build is left at /tmp/w131-built
+exit 5
+b
+/tmp/w131-built

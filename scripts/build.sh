@@ -1,26 +1,27 @@
 #!/usr/bin/env bash
-# Builds out/browser-<hash12>.apk without Gradle (a Gradle daemon does not fit next to the other
-# jobs on this 4 GB VM). <hash12> is the first 12 hex digits of the APK's own sha256: the file is
-# built as out/browser-unhashed.apk, hashed, then renamed, so the name can never point at other
-# bytes (owner, 2026-10-28; it replaced the m<N> build-order numbers). The steps are the ones
-# Gradle would run, in order:
+# Builds out/browser-<commit12>.apk without Gradle (a Gradle daemon does not fit next to the other
+# jobs on this 4 GB VM). <commit12> is `git rev-parse --short=12 HEAD`, the same name the exe and the
+# Linux binary of that release get (owner, 2026-10-28; it replaced the m<N> build-order numbers and,
+# the same day, a name taken from the APK's own sha256). A tree that differs from HEAD under src,
+# vendor or scripts is refused (scripts/release-name.sh); --dev builds such a tree as
+# out/browser-dev.apk, never handed over. The steps are the ones Gradle would run, in order:
 #   NDK clang  -> lib/<abi>/libbrowser.so  (QuickJS-ng + src/c), per ABI
 #   javac + d8 -> classes.dex
 #   aapt2 link -> manifest + resources table; zip adds dex and .so; zipalign; apksigner
 #
 #   scripts/build.sh           incremental (QuickJS objects are reused when unchanged)
 #   scripts/build.sh --clean   rm -rf out/ first
-#   scripts/build.sh --variant timing    out/browser-<hash12>-timing.apk: -DBROWSER_TIMING, the exported
+#   scripts/build.sh --dev     out/browser-dev.apk from the working tree, committed or not
+#   scripts/build.sh --variant timing    out/browser-<commit12>-timing.apk: -DBROWSER_TIMING, the exported
 #                                        error log carries the js/bindings/style/layout split
-#   scripts/build.sh --variant pgo-gen   out/browser-<hash12>-pgo-gen.apk: -fprofile-instr-generate; opens
+#   scripts/build.sh --variant pgo-gen   out/browser-<commit12>-pgo-gen.apk: -fprofile-instr-generate; opens
 #                                        scripts/pgo-training.txt as tabs on first start; the error
 #                                        log export shares browser-<source id>.profraw with the log
-#   scripts/build.sh --pgo-use out/pgo/<id>.profdata   out/browser-<hash12>-pgo.apk, built with that
+#   scripts/build.sh --pgo-use out/pgo/<id>.profdata   out/browser-<commit12>-pgo.apk, built with that
 #                                        profile; refused unless <file>.source-id (scripts/pgo-merge.sh
 #                                        writes it) names these sources
 # The two measurement variants are debug-only builds for one owner run, never the app.
-# The hash cannot go inside the APK it names, so the app identifies itself by versionCode and
-# the commit it was built from. Android refuses an install whose versionCode is lower than the
+# versionName carries the commit too. Android refuses an install whose versionCode is lower than the
 # installed one: VERSION_CODE below goes up by one for every APK handed to the owner (it is the
 # only build counter left). A measurement variant keeps the same versionCode, so either installs
 # over the other.
@@ -30,11 +31,14 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=$ROOT/out
 VARIANT=
 PGO_USE=
+DEV=
+CLEAN=
 while [ $# -gt 0 ]; do
     case $1 in
-        --clean) rm -rf "$OUT" ;;
+        --clean) CLEAN=1 ;;
         --variant) VARIANT=$2; shift ;;
         --pgo-use) PGO_USE=$2; shift ;;
+        --dev) DEV=1 ;;
         *) echo "unknown argument $1" >&2; exit 2 ;;
     esac
     shift
@@ -56,8 +60,16 @@ MIN_SDK=26
 TARGET_SDK=36
 # The last APK handed over was m58 with versionCode 46.
 VERSION_CODE=47
-# A tree with uncommitted source changes says so: the commit alone would claim bytes it did not build.
-COMMIT=$(git -C "$ROOT" rev-parse --short=12 HEAD)$(git -C "$ROOT" diff --quiet HEAD -- src vendor scripts || echo -dirty)
+source "$ROOT/scripts/release-name.sh"
+if [ -n "$DEV" ]; then
+    COMMIT=$(git -C "$ROOT" rev-parse --short=12 HEAD)$(git -C "$ROOT" diff --quiet HEAD -- src vendor scripts || echo -dirty)
+else
+    COMMIT=$(release_commit)
+fi
+# After the refusal above, so a refused build has deleted nothing.
+if [ -n "$CLEAN" ]; then
+    rm -rf "$OUT"
+fi
 VERSION_NAME=0.$VERSION_CODE.0-$COMMIT
 SUFFIX=
 QJS=$ROOT/vendor/quickjs-ng
@@ -169,13 +181,16 @@ step "zipalign (16 KB for .so) and sign with the debug key"
 timeout 120 "$BUILD_TOOLS/zipalign" -f -P 16 4 "$OUT/unaligned.apk" "$OUT/aligned.apk"
 timeout 120 "$BUILD_TOOLS/apksigner" sign \
     --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey \
-    --out "$OUT/browser-unhashed.apk" "$OUT/aligned.apk"
-rm -f "$OUT/unaligned.apk" "$OUT/aligned.apk" "$OUT/browser-unhashed.apk.idsig"
+    --out "$OUT/browser-unnamed.apk" "$OUT/aligned.apk"
+rm -f "$OUT/unaligned.apk" "$OUT/aligned.apk" "$OUT/browser-unnamed.apk.idsig"
 
-step "name by content hash"
-SHA256=$(sha256sum "$OUT/browser-unhashed.apk" | cut -d' ' -f1)
-APK=$OUT/browser-${SHA256:0:12}$SUFFIX.apk
-# Same name means same bytes, so replacing an existing file of that name changes nothing.
-mv -f "$OUT/browser-unhashed.apk" "$APK"
+if [ -n "$DEV" ]; then
+    APK=$OUT/browser-dev$SUFFIX.apk
+    mv -f "$OUT/browser-unnamed.apk" "$APK"
+else
+    APK=$OUT/browser-$COMMIT$SUFFIX.apk
+    release_place "$OUT/browser-unnamed.apk" "$APK"
+fi
 ls -l "$APK"
+SHA256=$(sha256sum "$APK" | cut -d' ' -f1)
 echo "$SHA256  $APK  versionCode $VERSION_CODE  versionName $VERSION_NAME"

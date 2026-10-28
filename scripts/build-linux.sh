@@ -1,23 +1,30 @@
 #!/usr/bin/env bash
-# Builds out/browser-<hash12>-linux or out/browser-<label>-linux (#90): the browser core in C, QuickJS, raster.c and the Linux
+# Builds out/browser-<commit12>-linux or out/browser-<label>-linux (#90): the browser core in C, QuickJS, raster.c and the Linux
 # skin (src/linux), with env.sh's cc (zig cc: clang, which vectorizes raster.c's span loops where
 # gcc -O2 does not, NOTES "#70") against the system's X11, OpenSSL, FreeType, fontconfig, ALSA,
 # libavcodec and zlib. One binary and nothing beside it: the prelude's JS goes in as data
 # (out/linux/embedded_js.c, generated here). Dynamically linked to those system libraries.
 #   scripts/build-linux.sh [label, default dev]      OPT="-O2" by default
-#   scripts/build-linux.sh release     the binary handed over: out/browser-<hash12>-linux, <hash12>
-#                                      being the first 12 hex digits of its own sha256 (owner,
-#                                      2026-10-28, replacing m<N> numbers). It is linked as
-#                                      out/browser-unhashed-linux, hashed, then renamed. The hash cannot
-#                                      go inside the file it names, so the user agent carries the
-#                                      commit instead. Any other label is a working copy for tools
-#                                      (dev for tests/linux_smoke and run-linux-xvfb.sh).
+#   scripts/build-linux.sh release     the binary handed over: out/browser-<commit12>-linux, <commit12>
+#                                      being `git rev-parse --short=12 HEAD` (owner, 2026-10-28),
+#                                      the name every file of that release shares. Refused when
+#                                      src, vendor or scripts differ from HEAD (release-name.sh).
+#                                      The commit is also the label in the user agent and --help.
+#                                      Any other label is a working copy for tools (dev for
+#                                      tests/linux_smoke and run-linux-xvfb.sh).
 #   LINUX_CC=gcc OPT="-O1 -g -fsanitize=address,undefined" STRIP= scripts/build-linux.sh asan
 #                                                    a sanitized build (unstripped)
 set -euo pipefail
 source "$HOME/tools/env.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
+source "$ROOT/scripts/release-name.sh"
 LABEL=${1:-dev}
+# Before any compiling, so a refused release costs nothing.
+RELEASE=
+if [ "$LABEL" = release ]; then
+    RELEASE=1
+    LABEL=$(release_commit)
+fi
 OPT=${OPT:--O2}
 CC=${LINUX_CC:-cc}
 STRIP=${STRIP--s}
@@ -68,10 +75,8 @@ NAMES="arena error_log cookie script_cache media media_mp4 media_webm media_play
 SOURCES=""
 for name in $NAMES; do SOURCES="$SOURCES $C/$name.c"; done
 BINARY=$ROOT/out/browser-$LABEL-linux
-if [ "$LABEL" = release ]; then
-    # A tree with uncommitted source changes says so: the commit alone would claim bytes it did not build.
-    LABEL=$(git -C "$ROOT" rev-parse --short=12 HEAD)$(git -C "$ROOT" diff --quiet HEAD -- src vendor scripts || echo -dirty)
-    BINARY=$ROOT/out/browser-unhashed-linux
+if [ -n "$RELEASE" ]; then
+    BINARY=$ROOT/out/browser-unnamed-linux
 fi
 echo "== core, skin, link -> $BINARY"
 timeout 900 $CC $OPT $DEFINES -DBROWSER_ENGINE_ID=\"linux-$SOURCE_ID\" -DBROWSER_LABEL=\"$LABEL\" -Wall -Wextra -Werror \
@@ -80,12 +85,9 @@ timeout 900 $CC $OPT $DEFINES -DBROWSER_ENGINE_ID=\"linux-$SOURCE_ID\" -DBROWSER
     "$OBJ/qjs-quickjs.o" "$OBJ/qjs-libregexp.o" "$OBJ/qjs-libunicode.o" "$OBJ/qjs-dtoa.o" \
     -lX11 -lXext -lssl -lcrypto -lfreetype -lfontconfig -lasound -lavcodec -lswscale -lswresample -lavutil -lz -lm -lpthread \
     $STRIP -o "$BINARY"
-if [ "$BINARY" = "$ROOT/out/browser-unhashed-linux" ]; then
-    SHA256=$(sha256sum "$BINARY" | cut -d' ' -f1)
-    # Same name means same bytes, so replacing an existing file of that name changes nothing.
-    mv -f "$BINARY" "$ROOT/out/browser-${SHA256:0:12}-linux"
-    BINARY=$ROOT/out/browser-${SHA256:0:12}-linux
-    echo "== label $LABEL"
+if [ -n "$RELEASE" ]; then
+    release_place "$BINARY" "$ROOT/out/browser-$LABEL-linux"
+    BINARY=$ROOT/out/browser-$LABEL-linux
 fi
 ls -l "$BINARY"
 sha256sum "$BINARY"

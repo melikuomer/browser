@@ -5985,3 +5985,32 @@
 - 14:48 ~/.claude/skills/browser-release/SKILL.md Phase 3 rewritten for hash naming (old copy in
   snapshots/130/browser-release-SKILL.md); INBOX.md gets a 2026-10-28 entry superseding the 10-21 / 10-22 numbering
   rules. Not published.
+
+## #131 artifacts named by git commit instead of sha256 (w-a4d0e1, 2026-10-28)
+- Start: usage 27 % weekly all-models (guard 85 %). INBOX read to the #130 2026-10-28 entry, nothing newer. Scripts,
+  pages and browser-release SKILL.md copied to snapshots/131/ before edits.
+- Provenance of m58/m59 (#129): both built 13:21 / 13:26 in main before the 13:30 commit 515612d1b25d, from a tree
+  whose code was caceea3 plus the build.sh m58 edit that 515612d commits (`git diff caceea3 515612d -- src scripts
+  vendor` = scripts/build.sh only). Checked, not just read: the m58 build log's "sources b551fef6d4e6f546"
+  [logs/132001-129-build-m58.log] equals the source id recomputed from `git archive 515612d` (src/c + quickjs-ng +
+  build.sh's CFLAGS). The exe log carries no source id; its source tree is the same code by the diff above.
+- Scripts: new scripts/release-name.sh (sourced by the three build scripts): release_commit refuses (exit 4) when
+  `git status --porcelain --untracked-files=all -- src vendor scripts` is non-empty, else prints the 12-char commit;
+  release_place refuses (exit 5) to give an existing out/browser-<commit12>.* other bytes. build.sh ->
+  out/browser-<commit12>[-variant].apk, check before any compiling (and before --clean deletes out/), --dev for an
+  uncommitted tree (out/browser-dev.apk); VERSION_CODE 47 unchanged. build-windows.sh / build-linux.sh `release` ->
+  out/browser-<commit12>.exe / -linux, label = commit (no -dirty any more: refused instead). download-page.py: label
+  = commit from the file name, refused if not a commit in the repo; zip saves as browser-<commit12>-apk.zip /
+  -exe.zip (the APK and exe now share a name). verify-download-page.py: still checks the member's sha256 against the
+  argument; no longer requires name == sha256; requires the sha256 and "commit <commit12>" on the page. Templates:
+  the SHA-256 card shows "commit <commit12>" with the sha256 under it. check.sh comments only.
+- out/browser-515612d1b25d.apk = cp of out/browser-m58.apk, out/browser-515612d1b25d.exe = cp of out/browser-m59.exe
+  (all older names kept) [logs/145530-131-copy-artifacts.log]. Notes git-mv'd to notes-515612d1b25d-apk.html /
+  -exe.html. Pages re-rendered [logs/145538-131-download-page-{apk,exe}.log]; verify-download-page.py OK with
+  ec1a9794d89ad0c0f91d833e62f4c498097dc7f73e02a356193140aab50cbf12 and
+  ea73def976797e5ea0034094af898104a318796d705f0f24bb86800626b564d8 [logs/145538-131-verify-page-{apk,exe}.log].
+- Negative checks [logs/145608-131-negative-checks.log]: download-page.py refuses browser-ec1a9794d89a.apk (not a
+  commit) and browser-m58.apk, exit 1; verifier NOT OK on the #130 page and on a wrong expected sha256; all three
+  build scripts refuse the uncommitted tree with exit 4 before compiling; release_place refuses other bytes, exit 5.
+- ~/.claude/skills/browser-release/SKILL.md Phase 3 rewritten for commit naming (commit first, then build);
+  INBOX.md gets a 2026-10-28 #131 entry superseding the #130 one.

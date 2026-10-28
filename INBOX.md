@@ -362,3 +362,9 @@ Owner asked to parallelize. Lanes now: browser (this tree: #66, #67, #68), brows
   number any more, the scripts hash and rename after the build (scripts/build.sh, scripts/build-windows.sh release,
   scripts/build-linux.sh release). The only counter left is the APK's VERSION_CODE in scripts/build.sh, bumped by one
   for every APK handed over. Steps: ~/.claude/skills/browser-release/SKILL.md Phase 3.
+- 2026-10-28 owner (via #131): "no i meant git hash". Release files are named by the 12-char commit they were built
+  from (`git rev-parse --short=12 HEAD`): out/browser-<commit12>.apk, .exe and -linux, one name for every file of a
+  release. This replaces the #130 entry above (sha256 names). A release build refuses a tree whose src, vendor or
+  scripts differ from HEAD, so commit (VERSION_CODE bump included) before building. VERSION_CODE in scripts/build.sh
+  stays the APK counter. Pages show the commit with the file's sha256 beside it; verify-download-page.py checks that
+  sha256. Steps: ~/.claude/skills/browser-release/SKILL.md Phase 3.
