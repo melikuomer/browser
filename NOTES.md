@@ -2840,3 +2840,45 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
   closed, and the page itself. Not split further.
 - **Not done:** a setting for the decoder thread count. It would have to be passed to each skin's decoder open (Linux
   libavcodec, Windows Media Foundation, Android MediaCodec), so it is not cheap. Left out.
+
+## #128 window resize lagged (owner: "our layout engine is a bit too slow, it lags behind on window resizing")
+
+- **Bench.** tests/measure/resize_bench.c: a page parsed once and kept, 60 width steps 800 -> 1600 -> 800 px, each step
+  styles + layout_document + a software paint of the first 800 px (raster_draw, box glyphs). A/B with
+  tests/measure/resize_ab.{sh,py} (A, B, A2 rotation, bootstrap floor). RESIZE_BENCH_HASH=1 prints every step's display
+  list hash; base and every change were compared on 12 sites x 60 widths and drew byte-identical lists. New fixture:
+  tests/fixtures/sites/wikipedia-desktop (Vector 2022). Real skin: tests/linux_input.c `drag-resize` under Xvfb.
+- **What was wrong (measured).** (1) Every width step was a full restyle: style_compute treated any new
+  MediaEnvironment as "everything changed" (style 6.4 of 9.2 ms a step on mobile Wikipedia, 8.5 of 14.3 on desktop;
+  profile: style.c consider/consider_bucket/match_rules, selector.c compound_matches/part_matches on top,
+  logs/*-128-profile-wikipedia-desktop.log). (2) Nothing was coalesced: browser.c apply_viewport laid out every
+  EVENT_VIEWPORT as it came, so a drag queued a layout per mouse move (60 events -> 60 layouts; desktop Wikipedia
+  settled 347 ms after the last event at 16 ms spacing, 932 ms at 4 ms). (3) style_pseudo's binary search ran twice per
+  element per layout pass (7 % of a desktop Wikipedia step once style was gone). The window does not show stale
+  content or block on this host: the skin keeps painting the last list while the core works.
+- **Fixed, one commit each:**
+  - 810b3ee: same media results + no viewport unit read -> keep the styles;
+  - e026b71: viewport dependence is kept per side (vw / vh), so a width drag keeps styles that only read vh;
+  - 8d2b13f: a new width is laid out at the next frame, newest width only;
+  - b6a298f: per-node pseudo bits.
+- **Before/after, mean and median resize step** (tests/measure/resize_ab.sh a1f6662 vs b6a298f, clang 22.1.8 -O2,
+  15 rounds, quiet host, load 0.5-0.7; logs/*-128-resize-ab-final.log; phone and Windows not measured):
+
+  | page | median before -> after | mean before -> after | verdict (mean) |
+  |---|---|---|---|
+  | hackernews | 3280 -> 2612 us | 3267 -> 2638 us | faster by 19.2 % (floor 6.1) |
+  | kagi | 3933 -> 1962 us | 3856 -> 2391 us | faster by 38.0 % (floor 3.7) |
+  | marginalia | 5005 -> 2174 us | 4952 -> 2307 us | faster by 53.4 % (floor 0.7) |
+  | wikipedia (mobile) | 9212 -> 2775 us | 9233 -> 3170 us | faster by 65.7 % (floor 1.4) |
+  | wikipedia desktop | 15306 -> 6408 us | 14350 -> 6019 us | faster by 58.1 % (floor 0.8) |
+
+  The mean is higher than the median where a step crosses a media query and still restyles fully. First-frame cost is
+  unchanged (layout_ab vs a1f6662, every total within noise, gate PASS: logs/*-128-layout-ab-first-frame.log).
+- **Left.** Kagi's #125 grid cost was not won back: kagi's layout part of a resize step is within noise of a1f6662
+  (1076 -> 1040-1068 us; the 15-17 % first-frame grid cost from NOTES "#125" stands). Kagi's resize step is still 38 %
+  faster overall because its restyle is gone. Remaining time per step is layout (1-4 ms) and paint (0.7-1.5 ms;
+  raster.c blend_span fills on top). A partial restyle limited to the elements that read a viewport unit would help pages
+  that use vw (none of the five here, once the sides were split); not done. Layout read +2.4-2.9 % slower on
+  hackernews and mobile Wikipedia in the e026b71 A/B (floors 1.3-2.1) with no layout change. My reading is that style no
+  longer warms the caches just before layout, but that is not measured. Resize text shaping and line breaking are not
+  cached across widths (not a top cost in the profiles).

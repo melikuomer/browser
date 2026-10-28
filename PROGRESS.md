@@ -5871,3 +5871,33 @@
 - TSan media_element (gcc -fsanitize=thread, setarch -R) [logs/063835-127-tsan-media-element.log]: 70/0/0, ThreadSanitizer warnings 0.
 - Speedometer [logs/064015-127-speedometer.log]: 20/20 done true, 20 no error. No layout/style/prelude change, so no layout or prelude A/B; the
   off-screen check's own cost is not measured (NOTES). No APK/exe built, nothing merged into main.
+
+## #128 window resize lags (worker w-6193ab, branch resize from main a1f6662, worktree ~/projects/browser-wt/resize)
+- 06:50 usage 22 %. INBOX read to 2026-10-24 17:10.
+- Bench (new): tests/measure/resize_bench.c (+ resize_ab.sh/.py): page parsed once, 60 width steps 800->1600->800,
+  per step style (layout_compute_styles), layout (layout_document), paint (raster_draw, width x 800, box glyphs).
+  New fixture tests/fixtures/sites/wikipedia-desktop.{html,0.css,1.css} (en.wikipedia.org/wiki/Videodrome, Vector 2022,
+  curl 2026-10-28). genie-4 not in the host bench (no saved copy with sheets).
+- Baseline, clang 22.1.8 -O2, quiet machine (load 0.4), mean step per sweep, A/A of the same tree
+  [logs/*-128-resize-ab-aa-baseline.log + -verdict.log], all within noise:
+  hackernews 3258 us (style 752 / layout 1289 / paint 1220), kagi 3844 (2029 / 1076 / 747), marginalia 4922
+  (2638 / 918 / 1370), wikipedia mobile 9163 (6367 / 1530 / 1274), wikipedia desktop 14274 (8542 / 4228 / 1510).
+  Style is the largest part on 4 of 5 pages: every width step restyles the whole page (style.c style_compute:
+  environment_changed -> full compute_styles, even when no media query flips).
+- Real skin (Linux dev build, Xvfb, tests/linux_input.c drag-resize: 60 XResizeWindow 16 ms apart):
+  every page 60 resize events -> 60 relayouts, ~2 paints each; nothing is coalesced (browser.c apply_viewport calls
+  browser_present for each EVENT_VIEWPORT whose width changed). wikipedia desktop settles 347 ms after the last
+  event (a queue of stale widths); the others keep up on this host [logs/*-128-drag-before-*.txt].
+- 07:00-07:25 causes, each A/B'd (resize_ab, clang 22.1.8 -O2, 15 rounds, quiet host) with display lists byte-identical
+  to a1f6662 on 12 sites x 60 widths: 810b3ee style kept on width change (hackernews -17.9 %, mobile wikipedia -64.5 %);
+  e026b71 per-side viewport dependence (kagi -36.1 %, marginalia -52.9 %, desktop wikipedia -56.0 %); 8d2b13f resize
+  coalesced to one layout per frame (drag at 4 ms: desktop wikipedia 60 -> 14 relayouts, settled 932 -> 69 ms);
+  b6a298f pseudo bits (desktop wikipedia layout -9.1 %, mobile -8.0 %). Logs in each commit body.
+- 07:28 final resize A/B a1f6662 vs b6a298f [logs/*-128-resize-ab-final.log + verdict]: mean step hackernews -19.2 %,
+  kagi -38.0 %, marginalia -53.4 %, wikipedia -65.7 %, desktop -58.1 % (floors 0.7-6.1 %). First-frame layout_ab within
+  noise everywhere, gate PASS [logs/*-128-layout-ab-first-frame.log].
+- 07:28 host suites [logs/072808-128-host-tests.log] (clang 22.1.8, openjdk 21.0.12.1): "suites failed 0"; "suite
+  wpt_fast: passed 273 failed 265 skipped 0 (regressions 0, improved 14)"; html5lib_tokenizer 6976/0/60 standing skips.
+  ASan+UBSan all suites [logs/*-128-asan.log]: "suites failed 0"; the one report is test_error_log's deliberate crash
+  child. Speedometer [logs/081619-128-speedometer.log]: 20/20 done true, 20 no error. NOTES "#128". Nothing merged,
+  no APK/exe built.

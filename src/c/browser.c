@@ -882,8 +882,12 @@ static void apply_viewport(Browser *browser, const ViewportEvent *event)
     tab->view_top = event->scroll_y;
     tab->view_bottom = event->scroll_y + height;
     if (old_width != event->width && js_tab_document(tab->js)) {
-        // A new width is a new layout (rotation, a split screen).
-        browser_present(browser, tab, PLATFORM_KEEP_SCROLL);
+        // A new width is a new layout (rotation, a split screen, a drag-resize), done at the next
+        // frame: a drag posts a width per mouse move, and laying each out as it came queued
+        // full layouts of widths already gone (#128: 60 events, 60 layouts, desktop Wikipedia
+        // settling 347 ms after the last one). The newest width is the one laid out.
+        tab->relayout_pending = 1;
+        browser_request_frame(browser);
     } else if (event->scroll_y - tab->last_image_pump_top > height / 2 || tab->last_image_pump_top - event->scroll_y > height / 2) {
         // Lazy images: ask again once the viewport moved half a screen (each ask is one
         // image-box layout pass, too much for every scrolled frame).

@@ -278,7 +278,17 @@ struct StyleSet {
     uint8_t has_sibling_rules;
     uint8_t has_has_rules;
     uint32_t last_restyled;     // elements the last compute styled (style_last_restyled)
+    // The viewport sides (VIEWPORT_WIDTH, VIEWPORT_HEIGHT) a value of the last full compute (or a
+    // partial one since) resolved against: a change of that side changes styles even when no media
+    // query result flips (#128). A width drag on a page with only vh keeps its styles.
+    uint8_t viewport_dependent;
+    // Per node, which pseudos it has (bit 1 << after: ::before, ::after, ::first-letter), so
+    // layout's two questions per element answer "none" without the binary search (#128: 7 % of a
+    // desktop Wikipedia resize step). Page arena, rebuilt with the pseudo list.
+    uint8_t *pseudo_bits;
+    uint32_t pseudo_bits_capacity;
 };
+
 
 #define ADOPTED_LIMIT 16
 
@@ -1003,6 +1013,12 @@ int style_parse_color(const char *text, size_t length, uint32_t *argb)
 // ---- lengths and calc() ----------------------------------------------------------------------
 
 // What relative units resolve against for one element.
+// Which viewport sides lengths resolved against since compute_styles cleared it: VIEWPORT_WIDTH
+// (vw), VIEWPORT_HEIGHT (vh and its d/s/l forms), both (vmin, vmax). compute_styles keeps it in
+// StyleSet.viewport_dependent. Per thread, like the rest of the style scratch.
+enum { VIEWPORT_WIDTH = 1, VIEWPORT_HEIGHT = 2 };
+static _Thread_local int viewport_units_used;
+
 typedef struct UnitContext {
     float font_size;       // em
     float root_font_size;  // rem
@@ -1050,13 +1066,17 @@ static CalcValue unit_value(float number, const char *unit, size_t unit_length, 
         value.px = number * units->root_font_size;
     } else if (keyword(unit, unit_length, "vw")) {
         value.px = number * units->viewport_width / 100;
+        viewport_units_used |= VIEWPORT_WIDTH;
     } else if (keyword(unit, unit_length, "vh") || keyword(unit, unit_length, "dvh") || keyword(unit, unit_length, "svh") ||
                keyword(unit, unit_length, "lvh")) {
         value.px = number * units->viewport_height / 100;
+        viewport_units_used |= VIEWPORT_HEIGHT;
     } else if (keyword(unit, unit_length, "vmin")) {
         value.px = number * fminf(units->viewport_width, units->viewport_height) / 100;
+        viewport_units_used |= VIEWPORT_WIDTH | VIEWPORT_HEIGHT;
     } else if (keyword(unit, unit_length, "vmax")) {
         value.px = number * fmaxf(units->viewport_width, units->viewport_height) / 100;
+        viewport_units_used |= VIEWPORT_WIDTH | VIEWPORT_HEIGHT;
     } else if (keyword(unit, unit_length, "pt")) {
         value.px = number * 4.0f / 3;
     } else if (keyword(unit, unit_length, "pc")) {
@@ -5099,6 +5119,7 @@ static uint32_t compute_element(StyleSet *set, uint32_t element, uint32_t parent
 }
 
 static void compute_styles(Document *document, StyleSet *set, const MediaEnvironment *environment, int partial);
+static int same_styles_at(StyleSet *set, const MediaEnvironment *environment);
 
 #ifdef BROWSER_TIMING
 PhaseTimes phase_times;
@@ -5111,6 +5132,11 @@ void style_compute(Document *document, const MediaEnvironment *environment)
         return;
     style_collect_inline_sheets(document);
     int environment_changed = memcmp(&set->environment, environment, sizeof *environment) != 0;
+    if (environment_changed && same_styles_at(set, environment)) {
+        environment_changed = 0;
+        if (!set->styles_stale)
+            set->last_restyled = 0;
+    }
     if (!set->styles_stale && !set->buckets_stale && !environment_changed)
         return;
     // Only what changed when that is safe: same rules, same environment, a previous result
@@ -5341,6 +5367,7 @@ static void compute_styles(Document *document, StyleSet *set, const MediaEnviron
     evaluate_media(set);
     if (grow_per_node(set, document->node_count) != 0)
         return;
+    viewport_units_used = 0;
     if (partial && plan_restyle(set, document) != 0)
         partial = 0;
     if (partial && set->custom_arena && set->custom_arena->pushed_bytes > 2 * set->custom_live_bytes + CUSTOM_GARBAGE_SLACK)
@@ -5565,9 +5592,57 @@ static void compute_styles(Document *document, StyleSet *set, const MediaEnviron
         set->pseudo_count = 0;
     set->pseudos = pseudos;
     set->pseudo_capacity = set->pseudo_count;
+    if (set->pseudo_bits_capacity < document->node_count) {
+        uint8_t *grown = arena_resize(arena_of(set), set->pseudo_bits, document->node_count);
+        set->pseudo_bits = grown;
+        set->pseudo_bits_capacity = grown ? document->node_count : 0;
+    }
+    if (set->pseudo_bits) {
+        memset(set->pseudo_bits, 0, set->pseudo_bits_capacity);
+        for (uint32_t index = 0; index < set->pseudo_count; index++) {
+            uint32_t element = set->pseudos[index].element;
+            if (element < set->pseudo_bits_capacity)
+                set->pseudo_bits[element] |= (uint8_t)(1u << set->pseudos[index].after);
+        }
+    }
     set->styles = unique;
     set->unique_style_count = next_slot;
     set->styles_stale = 0;
+    // A partial pass saw only part of the page: what it found joins what the full one did.
+    set->viewport_dependent = (uint8_t)(viewport_units_used | (partial ? set->viewport_dependent : 0));
+}
+
+// A new viewport (a window resize, a rotation) with the same media query results and no value
+// that read a viewport unit gives every element the style it has: only the environment moves.
+// Evaluates the queries at the new environment and keeps it when they all agree; otherwise
+// puts the old one back for the full compute that follows. A drag-resize was a full restyle per
+// step (#128: 6.4 of 9.2 ms a step on mobile Wikipedia, 8.5 of 14.3 on desktop).
+static int same_styles_at(StyleSet *set, const MediaEnvironment *environment)
+{
+    int sides = (environment->width != set->environment.width ? VIEWPORT_WIDTH : 0) | (environment->height != set->environment.height ? VIEWPORT_HEIGHT : 0);
+    if ((set->viewport_dependent & sides) || !set->styles || set->buckets_stale || !set->media_results[0] || !set->media_results[1])
+        return 0;
+    const CssStyle *sheet_sets[2] = {style_user_agent(), &set->sheets};
+    uint32_t counts[2] = {sheet_sets[0]->media_count, sheet_sets[1]->media_count};
+    uint8_t stack_copy[512];
+    size_t needed = (size_t)counts[0] + counts[1] + 2;
+    uint8_t *old = needed <= sizeof stack_copy ? stack_copy : malloc(needed);
+    if (!old)
+        return 0;
+    memcpy(old, set->media_results[0], counts[0] + 1);
+    memcpy(old + counts[0] + 1, set->media_results[1], counts[1] + 1);
+    MediaEnvironment previous = set->environment;
+    set->environment = *environment;
+    evaluate_media(set);
+    int same = memcmp(old, set->media_results[0], counts[0]) == 0 && memcmp(old + counts[0] + 1, set->media_results[1], counts[1]) == 0;
+    if (!same) {
+        set->environment = previous;
+        memcpy(set->media_results[0], old, counts[0] + 1);
+        memcpy(set->media_results[1], old + counts[0] + 1, counts[1] + 1);
+    }
+    if (old != stack_copy)
+        free(old);
+    return same;
 }
 
 uint32_t style_last_restyled(const Document *document)
@@ -5638,6 +5713,9 @@ const ComputedStyle *style_pseudo(const Document *document, uint32_t element, in
 {
     const StyleSet *set = document->style;
     if (!set)
+        return NULL;
+    // Nodes made after the last compute are past the bits: they take the search.
+    if (set->pseudo_bits && element < set->pseudo_bits_capacity && !(set->pseudo_bits[element] & (1u << after)))
         return NULL;
     uint32_t low = 0;
     uint32_t high = set->pseudo_count;

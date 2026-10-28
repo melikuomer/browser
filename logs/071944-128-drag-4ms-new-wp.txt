@@ -1,0 +1,6 @@
+page wp.html binary 13684fec58fa
+resize events sent 60 over 280 ms
+presents (relayouts) during and after the drag: 14
+paints: 27
+settled 69 ms after the last resize event
+last widths presented: paint 34 800x800 tab=1 scroll=0,0 paint 35 800x800 tab=1 scroll=0,0 paint 36 800x800 tab=1 scroll=0,0 
