@@ -5942,3 +5942,19 @@
   + -verdict.log]: navigate within noise; #126's open "touched" row is SLOWER on both pages in both runs (+4.1 to +4.5 %,
   ~170 us). Two isolating variants [logs/131807-..., 131835-...] did not pin it on one feature. Reported as a cost, not a
   stop (brief: "report it either way"); NOTES "#129". Frozen tree's prelude.js restored (git checkout) after the variants.
+- 13:20 Phase 3 in main (code = caceea3, the gated tree; scripts/build.sh now names m58, versionCode 46, 0.58.0-m58).
+  Numbers: highest ever built was m57 (Linux), so APK m58, exe m59, Linux m60. Usage 25 %.
+- 13:21 m58 (APK): out/browser-m58.apk 5109460 B, sha256 ec1a9794d89ad0c0f91d833e62f4c498097dc7f73e02a356193140aab50cbf12,
+  versionCode 46, versionName 0.58.0-m58 [logs/*-129-build-m58.log]; check.sh "checks passed 30 failed 0"
+  [logs/*-129-check-m58.log]. Page download-page/index.html with notes-m58.html (m55's page kept as index-m55.html)
+  [logs/*-129-download-page-m58.log]; verify-download-page.py "OK" [logs/*-129-verify-page-m58.log].
+- 13:26 m59 (exe): out/browser-m59.exe 3473920 B, sha256 ea73def976797e5ea0034094af898104a318796d705f0f24bb86800626b564d8,
+  zig 0.17.0 -O2 [logs/*-129-build-windows-m59.log]; check-windows.sh "checks passed 8 failed 0"
+  [logs/*-129-check-windows-m59.log]. Page download-page/index-windows.html with notes-m59.html (m56's page kept as
+  index-windows-m56.html) [logs/*-129-download-page-m59.log]; verify-download-page.py "OK" [logs/*-129-verify-page-m59.log].
+- 13:28 m60 (Linux, local use): out/browser-m60-linux 2951688 B, sha256
+  e5fdcd2439f03bfcb7b6c1e5d26ea9c7541815f8191010644cf3cd583f82be38 [logs/*-129-build-linux-m60.log]; check-linux.sh
+  "checks passed 9 failed 0" [logs/*-129-check-linux-m60.log]; linux_smoke against it "suite linux_smoke: passed 28
+  failed 0 skipped 0" [logs/*-129-smoke-m60.log]. No Linux download page.
+- Nothing run on a phone or on Windows; redroid not touched. Not published (the owner's other session publishes).
+  INBOX read to 2026-10-24 17:10 (nothing newer). Usage 25 %.

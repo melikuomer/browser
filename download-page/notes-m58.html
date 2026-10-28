@@ -1,0 +1,26 @@
+<p>The phone build after m55. Built and checked on Linux; nothing in it has run on a phone yet.</p>
+<h2>What changed since m55</h2>
+<ul>
+  <li><b>deepmind.google's Genie 4 page no longer crashes</b> (your Windows m56 report). The page's YouTube embed was told to load twice before its first answer came back, and the second answer was written into the first load's memory. Each frame load now has its own number, so a late answer can only reach the load it belongs to.</li>
+  <li><b>Videos that autoplay muted pause while they are off screen.</b> On pages like Genie 4 (16 muted 1080p videos) only the ones you can see keep playing. The others stop and give back their decoders, and play again when you scroll to them. On the computer that page went from about 1.5 GB to 850 MB. A video you started yourself is never paused this way. The switch is <code>video.offscreen.pause</code> in about:config (on by default; per site too). Videos inside an iframe are not covered yet.</li>
+  <li><b>Wikipedia's desktop look (Vector 2022) lays out.</b> The CSS was always loaded; what broke was layout. Grid layout now exists (the article sits beside the contents list), lists styled as flex rows lay out as rows (Article | Talk, Read | Edit | View history), and <code>@supports</code> is really evaluated, which removes the black box in the search field. The mobile site benefits from the flex-list fix too.</li>
+  <li><b>The open-slum.org library sites.</b> Fixed from going through all 32 sites: addresses with capital letters (Randombook.org) loaded blank; pressing Enter in a search box now sends the key events Vue and React searches listen for (libgen.pw-style sites did nothing); <code>document.forms["name"]</code> works (libgen's dark mode); the NEW/S column on libgen no longer wraps; z-library's dropdowns no longer stand open (styles inside shadow trees); its "Most Popular" cards no longer read "undefined" (<code>outerHTML</code>); memoryoftheworld's book grid has its sizes (<code>aspect-ratio</code>); GitLab's long selector lists and fmhy.net's prefetcher no longer throw.</li>
+  <li><b>Faster when the page width changes.</b> A new width no longer restyles the whole page when no media query changes; on the computer a width step got 19-66 % faster depending on the page. On the phone this is what happens when you rotate it or the keyboard changes the page size.</li>
+  <li>diff.wikimedia.org's comment box no longer stops with "execCommand is not a function".</li>
+</ul>
+<h2>Please check</h2>
+<ol>
+  <li>deepmind.google/blog/genie-4 (or any page with many autoplaying videos): it should load and stay up. Scroll down and back: videos off screen stop, the ones you see play. about:media should show only a few decoders open. Then turn <code>video.offscreen.pause</code> off for that site in about:config, reload, and see that they all play again.</li>
+  <li>en.m.wikipedia.org and en.wikipedia.org (desktop view): the tabs (Article, Talk, Read, Edit) should sit in rows, not stacked. No black box in the search field.</li>
+  <li>A libgen or z-library mirror from open-slum.org: type a search and press Enter on the keyboard. It should search. z-library's menus should be closed until you tap them.</li>
+  <li>Rotate the phone on a long page (Wikipedia): the new layout should appear quickly and the page should not jump to the wrong place.</li>
+  <li>Play a video you started yourself and scroll it off screen: it must keep playing (sound continues).</li>
+</ol>
+<p>Export the error log after each check, whatever happened.</p>
+<p><b>Known, not fixed here:</b></p>
+<ul>
+  <li>Wikipedia's logo is an SVG image, which the browser cannot draw yet: you see its alt text in a box. Some buttons show their hidden label text ("Toggle ... subsection").</li>
+  <li>Sites behind DDoS-Guard, DiamWall, Turnstile or ALTCHA challenges (some library mirrors) still stop at the challenge.</li>
+  <li>Measured on the computer: a page whose script reads <code>location</code> and makes a MutationObserver right away takes about 4 % (0.17 ms) longer to open than in m55, and styling is 1-2 % slower on Wikipedia and Kagi while layout is 3-9 % faster. Whether to chase these is your call.</li>
+  <li>YouTube can still stop after about a minute with "Something went wrong". WhatsApp Web still needs WebSocket and crypto.subtle. Protected (DRM) video does not play.</li>
+</ul>

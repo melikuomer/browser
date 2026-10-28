@@ -1,0 +1,94 @@
+apk: out/browser-m58.apk (5109460 bytes, sha256 ec1a9794d89ad0c0f91d833e62f4c498097dc7f73e02a356193140aab50cbf12)
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: d4f6133fd8e39f88f5e3f2045944a26a3f9f1d79c610185abf45c1c8677baa8a
+Signer #1 certificate SHA-1 digest: 877bf89e950ff96c419d82b22d74bb0b9884d130
+Signer #1 certificate MD5 digest: adb67f9c849867abae74805ce74aee0c
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 2048
+Signer #1 public key SHA-256 digest: 557d5686349d39b83c3ce2679d29a882f623abf314e25d2c7d7148d3d171bf54
+Signer #1 public key SHA-1 digest: 5184cdac785331a287fab23cb941763d3d43d9de
+Signer #1 public key MD5 digest: 68f1b7d562ce15d290c471a5d3d42461
+CHECK ok   apksigner verify
+CHECK ok   signed with APK Signature Scheme v2
+  152202 classes.dex (OK - compressed)
+  212992 lib/arm64-v8a/libbrowser.so (OK)
+ 2588672 lib/x86_64/libbrowser.so (OK)
+Verification successful
+CHECK ok   zipalign -c -P 16 4
+ 2367464  Stored  2367464   0% 2026-10-28 13:20 aba86da4  lib/arm64-v8a/libbrowser.so
+ 2508736  Stored  2508736   0% 2026-10-28 13:20 3a730c8a  lib/x86_64/libbrowser.so
+CHECK ok   native libraries stored uncompressed
+package: name='dev.meliksah.browser' versionCode='46' versionName='0.58.0-m58' platformBuildVersionName='16' platformBuildVersionCode='36' compileSdkVersion='36' compileSdkVersionCodename='16'
+minSdkVersion:'26'
+targetSdkVersion:'36'
+uses-permission: name='android.permission.INTERNET'
+launchable-activity: name='dev.meliksah.browser.MainActivity'  label='' icon=''
+native-code: 'arm64-v8a' 'x86_64'
+CHECK ok   package dev.meliksah.browser
+CHECK ok   minSdk 26
+CHECK ok   targetSdk 36
+CHECK ok   launcher activity dev.meliksah.browser.MainActivity
+CHECK ok   native-code arm64-v8a x86_64
+CHECK ok   INTERNET permission
+prelude modules listed: 17; missing from assets: none
+CHECK ok   prelude and its modules in assets
+natives declared in dex: 32
+Browser video methods missing: none
+CHECK ok   Browser has the video methods media_android.c calls
+-- arm64-v8a: 2367464 bytes
+  Machine:                           AArch64
+CHECK ok   arm64-v8a: ELF machine AArch64
+  0x0000000000000001 (NEEDED)       Shared library: [libm.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libmediandk.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libaaudio.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libandroid.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libdl.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libc.so]
+  0x000000000000001e (FLAGS)        BIND_NOW 
+  0x000000006ffffffb (FLAGS_1)      NOW 
+LOAD alignments: 0x4000 0x4000 0x4000
+CHECK ok   arm64-v8a: LOAD segments 16 KB aligned
+undefined symbols: 187, unresolved against NEEDED at API 26: 0
+CHECK ok   arm64-v8a: no missing symbols
+CHECK ok   arm64-v8a: NEEDED libmediandk.so
+CHECK ok   arm64-v8a: NEEDED libaaudio.so
+CHECK ok   arm64-v8a: NEEDED libandroid.so
+media imports missing: none
+CHECK ok   arm64-v8a: media imports (MediaCodec, AAudio, ANativeWindow)
+API 28/36 media calls imported: none; named for dlsym: 2
+CHECK ok   arm64-v8a: API 36 codec store reached by dlsym, not imported
+exported Java_ symbols: 32
+CHECK ok   arm64-v8a: exported JNI symbols match the natives in the dex
+-- x86_64: 2508736 bytes
+  Machine:                           Advanced Micro Devices X86-64
+CHECK ok   x86_64: ELF machine X86-64
+  0x0000000000000001 (NEEDED)       Shared library: [libm.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libmediandk.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libaaudio.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libandroid.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libdl.so]
+  0x0000000000000001 (NEEDED)       Shared library: [libc.so]
+  0x000000000000001e (FLAGS)        BIND_NOW 
+  0x000000006ffffffb (FLAGS_1)      NOW 
+LOAD alignments: 0x4000 0x4000 0x4000
+CHECK ok   x86_64: LOAD segments 16 KB aligned
+undefined symbols: 189, unresolved against NEEDED at API 26: 0
+CHECK ok   x86_64: no missing symbols
+CHECK ok   x86_64: NEEDED libmediandk.so
+CHECK ok   x86_64: NEEDED libaaudio.so
+CHECK ok   x86_64: NEEDED libandroid.so
+media imports missing: none
+CHECK ok   x86_64: media imports (MediaCodec, AAudio, ANativeWindow)
+API 28/36 media calls imported: none; named for dlsym: 2
+CHECK ok   x86_64: API 36 codec store reached by dlsym, not imported
+exported Java_ symbols: 32
+CHECK ok   x86_64: exported JNI symbols match the natives in the dex
+checks passed 30 failed 0
