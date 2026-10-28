@@ -2797,6 +2797,26 @@ static void test_list_as_flex(void)
     free(parsed.items);
 }
 
+// #126: libgen's navbar (<li> flex items holding <a style="display:block;padding:0 8px">) drew "NEW/S", "FORU/M":
+// the item's max-content took a nested block's left padding but not its right padding, border or margin, so
+// the item came out 8 px narrow and its last letter wrapped. Text is 8 px a character here.
+static void test_flex_item_nested_block_right_frame(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style>"
+                                "<div style='display:flex'><div><a style='display:block;padding:0 8px'>NEWS</a></div><div>NEXT</div></div>"
+                                "<div style='display:flex'><div><p style='margin:0 6px 0 0;border-right:2px solid'>ABOUT</p></div><div>AFTER</div></div>", 400);
+    const Item *news = text_item(&parsed, "NEWS");
+    const Item *next = text_item(&parsed, "NEXT");
+    snprintf(detail, sizeof detail, "NEWS %s at %.1f,%.1f NEXT %.1f,%.1f", news ? "whole" : "split", news ? news->x : -1, news ? news->y : -1,
+             next ? next->x : -1, next ? next->y : -1);
+    check(news && next && near(news->x, 8) && near(next->x, 48) && near(next->y, news->y), "flex_item_counts_nested_right_padding", detail);
+    const Item *about = text_item(&parsed, "ABOUT");
+    const Item *after = text_item(&parsed, "AFTER");
+    snprintf(detail, sizeof detail, "ABOUT %s at %.1f AFTER %.1f", about ? "whole" : "split", about ? about->x : -1, after ? after->x : -1);
+    check(about && after && near(after->x, 48), "flex_item_counts_nested_right_margin_and_border", detail);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -2819,6 +2839,7 @@ int main(int argument_count, char **arguments)
     test_styled();
     test_boxes();
     test_flex_stretch();
+    test_flex_item_nested_block_right_frame();
     test_absolute_height_from_insets();
     test_tables();
     test_table_model();
