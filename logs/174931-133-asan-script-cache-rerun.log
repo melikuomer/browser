@@ -1,0 +1,4 @@
+FAIL flush_returns_when_paused_mid_job: flush still waiting 2 s after the paused writer finished its job (writes then 1, at the end 3)
+suite script_cache: passed 26 failed 1 skipped 0
+suite script_cache: passed 27 failed 0 skipped 0
+suite script_cache: passed 27 failed 0 skipped 0

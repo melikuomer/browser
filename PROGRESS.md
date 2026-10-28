@@ -6060,3 +6060,28 @@
   Green: browser 187/0/0, web_globals 450/0/0 [logs/165903-133-green-browser-clipboard.log; web_globals alone
   logs/165554-133-green-copy-commands.log]. Linux live: a button doing execCommand('copy') set the title "copied true"
   and another X client read "Text the button copies." from CLIPBOARD. exe rebuilt (compiles).
+- Phase 1 host suites on 49c6b8c [logs/170224-133-host-tests.log] (clang 22.1.8 = zig cc; openjdk 21.0.12.1): "suites
+  failed 0"; text_select 24/0/0, layout 282/0/0, style 92/0/0, web_globals 450/0/0, browser 187/0/0, js_scripts
+  34/0/0, windows_compile 44/0/0, macos_compile 40/0/0, html5lib_tokenizer 6976/0/60 (standing skips), "suite wpt_fast:
+  passed 273 failed 265 skipped 0 (regressions 0, improved 14)", linux_smoke 30/0/0; no other skips (45 suites).
+- ASan+UBSan (gcc 14.2.0) [logs/172200-133-asan.log]: "suites failed 1" = script_cache
+  flush_returns_when_paused_mid_job ("flush still waiting 2 s after the paused writer finished its job"), the known #122
+  flake (queue item #122; script_cache untouched here). Rerun x3 [logs/174931-133-asan-script-cache-rerun.log]: FAIL
+  once, 27/0/0 twice. Every suite this branch touched is clean under ASan: text_select 24/0/0, layout 282/0/0,
+  web_globals 450/0/0, browser 187/0/0, js_dom 95/0/0, js_scripts 34/0/0; the one SEGV is test_error_log's deliberate
+  crash child. Skipped under SANITIZE by design: linux_smoke, DomTest, BrowserTest, raster_diff. TSan not run (no
+  threaded code changed).
+- Speedometer [logs/175022-133-speedometer.log]: 20 of 20 "done true", 20 "no error".
+- prelude A/B vs b39b81b (clang, 15 rounds x 21, load 0.3-1.1, no other worker): example.com navigate SLOWER +5.7 % /
+  +6.4 % [logs/175041-133-prelude-ab-1*, 175140-133-prelude-ab-2*]; google navigate +1.8 % / within noise; "touched"
+  (navigate + location + MutationObserver) FASTER -2.7 to -4.1 % on both pages in both runs. Variant without the
+  execCommand change (clipboard kept): example navigate within noise, touched still -4.3 % / -4.5 %
+  [logs/175242-133-prelude-ab-variant-no-execcommand*]. Moving the copy body into selection.js (read on first use,
+  web_globals 450/0/0, browser 187/0/0 [logs/175346-133-green-copy-lazy.log]) did not change it: example navigate
+  +4.3 % / +6.9 %, touched -3.7 % / -3.7 % [logs/175418-133-prelude-ab-3*, 175438-133-prelude-ab-4*]. Only the first
+  page loop of each bench process moves while the later, larger loop gets faster; my hypothesis (not checked) is
+  QuickJS's GC trigger landing in a different loop, not ~200 us of work in ten lines. Reported as a measured cost,
+  not chased (NOTES "#133").
+- After the selection.js move, host suites again [logs/175524-133-host-tests-2.log]: "suites failed 0"; web_globals: passed 450 failed 0 skipped 0, browser: passed 187 failed 0 skipped 0, wpt_fast: passed 273 failed 265 skipped 0 (regressions 0, improved 14), linux_smoke: passed 30 failed 0 skipped 0.
+- No build, no publish, not merged (brief). Remaining scope listed in NOTES "#133" (field selection, Android, DOM
+  sync, word-snapping drags).

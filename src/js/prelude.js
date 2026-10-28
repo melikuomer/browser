@@ -2153,10 +2153,8 @@
         define(documentPrototype, 'hasFocus', function () { return true; });
         // Editing commands are not done here (no contenteditable editing): each answers as a browser
         // does for a command it does not support. wpDiscuz's Quill calls execCommand at load (#125).
-        // Except 'copy' (#133): the 'copy' event goes to the focused element (else the body), and
-        // unless a listener took over with clipboardData.setData + preventDefault, the focused
-        // field's selected text or the document selection is what is copied. true when text went
-        // to the clipboard (clipboard.js and "copy" buttons check it).
+        // Except 'copy' (#133, selection.js copyCommand, read in on first use: the per-page prelude
+        // stays as small as it was).
         var unsupportedCommand = function () { return false; };
         ['queryCommandState', 'queryCommandIndeterm'].forEach(function (name) {
             define(documentPrototype, name, unsupportedCommand);
@@ -2164,35 +2162,7 @@
         var isCopy = function (name) { return String(name).toLowerCase() === 'copy'; };
         define(documentPrototype, 'queryCommandSupported', isCopy);
         define(documentPrototype, 'queryCommandEnabled', isCopy);
-        define(documentPrototype, 'execCommand', function (name) {
-            if (!isCopy(name))
-                return false;
-            var data = Object.create(null);
-            var clipboardData = {
-                setData: function (type, value) { data[String(type).toLowerCase()] = String(value); },
-                getData: function (type) { var value = data[String(type).toLowerCase()]; return value === undefined ? '' : value; },
-                clearData: function (type) { if (type === undefined) data = Object.create(null); else delete data[String(type).toLowerCase()]; },
-                get types() { return Object.keys(data); },
-                items: [], files: [], dropEffect: 'none', effectAllowed: 'uninitialized'
-            };
-            var focused = this.activeElement;
-            var target = focused && focused !== this.body ? focused : (this.body || this.documentElement);
-            var event = new global.ClipboardEvent('copy', { bubbles: true, cancelable: true, composed: true });
-            Object.defineProperty(event, 'clipboardData', { value: clipboardData, configurable: true });
-            var text;
-            if (target && !target.dispatchEvent(event)) {
-                text = data['text/plain'] !== undefined ? data['text/plain'] : data.text;
-            } else if (focused && (focused.localName === 'textarea' || focused.localName === 'input') && typeof focused.selectionStart === 'number') {
-                text = String(focused.value).slice(focused.selectionStart, focused.selectionEnd);
-            } else {
-                var selection = global.getSelection();
-                text = selection ? selection.toString() : '';
-            }
-            if (!text)
-                return false;
-            native.clipboardWrite(text);
-            return true;
-        });
+        define(documentPrototype, 'execCommand', function (name) { return isCopy(name) && selectionModule().copyCommand(this); });
         define(documentPrototype, 'queryCommandValue', function () { return ''; });
         // compareDocumentPosition: the DOCUMENT_POSITION_* bits for this vs other.
         var positionNames = ['DISCONNECTED', 'PRECEDING', 'FOLLOWING', 'CONTAINS', 'CONTAINED_BY', 'IMPLEMENTATION_SPECIFIC'];

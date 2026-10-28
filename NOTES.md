@@ -2904,3 +2904,35 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
   own work is on the measured path. My reading, not measured: the cost tracks the prelude's size or layout (a GC
   threshold or allocation boundary crossed inside the bench), not any one feature. Shipped as is; whether to chase it
   is the owner's call.
+
+## #133 text selection and copy (branch select)
+- **Where the user's selection lives: the skin, over the display list** (src/c/text_select.c, shared by the Win32 and
+  Linux skins). A point is (TEXT item ordinal, byte offset); widths are the skin's glyph advances, the ones raster.c
+  pens with, so hit tests and the highlight land on the drawn glyphs. Copying takes what is drawn: collapsed
+  whitespace, '\n' between lines, ' ' for a gap between runs on one line. Chosen over a DOM-Range selection driven by
+  the core because the display list already carries exact text positions, and mapping a point to a DOM text offset
+  would need layout to keep source offsets through whitespace collapsing (it does not). Costs: list order is paint
+  order (a positioned box's text joins a drag where its layer paints); a selection survives a new list only while its
+  two end runs keep their text (text_selection_holds), so a page that re-lays out under the selection drops it.
+- **Gestures**: press/drag, shift-press extends, 2 presses = word (letters, digits, non-ASCII bytes, _ and '),
+  3 = paragraph (runs whose baselines step less than 1.8 em), Ctrl+A, Ctrl+C when the page has the keyboard. A release
+  after a selection gesture is not a click, so links and fields only see plain clicks. Win32 adds SetCapture during
+  the drag and a right-click menu (Copy, Select all). The highlight is #3390FF at 40 % blended over the drawn page.
+- **Script copy**: execCommand('copy') fires the 'copy' ClipboardEvent (setData + preventDefault wins), else copies the
+  focused field's selection or getSelection().toString(); navigator.clipboard.writeText resolves; reading is refused.
+  Text goes JS -> JsPageRequests.clipboard_text -> browser_tab.c -> Platform.command "clipboard.write" -> skin clipboard.
+  No permission prompt and no user-activation check (a page can write the clipboard whenever its script runs).
+- **Not done, listed for later**: (1) selection inside a focused input/textarea: the skins' LineEditor still has only
+  Ctrl+A (select all) and Ctrl+C copies the whole field; no shift+arrow or mouse selection inside a field. (2) Android:
+  no long-press handles or ClipboardManager; the core sends clipboard.write to the Android skin too, which ignores it.
+  (3) The user's selection is not the DOM's: getSelection() does not see it, selectionchange does not fire, and a user
+  Ctrl+C does not fire the page's 'copy' event. (4) Selection is not extended by word/paragraph while dragging after a
+  double/triple click (Chrome snaps to words). (5) Text in clipped boxes is selectable where it is clipped away. (6) The
+  Win32 skin is compiled only (zig cross build), never run: no Windows or Wine here; the Linux skin was checked by hand
+  and by linux_smoke.
+- **Measured (prelude_ab vs b39b81b, two runs each, logs/175041/175140/175418/175438-133-prelude-ab-*-verdict.log):**
+  example.com navigate +4.3 to +6.9 % slower (A/A within +-1.6 %), google navigate within noise or +1.8 %, "touched"
+  -2.7 to -4.1 % faster on both pages. Without the execCommand change, navigate is within noise and touched is still
+  about 4 % faster (logs/175242-133-prelude-ab-variant-no-execcommand-verdict.log). The slower number is only the
+  first page loop of each bench process. Hypothesis, not measured: QuickJS's GC threshold falls in a different loop.
+  Kept; whether to chase it is the owner's call.
