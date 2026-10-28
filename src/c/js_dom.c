@@ -391,6 +391,7 @@ enum {
     PROPERTY_ID,
     PROPERTY_CLASS_NAME,
     PROPERTY_INNER_HTML,
+    PROPERTY_OUTER_HTML,
     PROPERTY_CHILDREN,
     PROPERTY_FIRST_ELEMENT_CHILD,
     PROPERTY_LAST_ELEMENT_CHILD,
@@ -717,6 +718,11 @@ static JSValue node_get(JSContext *context, JSValueConst this_value, int magic)
     case PROPERTY_INNER_HTML: {
         size_t length;
         char *html = document_serialize_children(document, node, &length);
+        return string_value(page, html, length);
+    }
+    case PROPERTY_OUTER_HTML: {
+        size_t length;
+        char *html = document_serialize_node(document, node, &length);
         return string_value(page, html, length);
     }
     case PROPERTY_CLASS_LIST:
@@ -4237,6 +4243,8 @@ static const JSCFunctionListEntry element_functions[] = {
     JS_CGETSET_MAGIC_DEF("id", node_get, node_set, PROPERTY_ID),
     JS_CGETSET_MAGIC_DEF("className", node_get, node_set, PROPERTY_CLASS_NAME),
     JS_CGETSET_MAGIC_DEF("innerHTML", node_get, node_set, PROPERTY_INNER_HTML),
+    // The setter is the prelude's (parse in context, replace): see outerHTML there.
+    JS_CGETSET_MAGIC_DEF("outerHTML", node_get, NULL, PROPERTY_OUTER_HTML),
     JS_CGETSET_MAGIC_DEF("children", node_get, NULL, PROPERTY_CHILDREN),
     JS_CGETSET_MAGIC_DEF("firstElementChild", node_get, NULL, PROPERTY_FIRST_ELEMENT_CHILD),
     JS_CGETSET_MAGIC_DEF("lastElementChild", node_get, NULL, PROPERTY_LAST_ELEMENT_CHILD),

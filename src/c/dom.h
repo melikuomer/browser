@@ -345,6 +345,8 @@ uint32_t document_import_subtree(Document *target, const Document *source, uint3
 
 // innerHTML getter: the children serialized as HTML (document_release it).
 char *document_serialize_children(const Document *document, uint32_t node, size_t *length);
+// The node itself and its subtree (outerHTML). Same buffer rules as above.
+char *document_serialize_node(const Document *document, uint32_t node, size_t *length);
 
 // innerHTML setter: parses html with the full-document tree builder, then moves what it
 // put in <body> under parent, replacing parent's children. Scripts in it never run (the

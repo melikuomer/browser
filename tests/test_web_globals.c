@@ -1465,6 +1465,15 @@ static void test_shadow_styles(JsProcess *process)
     EXPECT(tab, "getComputedStyle(document.getElementById('outside')).display; var late = document.createElement('div'); document.body.appendChild(late);"
                 "var lateRoot = late.attachShadow({ mode: 'open' }); lateRoot.innerHTML = '<style>.wrap { display: none }</style><div class=wrap id=lateHidden>x</div>';"
                 "getComputedStyle(lateRoot.getElementById('lateHidden')).display", "none", "shadow_style_element_after_first_style");
+    // #126: z-lib's <z-masonry> builds its shadow content from each child's outerHTML; there was no
+    // outerHTML at all, so every Most Popular card read "undefined".
+    EXPECT(tab, "var box = document.createElement('div'); box.innerHTML = '<a href=\"/b?x=1&amp;y=2\" class=c>A &lt; B</a><br><p>t</p>'; document.body.appendChild(box);"
+                "var link = box.firstChild; var before = [link.outerHTML, box.children[1].outerHTML];"
+                "box.lastChild.outerHTML = '<i>one</i><b>two</b>';"
+                "var detached = 'none'; try { document.createElement('span').outerHTML = '<u></u>'; } catch (error) { detached = error.name; }"
+                "before.concat([box.innerHTML, detached, 'outerHTML' in Element.prototype]).join(' | ')",
+           "<a href=\"/b?x=1&amp;y=2\" class=\"c\">A &lt; B</a> | <br> | <a href=\"/b?x=1&amp;y=2\" class=\"c\">A &lt; B</a><br><i>one</i><b>two</b> | NoModificationAllowedError | true",
+           "element_outer_html");
     js_tab_destroy(tab);
 }
 
