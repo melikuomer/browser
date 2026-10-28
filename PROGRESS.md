@@ -5922,3 +5922,12 @@
   about 114/0/0, media 88/0/0, script_cache 27/0/0, html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree
   1792/0/0, ShellTest 14/0/0, DomTest 17/0/0, BrowserTest 17/0/0, "suite wpt_fast: passed 273 failed 265 skipped 0
   (regressions 0, improved 14)", kagi_stream 2/0/0, raster_diff 6/0/0, linux_smoke 28/0/0; no other skips (40 suites).
+- 12:41-13:08 ASan+UBSan, all C suites, same frozen tree [logs/124141-129-asan.log] (gcc 14.2.0): "suites failed 0",
+  exit 0. layout 280/0/0, css 34/0/0, style 92/0/0, url 97/0/0, config 36/0/0, js_dom 95/0/0, js_forms 45/0/0,
+  web_globals 439/0/0, script_cache 27/0/0 (the #122 flush flake did not show), browser 186/0/0, media_element 70/0/0
+  (threaded_huge_append_keeps_pictures compiled out under sanitizers, as before), about 114/0/0, html5lib_tokenizer
+  6976/0/60. The one ASan SEGV report is test_error_log's deliberate crash child (tests/test_error_log.c:140). Skipped
+  under SANITIZE by design: linux_smoke, DomTest, BrowserTest, raster_diff.
+- 13:08-13:12 TSan (gcc 14.2.0 -fsanitize=thread -Wno-error=tsan, under setarch x86_64 -R; run.sh's source lists, script
+  kept as logs/130851-129-tsan-script.sh) [logs/130851-129-tsan.log]: browser 186/0/0, media_element 70/0/0, about
+  114/0/0; "tsan suites failed 0"; ThreadSanitizer warnings 0.
