@@ -1,0 +1,11 @@
+start: 2026-10-28 12:15:09, load: 0.16 0.14 0.05, tree: 26e8ab3
+/bin/bash: line 1: java: command not found
+(host cc: clang version 22.1.8; sanitize: none)
+ld.lld: error: cannot open /home/meliksah/.cache/zig/o/2f5042e7890e59f7a42b76ba012ac662/crt1.o: No such file or directory
+ld.lld: error: cannot open /home/meliksah/.cache/zig/o/0021963d6c6f9df013ec58c6bfeedea2/libm.so.6: No such file or directory
+ld.lld: error: cannot open /home/meliksah/.cache/zig/o/0021963d6c6f9df013ec58c6bfeedea2/libc.so.6: No such file or directory
+ld.lld: error: cannot open /home/meliksah/.cache/zig/o/0021963d6c6f9df013ec58c6bfeedea2/libld.so.2: No such file or directory
+ld.lld: error: cannot open /home/meliksah/.cache/zig/o/0021963d6c6f9df013ec58c6bfeedea2/libresolv.so.2: No such file or directory
+ld.lld: error: cannot open /home/meliksah/.cache/zig/o/849ef9dbb46616c5ee65f740027a30a7/libc_nonshared.a: No such file or directory
+ld.lld: error: cannot open /home/meliksah/.cache/zig/o/60db81903a0e848d8bd8904004a23656/libcompiler_rt.a: No such file or directory
+exit 1

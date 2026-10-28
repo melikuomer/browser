@@ -5909,3 +5909,16 @@
   appended sections (both sides kept, in merge order). One code conflict: src/c/js_page.h (vidpause): HEAD (slum) added
   the js_dom_dispatch_key declaration and vidpause added js_page_node_box at the same spot after js_dom_dispatch;
   resolved by keeping both declarations, slum's first. src/c/browser.c (vidpause + resize) auto-merged.
+- 12:15-12:16 host suites, first attempt [logs/121509-129-host-tests.log]: INVALID, environment: every zig cc link
+  failed "ld.lld: cannot open ~/.cache/zig/o/<hash>/crt1.o / libc.so.6 / libcompiler_rt.a" (exit 1, no suite ran).
+  ~/.cache/zig/o was cleared but ~/.cache/zig/h (292 MB of manifests) still names the deleted objects, so zig believes
+  libc is built. Not deleted by me: every zig step of #129 runs with ZIG_GLOBAL_CACHE_DIR=~/.cache/zig-w-1e6f42 (a fresh
+  cache; a trivial link took 36 s cold, 57 MB). The shared cache stays broken for everyone else until ~/.cache/zig/h
+  (or the whole ~/.cache/zig) is removed: the owner's call.
+- 12:17-12:41 Phase 1 host suites on the frozen merged tree out/tmp-w-1e6f42/frozen (26e8ab3, code = caceea3)
+  [logs/121758-129-host-tests-2.log] (load 0.66 at start; clang 22.1.8 = zig cc; openjdk 21.0.12.1): "suites failed 0",
+  exit 0. layout 280/0/0, css 34/0/0, style 92/0/0, selector 100/0/0, forms 62/0/0, url 97/0/0, config 36/0/0, js_seam
+  43/0/0, js_dom 95/0/0, js_forms 45/0/0, js_frames 49/0/0, web_globals 439/0/0, browser 186/0/0, media_element 71/0/0,
+  about 114/0/0, media 88/0/0, script_cache 27/0/0, html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree
+  1792/0/0, ShellTest 14/0/0, DomTest 17/0/0, BrowserTest 17/0/0, "suite wpt_fast: passed 273 failed 265 skipped 0
+  (regressions 0, improved 14)", kagi_stream 2/0/0, raster_diff 6/0/0, linux_smoke 28/0/0; no other skips (40 suites).
