@@ -6020,3 +6020,16 @@
   out/browser-unnamed-linux left [logs/145724-131-build-linux-release.log]. check-linux.sh "checks passed 9 failed 0"
   [logs/145919-131-check-linux-release.log]. No APK or exe rebuilt (brief); build.sh / build-windows.sh run only up
   to their refusal (negative checks), the rename paths are bash -n checked. Not published. Usage 27 %.
+
+## #133 text selection and copy (w-a4d0e1, branch select, worktree ~/projects/browser-wt/select, 2026-10-28)
+- Start: usage 28 % weekly all-models. INBOX read to the 2026-10-28 #131 entry. Branch select from main b39b81b.
+- Design (my call, recorded in NOTES "#133"): the user's selection lives in the desktop skins over the display list
+  (what is drawn and copied: collapsed whitespace, list order), in one shared C file src/c/text_select.c used by the
+  Win32 and Linux skins: hit test (x, y) -> (TEXT run ordinal, byte offset) with the skin's own glyph advances, word /
+  paragraph / all, the copied text, highlight boxes and a premultiplied blend. Not connected to the DOM Selection
+  (src/js/selection.js) yet.
+- Red: tests/test_text_select.c against a do-nothing stub, 19 FAIL of 24 [logs/163355-133-red-text-select.log].
+  Green with src/c/text_select.c: text_select 24/0/0 [logs/163413-133-green-text-select.log]; plus test_layout
+  test_text_selection_over_layout (select-all and double-click over real layout runs): layout 282/0/0, text_select
+  24/0/0 [logs/163452-133-green-layout-text-select.log]; gcc ASan+UBSan text_select 24/0/0
+  [logs/163538-133-asan-text-select.log]. tests/run.sh and tests/suite.sh: suite text_select; text_select.c in CORE.
