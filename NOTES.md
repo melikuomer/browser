@@ -2793,3 +2793,19 @@ are wide; phone not measured):
 | 2 | - | - | +2.2 % (+-3.1) | +1.3 % (+-4.4) | logs/*-126-layout-ab-2.log |
 
 Every total within noise in run 2; marginalia's style +3.0 % in run 1 did not repeat. Kept, no cost recorded.
+
+Prelude A/B for #126 (tests/measure/prelude_ab.sh c27de7b, clang 22.1.8, 15 rounds, load 3.3-3.8 from other jobs):
+
+| tree | example.com navigate | example.com touched | google navigate | google touched | log |
+|---|---|---|---|---|---|
+| outerHTML setter defined in the prelude (4fb3237) | +5.2 % SLOWER | within noise | within noise | within noise | logs/*-126-prelude-ab.log |
+| same, again | +6.6 % SLOWER | within noise | within noise | within noise | logs/*-126-prelude-ab-2.log |
+| same minus that block (9 rounds, measurement only) | within noise (+-9.4) | within noise | within noise | within noise | logs/*-126-prelude-ab-variant-no-outer.log |
+| setter native (51f58ed) | within noise (+-4.6) | within noise | within noise | +8.1 % SLOWER | logs/*-126-prelude-ab-3.log |
+| same, again | within noise (+-4.5) | +5.2 % SLOWER | within noise | +3.5 % SLOWER | logs/*-126-prelude-ab-4.log |
+
+Decision: the setter moved to C (51f58ed), which removed the repeatable navigate cost. "touched" (location.href + a new
+MutationObserver) read slower in two of the last four runs and within noise in the other two; 51f58ed changes no code
+on that path, so I read it as load drift, but it is not settled: re-measure on a quiet machine before release.
+example.com navigation takes one more 64 KB page-arena chunk (1114112 -> 1179648 B) in every run, with or without the
+outerHTML block: the prelude's additions crossed a chunk boundary on that page.

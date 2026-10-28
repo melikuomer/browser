@@ -5843,3 +5843,14 @@
 - Not fixed, follow-ups: DiamWall (4 sites, HTTP 513 challenge; curl probing of the challenge was refused by the
   permission classifier, so I stopped there), DDoS-Guard JS challenge needs WebSocket (annas search x3), Turnstile on
   welib search, ALTCHA on sci-hub search (x4, to check), liber3 pbkdf2 >20 s in QuickJS, SVG <img>.
+- 03:14-03:36 more causes: shadow <style> (3bf81f3, cf3b606), outerHTML (c307991, setter moved to C in 51f58ed),
+  aspect-ratio (a3e4dd3). Each red then green, logs in the commit bodies.
+- 03:39 host suites [logs/033925-126-host-tests.log] (clang 22.1.8, openjdk 21.0.12.1): "suites failed 0"; layout 280/0/0,
+  web_globals 439/0/0, js_dom 95/0/0, js_forms 45/0/0, url 97/0/0, html5lib_tokenizer 6976/0/60 (standing skips),
+  html5lib_tree 1792/0/0, "suite wpt_fast: passed 273 failed 265 skipped 0 (regressions 0, improved 14)", linux_smoke 28/0/0.
+- 03:40-04:25 after-run of all 32 fronts + 21 searches [logs/*-126-sites-after.log, logs/126-sites-after/]; SITES-slum.md (4fb3237).
+- 04:07 ASan+UBSan all suites (gcc 14.2.0) [logs/040756-126-asan.log]: "suites failed 0"; the one ASan SEGV report is
+  test_error_log's deliberate crash child (tests/test_error_log.c:140), as designed.
+- 04:39 layout A/B x2 [logs/043959-126-layout-ab.log, 044140-...-2.log]: gate hackernews PASS; all within noise in run 2.
+- 05:04 Speedometer [logs/050405-126-speedometer.log]: 20/20 "done true", 20 "no error" (fixture symlinked from the main tree).
+- 05:15-05:50 prelude A/B x4 + variant: see NOTES #126. No APK/exe/Linux release built (brief). Usage 19-20 %.
