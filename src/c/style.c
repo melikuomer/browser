@@ -722,7 +722,8 @@ void style_note_subtree(Document *document, uint32_t root)
     uint32_t parent = document->nodes[root].parent;
     if (parent != NODE_NONE)
         style_note_element(document, parent);
-    if (document->nodes[root].kind != NODE_ELEMENT)
+    // A shadow root is walked too: innerHTML on it is how components bring their <style>.
+    if (document->nodes[root].kind != NODE_ELEMENT && !(document->nodes[root].flags & NODE_FLAG_SHADOW_ROOT))
         return;
     for (uint32_t node = root; node != NODE_NONE; node = document_next_in_subtree(document, root, node)) {
         if (document->nodes[node].kind == NODE_ELEMENT && document->nodes[node].tag == TAG_STYLE)

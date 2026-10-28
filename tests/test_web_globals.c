@@ -1460,6 +1460,11 @@ static void test_shadow_styles(JsProcess *process)
     EXPECT(tab, "root.querySelector('style').textContent = '.wrap { display: inline }'; var after = getComputedStyle(root.getElementById('hidden')).display;"
                 "root.querySelector('style').remove(); [after, getComputedStyle(root.getElementById('hidden')).display, getComputedStyle(host).marginLeft].join()",
            "inline,block,0px", "shadow_style_element_changes");
+    // The usual order on a real page: styles were computed before the component filled its shadow root
+    // (z-lib's scripts run after first layout), so the new <style> arrives through the mutation path.
+    EXPECT(tab, "getComputedStyle(document.getElementById('outside')).display; var late = document.createElement('div'); document.body.appendChild(late);"
+                "var lateRoot = late.attachShadow({ mode: 'open' }); lateRoot.innerHTML = '<style>.wrap { display: none }</style><div class=wrap id=lateHidden>x</div>';"
+                "getComputedStyle(lateRoot.getElementById('lateHidden')).display", "none", "shadow_style_element_after_first_style");
     js_tab_destroy(tab);
 }
 
