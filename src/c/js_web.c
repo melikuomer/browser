@@ -2326,6 +2326,21 @@ static JSValue native_download(JSContext *context, JSValueConst this_value, int 
     return JS_UNDEFINED;
 }
 
+// native.clipboardWrite(text): execCommand('copy') and navigator.clipboard.writeText (#133).
+// Kept in the page arena until the shell takes it; the newest text wins.
+static JSValue native_clipboard_write(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 1)
+        return JS_UNDEFINED;
+    JsPageRequests *requests = &page->requests;
+    if (keep_request_string(page, &requests->clipboard_text, &requests->clipboard_text_length, context, arguments[0]) != 0)
+        return JS_EXCEPTION;
+    requests->has_clipboard = 1;
+    return JS_UNDEFINED;
+}
+
 // native.createDocument(kind, title): a document made by script (m10), as a new page in
 // this realm (js_document_page_create). kind 0: empty (new Document(), createDocument);
 // 1: createHTMLDocument (doctype, html, head, title when title is a string, body).
@@ -3077,7 +3092,7 @@ void js_web_install(JsPage *page)
         int length;
     } functions[] = {
         {"url", native_url, 0},           {"setUrl", native_set_url, 1},
-        {"request", native_request, 4},   {"now", native_now, 0}, {"download", native_download, 3}, {"createDocument", native_create_document, 2},
+        {"request", native_request, 4},   {"now", native_now, 0}, {"download", native_download, 3}, {"clipboardWrite", native_clipboard_write, 1}, {"createDocument", native_create_document, 2},
         {"cloneDocument", native_clone_document, 2}, {"createDocumentType", native_create_document_type, 1},
         {"viewport", native_viewport, 0}, {"historyLength", native_history_length, 0},
         {"storage", native_storage, 5},   {"currentScript", native_current_script, 0},
@@ -3184,7 +3199,7 @@ int js_tab_take_requests(JsTab *tab, JsPageRequests *requests)
     take_frame_requests(page, requests);
     JsPageRequests *pending = &page->requests;
     int any = pending->navigate_url || pending->reload || pending->history_url || pending->has_history_delta || pending->has_scroll ||
-              pending->wants_frame || pending->has_download;
+              pending->wants_frame || pending->has_download || pending->has_clipboard;
     if (!any)
         return requests->frame_navigation_count > 0 || requests->wants_frame;
     JsFrameNavigation *frame_navigations = requests->frame_navigations;
@@ -3207,6 +3222,11 @@ int js_tab_take_requests(JsTab *tab, JsPageRequests *requests)
         arena_release(page->document->arena, pending->download_bytes);
     if (requests->has_download && (!requests->download_name || !requests->download_type || !requests->download_bytes))
         requests->has_download = 0;  // out of memory copying: dropped rather than half-sent
+    requests->clipboard_text = pending->clipboard_text ? heap_copy(pending->clipboard_text, pending->clipboard_text_length) : NULL;
+    if (pending->clipboard_text)
+        arena_release(page->document->arena, pending->clipboard_text);
+    if (requests->has_clipboard && !requests->clipboard_text)
+        requests->has_clipboard = 0;
     if (pending->navigate_url)
         arena_release(page->document->arena, pending->navigate_url);
     if (pending->history_url)
@@ -3228,6 +3248,9 @@ void js_page_requests_free(JsPageRequests *requests)
     requests->download_type = NULL;
     requests->download_bytes = NULL;
     requests->has_download = 0;
+    free(requests->clipboard_text);
+    requests->clipboard_text = NULL;
+    requests->has_clipboard = 0;
     for (uint32_t index = 0; index < requests->frame_navigation_count; index++)
         free(requests->frame_navigations[index].url);
     free(requests->frame_navigations);

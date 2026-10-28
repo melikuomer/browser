@@ -11,7 +11,8 @@
 // (localStorage per origin, sessionStorage per tab).
 //
 // Deliberately absent, so `'x' in navigator` style feature checks fail cleanly instead of
-// half-working: navigator.serviceWorker/clipboard/userAgentData, WebSocket. (fetch,
+// half-working: navigator.serviceWorker/userAgentData, WebSocket. (navigator.clipboard exists
+// since #133: writeText copies, reading is refused.) (fetch,
 // XMLHttpRequest and EventSource exist since m7.3, src/js/net.js; navigator.sendBeacon
 // since #74, on the same path.)
 (function (native) {
@@ -93,7 +94,7 @@
         });
     }
     ['Location', 'History', 'Navigator', 'Screen', 'Performance', 'Storage', 'MediaQueryList', 'VisualViewport', 'DOMStringMap',
-     'DOMImplementation'].forEach(function (name) { exposeInterface(name); });
+     'DOMImplementation', 'Clipboard'].forEach(function (name) { exposeInterface(name); });
     // window is a Window: the global's prototype (EventTarget's goes under it once a page
     // names EventTarget, eventtarget.js).
     // QuickJS tags its global object "global" with an own Symbol.toStringTag; browsers say
@@ -400,6 +401,19 @@
     define(prototype, 'sendBeacon', function sendBeacon(url, data) {
         return netModule().sendBeacon.apply(undefined, arguments);
     });
+    // navigator.clipboard (#133): writeText hands the text to the shell for the system clipboard
+    // (a page request, as downloads are); there is no permission prompt and no user-activation
+    // check. Reading is refused, as a browser that was denied the permission does.
+    var clipboardPrototype = interfacePrototype('Clipboard');
+    define(clipboardPrototype, 'writeText', function writeText(text) {
+        native.clipboardWrite(String(text));
+        return Promise.resolve();
+    });
+    var refuseRead = function () { return Promise.reject(domError('NotAllowedError', 'Read permission denied.')); };
+    define(clipboardPrototype, 'readText', refuseRead);
+    define(clipboardPrototype, 'read', refuseRead);
+    define(clipboardPrototype, 'write', function write() { return Promise.reject(domError('NotAllowedError', 'Write permission denied.')); });
+    navigatorValues.clipboard = Object.create(clipboardPrototype);
     return platformObject(prototype, navigatorValues);
     }
 
@@ -2172,10 +2186,16 @@
         define(documentPrototype, 'hasFocus', function () { return true; });
         // Editing commands are not done here (no contenteditable editing): each answers as a browser
         // does for a command it does not support. wpDiscuz's Quill calls execCommand at load (#125).
+        // Except 'copy' (#133, selection.js copyCommand, read in on first use: the per-page prelude
+        // stays as small as it was).
         var unsupportedCommand = function () { return false; };
-        ['execCommand', 'queryCommandSupported', 'queryCommandEnabled', 'queryCommandState', 'queryCommandIndeterm'].forEach(function (name) {
+        ['queryCommandState', 'queryCommandIndeterm'].forEach(function (name) {
             define(documentPrototype, name, unsupportedCommand);
         });
+        var isCopy = function (name) { return String(name).toLowerCase() === 'copy'; };
+        define(documentPrototype, 'queryCommandSupported', isCopy);
+        define(documentPrototype, 'queryCommandEnabled', isCopy);
+        define(documentPrototype, 'execCommand', function (name) { return isCopy(name) && selectionModule().copyCommand(this); });
         define(documentPrototype, 'queryCommandValue', function () { return ''; });
         // compareDocumentPosition: the DOCUMENT_POSITION_* bits for this vs other.
         var positionNames = ['DISCONNECTED', 'PRECEDING', 'FOLLOWING', 'CONTAINS', 'CONTAINED_BY', 'IMPLEMENTATION_SPECIFIC'];

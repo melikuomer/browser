@@ -358,6 +358,11 @@ typedef struct JsPageRequests {
     size_t download_type_length;
     char *download_bytes;
     size_t download_length;
+    // Text for the system clipboard (#133: execCommand('copy'), navigator.clipboard.writeText); the
+    // newest wins if several come before the shell looks.
+    int has_clipboard;
+    char *clipboard_text;
+    size_t clipboard_text_length;
     // <iframe> loads, from the page and its frames; malloc'd array and URLs.
     JsFrameNavigation *frame_navigations;
     uint32_t frame_navigation_count;

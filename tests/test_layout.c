@@ -18,6 +18,7 @@
 #include "selector.h"
 #include "form.h"
 #include "layout.h"
+#include "text_select.h"
 #include "style.h"
 
 typedef struct Item {
@@ -2726,6 +2727,46 @@ static void test_root_height_overflow(void)
     free(parsed.items);
 }
 
+// Text selection (#133) over what layout really emits: runs split at style changes and line
+// breaks, spaces where layout put them. The measure is the same table layout placed the text with.
+static float metrics_advance(void *context, uint32_t code_point, uint32_t flags, float size)
+{
+    const FontMetrics *metrics = context;
+    int face = (flags & TEXT_MONOSPACE ? FONT_FACE_MONOSPACE : FONT_FACE_REGULAR) + (flags & TEXT_BOLD ? 1 : 0);
+    float em = code_point < FONT_TABLE_SIZE ? metrics->advance[face][code_point] : metrics->fallback_advance[face];
+    return em * size;
+}
+
+static void test_text_selection_over_layout(void)
+{
+    const char *html = "<style>body{margin:0}</style><p>Hello <b>bold</b> world</p><p>Next <i>one</i></p>";
+    Document *document = html_parse(html, strlen(html));
+    size_t length;
+    char *bytes = layout_document(document, &test_metrics, 400, test_frame, &length);
+    TextMeasure measure = {metrics_advance, &test_metrics};
+    TextSelection selection;
+    text_select_all(bytes, length, &selection);
+    char out[256];
+    size_t written = text_selection_text(bytes, length, &measure, &selection, out, sizeof out - 1);
+    out[written < sizeof out - 1 ? written : sizeof out - 1] = 0;
+    snprintf(detail, sizeof detail, "'%s'", out);
+    check(strcmp(out, "Hello bold world\nNext one") == 0, "select_all_over_layout_runs", detail);
+    // A double click on "bold" takes the bold run's word.
+    TextPoint point;
+    Parsed parsed = parse_list(bytes, length);
+    const Item *bold = text_item(&parsed, "bold");
+    int found = bold && text_point_at(bytes, length, &measure, bold->x + 2, bold->y - 4, 0, 0, &point);
+    free(parsed.items);
+    if (found)
+        text_select_unit(bytes, length, point, TEXT_UNIT_WORD, &selection);
+    written = found ? text_selection_text(bytes, length, &measure, &selection, out, sizeof out - 1) : 0;
+    out[written] = 0;
+    snprintf(detail, sizeof detail, "found %d '%s'", found, out);
+    check(found && strcmp(out, "bold") == 0, "double_click_over_layout_word", detail);
+    arena_reset(test_frame);
+    document_destroy(document);
+}
+
 static void test_grid(void)
 {
     const char *base = "<style>body{margin:0} b,i{display:block;font-style:normal;font-weight:normal}</style>";
@@ -2928,5 +2969,6 @@ int main(int argument_count, char **arguments)
     test_grid();
     test_list_as_flex();
     test_root_height_overflow();
+    test_text_selection_over_layout();
     return check_summary("layout");
 }

@@ -98,6 +98,7 @@ static const LinuxButtonBinding linux_button_bindings[] = {
 #define LINUX_SKIN_PALETTE_OPEN "palette.open"
 #define LINUX_SKIN_CONSOLE_TOGGLE "console.toggle"
 #define LINUX_SKIN_LOG_EXPORT "log.export"
-static const char *const linux_skin_commands[] = {LINUX_SKIN_URL_FOCUS, LINUX_SKIN_PALETTE_OPEN, LINUX_SKIN_CONSOLE_TOGGLE, LINUX_SKIN_LOG_EXPORT};
+#define LINUX_SKIN_CLIPBOARD_WRITE "clipboard.write"  // #133: page text for the system clipboard
+static const char *const linux_skin_commands[] = {LINUX_SKIN_URL_FOCUS, LINUX_SKIN_PALETTE_OPEN, LINUX_SKIN_CONSOLE_TOGGLE, LINUX_SKIN_LOG_EXPORT, LINUX_SKIN_CLIPBOARD_WRITE};
 
 #endif

@@ -582,6 +582,7 @@ const BrowserCommand browser_commands[] = {
     {"palette.open", "List the commands", COMMAND_ARGUMENT_OPTIONAL, NULL, run_in_skin},
     {"console.toggle", "Show or hide the JavaScript console", COMMAND_ARGUMENT_NONE, NULL, run_in_skin},
     {"log.export", "Save the error log to share it", COMMAND_ARGUMENT_NONE, NULL, run_log_export},
+    {"clipboard.write", "Put this text on the system clipboard", COMMAND_ARGUMENT_TEXT, NULL, run_in_skin},
     {"cookies.clear", "Delete every cookie", COMMAND_ARGUMENT_NONE, NULL, run_cookies_clear},
     {"cache.clear", "Delete saved pages and compiled scripts", COMMAND_ARGUMENT_NONE, NULL, run_cache_clear},
     {"search.engine", "Search with google, duckduckgo, or a URL with %s", COMMAND_ARGUMENT_TEXT, NULL, run_search_engine},

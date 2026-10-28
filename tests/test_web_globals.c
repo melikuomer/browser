@@ -79,8 +79,9 @@ static void test_window_and_navigator(JsProcess *process)
     // and Cloudflare's challenge stops at "JavaScript and cookies are required" on that.
     EXPECT(tab, "document.cookie = 'probe=1'; [navigator.cookieEnabled, document.cookie.indexOf('probe=1') >= 0].join()", "true,true",
            "cookie_enabled_tells_the_truth");
-    // sendBeacon left this list in #74 (the owner asked for it: facebook's ad-pixel frame calls it).
-    EXPECT(tab, "['serviceWorker','clipboard','userAgentData','geolocation'].filter(function(k){return k in navigator}).length",
+    // sendBeacon left this list in #74 (the owner asked for it: facebook's ad-pixel frame calls it),
+    // clipboard in #133 (writeText works; reading stays refused).
+    EXPECT(tab, "['serviceWorker','userAgentData','geolocation'].filter(function(k){return k in navigator}).length",
            "0", "navigator_absent_features");
     // m7.3: fetch and XMLHttpRequest exist (src/js/net.js); WebSocket still does not.
     EXPECT(tab, "typeof fetch + typeof XMLHttpRequest + typeof WebSocket", "functionfunctionundefined", "fetch_and_xhr_no_websocket");
@@ -1165,6 +1166,60 @@ static void test_custom_element_form_fields(JsProcess *process)
     EXPECT(tab, "var input = document.getElementById('i'); var form = document.getElementById('f'); input.form = form;"
                 "[input.form === null, form.elements.length, Object.prototype.hasOwnProperty.call(input, 'form')].join()",
            "true,1,false", "form_control_keeps_its_getter");
+    js_tab_destroy(tab);
+}
+
+// The text script asked to put on the clipboard (#133), or "" when none; the requests are taken.
+static const char *clipboard_request(JsTab *tab)
+{
+    static char text[256];
+    JsPageRequests requests;
+    text[0] = 0;
+    if (js_tab_take_requests(tab, &requests) && requests.has_clipboard && requests.clipboard_text) {
+        size_t length = requests.clipboard_text_length < sizeof text - 1 ? requests.clipboard_text_length : sizeof text - 1;
+        memcpy(text, requests.clipboard_text, length);
+        text[length] = 0;
+    }
+    js_page_requests_free(&requests);
+    return text;
+}
+
+// Copy from script (#133): document.execCommand('copy') with the copy event (clipboard.js,
+// "copy to clipboard" buttons), navigator.clipboard.writeText. The text reaches the shell as a
+// page request; the skin puts it on the system clipboard.
+static void test_copy_commands(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p id=p>Hello <b>copy</b></p><textarea id=t>from the field</textarea>", "https://example.com/");
+    EXPECT(tab, "var log = []; var listener = function (event) { log.push(event.type + ':' + (event instanceof ClipboardEvent) + ':' +"
+                " (typeof event.clipboardData.setData) + ':' + event.bubbles); }; document.addEventListener('copy', listener);"
+                "var range = document.createRange(); range.selectNodeContents(document.getElementById('p'));"
+                "getSelection().removeAllRanges(); getSelection().addRange(range);"
+                "[document.queryCommandSupported('copy'), document.queryCommandEnabled('copy'), document.execCommand('copy'), log.join()].join()",
+           "true,true,true,copy:true:function:true", "exec_command_copy_fires_copy_event");
+    const char *copied = clipboard_request(tab);
+    check(strcmp(copied, "Hello copy") == 0, "exec_command_copy_writes_the_selection", copied);
+    EXPECT(tab, "document.removeEventListener('copy', listener); document.addEventListener('copy', function (event) {"
+                " event.clipboardData.setData('text/plain', 'custom text'); event.preventDefault(); }, { once: true });"
+                "document.execCommand('copy')",
+           "true", "copy_event_set_data_and_prevent_default");
+    copied = clipboard_request(tab);
+    check(strcmp(copied, "custom text") == 0, "copy_event_data_is_what_is_copied", copied);
+    EXPECT(tab, "getSelection().removeAllRanges(); var field = document.getElementById('t'); field.focus(); field.setSelectionRange(5, 8);"
+                "document.execCommand('copy')",
+           "true", "exec_command_copy_in_a_field");
+    copied = clipboard_request(tab);
+    check(strcmp(copied, "the") == 0, "field_selection_is_copied", copied);
+    EXPECT(tab, "field.blur(); getSelection().removeAllRanges(); [document.execCommand('copy'), document.execCommand('cut'),"
+                " document.queryCommandSupported('paste')].join()",
+           "false,false,false", "nothing_selected_copies_nothing");
+    check(clipboard_request(tab)[0] == 0, "nothing_selected_no_request", NULL);
+    EXPECT(tab, "var outcome = 'pending'; navigator.clipboard.writeText('written').then(function (value) { outcome = 'resolved ' + value; });"
+                "navigator.clipboard.readText().catch(function (error) { outcome += ', read ' + error.name; });"
+                "['clipboard' in navigator, navigator.clipboard === navigator.clipboard, typeof Clipboard].join()",
+           "true,true,function", "navigator_clipboard_present");
+    EXPECT(tab, "outcome", "resolved undefined, read NotAllowedError", "clipboard_write_resolves_read_is_refused");
+    copied = clipboard_request(tab);
+    check(strcmp(copied, "written") == 0, "clipboard_write_text_is_copied", copied);
     js_tab_destroy(tab);
 }
 
@@ -2463,6 +2518,7 @@ int main(int argc, char **argv)
     test_performance_observer(process);
     test_toggle_attribute(process);
     test_custom_element_form_fields(process);
+    test_copy_commands(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

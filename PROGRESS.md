@@ -6102,3 +6102,68 @@
   marginalia layout +1.6 % / +1.9 %, floor +-2.0 / +-2.5 %).
 - No build, no publish, not merged into main (brief). Branch owner1028 = 6 commits on b39b81b. Usage checked at start
   27 %.
+
+## #133 text selection and copy (w-a4d0e1, branch select, worktree ~/projects/browser-wt/select, 2026-10-28)
+- Start: usage 28 % weekly all-models. INBOX read to the 2026-10-28 #131 entry. Branch select from main b39b81b.
+- Design (my call, recorded in NOTES "#133"): the user's selection lives in the desktop skins over the display list
+  (what is drawn and copied: collapsed whitespace, list order), in one shared C file src/c/text_select.c used by the
+  Win32 and Linux skins: hit test (x, y) -> (TEXT run ordinal, byte offset) with the skin's own glyph advances, word /
+  paragraph / all, the copied text, highlight boxes and a premultiplied blend. Not connected to the DOM Selection
+  (src/js/selection.js) yet.
+- Red: tests/test_text_select.c against a do-nothing stub, 19 FAIL of 24 [logs/163355-133-red-text-select.log].
+  Green with src/c/text_select.c: text_select 24/0/0 [logs/163413-133-green-text-select.log]; plus test_layout
+  test_text_selection_over_layout (select-all and double-click over real layout runs): layout 282/0/0, text_select
+  24/0/0 [logs/163452-133-green-layout-text-select.log]; gcc ASan+UBSan text_select 24/0/0
+  [logs/163538-133-asan-text-select.log]. tests/run.sh and tests/suite.sh: suite text_select; text_select.c in CORE.
+- Skins: src/linux/linux_main.c + linux_skin.h and src/win32/win32_main.c + win32_skin.h: button-1 press on the page
+  starts a selection (2 presses = word, 3 = paragraph; Linux by X event time and 400 ms / 4 px, synthetic CurrentTime
+  never counts; Win32 by GetDoubleClickTime / SM_CX/CYDOUBLECLK), motion extends, shift-press extends, a release after
+  a drag/word/paragraph/extension is not a click (links and fields get plain clicks only, as before), Ctrl+A / Ctrl+C
+  when the page has the keyboard (fields keep their editor's keys), highlight #3390FF at 40 % over the page after
+  raster_draw, kept while text_selection_holds. Win32 only: SetCapture during the drag, right-click menu Copy (greyed
+  when empty) / Select all. scripts/build-linux.sh and build-windows.sh list text_select. tests/linux_input.c: `clicks
+  X Y N [shift]` and `drag X1 Y1 X2 Y2 [steps]` with event times.
+- Linux checks by hand on a loopback page (/tmp only): drag across two paragraphs copied "world from the selection
+  test.\nSecond paragraph with bo", double click "bold", triple click the paragraph, Ctrl+A all three blocks, click +
+  shift-click copied the span, a plain click on a link still navigated (#x). Builds: Linux
+  [logs/163922-133-build-linux-dev.log and later], exe [logs/164748-133-build-windows-dev.log] (compiles; nothing run
+  on Windows: no Windows or Wine here).
+- linux_smoke gains input_select_all_copy and input_select_word: 30/0/0 [logs/165025-133-linux-smoke.log] (new feature
+  checks: green on first run, not counted as red tests).
+- DOM copy path. Red: test_web_globals test_copy_commands 9 FAIL [logs/165400-133-red-copy-commands.log]; test_browser
+  clipboard_case FAIL [logs/165709-133-red-browser-clipboard.log]. Fix: src/c/js_seam.h JsPageRequests.has_clipboard /
+  clipboard_text; src/c/js_web.c native.clipboardWrite + take/free; src/js/prelude.js execCommand('copy') (ClipboardEvent
+  'copy' with a clipboardData at the focused element else body; setData + preventDefault wins, else the focused field's
+  selected text, else getSelection().toString(); true only when text was written), queryCommandSupported/Enabled('copy')
+  true, navigator.clipboard (writeText resolves; readText/read/write reject NotAllowedError; Clipboard interface);
+  src/c/browser_tab.c sends it as Platform.command "clipboard.write"; browser_commands.c row clipboard.write
+  (run_in_skin); win32/linux bindings + run_skin_command put it on the clipboard. navigator_absent_features now leaves
+  clipboard out (intended). tests/suite.sh: -I src/linux for the browser/about/media_element build (the gap #132 hit).
+  Green: browser 187/0/0, web_globals 450/0/0 [logs/165903-133-green-browser-clipboard.log; web_globals alone
+  logs/165554-133-green-copy-commands.log]. Linux live: a button doing execCommand('copy') set the title "copied true"
+  and another X client read "Text the button copies." from CLIPBOARD. exe rebuilt (compiles).
+- Phase 1 host suites on 49c6b8c [logs/170224-133-host-tests.log] (clang 22.1.8 = zig cc; openjdk 21.0.12.1): "suites
+  failed 0"; text_select 24/0/0, layout 282/0/0, style 92/0/0, web_globals 450/0/0, browser 187/0/0, js_scripts
+  34/0/0, windows_compile 44/0/0, macos_compile 40/0/0, html5lib_tokenizer 6976/0/60 (standing skips), "suite wpt_fast:
+  passed 273 failed 265 skipped 0 (regressions 0, improved 14)", linux_smoke 30/0/0; no other skips (45 suites).
+- ASan+UBSan (gcc 14.2.0) [logs/172200-133-asan.log]: "suites failed 1" = script_cache
+  flush_returns_when_paused_mid_job ("flush still waiting 2 s after the paused writer finished its job"), the known #122
+  flake (queue item #122; script_cache untouched here). Rerun x3 [logs/174931-133-asan-script-cache-rerun.log]: FAIL
+  once, 27/0/0 twice. Every suite this branch touched is clean under ASan: text_select 24/0/0, layout 282/0/0,
+  web_globals 450/0/0, browser 187/0/0, js_dom 95/0/0, js_scripts 34/0/0; the one SEGV is test_error_log's deliberate
+  crash child. Skipped under SANITIZE by design: linux_smoke, DomTest, BrowserTest, raster_diff. TSan not run (no
+  threaded code changed).
+- Speedometer [logs/175022-133-speedometer.log]: 20 of 20 "done true", 20 "no error".
+- prelude A/B vs b39b81b (clang, 15 rounds x 21, load 0.3-1.1, no other worker): example.com navigate SLOWER +5.7 % /
+  +6.4 % [logs/175041-133-prelude-ab-1*, 175140-133-prelude-ab-2*]; google navigate +1.8 % / within noise; "touched"
+  (navigate + location + MutationObserver) FASTER -2.7 to -4.1 % on both pages in both runs. Variant without the
+  execCommand change (clipboard kept): example navigate within noise, touched still -4.3 % / -4.5 %
+  [logs/175242-133-prelude-ab-variant-no-execcommand*]. Moving the copy body into selection.js (read on first use,
+  web_globals 450/0/0, browser 187/0/0 [logs/175346-133-green-copy-lazy.log]) did not change it: example navigate
+  +4.3 % / +6.9 %, touched -3.7 % / -3.7 % [logs/175418-133-prelude-ab-3*, 175438-133-prelude-ab-4*]. Only the first
+  page loop of each bench process moves while the later, larger loop gets faster; my hypothesis (not checked) is
+  QuickJS's GC trigger landing in a different loop, not ~200 us of work in ten lines. Reported as a measured cost,
+  not chased (NOTES "#133").
+- After the selection.js move, host suites again [logs/175524-133-host-tests-2.log]: "suites failed 0"; web_globals: passed 450 failed 0 skipped 0, browser: passed 187 failed 0 skipped 0, wpt_fast: passed 273 failed 265 skipped 0 (regressions 0, improved 14), linux_smoke: passed 30 failed 0 skipped 0.
+- No build, no publish, not merged (brief). Remaining scope listed in NOTES "#133" (field selection, Android, DOM
+  sync, word-snapping drags).

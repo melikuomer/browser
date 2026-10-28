@@ -20,6 +20,7 @@
 #include "browser.h"
 #include "layout.h"
 #include "raster.h"
+#include "text_select.h"
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -260,6 +261,16 @@ typedef struct App {
     uint32_t scrolled_tab;      // the tab scroll_x/y belong to
     int hovering_link;
     int caret_visible;
+    // Text selection on the page (#133, text_select.h): UI thread only, over the active tab's
+    // shown list. Kept across new lists while its runs still hold the same text.
+    TextSelection page_selection;
+    uint32_t selection_tab;     // the tab page_selection belongs to
+    int selecting;              // the left button is down on the page: moves extend
+    int selection_dragged;      // the pointer moved since the press: the release is no click
+    int click_count;            // 1, 2 (word), 3 (paragraph) for the press in progress
+    DWORD last_press_time;      // GetMessageTime of the last press
+    float last_press_x;         // client CSS px
+    float last_press_y;
 } App;
 
 // ---- win32_platform.c ----------------------------------------------------------------------------

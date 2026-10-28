@@ -828,6 +828,8 @@ static void build_palette(App *app, const BrowserPalette *palette)
     list_unclip(app);
 }
 
+static void paint_selection(App *app, int32_t top, int32_t bottom);
+
 static void paint(App *app)
 {
     if (!app->pixels)
@@ -837,9 +839,10 @@ static void paint(App *app)
     int32_t chrome_pixels = (int32_t)(CHROME_HEIGHT * app->density + 0.5f);
     int32_t console_pixels = (int32_t)(console_height(app) * app->density + 0.5f);
     int32_t page_pixels = app->height - chrome_pixels - console_pixels;
-    if (shown && shown->list)
+    if (shown && shown->list) {
         draw_list(app, shown->list, shown->length, chrome_pixels, page_pixels, app->scroll_x, app->scroll_y, shown, 0xFFFFFFFFu);
-    else
+        paint_selection(app, chrome_pixels, chrome_pixels + page_pixels);
+    } else
         draw_list(app, NULL, 0, chrome_pixels, page_pixels, 0, 0, NULL, 0xFFFFFFFFu);
     build_chrome(app);
     if (app->chrome.status[0]) {
@@ -1232,8 +1235,135 @@ static void run_skin_command(App *app, const SkinCommand *command)
         app->focus = FOCUS_URL;
     } else if (strcmp(command->name, LINUX_SKIN_CONSOLE_TOGGLE) == 0) {
         toggle_console(app);
+    } else if (strcmp(command->name, LINUX_SKIN_CLIPBOARD_WRITE) == 0) {
+        // No event to take a time from (the page asked): CurrentTime, which ICCCM frowns on and
+        // every server accepts.
+        clipboard_copy(app, command->argument, command->length, CurrentTime);
     }
     app->dirty = 1;
+}
+
+// ---- text selection (#133) -----------------------------------------------------------------------
+
+// What raster.c pens with: the glyph source's advance, back in CSS px.
+static float selection_advance(void *context, uint32_t code_point, uint32_t text_flags, float size)
+{
+    App *app = context;
+    RasterGlyph glyph;
+    glyph.advance = 0;
+    text_glyph(app, code_point, text_flags, size * app->density, 0, &glyph);
+    return glyph.advance / app->density;
+}
+
+// The selection's runs, or NULL when it belongs to another tab or its text went away (a new
+// page, a re-layout that moved it). Called under the read lock.
+static const ShownTab *selection_list(App *app)
+{
+    ShownTab *shown = active_shown(app);
+    if (!app->page_selection.active || !shown || !shown->list || shown->tab != app->selection_tab)
+        return NULL;
+    if (!text_selection_holds(shown->list, shown->length, &app->page_selection)) {
+        app->page_selection.active = 0;
+        return NULL;
+    }
+    return shown;
+}
+
+// Button 1 went down on the page at window CSS px (x, y).
+static void selection_press(App *app, float x, float y, Time time, int shift)
+{
+    float dx = x - app->last_press_x;
+    float dy = y - app->last_press_y;
+    // Synthetic events (tests/linux_input.c click) carry CurrentTime (0): never a double click.
+    int again = time != CurrentTime && time >= app->last_press_time && time - app->last_press_time < 400 && dx * dx + dy * dy < 16;
+    app->click_count = again && app->click_count < 3 ? app->click_count + 1 : 1;
+    app->last_press_time = time;
+    app->last_press_x = x;
+    app->last_press_y = y;
+    app->selecting = 1;
+    app->selection_dragged = 0;
+    TextMeasure measure = {selection_advance, app};
+    pthread_rwlock_rdlock(&app->lock);
+    ShownTab *shown = active_shown(app);
+    TextPoint point;
+    if (shown && shown->list &&
+        text_point_at(shown->list, shown->length, &measure, x + app->scroll_x, y - CHROME_HEIGHT + app->scroll_y, app->scroll_x, app->scroll_y, &point)) {
+        if (shift && app->click_count == 1 && selection_list(app))
+            text_select_extend(shown->list, shown->length, point, &app->page_selection);
+        else
+            text_select_unit(shown->list, shown->length, point, app->click_count, &app->page_selection);
+        app->selection_tab = shown->tab;
+        if (shift || app->click_count > 1)
+            app->selection_dragged = 1;  // a word, a paragraph or an extension is no click
+    } else {
+        app->page_selection.active = 0;
+    }
+    pthread_rwlock_unlock(&app->lock);
+    app->dirty = 1;
+}
+
+static void selection_drag(App *app, float x, float y)
+{
+    float dx = x - app->last_press_x;
+    float dy = y - app->last_press_y;
+    if (!app->selection_dragged && dx * dx + dy * dy < 16)
+        return;  // a click's jitter
+    app->selection_dragged = 1;
+    TextMeasure measure = {selection_advance, app};
+    pthread_rwlock_rdlock(&app->lock);
+    const ShownTab *shown = selection_list(app);
+    TextPoint point;
+    if (shown &&
+        text_point_at(shown->list, shown->length, &measure, x + app->scroll_x, y - CHROME_HEIGHT + app->scroll_y, app->scroll_x, app->scroll_y, &point))
+        text_select_extend(shown->list, shown->length, point, &app->page_selection);
+    pthread_rwlock_unlock(&app->lock);
+    app->dirty = 1;
+}
+
+// Ctrl+C on the page: the selected text to CLIPBOARD. 1 when there was some.
+static int selection_copy(App *app, Time time)
+{
+    TextMeasure measure = {selection_advance, app};
+    pthread_rwlock_rdlock(&app->lock);
+    const ShownTab *shown = selection_list(app);
+    size_t length = shown ? text_selection_text(shown->list, shown->length, &measure, &app->page_selection, NULL, 0) : 0;
+    char *text = length ? malloc(length + 1) : NULL;
+    if (text) {
+        text_selection_text(shown->list, shown->length, &measure, &app->page_selection, text, length);
+        text[length] = 0;
+    }
+    pthread_rwlock_unlock(&app->lock);
+    if (!text)
+        return 0;
+    clipboard_copy(app, text, length, time);
+    free(text);
+    return 1;
+}
+
+static void selection_select_all(App *app)
+{
+    pthread_rwlock_rdlock(&app->lock);
+    ShownTab *shown = active_shown(app);
+    if (shown && shown->list) {
+        text_select_all(shown->list, shown->length, &app->page_selection);
+        app->selection_tab = shown->tab;
+    }
+    pthread_rwlock_unlock(&app->lock);
+    app->dirty = 1;
+}
+
+// The highlight over the page just drawn (rows top..bottom of the window). Under the read lock.
+static void paint_selection(App *app, int32_t top, int32_t bottom)
+{
+    const ShownTab *shown = selection_list(app);
+    if (!shown)
+        return;
+    static float boxes[4 * 4096];  // UI thread only; a longer selection highlights its first 4096 runs
+    TextMeasure measure = {selection_advance, app};
+    uint32_t count = text_selection_boxes(shown->list, shown->length, &measure, &app->page_selection, app->scroll_x, app->scroll_y, boxes, 4096);
+    if (count > 4096)
+        count = 4096;
+    text_paint_boxes(app->pixels, app->width, bottom, app->stride, app->density, app->scroll_x, app->scroll_y, top, boxes, count, 0x663390FFu);
 }
 
 static void on_click(App *app, float x, float y)
@@ -1421,7 +1551,16 @@ static void on_key(App *app, XKeyEvent *event)
         }
         return;
     }
-    // The page has the keyboard: scrolling (pages get no key events from the skin yet).
+    // The page has the keyboard: its selection, then scrolling (pages get no key events from the
+    // skin yet).
+    if (control && key == XK_c) {
+        selection_copy(app, event->time);
+        return;
+    }
+    if (control && key == XK_a) {
+        selection_select_all(app);
+        return;
+    }
     float line = SCROLL_LINE;
     float screen = page_height(app) - SCROLL_LINE;
     switch (key) {
@@ -1581,14 +1720,32 @@ static void on_event(App *app, XEvent *event)
         case 7:
             scroll_to(app, app->scroll_x + notch, app->scroll_y);
             break;
+        case Button1: {
+            // On the page (not the chrome, the console or a popup): a selection starts.
+            float x = (float)event->xbutton.x / app->density;
+            float y = (float)event->xbutton.y / app->density;
+            if (!app->select.active && !hit_at(x, y) && y >= CHROME_HEIGHT && y < CHROME_HEIGHT + page_height(app))
+                selection_press(app, x, y, event->xbutton.time, shift);
+            break;
+        }
         }
         break;
     }
     case ButtonRelease:
-        if (event->xbutton.button == Button1)
-            on_click(app, (float)event->xbutton.x / app->density, (float)event->xbutton.y / app->density);
+        if (event->xbutton.button == Button1) {
+            // A drag, a double or triple click and a shift-click select; only a plain click
+            // reaches the page (links, fields). Its press left a collapsed selection there (no
+            // highlight, nothing to copy) that a shift-click extends from.
+            int selected = app->selecting && app->selection_dragged;
+            app->selecting = 0;
+            if (!selected)
+                on_click(app, (float)event->xbutton.x / app->density, (float)event->xbutton.y / app->density);
+            app->dirty = 1;
+        }
         break;
     case MotionNotify:
+        if (app->selecting)
+            selection_drag(app, (float)event->xmotion.x / app->density, (float)event->xmotion.y / app->density);
         on_motion(app, event->xmotion.x, event->xmotion.y);
         break;
     case FocusIn:
