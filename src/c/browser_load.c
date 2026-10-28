@@ -393,7 +393,7 @@ static void show(Browser *browser, BrowserTab *tab, PageLoad *load)
     tab->config = load->config;
     tab->images_enabled = decision.images;
     tab->user_agent = decision.user_agent;
-    JsPageFeatures features = {decision.javascript, decision.workers, decision.script_cache, decision.environment};
+    JsPageFeatures features = {decision.javascript, decision.workers, decision.script_cache, decision.environment, decision.offscreen_video_pause};
     js_tab_set_page_features(js, &features);
     Document *document = load->document;
     load->document = NULL;

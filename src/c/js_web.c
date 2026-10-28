@@ -2853,21 +2853,17 @@ static JSValue native_measure_text(JSContext *context, JSValueConst this_value, 
     return JS_NewFloat64(context, width);
 }
 
-static JSValue native_box(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+// The layout box (page coordinates: x, y, width, height) of node, from one layout pass that
+// answers every box until the layout changes. 0 when it has none (not laid out, display:none,
+// made after the pass) or no layout is possible. Script's getBoundingClientRect and friends
+// (native_box) and the media core's off-screen check (#127) share the pass.
+int js_page_node_box(JsPage *page, uint32_t node, float box[4])
 {
-    (void)this_value;
-    JsPage *page = page_of(context);
-    JsTab *tab = page ? page->tab : NULL;
-    if (!tab || argument_count < 1)
-        return JS_NULL;
     const FontMetrics *metrics;
     float width;
     Arena *scratch;
-    if (!layout_context(page, &metrics, &width, &scratch))
-        return JS_NULL;
-    uint32_t node = node_argument(context, page, arguments[0]);
-    if (node == NODE_NONE)
-        return JS_NULL;
+    if (!page || !page->tab || !layout_context(page, &metrics, &width, &scratch))
+        return 0;
     // One layout pass answers every box until something changes: scripts ask in loops.
     Document *document = page->document;
     if (!page->box_cache_valid || page->box_cache_generation != document->layout_generation || page->box_cache_width != width ||
@@ -2882,7 +2878,7 @@ static JSValue native_box(JSContext *context, JSValueConst this_value, int argum
                 page->box_cache_found = found;
             if (!boxes || !found) {
                 page->box_cache_valid = 0;
-                return JS_NULL;
+                return 0;
             }
             page->box_cache_capacity = capacity;
         }
@@ -2897,8 +2893,23 @@ static JSValue native_box(JSContext *context, JSValueConst this_value, int argum
     // A node made after the pass (createElement, never inserted: inserting would have
     // changed the generation) has no box.
     if (node >= page->box_cache_nodes || !page->box_cache_found[node])
+        return 0;
+    memcpy(box, page->box_cache + (size_t)node * 4, 4 * sizeof *box);
+    return 1;
+}
+
+static JSValue native_box(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || !page->tab || argument_count < 1)
         return JS_NULL;
-    const float *box = page->box_cache + (size_t)node * 4;
+    uint32_t node = node_argument(context, page, arguments[0]);
+    if (node == NODE_NONE)
+        return JS_NULL;
+    float box[4];
+    if (!js_page_node_box(page, node, box))
+        return JS_NULL;
     JSValue array = JS_NewArray(context);
     // Layout works in float; rounded to thousandths so scripts see 19.2, not 19.2000007.
     for (uint32_t index = 0; index < 4 && !JS_IsException(array); index++)

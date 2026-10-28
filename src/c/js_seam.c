@@ -643,6 +643,7 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
     page->document = document;
     document->script_page = page;
     page->workers_allowed = parent ? parent->workers_allowed : tab->page_workers;
+    page->offscreen_video_pause = parent ? parent->offscreen_video_pause : tab->page_offscreen_video_pause;
     page->script_cache_allowed = parent ? parent->script_cache_allowed : tab->page_script_cache;
     const char *environment = parent ? parent->environment : tab->page_environment;
     if (environment) {
@@ -1138,6 +1139,7 @@ JsTab *js_tab_create(JsProcess *process)
     tab->page_javascript = 1;
     tab->page_workers = 1;
     tab->page_script_cache = 1;
+    tab->page_offscreen_video_pause = 1;
     tab->page = page_create(tab, html_parse("", 0), NULL, NULL);
     if (!tab->page) {
         free(tab);
@@ -1162,6 +1164,7 @@ void js_tab_set_page_features(JsTab *tab, const JsPageFeatures *features)
     tab->page_javascript = (uint8_t)(features->javascript != 0);
     tab->page_workers = (uint8_t)(features->workers != 0);
     tab->page_script_cache = (uint8_t)(features->script_cache != 0);
+    tab->page_offscreen_video_pause = (uint8_t)(features->offscreen_video_pause != 0);
     free(tab->page_environment);
     tab->page_environment = features->environment ? strdup(features->environment) : NULL;
 }

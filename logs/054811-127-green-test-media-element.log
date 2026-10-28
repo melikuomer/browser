@@ -1,0 +1,4 @@
+FAIL resumed_video_decodes_again: open decoders 2
+suite media_element: passed 69 failed 1 skipped 0
+suite browser: passed 185 failed 0 skipped 0
+suite about: passed 114 failed 0 skipped 0

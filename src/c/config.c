@@ -24,6 +24,10 @@ const ConfigKey config_keys[CONFIG_KEY_COUNT] = {
     // page broke with ours that worked with Chrome's.
     [CONFIG_UA] = {"ua", CONFIG_CHOICE, "honest", "honest chrome", ALL_SCOPES,
                    "The User-Agent the site is told: ours (honest) or Chrome's"},
+    // #127: on by default, as Chrome does: a page of muted autoplay videos (deepmind.google's genie-4 blog, 14 of
+    // them at ~76 MB each) otherwise decodes every one of them, on screen or not. The page sees pause and play.
+    [CONFIG_VIDEO_OFFSCREEN_PAUSE] = {"video.offscreen.pause", CONFIG_SWITCH, "on", NULL, ALL_SCOPES,
+                                      "Pause muted autoplay videos while off screen and free their decoders (they resume in view)"},
 };
 
 int config_key_find(const char *name, size_t length)

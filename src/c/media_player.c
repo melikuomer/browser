@@ -238,6 +238,11 @@ typedef struct MediaPlayer {
     uint64_t frames_late;        // of the dropped: out of the decoder already passed, or over the queue
     int64_t picture_gap_max_ms;  // the longest gap between two pictures shown while the clock ran
     int64_t last_picture_ms;     // when the last one was shown while it ran (0: none since it started)
+    // #127 (video.offscreen.pause): playing now only by the muted-autoplay allowance (autoplay
+    // attribute, or play() before any user gesture on the page), and paused by us for being off
+    // screen. A pause or play from the page clears offscreen_paused: its choice wins over ours.
+    uint8_t muted_autoplaying;
+    uint8_t offscreen_paused;
 } MediaPlayer;
 
 typedef struct SourceBufferSlot {
@@ -295,6 +300,7 @@ typedef struct MediaPage {
     MediaUrl *urls;
     uint32_t url_count;
     uint32_t url_capacity;
+    int64_t offscreen_checked_ms;  // the last off-screen check (#127), 0: none yet
 } MediaPage;
 
 // ---- the media thread and the media lock (#108, NOTES.md "#108") ----------------------------------
@@ -2178,6 +2184,15 @@ static int autoplay_allowed(const MediaPlayer *player)
            player->page->tab->process->media_autoplay;
 }
 
+// A user gesture reached this page or its top page: what lets unmuted media play.
+static int page_has_gesture(const MediaPlayer *player)
+{
+    const JsPage *top = player->page;
+    while (top->parent)
+        top = top->parent;
+    return top->user_activated || player->page->user_activated;
+}
+
 static void notify_playing(MediaPlayer *player)
 {
     queue_event(player, EV_PLAYING);
@@ -2209,6 +2224,7 @@ static void set_ready_state(MediaPlayer *player, int ready)
         // ready-states/autoplay.html pins it).
         queue_event(player, EV_CANPLAYTHROUGH);
         if (player->can_autoplay && player->paused && player->attr_autoplay && autoplay_allowed(player)) {
+            player->muted_autoplaying = !page_has_gesture(player);
             set_paused(player, 0);
             queue_event(player, EV_PLAY);
             notify_playing(player);
@@ -2334,6 +2350,10 @@ static int64_t tick(MediaPlayer *player, int64_t now)
         return -1;
     if (resource->tracks_busy)
         return tick_busy(player, now);
+    // Parked off screen (#127): no decoder is fed, so none reopens, until it plays again. A paused
+    // element would otherwise decode the picture at its position, which is what we just let go.
+    if (player->offscreen_paused)
+        return -1;
     // Feed and take output first: what the decoders hold decides what can be shown.
     pipe_feed(player, &resource->video, VIDEO_OUTSTANDING);
     pipe_drain(player, &resource->video, 1);
@@ -2749,6 +2769,77 @@ static int task_runs_script(int kind)
     return kind == TASK_EVENT || kind == TASK_PROMISES || kind == TASK_SOURCE || kind == TASK_BUFFER || kind == TASK_LIST;
 }
 
+// ---- off-screen muted autoplay (#127, video.offscreen.pause) -------------------------------------------
+//
+// A muted video playing only by the muted-autoplay allowance is paused while its box is off
+// screen and its decoders are closed; it plays again when its box comes back into view.
+// That is what Chrome does, and it bounds a page of muted autoplay videos at the ones on
+// screen: deepmind.google's genie-4 blog played 13 1080p VP9 videos, 12 of them off screen,
+// at ~76 MB each (NOTES.md "#124"). The page sees it: pause, then play and playing, events it
+// would not get with the setting off. The top page only: a frame's box would have to be
+// mapped through its iframe's, which nothing here does yet. Checked at most every
+// OFFSCREEN_CHECK_MS, on the core thread, from the same layout pass getBoundingClientRect
+// uses (no pass at all while no player is a candidate).
+#define OFFSCREEN_CHECK_MS 250
+
+static const char *player_play(MediaPlayer *player, int with_promise);
+static void player_pause(MediaPlayer *player);
+
+static void offscreen_pause(MediaPlayer *player)
+{
+    player_pause(player);
+    player->offscreen_paused = 1;
+    MediaResource *resource = player->resource;
+    if (!resource)
+        return;
+    // The picture on the skin stays (shown_pts_us): the element keeps showing its last frame.
+    // pipeline_reset drops what was queued and makes feeding restart from the keyframe before
+    // the position, so the decoders reopen lazily in pipe_feed when it plays again.
+    pipeline_reset(player);
+    pipe_close(player->page, &resource->video);
+    pipe_close(player->page, &resource->audio);
+    for (uint32_t index = 0; index < DECODED_FRAMES; index++) {
+        free(resource->frames[index].pixels);
+        resource->frames[index].pixels = NULL;
+        resource->frames[index].capacity = 0;
+    }
+}
+
+static void offscreen_check(JsPage *page, MediaPage *media)
+{
+    if (!page->offscreen_video_pause || page->parent || !page->tab)
+        return;
+    int64_t now = now_ms(page);
+    if (media->offscreen_checked_ms && now - media->offscreen_checked_ms < OFFSCREEN_CHECK_MS)
+        return;
+    const float *viewport = page->tab->viewport;
+    if (viewport[1] <= 0)
+        return;  // no view yet: nothing can be said to be on screen
+    float top = viewport[3];
+    float bottom = top + viewport[1];
+    int checked = 0;
+    for (uint32_t index = 0; index < media->player_count; index++) {
+        MediaPlayer *player = media->players[index];
+        if (!player->video)
+            continue;
+        int playing_candidate = !player->paused && player->muted_autoplaying && player_muted(player);
+        if (!playing_candidate && !player->offscreen_paused)
+            continue;
+        checked = 1;
+        float box[4];
+        // No box (display: none, not in the tree) says nothing about the screen: left alone.
+        if (!js_page_node_box(page, player->node, box))
+            continue;
+        int on_screen = box[1] < bottom && box[1] + box[3] > top;
+        if (playing_candidate && !on_screen)
+            offscreen_pause(player);
+        else if (player->offscreen_paused && on_screen)
+            player_play(player, 0);
+    }
+    if (checked)
+        media->offscreen_checked_ms = now;
+}
+
 static int64_t run_page(JsPage *page, MediaRuntime *runtime)
 {
     collect(page);
@@ -2760,6 +2851,7 @@ static int64_t run_page(JsPage *page, MediaRuntime *runtime)
         mirror_attributes(media->players[index]);
         drawing_sync(media->players[index]);
     }
+    offscreen_check(page, media);
     int64_t next = -1;
     for (int round = 0; round < 8; round++) {
         // Tasks in order; tasks they queue run in the same drain (up to a bound per run).
@@ -3149,7 +3241,9 @@ static const char *player_play(MediaPlayer *player, int with_promise)
     }
     if (has_ended(player))
         seek_to(player, 0);
+    player->offscreen_paused = 0;
     if (player->paused) {
+        player->muted_autoplaying = !page_has_gesture(player);
         set_paused(player, 0);
         queue_event(player, EV_PLAY);
         if (player->ready_state <= HAVE_CURRENT_DATA)
@@ -3170,6 +3264,7 @@ static void player_pause(MediaPlayer *player)
     if (player->network_state == NETWORK_EMPTY)
         load_algorithm(player);
     player->can_autoplay = 0;
+    player->offscreen_paused = 0;
     if (!player->paused) {
         clock_stop(player);
         set_paused(player, 1);
