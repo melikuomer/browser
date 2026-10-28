@@ -29,7 +29,9 @@ result $? "GUI subsystem (no console window)"
 # else would be a DLL to ship beside the exe.
 imports=$(timeout 60 "$READOBJ" --coff-imports "$EXE" | awk '/^  Name: / {print $2}' | sort -u)
 echo "imports: $(echo $imports)"
-unexpected=$(echo "$imports" | grep -viE '^(kernel32|user32|gdi32|winhttp|bcrypt|ole32|avrt)\.dll$|^api-ms-win-crt-[a-z]+-l1-1-0\.dll$' || true)
+# shell32 (#134): ShellExecuteW runs explorer /select for about:downloads' "show in folder". It ships
+# with every desktop Windows, N editions included, so it cannot stop the exe from starting.
+unexpected=$(echo "$imports" | grep -viE '^(kernel32|user32|gdi32|winhttp|bcrypt|ole32|avrt|shell32)\.dll$|^api-ms-win-crt-[a-z]+-l1-1-0\.dll$' || true)
 [ -z "$unexpected" ]
 result $? "imports only system DLLs and the UCRT${unexpected:+ (unexpected: $(echo $unexpected))}"
 # Media (#101). Media Foundation is looked up at the first media question, never imported: Windows

@@ -6262,13 +6262,25 @@
 - 22:25-22:29 Speedometer, frozen tree with main's fixtures symlinked [logs/222508-135-speedometer.log]: 20 of 20
   workloads "done true", 20 "no error", every workload finished all its steps. "exit 1" is the script's last grep
   under pipefail (no error lines), as in #121/#124/#129.
-- 22:30-22:5x layout A/B x2 (tests/measure/layout_ab.sh, base b39b81b = out/tmp-w-e5b7a0/base, gcc 14.2.0 -O2, 15
+- 22:25-22:29 layout A/B x2 (tests/measure/layout_ab.sh, base b39b81b = out/tmp-w-e5b7a0/base, gcc 14.2.0 -O2, 15
   rounds, hackernews wikipedia kagi marginalia, load 0.9-1.0, no other worker) [logs/*-135-layout-ab-{1,2}.log +
   -verdict.log]: "gate hackernews layout: PASS" both; all 12 rows within noise in both runs (largest: marginalia
   layout +3.1 % vs floor +-3.8 % in run 1, -0.9 % in run 2).
-- prelude A/B x2 (tests/measure/prelude_ab.sh b39b81b 15, clang 22.1.8, load 0.95-1.03) [logs/*-135-prelude-ab-{1,2}.log
+- 22:28-22:30 prelude A/B x2 (tests/measure/prelude_ab.sh b39b81b 15, clang 22.1.8, load 0.95-1.03) [logs/*-135-prelude-ab-{1,2}.log
   + -verdict.log]: example.com navigate -0.1 / -0.5 % (floor +-2.6 / +-2.4 %), touched +0.7 / +1.5 % (floor +-2.4 /
   +-1.6 %), google navigate +0.1 / +0.6 % (floor +-1.4 %): within noise; google touched FASTER by 2.6 / 3.6 %. Google's
   page arena reserve 1179648 -> 1245184 B (navigate) and 1245184 -> 1310720 B (touched), one more 64 KiB block. #133's
   example.com navigate +4.3-6.9 % did not reproduce on the merged tree. NOTES "#135".
 - Not run: the page-load A/B (load_bench.sh); not in the brief, and #134 ran it on its branch (12 sites within noise).
+- 22:31 first build round on 0f6a22fd5d0a (usage 36 %): APK out/browser-0f6a22fd5d0a.apk 5146324 B, versionCode 47,
+  check.sh 30/0 [logs/*-135-build-apk.log, *-135-check-apk.log]; exe out/browser-0f6a22fd5d0a.exe 3518464 B
+  [logs/*-135-build-windows.log]; Linux out/browser-0f6a22fd5d0a-linux 2995144 B, check-linux.sh 9/0
+  [logs/*-135-build-linux.log, *-135-check-linux.log]. check-windows.sh "checks passed 7 failed 1": "imports only system
+  DLLs and the UCRT (unexpected: SHELL32.dll)" [logs/*-135-check-windows.log]. Cause: #134 links -lshell32 for
+  ShellExecuteW (src/win32/win32_platform.c:372, "show in folder"); #134 built only the dev exe and never ran
+  check-windows.sh, so its allowlist was stale. Decision (mine): shell32 is a system DLL on every desktop Windows, N
+  editions included, so it joins the allowlist with a comment (scripts/check-windows.sh); the check then passes 8/0 on
+  the same exe [logs/*-135-check-windows-allowlist.log]. Since scripts/ changed, the 0f6a22fd5d0a artifacts are NOT
+  the release (left in out/, gitignored, not handed over); everything is rebuilt from the commit with the allowlist.
+  VERSION_CODE stays 47: the last APK handed over (m58 = 515612d1b25d) is versionCode 46 (aapt2 badging), and the
+  0f6a22fd5d0a APK is not handed over.
