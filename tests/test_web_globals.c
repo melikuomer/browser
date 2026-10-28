@@ -1151,6 +1151,23 @@ static void test_toggle_attribute(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// deepmind.google's footer custom element (class extends HTMLElement, strict code) does
+// this.form = <form>. Every element prototype here carried the form controls' getter-only
+// properties, so that assignment threw "no setter for property" on every deepmind.google page.
+static void test_custom_element_form_fields(JsProcess *process)
+{
+    JsTab *tab = open(process, "<input id=i><form id=f><input></form>", "https://example.com/");
+    EXPECT(tab, "'use strict'; class Newsletter extends HTMLElement { connect(form) { this.form = form; this.elements = 3; this.options = 'o';"
+                " this.length = 2; return [this.form === form, this.elements, this.options, this.length].join(); } }"
+                "customElements.define('x-newsletter', Newsletter); var n = document.createElement('x-newsletter');"
+                "n.connect(document.getElementById('f'))",
+           "true,3,o,2", "custom_element_assigns_form_control_names");
+    EXPECT(tab, "var input = document.getElementById('i'); var form = document.getElementById('f'); input.form = form;"
+                "[input.form === null, form.elements.length, Object.prototype.hasOwnProperty.call(input, 'form')].join()",
+           "true,1,false", "form_control_keeps_its_getter");
+    js_tab_destroy(tab);
+}
+
 // NewsSite-Nuxt/Next after createElementNS: Vue's reactive() proxies anything whose
 // Object.prototype.toString tag is "Object", and a proxied element breaks every native
 // getter (the receiver is the Proxy); browsers tag DOM objects with their interface name.
@@ -2445,6 +2462,7 @@ int main(int argc, char **argv)
     test_send_beacon(process);
     test_performance_observer(process);
     test_toggle_attribute(process);
+    test_custom_element_form_fields(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

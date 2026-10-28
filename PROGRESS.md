@@ -6045,3 +6045,12 @@
   FAIL "not a function" [logs/153528-132-red-web-globals.log, together with (5)'s red]. Fix: Element.toggleAttribute
   (name, force) in src/js/prelude.js beside removeAttributeNS. Green: web_globals 440/0/0, js_dom 95/0/0
   [logs/153641-132-green-toggle-attribute.log].
+- (5) "no setter for property" at site-b32e67c74a9d7977988e.js:2:96922 is `this.form=t` in the footer newsletter's
+  `class pe extends HTMLElement` (strict). js_dom.c element_functions puts the form controls' getter-only form,
+  elements, options, length on every element. Red: test_custom_element_form_fields FAIL (same red log as (2a)); the
+  owner-keeps-getter case passed before and after. Fix: src/js/prelude.js gives those four a setter that defines an
+  own property on non-owning elements and ignores the write on the owners. Green: web_globals 442/0/0, js_dom 95/0/0,
+  js_forms 45/0/0 [logs/153710-132-green-form-fields.log; its `browser` entry did not compile: tests/suite.sh lacks
+  -I src/linux for test_browser.c, a script gap, covered by tests/run.sh]. Linux live deepmind.google/models/genie/
+  [logs/153716-132-build-linux-dev-3.log]: no uncaught errors left in the console; the faint nav is unchanged, so (5)
+  does not explain it.
