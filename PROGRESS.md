@@ -6014,3 +6014,9 @@
   build scripts refuse the uncommitted tree with exit 4 before compiling; release_place refuses other bytes, exit 5.
 - ~/.claude/skills/browser-release/SKILL.md Phase 3 rewritten for commit naming (commit first, then build);
   INBOX.md gets a 2026-10-28 #131 entry superseding the #130 one.
+- 14:57 smoke on the clean committed tree c3bd05013c59 (the commit above; `git status --porcelain -- src vendor
+  scripts` empty): `scripts/build-linux.sh release` exit 0 -> out/browser-c3bd05013c59-linux 2951704 B, sha256
+  5af64dec5e2a071b9038302123c0c4f4c02bc29dfebcba15686e42a06cfb2f5b, label c3bd05013c59 found in the binary, no
+  out/browser-unnamed-linux left [logs/145724-131-build-linux-release.log]. check-linux.sh "checks passed 9 failed 0"
+  [logs/145919-131-check-linux-release.log]. No APK or exe rebuilt (brief); build.sh / build-windows.sh run only up
+  to their refusal (negative checks), the rename paths are bash -n checked. Not published. Usage 27 %.
