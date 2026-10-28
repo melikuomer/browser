@@ -832,6 +832,7 @@ JNIEXPORT jlong JNICALL Java_dev_meliksah_browser_Browser_create(JNIEnv *env, jc
     config.font_metrics = have_metrics ? &metrics : NULL;
     config.user_agent = agent;
     config.honest_user_agent = honest_agent;
+    config.build_platform = "Android";
     config.accept_language = language;
     config.environment_json = environment_text;
     config.environment_length = environment_length;

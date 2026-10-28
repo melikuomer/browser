@@ -264,6 +264,20 @@ typedef struct Platform {
     int media_threaded;
     void (*media_thread_begin)(void *context);
     void (*media_thread_end)(void *context);
+
+    // Downloads written as they arrive (#134; NOTES.md "#134"), core thread. download_open makes the
+    // file: name is the core's choice (download.h download_file_name); the platform picks the
+    // folder and the first free name (download_numbered_name: "name (1).ext"), never overwriting,
+    // writes the full path it chose into path (capacity bytes, terminated) and returns a handle, 0
+    // when it cannot. download_write appends (0, or -1 on a write error); download_close ends it,
+    // and with failed set removes the partial file. NULL download_open: the core keeps the body
+    // (up to FETCH_MAXIMUM_BODY_BYTES) and hands it to download() whole at the end.
+    uint64_t (*download_open)(void *context, uint32_t tab, const char *name, const char *type, char *path, size_t capacity);
+    int (*download_write)(void *context, uint64_t handle, const uint8_t *bytes, size_t length);
+    void (*download_close)(void *context, uint64_t handle, int failed);
+    // Shows the folder a finished download is in, the file selected where the platform can
+    // (about:downloads' "show in folder"); path as download_open wrote it. NULL: not offered.
+    void (*download_reveal)(void *context, const char *path);
 } Platform;
 
 #endif

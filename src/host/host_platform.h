@@ -87,6 +87,15 @@ typedef struct HostPlatform {
     char field_value[1024];
     char download_name[256];
     size_t download_length;
+    // #134: downloads written as they arrive go to download_directory (a test sets it; "" refuses
+    // them), under the first free numbered name. The newest one's path, bytes and outcome.
+    char download_directory[1024];
+    char download_path[1400];
+    uint64_t download_written;
+    int download_failed;
+    uint32_t downloads_opened;
+    uint32_t downloads_closed;
+    char revealed[1400];           // the last download_reveal path
     // Skin commands the core handed over, "name argument\n" each, oldest first (cut when full);
     // an argument over 100 bytes is listed as "(N bytes)".
     char commands[2048];

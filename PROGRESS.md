@@ -6167,3 +6167,52 @@
 - After the selection.js move, host suites again [logs/175524-133-host-tests-2.log]: "suites failed 0"; web_globals: passed 450 failed 0 skipped 0, browser: passed 187 failed 0 skipped 0, wpt_fast: passed 273 failed 265 skipped 0 (regressions 0, improved 14), linux_smoke: passed 30 failed 0 skipped 0.
 - No build, no publish, not merged (brief). Remaining scope listed in NOTES "#133" (field selection, Android, DOM
   sync, word-snapping drags).
+
+## #134 downloads and the about page (w-a4d0e1, branch downloads, worktree ~/projects/browser-wt/downloads, 2026-10-28)
+- Start: usage 30 % weekly all-models. INBOX read to the 2026-10-28 #131 entry. Branch downloads from main b39b81b.
+- src/c/download.c/.h (new, pure): download_reason (attachment, or a type not shown: only 2xx; text/*, image/*,
+  HTML/XHTML/XML/JSON/JS and no Content-Type are shown), download_file_name (filename* RFC 5987 UTF-8/ISO-8859-1 >
+  filename > <a download> > URL segment > "download"; path parts, reserved and control bytes, dots/spaces, device names,
+  200-byte cap keeping the extension), download_numbered_name ("name (1).ext", .tar.gz kept together; the brief's
+  " (1)", the skins counted from " (2)"). Red: tests/test_download.c vs a stub, 30 FAIL of 40
+  [logs/180801-134-red-download.log]. Green 40/0/0 [logs/180854-134-green-download.log]; gcc ASan+UBSan 40/0/0
+  [logs/180908-134-asan-download.log]. tests/run.sh + suite.sh: suite download.
+- Core (my design, NOTES "#134"): navigations now stream (browser_load.c start_network spec.stream = 1); at the head,
+  browser_fetch.c document_stream_event asks download_reason: a download turns the slot into OWNER_DOWNLOAD
+  (browser_download.c download_begin -> Platform.download_open), the tab's load stops (load_stop, moved out of the stop
+  command: the shown page and URL stay), body pieces go to download_write, the end to download_close; a page's HTML is
+  gathered in the slot (cut at FETCH_MAXIMUM_BODY_BYTES as the platform cut it before) and delivered whole at the end
+  as before. Navigation timeout unchanged (15 s); maximum_body_bytes UINT32_MAX for streamed navigations/downloads.
+  <a download href=http...> taps start download_fetch (browser_tab.c download_attribute); <a download href=blob:>
+  bytes go through the same list. Platform: download_open/write/close/reveal (platform.h, optional; without them the
+  core buffers up to 32 MB and calls download() whole: Android today, which saves to cache/exports and opens the share
+  sheet). Win32 (USERPROFILE\Downloads, CREATE_NEW, explorer /select, -lshell32) and Linux ($HOME/Downloads or XDG,
+  O_EXCL, xdg-open) skins implement them with download_numbered_name; host platform too (tests). about:downloads (list,
+  size, progress, state, path, "show in folder" as about:downloads?reveal=<id>, left out of the canonical URL),
+  about.downloads command row; the about tab gets "This browser" (build = BrowserConfig.build_label or the UA token,
+  platform, user agent, QuickJS-ng version, engine) above the page list; "about:" alone is the index (url_is_about
+  length >= 6).
+- tests/test_browser.c download_cases over the loopback server: attachment saved as report.txt with the page and URL
+  kept, the second as "report (1).txt", a 40 MB + 7 application/zip streamed whole (byte pattern checked at 33 MB),
+  <a download=chosen.bin> on an HTML answer saved, about:downloads lists all four with paths, show-in-folder reveals
+  once, about: has the build. browser 195/0/0, url 97/0/0, about 114/0/0 [logs/183113-134-browser-download-cases-2.log].
+  Written after the core change, so not shown red (the red tests for the rules are test_download's).
+- Linux live (HOME=/tmp/w134-home): clicking a 3 MB zip link saved Downloads/big.zip (cmp identical), page stayed;
+  <a download="saved.html"> saved; the zip again -> "big (1).zip"; about:downloads and about: render (screenshots /tmp
+  only) [logs/183150-134-build-linux-dev.log]; exe compiles [logs/183321-134-build-windows-dev.log].
+- Phase 1 host suites on f600001 [logs/183745-134-host-tests.log] (clang 22.1.8 = zig cc; openjdk 21.0.12.1): "suites
+  failed 0"; download 40/0/0, browser 195/0/0, about 114/0/0, url 97/0/0, web_globals 439/0/0, media_element 71/0/0,
+  windows_compile 45/0/0, macos_compile 41/0/0, html5lib_tokenizer 6976/0/60 (standing skips), "suite wpt_fast: passed
+  273 failed 265 skipped 0 (regressions 0, improved 14)", kagi_stream 2/0/0, linux_smoke 28/0/0 (45 suites).
+- ASan+UBSan: first attempt did not compile under gcc (-Werror=format-truncation in my test_browser detail strings)
+  [logs/185829-134-asan.log]; bounded the formats. Rerun [logs/191558-134-asan.log]: "suites failed 1" = the known #122
+  script_cache flush flake (flush_returns_when_paused_mid_job; script_cache untouched); download 40/0/0, browser
+  195/0/0, about 114/0/0, url 97/0/0, web_globals 439/0/0 clean; the one SEGV is test_error_log's deliberate crash child.
+- Page-load A/B vs b39b81b (tests/measure/load_bench.sh A_KIND=core BEFORE_REV=b39b81b 15 5, gcc -O2, openjdk 21, load
+  1.0-1.2, no other worker; first attempt broke: the B side's source list lacked the two new files
+  [logs/194147-134-load-ab.log], fixed in load_bench.sh) [logs/194830-134-load-ab.log + -verdict.log]: all 12 sites x 2
+  metrics within noise but google-signin first paint (faster by 1.0 %, floor +-0.9 %); geomean first paint 0.999
+  [0.989, 1.011], complete 0.999 [0.992, 1.011] vs A/A 1.007 / 1.009. Its fixture network answers whole, so this
+  measures the unchanged complete path plus the head check; the streamed path runs in Speedometer (loopback HTTP).
+- Speedometer [logs/201706-134-speedometer.log]: 20 of 20 "done true", 20 "no error".
+- No build, no publish, not merged (brief).

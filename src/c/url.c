@@ -395,7 +395,7 @@ static int is_space(unsigned char character)
 
 int url_is_about(const char *url, size_t length)
 {
-    return length > 6 && equal_ignoring_case(url, 6, "about:", 6);
+    return length >= 6 && equal_ignoring_case(url, 6, "about:", 6);  // "about:" alone is the index (#134)
 }
 
 int url_looks_like_address(const char *text, size_t length)

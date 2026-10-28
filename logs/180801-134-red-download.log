@@ -1,0 +1,41 @@
+PASS html_is_shown
+PASS xhtml_is_shown
+PASS text_is_shown
+PASS image_is_shown
+PASS json_is_shown
+PASS no_type_is_sniffed_as_html
+FAIL zip_downloads: 
+FAIL pdf_downloads: 
+FAIL epub_downloads_crlf: 
+FAIL apk_downloads: 
+FAIL octet_stream_downloads: 
+FAIL attachment_downloads_even_html: 
+FAIL attachment_case_insensitive: 
+PASS inline_html_is_shown
+PASS error_status_is_shown
+FAIL partial_content_downloads: 
+PASS header_name_matched_whole
+FAIL name_from_quoted_filename: got '' (0), wanted 'Videodrome - Tim Lucas.epub'
+FAIL name_from_token_filename: got '' (0), wanted 'plain.pdf'
+FAIL filename_star_utf8_wins: got '' (0), wanted 'çay ölçü.txt'
+FAIL filename_star_latin1_to_utf8: got '' (0), wanted 'café.txt'
+FAIL quoted_escapes_and_reserved_quote: got '' (0), wanted 'a _quoted_ name.zip'
+FAIL name_from_url_segment: got '' (0), wanted 'Report 2026.pdf'
+FAIL empty_segment_is_download: got '' (0), wanted 'download'
+FAIL suggested_name_beats_url: got '' (0), wanted 'my book.epub'
+FAIL server_name_beats_suggested: got '' (0), wanted 'server.zip'
+FAIL path_components_dropped: got '' (0), wanted 'passwd'
+FAIL windows_path_dropped: got '' (0), wanted 'evil.exe'
+FAIL reserved_replaced: got '' (0), wanted 'a_b_c_d_e_f_g.txt'
+FAIL dots_and_spaces_trimmed: got '' (0), wanted 'hidden'
+FAIL device_name_prefixed: got '' (0), wanted '_CON.txt'
+FAIL control_bytes_replaced: got '' (0), wanted 'a_b_c.txt'
+FAIL long_name_cut_keeping_extension: length 0, ends ''
+PASS small_buffer_terminated
+FAIL first_try_is_the_name: got '', wanted 'book.epub'
+FAIL first_collision_is_1: got '', wanted 'book (1).epub'
+FAIL later_collision_numbers: got '', wanted 'book (12).epub'
+FAIL no_extension: got '', wanted 'README (1)'
+FAIL tar_gz_kept_together: got '', wanted 'data (2).tar.gz'
+FAIL only_last_extension: got '', wanted 'v1.2 notes (1).txt'
+suite download: passed 10 failed 30 skipped 0

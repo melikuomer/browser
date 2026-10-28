@@ -2965,3 +2965,26 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
   7. A site's "copy" button (for example a code block's copy icon on GitHub or a docs site) puts its text on the
      clipboard.
   8. Drag-select, then scroll: the highlight stays on the same text; reload: the selection goes away.
+
+## #134 downloads and the about page (branch downloads)
+- **Navigations stream.** A download must be known before its body is in memory, so the document request is now a
+  stream request (spec.stream = 1) and the core decides at the head (download.c download_reason: attachment, or a
+  2xx type this browser does not show). A page's HTML is gathered in the fetch slot (malloc'd, doubling) and delivered
+  whole at the end exactly as before; the core cuts it at FETCH_MAXIMUM_BODY_BYTES itself, where the platform used
+  to. The navigation keeps its 15 s timeout (now between pieces rather than for the whole read, which is the stream
+  semantics on every platform). A platform or fixture network that answers whole (browser_post_fetch_complete) still
+  works: the head check then runs on the complete answer.
+- **A download belongs to no tab** (OWNER_DOWNLOAD): closing the tab does not stop it; the browser closing does
+  (download_shutdown: active ones fail and their partial files are removed). The navigation that turned into one
+  stops like the stop command (load_stop): the page and URL on screen stay.
+- **Files are the platform's**: download_open picks the folder and the first free "name (n).ext" with an exclusive
+  create, so nothing is ever written over (the race between two downloads of one name is the file system's to
+  settle). Names come from download_file_name, cleaned for every file system, and the skins clean separators again.
+  Android has no download_open yet: the core buffers the body (up to 32 MB, else it fails with that reason) and calls
+  download() whole, which saves to cache/exports and opens the share sheet (the m8.3 path). Streaming on Android
+  (MediaStore or getExternalFilesDir) is a follow-up.
+- **about:downloads?reveal=<id>** is an action inside an about: URL; the canonical URL drops it, so reload, history and
+  a restored session never repeat it.
+- Not done: no progress outside about:downloads (no chrome badge or toast), no cancel or retry, no resume of a cut
+  connection (Range requests), downloads over 4 GB are cut by the uint32 body limit, Content-Length mismatches fail
+  the download with a reason instead of keeping the partial file, and the Win32 path was compiled only (no Windows).

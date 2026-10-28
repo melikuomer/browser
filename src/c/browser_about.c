@@ -29,6 +29,7 @@
 #include "error_log.h"
 #include "media_player.h"
 #include "os.h"
+#include "quickjs.h"
 #include "script_cache.h"
 #include "style.h"
 #include "timing.h"
@@ -314,6 +315,9 @@ typedef struct AboutRequest {
     // about:config: lowercase letters, digits, ". - _ :" and spaces only (anything else is
     // dropped), so it goes back into the URL and the page without escaping.
     char filter[64];
+    // about:downloads?reveal=<id>: show that download's folder (#134). A one-shot action: the
+    // canonical URL leaves it out, so a reload or a restored session never repeats it.
+    uint32_t reveal;
 } AboutRequest;
 
 // One caller, kept apart because it is the trust boundary: the URL is typed, comes from a link
@@ -348,6 +352,8 @@ static void parse_request(const char *url, AboutRequest *request)
             request->has_tab = 1;
         } else if (numeric && key_length == 4 && memcmp(query, "node", 4) == 0) {
             request->node = (uint32_t)number;
+        } else if (numeric && key_length == 6 && memcmp(query, "reveal", 6) == 0) {
+            request->reveal = (uint32_t)number;
         } else if (numeric && key_length == 4 && memcmp(query, "from", 4) == 0) {
             request->from = (uint32_t)number;
             request->has_from = 1;
@@ -387,6 +393,7 @@ const AboutPage about_pages[] = {
     {"timing", "Where did the page's load time go, and what has the engine counted so far?"},
     {"log", "What went wrong: uncaught errors, console.error, missing web APIs, network and HTTP failures?"},
     {"config", "Which settings are in effect for this tab's site, where does each come from? Change them here."},
+    {"downloads", "What was saved, where, how big, and did it finish?"},
     {"about", "Which pages there are, and which tab they look at."},
 };
 const uint32_t about_page_count = sizeof about_pages / sizeof about_pages[0];
@@ -1996,11 +2003,93 @@ void about_config_submit(Browser *browser, BrowserTab *tab, const char *body, si
 
 // ---- about:about ----------------------------------------------------------------------------------
 
+// ---- about:downloads (#134) ------------------------------------------------------------------------
+
+static void page_downloads(AboutWriter *writer, Browser *browser, uint32_t inspected_id, const AboutRequest *request)
+{
+    if (request->reveal) {
+        BrowserDownload *entry = download_find(browser, request->reveal);
+        if (entry && entry->state == DOWNLOAD_DONE && entry->path[0] && browser->platform.download_reveal) {
+            browser->counters.platform_calls++;
+            browser->platform.download_reveal(browser->platform.context, entry->path);
+            write_text(writer, "<p id=outcome>Showed the folder of ");
+            write_escaped(writer, entry->name, strlen(entry->name), 256);
+            write_text(writer, ".</p>");
+        } else {
+            write_text(writer, "<p id=outcome class=refused>That download has no folder to show (gone from the list, not finished, or this "
+                               "platform cannot show folders).</p>");
+        }
+    }
+    write_text(writer, "<p class=note>Answers saved instead of shown: an attachment, a type this browser cannot show (zip, pdf, apk, epub...), "
+                       "or a link with a download attribute. Files go to the platform's download folder and are never written over: a "
+                       "taken name gets \"(1)\", \"(2)\"... Newest last; reload to look again.</p>");
+    if (browser->download_count == 0) {
+        write_text(writer, "<p>Nothing downloaded since the browser started.</p>");
+        return;
+    }
+    write_text(writer, "<table><tr><th>file</th><th class=n>size</th><th>state</th><th>where</th><th>from</th></tr>");
+    for (uint32_t index = 0; index < browser->download_count; index++) {
+        const BrowserDownload *entry = &browser->downloads[index];
+        write_text(writer, "<tr><td>");
+        write_escaped(writer, entry->name, strlen(entry->name), 256);
+        write_text(writer, "</td><td class=n>");
+        write_size(writer, entry->received);
+        if (entry->expected) {
+            write_text(writer, " of ");
+            write_size(writer, entry->expected);
+        }
+        write_text(writer, "</td><td>");
+        if (entry->state == DOWNLOAD_ACTIVE) {
+            if (entry->expected)
+                write_format(writer, "downloading, %u %%", (unsigned)(entry->received * 100 / entry->expected));
+            else
+                write_text(writer, "downloading");
+        } else if (entry->state == DOWNLOAD_DONE) {
+            write_format(writer, "done in %lld ms", (long long)(entry->ended_ms - entry->started_ms));
+        } else {
+            write_text(writer, "failed: ");
+            write_escaped(writer, entry->error, strlen(entry->error), 160);
+        }
+        write_text(writer, "</td><td class=m>");
+        if (entry->path[0]) {
+            write_escaped(writer, entry->path, strlen(entry->path), 1024);
+            if (entry->state == DOWNLOAD_DONE && browser->platform.download_reveal)
+                write_format(writer, " <a href=\"about:downloads?tab=%u&reveal=%u\">show in folder</a>", inspected_id, entry->id);
+        } else if (entry->buffered) {
+            write_text(writer, "handed to the system (share sheet)");
+        }
+        write_text(writer, "</td><td class=m>");
+        write_escaped(writer, entry->url, strlen(entry->url), 300);
+        write_text(writer, "</td></tr>");
+    }
+    write_text(writer, "</table>");
+}
+
 static void page_about(AboutWriter *writer, Browser *browser, uint32_t inspected_id)
 {
-    write_text(writer, "<p class=note>Views of the browser core's own state, made by the core and drawn by its own engine. They only look: "
-                       "the tab they inspect is not changed by opening them. Each is a snapshot; reload to look again. about:config also "
-                       "changes settings, through its own forms only.</p><table>");
+    // The build first (#134): what to quote in a bug report.
+    write_text(writer, "<h2>This browser</h2><table><tr><td>build</td><td class=m>");
+    write_escaped(writer, browser->build_label, strlen(browser->build_label), 63);
+    write_text(writer, "</td><td class=note>the git commit it was built from (releases are named by it: browser-");
+    write_escaped(writer, browser->build_label, strlen(browser->build_label), 63);
+    write_text(writer, ".apk / .exe / -linux)</td></tr>");
+    if (browser->build_platform[0]) {
+        write_text(writer, "<tr><td>platform</td><td class=m>");
+        write_escaped(writer, browser->build_platform, strlen(browser->build_platform), 63);
+        write_text(writer, "</td><td></td></tr>");
+    }
+    write_text(writer, "<tr><td>user agent</td><td class=m>");
+    const char *agent = browser->honest_user_agent ? browser->honest_user_agent : "";
+    write_escaped(writer, agent, strlen(agent), 300);
+    write_text(writer, "</td><td class=note>ours; a site set to ua = chrome is told Chrome's</td></tr>");
+    write_format(writer, "<tr><td>JavaScript</td><td class=m>QuickJS-ng %d.%d.%d</td><td></td></tr>", QJS_VERSION_MAJOR, QJS_VERSION_MINOR,
+                 QJS_VERSION_PATCH);
+    write_text(writer, "<tr><td>engine</td><td colspan=2>its own HTML parser (html5lib tests), CSS cascade with flex and grid layout, a software "
+                       "renderer on the desktop, Web Workers, media through the platform's decoders, a compiled-script cache, saved pages "
+                       "for offline, downloads to files</td></tr></table>");
+    write_text(writer, "<h2>Pages</h2><p class=note>Views of the browser core's own state, made by the core and drawn by its own engine. They "
+                       "only look: the tab they inspect is not changed by opening them. Each is a snapshot; reload to look again. "
+                       "about:config also changes settings, through its own forms only.</p><table>");
     for (size_t index = 0; index < about_page_count; index++) {
         write_format(writer, "<tr><td><a href=\"about:%s?tab=%u\">about:%s</a></td><td>%s</td></tr>", about_pages[index].name, inspected_id,
                      about_pages[index].name, about_pages[index].question);
@@ -2022,6 +2111,8 @@ char *about_page(Browser *browser, BrowserTab *tab, Arena *arena, const char *ur
     int64_t started = browser_now(browser);
     AboutRequest request;
     parse_request(url, &request);
+    if (request.name[0] == 0)
+        memcpy(request.name, "about", 6);  // "about:" alone is the index
     AboutWriter writer = {arena, NULL, 0, 0, ABOUT_HTML_LIMIT - 1024, 0};
     *length = 0;
     *resolved = NULL;
@@ -2082,6 +2173,10 @@ char *about_page(Browser *browser, BrowserTab *tab, Arena *arena, const char *ur
     } else if (strcmp(request.name, "config") == 0) {
         // The settings are the process's: shown even when the tab named has no page.
         page_config(&writer, browser, tab, inspected, inspected_id, &request);
+    } else if (strcmp(request.name, "downloads") == 0) {
+        page_downloads(&writer, browser, inspected_id, &request);
+    } else if (strcmp(request.name, "about") == 0) {
+        page_about(&writer, browser, inspected_id);
     } else if (!inspected || !inspected->js || !js_tab_document(inspected->js)) {
         write_format(&writer, "<p>There is no tab %u (or it shows no page). <a href=\"about:about?tab=%u\">about:about</a> lists the tabs.</p>",
                      inspected_id, tab->id);

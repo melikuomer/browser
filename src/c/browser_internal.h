@@ -95,6 +95,7 @@ enum {
     OWNER_NET,
     OWNER_STREAM,
     OWNER_BLOCKING,       // a module import or synchronous XHR waiting on the core thread
+    OWNER_DOWNLOAD,       // #134: written to a file as it arrives (browser_download.c); no tab owns it
 };
 
 enum {
@@ -136,6 +137,7 @@ typedef struct FetchSlot {
     uint8_t started_answer;// a stream's head was delivered
     uint8_t done;          // OWNER_BLOCKING: the answer is in result_*
     uint8_t unsafe_method;
+    uint8_t cut;           // OWNER_DOCUMENT stream: the body passed FETCH_MAXIMUM_BODY_BYTES and was cut there
     uint32_t tab;
     uint32_t generation;
     uint32_t index;
@@ -161,6 +163,14 @@ typedef struct FetchSlot {
     uint8_t *result_body;
     size_t result_body_length;
     char *result_error;
+    // #134: a navigation streams (so a download can go to a file as it arrives): its head's headers
+    // and the HTML so far, malloc'd, freed at release. OWNER_DOWNLOAD: the download's id in index.
+    char *head_headers;
+    size_t head_headers_length;
+    uint8_t *gathered;
+    size_t gathered_length;
+    size_t gathered_capacity;
+    char *suggested_name;  // OWNER_DOWNLOAD from <a download="name">, in the slot arena
 } FetchSlot;
 
 // What an owner hears when its request is over (redirects already followed). body and
@@ -463,6 +473,14 @@ struct Browser {
     uint32_t find_tab;
     uint32_t find_match;
     BrowserCounters counters;
+    // #134: downloads since the process started (browser_download.c), newest last; the oldest
+    // finished ones go when the list is full. Process lifetime, malloc'd.
+    struct BrowserDownload *downloads;
+    uint32_t download_count;
+    uint32_t download_capacity;
+    uint32_t next_download_id;
+    char build_label[64];          // the commit the skin was built from ("515612d1b25d"), or "dev"
+    char build_platform[64];
 };
 
 // What a page of url is allowed and told (#86), from tree for tab.
@@ -509,6 +527,42 @@ int browser_config_edit(Browser *browser, const ConfigEntry *entry, int remove);
 void command_handle(Browser *browser, const uint8_t *payload, size_t length);
 int inbox_wait_nested(Browser *browser, int64_t timeout_ms, int (*handle)(Browser *, uint32_t, const uint8_t *, size_t, void *), void *opaque);
 
+// browser_download.c (#134)
+enum { DOWNLOAD_ACTIVE = 0, DOWNLOAD_DONE = 1, DOWNLOAD_FAILED = 2 };
+#define DOWNLOAD_LIST_LIMIT 64
+typedef struct BrowserDownload {
+    uint32_t id;
+    uint32_t tab;
+    uint8_t state;           // DOWNLOAD_*
+    uint8_t buffered;        // no download_open: the body is kept in buffer and handed over at the end
+    uint64_t handle;         // download_open's
+    uint64_t received;
+    uint64_t expected;       // Content-Length, 0 when unknown
+    int64_t started_ms;      // wall clock
+    int64_t ended_ms;
+    char url[1024];
+    char name[256];
+    char type[128];
+    char path[1024];         // where the platform put it ("" until opened, or when buffered)
+    char error[160];
+    uint8_t *buffer;
+    size_t buffer_length;
+    size_t buffer_capacity;
+} BrowserDownload;
+// A download starts with its answer's headers (name, type, size): returns its id, 0 when it could
+// not start (it is then in the list as failed). suggested: <a download> value or NULL.
+uint32_t download_begin(Browser *browser, uint32_t tab, const char *url, const char *headers, size_t headers_length, const char *suggested);
+void download_data(Browser *browser, uint32_t id, const uint8_t *bytes, size_t length);
+// error NULL: done.
+void download_finish(Browser *browser, uint32_t id, const char *error);
+// <a download href=...> on an http(s) URL: fetched straight to a file. 0 when it could not start.
+uint32_t download_fetch(Browser *browser, BrowserTab *tab, const char *url, const char *suggested);
+BrowserDownload *download_find(Browser *browser, uint32_t id);
+// A download that failed before any answer (a connection error): listed as failed, no file made.
+void download_refused(Browser *browser, uint32_t tab, const char *url, const char *suggested, const char *error);
+// browser_destroy: active downloads fail (their partial files removed), the list is freed.
+void download_shutdown(Browser *browser);
+
 // browser_fetch.c
 uint32_t fetch_start(Browser *browser, const FetchSpec *spec);  // slot index + 1, 0 on failure
 void fetch_orphan(Browser *browser, uint32_t tab, uint32_t generation, int owner_kinds_mask);
@@ -526,6 +580,7 @@ void load_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answer);
 void load_destroy(PageLoad *load);
 void load_frame(Browser *browser, BrowserTab *tab, uint64_t frame, const char *url, size_t length);
 void load_cancel_all(Browser *browser, BrowserTab *tab);
+void load_stop(Browser *browser, BrowserTab *tab);
 
 // browser_about.c: the about: pages (#84), generated from the core's own state into arena (the
 // page load's). tab is the tab the page opens in; the page inspects the tab its URL names

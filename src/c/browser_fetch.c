@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "browser_internal.h"
+#include "download.h"
 #include "url.h"
 
 static FetchSlot *slot_of_id(Browser *browser, uint32_t id)
@@ -57,6 +58,8 @@ static FetchSlot *slot_acquire(Browser *browser)
 void fetch_release(Browser *browser, FetchSlot *slot)
 {
     (void)browser;
+    free(slot->head_headers);
+    free(slot->gathered);
     Arena *arena = slot->arena;
     uint32_t serial = slot->serial;
     arena_reset(arena);
@@ -300,8 +303,12 @@ static void send_hop(Browser *browser, FetchSlot *slot)
     request.headers_length = written;
     request.body = slot->body;
     request.body_length = slot->body ? slot->body_length : 0;
-    request.maximum_body_bytes = FETCH_MAXIMUM_BODY_BYTES;
-    request.timeout_ms = slot->stream ? FETCH_STREAM_TIMEOUT_MS : FETCH_TIMEOUT_MS;
+    // A streamed navigation may turn out to be a download of any size: the core cuts a page's
+    // HTML at the cap itself (document_stream_event). A navigation keeps the whole-request
+    // timeout it always had; script streams and downloads wait longer between pieces.
+    int navigation_or_download = slot->owner == OWNER_DOCUMENT || slot->owner == OWNER_DOWNLOAD;
+    request.maximum_body_bytes = slot->stream && navigation_or_download ? UINT32_MAX : FETCH_MAXIMUM_BODY_BYTES;
+    request.timeout_ms = slot->stream && slot->owner != OWNER_DOCUMENT ? FETCH_STREAM_TIMEOUT_MS : FETCH_TIMEOUT_MS;
     request.stream = slot->stream;
     browser->counters.platform_calls++;
     browser->counters.fetches++;
@@ -538,6 +545,157 @@ static int follow_redirect(Browser *browser, FetchSlot *slot, int status, const 
     return 1;
 }
 
+// The platform stops sending: its answer to this id is dropped by number when it comes.
+static void stop_slot(Browser *browser, FetchSlot *slot)
+{
+    slot->owner = OWNER_NONE;
+    if (browser->platform.fetch_cancel) {
+        browser->counters.platform_calls++;
+        browser->platform.fetch_cancel(browser->platform.context, slot->platform_id);
+    }
+}
+
+// A navigation's answer turned out to be a download: the slot becomes the download's, the tab's
+// load stops (the page on screen stays). Returns the download id (0: it could not start; the
+// slot is stopped then).
+static uint32_t become_download(Browser *browser, FetchSlot *slot, const char *headers, size_t headers_length)
+{
+    int was_navigation = slot->owner == OWNER_DOCUMENT;
+    uint32_t id = download_begin(browser, slot->tab, slot->url, headers, headers_length, slot->suggested_name);
+    slot->owner = OWNER_DOWNLOAD;  // before load_stop: it cancels the tab's document requests
+    slot->index = id;
+    if (was_navigation) {
+        BrowserTab *tab = browser_find_tab(browser, slot->tab);
+        if (tab && tab->load && tab->load->generation == slot->generation)
+            load_stop(browser, tab);
+    }
+    return id;
+}
+
+// #134: navigations stream so that a download can go to a file as it arrives (a page's HTML is
+// gathered here and delivered whole at the end, as before), and <a download> fetches stream
+// straight to one. Returns 1 when the event was taken here.
+static int document_stream_event(Browser *browser, FetchSlot *slot, uint32_t kind, int status, const char *headers, size_t headers_length,
+                                 const uint8_t *body, size_t body_length, const char *error)
+{
+    if (kind == EVENT_FETCH_COMPLETE) {
+        // Answered whole (fixture networks, failures before any head).
+        if (slot->owner == OWNER_DOCUMENT && (error || !download_reason(status, headers, headers_length)))
+            return 0;  // a page or its error: delivered as it always was
+        if (error) {
+            if (slot->index)
+                download_finish(browser, slot->index, error);
+            else
+                download_refused(browser, slot->tab, slot->url, slot->suggested_name, error);
+            fetch_release(browser, slot);
+            return 1;
+        }
+        uint32_t id = slot->index ? slot->index : become_download(browser, slot, headers, headers_length);
+        if (id && (status < 200 || status >= 300)) {
+            char reason[32];
+            snprintf(reason, sizeof reason, "HTTP %d", status);
+            download_finish(browser, id, reason);
+        } else if (id) {
+            download_data(browser, id, body, body_length);
+            download_finish(browser, id, NULL);
+        }
+        fetch_release(browser, slot);
+        return 1;
+    }
+    if (kind == EVENT_FETCH_HEAD) {
+        if (slot->owner == OWNER_DOWNLOAD || download_reason(status, headers, headers_length)) {
+            uint32_t id = become_download(browser, slot, headers, headers_length);
+            if (id && (status < 200 || status >= 300)) {
+                char reason[32];
+                snprintf(reason, sizeof reason, "HTTP %d", status);
+                download_finish(browser, id, reason);
+                id = 0;
+            }
+            if (!id)
+                stop_slot(browser, slot);
+            return 1;
+        }
+        slot->result_status = status;
+        free(slot->head_headers);
+        slot->head_headers = malloc(headers_length + 1);
+        if (slot->head_headers) {
+            memcpy(slot->head_headers, headers, headers_length);
+            slot->head_headers[headers_length] = 0;
+            slot->head_headers_length = headers_length;
+        }
+        return 1;
+    }
+    if (kind == EVENT_FETCH_BODY) {
+        if (slot->owner == OWNER_DOWNLOAD) {
+            download_data(browser, slot->index, body, body_length);
+            BrowserDownload *entry = download_find(browser, slot->index);
+            if (!entry || entry->state != DOWNLOAD_ACTIVE)
+                stop_slot(browser, slot);
+            return 1;
+        }
+        size_t room = FETCH_MAXIMUM_BODY_BYTES - slot->gathered_length;
+        size_t take = body_length < room ? body_length : room;
+        if (slot->gathered_length + take > slot->gathered_capacity) {
+            size_t capacity = slot->gathered_capacity ? slot->gathered_capacity : 65536;
+            while (capacity < slot->gathered_length + take)
+                capacity *= 2;
+            uint8_t *grown = realloc(slot->gathered, capacity);
+            if (!grown) {
+                take = 0;
+                slot->cut = 1;
+            } else {
+                slot->gathered = grown;
+                slot->gathered_capacity = capacity;
+            }
+        }
+        if (take)
+            memcpy(slot->gathered + slot->gathered_length, body, take);
+        slot->gathered_length += take;
+        if (take < body_length)
+            slot->cut = 1;
+        if (!slot->cut)
+            return 1;
+        // Past the cap (or out of memory): the page gets what came, as a whole answer would
+        // have been cut by the platform before; the rest is not waited for.
+        kind = EVENT_FETCH_END;
+        error = NULL;
+    }
+    if (kind == EVENT_FETCH_END) {
+        if (slot->owner == OWNER_DOWNLOAD) {
+            if (slot->index)
+                download_finish(browser, slot->index, error);
+            else
+                download_refused(browser, slot->tab, slot->url, slot->suggested_name, error ? error : "no answer");
+            fetch_release(browser, slot);
+            return 1;
+        }
+        FetchAnswer answer;
+        memset(&answer, 0, sizeof answer);
+        answer.status = error ? 0 : slot->result_status;
+        answer.final_url = slot->url;
+        answer.error = error;
+        answer.started_ms = slot->started_ms;
+        answer.response_ms = slot->response_ms;
+        answer.ended_ms = browser_wall(browser);
+        if (!error) {
+            answer.headers = slot->head_headers ? slot->head_headers : "";
+            answer.headers_length = slot->head_headers ? slot->head_headers_length : 0;
+            answer.body = slot->gathered;
+            answer.body_length = slot->gathered_length;
+        }
+        int cut = slot->cut;
+        uint32_t platform_id = slot->platform_id;
+        deliver(browser, slot, &answer);  // releases the slot
+        if (cut && browser->platform.fetch_cancel) {
+            // The platform's answer for the cut request comes later and is dropped by number.
+            browser->counters.platform_calls++;
+            browser->platform.fetch_cancel(browser->platform.context, platform_id);
+        }
+        return 1;
+    }
+    return 0;
+}
+
 void fetch_handle_event(Browser *browser, uint32_t kind, const uint8_t *payload, size_t length)
 {
     (void)length;
@@ -584,6 +742,9 @@ void fetch_handle_event(Browser *browser, uint32_t kind, const uint8_t *payload,
                 return;
         }
     }
+    if ((slot->owner == OWNER_DOCUMENT || slot->owner == OWNER_DOWNLOAD) &&
+        document_stream_event(browser, slot, kind, status, headers, headers_length, body, body_length, error))
+        return;
     if (kind == EVENT_FETCH_COMPLETE && slot->owner == OWNER_STREAM && !error) {
         // A streamed request answered whole (fixture networks, a platform that read it all):
         // the owner hears head, body and end all the same, so fetch() has one path.

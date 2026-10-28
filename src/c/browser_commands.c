@@ -97,22 +97,8 @@ static void run_stop(Browser *browser, const BrowserCommand *command, const char
     (void)argument;
     (void)length;
     BrowserTab *tab = browser_active(browser);
-    if (!tab || (!tab->loading && !tab->load && !tab->frame_loads))
-        return;
-    int shown_nothing = tab->loading;
-    load_cancel_all(browser, tab);
-    tab->loading = 0;
-    tab->progress = 0;
-    if (shown_nothing && tab->stop_index >= 0 && (uint32_t)tab->stop_index < tab->history_count) {
-        tab->history_index = tab->stop_index;
-        if (tab->stop_pushed)
-            tab_history_trim_forward(tab);
-        HistoryEntry *entry = tab_current(tab);
-        const char *title = entry && entry->title ? entry->title : "";
-        tab_set_text(tab, &tab->title, title, strlen(title));
-        browser_mark_session(browser);
-    }
-    browser_mark_chrome(browser);
+    if (tab)
+        load_stop(browser, tab);
 }
 
 // "" is the active tab; else a decimal id. NULL when it names no tab.
@@ -604,6 +590,7 @@ const BrowserCommand browser_commands[] = {
     ABOUT_ROW("timing", "Inspect: where the load time went"),
     ABOUT_ROW("log", "Inspect: the error log"),
     ABOUT_ROW("config", "Settings: what is in effect here, and change it"),
+    ABOUT_ROW("downloads", "Downloads: what was saved and where"),
     ABOUT_ROW("about", "Inspect: the list of about: pages"),
 };
 const uint32_t browser_command_count = sizeof browser_commands / sizeof browser_commands[0];

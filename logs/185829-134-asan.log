@@ -1,0 +1,13 @@
+(host cc: gcc (Debian 14.2.0-19) 14.2.0; sanitize: -fsanitize=address,undefined -fno-sanitize-recover=undefined)
+/home/meliksah/projects/browser-wt/downloads/tests/test_browser.c: In function ‘download_cases’:
+/home/meliksah/projects/browser-wt/downloads/tests/test_browser.c:1969:86: error: ‘%s’ directive output may be truncated writing up to 2047 bytes into a region of size between 161 and 1560 [-Werror=format-truncation=]
+ 1969 |     snprintf(detail, sizeof detail, "path %s, written %llu, failed %d, title %s, url %s", host.download_path, (unsigned long long)host.download_written,
+      |                                                                                      ^~
+ 1970 |              host.download_failed, title_of(browser), host.url);
+      |                                                       ~~~~~~~~                        
+/home/meliksah/projects/browser-wt/downloads/tests/test_browser.c:1969:5: note: ‘snprintf’ output 41 or more bytes (assuming 3487) into a destination of size 1600
+ 1969 |     snprintf(detail, sizeof detail, "path %s, written %llu, failed %d, title %s, url %s", host.download_path, (unsigned long long)host.download_written,
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+ 1970 |              host.download_failed, title_of(browser), host.url);
+      |              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+cc1: all warnings being treated as errors
