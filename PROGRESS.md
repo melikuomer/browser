@@ -6061,3 +6061,11 @@
   [logs/185829-134-asan.log]; bounded the formats. Rerun [logs/191558-134-asan.log]: "suites failed 1" = the known #122
   script_cache flush flake (flush_returns_when_paused_mid_job; script_cache untouched); download 40/0/0, browser
   195/0/0, about 114/0/0, url 97/0/0, web_globals 439/0/0 clean; the one SEGV is test_error_log's deliberate crash child.
+- Page-load A/B vs b39b81b (tests/measure/load_bench.sh A_KIND=core BEFORE_REV=b39b81b 15 5, gcc -O2, openjdk 21, load
+  1.0-1.2, no other worker; first attempt broke: the B side's source list lacked the two new files
+  [logs/194147-134-load-ab.log], fixed in load_bench.sh) [logs/194830-134-load-ab.log + -verdict.log]: all 12 sites x 2
+  metrics within noise but google-signin first paint (faster by 1.0 %, floor +-0.9 %); geomean first paint 0.999
+  [0.989, 1.011], complete 0.999 [0.992, 1.011] vs A/A 1.007 / 1.009. Its fixture network answers whole, so this
+  measures the unchanged complete path plus the head check; the streamed path runs in Speedometer (loopback HTTP).
+- Speedometer [logs/201706-134-speedometer.log]: 20 of 20 "done true", 20 "no error".
+- No build, no publish, not merged (brief).

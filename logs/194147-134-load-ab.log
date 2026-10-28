@@ -1,0 +1,26 @@
+(gcc 22.1.8 -O2 both sides; openjdk version "21.0.12.1" 2026-08-18 LTS; A = b39b81b (core), B = f600001+dirty;
+ 15 rounds x A,B,A2, 5 loads per site per process after 1 warm-up; load at start 1.23 1.08 1.04)
+A 1 RESULT example first_paint_ms 5.34 complete_ms 5.64 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 1 RESULT hackernews first_paint_ms 11.23 complete_ms 16.40 jni_first_paint 14 jni_complete 26 jni_settled 109 items 758 runs 5
+A 1 RESULT wikipedia first_paint_ms 34.43 complete_ms 46.39 jni_first_paint 17 jni_complete 28 jni_settled 45 items 308 runs 5
+A 1 RESULT github first_paint_ms 110.36 complete_ms 122.53 jni_first_paint 78 jni_complete 86 jni_settled 90 items 1543 runs 5
+A 1 RESULT google-home first_paint_ms 12.08 complete_ms 51.25 jni_first_paint 12 jni_complete 29 jni_settled 43 items 87 runs 5
+A 1 RESULT kagi first_paint_ms 12.20 complete_ms 14.86 jni_first_paint 22 jni_complete 34 jni_settled 59 items 453 runs 5
+A 1 RESULT dotnet first_paint_ms 29.01 complete_ms 452.44 jni_first_paint 35 jni_complete 74 jni_settled 98 items 259 runs 5
+A 1 RESULT marginalia first_paint_ms 13.36 complete_ms 15.54 jni_first_paint 24 jni_complete 30 jni_settled 32 items 324 runs 5
+A 1 RESULT wikipedia-portal first_paint_ms 12.52 complete_ms 33.33 jni_first_paint 12 jni_complete 22 jni_settled 25 items 178 runs 5
+A 1 RESULT facebook first_paint_ms 18.08 complete_ms 693.32 jni_first_paint 53 jni_complete 84 jni_settled 101 items 117 runs 5
+A 1 RESULT google-signin first_paint_ms 44.05 complete_ms 248.51 jni_first_paint 10 jni_complete 26 jni_settled 33 items 91 runs 5
+A 1 RESULT kagi-home first_paint_ms 11.66 complete_ms 17.04 jni_first_paint 20 jni_complete 32 jni_settled 57 items 453 runs 5
+Exception in thread "main" java.lang.UnsatisfiedLinkError: /home/meliksah/projects/browser-wt/downloads/out/load-bench/b/libbrowser.so: /home/meliksah/projects/browser-wt/downloads/out/load-bench/b/libbrowser.so: undefined symbol: download_shutdown
+	at java.base/jdk.internal.loader.NativeLibraries.load(Native Method)
+	at java.base/jdk.internal.loader.NativeLibraries$NativeLibraryImpl.open(NativeLibraries.java:331)
+	at java.base/jdk.internal.loader.NativeLibraries.loadLibrary(NativeLibraries.java:197)
+	at java.base/jdk.internal.loader.NativeLibraries.loadLibrary(NativeLibraries.java:139)
+	at java.base/jdk.internal.loader.NativeLibraries.findFromPaths(NativeLibraries.java:259)
+	at java.base/jdk.internal.loader.NativeLibraries.loadLibrary(NativeLibraries.java:251)
+	at java.base/java.lang.ClassLoader.loadLibrary(ClassLoader.java:2451)
+	at java.base/java.lang.Runtime.loadLibrary0(Runtime.java:916)
+	at java.base/java.lang.System.loadLibrary(System.java:2064)
+	at dev.meliksah.browser.Browser.<init>(Browser.java:371)
+	at dev.meliksah.browser.LoadBenchCore.main(LoadBenchCore.java:85)

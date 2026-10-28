@@ -58,7 +58,7 @@ fi
 # B: this tree.
 mkdir -p "$B/b"
 B_SOURCES=""
-for name in $COMMON js_worker media media_mp4 media_webm media_player media_fake jni_bridge jni_browser browser browser_fetch browser_load browser_tab browser_about browser_commands config config_shipped url session page_store file_io text_decode; do
+for name in $COMMON js_worker media media_mp4 media_webm media_player media_fake jni_bridge jni_browser browser browser_fetch browser_load browser_tab browser_about browser_commands browser_download download config config_shipped url session page_store file_io text_decode; do
     B_SOURCES="$B_SOURCES $ROOT/src/c/$name.c"
 done
 timeout 600 gcc -O2 -shared -fPIC $D -I"$QJS" -I"$ROOT/src/c" -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
