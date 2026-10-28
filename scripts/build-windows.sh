@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# Builds out/browser-<label>.exe (#68): the browser core in C, QuickJS, raster.c and the Win32
+# Builds out/browser-<hash12>.exe or out/browser-<label>.exe (#68): the browser core in C, QuickJS, raster.c and the Win32
 # skin (src/win32), with zig cc for x86_64-windows-gnu (mingw-w64 headers, winpthreads and the
 # import libraries ship with zig). One exe and nothing beside it: the prelude's JS goes in as
 # data (out/windows/embedded_js.c, generated here), the manifest as a resource. No other step.
 #   scripts/build-windows.sh [label, default dev]      OPT="-O2" by default
+#   scripts/build-windows.sh release   the exe handed to the owner: out/browser-<hash12>.exe, <hash12>
+#                                      being the first 12 hex digits of its own sha256 (owner,
+#                                      2026-10-28, replacing m<N> numbers). It is linked as
+#                                      out/browser-unhashed.exe, hashed, then renamed. The hash cannot
+#                                      go inside the file it names, so the user agent carries the
+#                                      commit instead. Any other label is a working copy for tools.
 set -euo pipefail
 source "$HOME/tools/env.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -56,10 +62,22 @@ NAMES="arena error_log cookie script_cache media media_mp4 media_webm media_play
 SOURCES=""
 for name in $NAMES; do SOURCES="$SOURCES $C/$name.c"; done
 EXE=$ROOT/out/browser-$LABEL.exe
+if [ "$LABEL" = release ]; then
+    # A tree with uncommitted source changes says so: the commit alone would claim bytes it did not build.
+    LABEL=$(git -C "$ROOT" rev-parse --short=12 HEAD)$(git -C "$ROOT" diff --quiet HEAD -- src vendor scripts || echo -dirty)
+    EXE=$ROOT/out/browser-unhashed.exe
+fi
 echo "== core, skin, link -> $EXE"
 timeout 900 $ZIG cc $TARGET $OPT $DEFINES -DBROWSER_ENGINE_ID=\"win32-$SOURCE_ID\" -DBROWSER_LABEL=\"$LABEL\" -Wall -Wextra -Werror -I"$QJS" -I"$C" -I"$ROOT/src/win32" \
     $SOURCES "$ROOT"/src/win32/*.c "$OUT/embedded_js.c" "$ROOT/src/win32/browser.rc" \
     "$OUT/obj/qjs-quickjs.o" "$OUT/obj/qjs-libregexp.o" "$OUT/obj/qjs-libunicode.o" "$OUT/obj/qjs-dtoa.o" \
     -lwinhttp -lgdi32 -luser32 -lbcrypt -lole32 -lavrt -Wl,--subsystem,windows -s -o "$EXE"
+if [ "$EXE" = "$ROOT/out/browser-unhashed.exe" ]; then
+    SHA256=$(sha256sum "$EXE" | cut -d' ' -f1)
+    # Same name means same bytes, so replacing an existing file of that name changes nothing.
+    mv -f "$EXE" "$ROOT/out/browser-${SHA256:0:12}.exe"
+    EXE=$ROOT/out/browser-${SHA256:0:12}.exe
+    echo "== label $LABEL"
+fi
 ls -l "$EXE"
 sha256sum "$EXE"

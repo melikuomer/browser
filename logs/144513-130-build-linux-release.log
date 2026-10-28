@@ -1,0 +1,6 @@
+== clang version 22.1.8, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser/out/browser-unhashed-linux
+== label 515612d1b25d-dirty
+-rwxrwxr-x 1 meliksah meliksah 2951704 Oct 28 14:46 /home/meliksah/projects/browser/out/browser-2532b28ed08f-linux
+2532b28ed08fae5ebedf23b6c391bc91f8bab7624dc628bd5b3a89ad65a8c7fa  /home/meliksah/projects/browser/out/browser-2532b28ed08f-linux

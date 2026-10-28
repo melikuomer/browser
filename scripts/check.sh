@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Static checks on out/browser-m38.apk, standing in for a device run (the shared emulator
+# Static checks on an APK (out/browser-<hash12>.apk from scripts/build.sh), standing in for a device run (the shared emulator
 # is off limits unless something cannot be checked any other way). Each check prints
 # "CHECK ok|FAIL <name>" and the script ends with "checks passed N failed N".
-#   scripts/check.sh [apk]
+#   scripts/check.sh out/browser-<hash12>.apk
+# No default: builds are named by their hash, so any default name would be a stale one.
 set -uo pipefail
 # grep -q reads a here-string, never a pipe: under pipefail an early grep -q exit can SIGPIPE the
 # writer and fail a check that matched (m42's arm64 media imports failed once that way, #96).
 source "$HOME/tools/env.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-APK=${1:-$ROOT/out/browser-m38.apk}
+APK=${1:?usage: scripts/check.sh out/browser-<hash12>.apk}
 BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0
 NDK=$ANDROID_HOME/ndk/30.0.16248370
 LLVM=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin

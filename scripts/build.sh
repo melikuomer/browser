@@ -1,24 +1,29 @@
 #!/usr/bin/env bash
-# Builds out/browser-m58.apk without Gradle (a Gradle daemon does not fit next to the other
-# jobs on this 4 GB VM). The steps are the ones Gradle would run, in order:
+# Builds out/browser-<hash12>.apk without Gradle (a Gradle daemon does not fit next to the other
+# jobs on this 4 GB VM). <hash12> is the first 12 hex digits of the APK's own sha256: the file is
+# built as out/browser-unhashed.apk, hashed, then renamed, so the name can never point at other
+# bytes (owner, 2026-10-28; it replaced the m<N> build-order numbers). The steps are the ones
+# Gradle would run, in order:
 #   NDK clang  -> lib/<abi>/libbrowser.so  (QuickJS-ng + src/c), per ABI
 #   javac + d8 -> classes.dex
 #   aapt2 link -> manifest + resources table; zip adds dex and .so; zipalign; apksigner
 #
 #   scripts/build.sh           incremental (QuickJS objects are reused when unchanged)
 #   scripts/build.sh --clean   rm -rf out/ first
-#   scripts/build.sh --variant timing    out/browser-m58-timing.apk: -DBROWSER_TIMING, the exported
+#   scripts/build.sh --variant timing    out/browser-<hash12>-timing.apk: -DBROWSER_TIMING, the exported
 #                                        error log carries the js/bindings/style/layout split
-#   scripts/build.sh --variant pgo-gen   out/browser-m58-pgo-gen.apk: -fprofile-instr-generate; opens
+#   scripts/build.sh --variant pgo-gen   out/browser-<hash12>-pgo-gen.apk: -fprofile-instr-generate; opens
 #                                        scripts/pgo-training.txt as tabs on first start; the error
 #                                        log export shares browser-<source id>.profraw with the log
-#   scripts/build.sh --pgo-use out/pgo/<id>.profdata   out/browser-m58-pgo.apk, built with that
+#   scripts/build.sh --pgo-use out/pgo/<id>.profdata   out/browser-<hash12>-pgo.apk, built with that
 #                                        profile; refused unless <file>.source-id (scripts/pgo-merge.sh
 #                                        writes it) names these sources
 # The two measurement variants are debug-only builds for one owner run, never the app.
-# Release numbers follow build order (owner, 2026-10-21): the next APK built is the next
-# m<N>, whatever milestone produced it; a measurement variant keeps that number with a
-# suffix and the same versionCode, so either installs over the other.
+# The hash cannot go inside the APK it names, so the app identifies itself by versionCode and
+# the commit it was built from. Android refuses an install whose versionCode is lower than the
+# installed one: VERSION_CODE below goes up by one for every APK handed to the owner (it is the
+# only build counter left). A measurement variant keeps the same versionCode, so either installs
+# over the other.
 set -euo pipefail
 source "$HOME/tools/env.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -49,9 +54,12 @@ NDK=$ANDROID_HOME/ndk/30.0.16248370
 LLVM=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
 MIN_SDK=26
 TARGET_SDK=36
-APK=$OUT/browser-m58.apk
-VERSION_CODE=46
-VERSION_NAME=0.58.0-m58
+# The last APK handed over was m58 with versionCode 46.
+VERSION_CODE=47
+# A tree with uncommitted source changes says so: the commit alone would claim bytes it did not build.
+COMMIT=$(git -C "$ROOT" rev-parse --short=12 HEAD)$(git -C "$ROOT" diff --quiet HEAD -- src vendor scripts || echo -dirty)
+VERSION_NAME=0.$VERSION_CODE.0-$COMMIT
+SUFFIX=
 QJS=$ROOT/vendor/quickjs-ng
 # Same defines as the host tests (tests/run.sh) so both build the same QuickJS.
 DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
@@ -69,9 +77,8 @@ CFLAGS="$CFLAGS -DBROWSER_ENGINE_ID=\"$SOURCE_ID\""
 OBJ=$OUT/obj
 EXTRA_ASSETS=
 if [ -n "$VARIANT" ]; then
-    APK=$OUT/browser-m58-$VARIANT.apk
-    VERSION_CODE=46
-    VERSION_NAME=0.58.0-m58-$VARIANT
+    SUFFIX=-$VARIANT
+    VERSION_NAME=$VERSION_NAME-$VARIANT
     OBJ=$OUT/obj-$VARIANT
 fi
 case $VARIANT in
@@ -89,9 +96,8 @@ if [ -n "$PGO_USE" ]; then
         echo "refusing $PGO_USE: it was gathered from sources $(cat "$PGO_USE.source-id" 2>/dev/null || echo '(unknown)'), these are $SOURCE_ID" >&2
         exit 3
     fi
-    APK=$OUT/browser-m58-pgo.apk
-    VERSION_CODE=46
-    VERSION_NAME=0.58.0-m58-pgo
+    SUFFIX=-pgo
+    VERSION_NAME=$VERSION_NAME-pgo
     OBJ=$OUT/obj-pgo
     rm -rf "$OBJ"  # the profile is an input the timestamps below cannot see
     CFLAGS="$CFLAGS -fprofile-instr-use=$PGO_USE -Werror=profile-instr-out-of-date -Wno-profile-instr-unprofiled"
@@ -163,6 +169,13 @@ step "zipalign (16 KB for .so) and sign with the debug key"
 timeout 120 "$BUILD_TOOLS/zipalign" -f -P 16 4 "$OUT/unaligned.apk" "$OUT/aligned.apk"
 timeout 120 "$BUILD_TOOLS/apksigner" sign \
     --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey \
-    --out "$APK" "$OUT/aligned.apk"
-rm -f "$OUT/unaligned.apk" "$OUT/aligned.apk" "$APK.idsig"
+    --out "$OUT/browser-unhashed.apk" "$OUT/aligned.apk"
+rm -f "$OUT/unaligned.apk" "$OUT/aligned.apk" "$OUT/browser-unhashed.apk.idsig"
+
+step "name by content hash"
+SHA256=$(sha256sum "$OUT/browser-unhashed.apk" | cut -d' ' -f1)
+APK=$OUT/browser-${SHA256:0:12}$SUFFIX.apk
+# Same name means same bytes, so replacing an existing file of that name changes nothing.
+mv -f "$OUT/browser-unhashed.apk" "$APK"
 ls -l "$APK"
+echo "$SHA256  $APK  versionCode $VERSION_CODE  versionName $VERSION_NAME"

@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """Render the APK download page from download-page/template.html.
 
-   download-page.py <apk> <label> <notes.html>
+   download-page.py <out/browser-<hash12>.apk> <notes.html> [template.html] [index.html]
+   download-page.py out/browser-<hash12>.exe <notes.html> template-windows.html index-windows.html
+
+Builds are named by the first 12 hex digits of their sha256 (owner, 2026-10-28), and that is
+the page's label and the in-page file name too. The name is re-derived from the bytes here and
+a file whose name disagrees is refused: a renamed or stale copy would put one build's label on
+another build's bytes.
 
 The page is published as a claude.ai artifact. Artifacts can't serve an .apk, so the
 APK goes inside a zip embedded as base64, and the page saves it through the artifact
@@ -16,19 +22,21 @@ import sys
 import zipfile
 
 apk_path = sys.argv[1]
-label = sys.argv[2]
-notes_html = open(sys.argv[3]).read()
+notes_html = open(sys.argv[2]).read()
 here = os.path.dirname(os.path.abspath(__file__))
 page_directory = os.path.join(here, "..", "download-page")
 # Optional template and output name: the Windows exe gets its own page
 # (template-windows.html -> index-windows.html) so the APK page stays as it is.
-template_name = sys.argv[4] if len(sys.argv) > 4 else "template.html"
-output_name = sys.argv[5] if len(sys.argv) > 5 else "index.html"
+template_name = sys.argv[3] if len(sys.argv) > 3 else "template.html"
+output_name = sys.argv[4] if len(sys.argv) > 4 else "index.html"
 
 apk_bytes = open(apk_path, "rb").read()
-apk_name = f"browser-{label}{os.path.splitext(apk_path)[1]}"
-zip_name = f"browser-{label}.zip"
 sha256 = hashlib.sha256(apk_bytes).hexdigest()
+label = sha256[:12]
+apk_name = os.path.basename(apk_path)
+if apk_name not in (f"browser-{label}.apk", f"browser-{label}.exe", f"browser-{label}-linux"):
+    sys.exit(f"{apk_path}: its sha256 starts {label}, so it should be named browser-{label}.apk/.exe/-linux")
+zip_name = f"browser-{label}.zip"
 zip_buffer = io.BytesIO()
 with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
     archive.writestr(apk_name, apk_bytes)

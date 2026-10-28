@@ -5958,3 +5958,30 @@
   failed 0 skipped 0" [logs/*-129-smoke-m60.log]. No Linux download page.
 - Nothing run on a phone or on Windows; redroid not touched. Not published (the owner's other session publishes).
   INBOX read to 2026-10-24 17:10 (nothing newer). Usage 25 %.
+
+## #130 artifacts named by content hash (w-0bcadb, 2026-10-28)
+- Start: usage 26 % weekly all-models (guard 85 %). INBOX read to 2026-10-24 17:10, nothing newer. Baseline sha256:
+  out/browser-m58.apk ec1a9794d89ad0c0f91d833e62f4c498097dc7f73e02a356193140aab50cbf12, out/browser-m59.exe (= out/browser-ea73def97679.exe)
+  ea73def976797e5ea0034094af898104a318796d705f0f24bb86800626b564d8; verify-download-page.py OK on index.html and index-windows.html today.
+  Pages and scripts copied to snapshots/130/ before edits.
+- 14:40 scripts: build.sh -> out/browser-unhashed.apk, sha256, mv to out/browser-<hash12>[-variant].apk; versionCode 47
+  (next after m58's 46; still the one counter, bumped per APK handed over), versionName 0.<code>.0-<commit12>[-dirty].
+  build-windows.sh / build-linux.sh: label `release` -> out/browser-unhashed.{exe,-linux}, hashed, renamed to
+  out/browser-<hash12>.exe / out/browser-<hash12>-linux, BROWSER_LABEL (user agent, --help) = commit12[-dirty]; any
+  other label (dev, asan) keeps out/browser-<label>... for the tools. download-page.py now takes <file> <notes>
+  [template] [output]; label = sha256[:12], refuses a file whose name disagrees. verify-download-page.py fails a
+  zip member or save filename that disagrees with the member's sha256. check.sh: APK argument required (default was m38).
+- 14:44 out/browser-ec1a9794d89a.apk = cp of out/browser-m58.apk (originals kept; exe copy already existed, cmp
+  identical). notes-m58/m59.html git-mv'd to notes-ec1a9794d89a.html / notes-ea73def97679.html. Pages re-rendered
+  [logs/144443-130-download-page-{apk,exe}.log]; verify-download-page.py OK, same sha256s
+  ec1a9794d89ad0c0... and ea73def97679... [logs/144443-130-verify-page-{apk,exe}.log]. Negative checks: old m58 page
+  -> NOT OK (name/filename mismatch); download-page.py refuses out/browser-m58.apk, exit 1 [logs/144443-130-negative-checks.log].
+- 14:45 fresh-build smoke: `scripts/build-linux.sh release` exit 0 -> out/browser-2532b28ed08f-linux 2951704 B, sha256
+  2532b28ed08fae5ebedf23b6c391bc91f8bab7624dc628bd5b3a89ad65a8c7fa (name = first 12 of its sha256; no
+  out/browser-unhashed-linux left; label 515612d1b25d-dirty because the script edits were uncommitted)
+  [logs/144513-130-build-linux-release.log]. QuickJS objects were reused from out/linux/obj-*, so only the core and
+  skin compiled (~1 min). check-linux.sh "checks passed 9 failed 0" [logs/144614-130-check-linux-release.log].
+  No APK or exe rebuilt (brief). build.sh's rename block is syntax-checked only (bash -n), not run.
+- 14:48 ~/.claude/skills/browser-release/SKILL.md Phase 3 rewritten for hash naming (old copy in
+  snapshots/130/browser-release-SKILL.md); INBOX.md gets a 2026-10-28 entry superseding the 10-21 / 10-22 numbering
+  rules. Not published.
