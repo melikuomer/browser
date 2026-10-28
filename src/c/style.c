@@ -276,7 +276,13 @@ struct StyleSet {
     // partial one since) resolved against: a change of that side changes styles even when no media
     // query result flips (#128). A width drag on a page with only vh keeps its styles.
     uint8_t viewport_dependent;
+    // Per node, which pseudos it has (bit 1 << after: ::before, ::after, ::first-letter), so
+    // layout's two questions per element answer "none" without the binary search (#128: 7 % of a
+    // desktop Wikipedia resize step). Page arena, rebuilt with the pseudo list.
+    uint8_t *pseudo_bits;
+    uint32_t pseudo_bits_capacity;
 };
+
 
 #define ADOPTED_LIMIT 16
 
@@ -5439,6 +5445,19 @@ static void compute_styles(Document *document, StyleSet *set, const MediaEnviron
         set->pseudo_count = 0;
     set->pseudos = pseudos;
     set->pseudo_capacity = set->pseudo_count;
+    if (set->pseudo_bits_capacity < document->node_count) {
+        uint8_t *grown = arena_resize(arena_of(set), set->pseudo_bits, document->node_count);
+        set->pseudo_bits = grown;
+        set->pseudo_bits_capacity = grown ? document->node_count : 0;
+    }
+    if (set->pseudo_bits) {
+        memset(set->pseudo_bits, 0, set->pseudo_bits_capacity);
+        for (uint32_t index = 0; index < set->pseudo_count; index++) {
+            uint32_t element = set->pseudos[index].element;
+            if (element < set->pseudo_bits_capacity)
+                set->pseudo_bits[element] |= (uint8_t)(1u << set->pseudos[index].after);
+        }
+    }
     set->styles = unique;
     set->unique_style_count = next_slot;
     set->styles_stale = 0;
@@ -5547,6 +5566,9 @@ const ComputedStyle *style_pseudo(const Document *document, uint32_t element, in
 {
     const StyleSet *set = document->style;
     if (!set)
+        return NULL;
+    // Nodes made after the last compute are past the bits: they take the search.
+    if (set->pseudo_bits && element < set->pseudo_bits_capacity && !(set->pseudo_bits[element] & (1u << after)))
         return NULL;
     uint32_t low = 0;
     uint32_t high = set->pseudo_count;

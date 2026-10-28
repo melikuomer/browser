@@ -1,0 +1,40 @@
+== wikipedia-desktop
+out/resize/rb_new: 26582 samples, 23103 in the executable (23103.0 samples)
+   3610.00 samples  blend_span
+   1579.00 samples  style_pseudo
+   1497.00 samples  feed_text
+   1419.00 samples  layout_block
+   1244.00 samples  blend_mask
+    801.00 samples  layout_measure_text
+    778.00 samples  place_word
+    762.00 samples  add_text
+    723.00 samples  finish_line
+    506.00 samples  walk_element
+    487.00 samples  layout_children
+    455.00 samples  store_line_text
+    421.00 samples  resolve_length
+    390.00 samples  subtree_layout
+    357.00 samples  style_from_computed
+    355.00 samples  document_attribute
+    355.00 samples  layout_element
+    306.00 samples  layout_flex
+== kagi
+out/resize/rb_new: 10693 samples, 9391 in the executable (9391.0 samples)
+   2092.00 samples  blend_span
+    503.00 samples  layout_block
+    361.00 samples  layout_flex
+    359.00 samples  blend_mask
+    269.00 samples  feed_text
+    246.00 samples  finish_line
+    216.00 samples  subtree_layout
+    194.00 samples  place_word
+    193.00 samples  resolve_length
+    186.00 samples  match_rules
+    165.00 samples  compound_matches
+    163.00 samples  layout_measure_text
+    160.00 samples  add_text
+    154.00 samples  svg_number
+    152.00 samples  consider
+    152.00 samples  rasterize
+    119.00 samples  part_matches
+    111.00 samples  lower
