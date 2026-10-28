@@ -6247,3 +6247,28 @@
   script_cache 27/0/0, browser 196/0/0, media_element 71/0/0, about 114/0/0, ShellTest 14/0/0, DomTest 17/0/0,
   BrowserTest 17/0/0, "suite wpt_fast: passed 273 failed 265 skipped 0 (regressions 0, improved 15)", kagi_stream
   2/0/0, raster_diff 6/0/0, linux_smoke 30/0/0. No other skips.
+- 21:52-22:19 ASan+UBSan, all C suites, frozen tree [logs/215224-135-asan.log] (gcc 14.2.0): "suites failed 0", exit 0.
+  Same counts as the host run except media_element 70/0/0 (threaded_huge_append_keeps_pictures compiled out under
+  sanitizers, as before); script_cache 27/0/0 (the #122 flake did not show in the full run). The one ASan SEGV is
+  test_error_log's deliberate crash child (tests/test_error_log.c:140). Skipped under SANITIZE by design: linux_smoke,
+  DomTest, BrowserTest, raster_diff.
+- 22:20 #122 script_cache flake, ASan binary rerun x3 per the brief [logs/*-135-asan-script-cache-rerun.log]: run 1 FAIL
+  flush_returns_when_paused_mid_job 26/1/0, run 2 FAIL same 26/1/0, run 3 27/0/0. Accepted as known (brief), not
+  blocking.
+- 22:20-22:3x TSan (gcc 14.2.0 -fsanitize=thread -Wno-error=tsan, setarch x86_64 -R; #129's script with run.sh's current
+  source lists, text_select + download + browser_download added, kept as logs/212852-135-tsan-script.sh)
+  [logs/222050-135-tsan.log]: browser 196/0/0, media_element 70/0/0, about 114/0/0; "tsan suites failed 0";
+  ThreadSanitizer warnings 0.
+- 22:25-22:29 Speedometer, frozen tree with main's fixtures symlinked [logs/222508-135-speedometer.log]: 20 of 20
+  workloads "done true", 20 "no error", every workload finished all its steps. "exit 1" is the script's last grep
+  under pipefail (no error lines), as in #121/#124/#129.
+- 22:30-22:5x layout A/B x2 (tests/measure/layout_ab.sh, base b39b81b = out/tmp-w-e5b7a0/base, gcc 14.2.0 -O2, 15
+  rounds, hackernews wikipedia kagi marginalia, load 0.9-1.0, no other worker) [logs/*-135-layout-ab-{1,2}.log +
+  -verdict.log]: "gate hackernews layout: PASS" both; all 12 rows within noise in both runs (largest: marginalia
+  layout +3.1 % vs floor +-3.8 % in run 1, -0.9 % in run 2).
+- prelude A/B x2 (tests/measure/prelude_ab.sh b39b81b 15, clang 22.1.8, load 0.95-1.03) [logs/*-135-prelude-ab-{1,2}.log
+  + -verdict.log]: example.com navigate -0.1 / -0.5 % (floor +-2.6 / +-2.4 %), touched +0.7 / +1.5 % (floor +-2.4 /
+  +-1.6 %), google navigate +0.1 / +0.6 % (floor +-1.4 %): within noise; google touched FASTER by 2.6 / 3.6 %. Google's
+  page arena reserve 1179648 -> 1245184 B (navigate) and 1245184 -> 1310720 B (touched), one more 64 KiB block. #133's
+  example.com navigate +4.3-6.9 % did not reproduce on the merged tree. NOTES "#135".
+- Not run: the page-load A/B (load_bench.sh); not in the brief, and #134 ran it on its branch (12 sites within noise).

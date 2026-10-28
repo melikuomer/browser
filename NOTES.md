@@ -2988,3 +2988,12 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
 - Not done: no progress outside about:downloads (no chrome badge or toast), no cancel or retry, no resume of a cut
   connection (Range requests), downloads over 4 GB are cut by the uint32 body limit, Content-Length mismatches fail
   the download with a reason instead of keeping the partial file, and the Win32 path was compiled only (no Windows).
+
+## #135 release gates on the merged tree (owner1028 + select + downloads on b39b81b)
+- Layout A/B vs b39b81b, twice: every site and metric within noise (logs/*-135-layout-ab-{1,2}-verdict.log).
+- Prelude A/B vs b39b81b, twice: navigate and example.com touched within noise; google touched 2.6-3.6 % faster; google's
+  page arena reserves one more 64 KiB block (1179648 -> 1245184 B navigate). #133's branch-only example.com navigate
+  +4.3-6.9 % did not reproduce on the merged tree (logs/*-135-prelude-ab-{1,2}-verdict.log). Measured on the 2-vCPU VM,
+  no other worker running, load ~1.0.
+- #122's script_cache flush flake under ASan: 2 of 3 reruns failed flush_returns_when_paused_mid_job on this tree;
+  accepted as known for this release (brief).
