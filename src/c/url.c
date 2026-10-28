@@ -200,6 +200,20 @@ static void lower_scheme(char *url, size_t scheme_length)
         url[index] = (char)ascii_lower((unsigned char)url[index]);
 }
 
+// Lowercases the host of an absolute URL in place. Hosts are case-insensitive and every browser
+// stores them lowercased (WHATWG host parser), so the request line, cookies and origin checks
+// all see one spelling: open-slum.org links "https://Randombook.org", and with the host as
+// typed the page's module scripts resolved against a host the JS side had lowercased (#126).
+// ASCII only; a non-ASCII host would need IDNA, which nothing here does yet.
+static void lower_host(char *url, size_t length)
+{
+    UrlParts parts;
+    if (url_split(url, length, &parts) != 0 || !parts.has_authority)
+        return;
+    for (size_t index = parts.host_start; index < parts.host_start + parts.host_length; index++)
+        url[index] = (char)ascii_lower((unsigned char)url[index]);
+}
+
 char *url_resolve(Arena *arena, const char *base, const char *href, size_t href_length)
 {
     if (!base || !href)
@@ -300,6 +314,7 @@ char *url_resolve(Arena *arena, const char *base, const char *href, size_t href_
     output[length] = 0;
     if (!url_is_http(output, length))
         return NULL;
+    lower_host(output, length);
     return output;
 }
 
@@ -499,6 +514,7 @@ char *url_normalize_typed(Arena *arena, const char *typed, size_t length)
     if (url_split(candidate, candidate_length, &parts) != 0)
         return NULL;
     lower_scheme(candidate, parts.scheme_length);
+    lower_host(candidate, candidate_length);
     return url_is_http(candidate, candidate_length) ? candidate : NULL;
 }
 

@@ -1903,6 +1903,19 @@ void js_tab_enter(JsTab *tab)
     if (kind != FORM_KIND_TEXT && kind != FORM_KIND_PASSWORD)
         return;
     js_budget_begin(page, tab->process->time_budget_ms);
+    // The key events come first, as in other browsers: a search box bound to keydown/keyup Enter
+    // (libgen.pw's Vue input has no form at all, #126) only ever hears about Enter this way, and a
+    // prevented keydown means the page handled it, so neither keypress nor the implicit submission
+    // happens. keyup goes out last either way.
+    int handled = js_dom_dispatch_key(page, field, "keydown", "Enter", 13, 0);
+    if (!handled)
+        handled = js_dom_dispatch_key(page, field, "keypress", "Enter", 13, 13);
+    if (handled || document->focused != field) {
+        js_dom_dispatch_key(page, field, "keyup", "Enter", 13, 0);
+        js_run_pending_jobs(page);
+        js_budget_end(page);
+        return;
+    }
     FormControl *control = form_control(document, field);
     if (control && control->changed_since_focus) {
         control->changed_since_focus = 0;
@@ -1917,6 +1930,7 @@ void js_tab_enter(JsTab *tab)
         else if (allowed)
             js_dom_submit(page, form, NODE_NONE, 1);
     }
+    js_dom_dispatch_key(page, field, "keyup", "Enter", 13, 0);
     js_run_pending_jobs(page);
     js_budget_end(page);
 }

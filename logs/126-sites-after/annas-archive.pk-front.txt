@@ -1,0 +1,13 @@
+url https://annas-archive.pk
+load_seconds 13
+alive yes
+/home/meliksah/projects/browser-wt/slum/scripts/drive-linux.sh: line 85: /tmp/drive-126/console.txt: No such file or directory
+/home/meliksah/projects/browser-wt/slum/scripts/drive-linux.sh: line 89: /tmp/drive-126/console.txt: No such file or directory
+< {"title":"Anna’s Archive: LibGen (Library Genesis), Sci-Hub, Z-Library in one place - Anna’s Archive","href":"https://annas-archive.pk/","nodes":788,"text":3996,"forms":3,"inputs":3}
+-- document/http lines
+http 65537 GET https://annas-archive.pk status=200 connection=new encoding=gzip
+http 65538 GET https://annas-archive.pk/js/app.js?hash=5a353d06ed51b8ab50b6 status=200 connection=reused encoding=gzip
+http 65539 GET https://annas-archive.pk/css/app.css?hash=c845583244c957d7f819 status=200 connection=new encoding=gzip
+http 131073 GET https://annas-archive.pk/dyn/recent_downloads/ status=200 connection=reused encoding=gzip
+-- last chrome line
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Anna’s Archive: L… url=https://annas-archive.pk title=Anna’s Archive: LibGen (Library Genesis), Sci-Hub, Z-Library in one place - Anna’s Archive

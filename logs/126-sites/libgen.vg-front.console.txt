@@ -1,0 +1,7 @@
+Uncaught SyntaxError: unsupported keyword: export
+    at https://cdn.jsdelivr.net/npm/popper.js@1.12.5/dist/popper.min.js:4:20838
+Uncaught TypeError: cannot read property 'removeAttribute' of undefined
+    at initTheme (https://libgen.vg/js/dark-mode-switch.js:36:7)
+    at <anonymous> (https://libgen.vg/js/dark-mode-switch.js:4:5)
+> JSON.stringify({title:document.title,href:location.href,nodes:document.getElementsByTagName("*").length,text:(document.body?document.body.innerText.length:-1),forms:document.forms.length,inputs:document.getElementsByTagName("input").length})
+< {"title":"Library Genesis","href":"https://libgen.vg/","nodes":350,"text":842,"forms":1,"inputs":27}

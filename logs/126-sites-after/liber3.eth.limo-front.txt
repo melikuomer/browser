@@ -1,0 +1,10 @@
+url https://liber3.eth.limo
+load_seconds 38
+alive yes
+< {"title":"Liber3","href":"https://liber3.eth.limo/","nodes":129,"text":73,"forms":0,"inputs":1}
+-- document/http lines
+http 65537 GET https://liber3.eth.limo status=200 connection=new encoding=gzip
+http 65538 GET https://liber3.eth.limo/main-es-a04f3513.js status=200 connection=reused encoding=gzip
+http 65539 GET https://liber3.eth.limo/index-7d398efc.css status=200 connection=new encoding=gzip
+-- last chrome line
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Liber3 url=https://liber3.eth.limo title=Liber3

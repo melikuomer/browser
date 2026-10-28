@@ -197,6 +197,7 @@ typedef struct ComputedStyle {
     float border_spacing;      // px, inherited: the gap around and between table cells
     float flex_grow;
     float flex_shrink;
+    float aspect_ratio;        // width / height from aspect-ratio; 0 is auto (not inherited)
     int32_t order;
     int32_t z_index;
     Length margin[4];

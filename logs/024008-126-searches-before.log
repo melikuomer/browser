@@ -1,0 +1,190 @@
+== annas-archive.gl
+front https://annas-archive.gl/ selector input[name=q] query orwell
+/home/meliksah/projects/browser-wt/slum/scripts/drive-linux.sh: line 85: /tmp/drive-126/console.txt: No such file or directory
+< focused INPUT active=true
+< value=orwell
+after_seconds 12
+alive yes
+< {"title":"DDoS-Guard","href":"https://annas-archive.gl/search?q=orwell&check=1","nodes":32,"text":214}
+-- http
+== annas-archive.pk
+front https://annas-archive.pk/ selector input[name=q] query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 12
+alive yes
+< {"title":"DDoS-Guard","href":"https://annas-archive.pk/search?q=orwell&check=1","nodes":32,"text":214}
+-- http
+http 65537 GET https://annas-archive.pk/ status=200 connection=new encoding=gzip
+== annas-archive.gd
+front https://annas-archive.gd/ selector input[name=q] query orwell
+/home/meliksah/projects/browser-wt/slum/scripts/drive-linux.sh: line 85: /tmp/drive-126/console.txt: No such file or directory
+< focused INPUT active=true
+< value=orwell
+after_seconds 14
+alive yes
+< {"title":"DDoS-Guard","href":"https://annas-archive.gd/search?q=orwell&check=1","nodes":32,"text":214}
+-- http
+== libgen.bz
+front https://libgen.bz/ selector input[name=req] query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 14
+alive yes
+< {"title":"Library Genesis","href":"https://libgen.bz/index.php?req=orwell&columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=y&columns%5B%5D=p&columns%5B%5D=i&objects%5B%5D=f&objects%5B%5D=e&objects%5B%5D=s&objects%5B%5D=a&objects%5B%5D=p&objects%5B%5D=w&topics%5B%5D=l&topics%5B%5D=c&topics%5B%5D=f&topics%5B%5D=a&topics%5B%5D=m&topics%5B%5D=r&topics%5B%5D=s&filesuns=all","nodes":1413,"text":6447}
+-- http
+http 65539 GET https://libgen.bz/js/paginator3000.js status=200 connection=reused encoding=-
+== libgen.gl
+front https://libgen.gl/ selector input[name=req] query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 22
+alive yes
+< {"title":"Library Genesis","href":"https://libgen.gl/index.php?req=orwell&columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=y&columns%5B%5D=p&columns%5B%5D=i&objects%5B%5D=f&objects%5B%5D=e&objects%5B%5D=s&objects%5B%5D=a&objects%5B%5D=p&objects%5B%5D=w&topics%5B%5D=l&topics%5B%5D=c&topics%5B%5D=f&topics%5B%5D=a&topics%5B%5D=m&topics%5B%5D=r&topics%5B%5D=s&filesuns=all","nodes":1414,"text":6447}
+-- http
+http 131075 GET https://libgen.gl/js/form-validation.js status=200 connection=reused encoding=gzip
+== libgen.la
+front https://libgen.la/ selector input[name=req] query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 13
+alive yes
+< {"title":"Library Genesis","href":"https://libgen.la/index.php?req=orwell&columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=y&columns%5B%5D=p&columns%5B%5D=i&objects%5B%5D=f&objects%5B%5D=e&objects%5B%5D=s&objects%5B%5D=a&objects%5B%5D=p&objects%5B%5D=w&topics%5B%5D=l&topics%5B%5D=c&topics%5B%5D=f&topics%5B%5D=a&topics%5B%5D=m&topics%5B%5D=r&topics%5B%5D=s&filesuns=all","nodes":1414,"text":6447}
+-- http
+http 65545 GET https://libgen.la/css/font.min.css status=200 connection=new encoding=gzip
+== libgen.vg
+front https://libgen.vg/ selector input[name=req] query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 14
+alive yes
+< {"title":"Library Genesis","href":"https://libgen.vg/index.php?req=orwell&columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=y&columns%5B%5D=p&columns%5B%5D=i&objects%5B%5D=f&objects%5B%5D=e&objects%5B%5D=s&objects%5B%5D=a&objects%5B%5D=p&objects%5B%5D=w&topics%5B%5D=l&topics%5B%5D=c&topics%5B%5D=f&topics%5B%5D=a&topics%5B%5D=m&topics%5B%5D=r&topics%5B%5D=s&filesuns=all","nodes":1413,"text":6447}
+-- http
+http 65539 GET https://libgen.vg/js/paginator3000.js status=200 connection=reused encoding=-
+== libgen.li
+front https://libgen.li/ selector input[name=req] query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 21
+alive yes
+< {"title":"Library Genesis","href":"https://libgen.li/index.php?req=orwell&columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=y&columns%5B%5D=p&columns%5B%5D=i&objects%5B%5D=f&objects%5B%5D=e&objects%5B%5D=s&objects%5B%5D=a&objects%5B%5D=p&objects%5B%5D=w&topics%5B%5D=l&topics%5B%5D=c&topics%5B%5D=f&topics%5B%5D=a&topics%5B%5D=m&topics%5B%5D=r&topics%5B%5D=s&filesuns=all","nodes":1415,"text":6447}
+-- http
+http 65544 GET https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/css/bootstrap.min.css status=200 connection=new encoding=gzip
+== z-lib.gl
+front https://z-lib.gl/ selector input[name=q] query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 12
+alive yes
+< {"title":"orwell: search on Z-Library","href":"https://z-lib.gl/s/orwell/?token=","nodes":1727,"text":4633}
+-- http
+http 524291 GET https://s3proxy-alp2-covers.cdn-zlib.sk/covers150/collections/userbooks/54dd7a50faacbc3dfe061d9c4ddced68505f23992c4487efbe02e2121acafbc5.jpg status=200 connection=reused encoding=-
+== z-lib.gd
+front https://z-lib.gd/ selector input[name=q] query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 9
+alive yes
+< {"title":"orwell: search on Z-Library","href":"https://z-lib.gd/s/orwell","nodes":1727,"text":4633}
+-- http
+http 65551 GET https://z-lib.gd/components/style.css?0.944 status=200 connection=reused encoding=gzip
+== sci-hub.ru
+front https://sci-hub.ru/ selector textarea[name=request] query 10.1038/nature12373
+/home/meliksah/projects/browser-wt/slum/scripts/drive-linux.sh: line 85: /tmp/drive-126/console.txt: No such file or directory
+< focused TEXTAREA active=true
+< value=10.1038/nature12373
+< submitted
+after_seconds 9
+alive yes
+< {"title":"Sci-Hub: are you are robot?","href":"https://sci-hub.ist/","nodes":28,"text":19}
+== sci-hub.su
+front https://sci-hub.su/ selector textarea[name=request] query 10.1038/nature12373
+/home/meliksah/projects/browser-wt/slum/scripts/drive-linux.sh: line 85: /tmp/drive-126/console.txt: No such file or directory
+< focused TEXTAREA active=true
+< value=10.1038/nature12373
+< submitted
+after_seconds 9
+alive yes
+< {"title":"Sci-Hub: are you are robot?","href":"https://sci-hub.ist/","nodes":28,"text":19}
+== sci-hub.st
+front https://sci-hub.st/ selector textarea[name=request] query 10.1038/nature12373
+/home/meliksah/projects/browser-wt/slum/scripts/drive-linux.sh: line 85: /tmp/drive-126/console.txt: No such file or directory
+< focused TEXTAREA active=true
+< value=10.1038/nature12373
+< submitted
+after_seconds 9
+alive yes
+< {"title":"Sci-Hub: are you are robot?","href":"https://sci-hub.ist/","nodes":28,"text":19}
+== sci-hub.box
+front https://sci-hub.box/ selector textarea[name=request] query 10.1038/nature12373
+< focused TEXTAREA active=true
+< value=10.1038/nature12373
+< submitted
+after_seconds 9
+alive yes
+< {"title":"Sci-Hub: are you are robot?","href":"https://sci-hub.ist/","nodes":28,"text":19}
+-- http
+== libgen.pw
+front https://libgen.pw/ selector input query orwell
+/home/meliksah/projects/browser-wt/slum/scripts/drive-linux.sh: line 85: /tmp/drive-126/console.txt: No such file or directory
+< focused INPUT active=true
+< value=orwell
+after_seconds 9
+alive yes
+< {"title":"Libgen","href":"https://libgen.pw/","nodes":83,"text":171}
+-- http
+== libgen.me
+front https://libgen.me/ selector input query orwell
+/home/meliksah/projects/browser-wt/slum/scripts/drive-linux.sh: line 85: /tmp/drive-126/console.txt: No such file or directory
+< focused INPUT active=true
+< value=orwell
+after_seconds 9
+alive yes
+< {"title":"Libgen","href":"https://libgen.me/","nodes":83,"text":171}
+-- http
+== libgen.xyz
+front https://libgen.xyz/ selector input query orwell
+/home/meliksah/projects/browser-wt/slum/scripts/drive-linux.sh: line 85: /tmp/drive-126/console.txt: No such file or directory
+< focused INPUT active=true
+< value=orwell
+after_seconds 9
+alive yes
+< {"title":"Libgen","href":"https://libgen.xyz/","nodes":83,"text":174}
+-- http
+== randombook.org
+front https://Randombook.org/ selector input query orwell
+< NO FIELD
+< NO FIELD
+after_seconds 9
+alive yes
+< {"title":"Libgen","href":"https://randombook.org/","nodes":84,"text":186}
+-- http
+http 65537 GET https://Randombook.org/ status=200 connection=new encoding=-
+== welib.org
+front https://welib.org/ selector input[name=q] query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 9
+alive yes
+-- http
+http 65537 GET https://welib.org/ status=200 connection=new encoding=gzip
+http 65538 GET https://welib.org/js/app.js?hash=a3fdbdff8fdca1ff1b23 status=200 connection=reused encoding=gzip
+== liber3.eth.limo
+front https://liber3.eth.limo/ selector input query orwell
+< focused INPUT active=true
+< value=
+after_seconds 9
+alive yes
+< {"title":"Liber3","href":"https://liber3.eth.limo/","nodes":129,"text":73}
+-- http
+http 65537 GET https://liber3.eth.limo/ status=200 connection=new encoding=gzip
+== library.memoryoftheworld.org
+front https://library.memoryoftheworld.org/ selector input query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 9
+alive yes
+< {"title":"Memory of the World Library","href":"https://library.memoryoftheworld.org/","nodes":711,"text":5042}
+-- http
+http 65537 GET https://library.memoryoftheworld.org/ status=200 connection=new encoding=-
+ALL-DONE

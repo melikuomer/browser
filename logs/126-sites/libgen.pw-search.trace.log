@@ -1,0 +1,68 @@
+image 1100x800 shared memory
+ready files=/tmp/drive-126/profile/data/browser cache=/tmp/drive-126/profile/cache/browser core=up
+window 0x200001
+paint 1 1100x800 tab=0 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://libgen.pw/ title=
+paint 2 1100x800 tab=0 scroll=0,0
+http 65537 GET https://libgen.pw/ status=200 connection=new encoding=-
+chrome tabs=1 active=0 loading=1 progress=0.30 back=0 forward=0 labels=Loading… url=https://libgen.pw/ title=
+paint 3 1100x800 tab=0 scroll=0,0
+http 65538 GET https://libgen.pw/_nuxt/entry.922346a2.js status=200 connection=reused encoding=-
+http 65539 GET https://libgen.pw/_nuxt/entry.927f3f44.css status=200 connection=new encoding=-
+present tab=1 bytes=16 items=0 height=0
+paint 4 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16 items=0 height=0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Libgen url=https://libgen.pw/ title=Libgen
+present tab=1 bytes=16 items=0 height=0
+paint 5 1100x800 tab=1 scroll=0,0
+http 131073 GET https://libgen.pw/_nuxt/index.62cd6974.css status=200 connection=reused encoding=-
+http 131074 GET https://libgen.pw/_nuxt/index.ebf6f322.js status=200 connection=reused encoding=-
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Libgen url=https://libgen.pw/ title=Libgen
+paint 6 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16 items=0 height=0
+paint 7 1100x800 tab=1 scroll=0,0
+http 196610 GET https://libgen.pw/_nuxt/builds/meta/3ed64b0b-4e58-4873-b2ba-1814f31f67fb.json status=200 connection=reused encoding=-
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Libgen url=https://libgen.pw/ title=Libgen
+paint 8 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16 items=0 height=0
+paint 9 1100x800 tab=1 scroll=0,0
+http 131075 GET https://libgen.pw/_nuxt/default.071f5f55.css status=200 connection=reused encoding=-
+http 262146 GET https://libgen.pw/_nuxt/default.23f94c9e.js status=200 connection=reused encoding=-
+http 327682 GET https://libgen.pw/_nuxt/nuxt-link.e5c0cd6f.js status=200 connection=reused encoding=-
+present tab=1 bytes=44 items=2 height=0
+paint 10 1100x800 tab=1 scroll=0,0
+http 196611 GET https://libgen.pw/_nuxt/logotype.5d82c2bc.svg status=200 connection=reused encoding=-
+present tab=1 bytes=44 items=2 height=0
+paint 11 1100x800 tab=1 scroll=0,0
+http 393218 GET https://libgen.pw/api/statistics/topic-statistics?topics=l&topics=f&topics=s status=200 connection=reused encoding=-
+present tab=1 bytes=3092 items=160 height=786
+paint 12 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=3092 items=160 height=786
+paint 13 1100x800 tab=1 scroll=0,0
+http 458754 GET https://libgen.pw/_nuxt/donations.97265fd0.css status=200 connection=reused encoding=-
+http 65540 GET https://libgen.pw/_nuxt/about.c62765e0.css status=200 connection=reused encoding=-
+http 65544 GET https://libgen.pw/_nuxt/donations.bbdab2ed.js status=200 connection=reused encoding=-
+http 524290 GET https://libgen.pw/_nuxt/about.08b1344c.js status=200 connection=reused encoding=-
+present tab=1 bytes=3092 items=160 height=786
+paint 14 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=3120 items=161 height=786
+paint 15 1100x800 tab=1 scroll=0,0
+paint 16 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=3104 items=161 height=786
+paint 17 1100x800 tab=1 scroll=0,0
+paint 18 1100x800 tab=1 scroll=0,0
+paint 19 1100x800 tab=1 scroll=0,0
+http 196609 GET https://a.golibgen.com/matomo.js status=200 connection=new encoding=-
+present tab=1 bytes=3104 items=161 height=786
+paint 20 1100x800 tab=1 scroll=0,0
+http 262147 GET https://grop.net/14/b026640ee684ca8d647a9924a5ea82f7 status=200 connection=new encoding=-
+http 589826 POST https://a.golibgen.com/matomo.php?action_name=Libgen&idsite=2&rec=1&r=744191&h=2&m=48&s=49&url=https%3A%2F%2Flibgen.pw%2F&urlref=https%3A%2F%2Flibgen.pw%2F&_id=e9222f5cf5d2f96b&_idn=1&send_image=0&_refts=1793144930&_ref=https%3A%2F%2Flibgen.pw%2F&pv_id=arSut9&pf_net=0&pf_srv=5725&pf_tfr=0&pf_dm1=195&pf_dm2=1&pf_onl=0&uadata=%7B%7D&cookie=1&res=1280x1024 status=204 connection=reused encoding=-
+http 65543 GET https://libgen.pw/_nuxt/upload.ed9c2ef5.css status=200 connection=new encoding=-
+http 65541 GET https://libgen.pw/_nuxt/contact-us.b674a334.css status=200 connection=new encoding=-
+http 65542 GET https://libgen.pw/_nuxt/dmca.b2b9bbe3.css status=200 connection=new encoding=-
+http 262145 GET https://libgen.pw/_nuxt/upload.0bc4bc50.js status=200 connection=reused encoding=-
+http 327681 GET https://libgen.pw/_nuxt/contact-us.d72b5d1a.js status=200 connection=reused encoding=-
+http 393217 GET https://libgen.pw/_nuxt/dmca.0446274a.js status=200 connection=reused encoding=-
+present tab=1 bytes=3104 items=161 height=786
+paint 21 1100x800 tab=1 scroll=0,0
+paint 22 1100x800 tab=1 scroll=0,0

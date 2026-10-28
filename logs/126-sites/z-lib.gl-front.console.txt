@@ -1,0 +1,4 @@
+[HTTP 503 for https://z-lib.gl]
+---- navigated to https://z-lib.gl ----
+> JSON.stringify({title:document.title,href:location.href,nodes:document.getElementsByTagName("*").length,text:(document.body?document.body.innerText.length:-1),forms:document.forms.length,inputs:document.getElementsByTagName("input").length})
+< {"title":"Z-Library - Official Electronic Library. Download Free Books","href":"https://z-lib.gl/","nodes":581,"text":1006,"forms":1,"inputs":8}

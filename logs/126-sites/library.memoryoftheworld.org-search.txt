@@ -1,0 +1,16 @@
+front https://library.memoryoftheworld.org/ selector input query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 9
+alive yes
+< {"title":"Memory of the World Library","href":"https://library.memoryoftheworld.org/","nodes":711,"text":5042}
+-- http
+http 65537 GET https://library.memoryoftheworld.org/ status=200 connection=new encoding=-
+http 65539 GET https://library.memoryoftheworld.org/static/js/bundle.js status=200 connection=reused encoding=-
+http 65538 GET https://library.memoryoftheworld.org/static/data1.js status=200 connection=new encoding=-
+http 65540 GET https://library.memoryoftheworld.org/static/css/bundle.css status=200 connection=new encoding=-
+http 131073 GET https://library.memoryoftheworld.org/books status=200 connection=reused encoding=-
+http 196609 GET https://library.memoryoftheworld.org/autocomplete/authors/orw?limit=48 status=200 connection=reused encoding=-
+http 131075 GET https://library.memoryoftheworld.org/autocomplete/authors/orwel?limit=48 status=200 connection=reused encoding=-
+http 131074 GET https://library.memoryoftheworld.org/autocomplete/authors/orwe?limit=48 status=200 connection=reused encoding=-
+http 131076 GET https://library.memoryoftheworld.org/autocomplete/authors/orwell?limit=48 status=200 connection=new encoding=-

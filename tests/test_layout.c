@@ -2797,6 +2797,50 @@ static void test_list_as_flex(void)
     free(parsed.items);
 }
 
+// #126: libgen's navbar (<li> flex items holding <a style="display:block;padding:0 8px">) drew "NEW/S", "FORU/M":
+// the item's max-content took a nested block's left padding but not its right padding, border or margin, so
+// the item came out 8 px narrow and its last letter wrapped. Text is 8 px a character here.
+static void test_flex_item_nested_block_right_frame(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style>"
+                                "<div style='display:flex'><div><a style='display:block;padding:0 8px'>NEWS</a></div><div>NEXT</div></div>"
+                                "<div style='display:flex'><div><p style='margin:0 6px 0 0;border-right:2px solid'>ABOUT</p></div><div>AFTER</div></div>", 400);
+    const Item *news = text_item(&parsed, "NEWS");
+    const Item *next = text_item(&parsed, "NEXT");
+    snprintf(detail, sizeof detail, "NEWS %s at %.1f,%.1f NEXT %.1f,%.1f", news ? "whole" : "split", news ? news->x : -1, news ? news->y : -1,
+             next ? next->x : -1, next ? next->y : -1);
+    check(news && next && near(news->x, 8) && near(next->x, 48) && near(next->y, news->y), "flex_item_counts_nested_right_padding", detail);
+    const Item *about = text_item(&parsed, "ABOUT");
+    const Item *after = text_item(&parsed, "AFTER");
+    snprintf(detail, sizeof detail, "ABOUT %s at %.1f AFTER %.1f", about ? "whole" : "split", about ? about->x : -1, after ? after->x : -1);
+    check(about && after && near(after->x, 48), "flex_item_counts_nested_right_margin_and_border", detail);
+    free(parsed.items);
+}
+
+// #126: library.memoryoftheworld.org sizes each book cover with aspect-ratio: 3/4 (the cover image is absolute
+// inside it); with the property unknown every cover was 0 px tall and the grid collapsed onto one row.
+static void test_aspect_ratio(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} p{margin:0}</style>"
+                                "<div style='width:120px;aspect-ratio:3/4'></div><p>one</p>"
+                                "<div style='width:100px;aspect-ratio:2'></div><p>two</p>"
+                                "<div style='width:40px;aspect-ratio:4 / 1'>tall content here wraps onto lines</div><p>three</p>"
+                                "<div style='width:100px;height:10px;aspect-ratio:1'></div><p>four</p>", 400);
+    const Item *one = text_item(&parsed, "one");
+    const Item *two = text_item(&parsed, "two");
+    const Item *three = text_item(&parsed, "three");
+    const Item *four = text_item(&parsed, "four");
+    snprintf(detail, sizeof detail, "one %.1f two %.1f three %.1f four %.1f", one ? one->y : -1, two ? two->y : -1, three ? three->y : -1,
+             four ? four->y : -1);
+    // Lines are 19.2 px with the baseline 15.2 px down. one: 160 px box (120 * 4/3); two: 50 px box (100 / 2);
+    // three: a 10 px ratio box whose 7 lines of content (134.4 px) win; four: height: 10px beats the ratio.
+    check(one && near(one->y, 175.2f), "aspect_ratio_sets_auto_height", detail);
+    check(two && near(two->y, 175.2f + 19.2f + 50), "aspect_ratio_single_number", detail);
+    check(three && near(three->y, 244.4f + 19.2f + 134.4f), "aspect_ratio_grows_to_content", detail);
+    check(four && near(four->y, 398.0f + 19.2f + 10), "aspect_ratio_ignored_with_height", detail);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -2819,6 +2863,8 @@ int main(int argument_count, char **arguments)
     test_styled();
     test_boxes();
     test_flex_stretch();
+    test_flex_item_nested_block_right_frame();
+    test_aspect_ratio();
     test_absolute_height_from_insets();
     test_tables();
     test_table_model();

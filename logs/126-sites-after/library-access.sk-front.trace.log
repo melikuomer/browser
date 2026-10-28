@@ -1,0 +1,89 @@
+image 1100x800 shared memory
+ready files=/tmp/drive-126/profile/data/browser cache=/tmp/drive-126/profile/cache/browser core=up
+window 0x200001
+paint 1 1100x800 tab=0 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://library-access.sk title=
+paint 2 1100x800 tab=0 scroll=0,0
+http 65537 GET https://library-access.sk status=503 connection=new encoding=-
+present tab=1 bytes=988 items=11 height=800
+paint 3 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=988 items=11 height=800
+paint 4 1100x800 tab=1 scroll=0,0
+paint 5 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Checking your bro… url=https://library-access.sk title=Checking your browser ...
+paint 6 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://library-access.sk title=Checking your browser ...
+present tab=1 bytes=988 items=11 height=726
+paint 7 1100x800 tab=1 scroll=0,0
+http 131073 GET https://library-access.sk status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.30 back=0 forward=0 labels=Loading… url=https://library-access.sk title=Checking your browser ...
+paint 8 1100x800 tab=1 scroll=0,0
+http 65538 GET https://library-access.sk/components/zlibrary.js?0.944 status=200 connection=reused encoding=gzip
+http 65548 GET https://library-access.sk/resources/ext/simplebar/simplebar.css?0.944 status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.38 back=0 forward=0 labels=Loading… url=https://library-access.sk title=Checking your browser ...
+paint 9 1100x800 tab=1 scroll=0,0
+http 196609 GET https://library-access.sk/resources/build/global-d.js?0.944 status=200 connection=reused encoding=gzip
+http 65547 GET https://library-access.sk/resources/css/zaccess.css?0.944 status=404 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.45 back=0 forward=0 labels=Loading… url=https://library-access.sk title=Checking your browser ...
+paint 10 1100x800 tab=1 scroll=0,0
+http 65549 GET https://library-access.sk/components/style.css?0.944 status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.52 back=0 forward=0 labels=Loading… url=https://library-access.sk title=Checking your browser ...
+paint 11 1100x800 tab=1 scroll=0,0
+http 65544 GET https://library-access.sk/resources/css/theme.css?0.944 status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.60 back=0 forward=0 labels=Loading… url=https://library-access.sk title=Checking your browser ...
+paint 12 1100x800 tab=1 scroll=0,0
+http 131074 GET https://library-access.sk/resources/ext/simplebar/simplebar.min.js?0.944 status=200 connection=reused encoding=gzip
+http 65546 GET https://library-access.sk/resources/build/global.css?0.944 status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.67 back=0 forward=0 labels=Loading… url=https://library-access.sk title=Checking your browser ...
+paint 13 1100x800 tab=1 scroll=0,0
+http 65545 GET https://library-access.sk/resources/build/main.css?0.944 status=200 connection=reused encoding=gzip
+present tab=1 bytes=14592 items=296 height=2894
+paint 14 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=0.80 back=0 forward=0 labels=Z-Library Project… url=https://library-access.sk title=Z-Library Project - Stay connected to our library
+present tab=1 bytes=14592 items=296 height=2894
+paint 15 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=14592 items=296 height=2894
+paint 16 1100x800 tab=1 scroll=0,0
+http 262145 GET https://library-access.sk/img/logo.zlibrary.png status=200 connection=reused encoding=-
+paint 17 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=14552 items=295 height=2933
+paint 18 1100x800 tab=1 scroll=0,0
+http 131080 GET https://library-access.sk/img/z-access/android.svg status=200 connection=reused encoding=-
+present tab=1 bytes=14552 items=295 height=2933
+paint 19 1100x800 tab=1 scroll=0,0
+http 196610 GET https://library-access.sk/img/z-access/logos_firefox.svg status=200 connection=reused encoding=-
+present tab=1 bytes=14552 items=295 height=2933
+paint 20 1100x800 tab=1 scroll=0,0
+http 327681 GET https://library-access.sk/img/z-access/pic_android_app.png status=200 connection=reused encoding=-
+paint 21 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=14552 items=295 height=2933
+paint 22 1100x800 tab=1 scroll=0,0
+http 131081 GET https://library-access.sk/img/z-access/pic_desktop_app.png status=200 connection=reused encoding=-
+paint 23 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=14552 items=295 height=2933
+paint 24 1100x800 tab=1 scroll=0,0
+http 262146 GET https://library-access.sk/img/z-access/pic_email_compose.svg?v=1 status=200 connection=reused encoding=-
+present tab=1 bytes=14552 items=295 height=2933
+paint 25 1100x800 tab=1 scroll=0,0
+http 196617 GET https://library-access.sk/img/z-access/pic_useful_link.svg status=200 connection=reused encoding=-
+present tab=1 bytes=14552 items=295 height=2933
+paint 26 1100x800 tab=1 scroll=0,0
+http 393217 GET https://library-access.sk/img/z-access/pic_email_response.svg?v=1 status=200 connection=reused encoding=-
+present tab=1 bytes=14552 items=295 height=2933
+paint 27 1100x800 tab=1 scroll=0,0
+http 196616 GET https://library-access.sk/img/z-access/pic_telegram_bot.svg status=200 connection=reused encoding=-
+present tab=1 bytes=14552 items=295 height=2933
+paint 28 1100x800 tab=1 scroll=0,0
+http 327682 GET https://library-access.sk/img/z-access/extensions_decor.svg status=200 connection=reused encoding=-
+present tab=1 bytes=14552 items=295 height=2933
+paint 29 1100x800 tab=1 scroll=0,0
+http 262153 GET https://library-access.sk/img/z-access/extensions_decor_2.svg status=200 connection=reused encoding=-
+present tab=1 bytes=14552 items=295 height=2933
+paint 30 1100x800 tab=1 scroll=0,0
+http 458753 GET https://library-access.sk/img/z-access/extensions_decor_3.svg status=200 connection=reused encoding=-
+present tab=1 bytes=14552 items=295 height=2933
+paint 31 1100x800 tab=1 scroll=0,0
+http 262152 GET https://library-access.sk/img/z-access/pic_mirrors.png status=200 connection=reused encoding=-
+present tab=1 bytes=14552 items=295 height=2933
+paint 32 1100x800 tab=1 scroll=0,0
+paint 33 1100x800 tab=1 scroll=0,0

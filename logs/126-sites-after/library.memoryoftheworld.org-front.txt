@@ -1,0 +1,12 @@
+url https://library.memoryoftheworld.org
+load_seconds 12
+alive yes
+< {"title":"Memory of the World Library","href":"https://library.memoryoftheworld.org/","nodes":709,"text":5040,"forms":0,"inputs":1}
+-- document/http lines
+http 65537 GET https://library.memoryoftheworld.org status=200 connection=new encoding=-
+http 65539 GET https://library.memoryoftheworld.org/static/js/bundle.js status=200 connection=reused encoding=-
+http 65538 GET https://library.memoryoftheworld.org/static/data1.js status=200 connection=new encoding=-
+http 65540 GET https://library.memoryoftheworld.org/static/css/bundle.css status=200 connection=new encoding=-
+http 131073 GET https://library.memoryoftheworld.org/books status=200 connection=reused encoding=-
+-- last chrome line
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Memory of the Wor… url=https://library.memoryoftheworld.org title=Memory of the World Library

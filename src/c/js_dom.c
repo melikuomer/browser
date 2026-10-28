@@ -391,6 +391,7 @@ enum {
     PROPERTY_ID,
     PROPERTY_CLASS_NAME,
     PROPERTY_INNER_HTML,
+    PROPERTY_OUTER_HTML,
     PROPERTY_CHILDREN,
     PROPERTY_FIRST_ELEMENT_CHILD,
     PROPERTY_LAST_ELEMENT_CHILD,
@@ -719,6 +720,11 @@ static JSValue node_get(JSContext *context, JSValueConst this_value, int magic)
         char *html = document_serialize_children(document, node, &length);
         return string_value(page, html, length);
     }
+    case PROPERTY_OUTER_HTML: {
+        size_t length;
+        char *html = document_serialize_node(document, node, &length);
+        return string_value(page, html, length);
+    }
     case PROPERTY_CLASS_LIST:
         return wrap_view(page, node, token_list_class_id, page->token_list_prototype);
     case PROPERTY_STYLE:
@@ -726,6 +732,42 @@ static JSValue node_get(JSContext *context, JSValueConst this_value, int magic)
     default:
         return JS_UNDEFINED;
     }
+}
+
+// outerHTML = markup: parsed in the parent's context and put where the element was (#126: z-lib's
+// components). Done through the page's own insertAdjacentHTML('beforebegin') and remove(), so the
+// parse context, custom-element reactions and mutation records are the ones those already make.
+// Kept native rather than a prelude accessor: redefining the property from script cost every
+// navigation ~250 us (prelude A/B, logs/*-126-prelude-ab-2.log).
+static JSValue element_outer_html_set(JSContext *context, JSValueConst this_value, JSValueConst value, int magic)
+{
+    (void)magic;
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_element(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    uint32_t parent = page->document->nodes[node].parent;
+    if (parent == NODE_NONE || parent == DOCUMENT_NODE_INDEX)
+        return throw_dom_error(context, "NoModificationAllowedError", "Failed to set the 'outerHTML' property on 'Element': This element has no parent node.");
+    JSValue markup = JS_IsNull(value) ? JS_NewString(context, "") : JS_ToString(context, value);
+    if (JS_IsException(markup))
+        return markup;
+    JSValue insert = JS_GetPropertyStr(context, this_value, "insertAdjacentHTML");
+    JSValue arguments[2] = {JS_NewString(context, "beforebegin"), markup};
+    JSValue result = JS_Call(context, insert, this_value, 2, arguments);
+    JS_FreeValue(context, insert);
+    JS_FreeValue(context, arguments[0]);
+    JS_FreeValue(context, arguments[1]);
+    if (JS_IsException(result))
+        return result;
+    JS_FreeValue(context, result);
+    JSValue remove = JS_GetPropertyStr(context, this_value, "remove");
+    result = JS_Call(context, remove, this_value, 0, NULL);
+    JS_FreeValue(context, remove);
+    if (JS_IsException(result))
+        return result;
+    JS_FreeValue(context, result);
+    return JS_UNDEFINED;
 }
 
 // style is [PutForwards=cssText]: el.style = "color: red" replaces the declarations, as in
@@ -1561,6 +1603,100 @@ static JSValue element_remove_attribute(JSContext *context, JSValueConst this_va
 
 // ---- queries ------------------------------------------------------------------------
 
+// A selector list as script hands it. One SelectorList holds 16 complex selectors; GitLab
+// passes querySelectorAll an array of 26 class names (WebIDL joins it with commas, #126) and
+// resets in scripts are as long. A list past the limits is split at its top-level commas and
+// each piece parsed alone, the way css.c splits a rule's prelude; any bad piece still makes
+// the whole list a SyntaxError.
+typedef struct QuerySelectors {
+    SelectorList single;
+    SelectorList *lists;  // js_malloc'd pieces when split; NULL otherwise
+    uint32_t count;       // pieces in lists; 0 means single holds the whole list
+} QuerySelectors;
+
+// The next comma at depth zero (outside (), [] and quotes; a backslash escapes) at or after
+// position, or length when there is none.
+static size_t selector_text_comma(const char *text, size_t position, size_t length)
+{
+    int depth = 0;
+    char quote = 0;
+    for (size_t index = position; index < length; index++) {
+        char character = text[index];
+        if (character == '\\') {
+            index++;
+            continue;
+        }
+        if (quote) {
+            if (character == quote)
+                quote = 0;
+            continue;
+        }
+        if (character == '"' || character == '\'')
+            quote = character;
+        else if (character == '(' || character == '[')
+            depth++;
+        else if ((character == ')' || character == ']') && depth > 0)
+            depth--;
+        else if (character == ',' && depth == 0)
+            return index;
+    }
+    return length;
+}
+
+static int query_selectors_parse(JSContext *context, const char *text, size_t length, QuerySelectors *query)
+{
+    query->lists = NULL;
+    query->count = 0;
+    if (selector_parse(text, length, &query->single) == 0)
+        return 0;
+    uint32_t pieces = 1;
+    for (size_t comma = selector_text_comma(text, 0, length); comma < length; comma = selector_text_comma(text, comma + 1, length))
+        pieces++;
+    if (pieces < 2)
+        return -1;
+    query->lists = js_malloc(context, (size_t)pieces * sizeof *query->lists);
+    if (!query->lists)
+        return -1;
+    size_t position = 0;
+    while (query->count < pieces) {
+        size_t comma = selector_text_comma(text, position, length);
+        size_t start = position;
+        size_t end = comma;
+        while (start < end && (text[start] == ' ' || text[start] == '\t' || text[start] == '\n' || text[start] == '\r' || text[start] == '\f'))
+            start++;
+        while (end > start && (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\n' || text[end - 1] == '\r' || text[end - 1] == '\f'))
+            end--;
+        if (end == start || selector_parse(text + start, end - start, &query->lists[query->count]) != 0) {
+            js_free(context, query->lists);
+            query->lists = NULL;
+            query->count = 0;
+            return -1;
+        }
+        query->count++;
+        position = comma + 1;
+    }
+    return 0;
+}
+
+static int query_selectors_match(const Document *document, const QuerySelectors *query, uint32_t element, uint32_t scope)
+{
+    if (query->count == 0)
+        return selector_matches_scoped(document, &query->single, element, scope);
+    for (uint32_t index = 0; index < query->count; index++) {
+        if (selector_matches_scoped(document, &query->lists[index], element, scope))
+            return 1;
+    }
+    return 0;
+}
+
+static void query_selectors_free(JSContext *context, QuerySelectors *query)
+{
+    if (query->lists)
+        js_free(context, query->lists);
+    query->lists = NULL;
+    query->count = 0;
+}
+
 // magic 0: querySelector, 1: querySelectorAll. On elements and the document.
 static JSValue node_query_selector(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int magic)
 {
@@ -1574,23 +1710,33 @@ static JSValue node_query_selector(JSContext *context, JSValueConst this_value, 
     const char *text = JS_ToCStringLen(context, &length, arguments[0]);
     if (!text)
         return JS_EXCEPTION;
-    SelectorList list;
-    if (selector_parse(text, length, &list) != 0) {
+    QuerySelectors query;
+    if (query_selectors_parse(context, text, length, &query) != 0) {
         JS_FreeCString(context, text);
         return throw_dom_error(context, "SyntaxError",
                                "unsupported selector");
     }
     const Document *document = page->document;
+    // On the document :scope is the root element, as on a stylesheet.
+    uint32_t scope = root == DOCUMENT_NODE_INDEX ? NODE_NONE : root;
     JSValue result;
-    if (magic == 0) {
-        result = js_dom_wrap(page, selector_query_first(document, &list, root));
+    if (magic == 0 && query.count == 0) {
+        result = js_dom_wrap(page, selector_query_first(document, &query.single, root));
+    } else if (magic == 0) {
+        uint32_t found = NODE_NONE;
+        for (uint32_t node = document->nodes[root].first_child; node != NODE_NONE; node = document_next_queryable(document, root, node)) {
+            if (query_selectors_match(document, &query, node, scope)) {
+                found = node;
+                break;
+            }
+        }
+        result = js_dom_wrap(page, found);
     } else {
         result = node_list_new(page);
         uint32_t count = 0;
         for (uint32_t node = document->nodes[root].first_child; node != NODE_NONE && !JS_IsException(result);
              node = document_next_queryable(document, root, node)) {
-            // On the document :scope is the root element, as on a stylesheet.
-            if (!selector_matches_scoped(document, &list, node, root == DOCUMENT_NODE_INDEX ? NODE_NONE : root))
+            if (!query_selectors_match(document, &query, node, scope))
                 continue;
             JSValue wrapper = js_dom_wrap(page, node);
             if (JS_IsException(wrapper) || JS_SetPropertyUint32(context, result, count, wrapper) < 0) {
@@ -1601,6 +1747,7 @@ static JSValue node_query_selector(JSContext *context, JSValueConst this_value, 
             count++;
         }
     }
+    query_selectors_free(context, &query);
     JS_FreeCString(context, text);
     return result;
 }
@@ -1638,24 +1785,25 @@ static JSValue element_matches(JSContext *context, JSValueConst this_value, int 
     // The parsed names point into text: it is freed after the match, not before (QuickJS
     // copies a non-ASCII or concatenated string here, and freeing that copy early left the
     // match reading freed memory).
-    SelectorList list;
-    if (selector_parse(text, length, &list) != 0) {
+    QuerySelectors query;
+    if (query_selectors_parse(context, text, length, &query) != 0) {
         JS_FreeCString(context, text);
         return throw_dom_error(context, "SyntaxError", "unsupported selector");
     }
     const Document *document = page->document;
     JSValue result = JS_NULL;
     if (magic == 0) {
-        result = JS_NewBool(context, selector_matches_scoped(document, &list, node, node));
+        result = JS_NewBool(context, query_selectors_match(document, &query, node, node));
     } else {
         for (uint32_t candidate = node; candidate != NODE_NONE && document->nodes[candidate].kind == NODE_ELEMENT;
              candidate = document->nodes[candidate].parent) {
-            if (selector_matches_scoped(document, &list, candidate, node)) {
+            if (query_selectors_match(document, &query, candidate, node)) {
                 result = js_dom_wrap(page, candidate);
                 break;
             }
         }
     }
+    query_selectors_free(context, &query);
     JS_FreeCString(context, text);
     return result;
 }
@@ -3286,6 +3434,58 @@ int js_dom_dispatch(JsPage *page, uint32_t target, const char *type, int bubbles
     return prevented;
 }
 
+// A trusted KeyboardEvent the browser sends for a key the user pressed (#126: Enter in a field;
+// Vue's keyup.enter reads event.key, older code keyCode/which). The object is a native Event
+// re-parented onto the page's KeyboardEvent.prototype with the dictionary fields as own
+// properties, the same shape `new KeyboardEvent(...)` builds in the prelude. Returns 1 when a
+// listener prevented the default.
+int js_dom_dispatch_key(JsPage *page, uint32_t target, const char *type, const char *key, int key_code, int char_code)
+{
+    JSContext *context = page->context;
+    if (!context)
+        return 0;
+    JSAtom atom = JS_NewAtom(context, type);
+    EventState *state = NULL;
+    JSValue event = event_new(page, atom, 1, 1, 1, &state);
+    JS_FreeAtom(context, atom);
+    if (JS_IsException(event)) {
+        JSValue discarded = JS_GetException(context);
+        JS_FreeValue(context, discarded);
+        return 0;
+    }
+    state->composed = 1;
+    JSValue global = JS_GetGlobalObject(context);
+    JSValue constructor = JS_GetPropertyStr(context, global, "KeyboardEvent");
+    JSValue prototype = JS_IsObject(constructor) ? JS_GetPropertyStr(context, constructor, "prototype") : JS_UNDEFINED;
+    if (JS_IsObject(prototype))
+        JS_SetPrototype(context, event, prototype);
+    else if (JS_IsException(prototype) || JS_IsException(constructor)) {
+        JSValue discarded = JS_GetException(context);
+        JS_FreeValue(context, discarded);
+    }
+    JS_FreeValue(context, prototype);
+    JS_FreeValue(context, constructor);
+    int flags = JS_PROP_C_W_E;
+    JS_DefinePropertyValueStr(context, event, "view", JS_DupValue(context, global), flags);
+    JS_FreeValue(context, global);
+    JS_DefinePropertyValueStr(context, event, "detail", JS_NewInt32(context, 0), flags);
+    JS_DefinePropertyValueStr(context, event, "key", JS_NewString(context, key), flags);
+    JS_DefinePropertyValueStr(context, event, "code", JS_NewString(context, key), flags);
+    JS_DefinePropertyValueStr(context, event, "location", JS_NewInt32(context, 0), flags);
+    JS_DefinePropertyValueStr(context, event, "repeat", JS_FALSE, flags);
+    JS_DefinePropertyValueStr(context, event, "isComposing", JS_FALSE, flags);
+    JS_DefinePropertyValueStr(context, event, "keyCode", JS_NewInt32(context, key_code), flags);
+    JS_DefinePropertyValueStr(context, event, "which", JS_NewInt32(context, key_code), flags);
+    JS_DefinePropertyValueStr(context, event, "charCode", JS_NewInt32(context, char_code), flags);
+    JS_DefinePropertyValueStr(context, event, "ctrlKey", JS_FALSE, flags);
+    JS_DefinePropertyValueStr(context, event, "shiftKey", JS_FALSE, flags);
+    JS_DefinePropertyValueStr(context, event, "altKey", JS_FALSE, flags);
+    JS_DefinePropertyValueStr(context, event, "metaKey", JS_FALSE, flags);
+    int prevented = dispatch_event(page, target, event, state);
+    JS_FreeValue(context, event);
+    return prevented;
+}
+
 // new Event(type, { bubbles, cancelable }): what script dispatches with dispatchEvent.
 // CustomEvent (prelude) is one of these with a detail property.
 static JSValue event_construct(JSContext *context, JSValueConst new_target, int argument_count, JSValueConst *arguments)
@@ -4079,6 +4279,7 @@ static const JSCFunctionListEntry element_functions[] = {
     JS_CGETSET_MAGIC_DEF("id", node_get, node_set, PROPERTY_ID),
     JS_CGETSET_MAGIC_DEF("className", node_get, node_set, PROPERTY_CLASS_NAME),
     JS_CGETSET_MAGIC_DEF("innerHTML", node_get, node_set, PROPERTY_INNER_HTML),
+    JS_CGETSET_MAGIC_DEF("outerHTML", node_get, element_outer_html_set, PROPERTY_OUTER_HTML),
     JS_CGETSET_MAGIC_DEF("children", node_get, NULL, PROPERTY_CHILDREN),
     JS_CGETSET_MAGIC_DEF("firstElementChild", node_get, NULL, PROPERTY_FIRST_ELEMENT_CHILD),
     JS_CGETSET_MAGIC_DEF("lastElementChild", node_get, NULL, PROPERTY_LAST_ELEMENT_CHILD),

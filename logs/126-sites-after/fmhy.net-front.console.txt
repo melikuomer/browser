@@ -1,0 +1,2 @@
+> JSON.stringify({title:document.title,href:location.href,nodes:document.getElementsByTagName("*").length,text:(document.body?document.body.innerText.length:-1),forms:document.forms.length,inputs:document.getElementsByTagName("input").length})
+< {"title":"Welcome • freemediaheckyeah","href":"https://fmhy.net/","nodes":502,"text":1575,"forms":0,"inputs":0}

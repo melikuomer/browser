@@ -307,6 +307,7 @@ typedef struct Layout {
     uint32_t deferred_capacity;
     int depth;  // nested layouts, bounded
     int measuring;  // inside a measure pass: blocks do not widen the content width
+    uint32_t subtree_root;  // the node subtree_layout started this Layout at; its caller adds its frame
     int min_content;  // measuring min-content: a word wider than the line is not split
     // The right edge of the innermost overflow clip around what is being laid out: content
     // past it cannot be scrolled to, so it does not widen the page (note_width).
@@ -3127,6 +3128,7 @@ static void subtree_layout(Layout *layout, uint32_t node, const Style *parent_st
     node_visits++;
     Layout child;
     sublayout_begin(&child, layout, x, y, width, measure);
+    child.subtree_root = node;
     child.forced_node = forced_content >= 0 ? node : NODE_NONE;
     child.forced_width = forced_content;
     Style style = style_from_computed(&child, node, tag, parent_style, computed);
@@ -7429,6 +7431,19 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         content_width = MINIMUM_LINE_WIDTH;
     if (content_width < 0)
         content_width = 0;
+    // aspect-ratio with an auto height (#126: memoryoftheworld's 3/4 book covers): the ratio
+    // gives the height, as a floor, so content taller than it still grows the box (CSS Sizing
+    // 4's automatic minimum with overflow visible). The ratio is of the box box-sizing names.
+    // Not inside a measure, whose unbounded width would make a million-px height.
+    if (computed->aspect_ratio > 0 && own_height < 0 && stretched_height < 0 && content_width < UNBOUNDED_WIDTH / 2) {
+        float horizontal_frame_box = border[SIDE_LEFT] + border[SIDE_RIGHT] + padding[SIDE_LEFT] + padding[SIDE_RIGHT];
+        float ratio_width = computed->border_box ? content_width + horizontal_frame_box : content_width;
+        float ratio_height = ratio_width / computed->aspect_ratio - vertical_frame;
+        if (own_max_height >= 0 && ratio_height > own_max_height)
+            ratio_height = own_max_height;
+        if (ratio_height > own_min_height)
+            own_min_height = ratio_height;
+    }
     // Auto margins share what is left: both auto centers the box (margin: 0 auto).
     float leftover = containing - content_width - frame - (left_auto ? 0 : margin_left) - (right_auto ? 0 : margin_right);
     if (layout->measuring)
@@ -7579,6 +7594,14 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         layout->containing_height = own_max_height;
     if (own_height >= 0 && own_min_height > layout->containing_height)
         layout->containing_height = own_min_height;
+    // Inside a measure the extent is where content ends; a block nested in the measured box
+    // ends at its right padding, border and margin past that (libgen's navbar links, display:
+    // block with padding, wrapped their last letter when only the text counted, #126). The
+    // measured box's own frame is its caller's to add, so its root is left alone.
+    int measures_frame = layout->measuring && node != layout->subtree_root;
+    float extent_before = layout->content_width;
+    if (measures_frame)
+        layout->content_width = 0;
     layout->line_left = box_left + border[SIDE_LEFT] + padding[SIDE_LEFT];
     layout->line_width = content_width;
     layout->strut_size = style->font_size;
@@ -7777,6 +7800,13 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     // while measuring: a box's own width is what the measure is trying to find).
     if ((has_background || has_border) && !layout->measuring)
         note_width(layout, box_left + box_width);
+    if (measures_frame) {
+        float content_left = box_left + border[SIDE_LEFT] + padding[SIDE_LEFT];
+        float inner = layout->content_width > content_left ? layout->content_width : content_left;
+        float extent = inner + padding[SIDE_RIGHT] + border[SIDE_RIGHT] + (right_auto ? 0 : margin_right);
+        layout->content_width = extent_before;
+        note_width(layout, extent);
+    }
 #ifdef LAYOUT_TRACE
     // Debugging aid for pages wider than the viewport (tests/probe.sh builds with it): every
     // box drawn past LAYOUT_TRACE px, with its tag, id and class.

@@ -1,0 +1,88 @@
+image 1100x800 shared memory
+ready files=/tmp/drive-126/profile/data/browser cache=/tmp/drive-126/profile/cache/browser core=up
+window 0x200001
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://libgen.vg/ title=
+paint 1 1100x800 tab=0 scroll=0,0
+paint 2 1100x800 tab=0 scroll=0,0
+http 65537 GET https://libgen.vg/ status=200 connection=new encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.30 back=0 forward=0 labels=Loading… url=https://libgen.vg/ title=
+paint 3 1100x800 tab=0 scroll=0,0
+http 65539 GET https://libgen.vg/js/paginator3000.js status=200 connection=reused encoding=-
+http 131073 GET https://libgen.vg/js/form-validation.js status=200 connection=reused encoding=-
+http 65542 GET https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/js/bootstrap.min.js status=200 connection=new encoding=gzip
+http 65543 GET https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/js/bootstrap.bundle.min.js status=200 connection=new encoding=gzip
+http 65544 GET https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/css/bootstrap.min.css status=200 connection=new encoding=gzip
+http 65541 GET https://cdn.jsdelivr.net/npm/popper.js@1.12.5/dist/popper.min.js status=200 connection=new encoding=gzip
+http 65538 GET https://code.jquery.com/jquery-3.6.0.min.js status=200 connection=new encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.41 back=0 forward=0 labels=Loading… url=https://libgen.vg/ title=
+paint 4 1100x800 tab=0 scroll=0,0
+http 65546 GET https://libgen.vg/css/dark-mode.css status=200 connection=new encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.52 back=0 forward=0 labels=Loading… url=https://libgen.vg/ title=
+paint 5 1100x800 tab=0 scroll=0,0
+http 65547 GET https://libgen.vg/css/paginator3000.css status=200 connection=new encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.64 back=0 forward=0 labels=Loading… url=https://libgen.vg/ title=
+paint 6 1100x800 tab=0 scroll=0,0
+http 65540 GET https://libgen.vg/js/dark-mode-switch.js status=200 connection=new encoding=-
+http 65545 GET https://libgen.vg/css/font.min.css status=200 connection=new encoding=gzip
+present tab=1 bytes=7028 items=201 height=443
+paint 7 1100x800 tab=1 scroll=0,0
+paint 8 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=7028 items=201 height=443
+paint 9 1100x800 tab=1 scroll=0,0
+paint 10 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Library Genesis url=https://libgen.vg/ title=Library Genesis
+paint 11 1100x800 tab=1 scroll=0,0
+paint 12 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=7056 items=202 height=443
+paint 13 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=7052 items=202 height=443
+paint 14 1100x800 tab=1 scroll=0,0
+paint 15 1100x800 tab=1 scroll=0,0
+paint 16 1100x800 tab=1 scroll=0,0
+paint 17 1100x800 tab=1 scroll=0,0
+paint 18 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=7024 items=201 height=443
+chrome tabs=1 active=0 loading=1 progress=0.05 back=1 forward=0 labels=Loading… url=https://libgen.vg/index.php?req=orwell&columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=y&columns%5B%5D=p&columns%5B%5D=i&objects%5B%5D=f&objects%5B%5D=e&objects%5B%5D=s&objects%5B%5D=a&objects%5B%5D=p&objects%5B%5D=w&topics%5B%5D=l&topics%5B%5D=c&topics%5B%5D=f&topics%5B%5D=a&topics%5B%5D=m&topics%5B%5D=r&topics%5B%5D=s&filesuns=all title=
+paint 19 1100x800 tab=1 scroll=0,0
+http 196609 GET https://libgen.vg/index.php?req=orwell&columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=y&columns%5B%5D=p&columns%5B%5D=i&objects%5B%5D=f&objects%5B%5D=e&objects%5B%5D=s&objects%5B%5D=a&objects%5B%5D=p&objects%5B%5D=w&topics%5B%5D=l&topics%5B%5D=c&topics%5B%5D=f&topics%5B%5D=a&topics%5B%5D=m&topics%5B%5D=r&topics%5B%5D=s&filesuns=all status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.30 back=1 forward=0 labels=Loading… url=https://libgen.vg/index.php?req=orwell&columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=y&columns%5B%5D=p&columns%5B%5D=i&objects%5B%5D=f&objects%5B%5D=e&objects%5B%5D=s&objects%5B%5D=a&objects%5B%5D=p&objects%5B%5D=w&topics%5B%5D=l&topics%5B%5D=c&topics%5B%5D=f&topics%5B%5D=a&topics%5B%5D=m&topics%5B%5D=r&topics%5B%5D=s&filesuns=all title=
+paint 20 1100x800 tab=1 scroll=0,0
+http 131074 GET https://code.jquery.com/jquery-3.6.0.min.js status=200 connection=reused encoding=gzip
+http 131080 GET https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/css/bootstrap.min.css status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.41 back=1 forward=0 labels=Loading… url=https://libgen.vg/index.php?req=orwell&columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=y&columns%5B%5D=p&columns%5B%5D=i&objects%5B%5D=f&objects%5B%5D=e&objects%5B%5D=s&objects%5B%5D=a&objects%5B%5D=p&objects%5B%5D=w&topics%5B%5D=l&topics%5B%5D=c&topics%5B%5D=f&topics%5B%5D=a&topics%5B%5D=m&topics%5B%5D=r&topics%5B%5D=s&filesuns=all title=
+paint 21 1100x800 tab=1 scroll=0,0
+http 131082 GET https://libgen.vg/css/dark-mode.css status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.52 back=1 forward=0 labels=Loading… url=https://libgen.vg/index.php?req=orwell&columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=y&columns%5B%5D=p&columns%5B%5D=i&objects%5B%5D=f&objects%5B%5D=e&objects%5B%5D=s&objects%5B%5D=a&objects%5B%5D=p&objects%5B%5D=w&topics%5B%5D=l&topics%5B%5D=c&topics%5B%5D=f&topics%5B%5D=a&topics%5B%5D=m&topics%5B%5D=r&topics%5B%5D=s&filesuns=all title=
+paint 22 1100x800 tab=1 scroll=0,0
+http 131081 GET https://libgen.vg/css/font.min.css status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.64 back=1 forward=0 labels=Loading… url=https://libgen.vg/index.php?req=orwell&columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=y&columns%5B%5D=p&columns%5B%5D=i&objects%5B%5D=f&objects%5B%5D=e&objects%5B%5D=s&objects%5B%5D=a&objects%5B%5D=p&objects%5B%5D=w&topics%5B%5D=l&topics%5B%5D=c&topics%5B%5D=f&topics%5B%5D=a&topics%5B%5D=m&topics%5B%5D=r&topics%5B%5D=s&filesuns=all title=
+paint 23 1100x800 tab=1 scroll=0,0
+http 131076 GET https://libgen.vg/js/dark-mode-switch.js status=200 connection=reused encoding=-
+http 131083 GET https://libgen.vg/css/paginator3000.css status=200 connection=reused encoding=gzip
+http 131075 GET https://libgen.vg/js/paginator3000.js status=200 connection=reused encoding=-
+present tab=1 bytes=105684 items=1559 height=4756
+paint 24 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=0.80 back=1 forward=0 labels=Library Genesis url=https://libgen.vg/index.php?req=orwell&columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=y&columns%5B%5D=p&columns%5B%5D=i&objects%5B%5D=f&objects%5B%5D=e&objects%5B%5D=s&objects%5B%5D=a&objects%5B%5D=p&objects%5B%5D=w&topics%5B%5D=l&topics%5B%5D=c&topics%5B%5D=f&topics%5B%5D=a&topics%5B%5D=m&topics%5B%5D=r&topics%5B%5D=s&filesuns=all title=Library Genesis
+paint 25 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=105684 items=1559 height=4756
+paint 26 1100x800 tab=1 scroll=0,0
+http 131077 GET https://raisinggrannyexplode.com/80ff16b446cdd16fda9f69edcec465d4/invoke.js status=200 connection=new encoding=-
+http 131078 GET https://raisinggrannyexplode.com/80ff16b446cdd16fda9f69edcec465d4/invoke.js status=200 connection=new encoding=-
+http 196611 GET https://cdn.jsdelivr.net/npm/popper.js@1.12.5/dist/popper.min.js status=200 connection=reused encoding=gzip
+http 196613 GET https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/js/bootstrap.min.js status=200 connection=reused encoding=gzip
+http 196614 GET https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/js/bootstrap.bundle.min.js status=200 connection=reused encoding=gzip
+http 196610 GET https://raisinggrannyexplode.com/80ff16b446cdd16fda9f69edcec465d4/invoke.js status=200 connection=new encoding=-
+http 196612 GET https://raisinggrannyexplode.com/80ff16b446cdd16fda9f69edcec465d4/invoke.js status=200 connection=new encoding=-
+http 262147 GET https://libgen.vg/js/form-validation.js status=200 connection=reused encoding=-
+http 131079 GET https://raisinggrannyexplode.com/80ff16b446cdd16fda9f69edcec465d4/invoke.js status=200 connection=new encoding=-
+http 262145 GET https://raisinggrannyexplode.com/80ff16b446cdd16fda9f69edcec465d4/invoke.js status=200 connection=new encoding=-
+present tab=1 bytes=127204 items=1675 height=4844
+chrome tabs=1 active=0 loading=0 progress=1.00 back=1 forward=0 labels=Library Genesis url=https://libgen.vg/index.php?req=orwell&columns%5B%5D=t&columns%5B%5D=a&columns%5B%5D=s&columns%5B%5D=y&columns%5B%5D=p&columns%5B%5D=i&objects%5B%5D=f&objects%5B%5D=e&objects%5B%5D=s&objects%5B%5D=a&objects%5B%5D=p&objects%5B%5D=w&topics%5B%5D=l&topics%5B%5D=c&topics%5B%5D=f&topics%5B%5D=a&topics%5B%5D=m&topics%5B%5D=r&topics%5B%5D=s&filesuns=all title=Library Genesis
+present tab=1 bytes=127204 items=1675 height=4844
+paint 27 1100x800 tab=1 scroll=0,0
+paint 28 1100x800 tab=1 scroll=0,0
+http 262146 GET https://libgen.vg/img/slider_knob.gif status=200 connection=reused encoding=-
+paint 29 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=127252 items=1676 height=4844
+paint 30 1100x800 tab=1 scroll=0,0
+paint 31 1100x800 tab=1 scroll=0,0

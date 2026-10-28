@@ -1,0 +1,9 @@
+Found 10 existing preview divs
+Attached listeners to preview div: {} (x10)
+Setting up MutationObserver for new preview divs
+> var e=document.querySelector('input[name=q]'); e ? (e.focus(), 'focused '+e.tagName+' active='+(document.activeElement===e)) : 'NO FIELD'
+< focused INPUT active=true
+> var e=document.querySelector('input[name=q]'); e ? 'value='+e.value : 'NO FIELD'
+< value=orwell
+[HTTP 403 for https://welib.org/search?q=orwell]
+---- navigated to https://welib.org/search?q=orwell ----

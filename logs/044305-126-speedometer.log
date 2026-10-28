@@ -1,0 +1,15 @@
+tests/measure/speedometer-suites.sh: line 16: cd: /home/meliksah/projects/browser-wt/slum/tests/fixtures/speedometer: No such file or directory
+== TodoMVC-JavaScript-ES5 | no client | no error
+     [presents] 1, 1 fetches
+== TodoMVC-JavaScript-ES6-Webpack-Complex-DOM | no client | no error
+     [presents] 1, 1 fetches
+== TodoMVC-WebComponents | no client | no error
+     [presents] 1, 1 fetches
+== TodoMVC-React-Complex-DOM | no client | no error
+     [presents] 1, 1 fetches
+== TodoMVC-React-Redux | no client | no error
+     [presents] 1, 1 fetches
+== TodoMVC-Backbone | no client | no error
+     [presents] 1, 1 fetches
+== TodoMVC-Angular-Complex-DOM | no client | no error
+     [presents] 1, 1 fetches

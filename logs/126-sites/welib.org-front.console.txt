@@ -1,0 +1,5 @@
+Found 10 existing preview divs
+Attached listeners to preview div: {} (x10)
+Setting up MutationObserver for new preview divs
+> JSON.stringify({title:document.title,href:location.href,nodes:document.getElementsByTagName("*").length,text:(document.body?document.body.innerText.length:-1),forms:document.forms.length,inputs:document.getElementsByTagName("input").length})
+< {"title":"WeLib - 43 million books, 98 million papers. All free. All yours.","href":"https://welib.org/","nodes":8810,"text":19765,"forms":4,"inputs":7}

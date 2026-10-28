@@ -394,6 +394,17 @@ static void test_document_collections(JsProcess *process)
                 " document.forms.length, document.links.length, document.anchors.length, document.embeds.length, document.plugins.length].join()",
            "2,true,2,2,1,2,1,1,1", "document_named_collections");
     js_tab_destroy(tab);
+    // #126: libgen's dark-mode-switch.js reads document.forms["formlibgen"] (the form's id) and died on
+    // "removeAttribute of undefined". HTMLCollection answers by id, then by name; a name never hides a
+    // member of the collection's prototype (length, item).
+    tab = js_tab_create(process);
+    static const char named[] = "<form id=formlibgen></form><form name=byname></form><form id=length></form><img name=pic><img id=7>";
+    js_tab_navigate(tab, html_parse(named, sizeof named - 1), "https://example.com/");
+    EXPECT(tab, "[document.forms['formlibgen'] === document.querySelector('#formlibgen'), document.forms.byname === document.querySelector('[name=byname]'),"
+                " document.forms.length, typeof document.forms.item, document.images.pic === document.querySelector('img'), document.images['7'] === undefined,"
+                " Object.keys(document.forms).join('|'), document.forms.nothere].join()",
+           "true,true,3,function,true,true,0|1|2,", "document_collections_named_access");
+    js_tab_destroy(tab);
     // document.styleSheets (api.js reads its length too): <style> and <link rel=stylesheet>
     // sheets in document order; a linked sheet is a CSSStyleSheet with its href and owner.
     tab = js_tab_create(process);
@@ -1399,6 +1410,12 @@ static void test_selection_and_range(JsProcess *process)
     EXPECT(tab, "[document.execCommand('enableObjectResizing', false, false), document.queryCommandSupported('bold'),"
                 " document.queryCommandEnabled('bold'), document.queryCommandState('bold'), JSON.stringify(document.queryCommandValue('bold'))].join()",
            "false,false,false,false,\"\"", "document_exec_command_answers_false");
+    // #126: VitePress (fmhy.net) asks `a.href instanceof SVGAnimatedString` for every link it may prefetch;
+    // without the interface that line threw and the prefetcher stopped.
+    EXPECT(tab, "var made = 'none'; try { new SVGAnimatedString(); } catch (error) { made = error.name; }"
+                "[typeof SVGAnimatedString, document.createElement('a').href instanceof SVGAnimatedString, 'x' instanceof SVGAnimatedString, made,"
+                " Object.prototype.toString.call(SVGAnimatedString.prototype)].join()",
+           "function,false,false,TypeError,[object SVGAnimatedString]", "svg_animated_string_interface");
     EXPECT(tab, "var text = document.createRange(); text.setStart(hello, 0); text.setEnd(hello, 5); var rects = text.getClientRects(); var box = text.getBoundingClientRect();"
                 "[rects.length > 0, rects[0].height > 0, box.width > 0, box.width < p.getBoundingClientRect().width,"
                 " document.caretRangeFromPoint(5, 5) instanceof Range].join()",
@@ -1428,6 +1445,35 @@ static void test_shadow_styles(JsProcess *process)
     EXPECT(tab, "var page = new CSSStyleSheet(); page.replaceSync('#plain { color: rgb(1, 2, 3) } .app { color: rgb(9, 9, 9) }'); document.adoptedStyleSheets = [page];"
                 "[getComputedStyle(document.getElementById('plain')).color, getComputedStyle(inner).color !== 'rgb(9, 9, 9)'].join()",
            "rgb(1, 2, 3),true", "document_adopted_sheets");
+    js_tab_destroy(tab);
+    // #126: z-lib's <z-dropdown> writes its markup and a <style> into its shadow root with innerHTML;
+    // `.content-wrap { display: none }` never applied (a <style> only ever styled the document's tree),
+    // so every language link stood open over the header. A shadow tree's <style> styles that tree and,
+    // through :host, its host; it stays out of the document and out of other shadow trees.
+    tab = open(process, "<div id=outside class=wrap>o</div><div id=host></div><div id=other></div>", "https://example.com/");
+    EXPECT(tab, "var host = document.getElementById('host'); var root = host.attachShadow({ mode: 'open' });"
+                "root.innerHTML = '<style>:host { margin-left: 5px } .wrap { display: none }</style><span>shown</span><div class=wrap id=hidden>menu</div>';"
+                "var otherRoot = document.getElementById('other').attachShadow({ mode: 'open' }); otherRoot.innerHTML = '<div class=wrap id=foreign>f</div>';"
+                "[getComputedStyle(root.getElementById('hidden')).display, getComputedStyle(document.getElementById('outside')).display,"
+                " getComputedStyle(otherRoot.getElementById('foreign')).display, getComputedStyle(host).marginLeft].join()",
+           "none,block,block,5px", "shadow_style_element_scoped");
+    EXPECT(tab, "root.querySelector('style').textContent = '.wrap { display: inline }'; var after = getComputedStyle(root.getElementById('hidden')).display;"
+                "root.querySelector('style').remove(); [after, getComputedStyle(root.getElementById('hidden')).display, getComputedStyle(host).marginLeft].join()",
+           "inline,block,0px", "shadow_style_element_changes");
+    // The usual order on a real page: styles were computed before the component filled its shadow root
+    // (z-lib's scripts run after first layout), so the new <style> arrives through the mutation path.
+    EXPECT(tab, "getComputedStyle(document.getElementById('outside')).display; var late = document.createElement('div'); document.body.appendChild(late);"
+                "var lateRoot = late.attachShadow({ mode: 'open' }); lateRoot.innerHTML = '<style>.wrap { display: none }</style><div class=wrap id=lateHidden>x</div>';"
+                "getComputedStyle(lateRoot.getElementById('lateHidden')).display", "none", "shadow_style_element_after_first_style");
+    // #126: z-lib's <z-masonry> builds its shadow content from each child's outerHTML; there was no
+    // outerHTML at all, so every Most Popular card read "undefined".
+    EXPECT(tab, "var box = document.createElement('div'); box.innerHTML = '<a href=\"/b?x=1&amp;y=2\" class=c>A &lt; B</a><br><p>t</p>'; document.body.appendChild(box);"
+                "var link = box.firstChild; var before = [link.outerHTML, box.children[1].outerHTML];"
+                "box.lastChild.outerHTML = '<i>one</i><b>two</b>';"
+                "var detached = 'none'; try { document.createElement('span').outerHTML = '<u></u>'; } catch (error) { detached = error.name; }"
+                "before.concat([box.innerHTML, detached, 'outerHTML' in Element.prototype]).join(' | ')",
+           "<a href=\"/b?x=1&amp;y=2\" class=\"c\">A &lt; B</a> | <br> | <a href=\"/b?x=1&amp;y=2\" class=\"c\">A &lt; B</a><br><i>one</i><b>two</b> | NoModificationAllowedError | true",
+           "element_outer_html");
     js_tab_destroy(tab);
 }
 

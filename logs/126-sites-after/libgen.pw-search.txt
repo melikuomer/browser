@@ -1,0 +1,38 @@
+front https://libgen.pw/ selector input query orwell
+/home/meliksah/projects/browser-wt/slum/scripts/drive-linux.sh: line 85: /tmp/drive-126/console.txt: No such file or directory
+< focused INPUT active=true
+< value=orwell
+after_seconds 9
+alive yes
+< {"title":"Libgen","href":"https://libgen.pw/search?query=orwell&collection=libgen&view=list","nodes":1634,"text":42410}
+-- http
+http 65539 GET https://libgen.pw/_nuxt/entry.927f3f44.css status=200 connection=new encoding=-
+http 131073 GET https://libgen.pw/_nuxt/index.62cd6974.css status=200 connection=reused encoding=-
+http 131074 GET https://libgen.pw/_nuxt/index.ebf6f322.js status=200 connection=reused encoding=-
+http 196610 GET https://libgen.pw/_nuxt/builds/meta/3ed64b0b-4e58-4873-b2ba-1814f31f67fb.json status=200 connection=reused encoding=-
+http 131075 GET https://libgen.pw/_nuxt/default.071f5f55.css status=200 connection=reused encoding=-
+http 262146 GET https://libgen.pw/_nuxt/default.23f94c9e.js status=200 connection=reused encoding=-
+http 327682 GET https://libgen.pw/_nuxt/nuxt-link.e5c0cd6f.js status=200 connection=reused encoding=-
+http 196611 GET https://libgen.pw/_nuxt/logotype.5d82c2bc.svg status=200 connection=reused encoding=-
+http 393218 GET https://libgen.pw/api/statistics/topic-statistics?topics=l&topics=f&topics=s status=200 connection=reused encoding=-
+http 65540 GET https://libgen.pw/_nuxt/about.c62765e0.css status=200 connection=reused encoding=-
+http 458754 GET https://libgen.pw/_nuxt/donations.97265fd0.css status=200 connection=reused encoding=-
+http 65544 GET https://libgen.pw/_nuxt/about.08b1344c.js status=200 connection=reused encoding=-
+http 131076 GET https://libgen.pw/_nuxt/donations.bbdab2ed.js status=200 connection=reused encoding=-
+http 524290 GET https://libgen.pw/_nuxt/search.0ba60532.css status=200 connection=reused encoding=-
+http 196609 GET https://a.golibgen.com/matomo.js status=200 connection=new encoding=-
+http 196612 GET https://libgen.pw/_nuxt/search.5e9ac7e3.js status=200 connection=reused encoding=-
+http 262148 GET https://libgen.pw/_nuxt/noResultsFoundError.d1cefe42.js status=200 connection=reused encoding=-
+http 327684 GET https://libgen.pw/_nuxt/htmlToText.7cd7ea0b.js status=200 connection=reused encoding=-
+http 262147 GET https://grop.net/14/b026640ee684ca8d647a9924a5ea82f7 status=200 connection=new encoding=-
+http 65541 GET https://libgen.pw/_nuxt/contact-us.b674a334.css status=200 connection=new encoding=-
+http 65542 GET https://libgen.pw/_nuxt/dmca.b2b9bbe3.css status=200 connection=new encoding=-
+http 65543 GET https://libgen.pw/_nuxt/upload.ed9c2ef5.css status=200 connection=new encoding=-
+http 262145 GET https://libgen.pw/_nuxt/contact-us.d72b5d1a.js status=200 connection=reused encoding=-
+http 589826 POST https://a.golibgen.com/matomo.php?action_name=Libgen&idsite=2&rec=1&r=966558&h=3&m=59&s=40&url=https%3A%2F%2Flibgen.pw%2F&urlref=https%3A%2F%2Flibgen.pw%2F&_id=af625774e15a2f60&_idn=1&send_image=0&_refts=1793149181&_ref=https%3A%2F%2Flibgen.pw%2F&pv_id=vbDTHs&pf_net=0&pf_srv=5730&pf_tfr=0&pf_dm1=195&pf_dm2=0&pf_onl=0&uadata=%7B%7D&cookie=1&res=1280x1024 status=204 connection=reused encoding=-
+http 327681 GET https://libgen.pw/_nuxt/dmca.0446274a.js status=200 connection=reused encoding=-
+http 393220 GET https://libgen.pw/api/search/by-params?query=orwell&collection=libgen&from=0 status=200 connection=reused encoding=-
+http 393217 GET https://libgen.pw/_nuxt/upload.0bc4bc50.js status=200 connection=reused encoding=-
+http 327683 GET https://grop.net/21/89957cb729665ca636c71bf972e7ac16 status=200 connection=reused encoding=-
+http 458753 POST https://a.golibgen.com/matomo.php?action_name=Libgen&idsite=2&rec=1&r=227250&h=3&m=59&s=40&url=https%3A%2F%2Flibgen.pw%2Fsearch%3Fquery%3Dorwell%26collection%3Dlibgen%26view%3Dlist&urlref=https%3A%2F%2Flibgen.pw%2F&_id=af625774e15a2f60&_idn=0&send_image=0&_refts=1793149181&_ref=https%3A%2F%2Flibgen.pw%2F&pf_net=0&pf_srv=5730&pf_tfr=0&pf_dm1=195&pf_dm2=0&pf_onl=0&pv_id=UFtUIq&uadata=%7B%7D&cookie=1&res=1280x1024 status=204 connection=reused encoding=-
+http 655362 POST https://a.golibgen.com/matomo.php?search=orwell&search_cat=libgen&search_count=6918&idsite=2&rec=1&r=774005&h=3&m=59&s=41&url=https%3A%2F%2Flibgen.pw%2Fsearch%3Fquery%3Dorwell%26collection%3Dlibgen%26view%3Dlist&urlref=https%3A%2F%2Flibgen.pw%2F&_id=af625774e15a2f60&_idn=0&send_image=0&_refts=1793149181&_ref=https%3A%2F%2Flibgen.pw%2F&pv_id=UFtUIq&uadata=%7B%7D&cookie=1&res=1280x1024 status=204 connection=new encoding=-

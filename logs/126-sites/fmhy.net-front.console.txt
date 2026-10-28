@@ -1,0 +1,8 @@
+Uncaught ReferenceError: SVGAnimatedString is not defined
+    at <anonymous> (https://fmhy.net/assets/chunks/framework.7uceoOMG.js:20:29699)
+    at forEach (native)
+    at <anonymous> (https://fmhy.net/assets/chunks/framework.7uceoOMG.js:20:29640)
+    at <anonymous> (prelude.js:838:52)
+missing web API: SVGAnimatedString
+> JSON.stringify({title:document.title,href:location.href,nodes:document.getElementsByTagName("*").length,text:(document.body?document.body.innerText.length:-1),forms:document.forms.length,inputs:document.getElementsByTagName("input").length})
+< {"title":"Welcome • freemediaheckyeah","href":"https://fmhy.net/","nodes":502,"text":1575,"forms":0,"inputs":0}

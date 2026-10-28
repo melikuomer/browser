@@ -1,0 +1,26 @@
+image 1100x800 shared memory
+ready files=/tmp/drive-126/profile/data/browser cache=/tmp/drive-126/profile/cache/browser core=up
+window 0x200001
+paint 1 1100x800 tab=0 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://annas-archive.gd title=
+paint 2 1100x800 tab=0 scroll=0,0
+paint 3 1100x800 tab=0 scroll=0,0
+http 65537 GET https://annas-archive.gd status=200 connection=new encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.30 back=0 forward=0 labels=Loading… url=https://annas-archive.gd title=
+paint 4 1100x800 tab=0 scroll=0,0
+http 65539 GET https://annas-archive.gd/css/app.css?hash=c845583244c957d7f819 status=200 connection=reused encoding=gzip
+present tab=1 bytes=16760 items=392 height=1811
+chrome tabs=1 active=0 loading=0 progress=0.80 back=0 forward=0 labels=Anna’s Archive: L… url=https://annas-archive.gd title=Anna’s Archive: LibGen (Library Genesis), Sci-Hub, Z-Library in one place - Anna’s Archive
+paint 5 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16760 items=392 height=1811
+paint 6 1100x800 tab=1 scroll=0,0
+paint 7 1100x800 tab=1 scroll=0,0
+http 65538 GET https://annas-archive.gd/js/app.js?hash=5a353d06ed51b8ab50b6 status=200 connection=new encoding=gzip
+present tab=1 bytes=16760 items=392 height=1811
+paint 8 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Anna’s Archive: L… url=https://annas-archive.gd title=Anna’s Archive: LibGen (Library Genesis), Sci-Hub, Z-Library in one place - Anna’s Archive
+paint 9 1100x800 tab=1 scroll=0,0
+http 131073 GET https://annas-archive.gd/dyn/recent_downloads/ status=200 connection=reused encoding=gzip
+present tab=1 bytes=20420 items=502 height=1814
+paint 10 1100x800 tab=1 scroll=0,0
+paint 11 1100x800 tab=1 scroll=0,0
