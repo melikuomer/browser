@@ -5901,3 +5901,11 @@
   ASan+UBSan all suites [logs/*-128-asan.log]: "suites failed 0"; the one report is test_error_log's deliberate crash
   child. Speedometer [logs/081619-128-speedometer.log]: 20/20 done true, 20 no error. NOTES "#128". Nothing merged,
   no APK/exe built.
+
+## #129 (worker w-1e6f42): release: merge slum (#126), vidpause (#127), resize (#128) into main, gates, APK/exe/Linux
+- 12:12 usage weekly all-models 25 %. INBOX read to 2026-10-24 17:10 (nothing newer). Disk: / 21 GB free. Main before the
+  merges: a1f6662.
+- 12:13-12:16 merged with --no-ff: 25c86f9 slum, 8438a30 vidpause, caceea3 resize. Conflicts: NOTES.md and PROGRESS.md
+  appended sections (both sides kept, in merge order). One code conflict: src/c/js_page.h (vidpause): HEAD (slum) added
+  the js_dom_dispatch_key declaration and vidpause added js_page_node_box at the same spot after js_dom_dispatch;
+  resolved by keeping both declarations, slum's first. src/c/browser.c (vidpause + resize) auto-merged.
