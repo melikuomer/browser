@@ -6235,3 +6235,15 @@
     tests/test_browser.c: clipboard_case (#133) closed with its stop/rm tail, then #134's download_closed / file_size /
     download_cases; both calls were already in main() (auto-merged).
   - scripts/build.sh (Android) gets no text_select: only the desktop skins include text_select.h.
+- Gates run on frozen worktree out/tmp-w-e5b7a0/frozen (342dca9 = merged code b6f6ed7 + PROGRESS), base worktree
+  out/tmp-w-e5b7a0/base (b39b81b); main's gitignored tests/fixtures/speedometer symlinked into frozen.
+- 21:28-21:51 Phase 1 host suites [logs/212841-135-host-tests.log] (load 0.08 at start; clang 22.1.8 = zig cc; openjdk
+  21.0.12.1): "suites failed 0", exit 0, 46 suites. arena 20/0/0, raster 116/0/0, text_select 24/0/0, download 41/0/0,
+  html_tokenizer 64/0/0, html_tree 73/0/0, layout 286/0/0, css 34/0/0, style 99/0/0, cookies 27/0/0, url 97/0/0, media
+  88/0/0, mediacodec 114/0/0, media_android 45/0/0, media_windows 64/0/0, config 36/0/0, session 36/0/0, forms 62/0/0,
+  selector 100/0/0, macos_compile 42/0/0, windows_compile 46/0/0, html5lib_tokenizer 6976/0/60 (standing skips),
+  html5lib_tree 1792/0/0, js_dom 95/0/0, js_lifetime 22/0/0, js_timers 30/0/0, js_events 45/0/0, js_scripts 36/0/0,
+  js_forms 45/0/0, js_frames 49/0/0, js_workers 55/0/0, images 73/0/0, web_globals 453/0/0, error_log 19/0/0,
+  script_cache 27/0/0, browser 196/0/0, media_element 71/0/0, about 114/0/0, ShellTest 14/0/0, DomTest 17/0/0,
+  BrowserTest 17/0/0, "suite wpt_fast: passed 273 failed 265 skipped 0 (regressions 0, improved 15)", kagi_stream
+  2/0/0, raster_diff 6/0/0, linux_smoke 30/0/0. No other skips.
