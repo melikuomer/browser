@@ -1,0 +1,13 @@
+image 1100x800 shared memory
+ready files=/tmp/drive-126/profile/data/browser cache=/tmp/drive-126/profile/cache/browser core=up
+window 0x200001
+paint 1 1100x800 tab=0 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://sci-hub.red title=
+paint 2 1100x800 tab=0 scroll=0,0
+http 65537 GET https://sci-hub.red status=502 connection=new encoding=gzip
+present tab=1 bytes=224 items=6 height=118
+present tab=1 bytes=224 items=6 height=118
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=502 Bad Gateway url=https://sci-hub.red title=502 Bad Gateway
+paint 3 1100x800 tab=1 scroll=0,0
+paint 4 1100x800 tab=1 scroll=0,0
+paint 5 1100x800 tab=1 scroll=0,0

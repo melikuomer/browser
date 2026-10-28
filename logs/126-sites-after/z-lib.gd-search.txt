@@ -1,0 +1,37 @@
+front https://z-lib.gd/ selector input[name=q] query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 12
+alive yes
+< {"title":"orwell: search on Z-Library","href":"https://z-lib.gd/s/orwell/?token=","nodes":1738,"text":4633}
+-- http
+http 196614 GET https://z-lib.gd/s/orwell/?token= status=200 connection=reused encoding=gzip
+http 786434 GET https://z-lib.gd/img/footer/app2.png status=200 connection=reused encoding=-
+http 458755 GET https://z-lib.gd/img/footer/Y.png status=200 connection=reused encoding=-
+http 720900 GET https://z-lib.gd/img/footer/tor2.png status=200 connection=reused encoding=-
+http 917505 GET https://z-lib.gd/components/zlibrary.js?0.944 status=200 connection=reused encoding=gzip
+http 131079 GET https://z-lib.gd/resources/build/global.js?0.944 status=200 connection=reused encoding=gzip
+http 393221 GET https://z-lib.gd/resources/build/main.js?0.944 status=200 connection=reused encoding=gzip
+http 65550 GET https://z-lib.gd/components/style.css?0.944 status=200 connection=reused encoding=gzip
+http 65547 GET https://z-lib.gd/resources/css/theme.css?0.944 status=200 connection=reused encoding=gzip
+http 851970 GET https://z-lib.gd/components/z-cover.js?0.944 status=200 connection=reused encoding=gzip
+http 196618 GET https://z-lib.gd/components/zlibrary-startup-script.js status=200 connection=reused encoding=gzip
+http 65549 GET https://z-lib.gd/resources/build/global.css?0.944 status=200 connection=reused encoding=gzip
+http 524291 GET https://z-lib.gd/resources/build/global-d.js?0.944 status=200 connection=reused encoding=gzip
+http 196617 GET https://z-lib.gd/resources/js/search_metrics.js?0.944 status=200 connection=reused encoding=gzip
+http 65548 GET https://z-lib.gd/resources/build/main.css?0.944 status=200 connection=reused encoding=gzip
+http 983041 GET https://z-lib.gd/img/logo.zlibrary.svg status=200 connection=reused encoding=-
+http 131080 GET https://z-lib.gd/resources/build/bootstrap.js?0.944 status=200 connection=new encoding=gzip
+http 786436 GET https://z-lib.gd/components/z-tabs.js?0.944 status=200 connection=reused encoding=gzip
+http 262150 GET https://z-lib.gd/components/z-promotion.js?0.944 status=200 connection=reused encoding=gzip
+http 589827 GET https://z-lib.gd/components/z-dropdown.js?0.944 status=200 connection=reused encoding=gzip
+http 196615 GET https://z-lib.gd/components/z-recommended-search.js?0.944 status=200 connection=reused encoding=gzip
+http 917506 GET https://z-lib.gd/components/z-themes-browser.js?0.944 status=200 connection=reused encoding=gzip
+http 458757 GET https://z-lib.gd/components/z-bookcard.js?0.944 status=200 connection=reused encoding=gzip
+http 262154 GET https://z-lib.gd/langs/en.json?v=0.944 status=200 connection=reused encoding=gzip
+http 262153 POST https://z-lib.gd/papi/search/article/total status=200 connection=reused encoding=gzip
+http 655363 GET https://z-lib.gd/components/z-carousel.js?0.944 status=200 connection=reused encoding=gzip
+http 851972 GET https://z-lib.gd/papi/promotion/get/book status=200 connection=reused encoding=gzip
+http 196616 GET https://z-lib.gd/papi/promotion/get/text status=200 connection=reused encoding=gzip
+http 983042 GET https://z-lib.gd/components/z-booklists-browser.js?0.944 status=200 connection=reused encoding=gzip
+http 1048577 GET https://counter.yadro.ru/hit;bookzz?r;s1280*1024*24;uhttps%3A//z-lib.gd/s/orwell/%3Ftoken%3D;0.36442791961776666 status=200 connection=new encoding=-

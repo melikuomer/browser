@@ -1,0 +1,28 @@
+front https://annas-archive.gl/ selector input[name=q] query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 15
+alive yes
+< {"title":"DDoS-Guard","href":"https://annas-archive.gl/search?q=orwell&check=1","nodes":32,"text":214}
+-- http
+http 65537 GET https://annas-archive.gl/ status=200 connection=new encoding=gzip
+http 65538 GET https://annas-archive.gl/js/app.js?hash=5a353d06ed51b8ab50b6 status=200 connection=reused encoding=gzip
+http 65539 GET https://annas-archive.gl/css/app.css?hash=c845583244c957d7f819 status=200 connection=new encoding=gzip
+http 131073 GET https://annas-archive.gl/dyn/recent_downloads/ status=200 connection=reused encoding=gzip
+http 196609 GET https://annas-archive.gl/search?q=orwell status=302 connection=reused encoding=gzip
+http 262145 GET https://annas-archive.gl/search?q=orwell&check=1 status=403 connection=reused encoding=-
+http 65540 GET https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js status=200 connection=reused encoding=-
+http 131075 GET https://annas-archive.gl/.well-known/ddos-guard/js-challenge/view.js status=200 connection=reused encoding=-
+http 65541 GET https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.css status=200 connection=new encoding=-
+http 131074 GET https://check.ddos-guard.net/check.js status=200 connection=new encoding=-
+http 327681 GET https://annas-archive.gl/.well-known/ddos-guard/id/XTrWnkGtwCWK1x1C status=200 connection=reused encoding=-
+http 196611 GET https://check.ddos-guard.net/set/id/XTrWnkGtwCWK1x1C status=200 connection=reused encoding=-
+http 131076 POST https://annas-archive.gl/.well-known/ddos-guard/mark/ status=200 connection=reused encoding=-
+http 393217 GET https://annas-archive.gl/search?q=orwell&check=1 status=403 connection=reused encoding=-
+http 196610 GET https://check.ddos-guard.net/check.js status=200 connection=reused encoding=-
+http 131077 GET https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.css status=200 connection=reused encoding=-
+http 262147 GET https://annas-archive.gl/.well-known/ddos-guard/js-challenge/view.js status=200 connection=reused encoding=-
+http 196612 GET https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js status=200 connection=reused encoding=-
+http 262146 GET https://check.ddos-guard.net/set/id/c0IPpA5Ak1iqJGeQ status=200 connection=reused encoding=-
+http 458753 GET https://annas-archive.gl/.well-known/ddos-guard/id/c0IPpA5Ak1iqJGeQ status=200 connection=reused encoding=-
+http 327683 POST https://annas-archive.gl/.well-known/ddos-guard/mark/ status=200 connection=reused encoding=-

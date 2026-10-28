@@ -89,3 +89,28 @@ ALPN-http/1.1 handshake this time, so no row is "TLS-refused on Linux".
 | fmhy.net | yes, 200 (VitePress) | yes, mostly; nav buttons boxed | 2: `ReferenceError: SVGAnimatedString is not defined` (framework.7uceoOMG.js:20:29699) + missing web API line | |
 | liber3.eth.limo | yes, 200, 36 s | header and search; "Books Being Recommended" stays empty | console: `[setTimeout 2 ran past the 20000 ms timer budget and was stopped]` | |
 | library.memoryoftheworld.org | yes, 200 | partly: book list loads (48 of 179766), but the grid draws over black boxes, covers missing, the counter line twice | 0 | |
+
+### After the fixes (03:40-04:25, binary 8f3da78f built from a3e4dd3, log logs/033917-126-sites-after.log)
+
+Per site: logs/126-sites-after/<host>-{front,search}.{txt,console.txt,trace.log,png}. Search = focus the site's own
+search field, type with synthetic X key events, press Return (sci-hub: its form's requestSubmit, as its "open" button does).
+Before-search logs: logs/022722-126-searches-before.log (logs/126-sites/*-search.*).
+
+| url | front before -> after | search before -> after | remaining cause |
+|---|---|---|---|
+| annas-archive.gl / .pk / .gd | renders, 0 errors -> same | DDoS-Guard JS challenge page -> same | challenge script needs WebSocket (`ReferenceError: WebSocket is not defined`, .well-known/ddos-guard/js-challenge/index.js:2:49721); follow-up F1 |
+| software.annas-archive.gl | GitLab page, 1 error (unsupported selector), empty file tree -> 0 errors, file tree still empty | no search tested (GitLab search is a modal) | file tree cause not found yet; follow-up F6 |
+| yqrii5.org, wbsg8v.xyz | 403 (healthy per open-slum) -> same | no search | not a browser problem |
+| libgen.bz / .gl / .la / .vg / .li | NEW/S, FORU/M wraps + dark-mode-switch.js error -> nav on one line each, that error gone; 1 error left: popper 1.12.5 ESM build loaded as a classic script (site bug, Chrome fails the same way) | results page loads (index.php?req=orwell, ~1400 nodes) -> same | search button label and switch toggles still not drawn (follow-up F7) |
+| z-library.sk, z-lib.sk, 1lib.sk, go-to-library.sk | DiamWall "Verifying your browser", blank -> same | n/a | DiamWall challenge (document and its chlb.lib script answered HTTP 513). Not investigated further: probing the challenge was refused by this session's permission classifier as bot-check circumvention. Needs an owner check by hand (and on Windows) - follow-up F2 |
+| z-lib.gl, z-lib.gd | Cloudflare check passed, page renders, language menu lying open over the header -> menu closed ("English" + arrow); Most Popular rendered by its component (it read "undefined" for each card until outerHTML existed) | results load (s/orwell) -> results load, and the book cards are now styled | covers are "image" boxes (lazy images), follow-up F5 |
+| library-access.sk | renders -> same | no search (portal page) | icons missing (SVG), F4 |
+| sci-hub.ru / .su / .st / .box | redirects to sci-hub.ist, renders, logos as "image" (SVG) -> same | DOI submit -> ALTCHA "Are you a robot? No" page -> same | ALTCHA needs the user's click; I did not drive it (permission classifier: bot-check circumvention). Owner check by hand - F3 |
+| sci-hub.red | 502 -> 502 | n/a | **down upstream** (open-slum: DOWN) |
+| sci-net.xyz | renders -> same | login only, no public search | - |
+| libgen.pw / .me / .xyz | renders -> same | Return did nothing -> results (search?query=orwell, ~1630 nodes) | logo SVG (F4) |
+| Randombook.org | **blank** -> renders like libgen.pw | n/a (blank) -> results | - |
+| welib.org | renders, icons as black squares -> same | Cloudflare Turnstile "Just a moment..." -> same | Turnstile on /search; not driven (same classifier reason), F3 |
+| fmhy.net | renders, SVGAnimatedString error -> renders, 0 errors | search is a modal (not tested) | - |
+| liber3.eth.limo | header only, recommendations empty -> same | typed text vanishes (the React tree died) -> same | pbkdf2 (mnemonicToSeedSync, main-es-a04f3513.js:211-212) runs past the 20 s timer budget in QuickJS and the app unmounts; F8 |
+| library.memoryoftheworld.org | book grid collapsed onto one row, pager twice -> grid of 3:4 boxes, one pager | Return did nothing -> #/search/authors/orwell results | covers not drawn (img loading=lazy + opacity-0 until load), F5 |

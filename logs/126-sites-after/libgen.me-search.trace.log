@@ -1,0 +1,92 @@
+image 1100x800 shared memory
+ready files=/tmp/drive-126/profile/data/browser cache=/tmp/drive-126/profile/cache/browser core=up
+window 0x200001
+paint 1 1100x800 tab=0 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://libgen.me/ title=
+paint 2 1100x800 tab=0 scroll=0,0
+http 65537 GET https://libgen.me/ status=200 connection=new encoding=-
+chrome tabs=1 active=0 loading=1 progress=0.30 back=0 forward=0 labels=Loading… url=https://libgen.me/ title=
+paint 3 1100x800 tab=0 scroll=0,0
+http 65538 GET https://libgen.me/_nuxt/entry.922346a2.js status=200 connection=reused encoding=-
+http 65539 GET https://libgen.me/_nuxt/entry.927f3f44.css status=200 connection=new encoding=-
+present tab=1 bytes=16 items=0 height=0
+paint 4 1100x800 tab=1 scroll=0,0
+paint 5 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16 items=0 height=0
+paint 6 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Libgen url=https://libgen.me/ title=Libgen
+present tab=1 bytes=16 items=0 height=0
+paint 7 1100x800 tab=1 scroll=0,0
+http 131073 GET https://libgen.me/_nuxt/index.62cd6974.css status=200 connection=reused encoding=-
+http 131074 GET https://libgen.me/_nuxt/index.ebf6f322.js status=200 connection=reused encoding=-
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Libgen url=https://libgen.me/ title=Libgen
+paint 8 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16 items=0 height=0
+paint 9 1100x800 tab=1 scroll=0,0
+http 196610 GET https://libgen.me/_nuxt/builds/meta/3ed64b0b-4e58-4873-b2ba-1814f31f67fb.json status=200 connection=reused encoding=-
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Libgen url=https://libgen.me/ title=Libgen
+paint 10 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=16 items=0 height=0
+paint 11 1100x800 tab=1 scroll=0,0
+http 131075 GET https://libgen.me/_nuxt/default.071f5f55.css status=200 connection=reused encoding=-
+http 262146 GET https://libgen.me/_nuxt/default.23f94c9e.js status=200 connection=reused encoding=-
+http 327682 GET https://libgen.me/_nuxt/nuxt-link.e5c0cd6f.js status=200 connection=reused encoding=-
+present tab=1 bytes=44 items=2 height=0
+paint 12 1100x800 tab=1 scroll=0,0
+http 196611 GET https://libgen.me/_nuxt/logotype.5d82c2bc.svg status=200 connection=reused encoding=-
+present tab=1 bytes=44 items=2 height=0
+paint 13 1100x800 tab=1 scroll=0,0
+http 393218 GET https://libgen.me/api/statistics/topic-statistics?topics=l&topics=f&topics=s status=200 connection=reused encoding=-
+present tab=1 bytes=3092 items=160 height=786
+paint 14 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=3092 items=160 height=786
+paint 15 1100x800 tab=1 scroll=0,0
+http 458754 GET https://libgen.me/_nuxt/donations.97265fd0.css status=200 connection=reused encoding=-
+http 65540 GET https://libgen.me/_nuxt/about.c62765e0.css status=200 connection=reused encoding=-
+http 65544 GET https://libgen.me/_nuxt/donations.bbdab2ed.js status=200 connection=reused encoding=-
+http 524290 GET https://libgen.me/_nuxt/about.08b1344c.js status=200 connection=reused encoding=-
+present tab=1 bytes=3092 items=160 height=786
+paint 16 1100x800 tab=1 scroll=0,0
+paint 17 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=3120 items=161 height=786
+paint 18 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=3100 items=161 height=786
+paint 19 1100x800 tab=1 scroll=0,0
+paint 20 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=3104 items=161 height=786
+paint 21 1100x800 tab=1 scroll=0,0
+paint 22 1100x800 tab=1 scroll=0,0
+paint 23 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=3104 items=161 height=786
+paint 24 1100x800 tab=1 scroll=0,0
+http 196609 GET https://a.golibgen.com/matomo.js status=200 connection=new encoding=-
+http 589826 GET https://libgen.me/_nuxt/search.0ba60532.css status=200 connection=reused encoding=-
+http 131076 GET https://libgen.me/_nuxt/search.5e9ac7e3.js status=200 connection=reused encoding=-
+http 196612 GET https://libgen.me/_nuxt/noResultsFoundError.d1cefe42.js status=200 connection=reused encoding=-
+http 262147 GET https://grop.net/14/12df2556673af0295df3dfd1ccee5b1e status=200 connection=new encoding=-
+http 262148 GET https://libgen.me/_nuxt/htmlToText.7cd7ea0b.js status=200 connection=reused encoding=-
+http 65543 GET https://libgen.me/_nuxt/upload.ed9c2ef5.css status=200 connection=new encoding=-
+http 65542 GET https://libgen.me/_nuxt/dmca.b2b9bbe3.css status=200 connection=new encoding=-
+http 65541 GET https://libgen.me/_nuxt/contact-us.b674a334.css status=200 connection=new encoding=-
+chrome tabs=1 active=0 loading=0 progress=1.00 back=1 forward=0 labels=Libgen url=https://libgen.me/search?query=orwell&collection=libgen&view=list title=Libgen
+paint 25 1100x800 tab=1 scroll=0,0
+http 262145 GET https://libgen.me/_nuxt/upload.0bc4bc50.js status=200 connection=reused encoding=-
+http 655362 POST https://a.golibgen.com/matomo.php?action_name=Libgen&idsite=3&rec=1&r=071470&h=4&m=0&s=13&url=https%3A%2F%2Flibgen.me%2F&urlref=https%3A%2F%2Flibgen.me%2F&_id=95ba431cd404ff11&_idn=1&send_image=0&_refts=1793149213&_ref=https%3A%2F%2Flibgen.me%2F&pv_id=OcICnE&pf_net=0&pf_srv=5736&pf_tfr=0&pf_dm1=134&pf_dm2=0&pf_onl=0&uadata=%7B%7D&cookie=1&res=1280x1024 status=204 connection=reused encoding=-
+http 327681 GET https://libgen.me/_nuxt/dmca.0446274a.js status=200 connection=reused encoding=-
+http 393217 GET https://libgen.me/_nuxt/contact-us.d72b5d1a.js status=200 connection=reused encoding=-
+present tab=1 bytes=3012 items=161 height=806
+paint 26 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=3012 items=161 height=806
+paint 27 1100x800 tab=1 scroll=0,0
+http 327684 GET https://libgen.me/api/search/by-params?query=orwell&collection=libgen&from=0 status=200 connection=reused encoding=-
+http 458753 POST https://a.golibgen.com/matomo.php?action_name=Libgen&idsite=3&rec=1&r=931200&h=4&m=0&s=13&url=https%3A%2F%2Flibgen.me%2Fsearch%3Fquery%3Dorwell%26collection%3Dlibgen%26view%3Dlist&urlref=https%3A%2F%2Flibgen.me%2F&_id=95ba431cd404ff11&_idn=0&send_image=0&_refts=1793149213&_ref=https%3A%2F%2Flibgen.me%2F&pf_net=0&pf_srv=5736&pf_tfr=0&pf_dm1=134&pf_dm2=0&pf_onl=0&pv_id=Fsf6k7&uadata=%7B%7D&cookie=1&res=1280x1024 status=204 connection=reused encoding=-
+paint 28 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=39776 items=2787 height=25942
+paint 29 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=39776 items=2787 height=25942
+paint 30 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=119088 items=4067 height=25942
+paint 31 1100x800 tab=1 scroll=0,0
+http 720898 GET https://grop.net/21/9658382e7c312d2d919535ce91cb75ed status=200 connection=reused encoding=-
+http 524289 POST https://a.golibgen.com/matomo.php?search=orwell&search_cat=libgen&search_count=6918&idsite=3&rec=1&r=694331&h=4&m=0&s=14&url=https%3A%2F%2Flibgen.me%2Fsearch%3Fquery%3Dorwell%26collection%3Dlibgen%26view%3Dlist&urlref=https%3A%2F%2Flibgen.me%2F&_id=95ba431cd404ff11&_idn=0&send_image=0&_refts=1793149213&_ref=https%3A%2F%2Flibgen.me%2F&pv_id=Fsf6k7&uadata=%7B%7D&cookie=1&res=1280x1024 status=204 connection=reused encoding=-
+paint 32 1100x800 tab=1 scroll=0,0

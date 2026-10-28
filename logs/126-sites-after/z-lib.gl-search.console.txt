@@ -1,0 +1,9 @@
+[HTTP 503 for https://z-lib.gl/]
+---- navigated to https://z-lib.gl/ ----
+> var e=document.querySelector('input[name=q]'); e ? (e.focus(), 'focused '+e.tagName+' active='+(document.activeElement===e)) : 'NO FIELD'
+< focused INPUT active=true
+> var e=document.querySelector('input[name=q]'); e ? 'value='+e.value : 'NO FIELD'
+< value=orwell
+---- navigated to https://z-lib.gl/s/orwell? ----
+> JSON.stringify({title:document.title,href:location.href,nodes:document.getElementsByTagName("*").length,text:(document.body?document.body.innerText.length:-1)})
+< {"title":"orwell: search on Z-Library","href":"https://z-lib.gl/s/orwell","nodes":1738,"text":4633}

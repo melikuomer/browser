@@ -1,0 +1,10 @@
+front https://liber3.eth.limo/ selector input query orwell
+< focused INPUT active=true
+< value=
+after_seconds 9
+alive yes
+< {"title":"Liber3","href":"https://liber3.eth.limo/","nodes":129,"text":73}
+-- http
+http 65537 GET https://liber3.eth.limo/ status=200 connection=new encoding=gzip
+http 65538 GET https://liber3.eth.limo/main-es-a04f3513.js status=200 connection=reused encoding=gzip
+http 65539 GET https://liber3.eth.limo/index-7d398efc.css status=200 connection=new encoding=gzip

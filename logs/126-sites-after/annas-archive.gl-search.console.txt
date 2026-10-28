@@ -1,0 +1,32 @@
+> var e=document.querySelector('input[name=q]'); e ? (e.focus(), 'focused '+e.tagName+' active='+(document.activeElement===e)) : 'NO FIELD'
+< focused INPUT active=true
+> var e=document.querySelector('input[name=q]'); e ? 'value='+e.value : 'NO FIELD'
+< value=orwell
+[HTTP 403 for https://annas-archive.gl/search?q=orwell&check=1]
+---- navigated to https://annas-archive.gl/search?q=orwell&check=1 ----
+ReferenceError: WebSocket is not defined
+    at <anonymous> (https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js:2:49721)
+    at call (native)
+    at <anonymous> (https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js:2:47885)
+    at <anonymous> (https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js:2:48947)
+    at asyncGeneratorStep (https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js:2:49151)
+    at a (https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js:2:49404)
+    at <anonymous> (https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js:2:49463)
+    at Promise (native)
+    at <anonymous> (https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js:2:49313)
+    at apply (native)
+[HTTP 403 for https://annas-archive.gl/search?q=orwell&check=1]
+---- navigated to https://annas-archive.gl/search?q=orwell&check=1 ----
+ReferenceError: WebSocket is not defined
+    at <anonymous> (https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js:2:49721)
+    at call (native)
+    at <anonymous> (https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js:2:47885)
+    at <anonymous> (https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js:2:48947)
+    at asyncGeneratorStep (https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js:2:49151)
+    at a (https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js:2:49404)
+    at <anonymous> (https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js:2:49463)
+    at Promise (native)
+    at <anonymous> (https://annas-archive.gl/.well-known/ddos-guard/js-challenge/index.js:2:49313)
+    at apply (native)
+> JSON.stringify({title:document.title,href:location.href,nodes:document.getElementsByTagName("*").length,text:(document.body?document.body.innerText.length:-1)})
+< {"title":"DDoS-Guard","href":"https://annas-archive.gl/search?q=orwell&check=1","nodes":32,"text":214}
