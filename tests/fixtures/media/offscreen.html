@@ -1,0 +1,8 @@
+<!doctype html>
+<title>offscreen video</title>
+<style>body { margin: 0 } video { display: block; width: 160px; height: 120px }</style>
+<script src="watch.js"></script>
+<video id="top" src="h264-aac.mp4" muted autoplay loop></video>
+<div style="height: 3000px"></div>
+<video id="v" src="h264-aac.mp4" muted autoplay loop></video>
+<script>watch(document.getElementById('v'));</script>

@@ -80,6 +80,7 @@ typedef struct JsPageFeatures {
     int workers;
     int script_cache;
     const char *environment;  // copied
+    int offscreen_video_pause;  // muted autoplay videos pause off screen (media_player.c)
 } JsPageFeatures;
 void js_tab_set_page_features(JsTab *tab, const JsPageFeatures *features);
 

@@ -471,6 +471,7 @@ typedef struct PageDecision {
     uint8_t images;
     uint8_t workers;
     uint8_t script_cache;
+    uint8_t offscreen_video_pause;  // video.offscreen.pause
     const char *user_agent;   // one of the Browser's strings
     const char *environment;  // the matching navigator JSON (NULL: the process's)
 } PageDecision;

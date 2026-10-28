@@ -1553,6 +1553,7 @@ void browser_decide_page(Browser *browser, const ConfigTree *tree, uint32_t tab,
     decision->images = (uint8_t)config_switch(tree, CONFIG_IMAGES, tab, site);
     decision->workers = (uint8_t)config_switch(tree, CONFIG_WORKERS, tab, site);
     decision->script_cache = (uint8_t)config_switch(tree, CONFIG_SCRIPT_CACHE, tab, site);
+    decision->offscreen_video_pause = (uint8_t)config_switch(tree, CONFIG_VIDEO_OFFSCREEN_PAUSE, tab, site);
     // about:config runs nothing (#103): with no engine in the page, only the user's own taps
     // and keys can submit its forms, and the console cannot evaluate there either.
     if (about_is_config(url)) {

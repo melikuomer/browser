@@ -5855,3 +5855,19 @@
 - 04:39 layout A/B x2 [logs/043959-126-layout-ab.log, 044140-...-2.log]: gate hackernews PASS; all within noise in run 2.
 - 05:04 Speedometer [logs/050405-126-speedometer.log]: 20/20 "done true", 20 "no error" (fixture symlinked from the main tree).
 - 05:15-05:50 prelude A/B x4 + variant: see NOTES #126. No APK/exe/Linux release built (brief). Usage 19-20 %.
+
+## #127 offscreen muted autoplay video pause as a setting (worker w-6193ab, branch vidpause, worktree ~/projects/browser-wt/vidpause)
+- 06:00 usage 21 %. INBOX read to 2026-10-24 17:10. Phase 0 on main a1f6662 (branch vidpause = a1f6662, untouched)
+  [logs/052002-127-host-tests-main.log] (clang 22.1.8, openjdk 21.0.12.1): "suites failed 0"; "suite wpt_fast: passed 273 failed 265 skipped 0
+  (regressions 0, improved 14)"; html5lib_tokenizer 6976/0/60 (standing skips), every other suite 0 skipped.
+- 05:45 red media_element 67/3/0 [logs/054516-127-red-test-media-element.log]; feature 0702e95; green 71/0/0
+  [logs/055045-127-green-test-media-element.log], browser 185/0/0, about 114/0/0, config 36/0/0.
+- 05:58 genie-4 on the Linux dev build (testing only) [logs/*-127-build-linux-dev.log]: on 850 MB plateau, 1 of 16 playing;
+  off 1541 MB, 13 playing [logs/*-127-genie-rss-{on,off}.txt]. NOTES "#127".
+- 06:02 host suites [logs/060240-127-host-tests.log] (clang 22.1.8, openjdk 21.0.12.1): "suites failed 0"; media_element 71/0/0; "suite wpt_fast:
+  passed 273 failed 265 skipped 0 (regressions 0, improved 14)"; html5lib_tokenizer 6976/0/60 standing skips.
+- 06:11 ASan+UBSan all suites [logs/061116-127-asan.log]: "suites failed 0"; media_element 70/0/0 (threaded_huge_append_keeps_pictures is
+  compiled out under sanitizers, as before); the one ASan report is test_error_log's deliberate crash child.
+- TSan media_element (gcc -fsanitize=thread, setarch -R) [logs/063835-127-tsan-media-element.log]: 70/0/0, ThreadSanitizer warnings 0.
+- Speedometer [logs/064015-127-speedometer.log]: 20/20 done true, 20 no error. No layout/style/prelude change, so no layout or prelude A/B; the
+  off-screen check's own cost is not measured (NOTES). No APK/exe built, nothing merged into main.

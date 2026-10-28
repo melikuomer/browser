@@ -36,7 +36,7 @@ static char *read_file(const char *path, size_t *length)
 static void add_media_fixtures(HostPlatform *host)
 {
     static const char *const names[] = {"element.html", "sources.html", "blank.html", "watch.js", "h264-aac.mp4", "h264-aac-faststart.mp4",
-                                        "h264-frag.mp4", "aac-frag.mp4", "vp9-opus.webm", "av1.webm", "hevc.mp4", "sine.mp3"};
+                                        "h264-frag.mp4", "aac-frag.mp4", "vp9-opus.webm", "av1.webm", "hevc.mp4", "sine.mp3", "offscreen.html"};
     for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
         char url[256];
         char path[1024];
@@ -630,6 +630,56 @@ static void threaded_mse_switch_cases(int threaded)
     stop(&host);
 }
 
+// Decoders the fake platform holds open right now.
+static uint64_t open_decoders(const HostPlatform *host)
+{
+    return host->media.decoders_opened - host->media.decoders_closed;
+}
+
+// #127, video.offscreen.pause: a muted autoplay video off screen is paused (the page sees pause) and its
+// decoders closed; scrolled into view it plays again (the page sees play); with the setting off it just plays.
+// offscreen.html: #top in view, #v 3000 px further down; the viewport is 780 px tall.
+static void offscreen_cases(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, 0);
+    go(&host, "offscreen.html");
+    expect(&host, "offscreen_muted_autoplay_pauses",
+           "var v = document.getElementById('v'), t = document.getElementById('top');"
+           " [t.paused, v.paused, /play,.*pause/.test(events())].join(' ')", "false true true", 3000);
+    host_run_for(&host, 500);
+    char detail[256];
+    snprintf(detail, sizeof detail, "open decoders %llu (opened %llu, closed %llu)", (unsigned long long)open_decoders(&host),
+             (unsigned long long)host.media.decoders_opened, (unsigned long long)host.media.decoders_closed);
+    // #top keeps its video and audio decoders; #v's are closed.
+    check(open_decoders(&host) == 2, "offscreen_pause_frees_its_decoders", detail);
+    expect(&host, "offscreen_paused_position_holds", "var at = v.currentTime; String(at < 2)", "true", 100);
+    browser_post_viewport(browser, 412, 780, 0, 2900, 2);
+    expect(&host, "scrolled_into_view_resumes", "[v.paused, events().split(',').slice(-3).indexOf('play') >= 0].join(' ')", "false true", 3000);
+    host_run_for(&host, 500);
+    // Now #top is the one off screen: #v's two decoders are the open ones.
+    expect(&host, "first_video_now_off_screen_pauses", "[t.paused, v.paused, v.currentTime > 0].join(' ')", "true false true", 1000);
+    snprintf(detail, sizeof detail, "open decoders %llu", (unsigned long long)open_decoders(&host));
+    check(open_decoders(&host) == 2, "resumed_video_decodes_again", detail);
+    // A pause the page asked for is the page's: scrolling away and back does not undo it.
+    evaluate(browser, "v.pause(); 'ok'");
+    browser_post_viewport(browser, 412, 780, 0, 0, 2);
+    host_run_for(&host, 600);
+    browser_post_viewport(browser, 412, 780, 0, 2900, 2);
+    expect(&host, "page_pause_not_undone", "String(v.paused)", "true", 600);
+    browser_post_viewport(browser, 412, 780, 0, 0, 2);
+    const char *off = "global video.offscreen.pause off";
+    browser_post_command(browser, "config.set", off, strlen(off));
+    host_run_for(&host, 50);
+    go(&host, "offscreen.html");
+    expect(&host, "setting_off_leaves_it_playing", "var v = document.getElementById('v'); [v.paused, v.currentTime > 0].join(' ')", "false true", 3000);
+    host_run_for(&host, 800);
+    expect(&host, "setting_off_still_playing", "[v.paused, /pause/.test(events())].join(' ')", "false false", 100);
+    snprintf(detail, sizeof detail, "open decoders %llu", (unsigned long long)open_decoders(&host));
+    check(open_decoders(&host) == 4, "setting_off_keeps_decoders", detail);
+    stop(&host);
+}
+
 int main(int argument_count, char **arguments)
 {
     fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -657,6 +707,7 @@ int main(int argument_count, char **arguments)
         module_count++;
     }
     progressive_cases();
+    offscreen_cases();
     source_cases();
     audio_cases();
     volume_cases();
