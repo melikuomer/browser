@@ -6054,3 +6054,21 @@
   -I src/linux for test_browser.c, a script gap, covered by tests/run.sh]. Linux live deepmind.google/models/genie/
   [logs/153716-132-build-linux-dev-3.log]: no uncaught errors left in the console; the faint nav is unchanged, so (5)
   does not explain it.
+- (2b) faint nav on deepmind.google: the header's light text (#f8f9fc from .deepai--light:has(...) rules) is meant to
+  sit over the dark hero, which the page pulls up under the fixed header with abc-scroll-stage:has(...){margin-top:
+  calc(-1*var(--header-height))}. That rule and the whole abc design system (display:block for abc-scroll-stage /
+  abc-lab-hero, heights) sit in `@scope (abc-bridge) to (abc-legacy) { @layer ... }` in site.84f84656.css, and
+  src/c/css.c parse_rules skipped @scope whole: getComputedStyle(abc-scroll-stage).display was "inline", the hero began
+  at y 64 below the header, light text on white. Not opacity, not a transition.
+  Red: tests/test_style.c test_scope_rule 5 FAIL [logs/153857-132-red-scope.log]. Fix: css.c CssScope /
+  scoped_selector / nested_scope: each selector inside @scope is rewritten to `:where(root) sel:not(:where(limit),
+  :where(limit) *)`, `:scope` to `:where(root)`; nested scopes chain; simplifications (limit outside the root also
+  excludes, no proximity) in the comment. First green build failed to compile (snprintf without stdio)
+  [logs/153956-132-green-scope.log]; green: style 99/0/0, css 34/0/0 [logs/154014-132-green-scope.log]; test_style under
+  gcc ASan+UBSan 99/0/0, no report [logs/154029-132-asan-style-scope.log]. Linux live genie page
+  [logs/154124-132-build-linux-dev-4.log]: abc-scroll-stage display block, hero from y 0 under the header, nav text
+  readable (screenshot /tmp only). Still different from Chrome: the "Genie 4" title is small and off-centre, the hero
+  ends at 777 px.
+- (2c) 'spa' over "Try Gemini": <span class=icon-md-outlined data-icon=spark> whose ::before is content:attr(data-icon)
+  in the "Google Symbols" web font with font-feature-settings "liga", max-width 1em, overflow hidden. No web fonts or
+  ligatures here, so the word "spark" shows, clipped to "spa". Icon-font fallback, not fixed (noted).

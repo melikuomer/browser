@@ -650,6 +650,27 @@ static void test_width_change_restyle(void)
     document_destroy(document);
 }
 
+// @scope (deepmind.google, 2026-10-28: its whole design system sits in @scope (abc-bridge) to
+// (abc-legacy) { @layer ... }). Skipped whole before, so the hero lost display:block and its
+// margin under the transparent header, and the light header text showed on white.
+static void test_scope_rule(void)
+{
+    Document *document = page("<style>@scope (.card) { :scope { color: #00ff00 } p { color: #ff0000 } > b { color: #0000ff } }"
+                              "@scope (.box) to (.legacy) { i { color: #ff00ff } }"
+                              "@scope (.outer) { @scope (.inner) { u { color: #00ffff } } }</style>"
+                              "<div id=card class=card><p id=inside>in</p><b id=direct>b</b><span><b id=deep>b</b></span></div><p id=outside>out</p>"
+                              "<div class=box><i id=boxed>i</i><div class=legacy id=limit><i id=past>i</i></div></div><i id=unboxed>i</i>"
+                              "<div class=outer><div class=inner><u id=nested>u</u></div></div><div class=inner><u id=lone>u</u></div>");
+    check(of(document, "card")->color == 0xFF00FF00, "scope_pseudo_is_the_root", NULL);
+    check(of(document, "inside")->color == 0xFFFF0000, "scope_rule_applies_inside", NULL);
+    check(of(document, "outside")->color != 0xFFFF0000, "scope_rule_not_outside", NULL);
+    check(of(document, "direct")->color == 0xFF0000FF && of(document, "deep")->color != 0xFF0000FF, "scope_relative_child_selector", NULL);
+    check(of(document, "boxed")->color == 0xFFFF00FF && of(document, "unboxed")->color != 0xFFFF00FF, "scope_with_limit_applies_above_it", NULL);
+    check(of(document, "past")->color != 0xFFFF00FF, "scope_limit_excludes_below", NULL);
+    check(of(document, "nested")->color == 0xFF00FFFF && of(document, "lone")->color != 0xFF00FFFF, "nested_scopes", NULL);
+    document_destroy(document);
+}
+
 int main(void)
 {
     test_colors();
@@ -670,5 +691,6 @@ int main(void)
     test_width_change_restyle();
     test_min_max_clamp();
     test_custom_chains_reclaimed();
+    test_scope_rule();
     return check_summary("style");
 }
