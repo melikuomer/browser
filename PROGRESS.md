@@ -6020,3 +6020,13 @@
   out/browser-unnamed-linux left [logs/145724-131-build-linux-release.log]. check-linux.sh "checks passed 9 failed 0"
   [logs/145919-131-check-linux-release.log]. No APK or exe rebuilt (brief); build.sh / build-windows.sh run only up
   to their refusal (negative checks), the rename paths are bash -n checked. Not published. Usage 27 %.
+
+## #134 downloads and the about page (w-a4d0e1, branch downloads, worktree ~/projects/browser-wt/downloads, 2026-10-28)
+- Start: usage 30 % weekly all-models. INBOX read to the 2026-10-28 #131 entry. Branch downloads from main b39b81b.
+- src/c/download.c/.h (new, pure): download_reason (attachment, or a type not shown: only 2xx; text/*, image/*,
+  HTML/XHTML/XML/JSON/JS and no Content-Type are shown), download_file_name (filename* RFC 5987 UTF-8/ISO-8859-1 >
+  filename > <a download> > URL segment > "download"; path parts, reserved and control bytes, dots/spaces, device names,
+  200-byte cap keeping the extension), download_numbered_name ("name (1).ext", .tar.gz kept together; the brief's
+  " (1)", the skins counted from " (2)"). Red: tests/test_download.c vs a stub, 30 FAIL of 40
+  [logs/180801-134-red-download.log]. Green 40/0/0 [logs/180854-134-green-download.log]; gcc ASan+UBSan 40/0/0
+  [logs/180908-134-asan-download.log]. tests/run.sh + suite.sh: suite download.

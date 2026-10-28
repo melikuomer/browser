@@ -37,6 +37,8 @@ for suite in "$@"; do
     layout)
         # Linked like tests/run.sh does: the suite fails mallocs on purpose through --wrap.
         timeout 600 cc -O1 -g $DEFINES -Wall -Wextra -Werror -I"$C" -I"$ROOT/tests" "$ROOT/tests/test_$suite.c" $CORE -lm -Wl,--wrap=malloc -o "$BUILD/test_$suite" ;;
+    download)
+        timeout 600 cc -O1 -g $DEFINES -Wall -Wextra -Werror -I"$C" -I"$ROOT/tests" "$ROOT/tests/test_download.c" $C/download.c -o "$BUILD/test_$suite" ;;
     *)
         timeout 600 cc -O1 -g $DEFINES -Wall -Wextra -Werror -I"$C" -I"$ROOT/tests" "$ROOT/tests/test_$suite.c" $CORE -lm -o "$BUILD/test_$suite" ;;
     esac
