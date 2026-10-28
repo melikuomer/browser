@@ -260,6 +260,12 @@ struct StyleSet {
     // document's), and its own shadow root when it is a host (for :host rules).
     uint32_t element_scope;
     uint32_t element_shadow_root;
+    // <style> elements inside shadow trees (#126): their sheet id and the shadow root whose tree
+    // they style. A <style> missing here styles the document's tree. Page arena, few per page
+    // (one per component instance at worst), searched linearly.
+    struct ShadowSheet *shadow_sheets;
+    uint32_t shadow_sheet_count;
+    uint32_t shadow_sheet_capacity;
     // Incremental restyle (style_invalidate_node): nodes changed since the last compute,
     // unless full_restyle says everything is stale anyway.
     uint32_t dirty_nodes[STYLE_DIRTY_LIMIT];
@@ -504,6 +510,73 @@ static int adopted_in(const StyleSet *set, uint32_t scope, uint32_t id)
     return 0;
 }
 
+typedef struct ShadowSheet {
+    uint32_t id;     // STYLE_ELEMENT_SHEET(owner)
+    uint32_t scope;  // the shadow root the owner sits in
+} ShadowSheet;
+
+// In the document, counting shadow trees whose hosts are (a <style> in a detached tree or a
+// shadow root nobody hosts styles nothing).
+static int shadow_including_connected(const Document *document, uint32_t node)
+{
+    while (node != NODE_NONE) {
+        if (node == DOCUMENT_NODE_INDEX)
+            return 1;
+        uint32_t parent = document->nodes[node].parent;
+        if (parent == NODE_NONE && (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT))
+            parent = document_shadow_host(document, node);
+        node = parent;
+    }
+    return 0;
+}
+
+// The shadow root a node's tree hangs from, NODE_NONE for the document's tree.
+static uint32_t owner_tree_scope(const Document *document, uint32_t node)
+{
+    while (node != NODE_NONE) {
+        uint32_t parent = document->nodes[node].parent;
+        if (parent == NODE_NONE)
+            return (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT) ? node : NODE_NONE;
+        node = parent;
+    }
+    return NODE_NONE;
+}
+
+// Records which tree the <style> owner styles before its rules are parsed. 0, or -1 when the
+// record could not grow (its rules then style nothing rather than the wrong tree).
+static int note_sheet_scope(Document *document, StyleSet *set, uint32_t owner)
+{
+    uint32_t id = STYLE_ELEMENT_SHEET(owner);
+    uint32_t scope = owner_tree_scope(document, owner);
+    for (uint32_t index = 0; index < set->shadow_sheet_count; index++) {
+        if (set->shadow_sheets[index].id == id) {
+            set->shadow_sheets[index].scope = scope;
+            return 0;
+        }
+    }
+    if (scope == NODE_NONE)
+        return 0;
+    if (set->shadow_sheet_count == set->shadow_sheet_capacity) {
+        uint32_t capacity = set->shadow_sheet_capacity ? set->shadow_sheet_capacity * 2 : 16;
+        ShadowSheet *grown = arena_resize(document->arena, set->shadow_sheets, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return -1;
+        set->shadow_sheets = grown;
+        set->shadow_sheet_capacity = capacity;
+    }
+    set->shadow_sheets[set->shadow_sheet_count++] = (ShadowSheet){id, scope};
+    return 0;
+}
+
+static uint32_t element_sheet_scope(const StyleSet *set, uint32_t id)
+{
+    for (uint32_t index = 0; index < set->shadow_sheet_count; index++) {
+        if (set->shadow_sheets[index].id == id)
+            return set->shadow_sheets[index].scope;
+    }
+    return NODE_NONE;
+}
+
 // Whether the rule's subject (its last compound) has a :host part: the only rules of a
 // shadow tree's sheets that can match its host.
 static int subject_has_host(const CssStyle *sheets, const CssRule *rule)
@@ -555,6 +628,27 @@ void style_collect_inline_sheets(Document *document)
         css_parse_sheet_in_place(&set->sheets, text, length, CSS_ORIGIN_AUTHOR);
         set->sheets.parse_sheet_id = 0;
     }
+    // <style> elements in shadow trees: the walk above stays in the document's tree. Each
+    // connected shadow root's tree, after the document's sheets (the scopes never compete).
+    for (uint32_t root = 0; root < document->node_count; root++) {
+        if (!(document->nodes[root].flags & NODE_FLAG_SHADOW_ROOT) || !shadow_including_connected(document, root))
+            continue;
+        for (uint32_t node = document_next_in_subtree(document, root, root); node != NODE_NONE; node = document_next_in_subtree(document, root, node)) {
+            if (document->nodes[node].kind != NODE_ELEMENT || document->nodes[node].tag != TAG_STYLE)
+                continue;
+            if (note_sheet_scope(document, set, node) != 0)
+                continue;
+            size_t length;
+            char *text = document_text_content(document, node, &length);
+            if (!text)
+                continue;
+            set->buckets_stale = 1;
+            set->styles_stale = 1;
+            set->sheets.parse_sheet_id = STYLE_ELEMENT_SHEET(node);
+            css_parse_sheet_in_place(&set->sheets, text, length, CSS_ORIGIN_AUTHOR);
+            set->sheets.parse_sheet_id = 0;
+        }
+    }
     if (batched)
         css_scratch_commit(&set->sheets);
 }
@@ -572,7 +666,7 @@ static void refresh_style_element(Document *document, uint32_t node)
         if (set->sheets.rules[index].sheet_id == id)
             set->sheets.rules[index].sheet_id = CSS_SHEET_DEAD;
     }
-    if (document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, node)) {
+    if (shadow_including_connected(document, node) && note_sheet_scope(document, set, node) == 0) {
         size_t length;
         char *text = document_text_content(document, node, &length);
         if (text) {
@@ -597,6 +691,8 @@ int style_set_element_sheet(Document *document, uint32_t node, const char *text,
         if (set->sheets.rules[index].sheet_id == id)
             set->sheets.rules[index].sheet_id = CSS_SHEET_DEAD;
     }
+    if (note_sheet_scope(document, set, node) != 0)
+        return -1;
     char *copy = arena_alloc(document->arena, length ? length : 1);
     if (!copy)
         return -1;
@@ -4177,7 +4273,13 @@ static void consider(StyleSet *set, const CssStyle *sheets, int sheet, const Rul
         if (id == CSS_SHEET_DEAD)
             return;
         if (id == 0 || STYLE_IS_ELEMENT_SHEET(id)) {
-            if (scope != NODE_NONE)
+            // A <style>'s rules style its own tree, and from a shadow tree its host via :host.
+            uint32_t owner_scope = id == 0 || set->shadow_sheet_count == 0 ? NODE_NONE : element_sheet_scope(set, id);
+            if (owner_scope == scope)
+                shadow_host = scope == NODE_NONE ? NODE_NONE : document_shadow_host(set->document, scope);
+            else if (owner_scope != NODE_NONE && owner_scope == set->element_shadow_root && subject_has_host(sheets, rule))
+                shadow_host = element;
+            else
                 return;
         } else if (adopted_in(set, scope == NODE_NONE ? DOCUMENT_NODE_INDEX : scope, id)) {
             shadow_host = scope == NODE_NONE ? NODE_NONE : document_shadow_host(set->document, scope);

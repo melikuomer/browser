@@ -1446,6 +1446,21 @@ static void test_shadow_styles(JsProcess *process)
                 "[getComputedStyle(document.getElementById('plain')).color, getComputedStyle(inner).color !== 'rgb(9, 9, 9)'].join()",
            "rgb(1, 2, 3),true", "document_adopted_sheets");
     js_tab_destroy(tab);
+    // #126: z-lib's <z-dropdown> writes its markup and a <style> into its shadow root with innerHTML;
+    // `.content-wrap { display: none }` never applied (a <style> only ever styled the document's tree),
+    // so every language link stood open over the header. A shadow tree's <style> styles that tree and,
+    // through :host, its host; it stays out of the document and out of other shadow trees.
+    tab = open(process, "<div id=outside class=wrap>o</div><div id=host></div><div id=other></div>", "https://example.com/");
+    EXPECT(tab, "var host = document.getElementById('host'); var root = host.attachShadow({ mode: 'open' });"
+                "root.innerHTML = '<style>:host { margin-left: 5px } .wrap { display: none }</style><span>shown</span><div class=wrap id=hidden>menu</div>';"
+                "var otherRoot = document.getElementById('other').attachShadow({ mode: 'open' }); otherRoot.innerHTML = '<div class=wrap id=foreign>f</div>';"
+                "[getComputedStyle(root.getElementById('hidden')).display, getComputedStyle(document.getElementById('outside')).display,"
+                " getComputedStyle(otherRoot.getElementById('foreign')).display, getComputedStyle(host).marginLeft].join()",
+           "none,block,block,5px", "shadow_style_element_scoped");
+    EXPECT(tab, "root.querySelector('style').textContent = '.wrap { display: inline }'; var after = getComputedStyle(root.getElementById('hidden')).display;"
+                "root.querySelector('style').remove(); [after, getComputedStyle(root.getElementById('hidden')).display, getComputedStyle(host).marginLeft].join()",
+           "inline,block,0px", "shadow_style_element_changes");
+    js_tab_destroy(tab);
 }
 
 // Geometry questions without DOM changes in between share one layout pass (the runner's
