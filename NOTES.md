@@ -2749,3 +2749,33 @@ page is made again in place (NAVIGATE_REPLACE of its own URL). Pages already ope
   and flex lists out as such, so they are kept.
 - Prelude A/B for the execCommand stubs (logs/*-125-prelude-ab*.log): with six separate functions, "touched" read +4-6 %
   twice (floor 5.7-8.8 %, load 4.5 from other jobs); with one shared function, every row within noise. Kept the shared one.
+
+## #127 video.offscreen.pause (owner: "offscreen video pause should be config")
+
+- **What it does.** about:config switch `video.offscreen.pause` (open it with ">settings"), default on, settable
+  globally, per site and per tab. A <video> that plays only because of the muted-autoplay allowance (the autoplay
+  attribute, or play() before any user gesture on the page) is paused while its layout box is outside the viewport;
+  its decoders are closed and its decoded frames freed, and the last picture stays on screen. When its box comes back
+  into view it plays again. src/c/media_player.c offscreen_check / offscreen_pause; the setting reaches the page via
+  PageDecision -> JsPageFeatures -> JsPage.offscreen_video_pause and applies from the next load.
+- **What the page sees.** Events it would not get with the setting off: `pause` (and its timeupdate) when the video
+  leaves the screen, `play` and `playing` when it returns; `paused` reads true meanwhile. A pause() or play() from the
+  page clears our mark, so its choice wins: a video the page paused stays paused when scrolled back.
+- **Limits.** Top page only: a video inside an iframe is never paused this way (its box would have to be mapped through
+  the iframe's). An element with no box (display: none) is left alone. Checked at most every 250 ms, on the core
+  thread, with the layout pass getBoundingClientRect uses (js_page_node_box); no pass at all while no player is a
+  candidate. The check's cost was not measured (hypothesis: one layout per layout change on pages with candidates, at
+  most four a second).
+- **Measured, genie-4 page, Linux -O2 dev build, 1100x800, no sound card, one run each, 150 s, load ~4 from other jobs
+  (phone and Windows not measured):**
+
+  | setting | RSS at 30 s | RSS plateau | videos playing at the end | log |
+  |---|---|---|---|---|
+  | on (default) | 848 MB | 850 MB | 1 of 16 | logs/055640-127-genie-rss-on.txt |
+  | off | 981 MB | 1541 MB | 13 of 16 | logs/055945-127-genie-rss-off.txt |
+
+  Off reproduces #124's ~1.57 GB. On, the plateau is 691 MB lower. It still stands at 850 MB, of which this measure
+  cannot say how much is the 14 webm downloads (101.8 MB in #124), heap the allocator kept after the decoders were
+  closed, and the page itself. Not split further.
+- **Not done:** a setting for the decoder thread count. It would have to be passed to each skin's decoder open (Linux
+  libavcodec, Windows Media Foundation, Android MediaCodec), so it is not cheap. Left out.
