@@ -2700,6 +2700,32 @@ static void test_advance_cache(void)
 // #125: display: grid. Wikipedia's Vector 2022 skin lays its header and its page out with
 // grid-template-areas (logo | search and links; table of contents | article); laid out as
 // blocks, the areas stacked and the article started below the whole contents list.
+// Wikipedia's Vector 2022 sets html, body { height: 100% }: the boxes end at the viewport and the
+// article overflows them. The page still scrolls to the article's end, because the scroll range
+// is the content's overflow, not the root box (owner 2026-10-28: "wikipedia scroll doesnt work").
+// Content clipped by an overflow:hidden box does not lengthen the page.
+static void test_root_height_overflow(void)
+{
+    layout_set_viewport(800, 1);
+    Parsed parsed = layout_html("<style>html,body{height:100%;margin:0}</style><div style='height:3000px'>x</div>", 400);
+    snprintf(detail, sizeof detail, "page height %.1f, wanted 3000", parsed.height);
+    check(near(parsed.height, 3000), "root_height_100_percent_page_scrolls_to_content_end", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='height:100px'><div style='height:3000px'>x</div></div>", 400);
+    snprintf(detail, sizeof detail, "page height %.1f, wanted 3000", parsed.height);
+    check(near(parsed.height, 3000), "fixed_height_box_overflow_lengthens_page", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='height:100px;overflow:hidden'><div style='height:3000px'>x</div></div>", 400);
+    snprintf(detail, sizeof detail, "page height %.1f, wanted 100", parsed.height);
+    check(near(parsed.height, 100), "clipped_overflow_does_not_lengthen_page", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>html,body{height:100%;margin:0}</style><div style='display:grid;grid-template-columns:50px 1fr'>"
+                         "<b style='display:block'>s</b><div style='height:2000px'>m</div></div>", 400);
+    snprintf(detail, sizeof detail, "page height %.1f, wanted 2000", parsed.height);
+    check(near(parsed.height, 2000), "root_height_100_percent_grid_page_scrolls", detail);
+    free(parsed.items);
+}
+
 static void test_grid(void)
 {
     const char *base = "<style>body{margin:0} b,i{display:block;font-style:normal;font-weight:normal}</style>";
@@ -2901,5 +2927,6 @@ int main(int argument_count, char **arguments)
     test_transform_containing_block();
     test_grid();
     test_list_as_flex();
+    test_root_height_overflow();
     return check_summary("layout");
 }

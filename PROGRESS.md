@@ -6020,3 +6020,21 @@
   out/browser-unnamed-linux left [logs/145724-131-build-linux-release.log]. check-linux.sh "checks passed 9 failed 0"
   [logs/145919-131-check-linux-release.log]. No APK or exe rebuilt (brief); build.sh / build-windows.sh run only up
   to their refusal (negative checks), the rename paths are bash -n checked. Not published. Usage 27 %.
+
+## #132 owner bug reports 2026-10-28 on the Windows exe (w-a4d0e1, branch owner1028, worktree ~/projects/browser-wt/owner1028)
+- Start: usage 27 % weekly all-models. INBOX read to the 2026-10-28 #131 entry. Branch owner1028 from main b39b81b.
+  Screenshots: reports/owner-2026-10-28/ (main tree). Plan: (1) wikipedia scroll, (2) toggleAttribute + faint nav,
+  (3)+(6) popper.js `export`, (4) kagi logo/select, (5) "no setter for property", (7) genie-4 404 check.
+- (1) Wikipedia scroll. Live wikipedia.org answers the Linux skin 403 (the known TLS/ALPN refusal, NOTES #125), so the
+  page is served through a caching loopback proxy (/tmp/w132tools/proxy.py, upstream en.wikipedia.org). Reproduced on
+  Linux: html/body getBoundingClientRect height 826 = innerHeight, .mw-page-container 13577 px tall, wheel leaves
+  scrollY 0. Cause: Vector sets html, body { height: 100% }; the display list's page height
+  (src/c/layout.c layout_document: cursor_y + pending_margin) is the root flow's bottom, which a set height cuts to the
+  viewport; content overflowing it was never counted. Not grid (#125): the grid red case fails the same way.
+  Red: tests/test_layout.c test_root_height_overflow, 3 FAIL of 4 [logs/150945-132-red-layout-overflow.log].
+  Fix: Layout.overflow_bottom / clip_nesting (layout_block notes the content bottom before a set height or max-height
+  cuts it, unless inside an overflow clip; merged from sublayouts; layout_run takes it before the positioned boxes and
+  uses max(flow, overflow) for the page and canvas height). Green: layout 284/0/0, style 92/0/0, css 34/0/0
+  [logs/151106-132-green-layout-overflow.log]. Linux via the proxy: wheel scrolls (scrollY 1440, then 12853 at the
+  footer) [logs/151215-132-build-linux-dev-2.log]. Seen, not fixed: the David Cronenberg navbox rows run past the
+  table's right edge.

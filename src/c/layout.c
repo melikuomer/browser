@@ -180,6 +180,12 @@ typedef struct Layout {
     // CSS propagates it); its own box then paints none. NODE_NONE when neither has one.
     uint32_t canvas_source;
     float content_width;
+    // The lowest bottom of content that ran past a box with a set height and is inside no
+    // overflow clip. html, body { height: 100% } (Wikipedia's Vector) ends both boxes at the
+    // viewport while the article goes on below; the page must still scroll to its end, so
+    // layout_run takes the larger of this and the flow's height as the page's.
+    float overflow_bottom;
+    uint32_t clip_nesting;  // overflow clips (not the root's) around what is being laid out
 
     // The containing block of the line being built.
     float line_left;
@@ -3050,6 +3056,8 @@ static void sublayout_end(Layout *parent, Layout *child, int measure)
     parent->svg_instances = child->svg_instances;
     if (child->content_width > parent->content_width)
         parent->content_width = child->content_width;
+    if (child->overflow_bottom > parent->overflow_bottom)
+        parent->overflow_bottom = child->overflow_bottom;
     parent->hit_item = child->hit_item;
     parent->hit_block = child->hit_block;
     parent->hit_item_layer = child->hit_item_layer;
@@ -7567,6 +7575,8 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     // Not while measuring: a measure wants the content's extent, clipped or not.
     if (clips && !layout->measuring && box_left + box_width - border[SIDE_RIGHT] < layout->clip_right)
         layout->clip_right = box_left + box_width - border[SIDE_RIGHT];
+    if (clips)
+        layout->clip_nesting++;
     if (clips && positioned_index != UINT32_MAX) {
         PositionedBox *positioned = &layout->positioned[positioned_index];
         positioned->clips = 1;
@@ -7705,6 +7715,10 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     if (padding[SIDE_BOTTOM] > 0 || border[SIDE_BOTTOM] > 0 || has_background)
         apply_pending_margin(layout);
     layout->containing_height = saved_containing_height;
+    // Before a set height cuts the box short: what runs past it still shows (overflow visible)
+    // and can be scrolled to, unless a clip (this box's own included) hides it.
+    if (layout->clip_nesting == 0 && !layout->measuring && content_bottom > layout->overflow_bottom)
+        layout->overflow_bottom = content_bottom;
     if (own_height >= 0) {
         float height = own_height;
         // A table cell's (or row's) height is a minimum: content taller than it grows it.
@@ -7779,6 +7793,8 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     layout->containing = saved_containing;
     layout->fixed_containing = saved_fixed_containing;
     layout->clip_right = saved_clip_right;
+    if (clips)
+        layout->clip_nesting--;
     if (has_border && !layout->hit_testing) {
         // Each side as a filled strip, in the order they were emitted above (SIDE_* order):
         // solid, dashed and dotted all draw solid for now.
@@ -8811,11 +8827,19 @@ static void layout_pass(Layout *layout)
     float flow_height = layout->cursor_y;
     float flow_margin = layout->pending_margin;
     float flow_negative = layout->pending_negative;
+    // Taken before the positioned boxes are laid out: they do not lengthen the page.
+    float overflow_bottom = layout->overflow_bottom;
     layout_deferred(layout, layout->line_width);
-    // Positioned boxes do not lengthen the page.
     layout->cursor_y = flow_height;
     layout->pending_margin = flow_margin;
     layout->pending_negative = flow_negative;
+    if (overflow_bottom > flow_height + flow_margin) {
+        flow_height = overflow_bottom;
+        flow_margin = 0;
+        layout->cursor_y = overflow_bottom;
+        layout->pending_margin = 0;
+        layout->pending_negative = 0;
+    }
     // At least the viewport, and all of the page past it; sized after layout and never
     // counted in the page's extent.
     float canvas_width = layout->content_width > layout->line_width ? layout->content_width : layout->line_width;
