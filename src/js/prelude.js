@@ -3117,22 +3117,6 @@
             },
             configurable: true, enumerable: true
         });
-        // outerHTML: the getter is native (dom.c serializes the node itself); setting parses the
-        // markup in the parent's context and puts the result where the element was (#126: z-lib's
-        // components read outerHTML of every child).
-        var outerHTMLGetter = Object.getOwnPropertyDescriptor(elementPrototype, 'outerHTML').get;
-        Object.defineProperty(elementPrototype, 'outerHTML', {
-            get: outerHTMLGetter,
-            set: function (value) {
-                var parent = this.parentNode;
-                if (!parent || parent.nodeType === 9)
-                    throw domError('NoModificationAllowedError', "Failed to set the 'outerHTML' property on 'Element': This element has no parent node.");
-                var range = this.ownerDocument.createRange();
-                range.selectNode(this);
-                parent.replaceChild(range.createContextualFragment(value === null ? '' : String(value)), this);
-            },
-            configurable: true, enumerable: true
-        });
         Object.defineProperty(elementPrototype, 'outerText', {
             get: function () { return this.innerText; },
             set: function (value) {

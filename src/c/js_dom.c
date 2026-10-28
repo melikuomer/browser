@@ -734,6 +734,42 @@ static JSValue node_get(JSContext *context, JSValueConst this_value, int magic)
     }
 }
 
+// outerHTML = markup: parsed in the parent's context and put where the element was (#126: z-lib's
+// components). Done through the page's own insertAdjacentHTML('beforebegin') and remove(), so the
+// parse context, custom-element reactions and mutation records are the ones those already make.
+// Kept native rather than a prelude accessor: redefining the property from script cost every
+// navigation ~250 us (prelude A/B, logs/*-126-prelude-ab-2.log).
+static JSValue element_outer_html_set(JSContext *context, JSValueConst this_value, JSValueConst value, int magic)
+{
+    (void)magic;
+    JsPage *page;
+    uint32_t node;
+    if (unwrap_element(context, this_value, &page, &node) != 0)
+        return JS_EXCEPTION;
+    uint32_t parent = page->document->nodes[node].parent;
+    if (parent == NODE_NONE || parent == DOCUMENT_NODE_INDEX)
+        return throw_dom_error(context, "NoModificationAllowedError", "Failed to set the 'outerHTML' property on 'Element': This element has no parent node.");
+    JSValue markup = JS_IsNull(value) ? JS_NewString(context, "") : JS_ToString(context, value);
+    if (JS_IsException(markup))
+        return markup;
+    JSValue insert = JS_GetPropertyStr(context, this_value, "insertAdjacentHTML");
+    JSValue arguments[2] = {JS_NewString(context, "beforebegin"), markup};
+    JSValue result = JS_Call(context, insert, this_value, 2, arguments);
+    JS_FreeValue(context, insert);
+    JS_FreeValue(context, arguments[0]);
+    JS_FreeValue(context, arguments[1]);
+    if (JS_IsException(result))
+        return result;
+    JS_FreeValue(context, result);
+    JSValue remove = JS_GetPropertyStr(context, this_value, "remove");
+    result = JS_Call(context, remove, this_value, 0, NULL);
+    JS_FreeValue(context, remove);
+    if (JS_IsException(result))
+        return result;
+    JS_FreeValue(context, result);
+    return JS_UNDEFINED;
+}
+
 // style is [PutForwards=cssText]: el.style = "color: red" replaces the declarations, as in
 // every browser. YouTube's yt-icon observes its style attribute and assigns it back to the
 // property from strict code, which threw without a setter (#93).
@@ -4243,8 +4279,7 @@ static const JSCFunctionListEntry element_functions[] = {
     JS_CGETSET_MAGIC_DEF("id", node_get, node_set, PROPERTY_ID),
     JS_CGETSET_MAGIC_DEF("className", node_get, node_set, PROPERTY_CLASS_NAME),
     JS_CGETSET_MAGIC_DEF("innerHTML", node_get, node_set, PROPERTY_INNER_HTML),
-    // The setter is the prelude's (parse in context, replace): see outerHTML there.
-    JS_CGETSET_MAGIC_DEF("outerHTML", node_get, NULL, PROPERTY_OUTER_HTML),
+    JS_CGETSET_MAGIC_DEF("outerHTML", node_get, element_outer_html_set, PROPERTY_OUTER_HTML),
     JS_CGETSET_MAGIC_DEF("children", node_get, NULL, PROPERTY_CHILDREN),
     JS_CGETSET_MAGIC_DEF("firstElementChild", node_get, NULL, PROPERTY_FIRST_ELEMENT_CHILD),
     JS_CGETSET_MAGIC_DEF("lastElementChild", node_get, NULL, PROPERTY_LAST_ELEMENT_CHILD),

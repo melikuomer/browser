@@ -2748,3 +2748,48 @@ page is made again in place (NAVIGATE_REPLACE of its own URL). Pages already ope
   and flex lists out as such, so they are kept.
 - Prelude A/B for the execCommand stubs (logs/*-125-prelude-ab*.log): with six separate functions, "touched" read +4-6 %
   twice (floor 5.7-8.8 %, load 4.5 from other jobs); with one shared function, every row within noise. Kept the shared one.
+
+## #126 open-slum.org's 32 sites on the Linux build (branch slum = main f8d58f2 + oom #124 + wiki #125)
+
+Per-site table before and after: SITES-slum.md. Fixed, one commit per cause, each red then green:
+
+| cause | sites hit | commit |
+|---|---|---|
+| no keydown/keypress/keyup ever reached a page (Enter in a field) | libgen.pw/.me/.xyz, randombook search; memoryoftheworld search | 1b70568 |
+| a measured box dropped its nested blocks' right padding/border/margin (NEW/S) | libgen.bz/.gl/.la/.vg/.li | b012b98 |
+| document.forms["id"] (named collection access) | libgen.bz/.gl/.la/.vg/.li | 18fbf87 |
+| shadow-tree `<style>` never parsed or scoped | z-lib.gl/.gd | 3bf81f3, cf3b606 |
+| no Element.outerHTML | z-lib.gl/.gd | c307991 |
+| URL host not lowercased (Randombook.org blank) | Randombook.org | 0fdf159 |
+| selector lists over 16 entries threw | software.annas-archive.gl | 4731448 |
+| SVGAnimatedString missing | fmhy.net | b71b7ee |
+| aspect-ratio unsupported | library.memoryoftheworld.org | a3e4dd3 |
+
+Follow-ups (not fixed here; each needs a design or more than a day, or an owner decision):
+- F1 WebSocket. DDoS-Guard's JS challenge (annas-archive search on all three mirrors) opens
+  wss://<host>/.well-known/ddos-guard/mark/ws and fails with "WebSocket is not defined". A WebSocket client over the C
+  network layer (framing, masking, close handshake, per-platform TLS) is a multi-day item.
+- F2 DiamWall (z-library.sk, z-lib.sk, 1lib.sk, go-to-library.sk): the document and its chlb.lib script come back as
+  HTTP 513 and the page stays blank. The worker did not dig into the challenge: curl probing of it was refused by the
+  session's permission classifier as bot-check circumvention. Needs the owner to look by hand (phone/Windows).
+- F3 Challenges that need a person's click: sci-hub's ALTCHA ("Are you a robot? No") after a DOI submit, Cloudflare
+  Turnstile on welib.org/search. Not driven by the worker, same reason. Owner check by hand.
+- F4 SVG as <img> (logos and icons on sci-hub, libgen.pw family, library-access.sk, welib): known since #125.
+- F5 Lazy images (`loading=lazy`, opacity-0 until load): covers on memoryoftheworld and z-lib show as boxes.
+- F6 software.annas-archive.gl's file tree stays empty with no console error after 4731448; cause not found.
+- F7 libgen's search button label (icon font) and Bootstrap custom switches not drawn.
+- F8 liber3.eth.limo: mnemonicToSeedSync -> pbkdf2 (main-es-a04f3513.js:211-212) runs during a React render and is
+  stopped by the 20 s timer budget, then the app unmounts. Why it takes > 20 s in QuickJS is not measured (2048
+  HMAC-SHA512 rounds should be well under that); measure the pbkdf2 call alone in a host bench first.
+- No row was "TLS-refused on Linux": every host answered `openssl s_client -alpn http/1.1` like curl
+  (logs/022258-126-curl-reference.log), so no Windows-only re-check is needed for that reason.
+
+Measured cost (layout_ab, gcc 14.2.0, base c27de7b, 15 rounds x 21 first frames, load 4.8-6.0 from other jobs, so floors
+are wide; phone not measured):
+
+| run | hackernews layout | wikipedia layout | kagi layout | marginalia style | log |
+|---|---|---|---|---|---|
+| 1 | +0.0 % (+-5.9) | +0.2 % (+-4.3) | +1.1 % (+-1.3) | +3.0 % (+-2.0) SLOWER | logs/*-126-layout-ab.log |
+| 2 | - | - | +2.2 % (+-3.1) | +1.3 % (+-4.4) | logs/*-126-layout-ab-2.log |
+
+Every total within noise in run 2; marginalia's style +3.0 % in run 1 did not repeat. Kept, no cost recorded.
