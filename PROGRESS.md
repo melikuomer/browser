@@ -6284,3 +6284,21 @@
   the release (left in out/, gitignored, not handed over); everything is rebuilt from the commit with the allowlist.
   VERSION_CODE stays 47: the last APK handed over (m58 = 515612d1b25d) is versionCode 46 (aapt2 badging), and the
   0f6a22fd5d0a APK is not handed over.
+- 22:37 release build from the clean committed tree 50b42ad28d9e (`git status --porcelain --untracked-files=all -- src vendor
+  scripts` empty; code = merged b6f6ed7 + the check-windows.sh allowlist line). Usage 36 %.
+  - APK: out/browser-50b42ad28d9e.apk 5146324 B, sha256 a850ea8d88962841d4637a85bd1bcd5700dec5c9f3e386f947cc6eae063cd047,
+    versionCode 47, versionName 0.47.0-50b42ad28d9e [logs/*-135-build-apk-50b42ad28d9e.log]; check.sh "checks passed 30 failed 0"
+    [logs/*-135-check-apk-50b42ad28d9e.log].
+  - exe: out/browser-50b42ad28d9e.exe 3518464 B, sha256 9844507f504b98ea3795ea85ca1795c128dd8a7f9dd8bf98966199cbefb0adaf
+    [logs/*-135-build-windows-2-50b42ad28d9e.log]; check-windows.sh "checks passed 8 failed 0" [logs/*-135-check-windows-2-50b42ad28d9e.log].
+  - Linux: out/browser-50b42ad28d9e-linux 2995144 B, sha256 0c1d27f9e055c6f23cd94969cabe1c70209f88dc3cf99b3ee2610bcff4568872
+    [logs/*-135-build-linux-2-50b42ad28d9e.log]; check-linux.sh "checks passed 9 failed 0" [logs/*-135-check-linux-2-50b42ad28d9e.log].
+    Label 50b42ad28d9e found in the Linux binary and the exe. No out/browser-unnamed.* left.
+- Pages: previous ones kept as download-page/index-515612d1b25d.html and index-windows-515612d1b25d.html. Notes
+  download-page/notes-50b42ad28d9e-apk.html / -exe.html (APK notes say Android has no selection/copy and downloads go to the
+  share sheet up to 32 MB). Rendered [logs/*-135-download-page-apk-2.log, *-135-download-page-exe.log];
+  verify-download-page.py OK on download-page/index.html (a850ea8d...) and download-page/index-windows.html
+  (9844507f...) [logs/*-135-verify-page-{apk,exe}.log]: member browser-50b42ad28d9e.apk/.exe, save names
+  browser-50b42ad28d9e-apk.zip / -exe.zip, no network calls.
+- Nothing run on a phone or on Windows; redroid not touched. Not published (the coordinator hands the pages to the
+  publishing session). INBOX read again at the end: nothing newer than the #131 entry.

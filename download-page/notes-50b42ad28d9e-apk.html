@@ -1,0 +1,24 @@
+<p>The Android build after 515612d1b25d (versionCode 47). Built and checked on the computer; nothing was run on a phone.</p>
+<h2>What changed since 515612d1b25d</h2>
+<ul>
+  <li><b>Downloads are recognised.</b> A link that answers with a file (an attachment, a zip, a PDF, anything the browser does not show) is now handled as a download: the page you were on stays, and the file goes to the share sheet (the same save path as page downloads before), under the name the site gave it (up to 32 MB). <code>&lt;a download&gt;</code> links use the name the page chose. <b>about:downloads</b> lists every download with its size and state.</li>
+  <li><b>The about page shows the build</b> (the commit this APK was built from), the platform, user agent and engine version, and links to about:downloads.</li>
+  <li><b>Wikipedia scrolls to the end</b>. Its <code>html, body { height: 100% }</code> stopped the page at one screen; the page is now as long as its content.</li>
+  <li><b>deepmind.google</b>: its components no longer stop with "no setter for property" or a missing <code>toggleAttribute</code>, and its <code>@scope</code> styles apply (the faint header navigation).</li>
+  <li>Pages that copy with <code>document.execCommand('copy')</code> or <code>navigator.clipboard.writeText</code> no longer fail, but on Android the text does not reach the clipboard yet (the Windows and Linux builds have text selection and copy; Android does not).</li>
+</ul>
+<h2>Please check</h2>
+<ol>
+  <li>Tap a download link (a library mirror's file, any zip or PDF): the page should stay and the share sheet open with the file's real name. Open about:downloads: the row is there.</li>
+  <li>Open about: and check the build shown is 50b42ad28d9e.</li>
+  <li>en.m.wikipedia.org and en.wikipedia.org, a long article: scroll to the bottom; it should reach the footer.</li>
+  <li>deepmind.google: the header navigation should be readable, and the error log should have no "no setter for property".</li>
+</ol>
+<p>Export the error log after each check, whatever happened.</p>
+<p><b>Known, not fixed here:</b></p>
+<ul>
+  <li>No text selection or copy on Android (no long-press handles); a page's copy button does nothing visible.</li>
+  <li>Downloads over 32 MB fail on Android with that reason (they are held in memory before the share sheet); no cancel or retry.</li>
+  <li>Icon fonts (Material symbols) show their names as text. Wikipedia's logo (an SVG) is still missing.</li>
+  <li>YouTube can still stop after about a minute. WhatsApp Web still needs WebSocket and crypto.subtle. Protected (DRM) video does not play.</li>
+</ul>
