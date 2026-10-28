@@ -5819,3 +5819,8 @@
 - 02:10 before screenshot with main's layout (the oom worktree's binary) [logs/003900-125-videodrome-before.png].
 - Commits on branch wiki: 7948e23 grid, be54a19 flex/grid lists, 502fdcd @supports, then execCommand + PROGRESS/NOTES.
   No APK/exe/Linux release built (brief). Usage 15 %.
+
+## #127 offscreen muted autoplay video pause as a setting (worker w-6193ab, branch vidpause, worktree ~/projects/browser-wt/vidpause)
+- 06:00 usage 21 %. INBOX read to 2026-10-24 17:10. Phase 0 on main a1f6662 (branch vidpause = a1f6662, untouched)
+  [logs/052002-127-host-tests-main.log] (clang 22.1.8, openjdk 21.0.12.1): "suites failed 0"; "suite wpt_fast: passed 273 failed 265 skipped 0
+  (regressions 0, improved 14)"; html5lib_tokenizer 6976/0/60 (standing skips), every other suite 0 skipped.
