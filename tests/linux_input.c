@@ -9,6 +9,8 @@
 //   linux_input WINDOW clipboard-get                   prints the CLIPBOARD text the window owns
 //   linux_input WINDOW clipboard-set TEXT SECONDS      owns CLIPBOARD with TEXT, serving requests
 //   linux_input WINDOW close                           WM_DELETE_WINDOW, as a window manager's close
+//   linux_input WINDOW drag-resize FROM TO STEPS MS    resizes the window FROM -> TO -> FROM px wide in
+//                                                      2 x STEPS steps, MS apart, as a drag would (#128)
 // WINDOW is the id the skin prints with --trace ("window 0x...").
 #include <stdio.h>
 #include <stdlib.h>
@@ -117,6 +119,23 @@ int main(int argc, char **argv)
         int count = atoi(argv[4]);
         for (int index = 0; index < count; index++)
             send_button(strcmp(argv[3], "up") == 0 ? 4 : 5, 100, 300);
+    } else if (strcmp(command, "drag-resize") == 0 && argc == 7) {
+        // No window manager runs under Xvfb: XResizeWindow takes effect at once and the skin
+        // gets one ConfigureNotify per call, the stream a drag hands a real window.
+        int from = atoi(argv[3]);
+        int to = atoi(argv[4]);
+        int steps = atoi(argv[5]);
+        int pause_ms = atoi(argv[6]);
+        XWindowAttributes attributes;
+        XGetWindowAttributes(display, target, &attributes);
+        for (int step = 1; step <= 2 * steps; step++) {
+            int rise = step <= steps ? step : 2 * steps - step;
+            int width = from + (to - from) * rise / steps;
+            XResizeWindow(display, target, (unsigned int)width, (unsigned int)attributes.height);
+            XFlush(display);
+            struct timespec pause = {pause_ms / 1000, (long)(pause_ms % 1000) * 1000000L};
+            nanosleep(&pause, NULL);
+        }
     } else if (strcmp(command, "close") == 0) {
         XEvent event;
         memset(&event, 0, sizeof event);

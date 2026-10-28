@@ -5819,3 +5819,20 @@
 - 02:10 before screenshot with main's layout (the oom worktree's binary) [logs/003900-125-videodrome-before.png].
 - Commits on branch wiki: 7948e23 grid, be54a19 flex/grid lists, 502fdcd @supports, then execCommand + PROGRESS/NOTES.
   No APK/exe/Linux release built (brief). Usage 15 %.
+
+## #128 window resize lags (worker w-6193ab, branch resize from main a1f6662, worktree ~/projects/browser-wt/resize)
+- 06:50 usage 22 %. INBOX read to 2026-10-24 17:10.
+- Bench (new): tests/measure/resize_bench.c (+ resize_ab.sh/.py): page parsed once, 60 width steps 800->1600->800,
+  per step style (layout_compute_styles), layout (layout_document), paint (raster_draw, width x 800, box glyphs).
+  New fixture tests/fixtures/sites/wikipedia-desktop.{html,0.css,1.css} (en.wikipedia.org/wiki/Videodrome, Vector 2022,
+  curl 2026-10-28). genie-4 not in the host bench (no saved copy with sheets).
+- Baseline, clang 22.1.8 -O2, quiet machine (load 0.4), mean step per sweep, A/A of the same tree
+  [logs/*-128-resize-ab-aa-baseline.log + -verdict.log], all within noise:
+  hackernews 3258 us (style 752 / layout 1289 / paint 1220), kagi 3844 (2029 / 1076 / 747), marginalia 4922
+  (2638 / 918 / 1370), wikipedia mobile 9163 (6367 / 1530 / 1274), wikipedia desktop 14274 (8542 / 4228 / 1510).
+  Style is the largest part on 4 of 5 pages: every width step restyles the whole page (style.c style_compute:
+  environment_changed -> full compute_styles, even when no media query flips).
+- Real skin (Linux dev build, Xvfb, tests/linux_input.c drag-resize: 60 XResizeWindow 16 ms apart):
+  every page 60 resize events -> 60 relayouts, ~2 paints each; nothing is coalesced (browser.c apply_viewport calls
+  browser_present for each EVENT_VIEWPORT whose width changed). wikipedia desktop settles 347 ms after the last
+  event (a queue of stale widths); the others keep up on this host [logs/*-128-drag-before-*.txt].
