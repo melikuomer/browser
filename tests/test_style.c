@@ -636,6 +636,18 @@ static void test_width_change_restyle(void)
     check(near(style_of(document, by_id(document, "v"))->margin[SIDE_LEFT].px, 50) && near(style_of(document, by_id(document, "w"))->width.px, 240),
           "viewport_units_follow_width", detail);
     document_destroy(document);
+    // Only vh (marginalia's case): a width change keeps the styles, a height change does not.
+    document = page("<style>#h { min-height: 50vh }</style><p id=h>h</p><p>x</p>");
+    MediaEnvironment taller = {500, 900, 1};
+    style_compute(document, &narrow);
+    style_compute(document, &wider);
+    uint32_t width_only = style_last_restyled(document);
+    style_compute(document, &taller);
+    snprintf(detail, sizeof detail, "%u restyled for the width, %u for the height, min-height %.1f", width_only, style_last_restyled(document),
+             style_of(document, by_id(document, "h"))->min_height.px);
+    check(width_only == 0 && style_last_restyled(document) > 0 && near(style_of(document, by_id(document, "h"))->min_height.px, 450),
+          "height_units_ignore_width_changes", detail);
+    document_destroy(document);
 }
 
 int main(void)

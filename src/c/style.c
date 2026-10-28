@@ -272,8 +272,9 @@ struct StyleSet {
     uint8_t has_sibling_rules;
     uint8_t has_has_rules;
     uint32_t last_restyled;     // elements the last compute styled (style_last_restyled)
-    // A value of the last full compute (or a partial one since) used vw/vh/vmin/vmax: a new
-    // viewport size changes styles even when no media query result flips (#128).
+    // The viewport sides (VIEWPORT_WIDTH, VIEWPORT_HEIGHT) a value of the last full compute (or a
+    // partial one since) resolved against: a change of that side changes styles even when no media
+    // query result flips (#128). A width drag on a page with only vh keeps its styles.
     uint8_t viewport_dependent;
 };
 
@@ -909,8 +910,10 @@ int style_parse_color(const char *text, size_t length, uint32_t *argb)
 // ---- lengths and calc() ----------------------------------------------------------------------
 
 // What relative units resolve against for one element.
-// Set when a length resolves against the viewport (vw, vh, vmin, vmax); compute_styles reads it
-// into StyleSet.viewport_dependent. Per thread, like the rest of the style scratch.
+// Which viewport sides lengths resolved against since compute_styles cleared it: VIEWPORT_WIDTH
+// (vw), VIEWPORT_HEIGHT (vh and its d/s/l forms), both (vmin, vmax). compute_styles keeps it in
+// StyleSet.viewport_dependent. Per thread, like the rest of the style scratch.
+enum { VIEWPORT_WIDTH = 1, VIEWPORT_HEIGHT = 2 };
 static _Thread_local int viewport_units_used;
 
 typedef struct UnitContext {
@@ -960,17 +963,17 @@ static CalcValue unit_value(float number, const char *unit, size_t unit_length, 
         value.px = number * units->root_font_size;
     } else if (keyword(unit, unit_length, "vw")) {
         value.px = number * units->viewport_width / 100;
-        viewport_units_used = 1;
+        viewport_units_used |= VIEWPORT_WIDTH;
     } else if (keyword(unit, unit_length, "vh") || keyword(unit, unit_length, "dvh") || keyword(unit, unit_length, "svh") ||
                keyword(unit, unit_length, "lvh")) {
         value.px = number * units->viewport_height / 100;
-        viewport_units_used = 1;
+        viewport_units_used |= VIEWPORT_HEIGHT;
     } else if (keyword(unit, unit_length, "vmin")) {
         value.px = number * fminf(units->viewport_width, units->viewport_height) / 100;
-        viewport_units_used = 1;
+        viewport_units_used |= VIEWPORT_WIDTH | VIEWPORT_HEIGHT;
     } else if (keyword(unit, unit_length, "vmax")) {
         value.px = number * fmaxf(units->viewport_width, units->viewport_height) / 100;
-        viewport_units_used = 1;
+        viewport_units_used |= VIEWPORT_WIDTH | VIEWPORT_HEIGHT;
     } else if (keyword(unit, unit_length, "pt")) {
         value.px = number * 4.0f / 3;
     } else if (keyword(unit, unit_length, "pc")) {
@@ -5440,7 +5443,7 @@ static void compute_styles(Document *document, StyleSet *set, const MediaEnviron
     set->unique_style_count = next_slot;
     set->styles_stale = 0;
     // A partial pass saw only part of the page: what it found joins what the full one did.
-    set->viewport_dependent = (uint8_t)(viewport_units_used || (partial && set->viewport_dependent));
+    set->viewport_dependent = (uint8_t)(viewport_units_used | (partial ? set->viewport_dependent : 0));
 }
 
 // A new viewport (a window resize, a rotation) with the same media query results and no value
@@ -5450,7 +5453,8 @@ static void compute_styles(Document *document, StyleSet *set, const MediaEnviron
 // step (#128: 6.4 of 9.2 ms a step on mobile Wikipedia, 8.5 of 14.3 on desktop).
 static int same_styles_at(StyleSet *set, const MediaEnvironment *environment)
 {
-    if (set->viewport_dependent || !set->styles || set->buckets_stale || !set->media_results[0] || !set->media_results[1])
+    int sides = (environment->width != set->environment.width ? VIEWPORT_WIDTH : 0) | (environment->height != set->environment.height ? VIEWPORT_HEIGHT : 0);
+    if ((set->viewport_dependent & sides) || !set->styles || set->buckets_stale || !set->media_results[0] || !set->media_results[1])
         return 0;
     const CssStyle *sheet_sets[2] = {style_user_agent(), &set->sheets};
     uint32_t counts[2] = {sheet_sets[0]->media_count, sheet_sets[1]->media_count};
