@@ -6216,3 +6216,22 @@
   measures the unchanged complete path plus the head check; the streamed path runs in Speedometer (loopback HTTP).
 - Speedometer [logs/201706-134-speedometer.log]: 20 of 20 "done true", 20 "no error".
 - No build, no publish, not merged (brief).
+
+## #135 (worker w-e5b7a0): release: merge owner1028 (#132), select (#133), downloads (#134) into main, gates, APK/exe/Linux
+- 21:2x usage weekly all-models 35 % (guard 85 %). INBOX read to the 2026-10-28 #131 entry (nothing newer). Main before
+  the merges: b39b81b (tracked tree clean). Disk / 18 GB free, load 0.03.
+- Merged with --no-ff in order [logs/*-135-merge-{owner1028,select,downloads}.log]: c699f20 owner1028 (no conflicts),
+  5e32541 select, b6f6ed7 downloads. Every conflict was both sides adding at the same spot; resolved by keeping both,
+  earlier branch first:
+  - NOTES.md, PROGRESS.md: appended sections, #132 then #133 then #134.
+  - select: tests/test_layout.c test_root_height_overflow (#132) closed, then #133's metrics_advance +
+    test_text_selection_over_layout; both calls kept in main(). tests/test_web_globals.c test_toggle_attribute +
+    test_custom_element_form_fields (#132) closed with js_tab_destroy, then #133's clipboard_request +
+    test_copy_commands; all three calls kept.
+  - downloads: scripts/build-linux.sh and scripts/build-windows.sh core source list = HEAD's (… raster [os_windows]
+    text_select) + `download browser_download`. tests/run.sh and tests/suite.sh: text_select build/suite lines, then
+    download's. src/c/browser_tab.c: #133's clipboard.write block kept, then the download block in #134's form
+    (`if (requests.has_download)`, through download_begin; #134 dropped the `&& browser->platform.download` gate).
+    tests/test_browser.c: clipboard_case (#133) closed with its stop/rm tail, then #134's download_closed / file_size /
+    download_cases; both calls were already in main() (auto-merged).
+  - scripts/build.sh (Android) gets no text_select: only the desktop skins include text_select.h.
