@@ -80,6 +80,29 @@ static void note(BrowserTab *tab, const char *text)
         js_tab_note(tab->js, text, strlen(text));
 }
 
+// Stop: the load and its requests end, and when the tab still showed the page before it, the
+// history goes back to that page's entry (the URL bar with it). The stop command, and a
+// navigation whose answer turned out to be a download (#134).
+void load_stop(Browser *browser, BrowserTab *tab)
+{
+    if (!tab->loading && !tab->load && !tab->frame_loads)
+        return;
+    int shown_nothing = tab->loading;
+    load_cancel_all(browser, tab);
+    tab->loading = 0;
+    tab->progress = 0;
+    if (shown_nothing && tab->stop_index >= 0 && (uint32_t)tab->stop_index < tab->history_count) {
+        tab->history_index = tab->stop_index;
+        if (tab->stop_pushed)
+            tab_history_trim_forward(tab);
+        HistoryEntry *entry = tab_current(tab);
+        const char *title = entry && entry->title ? entry->title : "";
+        tab_set_text(tab, &tab->title, title, strlen(title));
+        browser_mark_session(browser);
+    }
+    browser_mark_chrome(browser);
+}
+
 void load_cancel_all(Browser *browser, BrowserTab *tab)
 {
     int mask = fetch_owner_mask(OWNER_DOCUMENT) | fetch_owner_mask(OWNER_SHEET) | fetch_owner_mask(OWNER_SCRIPT)
@@ -869,6 +892,7 @@ static void start_network(Browser *browser, BrowserTab *tab, const char *url, in
     spec.owner = OWNER_DOCUMENT;
     spec.destination = DESTINATION_DOCUMENT;
     spec.send_cookies = 1;
+    spec.stream = 1;  // #134: a download is known at the head and goes to a file from there
     spec.tab = tab->id;
     spec.generation = load->generation;
     spec.url = load->url;

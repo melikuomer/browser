@@ -6030,3 +6030,26 @@
   " (1)", the skins counted from " (2)"). Red: tests/test_download.c vs a stub, 30 FAIL of 40
   [logs/180801-134-red-download.log]. Green 40/0/0 [logs/180854-134-green-download.log]; gcc ASan+UBSan 40/0/0
   [logs/180908-134-asan-download.log]. tests/run.sh + suite.sh: suite download.
+- Core (my design, NOTES "#134"): navigations now stream (browser_load.c start_network spec.stream = 1); at the head,
+  browser_fetch.c document_stream_event asks download_reason: a download turns the slot into OWNER_DOWNLOAD
+  (browser_download.c download_begin -> Platform.download_open), the tab's load stops (load_stop, moved out of the stop
+  command: the shown page and URL stay), body pieces go to download_write, the end to download_close; a page's HTML is
+  gathered in the slot (cut at FETCH_MAXIMUM_BODY_BYTES as the platform cut it before) and delivered whole at the end
+  as before. Navigation timeout unchanged (15 s); maximum_body_bytes UINT32_MAX for streamed navigations/downloads.
+  <a download href=http...> taps start download_fetch (browser_tab.c download_attribute); <a download href=blob:>
+  bytes go through the same list. Platform: download_open/write/close/reveal (platform.h, optional; without them the
+  core buffers up to 32 MB and calls download() whole: Android today, which saves to cache/exports and opens the share
+  sheet). Win32 (USERPROFILE\Downloads, CREATE_NEW, explorer /select, -lshell32) and Linux ($HOME/Downloads or XDG,
+  O_EXCL, xdg-open) skins implement them with download_numbered_name; host platform too (tests). about:downloads (list,
+  size, progress, state, path, "show in folder" as about:downloads?reveal=<id>, left out of the canonical URL),
+  about.downloads command row; the about tab gets "This browser" (build = BrowserConfig.build_label or the UA token,
+  platform, user agent, QuickJS-ng version, engine) above the page list; "about:" alone is the index (url_is_about
+  length >= 6).
+- tests/test_browser.c download_cases over the loopback server: attachment saved as report.txt with the page and URL
+  kept, the second as "report (1).txt", a 40 MB + 7 application/zip streamed whole (byte pattern checked at 33 MB),
+  <a download=chosen.bin> on an HTML answer saved, about:downloads lists all four with paths, show-in-folder reveals
+  once, about: has the build. browser 195/0/0, url 97/0/0, about 114/0/0 [logs/183113-134-browser-download-cases-2.log].
+  Written after the core change, so not shown red (the red tests for the rules are test_download's).
+- Linux live (HOME=/tmp/w134-home): clicking a 3 MB zip link saved Downloads/big.zip (cmp identical), page stayed;
+  <a download="saved.html"> saved; the zip again -> "big (1).zip"; about:downloads and about: render (screenshots /tmp
+  only) [logs/183150-134-build-linux-dev.log]; exe compiles [logs/183321-134-build-windows-dev.log].

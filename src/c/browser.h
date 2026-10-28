@@ -73,6 +73,10 @@ typedef struct BrowserConfig {
     // Tools only (#89): unmuted play() needs no user gesture (WPT's media tests play unmuted, as
     // browsers' WPT runs allow by a flag). The app keeps the policy: muted, or after a tap.
     int autoplay_allowed;
+    // #134: what about:about says this build is. NULL label: the token after "Browser/" in
+    // honest_user_agent. platform: "Windows x86_64", "Linux x86_64", "Android"; NULL: not said.
+    const char *build_label;
+    const char *build_platform;
 } BrowserConfig;
 
 // Core thread. NULL when the JS process could not start.

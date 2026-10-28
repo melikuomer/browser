@@ -2,6 +2,7 @@
 #include "host_platform.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdarg.h>
 #include <iconv.h>
 #include <netdb.h>
@@ -13,6 +14,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "download.h"
 #include "file_io.h"
 #include "url.h"
 #include "zero_width.h"
@@ -728,6 +730,72 @@ static void host_download(void *context, uint32_t tab, const char *name, const c
     host->download_length = length;
 }
 
+// #134: as the desktop skins do it: O_EXCL on "name", "name (1)"... in the download directory.
+typedef struct HostDownload {
+    FILE *file;
+    char path[1400];
+} HostDownload;
+
+static uint64_t host_download_open(void *context, uint32_t tab, const char *name, const char *type, char *path, size_t capacity)
+{
+    (void)tab;
+    (void)type;
+    HostPlatform *host = context;
+    if (!host->download_directory[0])
+        return 0;
+    HostDownload *download = calloc(1, sizeof *download);
+    if (!download)
+        return 0;
+    for (uint32_t number = 0; number < 1000 && !download->file; number++) {
+        char candidate[300];
+        download_numbered_name(name, number, candidate, sizeof candidate);
+        snprintf(download->path, sizeof download->path, "%s/%s", host->download_directory, candidate);
+        int descriptor = open(download->path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+        if (descriptor >= 0)
+            download->file = fdopen(descriptor, "wb");
+        else if (errno != EEXIST)
+            break;
+    }
+    if (!download->file) {
+        free(download);
+        return 0;
+    }
+    host->downloads_opened++;
+    snprintf(host->download_path, sizeof host->download_path, "%s", download->path);
+    snprintf(path, capacity, "%s", download->path);
+    host->download_written = 0;
+    host->download_failed = 0;
+    return (uint64_t)(uintptr_t)download;
+}
+
+static int host_download_write(void *context, uint64_t handle, const uint8_t *bytes, size_t length)
+{
+    HostPlatform *host = context;
+    HostDownload *download = (HostDownload *)(uintptr_t)handle;
+    if (fwrite(bytes, 1, length, download->file) != length)
+        return -1;
+    host->download_written += length;
+    return 0;
+}
+
+static void host_download_close(void *context, uint64_t handle, int failed)
+{
+    HostPlatform *host = context;
+    HostDownload *download = (HostDownload *)(uintptr_t)handle;
+    fclose(download->file);
+    if (failed)
+        unlink(download->path);
+    host->download_failed = failed;
+    host->downloads_closed++;
+    free(download);
+}
+
+static void host_download_reveal(void *context, const char *path)
+{
+    HostPlatform *host = context;
+    snprintf(host->revealed, sizeof host->revealed, "%s", path);
+}
+
 static void host_command(void *context, const char *name, const char *argument, size_t length)
 {
     HostPlatform *host = context;
@@ -1009,6 +1077,10 @@ Platform host_platform_interface(HostPlatform *host)
     platform.field = host_field;
     platform.select = host_select;
     platform.download = host_download;
+    platform.download_open = host_download_open;
+    platform.download_write = host_download_write;
+    platform.download_close = host_download_close;
+    platform.download_reveal = host_download_reveal;
     platform.command = host_command;
     platform.image_ready = host_image_ready;
     platform.images_dropped = host_images_dropped;

@@ -3,6 +3,9 @@
 // shows is copied into App's shared fields under app->lock and the window is told to repaint.
 #include "win32_skin.h"
 #include "win32_bindings.h"
+#include "download.h"
+
+#include <shellapi.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -252,47 +255,124 @@ static void platform_select(void *context, const PlatformSelect *select)
     tell_window(app);
 }
 
-// A download goes to the user's Downloads folder under its own name; an existing file of that
-// name is kept and the new one gets " (2)", " (3)"... before the extension.
+// Downloads (#134) go to the user's Downloads folder under the core's name, or the first free
+// "name (n).ext" (download_numbered_name): CREATE_NEW, so an existing file is never written over.
+// Separators and reserved characters are replaced here again, whatever the core sends. Returns
+// the file, INVALID_HANDLE_VALUE when none could be made; path gets its full name.
+static HANDLE create_download_file(const char *name, wchar_t *path, size_t path_capacity)
+{
+    wchar_t folder[MAX_PATH];
+    DWORD folder_length = GetEnvironmentVariableW(L"USERPROFILE", folder, MAX_PATH);
+    if (folder_length == 0 || folder_length >= MAX_PATH - 16)
+        return INVALID_HANDLE_VALUE;
+    wcscat(folder, L"\\Downloads");
+    CreateDirectoryW(folder, NULL);
+    const char *base = name && *name ? name : "download";
+    for (uint32_t number = 0; number < 1000; number++) {
+        char candidate[300];
+        download_numbered_name(base, number, candidate, sizeof candidate);
+        wchar_t *wide_name = utf8_to_wide(candidate, strlen(candidate));
+        if (!wide_name)
+            return INVALID_HANDLE_VALUE;
+        for (wchar_t *character = wide_name; *character; character++) {
+            if (wcschr(L"\\/:*?\"<>|", *character) || *character < 32)
+                *character = L'_';
+        }
+        _snwprintf(path, path_capacity, L"%ls\\%ls", folder, wide_name);
+        path[path_capacity - 1] = 0;
+        free(wide_name);
+        HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (file != INVALID_HANDLE_VALUE)
+            return file;
+        if (GetLastError() != ERROR_FILE_EXISTS)
+            return INVALID_HANDLE_VALUE;
+    }
+    return INVALID_HANDLE_VALUE;
+}
+
+static int write_all(HANDLE file, const uint8_t *bytes, size_t length)
+{
+    while (length > 0) {
+        DWORD chunk = length > (1u << 30) ? (1u << 30) : (DWORD)length;
+        DWORD written = 0;
+        if (!WriteFile(file, bytes, chunk, &written, NULL) || written == 0)
+            return -1;
+        bytes += written;
+        length -= written;
+    }
+    return 0;
+}
+
+// A whole download at once (the log export; the core sends page downloads through the calls below).
 static void platform_download(void *context, uint32_t tab, const char *name, const char *type, const uint8_t *bytes, size_t length)
 {
     (void)tab;
     (void)type;
     (void)context;
-    wchar_t folder[MAX_PATH];
-    DWORD folder_length = GetEnvironmentVariableW(L"USERPROFILE", folder, MAX_PATH);
-    if (folder_length == 0 || folder_length >= MAX_PATH - 16)
-        return;
-    wcscat(folder, L"\\Downloads");
-    CreateDirectoryW(folder, NULL);
-    wchar_t *wide_name = utf8_to_wide(name && *name ? name : "download", strlen(name && *name ? name : "download"));
-    if (!wide_name)
-        return;
-    // Path separators and reserved characters a page may put in a name.
-    for (wchar_t *character = wide_name; *character; character++) {
-        if (wcschr(L"\\/:*?\"<>|", *character) || *character < 32)
-            *character = L'_';
-    }
     wchar_t path[MAX_PATH * 2];
-    const wchar_t *dot = wcsrchr(wide_name, L'.');
-    size_t stem = dot ? (size_t)(dot - wide_name) : wcslen(wide_name);
-    HANDLE file = INVALID_HANDLE_VALUE;
-    for (int attempt = 1; attempt < 100 && file == INVALID_HANDLE_VALUE; attempt++) {
-        if (attempt == 1)
-            _snwprintf(path, MAX_PATH * 2, L"%ls\\%ls", folder, wide_name);
-        else
-            _snwprintf(path, MAX_PATH * 2, L"%ls\\%.*ls (%d)%ls", folder, (int)stem, wide_name, attempt, dot ? dot : L"");
-        path[MAX_PATH * 2 - 1] = 0;
-        file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
-        if (file == INVALID_HANDLE_VALUE && GetLastError() != ERROR_FILE_EXISTS)
-            break;
-    }
-    free(wide_name);
+    HANDLE file = create_download_file(name, path, MAX_PATH * 2);
     if (file == INVALID_HANDLE_VALUE)
         return;
-    DWORD written = 0;
-    WriteFile(file, bytes, (DWORD)length, &written, NULL);
+    write_all(file, bytes, length);
     CloseHandle(file);
+}
+
+typedef struct Win32Download {
+    HANDLE file;
+    wchar_t path[MAX_PATH * 2];
+} Win32Download;
+
+static uint64_t platform_download_open(void *context, uint32_t tab, const char *name, const char *type, char *path, size_t capacity)
+{
+    (void)context;
+    (void)tab;
+    (void)type;
+    Win32Download *download = calloc(1, sizeof *download);
+    if (!download)
+        return 0;
+    download->file = create_download_file(name, download->path, MAX_PATH * 2);
+    if (download->file == INVALID_HANDLE_VALUE) {
+        free(download);
+        return 0;
+    }
+    if (capacity > 0 && WideCharToMultiByte(CP_UTF8, 0, download->path, -1, path, (int)capacity, NULL, NULL) == 0)
+        path[0] = 0;
+    return (uint64_t)(uintptr_t)download;
+}
+
+static int platform_download_write(void *context, uint64_t handle, const uint8_t *bytes, size_t length)
+{
+    (void)context;
+    Win32Download *download = (Win32Download *)(uintptr_t)handle;
+    return write_all(download->file, bytes, length);
+}
+
+static void platform_download_close(void *context, uint64_t handle, int failed)
+{
+    (void)context;
+    Win32Download *download = (Win32Download *)(uintptr_t)handle;
+    CloseHandle(download->file);
+    if (failed)
+        DeleteFileW(download->path);
+    free(download);
+}
+
+// Explorer with the file selected (explorer.exe /select,"path").
+static void platform_download_reveal(void *context, const char *path)
+{
+    (void)context;
+    wchar_t *wide = utf8_to_wide(path, strlen(path));
+    if (!wide)
+        return;
+    size_t length = wcslen(wide) + 16;
+    wchar_t *arguments = malloc(length * sizeof *arguments);
+    if (arguments) {
+        _snwprintf(arguments, length, L"/select,\"%ls\"", wide);
+        arguments[length - 1] = 0;
+        ShellExecuteW(NULL, L"open", L"explorer.exe", arguments, NULL, SW_SHOWNORMAL);
+        free(arguments);
+    }
+    free(wide);
 }
 
 // The core thread. log.export is done here, where the core's report (the argument) already
@@ -896,6 +976,10 @@ static Platform platform_interface(App *app)
     platform.field = platform_field;
     platform.select = platform_select;
     platform.download = platform_download;
+    platform.download_open = platform_download_open;
+    platform.download_write = platform_download_write;
+    platform.download_close = platform_download_close;
+    platform.download_reveal = platform_download_reveal;
     platform.command = platform_command;
     platform.image_ready = platform_image_ready;
     platform.images_dropped = platform_images_dropped;
@@ -950,6 +1034,8 @@ static DWORD WINAPI core_main(void *argument)
     config.font_metrics = &app->metrics;
     config.user_agent = app->user_agent;
     config.honest_user_agent = app->honest_user_agent;
+    config.build_label = BROWSER_LABEL;
+    config.build_platform = "Windows x86_64";
     config.accept_language = "en-US,en;q=0.9";
     config.environment_json = app->environment;
     config.environment_length = strlen(app->environment);

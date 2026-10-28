@@ -1372,6 +1372,13 @@ Browser *browser_create(const BrowserConfig *config)
         browser->metrics.measured = font_advance_cache_create(browser->arena, browser->platform.measure_advances, browser->platform.context);
     browser->user_agent = copy_string(browser->arena, config->user_agent ? config->user_agent : "Mozilla/5.0");
     browser->honest_user_agent = copy_string(browser->arena, config->honest_user_agent ? config->honest_user_agent : browser->user_agent);
+    // The build (about:about, #134): what the skin says, else the label in our own User-Agent
+    // token ("Browser/515612d1b25d"), which every skin puts there.
+    const char *label = config->build_label;
+    const char *token = !label && browser->honest_user_agent ? strstr(browser->honest_user_agent, "Browser/") : NULL;
+    snprintf(browser->build_label, sizeof browser->build_label, "%.*s", label ? 63 : token ? (int)strcspn(token + 8, " ;)") : 7,
+             label ? label : token ? token + 8 : "unknown");
+    snprintf(browser->build_platform, sizeof browser->build_platform, "%s", config->build_platform ? config->build_platform : "");
     browser->accept_language = copy_string(browser->arena, config->accept_language ? config->accept_language : "en-US,en;q=0.9");
     browser->view_width = config->viewport_width > 0 ? config->viewport_width : 412;
     browser->view_height = config->viewport_height > 0 ? config->viewport_height : 780;
@@ -1450,6 +1457,7 @@ void browser_destroy(Browser *browser)
     decode_worker_stop(browser);
     if (browser->writer_started)
         file_writer_stop(&browser->writer);
+    download_shutdown(browser);
     fetch_free_all(browser);
     config_tree_release(browser->config);
     if (browser->js)

@@ -552,6 +552,24 @@ static void *serve_connection(void *argument)
                  "<script>window.runs++</script><script src='/slow?frame-%s'></script>",
                  first ? "first" : "second", first ? "first" : "second");
         respond(connection, 200, "Content-Type: text/html\r\n", answer, strlen(answer));
+    } else if (strcmp(path, "/dl-page") == 0) {
+        // #134: a page with a download link whose server would have it shown, and a failing one.
+        const char *page = "<title>downloads</title><p><a id=named href='/dl-html' download='chosen.bin'>save</a></p>"
+                           "<p><a id=missing href='/dl-missing' download>missing</a></p>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/dl-attachment") == 0) {
+        respond(connection, 200, "Content-Type: text/plain\r\nContent-Disposition: attachment; filename=\"report.txt\"\r\n", "report body", 11);
+    } else if (strcmp(path, "/dl-html") == 0) {
+        const char *html = "<p>shown, unless the link said download</p>";
+        respond(connection, 200, "Content-Type: text/html\r\n", html, strlen(html));
+    } else if (strcmp(path, "/dl-big.zip") == 0) {
+        // Past FETCH_MAXIMUM_BODY_BYTES (32 MB): a page's body would be cut there, a download is not.
+        size_t length = (size_t)40 * 1024 * 1024 + 7;
+        char *bytes = malloc(length);
+        for (size_t index = 0; index < length; index++)
+            bytes[index] = (char)(index * 31 + 7);
+        respond(connection, 200, "Content-Type: application/zip\r\n", bytes, length);
+        free(bytes);
     } else {
         respond(connection, 404, "Content-Type: text/html\r\n", "", 0);
     }
@@ -1909,6 +1927,115 @@ static void open_fixture(HostPlatform *host, const char *url)
     host_run_until_loaded(host, 10000);
 }
 
+// #134: downloads end to end over the loopback server and the host platform's files.
+static int download_closed(HostPlatform *host, void *opaque)
+{
+    return host->downloads_closed >= *(uint32_t *)opaque;
+}
+
+static int64_t file_size(const char *path)
+{
+    FILE *file = fopen(path, "rb");
+    if (!file)
+        return -1;
+    fseek(file, 0, SEEK_END);
+    int64_t size = ftell(file);
+    fclose(file);
+    return size;
+}
+
+static void download_cases(void)
+{
+    char directory[] = "/tmp/browser-downloads-XXXXXX";
+    if (!mkdtemp(directory)) {
+        check(0, "downloads_directory", NULL);
+        return;
+    }
+    HostPlatform host;
+    Browser *browser = start(&host, 0, NULL);
+    snprintf(host.download_directory, sizeof host.download_directory, "%s", directory);
+    go(&host, "/dl-page");
+    check(strcmp(title_of(browser), "downloads") == 0, "download_page_loads", title_of(browser));
+    // An attachment, navigated to: saved under its Content-Disposition name, the page stays.
+    uint32_t wanted = host.downloads_closed + 1;
+    char url[512];
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/dl-attachment", server.port);
+    browser_post_navigate(browser, url, strlen(url));
+    host_run_until(&host, download_closed, &wanted, 5000);
+    host_run_for(&host, 50);
+    char expected[1200];
+    snprintf(expected, sizeof expected, "%s/report.txt", directory);
+    char detail[1600];
+    snprintf(detail, sizeof detail, "path %s, written %llu, failed %d, title %s, url %s", host.download_path, (unsigned long long)host.download_written,
+             host.download_failed, title_of(browser), host.url);
+    check(strcmp(host.download_path, expected) == 0 && host.download_written == 11 && !host.download_failed && file_size(expected) == 11,
+          "attachment_saved_under_its_name", detail);
+    check(strcmp(title_of(browser), "downloads") == 0 && strstr(host.url, "/dl-page") && !browser_tab_loading(browser, browser_active_tab(browser)),
+          "download_keeps_the_page_and_url", detail);
+    // The same again: never written over.
+    wanted = host.downloads_closed + 1;
+    browser_post_navigate(browser, url, strlen(url));
+    host_run_until(&host, download_closed, &wanted, 5000);
+    snprintf(expected, sizeof expected, "%s/report (1).txt", directory);
+    check(strcmp(host.download_path, expected) == 0 && file_size(expected) == 11, "second_download_gets_number_1", host.download_path);
+    // A type the browser cannot show, bigger than a page may be: streamed whole to the file.
+    wanted = host.downloads_closed + 1;
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/dl-big.zip", server.port);
+    browser_post_navigate(browser, url, strlen(url));
+    host_run_until(&host, download_closed, &wanted, 30000);
+    snprintf(expected, sizeof expected, "%s/dl-big.zip", directory);
+    int64_t size = file_size(expected);
+    int pattern = 0;
+    FILE *file = fopen(expected, "rb");
+    if (file) {
+        unsigned char bytes[4];
+        fseek(file, 33 * 1024 * 1024, SEEK_SET);
+        size_t offset = (size_t)33 * 1024 * 1024;
+        pattern = fread(bytes, 1, 4, file) == 4;
+        for (int index = 0; pattern && index < 4; index++)
+            pattern = bytes[index] == (unsigned char)((offset + (size_t)index) * 31 + 7);
+        fclose(file);
+    }
+    snprintf(detail, sizeof detail, "size %lld, pattern %d, failed %d", (long long)size, pattern, host.download_failed);
+    check(size == 40LL * 1024 * 1024 + 7 && pattern && !host.download_failed, "large_download_streams_past_the_page_cap", detail);
+    // <a download='chosen.bin'> on an HTML answer: saved under the attribute's name, not shown.
+    float box[4];
+    int found = element_box(browser, TAG_A, box);
+    wanted = host.downloads_closed + 1;
+    if (found)
+        browser_post_tap(browser, box[0] + 5, box[1] + 5, NULL);
+    host_run_until(&host, download_closed, &wanted, 5000);
+    snprintf(expected, sizeof expected, "%s/chosen.bin", directory);
+    snprintf(detail, sizeof detail, "found %d, path %s, title %s", found, host.download_path, title_of(browser));
+    check(found && strcmp(host.download_path, expected) == 0 && file_size(expected) > 0 && strcmp(title_of(browser), "downloads") == 0,
+          "download_attribute_saves_html", detail);
+    // about:downloads lists them, newest last, with the paths and a failed one's reason.
+    post_command(browser, "navigate", "about:downloads");
+    host_run_until_loaded(&host, 5000);
+    char *page = evaluate(browser, "document.body.innerText");
+    snprintf(detail, sizeof detail, "%.600s", page);
+    check(strstr(page, "report.txt") && strstr(page, "report (1).txt") && strstr(page, "dl-big.zip") && strstr(page, "chosen.bin") &&
+              strstr(page, directory) && strstr(page, "show in folder"),
+          "about_downloads_lists_them", detail);
+    // "show in folder" asks the platform, once: the canonical URL drops the action.
+    post_command(browser, "navigate", "about:downloads?reveal=1");
+    host_run_until_loaded(&host, 5000);
+    snprintf(expected, sizeof expected, "%s/report.txt", directory);
+    check(strcmp(host.revealed, expected) == 0 && strstr(host.url, "reveal") == NULL, "show_in_folder_reveals_once", host.url);
+    // The about page carries the build.
+    post_command(browser, "navigate", "about:");
+    host_run_until_loaded(&host, 5000);
+    page = evaluate(browser, "document.body.innerText");
+    snprintf(detail, sizeof detail, "%.400s", page);
+    check(strstr(page, "This browser") && strstr(page, "build") && strstr(page, "QuickJS-ng") && strstr(page, "about:downloads"),
+          "about_index_has_build_and_downloads", detail);
+    stop(&host);
+    char command[256];
+    snprintf(command, sizeof command, "rm -rf '%s'", directory);
+    if (system(command) != 0)
+        printf("  (could not remove %s)\n", directory);
+}
+
 // ---- #90's core findings ------------------------------------------------------------------------------------
 
 // A background tab whose script changes its title shows the new title in its tab label without
@@ -2129,6 +2256,7 @@ int main(int argument_count, char **arguments)
         session_cases();
         cancel_cases();
         slot_table_full_cases();
+        download_cases();
     } else
         check(0, "loopback_server_starts", NULL);
     free(prelude);
