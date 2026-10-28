@@ -49,6 +49,7 @@ static const char *const property_names[CSS_PROPERTY_COUNT] = {
     [CSS_GRID_TEMPLATE_ROWS] = "grid-template-rows", [CSS_GRID_TEMPLATE_AREAS] = "grid-template-areas", [CSS_GRID_TEMPLATE] = "grid-template",
     [CSS_GRID_AREA] = "grid-area", [CSS_GRID_ROW] = "grid-row", [CSS_GRID_COLUMN] = "grid-column", [CSS_GRID_ROW_START] = "grid-row-start",
     [CSS_GRID_COLUMN_START] = "grid-column-start", [CSS_GRID_ROW_END] = "grid-row-end", [CSS_GRID_COLUMN_END] = "grid-column-end",
+    [CSS_ASPECT_RATIO] = "aspect-ratio",
     [CSS_ANIMATION] = "animation", [CSS_ANIMATION_NAME] = "animation-name",
 };
 

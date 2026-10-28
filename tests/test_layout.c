@@ -2817,6 +2817,30 @@ static void test_flex_item_nested_block_right_frame(void)
     free(parsed.items);
 }
 
+// #126: library.memoryoftheworld.org sizes each book cover with aspect-ratio: 3/4 (the cover image is absolute
+// inside it); with the property unknown every cover was 0 px tall and the grid collapsed onto one row.
+static void test_aspect_ratio(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} p{margin:0}</style>"
+                                "<div style='width:120px;aspect-ratio:3/4'></div><p>one</p>"
+                                "<div style='width:100px;aspect-ratio:2'></div><p>two</p>"
+                                "<div style='width:40px;aspect-ratio:4 / 1'>tall content here wraps onto lines</div><p>three</p>"
+                                "<div style='width:100px;height:10px;aspect-ratio:1'></div><p>four</p>", 400);
+    const Item *one = text_item(&parsed, "one");
+    const Item *two = text_item(&parsed, "two");
+    const Item *three = text_item(&parsed, "three");
+    const Item *four = text_item(&parsed, "four");
+    snprintf(detail, sizeof detail, "one %.1f two %.1f three %.1f four %.1f", one ? one->y : -1, two ? two->y : -1, three ? three->y : -1,
+             four ? four->y : -1);
+    // Lines are 19.2 px with the baseline 15.2 px down. one: 160 px box (120 * 4/3); two: 50 px box (100 / 2);
+    // three: a 10 px ratio box whose 7 lines of content (134.4 px) win; four: height: 10px beats the ratio.
+    check(one && near(one->y, 175.2f), "aspect_ratio_sets_auto_height", detail);
+    check(two && near(two->y, 175.2f + 19.2f + 50), "aspect_ratio_single_number", detail);
+    check(three && near(three->y, 244.4f + 19.2f + 134.4f), "aspect_ratio_grows_to_content", detail);
+    check(four && near(four->y, 398.0f + 19.2f + 10), "aspect_ratio_ignored_with_height", detail);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -2840,6 +2864,7 @@ int main(int argument_count, char **arguments)
     test_boxes();
     test_flex_stretch();
     test_flex_item_nested_block_right_frame();
+    test_aspect_ratio();
     test_absolute_height_from_insets();
     test_tables();
     test_table_model();

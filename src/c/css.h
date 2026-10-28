@@ -150,6 +150,7 @@ typedef enum CssProperty {
     CSS_GRID_COLUMN_START,
     CSS_GRID_ROW_END,
     CSS_GRID_COLUMN_END,
+    CSS_ASPECT_RATIO,
     // Parsed from sheets only to know an element is animated (#99): animations are not run, and
     // css_property_lookup (script's view) does not know them.
     CSS_ANIMATION,

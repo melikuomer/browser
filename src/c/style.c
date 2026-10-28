@@ -2996,6 +2996,9 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         case CSS_ANIMATION_NAME:
             style->animated = source->animated;
             return;
+        case CSS_ASPECT_RATIO:
+            style->aspect_ratio = source->aspect_ratio;
+            return;
         case CSS_DISPLAY:
             style->display = source->display;
             return;
@@ -3638,6 +3641,47 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
     case CSS_ANIMATION_NAME:
         style->animated = length > 0 && !keyword(value, length, "none");
         return;
+    case CSS_ASPECT_RATIO: {
+        // auto | <ratio> | auto && <ratio>, a ratio being "<number> [/ <number>]" (#126). The
+        // auto part only matters for replaced elements, which keep their natural ratio here
+        // anyway, so it is skipped. Anything else leaves the declaration out.
+        size_t position = 0;
+        float numbers[2] = {0, 1};
+        int count = 0;
+        int slash = 0;
+        while (position < length) {
+            while (position < length && (value[position] == ' ' || value[position] == '\t' || value[position] == '\n'))
+                position++;
+            if (position >= length)
+                break;
+            if (length - position >= 4 && keyword(value + position, 4, "auto")) {
+                position += 4;
+                continue;
+            }
+            if (value[position] == '/') {
+                if (count != 1 || slash)
+                    return;
+                slash = 1;
+                position++;
+                continue;
+            }
+            size_t used;
+            float number = parse_number_prefix(value + position, length - position, &used);
+            if (used == 0 || count == 2 || (count == 1 && !slash))
+                return;
+            numbers[count++] = number;
+            position += used;
+        }
+        if (count == 0) {
+            style->aspect_ratio = 0;  // auto
+            return;
+        }
+        if ((slash && count != 2) || numbers[0] < 0 || numbers[1] < 0)
+            return;
+        // A degenerate ratio (either side 0) behaves as auto.
+        style->aspect_ratio = numbers[0] > 0 && numbers[1] > 0 ? numbers[0] / numbers[1] : 0;
+        return;
+    }
     case CSS_CAPTION_SIDE:
         // block-start / block-end are top / bottom in horizontal writing (the only mode here).
         if (keyword(value, length, "top") || keyword(value, length, "block-start"))

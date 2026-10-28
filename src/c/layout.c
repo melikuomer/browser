@@ -7431,6 +7431,19 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         content_width = MINIMUM_LINE_WIDTH;
     if (content_width < 0)
         content_width = 0;
+    // aspect-ratio with an auto height (#126: memoryoftheworld's 3/4 book covers): the ratio
+    // gives the height, as a floor, so content taller than it still grows the box (CSS Sizing
+    // 4's automatic minimum with overflow visible). The ratio is of the box box-sizing names.
+    // Not inside a measure, whose unbounded width would make a million-px height.
+    if (computed->aspect_ratio > 0 && own_height < 0 && stretched_height < 0 && content_width < UNBOUNDED_WIDTH / 2) {
+        float horizontal_frame_box = border[SIDE_LEFT] + border[SIDE_RIGHT] + padding[SIDE_LEFT] + padding[SIDE_RIGHT];
+        float ratio_width = computed->border_box ? content_width + horizontal_frame_box : content_width;
+        float ratio_height = ratio_width / computed->aspect_ratio - vertical_frame;
+        if (own_max_height >= 0 && ratio_height > own_max_height)
+            ratio_height = own_max_height;
+        if (ratio_height > own_min_height)
+            own_min_height = ratio_height;
+    }
     // Auto margins share what is left: both auto centers the box (margin: 0 auto).
     float leftover = containing - content_width - frame - (left_auto ? 0 : margin_left) - (right_auto ? 0 : margin_right);
     if (layout->measuring)
