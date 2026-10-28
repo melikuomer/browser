@@ -5931,3 +5931,14 @@
 - 13:08-13:12 TSan (gcc 14.2.0 -fsanitize=thread -Wno-error=tsan, under setarch x86_64 -R; run.sh's source lists, script
   kept as logs/130851-129-tsan-script.sh) [logs/130851-129-tsan.log]: browser 186/0/0, media_element 70/0/0, about
   114/0/0; "tsan suites failed 0"; ThreadSanitizer warnings 0.
+- 13:13-13:14 Speedometer on the frozen tree, main's tests/fixtures/speedometer symlinked in
+  [logs/131310-129-speedometer.log]: 20 of 20 workloads "done true", 20 "no error", every step finished (3/3; Editor 2/2).
+  "exit 1" is the script's last grep under pipefail, as in #121/#124.
+- 13:14-13:16 layout A/B x2 (base a1f6662 = out/tmp-w-1e6f42/base, clang 22.1.8, 15 rounds, hackernews wikipedia kagi
+  marginalia, load 0.9) [logs/131405-129-layout-ab.log, 131540-129-layout-ab-2.log + -verdict.log]: "gate hackernews
+  layout: PASS" both; layout faster (wikipedia -8/-9 %), style +0.7-2.0 % slower on wikipedia and kagi both runs. Cost
+  kept, numbers in NOTES "#129".
+- 13:16-13:19 prelude A/B x2 (base a1f6662, clang, 15 rounds) [logs/131617-129-prelude-ab.log, 131724-129-prelude-ab-2.log
+  + -verdict.log]: navigate within noise; #126's open "touched" row is SLOWER on both pages in both runs (+4.1 to +4.5 %,
+  ~170 us). Two isolating variants [logs/131807-..., 131835-...] did not pin it on one feature. Reported as a cost, not a
+  stop (brief: "report it either way"); NOTES "#129". Frozen tree's prelude.js restored (git checkout) after the variants.

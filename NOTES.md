@@ -2882,3 +2882,25 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
   hackernews and mobile Wikipedia in the e026b71 A/B (floors 1.3-2.1) with no layout change. My reading is that style no
   longer warms the caches just before layout, but that is not measured. Resize text shaping and line breaking are not
   cached across widths (not a top cost in the profiles).
+
+## #129 release gates on the merged tree (slum #126 + vidpause #127 + resize #128 over a1f6662)
+
+- **Layout A/B** (tests/measure/layout_ab.sh, base a1f6662 vs 26e8ab3, clang 22.1.8 -O2, 15 rounds x 21 first frames,
+  load ~0.9 = this job only; logs/131405-129-layout-ab*.log and 131540-129-layout-ab-2*.log): gate hackernews PASS in
+  both runs. Layout is faster on three pages in both runs: wikipedia -8.2 / -9.0 % (floor 2.4 / 1.5 %), kagi -2.7 /
+  -3.8 %, marginalia -2.3 / -3.6 % (b6a298f's pseudo bits). Style is slower: wikipedia +1.0 / +0.7 % (floor 0.7 / 0.5 %),
+  kagi +2.0 / +1.7 % (floor 1.4 / 1.0 %) in both runs; marginalia +2.0 % (floor 1.5 %) once, +1.2 % within noise once.
+  Totals within noise except marginalia once (+1.7 %, floor 1.7 %). Which merged commit costs the style time is not
+  measured. Kept: the totals do not move and resize steps are 19-66 % faster (#128).
+- **Prelude A/B, the row #126 left open** (tests/measure/prelude_ab.sh a1f6662, 15 rounds, clang, load ~0.9;
+  logs/131617-129-prelude-ab*.log, 131724-129-prelude-ab-2*.log): navigate within noise on both pages in both runs
+  (-0.6 / -0.2 %, +0.9 / -0.6 %; floors 1.8-2.6 %). "touched" (location.href + new MutationObserver) is SLOWER in both
+  runs on both pages: example.com +4.3 / +4.2 %, google-home-tr +4.1 / +4.5 % (A/A -0.4 to +1.5 %), about 170 us per
+  touched navigation. Settled: a real cost on this host, not drift. Page arena unchanged on the touched rows.
+- Isolating it (variants of the merged prelude.js, same bench): without the SVGAnimatedString lazy getter, touched is still
+  +4.8 / +4.3 % (logs/131807-...-variant-no-svganimated*); with the document.forms/images/... getters back to plain
+  querySelectorAll (no addNamedEntries call), touched is within noise (-0.7 / +1.1 %) but example.com navigate reads
+  +4.5 % SLOWER (logs/131835-...-variant-no-named-entries*). The bench never reads document.forms, so neither change's
+  own work is on the measured path. My reading, not measured: the cost tracks the prelude's size or layout (a GC
+  threshold or allocation boundary crossed inside the bench), not any one feature. Shipped as is; whether to chase it
+  is the owner's call.
