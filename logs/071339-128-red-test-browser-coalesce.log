@@ -1,0 +1,2 @@
+FAIL resize_burst_lays_out_once: 10 presents for 10 widths, innerWidth 400
+suite browser: passed 185 failed 1 skipped 0

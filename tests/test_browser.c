@@ -2066,6 +2066,15 @@ static void text_width_cases(void)
     snprintf(detail, sizeof detail, "%llu more calls, %llu more presents", (unsigned long long)(host.counters.advance_calls - calls - first_calls),
              (unsigned long long)(host.counters.presents - presents));
     check(host.counters.advance_calls == calls + first_calls && host.counters.presents > presents, "text_relayout_measures_nothing", detail);
+    // #128: a drag-resize hands the core a burst of widths; only the newest is laid out, once, at the next
+    // frame, instead of one full layout per width queued behind each other.
+    presents = host.counters.presents;
+    for (int step = 1; step <= 10; step++)
+        browser_post_viewport(browser, 300.0f + (float)step * 10, 780, 0, 0, 2.625f);
+    host_run_for(&host, 200);
+    char *inner = evaluate(browser, "String(innerWidth)");
+    snprintf(detail, sizeof detail, "%llu presents for 10 widths, innerWidth %s", (unsigned long long)(host.counters.presents - presents), inner);
+    check(host.counters.presents - presents == 1 && strcmp(inner, "400") == 0, "resize_burst_lays_out_once", detail);
     // Canvas measureText measures as layout does (10px sans-serif: two 'ж').
     char *width = evaluate(browser, "document.createElement('canvas').getContext('2d').measureText('\xD0\xB6\xD0\xB6').width.toFixed(2)");
     char expected[32];
