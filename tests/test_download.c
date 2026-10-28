@@ -49,6 +49,14 @@ static void test_file_name(void)
                 "Videodrome - Tim Lucas.epub"),
           "name_from_quoted_filename", detail);
     check(named("https://x.test/a", "Content-Disposition: attachment; filename=plain.pdf\n", NULL, "plain.pdf"), "name_from_token_filename", detail);
+    // The owner's real target (cdn2.booksdl.lc/get.php, headers read 2026-10-28): raw UTF-8 in a
+    // quoted name with a leading space, Content-Type application/octet-stream.
+    const char *booksdl = "content-type: application/octet-stream\r\ncontent-disposition: attachment; filename=\" Soren Kierkegaard - Korku ve"
+                          " Titreme_ Diyalektik Lirik (1990, Ara Yay\xc4\xb1nc\xc4\xb1l\xc4\xb1k) - libgen.li.pdf\"\r\n";
+    check(download_reason(200, booksdl, strlen(booksdl)) == DOWNLOAD_ATTACHMENT &&
+              named("https://cdn2.booksdl.lc/get.php?md5=8a4c&key=3V", booksdl, NULL,
+                    "Soren Kierkegaard - Korku ve Titreme_ Diyalektik Lirik (1990, Ara Yay\xc4\xb1nc\xc4\xb1l\xc4\xb1k) - libgen.li.pdf"),
+          "booksdl_real_header", detail);
     check(named("https://x.test/a", "Content-Disposition: attachment; filename=\"fallback.txt\"; filename*=UTF-8''%C3%A7ay%20%C3%B6l%C3%A7%C3%BC.txt\n", NULL,
                 "\xc3\xa7" "ay \xc3\xb6l\xc3\xa7\xc3\xbc.txt"),
           "filename_star_utf8_wins", detail);
