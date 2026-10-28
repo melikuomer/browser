@@ -1403,6 +1403,39 @@
         define(elementPrototype, 'getAttributeNS', function (space, name) { return this.getAttribute(nsName.call(this, space, name)); });
         define(elementPrototype, 'hasAttributeNS', function (space, name) { return this.hasAttribute(nsName.call(this, space, name)); });
         define(elementPrototype, 'removeAttributeNS', function (space, name) { this.removeAttribute(nsName.call(this, space, name)); });
+        define(elementPrototype, 'toggleAttribute', function (name, force) {
+            var qualified = String(name);
+            var forced = arguments.length > 1 ? Boolean(force) : undefined;
+            if (this.hasAttribute(qualified)) {
+                if (forced === true) return true;
+                this.removeAttribute(qualified);
+                return false;
+            }
+            if (forced === false) return false;
+            this.setAttribute(qualified, '');
+            return true;
+        });
+        // The form controls' properties are C getters on the one element prototype
+        // (js_dom.c element_functions), but in browsers only the controls have them. A custom
+        // element's class (strict code) that assigns this.form = ... must get an own property, as
+        // it does in browsers; here it threw "no setter for property" (deepmind.google's footer,
+        // every page). The owning elements keep the getter and the assignment does nothing, which
+        // is what sloppy code sees in browsers (strict code there throws; not modelled).
+        [['form', 'button fieldset input object output select textarea legend option'], ['elements', 'form fieldset'],
+         ['options', 'select datalist'], ['length', 'form select']].forEach(function (entry) {
+            var name = entry[0];
+            var owners = entry[1].split(' ');
+            var descriptor = Object.getOwnPropertyDescriptor(elementPrototype, name);
+            if (!descriptor || !descriptor.get || descriptor.set) return;
+            Object.defineProperty(elementPrototype, name, {
+                get: descriptor.get,
+                set: function (value) {
+                    if (owners.indexOf(this.localName) >= 0) return;
+                    Object.defineProperty(this, name, { value: value, writable: true, enumerable: true, configurable: true });
+                },
+                enumerable: descriptor.enumerable, configurable: true
+            });
+        });
         // One interface per tag family, each prototype inheriting the element prototype,
         // so `x instanceof HTMLDetailsElement` holds for <details> only (kagi checks it).
         // Tags not listed (section, nav, b...) are plain HTMLElements; tags the tree builder

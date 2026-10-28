@@ -6020,3 +6020,85 @@
   out/browser-unnamed-linux left [logs/145724-131-build-linux-release.log]. check-linux.sh "checks passed 9 failed 0"
   [logs/145919-131-check-linux-release.log]. No APK or exe rebuilt (brief); build.sh / build-windows.sh run only up
   to their refusal (negative checks), the rename paths are bash -n checked. Not published. Usage 27 %.
+
+## #132 owner bug reports 2026-10-28 on the Windows exe (w-a4d0e1, branch owner1028, worktree ~/projects/browser-wt/owner1028)
+- Start: usage 27 % weekly all-models. INBOX read to the 2026-10-28 #131 entry. Branch owner1028 from main b39b81b.
+  Screenshots: reports/owner-2026-10-28/ (main tree). Plan: (1) wikipedia scroll, (2) toggleAttribute + faint nav,
+  (3)+(6) popper.js `export`, (4) kagi logo/select, (5) "no setter for property", (7) genie-4 404 check.
+- (1) Wikipedia scroll. Live wikipedia.org answers the Linux skin 403 (the known TLS/ALPN refusal, NOTES #125), so the
+  page is served through a caching loopback proxy (/tmp/w132tools/proxy.py, upstream en.wikipedia.org). Reproduced on
+  Linux: html/body getBoundingClientRect height 826 = innerHeight, .mw-page-container 13577 px tall, wheel leaves
+  scrollY 0. Cause: Vector sets html, body { height: 100% }; the display list's page height
+  (src/c/layout.c layout_document: cursor_y + pending_margin) is the root flow's bottom, which a set height cuts to the
+  viewport; content overflowing it was never counted. Not grid (#125): the grid red case fails the same way.
+  Red: tests/test_layout.c test_root_height_overflow, 3 FAIL of 4 [logs/150945-132-red-layout-overflow.log].
+  Fix: Layout.overflow_bottom / clip_nesting (layout_block notes the content bottom before a set height or max-height
+  cuts it, unless inside an overflow clip; merged from sublayouts; layout_run takes it before the positioned boxes and
+  uses max(flow, overflow) for the page and canvas height). Green: layout 284/0/0, style 92/0/0, css 34/0/0
+  [logs/151106-132-green-layout-overflow.log]. Linux via the proxy: wheel scrolls (scrollY 1440, then 12853 at the
+  footer) [logs/151215-132-build-linux-dev-2.log]. Seen, not fixed: the David Cronenberg navbox rows run past the
+  table's right edge.
+- Host suites after (1) [logs/151426-132-host-tests-1.log] (clang 22.1.8 = zig cc; openjdk 21): "suites failed 0";
+  layout 284/0/0, web_globals 439/0/0, browser 186/0/0, html5lib_tokenizer 6976/0/60 (standing skips), "suite wpt_fast:
+  passed 273 failed 265 skipped 0 (regressions 0, improved 14)" (same as #129), linux_smoke 28/0/0.
+- (2a) toggleAttribute: missing (deepmind labs_bookcase.js:1:2376, abc_canvas.js:1:10439). Red: test_toggle_attribute
+  FAIL "not a function" [logs/153528-132-red-web-globals.log, together with (5)'s red]. Fix: Element.toggleAttribute
+  (name, force) in src/js/prelude.js beside removeAttributeNS. Green: web_globals 440/0/0, js_dom 95/0/0
+  [logs/153641-132-green-toggle-attribute.log].
+- (5) "no setter for property" at site-b32e67c74a9d7977988e.js:2:96922 is `this.form=t` in the footer newsletter's
+  `class pe extends HTMLElement` (strict). js_dom.c element_functions puts the form controls' getter-only form,
+  elements, options, length on every element. Red: test_custom_element_form_fields FAIL (same red log as (2a)); the
+  owner-keeps-getter case passed before and after. Fix: src/js/prelude.js gives those four a setter that defines an
+  own property on non-owning elements and ignores the write on the owners. Green: web_globals 442/0/0, js_dom 95/0/0,
+  js_forms 45/0/0 [logs/153710-132-green-form-fields.log; its `browser` entry did not compile: tests/suite.sh lacks
+  -I src/linux for test_browser.c, a script gap, covered by tests/run.sh]. Linux live deepmind.google/models/genie/
+  [logs/153716-132-build-linux-dev-3.log]: no uncaught errors left in the console; the faint nav is unchanged, so (5)
+  does not explain it.
+- (2b) faint nav on deepmind.google: the header's light text (#f8f9fc from .deepai--light:has(...) rules) is meant to
+  sit over the dark hero, which the page pulls up under the fixed header with abc-scroll-stage:has(...){margin-top:
+  calc(-1*var(--header-height))}. That rule and the whole abc design system (display:block for abc-scroll-stage /
+  abc-lab-hero, heights) sit in `@scope (abc-bridge) to (abc-legacy) { @layer ... }` in site.84f84656.css, and
+  src/c/css.c parse_rules skipped @scope whole: getComputedStyle(abc-scroll-stage).display was "inline", the hero began
+  at y 64 below the header, light text on white. Not opacity, not a transition.
+  Red: tests/test_style.c test_scope_rule 5 FAIL [logs/153857-132-red-scope.log]. Fix: css.c CssScope /
+  scoped_selector / nested_scope: each selector inside @scope is rewritten to `:where(root) sel:not(:where(limit),
+  :where(limit) *)`, `:scope` to `:where(root)`; nested scopes chain; simplifications (limit outside the root also
+  excludes, no proximity) in the comment. First green build failed to compile (snprintf without stdio)
+  [logs/153956-132-green-scope.log]; green: style 99/0/0, css 34/0/0 [logs/154014-132-green-scope.log]; test_style under
+  gcc ASan+UBSan 99/0/0, no report [logs/154029-132-asan-style-scope.log]. Linux live genie page
+  [logs/154124-132-build-linux-dev-4.log]: abc-scroll-stage display block, hero from y 0 under the header, nav text
+  readable (screenshot /tmp only). Still different from Chrome: the "Genie 4" title is small and off-centre, the hero
+  ends at 777 px.
+- (2c) 'spa' over "Try Gemini": <span class=icon-md-outlined data-icon=spark> whose ::before is content:attr(data-icon)
+  in the "Google Symbols" web font with font-feature-settings "liga", max-width 1em, overflow hidden. No web fonts or
+  ligatures here, so the word "spark" shows, clipped to "spa". Icon-font fallback, not fixed (noted).
+- (3)+(6) one cause: libgen.gl's pages (and booksdl's get.php) load https://cdn.jsdelivr.net/npm/popper.js@1.12.5/dist/
+  popper.min.js with a plain <script src> (libgen.gl/ line 612, curl); the file is the ES module build ending
+  `export default Popper`. As a classic script Chrome throws too ("Unexpected token 'export'"): the site's bug, no
+  module path involved, nothing to fix. Linux live libgen.gl: the same SyntaxError, then jQuery and bootstrap load and
+  the search form is there (forms=1). Guard test (green before any change, so not counted as a bug):
+  test_js_scripts test_module_file_as_classic_script 2/2 PASS, js_scripts 36/0/0
+  [logs/154322-132-guard-module-as-classic.log].
+- (7) https://deepmind.google/blog/genie-4/ answers 404 to curl too (Mozilla/5.0 UA, 194119 B 404 page): a real 404,
+  not a URL we mangled.
+- Phase 1 host suites on frozen a47f392 [logs/154401-132-host-tests-2.log] (clang 22.1.8 = zig cc; openjdk 21.0.12.1): "suites failed 0".
+  layout 284/0/0, css 34/0/0, style 99/0/0, selector 100/0/0, forms 62/0/0, js_dom 95/0/0, js_scripts 36/0/0,
+  js_forms 45/0/0, js_frames 49/0/0, web_globals 442/0/0, browser 186/0/0, media_element 71/0/0, about 114/0/0,
+  html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0, js_seam 43/0/0, ShellTest 14/0/0, DomTest
+  17/0/0, BrowserTest 17/0/0, "suite wpt_fast: passed 273 failed 265 skipped 0 (regressions 0, improved 15)",
+  kagi_stream 2/0/0, raster_diff 6/0/0, linux_smoke 28/0/0; no other skips (44 suites).
+- (4) Kagi: not reproduced. The results page needs a login (as #102 found), and tests/fixtures/sites/kagi-serp.html
+  predates the region select. The clipped 'k' and the box before "Turkey" are noted, not fixed. Hypothesis, not
+  checked: the box is a flag emoji (regional indicators) drawn as a missing glyph.
+- ASan+UBSan, all C suites (gcc 14.2.0) [logs/154919-132-asan.log]: "suites failed 0"; layout 284/0/0, css 34/0/0,
+  style 99/0/0, js_dom 95/0/0, js_scripts 36/0/0, web_globals 442/0/0, browser 186/0/0, html5lib_tokenizer 6976/0/60.
+  The one ASan SEGV is test_error_log's deliberate crash child (tests/test_error_log.c:140). Skipped under SANITIZE by
+  design: linux_smoke, DomTest, BrowserTest, raster_diff. TSan not run: no threaded code changed.
+- Speedometer [logs/161758-132-speedometer.log]: 20 of 20 workloads "done true", 20 "no error".
+- layout/style A/B x2 (base b39b81b = git archive in out/tmp-w-a4d0e1/base; the script's header prints "base a47f392"
+  because that copy has no .git; gcc 14.2.0 -O2, 15 rounds x 21 first frames, hackernews wikipedia kagi marginalia,
+  load 1.0, no other worker) [logs/161929-132-layout-ab-1.log + -verdict, 162050-132-layout-ab-2.log + -verdict]:
+  "gate hackernews layout: PASS" both; every site's layout, style and total within noise in both runs (largest:
+  marginalia layout +1.6 % / +1.9 %, floor +-2.0 / +-2.5 %).
+- No build, no publish, not merged into main (brief). Branch owner1028 = 6 commits on b39b81b. Usage checked at start
+  27 %.

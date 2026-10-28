@@ -1,0 +1,5 @@
+/home/meliksah/projects/browser-wt/owner1028/src/c/css.c:1033:13: error: call to undeclared library function 'snprintf' with type 'int (char *restrict, __size_t, const char *restrict, ...)' (aka 'int (char *restrict, unsigned long, const char *restrict, ...)'); ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
+ 1033 |             snprintf(prefix, length + 1, ":where(%.*s :where(%.*s))", (int)outer->prefix_length, outer->prefix, (int)(root_end - root_start), text + root_start);
+      |             ^
+/home/meliksah/projects/browser-wt/owner1028/src/c/css.c:1033:13: note: include the header <stdio.h> or explicitly provide a declaration for 'snprintf'
+1 error generated.

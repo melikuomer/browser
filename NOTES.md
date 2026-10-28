@@ -2904,3 +2904,19 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
   own work is on the measured path. My reading, not measured: the cost tracks the prelude's size or layout (a GC
   threshold or allocation boundary crossed inside the bench), not any one feature. Shipped as is; whether to chase it
   is the owner's call.
+
+## #132 owner reports 2026-10-28 (branch owner1028)
+- **Page height is the content's overflow, not the root box.** html, body { height: 100% } (Wikipedia Vector 2022)
+  ended the display list's page height at the viewport. layout_block now notes the content bottom before a set
+  height / max-height cuts a box (not inside an overflow clip) and layout_run takes max(flow, overflow), measured
+  before the positioned boxes, which still do not lengthen the page. Measured: layout/style A/B within noise on all
+  four sites, twice (logs/161929-132-layout-ab-1-verdict.log, logs/162050-132-layout-ab-2-verdict.log).
+- **@scope is applied by rewriting selectors**: `:where(root) sel:not(:where(limit), :where(limit) *)`. Sharp edges:
+  a limit outside the root also excludes; scope proximity is not modelled; an @scope without a root applies unscoped.
+  deepmind.google keeps its whole component CSS inside @scope (abc-bridge) to (abc-legacy).
+- **Form-control properties on custom elements**: the controls' getter-only form/elements/options/length live on the
+  one element prototype (js_dom.c); prelude.js gives them a setter that makes an own property on non-owners, so
+  `class X extends HTMLElement { ... this.form = f }` works as in browsers.
+- Not fixed: icon fonts (Google Symbols / Material ligatures) draw their ligature names as text ("spa" for spark);
+  Kagi's clipped logo and the box before "Turkey" (needs a logged-in results page); Linux skin still gets 403 from
+  Wikimedia (TLS/ALPN, #125).
