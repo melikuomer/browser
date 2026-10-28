@@ -268,6 +268,22 @@ static void test_syntax_error_location(void)
     js_tab_destroy(tab);
 }
 
+// libgen.gl and cdn2.booksdl.lc load popper.js@1.12.5/dist/popper.min.js, an ES module build
+// ending in `export default Popper`, as a classic <script> (owner 2026-10-28). Browsers throw a
+// SyntaxError for it too; what matters is the same failure and the page's later scripts running.
+static void test_module_file_as_classic_script(void)
+{
+    JsTab *tab = js_tab_create(process);
+    static const char html[] = "<script>var before = 1;</script><script>var Popper = function () {};\nexport default Popper</script>"
+                               "<script>console.log('after runs', before, typeof Popper)</script>";
+    run_page(tab, html_parse(html, sizeof html - 1), fixtures, "https://libgen.example/");
+    char *console = take_console(tab);
+    check(strstr(console, "Uncaught SyntaxError") != NULL, "module_file_as_classic_script_is_syntax_error", console);
+    check(strstr(console, "after runs 1 undefined") != NULL, "module_file_as_classic_script_page_goes_on", console);
+    free(console);
+    js_tab_destroy(tab);
+}
+
 static uint32_t element_by_id(JsTab *tab, const char *id)
 {
     const Document *document = js_tab_document(tab);
@@ -341,6 +357,7 @@ int main(int argc, char **argv)
     test_packed_order();
     test_execution();
     test_syntax_error_location();
+    test_module_file_as_classic_script();
     test_demo_page();
     test_modules();
     test_module_cycle_with_failed_import();

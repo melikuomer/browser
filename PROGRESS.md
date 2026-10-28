@@ -6072,3 +6072,12 @@
 - (2c) 'spa' over "Try Gemini": <span class=icon-md-outlined data-icon=spark> whose ::before is content:attr(data-icon)
   in the "Google Symbols" web font with font-feature-settings "liga", max-width 1em, overflow hidden. No web fonts or
   ligatures here, so the word "spark" shows, clipped to "spa". Icon-font fallback, not fixed (noted).
+- (3)+(6) one cause: libgen.gl's pages (and booksdl's get.php) load https://cdn.jsdelivr.net/npm/popper.js@1.12.5/dist/
+  popper.min.js with a plain <script src> (libgen.gl/ line 612, curl); the file is the ES module build ending
+  `export default Popper`. As a classic script Chrome throws too ("Unexpected token 'export'"): the site's bug, no
+  module path involved, nothing to fix. Linux live libgen.gl: the same SyntaxError, then jQuery and bootstrap load and
+  the search form is there (forms=1). Guard test (green before any change, so not counted as a bug):
+  test_js_scripts test_module_file_as_classic_script 2/2 PASS, js_scripts 36/0/0
+  [logs/154322-132-guard-module-as-classic.log].
+- (7) https://deepmind.google/blog/genie-4/ answers 404 to curl too (Mozilla/5.0 UA, 194119 B 404 page): a real 404,
+  not a URL we mangled.
