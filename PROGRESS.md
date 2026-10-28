@@ -6081,3 +6081,24 @@
   [logs/154322-132-guard-module-as-classic.log].
 - (7) https://deepmind.google/blog/genie-4/ answers 404 to curl too (Mozilla/5.0 UA, 194119 B 404 page): a real 404,
   not a URL we mangled.
+- Phase 1 host suites on frozen a47f392 [logs/154401-132-host-tests-2.log] (clang 22.1.8 = zig cc; openjdk 21.0.12.1): "suites failed 0".
+  layout 284/0/0, css 34/0/0, style 99/0/0, selector 100/0/0, forms 62/0/0, js_dom 95/0/0, js_scripts 36/0/0,
+  js_forms 45/0/0, js_frames 49/0/0, web_globals 442/0/0, browser 186/0/0, media_element 71/0/0, about 114/0/0,
+  html5lib_tokenizer 6976/0/60 (standing skips), html5lib_tree 1792/0/0, js_seam 43/0/0, ShellTest 14/0/0, DomTest
+  17/0/0, BrowserTest 17/0/0, "suite wpt_fast: passed 273 failed 265 skipped 0 (regressions 0, improved 15)",
+  kagi_stream 2/0/0, raster_diff 6/0/0, linux_smoke 28/0/0; no other skips (44 suites).
+- (4) Kagi: not reproduced. The results page needs a login (as #102 found), and tests/fixtures/sites/kagi-serp.html
+  predates the region select. The clipped 'k' and the box before "Turkey" are noted, not fixed. Hypothesis, not
+  checked: the box is a flag emoji (regional indicators) drawn as a missing glyph.
+- ASan+UBSan, all C suites (gcc 14.2.0) [logs/154919-132-asan.log]: "suites failed 0"; layout 284/0/0, css 34/0/0,
+  style 99/0/0, js_dom 95/0/0, js_scripts 36/0/0, web_globals 442/0/0, browser 186/0/0, html5lib_tokenizer 6976/0/60.
+  The one ASan SEGV is test_error_log's deliberate crash child (tests/test_error_log.c:140). Skipped under SANITIZE by
+  design: linux_smoke, DomTest, BrowserTest, raster_diff. TSan not run: no threaded code changed.
+- Speedometer [logs/161758-132-speedometer.log]: 20 of 20 workloads "done true", 20 "no error".
+- layout/style A/B x2 (base b39b81b = git archive in out/tmp-w-a4d0e1/base; the script's header prints "base a47f392"
+  because that copy has no .git; gcc 14.2.0 -O2, 15 rounds x 21 first frames, hackernews wikipedia kagi marginalia,
+  load 1.0, no other worker) [logs/161929-132-layout-ab-1.log + -verdict, 162050-132-layout-ab-2.log + -verdict]:
+  "gate hackernews layout: PASS" both; every site's layout, style and total within noise in both runs (largest:
+  marginalia layout +1.6 % / +1.9 %, floor +-2.0 / +-2.5 %).
+- No build, no publish, not merged into main (brief). Branch owner1028 = 6 commits on b39b81b. Usage checked at start
+  27 %.
