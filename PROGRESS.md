@@ -6462,3 +6462,10 @@
 - Conformance: no suite in the checkouts covers these (WPT has no console/ directory here; Intl is a prelude
   module, not the engine test262 runs against). Cost: Intl is read on first use, so a page that never touches it
   pays nothing new; console.dirxml is one more property at prelude start. Not measured.
+- Live run 4, after the fixes [logs/221747-117-live-4-after-fixes.log] (the fourth and last live load; 60 s): the
+  same sequence as runs 2 and 3: widget document (631 KB), init, requestExtraParams, translationInit, food 1..54,
+  fo POST (200), eb POST (200), the streamed GET to brunhild.challenges.cloudflare.com/.../i/..., overrunBegin, then
+  nothing; no console error; the page stays on "Just a moment...". Whether that streamed GET answered is not
+  recorded (the probe's recorder hears whole answers only): the next thing to look at.
+- Done 2026-10-29 22:20. Commits on cf: c3c07b9 (PROGRESS), 83a96d1 (the fixes). No build, nothing published.
+  ~/projects/browser-wt/cf117-frozen (the gate's copy) removed.
