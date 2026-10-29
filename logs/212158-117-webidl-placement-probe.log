@@ -1,0 +1,11 @@
+==== https://example.test/ -> https://example.test/ (p, load 9 ms)
+  [presents] 2, 1 fetches
+  [end] before navigator is read: Navigator.prototype.userAgent none
+after: Navigator.prototype.userAgent get
+Navigator.prototype.plugins none, mimeTypes none
+Node.prototype.baseURI none, document.baseURI undefined
+Performance.prototype.now none, own on performance value:function
+Storage.prototype.getItem none, localStorage.getItem function
+HTMLScriptElement nonce undefined
+crypto.subtle undefined, Crypto undefined
+svg text: [object SVGGraphicsElement], SVGTextContentElement undefined, getExtentOfChar undefined, getComputedTextLength function

@@ -6534,3 +6534,83 @@
   linux_smoke, DomTest, BrowserTest, raster_diff.
 - Gates green on 2c8f068; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
   than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched.
+## #117 (worker w-d6b255): Turnstile's widget frame throws "Uncaught TypeError" with no message (claude.ai)
+
+- Claimed 2026-10-29. Usage: weekly all-models 60 % (claude-usage), under the 85 % guard. Inbox read up to
+  2026-10-28 (#131). Worktree ~/projects/browser-wt/cf was gone (branch cf merged into main at 6f5e374); recreated it
+  with `git worktree add` and fast-forwarded cf to main 052ab6d. The owner's screenshot
+  (reports/turnstile/2026-10-24/claude-ai-turnstile-typeerror.jpg) was in the removed worktree and is not anywhere
+  under ~/projects (find): it cannot be committed; the brief's text of it is all there is. out/c87 (the #87 harness)
+  is gone too; rebuilt under out/c117.
+- Baseline host suites on cf = main 052ab6d [logs/203233-117-host-tests-baseline.log]: "suites failed 0"; web_globals
+  459/0/0, js_frames 49/0/0, browser 196/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 15)",
+  html5lib_tokenizer 6976/0/60 skipped (the known skip list). clang 22.1.8.
+- Live run 1, sahibinden.com, Java SiteProbe diagnostic copy (out/c117/src, saves bodies to out/c117/fetched; not in the
+  tree) [logs/205249-117-live-1-sahibinden.log]: 403 page, orchestrate (585 KB), the flow POST, api.js (86 732 B,
+  c787ce48cf6b), the widget document (615 KB, one inline script of 595 600 chars, no newlines); then nothing for 30 s,
+  no console error, no request from the widget frame. User-Agent sent: honest, checked on loopback
+  (out/c117/uaserver.py: header "Mozilla/5.0 (Android 16; Mobile) Browser/0.117"; the probe's "[ua]" line before the
+  first page reads the blank tab's environment and shows Chrome's string, which is not what is sent).
+- Step 1, why the message is empty: (a) the widget script itself throws message-less TypeErrors: 8 `throw new
+  TypeError` sites in out/c117/widget-inline.js, its own type assertions (strings decoded with out/c117/d0.py, a copy
+  of its d0 decoder: `typeof x !== "function"`, `"number"`, `"object"`, `Object.prototype.toString` ===
+  "[object Uint8Array]"); (b) our console keeps natives' messages, frame errors included [logs/205803-117-empty-
+  message-probe.log]: in the widget frame's realm, `throw new TypeError` -> "Uncaught TypeError", `null.x` ->
+  "Uncaught TypeError: cannot read property 'x' of null", a host getter with a wrong this -> "Uncaught TypeError: not
+  a DOM node", appendChild with a wrong this -> same. So the owner's line is one of the script's own assertions
+  failing (Chrome prints the same "Uncaught TypeError" for it), not a dropped message.
+- Offline harness (out/c117/fx: harness page, api.js with the widget URL and id pinned, the saved widget document)
+  [logs/205721-117-harness-3.log]: the frame runs: init, requestExtraParams, translationInit, food 1..7, three POSTs
+  to /cdn-cgi/challenge-platform/h/g/fo/... (404 offline), then fail 300010 and the error callback. No TypeError.
+- Live run 2 [logs/205841-117-live-2-sahibinden.log] (message listener installed by the probe's eval): this time the
+  frame went on: init, requestExtraParams, translationInit, food 1..33, the widget's flow POST (fo, 200), two eb
+  POSTs (200, 2 B), a streamed GET https://brunhild.challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/i/...,
+  "overrunBegin", then nothing; no console error. Bodies not saved (save directory made too late).
+- Live run 3 [logs/210034-117-live-3-sahibinden.log]: same sequence, bodies saved (out/c117/fetched3: widget 621 KB,
+  fo answer 859 KB). No uncaught TypeError in any of the three live runs on this tree. The console shows the widget's
+  `console.log("%c%o", "font-size:0;color:transparent", error)` lines raw: we do not implement the Console
+  Standard's format specifiers (Formatter). Not fixed (see the result).
+- Offline replay of run 3 (out/c117/fx3: harness, api.js with that run's widget id and URL pinned, the saved widget
+  document with its 9 `throw new TypeError` sites instrumented, the saved fo/eb answers) [logs/210226-117-replay-1.log,
+  logs/210344-117-replay-2.log]: the widget's assertions do fail here, caught by its own VM: site 6 (Tx, `typeof x
+  !== "function"`) and site 2 (G_, the VM's call: `typeof callee !== "function"`), each with an undefined value.
+- Which property was undefined: a diagnostic QuickJS copy (out/c117/qjs, not in the tree) that keeps a ring of the
+  last 64 property reads that found nothing (class, constructor, name), dumped when the instrumented site reads a
+  marker [logs/211519-117-replay-ring.log]. At each failed assertion the read just before it was:
+  Intl.DisplayNames (twice), Intl.ListFormat, Intl.RelativeTimeFormat.prototype.resolvedOptions, and
+  getExtentOfChar on an SVG <text> element. (A Proxy spy on interface prototypes [logs/210623-117-replay-spy-2.log]
+  and shims for baseURI, plugins, AudioContext, Notification, serverTiming, BroadcastChannel
+  [logs/210733..211003-117-replay-shim*.log] did not move them: those were red herrings.)
+- F1 red [logs/211707-117-intl-red.log]: web_globals "passed 459 failed 3" (intl_list_format, intl_display_names,
+  intl_relative_time_resolved_options; tests/test_web_globals.c test_intl_display_names_list_format). Fix
+  (src/js/intl.js): Intl.ListFormat with CLDR's English patterns, Intl.DisplayNames without names (ECMA-402: of() returns the canonical code for fallback "code", undefined for "none"; codes validated, RangeError
+  otherwise), RelativeTimeFormat options, resolvedOptions, formatToParts and supportedLocalesOf; the three
+  report "en" as their locale unless the request is English, and supportedLocalesOf keeps English tags only. Green
+  [logs/211805-117-intl-green.log]: "passed 462 failed 0". Replay after [logs/211815-117-replay-ring-after-intl.log]:
+  the Intl assertion failures are gone; next one: console.dirxml.
+- F2 red [logs/211921-117-dirxml-red.log]: "passed 462 failed 2" (console_dirxml_defined, console_dirxml_logs). Fix
+  (src/js/prelude.js console block): dirxml logs like log (Console Standard, logging functions: Logger("dirxml", data)). Green
+  [logs/211934-117-dirxml-green.log]: "passed 464 failed 0". Replay after [logs/211950-117-replay-ring-after-dirxml.log]:
+  one failed assertion left, SVG getExtentOfChar; the frame then waits on the streamed brunhild /i/ request (404
+  offline).
+- Gate on a frozen copy (~/projects/browser-wt/cf117-frozen, HEAD c3c07b9 + the three changed files; the tree
+  committed differs from it in four comment lines only, citations made section-number-free; web_globals rerun on it
+  [logs/214712-117-web-globals-final.log] 464/0/0). Host suites [logs/212122-117-gate-host-tests.log]: "suites failed
+  0"; web_globals "passed 464 failed 0 skipped 0", wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved
+  15)" (same as baseline), html5lib_tokenizer 6976/0/60 skipped (known list). clang 22.1.8, JDK 21.0.12.1.
+  ASan+UBSan (gcc 14.2.0) [logs/214700-117-gate-asan.log]: "suites failed 1": script_cache 26/1/0,
+  flush_returns_when_paused_mid_job, the known timing flake (#89, #102, #118 recorded it; script_cache.c and its test
+  are untouched here: `git diff HEAD -- src/c tests/test_script_cache.c` is empty); the same binary alone
+  [logs/221617-117-asan-script-cache-rerun.log, logs/221641-117-asan-script-cache-rerun-2.log]: 26/1, then 27/0, 27/0,
+  26/1. Every other suite failed 0 (web_globals 464/0/0); the one AddressSanitizer SEGV is test_error_log's
+  deliberate crash child; linux_smoke, DomTest, BrowserTest, raster_diff skipped by design under SANITIZE.
+- Conformance: no suite in the checkouts covers these (WPT has no console/ directory here; Intl is a prelude
+  module, not the engine test262 runs against). Cost: Intl is read on first use, so a page that never touches it
+  pays nothing new; console.dirxml is one more property at prelude start. Not measured.
+- Live run 4, after the fixes [logs/221747-117-live-4-after-fixes.log] (the fourth and last live load; 60 s): the
+  same sequence as runs 2 and 3: widget document (631 KB), init, requestExtraParams, translationInit, food 1..54,
+  fo POST (200), eb POST (200), the streamed GET to brunhild.challenges.cloudflare.com/.../i/..., overrunBegin, then
+  nothing; no console error; the page stays on "Just a moment...". Whether that streamed GET answered is not
+  recorded (the probe's recorder hears whole answers only): the next thing to look at.
+- Done 2026-10-29 22:20. Commits on cf: c3c07b9 (PROGRESS), 83a96d1 (the fixes). No build, nothing published.
+  ~/projects/browser-wt/cf117-frozen (the gate's copy) removed.
