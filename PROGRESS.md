@@ -6388,3 +6388,32 @@
   ~/projects/browser-wt/merge136 [logs/193207-136-asan-2.log]: "suites failed 0"; the one AddressSanitizer SEGV is
   test_error_log's deliberate crash child; media_element 70/0/0 (the timing check compiled out under sanitizers).
 - No release build, nothing published.
+
+## #117 (worker w-d6b255): Turnstile's widget frame throws "Uncaught TypeError" with no message (claude.ai)
+
+- Claimed 2026-10-29. Usage: weekly all-models 60 % (claude-usage), under the 85 % guard. Inbox read up to
+  2026-10-28 (#131). Worktree ~/projects/browser-wt/cf was gone (branch cf merged into main at 6f5e374); recreated it
+  with `git worktree add` and fast-forwarded cf to main 052ab6d. The owner's screenshot
+  (reports/turnstile/2026-10-24/claude-ai-turnstile-typeerror.jpg) was in the removed worktree and is not anywhere
+  under ~/projects (find): it cannot be committed; the brief's text of it is all there is. out/c87 (the #87 harness)
+  is gone too; rebuilt under out/c117.
+- Baseline host suites on cf = main 052ab6d [logs/203233-117-host-tests-baseline.log]: "suites failed 0"; web_globals
+  459/0/0, js_frames 49/0/0, browser 196/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 15)",
+  html5lib_tokenizer 6976/0/60 skipped (the known skip list). clang 22.1.8.
+- Live run 1, sahibinden.com, Java SiteProbe diagnostic copy (out/c117/src, saves bodies to out/c117/fetched; not in the
+  tree) [logs/205249-117-live-1-sahibinden.log]: 403 page, orchestrate (585 KB), the flow POST, api.js (86 732 B,
+  c787ce48cf6b), the widget document (615 KB, one inline script of 595 600 chars, no newlines); then nothing for 30 s,
+  no console error, no request from the widget frame. User-Agent sent: honest, checked on loopback
+  (out/c117/uaserver.py: header "Mozilla/5.0 (Android 16; Mobile) Browser/0.117"; the probe's "[ua]" line before the
+  first page reads the blank tab's environment and shows Chrome's string, which is not what is sent).
+- Step 1, why the message is empty: (a) the widget script itself throws message-less TypeErrors: 8 `throw new
+  TypeError` sites in out/c117/widget-inline.js, its own type assertions (strings decoded with out/c117/d0.py, a copy
+  of its d0 decoder: `typeof x !== "function"`, `"number"`, `"object"`, `Object.prototype.toString` ===
+  "[object Uint8Array]"); (b) our console keeps natives' messages, frame errors included [logs/205803-117-empty-
+  message-probe.log]: in the widget frame's realm, `throw new TypeError` -> "Uncaught TypeError", `null.x` ->
+  "Uncaught TypeError: cannot read property 'x' of null", a host getter with a wrong this -> "Uncaught TypeError: not
+  a DOM node", appendChild with a wrong this -> same. So the owner's line is one of the script's own assertions
+  failing (Chrome prints the same "Uncaught TypeError" for it), not a dropped message.
+- Offline harness (out/c117/fx: harness page, api.js with the widget URL and id pinned, the saved widget document)
+  [logs/205721-117-harness-3.log]: the frame runs: init, requestExtraParams, translationInit, food 1..7, three POSTs
+  to /cdn-cgi/challenge-platform/h/g/fo/... (404 offline), then fail 300010 and the error callback. No TypeError.
