@@ -2997,3 +2997,27 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
   no other worker running, load ~1.0.
 - #122's script_cache flush flake under ASan: 2 of 3 reruns failed flush_returns_when_paused_mid_job on this tree;
   accepted as known for this release (brief).
+
+## #109 heap corruption on YouTube (Linux): libswscale writes past a tight BGRA block
+
+- **Cause found.** src/linux/linux_media.c gave sws_scale a destination of exactly width * height * 4 bytes with a
+  stride of width * 4 (convert_picture for video, decode_image for WebP). libswscale's x86 converters write whole
+  pixel groups: 426x240 (YouTube's 240p) wrote 24 bytes past the block, 2x2 56, 424x240 32; 854x480 left its right
+  edge unwritten. Sweep of 6930 sizes x yuv420p/nv12/yuv420p10 on this host (SSSE3, libswscale 8.3.100): 529 overran
+  with width*4 rows, 498 with rows rounded to 32 bytes, none with rows rounded to 64 [logs/163507-109-sws-sweep.log].
+- **Why ASan never saw it** (#99's one try, #109's 24-minute session): libswscale is not instrumented, so its stores
+  into ASan's redzones are not checked. The guard is a test that ends each block at a PROT_NONE page
+  (tests/test_linux_media.c, which includes linux_media.c whole and swaps its malloc/realloc/free). Any future
+  conversion through a system library needs the same kind of test, not a sanitizer run.
+- **Decision.** Rows SCALE_ROW_ALIGN = 64 bytes apart, SCALE_TAIL_BYTES = 64 spare after the last row, for both call
+  sites; output->stride carries the padded stride (the core already copies by stride); decode_image closes the rows up
+  in place because the core takes WebP pixels as tight rows. Cost: up to 60 bytes per row and 64 per picture, nothing
+  measurable. AVX2/AVX-512 hosts were not measured; the tail is the margin for them, and the test runs on whatever host
+  runs the suites.
+- **Live evidence** (scratchpad repro: m.youtube.com watch page, the page's setPlaybackQualityRange('small'), glibc's
+  checking malloc with big blocks kept off mmap): main's release 50b42ad28d9e died 3 of 3 times within 33 s
+  ("malloc: top chunk is corrupt", signal 11 x2); this fix survived 2 of 2 runs of 8 min. Whether m48's crash and
+  #101's SIGSEGV were this overrun is inferred, not proven: neither process left a stack.
+- **Not reproduced / not a bug here:** Response.clone() of a streamed body at different paces, dropped or cancelled
+  (#101's suspicion; test_fetch_clone_streamed_paces in web_globals stays as a guard, green before and after); the
+  console ring at its 200 000-byte cap (20 000 fuzz rounds under ASan); swr_convert's PCM block (300 guard cases).

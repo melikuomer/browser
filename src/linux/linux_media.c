@@ -39,6 +39,17 @@
 
 #define BROKEN_IN_A_ROW 16
 
+// sws_scale's destination rows are this many bytes apart (rounded up), with this much spare after
+// the last one. libswscale's x86 converters write whole pixel groups: into a block of exactly
+// width * height * 4 they wrote past its end (#109: 24 bytes for 426x240, YouTube's 240p, which
+// landed on glibc's next chunk header: "malloc(): corrupted top size"; 56 for 2x2), and at 854x480
+// they left the right edge unwritten. Measured over 6930 sizes x yuv420p/nv12/yuv420p10 on SSSE3:
+// rows rounded to 32 bytes still overran in 498 cases, rounded to 64 in none. Wider SIMD (AVX2,
+// AVX-512) was not measured; the tail is the margin for it. ASan cannot see this overrun
+// (libswscale is not instrumented): tests/test_linux_media.c puts a guard page after the block.
+#define SCALE_ROW_ALIGN 64
+#define SCALE_TAIL_BYTES 64
+
 // ---- codecs ------------------------------------------------------------------------------------------
 
 // The libavcodec codec for an RFC 6381 codec string as media.c spells them; AV_CODEC_ID_NONE
@@ -200,7 +211,8 @@ static int convert_picture(LinuxDecoder *decoder, PlatformMediaOutput *output)
     int height = frame->height;
     if (width <= 0 || height <= 0 || width > 16384 || height > 16384)
         return -1;
-    size_t bytes = (size_t)width * height * 4;
+    size_t stride = ((size_t)width * 4 + SCALE_ROW_ALIGN - 1) & ~(size_t)(SCALE_ROW_ALIGN - 1);
+    size_t bytes = stride * (size_t)height + SCALE_TAIL_BYTES;
     if (bytes > decoder->pixels_capacity) {
         uint8_t *grown = realloc(decoder->pixels, bytes);
         if (!grown)
@@ -221,12 +233,12 @@ static int convert_picture(LinuxDecoder *decoder, PlatformMediaOutput *output)
                                  sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16);
     }
     uint8_t *destination[4] = {decoder->pixels, NULL, NULL, NULL};
-    int strides[4] = {width * 4, 0, 0, 0};
+    int strides[4] = {(int)stride, 0, 0, 0};
     sws_scale(decoder->scaler, (const uint8_t *const *)frame->data, frame->linesize, 0, height, destination, strides);
     output->bgra = decoder->pixels;
     output->width = (uint32_t)width;
     output->height = (uint32_t)height;
-    output->stride = (uint32_t)width * 4;
+    output->stride = (uint32_t)stride;
     output->surface = 0;
     return 0;
 }
@@ -542,14 +554,18 @@ static int decode_image(void *context, const uint8_t *bytes, size_t length, uint
         width = 1;
     if (height < 1)
         height = 1;
-    pixels = malloc((size_t)width * height * 4);
+    size_t stride = ((size_t)width * 4 + SCALE_ROW_ALIGN - 1) & ~(size_t)(SCALE_ROW_ALIGN - 1);
+    pixels = malloc(stride * (size_t)height + SCALE_TAIL_BYTES);
     scaler = sws_getContext(natural_width, natural_height, (enum AVPixelFormat)frame->format, width, height, AV_PIX_FMT_RGBA, SWS_BILINEAR, NULL,
                             NULL, NULL);
     if (!pixels || !scaler)
         goto done;
     uint8_t *destination[4] = {pixels, NULL, NULL, NULL};
-    int strides[4] = {width * 4, 0, 0, 0};
+    int strides[4] = {(int)stride, 0, 0, 0};
     sws_scale(scaler, (const uint8_t *const *)frame->data, frame->linesize, 0, natural_height, destination, strides);
+    // The core takes tight rows: closed up in place (each row moves down, never over one not yet moved).
+    for (int row = 1; row < height; row++)
+        memmove(pixels + (size_t)row * width * 4, pixels + (size_t)row * stride, (size_t)width * 4);
     // raster.h wants premultiplied RGBA, as image.c makes it.
     for (size_t at = 0; at < (size_t)width * height * 4; at += 4) {
         uint32_t alpha = pixels[at + 3];

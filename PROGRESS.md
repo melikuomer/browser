@@ -6302,3 +6302,73 @@
   browser-50b42ad28d9e-apk.zip / -exe.zip, no network calls.
 - Nothing run on a phone or on Windows; redroid not touched. Not published (the coordinator hands the pages to the
   publishing session). INBOX read again at the end: nothing newer than the #131 entry.
+
+## #109 heap corruption hunt (worker w-ba6e68, branch heap, worktree ~/projects/browser-wt/heap) — 2026-10-29
+- 16:15 start. claude-usage: weekly all-models 50 % (< 85 % guard). Worktree re-created (the old one was gone; branch heap had no
+  commits of its own), fast-forwarded to main 3208dc5. INBOX: nothing newer than 2026-10-28 for this lane.
+- 16:20 #101 red-test attempt: tests/test_web_globals.c test_fetch_clone_streamed_paces (Response.clone() of a streamed POST
+  body, 64 x 64 KB pieces; original read per piece / clone read after the end; clone dropped; original cancelled with the
+  clone read 1 piece per 8; both cancelled while streaming). ASan+UBSan gcc [logs/161959-109-clone-red-asan.log]:
+  "suite web_globals: passed 459 failed 0 skipped 0" — all 6 new checks PASS: NOT red. The tee is pure JS
+  (src/js/streams.js readableStreamDefaultTee, src/js/net.js clone()), pieces arrive as JS_NewArrayBufferCopy
+  (src/c/js_web.c:666), so no native buffer is shared between branches.
+- 16:26 Console ring (src/c/browser_tab.c console_reserve/console_put/tab_console_append, the 200 000-byte trim): the
+  functions copied verbatim into a scratch harness (out/scratch109/console_fuzz, source in the session scratchpad) and
+  driven under ASan+UBSan gcc: 20 000 rounds x 1-40 appends of 50 KB slices / up to 200 KB / short lines, repeats,
+  \f clears, partial lines, UTF-8 continuation bytes at the cut [logs/162634-109-console-fuzz-asan.log]: "console_fuzz
+  rounds 20000 done", no ASan report, never over the cap. Read: linux_platform.c platform_console (whole copy under
+  the wrlock), linux_main.c read_control (static 64 KB, no heap), build_console (under paint's rdlock): no size bug seen.
+- 16:34 FINDING H1 (reproduces): libswscale writes past linux_media.c's BGRA block. src/linux/linux_media.c
+  convert_picture (`bytes = width * height * 4`, stride width*4, realloc'd) and decode_image (`malloc(width*height*4)`):
+  sws_scale's x86 converters write whole 8-pixel groups / padded rows. Measured on this host (Pentium J5040, SSSE3,
+  libswscale 8.3.100) with a canary tail [logs/163441-109-sws-over.log]: yuv420p -> BGRA unscaled, 426x240 (YouTube
+  240p) 24 bytes past the end, 2x2 56, 424x240 32, 842x474 24; 854x480 (480p) leaves right-edge pixels unwritten.
+  Sweep of 6930 sizes x yuv420p/nv12/yuv420p10 [logs/163507-109-sws-sweep.log]: stride width*4 -> 529 cases write past
+  (worst 60 B), 414 leave pixels; stride rounded to 32 -> 498 past; stride rounded to 64 -> 0 past, 0 unwritten.
+  ASan cannot see it (libswscale is not instrumented): that is why #99's ASan run did not reproduce m48's
+  "malloc(): corrupted top size". Mechanism (mine, not measured on the m48 process): 426x240x4 = 408 960 B is under
+  glibc's dynamic mmap threshold once any larger mmapped block has been freed, so it sits in the brk heap and the 24
+  bytes land on the next chunk's header / the top chunk's size.
+  Red [logs/163728-109-linux-media-red.log]: new suite tests/test_linux_media.c (includes linux_media.c whole; its
+  malloc/realloc/free routed to blocks that end at a PROT_NONE page; each case in a child): "suite linux_media:
+  passed 5 failed 8 skipped 0" — FAIL convert_picture_426x240 (SIGSEGV), 854x480 (pixels left unwritten), 2x2, 6x6,
+  424x240, 842x474; decode_image_webp_426x240 and 2x2 (SIGSEGV).
+- 16:38 Fix H1 (src/linux/linux_media.c): SCALE_ROW_ALIGN 64 / SCALE_TAIL_BYTES 64; convert_picture's block is
+  stride*height + 64 with stride = width*4 rounded up to 64 (output->stride says so; media_player.c take_frame already
+  copies row by row by stride); decode_image scales into the same shape and closes the rows up in place before the
+  premultiply (the core takes tight rows). Green [logs/163808-109-linux-media-green.log]: "suite linux_media: passed 13
+  failed 0 skipped 0". tests/run.sh builds and runs the new suite (beside media_windows). Gate running.
+- 16:39 swr_convert (convert_samples' PCM block, floats = nb_samples*channels): guard probe, 6 sample formats x 1-8
+  channels x 1..2047 samples [logs/163912-109-swr-over.log]: "300 cases, 0 wrote past". Not a finding.
+- Session asan2 (ASan Linux build, m.youtube.com watch page, fetch wrapped to clone googlevideo answers, DOM through
+  50 KB console lines, seek/play/rate/pause/worker every ~20 s, a new watch page every 12 rounds) running since 16:32.
+- 16:59 Session asan2 done [logs/163250-109-session-asan2/]: ASan+UBSan Linux build (out/browser-asan-linux, gcc 14.2),
+  ~24 min on m.youtube.com, 45 rounds, 4 watch pages (YQHsXMglC9A, dQw4w9WgXcQ, kJQP7kiw5Fk, 9bZkp7q19f0), video at
+  640x360 (so not H1's sizes), fetch wrapped to clone() googlevideo/youtubei answers (37 clones / 4.8 MB read through
+  clones by round ~10), DOM through 50 KB console lines with the console at its cap, seek/play/rate/pause/worker.
+  Process alive at the end, no ASan or UBSan report (findings.txt empty).
+- 17:00-17:10 Live check of H1, release binary vs fixed binary, same conditions (scratchpad repro.sh: m.youtube.com
+  watch?v=YQHsXMglC9A, tap play, the page's own setPlaybackQualityRange('small') every 10 s, GLIBC_TUNABLES
+  glibc.malloc.mmap_threshold=32 MB + glibc.malloc.check=3 with libc_malloc_debug.so preloaded, MALLOC_PERTURB_=165):
+  * pre-fix out/browser-50b42ad28d9e-linux (main's last release, linux_media.c unchanged since): died after 23 s,
+    "native crash: signal 11" [logs/165953-109-repro-prefix/crash-1793282456-11.log]; again under gdb: SIGSEGV after 33 s
+    inside malloc() (libc_malloc_debug walking a corrupted heap) on the core thread, while another thread waited in
+    free() from av_packet_unref; video 640x360 AV1 (dav1d) at the last sample [logs/170244-109-repro-prefixgdb/trace.log].
+  * fixed out/browser-fix109-linux (this tree): alive after 483 s, no crash [logs/170249-109-repro-fix/].
+  n = 2 vs 1, and the size played when the heap broke is not known (the binary is stripped; quality samples every
+  10 s show 640x360, a size the sweep found clean for 8-bit 4:2:0): consistent with H1, not a proof that H1 is the
+  only corrupter. Repeat pair below.
+- 17:12 host suites relaunched detached (the first run, 16:38, was killed at its 30 min limit still compiling: two
+  workers' suites + the YouTube runs on 2 vCPUs) [logs/171252-109-host-suites.log].
+- 17:22 Repeat pair: pre-fix release died after 23 s with glibc's "malloc: top chunk is corrupt"
+  [logs/171311-109-repro-prefix2/findings.txt]; fixed binary alive after 484 s [logs/171314-109-repro-fix2/].
+  Tally under these conditions: pre-fix 3 of 3 runs died within 33 s (signal 11 x2, "top chunk is corrupt" x1);
+  fixed 0 of 2 died in 8 min each. The message is the same family as m48's "malloc(): corrupted top size".
+- 17:23 Host suites on this tree (zig cc / clang 22.1.8) [logs/171252-109-host-suites.log]: "suites failed 0", exit 0;
+  linux_media 13/0/0, web_globals 459/0/0, media 88/0/0, media_element 71/0/0, browser 196/0/0, linux_smoke 30/0/0,
+  wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 15)", html5lib_tokenizer 6976/0/60 (known skips).
+  ASan+UBSan gate started detached [logs/172325-109-asan.log].
+- 18:0x ASan+UBSan gcc 14.2 on the same tree [logs/172325-109-asan.log]: "suites failed 0", exit 0 (40 suites
+  0 failed; linux_media 13/0/0, web_globals 459/0/0, media_element 70/0/0, browser 196/0/0; skipped under SANITIZE as
+  always: linux_smoke, DomTest, BrowserTest, raster_diff; the one ASan SEGV is error_log's crash child, by design).
+  TSan on the new suite [logs/172336-109-tsan-linux-media.log]: 13/0/0, ThreadSanitizer warnings 0.
