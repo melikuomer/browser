@@ -524,6 +524,8 @@ static OldAttribute capture_attribute(JsPage *page, uint32_t node, const char *n
     OldAttribute old = {NULL, 0, 0};
     if (page->observer_count <= 0)
         return old;
+    if (strcmp(name, "style") == 0)
+        document_style_flush(page->document, node);
     size_t length;
     const char *value = document_attribute(page->document, node, name, &length);
     if (!value)
@@ -703,6 +705,9 @@ static JSValue node_get(JSContext *context, JSValueConst this_value, int magic)
     default:
         break;
     }
+    // Serializers read attribute text: stale inline styles are written first (#113).
+    if (magic == PROPERTY_INNER_HTML || magic == PROPERTY_OUTER_HTML)
+        document_style_flush_all(page->document);
     if (magic == PROPERTY_INNER_HTML && (current->flags & NODE_FLAG_SHADOW_ROOT)) {
         size_t length;
         char *html = document_serialize_children(document, node, &length);
@@ -917,6 +922,7 @@ static int argument_node(JSContext *context, JSValueConst value, int allow_null,
 uint32_t js_dom_adopt(JsPage *target, JsPage *source, uint32_t node)
 {
     Document *from = source->document;
+    document_style_flush_all(from);
     if (from->nodes[node].parent != NODE_NONE) {
         OldPlace place = capture_place(source, node);
         document_remove_child(from, node);
@@ -1229,6 +1235,7 @@ static JSValue element_get_attribute(JSContext *context, JSValueConst this_value
     char *name = attribute_name_argument(context, argument_count, arguments, &name_length, 0, (page->document->nodes[node].flags & NODE_FLAG_SVG) != 0);
     if (!name)
         return JS_EXCEPTION;
+    document_style_flush(page->document, node);
     size_t length;
     const char *value = document_attribute(page->document, node, name, &length);
     arena_release(page->document->arena, name);
@@ -1710,6 +1717,8 @@ static JSValue node_query_selector(JSContext *context, JSValueConst this_value, 
     const char *text = JS_ToCStringLen(context, &length, arguments[0]);
     if (!text)
         return JS_EXCEPTION;
+    // Attribute selectors may read style text: stale inline styles are written first (#113).
+    document_style_flush_all(page->document);
     QuerySelectors query;
     if (query_selectors_parse(context, text, length, &query) != 0) {
         JS_FreeCString(context, text);
@@ -1785,6 +1794,8 @@ static JSValue element_matches(JSContext *context, JSValueConst this_value, int 
     // The parsed names point into text: it is freed after the match, not before (QuickJS
     // copies a non-ASCII or concatenated string here, and freeing that copy early left the
     // match reading freed memory).
+    // Attribute selectors may read style text: stale inline styles are written first (#113).
+    document_style_flush_all(page->document);
     QuerySelectors query;
     if (query_selectors_parse(context, text, length, &query) != 0) {
         JS_FreeCString(context, text);
@@ -2309,9 +2320,11 @@ static JSValue class_list_to_string(JSContext *context, JSValueConst this_value,
 
 // ---- style --------------------------------------------------------------------------
 
-// element.style: a CSSStyleDeclaration over the style attribute. Reading a property finds
-// its declaration in the attribute text; writing one edits that text (and so goes through
-// the same cascade path as a parsed style attribute). Values are kept as written, not
+// element.style: a CSSStyleDeclaration over the element's inline declarations. Writing a
+// property edits the element's declaration block (dom.c, #113) and the attribute text is
+// written only when something reads it, so the cascade still sees one parsed style
+// attribute; reading a property looks in the block, or in the text when no script has
+// written the style yet. cssText = writes the text itself. Values are kept as written, not
 // normalised ("800px" reads back "800px", but so does " 800px " trimmed, and 800 stays
 // "800" where a browser would drop it). display = 'none' also keeps the milestone 3 node
 // flag in step, which layout and the style-sharing key read.
@@ -2382,99 +2395,14 @@ static size_t css_name_of(const char *name, size_t length, char *out, size_t cap
     return css_property_lookup(out, used) > CSS_CUSTOM ? used : 0;
 }
 
-typedef struct Declaration {
-    size_t start;        // the declaration's first byte (its name)
-    size_t end;          // one past its last byte, before the ';' or the end
-    size_t value_start;
-    size_t value_end;    // trimmed
-} Declaration;
-
-// The next declaration in text from *offset (declarations split at ';' outside quotes and
-// parentheses). Returns 0 at the end. name/name_length: the trimmed property name.
-static int next_declaration(const char *text, size_t length, size_t *offset, Declaration *declaration, const char **name,
-                            size_t *name_length)
-{
-    for (;;) {
-        size_t position = *offset;
-        while (position < length && (is_ascii_whitespace(text[position]) || text[position] == ';'))
-            position++;
-        if (position >= length)
-            return 0;
-        size_t start = position;
-        int depth = 0;
-        char quote = 0;
-        size_t colon = SIZE_MAX;
-        while (position < length) {
-            char character = text[position];
-            if (quote) {
-                if (character == quote)
-                    quote = 0;
-            } else if (character == '"' || character == '\'') {
-                quote = character;
-            } else if (character == '(') {
-                depth++;
-            } else if (character == ')') {
-                depth--;
-            } else if (character == ';' && depth <= 0) {
-                break;
-            } else if (character == ':' && colon == SIZE_MAX) {
-                colon = position;
-            }
-            position++;
-        }
-        *offset = position;
-        if (colon == SIZE_MAX)
-            continue;  // no colon: not a declaration, skipped like the CSS parser does
-        size_t name_end = colon;
-        while (name_end > start && is_ascii_whitespace(text[name_end - 1]))
-            name_end--;
-        size_t value_start = colon + 1;
-        while (value_start < position && is_ascii_whitespace(text[value_start]))
-            value_start++;
-        size_t value_end = position;
-        while (value_end > value_start && is_ascii_whitespace(text[value_end - 1]))
-            value_end--;
-        *declaration = (Declaration){ start, position, value_start, value_end };
-        *name = text + start;
-        *name_length = name_end - start;
-        return 1;
-    }
-}
-
-static int name_matches(const char *name, size_t name_length, const char *css_name, size_t css_length)
-{
-    if (name_length != css_length)
-        return 0;
-    for (size_t index = 0; index < css_length; index++) {
-        if (ascii_lower(name[index]) != css_name[index])
-            return 0;
-    }
-    return 1;
-}
-
-static int find_declaration(const char *text, size_t length, const char *css_name, size_t css_length, Declaration *found)
-{
-    size_t offset = 0;
-    Declaration declaration;
-    const char *name;
-    size_t name_length;
-    int any = 0;
-    while (next_declaration(text, length, &offset, &declaration, &name, &name_length)) {
-        if (name_matches(name, name_length, css_name, css_length)) {
-            *found = declaration;
-            any = 1;  // the last one wins, as in the cascade
-        }
-    }
-    return any;
-}
-
+// The value without its priority (CSSOM getPropertyValue: "!important" is not part of it).
 static JSValue style_value(JSContext *context, JsPage *page, uint32_t node, const char *css_name, size_t css_length)
 {
     size_t length = 0;
-    const char *text = document_attribute(page->document, node, "style", &length);
-    Declaration declaration;
-    if (text && find_declaration(text, length, css_name, css_length, &declaration))
-        return JS_NewStringLen(context, text + declaration.value_start, declaration.value_end - declaration.value_start);
+    int important = 0;
+    const char *value = document_style_get(page->document, node, css_name, css_length, &length, &important);
+    if (value)
+        return JS_NewStringLen(context, value, length);
     if (css_length == 7 && memcmp(css_name, "display", 7) == 0 && (page->document->nodes[node].flags & NODE_FLAG_DISPLAY_NONE))
         return JS_NewString(context, "none");
     return JS_NewString(context, "");
@@ -2500,7 +2428,8 @@ static int write_style_attribute(JsPage *page, uint32_t node, const char *text, 
 }
 
 // Sets (value non-empty) or removes (empty) one declaration: replaced where it was, else
-// appended. Keeps the display flag in step.
+// appended. The element's declaration block changes (dom.c, #113); the attribute text is
+// written when something reads it. Keeps the display flag in step.
 static int set_style_value(JsPage *page, uint32_t node, const char *css_name, size_t css_length, const char *value, size_t value_length,
                            int important)
 {
@@ -2513,58 +2442,15 @@ static int set_style_value(JsPage *page, uint32_t node, const char *css_name, si
     // An invalid value changes nothing (CSSOM "set a CSS declaration" parses it first).
     if (value_length > 0 && !css_value_valid(css_property_lookup(css_name, css_length), value, value_length))
         return DOM_OK;
-    size_t old_length = 0;
-    const char *old_text = document_attribute(page->document, node, "style", &old_length);
-    // Rebuilt declarations gain at most "; " each and every one is at least 2 bytes ("a:"),
-    // so twice the old text bounds them.
-    size_t capacity = old_length * 2 + css_length + value_length + 16;
-    char *built = arena_alloc(page->document->arena, capacity);
-    if (!built)
-        return DOM_OUT_OF_MEMORY;
-    size_t used = 0;
-    // Every declaration except this property's, in order, then this one (if set).
-    size_t offset = 0;
-    Declaration declaration;
-    const char *name;
-    size_t name_length;
-    while (old_text && next_declaration(old_text, old_length, &offset, &declaration, &name, &name_length)) {
-        if (name_matches(name, name_length, css_name, css_length))
-            continue;
-        if (used > 0) {
-            built[used++] = ';';
-            built[used++] = ' ';
-        }
-        memcpy(built + used, old_text + declaration.start, declaration.end - declaration.start);
-        used += declaration.end - declaration.start;
-        while (used > 0 && is_ascii_whitespace(built[used - 1]))
-            used--;
-    }
-    if (value_length > 0) {
-        if (used > 0) {
-            built[used++] = ';';
-            built[used++] = ' ';
-        }
-        memcpy(built + used, css_name, css_length);
-        used += css_length;
-        built[used++] = ':';
-        built[used++] = ' ';
-        memcpy(built + used, value, value_length);
-        used += value_length;
-        if (important) {
-            static const char suffix[] = " !important";
-            char *grown = arena_resize(page->document->arena, built, used + sizeof suffix + 1);
-            if (grown) {
-                built = grown;
-                memcpy(built + used, suffix, sizeof suffix - 1);
-                used += sizeof suffix - 1;
-            }
-        }
-        built[used++] = ';';
-    } else if (used > 0) {
-        built[used++] = ';';
-    }
-    int status = write_style_attribute(page, node, built, used);
-    arena_release(page->document->arena, built);
+    // Observers get the old text: the only case that serializes before every write.
+    OldAttribute old = capture_attribute(page, node, "style");
+    int status = document_style_set(page->document, node, css_name, css_length, value, value_length, important);
+    if (status == DOM_OK)
+        report_attribute(page, node, "style", &old);
+    else if (old.value)
+        arena_release(page->document->arena, old.value);
+    style_invalidate_node(page->document, node);
+    page->dirty = 1;
     if (css_length == 7 && memcmp(css_name, "display", 7) == 0) {
         Node *element = &page->document->nodes[node];
         int none = value_length == 4 && ascii_lower(value[0]) == 'n' && ascii_lower(value[1]) == 'o' && ascii_lower(value[2]) == 'n' &&
@@ -2605,6 +2491,7 @@ static JSValue style_exotic_get(JSContext *context, JSValueConst object, JSAtom 
         result = style_value(context, page, node, css_name, css_length);
     } else if (strcmp(name, "cssText") == 0) {
         size_t text_length = 0;
+        document_style_flush(page->document, node);
         const char *text = document_attribute(page->document, node, "style", &text_length);
         result = JS_NewStringLen(context, text ? text : "", text ? text_length : 0);
     } else {

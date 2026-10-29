@@ -706,6 +706,8 @@ uint32_t document_clone_node(Document *document, uint32_t node, int deep)
 {
     if (node >= document->node_count || document->nodes[node].kind == NODE_DOCUMENT)
         return NODE_NONE;
+    // The copy takes the attribute texts: stale inline styles are written first (#113).
+    document_style_flush_all(document);
     // A clone is detached: nothing rendered changes until it is inserted (which marks).
     // Copied by value: adding nodes may move the array.
     Node source = document->nodes[node];
@@ -787,6 +789,18 @@ static Attribute *find_attribute(Document *document, uint32_t node, const char *
     return NULL;
 }
 
+static void drop_style_block(Document *document, uint32_t node);
+
+static int is_style_attribute(const char *name, size_t name_length)
+{
+    return name_length == 5 && memcmp(name, "style", 5) == 0;
+}
+
+// The attribute record itself, without the style-block rule or invalidation: what
+// document_set_attribute does, and what a style flush writes through.
+static int store_attribute(Document *document, uint32_t node, const char *name, size_t name_length, const char *value,
+                           size_t value_length);
+
 int document_set_attribute(Document *document, uint32_t node, const char *name, size_t name_length, const char *value,
                            size_t value_length)
 {
@@ -794,6 +808,15 @@ int document_set_attribute(Document *document, uint32_t node, const char *name, 
     if (kind != NODE_ELEMENT && kind != NODE_PROCESSING_INSTRUCTION)
         return DOM_HIERARCHY_ERROR;
     style_invalidate_node(document, node);
+    // Writing the style attribute's text makes the text the truth again (#113).
+    if (is_style_attribute(name, name_length))
+        drop_style_block(document, node);
+    return store_attribute(document, node, name, name_length, value, value_length);
+}
+
+static int store_attribute(Document *document, uint32_t node, const char *name, size_t name_length, const char *value,
+                           size_t value_length)
+{
     if (name_length > UINT32_MAX || value_length > UINT32_MAX)
         return DOM_OUT_OF_MEMORY;
     Attribute *existing = find_attribute(document, node, name, name_length);
@@ -834,12 +857,21 @@ int document_set_attribute(Document *document, uint32_t node, const char *name, 
     return DOM_OK;
 }
 
+static void remove_attribute_record(Document *document, uint32_t node, const char *name, size_t name_length);
+
 void document_remove_attribute(Document *document, uint32_t node, const char *name, size_t name_length)
 {
     if (node >= document->node_count || document->nodes[node].kind != NODE_ELEMENT)
         return;
     // Computed styles depend on attributes (selectors): the element's subtree is stale.
     style_invalidate_node(document, node);
+    if (is_style_attribute(name, name_length))
+        drop_style_block(document, node);
+    remove_attribute_record(document, node, name, name_length);
+}
+
+static void remove_attribute_record(Document *document, uint32_t node, const char *name, size_t name_length)
+{
     Attribute *found = find_attribute(document, node, name, name_length);
     if (!found)
         return;
@@ -847,6 +879,400 @@ void document_remove_attribute(Document *document, uint32_t node, const char *na
     Attribute *last = &document->attributes[element->first_attribute + element->attribute_count - 1];
     memmove(found, found + 1, (size_t)(last - found) * sizeof(Attribute));
     element->attribute_count--;
+}
+
+// ---- inline style blocks (#113) -------------------------------------------------------
+//
+// See dom.h (InlineStyle) and NOTES.md "#113" for the design: CSSOM writes edit a block of
+// declarations and the attribute text is written only when something reads it, so a script
+// resetting 200 properties one at a time costs 200 small values, not 200 copies of a 5 KB
+// attribute in the append-only pool.
+
+static int style_space(char character)
+{
+    return character == ' ' || character == '\t' || character == '\n' || character == '\r' || character == '\f';
+}
+
+static char style_lower(char character)
+{
+    return character >= 'A' && character <= 'Z' ? (char)(character - 'A' + 'a') : character;
+}
+
+// A declaration's name as written against a CSS name the caller has lowercased (custom
+// properties included, as the text-based code always did).
+static int style_name_matches(const char *name, size_t name_length, const char *css_name, size_t css_length)
+{
+    if (name_length != css_length)
+        return 0;
+    for (size_t index = 0; index < css_length; index++) {
+        if (style_lower(name[index]) != css_name[index])
+            return 0;
+    }
+    return 1;
+}
+
+typedef struct StyleText {
+    size_t name_start;
+    size_t name_end;
+    size_t value_start;
+    size_t value_end;  // trimmed, priority not removed
+} StyleText;
+
+// The next declaration in a style attribute's text from *offset: split at ';' outside quotes
+// and parentheses; a piece without a colon is skipped, as the CSS parser does. 0 at the end.
+static int next_style_text(const char *text, size_t length, size_t *offset, StyleText *found)
+{
+    for (;;) {
+        size_t position = *offset;
+        while (position < length && (style_space(text[position]) || text[position] == ';'))
+            position++;
+        if (position >= length)
+            return 0;
+        size_t start = position;
+        int depth = 0;
+        char quote = 0;
+        size_t colon = SIZE_MAX;
+        while (position < length) {
+            char character = text[position];
+            if (quote) {
+                if (character == quote)
+                    quote = 0;
+            } else if (character == '"' || character == '\'') {
+                quote = character;
+            } else if (character == '(') {
+                depth++;
+            } else if (character == ')') {
+                depth--;
+            } else if (character == ';' && depth <= 0) {
+                break;
+            } else if (character == ':' && colon == SIZE_MAX) {
+                colon = position;
+            }
+            position++;
+        }
+        *offset = position;
+        if (colon == SIZE_MAX)
+            continue;
+        size_t name_end = colon;
+        while (name_end > start && style_space(text[name_end - 1]))
+            name_end--;
+        size_t value_start = colon + 1;
+        while (value_start < position && style_space(text[value_start]))
+            value_start++;
+        size_t value_end = position;
+        while (value_end > value_start && style_space(text[value_end - 1]))
+            value_end--;
+        *found = (StyleText){start, name_end, value_start, value_end};
+        return 1;
+    }
+}
+
+// Cuts a trailing "!important" (any case, spaces allowed around the '!') off a value.
+static int cut_important(const char *text, size_t start, size_t *end)
+{
+    static const char word[] = "important";
+    size_t at = *end;
+    if (at - start < 10)
+        return 0;
+    for (size_t index = 0; index < 9; index++) {
+        if (style_lower(text[at - 9 + index]) != word[index])
+            return 0;
+    }
+    at -= 9;
+    while (at > start && style_space(text[at - 1]))
+        at--;
+    if (at == start || text[at - 1] != '!')
+        return 0;
+    at--;
+    while (at > start && style_space(text[at - 1]))
+        at--;
+    *end = at;
+    return 1;
+}
+
+static uint32_t style_block_index(const Document *document, uint32_t node)
+{
+    if (node >= document->node_inline_styles_capacity)
+        return UINT32_MAX;
+    uint32_t slot = document->node_inline_styles[node];
+    return slot ? slot - 1 : UINT32_MAX;
+}
+
+static void drop_style_block(Document *document, uint32_t node)
+{
+    uint32_t index = style_block_index(document, node);
+    if (index == UINT32_MAX)
+        return;
+    document->inline_styles[index].node = NODE_NONE;
+    document->node_inline_styles[node] = 0;
+    if (document->nodes[node].flags & NODE_FLAG_STYLE_STALE) {
+        document->nodes[node].flags = (uint8_t)(document->nodes[node].flags & ~NODE_FLAG_STYLE_STALE);
+        document->stale_styles--;
+    }
+}
+
+// Room for `extra` more declarations in the block's run. Moves the run to the end of the
+// array when it is not there already (the old slots become garbage).
+static int style_block_reserve(Document *document, uint32_t index, uint32_t extra)
+{
+    InlineStyle *style = &document->inline_styles[index];
+    if (style->count + extra <= style->capacity)
+        return 1;
+    uint32_t capacity = (style->count + extra) * 2;
+    if (capacity < 8)
+        capacity = 8;
+    int at_end = style->first + style->capacity == document->inline_declaration_count;
+    uint32_t first = at_end ? style->first : document->inline_declaration_count;
+    uint64_t needed = (uint64_t)first + capacity;
+    if (needed > UINT32_MAX / 2)
+        return 0;
+    if (needed > document->inline_declaration_capacity) {
+        uint32_t grown_capacity = document->inline_declaration_capacity ? document->inline_declaration_capacity : 64;
+        while (grown_capacity < needed)
+            grown_capacity *= 2;
+        InlineDeclaration *grown = arena_resize(document->arena, document->inline_declarations, (size_t)grown_capacity * sizeof *grown);
+        if (!grown)
+            return 0;
+        document->inline_declarations = grown;
+        document->inline_declaration_capacity = grown_capacity;
+    }
+    if (!at_end && style->count > 0)
+        memmove(&document->inline_declarations[first], &document->inline_declarations[style->first], (size_t)style->count * sizeof(InlineDeclaration));
+    style->first = first;
+    style->capacity = capacity;
+    document->inline_declaration_count = first + capacity;
+    return 1;
+}
+
+static void style_block_remove_at(Document *document, InlineStyle *style, uint32_t at)
+{
+    InlineDeclaration *run = &document->inline_declarations[style->first];
+    memmove(&run[at], &run[at + 1], (size_t)(style->count - at - 1) * sizeof *run);
+    style->count--;
+}
+
+// The block for node, made from its attribute text on first use. UINT32_MAX when out of memory.
+// The declarations point into the text's pool string: nothing is copied.
+static uint32_t style_block_make(Document *document, uint32_t node)
+{
+    uint32_t existing = style_block_index(document, node);
+    if (existing != UINT32_MAX)
+        return existing;
+    if (node >= document->node_inline_styles_capacity) {
+        uint32_t capacity = document->node_capacity > node ? document->node_capacity : node + 1;
+        uint32_t *grown = arena_resize(document->arena, document->node_inline_styles, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return UINT32_MAX;
+        memset(grown + document->node_inline_styles_capacity, 0, (size_t)(capacity - document->node_inline_styles_capacity) * sizeof *grown);
+        document->node_inline_styles = grown;
+        document->node_inline_styles_capacity = capacity;
+    }
+    if (document->inline_style_count == document->inline_style_capacity) {
+        uint32_t capacity = document->inline_style_capacity ? document->inline_style_capacity * 2 : 16;
+        InlineStyle *grown = arena_resize(document->arena, document->inline_styles, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return UINT32_MAX;
+        document->inline_styles = grown;
+        document->inline_style_capacity = capacity;
+    }
+    uint32_t index = document->inline_style_count;
+    document->inline_styles[index] = (InlineStyle){node, document->inline_declaration_count, 0, 0};
+    document->inline_style_count++;
+    document->node_inline_styles[node] = index + 1;
+    size_t length = 0;
+    const char *text = document_attribute(document, node, "style", &length);
+    if (!text)
+        return index;
+    uint32_t base = (uint32_t)(text - document->strings);
+    size_t offset = 0;
+    StyleText found;
+    while (next_style_text(text, length, &offset, &found)) {
+        // A later declaration of the same name wins, and takes the later place.
+        InlineStyle *style = &document->inline_styles[index];
+        for (uint32_t at = 0; at < style->count; at++) {
+            const InlineDeclaration *declaration = &document->inline_declarations[style->first + at];
+            if (declaration->name_length == found.name_end - found.name_start &&
+                memcmp(document->strings + declaration->name_offset, text + found.name_start, declaration->name_length) == 0) {
+                style_block_remove_at(document, style, at);
+                break;
+            }
+        }
+        if (!style_block_reserve(document, index, 1)) {
+            drop_style_block(document, node);
+            return UINT32_MAX;
+        }
+        style = &document->inline_styles[index];
+        size_t value_end = found.value_end;
+        int important = cut_important(text, found.value_start, &value_end);
+        document->inline_declarations[style->first + style->count] = (InlineDeclaration){
+            base + (uint32_t)found.name_start, (uint32_t)(found.name_end - found.name_start), base + (uint32_t)found.value_start,
+            (uint32_t)(value_end - found.value_start), (uint32_t)(value_end - found.value_start), (uint32_t)important};
+        style->count++;
+    }
+    return index;
+}
+
+static void mark_style_stale(Document *document, uint32_t node)
+{
+    if (document->nodes[node].flags & NODE_FLAG_STYLE_STALE)
+        return;
+    document->nodes[node].flags = (uint8_t)(document->nodes[node].flags | NODE_FLAG_STYLE_STALE);
+    document->stale_styles++;
+}
+
+int document_style_set(Document *document, uint32_t node, const char *name, size_t name_length, const char *value, size_t value_length,
+                       int important)
+{
+    if (node >= document->node_count || document->nodes[node].kind != NODE_ELEMENT)
+        return DOM_HIERARCHY_ERROR;
+    if (name_length > UINT32_MAX || value_length > UINT32_MAX)
+        return DOM_OUT_OF_MEMORY;
+    uint32_t index = style_block_make(document, node);
+    if (index == UINT32_MAX)
+        return DOM_OUT_OF_MEMORY;
+    InlineStyle *style = &document->inline_styles[index];
+    uint32_t found = UINT32_MAX;
+    for (uint32_t at = 0; at < style->count; at++) {
+        const InlineDeclaration *declaration = &document->inline_declarations[style->first + at];
+        if (style_name_matches(document->strings + declaration->name_offset, declaration->name_length, name, name_length))
+            found = at;
+    }
+    if (found == UINT32_MAX && value_length == 0)
+        return DOM_OK;  // removing what is not there changes nothing
+    InlineDeclaration kept = {0};
+    if (found != UINT32_MAX) {
+        kept = document->inline_declarations[style->first + found];
+        style_block_remove_at(document, style, found);
+    }
+    if (value_length > 0) {
+        if (found == UINT32_MAX) {
+            uint32_t name_offset = document_store_string(document, name, name_length);
+            if (name_offset == UINT32_MAX)
+                return DOM_OUT_OF_MEMORY;
+            kept.name_offset = name_offset;
+            kept.name_length = (uint32_t)name_length;
+        }
+        if (found != UINT32_MAX && value_length <= kept.value_capacity) {
+            // This declaration's own slot: nothing else points into it once the block owns it.
+            memcpy(document->strings + kept.value_offset, value, value_length);
+        } else {
+            uint32_t value_offset = document_store_string(document, value, value_length);
+            if (value_offset == UINT32_MAX)
+                return DOM_OUT_OF_MEMORY;
+            kept.value_offset = value_offset;
+            kept.value_capacity = (uint32_t)value_length;
+        }
+        kept.value_length = (uint32_t)value_length;
+        kept.important = important ? 1 : 0;
+        if (!style_block_reserve(document, index, 1))
+            return DOM_OUT_OF_MEMORY;
+        style = &document->inline_styles[index];
+        document->inline_declarations[style->first + style->count] = kept;
+        style->count++;
+        // The attribute exists from the first declaration on (hasAttribute, attribute order);
+        // its text is written by the flush.
+        if (!find_attribute(document, node, "style", 5) && store_attribute(document, node, "style", 5, "", 0) != DOM_OK)
+            return DOM_OUT_OF_MEMORY;
+    }
+    mark_style_stale(document, node);
+    // An emptied block removes the attribute now, so the attribute's presence never lags.
+    if (document->inline_styles[index].count == 0)
+        return document_style_flush(document, node);
+    return DOM_OK;
+}
+
+const char *document_style_get(const Document *document, uint32_t node, const char *name, size_t name_length, size_t *value_length,
+                               int *important)
+{
+    *value_length = 0;
+    *important = 0;
+    if (node >= document->node_count)
+        return NULL;
+    uint32_t index = style_block_index(document, node);
+    if (index != UINT32_MAX) {
+        const InlineStyle *style = &document->inline_styles[index];
+        for (uint32_t at = style->count; at > 0; at--) {
+            const InlineDeclaration *declaration = &document->inline_declarations[style->first + at - 1];
+            if (style_name_matches(document->strings + declaration->name_offset, declaration->name_length, name, name_length)) {
+                *value_length = declaration->value_length;
+                *important = (int)declaration->important;
+                return document->strings + declaration->value_offset;
+            }
+        }
+        return NULL;
+    }
+    size_t length = 0;
+    const char *text = document_attribute(document, node, "style", &length);
+    if (!text)
+        return NULL;
+    const char *result = NULL;
+    size_t offset = 0;
+    StyleText found;
+    while (next_style_text(text, length, &offset, &found)) {
+        if (!style_name_matches(text + found.name_start, found.name_end - found.name_start, name, name_length))
+            continue;
+        size_t value_end = found.value_end;
+        *important = cut_important(text, found.value_start, &value_end);
+        *value_length = value_end - found.value_start;
+        result = text + found.value_start;  // the last one wins, as in the cascade
+    }
+    return result;
+}
+
+// "name: value[ !important];" joined by spaces: the format the text-based code wrote.
+int document_style_flush(Document *document, uint32_t node)
+{
+    if (node >= document->node_count || !(document->nodes[node].flags & NODE_FLAG_STYLE_STALE))
+        return DOM_OK;
+    uint32_t index = style_block_index(document, node);
+    int status = DOM_OK;
+    if (index != UINT32_MAX && document->inline_styles[index].count > 0) {
+        const InlineStyle *style = &document->inline_styles[index];
+        size_t size = 0;
+        for (uint32_t at = 0; at < style->count; at++) {
+            const InlineDeclaration *declaration = &document->inline_declarations[style->first + at];
+            // ' ' + name + ": " + value + " !important" + ';' = name + value + 15 at most.
+            size += declaration->name_length + declaration->value_length + 15;
+        }
+        char *text = arena_alloc(document->arena, size);
+        if (!text)
+            return DOM_OUT_OF_MEMORY;
+        size_t used = 0;
+        for (uint32_t at = 0; at < style->count; at++) {
+            const InlineDeclaration *declaration = &document->inline_declarations[style->first + at];
+            if (at > 0)
+                text[used++] = ' ';
+            memcpy(text + used, document->strings + declaration->name_offset, declaration->name_length);
+            used += declaration->name_length;
+            text[used++] = ':';
+            text[used++] = ' ';
+            memcpy(text + used, document->strings + declaration->value_offset, declaration->value_length);
+            used += declaration->value_length;
+            if (declaration->important) {
+                memcpy(text + used, " !important", 11);
+                used += 11;
+            }
+            text[used++] = ';';
+        }
+        status = store_attribute(document, node, "style", 5, text, used);
+        arena_release(document->arena, text);
+    } else {
+        remove_attribute_record(document, node, "style", 5);
+    }
+    if (status == DOM_OK) {
+        document->nodes[node].flags = (uint8_t)(document->nodes[node].flags & ~NODE_FLAG_STYLE_STALE);
+        document->stale_styles--;
+    }
+    return status;
+}
+
+void document_style_flush_all(Document *document)
+{
+    for (uint32_t index = 0; index < document->inline_style_count && document->stale_styles > 0; index++) {
+        uint32_t node = document->inline_styles[index].node;
+        if (node != NODE_NONE)
+            document_style_flush(document, node);
+    }
 }
 
 // Growable output for the text and HTML producers below, in the document's arena. failed

@@ -119,6 +119,31 @@ typedef struct Node {
 // by its ordinal lists (or never, for innerHTML scripts, as the standard has it). Cleared
 // when an insertion connects it and the prelude starts it.
 #define NODE_FLAG_SCRIPT_PENDING 64u
+// The element's style attribute text is behind its inline declaration block (#113): a CSSOM
+// write changed the block and nothing has read the text since. document_style_flush writes
+// the text and clears the flag.
+#define NODE_FLAG_STYLE_STALE 128u
+
+// An element's inline style once a script has written it through CSSOM (#113): a run of
+// declarations in Document.inline_declarations. Names and values point into the string
+// pool; a value is overwritten in place when the new one fits value_capacity. Before the
+// first CSSOM write, and again after any write of the attribute itself, the attribute text
+// is the only truth and there is no block.
+typedef struct InlineDeclaration {
+    uint32_t name_offset;
+    uint32_t name_length;
+    uint32_t value_offset;
+    uint32_t value_length;
+    uint32_t value_capacity;
+    uint32_t important;
+} InlineDeclaration;
+
+typedef struct InlineStyle {
+    uint32_t node;      // NODE_NONE once dropped (the slot is garbage until the page dies)
+    uint32_t first;     // index into Document.inline_declarations
+    uint32_t count;
+    uint32_t capacity;  // the run's reserved length
+} InlineStyle;
 
 typedef struct Attribute {
     uint32_t name_offset;
@@ -212,6 +237,19 @@ typedef struct Document {
     // lives in this document's own arena, so it can never outlive it. Layout uses it to find
     // the documents shown in this document's iframes (layout_set_frame_resolver).
     void *script_page;
+    // Inline style blocks (#113), page lifetime, nothing allocated until a script writes a
+    // style through CSSOM. node_inline_styles maps a node to its block's index + 1 (0: none)
+    // and only grows to cover the nodes asked about. A run that must grow and is not at the
+    // end of inline_declarations is copied there; the old run is garbage, as attributes are.
+    InlineStyle *inline_styles;
+    uint32_t inline_style_count;
+    uint32_t inline_style_capacity;
+    uint32_t *node_inline_styles;
+    uint32_t node_inline_styles_capacity;
+    InlineDeclaration *inline_declarations;
+    uint32_t inline_declaration_count;
+    uint32_t inline_declaration_capacity;
+    uint32_t stale_styles;  // elements flagged NODE_FLAG_STYLE_STALE
     // Quirks mode from the DOCTYPE (tree builder): 1 when the document is in quirks mode.
     // Only the parser reads it so far (a <table> does not close an open <p> in quirks).
     uint8_t quirks_mode;
@@ -330,6 +368,19 @@ const char *document_element_name(const Document *document, uint32_t node, size_
 int document_set_attribute(Document *document, uint32_t node, const char *name, size_t name_length, const char *value,
                            size_t value_length);
 void document_remove_attribute(Document *document, uint32_t node, const char *name, size_t name_length);
+
+// Inline style (#113). set: value_length 0 removes the declaration; otherwise it replaces
+// the declaration of that name (which moves to the end, as the text-based code did) or is
+// appended. Makes the block from the attribute text on the first call. The text is written
+// only when read: document_style_flush (one element) or document_style_flush_all (every
+// stale one) before anything reads the style attribute's text. get: the value without its
+// priority, from the block when there is one, else from the text; NULL when not declared.
+int document_style_set(Document *document, uint32_t node, const char *name, size_t name_length, const char *value, size_t value_length,
+                       int important);
+const char *document_style_get(const Document *document, uint32_t node, const char *name, size_t name_length, size_t *value_length,
+                               int *important);
+int document_style_flush(Document *document, uint32_t node);
+void document_style_flush_all(Document *document);
 
 // textContent: concatenated descendant text in tree order (document_release it; never
 // NULL unless allocation failed). The setter replaces all children with one text node

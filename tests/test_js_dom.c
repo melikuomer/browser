@@ -233,6 +233,83 @@ static void test_depth_cap(void)
     js_tab_destroy(tab);
 }
 
+// #113 (1): AdSense (show_ads_impl.js on w3schoolsua's YouTube page, owner's m51 log) resets
+// ~200 properties per element one setProperty(..., 'important') at a time, over and over.
+// Each call used to store the whole rebuilt style attribute (3-10 KB) as a new pool string,
+// so the 128 MB pool ran out after ~27000 writes and every DOM write then threw
+// QuotaExceededError. The pattern below is that one: 40 real properties and 160 custom
+// ones, 200 rounds. With the declaration block the pool grows by the names and first
+// values only.
+static void test_inline_style_block(void)
+{
+    JsTab *tab = fixture_tab();
+    Document *document = js_tab_document(tab);
+    size_t pool_before = document->string_length;
+    uint32_t nodes_before = document->node_count;
+    int threw = 0;
+    char *result = evaluate(tab,
+        "var reset = ['animation-delay', '0s', 'animation-direction', 'normal', 'animation-duration', '0s', 'animation-fill-mode', 'none',"
+        " 'animation-iteration-count', '1', 'animation-name', 'none', 'animation-play-state', 'running', 'animation-timing-function', 'ease',"
+        " 'background-attachment', 'scroll', 'background-color', 'transparent', 'background-image', 'none', 'background-position', '0% 0%',"
+        " 'background-repeat', 'repeat', 'border-collapse', 'separate', 'border-spacing', '0px', 'border-style', 'none', 'border-width', '0px',"
+        " 'bottom', 'auto', 'box-shadow', 'none', 'box-sizing', 'content-box', 'clear', 'none', 'color', 'black', 'cursor', 'auto',"
+        " 'direction', 'ltr', 'display', 'block', 'float', 'none', 'font-size', '16px', 'font-style', 'normal', 'font-weight', '400',"
+        " 'height', 'auto', 'left', 'auto', 'letter-spacing', 'normal', 'line-height', 'normal', 'margin', '0px', 'max-height', 'none',"
+        " 'max-width', 'none', 'min-height', '0px', 'min-width', '0px', 'opacity', '1', 'overflow', 'visible', 'padding', '0px'];"
+        "for (var c = 0; c < 160; c++) reset.push('--ad-reset-' + c, '0px');"
+        "var host = document.createElement('div'); document.body.appendChild(host);"
+        "for (var round = 0; round < 200; round++)"
+        "  for (var i = 0; i < reset.length; i += 2) host.style.setProperty(reset[i], reset[i + 1], 'important');"
+        "[host.style.getPropertyValue('font-size'), host.style.getPropertyValue('--ad-reset-159'),"
+        " host.getAttribute('style').length > 4000, host.getAttribute('style').indexOf('animation-delay: 0s !important;') === 0].join('|')",
+        &threw);
+    size_t pool_growth = document->string_length - pool_before;
+    JsHeapReport heap = {0};
+    js_tab_heap(tab, &heap);
+    char detail[300];
+    snprintf(detail, sizeof detail, "result %s, pool +%zu bytes, nodes %u -> %u, JS heap live %lld peak %lld", result ? result : "NULL",
+             pool_growth, nodes_before, document->node_count, (long long)heap.live_bytes, (long long)heap.peak_bytes);
+    printf("  (adsense pattern: %s)\n", detail);
+    check(!threw && result && strncmp(result, "16px|0px|", 9) == 0 && strstr(result, "|true|true") != NULL, "adsense_reset_loop_no_quota_error", detail);
+    check(pool_growth < 1024 * 1024, "adsense_reset_loop_pool_linear", detail);
+    free(result);
+    js_tab_destroy(tab);
+}
+
+// The block must be invisible: every way of reading the style attribute sees what the old
+// text-only code wrote, and writing the attribute itself wins over the block.
+static void test_inline_style_views(void)
+{
+    JsTab *tab = fixture_tab();
+    check(evaluates_to(tab, "var e = document.createElement('p'); document.body.appendChild(e);"
+                            "e.style.color = 'red'; e.style.setProperty('margin-top', '3px', 'important'); e.style.width = '10px';"
+                            "e.getAttribute('style')",
+                       "color: red; margin-top: 3px !important; width: 10px;"),
+          "style_block_serializes_on_read", NULL);
+    check(evaluates_to(tab, "e.style.color = 'blue'; [e.style.color, e.style.cssText, e.style.getPropertyValue('margin-top')].join('|')",
+                       "blue|margin-top: 3px !important; width: 10px; color: blue;|3px"),
+          "style_block_replace_moves_last", NULL);
+    check(evaluates_to(tab, "e.style.removeProperty('width'); e.outerHTML",
+                       "<p style=\"margin-top: 3px !important; color: blue;\"></p>"),
+          "style_block_outer_html", NULL);
+    check(evaluates_to(tab, "e.style.color = 'green'; [document.querySelectorAll('p[style*=\"color: green\"]').length, e.matches('[style*=green]'),"
+                            " e.cloneNode(false).getAttribute('style')].join('|')",
+                       "1|true|margin-top: 3px !important; color: green;"),
+          "style_block_selectors_and_clone", NULL);
+    check(evaluates_to(tab, "e.setAttribute('style', 'top: 1px'); e.style.left = '2px'; [e.style.top, e.getAttribute('style')].join('|')",
+                       "1px|top: 1px; left: 2px;"),
+          "style_block_set_attribute_wins", NULL);
+    check(evaluates_to(tab, "e.removeAttribute('style'); [e.style.top, e.style.left, e.hasAttribute('style')].join('|')", "||false"),
+          "style_block_remove_attribute_drops", NULL);
+    check(evaluates_to(tab, "e.style.color = 'red'; e.style.removeProperty('color'); [e.hasAttribute('style'), e.style.cssText].join('|')",
+                       "false|"),
+          "style_block_emptied_removes_attribute", NULL);
+    check(evaluates_to(tab, "e.style.display = 'none'; var hidden = e.style.display; e.style.display = ''; hidden + '|' + e.style.display",
+                       "none|"),
+          "style_block_display_flag", NULL);
+    js_tab_destroy(tab);
+}
+
 int main(int argc, char **argv)
 {
     fixtures = argc > 1 ? argv[1] : "tests/fixtures";
@@ -242,6 +319,8 @@ int main(int argc, char **argv)
     test_reading();
     test_mutation();
     test_depth_cap();
+    test_inline_style_block();
+    test_inline_style_views();
     js_process_destroy(process);
     return check_summary("js_dom");
 }
