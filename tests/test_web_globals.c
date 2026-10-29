@@ -273,6 +273,13 @@ static void test_missing_api_line(JsProcess *process)
     console = take_console(tab);
     check(strstr(console, "missing web API: Notification\n") != NULL, "missing_web_api_again_on_next_page", console);
     free(console);
+    // #113 (5): a page's own function that never loaded is the page's bug, not an API we lack.
+    // The owner's m51 log called getCookie, fixBrokenLink and solveSimpleChallenge missing web APIs.
+    js_tab_run_script(tab, "getCookie('consent')", 20, "page.js");
+    console = take_console(tab);
+    check(strstr(console, "ReferenceError: getCookie is not defined") && strstr(console, "missing web API") == NULL,
+          "page_function_not_called_missing_api", console);
+    free(console);
     js_tab_destroy(tab);
 }
 
