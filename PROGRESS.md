@@ -6463,3 +6463,54 @@
   is the script's final grep pipeline, as noted at #97, not a failure.
 - Gates green on 52da3c7; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
   than the 2026-10-28 #131 entry. Usage 62 % weekly. No release build, nothing published. Panels phase 2 (#105) can go.
+
+## #111 (worker w-7a1c93): YouTube stops at 60 s (attestation), window.open, __dataHost; worktree browser-wt/yt, branch yt
+- 17:56 started. claude-usage 54 % weekly all-models (guard 85 %). INBOX read to 2026-10-28 (#131 release naming; no
+  #111 entry). Worktree re-created (it was gone): branch yt fast-forwarded from 0fdf6c6 to main 3208dc5. Diagnostics go to
+  out/c111 (never in the tree).
+- (a) base.js cbcfbf2f fetched once (200, 2968848 B, out/c111/base.js). Line 290:61 is
+  `g.Cd=function(a,b,c,d){b=wd(b);return b!==void 0?a.open(b,c,d):null}`: the receiver is `window` (every caller
+  passes window or the global: channel-name/logo click handlers `g.Cd(window,...)`, the link opener with
+  target/noopener/noreferrer). So the missing API is window.open (HTML "nav-history-apis.html#dom-open"); it is
+  undefined in this engine (#101 checked typeof window.open).
+- 18:00-18:20 diagnostic build out/browser-c111trace-linux (throwaway patch out/c111/diagnostic.patch, never committed:
+  QuickJS logs every exception's first bytecode frame + 4 callers; BROWSER_MEDIA_REFUSE=av01 answers like Windows m51;
+  importNode shape check; GenerateIT request/answer shape with every run of >= 16 token characters replaced by its
+  length). Sessions with out/c111/tools/session.sh (honest UA, 1280x800, click play, sample to 75 s)
+  [logs/*-111-yt-base-{1..4}.log, logs/*-111-yt-av1-1.log; out/c111/sessions/*]:
+  base-1..4 (VP9, AV1 refused): FAIL 4/4 (buffer 0-60.00, element emptied ~60 s), PO token 81 B first to last request.
+  av1-1 (nothing refused): FAIL, 81 B. Today 0 of 5 pass (#101 on 10-24: VP9 2/7, AV1 2/2, H.264 1/1).
+- Exceptions seen (all sessions alike): base.js:471:22 'length' of undefined; kevlar 3869:216 `_.bB.open("test-only")`
+  (caches.open feature test, caught); kevlar 20159:46 'title' of null; kevlar 8874:169 __dataHost (3 of 4 base
+  sessions, not in base-4: intermittent); 3-6 TypeErrors 'cannot read property <n> of undefined' inside eval'd code
+  ("<input>", the BotGuard program's helpers). The template stamped from importNode has the same shape as its source
+  (no [c111-import] line), so (b) is not a clone defect.
+- KEY: GenerateIT (av1-1, redacted): request ["<20>","$<2979>"] (the challenge ran and its 2979-char response was
+  sent); answer 200, 128 B: [null,43200,null,"<108>"] - integrityToken null, only the fallback token. So the challenge
+  completes in this engine and the server withholds the integrity token: a server-side verdict.
+- Found on the way (engine, spec): an uncaught exception never fires the window `error` event (js_seam.c:512
+  js_report_exception logs to the console and error log only; HTML "report an exception" fires ErrorEvent at the
+  global). about:blank probe: setTimeout(()=>{null.x=1}) logs "Uncaught TypeError" and an 'error' listener never runs.
+- 18:22 base-5 (VP9) PASSED to 80.9 s: PO token 89 B; GenerateIT request ["<20>","$<1638>"], answer 102 B
+  ["<35>+...<34>==",43200,100] (an integrity token, no fallback). Same binary, same UA, same machine, minutes apart.
+  Tally today: 1 pass / 6 sessions (VP9 1/5, AV1 0/1). Every pass/fail split coincides with the server's answer
+  (token vs null + fallback); in both the challenge ran and posted its response.
+- (a) window.open: red test window_open_case in tests/test_browser.c (route /open-page): "suite browser: passed 197
+  failed 3 skipped 0" [logs/*-111-window-open-red.log] (FAIL window_open_without_activation_is_blocked: undefined).
+  Fix: prelude window.open (HTML window open steps: _self/_parent/_top navigate this tab and answer window; a new tab
+  only with transient activation, consumed; null otherwise / for the opener), native REQUEST_OPEN (js_web.c),
+  JsPage.activation_ms set by js_tab_click (js_seam.c), browser_tab.c opens the tab. Green: "suite browser: passed 200
+  failed 0 skipped 0" [logs/*-111-window-open-green.log].
+- 18:28-18:50 host suites on the window.open tree [logs/182837-111-host-tests.log]: "suites failed 1": every suite
+  failed 0 except about "passed 113 failed 1" - FAIL attack_window_open_refused: the test expected window.open to be
+  missing ("open threw TypeError"); now it answers null (open:object) and no tab opens. The case only passed because
+  window.open was missing; its expectation now accepts null or a throw and keeps the tab-count check (the property under
+  test). about: "passed 114 failed 0 skipped 0" [logs/185122-111-about-green.log]. Other counts: browser 200/0/0,
+  web_globals 453/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", linux_smoke 30/0/0,
+  html5lib_tokenizer 6976/0/60 (standing skips). clang 22.1.8.
+- 18:52 ASan+UBSan suites started (gcc) [logs/*-111-host-tests-asan.log]. NOTES.md "#111" written.
+- 18:51-19:4x ASan+UBSan (gcc 14.2.0) [logs/185131-111-host-tests-asan.log]: "suites failed 0", exit 0. browser
+  200/0/0, about 114/0/0, web_globals 453/0/0, media_element 70/0/0 (one case is compiled out under sanitizers,
+  test_media_element.c:571); the AddressSanitizer SEGV in that log is test_error_log.c:140's deliberate crash child
+  (crash_reraised_to_previous_handler passes). Skipped under SANITIZE by design: linux_smoke, DomTest, BrowserTest,
+  raster_diff. No TSan: the change adds no thread.

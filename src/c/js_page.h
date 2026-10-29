@@ -268,6 +268,10 @@ typedef struct JsPage {
     struct MediaPage *media;
     // A tap reached this page (#89: unmuted play() and autoplay are allowed from then on).
     uint8_t user_activated;
+    // When the last tap reached this page (js_monotonic_ms; 0: none, or consumed). HTML's
+    // transient activation: window.open may make a new tab within TRANSIENT_ACTIVATION_MS of it,
+    // once (#111). Sticky activation (user_activated) is what media checks.
+    int64_t activation_ms;
     // The parser's scripts have run (DOMContentLoaded): parsed media elements start loading
     // only then, as a browser's parser reaches them only after the scripts before them (#89).
     uint8_t parsed_scripts_done;

@@ -28,6 +28,10 @@
 #define REQUEST_RELOAD 5
 #define REQUEST_SCROLL 6
 #define REQUEST_FRAME 7
+#define REQUEST_OPEN 8
+// How long a tap counts as transient activation. The spec leaves the duration to the user agent;
+// a few seconds is the common choice, long enough for a listener that awaits one fetch first.
+#define TRANSIENT_ACTIVATION_MS 5000
 
 #define STORAGE_GET 0
 #define STORAGE_SET 1
@@ -2291,6 +2295,21 @@ static JSValue native_request(JSContext *context, JSValueConst this_value, int a
     case REQUEST_FRAME:
         requests->wants_frame = 1;
         break;
+    case REQUEST_OPEN: {
+        // window.open's new tab: only with transient activation, which this consumes (HTML's
+        // popup rule), so one tap opens at most one tab. Otherwise blocked; the console says so.
+        int64_t now = js_monotonic_ms();
+        int activated = page->activation_ms > 0 && now - page->activation_ms <= TRANSIENT_ACTIVATION_MS;
+        if (!activated) {
+            static const char blocked[] = "[popup blocked: window.open without a tap]\n";
+            js_console_append(page->tab, blocked, sizeof blocked - 1);
+            return JS_FALSE;
+        }
+        page->activation_ms = 0;
+        if (keep_request_string(page, &requests->open_url, &requests->open_url_length, context, arguments[1]) != 0)
+            return JS_EXCEPTION;
+        return JS_TRUE;
+    }
     default:
         break;
     }
@@ -3198,7 +3217,7 @@ int js_tab_take_requests(JsTab *tab, JsPageRequests *requests)
         return 0;
     take_frame_requests(page, requests);
     JsPageRequests *pending = &page->requests;
-    int any = pending->navigate_url || pending->reload || pending->history_url || pending->has_history_delta || pending->has_scroll ||
+    int any = pending->navigate_url || pending->open_url || pending->reload || pending->history_url || pending->has_history_delta || pending->has_scroll ||
               pending->wants_frame || pending->has_download || pending->has_clipboard;
     if (!any)
         return requests->frame_navigation_count > 0 || requests->wants_frame;
@@ -3210,6 +3229,9 @@ int js_tab_take_requests(JsTab *tab, JsPageRequests *requests)
     requests->frame_navigation_count = frame_navigation_count;
     requests->wants_frame |= frame_wants;
     requests->navigate_url = pending->navigate_url ? heap_copy(pending->navigate_url, pending->navigate_url_length) : NULL;
+    requests->open_url = pending->open_url ? heap_copy(pending->open_url, pending->open_url_length) : NULL;
+    if (pending->open_url)
+        arena_release(page->document->arena, pending->open_url);
     requests->history_url = pending->history_url ? heap_copy(pending->history_url, pending->history_url_length) : NULL;
     requests->download_name = pending->download_name ? heap_copy(pending->download_name, pending->download_name_length) : NULL;
     requests->download_type = pending->download_type ? heap_copy(pending->download_type, pending->download_type_length) : NULL;
@@ -3238,11 +3260,13 @@ int js_tab_take_requests(JsTab *tab, JsPageRequests *requests)
 void js_page_requests_free(JsPageRequests *requests)
 {
     free(requests->navigate_url);
+    free(requests->open_url);
     free(requests->history_url);
     free(requests->download_name);
     free(requests->download_type);
     free(requests->download_bytes);
     requests->navigate_url = NULL;
+    requests->open_url = NULL;
     requests->history_url = NULL;
     requests->download_name = NULL;
     requests->download_type = NULL;
