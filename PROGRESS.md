@@ -6578,3 +6578,53 @@
   linux_smoke, DomTest, BrowserTest, raster_diff.
 - Gates green on 2c8f068; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
   than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched.
+
+## #113 resumed (worker w-d6b255, 2026-10-29): (1) inline style as a declaration block, owner's choice (b)
+
+- Claimed 22:1x. Usage 65 % weekly (guard 85 %). Inbox read to 2026-10-28. compat merged main 052ab6d (d881c53;
+  NOTES/PROGRESS append conflicts kept both sides). Design written first: NOTES.md "#113" (5ca54a5).
+- Red [logs/222446-113-inline-style-red.log]: tests/test_js_dom.c test_inline_style_block (AdSense's reset pattern: 40
+  real + 160 custom properties, setProperty(..., 'important'), 200 rounds = 40 000 writes on one element) ->
+  "QuotaExceededError: the page's DOM is out of memory", the owner's error; "suite js_dom: passed 102 failed 3"
+  (adsense_reset_loop_no_quota_error, adsense_reset_loop_pool_linear, and style_block_replace_moves_last: the old code
+  returned getPropertyValue('margin-top') as "3px !important"; CSSOM's value has no priority). The
+  test_inline_style_views guards (serialization format, order, outerHTML, selectors, clone, setAttribute/removeAttribute
+  winning, emptied block, display flag) passed on the old code.
+- Fix: src/c/dom.h/.c InlineStyle/InlineDeclaration blocks, document_style_set/get/flush/flush_all, NODE_FLAG_STYLE_STALE;
+  document_set_attribute/remove_attribute('style') drop the block; style_compute flushes stale blocks first; js_dom.c
+  set_style_value/style_value on the block, flush before getAttribute, cssText, innerHTML/outerHTML, querySelector*,
+  matches/closest, adoption, observers' old value. Green [logs/222839-113-inline-style-green.log]: "suite js_dom:
+  passed 105 failed 0 skipped 0"; AdSense pattern "pool +9591 bytes, nodes 39 -> 40" for the 40 000 writes (before:
+  the 128 MB pool exhausted). web_globals 460/0/0, js_events 45/0/0, js_lifetime 22/0/0
+  [logs/*-113-inline-style-js-suites.log].
+- Layout A/B (tests/measure/layout_ab.sh, clang 22.1.8 -O2, base 5ca54a5 = c113-base worktree vs the block, 15 rounds x
+  21 first frames, rotating A/B/A2, host under load from one other lane) [logs/*-113-inline-style-layout-ab.log +
+  .verdict.txt]: every site and metric within noise: hackernews layout +0.1 % (floor +-1.9 %), style +0.8 % (+-1.9 %),
+  total -0.1 % (+-1.3 %); wikipedia total +0.1 % (+-2.4 %); kagi total +0.1 % (+-2.0 %). Gate hackernews layout PASS.
+  The per-write cost of setProperty on small styles was not measured (the AdSense case went from failing to +9.6 KB).
+- (5) missing-web-api only for real names: scripts/gen-web-api-names.py writes src/c/web_api_names.h (1322 names from
+  WPT interfaces/*.idl at 819e9fa2: Window-exposed interfaces and namespaces, legacy aliases and factory functions,
+  Window's and its mixins' members); js_web.c is_web_api_name (binary search) gates js_web_note_missing_api. Red
+  (old js_web.c) [logs/223633-113-missing-api-red.log]: web_globals "passed 460 failed 1" (page_function_not_called_
+  missing_api: "missing web API: getCookie"); green [logs/223655-113-missing-api-green.log] 461/0/0.
+- (6) log header UA: browser_commands.c run_log_export prints the UA in effect for the global ua key (honest by
+  default) and one "user agent override: site|tab ...: <word> (<string>)" line per override. Red (old file)
+  [logs/223723-113-log-header-ua-red.log]: browser "passed 200 failed 2" (command_log_export_user_agent_in_effect,
+  _overrides); green [logs/223911-113-log-header-ua-green.log] 202/0/0.
+- Gate 1 (tree 5ca54a5 + (1) only, frozen copy ~/projects/browser-wt/c113-frozen) host suites
+  [logs/223356-113-gate-host-tests.log]: "suites failed 0"; js_dom 105/0/0, wpt_fast "passed 273 failed 265 skipped 0
+  (regressions 0, improved 16)".
+- Gate 2 (tree + (1)(5)(6)) host suites [logs/230131-113-gate2-host-tests.log]: "suites failed 0" (js_dom 105, web_globals
+  461, browser 202). ASan+UBSan [logs/230131-113-gate2-asan.log]: "suites failed 1": js_dom adsense_reset_loop_no_quota_error
+  "InternalError: out of memory". Cause, mine: document_style_flush sized its text at name + value + 14 per declaration,
+  and an !important one needs 15 (' ' + name + ': ' + value + ' !important' + ';'): one byte past the arena block per
+  important declaration, into the page arena that QuickJS shares; ASan (with the probes split out) then reported
+  use-after-poison reading the "true" atom string [logs/*-113-asan-js-dom-heap.log]. Fixed (dom.c, +15); js_dom under
+  ASan 105/0/0 [logs/235727-113-asan-js-dom-after-fix.log], clang 105/0/0. The arena does not poison the slack inside
+  live blocks, which is why ASan saw the corruption only when something read a block the overflow had clobbered.
+- Gate 3 (tree + (1)(5)(6) + the flush fix; the frozen copy is byte-identical to what is committed) host suites
+  [logs/235902-113-gate3-host-tests.log]: "suites failed 0"; js_dom 105/0/0, web_globals 461/0/0, browser 202/0/0,
+  wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing
+  skips). clang 22.1.8, JDK 21.0.12.1. ASan+UBSan gcc 14.2.0 [logs/235902-113-gate3-asan.log]: "suites failed 0" (the
+  SEGV line is test_error_log.c:140's deliberate crash child; linux_smoke, DomTest, BrowserTest, raster_diff skipped
+  by design under SANITIZE). Committed as three commits ((1), (5), (6)); only the last tree ran the full gate.
