@@ -1,5 +1,6 @@
-// The about: pages (#84): visualizers over the core's own state, generated as HTML by the core
-// (no network, no platform call) and rendered by the engine itself. Each case opens a page
+// The about: pages (#84, #104): each is one source's rows drawn by the one table as HTML (no
+// network, no platform call) and rendered by the engine itself. Rows are .row elements with
+// data-name and data-value; a row with children is a <details>. Each case opens a page
 // from a second tab over a fixture page in the first and asserts the rows a reader would look
 // for; the last case proves the pages only look: the inspected page's display list is
 // byte-identical before and after all of them were opened.
@@ -215,62 +216,60 @@ static void page_cases(void)
     typed(&host, "about:dom");
     snprintf(expected, sizeof expected, "about:dom?tab=%u", inspected);
     check(strcmp(active_url(browser), expected) == 0, "dom_url", active_url(browser));
-    long shown_elements = evaluate_number(browser, "document.getElementById('counts').dataset.elements");
+    long shown_elements = evaluate_number(browser, "document.querySelector('.row[data-name=elements]').dataset.value");
     char detail[256];
     snprintf(detail, sizeof detail, "page says %ld, inspected tab has %ld", shown_elements, element_count);
     check(shown_elements == element_count && element_count > 100, "dom_counts_every_element", detail);
     check(evaluate_number(browser, "document.querySelectorAll('details').length") > 50, "dom_tree_is_collapsible",
           evaluate(browser, "document.querySelectorAll('details').length"));
-    check(strstr(evaluate(browser, "[...document.querySelectorAll('.tag')].map(e => e.textContent).join(' ')"), "<table") != NULL,
+    check(strstr(evaluate(browser, "[...document.querySelectorAll('.row')].map(e => e.dataset.name).join(' ')"), "<table") != NULL,
           "dom_rows_name_tags", evaluate(browser, "document.body.textContent.slice(0, 300)"));
     // Computed style per node: <body> on HN is a block with Verdana-sized text.
-    char *body_style = evaluate(browser, "[...document.querySelectorAll('summary')].find(s => s.querySelector('.tag') && "
-                                         "s.querySelector('.tag').textContent.startsWith('<body')).querySelector('.style').textContent");
+    char *body_style = evaluate(browser, "[...document.querySelectorAll('.row')].find(r => r.dataset.name.startsWith('<body')).dataset.value");
     check(strstr(body_style, "block") != NULL && strstr(body_style, "px") != NULL, "dom_body_has_computed_style", body_style);
     check_fits(browser, "dom");
     check_no_uncaught(browser, "dom");
 
     // A subtree: node= roots the tree there.
-    long table_node = evaluate_number(browser, "[...document.querySelectorAll('summary')].find(s => s.querySelector('.tag') && "
-                                               "s.querySelector('.tag').textContent.startsWith('<table')).dataset.node");
+    long table_node = evaluate_number(browser, "/#(\\d+)$/.exec([...document.querySelectorAll('.row')].find(r => r.dataset.name.startsWith('<table')).dataset.name)[1]");
     char url[512];
     snprintf(url, sizeof url, "about:dom?tab=%u&node=%ld", inspected, table_node);
     typed(&host, url);
-    check(strstr(evaluate(browser, "document.querySelector('summary .tag') && document.querySelector('summary .tag').textContent"), "<table")
+    check(strstr(evaluate(browser, "[...document.querySelectorAll('#rows .row')].find(r => r.dataset.depth == '0' && r.dataset.name.startsWith('<')).dataset.name"), "<table")
               != NULL,
           "dom_subtree_roots_at_node", evaluate(browser, "document.body.textContent.slice(0, 300)"));
 
     typed(&host, "about:layout");
-    long boxes = evaluate_number(browser, "document.getElementById('counts').dataset.boxes");
-    long rows = evaluate_number(browser, "document.querySelectorAll('tr.box').length");
+    long boxes = evaluate_number(browser, "document.querySelector('.row[data-name=boxes]').dataset.value");
+    long rows = evaluate_number(browser, "document.querySelector('.row[data-name=\\'box list\\']').querySelectorAll('.row').length");
     snprintf(detail, sizeof detail, "boxes %ld rows %ld", boxes, rows);
     check(boxes > 100 && rows == boxes, "layout_row_per_box", detail);
-    check(evaluate_number(browser, "document.getElementById('counts').dataset.width") == 412, "layout_at_inspected_width",
-          evaluate(browser, "document.getElementById('counts').textContent"));
-    check(evaluate_number(browser, "document.querySelectorAll('#wireframe div').length") > 10, "layout_wireframe",
-          evaluate(browser, "document.querySelectorAll('#wireframe div').length"));
+    check(evaluate_number(browser, "document.querySelector('.row[data-name=width]').dataset.value") == 412, "layout_at_inspected_width",
+          evaluate(browser, "document.body.textContent.slice(0, 400)"));
+    // #104: the wireframe went with the per-page HTML (a geometry visualizer is a later phase's).
     check_fits(browser, "layout");
     check_no_uncaught(browser, "layout");
 
     typed(&host, "about:displaylist");
-    long items = evaluate_number(browser, "document.getElementById('counts').dataset.items");
-    long item_rows = evaluate_number(browser, "document.querySelectorAll('tr.item').length");
+    long items = evaluate_number(browser, "document.querySelector('.row[data-name=items]').dataset.value");
+    long item_rows = evaluate_number(browser, "document.querySelector('.row[data-name=\\'item list\\']').querySelectorAll('.row').length");
     snprintf(detail, sizeof detail, "page says %ld items (%ld rows), the inspected list has %u", items, item_rows, inspected_items);
     check(items == (long)inspected_items && item_rows == items, "displaylist_row_per_item", detail);
-    char *kinds = evaluate(browser, "[...new Set([...document.querySelectorAll('tr.item td.kind')].map(e => e.textContent))].sort().join(',')");
+    char *kinds = evaluate(browser, "[...document.querySelector('.row[data-name=\\'per kind\\']').querySelectorAll('.row')].map(e => e.dataset.name).sort().join(',')");
     check(strstr(kinds, "TEXT") && strstr(kinds, "RECT") && strstr(kinds, "LINK"), "displaylist_kinds", kinds);
-    check(evaluate_number(browser, "document.querySelectorAll('tr.item td.clip').length") == item_rows, "displaylist_clip_column", NULL);
+    check(evaluate_number(browser, "[...document.querySelector('.row[data-name=\\'item list\\']').querySelectorAll('.row')].filter(r => r.dataset.value.includes(' clip ')).length") == item_rows,
+          "displaylist_clip_column", NULL);
     check_fits(browser, "displaylist");
     check_no_uncaught(browser, "displaylist");
 
     typed(&host, "about:memory");
-    char *lifetimes = evaluate(browser, "[...new Set([...document.querySelectorAll('tr.arena td.lifetime')].map(e => e.textContent))].join(',')");
+    char *lifetimes = evaluate(browser, "[...new Set([...document.querySelectorAll('.row')].filter(r => r.dataset.value && r.dataset.value.includes(' peak')).map(r => r.dataset.name.split(':')[0]))].join(',')");
     check(strstr(lifetimes, "process") && strstr(lifetimes, "tab") && strstr(lifetimes, "page") && strstr(lifetimes, "request"),
           "memory_every_lifetime", lifetimes);
-    check(evaluate_number(browser, "[...document.querySelectorAll('tr.arena')].filter(r => r.dataset.highWater > 0).length") >= 4,
+    check(evaluate_number(browser, "[...document.querySelectorAll('.row')].filter(r => r.dataset.value && r.dataset.value.includes(' peak') && !r.dataset.value.includes(' 0 B peak')).length") >= 4,
           "memory_high_water", evaluate(browser, "document.body.textContent.slice(0, 600)"));
-    snprintf(url, sizeof url, "[...document.querySelectorAll('tr.arena')].filter(r => r.dataset.tab == '%u' && "
-                              "r.querySelector('td.lifetime').textContent == 'page').length",
+    snprintf(url, sizeof url, "[...document.querySelector('.row[data-name=\\'tab %u\\']').querySelectorAll('.row')].filter(r => "
+                              "r.dataset.name.startsWith('page:')).length",
              inspected);
     check(evaluate_number(browser, url) >= 1, "memory_inspected_page_arena", evaluate(browser, "document.body.textContent.slice(0, 600)"));
     check_fits(browser, "memory");
@@ -279,14 +278,14 @@ static void page_cases(void)
     BrowserCounters counters;
     browser_counters(browser, &counters);
     typed(&host, "about:fetch");
-    long started = evaluate_number(browser, "document.querySelector('#summary tr[data-key=started] td').textContent");
+    long started = evaluate_number(browser, "document.querySelector('.row[data-name=started]').dataset.value");
     snprintf(detail, sizeof detail, "page %ld, counters %llu", started, (unsigned long long)counters.fetches);
     check(started == (long)counters.fetches && started >= 2, "fetch_requests_started", detail);
-    check(evaluate_number(browser, "document.querySelector('#summary tr[data-key=bytes] td').textContent") > 1000, "fetch_bytes_received",
-          evaluate(browser, "document.getElementById('summary').textContent"));
-    check(strcmp(evaluate(browser, "document.querySelector('#summary tr[data-key=in_use] td').textContent"), "0") == 0, "fetch_none_in_flight",
-          evaluate(browser, "document.getElementById('summary').textContent"));
-    check(evaluate(browser, "document.querySelector('#summary tr[data-key=cancelled] td')")[0] != 0, "fetch_cancelled_row", NULL);
+    check(evaluate_number(browser, "document.querySelector('.row[data-name=\\'body bytes received\\']').dataset.value") > 1000, "fetch_bytes_received",
+          evaluate(browser, "document.body.textContent.slice(0, 600)"));
+    check(strcmp(evaluate(browser, "document.querySelector('.row[data-name=\\'in flight\\']').dataset.value"), "0") == 0, "fetch_none_in_flight",
+          evaluate(browser, "document.body.textContent.slice(0, 600)"));
+    check(evaluate(browser, "document.querySelector('.row[data-name=cancelled]')")[0] != 0, "fetch_cancelled_row", NULL);
     check_fits(browser, "fetch");
     check_no_uncaught(browser, "fetch");
 
@@ -297,20 +296,20 @@ static void page_cases(void)
 
     typed(&host, "about:workers");
     check(strstr(evaluate(browser, "document.querySelector('h1').textContent"), "about:workers") != NULL
-              && evaluate_number(browser, "document.querySelectorAll('#workers').length") == 1,
+              && strstr(evaluate(browser, "document.getElementById('rows').textContent"), "No page has started a worker") != NULL,
           "workers_page", evaluate(browser, "document.body.textContent.slice(0, 400)"));
     check_fits(browser, "workers");
 
     typed(&host, "about:timing");
-    check(evaluate_number(browser, "document.querySelector('tr[data-key=layout_passes] td').textContent") > 0, "timing_layout_passes",
+    check(evaluate_number(browser, "document.querySelector('.row[data-name=\\'layout passes\\']').dataset.value") > 0, "timing_layout_passes",
           evaluate(browser, "document.body.textContent.slice(0, 600)"));
-    check(evaluate(browser, "document.querySelector('#summary tr[data-key=first_paint] td')")[0] != 0, "timing_inspected_first_paint",
+    check(evaluate(browser, "document.querySelector('.row[data-name=\\'navigation to first paint\\']')")[0] != 0, "timing_inspected_first_paint",
           evaluate(browser, "document.body.textContent.slice(0, 600)"));
     check_fits(browser, "timing");
     check_no_uncaught(browser, "timing");
 
     typed(&host, "about:log");
-    check(strstr(evaluate(browser, "[...document.querySelectorAll('tr.entry')].map(r => r.textContent).join('\\n')"), "about-log-probe") != NULL,
+    check(strstr(evaluate(browser, "document.querySelector('.row[data-name=entries]').textContent"), "about-log-probe") != NULL,
           "log_shows_entries", evaluate(browser, "document.body.textContent.slice(0, 600)"));
     check_fits(browser, "log");
     check_no_uncaught(browser, "log");
@@ -393,11 +392,11 @@ static void script_cache_cases(void)
     browser_post_command(browser, "tab.new", "", 0);
     host_run_for(&host, 50);
     typed(&host, "about:scriptcache");
-    long misses = evaluate_number(browser, "document.querySelector('#summary tr[data-key=misses] td').textContent");
+    long misses = evaluate_number(browser, "document.querySelector('.row[data-name=misses]').dataset.value");
     check(misses >= 1, "scriptcache_misses", evaluate(browser, "document.body.textContent.slice(0, 600)"));
-    check(strstr(evaluate(browser, "[...document.querySelectorAll('tr.entry')].map(r => r.textContent).join('\\n')"), "index-43aa8c7b47.js") != NULL,
+    check(strstr(evaluate(browser, "[...document.querySelectorAll('.row')].map(r => r.dataset.name).join('\\n')"), "index-43aa8c7b47.js") != NULL,
           "scriptcache_entries_name_urls", evaluate(browser, "document.body.textContent.slice(0, 800)"));
-    check(evaluate(browser, "document.querySelector('#summary tr[data-key=queued] td')")[0] != 0, "scriptcache_writer_queue_row", NULL);
+    check(evaluate(browser, "document.querySelector('.row[data-name=queued]')")[0] != 0, "scriptcache_writer_queue_row", NULL);
     check_fits(browser, "scriptcache_entries");
     check_no_uncaught(browser, "scriptcache");
     stop(&host);
@@ -429,9 +428,9 @@ static void worker_cases(void)
     browser_post_command(browser, "tab.new", "", 0);
     host_run_for(&host, 50);
     typed(&host, "about:workers");
-    char *rows = evaluate(browser, "[...document.querySelectorAll('tr.worker')].map(r => r.dataset.state + ' ' + r.textContent).join('\\n')");
+    char *rows = evaluate(browser, "[...document.querySelectorAll('.row')].filter(r => r.dataset.name.includes(' worker #')).map(r => r.dataset.value + ' ' + r.textContent).join('\\n')");
     check(strstr(rows, "running") && strstr(rows, "doubler") && strstr(rows, "blob:"), "workers_lists_running_worker", rows);
-    check(evaluate_number(browser, "document.querySelector('#summary tr[data-key=threads] td').textContent") == 1, "workers_counts_threads",
+    check(evaluate_number(browser, "document.querySelector('.row[data-name=\\'worker threads alive in the process\\']').dataset.value") == 1, "workers_counts_threads",
           evaluate(browser, "document.body.textContent.slice(0, 600)"));
     check_fits(browser, "workers_list");
     check_no_uncaught(browser, "workers");
@@ -439,8 +438,8 @@ static void worker_cases(void)
     host_run_for(&host, 200);
     browser_post_command(browser, "reload", "", 0);
     host_run_until_loaded(&host, 10000);
-    rows = evaluate(browser, "[...document.querySelectorAll('tr.worker')].map(r => r.dataset.state).join(',')");
-    check(strcmp(rows, "let-go") == 0, "workers_terminated_let_go", rows);
+    rows = evaluate(browser, "[...document.querySelectorAll('.row')].filter(r => r.dataset.name.includes(' worker #')).map(r => r.dataset.value).join(',')");
+    check(strcmp(rows, "let go (terminated, closed or ended)") == 0, "workers_terminated_let_go", rows);
     stop(&host);
 }
 
@@ -647,6 +646,21 @@ static void remove_directory(const char *directory)
 
 // What the page shows: every key with where its value came from, the overrides grouped by site,
 // the file and its errors; and that nothing runs inside it.
+// A setting's row in about:config (#104: the one table's rows): its value, and where it came from.
+static const char *key_row(const char *key)
+{
+    static char selector[160];
+    snprintf(selector, sizeof selector, "details.row[data-name=settings] details.row[data-name=\"%s\"]", key);
+    return selector;
+}
+
+static const char *key_from(Browser *browser, const char *key)
+{
+    char selector[200];
+    snprintf(selector, sizeof selector, "%s .row[data-name=from]", key_row(key));
+    return attribute_of(browser, selector, "data-value");
+}
+
 static void config_view_cases(void)
 {
     char *directory = make_directory("/tmp/test-about-config-XXXXXX");
@@ -679,56 +693,57 @@ static void config_view_cases(void)
     check(strcmp(text_of(browser, "h1"), "about:config") == 0, "config_heading", text_of(browser, "body"));
 
     // Every key of the table, with its description and default.
-    uint32_t rows = query_count(browser, "tr.key");
-    int every_key = rows == CONFIG_KEY_COUNT;
+    // Every key a page's settings use: the layout key (#104) is the panels', not a setting.
+    uint32_t rows = query_count(browser, "details.row[data-name=settings] details.row");
+    uint32_t settings = 0;
+    int every_key = 1;
     for (uint32_t key = 0; key < CONFIG_KEY_COUNT; key++) {
-        char selector[128];
-        snprintf(selector, sizeof selector, "tr.key[data-key=\"%s\"]", config_keys[key].name);
-        every_key &= strstr(text_of(browser, selector), config_keys[key].description) != NULL;
+        if (!(config_keys[key].scopes & (CONFIG_SCOPE_GLOBAL | CONFIG_SCOPE_SITE | CONFIG_SCOPE_TAB)))
+            continue;
+        settings++;
+        every_key &= strstr(text_of(browser, key_row(config_keys[key].name)), config_keys[key].description) != NULL;
     }
+    every_key &= rows == settings;
     char detail[512];
-    snprintf(detail, sizeof detail, "%u key rows of %d", rows, CONFIG_KEY_COUNT);
+    snprintf(detail, sizeof detail, "%u key rows of %u", rows, settings);
     check(every_key, "config_lists_every_key_with_description", detail);
 
     // The value in effect for the inspected tab's site (news.ycombinator.com), and where it came from.
-    int from_default = strcmp(attribute_of(browser, "tr.key[data-key=javascript]", "data-from"), "default") == 0 &&
-                       strcmp(attribute_of(browser, "tr.key[data-key=javascript]", "data-value"), "on") == 0;
-    int from_global = strcmp(attribute_of(browser, "tr.key[data-key=workers]", "data-from"), "global") == 0 &&
-                      strcmp(attribute_of(browser, "tr.key[data-key=workers]", "data-value"), "off") == 0;
-    int from_host = strcmp(attribute_of(browser, "tr.key[data-key=ua]", "data-from"), "site-host") == 0 &&
-                    strcmp(attribute_of(browser, "tr.key[data-key=ua]", "data-value"), "chrome") == 0;
-    int from_domain = strcmp(attribute_of(browser, "tr.key[data-key=images]", "data-from"), "site-domain") == 0 &&
-                      strcmp(attribute_of(browser, "tr.key[data-key=images]", "data-value"), "off") == 0;
-    int from_tab = strcmp(attribute_of(browser, "tr.key[data-key=\"script.cache\"]", "data-from"), "tab") == 0 &&
-                   strcmp(attribute_of(browser, "tr.key[data-key=\"script.cache\"]", "data-value"), "off") == 0;
-    snprintf(detail, sizeof detail, "javascript %s, workers %s, ua %s, images %s, script.cache %s",
-             attribute_of(browser, "tr.key[data-key=javascript]", "data-from"), attribute_of(browser, "tr.key[data-key=workers]", "data-from"),
-             attribute_of(browser, "tr.key[data-key=ua]", "data-from"), attribute_of(browser, "tr.key[data-key=images]", "data-from"),
-             attribute_of(browser, "tr.key[data-key=\"script.cache\"]", "data-from"));
+    int from_default = strcmp(key_from(browser, "javascript"), "the default") == 0 &&
+                       strcmp(attribute_of(browser, key_row("javascript"), "data-value"), "on") == 0;
+    int from_global = strcmp(key_from(browser, "workers"), "your global setting") == 0 &&
+                      strcmp(attribute_of(browser, key_row("workers"), "data-value"), "off") == 0;
+    int from_host = strstr(key_from(browser, "ua"), "(this exact host)") != NULL && strcmp(attribute_of(browser, key_row("ua"), "data-value"), "chrome") == 0;
+    int from_domain = strstr(key_from(browser, "images"), "(the registrable domain)") != NULL &&
+                      strcmp(attribute_of(browser, key_row("images"), "data-value"), "off") == 0;
+    int from_tab = strcmp(key_from(browser, "script.cache"), "tab 1's entry") == 0 &&
+                   strcmp(attribute_of(browser, key_row("script.cache"), "data-value"), "off") == 0;
+    snprintf(detail, sizeof detail, "javascript %s | workers %s | ua %s | images %s | script.cache %s", key_from(browser, "javascript"),
+             key_from(browser, "workers"), key_from(browser, "ua"), key_from(browser, "images"), key_from(browser, "script.cache"));
     check(from_default && from_global && from_host && from_domain && from_tab, "config_value_and_where_it_came_from", detail);
-    check(strstr(text_of(browser, "tr.key[data-key=images] td.effect"), "ycombinator.com") != NULL &&
-              strstr(text_of(browser, "tr.key[data-key=ua] td.effect"), "news.ycombinator.com") != NULL,
-          "config_names_the_site_entry", text_of(browser, "tr.key[data-key=images]"));
+    check(strstr(key_from(browser, "images"), "ycombinator.com") != NULL && strstr(key_from(browser, "ua"), "news.ycombinator.com") != NULL,
+          "config_names_the_site_entry", text_of(browser, key_row("images")));
 
     // Every site and tab entry, grouped by site.
-    int grouped = query(browser, "tr.group[data-site=\"example.com\"]") != NODE_NONE &&
-                  query(browser, "tr.group[data-site=\"news.ycombinator.com\"]") != NODE_NONE &&
-                  query(browser, "tr.group[data-site=\"ycombinator.com\"]") != NODE_NONE &&
-                  query(browser, "tr.entry[data-scope=site][data-target=\"example.com\"][data-key=javascript]") != NODE_NONE &&
-                  query(browser, "tr.entry[data-scope=tab][data-target=\"1\"][data-key=\"script.cache\"]") != NODE_NONE;
-    check(grouped, "config_overrides_grouped_by_site", text_of(browser, "#entries"));
+    int grouped = query(browser, "details.row[data-name=\"site example.com\"]") != NODE_NONE &&
+                  query(browser, "details.row[data-name=\"site news.ycombinator.com\"]") != NODE_NONE &&
+                  query(browser, "details.row[data-name=\"site ycombinator.com\"]") != NODE_NONE &&
+                  query(browser, "details.row[data-name=\"site example.com\"] form[data-scope=site][data-target=\"example.com\"][data-key=javascript]") != NODE_NONE &&
+                  query(browser, "form[data-scope=tab][data-target=\"1\"][data-key=\"script.cache\"]") != NODE_NONE;
+    check(grouped, "config_overrides_grouped_by_site", text_of(browser, "details.row[data-name=\"site and tab entries\"]"));
 
     // The secret stays secret: neither the page's text nor any attribute holds the template.
     BrowserTab *tab = browser_active(browser);
     size_t html_length = 0;
     char *html = document_serialize_children(active_document(browser), DOCUMENT_NODE_INDEX, &html_length);
-    check(html && !strstr(html, "SECRET-TOKEN") && strstr(text_of(browser, "tr.key[data-key=\"search.template\"]"), "hidden") != NULL,
-          "config_template_never_shown", text_of(browser, "tr.key[data-key=\"search.template\"]"));
+    check(html && !strstr(html, "SECRET-TOKEN") && strstr(text_of(browser, key_row("search.template")), "hidden") != NULL,
+          "config_template_never_shown", text_of(browser, key_row("search.template")));
     if (html)
         document_release(active_document(browser), html);
 
     // The file's path; and nothing runs in the page: no engine, so the console cannot either.
-    check(strstr(text_of(browser, "#file"), path) != NULL, "config_names_the_file", text_of(browser, "#file"));
+    check(strstr(text_of(browser, "details.row[data-name=\"the file\"]"), path) != NULL, "config_names_the_file",
+          text_of(browser, "details.row[data-name=\"the file\"]"));
     check(tab && strcmp(evaluate(browser, "1 + 1"), "JavaScript is off for this site") == 0, "config_page_has_no_javascript", evaluate(browser, "1 + 1"));
     check_fits(browser, "config");
     stop(&host);
@@ -741,9 +756,10 @@ static void config_view_cases(void)
     }
     browser = start_with_files(&host, NULL, 1, directory);
     typed(&host, "about:config");
-    check(query(browser, "tr.config-error") != NODE_NONE && strstr(text_of(browser, "tr.config-error"), "javascript is on or off") != NULL &&
-              strstr(text_of(browser, "#file"), "config.bad") != NULL,
-          "config_shows_parse_errors", text_of(browser, "#file"));
+    check(query(browser, "details.row[data-name=\"the file\"] .row.k-gone") != NODE_NONE &&
+              strstr(text_of(browser, "details.row[data-name=\"the file\"] .row.k-gone"), "javascript is on or off") != NULL &&
+              strstr(text_of(browser, "details.row[data-name=\"the file\"]"), "config.bad") != NULL,
+          "config_shows_parse_errors", text_of(browser, "details.row[data-name=\"the file\"]"));
     stop(&host);
     remove_directory(directory);
 }
@@ -777,14 +793,14 @@ static void config_edit_cases(void)
     free(file);
     check(strcmp(active_url(browser), page) == 0 && viewer->history_count == history, "config_edit_redraws_in_place", active_url(browser));
     check(strcmp(attribute_of(browser, "#outcome", "data-outcome"), "saved") == 0 &&
-              strcmp(attribute_of(browser, "tr.key[data-key=javascript]", "data-value"), "off") == 0,
+              strcmp(attribute_of(browser, key_row("javascript"), "data-value"), "off") == 0,
           "config_edit_set_shown", text_of(browser, "#outcome"));
 
     // Reset to default: the user's global entry goes.
     tap_on(&host, "form[data-op=remove][data-scope=global][data-key=javascript] input[type=submit]");
     file = config_file(browser, directory);
     check(strcmp(setting(browser, "javascript"), "on") == 0 && file && !strstr(file, "javascript") &&
-              strcmp(attribute_of(browser, "tr.key[data-key=javascript]", "data-from"), "default") == 0,
+              strcmp(key_from(browser, "javascript"), "the default") == 0,
           "config_edit_reset", file ? file : "(no file)");
     free(file);
 
@@ -796,21 +812,21 @@ static void config_edit_cases(void)
     file = config_file(browser, directory);
     check(file && strstr(file, "\nsite news.ycombinator.com images off\n") &&
               strcmp(browser_config_value(browser, "images", 0, "news.ycombinator.com"), "off") == 0 &&
-              query(browser, "tr.entry[data-scope=site][data-target=\"news.ycombinator.com\"][data-key=images]") != NODE_NONE,
+              query(browser, "form[data-scope=site][data-target=\"news.ycombinator.com\"][data-key=images]") != NODE_NONE,
           "config_edit_add_site", file ? file : text_of(browser, "#outcome"));
     free(file);
 
     // Set an existing override's value in place.
-    tap_on(&host, "tr.entry[data-target=\"news.ycombinator.com\"][data-key=images] input[type=submit][value=on]");
+    tap_on(&host, "form[data-op=set][data-target=\"news.ycombinator.com\"][data-key=images] input[type=submit][value=on]");
     file = config_file(browser, directory);
     check(file && strstr(file, "\nsite news.ycombinator.com images on\n") && !strstr(file, "images off"), "config_edit_set_site",
           file ? file : "(no file)");
     free(file);
 
     // Remove a site override.
-    tap_on(&host, "tr.entry[data-target=\"news.ycombinator.com\"][data-key=images] form[data-op=remove] input[type=submit]");
+    tap_on(&host, "form[data-op=remove][data-target=\"news.ycombinator.com\"][data-key=images] input[type=submit]");
     file = config_file(browser, directory);
-    check(file && !strstr(file, "news.ycombinator.com") && query(browser, "tr.entry[data-target=\"news.ycombinator.com\"]") == NODE_NONE,
+    check(file && !strstr(file, "news.ycombinator.com") && query(browser, "form[data-target=\"news.ycombinator.com\"]") == NODE_NONE,
           "config_edit_remove_site", file ? file : "(no file)");
     free(file);
 
@@ -846,8 +862,8 @@ static void config_edit_cases(void)
     // The filter box: a GET of the page itself, keys and entries narrowed to the word.
     type_into(&host, "#filter input[name=filter]", "java");
     tap_on(&host, "#filter input[type=submit]");
-    check(strstr(active_url(browser), "filter=java") != NULL && query_count(browser, "tr.key") == 1 &&
-              query(browser, "tr.key[data-key=javascript]") != NODE_NONE,
+    check(strstr(active_url(browser), "filter=java") != NULL && query_count(browser, "details.row[data-name=settings] details.row") == 1 &&
+              query(browser, key_row("javascript")) != NODE_NONE,
           "config_filter", active_url(browser));
     stop(&host);
     remove_directory(directory);

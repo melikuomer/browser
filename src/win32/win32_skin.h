@@ -31,6 +31,7 @@
 
 #define SKIN_TABS 64
 #define SKIN_VIDEOS 16
+#define SKIN_PANELS 8
 
 // Window messages from the other threads to the UI thread.
 enum {
@@ -108,6 +109,14 @@ typedef struct ShownSelect {
 
 // The newest frame of one <video>'s surface (platform.h video_frame): opaque BGRA, rows packed.
 // Surface lifetime: freed when the core says the surface is gone, or at platform_stop.
+// #104: one panel beside the page, as Platform.panels last said (a copy of its display list).
+typedef struct ShownPanel {
+    uint32_t id;
+    float x, y, width, height;  // CSS px in the panel area (below the chrome, above the console)
+    char *list;
+    size_t length;
+} ShownPanel;
+
 typedef struct ShownVideo {
     uint32_t surface;
     uint8_t *pixels;
@@ -231,6 +240,11 @@ typedef struct App {
     ShownField field;
     ShownSelect select;
     ShownVideo videos[SKIN_VIDEOS];
+    // #104: where the core put the page in the panel area (width 0: the whole area, as before
+    // any panel) and the panels beside it.
+    float shown_page[4];
+    uint32_t shown_panel_count;
+    ShownPanel shown_panels[SKIN_PANELS];
     uint32_t video_count;
     CRITICAL_SECTION jobs_lock;
     FetchJob *jobs;
@@ -256,6 +270,10 @@ typedef struct App {
     uint32_t palette_selected;  // the highlighted palette entry while the URL field lists some
     float url_x;                // the URL field as last drawn, CSS px: the palette hangs under it
     float url_width;
+    // #104, UI thread: the page's rect in the panel area as last read from shown_page (on_show), and
+    // the area last posted. Every page coordinate goes through it.
+    float page_rect[4];
+    float posted_area[2];
     float scroll_x;             // CSS px of the active tab's page at the view's top-left
     float scroll_y;
     uint32_t scrolled_tab;      // the tab scroll_x/y belong to

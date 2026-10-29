@@ -1,0 +1,147 @@
+image 1280x800 shared memory
+ready files=/tmp/panels-screens-ze4ewt/data/browser cache=/tmp/panels-screens-ze4ewt/cache/browser core=up
+window 0x200001
+paint 1 1280x800 tab=0 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=http://127.0.0.1:8822/example.com.html title=
+paint 2 1280x800 tab=0 scroll=0,0
+http 65537 GET http://127.0.0.1:8822/example.com.html status=200 connection=new encoding=-
+http 65538 GET http://127.0.0.1:8822/s.js status=404 connection=new encoding=-
+present tab=1 bytes=288 items=4 height=366
+chrome tabs=1 active=0 loading=0 progress=0.80 back=0 forward=0 labels=Example Domain url=http://127.0.0.1:8822/example.com.html title=Example Domain
+present tab=1 bytes=288 items=4 height=366
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Example Domain url=http://127.0.0.1:8822/example.com.html title=Example Domain
+paint 3 1280x800 tab=1 scroll=0,0
+present tab=1 bytes=288 items=4 height=348
+paint 4 1280x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Example Domain url=http://127.0.0.1:8822/example.com.html title=Example Domain
+panels count=1 page=0,0,870x726
+paint 5 1280x800 tab=1 scroll=0,0
+present tab=1 bytes=288 items=4 height=348
+paint 6 1280x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Example Domain url=http://127.0.0.1:8822/example.com.html title=Example Domain
+panels count=2 page=0,0,870x726
+paint 7 1280x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Example Domain url=http://127.0.0.1:8822/example.com.html title=Example Domain
+panels count=0 page=0,0,1280x726
+paint 8 1280x800 tab=1 scroll=0,0
+present tab=1 bytes=288 items=4 height=348
+paint 9 1280x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=1 forward=0 labels=Loading… url=http://127.0.0.1:8822/media/element.html title=
+paint 10 1280x800 tab=1 scroll=0,0
+http 131073 GET http://127.0.0.1:8822/media/element.html status=200 connection=new encoding=-
+http 131074 GET http://127.0.0.1:8822/media/watch.js status=200 connection=new encoding=-
+present tab=1 bytes=44 items=1 height=170
+chrome tabs=1 active=0 loading=0 progress=0.80 back=1 forward=0 labels=media element url=http://127.0.0.1:8822/media/element.html title=media element
+paint 11 1280x800 tab=1 scroll=0,0
+present tab=1 bytes=44 items=1 height=170
+chrome tabs=1 active=0 loading=0 progress=1.00 back=1 forward=0 labels=media element url=http://127.0.0.1:8822/media/element.html title=media element
+paint 12 1280x800 tab=1 scroll=0,0
+http 196609 GET http://127.0.0.1:8822/media/h264-aac.mp4 status=200 connection=new encoding=-
+present tab=1 bytes=44 items=1 height=140
+paint 13 1280x800 tab=1 scroll=0,0
+audio: no ALSA device; the clock sink plays silently from now on
+audio sink 1: clock 48000 Hz 1 channels
+video surface=1 160x120
+paint 14 1280x800 tab=1 scroll=0,0
+present tab=1 bytes=52 items=1 height=140
+paint 15 1280x800 tab=1 scroll=0,0
+present tab=1 bytes=52 items=1 height=140
+paint 16 1280x800 tab=1 scroll=0,0
+paint 17 1280x800 tab=1 scroll=0,0
+paint 18 1280x800 tab=1 scroll=0,0
+paint 19 1280x800 tab=1 scroll=0,0
+paint 20 1280x800 tab=1 scroll=0,0
+paint 21 1280x800 tab=1 scroll=0,0
+paint 22 1280x800 tab=1 scroll=0,0
+paint 23 1280x800 tab=1 scroll=0,0
+paint 24 1280x800 tab=1 scroll=0,0
+paint 25 1280x800 tab=1 scroll=0,0
+paint 26 1280x800 tab=1 scroll=0,0
+paint 27 1280x800 tab=1 scroll=0,0
+paint 28 1280x800 tab=1 scroll=0,0
+paint 29 1280x800 tab=1 scroll=0,0
+paint 30 1280x800 tab=1 scroll=0,0
+paint 31 1280x800 tab=1 scroll=0,0
+paint 32 1280x800 tab=1 scroll=0,0
+paint 33 1280x800 tab=1 scroll=0,0
+paint 34 1280x800 tab=1 scroll=0,0
+paint 35 1280x800 tab=1 scroll=0,0
+paint 36 1280x800 tab=1 scroll=0,0
+paint 37 1280x800 tab=1 scroll=0,0
+paint 38 1280x800 tab=1 scroll=0,0
+paint 39 1280x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=1 forward=0 labels=media element url=http://127.0.0.1:8822/media/element.html title=media element
+panels count=1 page=0,0,870x726
+present tab=1 bytes=52 items=1 height=140
+paint 40 1280x800 tab=1 scroll=0,0
+paint 41 1280x800 tab=1 scroll=0,0
+paint 42 1280x800 tab=1 scroll=0,0
+paint 43 1280x800 tab=1 scroll=0,0
+paint 44 1280x800 tab=1 scroll=0,0
+paint 45 1280x800 tab=1 scroll=0,0
+paint 46 1280x800 tab=1 scroll=0,0
+paint 47 1280x800 tab=1 scroll=0,0
+panels count=1 page=0,0,870x726
+paint 48 1280x800 tab=1 scroll=0,0
+paint 49 1280x800 tab=1 scroll=0,0
+paint 50 1280x800 tab=1 scroll=0,0
+paint 51 1280x800 tab=1 scroll=0,0
+paint 52 1280x800 tab=1 scroll=0,0
+paint 53 1280x800 tab=1 scroll=0,0
+paint 54 1280x800 tab=1 scroll=0,0
+panels count=1 page=0,0,870x726
+paint 55 1280x800 tab=1 scroll=0,0
+paint 56 1280x800 tab=1 scroll=0,0
+paint 57 1280x800 tab=1 scroll=0,0
+paint 58 1280x800 tab=1 scroll=0,0
+paint 59 1280x800 tab=1 scroll=0,0
+paint 60 1280x800 tab=1 scroll=0,0
+paint 61 1280x800 tab=1 scroll=0,0
+panels count=1 page=0,0,870x726
+paint 62 1280x800 tab=1 scroll=0,0
+paint 63 1280x800 tab=1 scroll=0,0
+paint 64 1280x800 tab=1 scroll=0,0
+paint 65 1280x800 tab=1 scroll=0,0
+paint 66 1280x800 tab=1 scroll=0,0
+paint 67 1280x800 tab=1 scroll=0,0
+paint 68 1280x800 tab=1 scroll=0,0
+panels count=1 page=0,0,870x726
+paint 69 1280x800 tab=1 scroll=0,0
+paint 70 1280x800 tab=1 scroll=0,0
+paint 71 1280x800 tab=1 scroll=0,0
+paint 72 1280x800 tab=1 scroll=0,0
+paint 73 1280x800 tab=1 scroll=0,0
+paint 74 1280x800 tab=1 scroll=0,0
+paint 75 1280x800 tab=1 scroll=0,0
+panels count=1 page=0,0,870x726
+paint 76 1280x800 tab=1 scroll=0,0
+paint 77 1280x800 tab=1 scroll=0,0
+paint 78 1280x800 tab=1 scroll=0,0
+paint 79 1280x800 tab=1 scroll=0,0
+paint 80 1280x800 tab=1 scroll=0,0
+paint 81 1280x800 tab=1 scroll=0,0
+paint 82 1280x800 tab=1 scroll=0,0
+panels count=1 page=0,0,870x726
+paint 83 1280x800 tab=1 scroll=0,0
+paint 84 1280x800 tab=1 scroll=0,0
+paint 85 1280x800 tab=1 scroll=0,0
+paint 86 1280x800 tab=1 scroll=0,0
+paint 87 1280x800 tab=1 scroll=0,0
+paint 88 1280x800 tab=1 scroll=0,0
+paint 89 1280x800 tab=1 scroll=0,0
+panels count=1 page=0,0,870x726
+paint 90 1280x800 tab=1 scroll=0,0
+paint 91 1280x800 tab=1 scroll=0,0
+paint 92 1280x800 tab=1 scroll=0,0
+paint 93 1280x800 tab=1 scroll=0,0
+paint 94 1280x800 tab=1 scroll=0,0
+paint 95 1280x800 tab=1 scroll=0,0
+paint 96 1280x800 tab=1 scroll=0,0
+panels count=1 page=0,0,870x726
+paint 97 1280x800 tab=1 scroll=0,0
+paint 98 1280x800 tab=1 scroll=0,0
+paint 99 1280x800 tab=1 scroll=0,0
+paint 100 1280x800 tab=1 scroll=0,0
+quit
+http stop requests=5 opened=5 reused=0 retries=0 tls=0 inflated=0
+exit 0

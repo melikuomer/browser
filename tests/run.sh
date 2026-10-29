@@ -34,7 +34,7 @@ for suite in $JS_SUITES; do
         "$ROOT/tests/test_$suite.c" $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_$suite"
 done
 # The browser core (#67) on the host platform (src/host): loads, fetches, tabs, session.
-BROWSER="$ROOT/src/c/browser.c $ROOT/src/c/browser_fetch.c $ROOT/src/c/browser_load.c $ROOT/src/c/browser_tab.c $ROOT/src/c/browser_about.c $ROOT/src/c/browser_commands.c $ROOT/src/c/browser_download.c $ROOT/src/c/download.c $ROOT/src/c/config.c $ROOT/src/c/config_shipped.c $ROOT/src/c/url.c \
+BROWSER="$ROOT/src/c/browser.c $ROOT/src/c/browser_fetch.c $ROOT/src/c/browser_load.c $ROOT/src/c/browser_tab.c $ROOT/src/c/browser_about.c $ROOT/src/c/browser_commands.c $ROOT/src/c/sources.c $ROOT/src/c/table.c $ROOT/src/c/panels.c $ROOT/src/c/browser_download.c $ROOT/src/c/download.c $ROOT/src/c/config.c $ROOT/src/c/config_shipped.c $ROOT/src/c/url.c \
     $ROOT/src/c/session.c $ROOT/src/c/page_store.c $ROOT/src/c/file_io.c $ROOT/src/c/text_decode.c"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/src/win32" -I"$ROOT/src/linux" -I"$ROOT/tests" \
     "$ROOT/tests/test_browser.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_browser"
@@ -44,6 +44,9 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"
 # The about: pages (#84) over the same core.
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/tests" \
     "$ROOT/tests/test_about.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_about"
+# Panels (#104): sources' rows, the table's window, the panel tree from config, panels end to end.
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/tests" \
+    "$ROOT/tests/test_panels.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_panels"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_selector.c" $CORE -lm -o "$BUILD/test_selector"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
@@ -173,6 +176,7 @@ echo "== suite media_element"
 timeout 300 "$BUILD/test_media_element" "$FIXTURES" "$ROOT/src/js/prelude.js" || failed_suites=$((failed_suites + 1))
 echo "== suite about"
 timeout 300 "$BUILD/test_about" "$FIXTURES" "$ROOT/src/js/prelude.js" || failed_suites=$((failed_suites + 1))
+timeout 300 "$BUILD/test_panels" "$FIXTURES" "$ROOT/src/js/prelude.js" || failed_suites=$((failed_suites + 1))
 
 echo "(java: $(java -version 2>&1 | head -1))"
 # The skin's own Java that needs no native library (ErrorReport, the request identity): plain

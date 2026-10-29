@@ -28,6 +28,9 @@ const ConfigKey config_keys[CONFIG_KEY_COUNT] = {
     // them at ~76 MB each) otherwise decodes every one of them, on screen or not. The page sees pause and play.
     [CONFIG_VIDEO_OFFSCREEN_PAUSE] = {"video.offscreen.pause", CONFIG_SWITCH, "on", NULL, ALL_SCOPES,
                                       "Pause muted autoplay videos while off screen and free their decoders (they resume in view)"},
+    // #104: a node of the panel layout. Set by panel.add / panel.close or by hand; one line per node.
+    [CONFIG_LAYOUT] = {"layout", CONFIG_TEXT, "", NULL, CONFIG_SCOPE_PANEL,
+                       "A panel's place: parent, split-x/split-y/page/view, fraction, and a view's source and tab"},
 };
 
 int config_key_find(const char *name, size_t length)
@@ -111,8 +114,10 @@ int config_parse_line(Arena *arena, const char *line, size_t length, ConfigEntry
         entry->scope = CONFIG_SCOPE_SITE;
     } else if (word_length == 3 && memcmp(word, "tab", 3) == 0) {
         entry->scope = CONFIG_SCOPE_TAB;
+    } else if (word_length == 5 && memcmp(word, "panel", 5) == 0) {
+        entry->scope = CONFIG_SCOPE_PANEL;
     } else {
-        snprintf(error, error_capacity, "'%.*s' is not a scope (global, site or tab)", (int)(word_length > 40 ? 40 : word_length), word);
+        snprintf(error, error_capacity, "'%.*s' is not a scope (global, site, tab or panel)", (int)(word_length > 40 ? 40 : word_length), word);
         return -1;
     }
     if (entry->scope == CONFIG_SCOPE_SITE) {
@@ -127,12 +132,13 @@ int config_parse_line(Arena *arena, const char *line, size_t length, ConfigEntry
             snprintf(error, error_capacity, "out of memory");
             return -1;
         }
-    } else if (entry->scope == CONFIG_SCOPE_TAB) {
+    } else if (entry->scope == CONFIG_SCOPE_TAB || entry->scope == CONFIG_SCOPE_PANEL) {
         word_length = next_word(line, length, &at, &word);
         char *end = NULL;
         unsigned long id = word_length > 0 && word_length < 11 ? strtoul(word, &end, 10) : 0;
         if (id == 0 || id > UINT32_MAX || end != word + word_length) {
-            snprintf(error, error_capacity, "'%.*s' is not a tab id", (int)(word_length > 20 ? 20 : word_length), word);
+            snprintf(error, error_capacity, "'%.*s' is not a %s id", (int)(word_length > 20 ? 20 : word_length), word,
+                     entry->scope == CONFIG_SCOPE_TAB ? "tab" : "panel");
             return -1;
         }
         entry->tab = (uint32_t)id;
@@ -145,7 +151,11 @@ int config_parse_line(Arena *arena, const char *line, size_t length, ConfigEntry
     }
     const ConfigKey *row = &config_keys[key];
     if (!(row->scopes & entry->scope)) {
-        snprintf(error, error_capacity, "%s cannot be set per %s", row->name, entry->scope == CONFIG_SCOPE_SITE ? "site" : "tab");
+        snprintf(error, error_capacity, "%s cannot be set per %s", row->name,
+                 entry->scope == CONFIG_SCOPE_SITE     ? "site"
+                 : entry->scope == CONFIG_SCOPE_TAB    ? "tab"
+                 : entry->scope == CONFIG_SCOPE_PANEL  ? "panel"
+                                                       : "global");
         return -1;
     }
     entry->key = (uint8_t)key;
@@ -172,6 +182,91 @@ int config_parse_line(Arena *arena, const char *line, size_t length, ConfigEntry
     // Per-key checks of free text. The template's text is never echoed: it may hold a token.
     if (key == CONFIG_SEARCH_TEMPLATE && value_length > 0 && !url_is_search_template(entry->value)) {
         snprintf(error, error_capacity, "search.template wants an http(s) URL with %%s where the words go");
+        return -1;
+    }
+    if (key == CONFIG_LAYOUT) {
+        ConfigPanelLine panel;
+        return config_panel_parse(entry->value, value_length, &panel, error, error_capacity);
+    }
+    return 0;
+}
+
+int config_panel_parse(const char *value, size_t length, ConfigPanelLine *line, char *error, size_t error_capacity)
+{
+    memset(line, 0, sizeof *line);
+    size_t at = 0;
+    const char *word = NULL;
+    size_t word_length = next_word(value, length, &at, &word);
+    char *end = NULL;
+    unsigned long parent = word_length > 0 && word_length < 11 ? strtoul(word, &end, 10) : 0;
+    if (word_length == 0 || word_length >= 11 || parent > UINT32_MAX || end != word + word_length) {
+        snprintf(error, error_capacity, "layout wants '<parent> <kind> <fraction> [<source> [active|<tab>]]'; '%.*s' is not a parent id",
+                 (int)(word_length > 20 ? 20 : word_length), word);
+        return -1;
+    }
+    line->parent = (uint32_t)parent;
+    word_length = next_word(value, length, &at, &word);
+    if (word_length == 7 && memcmp(word, "split-x", 7) == 0)
+        line->kind = CONFIG_PANEL_SPLIT_X;
+    else if (word_length == 7 && memcmp(word, "split-y", 7) == 0)
+        line->kind = CONFIG_PANEL_SPLIT_Y;
+    else if (word_length == 4 && memcmp(word, "page", 4) == 0)
+        line->kind = CONFIG_PANEL_PAGE;
+    else if (word_length == 4 && memcmp(word, "view", 4) == 0)
+        line->kind = CONFIG_PANEL_VIEW;
+    else {
+        snprintf(error, error_capacity, "layout: '%.*s' is not split-x, split-y, page or view", (int)(word_length > 20 ? 20 : word_length), word);
+        return -1;
+    }
+    word_length = next_word(value, length, &at, &word);
+    char number[24];
+    if (word_length == 0 || word_length >= sizeof number) {
+        snprintf(error, error_capacity, "layout: a fraction (0 to 1) must follow the kind");
+        return -1;
+    }
+    memcpy(number, word, word_length);
+    number[word_length] = 0;
+    char *number_end = NULL;
+    float fraction = strtof(number, &number_end);
+    if (number_end != number + word_length || !(fraction > 0.0f && fraction <= 1.0f)) {
+        snprintf(error, error_capacity, "layout: '%s' is not a fraction above 0 and at most 1", number);
+        return -1;
+    }
+    line->fraction = fraction;
+    word_length = next_word(value, length, &at, &word);
+    if (line->kind != CONFIG_PANEL_VIEW) {
+        if (word_length) {
+            snprintf(error, error_capacity, "layout: only a view names a source");
+            return -1;
+        }
+        return 0;
+    }
+    if (word_length == 0) {
+        snprintf(error, error_capacity, "layout: a view names its source (browser.tabs, tab.media...)");
+        return -1;
+    }
+    for (size_t index = 0; index < word_length; index++) {
+        char character = word[index];
+        int allowed = (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '.' || character == '-';
+        if (!allowed) {
+            snprintf(error, error_capacity, "layout: '%.*s' is not a source name", (int)(word_length > 40 ? 40 : word_length), word);
+            return -1;
+        }
+    }
+    line->source = word;
+    line->source_length = word_length;
+    word_length = next_word(value, length, &at, &word);
+    if (word_length == 0 || (word_length == 6 && memcmp(word, "active", 6) == 0))
+        return 0;
+    end = NULL;
+    unsigned long tab = word_length < 11 ? strtoul(word, &end, 10) : 0;
+    if (tab == 0 || tab > UINT32_MAX || end != word + word_length) {
+        snprintf(error, error_capacity, "layout: '%.*s' is not 'active' or a tab id", (int)(word_length > 20 ? 20 : word_length), word);
+        return -1;
+    }
+    line->tab = (uint32_t)tab;
+    if (next_word(value, length, &at, &word)) {
+        snprintf(error, error_capacity, "layout: nothing follows the tab");
         return -1;
     }
     return 0;
@@ -477,6 +572,8 @@ char *config_tree_text(const ConfigTree *tree, size_t *length)
             used += (size_t)snprintf(text + used, capacity - used, "%s\n", entry->value);
         else if (entry->scope == CONFIG_SCOPE_SITE)
             used += (size_t)snprintf(text + used, capacity - used, "site %s %s %s\n", entry->target, config_keys[entry->key].name, entry->value);
+        else if (entry->scope == CONFIG_SCOPE_PANEL)
+            used += (size_t)snprintf(text + used, capacity - used, "panel %u %s %s\n", entry->tab, config_keys[entry->key].name, entry->value);
         else
             used += (size_t)snprintf(text + used, capacity - used, "global %s %s\n", config_keys[entry->key].name, entry->value);
     }

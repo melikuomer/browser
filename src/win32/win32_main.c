@@ -7,6 +7,7 @@
 
 #include "error_log.h"
 #include "win32_bindings.h"
+#include "panels.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -381,10 +382,70 @@ static float console_height(App *app)
     return height < 140 ? 140 : height;
 }
 
-static float page_height(App *app)
+// The panel area (#104): below the chrome, above the console, the window's width. The page
+// fills it until the core lays panels out beside it (page_rect, from Platform.panels).
+static float area_height(App *app)
 {
     float height = (float)app->height / app->density - CHROME_HEIGHT - console_height(app);
     return height > 0 ? height : 0;
+}
+
+static int has_page_rect(App *app)
+{
+    return app->page_rect[2] > 0 && app->page_rect[3] > 0;
+}
+
+static float page_left(App *app)
+{
+    return has_page_rect(app) ? app->page_rect[0] : 0;
+}
+
+static float page_top(App *app)
+{
+    return CHROME_HEIGHT + (has_page_rect(app) ? app->page_rect[1] : 0);
+}
+
+static float page_width(App *app)
+{
+    return has_page_rect(app) ? app->page_rect[2] : view_width(app);
+}
+
+static float page_height(App *app)
+{
+    if (!has_page_rect(app))
+        return area_height(app);
+    // The area may have shrunk (the console opened) before the core laid the panels out again.
+    float bottom = app->page_rect[1] + app->page_rect[3];
+    float height = bottom > area_height(app) ? area_height(app) - app->page_rect[1] : app->page_rect[3];
+    return height > 0 ? height : 0;
+}
+
+// The panel under (x, y) in CSS px of the window, and the point in its own coordinates.
+static int panel_at(App *app, float x, float y, uint32_t *panel, float *panel_x, float *panel_y, float *panel_width)
+{
+    int found = 0;
+    float area_y = y - CHROME_HEIGHT;
+    if (area_y < 0 || area_y >= area_height(app))
+        return 0;
+    AcquireSRWLockShared(&app->lock);
+    for (uint32_t index = 0; index < app->shown_panel_count && !found; index++) {
+        const ShownPanel *shown = &app->shown_panels[index];
+        if (x >= shown->x && x < shown->x + shown->width && area_y >= shown->y && area_y < shown->y + shown->height) {
+            *panel = shown->id;
+            *panel_x = x - shown->x;
+            *panel_y = area_y - shown->y;
+            *panel_width = shown->width;
+            found = 1;
+        }
+    }
+    ReleaseSRWLockShared(&app->lock);
+    return found;
+}
+
+// 1 when (x, y) in CSS px of the window is on the page itself (not a panel, the chrome or the console).
+static int on_page(App *app, float x, float y)
+{
+    return x >= page_left(app) && x < page_left(app) + page_width(app) && y >= page_top(app) && y < page_top(app) + page_height(app);
 }
 
 static ShownTab *active_shown(App *app)
@@ -425,7 +486,15 @@ static void send_viewport(App *app)
 {
     if (!app->browser || app->width <= 0)
         return;
-    post(app, browser_post_viewport(app->browser, view_width(app), page_height(app), app->scroll_x, app->scroll_y, app->density));
+    // The area first: when it changes, the core lays the panels out again and the page rect it
+    // sends back posts the page's size here once more.
+    float area[2] = {view_width(app), area_height(app)};
+    if (area[0] != app->posted_area[0] || area[1] != app->posted_area[1]) {
+        app->posted_area[0] = area[0];
+        app->posted_area[1] = area[1];
+        post(app, browser_post_panel_area(app->browser, area[0], area[1]));
+    }
+    post(app, browser_post_viewport(app->browser, page_width(app), page_height(app), app->scroll_x, app->scroll_y, app->density));
 }
 
 // Clamps the scroll to the page and tells the core when it moved.
@@ -434,7 +503,7 @@ static void scroll_to(App *app, float x, float y)
     AcquireSRWLockShared(&app->lock);
     ShownTab *shown = active_shown(app);
     float maximum_y = content_height(shown) - page_height(app);
-    float maximum_x = content_width(shown) - view_width(app);
+    float maximum_x = content_width(shown) - page_width(app);
     ReleaseSRWLockShared(&app->lock);
     if (y > maximum_y)
         y = maximum_y;
@@ -580,16 +649,20 @@ static int video_callback(void *context, uint32_t surface, RasterImage *image)
     return 0;
 }
 
-static void draw_list(App *app, const char *list, size_t length, int32_t top, int32_t height, float scroll_x, float scroll_y, const ShownTab *images,
-                      uint32_t background)
+static void draw_list(App *app, const char *list, size_t length, int32_t left, int32_t top, int32_t width, int32_t height, float scroll_x, float scroll_y,
+                      const ShownTab *images, uint32_t background)
 {
-    if (height <= 0 || top >= app->height)
+    if (height <= 0 || top >= app->height || width <= 0 || left >= app->width)
         return;
     if (top + height > app->height)
         height = app->height - top;
+    if (left < 0)
+        left = 0;
+    if (left + width > app->width)
+        width = app->width - left;
     RasterTarget target;
-    target.pixels = app->pixels + (size_t)top * app->width;
-    target.width = app->width;
+    target.pixels = app->pixels + (size_t)top * app->width + (size_t)left;
+    target.width = width;
     target.height = height;
     target.stride = app->width;
     RasterView view;
@@ -801,21 +874,44 @@ static void paint(App *app)
     ShownTab *shown = active_shown(app);
     int32_t chrome_pixels = (int32_t)(CHROME_HEIGHT * app->density + 0.5f);
     int32_t console_pixels = (int32_t)(console_height(app) * app->density + 0.5f);
+    // Without panels the page takes the whole area in whole device pixels, exactly as before #104.
+    int32_t page_left_pixels = 0;
+    int32_t page_top_pixels = chrome_pixels;
+    int32_t page_width_pixels = app->width;
     int32_t page_pixels = app->height - chrome_pixels - console_pixels;
+    if (has_page_rect(app)) {
+        page_left_pixels = (int32_t)(page_left(app) * app->density + 0.5f);
+        page_top_pixels = (int32_t)(page_top(app) * app->density + 0.5f);
+        page_width_pixels = (int32_t)(page_width(app) * app->density + 0.5f);
+        page_pixels = (int32_t)(page_height(app) * app->density + 0.5f);
+    }
     if (shown && shown->list) {
-        draw_list(app, shown->list, shown->length, chrome_pixels, page_pixels, app->scroll_x, app->scroll_y, shown, 0xFFFFFFFFu);
-        paint_selection(app, chrome_pixels, chrome_pixels + page_pixels);
+        draw_list(app, shown->list, shown->length, page_left_pixels, page_top_pixels, page_width_pixels, page_pixels, app->scroll_x, app->scroll_y, shown,
+                  0xFFFFFFFFu);
+        paint_selection(app, page_top_pixels, page_top_pixels + page_pixels);
     } else
-        draw_list(app, NULL, 0, chrome_pixels, page_pixels, 0, 0, NULL, 0xFFFFFFFFu);
+        draw_list(app, NULL, 0, page_left_pixels, page_top_pixels, page_width_pixels, page_pixels, 0, 0, NULL, 0xFFFFFFFFu);
+    // The panels after the page: a selection highlight that runs past the page's right edge is
+    // covered by the panel beside it.
+    for (uint32_t index = 0; index < app->shown_panel_count; index++) {
+        const ShownPanel *panel = &app->shown_panels[index];
+        int32_t left = (int32_t)(panel->x * app->density + 0.5f);
+        int32_t top = chrome_pixels + (int32_t)(panel->y * app->density + 0.5f);
+        int32_t right = (int32_t)((panel->x + panel->width) * app->density + 0.5f);
+        int32_t bottom = chrome_pixels + (int32_t)((panel->y + panel->height) * app->density + 0.5f);
+        if (bottom > app->height - console_pixels)
+            bottom = app->height - console_pixels;
+        draw_list(app, panel->list, panel->length, left, top, right - left, bottom - top, 0, 0, NULL, 0xFFFFFFFFu);
+    }
     build_chrome(app);
     if (app->chrome.status[0]) {
         float width = text_width(app, FONT_FACE_REGULAR, 12, app->chrome.status, strlen(app->chrome.status)) + 16;
-        float top = CHROME_HEIGHT + page_height(app) - 22;
-        list_rect(app, 0, top, width, 22, 0xFFF1F3F4u, RECT_FILL);
-        list_text(app, 8, top + 15, 12, 0, 0xFF3C4043u, app->chrome.status, strlen(app->chrome.status));
+        float top = page_top(app) + page_height(app) - 22;
+        list_rect(app, page_left(app), top, width, 22, 0xFFF1F3F4u, RECT_FILL);
+        list_text(app, page_left(app) + 8, top + 15, 12, 0, 0xFF3C4043u, app->chrome.status, strlen(app->chrome.status));
     }
     if (app->console_open)
-        build_console(app, CHROME_HEIGHT + page_height(app));
+        build_console(app, CHROME_HEIGHT + area_height(app));
     if (app->select.active)
         build_select(app);
     if (app->focus == FOCUS_URL) {
@@ -824,7 +920,7 @@ static void paint(App *app)
         if (palette.mode != PALETTE_ADDRESS)
             build_palette(app, &palette);
     }
-    draw_list(app, app->chrome_list, app->chrome_list_length, 0, app->height, 0, 0, NULL, 0);
+    draw_list(app, app->chrome_list, app->chrome_list_length, 0, 0, app->width, app->height, 0, 0, NULL, 0);
     ReleaseSRWLockShared(&app->lock);
 }
 
@@ -971,7 +1067,7 @@ static void selection_press(App *app, float x, float y, int shift)
     ShownTab *shown = active_shown(app);
     TextPoint point;
     if (shown && shown->list &&
-        text_point_at(shown->list, shown->length, &measure, x + app->scroll_x, y - CHROME_HEIGHT + app->scroll_y, app->scroll_x, app->scroll_y, &point)) {
+        text_point_at(shown->list, shown->length, &measure, x - page_left(app) + app->scroll_x, y - page_top(app) + app->scroll_y, app->scroll_x, app->scroll_y, &point)) {
         if (shift && app->click_count == 1 && selection_list(app))
             text_select_extend(shown->list, shown->length, point, &app->page_selection);
         else
@@ -998,7 +1094,7 @@ static void selection_drag(App *app, float x, float y)
     const ShownTab *shown = selection_list(app);
     TextPoint point;
     if (shown &&
-        text_point_at(shown->list, shown->length, &measure, x + app->scroll_x, y - CHROME_HEIGHT + app->scroll_y, app->scroll_x, app->scroll_y, &point))
+        text_point_at(shown->list, shown->length, &measure, x - page_left(app) + app->scroll_x, y - page_top(app) + app->scroll_y, app->scroll_x, app->scroll_y, &point))
         text_select_extend(shown->list, shown->length, point, &app->page_selection);
     ReleaseSRWLockShared(&app->lock);
     InvalidateRect(app->window, NULL, FALSE);
@@ -1076,7 +1172,9 @@ static void paint_selection(App *app, int32_t top, int32_t bottom)
     uint32_t count = text_selection_boxes(shown->list, shown->length, &measure, &app->page_selection, app->scroll_x, app->scroll_y, boxes, 4096);
     if (count > 4096)
         count = 4096;
-    text_paint_boxes(app->pixels, app->width, bottom, app->width, app->density, app->scroll_x, app->scroll_y, top, boxes, count, 0x663390FFu);
+    // Beside panels the page starts page_left px in: a scroll that much smaller puts it there.
+    text_paint_boxes(app->pixels, app->width, bottom, app->width, app->density, app->scroll_x - page_left(app), app->scroll_y, top, boxes, count,
+                     0x663390FFu);
 }
 
 static void on_click(App *app, float x, float y)
@@ -1129,13 +1227,22 @@ static void on_click(App *app, float x, float y)
         InvalidateRect(app->window, NULL, FALSE);
         return;
     }
-    float page_top = CHROME_HEIGHT;
-    if (y < page_top || y >= page_top + page_height(app))
+    // A panel's: the core finds the row; the header's close mark closes it.
+    uint32_t panel = 0;
+    float panel_x = 0;
+    float panel_y = 0;
+    float panel_width = 0;
+    if (panel_at(app, x, y, &panel, &panel_x, &panel_y, &panel_width)) {
+        int close = panel_y < PANEL_HEADER_HEIGHT && panel_x >= panel_width - 22;
+        post(app, browser_post_panel_input(app->browser, panel, close ? 3 : 1, panel_x, panel_y, 0));
+        return;
+    }
+    if (!on_page(app, x, y))
         return;
     if (app->focus == FOCUS_URL || app->focus == FOCUS_CONSOLE)
         app->focus = FOCUS_PAGE;
-    float page_x = x + app->scroll_x;
-    float page_y = y - page_top + app->scroll_y;
+    float page_x = x - page_left(app) + app->scroll_x;
+    float page_y = y - page_top(app) + app->scroll_y;
     char href[4096];
     AcquireSRWLockShared(&app->lock);
     int has_link = link_at(active_shown(app), page_x, page_y, 2, href, sizeof href);
@@ -1310,6 +1417,10 @@ static void on_character(App *app, wchar_t unit)
 static void on_show(App *app)
 {
     AcquireSRWLockExclusive(&app->lock);
+    // #104: the page moved or changed size beside panels: the core lays it out for its new rect.
+    int page_moved = memcmp(app->page_rect, app->shown_page, sizeof app->page_rect) != 0;
+    if (page_moved)
+        memcpy(app->page_rect, app->shown_page, sizeof app->page_rect);
     ShownTab *shown = active_shown(app);
     float scroll_x = app->scroll_x;
     float scroll_y = app->scroll_y;
@@ -1361,6 +1472,8 @@ static void on_show(App *app)
         }
         free(title);
     }
+    if (page_moved)
+        send_viewport(app);
     if (scroll_changed) {
         app->scroll_x = -1;  // force scroll_to to see a change
         scroll_to(app, scroll_x, scroll_y);
@@ -1434,6 +1547,18 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wide,
     }
     case WM_MOUSEWHEEL: {
         float notches = (float)GET_WHEEL_DELTA_WPARAM(wide) / WHEEL_DELTA;
+        // The wheel's point is in screen coordinates: over a panel it scrolls the panel's rows,
+        // three a notch as the page scrolls three lines.
+        POINT point = {(short)LOWORD(long_parameter), (short)HIWORD(long_parameter)};
+        ScreenToClient(window, &point);
+        uint32_t wheel_panel = 0;
+        float wheel_x = 0;
+        float wheel_y = 0;
+        float wheel_width = 0;
+        if (panel_at(app, (float)point.x / app->density, (float)point.y / app->density, &wheel_panel, &wheel_x, &wheel_y, &wheel_width)) {
+            post(app, browser_post_panel_input(app->browser, wheel_panel, 2, wheel_x, wheel_y, notches > 0 ? -3 : 3));
+            return 0;
+        }
         if (GetKeyState(VK_SHIFT) < 0)
             scroll_to(app, app->scroll_x - notches * SCROLL_LINE * 3, app->scroll_y);
         else
@@ -1449,7 +1574,7 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wide,
         // On the page (not the chrome, the console or a popup): a selection starts.
         float x = (float)(short)LOWORD(long_parameter) / app->density;
         float y = (float)(short)HIWORD(long_parameter) / app->density;
-        if (!app->select.active && !hit_at(x, y) && y >= CHROME_HEIGHT && y < CHROME_HEIGHT + page_height(app))
+        if (!app->select.active && !hit_at(x, y) && on_page(app, x, y))
             selection_press(app, x, y, (wide & MK_SHIFT) != 0);
         return 0;
     }
@@ -1470,8 +1595,9 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wide,
         app->selecting = 0;
         return 0;
     case WM_RBUTTONUP: {
+        float x = (float)(short)LOWORD(long_parameter) / app->density;
         float y = (float)(short)HIWORD(long_parameter) / app->density;
-        if (y >= CHROME_HEIGHT && y < CHROME_HEIGHT + page_height(app))
+        if (on_page(app, x, y))
             selection_menu(app, (short)LOWORD(long_parameter), (short)HIWORD(long_parameter));
         return 0;
     }
@@ -1482,9 +1608,9 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wide,
             selection_drag(app, x, y);
         char href[4096];
         int over = 0;
-        if (y >= CHROME_HEIGHT && y < CHROME_HEIGHT + page_height(app)) {
+        if (on_page(app, x, y)) {
             AcquireSRWLockShared(&app->lock);
-            over = link_at(active_shown(app), x + app->scroll_x, y - CHROME_HEIGHT + app->scroll_y, 0, href, sizeof href);
+            over = link_at(active_shown(app), x - page_left(app) + app->scroll_x, y - page_top(app) + app->scroll_y, 0, href, sizeof href);
             ReleaseSRWLockShared(&app->lock);
         }
         app->hovering_link = over;

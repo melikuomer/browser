@@ -1,0 +1,42 @@
+(host cc: clang version 22.1.8; sanitize: none)
+/home/meliksah/projects/browser-wt/viz/src/c/browser_about.c:385:93: error: missing field 'question' initializer [-Werror,-Wmissing-field-initializers]
+  385 |     {"dom", "What is in the page's document, and which computed style did each element get?"},
+      |                                                                                             ^
+/home/meliksah/projects/browser-wt/viz/src/c/browser_about.c:386:67: error: missing field 'question' initializer [-Werror,-Wmissing-field-initializers]
+  386 |     {"layout", "Where did layout put each box, and how big is it?"},
+      |                                                                   ^
+/home/meliksah/projects/browser-wt/viz/src/c/browser_about.c:387:87: error: missing field 'question' initializer [-Werror,-Wmissing-field-initializers]
+  387 |     {"displaylist", "What exactly is drawn, in paint order: kind, rect, clip, colour?"},
+      |                                                                                       ^
+/home/meliksah/projects/browser-wt/viz/src/c/browser_about.c:388:88: error: missing field 'question' initializer [-Werror,-Wmissing-field-initializers]
+  388 |     {"memory", "Which arenas hold how much, per lifetime, and the most each ever held?"},
+      |                                                                                        ^
+/home/meliksah/projects/browser-wt/viz/src/c/browser_about.c:389:103: error: missing field 'question' initializer [-Werror,-Wmissing-field-initializers]
+  389 |     {"fetch", "Which requests are in flight or cancelled, how many were made, how many bytes came in?"},
+      |                                                                                                       ^
+/home/meliksah/projects/browser-wt/viz/src/c/browser_about.c:390:104: error: missing field 'question' initializer [-Werror,-Wmissing-field-initializers]
+  390 |     {"scriptcache", "Which scripts skip compiling, how often the cache hits, what waits to be written?"},
+      |                                                                                                        ^
+/home/meliksah/projects/browser-wt/viz/src/c/browser_about.c:391:61: error: missing field 'question' initializer [-Werror,-Wmissing-field-initializers]
+  391 |     {"workers", "Which Web Workers run, and for which page?"},
+      |                                                             ^
+/home/meliksah/projects/browser-wt/viz/src/c/browser_about.c:392:108: error: missing field 'question' initializer [-Werror,-Wmissing-field-initializers]
+  392 |     {"media", "Which media elements play what: state, buffered ranges, decoders, frames shown and dropped?"},
+      |                                                                                                            ^
+/home/meliksah/projects/browser-wt/viz/src/c/browser_about.c:393:92: error: missing field 'question' initializer [-Werror,-Wmissing-field-initializers]
+  393 |     {"timing", "Where did the page's load time go, and what has the engine counted so far?"},
+      |                                                                                            ^
+/home/meliksah/projects/browser-wt/viz/src/c/browser_about.c:394:108: error: missing field 'question' initializer [-Werror,-Wmissing-field-initializers]
+  394 |     {"log", "What went wrong: uncaught errors, console.error, missing web APIs, network and HTTP failures?"},
+      |                                                                                                            ^
+/home/meliksah/projects/browser-wt/viz/src/c/browser_about.c:395:112: error: missing field 'question' initializer [-Werror,-Wmissing-field-initializers]
+  395 |     {"config", "Which settings are in effect for this tab's site, where does each come from? Change them here."},
+      |                                                                                                                ^
+/home/meliksah/projects/browser-wt/viz/src/c/browser_about.c:396:71: error: missing field 'question' initializer [-Werror,-Wmissing-field-initializers]
+  396 |     {"downloads", "What was saved, where, how big, and did it finish?"},
+      |                                                                       ^
+/home/meliksah/projects/browser-wt/viz/src/c/browser_about.c:397:67: error: missing field 'question' initializer [-Werror,-Wmissing-field-initializers]
+  397 |     {"about", "Which pages there are, and which tab they look at."},
+      |                                                                   ^
+13 errors generated.
+exit 1

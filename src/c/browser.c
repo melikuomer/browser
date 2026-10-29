@@ -189,6 +189,18 @@ int browser_post_viewport(Browser *browser, float width, float height, float scr
     return post_simple(browser, EVENT_VIEWPORT, &event, sizeof event);
 }
 
+int browser_post_panel_area(Browser *browser, float width, float height)
+{
+    float area[2] = {width, height};
+    return post_simple(browser, EVENT_PANEL_AREA, area, sizeof area);
+}
+
+int browser_post_panel_input(Browser *browser, uint32_t panel, int kind, float x, float y, int32_t delta)
+{
+    PanelInput input = {panel, (uint32_t)kind, x, y, delta};
+    return post_simple(browser, EVENT_PANEL_INPUT, &input, sizeof input);
+}
+
 typedef struct TapEvent {
     float x;
     float y;
@@ -303,6 +315,9 @@ void browser_request_frame(Browser *browser)
 void browser_mark_chrome(Browser *browser)
 {
     browser->chrome_dirty = 1;
+    // Whatever changed the chrome (a tab switched, opened or closed, a load began or ended) can
+    // change what a panel watching "the active tab" shows: refresh at the next run, not 250 ms on.
+    browser->panels_dirty = 1;
 }
 
 void browser_mark_session(Browser *browser)
@@ -1036,6 +1051,18 @@ static void handle_event(Browser *browser, uint32_t kind, const uint8_t *payload
     case EVENT_IMAGE_DECODED:
         tab_image_decoded(browser, payload, length);
         break;
+    case EVENT_PANEL_AREA: {
+        float area[2];
+        memcpy(area, payload, sizeof area);
+        panels_area(browser, area[0], area[1]);
+        break;
+    }
+    case EVENT_PANEL_INPUT: {
+        PanelInput input;
+        memcpy(&input, payload, sizeof input);
+        panels_input(browser, &input);
+        break;
+    }
     case EVENT_WORKER:
         // One post per batch from any worker of any tab: every tab's workers are polled (a few
         // handles each), and a tab that heard something runs what follows script.
@@ -1161,7 +1188,8 @@ int64_t browser_run(Browser *browser)
     pthread_mutex_unlock(&inbox->lock);
     if (pending)
         return 0;
-    int64_t next = -1;
+    // Panels last: they show what this run left. With no layout lines this is a compare or two.
+    int64_t next = panels_run(browser);
     now = browser_now(browser);
     for (uint32_t index = 0; index < browser->tab_count; index++) {
         int64_t due = browser->tabs[index]->timer_due;
@@ -1350,8 +1378,9 @@ Browser *browser_create(const BrowserConfig *config)
     browser->arena = arena_create(16 * 1024);
     browser->frame = arena_create(256 * 1024);
     browser->scratch = arena_create(64 * 1024);
+    browser->panel_frame = arena_create(64 * 1024);
     browser->js = js_process_create();
-    if (!browser->arena || !browser->frame || !browser->scratch || !browser->js) {
+    if (!browser->arena || !browser->frame || !browser->scratch || !browser->panel_frame || !browser->js) {
         browser_destroy(browser);
         return NULL;
     }
@@ -1479,6 +1508,8 @@ void browser_destroy(Browser *browser)
         arena_destroy(browser->frame);
     if (browser->scratch)
         arena_destroy(browser->scratch);
+    if (browser->panel_frame)
+        arena_destroy(browser->panel_frame);
     free(browser);
 }
 

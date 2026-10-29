@@ -209,7 +209,7 @@ static void progressive_cases(void)
     browser_post_navigate(browser, "about:media", 11);
     host_run_until_loaded(&host, 5000);
     expect(&host, "about_media_platform_counts",
-           "var p = document.getElementById('media-platform'); p ? [/decoders 0 open/.test(p.textContent),"
+           "var p = document.querySelector('.row[data-name=platform]'); p ? [/decoders 0 open/.test(p.textContent),"
            " /audio sinks 0 open/.test(p.textContent), /\\(([1-9][0-9]*) opened, \\1 closed\\)/.test(p.textContent)].join(' ') : 'no line'",
            "true true true", 2000);
     stop(&host);
@@ -560,7 +560,7 @@ static void threaded_mse_cases(int threaded)
     double took = atof(evaluate(browser, "appendTook"));
     PictureStats during = pictures_between(&host, offset + (int64_t)from, offset + (int64_t)(from + took));
     MediaRuntimeReport runtime;
-    js_tab_media_runtime(browser_tab_js(browser, browser_active_tab(browser)), &runtime);
+    js_tab_media_runtime(browser_tab_js(browser, browser_active_tab(browser)), &runtime, 1);
     snprintf(detail, sizeof detail,
              "%s: %s bytes appended in %.0f ms (append task to updateend); pictures in that span %u, longest gap %lld ms; core holds of the "
              "media lock: append %llu, longest %.1f ms, p99 %.1f ms; other longest %.1f ms",

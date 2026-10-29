@@ -1,0 +1,108 @@
+(gcc 22.1.8 -O2 both sides; openjdk version "21.0.12.1" 2026-08-18 LTS; A = ade2111 (core), B = 0daf6e4+dirty;
+ 15 rounds x A,B,A2, 5 loads per site per process after 1 warm-up; load at start 1.90 1.74 1.66)
+A 1 RESULT example first_paint_ms 5.57 complete_ms 5.81 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 1 RESULT marginalia first_paint_ms 18.15 complete_ms 20.76 jni_first_paint 20 jni_complete 24 jni_settled 26 items 324 runs 5
+B 1 RESULT example first_paint_ms 5.37 complete_ms 5.79 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+B 1 RESULT marginalia first_paint_ms 15.21 complete_ms 19.24 jni_first_paint 20 jni_complete 24 jni_settled 26 items 324 runs 5
+A2 1 RESULT example first_paint_ms 5.42 complete_ms 5.65 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A2 1 RESULT marginalia first_paint_ms 28.83 complete_ms 34.09 jni_first_paint 22 jni_complete 26 jni_settled 28 items 324 runs 5
+round 1 done, load 2.02 1.77 1.67
+A 2 RESULT example first_paint_ms 6.29 complete_ms 6.67 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 2 RESULT marginalia first_paint_ms 20.76 complete_ms 23.98 jni_first_paint 20 jni_complete 24 jni_settled 26 items 324 runs 5
+B 2 RESULT example first_paint_ms 5.76 complete_ms 6.32 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+B 2 RESULT marginalia first_paint_ms 22.02 complete_ms 24.81 jni_first_paint 23 jni_complete 27 jni_settled 29 items 324 runs 5
+A2 2 RESULT example first_paint_ms 6.02 complete_ms 6.69 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A2 2 RESULT marginalia first_paint_ms 18.28 complete_ms 24.76 jni_first_paint 22 jni_complete 26 jni_settled 28 items 324 runs 5
+round 2 done, load 1.79 1.73 1.66
+A 3 RESULT example first_paint_ms 6.06 complete_ms 6.48 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 3 RESULT marginalia first_paint_ms 20.22 complete_ms 26.14 jni_first_paint 23 jni_complete 27 jni_settled 29 items 324 runs 5
+B 3 RESULT example first_paint_ms 6.23 complete_ms 6.71 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+B 3 RESULT marginalia first_paint_ms 17.93 complete_ms 20.54 jni_first_paint 22 jni_complete 26 jni_settled 28 items 324 runs 5
+A2 3 RESULT example first_paint_ms 5.99 complete_ms 6.25 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A2 3 RESULT marginalia first_paint_ms 20.45 complete_ms 25.34 jni_first_paint 22 jni_complete 26 jni_settled 28 items 324 runs 5
+round 3 done, load 1.62 1.69 1.65
+A 4 RESULT example first_paint_ms 6.05 complete_ms 6.54 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 4 RESULT marginalia first_paint_ms 19.75 complete_ms 23.56 jni_first_paint 22 jni_complete 26 jni_settled 28 items 324 runs 5
+B 4 RESULT example first_paint_ms 5.55 complete_ms 6.19 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+B 4 RESULT marginalia first_paint_ms 21.13 complete_ms 26.21 jni_first_paint 20 jni_complete 24 jni_settled 26 items 324 runs 5
+A2 4 RESULT example first_paint_ms 6.34 complete_ms 6.83 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A2 4 RESULT marginalia first_paint_ms 20.30 complete_ms 24.03 jni_first_paint 22 jni_complete 26 jni_settled 28 items 324 runs 5
+round 4 done, load 1.55 1.68 1.64
+A 5 RESULT example first_paint_ms 6.29 complete_ms 6.70 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 5 RESULT marginalia first_paint_ms 21.31 complete_ms 25.23 jni_first_paint 22 jni_complete 26 jni_settled 28 items 324 runs 5
+B 5 RESULT example first_paint_ms 6.05 complete_ms 7.35 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+B 5 RESULT marginalia first_paint_ms 28.70 complete_ms 32.52 jni_first_paint 21 jni_complete 25 jni_settled 27 items 324 runs 5
+A2 5 RESULT example first_paint_ms 5.39 complete_ms 5.69 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A2 5 RESULT marginalia first_paint_ms 16.05 complete_ms 18.72 jni_first_paint 20 jni_complete 24 jni_settled 26 items 324 runs 5
+round 5 done, load 1.49 1.66 1.63
+A 6 RESULT example first_paint_ms 5.42 complete_ms 5.81 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 6 RESULT marginalia first_paint_ms 15.02 complete_ms 17.45 jni_first_paint 23 jni_complete 27 jni_settled 29 items 324 runs 5
+B 6 RESULT example first_paint_ms 6.05 complete_ms 6.50 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+B 6 RESULT marginalia first_paint_ms 19.10 complete_ms 23.46 jni_first_paint 20 jni_complete 24 jni_settled 26 items 324 runs 5
+A2 6 RESULT example first_paint_ms 6.13 complete_ms 6.47 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A2 6 RESULT marginalia first_paint_ms 17.97 complete_ms 23.18 jni_first_paint 20 jni_complete 24 jni_settled 26 items 324 runs 5
+round 6 done, load 1.42 1.64 1.63
+A 7 RESULT example first_paint_ms 5.52 complete_ms 5.96 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 7 RESULT marginalia first_paint_ms 20.71 complete_ms 25.78 jni_first_paint 20 jni_complete 26 jni_settled 28 items 324 runs 5
+B 7 RESULT example first_paint_ms 5.75 complete_ms 6.22 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+B 7 RESULT marginalia first_paint_ms 17.66 complete_ms 20.49 jni_first_paint 22 jni_complete 26 jni_settled 28 items 324 runs 5
+A2 7 RESULT example first_paint_ms 6.28 complete_ms 6.97 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A2 7 RESULT marginalia first_paint_ms 19.51 complete_ms 22.53 jni_first_paint 20 jni_complete 24 jni_settled 26 items 324 runs 5
+round 7 done, load 1.71 1.69 1.65
+A 8 RESULT example first_paint_ms 6.04 complete_ms 6.50 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 8 RESULT marginalia first_paint_ms 18.53 complete_ms 22.28 jni_first_paint 20 jni_complete 24 jni_settled 26 items 324 runs 5
+B 8 RESULT example first_paint_ms 6.58 complete_ms 9.23 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+B 8 RESULT marginalia first_paint_ms 28.20 complete_ms 37.96 jni_first_paint 21 jni_complete 25 jni_settled 27 items 324 runs 5
+A2 8 RESULT example first_paint_ms 10.16 complete_ms 10.95 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A2 8 RESULT marginalia first_paint_ms 29.10 complete_ms 36.19 jni_first_paint 23 jni_complete 27 jni_settled 29 items 324 runs 5
+round 8 done, load 2.38 1.84 1.70
+A 9 RESULT example first_paint_ms 6.05 complete_ms 6.39 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 9 RESULT marginalia first_paint_ms 22.94 complete_ms 35.51 jni_first_paint 22 jni_complete 26 jni_settled 28 items 324 runs 5
+B 9 RESULT example first_paint_ms 7.20 complete_ms 8.40 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+B 9 RESULT marginalia first_paint_ms 18.44 complete_ms 23.11 jni_first_paint 20 jni_complete 24 jni_settled 26 items 324 runs 5
+A2 9 RESULT example first_paint_ms 5.51 complete_ms 5.78 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A2 9 RESULT marginalia first_paint_ms 17.88 complete_ms 23.09 jni_first_paint 22 jni_complete 26 jni_settled 28 items 324 runs 5
+round 9 done, load 2.51 1.89 1.72
+A 10 RESULT example first_paint_ms 5.83 complete_ms 6.25 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 10 RESULT marginalia first_paint_ms 20.68 complete_ms 23.20 jni_first_paint 20 jni_complete 24 jni_settled 26 items 324 runs 5
+B 10 RESULT example first_paint_ms 6.22 complete_ms 6.63 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+B 10 RESULT marginalia first_paint_ms 20.80 complete_ms 25.25 jni_first_paint 21 jni_complete 25 jni_settled 27 items 324 runs 5
+A2 10 RESULT example first_paint_ms 5.73 complete_ms 6.20 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A2 10 RESULT marginalia first_paint_ms 20.57 complete_ms 23.62 jni_first_paint 23 jni_complete 27 jni_settled 29 items 324 runs 5
+round 10 done, load 2.77 1.98 1.75
+A 11 RESULT example first_paint_ms 6.09 complete_ms 6.55 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 11 RESULT marginalia first_paint_ms 19.13 complete_ms 23.04 jni_first_paint 21 jni_complete 25 jni_settled 27 items 324 runs 5
+B 11 RESULT example first_paint_ms 6.05 complete_ms 6.58 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+B 11 RESULT marginalia first_paint_ms 17.91 complete_ms 22.95 jni_first_paint 20 jni_complete 24 jni_settled 26 items 324 runs 5
+A2 11 RESULT example first_paint_ms 5.85 complete_ms 6.28 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A2 11 RESULT marginalia first_paint_ms 20.82 complete_ms 23.73 jni_first_paint 20 jni_complete 24 jni_settled 26 items 324 runs 5
+round 11 done, load 2.89 2.05 1.78
+A 12 RESULT example first_paint_ms 5.70 complete_ms 6.11 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 12 RESULT marginalia first_paint_ms 18.91 complete_ms 21.50 jni_first_paint 22 jni_complete 26 jni_settled 28 items 324 runs 5
+B 12 RESULT example first_paint_ms 6.06 complete_ms 6.52 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+B 12 RESULT marginalia first_paint_ms 19.52 complete_ms 22.97 jni_first_paint 21 jni_complete 27 jni_settled 29 items 324 runs 5
+A2 12 RESULT example first_paint_ms 5.53 complete_ms 5.73 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A2 12 RESULT marginalia first_paint_ms 18.25 complete_ms 21.21 jni_first_paint 22 jni_complete 26 jni_settled 28 items 324 runs 5
+round 12 done, load 2.52 2.01 1.77
+A 13 RESULT example first_paint_ms 5.46 complete_ms 5.68 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 13 RESULT marginalia first_paint_ms 14.60 complete_ms 17.17 jni_first_paint 21 jni_complete 25 jni_settled 27 items 324 runs 5
+B 13 RESULT example first_paint_ms 5.25 complete_ms 5.44 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+B 13 RESULT marginalia first_paint_ms 15.15 complete_ms 18.17 jni_first_paint 20 jni_complete 26 jni_settled 28 items 324 runs 5
+A2 13 RESULT example first_paint_ms 5.36 complete_ms 5.55 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A2 13 RESULT marginalia first_paint_ms 14.68 complete_ms 17.54 jni_first_paint 23 jni_complete 29 jni_settled 31 items 324 runs 5
+round 13 done, load 1.96 1.91 1.74
+A 14 RESULT example first_paint_ms 5.78 complete_ms 6.10 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 14 RESULT marginalia first_paint_ms 15.86 complete_ms 18.54 jni_first_paint 22 jni_complete 26 jni_settled 28 items 324 runs 5
+B 14 RESULT example first_paint_ms 5.52 complete_ms 5.77 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+B 14 RESULT marginalia first_paint_ms 14.79 complete_ms 17.50 jni_first_paint 22 jni_complete 26 jni_settled 28 items 324 runs 5
+A2 14 RESULT example first_paint_ms 5.56 complete_ms 5.92 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A2 14 RESULT marginalia first_paint_ms 14.19 complete_ms 17.28 jni_first_paint 20 jni_complete 24 jni_settled 26 items 324 runs 5
+round 14 done, load 1.68 1.85 1.72
+A 15 RESULT example first_paint_ms 6.04 complete_ms 6.44 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A 15 RESULT marginalia first_paint_ms 15.35 complete_ms 17.88 jni_first_paint 23 jni_complete 27 jni_settled 29 items 324 runs 5
+B 15 RESULT example first_paint_ms 6.33 complete_ms 6.84 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+B 15 RESULT marginalia first_paint_ms 15.41 complete_ms 17.81 jni_first_paint 22 jni_complete 28 jni_settled 30 items 324 runs 5
+A2 15 RESULT example first_paint_ms 6.08 complete_ms 6.37 jni_first_paint 10 jni_complete 15 jni_settled 15 items 4 runs 5
+A2 15 RESULT marginalia first_paint_ms 15.06 complete_ms 17.83 jni_first_paint 22 jni_complete 26 jni_settled 28 items 324 runs 5
+round 15 done, load 1.46 1.79 1.70
+exit 0

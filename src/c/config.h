@@ -35,6 +35,9 @@ enum {
     CONFIG_SCOPE_GLOBAL = 1,
     CONFIG_SCOPE_SITE = 2,
     CONFIG_SCOPE_TAB = 4,
+    // #104: one node of the panel layout per line ("panel <id> layout ..."); the id is in
+    // ConfigEntry.tab. Written to the file like global and site entries.
+    CONFIG_SCOPE_PANEL = 8,
 };
 
 typedef enum ConfigType {
@@ -52,6 +55,7 @@ typedef enum ConfigKeyId {
     CONFIG_SCRIPT_CACHE,
     CONFIG_UA,
     CONFIG_VIDEO_OFFSCREEN_PAUSE,
+    CONFIG_LAYOUT,
     CONFIG_KEY_COUNT,
     // Not a key: a comment or blank line of the user's file, kept so a rewrite keeps it.
     CONFIG_COMMENT = 255,
@@ -72,7 +76,7 @@ typedef struct ConfigEntry {
     uint8_t key;      // ConfigKeyId, or CONFIG_COMMENT
     uint8_t scope;    // CONFIG_SCOPE_*
     uint8_t shipped;  // from the shipped defaults: never written to the user's file
-    uint32_t tab;     // CONFIG_SCOPE_TAB: the tab's id
+    uint32_t tab;     // CONFIG_SCOPE_TAB: the tab's id; CONFIG_SCOPE_PANEL: the panel's id
     const char *target;  // CONFIG_SCOPE_SITE: the host, lowercase; else NULL
     const char *value;   // comments: the whole line
 } ConfigEntry;
@@ -121,6 +125,27 @@ const ConfigEntry *config_resolve(const ConfigTree *tree, ConfigKeyId key, uint3
 const char *config_value(const ConfigTree *tree, ConfigKeyId key, uint32_t tab, const char *host);
 // CONFIG_SWITCH keys: 1 for on.
 int config_switch(const ConfigTree *tree, ConfigKeyId key, uint32_t tab, const char *host);
+
+// A layout line's value (#104): "<parent> <kind> <fraction> [<source> [active|<tab id>]]", kind
+// split-x, split-y, page or view (a view names a source). Only the shape is checked here: which
+// sources exist and whether the parents form a tree is the panel tree's business each refresh
+// (panels.c), so a file naming a source a later build dropped still loads.
+enum {
+    CONFIG_PANEL_SPLIT_X = 1,
+    CONFIG_PANEL_SPLIT_Y = 2,
+    CONFIG_PANEL_PAGE = 3,
+    CONFIG_PANEL_VIEW = 4,
+};
+typedef struct ConfigPanelLine {
+    uint32_t parent;     // 0: the root's place
+    uint8_t kind;        // CONFIG_PANEL_*
+    float fraction;      // of the parent's extent, (0, 1]
+    const char *source;  // into the value; NULL unless a view
+    size_t source_length;
+    uint32_t tab;        // 0: the active tab
+} ConfigPanelLine;
+// 0, or -1 with error filled in.
+int config_panel_parse(const char *value, size_t length, ConfigPanelLine *line, char *error, size_t error_capacity);
 
 // The user's file for tree: "config 1", then the user's entries and comments in order (shipped
 // and tab entries are not the file's). malloc'd, NUL-terminated.
