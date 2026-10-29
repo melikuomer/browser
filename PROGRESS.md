@@ -6372,3 +6372,19 @@
   0 failed; linux_media 13/0/0, web_globals 459/0/0, media_element 70/0/0, browser 196/0/0; skipped under SANITIZE as
   always: linux_smoke, DomTest, BrowserTest, raster_diff; the one ASan SEGV is error_log's crash child, by design).
   TSan on the new suite [logs/172336-109-tsan-linux-media.log]: 13/0/0, ThreadSanitizer warnings 0.
+
+## #136 merge heap 34b117e (#109) into main (worker w-34d028, 2026-10-29)
+
+- INBOX read (nothing newer than the 2026-10-28 #131 entry). Merged only 34b117e (#109: the libswscale overrun fix in
+  src/linux/linux_media.c and tests/test_linux_media.c); later heap commits stay on heap. No conflicts (merge base
+  3208dc5 = main's tip). The merge commit eed636a was made and gated in a temporary worktree, then main was
+  fast-forwarded to it, so main never sat half-merged during the gates.
+- Suites on eed636a (clang 22.1.8) [logs/185233-136-suites.log]: "suites failed 0"; linux_media "passed 13 failed 0
+  skipped 0" (new); web_globals "passed 459 failed 0 skipped 0" (+6 from #109); about 114/0/0; browser 196/0/0;
+  media_element 71/0/0; wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 15)"; linux_smoke 30/0/0;
+  html5lib_tokenizer skipped 60 (standing).
+- ASan+UBSan (gcc 14.2.0): the first run [logs/185233-136-asan.log] is void: its worktree was on the 2 GB /tmp tmpfs
+  and the link ran out of space ("No space left on device"; my worktree, now removed). Rerun on the same commit in
+  ~/projects/browser-wt/merge136 [logs/193207-136-asan-2.log]: "suites failed 0"; the one AddressSanitizer SEGV is
+  test_error_log's deliberate crash child; media_element 70/0/0 (the timing check compiled out under sanitizers).
+- No release build, nothing published.
