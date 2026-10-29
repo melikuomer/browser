@@ -7,10 +7,12 @@
 // cache finishes what is queued.
 #include <dirent.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "check.h"
@@ -512,14 +514,22 @@ static void *flush_in_thread(void *unused)
 
 // Bug hunt m17 F12: script_cache_flush waits on `idle` for "nothing queued that may run, nothing
 // in hand". Pausing the writer mid-job makes that true once the job ends, but the writer only
-// signalled `idle` with an empty queue, so flush slept until someone unpaused. Three scripts big
-// enough that each write takes far longer than the few ms between the flush and the pause.
+// signalled `idle` with an empty queue, so flush slept until someone unpaused.
+//
+// Driven through the writer's states, with no sleeps that assume how long a write takes (#122:
+// the old version paused 10 ms after the flush started and allowed 2 s; when the writer had
+// already finished job 1 the pause landed on job 2, which under ASan at nice 10 took longer).
+// The writer is paused while the three scripts are queued, so it holds nothing; unpaused, it
+// takes job 1, and it is paused again the moment the queue shows that. A 2 MB script takes the
+// writer far longer than that check, and the test says so if it ever did not (writes != 0).
 static void test_flush_returns_when_paused_mid_job(void)
 {
     empty_directory();
     JsProcess *process = js_process_create();
     js_process_set_script_cache(process, directory, "engine-1", 256u << 20);
     script_cache_flush(process->script_cache);
+    paused_cache = process->script_cache;
+    script_cache_pause_writer(paused_cache, 1);
     size_t size = (size_t)2 << 20;
     char *body = malloc(size);
     for (int which = 0; which < 3; which++) {
@@ -531,38 +541,37 @@ static void test_flush_returns_when_paused_mid_job(void)
         free(run_page(process, url, body));
     }
     free(body);
-    paused_cache = process->script_cache;
     ScriptCacheStats stats;
-    for (int wait = 0; wait < 500; wait++) {
+    js_process_script_cache_stats(process, &stats);
+    int queued_while_paused = stats.queued == 3 && stats.writes == 0;
+    script_cache_pause_writer(paused_cache, 0);
+    do {
+        sched_yield();
         js_process_script_cache_stats(process, &stats);
-        if (stats.queued <= 2)
-            break;  // the writer has taken the first one
-        usleep(10000);
-    }
+    } while (stats.queued == 3);
+    script_cache_pause_writer(paused_cache, 1);
+    js_process_script_cache_stats(process, &stats);
+    int job_in_hand = stats.queued == 2 && stats.writes == 0;
     flush_returned = 0;
     pthread_t thread;
     pthread_create(&thread, NULL, flush_in_thread, NULL);
-    usleep(10000);
-    script_cache_pause_writer(paused_cache, 1);
-    // The job in hand finishes (the writer runs at nice 10: seconds on a loaded machine), then
-    // flush has nothing left to wait for.
-    uint64_t written = 0;
-    for (int wait = 0; wait < 6000 && written == 0; wait++) {
-        js_process_script_cache_stats(process, &stats);
-        written = stats.writes;
-        if (written == 0)
-            usleep(10000);
-    }
-    for (int wait = 0; wait < 200 && !flush_returned; wait++)
-        usleep(10000);
-    int returned = flush_returned;
-    script_cache_pause_writer(paused_cache, 0);
-    pthread_join(thread, NULL);
+    // Flush returns when job 1 ends; with F12 it would wait for an unpause that never comes.
+    // The deadline only bounds a failing run: a write never takes a minute.
+    struct timespec deadline;
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    deadline.tv_sec += 60;
+    int joined = pthread_timedjoin_np(thread, NULL, &deadline) == 0;
     js_process_script_cache_stats(process, &stats);
-    char detail[160];
-    snprintf(detail, sizeof detail, "flush %s 2 s after the paused writer finished its job (writes then %llu, at the end %llu)",
-             returned ? "returned" : "still waiting", (unsigned long long)written, (unsigned long long)stats.writes);
-    check(written == 1 && returned, "flush_returns_when_paused_mid_job", detail);
+    uint64_t written = stats.writes;
+    uint64_t queued = stats.queued;
+    script_cache_pause_writer(paused_cache, 0);
+    if (!joined)
+        pthread_join(thread, NULL);
+    char detail[200];
+    snprintf(detail, sizeof detail, "queued while paused %d, job 1 in hand at the pause %d, flush %s, then writes %llu queued %llu",
+             queued_while_paused, job_in_hand, joined ? "returned" : "still waiting after 60 s", (unsigned long long)written,
+             (unsigned long long)queued);
+    check(queued_while_paused && job_in_hand && joined && written == 1 && queued == 2, "flush_returns_when_paused_mid_job", detail);
     js_process_destroy(process);
 }
 

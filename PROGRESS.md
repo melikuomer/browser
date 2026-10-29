@@ -6534,3 +6534,37 @@
   linux_smoke, DomTest, BrowserTest, raster_diff.
 - Gates green on 2c8f068; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
   than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched.
+
+## #122 (worker w-d6b255, 2026-10-30): script_cache flush_returns_when_paused_mid_job under ASan
+
+- Claimed 00:5x. Usage 73 % weekly (guard 85 %). Inbox read to 2026-10-28. heap fast-forwarded to main 0264a08.
+  Seen once more by me during #117's gate (2 of 4 ASan runs of the unchanged suite failed, logs on branch cf).
+- Reading (src/c/script_cache.c writer_main/flush/pause, tests/test_script_cache.c:517): the test queues three 2 MB
+  scripts with run_page, one after another on the JS thread, while the writer already compiles the first. It then
+  polls until `queued <= 2` and pauses 10 ms after starting the flush. Nothing stops the writer from having finished
+  job 1 and taken job 2 before that pause: then the pause lands mid job 2, `writes` reads 1 at once, and flush must
+  wait for job 2, which under ASan at nice 10 can exceed the test's 2 s. "writes then 1, at the end 3" is exactly that
+  shape. Hypothesis until the diagnostic below shows which job was in hand at the pause.
+- Diagnostic copy of the test (out/c122/test_script_cache_diag.c: stats at the first poll's break and at the pause,
+  every thread's state and wait channel on failure). Clean runs [logs/003953-122-asan-diag.log,
+  logs/004433-122-asan-diag-loaded.log, logs/*-122-asan-runsh-binary-reruns.log]: 13 of 13 passed, each with "first
+  poll break: queued 2 writes 0" (job 1 in hand at the pause). The failure, caught once
+  [logs/*-122-asan-diag-fail.log]: "first poll break: queued 1 writes 1", "at pause: queued 1 writes 1": job 1 was
+  already written and job 2 in hand when the test paused; the writer thread was running (R, nice 10) and the flush
+  thread correctly waiting on `idle` (futex) for job 2, which took over the test's 2 s under ASan. So: the test's own
+  timing, not a race in flush or pause. It passes whenever run_page of scripts 2 and 3 on the JS thread outlasts the
+  writer's first job (which is why #116's 13:14 run and these 13 passed): inference from the two states seen.
+- Fix (tests only; script_cache.c unchanged): tests/test_script_cache.c test_flush_returns_when_paused_mid_job drives
+  the writer's states: paused while the three scripts are queued (queued 3, writes 0), unpaused until the queue shows
+  job 1 taken (sched_yield poll, no sleep), paused again, precondition checked (queued 2, writes 0), then flush must
+  return (pthread_timedjoin_np, 60 s bound for a failing run only) with writes 1 and queued 2. ASan 3 of 3 passed
+  [logs/005148-122-deterministic-asan.log]. Red against the bug it guards: with F12's fix reverted in script_cache.c
+  (idle broadcast only on an empty queue, no broadcast from pause) [logs/005640-122-red-with-f12-reverted.log]:
+  "flush still waiting after 60 s, then writes 1 queued 2", script_cache 26/1; file restored. TSan (gcc 14.2.0,
+  setarch -R) 2 runs [logs/010023-122-tsan-script-cache.log]: 27/0/0 each, no ThreadSanitizer warning.
+- Gate (frozen copy ~/projects/browser-wt/c122-frozen = heap 0264a08 + this test, byte-identical to the commit): host
+  suites [logs/010134-122-gate-host-tests.log] "suites failed 0" (script_cache 27/0/0, wpt_fast "passed 273 failed 265
+  skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 standing skips; clang 22.1.8, JDK 21.0.12.1);
+  ASan+UBSan gcc 14.2.0 [logs/010134-122-gate-asan.log] "suites failed 0", script_cache 27/0/0 (the SEGV line is
+  test_error_log.c:140's deliberate crash child; linux_smoke, DomTest, BrowserTest, raster_diff skipped by design under
+  SANITIZE). Done 2026-10-30.
