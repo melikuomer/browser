@@ -936,7 +936,10 @@ static void config_security_cases(void)
     host_run_until_loaded(&host, 10000);
     evaluate(browser, "tryFrameRead()");
     char *results = evaluate(browser, "window.results.join(', ')");
-    int opened = strstr(results, "open threw TypeError") != NULL;
+    // #111: window.open exists now; from script with no tap it is a blocked popup (null), and
+    // a tapped one still goes through url_resolve, which refuses about: URLs. The tab count is
+    // the property under test.
+    int opened = strstr(results, "open:object") != NULL || strstr(results, "open threw") != NULL;
     int pushed = strstr(results, "push threw SecurityError") != NULL;
     int fetched = (strstr(results, "fetch refused") || strstr(results, "fetch threw")) && !strstr(results, "fetch read");
     int requested = (strstr(results, "xhr refused") || strstr(results, "xhr threw")) && !strstr(results, "xhr read");

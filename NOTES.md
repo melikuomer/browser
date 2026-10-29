@@ -2997,3 +2997,35 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
   no other worker running, load ~1.0.
 - #122's script_cache flush flake under ASan: 2 of 3 reruns failed flush_returns_when_paused_mid_job on this tree;
   accepted as known for this release (brief).
+
+## #111: YouTube stops at 60 s - the attestation verdict, window.open (2026-10-29)
+
+Rules kept (owner's): honest User-Agent, standard APIs only, no spoofing, no forging/replaying/generating tokens, nothing
+aimed at the challenge's checks, a handful of live loads (7 watch-page loads here), diagnostics only in a throwaway
+build (out/c111, patch out/c111/diagnostic.patch: QuickJS logs each exception's first frame, AV1 refused like Windows
+m51, GenerateIT's request/answer shape with every token-like run replaced by its length).
+
+- **What decides the stop.** GenerateIT (POST /api/jnn/v1/GenerateIT) carries the challenge's response in both kinds of
+  session (2979 and 1638 characters seen). The answer decides: a passing session got `[<integrity token>, 43200, 100]`
+  and then sent the 89-byte PO token and played past 60 s; failing sessions got `[null, 43200, null, <fallback>]`, sent
+  the 81-byte token from the first request to the last, and were cut off at 60 s (STREAM_PROTECTION_STATUS 3, #101).
+  So the challenge runs to completion in this engine; the server withholds the token. Same binary, same machine, same
+  UA, minutes apart: 1 pass of 6 sessions on 2026-10-29 (VP9 1/5, AV1 0/1; #101 on 10-24: 5/11 overall).
+- **No client-side failure separates them.** Exceptions are the same in passing and failing sessions: the player's
+  base.js:471, kevlar's caches.open("test-only") feature test (caught), kevlar's 'title' of null, and 3-6 TypeErrors
+  inside the challenge's eval'd helpers whose program changes every session (so they cannot be lined up). The kevlar
+  __dataHost error came and went independently of the verdict.
+- **Verdict (mine, inference):** this is the server scoring what the challenge collected, not an exception or a missing
+  call stopping the challenge. Finding which collected signal tips the score would mean reading the challenge program
+  or trying variations against the server's verdict, which is aimed at the check itself; not done, per the rules. The
+  owner decides what next.
+- **window.open** (owner's m51 log, base.js:290 `a.open(b,c,d)`, receiver window) did not exist. Now HTML's window open
+  steps as far as this browser has the parts: _self/_parent/_top navigate this tab and answer window; anything else is
+  a new tab, only with transient activation (a tap in the last 5 s, TRANSIENT_ACTIVATION_MS, consumed by the open),
+  answered with null (tabs are separate contexts: no WindowProxy reaches across, as with noopener); without activation
+  it is a blocked popup (null, a console line). Gaps: keys do not count as activation (only taps set activation_ms);
+  an empty URL (about:blank to write into) opens nothing; features are ignored. It runs only from click listeners on
+  YouTube, so it cannot change the attestation (inference from the call sites; not measured).
+- **Seen, not fixed (own item):** an uncaught exception never fires `error` at the window (js_seam.c
+  js_report_exception logs it only; HTML "report an exception" fires an ErrorEvent at the global). Probe on
+  about:blank: an 'error' listener does not run for `setTimeout(() => { null.x = 1 })`.
