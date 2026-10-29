@@ -2997,3 +2997,94 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
   no other worker running, load ~1.0.
 - #122's script_cache flush flake under ASan: 2 of 3 reruns failed flush_returns_when_paused_mid_job on this tree;
   accepted as known for this release (brief).
+
+## #104: panels, phase 1 of 4: typed sources, one table visualizer, the panel tree from config (design written before code)
+
+Owner 2026-10-24: RAD-debugger-style panels: any number of panels, each a source plus a visualizer; the default view
+unchanged; the URL bar, console etc. placeable anywhere (later phases). The coordinator's reading of the RAD Debugger UI
+is copied into reports/panels/READING.md (facts with file:line, inference kept apart). What this phase takes from it:
+views are a name plus a rect; one table draws nearly everything; the panel tree is derived from config each frame into
+an arena; per-view state is keyed by id with a last-touched frame; lookups that fail return nil, not NULL. What it does
+not take: RAD's typed expression evaluator (src/eval + eval_visualization, 12 743 lines). Our sources are a fixed list of
+named C functions; there is no expression language.
+
+**Rows.** A row is a plain struct: name, value, kind (text, number, code, link, note, gone, edit), depth, flags (has
+children, expanded, the inspected tab's own), a link (about: URL a row leads to), an edit slot (NULL: read-only) and a
+key. The key is a hash of the parent's key and the row's name, so expansion survives a refresh that moved rows around
+(RAD's EV_Key: parent hash + child id, not a pointer). Names among siblings are made unique by the source (DOM rows
+carry their node number).
+
+**Sources.** src/c/sources.c: `void source(RowSink *sink, const SourceContext *context)` per name, one table
+(source_table: name, question, whether it looks at a tab, the function). Names: tab.dom, tab.layout, tab.displaylist,
+tab.media, tab.timing, tab.log, config (tab-bound: the values for that tab's site), browser.tabs, browser.memory,
+browser.fetch, browser.scriptcache, browser.workers, browser.downloads, sources (what about:about showed: the build, the
+sources, the tabs). A source writes rows through the sink and never allocates on its own: `row_open` (a row with
+children; returns whether the children are wanted), `row_close`, `row_leaf`. Values are printf formats the sink formats
+only when the row falls inside the window, so an off-screen row costs a compare and a hash, not a snprintf.
+
+**Row lifetime.** Rows and their strings live in the arena of whoever asked: a panel refresh resets a panel arena owned
+by the Browser (Browser.panel_frame, frame lifetime: reset at the start of each refresh, nothing in it outlives the
+platform call that copies the lists) and an about: page writes into its page load's arena as before. Not
+Browser.frame: the page's own display list lives there until the next layout, and a panel refresh must not end it.
+
+**One table visualizer, two outputs.** The sink keeps only the rows inside its window [first, first + capacity) and
+counts the rest (RAD's EV_WindowedRowList: only visible rows are built). The walk itself still visits every expanded
+row to count it: cost is O(expanded rows) compares, O(visible rows) formatting. For a panel the window is the rows that
+fit its rect at its scroll position, and table.c turns them into a display list (layout.h's format: RECT, TEXT,
+CLIP_PUSH/POP), so every desktop skin draws a panel with the raster code it already draws the chrome with. For an
+about:X tab the window is 3000 rows from `from=` and table.c writes them as HTML: a row with children is a `<details>`
+(open when the source opens it by default), a leaf a `<div class=row>`, each with data-name and data-kind for readers
+and tests; an edit row writes the POST form about:config always had. So the about: URLs keep working as tabs, and their
+look changes to the one table's. Lost in the port, on purpose: about:layout's wireframe (a second visualizer, phase 2's
+to add as a special visualizer) and the per-page table layouts.
+
+**Editable rows are config slots.** A row's edit slot is (op set/remove/add, scope, target, key): the same five fields
+about:config's forms post. The HTML writer turns a slot into the form; the edit path (tab_poll_forms -> the page serial
+check -> about_config_submit -> config_parse_line -> browser_config_edit) is untouched, so #103's protection holds and
+its tests stay as they are. Panels draw edit rows read-only in this phase (phase 2: editing in a panel, through the same
+slot and the same parse).
+
+**Per-panel state.** Browser.panel_states: a fixed array (32) of {panel id, first row (the scroll), toggled keys (64, a
+key whose expansion differs from the source's default), last-touched refresh}. Looked up by panel id each refresh,
+touched when used; a state not touched for 64 refreshes (its panel closed) is reused, the least recently touched first.
+Process lifetime, never written to disk (RAD keeps view state in memory too).
+
+**The panel tree from config, each refresh.** Layout lines are config entries in a new scope, one per node:
+
+    panel 1 layout 0 split-x 1
+    panel 2 layout 1 page 0.70
+    panel 3 layout 1 split-y 0.30
+    panel 4 layout 3 view 0.5 tab.media active
+    panel 5 layout 3 view 0.5 browser.memory
+
+`panel <id> layout <parent> <kind> <fraction> [<source> [active|<tab id>]]`: kind is split-x, split-y, page or view;
+parent 0 is the root's; the fraction is of the parent's extent along its axis. Why this and not an indented block:
+#86's file is one self-contained entry per line, so grep, the edit path (config_tree_edit replaces the entry for the
+same scope, target and key) and the file writer all keep working; a line of an indented block means nothing alone. The
+nesting is there, as RAD's CFG_Node has it: each node names its parent's id, children in file order. The line is
+validated for shape when the file is read (a bad line fails the parse with its number, as every other line); the tree
+is not: it is derived each refresh into the panel arena (PanelNode: id, kind, rect, source index, tab id; first child,
+next sibling as indices, never pointers), and what does not fit becomes nil: a node whose parent is missing is left
+out; a view whose source name is unknown draws one "gone" row saying so; a view whose tab is gone draws "tab 7 is
+gone"; a tree with no page leaf or no root falls back to the default (the page fills the area), so a bad hand edit can
+never hide the page. Panel ids are numbers chosen by panel.add (the largest + 1); tab ids are not stable across
+restarts (#86), so panel.add writes `active` unless a tab is named, and a named tab that did not come back shows "gone".
+
+**The default view is unchanged.** No layout lines: no panel area is used, the skin draws exactly what it drew before.
+The skin tells the core the area beside its chrome (browser_post_panel_area, CSS px); the core derives the tree, lays
+the panel rects out in it, and sends Platform.panels (the page's rect and each panel's rect and display list); the skin
+draws the page in the page's rect and posts the viewport for that size, as on a window resize. A skin that never posts
+an area (Android in this phase) never gets a call.
+
+**Refresh.** A panel's rows are rebuilt when the layout or area changes, after input to it, and every 250 ms while any
+panel exists (a browser_run deadline). A list identical to the one last sent (same bytes) is not sent again, so a quiet
+panel costs a rebuild and a compare, not a repaint. A refresh never touches the page: sources only look (the #84
+rules), and the page relayouts only when its rect changes (a panel added, closed or the window resized).
+
+**Input.** browser_post_panel_input(panel, kind, x, y, delta): a wheel moves the panel's first row; a click on a row
+with children toggles it (the key goes into or out of the toggled set). The skin hit-tests only which panel; rows are
+the core's.
+
+**Commands.** panel.add <source> [active|<tab id>] (the palette lists the source names after the command), panel.close
+[<id>] (none: the newest). Both edit config through browser_config_edit like site.* (config.txt rewritten). The chrome
+stays skin-drawn in this phase.
