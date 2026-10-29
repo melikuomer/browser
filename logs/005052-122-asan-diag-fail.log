@@ -1,0 +1,7 @@
+  (diag first poll break: wait 0 queued 1 writes 1)
+  (diag at pause: queued 1 writes 1)
+  (diag fail: queued 1 writes 1)
+  (diag task 1625899 wchan 0: 1625899 (test_script_cac) R 1625893 1625893 1625890 0 -1 4194304 106059 0 0 0 682 49 0 0 20 0 3 0 44361625 2199041064140)
+  (diag task 1625970 wchan 0: 1625970 (test_script_cac) R 1625893 1625893 1625890 0 -1 4194368 111149 0 0 0 411 52 0 0 30 10 3 0 44361953 219904106414)
+  (diag task 1626406 wchan futex_wait_queue: 1626406 (test_script_cac) S 1625893 1625893 1625890 0 -1 4194368 27 0 0 0 0 0 0 0 20 0 3 0 44362394 21990410641408 18895)
+FAIL flush_returns_when_paused_mid_job: flush still waiting 2 s after the paused writer finished its job (writes then 1, at the end 3)

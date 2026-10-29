@@ -3283,3 +3283,20 @@ sahibinden.com's public page, diagnostic copies of Cloudflare's files under out/
   overrunBegin, sends its fo and eb POSTs and then waits on a streamed GET to brunhild.challenges.cloudflare.com/.../i/
   (404 offline; live, nothing followed it within 60 s and the page stayed on "Performing security verification").
   Whether that request answered live is not known: the probe records only whole answers.
+
+## #122: script_cache's flush_returns_when_paused_mid_job under ASan was the test's timing
+
+- **What failed.** "flush still waiting 2 s after the paused writer finished its job (writes then 1, at the end 3)",
+  under ASan only, some runs and not others (#118 3 of 3, #116 none, #117 2 of 4, this item 1 of 14).
+- **Why.** The test queued three 2 MB scripts with run_page on the JS thread while the writer was already compiling
+  the first, then paused the writer 10 ms after starting a flush and gave the flush 2 s. When the writer had finished
+  job 1 before that pause, the pause landed on job 2 and flush rightly waited for it; job 2 at nice 10 under ASan
+  takes more than 2 s. The one caught failure showed exactly that: queued 1 and writes 1 at the pause, the writer
+  running, the flush thread waiting on `idle` (logs/*-122-asan-diag-fail.log). The 13 clean runs all had job 1 in
+  hand at the pause. flush and pause are correct; TSan finds nothing in the suite.
+- **The test now drives the writer's states** instead of guessing durations: paused while queuing, unpaused until
+  the queue shows job 1 taken, paused again, the precondition checked (job 1 in hand, nothing written), then flush
+  must return with one write and two jobs still queued. Its only clock is a 60 s bound for a failing run. With the
+  F12 fix reverted it fails ("flush still waiting after 60 s"), so it still guards what it was written for. One
+  residual window, reported rather than hidden: if job 1 finished in the microseconds between seeing it taken and
+  the pause, the precondition check fails with that said.
