@@ -14,6 +14,7 @@
 
 #include "error_log.h"
 #include "image.h"
+#include "web_api_names.h"
 #include "js_page.h"
 #include "media_player.h"
 #include "os.h"
@@ -3443,6 +3444,30 @@ void js_web_character_data(JsPage *page, uint32_t target, const char *old_value,
                        NODE_NONE, NODE_NONE);
 }
 
+// The names browsers' window globals have (src/c/web_api_names.h, generated from the specs'
+// Web IDL by scripts/gen-web-api-names.py): only these are "missing web API" (#113 (5)); any
+// other undefined name is the page's own (a function from a script that failed to load).
+static int is_web_api_name(const char *name, size_t length)
+{
+    size_t low = 0;
+    size_t high = sizeof web_api_names / sizeof web_api_names[0];
+    while (low < high) {
+        size_t middle = (low + high) / 2;
+        const char *candidate = web_api_names[middle];
+        size_t candidate_length = strlen(candidate);
+        int order = memcmp(candidate, name, candidate_length < length ? candidate_length : length);
+        if (order == 0)
+            order = candidate_length < length ? -1 : candidate_length > length ? 1 : 0;
+        if (order == 0)
+            return 1;
+        if (order < 0)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return 0;
+}
+
 void js_web_note_missing_api(JsPage *page, JSValueConst exception)
 {
     JSContext *context = page->context;
@@ -3462,7 +3487,8 @@ void js_web_note_missing_api(JsPage *page, JSValueConst exception)
         int seen = 0;
         for (uint32_t index = 0; index < page->missing_reported_count; index++)
             seen |= page->missing_reported[index] == hash;
-        if (!seen && length > suffix_length && memcmp(message + length - suffix_length, suffix, suffix_length) == 0) {
+        if (!seen && length > suffix_length && memcmp(message + length - suffix_length, suffix, suffix_length) == 0 &&
+            is_web_api_name(message, length - suffix_length)) {
             if (page->missing_reported_count < MISSING_API_MEMORY)
                 page->missing_reported[page->missing_reported_count++] = hash;
             js_console_append(page->tab, "missing web API: ", 17);

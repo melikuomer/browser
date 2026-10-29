@@ -6303,6 +6303,50 @@
 - Nothing run on a phone or on Windows; redroid not touched. Not published (the coordinator hands the pages to the
   publishing session). INBOX read again at the end: nothing newer than the #131 entry.
 
+## #113 (worker w-7a1c93): owner's m51 error log, web compat findings; worktree browser-wt/compat, branch compat
+- 19:23 started. Usage 57 % weekly (guard 85 %). Worktree re-created (gone): compat c9b7dcc fast-forwarded to main
+  3208dc5 (#100 is merged). INBOX read to 2026-10-28. Diagnostics in out/c113 only.
+- (1) js_dom.c:117 throw_status maps every status but HIERARCHY/NOT_FOUND/TOO_DEEP to QuotaExceededError; the
+  setProperty and createElement paths only return DOM_OUT_OF_MEMORY from dom.c caps (2M nodes, 128 MB strings,
+  attributes), and document->out_of_memory is sticky. Diagnostic build out/browser-c113-linux (patch
+  out/c113/diagnostic.patch) logs which cap trips and the sizes.
+- (1) w3schoolsua.github.io/html/html_youtube_en.html, Linux, honest UA, one load per diagnostic build (3 loads)
+  [logs/*-113-build-linux-c113*.log; trace in the scratchpad drive]: the cap that trips is the string pool,
+  dom.c:108 DOM_MAXIMUM_STRING_BYTES: "nodes=2679 with_parent=2596 attributes=2447/4096 strings=134208857/134217728".
+  Writes until then: style attribute 27132 writes, 134128265 bytes (avg 4943 B, largest 9969 B); all other strings
+  ~0.55 MB (#text 475443 B). The style values are AdSense resetting ~200 properties one setProperty at a time with
+  !important ("animation-delay: 0s !important; animation-direction: normal !important; ..."): each setProperty
+  rebuilds the whole 3-10 KB attribute (js_dom.c set_style_value) and document_set_attribute stores a new string
+  (dom.c:841); the old one is garbage until the page dies. So real exhaustion, not a mis-mapped status: the
+  append-only string pool makes a normal CSSOM pattern quadratic. Fix needs a lifetime decision (owner): stopped on
+  it per the brief, design question in the result. Not a bigger cap.
+- (2) XMLSerializer: red test xml_serializer (tests/test_web_globals.c, after dom_parser): "suite web_globals: passed
+  453 failed 1 skipped 0" [logs/*-113-xmlserializer-red.log]. Fix: prelude XMLSerializer (DOM Parsing XML
+  serialization, well-formed not required), lazy, beside DOMParser. Green 454/0/0 [logs/*-113-xmlserializer-green.log].
+  Not committed yet: gates run once over the finished set.
+- (4) console format specifiers: red test console_format_specifiers (tests/test_error_log.c): "suite error_log: passed 19
+  failed 1" [logs/*-113-console-format-red.log] (log line kept "%cHBDBRK%c %s=%d|%i|%f|%o %%"). After the red run the
+  '%%' part was dropped from the case: the Console Standard does not define %%, and I did not verify what browsers print.
+  Fix: prelude wraps console.log/info/warn/error/debug with the Formatter (%s %d %i %f %o %O %c; %c consumes its CSS).
+  Green "suite error_log: passed 20 failed 0 skipped 0" [logs/*-113-console-format-green.log].
+- Gate for (2)+(4) on the frozen tree: host suites then ASan+UBSan [logs/*-113-host-tests*.log].
+- 19:35-20:2x gate on the tree with (2)+(4): host suites "suites failed 0" [logs/193506-113-host-tests.log] (web_globals
+  454/0/0, error_log 20/0/0, browser 196/0/0, about 114/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions
+  0, improved 15)", linux_smoke 30/0/0, html5lib_tokenizer 6976/0/60 standing skips; clang 22.1.8); ASan+UBSan gcc
+  14.2.0 "suites failed 0" [logs/195806-113-host-tests-asan.log] (its SEGV line is test_error_log.c:140's deliberate
+  crash child). Committed as two commits; the gate ran on the second (the first's tree alone was not gated).
+- 20:3x STOPPED by w-7a1c93 (blocked on (1)'s lifetime question; this worker's context was also near its end).
+  Landed: 29f7380 ((2) XMLSerializer, (4) console Formatter, (1) measured). Unstarted, for a resume:
+  (3) reCAPTCHA transfer list: js_web.c:1522 accepts only ArrayBuffers; MessagePort is JS-only and same-realm
+  (src/js/messaging.js header: data by reference, no cross-realm entanglement), so transferring a port into a frame's
+  realm needs a design for ports across realms first; 'toPrimitive' not looked at.
+  (5) missing-web-api kind: js_web.c:3422 js_web_note_missing_api tags every "X is not defined" ReferenceError; it
+  needs a list of real web API names to tell getCookie & co. apart (not written).
+  (6) log header: browser_commands.c:313 prints browser->user_agent (the chrome string); the UA in effect is
+  config_value(tree, CONFIG_UA, ...) -> honest_user_agent or user_agent (browser.c:1551), overrides are ConfigEntry rows
+  with key CONFIG_UA and scope site/tab (config.h:71). Not changed.
+  (7) doubleclick output=html run as script, (8) w3schools html5_video.asp on Linux: not started.
+  Commit 29f7380's tree is gated; nothing uncommitted.
 ## #109 heap corruption hunt (worker w-ba6e68, branch heap, worktree ~/projects/browser-wt/heap) — 2026-10-29
 - 16:15 start. claude-usage: weekly all-models 50 % (< 85 % guard). Worktree re-created (the old one was gone; branch heap had no
   commits of its own), fast-forwarded to main 3208dc5. INBOX: nothing newer than 2026-10-28 for this lane.
@@ -6764,3 +6808,53 @@
   reasons in NOTES "#105". Page-load A/B not run: the page-load bench posts no panel area and the page's load,
   layout and raster files are not in the diff (named in NOTES).
 - 00:3x Step B committed as 0288cd0. INBOX read again: nothing newer than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched. Item #105 done.
+
+## #113 resumed (worker w-d6b255, 2026-10-29): (1) inline style as a declaration block, owner's choice (b)
+
+- Claimed 22:1x. Usage 65 % weekly (guard 85 %). Inbox read to 2026-10-28. compat merged main 052ab6d (d881c53;
+  NOTES/PROGRESS append conflicts kept both sides). Design written first: NOTES.md "#113" (5ca54a5).
+- Red [logs/222446-113-inline-style-red.log]: tests/test_js_dom.c test_inline_style_block (AdSense's reset pattern: 40
+  real + 160 custom properties, setProperty(..., 'important'), 200 rounds = 40 000 writes on one element) ->
+  "QuotaExceededError: the page's DOM is out of memory", the owner's error; "suite js_dom: passed 102 failed 3"
+  (adsense_reset_loop_no_quota_error, adsense_reset_loop_pool_linear, and style_block_replace_moves_last: the old code
+  returned getPropertyValue('margin-top') as "3px !important"; CSSOM's value has no priority). The
+  test_inline_style_views guards (serialization format, order, outerHTML, selectors, clone, setAttribute/removeAttribute
+  winning, emptied block, display flag) passed on the old code.
+- Fix: src/c/dom.h/.c InlineStyle/InlineDeclaration blocks, document_style_set/get/flush/flush_all, NODE_FLAG_STYLE_STALE;
+  document_set_attribute/remove_attribute('style') drop the block; style_compute flushes stale blocks first; js_dom.c
+  set_style_value/style_value on the block, flush before getAttribute, cssText, innerHTML/outerHTML, querySelector*,
+  matches/closest, adoption, observers' old value. Green [logs/222839-113-inline-style-green.log]: "suite js_dom:
+  passed 105 failed 0 skipped 0"; AdSense pattern "pool +9591 bytes, nodes 39 -> 40" for the 40 000 writes (before:
+  the 128 MB pool exhausted). web_globals 460/0/0, js_events 45/0/0, js_lifetime 22/0/0
+  [logs/*-113-inline-style-js-suites.log].
+- Layout A/B (tests/measure/layout_ab.sh, clang 22.1.8 -O2, base 5ca54a5 = c113-base worktree vs the block, 15 rounds x
+  21 first frames, rotating A/B/A2, host under load from one other lane) [logs/*-113-inline-style-layout-ab.log +
+  .verdict.txt]: every site and metric within noise: hackernews layout +0.1 % (floor +-1.9 %), style +0.8 % (+-1.9 %),
+  total -0.1 % (+-1.3 %); wikipedia total +0.1 % (+-2.4 %); kagi total +0.1 % (+-2.0 %). Gate hackernews layout PASS.
+  The per-write cost of setProperty on small styles was not measured (the AdSense case went from failing to +9.6 KB).
+- (5) missing-web-api only for real names: scripts/gen-web-api-names.py writes src/c/web_api_names.h (1322 names from
+  WPT interfaces/*.idl at 819e9fa2: Window-exposed interfaces and namespaces, legacy aliases and factory functions,
+  Window's and its mixins' members); js_web.c is_web_api_name (binary search) gates js_web_note_missing_api. Red
+  (old js_web.c) [logs/223633-113-missing-api-red.log]: web_globals "passed 460 failed 1" (page_function_not_called_
+  missing_api: "missing web API: getCookie"); green [logs/223655-113-missing-api-green.log] 461/0/0.
+- (6) log header UA: browser_commands.c run_log_export prints the UA in effect for the global ua key (honest by
+  default) and one "user agent override: site|tab ...: <word> (<string>)" line per override. Red (old file)
+  [logs/223723-113-log-header-ua-red.log]: browser "passed 200 failed 2" (command_log_export_user_agent_in_effect,
+  _overrides); green [logs/223911-113-log-header-ua-green.log] 202/0/0.
+- Gate 1 (tree 5ca54a5 + (1) only, frozen copy ~/projects/browser-wt/c113-frozen) host suites
+  [logs/223356-113-gate-host-tests.log]: "suites failed 0"; js_dom 105/0/0, wpt_fast "passed 273 failed 265 skipped 0
+  (regressions 0, improved 16)".
+- Gate 2 (tree + (1)(5)(6)) host suites [logs/230131-113-gate2-host-tests.log]: "suites failed 0" (js_dom 105, web_globals
+  461, browser 202). ASan+UBSan [logs/230131-113-gate2-asan.log]: "suites failed 1": js_dom adsense_reset_loop_no_quota_error
+  "InternalError: out of memory". Cause, mine: document_style_flush sized its text at name + value + 14 per declaration,
+  and an !important one needs 15 (' ' + name + ': ' + value + ' !important' + ';'): one byte past the arena block per
+  important declaration, into the page arena that QuickJS shares; ASan (with the probes split out) then reported
+  use-after-poison reading the "true" atom string [logs/*-113-asan-js-dom-heap.log]. Fixed (dom.c, +15); js_dom under
+  ASan 105/0/0 [logs/235727-113-asan-js-dom-after-fix.log], clang 105/0/0. The arena does not poison the slack inside
+  live blocks, which is why ASan saw the corruption only when something read a block the overflow had clobbered.
+- Gate 3 (tree + (1)(5)(6) + the flush fix; the frozen copy is byte-identical to what is committed) host suites
+  [logs/235902-113-gate3-host-tests.log]: "suites failed 0"; js_dom 105/0/0, web_globals 461/0/0, browser 202/0/0,
+  wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing
+  skips). clang 22.1.8, JDK 21.0.12.1. ASan+UBSan gcc 14.2.0 [logs/235902-113-gate3-asan.log]: "suites failed 0" (the
+  SEGV line is test_error_log.c:140's deliberate crash child; linux_smoke, DomTest, BrowserTest, raster_diff skipped
+  by design under SANITIZE). Committed as three commits ((1), (5), (6)); only the last tree ran the full gate.

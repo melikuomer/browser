@@ -1,0 +1,5 @@
+== clang version 22.1.8, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/compat/out/browser-c113-linux
+-rwxrwxr-x 1 meliksah meliksah 2995080 Oct 29 19:28 /home/meliksah/projects/browser-wt/compat/out/browser-c113-linux
+df23927c6c15880c34e83bbd148a36120aa646f136ae5e34f80fb28e7101d735  /home/meliksah/projects/browser-wt/compat/out/browser-c113-linux

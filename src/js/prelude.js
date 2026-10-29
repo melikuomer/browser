@@ -1190,6 +1190,34 @@
     // ---- console -----------------------------------------------------------------------
 
     if (global.console) {
+        // The Console Standard's Formatter (#113): a first argument with %s %d %i %f %o %O %c takes
+        // the arguments after it; %c's CSS is consumed and not drawn. The formatted text is one
+        // argument, so the error log, which keeps the first, keeps the whole message.
+        ['log', 'info', 'warn', 'error', 'debug'].forEach(function (name) {
+            var print = global.console[name];
+            if (typeof print !== 'function')
+                return;
+            define(global.console, name, function () {
+                var list = Array.prototype.slice.call(arguments);
+                if (typeof list[0] !== 'string' || list[0].indexOf('%') < 0 || list.length < 2)
+                    return print.apply(this, list);
+                var used = 1;
+                var text = list[0].replace(/%([sdifoOc])/g, function (whole, specifier) {
+                    if (used >= list.length)
+                        return whole;
+                    var current = list[used++];
+                    switch (specifier) {
+                    case 's': return typeof current === 'symbol' ? current.toString() : String(current);
+                    case 'd':
+                    case 'i': return typeof current === 'symbol' ? 'NaN' : String(parseInt(current, 10));
+                    case 'f': return typeof current === 'symbol' ? 'NaN' : String(parseFloat(current));
+                    case 'c': return '';
+                    default: return typeof current === 'object' && current !== null ? JSON.stringify(current) || String(current) : String(current);
+                    }
+                });
+                return print.apply(this, [text].concat(list.slice(used)));
+            });
+        });
         define(global.console, 'clear', function () { native.clearConsole(); });
         ['trace', 'dir', 'dirxml', 'table', 'group', 'groupCollapsed'].forEach(function (name) {
             if (!global.console[name])
@@ -2514,6 +2542,84 @@
                 return parsed;
             };
             return DOMParserConstructor;
+        });
+        // XMLSerializer (DOM Parsing, "XML serialization", require well-formed false): Google's
+        // custom search serializes nodes with it (#113). An element says its namespace when it
+        // differs from its parent's (so a lone HTML element carries xmlns), void HTML elements
+        // close with " /", other empty foreign elements with "/". Prefixed namespaces are written
+        // as the names already are; no prefixes are invented.
+        lazy(global, 'XMLSerializer', function () {
+            var XHTML = 'http://www.w3.org/1999/xhtml';
+            var voidElements = /^(area|base|basefont|bgsound|br|col|embed|frame|hr|img|input|keygen|link|meta|param|source|track|wbr)$/;
+            var escapeText = function (text) {
+                return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            };
+            var escapeAttribute = function (text) {
+                return String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            };
+            var serialize = function (node, inherited, out) {
+                var child;
+                switch (node.nodeType) {
+                case 1: {
+                    var namespace = node.namespaceURI;
+                    var name = namespace === XHTML ? node.localName : node.nodeName;
+                    var text = '<' + name;
+                    var declared = !node.prefix && namespace !== inherited;
+                    if (declared)
+                        text += ' xmlns="' + escapeAttribute(namespace || '') + '"';
+                    for (var index = 0; index < node.attributes.length; index++) {
+                        var attribute = node.attributes[index];
+                        if (declared && attribute.name === 'xmlns')
+                            continue;
+                        text += ' ' + attribute.name + '="' + escapeAttribute(attribute.value) + '"';
+                    }
+                    var holder = namespace === XHTML && node.localName === 'template' ? node.content : node;
+                    if (!holder.firstChild && namespace === XHTML && voidElements.test(name)) {
+                        out.push(text + ' />');
+                        return;
+                    }
+                    if (!holder.firstChild && namespace !== XHTML) {
+                        out.push(text + '/>');
+                        return;
+                    }
+                    out.push(text + '>');
+                    for (child = holder.firstChild; child; child = child.nextSibling)
+                        serialize(child, namespace, out);
+                    out.push('</' + name + '>');
+                    return;
+                }
+                case 3:
+                    out.push(escapeText(node.data));
+                    return;
+                case 4:
+                    out.push('<![CDATA[' + node.data + ']]>');
+                    return;
+                case 7:
+                    out.push('<?' + node.target + ' ' + node.data + '?>');
+                    return;
+                case 8:
+                    out.push('<!--' + node.data + '-->');
+                    return;
+                case 10:
+                    out.push('<!DOCTYPE ' + node.name + (node.publicId ? ' PUBLIC "' + node.publicId + '"' : (node.systemId ? ' SYSTEM' : '')) +
+                             (node.systemId ? ' "' + node.systemId + '"' : '') + '>');
+                    return;
+                default:  // documents and fragments: their children
+                    for (child = node.firstChild; child; child = child.nextSibling)
+                        serialize(child, inherited, out);
+                }
+            };
+            var XMLSerializerConstructor = function XMLSerializer() {
+                if (!(this instanceof XMLSerializerConstructor)) throw new TypeError("Failed to construct 'XMLSerializer'");
+            };
+            XMLSerializerConstructor.prototype.serializeToString = function serializeToString(root) {
+                if (!root || typeof root.nodeType !== 'number')
+                    throw new TypeError("Failed to execute 'serializeToString' on 'XMLSerializer': parameter 1 is not of type 'Node'.");
+                var out = [];
+                serialize(root, null, out);
+                return out.join('');
+            };
+            return XMLSerializerConstructor;
         });
         define(documentPrototype, 'elementFromPoint', function (x, y) {
             x = Number(x);

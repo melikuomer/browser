@@ -307,12 +307,34 @@ static void run_log_export(Browser *browser, const BrowserCommand *command, cons
     (void)length;
     size_t navigations_capacity = RECENT_NAVIGATIONS * 330;
     size_t log_capacity = (size_t)ERROR_LOG_SLOTS * ERROR_LOG_SLOT_BYTES;
-    size_t capacity = 512 + strlen(browser->user_agent) + navigations_capacity + log_capacity;
+    // The User-Agent in effect (#86's ua key, global), then each site or tab override with
+    // the string it sends: browser->user_agent alone is Chrome's even when ua is honest.
+    const ConfigTree *tree = browser->config;
+    uint32_t overrides = 0;
+    size_t longest = strlen(browser->user_agent) + strlen(browser->honest_user_agent);
+    for (uint32_t index = 0; index < tree->count; index++) {
+        const ConfigEntry *entry = &tree->entries[index];
+        if (entry->key == CONFIG_UA && (entry->scope == CONFIG_SCOPE_SITE || entry->scope == CONFIG_SCOPE_TAB))
+            overrides++;
+    }
+    size_t capacity = 512 + longest + (size_t)overrides * (longest + 320) + navigations_capacity + log_capacity;
     char *report = malloc(capacity);
     if (!report)
         return;
-    size_t used = (size_t)snprintf(report, capacity, "dev.meliksah.browser error log\nuser agent: %s\n\nlast navigations (oldest first, up to %d):\n",
-                                   browser->user_agent, RECENT_NAVIGATIONS);
+    int global_honest = strcmp(config_value(tree, CONFIG_UA, 0, NULL), "honest") == 0;
+    size_t used = (size_t)snprintf(report, capacity, "dev.meliksah.browser error log\nuser agent: %s\n",
+                                   global_honest ? browser->honest_user_agent : browser->user_agent);
+    for (uint32_t index = 0; index < tree->count; index++) {
+        const ConfigEntry *entry = &tree->entries[index];
+        if (entry->key != CONFIG_UA || (entry->scope != CONFIG_SCOPE_SITE && entry->scope != CONFIG_SCOPE_TAB))
+            continue;
+        const char *sent = strcmp(entry->value, "honest") == 0 ? browser->honest_user_agent : browser->user_agent;
+        if (entry->scope == CONFIG_SCOPE_SITE)
+            used += (size_t)snprintf(report + used, capacity - used, "user agent override: site %.255s: %s (%s)\n", entry->target, entry->value, sent);
+        else
+            used += (size_t)snprintf(report + used, capacity - used, "user agent override: tab %u: %s (%s)\n", entry->tab, entry->value, sent);
+    }
+    used += (size_t)snprintf(report + used, capacity - used, "\nlast navigations (oldest first, up to %d):\n", RECENT_NAVIGATIONS);
     size_t navigations = browser_recent_navigations(browser, report + used, navigations_capacity);
     used += navigations;
     if (navigations == 0)
