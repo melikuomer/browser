@@ -1,0 +1,7 @@
+/home/meliksah/projects/browser-wt/cf/out/c117/qjs/quickjs.c:9347:55: error: passing 'JSValue' (aka 'struct JSValue') to parameter of incompatible type 'JSString *' (aka 'struct JSString *')
+ 9347 |                         JSAtom a = JS_NewAtomStr(ctx, js_dup(cpr->u.value));
+      |                                                       ^~~~~~~~~~~~~~~~~~~~
+/home/meliksah/projects/browser-wt/cf/out/c117/qjs/quickjs.c:3721:55: note: passing argument to parameter 'p' here
+ 3721 | static JSAtom JS_NewAtomStr(JSContext *ctx, JSString *p)
+      |                                                       ^
+1 error generated.

@@ -3021,3 +3021,47 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
 - **Not reproduced / not a bug here:** Response.clone() of a streamed body at different paces, dropped or cancelled
   (#101's suspicion; test_fetch_clone_streamed_paces in web_globals stays as a guard, green before and after); the
   console ring at its 200 000-byte cap (20 000 fuzz rounds under ASan); swr_convert's PCM block (300 guard cases).
+
+## #117: Turnstile's widget frame and its message-less "Uncaught TypeError" (2026-10-29)
+
+Rules kept (#76/#87's): standard APIs only, the honest User-Agent (checked on loopback: the header was
+`Mozilla/5.0 (Android 16; Mobile) Browser/0.117`), nothing aimed at the challenge's checks, three live loads of
+sahibinden.com's public page, diagnostic copies of Cloudflare's files under out/c117 and never in the tree.
+
+- **Why the message is empty.** The widget's inline script throws `new TypeError` with no argument from its own type
+  assertions (9 sites in the copy fetched today: `typeof x !== "function"`, `"number"`, `"object"`, a
+  `[object Uint8Array]` brand check). Our console keeps a native error's message, a frame's included, and prints a
+  message-less error as "Uncaught TypeError" exactly as Chrome does (logs/205803-117-empty-message-probe.log). So the
+  owner's line is one of those assertions failing and escaping the widget's VM, not a message we dropped.
+- **Which ones fail here.** With a fetched session replayed offline and a diagnostic QuickJS that remembers the last
+  property reads that found nothing, every failed assertion came right after a read of a standard function we did
+  not have: Intl.DisplayNames, Intl.ListFormat, Intl.RelativeTimeFormat.prototype.resolvedOptions, console.dirxml,
+  and SVGTextContentElement.getExtentOfChar. Here the widget's VM catches them; on the owner's (older, Windows m51)
+  build one escaped. That the owner's uncaught one is one of these is inference: three live runs on this tree showed
+  no uncaught error at all.
+- **Fixed:** the Intl three (src/js/intl.js; ECMA-402's Intl.DisplayNames, Intl.ListFormat and Intl.RelativeTimeFormat chapters) and console.dirxml (Console Standard, "Logging functions"). Intl
+  here has English data only, and the new constructors say so: resolvedOptions().locale is "en" unless an English
+  tag was asked for, supportedLocalesOf keeps English tags only. DisplayNames has no names at all; ECMA-402 lets
+  of() answer with the canonical code (fallback "code") or undefined (fallback "none") when a name is missing, so
+  that is all it does, with the codes still validated. The older NumberFormat/DateTimeFormat/PluralRules/Collator
+  still echo whatever locale was asked for while formatting with English-ish rules: a known lie, unchanged.
+- **Not fixed, with reasons:**
+  - getExtentOfChar (SVG 2, interface SVGTextContentElement): <text> is an SVGGraphicsElement here, with no SVGTextContentElement /
+    SVGTextPositioningElement / SVGTextElement chain. getExtentOfChar answers with a glyph cell's box; without SVG
+    text layout there is no true answer, and an invented rectangle is the kind of fake the rules forbid.
+  - Console format specifiers (Console Standard, "Formatter": %s %d %i %f %o %O %c): the widget logs
+    `console.log("%c%o", "font-size:0;color:transparent", error)`, a common way to see whether developer tools are
+    reading logged objects; our console prints the specifiers raw and reads the error's stack eagerly. Implementing
+    the Formatter is standard, but how eagerly the console reads logged objects is exactly what that line measures,
+    so it is the owner's call, not a drive-by.
+  - Observed, not shown to matter to the widget (logs/212158-117-webidl-placement-probe.log): Navigator.prototype's
+    accessors appear only after `navigator` is first read (WebIDL, "Interface prototype object": it has them from
+    the start); Performance's operations are own properties of `performance` instead of Performance.prototype
+    members (WebIDL, "Operations"); Storage.prototype has no getItem/setItem/removeItem; Node.prototype.baseURI (DOM 4.4),
+    navigator.plugins/mimeTypes (HTML, NavigatorPlugins), HTMLScriptElement.nonce (HTML, HTMLOrSVGElement) and
+    crypto.subtle are missing.
+- **Where the widget stands after the fixes** (offline replay, logs/211950-117-replay-ring-after-dirxml.log): one
+  failed assertion left (getExtentOfChar); it posts init, requestExtraParams, translationInit, food messages and
+  overrunBegin, sends its fo and eb POSTs and then waits on a streamed GET to brunhild.challenges.cloudflare.com/.../i/
+  (404 offline; live, nothing followed it within 60 s and the page stayed on "Performing security verification").
+  Whether that request answered live is not known: the probe records only whole answers.
