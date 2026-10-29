@@ -2998,6 +2998,30 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
 - #122's script_cache flush flake under ASan: 2 of 3 reruns failed flush_returns_when_paused_mid_job on this tree;
   accepted as known for this release (brief).
 
+## #109 heap corruption on YouTube (Linux): libswscale writes past a tight BGRA block
+
+- **Cause found.** src/linux/linux_media.c gave sws_scale a destination of exactly width * height * 4 bytes with a
+  stride of width * 4 (convert_picture for video, decode_image for WebP). libswscale's x86 converters write whole
+  pixel groups: 426x240 (YouTube's 240p) wrote 24 bytes past the block, 2x2 56, 424x240 32; 854x480 left its right
+  edge unwritten. Sweep of 6930 sizes x yuv420p/nv12/yuv420p10 on this host (SSSE3, libswscale 8.3.100): 529 overran
+  with width*4 rows, 498 with rows rounded to 32 bytes, none with rows rounded to 64 [logs/163507-109-sws-sweep.log].
+- **Why ASan never saw it** (#99's one try, #109's 24-minute session): libswscale is not instrumented, so its stores
+  into ASan's redzones are not checked. The guard is a test that ends each block at a PROT_NONE page
+  (tests/test_linux_media.c, which includes linux_media.c whole and swaps its malloc/realloc/free). Any future
+  conversion through a system library needs the same kind of test, not a sanitizer run.
+- **Decision.** Rows SCALE_ROW_ALIGN = 64 bytes apart, SCALE_TAIL_BYTES = 64 spare after the last row, for both call
+  sites; output->stride carries the padded stride (the core already copies by stride); decode_image closes the rows up
+  in place because the core takes WebP pixels as tight rows. Cost: up to 60 bytes per row and 64 per picture, nothing
+  measurable. AVX2/AVX-512 hosts were not measured; the tail is the margin for them, and the test runs on whatever host
+  runs the suites.
+- **Live evidence** (scratchpad repro: m.youtube.com watch page, the page's setPlaybackQualityRange('small'), glibc's
+  checking malloc with big blocks kept off mmap): main's release 50b42ad28d9e died 3 of 3 times within 33 s
+  ("malloc: top chunk is corrupt", signal 11 x2); this fix survived 2 of 2 runs of 8 min. Whether m48's crash and
+  #101's SIGSEGV were this overrun is inferred, not proven: neither process left a stack.
+- **Not reproduced / not a bug here:** Response.clone() of a streamed body at different paces, dropped or cancelled
+  (#101's suspicion; test_fetch_clone_streamed_paces in web_globals stays as a guard, green before and after); the
+  console ring at its 200 000-byte cap (20 000 fuzz rounds under ASan); swr_convert's PCM block (300 guard cases).
+
 ## #104: panels, phase 1 of 4: typed sources, one table visualizer, the panel tree from config (design written before code)
 
 Owner 2026-10-24: RAD-debugger-style panels: any number of panels, each a source plus a visualizer; the default view
@@ -3184,3 +3208,35 @@ stays skin-drawn in this phase.
   a quiet source skip its walk.
 - The wireframe visualizer about:layout lost.
 - Panel state is capped at 32 panels and 64 toggled keys each (the oldest toggle is forgotten past that).
+
+## #111: YouTube stops at 60 s - the attestation verdict, window.open (2026-10-29)
+
+Rules kept (owner's): honest User-Agent, standard APIs only, no spoofing, no forging/replaying/generating tokens, nothing
+aimed at the challenge's checks, a handful of live loads (7 watch-page loads here), diagnostics only in a throwaway
+build (out/c111, patch out/c111/diagnostic.patch: QuickJS logs each exception's first frame, AV1 refused like Windows
+m51, GenerateIT's request/answer shape with every token-like run replaced by its length).
+
+- **What decides the stop.** GenerateIT (POST /api/jnn/v1/GenerateIT) carries the challenge's response in both kinds of
+  session (2979 and 1638 characters seen). The answer decides: a passing session got `[<integrity token>, 43200, 100]`
+  and then sent the 89-byte PO token and played past 60 s; failing sessions got `[null, 43200, null, <fallback>]`, sent
+  the 81-byte token from the first request to the last, and were cut off at 60 s (STREAM_PROTECTION_STATUS 3, #101).
+  So the challenge runs to completion in this engine; the server withholds the token. Same binary, same machine, same
+  UA, minutes apart: 1 pass of 6 sessions on 2026-10-29 (VP9 1/5, AV1 0/1; #101 on 10-24: 5/11 overall).
+- **No client-side failure separates them.** Exceptions are the same in passing and failing sessions: the player's
+  base.js:471, kevlar's caches.open("test-only") feature test (caught), kevlar's 'title' of null, and 3-6 TypeErrors
+  inside the challenge's eval'd helpers whose program changes every session (so they cannot be lined up). The kevlar
+  __dataHost error came and went independently of the verdict.
+- **Verdict (mine, inference):** this is the server scoring what the challenge collected, not an exception or a missing
+  call stopping the challenge. Finding which collected signal tips the score would mean reading the challenge program
+  or trying variations against the server's verdict, which is aimed at the check itself; not done, per the rules. The
+  owner decides what next.
+- **window.open** (owner's m51 log, base.js:290 `a.open(b,c,d)`, receiver window) did not exist. Now HTML's window open
+  steps as far as this browser has the parts: _self/_parent/_top navigate this tab and answer window; anything else is
+  a new tab, only with transient activation (a tap in the last 5 s, TRANSIENT_ACTIVATION_MS, consumed by the open),
+  answered with null (tabs are separate contexts: no WindowProxy reaches across, as with noopener); without activation
+  it is a blocked popup (null, a console line). Gaps: keys do not count as activation (only taps set activation_ms);
+  an empty URL (about:blank to write into) opens nothing; features are ignored. It runs only from click listeners on
+  YouTube, so it cannot change the attestation (inference from the call sites; not measured).
+- **Seen, not fixed (own item):** an uncaught exception never fires `error` at the window (js_seam.c
+  js_report_exception logs it only; HTML "report an exception" fires an ErrorEvent at the global). Probe on
+  about:blank: an 'error' listener does not run for `setTimeout(() => { null.x = 1 })`.

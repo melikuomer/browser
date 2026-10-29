@@ -1,0 +1,342 @@
+image 412x915 shared memory
+ready files=/tmp/claude-1000/-home-meliksah-projects/52ab481a-b41d-5173-b56f-acd782535baf/scratchpad/drive-prefix/profile/data/browser cache=/tmp/claude-1000/-home-meliksah-projects/52ab481a-b41d-5173-b56f-acd782535baf/scratchpad/drive-prefix/profile/cache/browser core=up
+window 0x200001
+paint 1 412x915 tab=0 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://m.youtube.com/?app=m&persist_app=1 title=
+paint 2 412x915 tab=0 scroll=0,0
+paint 3 412x915 tab=0 scroll=0,0
+paint 4 412x915 tab=0 scroll=0,0
+http 65537 GET https://m.youtube.com/?app=m&persist_app=1 status=200 connection=new encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.30 back=0 forward=0 labels=Loading… url=https://m.youtube.com/?app=m&persist_app=1 title=
+paint 5 412x915 tab=0 scroll=0,0
+http 65538 GET https://m.youtube.com/static/r/36f449d8/scheduler.vflset/scheduler.js status=200 connection=reused encoding=gzip
+http 65540 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/am=AAAAAMCAAAKAPQM/d=1/excm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/rs=ABnK5FJyMm7QKAx-lIewFqUXVnDZt0VaHQ/m=root,c3_base,Raq4cb,PzUdZb,DlvF1d,Tu3MB,SFvGjc,HDmU1e,cDTHu,uhlLGb,JoU6vf,OM7xob,UAM5m,XRfeAc,Di4hBc,dpUCFd,oPp5Le,a66Lfe,Nr0kfe status=200 connection=new encoding=gzip
+http 65539 GET https://m.youtube.com/static/r/36f449d8/fetch_polyfill.vflset/fetch_polyfill.js status=200 connection=new encoding=gzip
+http 65542 GET https://m.youtube.com/s/_/ytmweb/_/ss/k=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/rs=ABnK5FJ3sUq5-uMV2mGXClgta7rrHK-GGw/m=root,c3_base,Raq4cb,PzUdZb,DlvF1d,Tu3MB,SFvGjc,HDmU1e,cDTHu,uhlLGb,JoU6vf,OM7xob,UAM5m,XRfeAc,Di4hBc,dpUCFd,oPp5Le,a66Lfe,Nr0kfe status=200 connection=new encoding=gzip
+http 65541 GET https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=optional status=200 connection=new encoding=-
+chrome tabs=1 active=0 loading=1 progress=0.52 back=0 forward=0 labels=Loading… url=https://m.youtube.com/?app=m&persist_app=1 title=
+paint 6 412x915 tab=0 scroll=0,0
+present tab=1 bytes=708 items=35 height=1279
+chrome tabs=1 active=0 loading=0 progress=0.80 back=0 forward=0 labels=YouTube url=https://m.youtube.com/?app=m&persist_app=1 title=YouTube
+present tab=1 bytes=708 items=35 height=1279
+paint 7 412x915 tab=1 scroll=0,0
+present tab=1 bytes=708 items=35 height=1279
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=YouTube url=https://m.youtube.com/?app=m&persist_app=1 title=YouTube
+paint 8 412x915 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=YouTube url=https://m.youtube.com/?app=m&persist_app=1 title=YouTube
+paint 9 412x915 tab=1 scroll=0,0
+present tab=1 bytes=704 items=39 height=104
+paint 10 412x915 tab=1 scroll=0,0
+present tab=1 bytes=704 items=39 height=104
+paint 11 412x915 tab=1 scroll=0,0
+paint 12 412x915 tab=1 scroll=0,0
+http 131074 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/excm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=Rv3e3d status=200 connection=reused encoding=gzip
+http 131076 GET https://m.youtube.com/s/player/11a45ffb/player-plasma-ias-phone-en_US.vflset/base.js status=200 connection=reused encoding=gzip
+http 131077 GET https://m.youtube.com/s/player/11a45ffb/mweb.css status=200 connection=reused encoding=gzip
+present tab=1 bytes=704 items=39 height=104
+paint 13 412x915 tab=1 scroll=0,0
+http 131078 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,Rv3e3d,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/excm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=hBod9c status=200 connection=reused encoding=-
+present tab=1 bytes=704 items=39 height=104
+paint 14 412x915 tab=1 scroll=0,0
+http 65547 POST https://m.youtube.com/youtubei/v1/guide?prettyPrint=false status=200 connection=reused encoding=-
+present tab=1 bytes=700 items=39 height=104
+paint 15 412x915 tab=1 scroll=0,0
+present tab=1 bytes=700 items=39 height=116
+paint 16 412x915 tab=1 scroll=0,0
+present tab=1 bytes=700 items=39 height=116
+paint 17 412x915 tab=1 scroll=0,0
+present tab=1 bytes=700 items=39 height=116
+paint 18 412x915 tab=1 scroll=0,0
+http 196612 POST https://m.youtube.com/youtubei/v1/log_event?alt=json status=200 connection=reused encoding=-
+http 131073 GET https://accounts.google.com/ServiceLogin?ltmpl=mobile&service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fm.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Dm%26hl%3Den%26next%3D%252Fsignin_passive%26feature%3Dmobile_passive%26noapp%3D1&hl=en status=302 connection=new encoding=-
+http 196609 GET https://accounts.google.com/v3/signin/identifier?continue=https://m.youtube.com/signin?action_handle_signin%3Dtrue%26app%3Dm%26hl%3Den%26next%3D%252Fsignin_passive%26feature%3Dmobile_passive%26noapp%3D1&hl=en&ltmpl=mobile&passive=true&service=youtube&uilel=3&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S1277063838:1793282411774166 status=200 connection=reused encoding=gzip
+http 262148 GET https://accounts.google.com/_/bscframe status=200 connection=reused encoding=gzip
+http 65543 GET https://www.gstatic.com/youtube/img/icons/mweb/youtube_fill/logo_with_text/v3/20px.svg status=200 connection=new encoding=gzip
+http 131075 GET https://www.google.com/js/th/iAkiX6pIdiOKUFnCNJ9wngcJ-9G8dmsccZT6pmAxnJQ.js?app=m&persist_app=1 status=200 connection=new encoding=-
+http 65544 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/search/v15/24px.svg status=200 connection=new encoding=gzip
+http 65545 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/home/v10/24px.svg status=200 connection=new encoding=gzip
+http 65546 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,Rv3e3d,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,hBod9c,oPp5Le,root,uhlLGb/excm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=ERsVff status=200 connection=new encoding=-
+http 65548 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=Di4hBc,DlvF1d,ERsVff,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,Rv3e3d,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,hBod9c,oPp5Le,root,uhlLGb/excm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=hjrNn,tkEWoe,Cj1YCb,qiuJmb,jVxNAb status=200 connection=new encoding=-
+http 262145 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/home/v10/24px.svg status=200 connection=reused encoding=gzip
+http 196610 GET https://static.doubleclick.net/instream/ad_status.js status=200 connection=new encoding=-
+http 327684 POST https://m.youtube.com/api/jnn/v1/GenerateIT status=200 connection=reused encoding=gzip
+http 196613 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/shorts/v3/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=4540 items=68 height=424
+http 196611 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/shorts/v3/24px.svg status=200 connection=reused encoding=gzip
+paint 19 412x915 tab=1 scroll=0,0
+present tab=1 bytes=5348 items=71 height=482
+paint 20 412x915 tab=1 scroll=0,0
+http 262146 GET https://m.youtube.com/generate_204?csvqAg status=204 connection=reused encoding=-
+present tab=1 bytes=5348 items=71 height=482
+paint 21 412x915 tab=1 scroll=0,0
+http 131080 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=Cj1YCb,Di4hBc,DlvF1d,ERsVff,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,Rv3e3d,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,hBod9c,hjrNn,jVxNAb,oPp5Le,qiuJmb,root,tkEWoe,uhlLGb/excm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=dfXAxf status=200 connection=reused encoding=-
+http 393220 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/alert_bubble/v2/24px.svg status=200 connection=reused encoding=gzip
+http 131081 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/person_circle/v10/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=5348 items=71 height=482
+paint 22 412x915 tab=1 scroll=0,0
+http 458756 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/arrow_up_right/v2/24px.svg status=200 connection=reused encoding=gzip
+http 262147 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/arrow_left/v8/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=5348 items=71 height=482
+paint 23 412x915 tab=1 scroll=0,0
+http 327682 POST https://m.youtube.com/youtubei/v1/feedback?prettyPrint=false status=200 connection=reused encoding=-
+http 262149 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/flag/v10/24px.svg status=200 connection=reused encoding=gzip
+http 524292 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/flag/v10/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=5348 items=71 height=482
+paint 24 412x915 tab=1 scroll=0,0
+http 327683 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/mic/v14/24px.svg status=200 connection=reused encoding=gzip
+http 393218 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/mic/v14/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+paint 25 412x915 tab=1 scroll=0,0
+http 589828 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/overflow_horizontal/v6/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+http 393219 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/overflow_vertical/v13/24px.svg status=200 connection=reused encoding=gzip
+paint 26 412x915 tab=1 scroll=0,0
+present tab=1 bytes=6112 items=74 height=482
+paint 27 412x915 tab=1 scroll=0,0
+http 458754 GET https://www.gstatic.com/youtube/img/icons/mweb/youtube_fill/play_circle_shorts/v2/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+paint 28 412x915 tab=1 scroll=0,0
+http 655364 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/search/v15/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+paint 29 412x915 tab=1 scroll=0,0
+http 458755 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/share/v12/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+paint 30 412x915 tab=1 scroll=0,0
+http 524290 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/share/v12/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+paint 31 412x915 tab=1 scroll=0,0
+http 720900 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/text_align_left/v2/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+paint 32 412x915 tab=1 scroll=0,0
+http 524291 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/text_align_left/v2/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+paint 33 412x915 tab=1 scroll=0,0
+http 786436 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/text_bubble/v4/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+paint 34 412x915 tab=1 scroll=0,0
+http 589826 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/text_bubble/v4/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+paint 35 412x915 tab=1 scroll=0,0
+http 589827 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/thumb_down/v25/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+paint 36 412x915 tab=1 scroll=0,0
+http 655362 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/thumb_up/v24/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+paint 37 412x915 tab=1 scroll=0,0
+http 851972 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/thumb_down/v25/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+paint 38 412x915 tab=1 scroll=0,0
+http 655363 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/thumb_up/v24/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+paint 39 412x915 tab=1 scroll=0,0
+http 720898 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/waveform/v3/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+paint 40 412x915 tab=1 scroll=0,0
+http 720899 GET https://www.gstatic.com/youtube/img/icons/mweb/youtube_fill/youtube_shorts_brand_24/v2/24px.svg status=200 connection=reused encoding=gzip
+http 917508 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/x/v11/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6112 items=74 height=482
+paint 41 412x915 tab=1 scroll=0,0
+http 786434 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/compass/v9/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=6852 items=77 height=482
+paint 42 412x915 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=1 forward=0 labels=Loading… url=https://m.youtube.com/watch?v=YQHsXMglC9A&app=m title=
+paint 43 412x915 tab=1 scroll=0,0
+http 196614 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/person_circle/v10/24px.svg status=200 connection=new encoding=gzip
+present tab=1 bytes=7620 items=80 height=482
+paint 44 412x915 tab=1 scroll=0,0
+http 851970 GET https://m.youtube.com/watch?v=YQHsXMglC9A&app=m status=200 connection=reused encoding=gzip
+http 131079 GET https://gstatic.com/youtube/img/branding/youtubeicon/1x/youtube_main_icon_1x_79x55.png status=301 connection=new encoding=-
+http 327681 GET https://googleads.g.doubleclick.net/pagead/id?app=m&persist_app=1 status=302 connection=new encoding=-
+http 196615 GET https://www.gstatic.com/youtube/img/branding/youtubeicon/1x/youtube_main_icon_1x_79x55.png status=200 connection=reused encoding=-
+paint 45 412x915 tab=1 scroll=0,0
+present tab=1 bytes=7648 items=81 height=482
+paint 46 412x915 tab=1 scroll=0,0
+http 393217 GET https://googleads.g.doubleclick.net/pagead/id?app=m&persist_app=1&slf_rd=1 status=200 connection=reused encoding=-
+chrome tabs=1 active=0 loading=1 progress=0.30 back=1 forward=0 labels=Loading… url=https://m.youtube.com/watch?v=YQHsXMglC9A&app=m title=
+paint 47 412x915 tab=1 scroll=0,0
+http 327685 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/am=AAAAAMCAAAKAPQM/d=1/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/rs=ABnK5FJyMm7QKAx-lIewFqUXVnDZt0VaHQ/m=root,c3_base,DlvF1d,II1oUe,adyZP,q21kjb,SFvGjc,pevtvc,OvPPad,izjmP,bclWnc,DT0Xrc,T2DsNe,Nuilue status=200 connection=reused encoding=gzip
+http 786435 GET https://m.youtube.com/s/player/11a45ffb/player-plasma-ias-phone-en_US.vflset/base.js status=200 connection=reused encoding=gzip
+http 458753 GET https://m.youtube.com/static/r/36f449d8/scheduler.vflset/scheduler.js status=200 connection=reused encoding=gzip
+http 262151 GET https://m.youtube.com/s/player/11a45ffb/mweb.css status=200 connection=reused encoding=gzip
+http 983044 GET https://m.youtube.com/static/r/36f449d8/fetch_polyfill.vflset/fetch_polyfill.js status=200 connection=reused encoding=gzip
+http 196616 GET https://m.youtube.com/s/_/ytmweb/_/ss/k=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/rs=ABnK5FJ3sUq5-uMV2mGXClgta7rrHK-GGw/m=root,c3_base,DlvF1d,II1oUe,adyZP,q21kjb,SFvGjc,pevtvc,OvPPad,izjmP,bclWnc,DT0Xrc,T2DsNe,Nuilue status=200 connection=reused encoding=-
+chrome tabs=1 active=0 loading=1 progress=0.45 back=1 forward=0 labels=Loading… url=https://m.youtube.com/watch?v=YQHsXMglC9A&app=m title=
+paint 48 412x915 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.60 back=1 forward=0 labels=Loading… url=https://m.youtube.com/watch?v=YQHsXMglC9A&app=m title=
+paint 49 412x915 tab=1 scroll=0,0
+http 262150 GET https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=optional status=200 connection=reused encoding=-
+present tab=1 bytes=440 items=25 height=192
+paint 50 412x915 tab=1 scroll=0,0
+paint 51 412x915 tab=1 scroll=0,0
+present tab=1 bytes=748 items=45 height=192
+paint 52 412x915 tab=1 scroll=0,0
+paint 53 412x915 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=1 forward=0 labels=YouTube url=https://m.youtube.com/watch?v=YQHsXMglC9A&app=m title=YouTube
+present tab=1 bytes=1312 items=55 height=192
+paint 54 412x915 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=1 forward=0 labels=YouTube url=https://m.youtube.com/watch?v=YQHsXMglC9A&app=m title=YouTube
+present tab=1 bytes=1312 items=55 height=192
+paint 55 412x915 tab=1 scroll=0,0
+http 1048580 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=Rv3e3d status=200 connection=reused encoding=gzip
+http 393221 GET https://www.google.com/js/th/iAkiX6pIdiOKUFnCNJ9wngcJ-9G8dmsccZT6pmAxnJQ.js?v=YQHsXMglC9A&app=m status=200 connection=reused encoding=-
+http 327686 GET https://static.doubleclick.net/instream/ad_status.js status=200 connection=reused encoding=-
+paint 56 412x915 tab=1 scroll=0,0
+http 262152 GET https://www.gstatic.com/youtube/img/icons/mweb/youtube_fill/logo_with_text/v3/20px.svg status=200 connection=reused encoding=gzip
+http 327687 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,Rv3e3d,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=OtKSJe,FHiRVe status=200 connection=reused encoding=-
+http 196617 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/search/v15/24px.svg status=200 connection=reused encoding=gzip
+http 131082 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/overflow_vertical/v13/24px.svg status=200 connection=reused encoding=gzip
+http 131083 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=DT0Xrc,DlvF1d,FHiRVe,II1oUe,Nuilue,OtKSJe,OvPPad,Rv3e3d,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=JAgkc,BoMjYe status=200 connection=reused encoding=-
+http 131084 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=BoMjYe,DT0Xrc,DlvF1d,FHiRVe,II1oUe,JAgkc,Nuilue,OtKSJe,OvPPad,Rv3e3d,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=Raq4cb,f90tCb,hNelvd,VOUP9d,fdYPfe,Ov4lJf,oPp5Le,cyCVld,LnzJzc,PR3nge status=200 connection=reused encoding=-
+present tab=1 bytes=4080 items=71 height=48
+paint 57 412x915 tab=1 scroll=0,0
+http 1114116 POST https://m.youtube.com/api/jnn/v1/GenerateIT status=200 connection=reused encoding=gzip
+http 458757 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/person_circle/v10/24px.svg status=200 connection=reused encoding=gzip
+http 393222 GET https://m.youtube.com/generate_204?H1RS3Q status=204 connection=reused encoding=-
+chrome tabs=1 active=0 loading=0 progress=1.00 back=1 forward=0 labels=Adele - Hello (Of… url=https://m.youtube.com/watch?v=YQHsXMglC9A&app=m title=Adele - Hello (Official Music Video) - YouTube
+paint 58 412x915 tab=1 scroll=0,0
+http 327688 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=BoMjYe,DT0Xrc,DlvF1d,FHiRVe,II1oUe,JAgkc,LnzJzc,Nuilue,OtKSJe,Ov4lJf,OvPPad,PR3nge,Raq4cb,Rv3e3d,SFvGjc,T2DsNe,VOUP9d,adyZP,bclWnc,c3_base,cyCVld,f90tCb,fdYPfe,hNelvd,izjmP,oPp5Le,pevtvc,q21kjb,root/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=ERsVff status=200 connection=reused encoding=-
+http 196618 GET https://m.youtube.com/static/r/36f449d8/lottie-light.vflset/lottie-light.js status=200 connection=reused encoding=gzip
+http 262153 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/overflow_horizontal/v6/24px.svg status=200 connection=reused encoding=gzip
+http 65549 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/audio/v14/12px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=16612 items=389 height=2726
+paint 59 412x915 tab=1 scroll=0,0
+http 65550 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=BoMjYe,DT0Xrc,DlvF1d,ERsVff,FHiRVe,II1oUe,JAgkc,LnzJzc,Nuilue,OtKSJe,Ov4lJf,OvPPad,PR3nge,Raq4cb,Rv3e3d,SFvGjc,T2DsNe,VOUP9d,adyZP,bclWnc,c3_base,cyCVld,f90tCb,fdYPfe,hNelvd,izjmP,oPp5Le,pevtvc,q21kjb,root/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=SU3ui status=200 connection=reused encoding=-
+http 1179652 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/thumb_up/v24/24px.svg status=200 connection=reused encoding=gzip
+http 524293 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=BoMjYe,DT0Xrc,DlvF1d,ERsVff,FHiRVe,II1oUe,JAgkc,LnzJzc,Nuilue,OtKSJe,Ov4lJf,OvPPad,PR3nge,Raq4cb,Rv3e3d,SFvGjc,SU3ui,T2DsNe,VOUP9d,adyZP,bclWnc,c3_base,cyCVld,f90tCb,fdYPfe,hNelvd,izjmP,oPp5Le,pevtvc,q21kjb,root/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=Tu3MB,Hxjlbb status=200 connection=reused encoding=-
+present tab=1 bytes=31412 items=667 height=4370
+paint 60 412x915 tab=1 scroll=0,0
+http 458758 GET https://googleads.g.doubleclick.net/pagead/id?v=YQHsXMglC9A&app=m status=302 connection=reused encoding=-
+present tab=1 bytes=31412 items=667 height=4370
+paint 61 412x915 tab=1 scroll=0,0
+http 393223 GET https://www.gstatic.com/youtube/img/lottie/subscribe_action/subscribe_action_container_light_v5.json status=200 connection=reused encoding=gzip
+present tab=1 bytes=31440 items=669 height=4370
+paint 62 412x915 tab=1 scroll=0,0
+http 524294 GET https://googleads.g.doubleclick.net/pagead/id?v=YQHsXMglC9A&app=m&slf_rd=1 status=200 connection=reused encoding=-
+http 589829 GET https://www.gstatic.com/youtube/img/lottie/custom_animated_like_icon/animated_like_music_light_v5.json status=200 connection=reused encoding=gzip
+http 196619 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/arrow_left/v8/24px.svg status=200 connection=reused encoding=gzip
+http 196620 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/arrow_up_right/v2/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=30144 items=658 height=4370
+paint 63 412x915 tab=1 scroll=0,0
+http 262154 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/alert_bubble/v2/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=30144 items=658 height=4370
+paint 64 412x915 tab=1 scroll=0,0
+http 655365 GET https://www.gstatic.com/youtube/img/lottie/custom_animated_like_icon/animated_like_music_light_v5.json status=200 connection=reused encoding=gzip
+present tab=1 bytes=31944 items=669 height=4370
+paint 65 412x915 tab=1 scroll=0,0
+http 458759 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/flag/v10/24px.svg status=200 connection=reused encoding=gzip
+http 262155 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/home/v10/24px.svg status=200 connection=reused encoding=gzip
+http 589830 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/flag/v10/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=31944 items=669 height=4370
+paint 66 412x915 tab=1 scroll=0,0
+http 720901 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/home/v10/24px.svg status=200 connection=reused encoding=gzip
+http 327690 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/mic/v14/24px.svg status=200 connection=reused encoding=gzip
+http 524295 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/mic/v14/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=31944 items=669 height=4370
+paint 67 412x915 tab=1 scroll=0,0
+present tab=1 bytes=31944 items=669 height=4370
+paint 68 412x915 tab=1 scroll=0,0
+http 655366 GET https://www.gstatic.com/youtube/img/icons/mweb/youtube_fill/play_circle_shorts/v2/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=31944 items=669 height=4370
+paint 69 412x915 tab=1 scroll=0,0
+http 786437 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/search/v15/24px.svg status=200 connection=reused encoding=gzip
+http 393226 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/share/v12/24px.svg status=200 connection=reused encoding=gzip
+http 589831 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/share/v12/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=31944 items=669 height=4370
+paint 70 412x915 tab=1 scroll=0,0
+present tab=1 bytes=31944 items=669 height=4370
+paint 71 412x915 tab=1 scroll=0,0
+http 720902 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/shorts/v3/24px.svg status=200 connection=reused encoding=gzip
+http 851973 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/shorts/v3/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=31944 items=669 height=4370
+paint 72 412x915 tab=1 scroll=0,0
+http 458762 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/text_align_left/v2/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=31944 items=669 height=4370
+paint 73 412x915 tab=1 scroll=0,0
+present tab=1 bytes=31944 items=669 height=4370
+paint 74 412x915 tab=1 scroll=0,0
+http 655367 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/text_align_left/v2/24px.svg status=200 connection=reused encoding=gzip
+http 786438 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/text_bubble/v4/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=31944 items=669 height=4370
+paint 75 412x915 tab=1 scroll=0,0
+http 917509 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/text_bubble/v4/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=31944 items=669 height=4370
+paint 76 412x915 tab=1 scroll=0,0
+http 524298 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/thumb_down/v25/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=31944 items=669 height=4370
+paint 77 412x915 tab=1 scroll=0,0
+present tab=1 bytes=31944 items=669 height=4370
+paint 78 412x915 tab=1 scroll=0,0
+http 720903 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/thumb_down/v25/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=31944 items=669 height=4370
+http 851974 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/thumb_up/v24/24px.svg status=200 connection=reused encoding=gzip
+paint 79 412x915 tab=1 scroll=0,0
+present tab=1 bytes=31944 items=669 height=4370
+paint 80 412x915 tab=1 scroll=0,0
+http 983045 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/waveform/v3/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=31944 items=669 height=4370
+paint 81 412x915 tab=1 scroll=0,0
+http 589834 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/x/v11/24px.svg status=200 connection=reused encoding=gzip
+http 786439 GET https://www.gstatic.com/youtube/img/icons/mweb/youtube_fill/youtube_shorts_brand_24/v2/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=31944 items=669 height=4370
+paint 82 412x915 tab=1 scroll=0,0
+http 1048581 POST https://m.youtube.com/youtubei/v1/log_event?alt=json status=200 connection=reused encoding=-
+http 524289 GET https://rr2---sn-u0g3jxaa-xncz.googlevideo.com/generate_204 status=204 connection=new encoding=-
+present tab=1 bytes=31944 items=669 height=4370
+paint 83 412x915 tab=1 scroll=0,0
+http 917506 GET https://rr1---sn-ajnv4c-53.c.youtube.com/generate_204 status=204 connection=new encoding=-
+present tab=1 bytes=31944 items=669 height=4370
+paint 84 412x915 tab=1 scroll=0,0
+http 851971 GET https://i.ytimg.com/vi/YQHsXMglC9A/sddefault.jpg status=200 connection=new encoding=-
+present tab=1 bytes=31992 items=670 height=4370
+paint 85 412x915 tab=1 scroll=0,0
+present tab=1 bytes=31992 items=670 height=4370
+paint 86 412x915 tab=1 scroll=0,0
+http 1245188 GET https://yt3.ggpht.com/At-OTmzPnkE8xcDw08lHdUxbGy9TP-jzB4f4EnvcnUVTMuHoLP-sE8WY3OkwK6DJdWN6OJII=s88-c-k-c0x00ffffff-no-rj status=200 connection=new encoding=-
+present tab=1 bytes=31960 items=669 height=4370
+paint 87 412x915 tab=1 scroll=0,0
+http 327689 GET https://googleads.g.doubleclick.net/pagead/id?v=YQHsXMglC9A&app=m status=302 connection=new encoding=-
+http 393225 GET https://googleads.g.doubleclick.net/pagead/id?v=YQHsXMglC9A&app=m&slf_rd=1 status=200 connection=reused encoding=-
+http 393224 GET https://www.gstatic.com/youtube/img/lottie/subscribe_action/subscribe_action_sparkles_light_v4.json status=200 connection=new encoding=gzip
+present tab=1 bytes=31988 items=671 height=4370
+paint 88 412x915 tab=1 scroll=0,0
+http 589825 POST https://m.youtube.com/youtubei/v1/log_event?alt=json status=200 connection=reused encoding=-
+paint 89 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32344 items=701 height=4370
+paint 90 412x915 tab=1 scroll=0,0
+http 655361 POST https://rr2---sn-u0g3jxaa-xncz.googlevideo.com/videoplayback?expire=1793304019&ei=c1HjatC_CryDi9oPtt3muQo&ip=85.153.224.57&id=o-ANPjBWNBZlKlkFnw__mmcaesHWnxUDzJ9fev3J3FfRlu&source=youtube&requiressl=yes&xpc=EgVo2aDSNQ%3D%3D&cps=1050&met=1793282419%2C&mh=f5&mm=18%2C29&mn=sn-u0g3jxaa-xncz%2Csn-ajnv45-5i&ms=aub%2Crdu&mv=m&mvi=2&pl=21&rms=aub%2Caub&initcwndbps=1813125&spc=mpRQ_4QfECHvsElMKskQ9inD1eZW2I7Z44fTUUM9BG4TNsTfudTKDRVaT6rKy3c1x_IXaKg&svpuc=1&ns=LHbRypzWiE9VZPrSub5yx_oZ&sabr=1&rqh=1&mt=1793282009&fvip=1&epbp=1&keepalive=yes&fexp=51565115%2C52184237%2C52271469&c=MWEB&n=77r_V1m6Bu9phg&sparams=expire%2Cei%2Cip%2Cid%2Csource%2Crequiressl%2Cxpc%2Cspc%2Csvpuc%2Cns%2Csabr%2Crqh&sig=AE0s2JYwRgIhAOlds6OaIUv9HcACLSVNEf60KAU5LDxkIMlOSwku688xAiEAnd5Bn07SOFXG2WLnjFK43kDy-athh5keI6yL64ks-WY%3D&lsparams=cps%2Cmet%2Cmh%2Cmm%2Cmn%2Cms%2Cmv%2Cmvi%2Cpl%2Crms%2Cinitcwndbps&lsig=APaTxxMwRQIhAJahipz5aC1fcBo1vkCu0gU4UyEWIxflY_MaId_YO0kpAiA_wz2ffOsFqhdBviZOlx82xXGKUMxNnOxD42wtKaTPzg%3D%3D&cpn=FeqlvpaG9ST1olBb&cver=2.20261028.01.00&rn=1&alr=yes status=200 connection=reused encoding=-
+paint 91 412x915 tab=1 scroll=0,0
+http 1310724 GET https://www.gstatic.com/youtube/img/icons/mweb/youtube_fill/autonav_on_toggle_spanner/v1/36px.svg status=200 connection=reused encoding=gzip
+http 917507 GET https://m.youtube.com/s/player/11a45ffb/player-plasma-ias-phone-en_US.vflset/captions.js status=200 connection=reused encoding=gzip
+http 917510 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/closed_captions/v3/24px.svg status=200 connection=reused encoding=gzip
+http 983042 GET https://m.youtube.com/s/player/11a45ffb/player-plasma-ias-phone-en_US.vflset/ad.js status=200 connection=reused encoding=gzip
+http 1114117 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/play_circle/v2/24px.svg status=200 connection=reused encoding=gzip
+http 720897 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/gear/v10/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=32536 items=700 height=4370
+paint 92 412x915 tab=1 scroll=0,0
+http 983043 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/skip_previous/v6/24px.svg status=200 connection=reused encoding=gzip
+http 1376260 GET https://m.youtube.com/api/timedtext?v=YQHsXMglC9A&ei=c1HjatC_CryDi9oPtt3muQo&caps=asr&opi=112496729&exp=xpo%2Cxwmhp%2Cxpe&xoaf=5&xowf=1&xowatf=1&hl=en&ip=0.0.0.0&ipbits=0&expire=1793307619&sparams=ip%2Cipbits%2Cexpire%2Cv%2Cei%2Ccaps%2Copi%2Cexp%2Cxoaf&signature=E8E0E46E02ED04F31A4ADDF2C9D8D2873937AB9B.23BF4FC28A59E0FC6B0401AE184231549F30E049&key=yt8&lang=en&name=en&potc=1&pot=MlfwIsYU3QqvMPBiWYhmBOGMq9oFVxSdNx2AugjIe8QuRTYVbJmQ5aq-69wy6NKqosWRiLukIuDrtl8hoF3PEgoUZOhOrBm3CUS5wrw21sNPoHJwa6lD7Wg%3D&fmt=json3&xorb=2&xobt=3&xovt=3&c=MWEB&cver=2.20261028.01.00&cplayer=UNIPLAYER&cos=X11&cplatform=MOBILE status=200 connection=reused encoding=-
+http 983046 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/play/v4/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=31432 items=664 height=4370
+paint 93 412x915 tab=1 scroll=0,0
+http 1048578 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/skip_next/v7/24px.svg status=200 connection=reused encoding=gzip
+http 786433 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/player_full_enter_alt/v1/24px.svg status=200 connection=reused encoding=gzip
+http 1048579 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/closed_captions/v3/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=31432 items=664 height=4370
+paint 94 412x915 tab=1 scroll=0,0
+present tab=1 bytes=31432 items=664 height=4370
+paint 95 412x915 tab=1 scroll=0,0
+http 851975 POST https://rr1---sn-u0g3jxaa-xnce.googlevideo.com/videoplayback?expire=1793304019&ei=c1HjaoDVFbyDi9oPtt3muQo&ip=85.153.224.57&id=o-AEBQh52Bxn_V6gCUXGp_RpbwDX0y4PBLz2Stgtah8A-d&source=youtube&requiressl=yes&xpc=EgVo2aDSNQ%3D%3D&cps=937&met=1793282419%2C&mh=zg&mm=18%2C29&mn=sn-u0g3jxaa-xnce%2Csn-nv47lns6&ms=aub%2Crdu&mv=m&mvi=1&pl=21&rms=aub%2Caub&ctier=L&initcwndbps=1813125&spc=mpRQ_wDLsbDp7XT49-98ba8nfV8oABPvHX4m0VVmCyHYt28yaXj93H-M_lE-Wyc&svpuc=1&ns=xmaI5Zpzg_BRURdMqndlXRgZ&sabr=1&rqh=1&mt=1793282009&fvip=5&epbp=1&keepalive=yes&fexp=51565115%2C52184237%2C52271469&c=MWEB&n=jOaG1p74mUrWIw&sparams=expire%2Cei%2Cip%2Cid%2Csource%2Crequiressl%2Cxpc%2Cctier%2Cspc%2Csvpuc%2Cns%2Csabr%2Crqh&sig=AE0s2JYwRQIhAInjzAvj58gvX2a0h2N3jSqMPuEjEpxtKtOI7oQPlzRDAiAw4n2nXqgurCPtG4TDXK1kEyG_kdUcxyHQyBoTjijavA%3D%3D&lsparams=cps%2Cmet%2Cmh%2Cmm%2Cmn%2Cms%2Cmv%2Cmvi%2Cpl%2Crms%2Cinitcwndbps&lsig=APaTxxMwRQIhAL_yy6a2jaB0b_XvuXPDy_ubu53fd9enWS_obfuSt6VDAiA9BTXVIWNuamtLmqGQ8SKRhteqyuuQcCNUAd9F3Z5SNw%3D%3D&cpn=aQ2VxLGuwf4j7hk2&cver=2.20261028.01.00&rn=2&alr=yes error=IOException: Canceled
+http 1179653 GET https://tpc.googlesyndication.com/sodar/56-y-0RG.js?v=YQHsXMglC9A&app=m status=200 connection=new encoding=-
+present tab=1 bytes=31432 items=664 height=4370
+paint 96 412x915 tab=1 scroll=0,0
+http 1114114 GET https://tpc.googlesyndication.com/sodar/5k7CCto5.html?v=YQHsXMglC9A&app=m status=200 connection=reused encoding=gzip
+paint 97 412x915 tab=1 scroll=0,0
+http 1179650 POST https://m.youtube.com/api/stats/qoe?cpn=FeqlvpaG9ST1olBb&el=detailpage&ns=yt&fexp=v1%2C100673025%2C1883%2C-76670264%2C494890%2C26564109%2C31835%2C2821%2C124674%2C117689%2C9252%2C16509%2C23206%2C35403%2C45269%2C20030%2C15105%2C25059%2C4174%2C12720%2C17726%2C18706%2C26008%2C13016%2C14665%2C1422%2C6621%2C2783%2C23826%2C9330%2C170%2C1840%2C40601%2C54237%2C20588%2C4199%2C30114%2C9181%2C59015%2C1168%2C8130%2C3787%2C15046%2C15488%2C53383%2C4367%2C9717%2C3613%2C26539%2C3844%2C18498%2C31378%2C111%2C9536%2C12739%2C12198%2C2418%2C3%2C17952%2C3465%2C9089%2C12861%2C7190%2C1655%2C4595%2C9280%2C760%2C455%2C2422%2C5327%2C2266%2C1929%2C2854%2C15702%2C3926%2C13670%2C8898%2C2787%2C633%2C1805%2C10%2C344%2C3926%2C164%2C286%2C3619%2C939%2C2072%2C3816%2C1005%2C975%2C183%2C1612%2C3574%2C282%2C1033%2C614%2C2079%2C1474%2C1452%2C1167%2C4503%2C3298%2C1711%2C144%2C6967%2C3089%2C5179%2C2565%2C2836%2C5%2C3749%2C1718%2C9118&cl=1008496665&seq=1&docid=YQHsXMglC9A&ei=c1HjatC_CryDi9oPtt3muQo&event=streamingstats&plid=AAZe-xmT3GSKgsTn&c=MWEB&cver=2.20261028.01.00&cplayer=UNIPLAYER&cos=X11&cplatform=MOBILE&vps=0.000:N,22.369:B,22.907:SU&cat=streaming&cmt=22.369:0.000,22.907:0.000,32.293:0.000&vfi=22.561:240:M&ad_playback=22.924:Jr2zrPht330GrYOU::0,22.967:aQ2VxLGuwf4j7hk2:15_2_9:1&bwm=32.293:105:0.252&bwe=32.293:65000&vis=32.293:0&bh=32.293:0.000&qclc=ChBGZXFsdnBhRzlTVDFvbEJiEAE status=204 connection=reused encoding=-
+present tab=1 bytes=31432 items=664 height=4370
+paint 98 412x915 tab=1 scroll=0,0
+present tab=1 bytes=31432 items=664 height=4370
+paint 99 412x915 tab=1 scroll=0,0
+http 1441796 POST https://m.youtube.com/api/stats/qoe?cpn=aQ2VxLGuwf4j7hk2&el=detailpage&content_v=YQHsXMglC9A&ns=yt&fexp=v1%2C100673025%2C1883%2C-76670264%2C494890%2C26564109%2C31835%2C2821%2C124674%2C117689%2C9252%2C16509%2C23206%2C35403%2C45269%2C20030%2C15105%2C25059%2C4174%2C12720%2C17726%2C18706%2C26008%2C13016%2C14665%2C1422%2C6621%2C2783%2C23826%2C9330%2C170%2C1840%2C40601%2C54237%2C20588%2C4199%2C30114%2C9181%2C59015%2C1168%2C8130%2C3787%2C15046%2C15488%2C53383%2C4367%2C9717%2C3613%2C26539%2C3844%2C18498%2C31378%2C111%2C9536%2C12739%2C12198%2C2418%2C3%2C17952%2C3465%2C9089%2C12861%2C7190%2C1655%2C4595%2C9280%2C760%2C455%2C2422%2C5327%2C2266%2C1929%2C2854%2C15702%2C3926%2C13670%2C8898%2C2787%2C633%2C1805%2C10%2C344%2C3926%2C164%2C286%2C3619%2C939%2C2072%2C3816%2C1005%2C975%2C183%2C1612%2C3574%2C282%2C1033%2C614%2C2079%2C1474%2C1452%2C1167%2C4503%2C3298%2C1711%2C144%2C6967%2C3089%2C5179%2C2565%2C2836%2C5%2C3749%2C1718%2C9118&cl=1008496665&adformat=15_2_9&seq=1&adcontext=CAESEwi0w8_Msd-XAxUCJXUBHUIpChogDigTMAE&docid=VSCWvzIpfAQ&ei=c1HjaoDVFbyDi9oPtt3muQo&event=streamingstats&plid=AAZe-xmWk84uhggb&c=MWEB&cver=2.20261028.01.00&cplayer=UNIPLAYER&cos=X11&cplatform=MOBILE&vps=0.000:N,0.060:B,10.012:SU,10.014:SU&cat=streaming,sabr&cmt=0.060:0.000,5.434:0.000,10.012:0.000,10.014:0.000&bwe=5.434:65000,10.014:65000&vis=5.434:0&bh=5.434:0.000,10.014:0.000&qclc=ChBhUTJWeExHdXdmNGo3aGsyEAE status=204 connection=reused encoding=-
+http 1245189 GET https://m.youtube.com/api/timedtext?v=YQHsXMglC9A&ei=c1HjatC_CryDi9oPtt3muQo&caps=asr&opi=112496729&exp=xpo%2Cxwmhp%2Cxpe&xoaf=5&xowf=1&xowatf=1&hl=en&ip=0.0.0.0&ipbits=0&expire=1793307619&sparams=ip%2Cipbits%2Cexpire%2Cv%2Cei%2Ccaps%2Copi%2Cexp%2Cxoaf&signature=E8E0E46E02ED04F31A4ADDF2C9D8D2873937AB9B.23BF4FC28A59E0FC6B0401AE184231549F30E049&key=yt8&lang=en&name=en&potc=1&pot=Mlc9OIkZlBHquj14FoUvH6QGZsBKWl2GcpdNoEfFMt9rz_sPI5TZ_u80JsZ95Zux509ckvSpa_uuPJI771CGCU-eqfIBoVCsTM502NT2mjts45wvV88kyx8%3D&fmt=json3&xorb=2&xobt=3&xovt=3&c=MWEB&cver=2.20261028.01.00&cplayer=UNIPLAYER&cos=X11&cplatform=MOBILE status=200 connection=reused encoding=-
+http 851969 POST https://rr5---sn-nv47lns6.googlevideo.com/videoplayback?expire=1793304019&ei=c1HjaoDVFbyDi9oPtt3muQo&ip=85.153.224.57&id=o-AEBQh52Bxn_V6gCUXGp_RpbwDX0y4PBLz2Stgtah8A-d&source=youtube&requiressl=yes&xpc=EgVo2aDSNQ%3D%3D&cps=937&met=1793282419%2C&mh=zg&mm=18%2C29&mn=sn-u0g3jxaa-xnce%2Csn-nv47lns6&ms=aub%2Crdu&mv=m&mvi=1&pl=21&rms=aub%2Caub&ctier=L&initcwndbps=1813125&spc=mpRQ_wDLsbDp7XT49-98ba8nfV8oABPvHX4m0VVmCyHYt28yaXj93H-M_lE-Wyc&svpuc=1&ns=xmaI5Zpzg_BRURdMqndlXRgZ&sabr=1&rqh=1&mt=1793282009&fvip=5&epbp=1&keepalive=yes&fexp=51565115%2C52184237%2C52271469&c=MWEB&n=jOaG1p74mUrWIw&sparams=expire%2Cei%2Cip%2Cid%2Csource%2Crequiressl%2Cxpc%2Cctier%2Cspc%2Csvpuc%2Cns%2Csabr%2Crqh&sig=AE0s2JYwRQIhAInjzAvj58gvX2a0h2N3jSqMPuEjEpxtKtOI7oQPlzRDAiAw4n2nXqgurCPtG4TDXK1kEyG_kdUcxyHQyBoTjijavA%3D%3D&lsparams=cps%2Cmet%2Cmh%2Cmm%2Cmn%2Cms%2Cmv%2Cmvi%2Cpl%2Crms%2Cinitcwndbps&lsig=APaTxxMwRQIhAL_yy6a2jaB0b_XvuXPDy_ubu53fd9enWS_obfuSt6VDAiA9BTXVIWNuamtLmqGQ8SKRhteqyuuQcCNUAd9F3Z5SNw%3D%3D&cpn=aQ2VxLGuwf4j7hk2&cver=2.20261028.01.00&fallback_count=1&rn=3&alr=yes error=IOException: Canceled
+http 917505 POST https://rr2---sn-u0g3jxaa-xncz.googlevideo.com/videoplayback?expire=1793304019&ei=c1HjatC_CryDi9oPtt3muQo&ip=85.153.224.57&id=o-ANPjBWNBZlKlkFnw__mmcaesHWnxUDzJ9fev3J3FfRlu&source=youtube&requiressl=yes&xpc=EgVo2aDSNQ%3D%3D&cps=1050&met=1793282419%2C&mh=f5&mm=18%2C29&mn=sn-u0g3jxaa-xncz%2Csn-ajnv45-5i&ms=aub%2Crdu&mv=m&mvi=2&pl=21&rms=aub%2Caub&initcwndbps=1813125&spc=mpRQ_4QfECHvsElMKskQ9inD1eZW2I7Z44fTUUM9BG4TNsTfudTKDRVaT6rKy3c1x_IXaKg&svpuc=1&ns=LHbRypzWiE9VZPrSub5yx_oZ&sabr=1&rqh=1&mt=1793282009&fvip=1&epbp=1&keepalive=yes&fexp=51565115%2C52184237%2C52271469&c=MWEB&n=77r_V1m6Bu9phg&sparams=expire%2Cei%2Cip%2Cid%2Csource%2Crequiressl%2Cxpc%2Cspc%2Csvpuc%2Cns%2Csabr%2Crqh&sig=AE0s2JYwRgIhAOlds6OaIUv9HcACLSVNEf60KAU5LDxkIMlOSwku688xAiEAnd5Bn07SOFXG2WLnjFK43kDy-athh5keI6yL64ks-WY%3D&lsparams=cps%2Cmet%2Cmh%2Cmm%2Cmn%2Cms%2Cmv%2Cmvi%2Cpl%2Crms%2Cinitcwndbps&lsig=APaTxxMwRQIhAJahipz5aC1fcBo1vkCu0gU4UyEWIxflY_MaId_YO0kpAiA_wz2ffOsFqhdBviZOlx82xXGKUMxNnOxD42wtKaTPzg%3D%3D&cpn=FeqlvpaG9ST1olBb&cver=2.20261028.01.00&rn=4&alr=yes status=200 connection=reused encoding=-

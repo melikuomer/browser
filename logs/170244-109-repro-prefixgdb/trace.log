@@ -1,0 +1,1501 @@
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+image 412x915 shared memory
+[New Thread 0x7fffee0926c0 (LWP 1399397)]
+[New Thread 0x7fffed0916c0 (LWP 1399398)]
+[New Thread 0x7fffec8906c0 (LWP 1399399)]
+[New Thread 0x7fffec08f6c0 (LWP 1399400)]
+ready files=/tmp/claude-1000/-home-meliksah-projects/52ab481a-b41d-5173-b56f-acd782535baf/scratchpad/drive-prefixgdb/profile/data/browser cache=/tmp/claude-1000/-home-meliksah-projects/52ab481a-b41d-5173-b56f-acd782535baf/scratchpad/drive-prefixgdb/profile/cache/browser core=up
+window 0x200001
+paint 1 412x915 tab=0 scroll=0,0
+[New Thread 0x7fffebc8e6c0 (LWP 1399401)]
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://m.youtube.com/?app=m&persist_app=1 title=
+paint 2 412x915 tab=0 scroll=0,0
+paint 3 412x915 tab=0 scroll=0,0
+http 65537 GET https://m.youtube.com/?app=m&persist_app=1 status=200 connection=new encoding=gzip
+[Thread 0x7fffebc8e6c0 (LWP 1399401) exited]
+[New Thread 0x7fffebc8e6c0 (LWP 1399485)]
+[New Thread 0x7fffebb8d6c0 (LWP 1399487)]
+[New Thread 0x7fffeba8c6c0 (LWP 1399488)]
+[New Thread 0x7fffeb98b6c0 (LWP 1399489)]
+[New Thread 0x7fffeb88a6c0 (LWP 1399490)]
+chrome tabs=1 active=0 loading=1 progress=0.30 back=0 forward=0 labels=Loading… url=https://m.youtube.com/?app=m&persist_app=1 title=
+paint 4 412x915 tab=0 scroll=0,0
+http 65538 GET https://m.youtube.com/static/r/36f449d8/scheduler.vflset/scheduler.js status=200 connection=reused encoding=gzip
+[Thread 0x7fffebc8e6c0 (LWP 1399485) exited]
+http 65542 GET https://m.youtube.com/s/_/ytmweb/_/ss/k=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/rs=ABnK5FJ3sUq5-uMV2mGXClgta7rrHK-GGw/m=root,c3_base,Raq4cb,PzUdZb,DlvF1d,Tu3MB,SFvGjc,HDmU1e,cDTHu,uhlLGb,JoU6vf,OM7xob,UAM5m,XRfeAc,Di4hBc,dpUCFd,oPp5Le,a66Lfe,Nr0kfe status=200 connection=new encoding=gzip
+http 65540 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/am=AAAAAMCAAAKAPQM/d=1/excm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/rs=ABnK5FJyMm7QKAx-lIewFqUXVnDZt0VaHQ/m=root,c3_base,Raq4cb,PzUdZb,DlvF1d,Tu3MB,SFvGjc,HDmU1e,cDTHu,uhlLGb,JoU6vf,OM7xob,UAM5m,XRfeAc,Di4hBc,dpUCFd,oPp5Le,a66Lfe,Nr0kfe status=200 connection=new encoding=gzip
+http 65541 GET https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=optional status=200 connection=new encoding=-
+chrome tabs=1 active=0 loading=1 progress=0.52 back=0 forward=0 labels=Loading… url=https://m.youtube.com/?app=m&persist_app=1 title=
+paint 5 412x915 tab=0 scroll=0,0
+[Thread 0x7fffeb98b6c0 (LWP 1399489) exited]
+http 65539 GET https://m.youtube.com/static/r/36f449d8/fetch_polyfill.vflset/fetch_polyfill.js status=200 connection=new encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1399487) exited]
+[Thread 0x7fffeb88a6c0 (LWP 1399490) exited]
+present tab=1 bytes=708 items=35 height=1279
+paint 6 412x915 tab=1 scroll=0,0
+paint 7 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb88a6c0 (LWP 1399867)]
+chrome tabs=1 active=0 loading=0 progress=0.80 back=0 forward=0 labels=YouTube url=https://m.youtube.com/?app=m&persist_app=1 title=YouTube
+present tab=1 bytes=708 items=35 height=1279
+paint 8 412x915 tab=1 scroll=0,0
+[Thread 0x7fffeba8c6c0 (LWP 1399488) exited]
+present tab=1 bytes=708 items=35 height=1279
+paint 9 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeba8c6c0 (LWP 1399906)]
+[New Thread 0x7fffebb8d6c0 (LWP 1399907)]
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=YouTube url=https://m.youtube.com/?app=m&persist_app=1 title=YouTube
+paint 10 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb98b6c0 (LWP 1399908)]
+[New Thread 0x7fffebc8e6c0 (LWP 1399909)]
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=YouTube url=https://m.youtube.com/?app=m&persist_app=1 title=YouTube
+present tab=1 bytes=708 items=35 height=1279
+paint 11 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb7896c0 (LWP 1399910)]
+[New Thread 0x7fffeb6886c0 (LWP 1399911)]
+[New Thread 0x7fffeb5876c0 (LWP 1399912)]
+[New Thread 0x7fffeb4866c0 (LWP 1399913)]
+present tab=1 bytes=704 items=39 height=104
+paint 12 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb3856c0 (LWP 1399914)]
+http 131074 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/excm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=Rv3e3d status=200 connection=reused encoding=gzip
+[Thread 0x7fffeba8c6c0 (LWP 1399906) exited]
+http 131076 GET https://m.youtube.com/s/player/096efeec/player-plasma-ias-phone-en_US.vflset/base.js status=200 connection=reused encoding=gzip
+http 131077 GET https://m.youtube.com/s/player/096efeec/mweb.css status=200 connection=reused encoding=gzip
+http 131078 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,Rv3e3d,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/excm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=hBod9c status=200 connection=reused encoding=-
+paint 13 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeba8c6c0 (LWP 1399915)]
+[New Thread 0x7fffeb2846c0 (LWP 1399916)]
+present tab=1 bytes=704 items=39 height=104
+paint 14 412x915 tab=1 scroll=0,0
+[Thread 0x7fffebc8e6c0 (LWP 1399909) exited]
+present tab=1 bytes=704 items=39 height=104
+paint 15 412x915 tab=1 scroll=0,0
+http 65547 POST https://m.youtube.com/youtubei/v1/guide?prettyPrint=false status=200 connection=reused encoding=-
+[Thread 0x7fffeba8c6c0 (LWP 1399915) exited]
+[Thread 0x7fffeb7896c0 (LWP 1399910) exited]
+present tab=1 bytes=700 items=39 height=116
+paint 16 412x915 tab=1 scroll=0,0
+[Thread 0x7fffeb98b6c0 (LWP 1399908) exited]
+[New Thread 0x7fffeb1836c0 (LWP 1399931)]
+present tab=1 bytes=700 items=39 height=116
+paint 17 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb98b6c0 (LWP 1399932)]
+present tab=1 bytes=700 items=39 height=116
+paint 18 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb7896c0 (LWP 1399986)]
+http 196612 POST https://m.youtube.com/youtubei/v1/log_event?alt=json status=200 connection=reused encoding=-
+[Thread 0x7fffeb7896c0 (LWP 1399986) exited]
+http 131073 GET https://accounts.google.com/ServiceLogin?ltmpl=mobile&service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fm.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Dm%26hl%3Den%26next%3D%252Fsignin_passive%26feature%3Dmobile_passive%26noapp%3D1&hl=en status=302 connection=new encoding=-
+[Thread 0x7fffeb88a6c0 (LWP 1399867) exited]
+[New Thread 0x7fffeb88a6c0 (LWP 1400233)]
+http 196609 GET https://accounts.google.com/v3/signin/identifier?continue=https://m.youtube.com/signin?action_handle_signin%3Dtrue%26app%3Dm%26hl%3Den%26next%3D%252Fsignin_passive%26feature%3Dmobile_passive%26noapp%3D1&hl=en&ltmpl=mobile&passive=true&service=youtube&uilel=3&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S1259995526:1793282584005253 status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb88a6c0 (LWP 1400233) exited]
+http 131075 GET https://www.google.com/js/th/iAkiX6pIdiOKUFnCNJ9wngcJ-9G8dmsccZT6pmAxnJQ.js?app=m&persist_app=1 status=200 connection=new encoding=-
+http 65543 GET https://www.gstatic.com/youtube/img/icons/mweb/youtube_fill/logo_with_text/v3/20px.svg status=200 connection=new encoding=gzip
+[Thread 0x7fffeb6886c0 (LWP 1399911) exited]
+[Thread 0x7fffebb8d6c0 (LWP 1399907) exited]
+[New Thread 0x7fffebb8d6c0 (LWP 1400292)]
+[New Thread 0x7fffeb6886c0 (LWP 1400293)]
+http 262148 GET https://accounts.google.com/_/bscframe status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1400292) exited]
+http 65544 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/search/v15/24px.svg status=200 connection=new encoding=gzip
+[Thread 0x7fffeb5876c0 (LWP 1399912) exited]
+http 65545 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/home/v10/24px.svg status=200 connection=new encoding=gzip
+[Thread 0x7fffeb4866c0 (LWP 1399913) exited]
+http 65546 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,Rv3e3d,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,hBod9c,oPp5Le,root,uhlLGb/excm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=ERsVff status=200 connection=new encoding=-
+http 65548 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=Di4hBc,DlvF1d,ERsVff,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,Rv3e3d,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,hBod9c,oPp5Le,root,uhlLGb/excm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=hjrNn,tkEWoe,Cj1YCb,qiuJmb,jVxNAb status=200 connection=new encoding=-
+[Thread 0x7fffeb2846c0 (LWP 1399916) exited]
+[New Thread 0x7fffeb2846c0 (LWP 1400322)]
+[Thread 0x7fffeb3856c0 (LWP 1399914) exited]
+http 196613 POST https://m.youtube.com/api/jnn/v1/GenerateIT status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1400322) exited]
+[New Thread 0x7fffeb2846c0 (LWP 1400323)]
+[New Thread 0x7fffeb3856c0 (LWP 1400324)]
+present tab=1 bytes=3664 items=49 height=116
+paint 19 412x915 tab=1 scroll=0,0
+http 196611 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/shorts/v3/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1400323) exited]
+http 327684 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/shorts/v3/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb3856c0 (LWP 1400324) exited]
+http 196610 GET https://static.doubleclick.net/instream/ad_status.js status=200 connection=new encoding=-
+[Thread 0x7fffeb98b6c0 (LWP 1399932) exited]
+[New Thread 0x7fffeb98b6c0 (LWP 1400325)]
+[New Thread 0x7fffeb3856c0 (LWP 1400326)]
+[New Thread 0x7fffeb2846c0 (LWP 1400327)]
+present tab=1 bytes=4920 items=68 height=424
+[New Thread 0x7fffeb4866c0 (LWP 1400328)]
+paint 20 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb5876c0 (LWP 1400329)]
+present tab=1 bytes=4920 items=68 height=482
+paint 21 412x915 tab=1 scroll=0,0
+http 262149 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/person_circle/v10/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb3856c0 (LWP 1400326) exited]
+[New Thread 0x7fffebb8d6c0 (LWP 1400330)]
+http 262147 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/person_circle/v10/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1400327) exited]
+present tab=1 bytes=5688 items=71 height=482
+paint 22 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb2846c0 (LWP 1400331)]
+present tab=1 bytes=5688 items=71 height=482
+paint 23 412x915 tab=1 scroll=0,0
+http 393220 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=Cj1YCb,Di4hBc,DlvF1d,ERsVff,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,Rv3e3d,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,hBod9c,hjrNn,jVxNAb,oPp5Le,qiuJmb,root,tkEWoe,uhlLGb/excm=Di4hBc,DlvF1d,HDmU1e,JoU6vf,Nr0kfe,OM7xob,PzUdZb,Raq4cb,SFvGjc,Tu3MB,UAM5m,XRfeAc,a66Lfe,c3_base,cDTHu,dpUCFd,oPp5Le,root,uhlLGb/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=dfXAxf status=200 connection=reused encoding=-
+[Thread 0x7fffeb5876c0 (LWP 1400329) exited]
+[New Thread 0x7fffeb5876c0 (LWP 1400332)]
+present tab=1 bytes=5688 items=71 height=482
+paint 24 412x915 tab=1 scroll=0,0
+http 131079 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/alert_bubble/v2/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1400330) exited]
+[New Thread 0x7fffebb8d6c0 (LWP 1400333)]
+http 327685 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/arrow_left/v8/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1400331) exited]
+[New Thread 0x7fffeb2846c0 (LWP 1400334)]
+present tab=1 bytes=5688 items=71 height=482
+paint 25 412x915 tab=1 scroll=0,0
+http 458756 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/arrow_up_right/v2/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1400333) exited]
+[New Thread 0x7fffebb8d6c0 (LWP 1400336)]
+http 196615 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/flag/v10/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1400334) exited]
+present tab=1 bytes=5688 items=71 height=482
+paint 26 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb2846c0 (LWP 1400337)]
+present tab=1 bytes=5688 items=71 height=482
+paint 27 412x915 tab=1 scroll=0,0
+http 327683 POST https://m.youtube.com/youtubei/v1/feedback?prettyPrint=false status=200 connection=reused encoding=-
+[Thread 0x7fffeb5876c0 (LWP 1400332) exited]
+http 393221 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/flag/v10/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1400336) exited]
+[New Thread 0x7fffebb8d6c0 (LWP 1400338)]
+http 524292 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/mic/v14/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1400337) exited]
+present tab=1 bytes=5688 items=71 height=482
+paint 28 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb2846c0 (LWP 1400339)]
+present tab=1 bytes=5688 items=71 height=482
+paint 29 412x915 tab=1 scroll=0,0
+http 458757 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/overflow_horizontal/v6/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1400339) exited]
+[New Thread 0x7fffeb2846c0 (LWP 1400340)]
+http 393219 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/mic/v14/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1400338) exited]
+[New Thread 0x7fffebb8d6c0 (LWP 1400341)]
+present tab=1 bytes=6452 items=74 height=482
+paint 30 412x915 tab=1 scroll=0,0
+http 524293 GET https://www.gstatic.com/youtube/img/icons/mweb/youtube_fill/play_circle_shorts/v2/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1400341) exited]
+[New Thread 0x7fffebb8d6c0 (LWP 1400342)]
+present tab=1 bytes=6452 items=74 height=482
+paint 31 412x915 tab=1 scroll=0,0
+http 589828 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/overflow_vertical/v13/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1400340) exited]
+[New Thread 0x7fffeb2846c0 (LWP 1400345)]
+present tab=1 bytes=6452 items=74 height=482
+paint 32 412x915 tab=1 scroll=0,0
+http 458755 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/search/v15/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1400342) exited]
+[New Thread 0x7fffebb8d6c0 (LWP 1400347)]
+present tab=1 bytes=6452 items=74 height=482
+paint 33 412x915 tab=1 scroll=0,0
+http 589829 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/share/v12/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1400345) exited]
+[New Thread 0x7fffeb2846c0 (LWP 1400348)]
+present tab=1 bytes=6452 items=74 height=482
+paint 34 412x915 tab=1 scroll=0,0
+http 655364 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/share/v12/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1400347) exited]
+[New Thread 0x7fffebb8d6c0 (LWP 1400349)]
+present tab=1 bytes=6452 items=74 height=482
+paint 35 412x915 tab=1 scroll=0,0
+http 524291 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/text_align_left/v2/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1400348) exited]
+[New Thread 0x7fffeb2846c0 (LWP 1400350)]
+present tab=1 bytes=6452 items=74 height=482
+paint 36 412x915 tab=1 scroll=0,0
+http 655365 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/text_align_left/v2/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1400349) exited]
+[New Thread 0x7fffebb8d6c0 (LWP 1400351)]
+present tab=1 bytes=6452 items=74 height=482
+paint 37 412x915 tab=1 scroll=0,0
+http 720900 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/text_bubble/v4/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1400350) exited]
+[New Thread 0x7fffeb2846c0 (LWP 1400352)]
+present tab=1 bytes=6452 items=74 height=482
+paint 38 412x915 tab=1 scroll=0,0
+http 589827 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/text_bubble/v4/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1400351) exited]
+[New Thread 0x7fffebb8d6c0 (LWP 1400353)]
+present tab=1 bytes=6452 items=74 height=482
+paint 39 412x915 tab=1 scroll=0,0
+http 720901 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/thumb_down/v25/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1400352) exited]
+[New Thread 0x7fffeb2846c0 (LWP 1400355)]
+present tab=1 bytes=6452 items=74 height=482
+paint 40 412x915 tab=1 scroll=0,0
+http 786436 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/thumb_down/v25/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1400353) exited]
+[New Thread 0x7fffebb8d6c0 (LWP 1400358)]
+present tab=1 bytes=6452 items=74 height=482
+paint 41 412x915 tab=1 scroll=0,0
+http 655363 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/thumb_up/v24/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1400355) exited]
+[New Thread 0x7fffeb2846c0 (LWP 1400359)]
+present tab=1 bytes=6452 items=74 height=482
+paint 42 412x915 tab=1 scroll=0,0
+http 786437 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/thumb_up/v24/24px.svg status=200 connection=reused encoding=gzip
+http 851972 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/waveform/v3/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1400359) exited]
+[Thread 0x7fffebb8d6c0 (LWP 1400358) exited]
+[New Thread 0x7fffeb2846c0 (LWP 1400361)]
+present tab=1 bytes=6452 items=74 height=482
+[New Thread 0x7fffebb8d6c0 (LWP 1400362)]
+paint 43 412x915 tab=1 scroll=0,0
+http 851973 GET https://www.gstatic.com/youtube/img/icons/mweb/youtube_fill/youtube_shorts_brand_24/v2/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1400362) exited]
+[New Thread 0x7fffebb8d6c0 (LWP 1400363)]
+present tab=1 bytes=6452 items=74 height=482
+paint 44 412x915 tab=1 scroll=0,0
+http 720899 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/x/v11/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1400361) exited]
+present tab=1 bytes=6452 items=74 height=482
+paint 45 412x915 tab=1 scroll=0,0
+http 917508 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/compass/v9/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1400363) exited]
+present tab=1 bytes=7192 items=77 height=482
+paint 46 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffebb8d6c0 (LWP 1400783)]
+chrome tabs=1 active=0 loading=1 progress=0.05 back=1 forward=0 labels=Loading… url=https://m.youtube.com/watch?v=YQHsXMglC9A&app=m title=
+paint 47 412x915 tab=1 scroll=0,0
+http 262145 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/home/v10/24px.svg status=200 connection=new encoding=gzip
+[Thread 0x7fffeb6886c0 (LWP 1400293) exited]
+present tab=1 bytes=7620 items=80 height=482
+paint 48 412x915 tab=1 scroll=0,0
+http 786435 GET https://m.youtube.com/watch?v=YQHsXMglC9A&app=m status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1400783) exited]
+http 196614 GET https://googleads.g.doubleclick.net/pagead/id?app=m&persist_app=1 status=302 connection=new encoding=-
+[New Thread 0x7fffebb8d6c0 (LWP 1400910)]
+[Thread 0x7fffeb98b6c0 (LWP 1400325) exited]
+[New Thread 0x7fffeb98b6c0 (LWP 1400911)]
+[New Thread 0x7fffeb6886c0 (LWP 1400912)]
+[New Thread 0x7fffeb2846c0 (LWP 1400913)]
+[New Thread 0x7fffeb5876c0 (LWP 1400914)]
+[New Thread 0x7fffeb3856c0 (LWP 1400915)]
+chrome tabs=1 active=0 loading=1 progress=0.30 back=1 forward=0 labels=Loading… url=https://m.youtube.com/watch?v=YQHsXMglC9A&app=m title=
+paint 49 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb88a6c0 (LWP 1400916)]
+[New Thread 0x7fffeb7896c0 (LWP 1400918)]
+http 262146 GET https://gstatic.com/youtube/img/branding/youtubeicon/1x/youtube_main_icon_1x_79x55.png status=301 connection=new encoding=-
+[Thread 0x7fffeb4866c0 (LWP 1400328) exited]
+[New Thread 0x7fffeb4866c0 (LWP 1400927)]
+http 917509 GET https://m.youtube.com/static/r/36f449d8/fetch_polyfill.vflset/fetch_polyfill.js status=200 connection=reused encoding=gzip
+http 327681 GET https://m.youtube.com/static/r/36f449d8/scheduler.vflset/scheduler.js status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb6886c0 (LWP 1400912) exited]
+[Thread 0x7fffebb8d6c0 (LWP 1400910) exited]
+http 983044 GET https://m.youtube.com/s/player/096efeec/player-plasma-ias-phone-en_US.vflset/base.js status=200 connection=reused encoding=gzip
+http 327682 GET https://www.gstatic.com/youtube/img/branding/youtubeicon/1x/youtube_main_icon_1x_79x55.png status=200 connection=reused encoding=-
+[Thread 0x7fffeb4866c0 (LWP 1400927) exited]
+present tab=1 bytes=7648 items=81 height=482
+http 262150 GET https://googleads.g.doubleclick.net/pagead/id?app=m&persist_app=1&slf_rd=1 status=200 connection=reused encoding=-
+[Thread 0x7fffeb7896c0 (LWP 1400918) exited]
+paint 50 412x915 tab=1 scroll=0,0
+http 131082 GET https://m.youtube.com/s/_/ytmweb/_/ss/k=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/rs=ABnK5FJ3sUq5-uMV2mGXClgta7rrHK-GGw/m=root,c3_base,DlvF1d,II1oUe,adyZP,q21kjb,SFvGjc,pevtvc,OvPPad,izjmP,bclWnc,DT0Xrc,T2DsNe,Nuilue status=200 connection=reused encoding=-
+http 131080 GET https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=optional status=200 connection=reused encoding=-
+chrome tabs=1 active=0 loading=1 progress=0.45 back=1 forward=0 labels=Loading… url=https://m.youtube.com/watch?v=YQHsXMglC9A&app=m title=
+[Thread 0x7fffeb5876c0 (LWP 1400914) exited]
+paint 51 412x915 tab=1 scroll=0,0
+http 131081 GET https://m.youtube.com/s/player/096efeec/mweb.css status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb3856c0 (LWP 1400915) exited]
+chrome tabs=1 active=0 loading=1 progress=0.60 back=1 forward=0 labels=Loading… url=https://m.youtube.com/watch?v=YQHsXMglC9A&app=m title=
+paint 52 412x915 tab=1 scroll=0,0
+http 262151 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/am=AAAAAMCAAAKAPQM/d=1/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/rs=ABnK5FJyMm7QKAx-lIewFqUXVnDZt0VaHQ/m=root,c3_base,DlvF1d,II1oUe,adyZP,q21kjb,SFvGjc,pevtvc,OvPPad,izjmP,bclWnc,DT0Xrc,T2DsNe,Nuilue status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb98b6c0 (LWP 1400911) exited]
+[Thread 0x7fffeb2846c0 (LWP 1400913) exited]
+[Thread 0x7fffeb88a6c0 (LWP 1400916) exited]
+present tab=1 bytes=440 items=25 height=192
+paint 53 412x915 tab=1 scroll=0,0
+paint 54 412x915 tab=1 scroll=0,0
+present tab=1 bytes=748 items=45 height=192
+paint 55 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb88a6c0 (LWP 1400993)]
+[New Thread 0x7fffeb2846c0 (LWP 1400994)]
+[New Thread 0x7fffeb98b6c0 (LWP 1400995)]
+[New Thread 0x7fffeb3856c0 (LWP 1400996)]
+[New Thread 0x7fffeb5876c0 (LWP 1400997)]
+chrome tabs=1 active=0 loading=0 progress=1.00 back=1 forward=0 labels=YouTube url=https://m.youtube.com/watch?v=YQHsXMglC9A&app=m title=YouTube
+present tab=1 bytes=1312 items=55 height=192
+paint 56 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb7896c0 (LWP 1400998)]
+chrome tabs=1 active=0 loading=0 progress=1.00 back=1 forward=0 labels=YouTube url=https://m.youtube.com/watch?v=YQHsXMglC9A&app=m title=YouTube
+paint 57 412x915 tab=1 scroll=0,0
+present tab=1 bytes=1312 items=55 height=192
+paint 58 412x915 tab=1 scroll=0,0
+http 983045 GET https://www.google.com/js/th/iAkiX6pIdiOKUFnCNJ9wngcJ-9G8dmsccZT6pmAxnJQ.js?v=YQHsXMglC9A&app=m status=200 connection=reused encoding=-
+http 1048580 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=Rv3e3d status=200 connection=reused encoding=-
+[Thread 0x7fffeb3856c0 (LWP 1400996) exited]
+[Thread 0x7fffeb5876c0 (LWP 1400997) exited]
+http 327686 GET https://static.doubleclick.net/instream/ad_status.js status=200 connection=reused encoding=-
+[Thread 0x7fffeb7896c0 (LWP 1400998) exited]
+[New Thread 0x7fffeb7896c0 (LWP 1400999)]
+paint 59 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb5876c0 (LWP 1401000)]
+[New Thread 0x7fffeb3856c0 (LWP 1401001)]
+[New Thread 0x7fffeb4866c0 (LWP 1401002)]
+[New Thread 0x7fffebb8d6c0 (LWP 1401003)]
+[New Thread 0x7fffeb6886c0 (LWP 1401004)]
+http 196616 GET https://www.gstatic.com/youtube/img/icons/mweb/youtube_fill/logo_with_text/v3/20px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb5876c0 (LWP 1401000) exited]
+http 196617 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/search/v15/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb3856c0 (LWP 1401001) exited]
+http 327687 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,Rv3e3d,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=OtKSJe,FHiRVe status=200 connection=reused encoding=-
+http 196618 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/overflow_vertical/v13/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb4866c0 (LWP 1401002) exited]
+[Thread 0x7fffeb7896c0 (LWP 1400999) exited]
+http 131083 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=DT0Xrc,DlvF1d,FHiRVe,II1oUe,Nuilue,OtKSJe,OvPPad,Rv3e3d,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=JAgkc,BoMjYe status=200 connection=reused encoding=-
+[Thread 0x7fffebb8d6c0 (LWP 1401003) exited]
+http 131084 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=BoMjYe,DT0Xrc,DlvF1d,FHiRVe,II1oUe,JAgkc,Nuilue,OtKSJe,OvPPad,Rv3e3d,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=Raq4cb,f90tCb,hNelvd,VOUP9d,fdYPfe,Ov4lJf,oPp5Le,cyCVld,LnzJzc,PR3nge status=200 connection=reused encoding=-
+[Thread 0x7fffeb6886c0 (LWP 1401004) exited]
+[New Thread 0x7fffeb6886c0 (LWP 1401007)]
+present tab=1 bytes=1568 items=62 height=48
+paint 60 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffebb8d6c0 (LWP 1401008)]
+[New Thread 0x7fffeb7896c0 (LWP 1401009)]
+chrome tabs=1 active=0 loading=0 progress=1.00 back=1 forward=0 labels=Adele - Hello (Of… url=https://m.youtube.com/watch?v=YQHsXMglC9A&app=m title=Adele - Hello (Official Music Video) - YouTube
+paint 61 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb4866c0 (LWP 1401010)]
+http 1114116 POST https://m.youtube.com/api/jnn/v1/GenerateIT status=200 connection=reused encoding=gzip
+http 1048581 GET https://m.youtube.com/generate_204?jElBfA status=204 connection=reused encoding=-
+http 65549 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/person_circle/v10/24px.svg status=200 connection=reused encoding=gzip
+http 393222 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=BoMjYe,DT0Xrc,DlvF1d,FHiRVe,II1oUe,JAgkc,LnzJzc,Nuilue,OtKSJe,Ov4lJf,OvPPad,PR3nge,Raq4cb,Rv3e3d,SFvGjc,T2DsNe,VOUP9d,adyZP,bclWnc,c3_base,cyCVld,f90tCb,fdYPfe,hNelvd,izjmP,oPp5Le,pevtvc,q21kjb,root/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=ERsVff status=200 connection=reused encoding=-
+[Thread 0x7fffeb4866c0 (LWP 1401010) exited]
+[Thread 0x7fffebb8d6c0 (LWP 1401008) exited]
+[Thread 0x7fffeb6886c0 (LWP 1401007) exited]
+[Thread 0x7fffeb7896c0 (LWP 1401009) exited]
+[New Thread 0x7fffeb7896c0 (LWP 1401013)]
+[New Thread 0x7fffeb6886c0 (LWP 1401014)]
+[New Thread 0x7fffeb4866c0 (LWP 1401015)]
+[New Thread 0x7fffebb8d6c0 (LWP 1401016)]
+http 262154 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/audio/v14/12px.svg status=200 connection=reused encoding=gzip
+http 262153 GET https://m.youtube.com/static/r/36f449d8/lottie-light.vflset/lottie-light.js status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb4866c0 (LWP 1401015) exited]
+http 262152 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/overflow_horizontal/v6/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb7896c0 (LWP 1401013) exited]
+[Thread 0x7fffeb6886c0 (LWP 1401014) exited]
+http 65550 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=BoMjYe,DT0Xrc,DlvF1d,ERsVff,FHiRVe,II1oUe,JAgkc,LnzJzc,Nuilue,OtKSJe,Ov4lJf,OvPPad,PR3nge,Raq4cb,Rv3e3d,SFvGjc,T2DsNe,VOUP9d,adyZP,bclWnc,c3_base,cyCVld,f90tCb,fdYPfe,hNelvd,izjmP,oPp5Le,pevtvc,q21kjb,root/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=SU3ui status=200 connection=reused encoding=-
+[Thread 0x7fffebb8d6c0 (LWP 1401016) exited]
+present tab=1 bytes=16824 items=404 height=2755
+paint 62 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffebb8d6c0 (LWP 1401027)]
+[New Thread 0x7fffeb6886c0 (LWP 1401028)]
+http 393223 GET https://m.youtube.com/s/_/ytmweb/_/js/k=ytmweb.c3_base.en_US.C7PKfpmwQpM.es5.O/ck=ytmweb.c3_base.BiDEPPynT_k.L.X.O/am=AAAAAMCAAAKAPQM/d=1/exm=BoMjYe,DT0Xrc,DlvF1d,ERsVff,FHiRVe,II1oUe,JAgkc,LnzJzc,Nuilue,OtKSJe,Ov4lJf,OvPPad,PR3nge,Raq4cb,Rv3e3d,SFvGjc,SU3ui,T2DsNe,VOUP9d,adyZP,bclWnc,c3_base,cyCVld,f90tCb,fdYPfe,hNelvd,izjmP,oPp5Le,pevtvc,q21kjb,root/excm=DT0Xrc,DlvF1d,II1oUe,Nuilue,OvPPad,SFvGjc,T2DsNe,adyZP,bclWnc,c3_base,izjmP,pevtvc,q21kjb,root/ed=1/rs=ABnK5FJCqbLY9t6mXhuK4BLBLuRFcOpc7g/m=Tu3MB,Hxjlbb status=200 connection=reused encoding=-
+[Thread 0x7fffebb8d6c0 (LWP 1401027) exited]
+http 1114117 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/thumb_up/v24/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb6886c0 (LWP 1401028) exited]
+[New Thread 0x7fffeb6886c0 (LWP 1401030)]
+http 1179652 GET https://googleads.g.doubleclick.net/pagead/id?v=YQHsXMglC9A&app=m status=302 connection=reused encoding=-
+[Thread 0x7fffeb6886c0 (LWP 1401030) exited]
+[New Thread 0x7fffeb6886c0 (LWP 1401031)]
+[New Thread 0x7fffebb8d6c0 (LWP 1401032)]
+[New Thread 0x7fffeb7896c0 (LWP 1401033)]
+http 458758 GET https://www.gstatic.com/youtube/img/lottie/subscribe_action/subscribe_action_container_light_v5.json status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb6886c0 (LWP 1401031) exited]
+present tab=1 bytes=31436 items=680 height=4406
+paint 63 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb6886c0 (LWP 1401034)]
+[New Thread 0x7fffeb4866c0 (LWP 1401035)]
+present tab=1 bytes=32760 items=693 height=4406
+paint 64 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb3856c0 (LWP 1401038)]
+[New Thread 0x7fffeb5876c0 (LWP 1401039)]
+[New Thread 0x7fffeba8c6c0 (LWP 1401040)]
+[New Thread 0x7fffebc8e6c0 (LWP 1401041)]
+http 1245188 GET https://googleads.g.doubleclick.net/pagead/id?v=YQHsXMglC9A&app=m&slf_rd=1 status=200 connection=reused encoding=-
+[Thread 0x7fffeb4866c0 (LWP 1401035) exited]
+http 458759 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/arrow_left/v8/24px.svg status=200 connection=reused encoding=gzip
+http 196619 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/arrow_up_right/v2/24px.svg status=200 connection=reused encoding=gzip
+http 524294 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/alert_bubble/v2/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebc8e6c0 (LWP 1401041) exited]
+[Thread 0x7fffeba8c6c0 (LWP 1401040) exited]
+[Thread 0x7fffeb5876c0 (LWP 1401039) exited]
+[New Thread 0x7fffeb4866c0 (LWP 1401042)]
+[New Thread 0x7fffeba8c6c0 (LWP 1401043)]
+[New Thread 0x7fffeb5876c0 (LWP 1401044)]
+present tab=1 bytes=32760 items=693 height=4406
+paint 65 412x915 tab=1 scroll=0,0
+http 1310724 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/flag/v10/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb4866c0 (LWP 1401042) exited]
+http 262155 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/home/v10/24px.svg status=200 connection=reused encoding=gzip
+[New Thread 0x7fffeb4866c0 (LWP 1401053)]
+[Thread 0x7fffeb5876c0 (LWP 1401044) exited]
+http 196620 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/flag/v10/24px.svg status=200 connection=reused encoding=gzip
+[New Thread 0x7fffeb5876c0 (LWP 1401054)]
+[Thread 0x7fffeba8c6c0 (LWP 1401043) exited]
+present tab=1 bytes=32760 items=693 height=4406
+paint 66 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeba8c6c0 (LWP 1401055)]
+present tab=1 bytes=32760 items=693 height=4406
+http 589830 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/home/v10/24px.svg status=200 connection=reused encoding=gzip
+paint 67 412x915 tab=1 scroll=0,0
+[Thread 0x7fffeb4866c0 (LWP 1401053) exited]
+[New Thread 0x7fffeb4866c0 (LWP 1401056)]
+present tab=1 bytes=32760 items=693 height=4406
+paint 68 412x915 tab=1 scroll=0,0
+http 1376260 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/mic/v14/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb5876c0 (LWP 1401054) exited]
+[New Thread 0x7fffeb5876c0 (LWP 1401057)]
+http 524295 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/mic/v14/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeba8c6c0 (LWP 1401055) exited]
+present tab=1 bytes=32760 items=693 height=4406
+paint 69 412x915 tab=1 scroll=0,0
+http 327691 GET https://www.gstatic.com/youtube/img/icons/mweb/youtube_fill/play_circle_shorts/v2/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb4866c0 (LWP 1401056) exited]
+[New Thread 0x7fffeb4866c0 (LWP 1401058)]
+[New Thread 0x7fffeba8c6c0 (LWP 1401059)]
+present tab=1 bytes=32760 items=693 height=4406
+paint 70 412x915 tab=1 scroll=0,0
+http 655366 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/search/v15/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb5876c0 (LWP 1401057) exited]
+[New Thread 0x7fffeb5876c0 (LWP 1401060)]
+http 1441796 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/share/v12/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb4866c0 (LWP 1401058) exited]
+http 589831 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/share/v12/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeba8c6c0 (LWP 1401059) exited]
+present tab=1 bytes=32760 items=693 height=4406
+paint 71 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeba8c6c0 (LWP 1401061)]
+[New Thread 0x7fffeb4866c0 (LWP 1401062)]
+present tab=1 bytes=32760 items=693 height=4406
+paint 72 412x915 tab=1 scroll=0,0
+http 393227 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/shorts/v3/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb5876c0 (LWP 1401060) exited]
+[New Thread 0x7fffeb5876c0 (LWP 1401063)]
+present tab=1 bytes=32760 items=693 height=4406
+paint 73 412x915 tab=1 scroll=0,0
+http 720902 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/shorts/v3/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeba8c6c0 (LWP 1401061) exited]
+http 1507332 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/text_align_left/v2/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb4866c0 (LWP 1401062) exited]
+[New Thread 0x7fffeb4866c0 (LWP 1401064)]
+[New Thread 0x7fffeba8c6c0 (LWP 1401065)]
+present tab=1 bytes=32760 items=693 height=4406
+paint 74 412x915 tab=1 scroll=0,0
+http 655367 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/text_align_left/v2/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb5876c0 (LWP 1401063) exited]
+[New Thread 0x7fffeb5876c0 (LWP 1401066)]
+http 458763 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/text_bubble/v4/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb4866c0 (LWP 1401064) exited]
+[New Thread 0x7fffeb4866c0 (LWP 1401067)]
+http 786438 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/text_bubble/v4/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeba8c6c0 (LWP 1401065) exited]
+present tab=1 bytes=32760 items=693 height=4406
+paint 75 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeba8c6c0 (LWP 1401068)]
+present tab=1 bytes=32760 items=693 height=4406
+paint 76 412x915 tab=1 scroll=0,0
+http 1572868 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/thumb_down/v25/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb5876c0 (LWP 1401066) exited]
+[New Thread 0x7fffeb5876c0 (LWP 1401069)]
+http 720903 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/thumb_down/v25/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb4866c0 (LWP 1401067) exited]
+present tab=1 bytes=32760 items=693 height=4406
+paint 77 412x915 tab=1 scroll=0,0
+http 524299 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/thumb_up/v24/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeba8c6c0 (LWP 1401068) exited]
+[New Thread 0x7fffeb4866c0 (LWP 1401070)]
+present tab=1 bytes=32760 items=693 height=4406
+paint 78 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeba8c6c0 (LWP 1401071)]
+http 851974 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/waveform/v3/24px.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=32760 items=693 height=4406
+paint 79 412x915 tab=1 scroll=0,0
+[Thread 0x7fffeb5876c0 (LWP 1401069) exited]
+http 786439 GET https://www.gstatic.com/youtube/img/icons/mweb/youtube_fill/youtube_shorts_brand_24/v2/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeba8c6c0 (LWP 1401071) exited]
+http 1638404 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/x/v11/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb4866c0 (LWP 1401070) exited]
+present tab=1 bytes=32760 items=693 height=4406
+paint 80 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32760 items=693 height=4406
+paint 81 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb4866c0 (LWP 1401074)]
+http 1703940 POST https://m.youtube.com/youtubei/v1/log_event?alt=json status=200 connection=reused encoding=-
+[Thread 0x7fffeb4866c0 (LWP 1401074) exited]
+http 393217 GET https://rr2---sn-u0g3jxaa-xncz.googlevideo.com/generate_204 status=204 connection=new encoding=-
+[Thread 0x7fffeb88a6c0 (LWP 1400993) exited]
+present tab=1 bytes=32760 items=693 height=4406
+paint 82 412x915 tab=1 scroll=0,0
+http 393218 GET https://rr1---sn-ajnv45-5i.c.youtube.com/generate_204 status=204 connection=new encoding=-
+[Thread 0x7fffeb2846c0 (LWP 1400994) exited]
+present tab=1 bytes=32760 items=693 height=4406
+paint 83 412x915 tab=1 scroll=0,0
+http 851971 GET https://i.ytimg.com/vi/YQHsXMglC9A/sddefault.jpg status=200 connection=new encoding=-
+[Thread 0x7fffeb98b6c0 (LWP 1400995) exited]
+present tab=1 bytes=32808 items=694 height=4406
+paint 84 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32808 items=694 height=4406
+paint 85 412x915 tab=1 scroll=0,0
+http 327688 GET https://www.gstatic.com/youtube/img/lottie/subscribe_action/subscribe_action_sparkles_light_v4.json status=200 connection=new encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1401032) exited]
+present tab=1 bytes=32836 items=696 height=4406
+paint 86 412x915 tab=1 scroll=0,0
+http 327690 GET https://www.gstatic.com/youtube/img/lottie/custom_animated_like_icon/animated_like_music_light_v5.json status=200 connection=new encoding=gzip
+[Thread 0x7fffeb7896c0 (LWP 1401033) exited]
+[New Thread 0x7fffeb7896c0 (LWP 1401084)]
+present tab=1 bytes=31540 items=685 height=4406
+paint 87 412x915 tab=1 scroll=0,0
+http 458753 GET https://www.gstatic.com/youtube/img/lottie/custom_animated_like_icon/animated_like_music_light_v5.json status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb7896c0 (LWP 1401084) exited]
+present tab=1 bytes=33340 items=696 height=4406
+paint 88 412x915 tab=1 scroll=0,0
+http 327689 GET https://yt3.ggpht.com/rDjbDSsE_x1B0fXfjgiC6DWD60qvfhwZoeOTsQ4f-jihBYfCfvksHZCislg6hl-hRnCRTtZOapw=s68-c-k-c0x00ffffff-no-rj status=200 connection=new encoding=-
+[Thread 0x7fffeb6886c0 (LWP 1401034) exited]
+present tab=1 bytes=33308 items=695 height=4406
+paint 89 412x915 tab=1 scroll=0,0
+http 1179653 GET https://googleads.g.doubleclick.net/pagead/id?v=YQHsXMglC9A&app=m status=302 connection=new encoding=-
+[Thread 0x7fffeb3856c0 (LWP 1401038) exited]
+[New Thread 0x7fffeb6886c0 (LWP 1401085)]
+http 1245189 GET https://googleads.g.doubleclick.net/pagead/id?v=YQHsXMglC9A&app=m&slf_rd=1 status=200 connection=reused encoding=-
+[Thread 0x7fffeb6886c0 (LWP 1401085) exited]
+[New Thread 0x7fffeb6886c0 (LWP 1401091)]
+http 524289 POST https://m.youtube.com/youtubei/v1/log_event?alt=json status=200 connection=reused encoding=-
+[Thread 0x7fffeb6886c0 (LWP 1401091) exited]
+paint 90 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb6886c0 (LWP 1401192)]
+[New Thread 0x7fffeb3856c0 (LWP 1401193)]
+[New Thread 0x7fffeb7896c0 (LWP 1401194)]
+[New Thread 0x7fffebb8d6c0 (LWP 1401195)]
+[New Thread 0x7fffeb98b6c0 (LWP 1401196)]
+[New Thread 0x7fffeb2846c0 (LWP 1401197)]
+present tab=1 bytes=33608 items=723 height=4406
+paint 91 412x915 tab=1 scroll=0,0
+paint 92 412x915 tab=1 scroll=0,0
+present tab=1 bytes=33496 items=715 height=4406
+paint 93 412x915 tab=1 scroll=0,0
+http 1310725 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/gear/v10/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb98b6c0 (LWP 1401196) exited]
+http 917507 GET https://m.youtube.com/s/player/096efeec/player-plasma-ias-phone-en_US.vflset/captions.js status=200 connection=reused encoding=gzip
+http 1769476 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/closed_captions/v3/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1401195) exited]
+[New Thread 0x7fffebb8d6c0 (LWP 1401198)]
+[Thread 0x7fffeb7896c0 (LWP 1401194) exited]
+[New Thread 0x7fffeb7896c0 (LWP 1401199)]
+http 917510 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/skip_previous/v6/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1401197) exited]
+http 458754 GET https://m.youtube.com/s/player/096efeec/player-plasma-ias-phone-en_US.vflset/ad.js status=200 connection=reused encoding=gzip
+[New Thread 0x7fffeb2846c0 (LWP 1401200)]
+present tab=1 bytes=36476 items=723 height=4406
+[Thread 0x7fffeb3856c0 (LWP 1401193) exited]
+paint 94 412x915 tab=1 scroll=0,0
+http 1376261 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/skip_next/v7/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb7896c0 (LWP 1401199) exited]
+http 851975 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/play/v4/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1401198) exited]
+[New Thread 0x7fffebb8d6c0 (LWP 1401201)]
+http 983043 GET https://fonts.gstatic.com/s/i/youtube_outline_experimental/player_full_enter_alt/v1/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffebb8d6c0 (LWP 1401201) exited]
+http 1835012 GET https://m.youtube.com/api/timedtext?v=YQHsXMglC9A&ei=HlLjasLTEJ-0i9oPp47lmAs&caps=asr&opi=112496729&exp=xpo%2Cxwmhp%2Cxpe&xoaf=5&xowf=1&xowatf=1&hl=en&ip=0.0.0.0&ipbits=0&expire=1793307790&sparams=ip%2Cipbits%2Cexpire%2Cv%2Cei%2Ccaps%2Copi%2Cexp%2Cxoaf&signature=6691C6127EE6BE891CC8C93A55D89D3DFFCC948B.E1E8C508A88E283B5C3146693DBCA15F329BEBAB&key=yt8&lang=en&name=en&potc=1&pot=Mlfc0sXoYPgX8tySGSm5TV8yD9eiqXrSDHbiGiIO_We6UFIYyu1IDznUsWLBe0c0nqEsELdGy_JfaysDe_rNgYK_yBfWGfSTWOlTEZcPuo4fOpMCsOAzDUs%3D&fmt=json3&xorb=2&xobt=3&xovt=3&c=MWEB&cver=2.20261028.01.00&cplayer=UNIPLAYER&cos=X11&cplatform=MOBILE status=200 connection=reused encoding=-
+[Thread 0x7fffeb2846c0 (LWP 1401200) exited]
+[New Thread 0x7fffeb2846c0 (LWP 1401202)]
+present tab=1 bytes=36560 items=729 height=4406
+paint 95 412x915 tab=1 scroll=0,0
+present tab=1 bytes=37488 items=731 height=4406
+paint 96 412x915 tab=1 scroll=0,0
+http 524290 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/closed_captions/v3/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1401202) exited]
+present tab=1 bytes=37424 items=731 height=4406
+paint 97 412x915 tab=1 scroll=0,0
+http 589825 POST https://rr2---sn-u0g3jxaa-xncz.googlevideo.com/videoplayback?expire=1793304190&ei=HlLjasLTEJ-0i9oPp47lmAs&ip=85.153.224.57&id=o-APiKObcGXt4UeBBAExP6NQAeMlcnnf2IyXjmcPHUUHVz&source=youtube&requiressl=yes&xpc=EgVo2aDSNQ%3D%3D&cps=1043&met=1793282590%2C&mh=f5&mm=18%2C29&mn=sn-u0g3jxaa-xncz%2Csn-ajnv45-5i&ms=aub%2Crdu&mv=m&mvi=2&pl=21&rms=aub%2Caub&initcwndbps=1813125&spc=mpRQ_0FP_xCVN_Jw9JG7k3Fm0hdMode-bq1d-FwYpuY6vYUmjNYZ0Edmh1P70De_PMshyfA&svpuc=1&ns=24s9p9glNS0NK7F-SuyJuOUZ&sabr=1&rqh=1&mt=1793282009&fvip=1&epbp=1&keepalive=yes&fexp=51565115%2C52184236%2C52271469&c=MWEB&n=bwSiF7ytp6SLZw&sparams=expire%2Cei%2Cip%2Cid%2Csource%2Crequiressl%2Cxpc%2Cspc%2Csvpuc%2Cns%2Csabr%2Crqh&sig=AE0s2JYwRQIhALtTGvFbjhRs-sudrrhWvJnOiUpnppp67B8FWq7c7iTvAiAzjcY72CQ90yZPsuhpHsd3ivxC7HrcR2YxiUC_3NJ26A%3D%3D&lsparams=cps%2Cmet%2Cmh%2Cmm%2Cmn%2Cms%2Cmv%2Cmvi%2Cpl%2Crms%2Cinitcwndbps&lsig=APaTxxMwRQIgCTm9AG4LzDUK-vWenrObari7U4xKkgYyxAr9dbsOIWECIQCHJNIjy3fPrhNM5nKdz2EJi3EP9AwVZn6W_Zrq4gxzqw%3D%3D&cpn=vcdp1zybcKjSJT97&cver=2.20261028.01.00&rn=1&alr=yes status=200 connection=reused encoding=-
+[New Thread 0x7fffeb2846c0 (LWP 1401205)]
+[Thread 0x7fffeb6886c0 (LWP 1401192) exited]
+[New Thread 0x7fffeb6886c0 (LWP 1401206)]
+http 589826 GET https://m.youtube.com/api/timedtext?v=YQHsXMglC9A&ei=HlLjasLTEJ-0i9oPp47lmAs&caps=asr&opi=112496729&exp=xpo%2Cxwmhp%2Cxpe&xoaf=5&xowf=1&xowatf=1&hl=en&ip=0.0.0.0&ipbits=0&expire=1793307790&sparams=ip%2Cipbits%2Cexpire%2Cv%2Cei%2Ccaps%2Copi%2Cexp%2Cxoaf&signature=6691C6127EE6BE891CC8C93A55D89D3DFFCC948B.E1E8C508A88E283B5C3146693DBCA15F329BEBAB&key=yt8&lang=en&name=en&potc=1&pot=Mlfc0sXoYPgX8tySGSm5TV8yD9eiqXrSDHbiGiIO_We6UFIYyu1IDznUsWLBe0c0nqEsELdGy_JfaysDe_rNgYK_yBfWGfSTWOlTEZcPuo4fOpMCsOAzDUs%3D&fmt=json3&xorb=2&xobt=3&xovt=3&c=MWEB&cver=2.20261028.01.00&cplayer=UNIPLAYER&cos=X11&cplatform=MOBILE status=200 connection=reused encoding=-
+[Thread 0x7fffeb2846c0 (LWP 1401205) exited]
+http 1048579 POST https://m.youtube.com/api/stats/qoe?fmt=396&afmt=251&cpn=vcdp1zybcKjSJT97&el=detailpage&ns=yt&fexp=v1%2C100673025%2C1883%2C-76670264%2C27058999%2C31835%2C2821%2C124674%2C117689%2C9252%2C16509%2C23206%2C35405%2C45267%2C20030%2C15105%2C25059%2C4174%2C12720%2C17726%2C18706%2C26008%2C9674%2C3341%2C16088%2C6621%2C895%2C1888%2C23826%2C9330%2C170%2C1840%2C29674%2C10926%2C13032%2C3013%2C38193%2C20588%2C4200%2C30113%2C9181%2C59015%2C191%2C977%2C8130%2C3787%2C30534%2C23744%2C29640%2C4366%2C9716%2C3614%2C26539%2C3843%2C18499%2C31378%2C111%2C22275%2C12196%2C2418%2C3%2C17954%2C3465%2C9089%2C12861%2C7190%2C1655%2C4596%2C9279%2C760%2C455%2C512%2C1910%2C5326%2C2267%2C1929%2C2854%2C4710%2C10993%2C3925%2C13670%2C8898%2C2786%2C635%2C1814%2C4269%2C165%2C287%2C3618%2C939%2C2071%2C4822%2C975%2C1795%2C3574%2C283%2C1205%2C440%2C2080%2C1474%2C7122%2C3299%2C8821%2C489%2C2600%2C5179%2C1819%2C6765%2C2289%2C9118&cl=1007718936&seq=1&docid=YQHsXMglC9A&ei=HlLjasLTEJ-0i9oPp47lmAs&event=streamingstats&plid=AAZe-yPGiy5fS00k&c=MWEB&cver=2.20261028.01.00&cplayer=UNIPLAYER&cos=X11&cplatform=MOBILE&vps=0.000:N,23.525:B,24.200:B,24.200:B&cat=streaming,sr,sabr&cmt=23.525:0.000,24.200:0.000&vfi=23.732:240:M&cfs=24.030:.en.nP7-2PuUl7o:::s&afs=24.175:251::m:fl.-7.0799999;tl.-14;vg.-6.9200001;nm.1:CAEoAQ&vfs=24.200:396:395::m:sms.2:CAEoAQ&view=24.200:412:232&bwm=24.200:1233:0.695&bwe=24.200:130000&vis=24.200:0&bh=24.200:0.000&qclc=ChB2Y2RwMXp5YmNLalNKVDk3EAE status=204 connection=reused encoding=-
+[Thread 0x7fffeb6886c0 (LWP 1401206) exited]
+audio: no ALSA device; the clock sink plays silently from now on
+audio sink 1: clock 48000 Hz 2 channels
+[New Thread 0x7fffea981d80 (LWP 1401207)]
+[New Thread 0x7fffea82cd80 (LWP 1401208)]
+video surface=8 640x360
+paint 98 412x915 tab=1 scroll=0,0
+paint 99 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb6886c0 (LWP 1401211)]
+[New Thread 0x7fffeb2846c0 (LWP 1401212)]
+paint 100 412x915 tab=1 scroll=0,0
+paint 101 412x915 tab=1 scroll=0,0
+http 1900548 POST https://m.youtube.com/api/stats/playback?ns=yt&el=detailpage&cpn=vcdp1zybcKjSJT97&ver=2&cmt=0.028&fmt=396&fs=0&rt=24.38&euri&lact=24402&cl=1007718936&mos=0&volume=100&c=MWEB&cver=2.20261028.01.00&cplayer=UNIPLAYER&cos=X11&cplatform=MOBILE&hl=en_US&cr=TR&len=366.861&fexp=v1%2C100673025%2C1883%2C-76670264%2C27058999%2C31835%2C2821%2C124674%2C117689%2C9252%2C16509%2C23206%2C35405%2C45267%2C20030%2C15105%2C25059%2C4174%2C12720%2C17726%2C18706%2C26008%2C9674%2C3341%2C16088%2C6621%2C895%2C1888%2C23826%2C9330%2C170%2C1840%2C29674%2C10926%2C13032%2C3013%2C38193%2C20588%2C4200%2C30113%2C9181%2C59015%2C191%2C977%2C8130%2C3787%2C30534%2C23744%2C29640%2C4366%2C9716%2C3614%2C26539%2C3843%2C18499%2C31378%2C111%2C22275%2C12196%2C2418%2C3%2C17954%2C3465%2C9089%2C12861%2C7190%2C1655%2C4596%2C9279%2C760%2C455%2C512%2C1910%2C5326%2C2267%2C1929%2C2854%2C4710%2C10993%2C3925%2C13670%2C8898%2C2786%2C635%2C1814%2C4269%2C165%2C287%2C3618%2C939%2C2071%2C4822%2C975%2C1795%2C3574%2C283%2C1205%2C440%2C2080%2C1474%2C7122%2C3299%2C8821%2C489%2C2600%2C5179%2C1819%2C6765%2C2289%2C9118&rtn=26&afmt=251&muted=0&docid=YQHsXMglC9A&ei=HlLjasLTEJ-0i9oPp47lmAs&plid=AAZe-yPGiy5fS00k&of=gP7wVlI7ikfQg4Cjn15ASg&vm=CAMQARgBOjJBSHFpSlRMUWhLNm5RUXpTbUQ5WjFUTGVqTGhlWExVSFVteDJYXzJybGUzNHZ0XzluZ2JWQUNPdTRMVFZSc3BRMjVpUEFFc2daUDFkWUtXZU1RSGM1cllRMjF6aFktMkxjbzZkeGZuVGE5LXZ0bmIxSGIwVHlhMFRmbWZnQU50RVdhSlZPa0pHY2e4AQE status=204 connection=reused encoding=-
+http 1441797 GET https://m.youtube.com/ptracking?html5=1&video_id=YQHsXMglC9A&cpn=vcdp1zybcKjSJT97&ei=HlLjasLTEJ-0i9oPp47lmAs&ptk=youtube_single&oid=AynbJGBLStvPNswZ1MFfwg&ptchn=sRM0YB_dabtEPGPTKo-gcw&pltype=content status=204 connection=reused encoding=-
+[Thread 0x7fffeb2846c0 (LWP 1401212) exited]
+[Thread 0x7fffeb6886c0 (LWP 1401211) exited]
+[New Thread 0x7fffeb2846c0 (LWP 1401214)]
+present tab=1 bytes=32956 items=701 height=4406
+paint 102 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb6886c0 (LWP 1401215)]
+[New Thread 0x7fffebb8d6c0 (LWP 1401216)]
+paint 103 412x915 tab=1 scroll=0,0
+paint 104 412x915 tab=1 scroll=0,0
+http 983046 GET https://fonts.gstatic.com/s/i/youtube_fill_experimental/pause/v9/24px.svg status=200 connection=reused encoding=gzip
+[Thread 0x7fffeb2846c0 (LWP 1401214) exited]
+present tab=1 bytes=32956 items=701 height=4406
+paint 105 412x915 tab=1 scroll=0,0
+paint 106 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 107 412x915 tab=1 scroll=0,0
+paint 108 412x915 tab=1 scroll=0,0
+paint 109 412x915 tab=1 scroll=0,0
+paint 110 412x915 tab=1 scroll=0,0
+paint 111 412x915 tab=1 scroll=0,0
+paint 112 412x915 tab=1 scroll=0,0
+paint 113 412x915 tab=1 scroll=0,0
+paint 114 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 115 412x915 tab=1 scroll=0,0
+paint 116 412x915 tab=1 scroll=0,0
+paint 117 412x915 tab=1 scroll=0,0
+paint 118 412x915 tab=1 scroll=0,0
+paint 119 412x915 tab=1 scroll=0,0
+paint 120 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 121 412x915 tab=1 scroll=0,0
+paint 122 412x915 tab=1 scroll=0,0
+paint 123 412x915 tab=1 scroll=0,0
+paint 124 412x915 tab=1 scroll=0,0
+paint 125 412x915 tab=1 scroll=0,0
+paint 126 412x915 tab=1 scroll=0,0
+paint 127 412x915 tab=1 scroll=0,0
+paint 128 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 129 412x915 tab=1 scroll=0,0
+paint 130 412x915 tab=1 scroll=0,0
+paint 131 412x915 tab=1 scroll=0,0
+paint 132 412x915 tab=1 scroll=0,0
+paint 133 412x915 tab=1 scroll=0,0
+paint 134 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 135 412x915 tab=1 scroll=0,0
+paint 136 412x915 tab=1 scroll=0,0
+paint 137 412x915 tab=1 scroll=0,0
+paint 138 412x915 tab=1 scroll=0,0
+paint 139 412x915 tab=1 scroll=0,0
+paint 140 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 141 412x915 tab=1 scroll=0,0
+paint 142 412x915 tab=1 scroll=0,0
+paint 143 412x915 tab=1 scroll=0,0
+paint 144 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb2846c0 (LWP 1401221)]
+paint 145 412x915 tab=1 scroll=0,0
+paint 146 412x915 tab=1 scroll=0,0
+http 655361 POST https://m.youtube.com/api/stats/watchtime?ns=yt&el=detailpage&cpn=vcdp1zybcKjSJT97&ver=2&cmt=1.645&fmt=396&fs=0&rt=25.999&euri&lact=26021&cl=1007718936&state=playing&volume=100&c=MWEB&cver=2.20261028.01.00&cplayer=UNIPLAYER&cos=X11&cplatform=MOBILE&hl=en_US&cr=TR&len=366.861&rtn=36&afmt=251&idpj=-9&ldpj=-9&rti=26&st=0&et=1.645&muted=0&docid=YQHsXMglC9A&ei=HlLjasLTEJ-0i9oPp47lmAs&plid=AAZe-yPGiy5fS00k&of=gP7wVlI7ikfQg4Cjn15ASg&vm=CAMQARgBOjJBSHFpSlRMUWhLNm5RUXpTbUQ5WjFUTGVqTGhlWExVSFVteDJYXzJybGUzNHZ0XzluZ2JWQUNPdTRMVFZSc3BRMjVpUEFFc2daUDFkWUtXZU1RSGM1cllRMjF6aFktMkxjbzZkeGZuVGE5LXZ0bmIxSGIwVHlhMFRmbWZnQU50RVdhSlZPa0pHY2e4AQE status=204 connection=reused encoding=-
+[Thread 0x7fffeb2846c0 (LWP 1401221) exited]
+paint 147 412x915 tab=1 scroll=0,0
+paint 148 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 149 412x915 tab=1 scroll=0,0
+paint 150 412x915 tab=1 scroll=0,0
+paint 151 412x915 tab=1 scroll=0,0
+paint 152 412x915 tab=1 scroll=0,0
+paint 153 412x915 tab=1 scroll=0,0
+paint 154 412x915 tab=1 scroll=0,0
+paint 155 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 156 412x915 tab=1 scroll=0,0
+paint 157 412x915 tab=1 scroll=0,0
+paint 158 412x915 tab=1 scroll=0,0
+paint 159 412x915 tab=1 scroll=0,0
+paint 160 412x915 tab=1 scroll=0,0
+paint 161 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 162 412x915 tab=1 scroll=0,0
+paint 163 412x915 tab=1 scroll=0,0
+paint 164 412x915 tab=1 scroll=0,0
+paint 165 412x915 tab=1 scroll=0,0
+paint 166 412x915 tab=1 scroll=0,0
+paint 167 412x915 tab=1 scroll=0,0
+paint 168 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 169 412x915 tab=1 scroll=0,0
+paint 170 412x915 tab=1 scroll=0,0
+paint 171 412x915 tab=1 scroll=0,0
+paint 172 412x915 tab=1 scroll=0,0
+paint 173 412x915 tab=1 scroll=0,0
+paint 174 412x915 tab=1 scroll=0,0
+paint 175 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 176 412x915 tab=1 scroll=0,0
+paint 177 412x915 tab=1 scroll=0,0
+paint 178 412x915 tab=1 scroll=0,0
+paint 179 412x915 tab=1 scroll=0,0
+paint 180 412x915 tab=1 scroll=0,0
+paint 181 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 182 412x915 tab=1 scroll=0,0
+paint 183 412x915 tab=1 scroll=0,0
+paint 184 412x915 tab=1 scroll=0,0
+paint 185 412x915 tab=1 scroll=0,0
+paint 186 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb2846c0 (LWP 1401228)]
+paint 187 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 188 412x915 tab=1 scroll=0,0
+paint 189 412x915 tab=1 scroll=0,0
+http 720897 POST https://m.youtube.com/api/stats/atr?ns=yt&el=detailpage&cpn=vcdp1zybcKjSJT97&ver=2&cmt=3.053&fmt=396&fs=0&rt=27.406&euri&lact=27428&cl=1007718936&mos=0&volume=100&c=MWEB&cver=2.20261028.01.00&cplayer=UNIPLAYER&cos=X11&cplatform=MOBILE&hl=en_US&cr=TR&len=366.861&fexp=v1%2C100673025%2C1883%2C-76670264%2C27058999%2C31835%2C2821%2C124674%2C117689%2C9252%2C16509%2C23206%2C35405%2C45267%2C20030%2C15105%2C25059%2C4174%2C12720%2C17726%2C18706%2C26008%2C9674%2C3341%2C16088%2C6621%2C895%2C1888%2C23826%2C9330%2C170%2C1840%2C29674%2C10926%2C13032%2C3013%2C38193%2C20588%2C4200%2C30113%2C9181%2C59015%2C191%2C977%2C8130%2C3787%2C30534%2C23744%2C29640%2C4366%2C9716%2C3614%2C26539%2C3843%2C18499%2C31378%2C111%2C22275%2C12196%2C2418%2C3%2C17954%2C3465%2C9089%2C12861%2C7190%2C1655%2C4596%2C9279%2C760%2C455%2C512%2C1910%2C5326%2C2267%2C1929%2C2854%2C4710%2C10993%2C3925%2C13670%2C8898%2C2786%2C635%2C1814%2C4269%2C165%2C287%2C3618%2C939%2C2071%2C4822%2C975%2C1795%2C3574%2C283%2C1205%2C440%2C2080%2C1474%2C7122%2C3299%2C8821%2C489%2C2600%2C5179%2C1819%2C6765%2C2289%2C9118&afmt=251&muted=0&cc=.en.nP7-2PuUl7o&docid=YQHsXMglC9A&ei=HlLjasLTEJ-0i9oPp47lmAs&plid=AAZe-yPGiy5fS00k&vm=CAMQARgBOjJBSHFpSlRMUWhLNm5RUXpTbUQ5WjFUTGVqTGhlWExVSFVteDJYXzJybGUzNHZ0XzluZ2JWQUNPdTRMVFZSc3BRMjVpUEFFc2daUDFkWUtXZU1RSGM1cllRMjF6aFktMkxjbzZkeGZuVGE5LXZ0bmIxSGIwVHlhMFRmbWZnQU50RVdhSlZPa0pHY2e4AQE status=204 connection=reused encoding=-
+[Thread 0x7fffeb2846c0 (LWP 1401228) exited]
+paint 190 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 191 412x915 tab=1 scroll=0,0
+paint 192 412x915 tab=1 scroll=0,0
+paint 193 412x915 tab=1 scroll=0,0
+paint 194 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 195 412x915 tab=1 scroll=0,0
+paint 196 412x915 tab=1 scroll=0,0
+paint 197 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 198 412x915 tab=1 scroll=0,0
+paint 199 412x915 tab=1 scroll=0,0
+paint 200 412x915 tab=1 scroll=0,0
+paint 201 412x915 tab=1 scroll=0,0
+paint 202 412x915 tab=1 scroll=0,0
+paint 203 412x915 tab=1 scroll=0,0
+paint 204 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 205 412x915 tab=1 scroll=0,0
+paint 206 412x915 tab=1 scroll=0,0
+paint 207 412x915 tab=1 scroll=0,0
+paint 208 412x915 tab=1 scroll=0,0
+paint 209 412x915 tab=1 scroll=0,0
+paint 210 412x915 tab=1 scroll=0,0
+paint 211 412x915 tab=1 scroll=0,0
+paint 212 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 213 412x915 tab=1 scroll=0,0
+paint 214 412x915 tab=1 scroll=0,0
+paint 215 412x915 tab=1 scroll=0,0
+paint 216 412x915 tab=1 scroll=0,0
+paint 217 412x915 tab=1 scroll=0,0
+paint 218 412x915 tab=1 scroll=0,0
+paint 219 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 220 412x915 tab=1 scroll=0,0
+paint 221 412x915 tab=1 scroll=0,0
+paint 222 412x915 tab=1 scroll=0,0
+paint 223 412x915 tab=1 scroll=0,0
+paint 224 412x915 tab=1 scroll=0,0
+paint 225 412x915 tab=1 scroll=0,0
+paint 226 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 227 412x915 tab=1 scroll=0,0
+paint 228 412x915 tab=1 scroll=0,0
+paint 229 412x915 tab=1 scroll=0,0
+paint 230 412x915 tab=1 scroll=0,0
+paint 231 412x915 tab=1 scroll=0,0
+paint 232 412x915 tab=1 scroll=0,0
+paint 233 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 234 412x915 tab=1 scroll=0,0
+paint 235 412x915 tab=1 scroll=0,0
+paint 236 412x915 tab=1 scroll=0,0
+paint 237 412x915 tab=1 scroll=0,0
+paint 238 412x915 tab=1 scroll=0,0
+paint 239 412x915 tab=1 scroll=0,0
+paint 240 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 241 412x915 tab=1 scroll=0,0
+paint 242 412x915 tab=1 scroll=0,0
+paint 243 412x915 tab=1 scroll=0,0
+paint 244 412x915 tab=1 scroll=0,0
+paint 245 412x915 tab=1 scroll=0,0
+paint 246 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 247 412x915 tab=1 scroll=0,0
+paint 248 412x915 tab=1 scroll=0,0
+paint 249 412x915 tab=1 scroll=0,0
+paint 250 412x915 tab=1 scroll=0,0
+paint 251 412x915 tab=1 scroll=0,0
+paint 252 412x915 tab=1 scroll=0,0
+paint 253 412x915 tab=1 scroll=0,0
+paint 254 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 255 412x915 tab=1 scroll=0,0
+paint 256 412x915 tab=1 scroll=0,0
+paint 257 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb2846c0 (LWP 1401267)]
+paint 258 412x915 tab=1 scroll=0,0
+http 786433 POST https://rr2---sn-u0g3jxaa-xncz.googlevideo.com/videoplayback?expire=1793304190&ei=HlLjasLTEJ-0i9oPp47lmAs&ip=85.153.224.57&id=o-APiKObcGXt4UeBBAExP6NQAeMlcnnf2IyXjmcPHUUHVz&source=youtube&requiressl=yes&xpc=EgVo2aDSNQ%3D%3D&cps=1043&met=1793282590%2C&mh=f5&mm=18%2C29&mn=sn-u0g3jxaa-xncz%2Csn-ajnv45-5i&ms=aub%2Crdu&mv=m&mvi=2&pl=21&rms=aub%2Caub&initcwndbps=1813125&spc=mpRQ_0FP_xCVN_Jw9JG7k3Fm0hdMode-bq1d-FwYpuY6vYUmjNYZ0Edmh1P70De_PMshyfA&svpuc=1&ns=24s9p9glNS0NK7F-SuyJuOUZ&sabr=1&rqh=1&mt=1793282009&fvip=1&epbp=1&keepalive=yes&fexp=51565115%2C52184236%2C52271469&c=MWEB&n=bwSiF7ytp6SLZw&sparams=expire%2Cei%2Cip%2Cid%2Csource%2Crequiressl%2Cxpc%2Cspc%2Csvpuc%2Cns%2Csabr%2Crqh&sig=AE0s2JYwRQIhALtTGvFbjhRs-sudrrhWvJnOiUpnppp67B8FWq7c7iTvAiAzjcY72CQ90yZPsuhpHsd3ivxC7HrcR2YxiUC_3NJ26A%3D%3D&lsparams=cps%2Cmet%2Cmh%2Cmm%2Cmn%2Cms%2Cmv%2Cmvi%2Cpl%2Crms%2Cinitcwndbps&lsig=APaTxxMwRQIgCTm9AG4LzDUK-vWenrObari7U4xKkgYyxAr9dbsOIWECIQCHJNIjy3fPrhNM5nKdz2EJi3EP9AwVZn6W_Zrq4gxzqw%3D%3D&cpn=vcdp1zybcKjSJT97&cver=2.20261028.01.00&rn=2&alr=yes status=200 connection=reused encoding=-
+paint 259 412x915 tab=1 scroll=0,0
+[Thread 0x7fffeb2846c0 (LWP 1401267) exited]
+[New Thread 0x7fffeb2846c0 (LWP 1401268)]
+paint 260 412x915 tab=1 scroll=0,0
+http 393224 GET https://www.google.com/pagead/1p-user-list/962985656/?backend=innertube&cname=2&cver=2_20261028&data=backend%3Dinnertube%3Bcname%3D2%3Bcver%3D2_20261028%3Bm%3D1%3Bptype%3Df_view%3Btype%3Dview%3Butuid%3DsRM0YB_dabtEPGPTKo-gcw%3Butvid%3DYQHsXMglC9A%3Bw%3D1&is_vtc=0&ptype=f_view&random=724097090&utuid=sRM0YB_dabtEPGPTKo-gcw status=302 connection=new encoding=-
+[Thread 0x7fffebb8d6c0 (LWP 1401216) exited]
+paint 261 412x915 tab=1 scroll=0,0
+http 655362 POST https://m.youtube.com/api/stats/qoe?fmt=395&afmt=251&cpn=vcdp1zybcKjSJT97&el=detailpage&ns=yt&fexp=v1%2C100673025%2C1883%2C-76670264%2C27058999%2C31835%2C2821%2C124674%2C117689%2C9252%2C16509%2C23206%2C35405%2C45267%2C20030%2C15105%2C25059%2C4174%2C12720%2C17726%2C18706%2C26008%2C9674%2C3341%2C16088%2C6621%2C895%2C1888%2C23826%2C9330%2C170%2C1840%2C29674%2C10926%2C13032%2C3013%2C38193%2C20588%2C4200%2C30113%2C9181%2C59015%2C191%2C977%2C8130%2C3787%2C30534%2C23744%2C29640%2C4366%2C9716%2C3614%2C26539%2C3843%2C18499%2C31378%2C111%2C22275%2C12196%2C2418%2C3%2C17954%2C3465%2C9089%2C12861%2C7190%2C1655%2C4596%2C9279%2C760%2C455%2C512%2C1910%2C5326%2C2267%2C1929%2C2854%2C4710%2C10993%2C3925%2C13670%2C8898%2C2786%2C635%2C1814%2C4269%2C165%2C287%2C3618%2C939%2C2071%2C4822%2C975%2C1795%2C3574%2C283%2C1205%2C440%2C2080%2C1474%2C7122%2C3299%2C8821%2C489%2C2600%2C5179%2C1819%2C6765%2C2289%2C9118&cl=1007718936&seq=2&docid=YQHsXMglC9A&ei=HlLjasLTEJ-0i9oPp47lmAs&event=streamingstats&plid=AAZe-yPGiy5fS00k&c=MWEB&cver=2.20261028.01.00&cplayer=UNIPLAYER&cos=X11&cplatform=MOBILE&ctmp=agc:t.24213;stnorm.0;env.-14;fml.-7.0799999;tmin.-31;tmax.-14;ng.-6.9200001&bh=24.368:2.741,30.085:17.141&cmt=24.368:0.015,25.141:0.791,30.085:5.732&vps=24.368:PL,30.085:PL,30.085:PL&user_intent=23.459&vfs=30.085:395:395:396:m:CAIoAQ&view=30.085:412:232&bwm=30.085:517109:0.455&bwe=30.085:436191&df=30.085:0&qclc=ChB2Y2RwMXp5YmNLalNKVDk3EAI status=204 connection=reused encoding=-
+[Thread 0x7fffeb2846c0 (LWP 1401268) exited]
+present tab=1 bytes=32956 items=701 height=4406
+paint 262 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb2846c0 (LWP 1401270)]
+paint 263 412x915 tab=1 scroll=0,0
+paint 264 412x915 tab=1 scroll=0,0
+paint 265 412x915 tab=1 scroll=0,0
+http 917511 GET https://www.youtube.com/pagead/viewthroughconversion/962985656/?backend=innertube&cname=2&cver=2_20261028&data=backend%3Dinnertube%3Bcname%3D2%3Bcver%3D2_20261028%3Bm%3D1%3Bptype%3Df_view%3Btype%3Dview%3Butuid%3DsRM0YB_dabtEPGPTKo-gcw%3Butvid%3DYQHsXMglC9A%3Bw%3D1&foc_id=sRM0YB_dabtEPGPTKo-gcw&label=followon_view&ptype=f_view&random=470468606&utuid=sRM0YB_dabtEPGPTKo-gcw status=302 connection=new encoding=-
+[Thread 0x7fffeb6886c0 (LWP 1401215) exited]
+[New Thread 0x7fffeb6886c0 (LWP 1401271)]
+paint 266 412x915 tab=1 scroll=0,0
+paint 267 412x915 tab=1 scroll=0,0
+http 983047 GET https://googleads.g.doubleclick.net/pagead/viewthroughconversion/962985656/?backend=innertube&cname=2&cver=2_20261028&data=backend%3Dinnertube%3Bcname%3D2%3Bcver%3D2_20261028%3Bm%3D1%3Bptype%3Df_view%3Btype%3Dview%3Butuid%3DsRM0YB_dabtEPGPTKo-gcw%3Butvid%3DYQHsXMglC9A%3Bw%3D1&foc_id=sRM0YB_dabtEPGPTKo-gcw&label=followon_view&ptype=f_view&random=470468606&utuid=sRM0YB_dabtEPGPTKo-gcw&cv_attributed=0 status=302 connection=reused encoding=-
+[Thread 0x7fffeb6886c0 (LWP 1401271) exited]
+paint 268 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb6886c0 (LWP 1401272)]
+present tab=1 bytes=32956 items=701 height=4406
+paint 269 412x915 tab=1 scroll=0,0
+paint 270 412x915 tab=1 scroll=0,0
+http 1048583 GET https://www.google.com/pagead/1p-user-list/962985656/?backend=innertube&cname=2&cver=2_20261028&data=backend%3Dinnertube%3Bcname%3D2%3Bcver%3D2_20261028%3Bm%3D1%3Bptype%3Df_view%3Btype%3Dview%3Butuid%3DsRM0YB_dabtEPGPTKo-gcw%3Butvid%3DYQHsXMglC9A%3Bw%3D1&foc_id=sRM0YB_dabtEPGPTKo-gcw&label=followon_view&ptype=f_view&random=470468606&utuid=sRM0YB_dabtEPGPTKo-gcw&cv_attributed=0&is_vtc=0&random=4030793953 status=302 connection=reused encoding=-
+[Thread 0x7fffeb6886c0 (LWP 1401272) exited]
+[New Thread 0x7fffeb6886c0 (LWP 1401273)]
+paint 271 412x915 tab=1 scroll=0,0
+paint 272 412x915 tab=1 scroll=0,0
+paint 273 412x915 tab=1 scroll=0,0
+paint 274 412x915 tab=1 scroll=0,0
+paint 275 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 276 412x915 tab=1 scroll=0,0
+paint 277 412x915 tab=1 scroll=0,0
+paint 278 412x915 tab=1 scroll=0,0
+paint 279 412x915 tab=1 scroll=0,0
+paint 280 412x915 tab=1 scroll=0,0
+paint 281 412x915 tab=1 scroll=0,0
+paint 282 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 283 412x915 tab=1 scroll=0,0
+paint 284 412x915 tab=1 scroll=0,0
+paint 285 412x915 tab=1 scroll=0,0
+paint 286 412x915 tab=1 scroll=0,0
+paint 287 412x915 tab=1 scroll=0,0
+paint 288 412x915 tab=1 scroll=0,0
+paint 289 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 290 412x915 tab=1 scroll=0,0
+paint 291 412x915 tab=1 scroll=0,0
+paint 292 412x915 tab=1 scroll=0,0
+paint 293 412x915 tab=1 scroll=0,0
+paint 294 412x915 tab=1 scroll=0,0
+paint 295 412x915 tab=1 scroll=0,0
+paint 296 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 297 412x915 tab=1 scroll=0,0
+paint 298 412x915 tab=1 scroll=0,0
+paint 299 412x915 tab=1 scroll=0,0
+paint 300 412x915 tab=1 scroll=0,0
+paint 301 412x915 tab=1 scroll=0,0
+paint 302 412x915 tab=1 scroll=0,0
+paint 303 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 304 412x915 tab=1 scroll=0,0
+paint 305 412x915 tab=1 scroll=0,0
+paint 306 412x915 tab=1 scroll=0,0
+paint 307 412x915 tab=1 scroll=0,0
+paint 308 412x915 tab=1 scroll=0,0
+paint 309 412x915 tab=1 scroll=0,0
+paint 310 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 311 412x915 tab=1 scroll=0,0
+paint 312 412x915 tab=1 scroll=0,0
+paint 313 412x915 tab=1 scroll=0,0
+paint 314 412x915 tab=1 scroll=0,0
+paint 315 412x915 tab=1 scroll=0,0
+paint 316 412x915 tab=1 scroll=0,0
+paint 317 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 318 412x915 tab=1 scroll=0,0
+paint 319 412x915 tab=1 scroll=0,0
+paint 320 412x915 tab=1 scroll=0,0
+paint 321 412x915 tab=1 scroll=0,0
+paint 322 412x915 tab=1 scroll=0,0
+paint 323 412x915 tab=1 scroll=0,0
+paint 324 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 325 412x915 tab=1 scroll=0,0
+paint 326 412x915 tab=1 scroll=0,0
+paint 327 412x915 tab=1 scroll=0,0
+paint 328 412x915 tab=1 scroll=0,0
+paint 329 412x915 tab=1 scroll=0,0
+paint 330 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 331 412x915 tab=1 scroll=0,0
+paint 332 412x915 tab=1 scroll=0,0
+paint 333 412x915 tab=1 scroll=0,0
+paint 334 412x915 tab=1 scroll=0,0
+paint 335 412x915 tab=1 scroll=0,0
+paint 336 412x915 tab=1 scroll=0,0
+paint 337 412x915 tab=1 scroll=0,0
+paint 338 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 339 412x915 tab=1 scroll=0,0
+paint 340 412x915 tab=1 scroll=0,0
+paint 341 412x915 tab=1 scroll=0,0
+paint 342 412x915 tab=1 scroll=0,0
+paint 343 412x915 tab=1 scroll=0,0
+paint 344 412x915 tab=1 scroll=0,0
+paint 345 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 346 412x915 tab=1 scroll=0,0
+paint 347 412x915 tab=1 scroll=0,0
+paint 348 412x915 tab=1 scroll=0,0
+paint 349 412x915 tab=1 scroll=0,0
+paint 350 412x915 tab=1 scroll=0,0
+paint 351 412x915 tab=1 scroll=0,0
+paint 352 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 353 412x915 tab=1 scroll=0,0
+paint 354 412x915 tab=1 scroll=0,0
+paint 355 412x915 tab=1 scroll=0,0
+paint 356 412x915 tab=1 scroll=0,0
+paint 357 412x915 tab=1 scroll=0,0
+paint 358 412x915 tab=1 scroll=0,0
+paint 359 412x915 tab=1 scroll=0,0
+paint 360 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 361 412x915 tab=1 scroll=0,0
+paint 362 412x915 tab=1 scroll=0,0
+paint 363 412x915 tab=1 scroll=0,0
+paint 364 412x915 tab=1 scroll=0,0
+paint 365 412x915 tab=1 scroll=0,0
+paint 366 412x915 tab=1 scroll=0,0
+paint 367 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 368 412x915 tab=1 scroll=0,0
+paint 369 412x915 tab=1 scroll=0,0
+paint 370 412x915 tab=1 scroll=0,0
+paint 371 412x915 tab=1 scroll=0,0
+paint 372 412x915 tab=1 scroll=0,0
+paint 373 412x915 tab=1 scroll=0,0
+paint 374 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 375 412x915 tab=1 scroll=0,0
+paint 376 412x915 tab=1 scroll=0,0
+paint 377 412x915 tab=1 scroll=0,0
+paint 378 412x915 tab=1 scroll=0,0
+paint 379 412x915 tab=1 scroll=0,0
+paint 380 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 381 412x915 tab=1 scroll=0,0
+paint 382 412x915 tab=1 scroll=0,0
+paint 383 412x915 tab=1 scroll=0,0
+paint 384 412x915 tab=1 scroll=0,0
+paint 385 412x915 tab=1 scroll=0,0
+paint 386 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 387 412x915 tab=1 scroll=0,0
+paint 388 412x915 tab=1 scroll=0,0
+paint 389 412x915 tab=1 scroll=0,0
+paint 390 412x915 tab=1 scroll=0,0
+paint 391 412x915 tab=1 scroll=0,0
+paint 392 412x915 tab=1 scroll=0,0
+paint 393 412x915 tab=1 scroll=0,0
+paint 394 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 395 412x915 tab=1 scroll=0,0
+paint 396 412x915 tab=1 scroll=0,0
+paint 397 412x915 tab=1 scroll=0,0
+paint 398 412x915 tab=1 scroll=0,0
+paint 399 412x915 tab=1 scroll=0,0
+paint 400 412x915 tab=1 scroll=0,0
+paint 401 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 402 412x915 tab=1 scroll=0,0
+paint 403 412x915 tab=1 scroll=0,0
+paint 404 412x915 tab=1 scroll=0,0
+paint 405 412x915 tab=1 scroll=0,0
+paint 406 412x915 tab=1 scroll=0,0
+paint 407 412x915 tab=1 scroll=0,0
+paint 408 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 409 412x915 tab=1 scroll=0,0
+paint 410 412x915 tab=1 scroll=0,0
+paint 411 412x915 tab=1 scroll=0,0
+paint 412 412x915 tab=1 scroll=0,0
+paint 413 412x915 tab=1 scroll=0,0
+paint 414 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 415 412x915 tab=1 scroll=0,0
+paint 416 412x915 tab=1 scroll=0,0
+paint 417 412x915 tab=1 scroll=0,0
+paint 418 412x915 tab=1 scroll=0,0
+paint 419 412x915 tab=1 scroll=0,0
+paint 420 412x915 tab=1 scroll=0,0
+paint 421 412x915 tab=1 scroll=0,0
+http 458760 GET https://www.google.com.tr/pagead/1p-user-list/962985656/?backend=innertube&cname=2&cver=2_20261028&data=backend%3Dinnertube%3Bcname%3D2%3Bcver%3D2_20261028%3Bm%3D1%3Bptype%3Df_view%3Btype%3Dview%3Butuid%3DsRM0YB_dabtEPGPTKo-gcw%3Butvid%3DYQHsXMglC9A%3Bw%3D1&is_vtc=0&ptype=f_view&random=724097090&utuid=sRM0YB_dabtEPGPTKo-gcw&ipr=y status=200 connection=new encoding=-
+[Thread 0x7fffeb2846c0 (LWP 1401270) exited]
+paint 422 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 423 412x915 tab=1 scroll=0,0
+paint 424 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 425 412x915 tab=1 scroll=0,0
+paint 426 412x915 tab=1 scroll=0,0
+paint 427 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb2846c0 (LWP 1401291)]
+paint 428 412x915 tab=1 scroll=0,0
+paint 429 412x915 tab=1 scroll=0,0
+http 851969 POST https://m.youtube.com/api/stats/watchtime?ns=yt&el=detailpage&cpn=vcdp1zybcKjSJT97&ver=2&cmt=11.648&fmt=395&fs=0&rt=36.003&euri&lact=36025&cl=1007718936&state=playing&volume=100&c=MWEB&cver=2.20261028.01.00&cplayer=UNIPLAYER&cos=X11&cplatform=MOBILE&hl=en_US&cr=TR&len=366.861&rtn=46&afmt=251&idpj=-9&ldpj=-9&rti=36&st=1.645&et=11.648&muted=0&cc=.en.nP7-2PuUl7o&docid=YQHsXMglC9A&ei=HlLjasLTEJ-0i9oPp47lmAs&plid=AAZe-yPGiy5fS00k&of=gP7wVlI7ikfQg4Cjn15ASg&vm=CAMQARgBOjJBSHFpSlRMUWhLNm5RUXpTbUQ5WjFUTGVqTGhlWExVSFVteDJYXzJybGUzNHZ0XzluZ2JWQUNPdTRMVFZSc3BRMjVpUEFFc2daUDFkWUtXZU1RSGM1cllRMjF6aFktMkxjbzZkeGZuVGE5LXZ0bmIxSGIwVHlhMFRmbWZnQU50RVdhSlZPa0pHY2e4AQE status=204 connection=reused encoding=-
+[Thread 0x7fffeb2846c0 (LWP 1401291) exited]
+paint 430 412x915 tab=1 scroll=0,0
+paint 431 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 432 412x915 tab=1 scroll=0,0
+paint 433 412x915 tab=1 scroll=0,0
+paint 434 412x915 tab=1 scroll=0,0
+http 1114119 GET https://www.google.com.tr/pagead/1p-user-list/962985656/?backend=innertube&cname=2&cver=2_20261028&data=backend%3Dinnertube%3Bcname%3D2%3Bcver%3D2_20261028%3Bm%3D1%3Bptype%3Df_view%3Btype%3Dview%3Butuid%3DsRM0YB_dabtEPGPTKo-gcw%3Butvid%3DYQHsXMglC9A%3Bw%3D1&foc_id=sRM0YB_dabtEPGPTKo-gcw&label=followon_view&ptype=f_view&random=470468606&utuid=sRM0YB_dabtEPGPTKo-gcw&cv_attributed=0&is_vtc=0&random=4030793953&ipr=y status=200 connection=new encoding=-
+[Thread 0x7fffeb6886c0 (LWP 1401273) exited]
+paint 435 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 436 412x915 tab=1 scroll=0,0
+paint 437 412x915 tab=1 scroll=0,0
+paint 438 412x915 tab=1 scroll=0,0
+paint 439 412x915 tab=1 scroll=0,0
+paint 440 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 441 412x915 tab=1 scroll=0,0
+paint 442 412x915 tab=1 scroll=0,0
+paint 443 412x915 tab=1 scroll=0,0
+paint 444 412x915 tab=1 scroll=0,0
+paint 445 412x915 tab=1 scroll=0,0
+paint 446 412x915 tab=1 scroll=0,0
+paint 447 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 448 412x915 tab=1 scroll=0,0
+paint 449 412x915 tab=1 scroll=0,0
+paint 450 412x915 tab=1 scroll=0,0
+paint 451 412x915 tab=1 scroll=0,0
+paint 452 412x915 tab=1 scroll=0,0
+paint 453 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 454 412x915 tab=1 scroll=0,0
+paint 455 412x915 tab=1 scroll=0,0
+paint 456 412x915 tab=1 scroll=0,0
+paint 457 412x915 tab=1 scroll=0,0
+paint 458 412x915 tab=1 scroll=0,0
+paint 459 412x915 tab=1 scroll=0,0
+paint 460 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 461 412x915 tab=1 scroll=0,0
+paint 462 412x915 tab=1 scroll=0,0
+paint 463 412x915 tab=1 scroll=0,0
+paint 464 412x915 tab=1 scroll=0,0
+paint 465 412x915 tab=1 scroll=0,0
+paint 466 412x915 tab=1 scroll=0,0
+paint 467 412x915 tab=1 scroll=0,0
+paint 468 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 469 412x915 tab=1 scroll=0,0
+paint 470 412x915 tab=1 scroll=0,0
+paint 471 412x915 tab=1 scroll=0,0
+paint 472 412x915 tab=1 scroll=0,0
+paint 473 412x915 tab=1 scroll=0,0
+paint 474 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 475 412x915 tab=1 scroll=0,0
+paint 476 412x915 tab=1 scroll=0,0
+paint 477 412x915 tab=1 scroll=0,0
+paint 478 412x915 tab=1 scroll=0,0
+paint 479 412x915 tab=1 scroll=0,0
+paint 480 412x915 tab=1 scroll=0,0
+paint 481 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 482 412x915 tab=1 scroll=0,0
+paint 483 412x915 tab=1 scroll=0,0
+paint 484 412x915 tab=1 scroll=0,0
+paint 485 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb6886c0 (LWP 1401293)]
+paint 486 412x915 tab=1 scroll=0,0
+http 917505 POST https://rr2---sn-u0g3jxaa-xncz.googlevideo.com/videoplayback?expire=1793304190&ei=HlLjasLTEJ-0i9oPp47lmAs&ip=85.153.224.57&id=o-APiKObcGXt4UeBBAExP6NQAeMlcnnf2IyXjmcPHUUHVz&source=youtube&requiressl=yes&xpc=EgVo2aDSNQ%3D%3D&cps=1043&met=1793282590%2C&mh=f5&mm=18%2C29&mn=sn-u0g3jxaa-xncz%2Csn-ajnv45-5i&ms=aub%2Crdu&mv=m&mvi=2&pl=21&rms=aub%2Caub&initcwndbps=1813125&spc=mpRQ_0FP_xCVN_Jw9JG7k3Fm0hdMode-bq1d-FwYpuY6vYUmjNYZ0Edmh1P70De_PMshyfA&svpuc=1&ns=24s9p9glNS0NK7F-SuyJuOUZ&sabr=1&rqh=1&mt=1793282009&fvip=1&epbp=1&keepalive=yes&fexp=51565115%2C52184236%2C52271469&c=MWEB&n=bwSiF7ytp6SLZw&sparams=expire%2Cei%2Cip%2Cid%2Csource%2Crequiressl%2Cxpc%2Cspc%2Csvpuc%2Cns%2Csabr%2Crqh&sig=AE0s2JYwRQIhALtTGvFbjhRs-sudrrhWvJnOiUpnppp67B8FWq7c7iTvAiAzjcY72CQ90yZPsuhpHsd3ivxC7HrcR2YxiUC_3NJ26A%3D%3D&lsparams=cps%2Cmet%2Cmh%2Cmm%2Cmn%2Cms%2Cmv%2Cmvi%2Cpl%2Crms%2Cinitcwndbps&lsig=APaTxxMwRQIgCTm9AG4LzDUK-vWenrObari7U4xKkgYyxAr9dbsOIWECIQCHJNIjy3fPrhNM5nKdz2EJi3EP9AwVZn6W_Zrq4gxzqw%3D%3D&cpn=vcdp1zybcKjSJT97&cver=2.20261028.01.00&rn=3&alr=yes status=200 connection=reused encoding=-
+[Thread 0x7fffeb6886c0 (LWP 1401293) exited]
+paint 487 412x915 tab=1 scroll=0,0
+paint 488 412x915 tab=1 scroll=0,0
+paint 489 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 490 412x915 tab=1 scroll=0,0
+paint 491 412x915 tab=1 scroll=0,0
+paint 492 412x915 tab=1 scroll=0,0
+paint 493 412x915 tab=1 scroll=0,0
+paint 494 412x915 tab=1 scroll=0,0
+paint 495 412x915 tab=1 scroll=0,0
+paint 496 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 497 412x915 tab=1 scroll=0,0
+paint 498 412x915 tab=1 scroll=0,0
+paint 499 412x915 tab=1 scroll=0,0
+paint 500 412x915 tab=1 scroll=0,0
+paint 501 412x915 tab=1 scroll=0,0
+paint 502 412x915 tab=1 scroll=0,0
+paint 503 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 504 412x915 tab=1 scroll=0,0
+paint 505 412x915 tab=1 scroll=0,0
+paint 506 412x915 tab=1 scroll=0,0
+paint 507 412x915 tab=1 scroll=0,0
+paint 508 412x915 tab=1 scroll=0,0
+paint 509 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 510 412x915 tab=1 scroll=0,0
+paint 511 412x915 tab=1 scroll=0,0
+paint 512 412x915 tab=1 scroll=0,0
+paint 513 412x915 tab=1 scroll=0,0
+paint 514 412x915 tab=1 scroll=0,0
+paint 515 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 516 412x915 tab=1 scroll=0,0
+paint 517 412x915 tab=1 scroll=0,0
+paint 518 412x915 tab=1 scroll=0,0
+paint 519 412x915 tab=1 scroll=0,0
+paint 520 412x915 tab=1 scroll=0,0
+paint 521 412x915 tab=1 scroll=0,0
+paint 522 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 523 412x915 tab=1 scroll=0,0
+paint 524 412x915 tab=1 scroll=0,0
+paint 525 412x915 tab=1 scroll=0,0
+paint 526 412x915 tab=1 scroll=0,0
+paint 527 412x915 tab=1 scroll=0,0
+paint 528 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 529 412x915 tab=1 scroll=0,0
+paint 530 412x915 tab=1 scroll=0,0
+paint 531 412x915 tab=1 scroll=0,0
+paint 532 412x915 tab=1 scroll=0,0
+paint 533 412x915 tab=1 scroll=0,0
+paint 534 412x915 tab=1 scroll=0,0
+paint 535 412x915 tab=1 scroll=0,0
+paint 536 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 537 412x915 tab=1 scroll=0,0
+paint 538 412x915 tab=1 scroll=0,0
+paint 539 412x915 tab=1 scroll=0,0
+paint 540 412x915 tab=1 scroll=0,0
+paint 541 412x915 tab=1 scroll=0,0
+paint 542 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 543 412x915 tab=1 scroll=0,0
+paint 544 412x915 tab=1 scroll=0,0
+paint 545 412x915 tab=1 scroll=0,0
+paint 546 412x915 tab=1 scroll=0,0
+paint 547 412x915 tab=1 scroll=0,0
+paint 548 412x915 tab=1 scroll=0,0
+paint 549 412x915 tab=1 scroll=0,0
+paint 550 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 551 412x915 tab=1 scroll=0,0
+paint 552 412x915 tab=1 scroll=0,0
+paint 553 412x915 tab=1 scroll=0,0
+paint 554 412x915 tab=1 scroll=0,0
+paint 555 412x915 tab=1 scroll=0,0
+paint 556 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 557 412x915 tab=1 scroll=0,0
+paint 558 412x915 tab=1 scroll=0,0
+paint 559 412x915 tab=1 scroll=0,0
+paint 560 412x915 tab=1 scroll=0,0
+paint 561 412x915 tab=1 scroll=0,0
+paint 562 412x915 tab=1 scroll=0,0
+paint 563 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 564 412x915 tab=1 scroll=0,0
+paint 565 412x915 tab=1 scroll=0,0
+paint 566 412x915 tab=1 scroll=0,0
+paint 567 412x915 tab=1 scroll=0,0
+paint 568 412x915 tab=1 scroll=0,0
+paint 569 412x915 tab=1 scroll=0,0
+paint 570 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 571 412x915 tab=1 scroll=0,0
+paint 572 412x915 tab=1 scroll=0,0
+paint 573 412x915 tab=1 scroll=0,0
+paint 574 412x915 tab=1 scroll=0,0
+paint 575 412x915 tab=1 scroll=0,0
+paint 576 412x915 tab=1 scroll=0,0
+paint 577 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 578 412x915 tab=1 scroll=0,0
+paint 579 412x915 tab=1 scroll=0,0
+paint 580 412x915 tab=1 scroll=0,0
+paint 581 412x915 tab=1 scroll=0,0
+paint 582 412x915 tab=1 scroll=0,0
+paint 583 412x915 tab=1 scroll=0,0
+paint 584 412x915 tab=1 scroll=0,0
+paint 585 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 586 412x915 tab=1 scroll=0,0
+paint 587 412x915 tab=1 scroll=0,0
+paint 588 412x915 tab=1 scroll=0,0
+paint 589 412x915 tab=1 scroll=0,0
+paint 590 412x915 tab=1 scroll=0,0
+paint 591 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 592 412x915 tab=1 scroll=0,0
+paint 593 412x915 tab=1 scroll=0,0
+paint 594 412x915 tab=1 scroll=0,0
+paint 595 412x915 tab=1 scroll=0,0
+paint 596 412x915 tab=1 scroll=0,0
+paint 597 412x915 tab=1 scroll=0,0
+paint 598 412x915 tab=1 scroll=0,0
+paint 599 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 600 412x915 tab=1 scroll=0,0
+paint 601 412x915 tab=1 scroll=0,0
+paint 602 412x915 tab=1 scroll=0,0
+paint 603 412x915 tab=1 scroll=0,0
+paint 604 412x915 tab=1 scroll=0,0
+paint 605 412x915 tab=1 scroll=0,0
+paint 606 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 607 412x915 tab=1 scroll=0,0
+paint 608 412x915 tab=1 scroll=0,0
+paint 609 412x915 tab=1 scroll=0,0
+paint 610 412x915 tab=1 scroll=0,0
+paint 611 412x915 tab=1 scroll=0,0
+paint 612 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 613 412x915 tab=1 scroll=0,0
+paint 614 412x915 tab=1 scroll=0,0
+paint 615 412x915 tab=1 scroll=0,0
+paint 616 412x915 tab=1 scroll=0,0
+paint 617 412x915 tab=1 scroll=0,0
+paint 618 412x915 tab=1 scroll=0,0
+paint 619 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 620 412x915 tab=1 scroll=0,0
+paint 621 412x915 tab=1 scroll=0,0
+paint 622 412x915 tab=1 scroll=0,0
+paint 623 412x915 tab=1 scroll=0,0
+paint 624 412x915 tab=1 scroll=0,0
+paint 625 412x915 tab=1 scroll=0,0
+paint 626 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 627 412x915 tab=1 scroll=0,0
+paint 628 412x915 tab=1 scroll=0,0
+paint 629 412x915 tab=1 scroll=0,0
+paint 630 412x915 tab=1 scroll=0,0
+paint 631 412x915 tab=1 scroll=0,0
+paint 632 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 633 412x915 tab=1 scroll=0,0
+paint 634 412x915 tab=1 scroll=0,0
+paint 635 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb6886c0 (LWP 1401311)]
+paint 636 412x915 tab=1 scroll=0,0
+paint 637 412x915 tab=1 scroll=0,0
+paint 638 412x915 tab=1 scroll=0,0
+http 983041 POST https://m.youtube.com/api/stats/qoe?fmt=395&afmt=251&cpn=vcdp1zybcKjSJT97&el=detailpage&ns=yt&fexp=v1%2C100673025%2C1883%2C-76670264%2C27058999%2C31835%2C2821%2C124674%2C117689%2C9252%2C16509%2C23206%2C35405%2C45267%2C20030%2C15105%2C25059%2C4174%2C12720%2C17726%2C18706%2C26008%2C9674%2C3341%2C16088%2C6621%2C895%2C1888%2C23826%2C9330%2C170%2C1840%2C29674%2C10926%2C13032%2C3013%2C38193%2C20588%2C4200%2C30113%2C9181%2C59015%2C191%2C977%2C8130%2C3787%2C30534%2C23744%2C29640%2C4366%2C9716%2C3614%2C26539%2C3843%2C18499%2C31378%2C111%2C22275%2C12196%2C2418%2C3%2C17954%2C3465%2C9089%2C12861%2C7190%2C1655%2C4596%2C9279%2C760%2C455%2C512%2C1910%2C5326%2C2267%2C1929%2C2854%2C4710%2C10993%2C3925%2C13670%2C8898%2C2786%2C635%2C1814%2C4269%2C165%2C287%2C3618%2C939%2C2071%2C4822%2C975%2C1795%2C3574%2C283%2C1205%2C440%2C2080%2C1474%2C7122%2C3299%2C8821%2C489%2C2600%2C5179%2C1819%2C6765%2C2289%2C9118&cl=1007718936&seq=3&docid=YQHsXMglC9A&ei=HlLjasLTEJ-0i9oPp47lmAs&event=streamingstats&plid=AAZe-yPGiy5fS00k&c=MWEB&cver=2.20261028.01.00&cplayer=UNIPLAYER&cos=X11&cplatform=MOBILE&vfi=33.461:240:M&vps=43.462:PL&bwm=43.462:420053:0.169&bwe=43.462:802232&cmt=43.462:19.110&bh=43.462:29.325&qclc=ChB2Y2RwMXp5YmNLalNKVDk3EAM status=204 connection=reused encoding=-
+[Thread 0x7fffeb6886c0 (LWP 1401311) exited]
+paint 639 412x915 tab=1 scroll=0,0
+paint 640 412x915 tab=1 scroll=0,0
+present tab=1 bytes=32956 items=701 height=4406
+paint 641 412x915 tab=1 scroll=0,0
+paint 642 412x915 tab=1 scroll=0,0
+paint 643 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb6886c0 (LWP 1401312)]
+paint 644 412x915 tab=1 scroll=0,0
+http 1048577 POST https://rr2---sn-u0g3jxaa-xncz.googlevideo.com/videoplayback?expire=1793304190&ei=HlLjasLTEJ-0i9oPp47lmAs&ip=85.153.224.57&id=o-APiKObcGXt4UeBBAExP6NQAeMlcnnf2IyXjmcPHUUHVz&source=youtube&requiressl=yes&xpc=EgVo2aDSNQ%3D%3D&cps=1043&met=1793282590%2C&mh=f5&mm=18%2C29&mn=sn-u0g3jxaa-xncz%2Csn-ajnv45-5i&ms=aub%2Crdu&mv=m&mvi=2&pl=21&rms=aub%2Caub&initcwndbps=1813125&spc=mpRQ_0FP_xCVN_Jw9JG7k3Fm0hdMode-bq1d-FwYpuY6vYUmjNYZ0Edmh1P70De_PMshyfA&svpuc=1&ns=24s9p9glNS0NK7F-SuyJuOUZ&sabr=1&rqh=1&mt=1793282009&fvip=1&epbp=1&keepalive=yes&fexp=51565115%2C52184236%2C52271469&c=MWEB&n=bwSiF7ytp6SLZw&sparams=expire%2Cei%2Cip%2Cid%2Csource%2Crequiressl%2Cxpc%2Cspc%2Csvpuc%2Cns%2Csabr%2Crqh&sig=AE0s2JYwRQIhALtTGvFbjhRs-sudrrhWvJnOiUpnppp67B8FWq7c7iTvAiAzjcY72CQ90yZPsuhpHsd3ivxC7HrcR2YxiUC_3NJ26A%3D%3D&lsparams=cps%2Cmet%2Cmh%2Cmm%2Cmn%2Cms%2Cmv%2Cmvi%2Cpl%2Crms%2Cinitcwndbps&lsig=APaTxxMwRQIgCTm9AG4LzDUK-vWenrObari7U4xKkgYyxAr9dbsOIWECIQCHJNIjy3fPrhNM5nKdz2EJi3EP9AwVZn6W_Zrq4gxzqw%3D%3D&cpn=vcdp1zybcKjSJT97&cver=2.20261028.01.00&rn=4&alr=yes status=200 connection=reused encoding=-
+[Thread 0x7fffeb6886c0 (LWP 1401312) exited]
+paint 645 412x915 tab=1 scroll=0,0
+paint 646 412x915 tab=1 scroll=0,0
+paint 647 412x915 tab=1 scroll=0,0
+paint 648 412x915 tab=1 scroll=0,0
+present tab=1 bytes=33296 items=713 height=4406
+paint 649 412x915 tab=1 scroll=0,0
+paint 650 412x915 tab=1 scroll=0,0
+paint 651 412x915 tab=1 scroll=0,0
+paint 652 412x915 tab=1 scroll=0,0
+paint 653 412x915 tab=1 scroll=0,0
+paint 654 412x915 tab=1 scroll=0,0
+present tab=1 bytes=33296 items=713 height=4406
+paint 655 412x915 tab=1 scroll=0,0
+paint 656 412x915 tab=1 scroll=0,0
+paint 657 412x915 tab=1 scroll=0,0
+paint 658 412x915 tab=1 scroll=0,0
+paint 659 412x915 tab=1 scroll=0,0
+paint 660 412x915 tab=1 scroll=0,0
+paint 661 412x915 tab=1 scroll=0,0
+paint 662 412x915 tab=1 scroll=0,0
+present tab=1 bytes=33296 items=713 height=4406
+paint 663 412x915 tab=1 scroll=0,0
+paint 664 412x915 tab=1 scroll=0,0
+paint 665 412x915 tab=1 scroll=0,0
+paint 666 412x915 tab=1 scroll=0,0
+paint 667 412x915 tab=1 scroll=0,0
+paint 668 412x915 tab=1 scroll=0,0
+paint 669 412x915 tab=1 scroll=0,0
+present tab=1 bytes=33296 items=713 height=4406
+paint 670 412x915 tab=1 scroll=0,0
+paint 671 412x915 tab=1 scroll=0,0
+paint 672 412x915 tab=1 scroll=0,0
+paint 673 412x915 tab=1 scroll=0,0
+paint 674 412x915 tab=1 scroll=0,0
+paint 675 412x915 tab=1 scroll=0,0
+present tab=1 bytes=33296 items=713 height=4406
+paint 676 412x915 tab=1 scroll=0,0
+paint 677 412x915 tab=1 scroll=0,0
+paint 678 412x915 tab=1 scroll=0,0
+paint 679 412x915 tab=1 scroll=0,0
+paint 680 412x915 tab=1 scroll=0,0
+paint 681 412x915 tab=1 scroll=0,0
+paint 682 412x915 tab=1 scroll=0,0
+present tab=1 bytes=33296 items=713 height=4406
+paint 683 412x915 tab=1 scroll=0,0
+paint 684 412x915 tab=1 scroll=0,0
+paint 685 412x915 tab=1 scroll=0,0
+paint 686 412x915 tab=1 scroll=0,0
+paint 687 412x915 tab=1 scroll=0,0
+paint 688 412x915 tab=1 scroll=0,0
+paint 689 412x915 tab=1 scroll=0,0
+present tab=1 bytes=33296 items=713 height=4406
+paint 690 412x915 tab=1 scroll=0,0
+paint 691 412x915 tab=1 scroll=0,0
+paint 692 412x915 tab=1 scroll=0,0
+paint 693 412x915 tab=1 scroll=0,0
+paint 694 412x915 tab=1 scroll=0,0
+paint 695 412x915 tab=1 scroll=0,0
+present tab=1 bytes=33296 items=713 height=4406
+paint 696 412x915 tab=1 scroll=0,0
+paint 697 412x915 tab=1 scroll=0,0
+paint 698 412x915 tab=1 scroll=0,0
+paint 699 412x915 tab=1 scroll=0,0
+paint 700 412x915 tab=1 scroll=0,0
+paint 701 412x915 tab=1 scroll=0,0
+paint 702 412x915 tab=1 scroll=0,0
+paint 703 412x915 tab=1 scroll=0,0
+present tab=1 bytes=33296 items=713 height=4406
+paint 704 412x915 tab=1 scroll=0,0
+paint 705 412x915 tab=1 scroll=0,0
+paint 706 412x915 tab=1 scroll=0,0
+[New Thread 0x7fffeb6886c0 (LWP 1401319)]
+paint 707 412x915 tab=1 scroll=0,0
+paint 708 412x915 tab=1 scroll=0,0
+http 1114113 POST https://m.youtube.com/api/stats/watchtime?ns=yt&el=detailpage&cpn=vcdp1zybcKjSJT97&ver=2&cmt=21.649&fmt=395&fs=0&rt=46.003&euri&lact=46025&cl=1007718936&state=playing&volume=100&c=MWEB&cver=2.20261028.01.00&cplayer=UNIPLAYER&cos=X11&cplatform=MOBILE&hl=en_US&cr=TR&len=366.861&rtn=86&afmt=251&idpj=-9&ldpj=-9&rti=46&st=11.648&et=21.649&muted=0&cc=.en.nP7-2PuUl7o&docid=YQHsXMglC9A&ei=HlLjasLTEJ-0i9oPp47lmAs&plid=AAZe-yPGiy5fS00k&of=gP7wVlI7ikfQg4Cjn15ASg&vm=CAMQARgBOjJBSHFpSlRMUWhLNm5RUXpTbUQ5WjFUTGVqTGhlWExVSFVteDJYXzJybGUzNHZ0XzluZ2JWQUNPdTRMVFZSc3BRMjVpUEFFc2daUDFkWUtXZU1RSGM1cllRMjF6aFktMkxjbzZkeGZuVGE5LXZ0bmIxSGIwVHlhMFRmbWZnQU50RVdhSlZPa0pHY2e4AQE status=204 connection=reused encoding=-
+[Thread 0x7fffeb6886c0 (LWP 1401319) exited]
+paint 709 412x915 tab=1 scroll=0,0
+present tab=1 bytes=33296 items=713 height=4406
+paint 710 412x915 tab=1 scroll=0,0
+paint 711 412x915 tab=1 scroll=0,0
+paint 712 412x915 tab=1 scroll=0,0
+paint 713 412x915 tab=1 scroll=0,0
+paint 714 412x915 tab=1 scroll=0,0
+paint 715 412x915 tab=1 scroll=0,0
+paint 716 412x915 tab=1 scroll=0,0
+paint 717 412x915 tab=1 scroll=0,0
+present tab=1 bytes=33296 items=713 height=4406
+paint 718 412x915 tab=1 scroll=0,0
+paint 719 412x915 tab=1 scroll=0,0
+paint 720 412x915 tab=1 scroll=0,0
+paint 721 412x915 tab=1 scroll=0,0
+paint 722 412x915 tab=1 scroll=0,0
+paint 723 412x915 tab=1 scroll=0,0
+[Thread 0x7fffea82cd80 (LWP 1401208) exited]
+[Thread 0x7fffea981d80 (LWP 1401207) exited]
+[New Thread 0x7fffea82cd80 (LWP 1401321)]
+[New Thread 0x7fffea981d80 (LWP 1401322)]
+present tab=1 bytes=33296 items=713 height=4406
+paint 724 412x915 tab=1 scroll=0,0
+paint 725 412x915 tab=1 scroll=0,0
+present tab=1 bytes=33208 items=711 height=4406
+paint 726 412x915 tab=1 scroll=0,0
+paint 727 412x915 tab=1 scroll=0,0
+paint 728 412x915 tab=1 scroll=0,0
+paint 729 412x915 tab=1 scroll=0,0
+
+Thread 2 "browser-50b42ad" received signal SIGSEGV, Segmentation fault.
+[Switching to Thread 0x7fffee0926c0 (LWP 1399397)]
+0x00007ffff7fb484f in ?? () from /usr/lib/x86_64-linux-gnu/libc_malloc_debug.so.0
+  Id   Target Id                                             Frame 
+  1    Thread 0x7fffeea7ad80 (LWP 1399392) "browser-50b42ad" 0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+* 2    Thread 0x7fffee0926c0 (LWP 1399397) "browser-50b42ad" 0x00007ffff7fb484f in ?? () from /usr/lib/x86_64-linux-gnu/libc_malloc_debug.so.0
+  3    Thread 0x7fffed0916c0 (LWP 1399398) "browser-50b42ad" 0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+  4    Thread 0x7fffec8906c0 (LWP 1399399) "browser-50b42ad" 0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+  5    Thread 0x7fffec08f6c0 (LWP 1399400) "browser-50b42ad" 0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+  24   Thread 0x7fffeb1836c0 (LWP 1399931) "browser-50b42ad" 0x00007ffff49abb66 in __lll_lock_wait_private () from /lib/x86_64-linux-gnu/libc.so.6
+  165  Thread 0x7fffea82cd80 (LWP 1401321) "dav1d-worker"    0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+  166  Thread 0x7fffea981d80 (LWP 1401322) "dav1d-worker"    0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 166 (Thread 0x7fffea981d80 (LWP 1401322) "dav1d-worker"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff4395062 in ?? () from /lib/x86_64-linux-gnu/libdav1d.so.7
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#6  0x00007ffff4a2c538 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 165 (Thread 0x7fffea82cd80 (LWP 1401321) "dav1d-worker"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00007ffff4395062 in ?? () from /lib/x86_64-linux-gnu/libdav1d.so.7
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#6  0x00007ffff4a2c538 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 24 (Thread 0x7fffeb1836c0 (LWP 1399931) "browser-50b42ad"):
+#0  0x00007ffff49abb66 in __lll_lock_wait_private () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff7fb6afc in ?? () from /usr/lib/x86_64-linux-gnu/libc_malloc_debug.so.0
+#2  0x00007ffff7fb7d11 in free () from /usr/lib/x86_64-linux-gnu/libc_malloc_debug.so.0
+#3  0x00007ffff4c2976f in av_buffer_unref () from /lib/x86_64-linux-gnu/libavutil.so.59
+#4  0x00007ffff64f1703 in av_packet_unref () from /lib/x86_64-linux-gnu/libavcodec.so.61
+#5  0x00000000012bf1b9 in ?? ()
+#6  0x00000000011e0d62 in ?? ()
+#7  0x00000000011e0501 in ?? ()
+#8  0x00000000011e01b0 in ?? ()
+#9  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#10 0x00007ffff4a2c538 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 5 (Thread 0x7fffec08f6c0 (LWP 1399400) "browser-50b42ad"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00000000011cda38 in ?? ()
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#6  0x00007ffff4a2c538 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 4 (Thread 0x7fffec8906c0 (LWP 1399399) "browser-50b42ad"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x000000000128af2f in ?? ()
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#6  0x00007ffff4a2c538 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 3 (Thread 0x7fffed0916c0 (LWP 1399398) "browser-50b42ad"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff49ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00000000012a6795 in ?? ()
+#5  0x00007ffff49ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#6  0x00007ffff4a2c538 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+Thread 2 (Thread 0x7fffee0926c0 (LWP 1399397) "browser-50b42ad"):
+#0  0x00007ffff7fb484f in ?? () from /usr/lib/x86_64-linux-gnu/libc_malloc_debug.so.0
+#1  0x00007ffff7fb64fc in ?? () from /usr/lib/x86_64-linux-gnu/libc_malloc_debug.so.0
+#2  0x00007ffff7fb69a0 in ?? () from /usr/lib/x86_64-linux-gnu/libc_malloc_debug.so.0
+#3  0x00007ffff7fb7635 in malloc () from /usr/lib/x86_64-linux-gnu/libc_malloc_debug.so.0
+#4  0x00000000011c8625 in ?? ()
+#5  0x00000000011c88a1 in ?? ()
+#6  0x00000000012516dc in ?? ()
+#7  0x00000000012467a3 in ?? ()
+#8  0x000000000124c83c in ?? ()
+#9  0x000000000124b885 in ?? ()
+#10 0x0000000001245499 in ?? ()
+#11 0x000000000125b216 in ?? ()
+#12 0x000000000124b503 in ?? ()
+#13 0x00000000012454b9 in ?? ()
+
+Thread 1 (Thread 0x7fffeea7ad80 (LWP 1399392) "browser-50b42ad"):
+#0  0x00007ffff49b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x00007ffff49ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x00007ffff49ab3cd in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x00007ffff4a1f746 in poll () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00000000012bb70f in ?? ()
+#5  0x00007ffff4945ca8 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#6  0x00007ffff4945d65 in __libc_start_main () from /lib/x86_64-linux-gnu/libc.so.6
+#7  0x0000000001100921 in ?? ()

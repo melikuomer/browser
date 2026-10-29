@@ -1,0 +1,5 @@
+#2  0x00007ffff7fb7d11 in free () from /usr/lib/x86_64-linux-gnu/libc_malloc_debug.so.0
+#0  0x00007ffff7fb484f in ?? () from /usr/lib/x86_64-linux-gnu/libc_malloc_debug.so.0
+#1  0x00007ffff7fb64fc in ?? () from /usr/lib/x86_64-linux-gnu/libc_malloc_debug.so.0
+#2  0x00007ffff7fb69a0 in ?? () from /usr/lib/x86_64-linux-gnu/libc_malloc_debug.so.0
+#3  0x00007ffff7fb7635 in malloc () from /usr/lib/x86_64-linux-gnu/libc_malloc_debug.so.0

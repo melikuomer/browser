@@ -1765,6 +1765,7 @@ char *js_tab_click(JsTab *tab, const FontMetrics *metrics, Arena *frame, float w
     if (!page)
         return NULL;
     media_user_activation(page);
+    page->activation_ms = js_monotonic_ms();
     // Hit test the geometry on screen: if the viewport height changed since that list was
     // laid out, lay out at the old height for this one question (rare: one frame's window;
     // costs a restyle when media queries or vh units depend on the height).

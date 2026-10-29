@@ -100,6 +100,11 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/tests/fake_ndk/incl
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/tests/fake_win32/include" -I"$ROOT/tests/fake_win32" -I"$ROOT/src/c" -I"$ROOT/src/win32" \
     -I"$ROOT/tests" "$ROOT/tests/test_media_windows.c" "$ROOT/tests/fake_win32/fake_win32.c" "$ROOT/src/win32/win32_media.c" \
     "$ROOT/src/c/mediacodec_config.c" -lpthread -o "$BUILD/test_media_windows"
+# The Linux skin's libavcodec/swscale glue (#109): linux_media.c included whole, its allocations on
+# guard pages (an overrun by libswscale is invisible to ASan), against the system's libavcodec.
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/src/linux" -I/usr/include/freetype2 -I"$ROOT/tests" \
+    "$ROOT/tests/test_linux_media.c" "$ROOT/src/c/media_fake.c" -lasound -lavcodec -lswscale -lswresample -lavutil -lm -lpthread \
+    -o "$BUILD/test_linux_media"
 # The config tree (#86): grammar, resolution, generations.
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_config.c" "$ROOT/src/c/config.c" "$ROOT/src/c/config_shipped.c" "$ROOT/src/c/cookie.c" "$ROOT/src/c/url.c" \
@@ -140,6 +145,8 @@ echo "== suite media_android"
 timeout 120 "$BUILD/test_media_android" || failed_suites=$((failed_suites + 1))
 echo "== suite media_windows"
 timeout 300 "$BUILD/test_media_windows" || failed_suites=$((failed_suites + 1))
+echo "== suite linux_media"
+timeout 300 "$BUILD/test_linux_media" || failed_suites=$((failed_suites + 1))
 echo "== suite config"
 timeout 120 "$BUILD/test_config" || failed_suites=$((failed_suites + 1))
 echo "== suite session"

@@ -463,6 +463,21 @@ static void poll_requests(Browser *browser, BrowserTab *tab)
             download_finish(browser, id, NULL);
         }
     }
+    if (requests.open_url) {
+        // window.open with a tap behind it (#111): a new tab, made active, loading the URL. The
+        // opener keeps running in its own tab; what else it asked for is handled below as usual.
+        char *target = url_resolve(browser->scratch, tab->base_url ? tab->base_url : "", requests.open_url, requests.open_url_length);
+        if (!target) {
+            char line[2200];
+            snprintf(line, sizeof line, "[window.open refused: %.2000s]\n", requests.open_url);
+            tab_console_append(tab, line, strlen(line));
+        } else {
+            browser_open_tab(browser);
+            BrowserTab *opened = browser_active(browser);
+            if (opened && opened != tab)
+                queue_navigation(browser, opened, target, NAVIGATE_NEW, NULL, 0);
+        }
+    }
     if (requests.navigate_url) {
         char *raw = arena_push(browser->scratch, requests.navigate_url_length + 1);
         if (raw) {
