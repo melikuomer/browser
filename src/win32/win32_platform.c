@@ -153,6 +153,39 @@ static void copy_text(char *destination, size_t capacity, const char *text)
     destination[length] = 0;
 }
 
+// #104: the page's rect and the panels' lists, copied for the UI thread.
+static void platform_panels(void *context, const PlatformPanels *panels)
+{
+    App *app = context;
+    AcquireSRWLockExclusive(&app->lock);
+    app->shown_page[0] = panels->page_x;
+    app->shown_page[1] = panels->page_y;
+    app->shown_page[2] = panels->page_width;
+    app->shown_page[3] = panels->page_height;
+    for (uint32_t index = 0; index < app->shown_panel_count; index++) {
+        free(app->shown_panels[index].list);
+        app->shown_panels[index].list = NULL;
+    }
+    app->shown_panel_count = 0;
+    for (uint32_t index = 0; index < panels->count && index < SKIN_PANELS; index++) {
+        const PlatformPanel *panel = &panels->panels[index];
+        ShownPanel *shown = &app->shown_panels[app->shown_panel_count];
+        shown->list = malloc(panel->length ? panel->length : 1);
+        if (!shown->list)
+            break;
+        memcpy(shown->list, panel->display_list, panel->length);
+        shown->length = panel->length;
+        shown->id = panel->id;
+        shown->x = panel->x;
+        shown->y = panel->y;
+        shown->width = panel->width;
+        shown->height = panel->height;
+        app->shown_panel_count++;
+    }
+    ReleaseSRWLockExclusive(&app->lock);
+    tell_window(app);
+}
+
 static void platform_chrome(void *context, const PlatformChrome *chrome)
 {
     App *app = context;
@@ -971,6 +1004,7 @@ static Platform platform_interface(App *app)
     platform.monotonic_ms = platform_monotonic;
     platform.wall_ms = platform_wall;
     platform.present = platform_present;
+    platform.panels = platform_panels;
     platform.chrome = platform_chrome;
     platform.console = platform_console;
     platform.field = platform_field;

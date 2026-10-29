@@ -6310,3 +6310,47 @@
   of main). Phase 0: `git merge --no-ff main` -> ade2111 (clean).
 - Design in NOTES.md "#104" -> 8fcc41e (READING.md copied to reports/panels/).
 - Baseline suites on the merged tree running: logs/*-104-baseline-suites.log.
+- The first baseline run (logs/162129-104-baseline-suites.log) is void: I edited src/ while it compiled (it failed on
+  my half-written browser_about.c). Rerun on a clean detached worktree at ade2111 (scratchpad viz-base):
+  logs/163419-104-baseline-suites-ade2111.log.
+- Code written (uncommitted, tree not yet gated): src/c/panels.h, table.c (row sink, HTML and display-list writers),
+  sources.c (14 sources: the 13 about: pages' content as rows + browser.tabs), panels.c (tree from config, state,
+  refresh, input, panel.add/close), config.{h,c} (scope panel, key layout, config_panel_parse), browser_about.c
+  (now the wrapper: 2217 -> 554 lines; old copy snapshots/browser_about.c.before-104), browser.c/browser.h/platform.h
+  (posts, events, Platform.panels, run deadline), browser_commands.c (panel.add, panel.close, about.tabs), host
+  platform (panels recording), Linux and Win32 skins (page rect, panels drawn, input routed), build lists.
+- test_about adapted to the table's markup: "suite about: passed 113 failed 0 skipped 0" [logs/164417-104-about-third.log]
+  (the wireframe check removed with the wireframe). New tests/test_panels.c: "suite panels: passed 65 failed 0
+  skipped 0" [logs/164836-104-panels-second.log]. Both -O1 zig cc, Node not involved.
+- Linux dev build OK [logs/165306-104-build-linux-dev.log]; screenshots on a private Xvfb (tests/panels-screens.sh)
+  [logs/165545-104-screens.log]: default view before/after panel.close byte-identical (cmp). Windows dev exe compiles
+  [logs/165743-104-build-windows-dev.log]; not run (no Windows here).
+- Baseline (clean, ade2111, clang 22.1.8, no sanitizer) [logs/163419-104-baseline-suites-ade2111.log]: "suites failed 0";
+  about "passed 114 failed 0 skipped 0"; wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 15)";
+  html5lib_tokenizer skipped 60 (the standing skips).
+- Suites run 1 on this tree [logs/170713-104-suites.log]: "suites failed 2": test_browser
+  about_index_has_build_and_downloads and test_media_element about_media_* asserted text the port changed ("This
+  browser", the threaded media-thread wording, "other: N", an element id). Fixed (source text kept; one test reads
+  .row[data-name=platform]); both suites green alone [logs/*-104-targeted.log].
+- tab.media refresh measured (tests/measure/panels_refresh.sh) [logs/173407-104-panels-refresh.log]: 84 us, 61 us of it
+  the p99 sort in js_tab_media_runtime; percentiles now only when the row is open (media_player.{c,h} gains a flag)
+  -> 20.7 us [logs/173451-104-panels-refresh.log]; layout passes 0, presents 0 over 1515 refreshes. NOTES "#104".
+- Gates on the final tree:
+  - Suites (clang 22.1.8) [logs/173504-104-suites-3.log]: "suites failed 0"; about "passed 113 failed 0 skipped 0"
+    (114 - the removed wireframe check); panels "passed 65 failed 0 skipped 0"; browser 196/0/0; media_element 71/0/0;
+    wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 15)"; linux_smoke 30/0/0; windows_compile 49/0/0
+    and macos_compile 45/0/0 (each +3: the three new files); html5lib_tokenizer skipped 60 (standing).
+  - ASan+UBSan (gcc 14.2.0) [logs/173504-104-asan.log]: "suites failed 0"; the one AddressSanitizer SEGV in the log is
+    test_error_log's deliberate crash child (crash_reraised_to_previous_handler passes after it); media_element 70/0/0
+    (threaded_huge_append_keeps_pictures is compiled out under sanitizers, test_media_element.c:571). JNI suites skipped
+    by run.sh under sanitizers, as always. No TSan: no new threads.
+- tests/fixtures/speedometer is gitignored: symlinked from ~/projects/browser (read only) for the Speedometer gate.
+  - Speedometer [logs/181531-104-speedometer.log]: 20/20 "done true", 20 "no error" (the script's exit 1 is its last
+    error grep finding nothing).
+  - Page-load A/B vs ade2111 (load_bench.sh A_KIND=core, 15 rounds x 5 loads x 12 sites, gcc -O2) [logs/181531-104-load-ab.log,
+    .verdict.txt]: first paint geomean 1.011 [0.970, 1.034] vs floor 1.008 [0.951, 1.041]; complete 1.012 [0.974, 1.039]
+    vs 0.992 [0.943, 1.036]: within noise. example complete (+17.1 %, floor 16.7) and marginalia first paint (+13.8 %,
+    floor 11.2) crossed; rerun alone both within noise [logs/184641-104-load-ab-recheck.log, .verdict.txt].
+    load_bench.sh's A side now also lists browser_download/download (and sources/table/panels) when the base has them.
+  - Not measured: skin paint with no panel (no bench; same raster_draw call), Windows, phone.
+- INBOX read again at the gates: nothing newer than the 2026-10-28 #131 entry. Usage 54 % weekly at the ASan step.

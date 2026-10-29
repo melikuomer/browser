@@ -3088,3 +3088,99 @@ the core's.
 **Commands.** panel.add <source> [active|<tab id>] (the palette lists the source names after the command), panel.close
 [<id>] (none: the newest). Both edit config through browser_config_edit like site.* (config.txt rewritten). The chrome
 stays skin-drawn in this phase.
+
+### #104 status: what landed against the design above
+
+- **Files.** src/c/panels.h (rows, the sink, sources, PanelState, PanelNode/PanelTree), src/c/table.c (row sink:
+  row_open/row_open_id/row_leaf/row_close and the window; table_write_html; table_write_list), src/c/sources.c (14
+  sources: source_table at the end of the file), src/c/panels.c (panel_state*, panel_tree_from_config, panels_rows,
+  refresh/panels_run, panels_input, panels_add/panels_close), src/c/config.{h,c} (CONFIG_SCOPE_PANEL, the `layout` key,
+  config_panel_parse: shape only), browser_about.c (now the wrapper: request, heading, page list, downloads' reveal,
+  about:config's outcome/filter/edit path), browser.c (panel_frame arena, two posts, two events, panels_run as the last
+  deadline of browser_run, browser_mark_chrome marks panels dirty), browser.h/platform.h (browser_post_panel_area,
+  browser_post_panel_input, PlatformPanel(s), Platform.panels), browser_commands.c (panel.add, panel.close,
+  about.tabs), src/host (records Platform.panels when a test enables it), src/linux and src/win32 (page rect, panels
+  drawn after the page, clicks/wheel routed to panels), every build list (tests/run.sh, scripts/build*.sh,
+  tests/build-site-probe.sh, tests/suite.sh, tests/wpt/build-lib.sh, tests/measure/*).
+- **Sizes of what moved.** browser_about.c 2217 -> 554 lines; the page bodies became sources.c 1740, plus table.c 570,
+  panels.c 554, panels.h 229. tests/test_panels.c 534 new; test_about.c's assertions rewritten to the table's markup.
+- **Decisions, with where they live.**
+  - Layout is config lines in a new scope, `panel <id> layout <parent> <kind> <fraction> [<source> [active|<tab>]]`:
+    config.c config_panel_parse checks the shape when the file is read (a bad line fails the parse with its number);
+    panels.c panel_tree_from_config derives the tree into Browser.panel_frame each refresh, children in file order,
+    parents by id. Why lines and not an indented block: NOTES "#104" design.
+  - Nil, never NULL: a node whose parent is missing or is a leaf is left out (no rect); an unknown source name keeps
+    its rect and draws one ROW_GONE row (sources.c source_rows, index -1); a tab-bound source whose tab is gone draws
+    "no tab N (closed, or it never existed)" (source_rows); no page leaf or no root is the default layout
+    (panel_tree_from_config, the last lines).
+  - Expansion keys: row_key in table.c (FNV over the parent's key and the name, or the parent's key and an id for
+    row_open_id: DOM rows, media elements and downloads, whose names are formatted only inside the window).
+  - The window: table.c row_take keeps rows [first, first + capacity); format_value runs only for kept rows. A
+    collapsed row's children are not walked (the source sees row_open return 0).
+  - about:X stays a tab: browser_about.c about_page runs the page's source with expand_all into a 3000-row window from
+    from= and writes it with table_write_html; rows with children are <details> (open when the source opens them).
+  - about:config's edit path is unchanged code (tab_poll_forms -> about_config_submit -> config_parse_line ->
+    browser_config_edit); its forms now come from table.c html_edit for ROW_EDIT rows. #103's security cases are
+    unchanged and green.
+  - Default view unchanged: panels_run returns before any work when there are no layout lines and nothing was shown
+    (one scan of the config entries per browser_run). Proven on Linux: the screenshot before any panel and after the
+    last panel.close are byte-identical (tests/panels-screens.sh, cmp).
+  - The config page's "loaded under earlier settings" note compares resolved values, not tree generations (a layout
+    line is a new generation that changes no setting).
+- **Changes from the design, and why.**
+  - browser.tabs is a new source (the brief's example list); about:tabs shows it.
+  - tab.log is not tab-bound (the error ring is the process's); the tab only marks its own entries.
+  - Values are left-aligned in panels (no text measuring in the table: columns are clipped, not sized).
+  - A panel's ROW_EDIT rows are read-only in this phase (drawn in link blue).
+  - Lost with the per-page HTML: about:layout's wireframe (test layout_wireframe removed). A geometry visualizer is
+    for a later phase.
+- **Measured: a live tab.media panel beside a playing video** (tests/measure/panels_refresh.{sh,c}: host platform,
+  virtual clock, the 2 s h264-aac.mp4 fixture looping, a 412x726 panel; per sample 20 ms of virtual time then one
+  forced refresh timed with CLOCK_MONOTONIC; median of 101 samples per round, 15 rounds; zig cc (clang 22.1.8) -O2;
+  host load 1.4-2.0 on 2 vCPUs with one other lane; phone and Windows not measured):
+  - First run [logs/173407-104-panels-refresh.log]: 33 us at round 0 climbing to 84-85 us from round 4 on. Timing
+    js_tab_media_runtime alone in the same rounds: 16 -> 61 us: the p99 of the media lock holds, a qsort of up to 1024
+    samples per kind that fill during the first seconds of playback. Those rows are collapsed in a panel.
+  - Decision, kept: js_tab_media_runtime takes a percentiles flag (media_player.c); tab.media asks for the p99s only
+    when its "media thread" row is open. After [logs/173451-104-panels-refresh.log]: **20.7 us per refresh** (round
+    medians 20.6-21.1 us, the floor this run gives: +-2 %), flat from round 0; a list of 21 rows, 3512 B, sent every
+    refresh (the clock row changes). At the 250 ms cadence that is about 0.01 % of one core.
+  - **It never relayouts the page:** layout_pass_count() and the host's presents did not move across 1515 refreshes in
+    either run (0 and 0), while the video decoded 48 frames per round. tests/test_panels.c
+    refresh_never_relayouts_the_page checks the same over 3 s with two panels; unchanged_panels_not_resent checks that a
+    quiet panel is not sent again.
+  - For scale: a tab.dom panel over Hacker News (821 elements, the default two levels open: 13 rows walked) costs
+    31.8 us per refresh (31.7-32.3); its list did not change, so nothing was sent. Where those 32 us go is not
+    measured (my guess: the walk counting all 821 elements for the counts row).
+- **Measured: the page-load path with no panel** (what changed there: browser_run asks panels_run last, which with no
+  layout lines scans the config entries once and returns; browser_mark_chrome sets one more byte). ab-measure via
+  tests/measure/load_bench.sh A_KIND=core BEFORE_REV=ade2111 (the merge before #104), 12 site fixtures, 15 rounds of A,
+  B, A2, 5 loads per site per process, gcc -O2 both sides, the same JVM; host load 1.4-1.8 on 2 vCPUs with one other
+  lane; phone and Windows not measured [logs/181531-104-load-ab.log, .verdict.txt]: first paint geomean B/A 1.011
+  [0.970, 1.034] against the A/A floor 1.008 [0.951, 1.041]; complete 1.012 [0.974, 1.039] against 0.992 [0.943, 1.036]:
+  within noise. Two of 24 per-site rows crossed their floor (example complete +17.1 %, floor +-16.7 %; marginalia first
+  paint +13.8 %, floor +-11.2 %); rerun alone, both within noise (example complete +2.0 %, floor +-10.3 %; marginalia
+  first paint -3.6 %, floor +-14.8 %) [logs/184641-104-load-ab-recheck.log, .verdict.txt]. No cost shown; none
+  claimed below the floors.
+- **Not measured:** the skins' paint with no panel (the page is drawn by the same raster_draw call with left 0 and
+  the full width; the added work is a loop over zero panels: my reading, no bench), anything on Windows (the exe
+  compiles; nothing ran) or on a phone (Android posts no panel area and gets no panels).
+- **Speedometer** (tests/measure/speedometer-suites.sh, fixture symlinked from the main tree): 20/20 "done true", 20 "no
+  error" [logs/181531-104-speedometer.log].
+
+### What phase 2 inherits from #104
+
+- One table, two outputs (HTML for about:X, a display list for panels). Panels draw ROW_EDIT rows read-only: editing in
+  a panel has to go through the same slot (RowEdit) and config_parse_line, and decide who may post an edit (the
+  about:config page-serial rule does not cover a skin-drawn panel).
+- The chrome is still skin-drawn; the URL bar and the console as visualizers (text field, console) are not written.
+  The panel area is "below the chrome, above the console"; moving the chrome into the tree means the skin posts the
+  whole window as the area.
+- No resizing by drag (fractions come from config lines; panel.add writes 0.68/0.32 and halves a column), no filter or
+  query per panel (RAD keeps one per view; about:config's filter is still a GET of its page), no keyboard focus in
+  panels, link rows (ROW_LINK) are not followed from a panel.
+- The refresh is timed (250 ms) plus dirty marks; a source that is expensive to walk (tab.layout and tab.displaylist lay
+  the page out again into scratch every refresh) has no cheaper path yet: a "changed since" signal per source would let
+  a quiet source skip its walk.
+- The wireframe visualizer about:layout lost.
+- Panel state is capped at 32 panels and 64 toggled keys each (the oldest toggle is forgotten past that).

@@ -1,0 +1,7 @@
+grabbed /home/meliksah/projects/browser-wt/viz/reports/panels/linux-default-before.png
+grabbed /home/meliksah/projects/browser-wt/viz/reports/panels/linux-panel-tabs.png
+grabbed /home/meliksah/projects/browser-wt/viz/reports/panels/linux-panels-tabs-config.png
+grabbed /home/meliksah/projects/browser-wt/viz/reports/panels/linux-default-after.png
+default view after panel.close: identical to before (cmp)
+grabbed /home/meliksah/projects/browser-wt/viz/reports/panels/linux-media-panel.png
+paints: 100

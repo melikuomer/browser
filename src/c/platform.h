@@ -46,6 +46,22 @@ typedef struct PlatformRequest {
 #define PLATFORM_KEEP_SCROLL INT32_MIN
 
 // A tab's page laid out for the screen (display list format in layout.h).
+// #104: one panel beside the page: a rect in the panel area (CSS px) and its display list.
+typedef struct PlatformPanel {
+    uint32_t id;               // the panel's id in config (browser_post_panel_input names it)
+    float x, y, width, height;
+    const char *display_list;
+    size_t length;
+    uint32_t first_row;        // the scroll, in rows
+    uint32_t total_rows;
+} PlatformPanel;
+
+typedef struct PlatformPanels {
+    float page_x, page_y, page_width, page_height;  // the page's rect in the area
+    uint32_t count;
+    const PlatformPanel *panels;
+} PlatformPanels;
+
 typedef struct PlatformFrame {
     uint32_t tab;
     const char *display_list;
@@ -278,6 +294,12 @@ typedef struct Platform {
     // Shows the folder a finished download is in, the file selected where the platform can
     // (about:downloads' "show in folder"); path as download_open wrote it. NULL: not offered.
     void (*download_reveal)(void *context, const char *path);
+    // #104: where the page goes in the area the skin posted (browser_post_panel_area) and the
+    // panels beside it, each a display list in layout.h's format. Sent only when something
+    // changed; a call with count 0 and the page filling the area is the default view back.
+    // Core thread; copy what you keep (the lists live until the core's next refresh) and hop to
+    // the UI thread as for chrome. NULL: the core keeps no panels for this skin.
+    void (*panels)(void *context, const PlatformPanels *panels);
 } Platform;
 
 #endif

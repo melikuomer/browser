@@ -112,7 +112,10 @@ typedef struct MediaRuntimeReport {
     MediaHoldReport holds[5];
 } MediaRuntimeReport;
 
-void js_tab_media_runtime(JsTab *tab, MediaRuntimeReport *report);
+// percentiles 0 leaves every p99_us 0 and skips sorting the hold samples (up to 1024 per kind:
+// about 60 us of a panel refresh once they fill, measured in #104); the counts and longests are
+// always filled.
+void js_tab_media_runtime(JsTab *tab, MediaRuntimeReport *report, int percentiles);
 // Platform.media_status under the media lock (the media thread changes what it counts).
 void js_process_media_status(JsProcess *process, char *text, size_t capacity);
 // js_process_destroy: stops the media thread (after every page is gone) and frees the lock.

@@ -1,0 +1,128 @@
+PASS inspected_page_loads
+PASS second_tab_opens
+PASS about_url_names_the_previous_tab
+PASS about_heading
+PASS about_links_every_page
+PASS about_names_inspected_tab
+PASS about_fits_412
+PASS about_no_uncaught
+PASS dom_url
+FAIL dom_counts_every_element: page says 0, inspected tab has 821
+PASS dom_tree_is_collapsible
+FAIL dom_rows_name_tags: about:domtab 1 · Hacker News · https://news.ycombinator.comdomlayoutdisplaylistmemoryfetchscriptcacheworkersmediatiminglogconfigdownloadstabsaboutWhat is in the page's document, and which computed style did each element get? tab.domcounts 821 elements, 489 text nodeselements 821text nodes 489comment
+FAIL dom_body_has_computed_style: TypeError: cannot read property 'querySelector' of undefined
+    at <eval> (<test>:1:47)
+PASS dom_fits_412
+PASS dom_no_uncaught
+FAIL dom_subtree_roots_at_node: about:domtab 1 · Hacker News · https://news.ycombinator.comdomlayoutdisplaylistmemoryfetchscriptcacheworkersmediatiminglogconfigdownloadstabsaboutWhat is in the page's document, and which computed style did each element get? tab.domcounts 821 elements, 489 text nodeselements 821text nodes 489comment
+FAIL layout_row_per_box: boxes 0 rows 0
+FAIL layout_at_inspected_width: TypeError: cannot read property 'textContent' of null
+    at <eval> (<test>:1:9)
+FAIL layout_wireframe: 0
+PASS layout_fits_412
+PASS layout_no_uncaught
+FAIL displaylist_row_per_item: page says 0 items (0 rows), the inspected list has 758
+FAIL displaylist_kinds: 
+PASS displaylist_clip_column
+PASS displaylist_fits_412
+PASS displaylist_no_uncaught
+FAIL memory_every_lifetime: 
+FAIL memory_high_water: about:memorytab 1 · Hacker News · https://news.ycombinator.comdomlayoutdisplaylistmemoryfetchscriptcacheworkersmediatiminglogconfigdownloadstabsaboutWhich arenas hold how much, per lifetime, and the most each ever held? browser.memoryOne arena per owner, freed in one step when the owner dies. Reserved: the chunks it holds. Used: what it handed out, released blocks included. Peak: the most it ever reserved; arenas that reset keep it across resets.processprocess: browser: directories, header values 16.0 KB reserved · 3.9 KB used · 16.0 KB peak · 1 chunksprocess: frame: layout scratch, display li
+FAIL memory_inspected_page_arena: about:memorytab 1 · Hacker News · https://news.ycombinator.comdomlayoutdisplaylistmemoryfetchscriptcacheworkersmediatiminglogconfigdownloadstabsaboutWhich arenas hold how much, per lifetime, and the most each ever held? browser.memoryOne arena per owner, freed in one step when the owner dies. Reserved: the chunks it holds. Used: what it handed out, released blocks included. Peak: the most it ever reserved; arenas that reset keep it across resets.processprocess: browser: directories, header values 16.0 KB reserved · 3.9 KB used · 16.0 KB peak · 1 chunksprocess: frame: layout scratch, display li
+PASS memory_fits_412
+PASS memory_no_uncaught
+FAIL fetch_requests_started: page 0, counters 35
+FAIL fetch_bytes_received: TypeError: cannot read property 'textContent' of null
+    at <eval> (<test>:1:9)
+FAIL fetch_none_in_flight: TypeError: cannot read property 'textContent' of null
+    at <eval> (<test>:1:9)
+PASS fetch_cancelled_row
+PASS fetch_fits_412
+PASS fetch_no_uncaught
+PASS scriptcache_none_without_directory
+PASS scriptcache_fits_412
+FAIL workers_page: about:workerstab 1 · Hacker News · https://news.ycombinator.comdomlayoutdisplaylistmemoryfetchscriptcacheworkersmediatiminglogconfigdownloadstabsaboutWhich Web Workers run, and for which page? browser.workersworker threads alive in the process 0workers pages hold (all tabs; 16 per tab at most) 0From the page side's handles: a worker's own heap belongs to its thread and is not read here. A handle s
+PASS workers_fits_412
+FAIL timing_layout_passes: about:timingtab 1 · Hacker News · https://news.ycombinator.comdomlayoutdisplaylistmemoryfetchscriptcacheworkersmediatiminglogconfigdownloadstabsaboutWhere did the page's load time go, and what has the engine counted so far? tab.timingnavigation to first paint 0 msnavigation to scripts and load events done 0 msrequest to first response byte 0 msfirst to last response byte 0 mselements the last style pass restyled 821distinct computed styles (style sharing) 95counted since the process startedlayout passes 24nodes layout visited 36859posts into the core 48browser_run calls 24calls through the pla
+PASS timing_inspected_first_paint
+PASS timing_fits_412
+PASS timing_no_uncaught
+FAIL log_shows_entries: about:logtab 1 · Hacker News · https://news.ycombinator.comdomlayoutdisplaylistmemoryfetchscriptcacheworkersmediatiminglogconfigdownloadstabsaboutWhat went wrong: uncaught errors, console.error, missing web APIs, network and HTTP failures? tab.logheld 1 of 1 since the process started (the ring keeps the last 256)Newest first; the inspected tab's in bold. Times are UTC.entries13:41:45 tab 1 js-console-error about-log-probe · https://news.ycombinator.comMade in 0 ms, 3.4 KB of HTML.
+PASS log_fits_412
+PASS log_no_uncaught
+PASS about_link_followed_from_about_page
+PASS unknown_about_page
+PASS explicit_tab_wins
+PASS missing_tab_said
+PASS navigate_post_takes_about
+PASS about_blank_is_empty
+PASS inspected_display_list_unchanged
+PASS inspected_page_arena_untouched
+PASS inspected_dom_unchanged
+PASS web_page_link_to_about_refused
+PASS same_tab_url
+PASS same_tab_inspects_the_page_it_replaces
+PASS back_from_about_page
+FAIL scriptcache_misses: about:scriptcachetab 1 · Wikipedia · https://www.wikipedia.org/domlayoutdisplaylistmemoryfetchscriptcacheworkersmediatiminglogconfigdownloadstabsaboutWhich scripts skip compiling, how often the cache hits, what waits to be written? browser.scriptcachehits 0misses 1files written 1files evicted (over the size cap) 0rejected: bad checksum or unreadable 0rejected: another engine build 0writes dropped (queue full) 0queued 0bytes on disk 36197directory /tmp/test-about-cache-W1p8t6/scriptsInline scripts and sources under 2 KB are never cached.writer queue 0entries, most recently used first 1 files35.
+FAIL scriptcache_entries_name_urls: about:scriptcachetab 1 · Wikipedia · https://www.wikipedia.org/domlayoutdisplaylistmemoryfetchscriptcacheworkersmediatiminglogconfigdownloadstabsaboutWhich scripts skip compiling, how often the cache hits, what waits to be written? browser.scriptcachehits 0misses 1files written 1files evicted (over the size cap) 0rejected: bad checksum or unreadable 0rejected: another engine build 0writes dropped (queue full) 0queued 0bytes on disk 36197directory /tmp/test-about-cache-W1p8t6/scriptsInline scripts and sources under 2 KB are never cached.writer queue 0entries, most recently used first 1 files35.3 KB file, 27.1 KB source https://www.wikipedia.org/portal/wikipedia.org/assets/js/index-43aa8c7b47.jsMade in 0 ms, 5.2 KB of HTML.
+PASS scriptcache_writer_queue_row
+PASS scriptcache_entries_fits_412
+PASS scriptcache_no_uncaught
+PASS worker_page_runs
+FAIL workers_lists_running_worker: 
+FAIL workers_counts_threads: about:workerstab 1 · answer 42 · https://worker.test/domlayoutdisplaylistmemoryfetchscriptcacheworkersmediatiminglogconfigdownloadstabsaboutWhich Web Workers run, and for which page? browser.workersworker threads alive in the process 1workers pages hold (all tabs; 16 per tab at most) 1From the page side's handles: a worker's own heap belongs to its thread and is not read here. A handle stays listed after it let go, until its page ends. Workers started by workers count in the threads but are not listed.tab 1 worker #1 doubler runningurl blob:https://worker.test/00000000-0000-4000-8000-111677ac0
+PASS workers_list_fits_412
+PASS workers_no_uncaught
+FAIL workers_terminated_let_go: 
+PASS settings_command_opens_config
+PASS config_heading
+FAIL config_lists_every_key_with_description: 0 key rows of 9
+FAIL config_value_and_where_it_came_from: javascript , workers , ua , images , script.cache 
+FAIL config_names_the_site_entry: 
+FAIL config_overrides_grouped_by_site: 
+FAIL config_template_never_shown: 
+FAIL config_names_the_file: 
+PASS config_page_has_no_javascript
+PASS config_fits_412
+FAIL config_shows_parse_errors: 
+PASS config_edit_set
+PASS config_edit_redraws_in_place
+FAIL config_edit_set_shown: Saved: global javascript off.
+FAIL config_edit_reset: config 1
+
+FAIL config_edit_add_site: config 1
+site news.ycombinator.com images off
+
+  (nothing to tap at tr.entry[data-target="news.ycombinator.com"][data-key=images] input[type=submit][value=on])
+FAIL config_edit_set_site: config 1
+site news.ycombinator.com images off
+
+  (nothing to tap at tr.entry[data-target="news.ycombinator.com"][data-key=images] form[data-op=remove] input[type=submit])
+FAIL config_edit_remove_site: config 1
+site news.ycombinator.com images off
+
+PASS config_edit_invalid_refused_with_reason
+PASS config_edit_bad_host_refused_escaped
+PASS config_edit_text_key_kept_secret
+FAIL config_filter: about:config?tab=1&filter=java
+PASS attack_page_loads
+PASS attack_link_refused
+PASS attack_nearby_link_refused
+PASS attack_form_post_refused
+PASS attack_form_get_refused
+PASS attack_same_fields_from_web_page_ignored
+PASS attack_script_form_submit_refused
+PASS attack_location_refused
+PASS attack_window_open_refused
+PASS attack_push_state_refused
+PASS attack_cannot_read_config
+PASS attack_cannot_frame_config
+PASS attack_scripts_changed_nothing
+PASS attack_redirect_refused
+PASS config_url_cannot_edit
+PASS attacks_wrote_nothing
+PASS attack_console_in_config_tab_runs_nothing
+PASS attack_after_config_in_same_tab_ignored
+PASS config_back_to_page
+PASS config_control_user_edit_works
+suite about: passed 78 failed 36 skipped 0

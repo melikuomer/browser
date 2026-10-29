@@ -549,6 +549,51 @@ static void run_settings(Browser *browser, const BrowserCommand *command, const 
 
 // ---- the table ---------------------------------------------------------------------------------------
 
+// panel.add <source> [active|<tab id>] (#104): a view of that source beside the page. The layout
+// is config lines (NOTES.md "#104"), so this is an edit like site.*: config.txt is rewritten.
+static void run_panel_add(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+{
+    char source[64];
+    size_t at = 0;
+    while (at < length && argument[at] == ' ')
+        at++;
+    size_t word = 0;
+    while (at + word < length && argument[at + word] != ' ' && word + 1 < sizeof source) {
+        source[word] = argument[at + word];
+        word++;
+    }
+    source[word] = 0;
+    at += word;
+    while (at < length && argument[at] == ' ')
+        at++;
+    uint32_t tab = 0;
+    if (at < length && strcmp(argument + at, "active") != 0) {
+        char *end = NULL;
+        unsigned long id = strtoul(argument + at, &end, 10);
+        if (id == 0 || id > UINT32_MAX || !end || *end != 0 || !browser_find_tab(browser, (uint32_t)id)) {
+            report(browser, "[%s] no tab %s\n", command->name, argument + at);
+            return;
+        }
+        tab = (uint32_t)id;
+    }
+    char error[160];
+    uint32_t id = panels_add(browser, source, tab, error, sizeof error);
+    if (!id)
+        report(browser, "[%s] %s\n", command->name, error);
+}
+
+static void run_panel_close(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
+{
+    char *end = NULL;
+    unsigned long id = length ? strtoul(argument, &end, 10) : 0;
+    if (length && (!end || *end != 0 || id > UINT32_MAX)) {
+        report(browser, "[%s] wants a panel id; not %s\n", command->name, argument);
+        return;
+    }
+    if (panels_close(browser, (uint32_t)id) != 0)
+        report(browser, "[%s] %s\n", command->name, length ? "no such panel" : "no panel is open");
+}
+
 #define ABOUT_ROW(page_name, what) {"about." page_name, what, COMMAND_ARGUMENT_NONE, "about:" page_name, run_about_page}
 
 const BrowserCommand browser_commands[] = {
@@ -579,6 +624,8 @@ const BrowserCommand browser_commands[] = {
     {"site.ua", "Tell this site our User-Agent (honest), Chrome's, or the default", COMMAND_ARGUMENT_TEXT, NULL, run_site_ua},
     {"config.set", "Set any setting: a line like 'site example.com images off'", COMMAND_ARGUMENT_TEXT, NULL, run_config_set},
     {"settings", "Open the settings (about:config) for this tab's site", COMMAND_ARGUMENT_NONE, NULL, run_settings},
+    {"panel.add", "Show a source beside the page: browser.tabs, tab.media, tab.log, config...", COMMAND_ARGUMENT_TEXT, NULL, run_panel_add},
+    {"panel.close", "Close a panel (its id; none: the newest)", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_close},
     ABOUT_ROW("dom", "Inspect: the document and computed styles"),
     ABOUT_ROW("layout", "Inspect: where layout put each box"),
     ABOUT_ROW("displaylist", "Inspect: what is drawn, in paint order"),
@@ -591,6 +638,7 @@ const BrowserCommand browser_commands[] = {
     ABOUT_ROW("log", "Inspect: the error log"),
     ABOUT_ROW("config", "Settings: what is in effect here, and change it"),
     ABOUT_ROW("downloads", "Downloads: what was saved and where"),
+    ABOUT_ROW("tabs", "Inspect: the open tabs"),
     ABOUT_ROW("about", "Inspect: the list of about: pages"),
 };
 const uint32_t browser_command_count = sizeof browser_commands / sizeof browser_commands[0];

@@ -1,0 +1,69 @@
+PASS rows_tab.dom
+PASS rows_tab.layout
+PASS rows_tab.displaylist
+PASS rows_tab.media
+PASS rows_tab.timing
+PASS rows_tab.log
+PASS rows_config
+PASS rows_browser.tabs
+PASS rows_browser.memory
+PASS rows_browser.fetch
+PASS rows_browser.scriptcache
+PASS rows_browser.workers
+PASS rows_browser.downloads
+PASS rows_sources
+FAIL dom_counts_match_the_page: row says 821, the page has 0
+PASS dom_body_row
+FAIL log_row_for_the_probe_is_mine: 
+PASS media_none_said
+PASS sources_lists_every_source
+PASS config_key_row
+PASS config_edit_rows_carry_slots
+PASS config_leaves_layout_to_panels
+PASS gone_tab_one_row
+PASS nil_source_one_row
+PASS browser_source_needs_no_tab
+PASS window_rows_match_the_whole_walk
+PASS window_formats_only_its_rows
+PASS collapsed_children_not_walked
+PASS toggle_opens_by_key
+PASS toggle_twice_forgets
+PASS layout_lines_parse
+PASS page_rect_from_fractions
+PASS views_split_the_column
+PASS layout_lines_written_back
+PASS missing_parent_left_out
+PASS unknown_source_is_nil_not_dropped
+PASS child_of_a_leaf_left_out
+PASS fractions_fill_after_nil
+PASS no_page_falls_back_to_default
+PASS no_layout_is_default
+PASS bad_layout_line_0_refused
+PASS bad_layout_line_1_refused
+PASS bad_layout_line_2_refused
+PASS bad_layout_line_3_refused
+PASS bad_layout_line_4_refused
+PASS bad_layout_line_5_refused
+PASS bad_layout_line_6_refused
+PASS bad_layout_line_7_refused
+PASS default_view_sends_nothing
+PASS panel_add_beside_page
+PASS panel_shows_the_source_rows
+PASS second_panel_splits_column
+PASS layout_written_to_config_txt
+PASS refresh_never_relayouts_the_page
+PASS unchanged_panels_not_resent
+PASS click_opens_a_row
+PASS wheel_scrolls_rows
+FAIL closed_tab_shows_gone_row: no tab 2
+PASS close_mark_closes
+PASS panel_close_newest
+PASS last_close_restores_default
+PASS no_layout_lines_left
+PASS default_again_sends_nothing
+FAIL panel_mistakes_said: [script not loaded: https://news.ycombinator.com/hn.js?fngDQQOy8vzqga2u3lkC: IOException: https is not available on the host platform (no TLS)]
+[panel.add] no source 'no.such.source' (about:about lists them)
+[panel.close] no such panel
+
+PASS layout_restored_from_config
+suite panels: passed 61 failed 4 skipped 0
