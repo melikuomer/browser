@@ -6614,3 +6614,16 @@
   recorded (the probe's recorder hears whole answers only): the next thing to look at.
 - Done 2026-10-29 22:20. Commits on cf: c3c07b9 (PROGRESS), 83a96d1 (the fixes). No build, nothing published.
   ~/projects/browser-wt/cf117-frozen (the gate's copy) removed.
+
+## #140 merge cf 6c3ac69 (#117 Intl.DisplayNames, ListFormat, RelativeTimeFormat.resolvedOptions, console.dirxml) into main (worker w-159551, 2026-10-30)
+
+- 00:4x start. claude-usage weekly all-models 73 % (< 85 %). INBOX read: nothing newer than the 2026-10-28 #131 entry.
+  Worktree ~/projects/browser-wt/merge140 (on disk), detached at main 0264a08.
+- Merge commit 603d74e = 0264a08 + 6c3ac69 only. Conflicts: NOTES.md and PROGRESS.md, append-only; both kept, main's first (0 lines removed vs either parent). src/c/script_cache.c untouched by the merge (git diff 0264a08: 0 lines). main not moved yet.
+- Host suites on 603d74e (clang 22.1.8, openjdk 21.0.12.1) [logs/003139-140-suites.log]: "suites failed 0", exit 0; web_globals "passed 464 failed 0 skipped 0" (+5 from #117 over #138's 459), browser 200/0/0, about 113/0/0, panels 65/0/0, js_dom 95/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", linux_smoke 30/0/0, html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan running.
+- ASan+UBSan gcc 14.2.0 on 603d74e [logs/005742-140-asan.log]: "suites failed 0", exit 0; web_globals 464/0/0, browser
+  200/0/0, about 113/0/0, panels 65/0/0, media_element 70/0/0, script_cache 27/0/0 (the known #122 flake did not
+  show); UBSan "runtime error" lines 0; the one AddressSanitizer SEGV is test_error_log.c:140 test_crash_child
+  (deliberate). Skipped under SANITIZE as always: linux_smoke, DomTest, BrowserTest, raster_diff.
+- Gates green on 603d74e; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
+  than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched.
