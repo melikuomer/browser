@@ -1,0 +1,16 @@
+ 256x144  stride  1024: 0 bytes written past the end; 0 pixels inside left unwritten
+ 426x240  stride  1704: 24 bytes written past the end; 0 pixels inside left unwritten
+ 640x360  stride  2560: 0 bytes written past the end; 0 pixels inside left unwritten
+ 854x480  stride  3416: 0 bytes written past the end; 2880 pixels inside left unwritten
+1280x720  stride  5120: 0 bytes written past the end; 0 pixels inside left unwritten
+1920x1080 stride  7680: 0 bytes written past the end; 0 pixels inside left unwritten
+   2x2    stride     8: 56 bytes written past the end; 0 pixels inside left unwritten
+   4x4    stride    16: 48 bytes written past the end; 0 pixels inside left unwritten
+   6x6    stride    24: 40 bytes written past the end; 0 pixels inside left unwritten
+  10x6    stride    40: 24 bytes written past the end; 0 pixels inside left unwritten
+  18x10   stride    72: 0 bytes written past the end; 20 pixels inside left unwritten
+ 426x2    stride  1704: 24 bytes written past the end; 0 pixels inside left unwritten
+ 428x240  stride  1712: 16 bytes written past the end; 0 pixels inside left unwritten
+ 424x240  stride  1696: 32 bytes written past the end; 0 pixels inside left unwritten
+ 430x240  stride  1720: 8 bytes written past the end; 0 pixels inside left unwritten
+ 842x474  stride  3368: 24 bytes written past the end; 0 pixels inside left unwritten

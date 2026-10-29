@@ -1,0 +1,50 @@
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+  FAULT at 0 bytes past the end
+OVER yuv420p 2x2 -> 2x2 bgra
+OVER yuv420p 2x2 -> 2x2 rgba
+OVER yuv420p 2x2 -> 2x2 bgra
+OVER yuv420p 2x2 -> 2x2 rgba
+OVER yuv420p 2x2 -> 2x2 bgra
+OVER yuv420p 2x2 -> 2x2 rgba
+OVER yuv420p 2x2 -> 2x2 bgra
+OVER yuv420p 2x2 -> 2x2 rgba
+OVER yuv420p 2x2 -> 2x2 bgra
+OVER yuv420p 2x2 -> 2x2 rgba
+OVER yuv420p 426x240 -> 426x240 bgra
+OVER yuv420p 426x240 -> 426x240 rgba
+OVER yuva420p 2x2 -> 2x2 bgra
+OVER yuva420p 2x2 -> 2x2 rgba
+OVER yuva420p 2x2 -> 2x2 bgra
+OVER yuva420p 2x2 -> 2x2 rgba
+OVER yuva420p 2x2 -> 2x2 bgra
+OVER yuva420p 2x2 -> 2x2 rgba
+OVER yuva420p 2x2 -> 2x2 bgra
+OVER yuva420p 2x2 -> 2x2 rgba
+OVER yuva420p 2x2 -> 2x2 bgra
+OVER yuva420p 2x2 -> 2x2 rgba
+OVER yuva420p 426x240 -> 426x240 bgra
+OVER yuva420p 426x240 -> 426x240 rgba
+sws_guard: 1092 conversions, 24 wrote past width*height*4
+exit 0

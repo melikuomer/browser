@@ -701,6 +701,74 @@ static void test_fetch_streams(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #109/#101: a native SIGSEGV on YouTube right after a page script wrapped fetch to clone()
+// googlevideo responses. The clone of a streamed body is a tee: both branches see every piece,
+// read at their own pace, and either one can be dropped or cancelled while pieces still come.
+// Each case pushes media-sized pieces (64 KB) the way the shell does and ends the request.
+static void test_fetch_clone_streamed_paces(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://www.youtube.com/watch?v=x");
+    char method[1024];
+    char url[1024];
+    char headers[1024];
+    int flags = 0;
+    const char *media_headers = "content-type: application/vnd.yt-ump\n";
+    uint32_t serial = js_tab_page_serial(tab);
+    size_t piece_length = 64 * 1024;
+    char *piece = malloc(piece_length);
+    memset(piece, 'v', piece_length);
+    // 1: the original reads each piece as it comes; the clone is read only after the end.
+    run_source(tab, "var paces = { original: 0, copy: 0, copyText: -1 }; var keepCopy = null;"
+                    " fetch('/videoplayback?a', { method: 'POST', body: 'x' }).then(function (r) { keepCopy = r.clone();"
+                    " var reader = r.body.getReader(); function next() { return reader.read().then(function (part) {"
+                    "   if (part.done) return; paces.original += part.value.length; return next(); }); } next(); });");
+    uint32_t id = take_one(tab, method, url, headers, &flags);
+    js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), media_headers, strlen(media_headers), "", 0);
+    for (int index = 0; index < 64; index++)
+        js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), "", 0, piece, piece_length);
+    js_tab_net_done(tab, serial, id, 200, url, strlen(url), "", 0, "", 0, NULL, 0);
+    EXPECT(tab, "keepCopy.arrayBuffer().then(function (b) { paces.copyText = b.byteLength; }); paces.original", "4194304",
+           "fetch_clone_original_reads_at_its_pace");
+    EXPECT(tab, "paces.copyText", "4194304", "fetch_clone_copy_reads_after_the_end");
+    // 2: the clone is dropped (never read, no reference left) while pieces keep coming.
+    run_source(tab, "var dropped = { original: 0, done: false };"
+                    " fetch('/videoplayback?b', { method: 'POST', body: 'x' }).then(function (r) { r.clone();"
+                    " var reader = r.body.getReader(); function next() { return reader.read().then(function (part) {"
+                    "   if (part.done) { dropped.done = true; return; } dropped.original += part.value.length; return next(); }); } next(); });");
+    id = take_one(tab, method, url, headers, &flags);
+    js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), media_headers, strlen(media_headers), "", 0);
+    for (int index = 0; index < 64; index++)
+        js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), "", 0, piece, piece_length);
+    js_tab_net_done(tab, serial, id, 200, url, strlen(url), "", 0, "", 0, NULL, 0);
+    EXPECT(tab, "dropped.original + ' ' + dropped.done", "4194304 true", "fetch_clone_dropped_copy_original_reads_all");
+    // 3: the original is cancelled mid-stream; the clone reads one piece at a time, slowly.
+    run_source(tab, "var cancelled = { copy: 0, done: false, reader: null };"
+                    " fetch('/videoplayback?c', { method: 'POST', body: 'x' }).then(function (r) { var copy = r.clone();"
+                    " r.body.cancel(); cancelled.reader = copy.body.getReader(); });");
+    id = take_one(tab, method, url, headers, &flags);
+    js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), media_headers, strlen(media_headers), "", 0);
+    for (int index = 0; index < 64; index++) {
+        js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), "", 0, piece, piece_length);
+        if (index % 8 == 0)
+            run_source(tab, "cancelled.reader.read().then(function (part) { if (part.done) cancelled.done = true; else cancelled.copy += part.value.length; });");
+    }
+    js_tab_net_done(tab, serial, id, 200, url, strlen(url), "", 0, "", 0, NULL, 0);
+    EXPECT(tab, "function drain() { return cancelled.reader.read().then(function (part) { if (part.done) { cancelled.done = true; return; }"
+                " cancelled.copy += part.value.length; return drain(); }); } drain(); 1", "1", "fetch_clone_copy_drains_runs");
+    EXPECT(tab, "cancelled.copy + ' ' + cancelled.done", "4194304 true", "fetch_clone_cancelled_original_copy_reads_all");
+    // 4: both sides dropped and cancelled while the request still streams; then the page goes on.
+    run_source(tab, "var both = 0; fetch('/videoplayback?d', { method: 'POST', body: 'x' }).then(function (r) { var copy = r.clone();"
+                    " r.body.cancel(); copy.body.cancel(); both = 1; });");
+    id = take_one(tab, method, url, headers, &flags);
+    js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), media_headers, strlen(media_headers), "", 0);
+    for (int index = 0; index < 16; index++)
+        js_tab_net_chunk(tab, serial, id, 200, url, strlen(url), "", 0, piece, piece_length);
+    js_tab_net_done(tab, serial, id, 200, url, strlen(url), "", 0, "", 0, NULL, 0);
+    EXPECT(tab, "both", "1", "fetch_clone_both_cancelled_page_goes_on");
+    free(piece);
+    js_tab_destroy(tab);
+}
+
 // #79 (a): an element's load event did not stop at the document: it reached window capture
 // listeners, and the prelude's own (document.readyState = 'complete' on the window's load)
 // said "complete" before DOMContentLoaded. DOM: a Document's parent in the event path is
@@ -2466,6 +2534,7 @@ int main(int argc, char **argv)
     test_kagi_gaps(process);
     test_fetch_and_xhr(process);
     test_fetch_streams(process);
+    test_fetch_clone_streamed_paces(process);
     test_event_source(process);
     test_element_load_stays_off_window(process);
     test_label_control_and_aria(process);

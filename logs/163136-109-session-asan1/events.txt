@@ -1,0 +1,7 @@
+> "stats clones=" + window.__clones + " bytes=" + window.__cloneBytes + " v=" + (document.querySelector("video") ? document.querySelector("video").currentTime : -1)
+< stats clones=0 bytes=0 v=-1
+
+> "stats clones=" + window.__clones + " bytes=" + window.__cloneBytes + " v=" + (document.querySelector("video") ? document.querySelector("video").currentTime : -1)
+< stats clones=0 bytes=0 v=-1
+
+
