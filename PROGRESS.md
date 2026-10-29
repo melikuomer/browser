@@ -6302,3 +6302,36 @@
   browser-50b42ad28d9e-apk.zip / -exe.zip, no network calls.
 - Nothing run on a phone or on Windows; redroid not touched. Not published (the coordinator hands the pages to the
   publishing session). INBOX read again at the end: nothing newer than the #131 entry.
+
+## #113 (worker w-7a1c93): owner's m51 error log, web compat findings; worktree browser-wt/compat, branch compat
+- 19:23 started. Usage 57 % weekly (guard 85 %). Worktree re-created (gone): compat c9b7dcc fast-forwarded to main
+  3208dc5 (#100 is merged). INBOX read to 2026-10-28. Diagnostics in out/c113 only.
+- (1) js_dom.c:117 throw_status maps every status but HIERARCHY/NOT_FOUND/TOO_DEEP to QuotaExceededError; the
+  setProperty and createElement paths only return DOM_OUT_OF_MEMORY from dom.c caps (2M nodes, 128 MB strings,
+  attributes), and document->out_of_memory is sticky. Diagnostic build out/browser-c113-linux (patch
+  out/c113/diagnostic.patch) logs which cap trips and the sizes.
+- (1) w3schoolsua.github.io/html/html_youtube_en.html, Linux, honest UA, one load per diagnostic build (3 loads)
+  [logs/*-113-build-linux-c113*.log; trace in the scratchpad drive]: the cap that trips is the string pool,
+  dom.c:108 DOM_MAXIMUM_STRING_BYTES: "nodes=2679 with_parent=2596 attributes=2447/4096 strings=134208857/134217728".
+  Writes until then: style attribute 27132 writes, 134128265 bytes (avg 4943 B, largest 9969 B); all other strings
+  ~0.55 MB (#text 475443 B). The style values are AdSense resetting ~200 properties one setProperty at a time with
+  !important ("animation-delay: 0s !important; animation-direction: normal !important; ..."): each setProperty
+  rebuilds the whole 3-10 KB attribute (js_dom.c set_style_value) and document_set_attribute stores a new string
+  (dom.c:841); the old one is garbage until the page dies. So real exhaustion, not a mis-mapped status: the
+  append-only string pool makes a normal CSSOM pattern quadratic. Fix needs a lifetime decision (owner): stopped on
+  it per the brief, design question in the result. Not a bigger cap.
+- (2) XMLSerializer: red test xml_serializer (tests/test_web_globals.c, after dom_parser): "suite web_globals: passed
+  453 failed 1 skipped 0" [logs/*-113-xmlserializer-red.log]. Fix: prelude XMLSerializer (DOM Parsing XML
+  serialization, well-formed not required), lazy, beside DOMParser. Green 454/0/0 [logs/*-113-xmlserializer-green.log].
+  Not committed yet: gates run once over the finished set.
+- (4) console format specifiers: red test console_format_specifiers (tests/test_error_log.c): "suite error_log: passed 19
+  failed 1" [logs/*-113-console-format-red.log] (log line kept "%cHBDBRK%c %s=%d|%i|%f|%o %%"). After the red run the
+  '%%' part was dropped from the case: the Console Standard does not define %%, and I did not verify what browsers print.
+  Fix: prelude wraps console.log/info/warn/error/debug with the Formatter (%s %d %i %f %o %O %c; %c consumes its CSS).
+  Green "suite error_log: passed 20 failed 0 skipped 0" [logs/*-113-console-format-green.log].
+- Gate for (2)+(4) on the frozen tree: host suites then ASan+UBSan [logs/*-113-host-tests*.log].
+- 19:35-20:2x gate on the tree with (2)+(4): host suites "suites failed 0" [logs/193506-113-host-tests.log] (web_globals
+  454/0/0, error_log 20/0/0, browser 196/0/0, about 114/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions
+  0, improved 15)", linux_smoke 30/0/0, html5lib_tokenizer 6976/0/60 standing skips; clang 22.1.8); ASan+UBSan gcc
+  14.2.0 "suites failed 0" [logs/195806-113-host-tests-asan.log] (its SEGV line is test_error_log.c:140's deliberate
+  crash child). Committed as two commits; the gate ran on the second (the first's tree alone was not gated).

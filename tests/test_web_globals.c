@@ -1613,6 +1613,13 @@ static void test_speedometer_gaps(JsProcess *process)
     EXPECT(tab, "var d = new DOMParser().parseFromString('<li class=a>x</li><li>y</li>', 'text/html'); var u = document.getElementById('u');"
                 "u.replaceChildren.apply(u, d.body.childNodes); [u.children.length, u.firstChild.className, u.textContent].join()",
            "2,a,xy", "dom_parser");
+    // #113: Google CSE (cse_element__en.js) serializes with XMLSerializer (DOM Parsing "XML serialization"):
+    // the root says its namespace, void HTML elements close with " /", text and attribute values are escaped.
+    EXPECT(tab, "var d = document.createElement('div'); d.setAttribute('class', 'a&\\\"<'); d.innerHTML = 'x<br>y&amp;<b>z</b><p></p><!--c-->';"
+                "var x = new XMLSerializer(); [x.serializeToString(d), x.serializeToString(document.createTextNode('a<b>')),"
+                " typeof XMLSerializer.prototype.serializeToString].join('|')",
+           "<div xmlns=\"http://www.w3.org/1999/xhtml\" class=\"a&amp;&quot;&lt;\">x<br />y&amp;<b>z</b><p></p><!--c--></div>|a&lt;b&gt;|function",
+           "xml_serializer");
     // benchmark-runner.mjs PageElement: enter() is a KeyboardEvent with keyCode/which/key, mouse helpers
     // build contentWindow.MouseEvent, the warmup suite a WheelEvent.
     EXPECT(tab, "var seen = []; var b = document.getElementById('b'); document.body.addEventListener('keypress', function (e) { seen.push(e.keyCode + e.key); });"

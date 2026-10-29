@@ -2997,3 +2997,19 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
   no other worker running, load ~1.0.
 - #122's script_cache flush flake under ASan: 2 of 3 reruns failed flush_returns_when_paused_mid_job on this tree;
   accepted as known for this release (brief).
+
+## #113: owner's m51 error log, web compat (2026-10-29)
+
+- **QuotaExceededError on AdSense pages is real exhaustion of the string pool**, not a mis-mapped status. On
+  w3schoolsua's YouTube page (Linux, honest UA) the pool hit DOM_MAXIMUM_STRING_BYTES (128 MB) with 2679 nodes: 27132
+  style-attribute writes, 134128265 bytes (avg 4943 B, largest 9969 B), everything else ~0.55 MB. AdSense resets ~200
+  properties one setProperty at a time with !important; each call rebuilds the whole attribute (js_dom.c
+  set_style_value) and document_set_attribute stores a new string (dom.c) while the old one stays until the page dies.
+  The cost is quadratic in a normal CSSOM pattern. Not fixed: it needs a lifetime decision (reclaiming pool strings,
+  or a declaration block that serializes the attribute lazily); a bigger cap only moves the wall.
+- **XMLSerializer**: DOM Parsing's XML serialization, well-formedness not required: xmlns where an element's namespace
+  differs from its parent's, " /" for void HTML elements, "/" for empty foreign ones, text and attribute escaping,
+  template contents. No prefix generation: names are written as they are.
+- **Console format specifiers**: the Console Standard's Formatter over log/info/warn/error/debug in the prelude, so the
+  console and the error log (which keeps the first argument) both see the formatted message. %c's CSS is consumed and
+  not drawn. %% is left as written (the standard does not define it).
