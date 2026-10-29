@@ -1,0 +1,9 @@
+== clang version 22.1.8, -O2
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/heap/out/browser-fix109-linux
+-rwxrwxr-x 1 meliksah meliksah 2995736 Oct 29 17:02 /home/meliksah/projects/browser-wt/heap/out/browser-fix109-linux
+4f4dcac94f109f04ca8e235c017e1b42d03bcfd53dcf574b66f58cc802e92dba  /home/meliksah/projects/browser-wt/heap/out/browser-fix109-linux
