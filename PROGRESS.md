@@ -6302,3 +6302,11 @@
   browser-50b42ad28d9e-apk.zip / -exe.zip, no network calls.
 - Nothing run on a phone or on Windows; redroid not touched. Not published (the coordinator hands the pages to the
   publishing session). INBOX read again at the end: nothing newer than the #131 entry.
+
+## #104 panels phase 1 (worker w-34d028, 2026-10-29)
+
+- Start: claude-usage weekly all-models 50 % (guard 85 %). INBOX read up to the 2026-10-28 #131 entry. Worktree
+  ~/projects/browser-wt/viz was missing: recreated with `git worktree add` on the existing branch viz (3bbb400, 0 ahead
+  of main). Phase 0: `git merge --no-ff main` -> ade2111 (clean).
+- Design in NOTES.md "#104" -> 8fcc41e (READING.md copied to reports/panels/).
+- Baseline suites on the merged tree running: logs/*-104-baseline-suites.log.
