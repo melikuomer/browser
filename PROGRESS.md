@@ -6335,3 +6335,15 @@
   0, improved 15)", linux_smoke 30/0/0, html5lib_tokenizer 6976/0/60 standing skips; clang 22.1.8); ASan+UBSan gcc
   14.2.0 "suites failed 0" [logs/195806-113-host-tests-asan.log] (its SEGV line is test_error_log.c:140's deliberate
   crash child). Committed as two commits; the gate ran on the second (the first's tree alone was not gated).
+- 20:3x STOPPED by w-7a1c93 (blocked on (1)'s lifetime question; this worker's context was also near its end).
+  Landed: 29f7380 ((2) XMLSerializer, (4) console Formatter, (1) measured). Unstarted, for a resume:
+  (3) reCAPTCHA transfer list: js_web.c:1522 accepts only ArrayBuffers; MessagePort is JS-only and same-realm
+  (src/js/messaging.js header: data by reference, no cross-realm entanglement), so transferring a port into a frame's
+  realm needs a design for ports across realms first; 'toPrimitive' not looked at.
+  (5) missing-web-api kind: js_web.c:3422 js_web_note_missing_api tags every "X is not defined" ReferenceError; it
+  needs a list of real web API names to tell getCookie & co. apart (not written).
+  (6) log header: browser_commands.c:313 prints browser->user_agent (the chrome string); the UA in effect is
+  config_value(tree, CONFIG_UA, ...) -> honest_user_agent or user_agent (browser.c:1551), overrides are ConfigEntry rows
+  with key CONFIG_UA and scope site/tab (config.h:71). Not changed.
+  (7) doubleclick output=html run as script, (8) w3schools html5_video.asp on Linux: not started.
+  Commit 29f7380's tree is gated; nothing uncommitted.
