@@ -3013,3 +3013,245 @@ outerHTML block: the prelude's additions crossed a chunk boundary on that page.
 - **Console format specifiers**: the Console Standard's Formatter over log/info/warn/error/debug in the prelude, so the
   console and the error log (which keeps the first argument) both see the formatted message. %c's CSS is consumed and
   not drawn. %% is left as written (the standard does not define it).
+## #109 heap corruption on YouTube (Linux): libswscale writes past a tight BGRA block
+
+- **Cause found.** src/linux/linux_media.c gave sws_scale a destination of exactly width * height * 4 bytes with a
+  stride of width * 4 (convert_picture for video, decode_image for WebP). libswscale's x86 converters write whole
+  pixel groups: 426x240 (YouTube's 240p) wrote 24 bytes past the block, 2x2 56, 424x240 32; 854x480 left its right
+  edge unwritten. Sweep of 6930 sizes x yuv420p/nv12/yuv420p10 on this host (SSSE3, libswscale 8.3.100): 529 overran
+  with width*4 rows, 498 with rows rounded to 32 bytes, none with rows rounded to 64 [logs/163507-109-sws-sweep.log].
+- **Why ASan never saw it** (#99's one try, #109's 24-minute session): libswscale is not instrumented, so its stores
+  into ASan's redzones are not checked. The guard is a test that ends each block at a PROT_NONE page
+  (tests/test_linux_media.c, which includes linux_media.c whole and swaps its malloc/realloc/free). Any future
+  conversion through a system library needs the same kind of test, not a sanitizer run.
+- **Decision.** Rows SCALE_ROW_ALIGN = 64 bytes apart, SCALE_TAIL_BYTES = 64 spare after the last row, for both call
+  sites; output->stride carries the padded stride (the core already copies by stride); decode_image closes the rows up
+  in place because the core takes WebP pixels as tight rows. Cost: up to 60 bytes per row and 64 per picture, nothing
+  measurable. AVX2/AVX-512 hosts were not measured; the tail is the margin for them, and the test runs on whatever host
+  runs the suites.
+- **Live evidence** (scratchpad repro: m.youtube.com watch page, the page's setPlaybackQualityRange('small'), glibc's
+  checking malloc with big blocks kept off mmap): main's release 50b42ad28d9e died 3 of 3 times within 33 s
+  ("malloc: top chunk is corrupt", signal 11 x2); this fix survived 2 of 2 runs of 8 min. Whether m48's crash and
+  #101's SIGSEGV were this overrun is inferred, not proven: neither process left a stack.
+- **Not reproduced / not a bug here:** Response.clone() of a streamed body at different paces, dropped or cancelled
+  (#101's suspicion; test_fetch_clone_streamed_paces in web_globals stays as a guard, green before and after); the
+  console ring at its 200 000-byte cap (20 000 fuzz rounds under ASan); swr_convert's PCM block (300 guard cases).
+
+## #104: panels, phase 1 of 4: typed sources, one table visualizer, the panel tree from config (design written before code)
+
+Owner 2026-10-24: RAD-debugger-style panels: any number of panels, each a source plus a visualizer; the default view
+unchanged; the URL bar, console etc. placeable anywhere (later phases). The coordinator's reading of the RAD Debugger UI
+is copied into reports/panels/READING.md (facts with file:line, inference kept apart). What this phase takes from it:
+views are a name plus a rect; one table draws nearly everything; the panel tree is derived from config each frame into
+an arena; per-view state is keyed by id with a last-touched frame; lookups that fail return nil, not NULL. What it does
+not take: RAD's typed expression evaluator (src/eval + eval_visualization, 12 743 lines). Our sources are a fixed list of
+named C functions; there is no expression language.
+
+**Rows.** A row is a plain struct: name, value, kind (text, number, code, link, note, gone, edit), depth, flags (has
+children, expanded, the inspected tab's own), a link (about: URL a row leads to), an edit slot (NULL: read-only) and a
+key. The key is a hash of the parent's key and the row's name, so expansion survives a refresh that moved rows around
+(RAD's EV_Key: parent hash + child id, not a pointer). Names among siblings are made unique by the source (DOM rows
+carry their node number).
+
+**Sources.** src/c/sources.c: `void source(RowSink *sink, const SourceContext *context)` per name, one table
+(source_table: name, question, whether it looks at a tab, the function). Names: tab.dom, tab.layout, tab.displaylist,
+tab.media, tab.timing, tab.log, config (tab-bound: the values for that tab's site), browser.tabs, browser.memory,
+browser.fetch, browser.scriptcache, browser.workers, browser.downloads, sources (what about:about showed: the build, the
+sources, the tabs). A source writes rows through the sink and never allocates on its own: `row_open` (a row with
+children; returns whether the children are wanted), `row_close`, `row_leaf`. Values are printf formats the sink formats
+only when the row falls inside the window, so an off-screen row costs a compare and a hash, not a snprintf.
+
+**Row lifetime.** Rows and their strings live in the arena of whoever asked: a panel refresh resets a panel arena owned
+by the Browser (Browser.panel_frame, frame lifetime: reset at the start of each refresh, nothing in it outlives the
+platform call that copies the lists) and an about: page writes into its page load's arena as before. Not
+Browser.frame: the page's own display list lives there until the next layout, and a panel refresh must not end it.
+
+**One table visualizer, two outputs.** The sink keeps only the rows inside its window [first, first + capacity) and
+counts the rest (RAD's EV_WindowedRowList: only visible rows are built). The walk itself still visits every expanded
+row to count it: cost is O(expanded rows) compares, O(visible rows) formatting. For a panel the window is the rows that
+fit its rect at its scroll position, and table.c turns them into a display list (layout.h's format: RECT, TEXT,
+CLIP_PUSH/POP), so every desktop skin draws a panel with the raster code it already draws the chrome with. For an
+about:X tab the window is 3000 rows from `from=` and table.c writes them as HTML: a row with children is a `<details>`
+(open when the source opens it by default), a leaf a `<div class=row>`, each with data-name and data-kind for readers
+and tests; an edit row writes the POST form about:config always had. So the about: URLs keep working as tabs, and their
+look changes to the one table's. Lost in the port, on purpose: about:layout's wireframe (a second visualizer, phase 2's
+to add as a special visualizer) and the per-page table layouts.
+
+**Editable rows are config slots.** A row's edit slot is (op set/remove/add, scope, target, key): the same five fields
+about:config's forms post. The HTML writer turns a slot into the form; the edit path (tab_poll_forms -> the page serial
+check -> about_config_submit -> config_parse_line -> browser_config_edit) is untouched, so #103's protection holds and
+its tests stay as they are. Panels draw edit rows read-only in this phase (phase 2: editing in a panel, through the same
+slot and the same parse).
+
+**Per-panel state.** Browser.panel_states: a fixed array (32) of {panel id, first row (the scroll), toggled keys (64, a
+key whose expansion differs from the source's default), last-touched refresh}. Looked up by panel id each refresh,
+touched when used; a state not touched for 64 refreshes (its panel closed) is reused, the least recently touched first.
+Process lifetime, never written to disk (RAD keeps view state in memory too).
+
+**The panel tree from config, each refresh.** Layout lines are config entries in a new scope, one per node:
+
+    panel 1 layout 0 split-x 1
+    panel 2 layout 1 page 0.70
+    panel 3 layout 1 split-y 0.30
+    panel 4 layout 3 view 0.5 tab.media active
+    panel 5 layout 3 view 0.5 browser.memory
+
+`panel <id> layout <parent> <kind> <fraction> [<source> [active|<tab id>]]`: kind is split-x, split-y, page or view;
+parent 0 is the root's; the fraction is of the parent's extent along its axis. Why this and not an indented block:
+#86's file is one self-contained entry per line, so grep, the edit path (config_tree_edit replaces the entry for the
+same scope, target and key) and the file writer all keep working; a line of an indented block means nothing alone. The
+nesting is there, as RAD's CFG_Node has it: each node names its parent's id, children in file order. The line is
+validated for shape when the file is read (a bad line fails the parse with its number, as every other line); the tree
+is not: it is derived each refresh into the panel arena (PanelNode: id, kind, rect, source index, tab id; first child,
+next sibling as indices, never pointers), and what does not fit becomes nil: a node whose parent is missing is left
+out; a view whose source name is unknown draws one "gone" row saying so; a view whose tab is gone draws "tab 7 is
+gone"; a tree with no page leaf or no root falls back to the default (the page fills the area), so a bad hand edit can
+never hide the page. Panel ids are numbers chosen by panel.add (the largest + 1); tab ids are not stable across
+restarts (#86), so panel.add writes `active` unless a tab is named, and a named tab that did not come back shows "gone".
+
+**The default view is unchanged.** No layout lines: no panel area is used, the skin draws exactly what it drew before.
+The skin tells the core the area beside its chrome (browser_post_panel_area, CSS px); the core derives the tree, lays
+the panel rects out in it, and sends Platform.panels (the page's rect and each panel's rect and display list); the skin
+draws the page in the page's rect and posts the viewport for that size, as on a window resize. A skin that never posts
+an area (Android in this phase) never gets a call.
+
+**Refresh.** A panel's rows are rebuilt when the layout or area changes, after input to it, and every 250 ms while any
+panel exists (a browser_run deadline). A list identical to the one last sent (same bytes) is not sent again, so a quiet
+panel costs a rebuild and a compare, not a repaint. A refresh never touches the page: sources only look (the #84
+rules), and the page relayouts only when its rect changes (a panel added, closed or the window resized).
+
+**Input.** browser_post_panel_input(panel, kind, x, y, delta): a wheel moves the panel's first row; a click on a row
+with children toggles it (the key goes into or out of the toggled set). The skin hit-tests only which panel; rows are
+the core's.
+
+**Commands.** panel.add <source> [active|<tab id>] (the palette lists the source names after the command), panel.close
+[<id>] (none: the newest). Both edit config through browser_config_edit like site.* (config.txt rewritten). The chrome
+stays skin-drawn in this phase.
+
+### #104 status: what landed against the design above
+
+- **Files.** src/c/panels.h (rows, the sink, sources, PanelState, PanelNode/PanelTree), src/c/table.c (row sink:
+  row_open/row_open_id/row_leaf/row_close and the window; table_write_html; table_write_list), src/c/sources.c (14
+  sources: source_table at the end of the file), src/c/panels.c (panel_state*, panel_tree_from_config, panels_rows,
+  refresh/panels_run, panels_input, panels_add/panels_close), src/c/config.{h,c} (CONFIG_SCOPE_PANEL, the `layout` key,
+  config_panel_parse: shape only), browser_about.c (now the wrapper: request, heading, page list, downloads' reveal,
+  about:config's outcome/filter/edit path), browser.c (panel_frame arena, two posts, two events, panels_run as the last
+  deadline of browser_run, browser_mark_chrome marks panels dirty), browser.h/platform.h (browser_post_panel_area,
+  browser_post_panel_input, PlatformPanel(s), Platform.panels), browser_commands.c (panel.add, panel.close,
+  about.tabs), src/host (records Platform.panels when a test enables it), src/linux and src/win32 (page rect, panels
+  drawn after the page, clicks/wheel routed to panels), every build list (tests/run.sh, scripts/build*.sh,
+  tests/build-site-probe.sh, tests/suite.sh, tests/wpt/build-lib.sh, tests/measure/*).
+- **Sizes of what moved.** browser_about.c 2217 -> 554 lines; the page bodies became sources.c 1740, plus table.c 570,
+  panels.c 554, panels.h 229. tests/test_panels.c 534 new; test_about.c's assertions rewritten to the table's markup.
+- **Decisions, with where they live.**
+  - Layout is config lines in a new scope, `panel <id> layout <parent> <kind> <fraction> [<source> [active|<tab>]]`:
+    config.c config_panel_parse checks the shape when the file is read (a bad line fails the parse with its number);
+    panels.c panel_tree_from_config derives the tree into Browser.panel_frame each refresh, children in file order,
+    parents by id. Why lines and not an indented block: NOTES "#104" design.
+  - Nil, never NULL: a node whose parent is missing or is a leaf is left out (no rect); an unknown source name keeps
+    its rect and draws one ROW_GONE row (sources.c source_rows, index -1); a tab-bound source whose tab is gone draws
+    "no tab N (closed, or it never existed)" (source_rows); no page leaf or no root is the default layout
+    (panel_tree_from_config, the last lines).
+  - Expansion keys: row_key in table.c (FNV over the parent's key and the name, or the parent's key and an id for
+    row_open_id: DOM rows, media elements and downloads, whose names are formatted only inside the window).
+  - The window: table.c row_take keeps rows [first, first + capacity); format_value runs only for kept rows. A
+    collapsed row's children are not walked (the source sees row_open return 0).
+  - about:X stays a tab: browser_about.c about_page runs the page's source with expand_all into a 3000-row window from
+    from= and writes it with table_write_html; rows with children are <details> (open when the source opens them).
+  - about:config's edit path is unchanged code (tab_poll_forms -> about_config_submit -> config_parse_line ->
+    browser_config_edit); its forms now come from table.c html_edit for ROW_EDIT rows. #103's security cases are
+    unchanged and green.
+  - Default view unchanged: panels_run returns before any work when there are no layout lines and nothing was shown
+    (one scan of the config entries per browser_run). Proven on Linux: the screenshot before any panel and after the
+    last panel.close are byte-identical (tests/panels-screens.sh, cmp).
+  - The config page's "loaded under earlier settings" note compares resolved values, not tree generations (a layout
+    line is a new generation that changes no setting).
+- **Changes from the design, and why.**
+  - browser.tabs is a new source (the brief's example list); about:tabs shows it.
+  - tab.log is not tab-bound (the error ring is the process's); the tab only marks its own entries.
+  - Values are left-aligned in panels (no text measuring in the table: columns are clipped, not sized).
+  - A panel's ROW_EDIT rows are read-only in this phase (drawn in link blue).
+  - Lost with the per-page HTML: about:layout's wireframe (test layout_wireframe removed). A geometry visualizer is
+    for a later phase.
+- **Measured: a live tab.media panel beside a playing video** (tests/measure/panels_refresh.{sh,c}: host platform,
+  virtual clock, the 2 s h264-aac.mp4 fixture looping, a 412x726 panel; per sample 20 ms of virtual time then one
+  forced refresh timed with CLOCK_MONOTONIC; median of 101 samples per round, 15 rounds; zig cc (clang 22.1.8) -O2;
+  host load 1.4-2.0 on 2 vCPUs with one other lane; phone and Windows not measured):
+  - First run [logs/173407-104-panels-refresh.log]: 33 us at round 0 climbing to 84-85 us from round 4 on. Timing
+    js_tab_media_runtime alone in the same rounds: 16 -> 61 us: the p99 of the media lock holds, a qsort of up to 1024
+    samples per kind that fill during the first seconds of playback. Those rows are collapsed in a panel.
+  - Decision, kept: js_tab_media_runtime takes a percentiles flag (media_player.c); tab.media asks for the p99s only
+    when its "media thread" row is open. After [logs/173451-104-panels-refresh.log]: **20.7 us per refresh** (round
+    medians 20.6-21.1 us, the floor this run gives: +-2 %), flat from round 0; a list of 21 rows, 3512 B, sent every
+    refresh (the clock row changes). At the 250 ms cadence that is about 0.01 % of one core.
+  - **It never relayouts the page:** layout_pass_count() and the host's presents did not move across 1515 refreshes in
+    either run (0 and 0), while the video decoded 48 frames per round. tests/test_panels.c
+    refresh_never_relayouts_the_page checks the same over 3 s with two panels; unchanged_panels_not_resent checks that a
+    quiet panel is not sent again.
+  - For scale: a tab.dom panel over Hacker News (821 elements, the default two levels open: 13 rows walked) costs
+    31.8 us per refresh (31.7-32.3); its list did not change, so nothing was sent. Where those 32 us go is not
+    measured (my guess: the walk counting all 821 elements for the counts row).
+- **Measured: the page-load path with no panel** (what changed there: browser_run asks panels_run last, which with no
+  layout lines scans the config entries once and returns; browser_mark_chrome sets one more byte). ab-measure via
+  tests/measure/load_bench.sh A_KIND=core BEFORE_REV=ade2111 (the merge before #104), 12 site fixtures, 15 rounds of A,
+  B, A2, 5 loads per site per process, gcc -O2 both sides, the same JVM; host load 1.4-1.8 on 2 vCPUs with one other
+  lane; phone and Windows not measured [logs/181531-104-load-ab.log, .verdict.txt]: first paint geomean B/A 1.011
+  [0.970, 1.034] against the A/A floor 1.008 [0.951, 1.041]; complete 1.012 [0.974, 1.039] against 0.992 [0.943, 1.036]:
+  within noise. Two of 24 per-site rows crossed their floor (example complete +17.1 %, floor +-16.7 %; marginalia first
+  paint +13.8 %, floor +-11.2 %); rerun alone, both within noise (example complete +2.0 %, floor +-10.3 %; marginalia
+  first paint -3.6 %, floor +-14.8 %) [logs/184641-104-load-ab-recheck.log, .verdict.txt]. No cost shown; none
+  claimed below the floors.
+- **Not measured:** the skins' paint with no panel (the page is drawn by the same raster_draw call with left 0 and
+  the full width; the added work is a loop over zero panels: my reading, no bench), anything on Windows (the exe
+  compiles; nothing ran) or on a phone (Android posts no panel area and gets no panels).
+- **Speedometer** (tests/measure/speedometer-suites.sh, fixture symlinked from the main tree): 20/20 "done true", 20 "no
+  error" [logs/181531-104-speedometer.log].
+
+### What phase 2 inherits from #104
+
+- One table, two outputs (HTML for about:X, a display list for panels). Panels draw ROW_EDIT rows read-only: editing in
+  a panel has to go through the same slot (RowEdit) and config_parse_line, and decide who may post an edit (the
+  about:config page-serial rule does not cover a skin-drawn panel).
+- The chrome is still skin-drawn; the URL bar and the console as visualizers (text field, console) are not written.
+  The panel area is "below the chrome, above the console"; moving the chrome into the tree means the skin posts the
+  whole window as the area.
+- No resizing by drag (fractions come from config lines; panel.add writes 0.68/0.32 and halves a column), no filter or
+  query per panel (RAD keeps one per view; about:config's filter is still a GET of its page), no keyboard focus in
+  panels, link rows (ROW_LINK) are not followed from a panel.
+- The refresh is timed (250 ms) plus dirty marks; a source that is expensive to walk (tab.layout and tab.displaylist lay
+  the page out again into scratch every refresh) has no cheaper path yet: a "changed since" signal per source would let
+  a quiet source skip its walk.
+- The wireframe visualizer about:layout lost.
+- Panel state is capped at 32 panels and 64 toggled keys each (the oldest toggle is forgotten past that).
+
+## #111: YouTube stops at 60 s - the attestation verdict, window.open (2026-10-29)
+
+Rules kept (owner's): honest User-Agent, standard APIs only, no spoofing, no forging/replaying/generating tokens, nothing
+aimed at the challenge's checks, a handful of live loads (7 watch-page loads here), diagnostics only in a throwaway
+build (out/c111, patch out/c111/diagnostic.patch: QuickJS logs each exception's first frame, AV1 refused like Windows
+m51, GenerateIT's request/answer shape with every token-like run replaced by its length).
+
+- **What decides the stop.** GenerateIT (POST /api/jnn/v1/GenerateIT) carries the challenge's response in both kinds of
+  session (2979 and 1638 characters seen). The answer decides: a passing session got `[<integrity token>, 43200, 100]`
+  and then sent the 89-byte PO token and played past 60 s; failing sessions got `[null, 43200, null, <fallback>]`, sent
+  the 81-byte token from the first request to the last, and were cut off at 60 s (STREAM_PROTECTION_STATUS 3, #101).
+  So the challenge runs to completion in this engine; the server withholds the token. Same binary, same machine, same
+  UA, minutes apart: 1 pass of 6 sessions on 2026-10-29 (VP9 1/5, AV1 0/1; #101 on 10-24: 5/11 overall).
+- **No client-side failure separates them.** Exceptions are the same in passing and failing sessions: the player's
+  base.js:471, kevlar's caches.open("test-only") feature test (caught), kevlar's 'title' of null, and 3-6 TypeErrors
+  inside the challenge's eval'd helpers whose program changes every session (so they cannot be lined up). The kevlar
+  __dataHost error came and went independently of the verdict.
+- **Verdict (mine, inference):** this is the server scoring what the challenge collected, not an exception or a missing
+  call stopping the challenge. Finding which collected signal tips the score would mean reading the challenge program
+  or trying variations against the server's verdict, which is aimed at the check itself; not done, per the rules. The
+  owner decides what next.
+- **window.open** (owner's m51 log, base.js:290 `a.open(b,c,d)`, receiver window) did not exist. Now HTML's window open
+  steps as far as this browser has the parts: _self/_parent/_top navigate this tab and answer window; anything else is
+  a new tab, only with transient activation (a tap in the last 5 s, TRANSIENT_ACTIVATION_MS, consumed by the open),
+  answered with null (tabs are separate contexts: no WindowProxy reaches across, as with noopener); without activation
+  it is a blocked popup (null, a console line). Gaps: keys do not count as activation (only taps set activation_ms);
+  an empty URL (about:blank to write into) opens nothing; features are ignored. It runs only from click listeners on
+  YouTube, so it cannot change the attestation (inference from the call sites; not measured).
+- **Seen, not fixed (own item):** an uncaught exception never fires `error` at the window (js_seam.c
+  js_report_exception logs it only; HTML "report an exception" fires an ErrorEvent at the global). Probe on
+  about:blank: an 'error' listener does not run for `setTimeout(() => { null.x = 1 })`.

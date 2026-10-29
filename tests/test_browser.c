@@ -409,6 +409,13 @@ static void *serve_connection(void *argument)
     } else if (strcmp(path, "/beacon-page") == 0) {
         const char *page = "<title>beacon</title><script>window.queued = navigator.sendBeacon('/beacon', 'payload');</script>";
         respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/open-page") == 0) {
+        // #111: window.open from a script (no user activation) and from a tap's click listener.
+        const char *page = "<title>open</title><div id=b style='display:block;width:300px;height:100px'>open</div>"
+                           "<script>window.scripted = typeof window.open + ' ' + window.open('/landing', '_blank');"
+                           "document.getElementById('b').addEventListener('click', function () {"
+                           " window.tapped = String(window.open('/landing', '_blank', 'noopener')); window.again = String(window.open('/landing')); });</script>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
     } else if (strcmp(path, "/field-page") == 0) {
         const char *page = "<title>field</title><input id=q value=hi style='display:block;width:200px;height:30px'>"
                            "<script>document.getElementById('q').addEventListener('input', function (e) { window.typed = e.target.value; });</script>";
@@ -1956,6 +1963,38 @@ static void clipboard_case(void)
         printf("  (could not remove %s)\n", directory);
 }
 
+// #111: window.open (YouTube's player calls it from click listeners, base.js `a.open(b,c,d)`).
+// HTML's window open steps: a new browsing context only with transient activation (a tap), which
+// the first call consumes; otherwise the popup is blocked and the answer is null.
+static void window_open_case(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, 0, NULL);
+    go(&host, "/open-page");
+    char *scripted = evaluate(browser, "window.scripted");
+    check(strcmp(scripted, "function null") == 0 && browser_tab_count(browser) == 1, "window_open_without_activation_is_blocked", scripted);
+    uint32_t first = browser_active_tab(browser);
+    char *box = evaluate(browser, "var r = document.getElementById('b').getBoundingClientRect(); (r.left + r.width / 2) + ' ' + (r.top + r.height / 2)");
+    float x = 0;
+    float y = 0;
+    sscanf(box, "%f %f", &x, &y);
+    browser_post_tap(browser, x, y, NULL);
+    host_run_for(&host, 100);
+    host_run_until_loaded(&host, 15000);
+    int opened = browser_tab_count(browser) == 2 && browser_active_tab(browser) != first && strcmp(title_of(browser), "landed") == 0;
+    check(opened, "window_open_from_a_tap_opens_a_tab", title_of(browser));
+    // The new tab runs in its own context, so the opener gets null, as with noopener; a second
+    // call in the same listener finds the activation consumed.
+    const char *source = "window.tapped + ' ' + window.again";
+    JsResult answers = browser_evaluate(browser, first, source, strlen(source), "<test>");
+    check(answers.text && strcmp(answers.text, "null null") == 0 && browser_tab_count(browser) == 2, "window_open_consumes_the_activation",
+          answers.text);
+    js_result_free(&answers);
+    const char *first_title = browser_tab_title(browser, first);
+    check(first_title && strcmp(first_title, "open") == 0, "window_open_leaves_the_opener", first_title);
+    stop(&host);
+}
+
 // #134: downloads end to end over the loopback server and the host platform's files.
 static int download_closed(HostPlatform *host, void *opaque)
 {
@@ -2282,6 +2321,7 @@ int main(int argument_count, char **arguments)
         worker_cases();
         command_cases();
         clipboard_case();
+        window_open_case();
         site_feature_cases();
         session_cases();
         cancel_cases();

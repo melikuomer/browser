@@ -1,0 +1,15 @@
+== clang version 22.1.8, -O2
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/viz/out/browser-dev-linux
+In file included from /home/meliksah/projects/browser-wt/viz/src/linux/linux_main.c:18:
+/home/meliksah/projects/browser-wt/viz/src/c/panels.h:217:42: error: declaration of 'struct ConfigTree' will not be visible outside of this function [-Werror,-Wvisibility]
+  217 | void panel_tree_from_config(const struct ConfigTree *config, Arena *arena, float width, float height, PanelTree *tree);
+      |                                          ^
+/home/meliksah/projects/browser-wt/viz/src/c/panels.h:220:40: error: declaration of 'struct ConfigTree' will not be visible outside of this function [-Werror,-Wvisibility]
+  220 | uint32_t panel_largest_id(const struct ConfigTree *config);
+      |                                        ^
+2 errors generated.

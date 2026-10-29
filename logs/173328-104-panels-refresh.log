@@ -1,0 +1,35 @@
+# clang version 22.1.8; -O2; commit 0daf6e4cef35+dirty; load 1.77 1.91 2.18
+video paused/currentTime before: false 0.600228
+round tab.media 0 median_us 33.9 min_us 28.5 video 0.600 frames 63
+round tab.media 1 median_us 48.8 min_us 41.5 video 0.600 frames 111
+round tab.media 2 median_us 64.3 min_us 56.4 video 0.600 frames 159
+round tab.media 3 median_us 81.2 min_us 70.7 video 0.600 frames 207
+round tab.media 4 median_us 87.4 min_us 86.2 video 0.600 frames 255
+round tab.media 5 median_us 87.2 min_us 86.0 video 0.600 frames 303
+round tab.media 6 median_us 87.2 min_us 86.1 video 0.600 frames 351
+round tab.media 7 median_us 87.6 min_us 86.1 video 0.600 frames 399
+round tab.media 8 median_us 87.5 min_us 86.7 video 0.600 frames 447
+round tab.media 9 median_us 87.2 min_us 86.1 video 0.600 frames 495
+round tab.media 10 median_us 87.1 min_us 86.1 video 0.600 frames 543
+round tab.media 11 median_us 86.9 min_us 85.9 video 0.600 frames 591
+round tab.media 12 median_us 87.2 min_us 85.9 video 0.600 frames 639
+round tab.media 13 median_us 87.3 min_us 86.2 video 0.600 frames 687
+round tab.media 14 median_us 87.5 min_us 86.7 video 0.600 frames 735
+result tab.media: refresh median 87.2 us (round medians 33.9..87.6 us, n=15 rounds x 101), rows 21, list 3512 B; over 1515 refreshes: layout passes 0, presents 0, lists sent 1515
+video paused/currentTime after: false 0.600333 (looping)
+round tab.dom 0 median_us 32.8 min_us 32.1 video -
+round tab.dom 1 median_us 32.2 min_us 31.8 video -
+round tab.dom 2 median_us 32.3 min_us 31.9 video -
+round tab.dom 3 median_us 32.0 min_us 31.7 video -
+round tab.dom 4 median_us 32.2 min_us 31.8 video -
+round tab.dom 5 median_us 32.1 min_us 31.7 video -
+round tab.dom 6 median_us 32.0 min_us 31.5 video -
+round tab.dom 7 median_us 32.3 min_us 31.9 video -
+round tab.dom 8 median_us 32.2 min_us 31.8 video -
+round tab.dom 9 median_us 32.3 min_us 31.7 video -
+round tab.dom 10 median_us 32.1 min_us 31.7 video -
+round tab.dom 11 median_us 32.2 min_us 31.8 video -
+round tab.dom 12 median_us 32.1 min_us 31.7 video -
+round tab.dom 13 median_us 32.1 min_us 31.6 video -
+round tab.dom 14 median_us 32.1 min_us 31.7 video -
+result tab.dom: refresh median 32.2 us (round medians 32.0..32.8 us, n=15 rounds x 101), rows 13, list 2392 B; over 1515 refreshes: layout passes 0, presents 0, lists sent 0

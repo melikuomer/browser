@@ -6347,3 +6347,234 @@
   with key CONFIG_UA and scope site/tab (config.h:71). Not changed.
   (7) doubleclick output=html run as script, (8) w3schools html5_video.asp on Linux: not started.
   Commit 29f7380's tree is gated; nothing uncommitted.
+## #109 heap corruption hunt (worker w-ba6e68, branch heap, worktree ~/projects/browser-wt/heap) — 2026-10-29
+- 16:15 start. claude-usage: weekly all-models 50 % (< 85 % guard). Worktree re-created (the old one was gone; branch heap had no
+  commits of its own), fast-forwarded to main 3208dc5. INBOX: nothing newer than 2026-10-28 for this lane.
+- 16:20 #101 red-test attempt: tests/test_web_globals.c test_fetch_clone_streamed_paces (Response.clone() of a streamed POST
+  body, 64 x 64 KB pieces; original read per piece / clone read after the end; clone dropped; original cancelled with the
+  clone read 1 piece per 8; both cancelled while streaming). ASan+UBSan gcc [logs/161959-109-clone-red-asan.log]:
+  "suite web_globals: passed 459 failed 0 skipped 0" — all 6 new checks PASS: NOT red. The tee is pure JS
+  (src/js/streams.js readableStreamDefaultTee, src/js/net.js clone()), pieces arrive as JS_NewArrayBufferCopy
+  (src/c/js_web.c:666), so no native buffer is shared between branches.
+- 16:26 Console ring (src/c/browser_tab.c console_reserve/console_put/tab_console_append, the 200 000-byte trim): the
+  functions copied verbatim into a scratch harness (out/scratch109/console_fuzz, source in the session scratchpad) and
+  driven under ASan+UBSan gcc: 20 000 rounds x 1-40 appends of 50 KB slices / up to 200 KB / short lines, repeats,
+  \f clears, partial lines, UTF-8 continuation bytes at the cut [logs/162634-109-console-fuzz-asan.log]: "console_fuzz
+  rounds 20000 done", no ASan report, never over the cap. Read: linux_platform.c platform_console (whole copy under
+  the wrlock), linux_main.c read_control (static 64 KB, no heap), build_console (under paint's rdlock): no size bug seen.
+- 16:34 FINDING H1 (reproduces): libswscale writes past linux_media.c's BGRA block. src/linux/linux_media.c
+  convert_picture (`bytes = width * height * 4`, stride width*4, realloc'd) and decode_image (`malloc(width*height*4)`):
+  sws_scale's x86 converters write whole 8-pixel groups / padded rows. Measured on this host (Pentium J5040, SSSE3,
+  libswscale 8.3.100) with a canary tail [logs/163441-109-sws-over.log]: yuv420p -> BGRA unscaled, 426x240 (YouTube
+  240p) 24 bytes past the end, 2x2 56, 424x240 32, 842x474 24; 854x480 (480p) leaves right-edge pixels unwritten.
+  Sweep of 6930 sizes x yuv420p/nv12/yuv420p10 [logs/163507-109-sws-sweep.log]: stride width*4 -> 529 cases write past
+  (worst 60 B), 414 leave pixels; stride rounded to 32 -> 498 past; stride rounded to 64 -> 0 past, 0 unwritten.
+  ASan cannot see it (libswscale is not instrumented): that is why #99's ASan run did not reproduce m48's
+  "malloc(): corrupted top size". Mechanism (mine, not measured on the m48 process): 426x240x4 = 408 960 B is under
+  glibc's dynamic mmap threshold once any larger mmapped block has been freed, so it sits in the brk heap and the 24
+  bytes land on the next chunk's header / the top chunk's size.
+  Red [logs/163728-109-linux-media-red.log]: new suite tests/test_linux_media.c (includes linux_media.c whole; its
+  malloc/realloc/free routed to blocks that end at a PROT_NONE page; each case in a child): "suite linux_media:
+  passed 5 failed 8 skipped 0" — FAIL convert_picture_426x240 (SIGSEGV), 854x480 (pixels left unwritten), 2x2, 6x6,
+  424x240, 842x474; decode_image_webp_426x240 and 2x2 (SIGSEGV).
+- 16:38 Fix H1 (src/linux/linux_media.c): SCALE_ROW_ALIGN 64 / SCALE_TAIL_BYTES 64; convert_picture's block is
+  stride*height + 64 with stride = width*4 rounded up to 64 (output->stride says so; media_player.c take_frame already
+  copies row by row by stride); decode_image scales into the same shape and closes the rows up in place before the
+  premultiply (the core takes tight rows). Green [logs/163808-109-linux-media-green.log]: "suite linux_media: passed 13
+  failed 0 skipped 0". tests/run.sh builds and runs the new suite (beside media_windows). Gate running.
+- 16:39 swr_convert (convert_samples' PCM block, floats = nb_samples*channels): guard probe, 6 sample formats x 1-8
+  channels x 1..2047 samples [logs/163912-109-swr-over.log]: "300 cases, 0 wrote past". Not a finding.
+- Session asan2 (ASan Linux build, m.youtube.com watch page, fetch wrapped to clone googlevideo answers, DOM through
+  50 KB console lines, seek/play/rate/pause/worker every ~20 s, a new watch page every 12 rounds) running since 16:32.
+- 16:59 Session asan2 done [logs/163250-109-session-asan2/]: ASan+UBSan Linux build (out/browser-asan-linux, gcc 14.2),
+  ~24 min on m.youtube.com, 45 rounds, 4 watch pages (YQHsXMglC9A, dQw4w9WgXcQ, kJQP7kiw5Fk, 9bZkp7q19f0), video at
+  640x360 (so not H1's sizes), fetch wrapped to clone() googlevideo/youtubei answers (37 clones / 4.8 MB read through
+  clones by round ~10), DOM through 50 KB console lines with the console at its cap, seek/play/rate/pause/worker.
+  Process alive at the end, no ASan or UBSan report (findings.txt empty).
+- 17:00-17:10 Live check of H1, release binary vs fixed binary, same conditions (scratchpad repro.sh: m.youtube.com
+  watch?v=YQHsXMglC9A, tap play, the page's own setPlaybackQualityRange('small') every 10 s, GLIBC_TUNABLES
+  glibc.malloc.mmap_threshold=32 MB + glibc.malloc.check=3 with libc_malloc_debug.so preloaded, MALLOC_PERTURB_=165):
+  * pre-fix out/browser-50b42ad28d9e-linux (main's last release, linux_media.c unchanged since): died after 23 s,
+    "native crash: signal 11" [logs/165953-109-repro-prefix/crash-1793282456-11.log]; again under gdb: SIGSEGV after 33 s
+    inside malloc() (libc_malloc_debug walking a corrupted heap) on the core thread, while another thread waited in
+    free() from av_packet_unref; video 640x360 AV1 (dav1d) at the last sample [logs/170244-109-repro-prefixgdb/trace.log].
+  * fixed out/browser-fix109-linux (this tree): alive after 483 s, no crash [logs/170249-109-repro-fix/].
+  n = 2 vs 1, and the size played when the heap broke is not known (the binary is stripped; quality samples every
+  10 s show 640x360, a size the sweep found clean for 8-bit 4:2:0): consistent with H1, not a proof that H1 is the
+  only corrupter. Repeat pair below.
+- 17:12 host suites relaunched detached (the first run, 16:38, was killed at its 30 min limit still compiling: two
+  workers' suites + the YouTube runs on 2 vCPUs) [logs/171252-109-host-suites.log].
+- 17:22 Repeat pair: pre-fix release died after 23 s with glibc's "malloc: top chunk is corrupt"
+  [logs/171311-109-repro-prefix2/findings.txt]; fixed binary alive after 484 s [logs/171314-109-repro-fix2/].
+  Tally under these conditions: pre-fix 3 of 3 runs died within 33 s (signal 11 x2, "top chunk is corrupt" x1);
+  fixed 0 of 2 died in 8 min each. The message is the same family as m48's "malloc(): corrupted top size".
+- 17:23 Host suites on this tree (zig cc / clang 22.1.8) [logs/171252-109-host-suites.log]: "suites failed 0", exit 0;
+  linux_media 13/0/0, web_globals 459/0/0, media 88/0/0, media_element 71/0/0, browser 196/0/0, linux_smoke 30/0/0,
+  wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 15)", html5lib_tokenizer 6976/0/60 (known skips).
+  ASan+UBSan gate started detached [logs/172325-109-asan.log].
+- 18:0x ASan+UBSan gcc 14.2 on the same tree [logs/172325-109-asan.log]: "suites failed 0", exit 0 (40 suites
+  0 failed; linux_media 13/0/0, web_globals 459/0/0, media_element 70/0/0, browser 196/0/0; skipped under SANITIZE as
+  always: linux_smoke, DomTest, BrowserTest, raster_diff; the one ASan SEGV is error_log's crash child, by design).
+  TSan on the new suite [logs/172336-109-tsan-linux-media.log]: 13/0/0, ThreadSanitizer warnings 0.
+
+## #136 merge heap 34b117e (#109) into main (worker w-34d028, 2026-10-29)
+
+- INBOX read (nothing newer than the 2026-10-28 #131 entry). Merged only 34b117e (#109: the libswscale overrun fix in
+  src/linux/linux_media.c and tests/test_linux_media.c); later heap commits stay on heap. No conflicts (merge base
+  3208dc5 = main's tip). The merge commit eed636a was made and gated in a temporary worktree, then main was
+  fast-forwarded to it, so main never sat half-merged during the gates.
+- Suites on eed636a (clang 22.1.8) [logs/185233-136-suites.log]: "suites failed 0"; linux_media "passed 13 failed 0
+  skipped 0" (new); web_globals "passed 459 failed 0 skipped 0" (+6 from #109); about 114/0/0; browser 196/0/0;
+  media_element 71/0/0; wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 15)"; linux_smoke 30/0/0;
+  html5lib_tokenizer skipped 60 (standing).
+- ASan+UBSan (gcc 14.2.0): the first run [logs/185233-136-asan.log] is void: its worktree was on the 2 GB /tmp tmpfs
+  and the link ran out of space ("No space left on device"; my worktree, now removed). Rerun on the same commit in
+  ~/projects/browser-wt/merge136 [logs/193207-136-asan-2.log]: "suites failed 0"; the one AddressSanitizer SEGV is
+  test_error_log's deliberate crash child; media_element 70/0/0 (the timing check compiled out under sanitizers).
+- No release build, nothing published.
+
+## #104 panels phase 1 (worker w-34d028, 2026-10-29)
+
+- Start: claude-usage weekly all-models 50 % (guard 85 %). INBOX read up to the 2026-10-28 #131 entry. Worktree
+  ~/projects/browser-wt/viz was missing: recreated with `git worktree add` on the existing branch viz (3bbb400, 0 ahead
+  of main). Phase 0: `git merge --no-ff main` -> ade2111 (clean).
+- Design in NOTES.md "#104" -> 8fcc41e (READING.md copied to reports/panels/).
+- Baseline suites on the merged tree running: logs/*-104-baseline-suites.log.
+- The first baseline run (logs/162129-104-baseline-suites.log) is void: I edited src/ while it compiled (it failed on
+  my half-written browser_about.c). Rerun on a clean detached worktree at ade2111 (scratchpad viz-base):
+  logs/163419-104-baseline-suites-ade2111.log.
+- Code written (uncommitted, tree not yet gated): src/c/panels.h, table.c (row sink, HTML and display-list writers),
+  sources.c (14 sources: the 13 about: pages' content as rows + browser.tabs), panels.c (tree from config, state,
+  refresh, input, panel.add/close), config.{h,c} (scope panel, key layout, config_panel_parse), browser_about.c
+  (now the wrapper: 2217 -> 554 lines; old copy snapshots/browser_about.c.before-104), browser.c/browser.h/platform.h
+  (posts, events, Platform.panels, run deadline), browser_commands.c (panel.add, panel.close, about.tabs), host
+  platform (panels recording), Linux and Win32 skins (page rect, panels drawn, input routed), build lists.
+- test_about adapted to the table's markup: "suite about: passed 113 failed 0 skipped 0" [logs/164417-104-about-third.log]
+  (the wireframe check removed with the wireframe). New tests/test_panels.c: "suite panels: passed 65 failed 0
+  skipped 0" [logs/164836-104-panels-second.log]. Both -O1 zig cc, Node not involved.
+- Linux dev build OK [logs/165306-104-build-linux-dev.log]; screenshots on a private Xvfb (tests/panels-screens.sh)
+  [logs/165545-104-screens.log]: default view before/after panel.close byte-identical (cmp). Windows dev exe compiles
+  [logs/165743-104-build-windows-dev.log]; not run (no Windows here).
+- Baseline (clean, ade2111, clang 22.1.8, no sanitizer) [logs/163419-104-baseline-suites-ade2111.log]: "suites failed 0";
+  about "passed 114 failed 0 skipped 0"; wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 15)";
+  html5lib_tokenizer skipped 60 (the standing skips).
+- Suites run 1 on this tree [logs/170713-104-suites.log]: "suites failed 2": test_browser
+  about_index_has_build_and_downloads and test_media_element about_media_* asserted text the port changed ("This
+  browser", the threaded media-thread wording, "other: N", an element id). Fixed (source text kept; one test reads
+  .row[data-name=platform]); both suites green alone [logs/*-104-targeted.log].
+- tab.media refresh measured (tests/measure/panels_refresh.sh) [logs/173407-104-panels-refresh.log]: 84 us, 61 us of it
+  the p99 sort in js_tab_media_runtime; percentiles now only when the row is open (media_player.{c,h} gains a flag)
+  -> 20.7 us [logs/173451-104-panels-refresh.log]; layout passes 0, presents 0 over 1515 refreshes. NOTES "#104".
+- Gates on the final tree:
+  - Suites (clang 22.1.8) [logs/173504-104-suites-3.log]: "suites failed 0"; about "passed 113 failed 0 skipped 0"
+    (114 - the removed wireframe check); panels "passed 65 failed 0 skipped 0"; browser 196/0/0; media_element 71/0/0;
+    wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 15)"; linux_smoke 30/0/0; windows_compile 49/0/0
+    and macos_compile 45/0/0 (each +3: the three new files); html5lib_tokenizer skipped 60 (standing).
+  - ASan+UBSan (gcc 14.2.0) [logs/173504-104-asan.log]: "suites failed 0"; the one AddressSanitizer SEGV in the log is
+    test_error_log's deliberate crash child (crash_reraised_to_previous_handler passes after it); media_element 70/0/0
+    (threaded_huge_append_keeps_pictures is compiled out under sanitizers, test_media_element.c:571). JNI suites skipped
+    by run.sh under sanitizers, as always. No TSan: no new threads.
+- tests/fixtures/speedometer is gitignored: symlinked from ~/projects/browser (read only) for the Speedometer gate.
+  - Speedometer [logs/181531-104-speedometer.log]: 20/20 "done true", 20 "no error" (the script's exit 1 is its last
+    error grep finding nothing).
+  - Page-load A/B vs ade2111 (load_bench.sh A_KIND=core, 15 rounds x 5 loads x 12 sites, gcc -O2) [logs/181531-104-load-ab.log,
+    .verdict.txt]: first paint geomean 1.011 [0.970, 1.034] vs floor 1.008 [0.951, 1.041]; complete 1.012 [0.974, 1.039]
+    vs 0.992 [0.943, 1.036]: within noise. example complete (+17.1 %, floor 16.7) and marginalia first paint (+13.8 %,
+    floor 11.2) crossed; rerun alone both within noise [logs/184641-104-load-ab-recheck.log, .verdict.txt].
+    load_bench.sh's A side now also lists browser_download/download (and sources/table/panels) when the base has them.
+  - Not measured: skin paint with no panel (no bench; same raster_draw call), Windows, phone.
+- INBOX read again at the gates: nothing newer than the 2026-10-28 #131 entry. Usage 54 % weekly at the ASan step.
+
+## #137 merge viz 571fd66 (#104 panels phase 1) into main (worker w-992f50, 2026-10-29)
+
+- 20:00 start. claude-usage weekly all-models 59 % (< 85 % guard). INBOX read: nothing newer than the 2026-10-28 #131
+  entry. Worktree ~/projects/browser-wt/merge137 (on disk, not /tmp), detached at main 052ab6d.
+- Merge commit 52da3c7 = 052ab6d + 571fd66 (only that commit and its viz ancestors). Conflicts: NOTES.md and
+  PROGRESS.md, append-only on both sides; kept both, main's #109/#136 sections first (diff vs either parent: 0 lines
+  removed). tests/run.sh auto-merged (adds sources.c/table.c/panels.c and test_panels). main not moved yet.
+- 20:2x Host suites on 52da3c7 (clang 22.1.8, openjdk 21.0.12.1) [logs/200601-137-suites.log]: "suites failed 0", exit 0.
+  panels "passed 65 failed 0 skipped 0" (new from #104); about 113/0/0 (114 on main: the wireframe check left with the
+  wireframe, as on viz); linux_media 13/0/0; web_globals 459/0/0; browser 196/0/0; media_element 71/0/0; wpt_fast
+  "passed 273 failed 265 skipped 0 (regressions 0, improved 15)"; linux_smoke 30/0/0; html5lib_tokenizer 6976/0/60
+  (the standing 60 known skips); every other suite 0 failed 0 skipped.
+- 21:1x ASan+UBSan gcc 14.2.0 on 52da3c7 [logs/203219-137-asan.log]: "suites failed 0", exit 0; panels 65/0/0,
+  about 113/0/0, browser 196/0/0, web_globals 459/0/0, linux_media 13/0/0, media_element 70/0/0 (timing check compiled
+  out under sanitizers); UBSan "runtime error" lines 0; the one AddressSanitizer SEGV is test_error_log.c:140
+  test_crash_child, the deliberate crash child. Skipped under SANITIZE as always: linux_smoke, DomTest, BrowserTest,
+  raster_diff (wpt_fast and kagi_stream do not run in sanitized mode, same as #136's log).
+- 21:3x Speedometer on 52da3c7 [logs/210413-137-speedometer.log]: 20 of 20 workloads "done true", 20 "no error"
+  (main's tests/fixtures/speedometer symlinked in for the run, untracked fixtures; removed after). The log's "exit 1"
+  is the script's final grep pipeline, as noted at #97, not a failure.
+- Gates green on 52da3c7; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
+  than the 2026-10-28 #131 entry. Usage 62 % weekly. No release build, nothing published. Panels phase 2 (#105) can go.
+
+## #111 (worker w-7a1c93): YouTube stops at 60 s (attestation), window.open, __dataHost; worktree browser-wt/yt, branch yt
+- 17:56 started. claude-usage 54 % weekly all-models (guard 85 %). INBOX read to 2026-10-28 (#131 release naming; no
+  #111 entry). Worktree re-created (it was gone): branch yt fast-forwarded from 0fdf6c6 to main 3208dc5. Diagnostics go to
+  out/c111 (never in the tree).
+- (a) base.js cbcfbf2f fetched once (200, 2968848 B, out/c111/base.js). Line 290:61 is
+  `g.Cd=function(a,b,c,d){b=wd(b);return b!==void 0?a.open(b,c,d):null}`: the receiver is `window` (every caller
+  passes window or the global: channel-name/logo click handlers `g.Cd(window,...)`, the link opener with
+  target/noopener/noreferrer). So the missing API is window.open (HTML "nav-history-apis.html#dom-open"); it is
+  undefined in this engine (#101 checked typeof window.open).
+- 18:00-18:20 diagnostic build out/browser-c111trace-linux (throwaway patch out/c111/diagnostic.patch, never committed:
+  QuickJS logs every exception's first bytecode frame + 4 callers; BROWSER_MEDIA_REFUSE=av01 answers like Windows m51;
+  importNode shape check; GenerateIT request/answer shape with every run of >= 16 token characters replaced by its
+  length). Sessions with out/c111/tools/session.sh (honest UA, 1280x800, click play, sample to 75 s)
+  [logs/*-111-yt-base-{1..4}.log, logs/*-111-yt-av1-1.log; out/c111/sessions/*]:
+  base-1..4 (VP9, AV1 refused): FAIL 4/4 (buffer 0-60.00, element emptied ~60 s), PO token 81 B first to last request.
+  av1-1 (nothing refused): FAIL, 81 B. Today 0 of 5 pass (#101 on 10-24: VP9 2/7, AV1 2/2, H.264 1/1).
+- Exceptions seen (all sessions alike): base.js:471:22 'length' of undefined; kevlar 3869:216 `_.bB.open("test-only")`
+  (caches.open feature test, caught); kevlar 20159:46 'title' of null; kevlar 8874:169 __dataHost (3 of 4 base
+  sessions, not in base-4: intermittent); 3-6 TypeErrors 'cannot read property <n> of undefined' inside eval'd code
+  ("<input>", the BotGuard program's helpers). The template stamped from importNode has the same shape as its source
+  (no [c111-import] line), so (b) is not a clone defect.
+- KEY: GenerateIT (av1-1, redacted): request ["<20>","$<2979>"] (the challenge ran and its 2979-char response was
+  sent); answer 200, 128 B: [null,43200,null,"<108>"] - integrityToken null, only the fallback token. So the challenge
+  completes in this engine and the server withholds the integrity token: a server-side verdict.
+- Found on the way (engine, spec): an uncaught exception never fires the window `error` event (js_seam.c:512
+  js_report_exception logs to the console and error log only; HTML "report an exception" fires ErrorEvent at the
+  global). about:blank probe: setTimeout(()=>{null.x=1}) logs "Uncaught TypeError" and an 'error' listener never runs.
+- 18:22 base-5 (VP9) PASSED to 80.9 s: PO token 89 B; GenerateIT request ["<20>","$<1638>"], answer 102 B
+  ["<35>+...<34>==",43200,100] (an integrity token, no fallback). Same binary, same UA, same machine, minutes apart.
+  Tally today: 1 pass / 6 sessions (VP9 1/5, AV1 0/1). Every pass/fail split coincides with the server's answer
+  (token vs null + fallback); in both the challenge ran and posted its response.
+- (a) window.open: red test window_open_case in tests/test_browser.c (route /open-page): "suite browser: passed 197
+  failed 3 skipped 0" [logs/*-111-window-open-red.log] (FAIL window_open_without_activation_is_blocked: undefined).
+  Fix: prelude window.open (HTML window open steps: _self/_parent/_top navigate this tab and answer window; a new tab
+  only with transient activation, consumed; null otherwise / for the opener), native REQUEST_OPEN (js_web.c),
+  JsPage.activation_ms set by js_tab_click (js_seam.c), browser_tab.c opens the tab. Green: "suite browser: passed 200
+  failed 0 skipped 0" [logs/*-111-window-open-green.log].
+- 18:28-18:50 host suites on the window.open tree [logs/182837-111-host-tests.log]: "suites failed 1": every suite
+  failed 0 except about "passed 113 failed 1" - FAIL attack_window_open_refused: the test expected window.open to be
+  missing ("open threw TypeError"); now it answers null (open:object) and no tab opens. The case only passed because
+  window.open was missing; its expectation now accepts null or a throw and keeps the tab-count check (the property under
+  test). about: "passed 114 failed 0 skipped 0" [logs/185122-111-about-green.log]. Other counts: browser 200/0/0,
+  web_globals 453/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", linux_smoke 30/0/0,
+  html5lib_tokenizer 6976/0/60 (standing skips). clang 22.1.8.
+- 18:52 ASan+UBSan suites started (gcc) [logs/*-111-host-tests-asan.log]. NOTES.md "#111" written.
+- 18:51-19:4x ASan+UBSan (gcc 14.2.0) [logs/185131-111-host-tests-asan.log]: "suites failed 0", exit 0. browser
+  200/0/0, about 114/0/0, web_globals 453/0/0, media_element 70/0/0 (one case is compiled out under sanitizers,
+  test_media_element.c:571); the AddressSanitizer SEGV in that log is test_error_log.c:140's deliberate crash child
+  (crash_reraised_to_previous_handler passes). Skipped under SANITIZE by design: linux_smoke, DomTest, BrowserTest,
+  raster_diff. No TSan: the change adds no thread.
+
+## #138 merge yt a199a0d (#111 window.open) into main (worker w-992f50, 2026-10-29)
+
+- 21:1x start. claude-usage weekly all-models 62 % (< 85 %). INBOX read: nothing newer than the 2026-10-28 #131 entry.
+  #137 landed first, so the merge is on top of main a68cd11. Worktree ~/projects/browser-wt/merge138 (on disk).
+- Merge commit 2c8f068 = a68cd11 + a199a0d only. Conflicts: NOTES.md and PROGRESS.md, append-only; both kept, main's
+  first (0 lines removed vs either parent). tests/test_about.c auto-merged (#111's window.open expectation in
+  config_security_cases on top of #104's table markup). main not moved yet.
+- 21:3x Host suites on 2c8f068 (clang 22.1.8, openjdk 21.0.12.1) [logs/210600-138-suites.log]: "suites failed 0", exit 0;
+  browser "passed 200 failed 0 skipped 0" (+4 from #111); about 113/0/0; panels 65/0/0; web_globals 459/0/0;
+  wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)" (#137 read improved 15 with the same
+  passed count; the log does not name the case); linux_smoke 30/0/0; html5lib_tokenizer 6976/0/60 (standing skips).
+- Correction to #137's lines above: the "21:1x"/"21:3x" times there were mine and wrong; the log names carry the real
+  start times (suites 20:06, ASan 20:32, Speedometer 21:04, main moved 21:05).
+- ASan+UBSan gcc 14.2.0 on 2c8f068 [logs/213130-138-asan.log]: "suites failed 0", exit 0; browser 200/0/0, about
+  113/0/0, panels 65/0/0, web_globals 459/0/0, media_element 70/0/0; UBSan "runtime error" lines 0; the one
+  AddressSanitizer SEGV is test_error_log.c:140 test_crash_child (deliberate). Skipped under SANITIZE as always:
+  linux_smoke, DomTest, BrowserTest, raster_diff.
+- Gates green on 2c8f068; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
+  than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched.

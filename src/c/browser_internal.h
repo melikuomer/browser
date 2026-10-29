@@ -28,6 +28,7 @@
 #include "file_io.h"
 #include "image.h"
 #include "page_store.h"
+#include "panels.h"
 
 // ---- inbox ---------------------------------------------------------------------------------
 
@@ -58,6 +59,8 @@ enum {
     EVENT_IMAGE_DECODED,
     EVENT_TAB_NAVIGATE,   // a navigation script, a link or a form asked for (never run inline)
     EVENT_WORKER,         // a dedicated worker posted to its page (#83): poll the tabs' workers
+    EVENT_PANEL_AREA,     // #104: the skin's area for the page and panels (float width, height)
+    EVENT_PANEL_INPUT,    // #104: PanelInput
 };
 
 // EVENT_COMMAND's head; the name's bytes, then the argument's, follow.
@@ -481,7 +484,53 @@ struct Browser {
     uint32_t next_download_id;
     char build_label[64];          // the commit the skin was built from ("515612d1b25d"), or "dev"
     char build_platform[64];
+    // #104 panels (panels.c). panel_frame holds one refresh's tree, rows and lists: reset at the
+    // start of each refresh; nothing in it outlives the Platform.panels call that copies them.
+    // Not Browser.frame: the page's own display list lives there until its next layout.
+    Arena *panel_frame;
+    PanelState panel_states[PANEL_STATE_COUNT];  // scroll and expansion per panel id
+    float panel_area_width;        // CSS px; 0: the skin has no panel area (Android, tests)
+    float panel_area_height;
+    uint64_t panel_refreshes;      // the refresh count: a state's last-touched mark
+    int64_t panel_next_ms;         // the next timed refresh (monotonic), while any panel exists
+    uint8_t panels_dirty;          // the layout, the area or a panel's state changed: refresh now
+    uint8_t panels_shown;          // the last refresh sent panels (or a non-default page rect)
+    uint32_t panel_sent_count;
+    uint32_t panel_sent_ids[PANEL_STATE_COUNT];
+    uint64_t panel_sent_hashes[PANEL_STATE_COUNT];  // of each list last sent: an identical list is not sent again
+    float panel_sent_page[4];      // the page rect last sent
 };
+
+// #104: a click or wheel in a panel, in CSS px from the panel's top left.
+enum {
+    PANEL_INPUT_CLICK = 1,
+    PANEL_INPUT_WHEEL = 2,   // delta: rows, positive down
+    PANEL_INPUT_CLOSE = 3,   // the header's close mark
+};
+typedef struct PanelInput {
+    uint32_t panel;
+    uint32_t kind;
+    float x;
+    float y;
+    int32_t delta;
+} PanelInput;
+
+// panels.c, core thread.
+// Rebuilds and sends the panels when due (dirty, or the timed refresh came). Returns ms until the
+// next timed refresh, or -1 when no panel exists.
+int64_t panels_run(Browser *browser);
+void panels_input(Browser *browser, const PanelInput *input);
+void panels_area(Browser *browser, float width, float height);
+// panel.add: a view of source for tab (0: whichever is active) beside the page; its id, or 0 with
+// error filled in. panel.close: id's view (0: the newest) goes; -1 when there is none.
+uint32_t panels_add(Browser *browser, const char *source, uint32_t tab, char *error, size_t error_capacity);
+int panels_close(Browser *browser, uint32_t id);
+// The rows of source `index` for tab into a fresh sink (tests and about: pages): capacity rows
+// from first, every row's children wanted (as an about: page).
+void panels_rows(Browser *browser, int32_t index, uint32_t tab, uint32_t node, const char *filter, BrowserTab *viewer, Arena *arena, uint32_t first,
+                 uint32_t capacity, RowSink *sink);
+// sources.c: the title a tab shows, read in place.
+void source_tab_identity(BrowserTab *tab, char *output, size_t capacity);
 
 // What a page of url is allowed and told (#86), from tree for tab.
 typedef struct PageDecision {
@@ -592,6 +641,7 @@ char *about_page(Browser *browser, BrowserTab *tab, Arena *arena, const char *ur
 // The pages there are, for about:about, the palette's "about:" list and the commands' tests.
 typedef struct AboutPage {
     const char *name;
+    const char *source;    // #104: the source (panels.h) whose rows the page shows
     const char *question;  // what the page answers (about:about lists them)
 } AboutPage;
 extern const AboutPage about_pages[];

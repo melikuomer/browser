@@ -1,0 +1,16 @@
+| site | metric | A median | B median | B/A median | B/A min | A/A floor (95 %) | verdict |
+|---|---|---:|---:|---:|---:|---:|---|
+| example | first_paint_ms | 6.04 | 6.05 | 1.002 | 0.969 | ±8.6 % | within noise (floor ±8.6 %) |
+| example | complete_ms | 6.39 | 6.52 | 1.020 | 0.958 | ±10.3 % | within noise (floor ±10.3 %) |
+| marginalia | first_paint_ms | 19.13 | 18.44 | 0.964 | 1.013 | ±14.8 % | within noise (floor ±14.8 %) |
+| marginalia | complete_ms | 23.04 | 22.97 | 0.997 | 1.019 | ±14.2 % | within noise (floor ±14.2 %) |
+
+| site | JNI before (first paint / complete / settled) | JNI after (first paint / complete / settled) |
+|---|---:|---:|
+| example | 10 / 15 / 15 | 10 / 15 / 15 |
+| marginalia | 23 / 27 / 29 | 22 / 28 / 30 |
+
+| metric | B/A geomean [95 %] | A2/A geomean [95 %] (the floor) | sites B < A | sites A2 < A | sites, rounds |
+|---|---:|---:|---:|---:|---|
+| first_paint_ms | 0.983 [0.925, 1.064] | 0.962 [0.908, 1.060] | 1 | 2 | 2, 15 |
+| complete_ms | 1.009 [0.933, 1.087] | 0.992 [0.920, 1.081] | 1 | 1 | 2, 15 |

@@ -666,6 +666,40 @@ static void host_present(void *context, const PlatformFrame *frame)
     host->last_scroll_y = frame->scroll_y;
 }
 
+static void host_panels(void *context, const PlatformPanels *panels)
+{
+    HostPlatform *host = context;
+    host->counters.panel_calls++;
+    trace(host, "panels %lld count %u page %.0f,%.0f %.0fx%.0f\n", (long long)host_now(host), panels->count, (double)panels->page_x,
+          (double)panels->page_y, (double)panels->page_width, (double)panels->page_height);
+    host->page_rect[0] = panels->page_x;
+    host->page_rect[1] = panels->page_y;
+    host->page_rect[2] = panels->page_width;
+    host->page_rect[3] = panels->page_height;
+    for (uint32_t index = 0; index < host->panel_count; index++) {
+        free(host->panels[index].list);
+        host->panels[index].list = NULL;
+    }
+    host->panel_count = 0;
+    for (uint32_t index = 0; index < panels->count && index < HOST_PANEL_LIMIT; index++) {
+        const PlatformPanel *panel = &panels->panels[index];
+        HostPanel *copy = &host->panels[host->panel_count];
+        copy->list = malloc(panel->length ? panel->length : 1);
+        if (!copy->list)
+            break;
+        memcpy(copy->list, panel->display_list, panel->length);
+        copy->length = panel->length;
+        copy->id = panel->id;
+        copy->x = panel->x;
+        copy->y = panel->y;
+        copy->width = panel->width;
+        copy->height = panel->height;
+        copy->first_row = panel->first_row;
+        copy->total_rows = panel->total_rows;
+        host->panel_count++;
+    }
+}
+
 static void host_chrome(void *context, const PlatformChrome *chrome)
 {
     HostPlatform *host = context;
@@ -1072,6 +1106,7 @@ Platform host_platform_interface(HostPlatform *host)
     platform.monotonic_ms = host_monotonic;
     platform.wall_ms = host_wall;
     platform.present = host_present;
+    platform.panels = host->panels_enabled ? host_panels : NULL;
     platform.chrome = host_chrome;
     platform.console = host_console;
     platform.field = host_field;
@@ -1128,6 +1163,8 @@ void host_platform_destroy(HostPlatform *host)
     }
     free(host->fixtures);
     free(host->display_list);
+    for (uint32_t index = 0; index < host->panel_count; index++)
+        free(host->panels[index].list);
     free(host->console);
     free(host->command_argument);
     free(host->pictures);

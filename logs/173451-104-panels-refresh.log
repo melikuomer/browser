@@ -1,0 +1,35 @@
+# clang version 22.1.8; -O2; commit 0daf6e4cef35+dirty; load 1.41 1.73 2.09
+video paused/currentTime before: false 0.600228
+round tab.media 0 median_us 20.6 min_us 20.1 media_runtime_us 16.3 video 0.600 frames 63
+round tab.media 1 median_us 20.6 min_us 20.3 media_runtime_us 31.9 video 0.600 frames 111
+round tab.media 2 median_us 20.6 min_us 20.3 media_runtime_us 45.9 video 0.600 frames 159
+round tab.media 3 median_us 20.7 min_us 20.3 media_runtime_us 62.8 video 0.600 frames 207
+round tab.media 4 median_us 21.1 min_us 20.5 media_runtime_us 65.6 video 0.600 frames 255
+round tab.media 5 median_us 20.6 min_us 20.3 media_runtime_us 64.6 video 0.600 frames 303
+round tab.media 6 median_us 20.6 min_us 20.3 media_runtime_us 64.9 video 0.600 frames 351
+round tab.media 7 median_us 20.6 min_us 20.3 media_runtime_us 64.8 video 0.600 frames 399
+round tab.media 8 median_us 20.6 min_us 20.4 media_runtime_us 64.7 video 0.600 frames 447
+round tab.media 9 median_us 20.8 min_us 20.4 media_runtime_us 64.2 video 0.600 frames 495
+round tab.media 10 median_us 20.8 min_us 20.4 media_runtime_us 64.4 video 0.600 frames 543
+round tab.media 11 median_us 20.8 min_us 20.5 media_runtime_us 64.2 video 0.600 frames 591
+round tab.media 12 median_us 20.7 min_us 20.4 media_runtime_us 64.1 video 0.600 frames 639
+round tab.media 13 median_us 20.9 min_us 20.5 media_runtime_us 65.0 video 0.600 frames 687
+round tab.media 14 median_us 20.8 min_us 20.5 media_runtime_us 65.0 video 0.600 frames 735
+result tab.media: refresh median 20.7 us (round medians 20.6..21.1 us, n=15 rounds x 101), rows 21, list 3512 B; over 1515 refreshes: layout passes 0, presents 0, lists sent 1515
+video paused/currentTime after: false 0.600333 (looping)
+round tab.dom 0 median_us 31.9 min_us 31.5 media_runtime_us 65.5 video -
+round tab.dom 1 median_us 31.9 min_us 31.6 media_runtime_us 65.0 video -
+round tab.dom 2 median_us 31.9 min_us 31.5 media_runtime_us 64.9 video -
+round tab.dom 3 median_us 32.0 min_us 31.5 media_runtime_us 65.2 video -
+round tab.dom 4 median_us 31.9 min_us 31.5 media_runtime_us 65.0 video -
+round tab.dom 5 median_us 31.8 min_us 31.5 media_runtime_us 64.7 video -
+round tab.dom 6 median_us 31.9 min_us 31.6 media_runtime_us 64.6 video -
+round tab.dom 7 median_us 31.7 min_us 31.4 media_runtime_us 64.1 video -
+round tab.dom 8 median_us 31.8 min_us 31.5 media_runtime_us 64.1 video -
+round tab.dom 9 median_us 31.8 min_us 31.4 media_runtime_us 64.3 video -
+round tab.dom 10 median_us 31.8 min_us 31.4 media_runtime_us 64.2 video -
+round tab.dom 11 median_us 31.8 min_us 31.5 media_runtime_us 64.3 video -
+round tab.dom 12 median_us 31.8 min_us 31.5 media_runtime_us 64.4 video -
+round tab.dom 13 median_us 31.8 min_us 31.4 media_runtime_us 64.4 video -
+round tab.dom 14 median_us 32.3 min_us 31.7 media_runtime_us 64.4 video -
+result tab.dom: refresh median 31.8 us (round medians 31.7..32.3 us, n=15 rounds x 101), rows 13, list 2392 B; over 1515 refreshes: layout passes 0, presents 0, lists sent 0

@@ -46,7 +46,19 @@ typedef struct HostCounters {
     uint64_t surfaces_gone;    // ... and with none: a surface the core let go of
     uint64_t advance_calls;        // Platform.measure_advances calls (#94)
     uint64_t advance_code_points;  // ... and the code points they asked about, all faces
+    uint64_t panel_calls;          // Platform.panels calls (#104)
 } HostCounters;
+
+// #104: what the last Platform.panels call said (copies, malloc'd per panel, freed by destroy).
+#define HOST_PANEL_LIMIT 8
+typedef struct HostPanel {
+    uint32_t id;
+    float x, y, width, height;
+    char *list;
+    size_t length;
+    uint32_t first_row;
+    uint32_t total_rows;
+} HostPanel;
 
 typedef struct HostPlatform {
     Browser *browser;
@@ -107,6 +119,12 @@ typedef struct HostPlatform {
     // stream timeout; the job's thread then posts its one end or complete (platform.h).
     struct HttpJob *jobs;
     HostCounters counters;
+    // #104: the last Platform.panels call. panels_enabled 0 leaves Platform.panels NULL (the
+    // core then keeps no panels), as every test before #104 ran.
+    int panels_enabled;
+    float page_rect[4];
+    uint32_t panel_count;
+    HostPanel panels[HOST_PANEL_LIMIT];
     // Media (#89): the codec-free decoder and sink (media_fake.h) on this platform's clock, and
     // the last frame the core handed over (its surface, size and first pixel).
     MediaFake media;

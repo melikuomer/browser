@@ -349,6 +349,8 @@ typedef struct JsPageRequests {
     float scroll_x;
     float scroll_y;
     int wants_frame;         // requestAnimationFrame or a new IntersectionObserver target
+    char *open_url;          // window.open that was allowed a new tab (#111): an absolute URL
+    size_t open_url_length;
     // A file the page offered for download (<a download href=blob:...>): the shell saves it
     // and opens the share sheet. The newest one wins if several come before the shell looks.
     int has_download;

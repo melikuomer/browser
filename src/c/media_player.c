@@ -4161,7 +4161,7 @@ void js_process_media_status(JsProcess *process, char *text, size_t capacity)
         pthread_mutex_unlock(&runtime->lock);
 }
 
-void js_tab_media_runtime(JsTab *tab, MediaRuntimeReport *report)
+void js_tab_media_runtime(JsTab *tab, MediaRuntimeReport *report, int percentiles)
 {
     memset(report, 0, sizeof *report);
     MediaRuntime *runtime = tab->process->media_runtime;
@@ -4179,7 +4179,7 @@ void js_tab_media_runtime(JsTab *tab, MediaRuntimeReport *report)
         out->count = holds->count;
         out->longest_us = holds->longest_us;
         uint32_t kept = holds->count < HOLD_SAMPLES ? (uint32_t)holds->count : HOLD_SAMPLES;
-        if (kept > 0) {
+        if (percentiles && kept > 0) {
             int64_t sorted[HOLD_SAMPLES];
             memcpy(sorted, holds->samples, kept * sizeof sorted[0]);
             qsort(sorted, kept, sizeof sorted[0], compare_int64);

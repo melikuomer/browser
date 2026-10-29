@@ -244,6 +244,7 @@
     var REQUEST_RELOAD = 5;
     var REQUEST_SCROLL = 6;
     var REQUEST_FRAME = 7;
+    var REQUEST_OPEN = 8;
 
     function currentRecord() {
         return parseUrl(native.url(), null) || parseUrl('about:blank', null);
@@ -466,6 +467,34 @@
     define(global, 'top', global);
     define(global, 'parent', global);
     define(global, 'frames', global);
+    // window.open, HTML's window open steps (#111: YouTube's player opens channel pages with it).
+    // Each tab is its own context here, with no WindowProxy reaching across, so a new tab opens
+    // as if with noopener and the caller gets null. _self, _parent and _top all name this tab
+    // (no page here sits in a frame that owns it): it navigates, and the answer is this window.
+    // A new tab needs a tap in the last few seconds and uses it up; anything else is a blocked
+    // popup, answered with null, which is what pages already expect from popup blockers.
+    define(global, 'open', function open(url, target, features) {
+        void features;
+        var text = url === undefined ? '' : String(url);
+        var name = target === undefined || String(target) === '' ? '_blank' : String(target);
+        var record = null;
+        if (text !== '') {
+            record = parseUrl(text, currentRecord());
+            if (!record)
+                throw domError('SyntaxError', "'" + text + "' is not a valid URL");
+        }
+        var lower = name.toLowerCase();
+        if (lower === '_self' || lower === '_parent' || lower === '_top') {
+            if (record)
+                navigateTo(serialize(record), false);
+            return global;
+        }
+        // about:blank in a new tab (an empty url) is a window the opener would then write into;
+        // without a WindowProxy it would stay empty, so it is not opened.
+        if (record)
+            native.request(REQUEST_OPEN, serialize(record), 0, 0);
+        return null;
+    });
     define(global, 'opener', null);
     define(global, 'closed', false);
     define(global, 'name', '');
