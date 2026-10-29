@@ -6514,3 +6514,23 @@
   test_media_element.c:571); the AddressSanitizer SEGV in that log is test_error_log.c:140's deliberate crash child
   (crash_reraised_to_previous_handler passes). Skipped under SANITIZE by design: linux_smoke, DomTest, BrowserTest,
   raster_diff. No TSan: the change adds no thread.
+
+## #138 merge yt a199a0d (#111 window.open) into main (worker w-992f50, 2026-10-29)
+
+- 21:1x start. claude-usage weekly all-models 62 % (< 85 %). INBOX read: nothing newer than the 2026-10-28 #131 entry.
+  #137 landed first, so the merge is on top of main a68cd11. Worktree ~/projects/browser-wt/merge138 (on disk).
+- Merge commit 2c8f068 = a68cd11 + a199a0d only. Conflicts: NOTES.md and PROGRESS.md, append-only; both kept, main's
+  first (0 lines removed vs either parent). tests/test_about.c auto-merged (#111's window.open expectation in
+  config_security_cases on top of #104's table markup). main not moved yet.
+- 21:3x Host suites on 2c8f068 (clang 22.1.8, openjdk 21.0.12.1) [logs/210600-138-suites.log]: "suites failed 0", exit 0;
+  browser "passed 200 failed 0 skipped 0" (+4 from #111); about 113/0/0; panels 65/0/0; web_globals 459/0/0;
+  wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)" (#137 read improved 15 with the same
+  passed count; the log does not name the case); linux_smoke 30/0/0; html5lib_tokenizer 6976/0/60 (standing skips).
+- Correction to #137's lines above: the "21:1x"/"21:3x" times there were mine and wrong; the log names carry the real
+  start times (suites 20:06, ASan 20:32, Speedometer 21:04, main moved 21:05).
+- ASan+UBSan gcc 14.2.0 on 2c8f068 [logs/213130-138-asan.log]: "suites failed 0", exit 0; browser 200/0/0, about
+  113/0/0, panels 65/0/0, web_globals 459/0/0, media_element 70/0/0; UBSan "runtime error" lines 0; the one
+  AddressSanitizer SEGV is test_error_log.c:140 test_crash_child (deliberate). Skipped under SANITIZE as always:
+  linux_smoke, DomTest, BrowserTest, raster_diff.
+- Gates green on 2c8f068; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
+  than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched.
