@@ -1,0 +1,5 @@
+view-beside-page: panels count=1 page=0,74,696x626
+toolbar-at-bottom: panels count=1 page=0,34,696x626
+no-tab-strip: panels count=1 page=0,0,696x660
+console-toolbar-at-bottom: panels count=1 page=0,0,696x396
+palette-opens-upward: panels count=1 page=0,0,696x660

@@ -162,7 +162,7 @@ int main(int argument_count, char **arguments)
     char map[1024];
     snprintf(map, sizeof map, "%s/loads/hackernews.map", fixtures);
     host_platform_load_map(&host, map, fixtures);
-    browser_post_panel_area(browser, 1280, 726);
+    browser_post_panel_area(browser, 1280, 726, 0);
     const char *url = "http://media.test/element.html";
     browser_post_navigate(browser, url, strlen(url));
     host_run_until_loaded(&host, 10000);

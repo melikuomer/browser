@@ -1,0 +1,44 @@
+1280x800: 5 screens
+1024x700: 5 screens
+640x480: 5 screens
+412x800: 5 screens
+1200x657: 5 screens
+333x211: 5 screens
+panels count=0 page=0,74,333x137
+panels count=0 page=0,71,333x0
+1280x800: 5 screens
+1024x700: 5 screens
+640x480: 5 screens
+412x800: 5 screens
+1200x657: 5 screens
+333x211: 5 screens
+base/B 1024x700-console.png: identical | B/B: identical
+base/B 1024x700-palette.png: identical | B/B: identical
+base/B 1024x700-select.png: identical | B/B: identical
+base/B 1024x700-tabs.png: identical | B/B: identical
+base/B 1024x700-url-focus.png: identical | B/B: identical
+base/B 1200x657-console.png: identical | B/B: identical
+base/B 1200x657-palette.png: identical | B/B: identical
+base/B 1200x657-select.png: identical | B/B: identical
+base/B 1200x657-tabs.png: identical | B/B: identical
+base/B 1200x657-url-focus.png: identical | B/B: identical
+base/B 1280x800-console.png: identical | B/B: identical
+base/B 1280x800-palette.png: identical | B/B: identical
+base/B 1280x800-select.png: identical | B/B: identical
+base/B 1280x800-tabs.png: identical | B/B: identical
+base/B 1280x800-url-focus.png: identical | B/B: identical
+base/B 333x211-console.png: 333x211: 102 rows differ, y 71..205, x 0..332, 6901 pixels | B/B: identical
+base/B 333x211-palette.png: 333x211: 97 rows differ, y 71..201, x 0..332, 4198 pixels | B/B: identical
+base/B 333x211-select.png: identical | B/B: identical
+base/B 333x211-tabs.png: identical | B/B: identical
+base/B 333x211-url-focus.png: 333x211: 97 rows differ, y 71..201, x 0..332, 6896 pixels | B/B: identical
+base/B 412x800-console.png: identical | B/B: identical
+base/B 412x800-palette.png: identical | B/B: identical
+base/B 412x800-select.png: identical | B/B: identical
+base/B 412x800-tabs.png: identical | B/B: identical
+base/B 412x800-url-focus.png: identical | B/B: identical
+base/B 640x480-console.png: identical | B/B: identical
+base/B 640x480-palette.png: identical | B/B: identical
+base/B 640x480-select.png: identical | B/B: identical
+base/B 640x480-tabs.png: identical | B/B: identical
+base/B 640x480-url-focus.png: identical | B/B: identical

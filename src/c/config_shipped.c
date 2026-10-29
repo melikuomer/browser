@@ -12,4 +12,18 @@ const char config_shipped[] =
     // table: NOTES.md "#86"). A site that refuses ours gets its line here, its reason above it:
     //     # <site>: <what broke with ours, and when it was seen>
     //     site <host> ua chrome
-    "";
+    //
+    // The desktop window (#105): the chrome is panels, and this is today's chrome as a layout.
+    // A column (2) holding the tab strip and the toolbar at their fixed heights and the page
+    // under them, beside (below) the console: 40 % of the window, at least 140 px, and nothing
+    // while it is closed (its extent goes to the column). A user line with the same id replaces
+    // one of these (say, "panel 4 layout 1 toolbar 40px" moves the URL field to the bottom);
+    // panel.add puts views beside the page. chrome.c chrome_default_layout is the same
+    // arithmetic for a skin that has no answer from the core yet; tests/test_chrome.c holds the
+    // two equal.
+    "panel 1 layout 0 split-y 1\n"
+    "panel 2 layout 1 split-y 0.6\n"
+    "panel 3 layout 2 tabs 34px\n"
+    "panel 4 layout 2 toolbar 40px\n"
+    "panel 5 layout 2 page 1\n"
+    "panel 6 layout 1 console 0.4,140px\n";

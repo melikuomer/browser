@@ -264,18 +264,27 @@ ChromeLineEditor *chrome_focused_editor(ChromeView *view)
 
 // ---- geometry ---------------------------------------------------------------------------------
 
-float chrome_console_height(const ChromeView *view, float window_height)
+void chrome_default_layout(float width, float height, int console_open, ChromeLayout *layout)
 {
-    if (!view->console_open)
-        return 0;
-    float height = window_height * 0.4f;
-    return height < 140 ? 140 : height;
-}
-
-float chrome_area_height(const ChromeView *view, float window_height)
-{
-    float height = window_height - CHROME_HEIGHT - chrome_console_height(view, window_height);
-    return height > 0 ? height : 0;
+    // The order of the operations is panels.c place()'s for the shipped lines: the console's
+    // share first (0.4 of the window, floored at 140), the column is what is left, and the page
+    // is the column minus the two fixed bars. Equal floats, so equal pixels.
+    float console = 0;
+    if (console_open) {
+        console = 0.4f / (0.6f + 0.4f) * height;
+        if (console < 140)
+            console = 140 < height ? 140 : height;
+    }
+    float column = height - console;
+    if (column < 0)
+        column = 0;
+    float tabs = CHROME_TAB_STRIP_HEIGHT < column ? CHROME_TAB_STRIP_HEIGHT : column;
+    float toolbar = CHROME_TOOLBAR_HEIGHT < column - tabs ? CHROME_TOOLBAR_HEIGHT : column - tabs;
+    float page = column - tabs - toolbar;
+    layout->tabs = (ChromeRect){0, 0, width, tabs};
+    layout->toolbar = (ChromeRect){0, tabs, width, toolbar};
+    layout->page = (ChromeRect){0, tabs + toolbar, width, page > 0 ? page : 0};
+    layout->console = (ChromeRect){0, column, width, console};
 }
 
 // ---- the palette ------------------------------------------------------------------------------
@@ -316,12 +325,14 @@ int chrome_url_enter(ChromeView *view, int32_t entry, const char **name, const c
 
 // ---- building ---------------------------------------------------------------------------------
 
-static void build_strip_and_toolbar(ChromeView *view, const ChromeFrame *frame, const FontMetrics *metrics)
+// The tab strip in its rect. Its contents keep their fixed sizes; a taller rect is more strip.
+static void build_tabs(ChromeView *view, const ChromeFrame *frame, const FontMetrics *metrics, ChromeRect rect)
 {
     const ChromeShown *chrome = frame->shown;
-    float width = frame->width;
-    // Tab strip.
-    list_rect(view, 0, 0, width, CHROME_TAB_STRIP_HEIGHT, 0xFFDEE1E6u, RECT_FILL);
+    float left = rect.x;
+    float top = rect.y;
+    float width = rect.width;
+    list_rect(view, left, top, width, rect.height, 0xFFDEE1E6u, RECT_FILL);
     float tab_width = CHROME_TAB_WIDTH;
     if (chrome->tab_count > 0 && tab_width * (float)chrome->tab_count > width - 48)
         tab_width = (width - 48) / (float)chrome->tab_count;
@@ -331,45 +342,57 @@ static void build_strip_and_toolbar(ChromeView *view, const ChromeFrame *frame, 
         float x = 8 + tab_width * (float)index;
         if (x + tab_width > width - 40)
             break;
+        x += left;
         int active = index == chrome->active;
-        list_rect(view, x, 6, tab_width - 2, CHROME_TAB_STRIP_HEIGHT - 6, active ? 0xFFFFFFFFu : 0xFFD0D3D9u, RECT_ROUND | (16u << 8));
+        list_rect(view, x, top + 6, tab_width - 2, CHROME_TAB_STRIP_HEIGHT - 6, active ? 0xFFFFFFFFu : 0xFFD0D3D9u, RECT_ROUND | (16u << 8));
         const char *label = chrome->tab_labels[index];
         size_t length = strlen(label);
         float room = tab_width - 40;
         size_t shown = fitting_prefix(metrics, FONT_FACE_REGULAR, CHROME_TEXT, label, length, room > 0 ? room : 0);
-        list_clip(view, x + 10, 6, room > 0 ? room : 0, CHROME_TAB_STRIP_HEIGHT - 6);
-        list_text(view, x + 10, 25, CHROME_TEXT, 0, 0xFF202124u, label, shown);
+        list_clip(view, x + 10, top + 6, room > 0 ? room : 0, CHROME_TAB_STRIP_HEIGHT - 6);
+        list_text(view, x + 10, top + 25, CHROME_TEXT, 0, 0xFF202124u, label, shown);
         list_unclip(view);
-        list_text(view, x + tab_width - 24, 25, CHROME_TEXT, 0, 0xFF5F6368u, "\xC3\x97", 2);  // ×
-        add_hit(view, CHROME_HIT_TAB, x, 6, tab_width - 28, CHROME_TAB_STRIP_HEIGHT - 6, chrome->tab_ids[index]);
-        add_hit(view, CHROME_HIT_TAB_CLOSE, x + tab_width - 28, 6, 26, CHROME_TAB_STRIP_HEIGHT - 6, chrome->tab_ids[index]);
+        list_text(view, x + tab_width - 24, top + 25, CHROME_TEXT, 0, 0xFF5F6368u, "\xC3\x97", 2);  // ×
+        add_hit(view, CHROME_HIT_TAB, x, top + 6, tab_width - 28, CHROME_TAB_STRIP_HEIGHT - 6, chrome->tab_ids[index]);
+        add_hit(view, CHROME_HIT_TAB_CLOSE, x + tab_width - 28, top + 6, 26, CHROME_TAB_STRIP_HEIGHT - 6, chrome->tab_ids[index]);
     }
     float plus_x = 8 + tab_width * (float)chrome->tab_count;
     if (plus_x > width - 40)
         plus_x = width - 40;
-    list_text(view, plus_x + 10, 25, 18, 0, 0xFF5F6368u, "+", 1);
-    add_hit(view, CHROME_HIT_NEW_TAB, plus_x, 4, 32, CHROME_TAB_STRIP_HEIGHT - 4, 0);
-    // Toolbar.
-    float top = CHROME_TAB_STRIP_HEIGHT;
-    list_rect(view, 0, top, width, CHROME_TOOLBAR_HEIGHT, 0xFFFFFFFFu, RECT_FILL);
-    list_rect(view, 0, top + CHROME_TOOLBAR_HEIGHT - 1, width, 1, 0xFFDADCE0u, RECT_FILL);
+    plus_x += left;
+    list_text(view, plus_x + 10, top + 25, 18, 0, 0xFF5F6368u, "+", 1);
+    add_hit(view, CHROME_HIT_NEW_TAB, plus_x, top + 4, 32, CHROME_TAB_STRIP_HEIGHT - 4, 0);
+}
+
+// The toolbar in its rect: back, forward, reload or stop, the URL field, the console button.
+static void build_toolbar(ChromeView *view, const ChromeFrame *frame, const FontMetrics *metrics, ChromeRect rect)
+{
+    const ChromeShown *chrome = frame->shown;
+    float left = rect.x;
+    float top = rect.y;
+    float width = rect.width;
+    list_rect(view, left, top, width, rect.height, 0xFFFFFFFFu, RECT_FILL);
+    list_rect(view, left, top + CHROME_TOOLBAR_HEIGHT - 1, width, 1, 0xFFDADCE0u, RECT_FILL);
     uint32_t enabled = 0xFF3C4043u;
     uint32_t disabled = 0xFFBDC1C6u;
-    list_text(view, 12, top + 27, 20, 0, chrome->can_go_back ? enabled : disabled, "\xE2\x86\x90", 3);                             // ←
-    list_text(view, 12 + CHROME_BUTTON_WIDTH, top + 27, 20, 0, chrome->can_go_forward ? enabled : disabled, "\xE2\x86\x92", 3);  // →
+    list_text(view, left + 12, top + 27, 20, 0, chrome->can_go_back ? enabled : disabled, "\xE2\x86\x90", 3);                             // ←
+    list_text(view, left + 12 + CHROME_BUTTON_WIDTH, top + 27, 20, 0, chrome->can_go_forward ? enabled : disabled, "\xE2\x86\x92", 3);  // →
     // While a page loads, the reload button is the stop button, as in other browsers.
     if (chrome->loading)
-        list_text(view, 12 + CHROME_BUTTON_WIDTH * 2, top + 27, 20, 0, enabled, "\xC3\x97", 2);  // ×
+        list_text(view, left + 12 + CHROME_BUTTON_WIDTH * 2, top + 27, 20, 0, enabled, "\xC3\x97", 2);  // ×
     else
-        list_text(view, 12 + CHROME_BUTTON_WIDTH * 2, top + 27, 18, 0, enabled, "\xE2\x86\xBB", 3);  // ↻
-    add_hit(view, CHROME_HIT_BACK, 4, top, CHROME_BUTTON_WIDTH, CHROME_TOOLBAR_HEIGHT, 0);
-    add_hit(view, CHROME_HIT_FORWARD, 4 + CHROME_BUTTON_WIDTH, top, CHROME_BUTTON_WIDTH, CHROME_TOOLBAR_HEIGHT, 0);
-    add_hit(view, chrome->loading ? CHROME_HIT_STOP : CHROME_HIT_RELOAD, 4 + CHROME_BUTTON_WIDTH * 2, top, CHROME_BUTTON_WIDTH, CHROME_TOOLBAR_HEIGHT, 0);
+        list_text(view, left + 12 + CHROME_BUTTON_WIDTH * 2, top + 27, 18, 0, enabled, "\xE2\x86\xBB", 3);  // ↻
+    add_hit(view, CHROME_HIT_BACK, left + 4, top, CHROME_BUTTON_WIDTH, CHROME_TOOLBAR_HEIGHT, 0);
+    add_hit(view, CHROME_HIT_FORWARD, left + 4 + CHROME_BUTTON_WIDTH, top, CHROME_BUTTON_WIDTH, CHROME_TOOLBAR_HEIGHT, 0);
+    add_hit(view, chrome->loading ? CHROME_HIT_STOP : CHROME_HIT_RELOAD, left + 4 + CHROME_BUTTON_WIDTH * 2, top, CHROME_BUTTON_WIDTH, CHROME_TOOLBAR_HEIGHT,
+            0);
     float url_x = 8 + CHROME_BUTTON_WIDTH * 3 + 8;
     float url_width = width - url_x - 8 - CHROME_BUTTON_WIDTH;
     if (url_width < 40)
         url_width = 40;
+    url_x += left;
     view->url_x = url_x;
+    view->url_y = top;
     view->url_width = url_width;
     int url_focused = view->focus == CHROME_FOCUS_URL;
     list_rect(view, url_x, top + 6, url_width, CHROME_TOOLBAR_HEIGHT - 12, url_focused ? 0xFFFFFFFFu : 0xFFF1F3F4u, RECT_ROUND | (56u << 8));
@@ -391,24 +414,26 @@ static void build_strip_and_toolbar(ChromeView *view, const ChromeFrame *frame, 
         list_rect(view, text_x - shift + caret_offset, top + 12, 1, CHROME_TOOLBAR_HEIGHT - 24, 0xFF202124u, RECT_FILL);
     list_unclip(view);
     add_hit(view, CHROME_HIT_URL, url_x, top + 6, url_width, CHROME_TOOLBAR_HEIGHT - 12, 0);
-    list_text(view, width - CHROME_BUTTON_WIDTH + 6, top + 26, 15, TEXT_MONOSPACE, view->console_open ? 0xFF1A73E8u : enabled, ">_", 2);
-    add_hit(view, CHROME_HIT_CONSOLE_TOGGLE, width - CHROME_BUTTON_WIDTH, top, CHROME_BUTTON_WIDTH, CHROME_TOOLBAR_HEIGHT, 0);
+    list_text(view, left + width - CHROME_BUTTON_WIDTH + 6, top + 26, 15, TEXT_MONOSPACE, view->console_open ? 0xFF1A73E8u : enabled, ">_", 2);
+    add_hit(view, CHROME_HIT_CONSOLE_TOGGLE, left + width - CHROME_BUTTON_WIDTH, top, CHROME_BUTTON_WIDTH, CHROME_TOOLBAR_HEIGHT, 0);
     if (chrome->progress > 0 && chrome->progress < 1)
-        list_rect(view, 0, top + CHROME_TOOLBAR_HEIGHT - 2, width * chrome->progress, 2, 0xFF1A73E8u, RECT_FILL);
+        list_rect(view, left, top + CHROME_TOOLBAR_HEIGHT - 2, width * chrome->progress, 2, 0xFF1A73E8u, RECT_FILL);
 }
 
-static void build_console(ChromeView *view, const ChromeFrame *frame, const FontMetrics *metrics, float top)
+static void build_console(ChromeView *view, const ChromeFrame *frame, const FontMetrics *metrics, ChromeRect rect)
 {
-    float width = frame->width;
-    float height = chrome_console_height(view, frame->height);
-    list_rect(view, 0, top, width, height, 0xFFFFFFFFu, RECT_FILL);
-    list_rect(view, 0, top, width, 1, 0xFFDADCE0u, RECT_FILL);
+    float left = rect.x;
+    float top = rect.y;
+    float width = rect.width;
+    float height = rect.height;
+    list_rect(view, left, top, width, height, 0xFFFFFFFFu, RECT_FILL);
+    list_rect(view, left, top, width, 1, 0xFFDADCE0u, RECT_FILL);
     float input_top = top + height - CHROME_CONSOLE_LINE - 8;
     // The console's last lines that fit above the input line, newest at the bottom.
     float y = input_top - 4;
     const char *text = frame->console ? frame->console : "";
     size_t end = frame->console ? frame->console_length : 0;
-    list_clip(view, 0, top + 1, width, height - CHROME_CONSOLE_LINE - 10);
+    list_clip(view, left, top + 1, width, height - CHROME_CONSOLE_LINE - 10);
     while (end > 0 && y > top + 4) {
         size_t start = end;
         while (start > 0 && text[start - 1] != '\n')
@@ -416,19 +441,20 @@ static void build_console(ChromeView *view, const ChromeFrame *frame, const Font
         size_t line_length = end - start;
         if (line_length > 0 || start > 0) {
             int error = line_length >= 5 && (memcmp(text + start, "Uncau", 5) == 0 || memcmp(text + start, "Error", 5) == 0);
-            list_text(view, 8, y, CHROME_CONSOLE_TEXT, TEXT_MONOSPACE, error ? 0xFFD93025u : 0xFF202124u, text + start, line_length);
+            list_text(view, left + 8, y, CHROME_CONSOLE_TEXT, TEXT_MONOSPACE, error ? 0xFFD93025u : 0xFF202124u, text + start, line_length);
             y -= CHROME_CONSOLE_LINE;
         }
         end = start > 0 ? start - 1 : 0;
     }
     list_unclip(view);
-    list_rect(view, 0, input_top - 2, width, 1, 0xFFE8EAEDu, RECT_FILL);
-    list_text(view, 8, input_top + 12, CHROME_CONSOLE_TEXT, TEXT_MONOSPACE, 0xFF1A73E8u, ">", 1);
-    list_text(view, 22, input_top + 12, CHROME_CONSOLE_TEXT, TEXT_MONOSPACE, 0xFF202124u, view->console_editor.text, view->console_editor.length);
+    list_rect(view, left, input_top - 2, width, 1, 0xFFE8EAEDu, RECT_FILL);
+    list_text(view, left + 8, input_top + 12, CHROME_CONSOLE_TEXT, TEXT_MONOSPACE, 0xFF1A73E8u, ">", 1);
+    list_text(view, left + 22, input_top + 12, CHROME_CONSOLE_TEXT, TEXT_MONOSPACE, 0xFF202124u, view->console_editor.text, view->console_editor.length);
     if (view->focus == CHROME_FOCUS_CONSOLE)
-        list_rect(view, 22 + layout_measure_text(metrics, FONT_FACE_MONOSPACE, CHROME_CONSOLE_TEXT, view->console_editor.text, view->console_editor.caret),
+        list_rect(view,
+                  left + 22 + layout_measure_text(metrics, FONT_FACE_MONOSPACE, CHROME_CONSOLE_TEXT, view->console_editor.text, view->console_editor.caret),
                   input_top, 1, CHROME_CONSOLE_LINE, 0xFF202124u, RECT_FILL);
-    add_hit(view, CHROME_HIT_CONSOLE_INPUT, 0, input_top - 2, width, CHROME_CONSOLE_LINE + 10, 0);
+    add_hit(view, CHROME_HIT_CONSOLE_INPUT, left, input_top - 2, width, CHROME_CONSOLE_LINE + 10, 0);
 }
 
 // A <select>'s options as a list over the page.
@@ -463,13 +489,17 @@ static void build_select(ChromeView *view, const ChromeFrame *frame)
 
 // The URL field as a palette (#85): what browser_palette lists for its text, hung under the
 // field. The core ranks; this only draws the first rows and keeps which one is highlighted.
-static void build_palette(ChromeView *view, const FontMetrics *metrics, const BrowserPalette *palette)
+static void build_palette(ChromeView *view, const ChromeFrame *frame, const FontMetrics *metrics, const BrowserPalette *palette)
 {
     float x = view->url_x;
-    float top = CHROME_TAB_STRIP_HEIGHT + CHROME_TOOLBAR_HEIGHT - 4;
+    float top = view->url_y + CHROME_TOOLBAR_HEIGHT - 4;
     float width = view->url_width;
     uint32_t rows = palette->count < CHROME_PALETTE_ROWS_SHOWN ? palette->count : CHROME_PALETTE_ROWS_SHOWN;
     float height = CHROME_PALETTE_ROW * (float)(rows > 0 ? rows : 1) + 8;
+    // A toolbar the layout put at the bottom of the window: the list opens upward instead of off
+    // the screen. The default toolbar is at the top, where there is always room below.
+    if (top + height > frame->height && view->url_y + 4 - height >= 0)
+        top = view->url_y + 4 - height;
     list_rect(view, x, top, width, height, 0xFFFFFFFFu, RECT_ROUND | (16u << 8));
     list_rect(view, x, top, width, height, 0xFFDADCE0u, RECT_OUTLINE | RECT_ROUND | (16u << 8));
     if (rows == 0) {
@@ -505,23 +535,28 @@ void chrome_build(ChromeView *view, const ChromeFrame *frame, const FontMetrics 
     list_word(view, 0);
     list_float(view, 0);
     list_float(view, 0);
-    build_strip_and_toolbar(view, frame, metrics);
+    const ChromeLayout *layout = frame->layout;
+    if (layout->tabs.width > 0 && layout->tabs.height > 0)
+        build_tabs(view, frame, metrics, layout->tabs);
+    if (layout->toolbar.width > 0 && layout->toolbar.height > 0)
+        build_toolbar(view, frame, metrics, layout->toolbar);
     const char *status = frame->shown->status;
     if (status[0]) {
         size_t length = strlen(status);
         float width = layout_measure_text(metrics, FONT_FACE_REGULAR, 12, status, length) + 16;
-        float top = frame->page_top + frame->page_height - 22;
-        list_rect(view, frame->page_left, top, width, 22, 0xFFF1F3F4u, RECT_FILL);
-        list_text(view, frame->page_left + 8, top + 15, 12, 0, 0xFF3C4043u, status, length);
+        float top = layout->page.y + layout->page.height - 22;
+        list_rect(view, layout->page.x, top, width, 22, 0xFFF1F3F4u, RECT_FILL);
+        list_text(view, layout->page.x + 8, top + 15, 12, 0, 0xFF3C4043u, status, length);
     }
-    if (view->console_open)
-        build_console(view, frame, metrics, CHROME_HEIGHT + chrome_area_height(view, frame->height));
+    if (view->console_open && layout->console.width > 0 && layout->console.height > 0)
+        build_console(view, frame, metrics, layout->console);
     if (frame->select->active)
         build_select(view, frame);
-    if (view->focus == CHROME_FOCUS_URL) {
+    // The palette hangs under the URL field, so it needs the field on screen.
+    if (view->focus == CHROME_FOCUS_URL && layout->toolbar.width > 0 && layout->toolbar.height > 0) {
         BrowserPalette palette;
         browser_palette(view->url_editor.text, view->url_editor.length, &palette);
         if (palette.mode != PALETTE_ADDRESS)
-            build_palette(view, metrics, &palette);
+            build_palette(view, frame, metrics, &palette);
     }
 }

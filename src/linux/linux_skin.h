@@ -309,9 +309,10 @@ typedef struct App {
     ShownField field;
     ChromeSelect select;
     ShownVideo videos[SKIN_VIDEOS];
-    // #104: where the core put the page in the panel area (width 0: the whole area, as before
-    // any panel) and the panels beside it.
-    float shown_page[4];
+    // #104/#105: where the core put the page and the chrome's pieces in the window (laid_out 0:
+    // no answer yet, chrome_default_layout stands in) and the panels beside them.
+    uint8_t shown_laid_out;
+    ChromeLayout shown_layout;
     uint32_t shown_panel_count;
     ShownPanel shown_panels[SKIN_PANELS];
     uint32_t video_count;
@@ -349,10 +350,11 @@ typedef struct App {
     GlyphCache glyphs;
     ChromeView view;            // #105: focus, the line editors, the chrome's list and hits (src/c/chrome.h)
     uint32_t field_serial;      // ShownField.serial the editor was loaded from
-    // #104, UI thread: the page's rect in the panel area as last read from shown_page (on_show), and
-    // the area last posted. Every page coordinate goes through it.
-    float page_rect[4];
-    float posted_area[2];
+    // #104/#105, UI thread: the layout as last read from shown_layout (on_show), and the area last
+    // posted. Every page and chrome coordinate goes through it (layout_of).
+    uint8_t laid_out;
+    ChromeLayout layout;
+    float posted_area[3];     // width, height, console shown
     float scroll_x;             // CSS px of the active tab's page at the view's top-left
     float scroll_y;
     uint32_t scrolled_tab;      // the tab scroll_x/y belong to

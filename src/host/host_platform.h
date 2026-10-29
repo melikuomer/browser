@@ -123,6 +123,9 @@ typedef struct HostPlatform {
     // core then keeps no panels), as every test before #104 ran.
     int panels_enabled;
     float page_rect[4];
+    float toolbar_rect[4];      // #105: the chrome's pieces as the core placed them
+    float tabs_rect[4];
+    float console_rect[4];
     uint32_t panel_count;
     HostPanel panels[HOST_PANEL_LIMIT];
     // Media (#89): the codec-free decoder and sink (media_fake.h) on this platform's clock, and

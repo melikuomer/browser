@@ -124,50 +124,46 @@ static float window_height(App *app)
     return (float)app->height / app->density;
 }
 
-static int has_page_rect(App *app)
+// The page's and the chrome's rects, CSS px of the window: the core's answer, or before the
+// first one the same arithmetic the shipped layout lines make (chrome_default_layout).
+static const ChromeLayout *layout_of(App *app)
 {
-    return app->page_rect[2] > 0 && app->page_rect[3] > 0;
+    if (!app->laid_out)
+        chrome_default_layout(view_width(app), window_height(app), app->view.console_open, &app->layout);
+    return &app->layout;
 }
 
 static float page_left(App *app)
 {
-    return has_page_rect(app) ? app->page_rect[0] : 0;
+    return layout_of(app)->page.x;
 }
 
 static float page_top(App *app)
 {
-    return CHROME_HEIGHT + (has_page_rect(app) ? app->page_rect[1] : 0);
+    return layout_of(app)->page.y;
 }
 
 static float page_width(App *app)
 {
-    return has_page_rect(app) ? app->page_rect[2] : view_width(app);
+    return layout_of(app)->page.width;
 }
 
 static float page_height(App *app)
 {
-    if (!has_page_rect(app))
-        return chrome_area_height(&app->view, window_height(app));
-    // The area may have shrunk (the console opened) before the core laid the panels out again.
-    float bottom = app->page_rect[1] + app->page_rect[3];
-    float height = bottom > chrome_area_height(&app->view, window_height(app)) ? chrome_area_height(&app->view, window_height(app)) - app->page_rect[1] : app->page_rect[3];
-    return height > 0 ? height : 0;
+    return layout_of(app)->page.height;
 }
 
 // The panel under (x, y) in CSS px of the window, and the point in its own coordinates.
 static int panel_at(App *app, float x, float y, uint32_t *panel, float *panel_x, float *panel_y)
 {
     int found = 0;
-    float area_y = y - CHROME_HEIGHT;
-    if (area_y < 0 || area_y >= chrome_area_height(&app->view, window_height(app)))
-        return 0;
     pthread_rwlock_rdlock(&app->lock);
     for (uint32_t index = 0; index < app->shown_panel_count && !found; index++) {
         const ShownPanel *shown = &app->shown_panels[index];
-        if (x >= shown->x && x < shown->x + shown->width && area_y >= shown->y && area_y < shown->y + shown->height) {
+        if (x >= shown->x && x < shown->x + shown->width && y >= shown->y && y < shown->y + shown->height) {
             *panel = shown->id;
             *panel_x = x - shown->x;
-            *panel_y = area_y - shown->y;
+            *panel_y = y - shown->y;
             found = 1;
         }
     }
@@ -234,11 +230,10 @@ static void send_viewport(App *app)
         return;
     // The area first: when it changes, the core lays the panels out again and the page rect it
     // sends back posts the page's size here once more.
-    float area[2] = {view_width(app), chrome_area_height(&app->view, window_height(app))};
-    if (area[0] != app->posted_area[0] || area[1] != app->posted_area[1]) {
-        app->posted_area[0] = area[0];
-        app->posted_area[1] = area[1];
-        post(app, browser_post_panel_area(app->browser, area[0], area[1]));
+    float area[3] = {view_width(app), window_height(app), app->view.console_open ? 1.0f : 0.0f};
+    if (memcmp(area, app->posted_area, sizeof area) != 0) {
+        memcpy(app->posted_area, area, sizeof area);
+        post(app, browser_post_panel_area(app->browser, area[0], area[1], app->view.console_open));
     }
     post(app, browser_post_viewport(app->browser, page_width(app), page_height(app), app->scroll_x, app->scroll_y, app->density));
 }
@@ -438,19 +433,13 @@ static void paint(App *app)
         return;
     pthread_rwlock_rdlock(&app->lock);
     ShownTab *shown = active_shown(app);
-    int32_t chrome_pixels = (int32_t)(CHROME_HEIGHT * app->density + 0.5f);
-    int32_t console_pixels = (int32_t)(chrome_console_height(&app->view, window_height(app)) * app->density + 0.5f);
-    // Without panels the page takes the whole area in whole device pixels, exactly as before #104.
-    int32_t page_left_pixels = 0;
-    int32_t page_top_pixels = chrome_pixels;
-    int32_t page_width_pixels = app->width;
-    int32_t page_pixels = app->height - chrome_pixels - console_pixels;
-    if (has_page_rect(app)) {
-        page_left_pixels = (int32_t)(page_left(app) * app->density + 0.5f);
-        page_top_pixels = (int32_t)(page_top(app) * app->density + 0.5f);
-        page_width_pixels = (int32_t)(page_width(app) * app->density + 0.5f);
-        page_pixels = (int32_t)(page_height(app) * app->density + 0.5f);
-    }
+    // Edges rounded to device pixels one by one, so a panel and the page beside it meet without
+    // a gap or an overlap.
+    const ChromeLayout *layout = layout_of(app);
+    int32_t page_left_pixels = (int32_t)(layout->page.x * app->density + 0.5f);
+    int32_t page_top_pixels = (int32_t)(layout->page.y * app->density + 0.5f);
+    int32_t page_width_pixels = (int32_t)((layout->page.x + layout->page.width) * app->density + 0.5f) - page_left_pixels;
+    int32_t page_pixels = (int32_t)((layout->page.y + layout->page.height) * app->density + 0.5f) - page_top_pixels;
     if (shown && shown->list) {
         draw_list(app, shown->list, shown->length, page_left_pixels, page_top_pixels, page_width_pixels, page_pixels, app->scroll_x, app->scroll_y, shown,
                   0xFFFFFFFFu);
@@ -462,11 +451,9 @@ static void paint(App *app)
     for (uint32_t index = 0; index < app->shown_panel_count; index++) {
         const ShownPanel *panel = &app->shown_panels[index];
         int32_t left = (int32_t)(panel->x * app->density + 0.5f);
-        int32_t top = chrome_pixels + (int32_t)(panel->y * app->density + 0.5f);
+        int32_t top = (int32_t)(panel->y * app->density + 0.5f);
         int32_t right = (int32_t)((panel->x + panel->width) * app->density + 0.5f);
-        int32_t bottom = chrome_pixels + (int32_t)((panel->y + panel->height) * app->density + 0.5f);
-        if (bottom > app->height - console_pixels)
-            bottom = app->height - console_pixels;
+        int32_t bottom = (int32_t)((panel->y + panel->height) * app->density + 0.5f);
         draw_list(app, panel->list, panel->length, left, top, right - left, bottom - top, 0, 0, NULL, 0xFFFFFFFFu);
     }
     ChromeFrame frame = {
@@ -476,9 +463,7 @@ static void paint(App *app)
         .select = &app->select,
         .console = app->console,
         .console_length = app->console_length,
-        .page_left = page_left(app),
-        .page_top = page_top(app),
-        .page_height = page_height(app),
+        .layout = layout,
     };
     chrome_build(&app->view, &frame, &app->metrics);
     draw_list(app, app->view.list, app->view.list_length, 0, 0, app->width, app->height, 0, 0, NULL, 0);
@@ -1255,10 +1240,14 @@ static void set_title(App *app, const char *title)
 static void on_show(App *app)
 {
     pthread_rwlock_wrlock(&app->lock);
-    // #104: the page moved or changed size beside panels: the core lays it out for its new rect.
-    int page_moved = memcmp(app->page_rect, app->shown_page, sizeof app->page_rect) != 0;
-    if (page_moved)
-        memcpy(app->page_rect, app->shown_page, sizeof app->page_rect);
+    // #104/#105: the core placed the page and the chrome again (a panel, the console, a resize):
+    // when the page's rect changed, the core lays it out for the new one.
+    ChromeRect page_before = layout_of(app)->page;
+    if (app->shown_laid_out) {
+        app->laid_out = 1;
+        app->layout = app->shown_layout;
+    }
+    int page_moved = memcmp(&page_before, &layout_of(app)->page, sizeof page_before) != 0;
     ShownTab *shown = active_shown(app);
     float scroll_x = app->scroll_x;
     float scroll_y = app->scroll_y;

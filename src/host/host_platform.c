@@ -676,6 +676,14 @@ static void host_panels(void *context, const PlatformPanels *panels)
     host->page_rect[1] = panels->page_y;
     host->page_rect[2] = panels->page_width;
     host->page_rect[3] = panels->page_height;
+    const PlatformRect *pieces[3] = {&panels->tabs, &panels->toolbar, &panels->console};
+    float *rects[3] = {host->tabs_rect, host->toolbar_rect, host->console_rect};
+    for (uint32_t piece = 0; piece < 3; piece++) {
+        rects[piece][0] = pieces[piece]->x;
+        rects[piece][1] = pieces[piece]->y;
+        rects[piece][2] = pieces[piece]->width;
+        rects[piece][3] = pieces[piece]->height;
+    }
     for (uint32_t index = 0; index < host->panel_count; index++) {
         free(host->panels[index].list);
         host->panels[index].list = NULL;

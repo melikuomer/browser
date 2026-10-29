@@ -1,0 +1,4 @@
+n per side: {'a': 15, 'b': 15, 'a2': 15}
+median ns: A 722.6  B 750.1  A2 726.0
+min ns:    A 707.4  B 734.0  A2 707.6
+B/A median 1.038, min 1.038; floor A2/A median 1.005, min 1.000

@@ -126,20 +126,33 @@ const char *config_value(const ConfigTree *tree, ConfigKeyId key, uint32_t tab, 
 // CONFIG_SWITCH keys: 1 for on.
 int config_switch(const ConfigTree *tree, ConfigKeyId key, uint32_t tab, const char *host);
 
-// A layout line's value (#104): "<parent> <kind> <fraction> [<source> [active|<tab id>]]", kind
-// split-x, split-y, page or view (a view names a source). Only the shape is checked here: which
-// sources exist and whether the parents form a tree is the panel tree's business each refresh
-// (panels.c), so a file naming a source a later build dropped still loads.
+// A layout line's value (#104): "<parent> <kind> <size> [<source> [active|<tab id>]]", kind
+// split-x, split-y, page or view (a view names a source), or since #105 one of the chrome's
+// pieces: tabs, toolbar, console. Only the shape is checked here: which sources exist and
+// whether the parents form a tree is the panel tree's business each refresh (panels.c), so a
+// file naming a source a later build dropped still loads.
+//
+// The size is the node's extent along its parent's axis, one of three forms (#105):
+//   0.3        a share: what the fixed siblings leave is divided in proportion to the shares
+//   40px       fixed CSS px (the toolbar is 40 px tall at every window size)
+//   0.4,140px  a share with a floor: never less than 140 px while there is room
+// Why px at all: the tab strip and toolbar are fixed heights today, and a share of the window
+// would make them grow with it. Why the floor: the console has always been 40 % of the window
+// but at least 140 px, and the default layout has to reproduce today's chrome exactly.
 enum {
     CONFIG_PANEL_SPLIT_X = 1,
     CONFIG_PANEL_SPLIT_Y = 2,
     CONFIG_PANEL_PAGE = 3,
     CONFIG_PANEL_VIEW = 4,
+    CONFIG_PANEL_TABS = 5,
+    CONFIG_PANEL_TOOLBAR = 6,
+    CONFIG_PANEL_CONSOLE = 7,
 };
 typedef struct ConfigPanelLine {
     uint32_t parent;     // 0: the root's place
     uint8_t kind;        // CONFIG_PANEL_*
-    float fraction;      // of the parent's extent, (0, 1]
+    float fraction;      // the share, (0, 1]; 0 when the size is fixed px
+    float pixels;        // fixed px (fraction 0), or the share's floor (0: none)
     const char *source;  // into the value; NULL unless a view
     size_t source_length;
     uint32_t tab;        // 0: the active tab

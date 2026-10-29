@@ -30,7 +30,7 @@ const ConfigKey config_keys[CONFIG_KEY_COUNT] = {
                                       "Pause muted autoplay videos while off screen and free their decoders (they resume in view)"},
     // #104: a node of the panel layout. Set by panel.add / panel.close or by hand; one line per node.
     [CONFIG_LAYOUT] = {"layout", CONFIG_TEXT, "", NULL, CONFIG_SCOPE_PANEL,
-                       "A panel's place: parent, split-x/split-y/page/view, fraction, and a view's source and tab"},
+                       "A panel's place: parent, split-x/split-y/page/view/tabs/toolbar/console, size, and a view's source and tab"},
 };
 
 int config_key_find(const char *name, size_t length)
@@ -200,7 +200,7 @@ int config_panel_parse(const char *value, size_t length, ConfigPanelLine *line, 
     char *end = NULL;
     unsigned long parent = word_length > 0 && word_length < 11 ? strtoul(word, &end, 10) : 0;
     if (word_length == 0 || word_length >= 11 || parent > UINT32_MAX || end != word + word_length) {
-        snprintf(error, error_capacity, "layout wants '<parent> <kind> <fraction> [<source> [active|<tab>]]'; '%.*s' is not a parent id",
+        snprintf(error, error_capacity, "layout wants '<parent> <kind> <size> [<source> [active|<tab>]]'; '%.*s' is not a parent id",
                  (int)(word_length > 20 ? 20 : word_length), word);
         return -1;
     }
@@ -214,25 +214,50 @@ int config_panel_parse(const char *value, size_t length, ConfigPanelLine *line, 
         line->kind = CONFIG_PANEL_PAGE;
     else if (word_length == 4 && memcmp(word, "view", 4) == 0)
         line->kind = CONFIG_PANEL_VIEW;
+    else if (word_length == 4 && memcmp(word, "tabs", 4) == 0)
+        line->kind = CONFIG_PANEL_TABS;
+    else if (word_length == 7 && memcmp(word, "toolbar", 7) == 0)
+        line->kind = CONFIG_PANEL_TOOLBAR;
+    else if (word_length == 7 && memcmp(word, "console", 7) == 0)
+        line->kind = CONFIG_PANEL_CONSOLE;
     else {
-        snprintf(error, error_capacity, "layout: '%.*s' is not split-x, split-y, page or view", (int)(word_length > 20 ? 20 : word_length), word);
+        snprintf(error, error_capacity, "layout: '%.*s' is not split-x, split-y, page, view, tabs, toolbar or console",
+                 (int)(word_length > 20 ? 20 : word_length), word);
         return -1;
     }
     word_length = next_word(value, length, &at, &word);
     char number[24];
     if (word_length == 0 || word_length >= sizeof number) {
-        snprintf(error, error_capacity, "layout: a fraction (0 to 1) must follow the kind");
+        snprintf(error, error_capacity, "layout: a size (a share 0 to 1, '40px' or '0.4,140px') must follow the kind");
         return -1;
     }
     memcpy(number, word, word_length);
     number[word_length] = 0;
+    // "<share>", "<n>px" or "<share>,<n>px": one strtof per number, and the whole word must be
+    // used, so "0.5x" or "40 px" is refused here rather than read as something else.
     char *number_end = NULL;
-    float fraction = strtof(number, &number_end);
-    if (number_end != number + word_length || !(fraction > 0.0f && fraction <= 1.0f)) {
-        snprintf(error, error_capacity, "layout: '%s' is not a fraction above 0 and at most 1", number);
+    float first = strtof(number, &number_end);
+    int sized = 0;
+    if (number_end == number + word_length && first > 0.0f && first <= 1.0f) {
+        line->fraction = first;
+        sized = 1;
+    } else if (number_end != number && strcmp(number_end, "px") == 0 && first > 0.0f && first <= 100000.0f) {
+        line->pixels = first;
+        sized = 1;
+    } else if (number_end != number && *number_end == ',' && first > 0.0f && first <= 1.0f) {
+        char *floor_start = number_end + 1;
+        char *floor_end = NULL;
+        float floor = strtof(floor_start, &floor_end);
+        if (floor_end != floor_start && strcmp(floor_end, "px") == 0 && floor > 0.0f && floor <= 100000.0f) {
+            line->fraction = first;
+            line->pixels = floor;
+            sized = 1;
+        }
+    }
+    if (!sized) {
+        snprintf(error, error_capacity, "layout: '%s' is not a size (a share above 0 and at most 1, '40px' or '0.4,140px')", number);
         return -1;
     }
-    line->fraction = fraction;
     word_length = next_word(value, length, &at, &word);
     if (line->kind != CONFIG_PANEL_VIEW) {
         if (word_length) {

@@ -125,6 +125,7 @@ typedef struct ChromeView {
     int console_open;
     uint32_t palette_selected;  // the highlighted palette entry while the URL field lists some
     float url_x;                // the URL field as last built, CSS px: the palette hangs under it
+    float url_y;                // the toolbar's top
     float url_width;
     char *list;                 // the chrome's display list, rebuilt per paint
     size_t list_length;
@@ -132,6 +133,25 @@ typedef struct ChromeView {
     ChromeHit hits[CHROME_HITS];
     uint32_t hit_count;
 } ChromeView;
+
+// #105: where the page and the chrome's pieces are in the window, CSS px. The core places them
+// from the layout lines (panels.c; Platform.panels brings them); an empty rect is a piece the
+// layout leaves out, and it is neither drawn nor hit.
+typedef struct ChromeRect {
+    float x, y, width, height;
+} ChromeRect;
+
+typedef struct ChromeLayout {
+    ChromeRect page;
+    ChromeRect tabs;
+    ChromeRect toolbar;
+    ChromeRect console;
+} ChromeLayout;
+
+// What the shipped layout lines (config_shipped.c) place, computed here for a skin that has no
+// answer from the core yet (its first paint, or a core with no config at all). The two are the
+// same arithmetic and test_chrome holds them equal; the core's answer wins once it arrives.
+void chrome_default_layout(float width, float height, int console_open, ChromeLayout *layout);
 
 // One paint's inputs besides the view. Pointers are the skin's copies, read under its lock.
 typedef struct ChromeFrame {
@@ -141,13 +161,12 @@ typedef struct ChromeFrame {
     const ChromeSelect *select;
     const char *console;  // the active tab's console text (NULL: none)
     size_t console_length;
-    float page_left;     // the page's rect in the window, CSS px: the status bubble sits on its
-    float page_top;      // bottom-left corner
-    float page_height;
+    const ChromeLayout *layout;  // the status bubble sits on the page's bottom-left corner
 } ChromeFrame;
 
-// Rebuilds view->list and view->hits: the strip and toolbar, the status bubble, the console
-// when open, the select when active, the palette when the URL field lists entries. Text is
+// Rebuilds view->list and view->hits: the strip and the toolbar in their rects, the status
+// bubble, the console in its rect when open, the select when active, the palette under the URL
+// field when it lists entries. Text is
 // measured with metrics (the skin's glyph source), so the list matches what raster.c draws.
 void chrome_build(ChromeView *view, const ChromeFrame *frame, const FontMetrics *metrics);
 void chrome_view_free(ChromeView *view);
@@ -155,10 +174,6 @@ void chrome_view_free(ChromeView *view);
 // The region under (x, y) in window CSS px as last built, or NULL. Overlays win (added last).
 const ChromeHit *chrome_hit_at(const ChromeView *view, float x, float y);
 
-// The console's height (0 when closed) and the area between the toolbar and the console, for a
-// window window_height CSS px tall.
-float chrome_console_height(const ChromeView *view, float window_height);
-float chrome_area_height(const ChromeView *view, float window_height);
 
 void chrome_editor_set(ChromeLineEditor *editor, const char *text, size_t length);
 void chrome_editor_insert(ChromeLineEditor *editor, const char *text, size_t length);

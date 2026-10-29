@@ -1,0 +1,26 @@
+1200x657: 5 screens
+333x211: 5 screens
+1200x657: 5 screens
+333x211: 5 screens
+1200x657: 5 screens
+333x211: 5 screens
+A/A 1200x657-console.png: identical
+base/B 1200x657-console.png: identical
+A/A 1200x657-palette.png: identical
+base/B 1200x657-palette.png: identical
+A/A 1200x657-select.png: identical
+base/B 1200x657-select.png: identical
+A/A 1200x657-tabs.png: identical
+base/B 1200x657-tabs.png: identical
+A/A 1200x657-url-focus.png: identical
+base/B 1200x657-url-focus.png: identical
+A/A 333x211-console.png: identical
+base/B 333x211-console.png: 333x211: 102 rows differ, y 71..205, x 0..332, 6901 pixels
+A/A 333x211-palette.png: identical
+base/B 333x211-palette.png: 333x211: 97 rows differ, y 71..201, x 0..332, 4198 pixels
+A/A 333x211-select.png: identical
+base/B 333x211-select.png: 333x211: 211 rows differ, y 0..210, x 0..332, 46409 pixels
+A/A 333x211-tabs.png: identical
+base/B 333x211-tabs.png: 333x211: 1 rows differ, y 72..72, x 0..16, 17 pixels
+A/A 333x211-url-focus.png: identical
+base/B 333x211-url-focus.png: 333x211: 97 rows differ, y 71..201, x 0..332, 6896 pixels
