@@ -3300,3 +3300,78 @@ sahibinden.com's public page, diagnostic copies of Cloudflare's files under out/
   F12 fix reverted it fails ("flush still waiting after 60 s"), so it still guards what it was written for. One
   residual window, reported rather than hidden: if job 1 finished in the microseconds between seeing it taken and
   the pause, the precondition check fails with that said.
+
+## #105: panels, phase 2 of 4: the desktop chrome into the core
+
+The brief: the Win32 and Linux chrome (tab list, URL bar with the palette, toolbar buttons, console, find bar) become
+core visualizers over sources; skins shrink to the window, input events, present, clipboard and IME; the default layout
+is shipped config that reproduces today's chrome pixel for pixel. Done in two steps so the second one starts from a
+single copy of the chrome instead of two.
+
+**Step A: one chrome, in the core (src/c/chrome.{h,c}).** Before it, win32_main.c:72-1201 and linux_main.c:137-917
+were the same code twice (diffed: only the hit enum's prefix and the key codes differed). Now:
+- ChromeView (UI thread, window lifetime): focus, the URL / console / field editors, the palette's highlighted row, the
+  list (one buffer grown by doubling, chrome_view_free) and the hit table. No threads, no locks: the skin still copies
+  what the core shows (ChromeShown, ChromeSelect, the console text) under its own lock and hands chrome_build pointers
+  to the copies while it holds it, exactly as paint() read them before.
+- Editing keys are ChromeEditKey; each skin maps its own codes (linux_main.c edit_key: keysyms incl. the keypad;
+  win32_main.c edit_key: VKs). The editor code is the old one, byte for byte.
+- The URL field's Enter (address -> "navigate", a palette row -> its command) and the palette's Up/Down are
+  chrome_url_enter / chrome_palette_move; the skin only posts what comes back.
+- Hit kinds are CHROME_HIT_*; linux_bindings.h and win32_bindings.h keep their button tables (command names per hit)
+  and include chrome.h, so test_browser's table check still covers both.
+- Not moved, on purpose: scrolling (SCROLL_LINE and page keys), the page/panel rects (#104's page_rect), link hit
+  testing on the page, text selection, clipboard and IME. Those are window or page concerns, not chrome.
+- Proof that nothing moved on screen: tests/chrome-screens.sh (5 states x 4 sizes on a private Xvfb, fixed port so the
+  URL text is the same) on the base binary twice is 20/20 byte-identical (the A/A), and base vs step A is 20/20
+  byte-identical. Windows: compiles and passes check-windows.sh; not run (no Windows, no Wine here).
+
+**Step B: the chrome as panels.** The tab strip, the toolbar (back/forward/reload, the URL field with its palette,
+the console button) and the console are panel kinds; the default layout is shipped config; the skins post the whole
+window as the panel area and draw each piece where the core put it.
+- Layout lines gain three kinds, `tabs`, `toolbar`, `console`, and two size forms besides the share: `40px` (fixed)
+  and `0.4,140px` (a share with a floor). config.c config_panel_parse; config.h has the grammar.
+- The question the step A notes left, fixed bars vs fractions: px sizes in the same tree, not a fixed header the tree
+  never sees. A header outside the tree would make "the URL bar placeable anywhere" (the owner's words) a second
+  mechanism; a share ("0.057") would make the toolbar grow with the window. place() (panels.c) gives fixed children
+  their px first, the shares divide what is left, a share under its floor is pinned to it, and the largest share
+  takes the remainder as a subtraction so the last edge lands exactly on the split's edge.
+- The shipped layout (config_shipped.c, ids 1-6): a column (tab strip 34px, toolbar 40px, page) above the console
+  (0.4,140px). A closed console takes no room. chrome.c chrome_default_layout is the same arithmetic for the skin's
+  first paint before the core answers (or a core with no config); test_chrome default_layout_is_the_shipped_layout
+  holds the two equal as floats at 9 sizes x console open/closed.
+- Layers: a user line with a shipped line's id replaces it in that line's place among its siblings (a taller tab strip
+  stays on top). A tree that places no page or no toolbar is replaced by the shipped one (PanelTree.fallback), so a
+  bad hand edit can hide neither the page nor the URL field. A second page or piece of a kind takes no room
+  (claim(): the first met from the root wins). Removing a shipped line is not possible (config_tree_edit only
+  removes the user's); a piece is left out by re-parenting it to an id that does not exist (`panel 3 layout 99 tabs
+  34px`).
+- Console room is its own flag on the area post: browser_post_panel_area(browser, width, height, console_shown).
+  Not browser_post_console_open, which means "send me the console text" and which the Linux skin turns on for
+  --console-file with the console closed: using it laid the page out 0 px tall at 333x211 in the first try.
+- What the core sends: PlatformPanels.tabs/toolbar/console rects beside the page's, and laid_out (0: use the
+  default). The rects are sent when they change; with no view open the panel refresh runs only on an area, console
+  or config change (Browser.panels_layout_dirty), so a load's chrome changes cost one compare, as before #105.
+- The pieces are drawn by the skin (chrome_build over ChromeFrame.layout), not as core display lists: what they show
+  (the URL being edited, its caret, the IME's text) is the UI thread's and changes per keystroke.
+- panel.add's first view turns the page's line into a split-x with the page's id, parent and size (the page and the
+  column inside it); closing the last view puts the page line back, and when that equals the shipped line the user's
+  line is removed instead (panels_close), so add + close leaves config.txt as it was.
+- The palette opens upward when the toolbar is at the window's bottom and there is room above.
+- Pixels: tests/chrome-screens.sh at 1280x800 1024x700 640x480 412x800 1200x657 333x211, base (f20ad54) vs step B:
+  27 of 30 identical; B run twice: 30 of 30 identical. The three differences are 333x211 with the console open: below
+  214 px of window the console used to start at 74 and run past the bottom; now it is flush with the bottom and
+  covers the toolbar's last 3 px. tests/chrome-layouts.sh shows the moved pieces.
+- Known: #104-era user layout lines with ids 1-6 now replace shipped lines (ids collide); such a file usually loses
+  its toolbar and falls back to the shipped tree, hiding those views until panel.add rewrites the file (it removes
+  the user's lines when the tree fell back). Android is unchanged (it posts no area). The find bar: none is drawn
+  today (`find` is a command), so there was nothing to move.
+- Cost, measured (tests/measure/chrome_ab.sh, clang 22.1.8 -O2, 15 rounds x A/B/A2, 41 x 20 000 chrome_build per
+  process, 1280x800, 3 tabs, console alternating; host under load from other lanes, loadavg ~2): B = step B vs A =
+  1a5a133 (step A). Layout recomputed per paint: B/A median 1.036, min 1.030, floor A2/A median 1.003, min 0.994
+  [logs/002808-105-chrome-ab.log, .verdict.txt]: slower by 3.6 % (721 -> 747 ns per chrome_build). Layout held, as a
+  skin does once the core answers: B/A median 1.038, min 1.038, floor 1.005 / 1.000 [logs/002910-105-chrome-ab-sent.log]:
+  slower by 3.8 % (723 -> 750 ns). So the 27 ns is in chrome_build's rect arithmetic, not chrome_default_layout.
+  Accepted: it is chrome, once per paint, and the page's load, layout and raster code is unchanged by step B (the
+  layout.c/raster.c/browser_load paths are not in the diff; the page-load bench posts no panel area, so panels_run
+  returns before any of the new code). The cost of a whole paint was not measured here.

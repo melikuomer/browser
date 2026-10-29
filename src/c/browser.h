@@ -112,9 +112,12 @@ int browser_post_choose_option(Browser *browser, uint32_t select, int32_t index)
 int browser_post_console_line(Browser *browser, const char *text, size_t length);
 // The skin's console panel opened or closed: the core sends the console text only while open.
 int browser_post_console_open(Browser *browser, int open);
-// #104: the area the page and its panels share (CSS px, beside the skin's own chrome). Until a
-// skin posts one, no panel is laid out (Android in this phase). Platform.panels answers.
-int browser_post_panel_area(Browser *browser, float width, float height);
+// #104: the area the page and its panels share, CSS px; since #105 the whole window, the chrome's
+// pieces being panels too, and console_shown is whether the skin shows its console (a closed
+// console takes no room). Not browser_post_console_open: that one only says whether the console
+// text is wanted, which a skin writing it to a file wants with the console closed. Until a skin
+// posts an area, nothing is laid out (Android). Platform.panels answers.
+int browser_post_panel_area(Browser *browser, float width, float height, int console_shown);
 // A click (x, y from the panel's top left; the header's close mark closes it) or a wheel
 // (delta rows) in panel id. kind: 1 click, 2 wheel, 3 close.
 int browser_post_panel_input(Browser *browser, uint32_t panel, int kind, float x, float y, int32_t delta);

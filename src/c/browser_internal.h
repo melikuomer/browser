@@ -491,14 +491,16 @@ struct Browser {
     PanelState panel_states[PANEL_STATE_COUNT];  // scroll and expansion per panel id
     float panel_area_width;        // CSS px; 0: the skin has no panel area (Android, tests)
     float panel_area_height;
+    uint8_t panel_console_shown;   // #105: the skin shows its console (the console panel takes room)
     uint64_t panel_refreshes;      // the refresh count: a state's last-touched mark
     int64_t panel_next_ms;         // the next timed refresh (monotonic), while any panel exists
     uint8_t panels_dirty;          // the layout, the area or a panel's state changed: refresh now
-    uint8_t panels_shown;          // the last refresh sent panels (or a non-default page rect)
+    uint8_t panels_shown;          // the last refresh sent views (they refresh every 250 ms)
+    uint8_t panels_layout_dirty;   // the area, the console's open state or the config changed
     uint32_t panel_sent_count;
     uint32_t panel_sent_ids[PANEL_STATE_COUNT];
     uint64_t panel_sent_hashes[PANEL_STATE_COUNT];  // of each list last sent: an identical list is not sent again
-    float panel_sent_page[4];      // the page rect last sent
+    float panel_sent_rects[16];    // the page's and the chrome pieces' rects last sent
 };
 
 // #104: a click or wheel in a panel, in CSS px from the panel's top left.
@@ -520,7 +522,7 @@ typedef struct PanelInput {
 // next timed refresh, or -1 when no panel exists.
 int64_t panels_run(Browser *browser);
 void panels_input(Browser *browser, const PanelInput *input);
-void panels_area(Browser *browser, float width, float height);
+void panels_area(Browser *browser, float width, float height, int console_shown);
 // panel.add: a view of source for tab (0: whichever is active) beside the page; its id, or 0 with
 // error filled in. panel.close: id's view (0: the newest) goes; -1 when there is none.
 uint32_t panels_add(Browser *browser, const char *source, uint32_t tab, char *error, size_t error_capacity);

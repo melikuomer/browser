@@ -189,9 +189,9 @@ int browser_post_viewport(Browser *browser, float width, float height, float scr
     return post_simple(browser, EVENT_VIEWPORT, &event, sizeof event);
 }
 
-int browser_post_panel_area(Browser *browser, float width, float height)
+int browser_post_panel_area(Browser *browser, float width, float height, int console_shown)
 {
-    float area[2] = {width, height};
+    float area[3] = {width, height, console_shown ? 1.0f : 0.0f};
     return post_simple(browser, EVENT_PANEL_AREA, area, sizeof area);
 }
 
@@ -616,6 +616,7 @@ static void config_use(Browser *browser, ConfigTree *tree)
     const char *engine = config_value(tree, CONFIG_SEARCH_ENGINE, 0, NULL);
     browser->search_engine = strcmp(engine, "duckduckgo") == 0 ? SEARCH_DUCKDUCKGO : strcmp(engine, "custom") == 0 ? SEARCH_CUSTOM : SEARCH_GOOGLE;
     snprintf(browser->search_template, sizeof browser->search_template, "%s", config_value(tree, CONFIG_SEARCH_TEMPLATE, 0, NULL));
+    browser->panels_layout_dirty = 1;
     browser_mark_chrome(browser);
 }
 
@@ -1052,9 +1053,9 @@ static void handle_event(Browser *browser, uint32_t kind, const uint8_t *payload
         tab_image_decoded(browser, payload, length);
         break;
     case EVENT_PANEL_AREA: {
-        float area[2];
+        float area[3];
         memcpy(area, payload, sizeof area);
-        panels_area(browser, area[0], area[1]);
+        panels_area(browser, area[0], area[1], area[2] != 0);
         break;
     }
     case EVENT_PANEL_INPUT: {

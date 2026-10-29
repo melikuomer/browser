@@ -6661,3 +6661,106 @@
   ASan+UBSan gcc 14.2.0 [logs/010134-122-gate-asan.log] "suites failed 0", script_cache 27/0/0 (the SEGV line is
   test_error_log.c:140's deliberate crash child; linux_smoke, DomTest, BrowserTest, raster_diff skipped by design under
   SANITIZE). Done 2026-10-30.
+
+## #105 panels phase 2: the desktop chrome into the core (worker w-992f50, 2026-10-29)
+
+- 22:00 start. claude-usage weekly all-models 64 % (< 85 %). INBOX read up to the 2026-10-28 #131 entry (nothing newer).
+- Phase 0: main (0264a08) merged into viz as f20ad54; its tree equals main's (git diff main f20ad54: 0 lines), which was
+  gated by #138 (suites failed 0 [logs/210600-138-suites.log], ASan+UBSan suites failed 0 [logs/213130-138-asan.log]).
+- Baseline binary: scripts/build-linux.sh dev on f20ad54 -> out/chrome-base-linux [logs/*-105-build-linux-base.log].
+- New tests/chrome-screens.sh BINARY OUT [SIZES]: 5 chrome states (tabs, select open, console with lines, URL focused,
+  palette ">re") at 1280x800 1024x700 640x480 412x800 on a private Xvfb; fixture tests/fixtures/chrome-select.html.
+  A/A on the base binary: 20 of 20 PNGs byte-identical between two runs [logs/*-105-screens-base-aa.log], so cmp is a
+  usable before/after check. Base screens in out/chrome-screens/base (not committed: out/ is build output).
+- Step A (chrome code into the core): src/c/chrome.{h,c} new (181 + 527 lines): ChromeShown/ChromeSelect (were each
+  skin's ShownChrome/ShownSelect), ChromeFocus, ChromeLineEditor + chrome_editor_key over ChromeEditKey (skins map
+  keysyms / VKs: linux_main.c edit_key, win32_main.c edit_key), CHROME_HIT_* (the bindings headers' button tables
+  use them), ChromeView (focus, editors, list, hits), chrome_build (strip, toolbar, status bubble, console, select,
+  palette), chrome_url_enter, chrome_palette_move. linux_main.c 2176 -> 1701 lines, win32_main.c 1715 -> 1251.
+- Linux dev build [logs/*-105-build-linux-chrome.log]; screens after vs base [logs/*-105-screens-after.log]: 20 of 20
+  PNGs byte-identical (cmp). Windows dev exe [logs/*-105-build-windows-dev.log] compiles; check-windows.sh on it
+  "checks passed 8 failed 0" [logs/*-105-check-windows-dev.log]; not run (no Windows here, Wine not installed per
+  INBOX: nothing says it is).
+- tests/test_chrome.c (new suite chrome, in tests/run.sh): "suite chrome: passed 36 failed 0 skipped 0" (single run).
+- Host suites on step A (clang 22.1.8, openjdk 21.0.12.1) [logs/221827-105-suites-stepa.log]: "suites failed 0", exit 0;
+  chrome 36/0/0 (new), browser 200/0/0, about 113/0/0, panels 65/0/0, windows_compile 50/0/0 and macos_compile 46/0/0
+  (one more each than #138: chrome.c compiles for both), linux_smoke 30/0/0, wpt_fast "passed 273 failed 265 skipped 0
+  (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan started
+  [logs/222813-105-asan-stepa.log].
+- Stopped here (worker w-992f50 handed back mid-item; item released to the queue). State for a successor:
+  step A is in the viz worktree UNCOMMITTED (src/c/chrome.{h,c}, tests/test_chrome.c, tests/chrome-screens.sh,
+  tests/fixtures/chrome-select.html, the two skins, bindings headers, build lists, NOTES "#105"). Host suites green;
+  the ASan+UBSan run [logs/222813-105-asan-stepa.log] was still running. Next: read its result; if "suites failed 0",
+  run Speedometer, then commit step A. Then step B (NOTES "#105" Step B).
+- (worker w-159551, resumed 22:29; usage 66 % weekly all-models.) ASan+UBSan on step A (gcc 14.2.0)
+  [logs/222813-105-asan-stepa.log]: "suites failed 0", exit 0; chrome 36/0/0, browser 200/0/0, about 113/0/0, panels
+  65/0/0, web_globals 459/0/0, media_element 70/0/0, windows_compile 50/0/0, macos_compile 46/0/0; UBSan "runtime
+  error" lines 0; the one AddressSanitizer SEGV is test_error_log.c:140 test_crash_child (deliberate). Skipped under
+  SANITIZE as always: linux_smoke, DomTest, BrowserTest, raster_diff. No TSan: step A adds no thread.
+- Speedometer on step A [logs/230133-105-speedometer-stepa.log]: 20 of 20 workloads "done true", 20 "no error" (main's
+  tests/fixtures/speedometer symlinked in for the run and removed after; the log's "exit 1" is the script's final grep,
+  as at #97). Step A committed next.
+- Step A committed as 1a5a133.
+- Step B (the chrome as panels) written: layout kinds tabs/toolbar/console and sizes "40px" / "0.4,140px"
+  (config.c config_panel_parse), the shipped layout lines (config_shipped.c, ids 1-6), panels.c place() (px first,
+  shares with floors, the largest share takes the remainder), build_tree/claim (user line replaces the shipped line
+  with its id in place; no page or no toolbar -> the shipped tree; a second piece of a kind takes no room),
+  PlatformPanels.tabs/toolbar/console + laid_out (platform.h), chrome_default_layout (chrome.c) for the skin before
+  the core answers, chrome_build drawing each piece in its rect, both skins posting the whole window as the area.
+- Quick suites (zig cc, not the full run) [logs/230251-105-stepb-quick1.log]: "suite chrome: passed 40 failed 0
+  skipped 0" (default_layout_is_the_shipped_layout: 18 of 18 size x console cases equal), "suite panels: passed 85
+  failed 0 skipped 0".
+- Linux dev build [logs/230423-105-build-linux-stepb.log] -> out/chrome-stepb-linux; screens vs base (f20ad54)
+  [logs/230518-105-screens-stepb.log]: 20 of 20 PNGs byte-identical (cmp).
+- 23:0x Finding on the first step B screens: at 333x211 the core laid the page out with the console open (page 0 px
+  tall) because the core's console_open is the console-text subscription, which the Linux skin turns on for
+  --console-file with the console closed (linux_main.c, "if (app->console_file)"). Fix: the console panel's room
+  follows a separate flag on the area post, browser_post_panel_area(browser, width, height, console_shown)
+  (browser.h; posted_area is now 3 floats in both skins); browser_post_console_open keeps meaning "send me the text".
+- Quick suites after it [logs/231012-105-stepb-quick2.log]: chrome 40/0/0, panels 85/0/0. Linux dev build
+  [logs/231031-105-build-linux-stepb2.log]. Screens [logs/231127-105-screens-stepb2.log], six sizes x 5 states, run
+  twice: B/B 30 of 30 identical; base vs B 27 of 30 identical (1280x800 1024x700 640x480 412x800 1200x657 all
+  identical; base A/A at 1200x657 and 333x211 identical [logs/230731-105-screens-stepb-odd2.log]). The 3 differences
+  are 333x211 with the console open (console, url-focus, palette states): rows 71..205. Why: the window is shorter
+  than 74 + 140 px. Before, the console started at 74 and ran 3 px past the window's bottom; now the layout puts it
+  flush with the bottom (y 71, the floor of 140 px) and the toolbar's last 3 px are under it. Only windows under
+  214 px tall with the console open differ; kept (the input line can no longer be cut off).
+- The palette opens upward when the toolbar is at the window's bottom (chrome.c build_palette; test
+  palette_opens_upward_over_a_bottom_toolbar). Quick chrome suite 41/0/0 [logs/*-105-stepb-quick3.log].
+- New tests/chrome-layouts.sh (a view beside the page, toolbar at the bottom, no tab strip, console + bottom toolbar,
+  palette upward) on the step B binary [logs/231542-105-layouts-stepb.log]; the trace's page rects:
+  0,74 696x626 / 0,34 696x626 / 0,0 696x660 / 0,0 696x396 / 0,0 696x660. PNGs in out/chrome-layouts (looked at).
+- Windows dev exe on step B [logs/231622-105-build-windows-stepb.log] compiles (zig 0.17.0); check-windows.sh
+  "checks passed 8 failed 0" [logs/231718-105-check-windows-stepb.log]. Not run: no Windows, Wine not installed (INBOX
+  says nothing about Wine).
+- Host suites on step B (clang 22.1.8, openjdk 21.0.12.1) [logs/231751-105-suites-stepb.log]: "suites failed 0", exit 0;
+  chrome 41/0/0, panels 85/0/0, about 113/0/0, browser 200/0/0, config 36/0/0, windows_compile 50/0/0, macos_compile
+  46/0/0, linux_smoke 30/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)", html5lib_tokenizer
+  6976/0/60 (standing skips).
+- Then two single-use helpers inlined (panels.c: the same-id lookup in build_tree, the shipped-line check in
+  panels_close; code style) [logs/*-105-stepb-quick4.log: panels 85/0/0, chrome 41/0/0]; final host suites and
+  ASan+UBSan started on that tree [logs/*-105-suites-stepb-final.log, logs/*-105-asan-stepb.log]. NOTES "#105" Step B
+  written.
+- Final host suites on the step B tree [logs/232545-105-suites-stepb-final.log]: "suites failed 0", exit 0; chrome
+  41/0/0, panels 85/0/0, about 113/0/0, browser 200/0/0, config 36/0/0, windows_compile 50/0/0, macos_compile 46/0/0,
+  linux_smoke 30/0/0, web_globals 459/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0, improved 16)",
+  html5lib_tokenizer 6976/0/60 (standing skips). clang 22.1.8. ASan+UBSan running next in the same chain.
+- New tests/measure/chrome_build_bench.c + chrome_ab.sh + chrome_ab.py: chrome_build per paint, A = 1a5a133's
+  chrome.c vs B = this tree's, A2 = A; smoke run of 1 round OK (same list bytes and hits on both sides). The A/B runs
+  after ASan (2 vCPUs: not beside it).
+- ASan+UBSan first try on step B [logs/233157-105-asan-stepb.log]: exit 1 before any suite: gcc -Werror
+  format-truncation in test_chrome.c:321 (a detail string; clang does not warn). Fixed with "%.240s"; the changed
+  files compiled with gcc -O1 -fsanitize -Werror before rerunning.
+- ASan+UBSan on step B (gcc 14.2.0) [logs/235557-105-asan-stepb.log]: "suites failed 0", exit 0; chrome 41/0/0,
+  panels 85/0/0, about 113/0/0, browser 200/0/0, config 36/0/0, media_element 70/0/0, web_globals 459/0/0,
+  windows_compile 50/0/0, macos_compile 46/0/0; UBSan "runtime error" lines 0; the one AddressSanitizer SEGV is
+  test_error_log.c:140 test_crash_child (deliberate). Skipped under SANITIZE as always: linux_smoke, DomTest,
+  BrowserTest, raster_diff. No TSan: no thread added. Speedometer and the chrome A/B run next.
+- Speedometer on step B [logs/002746-105-speedometer-stepb.log]: 20 of 20 "done true", 20 "no error" (fixtures
+  symlinked from main for the run, removed after; the "exit 1" is the script's final grep).
+- chrome_build A/B, step B vs 1a5a133 (clang -O2, 15 rounds A/B/A2) [logs/002808-105-chrome-ab.log + .verdict.txt]:
+  B/A median 1.036, min 1.030; floor A2/A 1.003 / 0.994: slower by 3.6 % (721 -> 747 ns). Held-layout variant
+  [logs/002910-105-chrome-ab-sent.log + .verdict.txt]: 1.038 / 1.038, floor 1.005 / 1.000: slower by 3.8 %. Accepted,
+  reasons in NOTES "#105". Page-load A/B not run: the page-load bench posts no panel area and the page's load,
+  layout and raster files are not in the diff (named in NOTES).
+- 00:3x Step B committed as 0288cd0. INBOX read again: nothing newer than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched. Item #105 done.
