@@ -1,0 +1,181 @@
+// The desktop chrome (#105): the tab strip, the toolbar with the URL field, the status bubble,
+// the console, a <select>'s option list and the palette under the URL field, built as one
+// display list (layout.h's format) plus the hit regions beside it. Until #105 each desktop
+// skin carried its own copy of all this (about 1 100 lines in win32_main.c and again in
+// linux_main.c, the same code with different key codes); now a skin keeps the window, its
+// input events, the clipboard, the input method and presenting pixels, and asks this file
+// what the chrome looks like and what a click or an editing key did.
+//
+// Everything here runs on the skin's UI thread and owns no threads and no locks: the skin
+// copies what the core showed (ChromeShown, ChromeSelect) under its own lock, as before, and
+// hands chrome_build pointers to those copies while it holds that lock. ChromeView is the UI
+// thread's state for one window: focus, the three line editors, the list and the hits as last
+// built. Window lifetime; the list's buffer is the only allocation, grown by doubling and freed
+// by chrome_view_free.
+#ifndef BROWSER_CHROME_H
+#define BROWSER_CHROME_H
+
+#include "layout.h"
+
+#include <stddef.h>
+#include <stdint.h>
+
+// Geometry, CSS px. The skins used the same numbers; they live here now so both agree.
+#define CHROME_TAB_STRIP_HEIGHT 34.0f
+#define CHROME_TOOLBAR_HEIGHT 40.0f
+#define CHROME_HEIGHT (CHROME_TAB_STRIP_HEIGHT + CHROME_TOOLBAR_HEIGHT)
+#define CHROME_TAB_WIDTH 200.0f
+#define CHROME_BUTTON_WIDTH 36.0f
+#define CHROME_TEXT 13.0f
+#define CHROME_CONSOLE_TEXT 12.0f
+#define CHROME_CONSOLE_LINE 16.0f
+#define CHROME_PALETTE_ROW 30.0f
+#define CHROME_PALETTE_ROWS_SHOWN 12
+
+#define CHROME_TABS 64
+
+// What the core last showed about the window (Platform.chrome), as the skin copied it.
+typedef struct ChromeShown {
+    uint32_t tab_ids[CHROME_TABS];
+    char tab_labels[CHROME_TABS][80];
+    uint32_t tab_count;
+    uint32_t active;  // index into tab_ids
+    char url[4096];
+    char title[512];
+    char status[256];
+    float progress;
+    int loading;
+    int can_go_back;
+    int can_go_forward;
+} ChromeShown;
+
+// An open <select>'s options (Platform.select), as the skin copied them.
+typedef struct ChromeSelect {
+    int active;
+    uint32_t select;
+    char **labels;
+    uint8_t *disabled;
+    uint32_t count;
+    int32_t selected;
+} ChromeSelect;
+
+typedef enum ChromeFocus {
+    CHROME_FOCUS_PAGE = 0,
+    CHROME_FOCUS_URL = 1,
+    CHROME_FOCUS_FIELD = 2,
+    CHROME_FOCUS_CONSOLE = 3,
+} ChromeFocus;
+
+// A one-line text editor (URL bar, console input, the mirror of a page's field): UTF-8 text
+// and a byte caret. select_all: the whole text is selected (the next keystroke replaces it).
+typedef struct ChromeLineEditor {
+    char text[8192];
+    size_t length;
+    size_t caret;
+    int select_all;
+} ChromeLineEditor;
+
+// The editing keys, whatever the skin's key codes are (X keysyms, Win32 virtual keys).
+typedef enum ChromeEditKey {
+    CHROME_EDIT_NONE = 0,
+    CHROME_EDIT_BACKSPACE,
+    CHROME_EDIT_DELETE,
+    CHROME_EDIT_LEFT,
+    CHROME_EDIT_RIGHT,
+    CHROME_EDIT_HOME,
+    CHROME_EDIT_END,
+    CHROME_EDIT_SELECT_ALL,
+} ChromeEditKey;
+
+// The clickable regions. The skins' button tables (linux_bindings.h, win32_bindings.h) map
+// the ones that run a command to its name.
+enum {
+    CHROME_HIT_NONE = 0,
+    CHROME_HIT_TAB,
+    CHROME_HIT_TAB_CLOSE,
+    CHROME_HIT_NEW_TAB,
+    CHROME_HIT_BACK,
+    CHROME_HIT_FORWARD,
+    CHROME_HIT_RELOAD,
+    CHROME_HIT_STOP,
+    CHROME_HIT_URL,
+    CHROME_HIT_CONSOLE_TOGGLE,
+    CHROME_HIT_CONSOLE_INPUT,
+    CHROME_HIT_OPTION,
+    CHROME_HIT_SELECT_BACKDROP,
+    CHROME_HIT_PALETTE_ENTRY,
+};
+
+typedef struct ChromeHit {
+    int kind;
+    float x;
+    float y;
+    float width;
+    float height;
+    uint32_t value;  // tab id, option index, palette row
+} ChromeHit;
+
+#define CHROME_HITS (CHROME_TABS * 2 + 32 + CHROME_PALETTE_ROWS_SHOWN)
+
+typedef struct ChromeView {
+    ChromeFocus focus;
+    ChromeLineEditor url_editor;
+    ChromeLineEditor console_editor;
+    ChromeLineEditor field_editor;
+    int console_open;
+    uint32_t palette_selected;  // the highlighted palette entry while the URL field lists some
+    float url_x;                // the URL field as last built, CSS px: the palette hangs under it
+    float url_width;
+    char *list;                 // the chrome's display list, rebuilt per paint
+    size_t list_length;
+    size_t list_capacity;
+    ChromeHit hits[CHROME_HITS];
+    uint32_t hit_count;
+} ChromeView;
+
+// One paint's inputs besides the view. Pointers are the skin's copies, read under its lock.
+typedef struct ChromeFrame {
+    float width;         // the window, CSS px
+    float height;
+    const ChromeShown *shown;
+    const ChromeSelect *select;
+    const char *console;  // the active tab's console text (NULL: none)
+    size_t console_length;
+    float page_left;     // the page's rect in the window, CSS px: the status bubble sits on its
+    float page_top;      // bottom-left corner
+    float page_height;
+} ChromeFrame;
+
+// Rebuilds view->list and view->hits: the strip and toolbar, the status bubble, the console
+// when open, the select when active, the palette when the URL field lists entries. Text is
+// measured with metrics (the skin's glyph source), so the list matches what raster.c draws.
+void chrome_build(ChromeView *view, const ChromeFrame *frame, const FontMetrics *metrics);
+void chrome_view_free(ChromeView *view);
+
+// The region under (x, y) in window CSS px as last built, or NULL. Overlays win (added last).
+const ChromeHit *chrome_hit_at(const ChromeView *view, float x, float y);
+
+// The console's height (0 when closed) and the area between the toolbar and the console, for a
+// window window_height CSS px tall.
+float chrome_console_height(const ChromeView *view, float window_height);
+float chrome_area_height(const ChromeView *view, float window_height);
+
+void chrome_editor_set(ChromeLineEditor *editor, const char *text, size_t length);
+void chrome_editor_insert(ChromeLineEditor *editor, const char *text, size_t length);
+// Applies an editing key; 1 when key was one (the caret moved or the text changed).
+int chrome_editor_key(ChromeLineEditor *editor, ChromeEditKey key);
+// The editor the keyboard types into, or NULL when the page has it.
+ChromeLineEditor *chrome_focused_editor(ChromeView *view);
+
+// Up or Down in the URL field: the palette's highlighted row moves (wrapping). The core keeps
+// no state for it; it is only what Enter will take.
+void chrome_palette_move(ChromeView *view, int down);
+
+// Enter in the URL field (entry -1: the highlighted row, if any) or a click on palette row
+// entry. Writes the command to post into *name (the command table's string) and its argument
+// (pointing into the URL editor's text, valid until the next edit) and returns 1; returns 0 when nothing is
+// posted (no command matches: the field stays open to fix the word). Focus leaves the field
+// whenever something is posted or the field was empty.
+int chrome_url_enter(ChromeView *view, int32_t entry, const char **name, const char **argument, size_t *argument_length);
+
+#endif

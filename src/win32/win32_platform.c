@@ -190,7 +190,7 @@ static void platform_chrome(void *context, const PlatformChrome *chrome)
 {
     App *app = context;
     AcquireSRWLockExclusive(&app->lock);
-    ShownChrome *shown = &app->chrome;
+    ChromeShown *shown = &app->chrome;
     shown->tab_count = chrome->tab_count < SKIN_TABS ? chrome->tab_count : SKIN_TABS;
     for (uint32_t index = 0; index < shown->tab_count; index++) {
         shown->tab_ids[index] = chrome->tabs[index].id;
@@ -266,7 +266,7 @@ static void platform_select(void *context, const PlatformSelect *select)
 {
     App *app = context;
     AcquireSRWLockExclusive(&app->lock);
-    ShownSelect *shown = &app->select;
+    ChromeSelect *shown = &app->select;
     for (uint32_t index = 0; index < shown->count; index++)
         free(shown->labels[index]);
     free(shown->labels);

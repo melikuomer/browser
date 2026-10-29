@@ -3240,3 +3240,38 @@ m51, GenerateIT's request/answer shape with every token-like run replaced by its
 - **Seen, not fixed (own item):** an uncaught exception never fires `error` at the window (js_seam.c
   js_report_exception logs it only; HTML "report an exception" fires an ErrorEvent at the global). Probe on
   about:blank: an 'error' listener does not run for `setTimeout(() => { null.x = 1 })`.
+
+## #105: panels, phase 2 of 4: the desktop chrome into the core
+
+The brief: the Win32 and Linux chrome (tab list, URL bar with the palette, toolbar buttons, console, find bar) become
+core visualizers over sources; skins shrink to the window, input events, present, clipboard and IME; the default layout
+is shipped config that reproduces today's chrome pixel for pixel. Done in two steps so the second one starts from a
+single copy of the chrome instead of two.
+
+**Step A: one chrome, in the core (src/c/chrome.{h,c}).** Before it, win32_main.c:72-1201 and linux_main.c:137-917
+were the same code twice (diffed: only the hit enum's prefix and the key codes differed). Now:
+- ChromeView (UI thread, window lifetime): focus, the URL / console / field editors, the palette's highlighted row, the
+  list (one buffer grown by doubling, chrome_view_free) and the hit table. No threads, no locks: the skin still copies
+  what the core shows (ChromeShown, ChromeSelect, the console text) under its own lock and hands chrome_build pointers
+  to the copies while it holds it, exactly as paint() read them before.
+- Editing keys are ChromeEditKey; each skin maps its own codes (linux_main.c edit_key: keysyms incl. the keypad;
+  win32_main.c edit_key: VKs). The editor code is the old one, byte for byte.
+- The URL field's Enter (address -> "navigate", a palette row -> its command) and the palette's Up/Down are
+  chrome_url_enter / chrome_palette_move; the skin only posts what comes back.
+- Hit kinds are CHROME_HIT_*; linux_bindings.h and win32_bindings.h keep their button tables (command names per hit)
+  and include chrome.h, so test_browser's table check still covers both.
+- Not moved, on purpose: scrolling (SCROLL_LINE and page keys), the page/panel rects (#104's page_rect), link hit
+  testing on the page, text selection, clipboard and IME. Those are window or page concerns, not chrome.
+- Proof that nothing moved on screen: tests/chrome-screens.sh (5 states x 4 sizes on a private Xvfb, fixed port so the
+  URL text is the same) on the base binary twice is 20/20 byte-identical (the A/A), and base vs step A is 20/20
+  byte-identical. Windows: compiles and passes check-windows.sh; not run (no Windows, no Wine here).
+
+**Step B (not started in this run): the chrome as panels.** What it needs, as I read #104's design:
+- New panel kinds beside page/view for the chrome pieces (`tabs`, `toolbar`, `console`), so the default layout can be
+  written as `panel` lines in config_shipped.c and the skin posts the whole window as the panel area. The first
+  decision: whether chrome rects come from the same fraction-based split tree (the toolbar is a fixed 40 px today, so a
+  split needs a fixed-size form, e.g. a fraction > 1 meaning px) or from a fixed header the tree never sees.
+- chrome_build splits along those pieces (build_strip_and_toolbar is already separate from the console, select and
+  palette) and takes each piece's rect instead of (0, 0, window width).
+- Input: the skin hit-tests panels, and a chrome panel's hits are the ChromeView's in that panel's coordinates.
+- The find bar: there is none drawn today (`find` is a command), so there is nothing to move.

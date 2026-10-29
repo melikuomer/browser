@@ -1,10 +1,10 @@
 // The Linux skin's window (#90): main, the X11 event loop, input, clipboard, and painting.
 // Everything on screen -- the page and the browser chrome around it -- is drawn by raster.c
 // into one BGRA buffer and handed to the X server (shared memory when the server is local);
-// the chrome is a display list this file builds (layout.h's format), so one painter and one
-// glyph source draw both. No toolkit and no native widgets: the URL bar, tabs, buttons and the
-// console are rectangles and text in that list, with hit regions kept beside it. The chrome's
-// look, keys and behaviour are the Win32 skin's (src/win32/win32_main.c), on X11's terms.
+// the chrome is a display list the core builds (src/c/chrome.c, #105: layout.h's format), so
+// one painter and one glyph source draw both. No toolkit and no native widgets: the URL bar,
+// tabs, buttons and the console are rectangles and text in that list, with hit regions kept
+// beside it. The keys are the Win32 skin's, on X11's terms.
 //
 //   browser [--trace] [--size WIDTHxHEIGHT] [URL...]
 //
@@ -12,6 +12,7 @@
 // paint, http, command): scripts/run-linux-xvfb.sh and the linux_smoke suite wait on them.
 // URLs open as new tabs after whatever the session restores.
 #include "browser.h"
+#include "chrome.h"
 #include "error_log.h"
 #include "layout.h"
 #include "linux_bindings.h"
@@ -35,36 +36,13 @@
 #include <X11/cursorfont.h>
 #include <X11/keysym.h>
 
-// Chrome geometry, CSS px (the Win32 skin's).
-#define TAB_STRIP_HEIGHT 34.0f
-#define TOOLBAR_HEIGHT 40.0f
-#define CHROME_HEIGHT (TAB_STRIP_HEIGHT + TOOLBAR_HEIGHT)
-#define TAB_WIDTH 200.0f
-#define BUTTON_WIDTH 36.0f
-#define CHROME_TEXT 13.0f
-#define CONSOLE_TEXT 12.0f
-#define CONSOLE_LINE 16.0f
+// The chrome's geometry, look and editing are the core's (src/c/chrome.c, #105); a page scroll
+// step is the skin's.
 #define SCROLL_LINE 48.0f
-
-#define PALETTE_ROW 30.0f
-#define PALETTE_ROWS_SHOWN 12
 
 #ifndef BROWSER_LABEL
 #define BROWSER_LABEL "dev"
 #endif
-
-typedef struct Hit {
-    int kind;
-    float x;
-    float y;
-    float width;
-    float height;
-    uint32_t value;  // tab id, option index
-} Hit;
-
-// The UI thread's state beyond App's: the hit regions of the chrome as last drawn.
-static Hit hits[SKIN_TABS * 2 + 32 + PALETTE_ROWS_SHOWN];
-static uint32_t hit_count;
 
 // Static, never freed: threads that outlive a bounded wait at exit (a fetch stuck in DNS) still
 // point at it.
@@ -134,275 +112,6 @@ static size_t utf8_encode(uint32_t code_point, char *output)
     return 4;
 }
 
-// ---- the chrome's display list -----------------------------------------------------------------
-
-static int list_reserve(App *app, size_t more)
-{
-    if (app->chrome_list_length + more <= app->chrome_list_capacity)
-        return 1;
-    size_t capacity = app->chrome_list_capacity ? app->chrome_list_capacity * 2 : 65536;
-    while (capacity < app->chrome_list_length + more)
-        capacity *= 2;
-    char *grown = realloc(app->chrome_list, capacity);
-    if (!grown)
-        return 0;
-    app->chrome_list = grown;
-    app->chrome_list_capacity = capacity;
-    return 1;
-}
-
-static void list_word(App *app, uint32_t value)
-{
-    memcpy(app->chrome_list + app->chrome_list_length, &value, 4);
-    app->chrome_list_length += 4;
-}
-
-static void list_float(App *app, float value)
-{
-    memcpy(app->chrome_list + app->chrome_list_length, &value, 4);
-    app->chrome_list_length += 4;
-}
-
-static void list_begin(App *app)
-{
-    app->chrome_list_length = 0;
-    if (!list_reserve(app, 16))
-        return;
-    list_word(app, DISPLAY_LIST_MAGIC);
-    list_word(app, 0);
-    list_float(app, 0);
-    list_float(app, 0);
-}
-
-static void list_count(App *app)
-{
-    uint32_t count;
-    memcpy(&count, app->chrome_list + 4, 4);
-    count++;
-    memcpy(app->chrome_list + 4, &count, 4);
-}
-
-static void list_rect(App *app, float x, float y, float width, float height, uint32_t color, uint32_t flags)
-{
-    if (!list_reserve(app, 28))
-        return;
-    list_word(app, DISPLAY_RECT);
-    list_float(app, x);
-    list_float(app, y);
-    list_float(app, width);
-    list_float(app, height);
-    list_word(app, color);
-    list_word(app, flags);
-    list_count(app);
-}
-
-static void list_text(App *app, float x, float baseline, float size, uint32_t flags, uint32_t color, const char *text, size_t length)
-{
-    size_t padded = (length + 3) & ~(size_t)3;
-    if (length == 0 || !list_reserve(app, 28 + padded))
-        return;
-    list_word(app, DISPLAY_TEXT);
-    list_float(app, x);
-    list_float(app, baseline);
-    list_float(app, size);
-    list_word(app, flags);
-    list_word(app, color);
-    list_word(app, (uint32_t)length);
-    memcpy(app->chrome_list + app->chrome_list_length, text, length);
-    memset(app->chrome_list + app->chrome_list_length + length, 0, padded - length);
-    app->chrome_list_length += padded;
-    list_count(app);
-}
-
-static void list_clip(App *app, float x, float y, float width, float height)
-{
-    if (!list_reserve(app, 20))
-        return;
-    list_word(app, DISPLAY_CLIP_PUSH);
-    list_float(app, x);
-    list_float(app, y);
-    list_float(app, width);
-    list_float(app, height);
-    list_count(app);
-}
-
-static void list_unclip(App *app)
-{
-    if (!list_reserve(app, 8))
-        return;
-    list_word(app, DISPLAY_CLIP_POP);
-    list_word(app, 0);
-    list_count(app);
-}
-
-static void add_hit(int kind, float x, float y, float width, float height, uint32_t value)
-{
-    if (hit_count == sizeof hits / sizeof hits[0])
-        return;
-    Hit *hit = &hits[hit_count++];
-    hit->kind = kind;
-    hit->x = x;
-    hit->y = y;
-    hit->width = width;
-    hit->height = height;
-    hit->value = value;
-}
-
-static const Hit *hit_at(float x, float y)
-{
-    // Last added wins: overlays are added after what they cover.
-    for (uint32_t index = hit_count; index > 0; index--) {
-        const Hit *hit = &hits[index - 1];
-        if (x >= hit->x && x < hit->x + hit->width && y >= hit->y && y < hit->y + hit->height)
-            return hit;
-    }
-    return NULL;
-}
-
-static float text_width(App *app, int face, float size, const char *text, size_t length)
-{
-    return layout_measure_text(&app->metrics, face, size, text, length);
-}
-
-// The longest prefix of text (whole code points) no wider than width.
-static size_t fitting_prefix(App *app, int face, float size, const char *text, size_t length, float width)
-{
-    if (text_width(app, face, size, text, length) <= width)
-        return length;
-    size_t fitting = 0;
-    size_t at = 0;
-    while (at < length) {
-        size_t next = at + 1;
-        while (next < length && ((unsigned char)text[next] & 0xC0) == 0x80)
-            next++;
-        if (text_width(app, face, size, text, next) > width)
-            break;
-        fitting = next;
-        at = next;
-    }
-    return fitting;
-}
-
-// ---- line editors ---------------------------------------------------------------------------------
-
-static void editor_set(LineEditor *editor, const char *text, size_t length)
-{
-    if (length >= sizeof editor->text)
-        length = sizeof editor->text - 1;
-    memcpy(editor->text, text, length);
-    editor->text[length] = 0;
-    editor->length = length;
-    editor->caret = length;
-    editor->select_all = 0;
-}
-
-static void editor_insert(LineEditor *editor, const char *text, size_t length)
-{
-    if (editor->select_all) {
-        editor->length = 0;
-        editor->caret = 0;
-        editor->select_all = 0;
-    }
-    if (editor->length + length >= sizeof editor->text)
-        return;
-    memmove(editor->text + editor->caret + length, editor->text + editor->caret, editor->length - editor->caret);
-    memcpy(editor->text + editor->caret, text, length);
-    editor->length += length;
-    editor->caret += length;
-    editor->text[editor->length] = 0;
-}
-
-static size_t previous_code_point(const LineEditor *editor, size_t at)
-{
-    if (at == 0)
-        return 0;
-    at--;
-    while (at > 0 && ((unsigned char)editor->text[at] & 0xC0) == 0x80)
-        at--;
-    return at;
-}
-
-static size_t next_code_point(const LineEditor *editor, size_t at)
-{
-    if (at >= editor->length)
-        return editor->length;
-    at++;
-    while (at < editor->length && ((unsigned char)editor->text[at] & 0xC0) == 0x80)
-        at++;
-    return at;
-}
-
-static void editor_erase(LineEditor *editor, size_t from, size_t to)
-{
-    memmove(editor->text + from, editor->text + to, editor->length - to);
-    editor->length -= to - from;
-    editor->text[editor->length] = 0;
-    editor->caret = from;
-}
-
-// A key that edits; 1 when it was one.
-static int editor_key(LineEditor *editor, KeySym key, int control)
-{
-    if (control && key == XK_a) {
-        editor->select_all = 1;
-        editor->caret = editor->length;
-        return 1;
-    }
-    switch (key) {
-    case XK_BackSpace:
-        if (editor->select_all)
-            editor_erase(editor, 0, editor->length);
-        else if (editor->caret > 0)
-            editor_erase(editor, previous_code_point(editor, editor->caret), editor->caret);
-        editor->select_all = 0;
-        return 1;
-    case XK_Delete:
-    case XK_KP_Delete:
-        if (editor->select_all)
-            editor_erase(editor, 0, editor->length);
-        else if (editor->caret < editor->length)
-            editor_erase(editor, editor->caret, next_code_point(editor, editor->caret));
-        editor->select_all = 0;
-        return 1;
-    case XK_Left:
-    case XK_KP_Left:
-        editor->caret = editor->select_all ? 0 : previous_code_point(editor, editor->caret);
-        editor->select_all = 0;
-        return 1;
-    case XK_Right:
-    case XK_KP_Right:
-        editor->caret = editor->select_all ? editor->length : next_code_point(editor, editor->caret);
-        editor->select_all = 0;
-        return 1;
-    case XK_Home:
-    case XK_KP_Home:
-        editor->caret = 0;
-        editor->select_all = 0;
-        return 1;
-    case XK_End:
-    case XK_KP_End:
-        editor->caret = editor->length;
-        editor->select_all = 0;
-        return 1;
-    default:
-        return 0;
-    }
-}
-
-static LineEditor *focused_editor(App *app)
-{
-    switch (app->focus) {
-    case FOCUS_URL:
-        return &app->url_editor;
-    case FOCUS_CONSOLE:
-        return &app->console_editor;
-    case FOCUS_FIELD:
-        return &app->field_editor;
-    default:
-        return NULL;
-    }
-}
-
 // ---- geometry ---------------------------------------------------------------------------------------
 
 static float view_width(App *app)
@@ -410,20 +119,9 @@ static float view_width(App *app)
     return (float)app->width / app->density;
 }
 
-static float console_height(App *app)
+static float window_height(App *app)
 {
-    if (!app->console_open)
-        return 0;
-    float height = (float)app->height / app->density * 0.4f;
-    return height < 140 ? 140 : height;
-}
-
-// The panel area (#104): below the chrome, above the console, the window's width. The page
-// fills it until the core lays panels out beside it (page_rect, from Platform.panels).
-static float area_height(App *app)
-{
-    float height = (float)app->height / app->density - CHROME_HEIGHT - console_height(app);
-    return height > 0 ? height : 0;
+    return (float)app->height / app->density;
 }
 
 static int has_page_rect(App *app)
@@ -449,10 +147,10 @@ static float page_width(App *app)
 static float page_height(App *app)
 {
     if (!has_page_rect(app))
-        return area_height(app);
+        return chrome_area_height(&app->view, window_height(app));
     // The area may have shrunk (the console opened) before the core laid the panels out again.
     float bottom = app->page_rect[1] + app->page_rect[3];
-    float height = bottom > area_height(app) ? area_height(app) - app->page_rect[1] : app->page_rect[3];
+    float height = bottom > chrome_area_height(&app->view, window_height(app)) ? chrome_area_height(&app->view, window_height(app)) - app->page_rect[1] : app->page_rect[3];
     return height > 0 ? height : 0;
 }
 
@@ -461,7 +159,7 @@ static int panel_at(App *app, float x, float y, uint32_t *panel, float *panel_x,
 {
     int found = 0;
     float area_y = y - CHROME_HEIGHT;
-    if (area_y < 0 || area_y >= area_height(app))
+    if (area_y < 0 || area_y >= chrome_area_height(&app->view, window_height(app)))
         return 0;
     pthread_rwlock_rdlock(&app->lock);
     for (uint32_t index = 0; index < app->shown_panel_count && !found; index++) {
@@ -536,7 +234,7 @@ static void send_viewport(App *app)
         return;
     // The area first: when it changes, the core lays the panels out again and the page rect it
     // sends back posts the page's size here once more.
-    float area[2] = {view_width(app), area_height(app)};
+    float area[2] = {view_width(app), chrome_area_height(&app->view, window_height(app))};
     if (area[0] != app->posted_area[0] || area[1] != app->posted_area[1]) {
         app->posted_area[0] = area[0];
         app->posted_area[1] = area[1];
@@ -732,187 +430,6 @@ static void draw_list(App *app, const char *list, size_t length, int32_t left, i
     raster_draw(&target, &view, &platform, list, length, app->frame, &stats);
 }
 
-static void build_chrome(App *app)
-{
-    const ShownChrome *chrome = &app->chrome;
-    float width = view_width(app);
-    hit_count = 0;
-    list_begin(app);
-    // Tab strip.
-    list_rect(app, 0, 0, width, TAB_STRIP_HEIGHT, 0xFFDEE1E6u, RECT_FILL);
-    float tab_width = TAB_WIDTH;
-    if (chrome->tab_count > 0 && tab_width * (float)chrome->tab_count > width - 48)
-        tab_width = (width - 48) / (float)chrome->tab_count;
-    if (tab_width < 48)
-        tab_width = 48;
-    for (uint32_t index = 0; index < chrome->tab_count; index++) {
-        float x = 8 + tab_width * (float)index;
-        if (x + tab_width > width - 40)
-            break;
-        int active = index == chrome->active;
-        list_rect(app, x, 6, tab_width - 2, TAB_STRIP_HEIGHT - 6, active ? 0xFFFFFFFFu : 0xFFD0D3D9u, RECT_ROUND | (16u << 8));
-        const char *label = chrome->tab_labels[index];
-        size_t length = strlen(label);
-        float room = tab_width - 40;
-        size_t shown = fitting_prefix(app, FONT_FACE_REGULAR, CHROME_TEXT, label, length, room > 0 ? room : 0);
-        list_clip(app, x + 10, 6, room > 0 ? room : 0, TAB_STRIP_HEIGHT - 6);
-        list_text(app, x + 10, 25, CHROME_TEXT, 0, 0xFF202124u, label, shown);
-        list_unclip(app);
-        list_text(app, x + tab_width - 24, 25, CHROME_TEXT, 0, 0xFF5F6368u, "\xC3\x97", 2);  // ×
-        add_hit(LINUX_HIT_TAB, x, 6, tab_width - 28, TAB_STRIP_HEIGHT - 6, chrome->tab_ids[index]);
-        add_hit(LINUX_HIT_TAB_CLOSE, x + tab_width - 28, 6, 26, TAB_STRIP_HEIGHT - 6, chrome->tab_ids[index]);
-    }
-    float plus_x = 8 + tab_width * (float)chrome->tab_count;
-    if (plus_x > width - 40)
-        plus_x = width - 40;
-    list_text(app, plus_x + 10, 25, 18, 0, 0xFF5F6368u, "+", 1);
-    add_hit(LINUX_HIT_NEW_TAB, plus_x, 4, 32, TAB_STRIP_HEIGHT - 4, 0);
-    // Toolbar.
-    float top = TAB_STRIP_HEIGHT;
-    list_rect(app, 0, top, width, TOOLBAR_HEIGHT, 0xFFFFFFFFu, RECT_FILL);
-    list_rect(app, 0, top + TOOLBAR_HEIGHT - 1, width, 1, 0xFFDADCE0u, RECT_FILL);
-    uint32_t enabled = 0xFF3C4043u;
-    uint32_t disabled = 0xFFBDC1C6u;
-    list_text(app, 12, top + 27, 20, 0, chrome->can_go_back ? enabled : disabled, "\xE2\x86\x90", 3);       // ←
-    list_text(app, 12 + BUTTON_WIDTH, top + 27, 20, 0, chrome->can_go_forward ? enabled : disabled, "\xE2\x86\x92", 3);  // →
-    // While a page loads, the reload button is the stop button, as in other browsers.
-    if (chrome->loading)
-        list_text(app, 12 + BUTTON_WIDTH * 2, top + 27, 20, 0, enabled, "\xC3\x97", 2);  // ×
-    else
-        list_text(app, 12 + BUTTON_WIDTH * 2, top + 27, 18, 0, enabled, "\xE2\x86\xBB", 3);  // ↻
-    add_hit(LINUX_HIT_BACK, 4, top, BUTTON_WIDTH, TOOLBAR_HEIGHT, 0);
-    add_hit(LINUX_HIT_FORWARD, 4 + BUTTON_WIDTH, top, BUTTON_WIDTH, TOOLBAR_HEIGHT, 0);
-    add_hit(chrome->loading ? LINUX_HIT_STOP : LINUX_HIT_RELOAD, 4 + BUTTON_WIDTH * 2, top, BUTTON_WIDTH, TOOLBAR_HEIGHT, 0);
-    float url_x = 8 + BUTTON_WIDTH * 3 + 8;
-    float url_width = width - url_x - 8 - BUTTON_WIDTH;
-    if (url_width < 40)
-        url_width = 40;
-    app->url_x = url_x;
-    app->url_width = url_width;
-    int url_focused = app->focus == FOCUS_URL;
-    list_rect(app, url_x, top + 6, url_width, TOOLBAR_HEIGHT - 12, url_focused ? 0xFFFFFFFFu : 0xFFF1F3F4u, RECT_ROUND | (56u << 8));
-    if (url_focused)
-        list_rect(app, url_x, top + 6, url_width, TOOLBAR_HEIGHT - 12, 0xFF1A73E8u, RECT_OUTLINE | RECT_ROUND | (56u << 8));
-    const char *url_text = url_focused ? app->url_editor.text : chrome->url;
-    size_t url_length = url_focused ? app->url_editor.length : strlen(chrome->url);
-    float text_x = url_x + 14;
-    float text_room = url_width - 28;
-    // A long URL being edited scrolls so the caret stays in view.
-    float caret_offset = url_focused ? text_width(app, FONT_FACE_REGULAR, CHROME_TEXT, url_text, app->url_editor.caret) : 0;
-    float shift = caret_offset > text_room ? caret_offset - text_room : 0;
-    list_clip(app, text_x, top + 6, text_room > 0 ? text_room : 0, TOOLBAR_HEIGHT - 12);
-    if (url_focused && app->url_editor.select_all && url_length > 0)
-        list_rect(app, text_x - shift, top + 11, text_width(app, FONT_FACE_REGULAR, CHROME_TEXT, url_text, url_length), TOOLBAR_HEIGHT - 22,
-                  0xFFC8DCF8u, RECT_FILL);
-    list_text(app, text_x - shift, top + 25, CHROME_TEXT, 0, 0xFF202124u, url_text, url_length);
-    if (url_focused && !app->url_editor.select_all)
-        list_rect(app, text_x - shift + caret_offset, top + 12, 1, TOOLBAR_HEIGHT - 24, 0xFF202124u, RECT_FILL);
-    list_unclip(app);
-    add_hit(LINUX_HIT_URL, url_x, top + 6, url_width, TOOLBAR_HEIGHT - 12, 0);
-    list_text(app, width - BUTTON_WIDTH + 6, top + 26, 15, TEXT_MONOSPACE, app->console_open ? 0xFF1A73E8u : enabled, ">_", 2);
-    add_hit(LINUX_HIT_CONSOLE_TOGGLE, width - BUTTON_WIDTH, top, BUTTON_WIDTH, TOOLBAR_HEIGHT, 0);
-    if (chrome->progress > 0 && chrome->progress < 1)
-        list_rect(app, 0, top + TOOLBAR_HEIGHT - 2, width * chrome->progress, 2, 0xFF1A73E8u, RECT_FILL);
-}
-
-static void build_console(App *app, float top)
-{
-    float width = view_width(app);
-    float height = console_height(app);
-    list_rect(app, 0, top, width, height, 0xFFFFFFFFu, RECT_FILL);
-    list_rect(app, 0, top, width, 1, 0xFFDADCE0u, RECT_FILL);
-    float input_top = top + height - CONSOLE_LINE - 8;
-    // The console's last lines that fit above the input line, newest at the bottom.
-    float y = input_top - 4;
-    const char *text = app->console ? app->console : "";
-    size_t end = app->console_length;
-    list_clip(app, 0, top + 1, width, height - CONSOLE_LINE - 10);
-    while (end > 0 && y > top + 4) {
-        size_t start = end;
-        while (start > 0 && text[start - 1] != '\n')
-            start--;
-        size_t line_length = end - start;
-        if (line_length > 0 || start > 0) {
-            int error = line_length >= 5 && (memcmp(text + start, "Uncau", 5) == 0 || memcmp(text + start, "Error", 5) == 0);
-            list_text(app, 8, y, CONSOLE_TEXT, TEXT_MONOSPACE, error ? 0xFFD93025u : 0xFF202124u, text + start, line_length);
-            y -= CONSOLE_LINE;
-        }
-        end = start > 0 ? start - 1 : 0;
-    }
-    list_unclip(app);
-    list_rect(app, 0, input_top - 2, width, 1, 0xFFE8EAEDu, RECT_FILL);
-    list_text(app, 8, input_top + 12, CONSOLE_TEXT, TEXT_MONOSPACE, 0xFF1A73E8u, ">", 1);
-    list_text(app, 22, input_top + 12, CONSOLE_TEXT, TEXT_MONOSPACE, 0xFF202124u, app->console_editor.text, app->console_editor.length);
-    if (app->focus == FOCUS_CONSOLE)
-        list_rect(app, 22 + text_width(app, FONT_FACE_MONOSPACE, CONSOLE_TEXT, app->console_editor.text, app->console_editor.caret), input_top,
-                  1, CONSOLE_LINE, 0xFF202124u, RECT_FILL);
-    add_hit(LINUX_HIT_CONSOLE_INPUT, 0, input_top - 2, width, CONSOLE_LINE + 10, 0);
-}
-
-// A <select>'s options as a list over the page.
-static void build_select(App *app)
-{
-    const ShownSelect *select = &app->select;
-    float width = view_width(app);
-    float height = (float)app->height / app->density;
-    add_hit(LINUX_HIT_SELECT_BACKDROP, 0, 0, width, height, 0);
-    list_rect(app, 0, 0, width, height, 0x40000000u, RECT_FILL);
-    float box_width = width < 360 ? width - 20 : 340;
-    float row = 30;
-    float box_height = row * (float)select->count + 8;
-    if (box_height > height - 40)
-        box_height = height - 40;
-    float x = (width - box_width) / 2;
-    float y = (height - box_height) / 2;
-    list_rect(app, x, y, box_width, box_height, 0xFFFFFFFFu, RECT_ROUND | (24u << 8));
-    list_clip(app, x, y + 4, box_width, box_height - 8);
-    for (uint32_t index = 0; index < select->count; index++) {
-        float top = y + 4 + row * (float)index;
-        if (top + row > y + box_height)
-            break;
-        if ((int32_t)index == select->selected)
-            list_rect(app, x, top, box_width, row, 0xFFE8F0FEu, RECT_FILL);
-        const char *label = select->labels[index] ? select->labels[index] : "";
-        list_text(app, x + 14, top + 20, CHROME_TEXT, 0, select->disabled[index] ? 0xFFBDC1C6u : 0xFF202124u, label, strlen(label));
-        add_hit(LINUX_HIT_OPTION, x, top, box_width, row, index);
-    }
-    list_unclip(app);
-}
-
-// The URL field as a palette (#85): what browser_palette lists for its text, hung under the
-// field. The core ranks; this only draws the first rows and keeps which one is highlighted.
-static void build_palette(App *app, const BrowserPalette *palette)
-{
-    float x = app->url_x;
-    float top = TAB_STRIP_HEIGHT + TOOLBAR_HEIGHT - 4;
-    float width = app->url_width;
-    uint32_t rows = palette->count < PALETTE_ROWS_SHOWN ? palette->count : PALETTE_ROWS_SHOWN;
-    float height = PALETTE_ROW * (float)(rows > 0 ? rows : 1) + 8;
-    list_rect(app, x, top, width, height, 0xFFFFFFFFu, RECT_ROUND | (16u << 8));
-    list_rect(app, x, top, width, height, 0xFFDADCE0u, RECT_OUTLINE | RECT_ROUND | (16u << 8));
-    if (rows == 0) {
-        const char *empty = palette->mode == PALETTE_PAGES ? "No about: page by that name; Enter goes to the address" : "No command matches";
-        list_text(app, x + 14, top + 24, CHROME_TEXT, 0, 0xFF5F6368u, empty, strlen(empty));
-        return;
-    }
-    list_clip(app, x, top + 4, width, height - 8);
-    for (uint32_t index = 0; index < rows; index++) {
-        const BrowserPaletteEntry *entry = &palette->entries[index];
-        const BrowserCommand *command = &browser_commands[entry->command];
-        float row_top = top + 4 + PALETTE_ROW * (float)index;
-        if (index == app->palette_selected)
-            list_rect(app, x, row_top, width, PALETTE_ROW, 0xFFE8F0FEu, RECT_FILL);
-        size_t label_length = strlen(entry->label);
-        list_text(app, x + 14, row_top + 20, CHROME_TEXT, 0, 0xFF202124u, entry->label, label_length);
-        float description_x = x + 28 + text_width(app, FONT_FACE_REGULAR, CHROME_TEXT, entry->label, label_length);
-        if (description_x < x + 170)
-            description_x = x + 170;
-        list_text(app, description_x, row_top + 20, 12, 0, 0xFF5F6368u, command->description, strlen(command->description));
-        add_hit(LINUX_HIT_PALETTE_ENTRY, x, row_top, width, PALETTE_ROW, index);
-    }
-    list_unclip(app);
-}
-
 static void paint_selection(App *app, int32_t top, int32_t bottom);
 
 static void paint(App *app)
@@ -922,7 +439,7 @@ static void paint(App *app)
     pthread_rwlock_rdlock(&app->lock);
     ShownTab *shown = active_shown(app);
     int32_t chrome_pixels = (int32_t)(CHROME_HEIGHT * app->density + 0.5f);
-    int32_t console_pixels = (int32_t)(console_height(app) * app->density + 0.5f);
+    int32_t console_pixels = (int32_t)(chrome_console_height(&app->view, window_height(app)) * app->density + 0.5f);
     // Without panels the page takes the whole area in whole device pixels, exactly as before #104.
     int32_t page_left_pixels = 0;
     int32_t page_top_pixels = chrome_pixels;
@@ -952,24 +469,19 @@ static void paint(App *app)
             bottom = app->height - console_pixels;
         draw_list(app, panel->list, panel->length, left, top, right - left, bottom - top, 0, 0, NULL, 0xFFFFFFFFu);
     }
-    build_chrome(app);
-    if (app->chrome.status[0]) {
-        float width = text_width(app, FONT_FACE_REGULAR, 12, app->chrome.status, strlen(app->chrome.status)) + 16;
-        float top = page_top(app) + page_height(app) - 22;
-        list_rect(app, page_left(app), top, width, 22, 0xFFF1F3F4u, RECT_FILL);
-        list_text(app, page_left(app) + 8, top + 15, 12, 0, 0xFF3C4043u, app->chrome.status, strlen(app->chrome.status));
-    }
-    if (app->console_open)
-        build_console(app, CHROME_HEIGHT + area_height(app));
-    if (app->select.active)
-        build_select(app);
-    if (app->focus == FOCUS_URL) {
-        BrowserPalette palette;
-        browser_palette(app->url_editor.text, app->url_editor.length, &palette);
-        if (palette.mode != PALETTE_ADDRESS)
-            build_palette(app, &palette);
-    }
-    draw_list(app, app->chrome_list, app->chrome_list_length, 0, 0, app->width, app->height, 0, 0, NULL, 0);
+    ChromeFrame frame = {
+        .width = view_width(app),
+        .height = window_height(app),
+        .shown = &app->chrome,
+        .select = &app->select,
+        .console = app->console,
+        .console_length = app->console_length,
+        .page_left = page_left(app),
+        .page_top = page_top(app),
+        .page_height = page_height(app),
+    };
+    chrome_build(&app->view, &frame, &app->metrics);
+    draw_list(app, app->view.list, app->view.list_length, 0, 0, app->width, app->height, 0, 0, NULL, 0);
     uint32_t tab = shown ? shown->tab : 0;
     pthread_rwlock_unlock(&app->lock);
     app->paints++;
@@ -1115,7 +627,7 @@ static void clipboard_copy(App *app, const char *text, size_t length, Time time)
 
 static void insert_pasted(App *app, char *text, size_t length)
 {
-    LineEditor *editor = focused_editor(app);
+    ChromeLineEditor *editor = chrome_focused_editor(&app->view);
     if (!editor)
         return;
     // One line: a pasted newline would end the URL or the field's value.
@@ -1123,7 +635,7 @@ static void insert_pasted(App *app, char *text, size_t length)
         if (text[index] == '\r' || text[index] == '\n' || text[index] == '\t')
             text[index] = ' ';
     }
-    editor_insert(editor, text, length);
+    chrome_editor_insert(editor, text, length);
     app->dirty = 1;
 }
 
@@ -1140,13 +652,13 @@ static void clipboard_paste(App *app, Time time)
                 insert_pasted(app, copy, app->clipboard_length);
                 free(copy);
             }
-            if (app->focus == FOCUS_FIELD)
+            if (app->view.focus == CHROME_FOCUS_FIELD)
                 send_field_edit(app);
         }
         return;
     }
     app->paste_pending = 1;
-    app->paste_focus = app->focus;
+    app->paste_focus = app->view.focus;
     app->paste_tried_string = 0;
     XConvertSelection(app->display, app->atom_clipboard, app->atom_utf8_string, app->atom_paste, app->window, time);
 }
@@ -1176,7 +688,7 @@ static void on_selection_notify(App *app, XSelectionEvent *event)
             Success ||
         !data)
         return;
-    if (format == 8 && type != app->atom_incr && app->focus == app->paste_focus) {
+    if (format == 8 && type != app->atom_incr && app->view.focus == app->paste_focus) {
         char *text = NULL;
         size_t length = 0;
         if (type == XA_STRING) {
@@ -1192,7 +704,7 @@ static void on_selection_notify(App *app, XSelectionEvent *event)
         }
         if (text) {
             insert_pasted(app, text, length);
-            if (app->focus == FOCUS_FIELD)
+            if (app->view.focus == CHROME_FOCUS_FIELD)
                 send_field_edit(app);
             free(text);
         }
@@ -1255,29 +767,29 @@ static void on_selection_request(App *app, XSelectionRequestEvent *request)
 static void focus_url(App *app)
 {
     pthread_rwlock_rdlock(&app->lock);
-    editor_set(&app->url_editor, app->chrome.url, strlen(app->chrome.url));
+    chrome_editor_set(&app->view.url_editor, app->chrome.url, strlen(app->chrome.url));
     pthread_rwlock_unlock(&app->lock);
-    app->url_editor.select_all = 1;
-    app->focus = FOCUS_URL;
+    app->view.url_editor.select_all = 1;
+    app->view.focus = CHROME_FOCUS_URL;
     app->dirty = 1;
 }
 
 static void leave_field(App *app)
 {
-    if (app->focus == FOCUS_FIELD && app->browser)
+    if (app->view.focus == CHROME_FOCUS_FIELD && app->browser)
         post(app, browser_post_blur(app->browser));
-    app->focus = FOCUS_PAGE;
+    app->view.focus = CHROME_FOCUS_PAGE;
 }
 
 // The field editor's text, as the core wants it: UTF-16 and a caret in units.
 static void send_field_edit(App *app)
 {
-    size_t units = utf8_to_utf16(app->field_editor.text, app->field_editor.length, NULL, 0);
+    size_t units = utf8_to_utf16(app->view.field_editor.text, app->view.field_editor.length, NULL, 0);
     uint16_t *text = malloc((units + 1) * sizeof *text);
     if (!text)
         return;
-    utf8_to_utf16(app->field_editor.text, app->field_editor.length, text, units);
-    size_t caret = utf8_to_utf16(app->field_editor.text, app->field_editor.caret, NULL, 0);
+    utf8_to_utf16(app->view.field_editor.text, app->view.field_editor.length, text, units);
+    size_t caret = utf8_to_utf16(app->view.field_editor.text, app->view.field_editor.caret, NULL, 0);
     if (app->browser)
         post(app, browser_post_edit(app->browser, text, units, (int32_t)caret, -1, -1));
     free(text);
@@ -1295,33 +807,22 @@ static void post_command(App *app, const char *name, const char *argument, size_
 // the highlighted row when there is one).
 static void run_url_field(App *app, int32_t entry)
 {
-    LineEditor *editor = &app->url_editor;
-    BrowserPalette palette;
-    browser_palette(editor->text, editor->length, &palette);
-    uint32_t chosen = entry >= 0 ? (uint32_t)entry : app->palette_selected;
-    if (palette.mode != PALETTE_ADDRESS && chosen < palette.count) {
-        const BrowserCommand *command = &browser_commands[palette.entries[chosen].command];
-        size_t length = command->argument == COMMAND_ARGUMENT_NONE ? 0 : palette.argument_length;
-        app->focus = FOCUS_PAGE;
-        post_command(app, command->name, palette.argument, length);
-        return;
-    }
-    if (palette.mode == PALETTE_COMMANDS)
-        return;  // nothing matches: the field stays open to fix the word
-    app->focus = FOCUS_PAGE;
-    if (editor->length > 0)
-        post_command(app, LINUX_COMMAND_NAVIGATE, editor->text, editor->length);
+    const char *name = NULL;
+    const char *argument = NULL;
+    size_t length = 0;
+    if (chrome_url_enter(&app->view, entry, &name, &argument, &length))
+        post_command(app, name, argument, length);
 }
 
 static void toggle_console(App *app)
 {
-    app->console_open = !app->console_open;
-    post(app, browser_post_console_open(app->browser, app->console_open));
-    if (app->console_open) {
+    app->view.console_open = !app->view.console_open;
+    post(app, browser_post_console_open(app->browser, app->view.console_open));
+    if (app->view.console_open) {
         leave_field(app);
-        app->focus = FOCUS_CONSOLE;
-    } else if (app->focus == FOCUS_CONSOLE) {
-        app->focus = FOCUS_PAGE;
+        app->view.focus = CHROME_FOCUS_CONSOLE;
+    } else if (app->view.focus == CHROME_FOCUS_CONSOLE) {
+        app->view.focus = CHROME_FOCUS_PAGE;
     }
     send_viewport(app);
 }
@@ -1335,12 +836,12 @@ static void run_skin_command(App *app, const SkinCommand *command)
     } else if (strcmp(command->name, LINUX_SKIN_PALETTE_OPEN) == 0) {
         leave_field(app);
         if (command->length > 0)
-            editor_set(&app->url_editor, command->argument, command->length);
+            chrome_editor_set(&app->view.url_editor, command->argument, command->length);
         else
-            editor_set(&app->url_editor, ">", 1);
-        app->url_editor.select_all = 0;
-        app->palette_selected = 0;
-        app->focus = FOCUS_URL;
+            chrome_editor_set(&app->view.url_editor, ">", 1);
+        app->view.url_editor.select_all = 0;
+        app->view.palette_selected = 0;
+        app->view.focus = CHROME_FOCUS_URL;
     } else if (strcmp(command->name, LINUX_SKIN_CONSOLE_TOGGLE) == 0) {
         toggle_console(app);
     } else if (strcmp(command->name, LINUX_SKIN_CLIPBOARD_WRITE) == 0) {
@@ -1478,9 +979,9 @@ static void paint_selection(App *app, int32_t top, int32_t bottom)
 
 static void on_click(App *app, float x, float y)
 {
-    const Hit *hit = hit_at(x, y);
+    const ChromeHit *hit = chrome_hit_at(&app->view, x, y);
     if (app->select.active) {
-        if (hit && hit->kind == LINUX_HIT_OPTION) {
+        if (hit && hit->kind == CHROME_HIT_OPTION) {
             pthread_rwlock_rdlock(&app->lock);
             int disabled = hit->value < app->select.count && app->select.disabled[hit->value];
             uint32_t select = app->select.select;
@@ -1496,13 +997,13 @@ static void on_click(App *app, float x, float y)
         return;
     }
     if (hit) {
-        if (hit->kind == LINUX_HIT_PALETTE_ENTRY) {
+        if (hit->kind == CHROME_HIT_PALETTE_ENTRY) {
             run_url_field(app, (int32_t)hit->value);
             app->dirty = 1;
             return;
         }
-        if (hit->kind != LINUX_HIT_URL && app->focus == FOCUS_URL)
-            app->focus = FOCUS_PAGE;
+        if (hit->kind != CHROME_HIT_URL && app->view.focus == CHROME_FOCUS_URL)
+            app->view.focus = CHROME_FOCUS_PAGE;
         for (size_t index = 0; index < sizeof linux_button_bindings / sizeof linux_button_bindings[0]; index++) {
             if (linux_button_bindings[index].hit != hit->kind)
                 continue;
@@ -1513,15 +1014,15 @@ static void on_click(App *app, float x, float y)
                 snprintf(argument, sizeof argument, "%u", hit->value);
             post_command(app, name, argument, strlen(argument));
         }
-        if (hit->kind == LINUX_HIT_URL && app->focus != FOCUS_URL) {
+        if (hit->kind == CHROME_HIT_URL && app->view.focus != CHROME_FOCUS_URL) {
             // As Ctrl+L does: the page's field is blurred first, or its caret stays drawn (the core
             // still has it focused) beside the URL field's, and two carets show (#102).
             leave_field(app);
             focus_url(app);
         }
-        if (hit->kind == LINUX_HIT_CONSOLE_INPUT) {
+        if (hit->kind == CHROME_HIT_CONSOLE_INPUT) {
             leave_field(app);
-            app->focus = FOCUS_CONSOLE;
+            app->view.focus = CHROME_FOCUS_CONSOLE;
         }
         app->dirty = 1;
         return;
@@ -1537,8 +1038,8 @@ static void on_click(App *app, float x, float y)
     }
     if (!on_page(app, x, y))
         return;
-    if (app->focus == FOCUS_URL || app->focus == FOCUS_CONSOLE)
-        app->focus = FOCUS_PAGE;
+    if (app->view.focus == CHROME_FOCUS_URL || app->view.focus == CHROME_FOCUS_CONSOLE)
+        app->view.focus = CHROME_FOCUS_PAGE;
     float page_x = x - page_left(app) + app->scroll_x;
     float page_y = y - page_top(app) + app->scroll_y;
     char href[4096];
@@ -1574,6 +1075,34 @@ static size_t typed_text(App *app, XKeyEvent *event, char *text, size_t capacity
     return utf8_encode(code_point, text);
 }
 
+// X's editing keys as the chrome's (the keypad's too).
+static ChromeEditKey edit_key(KeySym key, int control)
+{
+    if (control && key == XK_a)
+        return CHROME_EDIT_SELECT_ALL;
+    switch (key) {
+    case XK_BackSpace:
+        return CHROME_EDIT_BACKSPACE;
+    case XK_Delete:
+    case XK_KP_Delete:
+        return CHROME_EDIT_DELETE;
+    case XK_Left:
+    case XK_KP_Left:
+        return CHROME_EDIT_LEFT;
+    case XK_Right:
+    case XK_KP_Right:
+        return CHROME_EDIT_RIGHT;
+    case XK_Home:
+    case XK_KP_Home:
+        return CHROME_EDIT_HOME;
+    case XK_End:
+    case XK_KP_End:
+        return CHROME_EDIT_END;
+    default:
+        return CHROME_EDIT_NONE;
+    }
+}
+
 static void on_key(App *app, XKeyEvent *event)
 {
     char text[256];
@@ -1598,7 +1127,7 @@ static void on_key(App *app, XKeyEvent *event)
         app->dirty = 1;
         return;
     }
-    LineEditor *editor = focused_editor(app);
+    ChromeLineEditor *editor = chrome_focused_editor(&app->view);
     if (editor) {
         if (control && key == XK_v) {
             clipboard_paste(app, event->time);
@@ -1610,37 +1139,33 @@ static void on_key(App *app, XKeyEvent *event)
             return;
         }
         if (key == XK_Escape) {
-            if (app->focus == FOCUS_FIELD)
+            if (app->view.focus == CHROME_FOCUS_FIELD)
                 leave_field(app);
-            app->focus = FOCUS_PAGE;
+            app->view.focus = CHROME_FOCUS_PAGE;
             app->dirty = 1;
             return;
         }
-        if (key == XK_Tab && app->focus == FOCUS_FIELD) {
+        if (key == XK_Tab && app->view.focus == CHROME_FOCUS_FIELD) {
             leave_field(app);
             app->dirty = 1;
             return;
         }
-        if (app->focus == FOCUS_URL && (key == XK_Down || key == XK_Up)) {
+        if (app->view.focus == CHROME_FOCUS_URL && (key == XK_Down || key == XK_Up)) {
             // The palette's highlighted row (the core keeps no state for it: it is only what
             // Enter will take).
-            BrowserPalette palette;
-            browser_palette(editor->text, editor->length, &palette);
-            uint32_t shown = palette.count < PALETTE_ROWS_SHOWN ? palette.count : PALETTE_ROWS_SHOWN;
-            if (shown > 0)
-                app->palette_selected = (app->palette_selected + (key == XK_Down ? 1 : shown - 1)) % shown;
+            chrome_palette_move(&app->view, key == XK_Down);
             app->dirty = 1;
             return;
         }
         if (key == XK_Return || key == XK_KP_Enter) {
-            if (app->focus == FOCUS_URL) {
+            if (app->view.focus == CHROME_FOCUS_URL) {
                 run_url_field(app, -1);
-            } else if (app->focus == FOCUS_CONSOLE) {
+            } else if (app->view.focus == CHROME_FOCUS_CONSOLE) {
                 if (editor->length > 0)
                     post(app, browser_post_console_line(app->browser, editor->text, editor->length));
-                editor_set(editor, "", 0);
+                chrome_editor_set(editor, "", 0);
             } else if (app->field.hint == FIELD_HINT_TEXTAREA && !control) {
-                editor_insert(editor, "\n", 1);
+                chrome_editor_insert(editor, "\n", 1);
                 send_field_edit(app);
             } else {
                 post(app, browser_post_enter(app->browser));
@@ -1648,23 +1173,23 @@ static void on_key(App *app, XKeyEvent *event)
             app->dirty = 1;
             return;
         }
-        if (editor_key(editor, key, control)) {
+        if (chrome_editor_key(editor, edit_key(key, control))) {
             // An edit, or only the caret moving: the core keeps both.
-            if (app->focus == FOCUS_FIELD)
+            if (app->view.focus == CHROME_FOCUS_FIELD)
                 send_field_edit(app);
-            if (app->focus == FOCUS_URL)
-                app->palette_selected = 0;
+            if (app->view.focus == CHROME_FOCUS_URL)
+                app->view.palette_selected = 0;
             app->dirty = 1;
             return;
         }
         // Typed text; Ctrl and Alt chords are shortcuts, not text (AltGr is Mod5 on X11, so
         // it still types).
         if (text_length > 0 && !control && !alt && (unsigned char)text[0] >= 0x20 && text[0] != 0x7F) {
-            editor_insert(editor, text, text_length);
-            if (app->focus == FOCUS_FIELD)
+            chrome_editor_insert(editor, text, text_length);
+            if (app->view.focus == CHROME_FOCUS_FIELD)
                 send_field_edit(app);
-            if (app->focus == FOCUS_URL)
-                app->palette_selected = 0;
+            if (app->view.focus == CHROME_FOCUS_URL)
+                app->view.palette_selected = 0;
             app->dirty = 1;
         }
         return;
@@ -1754,20 +1279,20 @@ static void on_show(App *app)
     if (field->serial != app->field_serial) {
         app->field_serial = field->serial;
         if (field->active) {
-            editor_set(&app->field_editor, field->value ? field->value : "", field->value_length);
+            chrome_editor_set(&app->view.field_editor, field->value ? field->value : "", field->value_length);
             // The caret arrives in UTF-16 units: walk the UTF-8 text to it.
             size_t at = 0;
             int32_t units = 0;
-            while (at < app->field_editor.length && units < field->caret) {
-                unsigned char lead = (unsigned char)app->field_editor.text[at];
+            while (at < app->view.field_editor.length && units < field->caret) {
+                unsigned char lead = (unsigned char)app->view.field_editor.text[at];
                 size_t step = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
                 units += step == 4 ? 2 : 1;
                 at += step;
             }
-            app->field_editor.caret = at < app->field_editor.length ? at : app->field_editor.length;
-            app->focus = FOCUS_FIELD;
-        } else if (app->focus == FOCUS_FIELD) {
-            app->focus = FOCUS_PAGE;
+            app->view.field_editor.caret = at < app->view.field_editor.length ? at : app->view.field_editor.length;
+            app->view.focus = CHROME_FOCUS_FIELD;
+        } else if (app->view.focus == CHROME_FOCUS_FIELD) {
+            app->view.focus = CHROME_FOCUS_PAGE;
         }
     }
     char title[sizeof app->chrome.title];
@@ -1858,7 +1383,7 @@ static void on_event(App *app, XEvent *event)
             // On the page (not the chrome, the console or a popup): a selection starts.
             float x = (float)event->xbutton.x / app->density;
             float y = (float)event->xbutton.y / app->density;
-            if (!app->select.active && !hit_at(x, y) && on_page(app, x, y))
+            if (!app->select.active && !chrome_hit_at(&app->view, x, y) && on_page(app, x, y))
                 selection_press(app, x, y, event->xbutton.time, shift);
             break;
         }
@@ -2167,7 +1692,7 @@ int main(int argc, char **argv)
     XCloseDisplay(app->display);
     text_release(app);
     arena_destroy(app->frame);
-    free(app->chrome_list);
+    chrome_view_free(&app->view);
     free(app->clipboard);
     free(app->open_urls);
     if (app->trace)

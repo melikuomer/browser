@@ -6,6 +6,8 @@
 #ifndef BROWSER_WIN32_BINDINGS_H
 #define BROWSER_WIN32_BINDINGS_H
 
+#include "chrome.h"
+
 #include <stdint.h>
 
 enum {
@@ -49,39 +51,22 @@ static const KeyBinding key_bindings[] = {
     {'F', BINDING_CONTROL, "find"},
 };
 
-// The chrome's clickable regions. A region with a command posts it; its argument is the
-// region's value (a tab id) when the command takes a tab.
-enum {
-    HIT_NONE = 0,
-    HIT_TAB,
-    HIT_TAB_CLOSE,
-    HIT_NEW_TAB,
-    HIT_BACK,
-    HIT_FORWARD,
-    HIT_RELOAD,
-    HIT_STOP,
-    HIT_URL,
-    HIT_CONSOLE_TOGGLE,
-    HIT_CONSOLE_INPUT,
-    HIT_OPTION,
-    HIT_SELECT_BACKDROP,
-    HIT_PALETTE_ENTRY,
-};
-
+// The chrome's clickable regions (chrome.h CHROME_HIT_*, #105) that run a command. Its argument
+// is the region's value (a tab id) when the command takes a tab.
 typedef struct ButtonBinding {
     int hit;
     const char *command;
 } ButtonBinding;
 
 static const ButtonBinding button_bindings[] = {
-    {HIT_TAB, "tab.switch"},
-    {HIT_TAB_CLOSE, "tab.close"},
-    {HIT_NEW_TAB, "tab.new"},
-    {HIT_BACK, "back"},
-    {HIT_FORWARD, "forward"},
-    {HIT_RELOAD, "reload"},
-    {HIT_STOP, "stop"},
-    {HIT_CONSOLE_TOGGLE, "console.toggle"},
+    {CHROME_HIT_TAB, "tab.switch"},
+    {CHROME_HIT_TAB_CLOSE, "tab.close"},
+    {CHROME_HIT_NEW_TAB, "tab.new"},
+    {CHROME_HIT_BACK, "back"},
+    {CHROME_HIT_FORWARD, "forward"},
+    {CHROME_HIT_RELOAD, "reload"},
+    {CHROME_HIT_STOP, "stop"},
+    {CHROME_HIT_CONSOLE_TOGGLE, "console.toggle"},
 };
 
 // The one name the skin posts outside the tables: Enter in the URL field with an address

@@ -177,7 +177,7 @@ static void platform_chrome(void *context, const PlatformChrome *chrome)
 {
     App *app = context;
     pthread_rwlock_wrlock(&app->lock);
-    ShownChrome *shown = &app->chrome;
+    ChromeShown *shown = &app->chrome;
     shown->tab_count = chrome->tab_count < SKIN_TABS ? chrome->tab_count : SKIN_TABS;
     for (uint32_t index = 0; index < shown->tab_count; index++) {
         shown->tab_ids[index] = chrome->tabs[index].id;
@@ -314,7 +314,7 @@ static void platform_field(void *context, const PlatformField *field)
     platform_tell_ui(app);
 }
 
-static void free_select(ShownSelect *shown)
+static void free_select(ChromeSelect *shown)
 {
     for (uint32_t index = 0; index < shown->count; index++)
         free(shown->labels[index]);
@@ -329,7 +329,7 @@ static void platform_select(void *context, const PlatformSelect *select)
 {
     App *app = context;
     pthread_rwlock_wrlock(&app->lock);
-    ShownSelect *shown = &app->select;
+    ChromeSelect *shown = &app->select;
     free_select(shown);
     shown->labels = calloc(select->count ? select->count : 1, sizeof *shown->labels);
     shown->disabled = calloc(select->count ? select->count : 1, 1);

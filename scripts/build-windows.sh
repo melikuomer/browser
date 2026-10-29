@@ -65,7 +65,7 @@ PYTHON
 # The bytecode cache never reads entries another engine build wrote (scripts/build.sh does the same).
 SOURCE_ID=$( (cat "$QJS"/*.c "$QJS"/*.h "$C"/*.c "$C"/*.h; echo "$OPT $DEFINES windows") | sha256sum | cut -c1-16)
 NAMES="arena error_log cookie script_cache media media_mp4 media_webm media_player media_fake mediacodec_config js_seam js_dom js_web js_worker selector css style html_tokenizer html_tree dom layout form image timing
-       browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels config config_shipped url session page_store file_io text_decode raster os_windows text_select download browser_download"
+       browser browser_fetch browser_load browser_tab browser_about browser_commands sources table panels chrome config config_shipped url session page_store file_io text_decode raster os_windows text_select download browser_download"
 SOURCES=""
 for name in $NAMES; do SOURCES="$SOURCES $C/$name.c"; done
 EXE=$ROOT/out/browser-$LABEL.exe

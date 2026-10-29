@@ -6534,3 +6534,42 @@
   linux_smoke, DomTest, BrowserTest, raster_diff.
 - Gates green on 2c8f068; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
   than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched.
+
+## #105 panels phase 2: the desktop chrome into the core (worker w-992f50, 2026-10-29)
+
+- 22:00 start. claude-usage weekly all-models 64 % (< 85 %). INBOX read up to the 2026-10-28 #131 entry (nothing newer).
+- Phase 0: main (0264a08) merged into viz as f20ad54; its tree equals main's (git diff main f20ad54: 0 lines), which was
+  gated by #138 (suites failed 0 [logs/210600-138-suites.log], ASan+UBSan suites failed 0 [logs/213130-138-asan.log]).
+- Baseline binary: scripts/build-linux.sh dev on f20ad54 -> out/chrome-base-linux [logs/*-105-build-linux-base.log].
+- New tests/chrome-screens.sh BINARY OUT [SIZES]: 5 chrome states (tabs, select open, console with lines, URL focused,
+  palette ">re") at 1280x800 1024x700 640x480 412x800 on a private Xvfb; fixture tests/fixtures/chrome-select.html.
+  A/A on the base binary: 20 of 20 PNGs byte-identical between two runs [logs/*-105-screens-base-aa.log], so cmp is a
+  usable before/after check. Base screens in out/chrome-screens/base (not committed: out/ is build output).
+- Step A (chrome code into the core): src/c/chrome.{h,c} new (181 + 527 lines): ChromeShown/ChromeSelect (were each
+  skin's ShownChrome/ShownSelect), ChromeFocus, ChromeLineEditor + chrome_editor_key over ChromeEditKey (skins map
+  keysyms / VKs: linux_main.c edit_key, win32_main.c edit_key), CHROME_HIT_* (the bindings headers' button tables
+  use them), ChromeView (focus, editors, list, hits), chrome_build (strip, toolbar, status bubble, console, select,
+  palette), chrome_url_enter, chrome_palette_move. linux_main.c 2176 -> 1701 lines, win32_main.c 1715 -> 1251.
+- Linux dev build [logs/*-105-build-linux-chrome.log]; screens after vs base [logs/*-105-screens-after.log]: 20 of 20
+  PNGs byte-identical (cmp). Windows dev exe [logs/*-105-build-windows-dev.log] compiles; check-windows.sh on it
+  "checks passed 8 failed 0" [logs/*-105-check-windows-dev.log]; not run (no Windows here, Wine not installed per
+  INBOX: nothing says it is).
+- tests/test_chrome.c (new suite chrome, in tests/run.sh): "suite chrome: passed 36 failed 0 skipped 0" (single run).
+- Host suites on step A (clang 22.1.8, openjdk 21.0.12.1) [logs/221827-105-suites-stepa.log]: "suites failed 0", exit 0;
+  chrome 36/0/0 (new), browser 200/0/0, about 113/0/0, panels 65/0/0, windows_compile 50/0/0 and macos_compile 46/0/0
+  (one more each than #138: chrome.c compiles for both), linux_smoke 30/0/0, wpt_fast "passed 273 failed 265 skipped 0
+  (regressions 0, improved 16)", html5lib_tokenizer 6976/0/60 (standing skips). ASan+UBSan started
+  [logs/222813-105-asan-stepa.log].
+- Stopped here (worker w-992f50 handed back mid-item; item released to the queue). State for a successor:
+  step A is in the viz worktree UNCOMMITTED (src/c/chrome.{h,c}, tests/test_chrome.c, tests/chrome-screens.sh,
+  tests/fixtures/chrome-select.html, the two skins, bindings headers, build lists, NOTES "#105"). Host suites green;
+  the ASan+UBSan run [logs/222813-105-asan-stepa.log] was still running. Next: read its result; if "suites failed 0",
+  run Speedometer, then commit step A. Then step B (NOTES "#105" Step B).
+- (worker w-159551, resumed 22:29; usage 66 % weekly all-models.) ASan+UBSan on step A (gcc 14.2.0)
+  [logs/222813-105-asan-stepa.log]: "suites failed 0", exit 0; chrome 36/0/0, browser 200/0/0, about 113/0/0, panels
+  65/0/0, web_globals 459/0/0, media_element 70/0/0, windows_compile 50/0/0, macos_compile 46/0/0; UBSan "runtime
+  error" lines 0; the one AddressSanitizer SEGV is test_error_log.c:140 test_crash_child (deliberate). Skipped under
+  SANITIZE as always: linux_smoke, DomTest, BrowserTest, raster_diff. No TSan: step A adds no thread.
+- Speedometer on step A [logs/230133-105-speedometer-stepa.log]: 20 of 20 workloads "done true", 20 "no error" (main's
+  tests/fixtures/speedometer symlinked in for the run and removed after; the log's "exit 1" is the script's final grep,
+  as at #97). Step A committed next.
