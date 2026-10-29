@@ -353,3 +353,18 @@ Owner asked to parallelize. Lanes now: browser (this tree: #66, #67, #68), brows
 - 2026-10-23 16:00 coordinator: two new skills. ~/.claude/skills/fix-findings/SKILL.md for fixing proven findings (red test, local fix, full suites + sanitizers before each commit, one commit per finding). ~/.claude/skills/browser-release/SKILL.md for every item's release tail (suites -> gates -> next-numbered APK/exe -> verified page, never published). Briefs will point to them instead of repeating the steps.
 - 2026-10-23 21:40 owner: usage guard lowered to 85 % weekly all-models (JOB-RULES.md updated). Workers check it at item start AND again before starting each long step (WPT runs, builds); at or above 85 %, finish the current commit, record it in PROGRESS.md and block the item.
 - 2026-10-24 01:15 coordinator: Xvfb :99 is shared and was caught by two workers at once (#94's text_widths screenshot captured #93's window). Each worker runs its own private display (Xvfb :1NN with NN from its worker id or item number) and passes DISPLAY explicitly; scripts/run-linux-xvfb.sh and the linux_smoke suite should pick a free display themselves (#97: make that the default if it is not already).
+- 2026-10-24 11:16 owner (via the peer session): redroid stays STOPPED when idle. Whoever starts it stops it inside the same hold of ~/.claude/locks/device.lock (`exec 8>~/.claude/locks/device.lock; flock -w 1800 8; ...; timeout 90 ~/tools/redroid-lxc/redroid stop; sudo -n lxc-info -n redroid -s` -> `State: STOPPED`, said in PROGRESS). Host tests and static APK checks first, as before. JOB-RULES.md has it. Also: the VM has 2 vCPUs; the queue now runs at most 2 workers, so expect slow suites and split long runs under the 30 min background limit.
+- 2026-10-24 14:15 owner: no builds for a while (no APK, exe or Linux binary, no download pages) until the coordinator says so. Gates (suites, sanitizers, A/B) still run as usual. Measured for reference: an APK build took ~2 min (m49), an exe ~1 min (m53); the release gates took ~50 min (#116: host suites ~19 min, ASan ~28 min, on 2 vCPUs).
+- 2026-10-24 17:10 owner: 'finish this up even if it exceeds 85': the 85 % weekly guard is lifted for #123 (the timer fix) and #121 (the release: merges, gates, APK m55, exe m56, Linux m57) ONLY. Every other item keeps the guard and stays held until the weekly reset. Still record the usage figure at each long step.
+- 2026-10-28 owner (via #130): "change to hash instead of m numbers". Artifacts are named by the first 12 hex
+  digits of their own sha256: out/browser-<hash12>.apk, out/browser-<hash12>.exe, out/browser-<hash12>-linux, pages
+  and notes labelled the same way. This replaces the 2026-10-21 and 2026-10-22 16:12 numbering rules: nobody picks a
+  number any more, the scripts hash and rename after the build (scripts/build.sh, scripts/build-windows.sh release,
+  scripts/build-linux.sh release). The only counter left is the APK's VERSION_CODE in scripts/build.sh, bumped by one
+  for every APK handed over. Steps: ~/.claude/skills/browser-release/SKILL.md Phase 3.
+- 2026-10-28 owner (via #131): "no i meant git hash". Release files are named by the 12-char commit they were built
+  from (`git rev-parse --short=12 HEAD`): out/browser-<commit12>.apk, .exe and -linux, one name for every file of a
+  release. This replaces the #130 entry above (sha256 names). A release build refuses a tree whose src, vendor or
+  scripts differ from HEAD, so commit (VERSION_CODE bump included) before building. VERSION_CODE in scripts/build.sh
+  stays the APK counter. Pages show the commit with the file's sha256 beside it; verify-download-page.py checks that
+  sha256. Steps: ~/.claude/skills/browser-release/SKILL.md Phase 3.

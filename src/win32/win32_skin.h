@@ -9,6 +9,8 @@
 //                window: what it shows goes into Shared under the lock, then InvalidateRect.
 //   fetch        one thread per HTTP exchange (WinHTTP, synchronous). Posts answers into the
 //                core's inbox and sets the core's wake event.
+//   audio        one render thread per open audio sink (win32_media.c): it pulls the sink's
+//                PCM ring into WASAPI and touches nothing else.
 // Core headers come before <windows.h> in every skin file: windows.h's macros (TRANSPARENT,
 // OPAQUE, near, far...) must not see the core's declarations.
 #ifndef BROWSER_WIN32_SKIN_H
@@ -18,14 +20,17 @@
 #include "browser.h"
 #include "layout.h"
 #include "raster.h"
+#include "text_select.h"
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #define UNICODE  // IDC_ARROW and friends as wide resource names, for the W calls used throughout
+#include "win32_media.h"  // after the three above: it brings windows.h in (the MF headers stay in win32_media.c)
 #include <windows.h>
 #include <winhttp.h>
 
 #define SKIN_TABS 64
+#define SKIN_VIDEOS 16
 
 // Window messages from the other threads to the UI thread.
 enum {
@@ -85,6 +90,9 @@ typedef struct ShownField {
     size_t value_length;
     int32_t caret;         // UTF-16 units
     int32_t maximum_length;
+    // CSS px on the page. Unread for now (an IME candidate window would be placed by it). Never
+    // a caret: the core draws the field's caret with its text (layout.c draw_control); the one
+    // this skin drew from the box, at a guessed font size, was a second caret beside it (#102).
     float box[4];
     uint32_t serial;       // bumped per field() call, so the UI thread reloads its editor
 } ShownField;
@@ -97,6 +105,16 @@ typedef struct ShownSelect {
     uint32_t count;
     int32_t selected;
 } ShownSelect;
+
+// The newest frame of one <video>'s surface (platform.h video_frame): opaque BGRA, rows packed.
+// Surface lifetime: freed when the core says the surface is gone, or at platform_stop.
+typedef struct ShownVideo {
+    uint32_t surface;
+    uint8_t *pixels;
+    size_t capacity;
+    uint32_t width;
+    uint32_t height;
+} ShownVideo;
 
 // One HTTP exchange (request lifetime: the fetch thread frees it).
 typedef struct FetchJob {
@@ -199,6 +217,9 @@ typedef struct App {
     char user_agent[256];
     char honest_user_agent[128];
     char environment[1024];
+    // Decoders and sinks (#101): called by the core thread, process lifetime (freed when the
+    // core thread ends, after browser_destroy closed what the pages had open).
+    WindowsMedia media;
 
     // ---- shared: the core thread writes, the UI thread reads, both under lock ------------------
     SRWLOCK lock;
@@ -209,6 +230,8 @@ typedef struct App {
     size_t console_length;
     ShownField field;
     ShownSelect select;
+    ShownVideo videos[SKIN_VIDEOS];
+    uint32_t video_count;
     CRITICAL_SECTION jobs_lock;
     FetchJob *jobs;
 
@@ -238,6 +261,16 @@ typedef struct App {
     uint32_t scrolled_tab;      // the tab scroll_x/y belong to
     int hovering_link;
     int caret_visible;
+    // Text selection on the page (#133, text_select.h): UI thread only, over the active tab's
+    // shown list. Kept across new lists while its runs still hold the same text.
+    TextSelection page_selection;
+    uint32_t selection_tab;     // the tab page_selection belongs to
+    int selecting;              // the left button is down on the page: moves extend
+    int selection_dragged;      // the pointer moved since the press: the release is no click
+    int click_count;            // 1, 2 (word), 3 (paragraph) for the press in progress
+    DWORD last_press_time;      // GetMessageTime of the last press
+    float last_press_x;         // client CSS px
+    float last_press_y;
 } App;
 
 // ---- win32_platform.c ----------------------------------------------------------------------------

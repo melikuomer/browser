@@ -1,0 +1,60 @@
+image 1100x800 shared memory
+ready files=/tmp/drive-126/profile/data/browser cache=/tmp/drive-126/profile/cache/browser core=up
+window 0x200001
+paint 1 1100x800 tab=0 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://library.memoryoftheworld.org/ title=
+paint 2 1100x800 tab=0 scroll=0,0
+http 65537 GET https://library.memoryoftheworld.org/ status=200 connection=new encoding=-
+chrome tabs=1 active=0 loading=1 progress=0.30 back=0 forward=0 labels=Loading… url=https://library.memoryoftheworld.org/ title=
+paint 3 1100x800 tab=0 scroll=0,0
+http 65538 GET https://library.memoryoftheworld.org/static/data1.js status=200 connection=reused encoding=-
+http 65539 GET https://library.memoryoftheworld.org/static/js/bundle.js status=200 connection=new encoding=-
+http 65540 GET https://library.memoryoftheworld.org/static/css/bundle.css status=200 connection=new encoding=-
+present tab=1 bytes=16 items=0 height=8
+paint 4 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=0.80 back=0 forward=0 labels=Memory of the Wor… url=https://library.memoryoftheworld.org/ title=Memory of the World Library
+paint 5 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=3692 items=108 height=1241
+paint 6 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Memory of the Wor… url=https://library.memoryoftheworld.org/ title=Memory of the World Library
+present tab=1 bytes=3692 items=108 height=1241
+paint 7 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=3692 items=108 height=1241
+paint 8 1100x800 tab=1 scroll=0,0
+http 131073 GET https://library.memoryoftheworld.org/books status=200 connection=reused encoding=-
+paint 9 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=66948 items=1096 height=4445
+present tab=1 bytes=66948 items=1096 height=4445
+paint 10 1100x800 tab=1 scroll=0,0
+paint 11 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=66948 items=1096 height=4445
+paint 12 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=66948 items=1096 height=4445
+paint 13 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=66976 items=1097 height=4445
+paint 14 1100x800 tab=1 scroll=0,0
+paint 15 1100x800 tab=1 scroll=0,0
+paint 16 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=66988 items=1098 height=4445
+paint 17 1100x800 tab=1 scroll=0,0
+http 196609 GET https://library.memoryoftheworld.org/autocomplete/authors/orw?limit=48 status=200 connection=reused encoding=-
+http 131074 GET https://library.memoryoftheworld.org/autocomplete/authors/orwe?limit=48 status=200 connection=reused encoding=-
+http 131075 GET https://library.memoryoftheworld.org/autocomplete/authors/orwel?limit=48 status=200 connection=reused encoding=-
+paint 18 1100x800 tab=1 scroll=0,0
+paint 19 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=1 forward=0 labels=Memory of the Wor… url=https://library.memoryoftheworld.org/#/search/authors/orwell title=Memory of the World Library
+paint 20 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=66852 items=1096 height=4445
+paint 21 1100x800 tab=1 scroll=0,0
+http 262145 GET https://library.memoryoftheworld.org/search/authors/orwell status=200 connection=reused encoding=-
+paint 22 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=21852 items=403 height=2309
+paint 23 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=21852 items=403 height=2309
+paint 24 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=21852 items=403 height=2309
+paint 25 1100x800 tab=1 scroll=0,0
+http 131076 GET https://library.memoryoftheworld.org/autocomplete/authors/orwell?limit=48 status=200 connection=new encoding=-
+present tab=1 bytes=21852 items=403 height=2309
+paint 26 1100x800 tab=1 scroll=0,0
+paint 27 1100x800 tab=1 scroll=0,0

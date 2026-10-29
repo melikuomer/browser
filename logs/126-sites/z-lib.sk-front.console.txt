@@ -1,0 +1,4 @@
+[HTTP 513 for https://z-lib.sk/]
+[script not loaded: https://z-lib.sk/cdn-cgi/mitigation/v2/chl/chlb.lib?bdt=0&b12=0&brc=0: IOException: HTTP 513]
+> JSON.stringify({title:document.title,href:location.href,nodes:document.getElementsByTagName("*").length,text:(document.body?document.body.innerText.length:-1),forms:document.forms.length,inputs:document.getElementsByTagName("input").length})
+< {"title":"Verifying your browser | DiamWall","href":"https://z-lib.sk/","nodes":11,"text":0,"forms":0,"inputs":0}

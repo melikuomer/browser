@@ -1,0 +1,4 @@
+out/c100/prof/style_bench_base: 61644 samples, 3 in the executable (1.0 us/frame)
+out/c100/prof/style_bench_new: 61269 samples, 2 in the executable (0.7 us/frame)
+    change      first     second  (us/frame)
+     -0.33       1.00       0.67  ??

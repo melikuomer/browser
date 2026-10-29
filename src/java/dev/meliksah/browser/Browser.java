@@ -776,7 +776,8 @@ final class Browser {
         skin.imageDiscard(handle);
     }
 
-    // Media (#91): media_android.c's calls, core thread. Plain Object so this class stays plain JDK.
+    // Media (#91): media_android.c's calls, from the core's media thread (#108) or the core thread,
+    // one at a time. Plain Object so this class stays plain JDK.
     Object videoSurface(int surface) {
         transitions.incrementAndGet();
         return skin.videoSurface(surface);

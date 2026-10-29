@@ -6,9 +6,14 @@
 //   linux_input WINDOW type TEXT                       printable ASCII, a key per character
 //   linux_input WINDOW click X Y                       button 1 press + release, device px
 //   linux_input WINDOW wheel up|down COUNT             button 4/5 clicks
+//   linux_input WINDOW clicks X Y COUNT [shift]        COUNT button 1 clicks 50 ms apart in event time
+//                                                      (a double or triple click), device px
+//   linux_input WINDOW drag X1 Y1 X2 Y2 [STEPS]        button 1 down at X1 Y1, motion to X2 Y2, up
 //   linux_input WINDOW clipboard-get                   prints the CLIPBOARD text the window owns
 //   linux_input WINDOW clipboard-set TEXT SECONDS      owns CLIPBOARD with TEXT, serving requests
 //   linux_input WINDOW close                           WM_DELETE_WINDOW, as a window manager's close
+//   linux_input WINDOW drag-resize FROM TO STEPS MS    resizes the window FROM -> TO -> FROM px wide in
+//                                                      2 x STEPS steps, MS apart, as a drag would (#128)
 // WINDOW is the id the skin prints with --trace ("window 0x...").
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,6 +56,41 @@ static void send_key(KeySym keysym, unsigned int state)
     XSendEvent(display, target, True, KeyPressMask, &event);
     event.xkey.type = KeyRelease;
     XSendEvent(display, target, True, KeyReleaseMask, &event);
+}
+
+// Button 1 down, moves, up with event times: what a drag or a multi-click sends (the skin tells
+// a double click by time, and ignores CurrentTime for it).
+static void send_pointer(int type, int x, int y, Time time, unsigned int state)
+{
+    XEvent event;
+    memset(&event, 0, sizeof event);
+    event.type = type;
+    if (type == MotionNotify) {
+        event.xmotion.display = display;
+        event.xmotion.window = target;
+        event.xmotion.root = DefaultRootWindow(display);
+        event.xmotion.time = time;
+        event.xmotion.x = x;
+        event.xmotion.y = y;
+        event.xmotion.x_root = x;
+        event.xmotion.y_root = y;
+        event.xmotion.state = state | Button1Mask;
+        event.xmotion.same_screen = True;
+        XSendEvent(display, target, True, PointerMotionMask, &event);
+        return;
+    }
+    event.xbutton.display = display;
+    event.xbutton.window = target;
+    event.xbutton.root = DefaultRootWindow(display);
+    event.xbutton.time = time;
+    event.xbutton.x = x;
+    event.xbutton.y = y;
+    event.xbutton.x_root = x;
+    event.xbutton.y_root = y;
+    event.xbutton.button = 1;
+    event.xbutton.state = state | (type == ButtonRelease ? Button1Mask : 0);
+    event.xbutton.same_screen = True;
+    XSendEvent(display, target, True, type == ButtonPress ? ButtonPressMask : ButtonReleaseMask, &event);
 }
 
 static void send_button(unsigned int button, int x, int y)
@@ -113,10 +153,53 @@ int main(int argc, char **argv)
         }
     } else if (strcmp(command, "click") == 0 && argc == 5) {
         send_button(1, atoi(argv[3]), atoi(argv[4]));
+    } else if (strcmp(command, "clicks") == 0 && (argc == 6 || argc == 7)) {
+        int x = atoi(argv[3]);
+        int y = atoi(argv[4]);
+        int count = atoi(argv[5]);
+        unsigned int state = argc == 7 && strcmp(argv[6], "shift") == 0 ? ShiftMask : 0;
+        Time time = 100000;
+        for (int index = 0; index < count; index++) {
+            send_pointer(ButtonPress, x, y, time, state);
+            send_pointer(ButtonRelease, x, y, time + 10, state);
+            time += 50;
+        }
+    } else if (strcmp(command, "drag") == 0 && (argc == 7 || argc == 8)) {
+        int x1 = atoi(argv[3]);
+        int y1 = atoi(argv[4]);
+        int x2 = atoi(argv[5]);
+        int y2 = atoi(argv[6]);
+        int steps = argc == 8 ? atoi(argv[7]) : 8;
+        if (steps < 1)
+            steps = 1;
+        Time time = 200000;
+        send_pointer(ButtonPress, x1, y1, time, 0);
+        for (int step = 1; step <= steps; step++) {
+            time += 16;
+            send_pointer(MotionNotify, x1 + (x2 - x1) * step / steps, y1 + (y2 - y1) * step / steps, time, 0);
+        }
+        send_pointer(ButtonRelease, x2, y2, time + 16, 0);
     } else if (strcmp(command, "wheel") == 0 && argc == 5) {
         int count = atoi(argv[4]);
         for (int index = 0; index < count; index++)
             send_button(strcmp(argv[3], "up") == 0 ? 4 : 5, 100, 300);
+    } else if (strcmp(command, "drag-resize") == 0 && argc == 7) {
+        // No window manager runs under Xvfb: XResizeWindow takes effect at once and the skin
+        // gets one ConfigureNotify per call, the stream a drag hands a real window.
+        int from = atoi(argv[3]);
+        int to = atoi(argv[4]);
+        int steps = atoi(argv[5]);
+        int pause_ms = atoi(argv[6]);
+        XWindowAttributes attributes;
+        XGetWindowAttributes(display, target, &attributes);
+        for (int step = 1; step <= 2 * steps; step++) {
+            int rise = step <= steps ? step : 2 * steps - step;
+            int width = from + (to - from) * rise / steps;
+            XResizeWindow(display, target, (unsigned int)width, (unsigned int)attributes.height);
+            XFlush(display);
+            struct timespec pause = {pause_ms / 1000, (long)(pause_ms % 1000) * 1000000L};
+            nanosleep(&pause, NULL);
+        }
     } else if (strcmp(command, "close") == 0) {
         XEvent event;
         memset(&event, 0, sizeof event);

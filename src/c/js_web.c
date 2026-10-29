@@ -2326,6 +2326,21 @@ static JSValue native_download(JSContext *context, JSValueConst this_value, int 
     return JS_UNDEFINED;
 }
 
+// native.clipboardWrite(text): execCommand('copy') and navigator.clipboard.writeText (#133).
+// Kept in the page arena until the shell takes it; the newest text wins.
+static JSValue native_clipboard_write(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || argument_count < 1)
+        return JS_UNDEFINED;
+    JsPageRequests *requests = &page->requests;
+    if (keep_request_string(page, &requests->clipboard_text, &requests->clipboard_text_length, context, arguments[0]) != 0)
+        return JS_EXCEPTION;
+    requests->has_clipboard = 1;
+    return JS_UNDEFINED;
+}
+
 // native.createDocument(kind, title): a document made by script (m10), as a new page in
 // this realm (js_document_page_create). kind 0: empty (new Document(), createDocument);
 // 1: createHTMLDocument (doctype, html, head, title when title is a string, body).
@@ -2853,21 +2868,17 @@ static JSValue native_measure_text(JSContext *context, JSValueConst this_value, 
     return JS_NewFloat64(context, width);
 }
 
-static JSValue native_box(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+// The layout box (page coordinates: x, y, width, height) of node, from one layout pass that
+// answers every box until the layout changes. 0 when it has none (not laid out, display:none,
+// made after the pass) or no layout is possible. Script's getBoundingClientRect and friends
+// (native_box) and the media core's off-screen check (#127) share the pass.
+int js_page_node_box(JsPage *page, uint32_t node, float box[4])
 {
-    (void)this_value;
-    JsPage *page = page_of(context);
-    JsTab *tab = page ? page->tab : NULL;
-    if (!tab || argument_count < 1)
-        return JS_NULL;
     const FontMetrics *metrics;
     float width;
     Arena *scratch;
-    if (!layout_context(page, &metrics, &width, &scratch))
-        return JS_NULL;
-    uint32_t node = node_argument(context, page, arguments[0]);
-    if (node == NODE_NONE)
-        return JS_NULL;
+    if (!page || !page->tab || !layout_context(page, &metrics, &width, &scratch))
+        return 0;
     // One layout pass answers every box until something changes: scripts ask in loops.
     Document *document = page->document;
     if (!page->box_cache_valid || page->box_cache_generation != document->layout_generation || page->box_cache_width != width ||
@@ -2882,7 +2893,7 @@ static JSValue native_box(JSContext *context, JSValueConst this_value, int argum
                 page->box_cache_found = found;
             if (!boxes || !found) {
                 page->box_cache_valid = 0;
-                return JS_NULL;
+                return 0;
             }
             page->box_cache_capacity = capacity;
         }
@@ -2897,8 +2908,23 @@ static JSValue native_box(JSContext *context, JSValueConst this_value, int argum
     // A node made after the pass (createElement, never inserted: inserting would have
     // changed the generation) has no box.
     if (node >= page->box_cache_nodes || !page->box_cache_found[node])
+        return 0;
+    memcpy(box, page->box_cache + (size_t)node * 4, 4 * sizeof *box);
+    return 1;
+}
+
+static JSValue native_box(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
+{
+    (void)this_value;
+    JsPage *page = page_of(context);
+    if (!page || !page->tab || argument_count < 1)
         return JS_NULL;
-    const float *box = page->box_cache + (size_t)node * 4;
+    uint32_t node = node_argument(context, page, arguments[0]);
+    if (node == NODE_NONE)
+        return JS_NULL;
+    float box[4];
+    if (!js_page_node_box(page, node, box))
+        return JS_NULL;
     JSValue array = JS_NewArray(context);
     // Layout works in float; rounded to thousandths so scripts see 19.2, not 19.2000007.
     for (uint32_t index = 0; index < 4 && !JS_IsException(array); index++)
@@ -3066,7 +3092,7 @@ void js_web_install(JsPage *page)
         int length;
     } functions[] = {
         {"url", native_url, 0},           {"setUrl", native_set_url, 1},
-        {"request", native_request, 4},   {"now", native_now, 0}, {"download", native_download, 3}, {"createDocument", native_create_document, 2},
+        {"request", native_request, 4},   {"now", native_now, 0}, {"download", native_download, 3}, {"clipboardWrite", native_clipboard_write, 1}, {"createDocument", native_create_document, 2},
         {"cloneDocument", native_clone_document, 2}, {"createDocumentType", native_create_document_type, 1},
         {"viewport", native_viewport, 0}, {"historyLength", native_history_length, 0},
         {"storage", native_storage, 5},   {"currentScript", native_current_script, 0},
@@ -3173,7 +3199,7 @@ int js_tab_take_requests(JsTab *tab, JsPageRequests *requests)
     take_frame_requests(page, requests);
     JsPageRequests *pending = &page->requests;
     int any = pending->navigate_url || pending->reload || pending->history_url || pending->has_history_delta || pending->has_scroll ||
-              pending->wants_frame || pending->has_download;
+              pending->wants_frame || pending->has_download || pending->has_clipboard;
     if (!any)
         return requests->frame_navigation_count > 0 || requests->wants_frame;
     JsFrameNavigation *frame_navigations = requests->frame_navigations;
@@ -3196,6 +3222,11 @@ int js_tab_take_requests(JsTab *tab, JsPageRequests *requests)
         arena_release(page->document->arena, pending->download_bytes);
     if (requests->has_download && (!requests->download_name || !requests->download_type || !requests->download_bytes))
         requests->has_download = 0;  // out of memory copying: dropped rather than half-sent
+    requests->clipboard_text = pending->clipboard_text ? heap_copy(pending->clipboard_text, pending->clipboard_text_length) : NULL;
+    if (pending->clipboard_text)
+        arena_release(page->document->arena, pending->clipboard_text);
+    if (requests->has_clipboard && !requests->clipboard_text)
+        requests->has_clipboard = 0;
     if (pending->navigate_url)
         arena_release(page->document->arena, pending->navigate_url);
     if (pending->history_url)
@@ -3217,6 +3248,9 @@ void js_page_requests_free(JsPageRequests *requests)
     requests->download_type = NULL;
     requests->download_bytes = NULL;
     requests->has_download = 0;
+    free(requests->clipboard_text);
+    requests->clipboard_text = NULL;
+    requests->has_clipboard = 0;
     for (uint32_t index = 0; index < requests->frame_navigation_count; index++)
         free(requests->frame_navigations[index].url);
     free(requests->frame_navigations);

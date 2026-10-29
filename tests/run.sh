@@ -16,7 +16,7 @@ DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
 SANITIZE=${SANITIZE:-}
 CC=${HOST_CC:-cc}
 FIXTURES=$ROOT/tests/fixtures
-CORE="$ROOT/src/c/arena.c $ROOT/src/c/html_tokenizer.c $ROOT/src/c/html_tree.c $ROOT/src/c/dom.c $ROOT/src/c/layout.c $ROOT/src/c/selector.c $ROOT/src/c/form.c $ROOT/src/c/image.c $ROOT/src/c/css.c $ROOT/src/c/style.c"
+CORE="$ROOT/src/c/arena.c $ROOT/src/c/html_tokenizer.c $ROOT/src/c/html_tree.c $ROOT/src/c/dom.c $ROOT/src/c/layout.c $ROOT/src/c/selector.c $ROOT/src/c/form.c $ROOT/src/c/image.c $ROOT/src/c/css.c $ROOT/src/c/style.c $ROOT/src/c/text_select.c"
 # The JS side: the seam, the DOM bindings, and QuickJS itself.
 JS="$ROOT/src/c/js_seam.c $ROOT/src/c/js_dom.c $ROOT/src/c/js_web.c $ROOT/src/c/js_worker.c $ROOT/src/c/error_log.c $ROOT/src/c/cookie.c $ROOT/src/c/script_cache.c $ROOT/src/c/media.c $ROOT/src/c/media_mp4.c $ROOT/src/c/media_webm.c $ROOT/src/c/media_player.c $ROOT/src/c/media_fake.c"
 WARNINGS="-Wall -Wextra -Werror"
@@ -34,7 +34,7 @@ for suite in $JS_SUITES; do
         "$ROOT/tests/test_$suite.c" $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_$suite"
 done
 # The browser core (#67) on the host platform (src/host): loads, fetches, tabs, session.
-BROWSER="$ROOT/src/c/browser.c $ROOT/src/c/browser_fetch.c $ROOT/src/c/browser_load.c $ROOT/src/c/browser_tab.c $ROOT/src/c/browser_about.c $ROOT/src/c/browser_commands.c $ROOT/src/c/config.c $ROOT/src/c/config_shipped.c $ROOT/src/c/url.c \
+BROWSER="$ROOT/src/c/browser.c $ROOT/src/c/browser_fetch.c $ROOT/src/c/browser_load.c $ROOT/src/c/browser_tab.c $ROOT/src/c/browser_about.c $ROOT/src/c/browser_commands.c $ROOT/src/c/browser_download.c $ROOT/src/c/download.c $ROOT/src/c/config.c $ROOT/src/c/config_shipped.c $ROOT/src/c/url.c \
     $ROOT/src/c/session.c $ROOT/src/c/page_store.c $ROOT/src/c/file_io.c $ROOT/src/c/text_decode.c"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$QJS" -I"$ROOT/src/c" -I"$ROOT/src/host" -I"$ROOT/src/win32" -I"$ROOT/src/linux" -I"$ROOT/tests" \
     "$ROOT/tests/test_browser.c" "$ROOT/src/host/host_platform.c" $BROWSER $JS $CORE $QJS_OBJECTS -lm -lpthread -o "$BUILD/test_browser"
@@ -48,6 +48,12 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tes
     "$ROOT/tests/test_selector.c" $CORE -lm -o "$BUILD/test_selector"
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_arena.c" "$ROOT/src/c/arena.c" -o "$BUILD/test_arena"
+# Text selection over a display list (#133): the list bytes and a measure are its only inputs.
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
+    "$ROOT/tests/test_text_select.c" "$ROOT/src/c/text_select.c" -lm -o "$BUILD/test_text_select"
+# Download names and trigger rules (#134): pure functions.
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
+    "$ROOT/tests/test_download.c" "$ROOT/src/c/download.c" -o "$BUILD/test_download"
 # The software renderer (#70) stands alone: the list bytes are its only input.
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_raster.c" "$ROOT/src/c/raster.c" "$ROOT/src/c/arena.c" -lm -o "$BUILD/test_raster"
@@ -86,6 +92,11 @@ timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/tests/fake_ndk/incl
     -I"$JAVA_HOME/include/linux" -I"$ROOT/src/c" -I"$ROOT/tests" -Ddlopen=fake_dlopen -Ddlsym=fake_dlsym -Dclock_gettime=fake_clock_gettime \
     "$ROOT/tests/test_media_android.c" "$ROOT/tests/fake_ndk/fake_ndk.c" "$ROOT/src/c/media_android.c" "$ROOT/src/c/mediacodec_config.c" \
     -o "$BUILD/test_media_android"
+# Windows' media platform (#101, src/win32/win32_media.c) on fake MFTs and a fake WASAPI endpoint
+# (tests/fake_win32: stand-ins for the Windows headers it includes, and the objects behind them).
+timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/tests/fake_win32/include" -I"$ROOT/tests/fake_win32" -I"$ROOT/src/c" -I"$ROOT/src/win32" \
+    -I"$ROOT/tests" "$ROOT/tests/test_media_windows.c" "$ROOT/tests/fake_win32/fake_win32.c" "$ROOT/src/win32/win32_media.c" \
+    "$ROOT/src/c/mediacodec_config.c" -lpthread -o "$BUILD/test_media_windows"
 # The config tree (#86): grammar, resolution, generations.
 timeout 600 $CC -O1 -g $SANITIZE $DEFINES $WARNINGS -I"$ROOT/src/c" -I"$ROOT/tests" \
     "$ROOT/tests/test_config.c" "$ROOT/src/c/config.c" "$ROOT/src/c/config_shipped.c" "$ROOT/src/c/cookie.c" "$ROOT/src/c/url.c" \
@@ -100,6 +111,10 @@ echo "== suite arena"
 timeout 120 "$BUILD/test_arena" || failed_suites=$((failed_suites + 1))
 echo "== suite raster"
 timeout 120 "$BUILD/test_raster" || failed_suites=$((failed_suites + 1))
+echo "== suite text_select"
+timeout 120 "$BUILD/test_text_select" || failed_suites=$((failed_suites + 1))
+echo "== suite download"
+timeout 120 "$BUILD/test_download" || failed_suites=$((failed_suites + 1))
 echo "== suite html_tokenizer"
 timeout 120 "$BUILD/test_html_tokenizer" || failed_suites=$((failed_suites + 1))
 echo "== suite html_tree"
@@ -120,6 +135,8 @@ echo "== suite mediacodec"
 timeout 120 "$BUILD/test_mediacodec" "$FIXTURES" || failed_suites=$((failed_suites + 1))
 echo "== suite media_android"
 timeout 120 "$BUILD/test_media_android" || failed_suites=$((failed_suites + 1))
+echo "== suite media_windows"
+timeout 300 "$BUILD/test_media_windows" || failed_suites=$((failed_suites + 1))
 echo "== suite config"
 timeout 120 "$BUILD/test_config" || failed_suites=$((failed_suites + 1))
 echo "== suite session"

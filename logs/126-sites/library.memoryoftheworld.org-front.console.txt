@@ -1,0 +1,7 @@
+[accorder] dispatchHash: 
+[accorder] dispatchHash → fetchBooks url= books
+[accorder] fetchBooks ENTER url= /books mock= false backend= false
+[accorder] fetchBooks GOT data, _items= 48 _meta= {"total":179766,"page":1,"max_results":48}
+[accorder] fetchBooks DONE, books.length= 48
+> JSON.stringify({title:document.title,href:location.href,nodes:document.getElementsByTagName("*").length,text:(document.body?document.body.innerText.length:-1),forms:document.forms.length,inputs:document.getElementsByTagName("input").length})
+< {"title":"Memory of the World Library","href":"https://library.memoryoftheworld.org/","nodes":709,"text":5040,"forms":0,"inputs":1}

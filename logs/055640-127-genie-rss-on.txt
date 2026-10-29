@@ -1,0 +1,35 @@
+mode on url https://deepmind.google/blog/genie-4-a-new-generation-of-world-simulation/ pid 963599
+t_s rss_mb
+0 41
+5 41
+10 47
+15 71
+20 674
+25 821
+30 848
+35 848
+40 848
+45 848
+50 848
+55 848
+60 848
+65 848
+70 850
+75 850
+80 850
+85 850
+90 850
+95 850
+100 850
+105 850
+110 850
+115 850
+120 850
+125 850
+130 850
+135 850
+140 850
+145 850
+150 850
+< videos 16 playing 1 scrollY 0
+media requests 14

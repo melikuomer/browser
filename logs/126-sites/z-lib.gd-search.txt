@@ -1,0 +1,37 @@
+front https://z-lib.gd/ selector input[name=q] query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 9
+alive yes
+< {"title":"orwell: search on Z-Library","href":"https://z-lib.gd/s/orwell","nodes":1727,"text":4633}
+-- http
+http 65551 GET https://z-lib.gd/components/style.css?0.944 status=200 connection=reused encoding=gzip
+http 65548 GET https://z-lib.gd/resources/css/theme.css?0.944 status=200 connection=reused encoding=gzip
+http 458757 GET https://z-lib.gd/components/z-cover.js?0.944 status=200 connection=reused encoding=gzip
+http 524291 GET https://s3proxy-alp2-covers.cdn-zlib.sk/covers150/collections/userbooks/1c7f479f063d2cf720babdca2c3e89890ec3be9acfb186639bf2c9834b40a397.png status=200 connection=reused encoding=-
+http 393220 GET https://s3proxy-alp2-covers.cdn-zlib.sk/covers150/collections/foreignfiction/d56a43b0ba414c6dd5d30107913818d965951363b43232395e9934cf8f3774d9.jpg status=200 connection=reused encoding=-
+http 458753 GET https://s3proxy-alp2-covers.cdn-zlib.sk/covers150/collections/foreignfiction/27076e6a45b5c18a5e776bc08dc8fccf4d0d84d9d21c23d3e647666e5cc498f3.jpg status=200 connection=reused encoding=-
+http 65550 GET https://z-lib.gd/resources/build/global.css?0.944 status=200 connection=reused encoding=gzip
+http 65549 GET https://z-lib.gd/resources/build/main.css?0.944 status=200 connection=reused encoding=gzip
+http 131083 GET https://z-lib.gd/resources/build/global-d.js?0.944 status=200 connection=reused encoding=gzip
+http 655362 GET https://s3proxy-alp2-covers.cdn-zlib.sk/covers150/collections/userbooks/54dd7a50faacbc3dfe061d9c4ddced68505f23992c4487efbe02e2121acafbc5.jpg status=200 connection=reused encoding=-
+http 589827 GET https://s3proxy-alp2-covers.cdn-zlib.sk/covers150/collections/userbooks/009cd7cdea37a28edae116a846d498b0bcbb5d393ad9526ed0fca14c2a7f0183.jpg status=200 connection=reused encoding=-
+http 458756 GET https://s3proxy-alp2-covers.cdn-zlib.sk/covers150/collections/userbooks/23a28ad09ce1c51b4e66f8d519c436b688a605518b091f8db808cf582dffec75.jpg status=200 connection=reused encoding=-
+http 655363 GET https://s3proxy-alp2-covers.cdn-zlib.sk/covers150/collections/userbooks/0388276de28e2bf4e5121ec7c0c9a3826ccbdc079d1a323244b5b6713632d6fc.jpg error=IOException: Canceled
+http 524289 GET https://s3proxy-alp2-covers.cdn-zlib.sk/covers150/collections/userbooks/717fc28affdd59acea886bf95fd7cc0be2d6ce6813fe6256034c5d04b2f8f7fe.jpg error=IOException: Canceled
+http 720898 GET https://s3proxy-alp2-covers.cdn-zlib.sk/covers150/collections/userbooks/c0f71d71dc460ee733d47eeeed52ae3db23d03ddfae457792ad716ee81d7204d.jpg error=IOException: Canceled
+http 524292 GET https://s3proxy-alp2-covers.cdn-zlib.sk/covers150/collections/userbooks/1bd21147c461df95c3014df970c1c38ce75e024055718ce00a167eadb979a373.jpg error=IOException: Canceled
+http 524293 GET https://z-lib.gd/img/logo.zlibrary.svg status=200 connection=reused encoding=-
+http 262154 GET https://z-lib.gd/components/z-recommended-search.js?0.944 status=200 connection=reused encoding=gzip
+http 327686 GET https://z-lib.gd/components/z-dropdown.js?0.944 status=200 connection=reused encoding=gzip
+http 262151 GET https://z-lib.gd/components/z-tabs.js?0.944 status=200 connection=reused encoding=gzip
+http 720899 GET https://z-lib.gd/components/z-themes-browser.js?0.944 status=200 connection=reused encoding=gzip
+http 262153 GET https://z-lib.gd/components/z-promotion.js?0.944 status=200 connection=reused encoding=gzip
+http 327688 GET https://z-lib.gd/components/z-bookcard.js?0.944 status=200 connection=reused encoding=gzip
+http 131085 GET https://z-lib.gd/langs/en.json?v=0.944 status=200 connection=reused encoding=gzip
+http 131084 POST https://z-lib.gd/papi/search/article/total status=200 connection=reused encoding=gzip
+http 786434 GET https://z-lib.gd/papi/promotion/get/book status=200 connection=reused encoding=gzip
+http 786435 GET https://z-lib.gd/papi/promotion/get/text status=200 connection=reused encoding=gzip
+http 589828 GET https://z-lib.gd/components/z-booklists-browser.js?0.944 status=200 connection=reused encoding=gzip
+http 589829 GET https://z-lib.gd/components/z-carousel.js?0.944 status=200 connection=reused encoding=gzip
+http 589825 GET https://counter.yadro.ru/hit;bookzz?r;s1280*1024*24;uhttps%3A//z-lib.gd/s/orwell;0.5740404442527549 status=200 connection=new encoding=-

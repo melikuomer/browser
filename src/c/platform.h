@@ -116,6 +116,18 @@ typedef struct PlatformImage {
 // drains). So a flush is exact: nothing decoded before it is ever handed out after it. A
 // platform decoding on its own threads calls wake when output becomes ready.
 //
+// Threads (#108, NOTES.md "#108"). With media_threaded set, the core runs the media pipeline on
+// a media thread of its own, so page script holding the core thread does not stop the pictures
+// or the sound. Every media call below except media_supports and media_status is then made with
+// the core's media lock held: calls on one decoder or sink never overlap, but they may come from
+// two threads, one at a time. Most come from the media thread (open, feed, output, audio_open,
+// audio_write, video_frame); flushes at a seek, pauses, closes at a new load or the page's end and
+// audio_position for currentTime may come from the core thread; media_status runs on the core
+// thread with the lock held. media_thread_begin and
+// media_thread_end (optional) run on the media thread at its start and its end, for what a
+// platform keeps per thread (Android attaches it to the JVM; Windows can initialise COM).
+// media_threaded 0: everything runs on the core thread, as before (the virtual-clock tests).
+//
 // Video output on a platform surface (#91, MediaCodec rendering straight into the skin's
 // view): the output's surface handle names a decoded picture the platform still holds. The
 // core keeps at most PLATFORM_MEDIA_HELD_FRAMES of them, and asks for more output only while
@@ -207,8 +219,9 @@ typedef struct Platform {
     // NULL: code points past the table take FontMetrics' estimates.
     void (*measure_advances)(void *context, int face, const uint32_t *code_points, uint32_t count, float *advances);
 
-    // Media (#89), core thread. NULL media_supports: this platform decodes nothing (canPlayType
-    // answers "", isTypeSupported false: honest, not a guess).
+    // Media (#89): the core thread, or the media thread under the media lock (#108, "Threads"
+    // above). NULL media_supports: this platform decodes nothing (canPlayType answers "",
+    // isTypeSupported false: honest, not a guess).
     // 1 when the platform decodes this RFC 6381 codec string.
     int (*media_supports)(void *context, const char *codec);
     // A decoder for one track configuration; 0 when it cannot make one.
@@ -232,6 +245,11 @@ typedef struct Platform {
     void (*audio_pause)(void *context, uint64_t sink, int paused);
     // Drops what was written and not played yet (a seek).
     void (*audio_flush)(void *context, uint64_t sink);
+    // Optional: the sink applies the volume itself as it plays (a sink that holds seconds of PCM,
+    // Android's, #99: scaled before writing, a mute would be heard seconds late). When set, the
+    // core writes unscaled PCM and calls this whenever the volume or muted state changes;
+    // when NULL, the core scales what it writes.
+    void (*audio_volume)(void *context, uint64_t sink, float gain);
     void (*audio_close)(void *context, uint64_t sink);
     // The newest frame of a <video>'s surface (process-unique ids, named by the display list's
     // VIDEO items): BGRA pixels (opaque) or the decoder's surface handle. The skin keeps one frame
@@ -242,6 +260,24 @@ typedef struct Platform {
     // surfaces are open now and were ever opened, so a leak shows as an open count that stays
     // up after the page is gone. Writes text (UTF-8, no markup), at most capacity bytes with its 0.
     void (*media_status)(void *context, char *text, size_t capacity);
+    // #108: 1 runs the media pipeline on the core's media thread (see "Threads" above).
+    int media_threaded;
+    void (*media_thread_begin)(void *context);
+    void (*media_thread_end)(void *context);
+
+    // Downloads written as they arrive (#134; NOTES.md "#134"), core thread. download_open makes the
+    // file: name is the core's choice (download.h download_file_name); the platform picks the
+    // folder and the first free name (download_numbered_name: "name (1).ext"), never overwriting,
+    // writes the full path it chose into path (capacity bytes, terminated) and returns a handle, 0
+    // when it cannot. download_write appends (0, or -1 on a write error); download_close ends it,
+    // and with failed set removes the partial file. NULL download_open: the core keeps the body
+    // (up to FETCH_MAXIMUM_BODY_BYTES) and hands it to download() whole at the end.
+    uint64_t (*download_open)(void *context, uint32_t tab, const char *name, const char *type, char *path, size_t capacity);
+    int (*download_write)(void *context, uint64_t handle, const uint8_t *bytes, size_t length);
+    void (*download_close)(void *context, uint64_t handle, int failed);
+    // Shows the folder a finished download is in, the file selected where the platform can
+    // (about:downloads' "show in folder"); path as download_open wrote it. NULL: not offered.
+    void (*download_reveal)(void *context, const char *path);
 } Platform;
 
 #endif

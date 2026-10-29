@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "browser_internal.h"
+#include "download.h"
 #include "error_log.h"
 #include "form.h"
 #include "url.h"
@@ -441,17 +442,25 @@ static void poll_requests(Browser *browser, BrowserTab *tab)
     for (uint32_t index = 0; index < requests.frame_navigation_count; index++)
         load_frame(browser, tab, requests.frame_navigations[index].frame, requests.frame_navigations[index].url,
                    requests.frame_navigations[index].url_length);
-    if (requests.has_download && browser->platform.download) {
+    // #133: the page's clipboard text goes to the skin as the clipboard.write row (Platform.command).
+    if (requests.has_clipboard && browser->platform.command) {
+        browser->counters.platform_calls++;
+        browser->platform.command(browser->platform.context, "clipboard.write", requests.clipboard_text, requests.clipboard_text_length);
+    }
+    if (requests.has_download) {
+        // <a download href=blob:...>: the page has the bytes; through the download list like any
+        // other download (#134), so it gets a free name and an about:downloads row.
         char *name = arena_push(browser->scratch, requests.download_name_length + 1);
-        char *type = arena_push(browser->scratch, requests.download_type_length + 1);
-        if (name && type) {
+        char *headers = arena_push(browser->scratch, requests.download_type_length + 16);
+        if (name && headers) {
             memcpy(name, requests.download_name, requests.download_name_length);
             name[requests.download_name_length] = 0;
-            memcpy(type, requests.download_type, requests.download_type_length);
-            type[requests.download_type_length] = 0;
-            browser->counters.platform_calls++;
-            browser->platform.download(browser->platform.context, tab->id, name, type, (const uint8_t *)requests.download_bytes,
-                                       requests.download_length);
+            int written = snprintf(headers, requests.download_type_length + 16, "content-type: %.*s\n", (int)requests.download_type_length,
+                                   requests.download_type);
+            const char *page = tab->js ? js_tab_url(tab->js) : "";
+            uint32_t id = download_begin(browser, tab->id, page, headers, written > 0 ? (size_t)written : 0, name);
+            download_data(browser, id, (const uint8_t *)requests.download_bytes, requests.download_length);
+            download_finish(browser, id, NULL);
         }
     }
     if (requests.navigate_url) {
@@ -696,6 +705,27 @@ void tab_stream_piece(Browser *browser, FetchSlot *slot, int status, const char 
 
 // ---- taps and the console --------------------------------------------------------------------------------
 
+// The download attribute of the link around node ("" when it has no value), or NULL when the
+// link has none. Valid until the document changes; tab_tap copies nothing out of it.
+static const char *download_attribute(const Document *document, uint32_t node)
+{
+    for (; document && node != NODE_NONE && node < document->node_count; node = document->nodes[node].parent) {
+        if (document->nodes[node].kind != NODE_ELEMENT || document->nodes[node].tag != TAG_A)
+            continue;
+        size_t length = 0;
+        const char *value = document_attribute(document, node, "download", &length);
+        if (!value)
+            return NULL;
+        static char copy[256];  // core thread only
+        if (length >= sizeof copy)
+            length = sizeof copy - 1;
+        memcpy(copy, value, length);
+        copy[length] = 0;
+        return copy;
+    }
+    return NULL;
+}
+
 void tab_tap(Browser *browser, BrowserTab *tab, float x, float y, const char *nearby_href)
 {
     if (!tab->js || !js_tab_document(tab->js))
@@ -743,6 +773,13 @@ void tab_tap(Browser *browser, BrowserTab *tab, float x, float y, const char *ne
         char line[2200];
         snprintf(line, sizeof line, "[link not followed: %s]\n", follow);
         tab_console_append(tab, line, strlen(line));
+        return;
+    }
+    // <a download href=...> (#134): saved, not shown, whatever the server says it is.
+    const char *suggested = download_attribute(document, hit);
+    if (suggested) {
+        if (download_fetch(browser, tab, target, suggested) == 0)
+            download_refused(browser, tab->id, target, suggested, "no request slot free");
         return;
     }
     queue_navigation(browser, tab, target, NAVIGATE_NEW, NULL, 0);

@@ -1,0 +1,42 @@
+(load 0.65 0.90 0.96)
+== TodoMVC-JavaScript-ES5 | finished 3/3 done true total 318.9 at TodoMVC-JavaScript-ES5 | no error
+     [presents] 7, 23 fetches
+== TodoMVC-JavaScript-ES6-Webpack-Complex-DOM | finished 3/3 done true total 335.8 at TodoMVC-JavaScript-ES6-Webpack-Complex-DOM | no error
+     [presents] 7, 17 fetches
+== TodoMVC-WebComponents | finished 3/3 done true total 99.1 at TodoMVC-WebComponents | no error
+     [presents] 7, 38 fetches
+== TodoMVC-React-Complex-DOM | finished 3/3 done true total 640.4 at TodoMVC-React-Complex-DOM | no error
+     [presents] 7, 17 fetches
+== TodoMVC-React-Redux | finished 3/3 done true total 796.4 at TodoMVC-React-Redux | no error
+     [presents] 7, 16 fetches
+== TodoMVC-Backbone | finished 3/3 done true total 173.9 at TodoMVC-Backbone | no error
+     [presents] 7, 26 fetches
+== TodoMVC-Angular-Complex-DOM | finished 3/3 done true total 286.4 at TodoMVC-Angular-Complex-DOM | no error
+     [presents] 9, 20 fetches
+== TodoMVC-Vue | finished 3/3 done true total 189.7 at TodoMVC-Vue | no error
+     [presents] 7, 17 fetches
+== TodoMVC-jQuery | finished 3/3 done true total 1550.8 at TodoMVC-jQuery | no error
+     [presents] 7, 21 fetches
+== TodoMVC-Preact-Complex-DOM | finished 3/3 done true total 82.7 at TodoMVC-Preact-Complex-DOM | no error
+     [presents] 9, 18 fetches
+== TodoMVC-Svelte-Complex-DOM | finished 3/3 done true total 60.7 at TodoMVC-Svelte-Complex-DOM | no error
+     [presents] 7, 17 fetches
+== TodoMVC-Lit-Complex-DOM | finished 3/3 done true total 282.1 at TodoMVC-Lit-Complex-DOM | no error
+     [presents] 7, 20 fetches
+== NewsSite-Next | finished 3/3 done true total 587.0 at NewsSite-Next | no error
+     [presents] 7, 24 fetches
+== NewsSite-Nuxt | finished 3/3 done true total 799.1 at NewsSite-Nuxt | no error
+     [presents] 7, 16 fetches
+== Editor-CodeMirror | finished 2/2 done true total 310.6 at Editor-CodeMirror | no error
+     [presents] 7, 18 fetches
+== Editor-TipTap | finished 2/2 done true total 283.7 at Editor-TipTap | no error
+     [presents] 5, 17 fetches
+== Charts-observable-plot | finished 3/3 done true total 340.3 at Charts-observable-plot | no error
+     [presents] 8, 17 fetches
+== Charts-chartjs | finished 3/3 done true total 438.6 at Charts-chartjs | no error
+     [presents] 6, 16 fetches
+== React-Stockcharts-SVG | finished 3/3 done true total 826.8 at React-Stockcharts-SVG | no error
+     [presents] 7, 16 fetches
+== Perf-Dashboard | finished 3/3 done true total 546.1 at Perf-Dashboard | no error
+     [presents] 9, 29 fetches
+exit 1

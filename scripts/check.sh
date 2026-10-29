@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Static checks on out/browser-m38.apk, standing in for a device run (the shared emulator
+# Static checks on an APK (out/browser-<commit12>.apk from scripts/build.sh), standing in for a device run (the shared emulator
 # is off limits unless something cannot be checked any other way). Each check prints
 # "CHECK ok|FAIL <name>" and the script ends with "checks passed N failed N".
-#   scripts/check.sh [apk]
+#   scripts/check.sh out/browser-<commit12>.apk
+# No default: releases are named by their commit, so any default name would be a stale one.
 set -uo pipefail
 # grep -q reads a here-string, never a pipe: under pipefail an early grep -q exit can SIGPIPE the
 # writer and fail a check that matched (m42's arm64 media imports failed once that way, #96).
 source "$HOME/tools/env.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-APK=${1:-$ROOT/out/browser-m38.apk}
+APK=${1:?usage: scripts/check.sh out/browser-<commit12>.apk}
 BUILD_TOOLS=$ANDROID_HOME/build-tools/36.0.0
 NDK=$ANDROID_HOME/ndk/30.0.16248370
 LLVM=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
@@ -125,6 +126,7 @@ for abi in arm64-v8a x86_64; do
     [ -z "$missing" ]
     result $? "$abi: no missing symbols"
     # The phone's decoders (#91, media_android.c): MediaCodec, AAudio and ANativeWindow linked
+    # (#99: AAudio pulls through a data callback, so no AAudioStream_write any more)
     # at API 26; the API 36 codec store and the API 28 calls only by name through dlsym (as an
     # import they would fail to load below their level, and the check above would not see it
     # on a phone that has them).
@@ -135,8 +137,9 @@ for abi in arm64-v8a x86_64; do
     media_imports="AMediaCodec_createDecoderByType AMediaCodec_createCodecByName AMediaCodec_configure AMediaCodec_start
         AMediaCodec_dequeueInputBuffer AMediaCodec_queueInputBuffer AMediaCodec_dequeueOutputBuffer AMediaCodec_releaseOutputBuffer
         AMediaCodec_getOutputFormat AMediaCodec_flush AMediaCodec_stop AMediaCodec_delete AMediaFormat_setBuffer AMediaFormat_getBuffer
-        AAudio_createStreamBuilder AAudioStreamBuilder_openStream AAudioStream_write AAudioStream_getTimestamp AAudioStream_getFramesWritten
-        AAudioStream_requestStart AAudioStream_requestPause AAudioStream_requestFlush AAudioStream_close ANativeWindow_fromSurface
+        AAudio_createStreamBuilder AAudioStreamBuilder_openStream AAudioStreamBuilder_setDataCallback AAudioStream_getTimestamp
+        AAudioStream_getXRunCount AAudioStream_getBufferSizeInFrames AAudioStream_requestStart AAudioStream_requestPause
+        AAudioStream_requestFlush AAudioStream_requestStop AAudioStream_close ANativeWindow_fromSurface
         ANativeWindow_release dlsym"
     missing_imports=""
     for symbol in $media_imports; do

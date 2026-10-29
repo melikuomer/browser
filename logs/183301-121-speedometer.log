@@ -1,0 +1,8 @@
+start: 2026-10-24 18:33:01, load: 0.50 0.84 0.97, tree: 4a5e8cf
+tests/measure/speedometer-suites.sh: line 16: cd: /home/meliksah/projects/browser/out/tmp-w-9f071a/frozen/tests/fixtures/speedometer: No such file or directory
+== TodoMVC-JavaScript-ES5 | no client | no error
+     [presents] 1, 1 fetches
+== TodoMVC-JavaScript-ES6-Webpack-Complex-DOM | no client | no error
+     [presents] 1, 1 fetches
+Terminated
+exit 143

@@ -1,0 +1,5 @@
+== clang version 22.1.8, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser/out/browser-m60-linux
+-rwxrwxr-x 1 meliksah meliksah 2951688 Oct 28 13:28 /home/meliksah/projects/browser/out/browser-m60-linux
+e5fdcd2439f03bfcb7b6c1e5d26ea9c7541815f8191010644cf3cd583f82be38  /home/meliksah/projects/browser/out/browser-m60-linux

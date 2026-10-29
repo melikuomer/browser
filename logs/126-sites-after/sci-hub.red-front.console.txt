@@ -1,0 +1,3 @@
+[HTTP 502 for https://sci-hub.red]
+> JSON.stringify({title:document.title,href:location.href,nodes:document.getElementsByTagName("*").length,text:(document.body?document.body.innerText.length:-1),forms:document.forms.length,inputs:document.getElementsByTagName("input").length})
+< {"title":"502 Bad Gateway","href":"https://sci-hub.red/","nodes":8,"text":37,"forms":0,"inputs":0}

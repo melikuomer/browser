@@ -1,0 +1,3 @@
+[HTTP 403 for https://yqrii5.org]
+> JSON.stringify({title:document.title,href:location.href,nodes:document.getElementsByTagName("*").length,text:(document.body?document.body.innerText.length:-1),forms:document.forms.length,inputs:document.getElementsByTagName("input").length})
+< {"title":"","href":"https://yqrii5.org/","nodes":3,"text":129,"forms":0,"inputs":0}

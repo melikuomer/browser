@@ -8,9 +8,10 @@
 // :placeholder-shown :defined, :host and :host(list) (shadow tree sheets only; see
 // selector_complex_matches_in), and :hover :focus :active :focus-within :focus-visible
 // :target :visited (parsed, never match: there is no pointer hover or history here).
-// ::before/::after (and :before/:after) as pseudo-elements. Anything else, escapes
-// included, is a parse error: querySelector turns it into a SyntaxError, a stylesheet drops
-// the rule, which is what the CSS spec asks.
+// ::before/::after (and :before/:after) as pseudo-elements. CSS escapes in names and strings
+// ([ng\:jq], .md\:flex, #\31 23, "a\"b"), and the attribute flags i and s. Anything else is
+// a parse error: querySelector turns it into a SyntaxError, a stylesheet drops the rule,
+// which is what the CSS spec asks.
 //
 // Nested lists (:is, :not(list), :has): their compounds live in the same compounds array as
 // everything else, after the top-level ones, in runs; a run's compounds each start a new
@@ -20,7 +21,9 @@
 // Storage: parts, compounds and complexes are plain arrays indexed by uint32, so the same
 // matcher runs over a SelectorList on the stack (querySelector, one call) and over a page's
 // stylesheet arrays in its arena (css.h). Names point into the parsed text, which must
-// outlive every match against them.
+// outlive every match against them; a name or string that had escapes in it is decoded into
+// the list's own `unescaped` buffer instead and points there (css.c copies those bytes into
+// its arena along with the parts).
 #ifndef BROWSER_SELECTOR_H
 #define BROWSER_SELECTOR_H
 
@@ -32,6 +35,9 @@
 #define SELECTOR_MAXIMUM_PARTS 64
 #define SELECTOR_MAXIMUM_COMPOUNDS 32
 #define SELECTOR_MAXIMUM_COMPLEX 16
+// Decoded bytes of every escaped name and string of one list. Escapes are rare and short
+// (Tailwind's longest class names decode to under 100 bytes); past this the selector is refused.
+#define SELECTOR_MAXIMUM_UNESCAPED 256
 
 typedef enum SelectorPartKind {
     SELECTOR_TAG,
@@ -87,7 +93,7 @@ typedef struct SelectorPart {
     uint32_t name_length;
     const char *value;
     uint32_t value_length;
-    int32_t a;     // :nth-*: a of an+b
+    int32_t a;     // :nth-*: a of an+b; attribute value tests: 1 for the i flag (ASCII case folded)
     int32_t b;     // :nth-*: b; :not: how many parts follow as its argument
 } SelectorPart;
 
@@ -140,6 +146,8 @@ typedef struct SelectorList {
     uint32_t part_count;
     uint32_t compound_count;
     uint32_t complex_count;
+    char unescaped[SELECTOR_MAXIMUM_UNESCAPED];
+    uint32_t unescaped_length;
 } SelectorList;
 
 // 0 on success, -1 for anything outside the supported set (or past the limits).

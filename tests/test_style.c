@@ -598,6 +598,79 @@ static void test_custom_chains_reclaimed(void)
     document_destroy(document);
 }
 
+// #128: a window resize used to restyle the whole page on every width step (a new MediaEnvironment
+// was always a full compute). Now a width change restyles nothing unless a media query result
+// flips or a computed value used a viewport unit; then it is the full restyle it was.
+static void test_width_change_restyle(void)
+{
+    MediaEnvironment narrow = {400, 780, 1};
+    MediaEnvironment wider = {500, 780, 1};
+    MediaEnvironment widest = {900, 780, 1};
+    char html[16384];
+    size_t used = (size_t)snprintf(html, sizeof html, "<style>p { color: rgb(1, 2, 3) } @media (min-width: 800px) { #a { margin-left: 9px } }</style>");
+    for (int index = 0; index < 100; index++)
+        used += (size_t)snprintf(html + used, sizeof html - used, "<p id=p%d>x</p>", index);
+    snprintf(html + used, sizeof html - used, "<p id=a>a</p>");
+    Document *document = page(html);  // computed at the phone's 412 px
+    uint32_t first = style_last_restyled(document);
+    style_compute(document, &narrow);
+    style_compute(document, &wider);
+    uint32_t after_width = style_last_restyled(document);
+    char detail[96];
+    snprintf(detail, sizeof detail, "%u restyled at 500 px (first compute %u)", after_width, first);
+    check(first > 100 && after_width == 0, "width_change_without_media_flip_restyles_nothing", detail);
+    check(near(style_of(document, by_id(document, "a"))->margin[SIDE_LEFT].px, 0), "width_change_keeps_styles", NULL);
+    style_compute(document, &widest);
+    snprintf(detail, sizeof detail, "%u restyled at 900 px", style_last_restyled(document));
+    check(style_last_restyled(document) > 100 && near(style_of(document, by_id(document, "a"))->margin[SIDE_LEFT].px, 9),
+          "media_flip_restyles", detail);
+    style_compute(document, &narrow);
+    check(near(style_of(document, by_id(document, "a"))->margin[SIDE_LEFT].px, 0), "media_flip_back_restyles", NULL);
+    document_destroy(document);
+    // A viewport unit anywhere makes every width a full restyle again.
+    document = page("<style>#v { margin-left: 10vw } #w { width: calc(50vw - 10px) }</style><p id=v>v</p><div id=w>w</div>");
+    style_compute(document, &narrow);
+    style_compute(document, &wider);
+    snprintf(detail, sizeof detail, "margin %.1f width %.1f", style_of(document, by_id(document, "v"))->margin[SIDE_LEFT].px,
+             style_of(document, by_id(document, "w"))->width.px);
+    check(near(style_of(document, by_id(document, "v"))->margin[SIDE_LEFT].px, 50) && near(style_of(document, by_id(document, "w"))->width.px, 240),
+          "viewport_units_follow_width", detail);
+    document_destroy(document);
+    // Only vh (marginalia's case): a width change keeps the styles, a height change does not.
+    document = page("<style>#h { min-height: 50vh }</style><p id=h>h</p><p>x</p>");
+    MediaEnvironment taller = {500, 900, 1};
+    style_compute(document, &narrow);
+    style_compute(document, &wider);
+    uint32_t width_only = style_last_restyled(document);
+    style_compute(document, &taller);
+    snprintf(detail, sizeof detail, "%u restyled for the width, %u for the height, min-height %.1f", width_only, style_last_restyled(document),
+             style_of(document, by_id(document, "h"))->min_height.px);
+    check(width_only == 0 && style_last_restyled(document) > 0 && near(style_of(document, by_id(document, "h"))->min_height.px, 450),
+          "height_units_ignore_width_changes", detail);
+    document_destroy(document);
+}
+
+// @scope (deepmind.google, 2026-10-28: its whole design system sits in @scope (abc-bridge) to
+// (abc-legacy) { @layer ... }). Skipped whole before, so the hero lost display:block and its
+// margin under the transparent header, and the light header text showed on white.
+static void test_scope_rule(void)
+{
+    Document *document = page("<style>@scope (.card) { :scope { color: #00ff00 } p { color: #ff0000 } > b { color: #0000ff } }"
+                              "@scope (.box) to (.legacy) { i { color: #ff00ff } }"
+                              "@scope (.outer) { @scope (.inner) { u { color: #00ffff } } }</style>"
+                              "<div id=card class=card><p id=inside>in</p><b id=direct>b</b><span><b id=deep>b</b></span></div><p id=outside>out</p>"
+                              "<div class=box><i id=boxed>i</i><div class=legacy id=limit><i id=past>i</i></div></div><i id=unboxed>i</i>"
+                              "<div class=outer><div class=inner><u id=nested>u</u></div></div><div class=inner><u id=lone>u</u></div>");
+    check(of(document, "card")->color == 0xFF00FF00, "scope_pseudo_is_the_root", NULL);
+    check(of(document, "inside")->color == 0xFFFF0000, "scope_rule_applies_inside", NULL);
+    check(of(document, "outside")->color != 0xFFFF0000, "scope_rule_not_outside", NULL);
+    check(of(document, "direct")->color == 0xFF0000FF && of(document, "deep")->color != 0xFF0000FF, "scope_relative_child_selector", NULL);
+    check(of(document, "boxed")->color == 0xFFFF00FF && of(document, "unboxed")->color != 0xFFFF00FF, "scope_with_limit_applies_above_it", NULL);
+    check(of(document, "past")->color != 0xFFFF00FF, "scope_limit_excludes_below", NULL);
+    check(of(document, "nested")->color == 0xFF00FFFF && of(document, "lone")->color != 0xFF00FFFF, "nested_scopes", NULL);
+    document_destroy(document);
+}
+
 int main(void)
 {
     test_colors();
@@ -615,7 +688,9 @@ int main(void)
     test_comments_in_place();
     test_presentational_hints();
     test_incremental_restyle();
+    test_width_change_restyle();
     test_min_max_clamp();
     test_custom_chains_reclaimed();
+    test_scope_rule();
     return check_summary("style");
 }

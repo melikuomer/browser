@@ -44,6 +44,9 @@ void js_process_destroy(JsProcess *process);
 // answers "", MediaSource.isTypeSupported false).
 struct Platform;
 void js_process_set_platform(JsProcess *process, const struct Platform *platform);
+// #108: the media thread queued events or drawing changes since the last call: the core runs the
+// media of every tab now (their timers may not be due). Clears the flag.
+int js_process_media_due(JsProcess *process);
 // Tools only: media plays unmuted without a user gesture (the autoplay policy off).
 void js_process_set_autoplay(JsProcess *process, int allowed);
 // Dedicated workers (#83) post from their own threads; wake is how they say so (any thread, any
@@ -77,6 +80,7 @@ typedef struct JsPageFeatures {
     int workers;
     int script_cache;
     const char *environment;  // copied
+    int offscreen_video_pause;  // muted autoplay videos pause off screen (media_player.c)
 } JsPageFeatures;
 void js_tab_set_page_features(JsTab *tab, const JsPageFeatures *features);
 
@@ -354,6 +358,11 @@ typedef struct JsPageRequests {
     size_t download_type_length;
     char *download_bytes;
     size_t download_length;
+    // Text for the system clipboard (#133: execCommand('copy'), navigator.clipboard.writeText); the
+    // newest wins if several come before the shell looks.
+    int has_clipboard;
+    char *clipboard_text;
+    size_t clipboard_text_length;
     // <iframe> loads, from the page and its frames; malloc'd array and URLs.
     JsFrameNavigation *frame_navigations;
     uint32_t frame_navigation_count;

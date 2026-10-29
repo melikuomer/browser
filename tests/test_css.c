@@ -126,6 +126,26 @@ static void test_recovery(void)
     check(css_parse_sheet(&style, hostile, length, CSS_ORIGIN_AUTHOR) == 0 && style.rule_count == 0, "hostile_input_no_rules_no_crash", NULL);
 }
 
+// #125: @supports is evaluated: a property this engine does not know is unsupported, so a
+// page's fallback branch applies (Codex's mask-image icons were solid squares).
+static void test_supports(void)
+{
+    parse("@supports (mask-image: none) { a { color: red } }\n"
+          "@supports not ((-webkit-mask-image: none) or (mask-image: none)) { b { color: green } }\n"
+          "@supports (display: flex) and (gap: 1px) { c { color: green } }\n"
+          "@supports (backdrop-filter: blur(2px)) or (-webkit-backdrop-filter: blur(2px)) { d { color: red } }\n"
+          "@supports selector(:has(a)) { e { color: green } }\n"
+          "@supports (--brand: 1) { f { color: green } }\n"
+          "@supports not (display: grid) { g { color: red } }\n"
+          "@supports ((display: grid) and (not (mask-image: none))) { h { color: green } }\n");
+    uint32_t names = 0;
+    for (uint32_t index = 0; index < style.rule_count; index++)
+        names = names * 10 + (uint32_t)(style.parts[style.compounds[style.complexes[style.rules[index].complex].first_compound].first_part].name[0] - 'a' + 1);
+    char text[32];
+    snprintf(text, sizeof text, "%u", names);
+    check(names == 23568, "supports_conditions_evaluated", text);
+}
+
 static void test_inline(void)
 {
     if (arena)
@@ -137,7 +157,7 @@ static void test_inline(void)
     css_parse_inline(&style, "display: none; color: rgb(1, 2, 3) ; bogus: 1", 46, &first, &count);
     check(first == 0 && count == 2 && value_is(1, CSS_COLOR, "rgb(1, 2, 3)"), "inline_declarations", NULL);
     check(css_property_lookup("Background-Color", 16) == CSS_BACKGROUND_COLOR && css_property_lookup("--x", 3) == CSS_CUSTOM &&
-              css_property_lookup("grid-template", 13) == CSS_UNKNOWN,
+              css_property_lookup("mask-image", 10) == CSS_UNKNOWN && css_property_lookup("grid-template", 13) == CSS_GRID_TEMPLATE,
           "property_lookup", NULL);
 }
 
@@ -237,16 +257,49 @@ static void test_deep_background_image_nesting(void)
     check(image_set_valid && cross_fade_valid, "background_image_shallow_nesting_still_valid", NULL);
 }
 
+// The class name of the rule at index, as the sheet stores it ("" when the first part is not a class).
+static int rule_class_is(uint32_t rule, const char *name)
+{
+    if (rule >= style.rule_count)
+        return 0;
+    const SelectorPart *part = &style.parts[style.compounds[style.complexes[style.rules[rule].complex].first_compound].first_part];
+    int same = part->kind == SELECTOR_CLASS && part->name_length == strlen(name) && memcmp(part->name, name, part->name_length) == 0;
+    if (!same)
+        printf("  (rule %u: kind %u '%.*s', wanted class '%s')\n", rule, part->kind, (int)part->name_length, part->name, name);
+    return same;
+}
+
+// #100: escaped selectors keep their rules (Tailwind's .md\:flex; kagi's
+// .font-\[Arial\,sans-serif\], whose escaped comma must not split the selector list), and the
+// decoded names outlive the parse: they are copied into the style's arena, not left in the
+// stack SelectorList css.c parsed them into.
+static void test_escaped_selectors(void)
+{
+    parse(".md\\:flex { display: flex } .font-\\[Arial\\,sans-serif\\] { color: red } .a\\{b { color: blue } .w-1\\/2, .x { width: 50% }"
+          " .q\\\"r { color: green } p { margin: 0 }");
+    check(style.dropped_rules == 0, "escaped_selectors_not_dropped", NULL);
+    char count[32];
+    snprintf(count, sizeof count, "%u rules", style.rule_count);
+    check(style.rule_count == 7, "escaped_selector_rule_count", count);
+    check(rule_class_is(0, "md:flex") && rule_class_is(1, "font-[Arial,sans-serif]") && rule_class_is(2, "a{b") && rule_class_is(3, "w-1/2") &&
+              rule_class_is(4, "x") && rule_class_is(5, "q\"r"),
+          "escaped_class_names_decoded", NULL);
+    check(style.declaration_count >= 6 && value_is(1, CSS_COLOR, "red") && value_is(2, CSS_COLOR, "blue") && value_is(4, CSS_COLOR, "green"),
+          "escaped_selector_blocks_intact", NULL);
+}
+
 int main(void)
 {
     test_basics();
     test_at_rules_and_comments();
+    test_supports();
     test_partless_first_selector();
     test_comments_inside();
     test_recovery();
     test_inline();
     test_invalid_background_values();
     test_deep_background_image_nesting();
+    test_escaped_selectors();
     arena_destroy(arena);
     return check_summary("css");
 }

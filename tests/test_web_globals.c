@@ -79,12 +79,14 @@ static void test_window_and_navigator(JsProcess *process)
     // and Cloudflare's challenge stops at "JavaScript and cookies are required" on that.
     EXPECT(tab, "document.cookie = 'probe=1'; [navigator.cookieEnabled, document.cookie.indexOf('probe=1') >= 0].join()", "true,true",
            "cookie_enabled_tells_the_truth");
-    // sendBeacon left this list in #74 (the owner asked for it: facebook's ad-pixel frame calls it).
-    EXPECT(tab, "['serviceWorker','clipboard','userAgentData','geolocation'].filter(function(k){return k in navigator}).length",
+    // sendBeacon left this list in #74 (the owner asked for it: facebook's ad-pixel frame calls it),
+    // clipboard in #133 (writeText works; reading stays refused).
+    EXPECT(tab, "['serviceWorker','userAgentData','geolocation'].filter(function(k){return k in navigator}).length",
            "0", "navigator_absent_features");
     // m7.3: fetch and XMLHttpRequest exist (src/js/net.js); WebSocket still does not.
     EXPECT(tab, "typeof fetch + typeof XMLHttpRequest + typeof WebSocket", "functionfunctionundefined", "fetch_and_xhr_no_websocket");
-    EXPECT(tab, "Object.isFrozen(navigator)", "true", "navigator_frozen");
+    // Not frozen (#100): pages write expandos on navigator (OneTrust's navigator.sayswho).
+    EXPECT(tab, "Object.isFrozen(navigator)", "false", "navigator_not_frozen");
     js_tab_destroy(tab);
 }
 
@@ -392,6 +394,17 @@ static void test_document_collections(JsProcess *process)
     EXPECT(tab, "[document.scripts.length, document.scripts instanceof HTMLCollection, document.scripts[1].textContent, document.images.length,"
                 " document.forms.length, document.links.length, document.anchors.length, document.embeds.length, document.plugins.length].join()",
            "2,true,2,2,1,2,1,1,1", "document_named_collections");
+    js_tab_destroy(tab);
+    // #126: libgen's dark-mode-switch.js reads document.forms["formlibgen"] (the form's id) and died on
+    // "removeAttribute of undefined". HTMLCollection answers by id, then by name; a name never hides a
+    // member of the collection's prototype (length, item).
+    tab = js_tab_create(process);
+    static const char named[] = "<form id=formlibgen></form><form name=byname></form><form id=length></form><img name=pic><img id=7>";
+    js_tab_navigate(tab, html_parse(named, sizeof named - 1), "https://example.com/");
+    EXPECT(tab, "[document.forms['formlibgen'] === document.querySelector('#formlibgen'), document.forms.byname === document.querySelector('[name=byname]'),"
+                " document.forms.length, typeof document.forms.item, document.images.pic === document.querySelector('img'), document.images['7'] === undefined,"
+                " Object.keys(document.forms).join('|'), document.forms.nothere].join()",
+           "true,true,3,function,true,true,0|1|2,", "document_collections_named_access");
     js_tab_destroy(tab);
     // document.styleSheets (api.js reads its length too): <style> and <link rel=stylesheet>
     // sheets in document order; a linked sheet is a CSSStyleSheet with its href and owner.
@@ -1022,6 +1035,66 @@ static void test_messaging(JsProcess *process)
     js_tab_destroy(tab);
 }
 
+// #123 (#114's WhatsApp blocker): the prelude's own tasks must not go through the page's
+// timers. A page may replace window.setTimeout (WhatsApp's replaceNativeTimer puts React's
+// Scheduler behind it, and the Scheduler drives itself with a MessageChannel); if MessagePort
+// delivery then calls the page's setTimeout, each waits for the other and nothing runs again.
+// Every internal task is checked with the page's timers replaced by no-ops.
+static void test_internal_tasks_ignore_page_timers(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p id=p>text text</p>", "https://example.com/page");
+    EXPECT(tab, "var seen = [];"
+                "window.setTimeout = function () { seen.push('page setTimeout'); return 1; };"
+                "window.setInterval = function () { return 1; }; window.clearTimeout = function () {}; window.clearInterval = function () {};"
+                "window.queueMicrotask = function () {}; window.requestAnimationFrame = function () { return 1; };"
+                "var channel = new MessageChannel(); channel.port1.onmessage = function (e) { seen.push('port:' + e.data); };"
+                "channel.port2.postMessage('a');"
+                "window.onmessage = function (e) { seen.push('window:' + e.data); }; window.postMessage('w', '*');"
+                "var bad = document.createElement('script'); bad.setAttribute('src', ''); bad.onerror = function () { seen.push('script-error'); };"
+                "document.body.appendChild(bad);"
+                "window.onhashchange = function () { seen.push('hashchange'); }; location.hash = 'frag';"
+                "new PerformanceObserver(function (list) { seen.push('perf:' + list.getEntries()[0].name); }).observe({ entryTypes: ['mark'] });"
+                "performance.mark('m');"
+                "var input = document.createElement('input'); input.value = 'abc'; document.body.appendChild(input);"
+                "input.onselect = function () { seen.push('select'); }; input.select();"
+                "var dialog = document.createElement('dialog'); document.body.appendChild(dialog); dialog.show();"
+                "dialog.onclose = function () { seen.push('close'); }; dialog.close();"
+                "document.onselectionchange = function () { seen.push('selectionchange'); }; getSelection().selectAllChildren(document.getElementById('p'));"
+                "var worker = new Worker('blob:https://example.com/no-such-blob'); worker.onerror = function () { seen.push('worker-error'); };"
+                "AbortSignal.timeout(0).onabort = function () { seen.push('signal-timeout'); };"
+                "'set'",
+           "set", "internal_tasks_page_timers_replaced");
+    js_tab_run_timers(tab);
+    js_tab_run_timers(tab);
+    js_tab_run_timers(tab);
+    static const char *const wanted[] = {"port:a", "window:w", "script-error", "hashchange", "perf:m", "select", "close", "selectionchange", "worker-error", "signal-timeout"};
+    static const char *const names[] = {"message_port_without_page_timers", "window_post_message_without_page_timers",
+                                        "inserted_script_error_without_page_timers", "hashchange_without_page_timers",
+                                        "performance_observer_without_page_timers", "select_event_without_page_timers",
+                                        "dialog_close_without_page_timers", "selectionchange_without_page_timers",
+                                        "worker_error_without_page_timers", "abort_signal_timeout_without_page_timers"};
+    for (size_t index = 0; index < sizeof wanted / sizeof wanted[0]; index++) {
+        char source[160];
+        snprintf(source, sizeof source, "seen.indexOf('%s') >= 0 ? 'yes' : seen.join(' ')", wanted[index]);
+        EXPECT(tab, source, "yes", names[index]);
+    }
+    EXPECT(tab, "seen.indexOf('page setTimeout') >= 0 ? seen.join(' ') : 'untouched'", "untouched", "page_set_timeout_never_called_by_the_prelude");
+    js_tab_destroy(tab);
+    // The fixture from #114 (tests/fixtures/whatsapp/scheduler-deadlock.html): a scheduler on a
+    // MessageChannel behind window.setTimeout.
+    tab = open(process, "<p>w</p>", "https://example.com/wa");
+    EXPECT(tab, "var channel = new MessageChannel(); var queue = []; var loopRunning = false;"
+                "channel.port1.onmessage = function () { loopRunning = false; var tasks = queue; queue = []; for (var i = 0; i < tasks.length; i++) tasks[i](); };"
+                "function scheduleTask(task) { queue.push(task); if (!loopRunning) { loopRunning = true; channel.port2.postMessage(null); } }"
+                "window.setTimeout = function (callback) { var extra = Array.prototype.slice.call(arguments, 2); scheduleTask(function () { callback.apply(null, extra); }); return 1; };"
+                "scheduleTask(function () { document.title = 'PASS'; }); 'scheduled'",
+           "scheduled", "scheduler_on_message_channel_set_up");
+    js_tab_run_timers(tab);
+    js_tab_run_timers(tab);
+    EXPECT(tab, "document.title", "PASS", "scheduler_deadlock_fixture_runs");
+    js_tab_destroy(tab);
+}
+
 // Comment nodes (G6): Vue, Angular, Lit and Nuxt mark where a list or a conditional block
 // goes with an empty comment and insert before it.
 static void test_comments(JsProcess *process)
@@ -1062,6 +1135,91 @@ static void test_element_ns(JsProcess *process)
            "0 0 10 10,10,#icon,true,true,2,<svg viewBox=\"0 0 10 10\" width=\"10\"><linearGradient></linearGradient><use xlink:href=\"#icon\"></use></svg>",
            "svg_attributes_and_tree");
     EXPECT(tab, "svg.removeAttributeNS(null, 'width'); [svg.hasAttribute('width'), typeof svg.getBBox].join()", "false,function", "svg_remove_attribute_ns_and_bbox");
+    js_tab_destroy(tab);
+}
+
+// deepmind.google (owner 2026-10-28): its labs_bookcase and abc_canvas components call
+// el.toggleAttribute(name, force), which did not exist.
+static void test_toggle_attribute(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=d hidden></div>", "https://example.com/");
+    EXPECT(tab, "var d = document.getElementById('d');"
+                "[d.toggleAttribute('hidden'), d.hasAttribute('hidden'), d.toggleAttribute('hidden'), d.getAttribute('hidden'),"
+                " d.toggleAttribute('data-on', true), d.toggleAttribute('data-on', true), d.toggleAttribute('data-on', false),"
+                " d.hasAttribute('data-on'), d.toggleAttribute('data-x', false), d.hasAttribute('data-x'), d.toggleAttribute('ARIA-busy'),"
+                " d.hasAttribute('aria-busy'), typeof Element.prototype.toggleAttribute].join()",
+           "false,false,true,,true,true,false,false,false,false,true,true,function", "toggle_attribute");
+    js_tab_destroy(tab);
+}
+
+// deepmind.google's footer custom element (class extends HTMLElement, strict code) does
+// this.form = <form>. Every element prototype here carried the form controls' getter-only
+// properties, so that assignment threw "no setter for property" on every deepmind.google page.
+static void test_custom_element_form_fields(JsProcess *process)
+{
+    JsTab *tab = open(process, "<input id=i><form id=f><input></form>", "https://example.com/");
+    EXPECT(tab, "'use strict'; class Newsletter extends HTMLElement { connect(form) { this.form = form; this.elements = 3; this.options = 'o';"
+                " this.length = 2; return [this.form === form, this.elements, this.options, this.length].join(); } }"
+                "customElements.define('x-newsletter', Newsletter); var n = document.createElement('x-newsletter');"
+                "n.connect(document.getElementById('f'))",
+           "true,3,o,2", "custom_element_assigns_form_control_names");
+    EXPECT(tab, "var input = document.getElementById('i'); var form = document.getElementById('f'); input.form = form;"
+                "[input.form === null, form.elements.length, Object.prototype.hasOwnProperty.call(input, 'form')].join()",
+           "true,1,false", "form_control_keeps_its_getter");
+    js_tab_destroy(tab);
+}
+
+// The text script asked to put on the clipboard (#133), or "" when none; the requests are taken.
+static const char *clipboard_request(JsTab *tab)
+{
+    static char text[256];
+    JsPageRequests requests;
+    text[0] = 0;
+    if (js_tab_take_requests(tab, &requests) && requests.has_clipboard && requests.clipboard_text) {
+        size_t length = requests.clipboard_text_length < sizeof text - 1 ? requests.clipboard_text_length : sizeof text - 1;
+        memcpy(text, requests.clipboard_text, length);
+        text[length] = 0;
+    }
+    js_page_requests_free(&requests);
+    return text;
+}
+
+// Copy from script (#133): document.execCommand('copy') with the copy event (clipboard.js,
+// "copy to clipboard" buttons), navigator.clipboard.writeText. The text reaches the shell as a
+// page request; the skin puts it on the system clipboard.
+static void test_copy_commands(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p id=p>Hello <b>copy</b></p><textarea id=t>from the field</textarea>", "https://example.com/");
+    EXPECT(tab, "var log = []; var listener = function (event) { log.push(event.type + ':' + (event instanceof ClipboardEvent) + ':' +"
+                " (typeof event.clipboardData.setData) + ':' + event.bubbles); }; document.addEventListener('copy', listener);"
+                "var range = document.createRange(); range.selectNodeContents(document.getElementById('p'));"
+                "getSelection().removeAllRanges(); getSelection().addRange(range);"
+                "[document.queryCommandSupported('copy'), document.queryCommandEnabled('copy'), document.execCommand('copy'), log.join()].join()",
+           "true,true,true,copy:true:function:true", "exec_command_copy_fires_copy_event");
+    const char *copied = clipboard_request(tab);
+    check(strcmp(copied, "Hello copy") == 0, "exec_command_copy_writes_the_selection", copied);
+    EXPECT(tab, "document.removeEventListener('copy', listener); document.addEventListener('copy', function (event) {"
+                " event.clipboardData.setData('text/plain', 'custom text'); event.preventDefault(); }, { once: true });"
+                "document.execCommand('copy')",
+           "true", "copy_event_set_data_and_prevent_default");
+    copied = clipboard_request(tab);
+    check(strcmp(copied, "custom text") == 0, "copy_event_data_is_what_is_copied", copied);
+    EXPECT(tab, "getSelection().removeAllRanges(); var field = document.getElementById('t'); field.focus(); field.setSelectionRange(5, 8);"
+                "document.execCommand('copy')",
+           "true", "exec_command_copy_in_a_field");
+    copied = clipboard_request(tab);
+    check(strcmp(copied, "the") == 0, "field_selection_is_copied", copied);
+    EXPECT(tab, "field.blur(); getSelection().removeAllRanges(); [document.execCommand('copy'), document.execCommand('cut'),"
+                " document.queryCommandSupported('paste')].join()",
+           "false,false,false", "nothing_selected_copies_nothing");
+    check(clipboard_request(tab)[0] == 0, "nothing_selected_no_request", NULL);
+    EXPECT(tab, "var outcome = 'pending'; navigator.clipboard.writeText('written').then(function (value) { outcome = 'resolved ' + value; });"
+                "navigator.clipboard.readText().catch(function (error) { outcome += ', read ' + error.name; });"
+                "['clipboard' in navigator, navigator.clipboard === navigator.clipboard, typeof Clipboard].join()",
+           "true,true,function", "navigator_clipboard_present");
+    EXPECT(tab, "outcome", "resolved undefined, read NotAllowedError", "clipboard_write_resolves_read_is_refused");
+    copied = clipboard_request(tab);
+    check(strcmp(copied, "written") == 0, "clipboard_write_text_is_copied", copied);
     js_tab_destroy(tab);
 }
 
@@ -1332,6 +1490,18 @@ static void test_selection_and_range(JsProcess *process)
            "1,b,ac,3,", "attribute_nodes");
     // CodeMirror asks whether the page has focus before it reads the selection.
     EXPECT(tab, "typeof document.hasFocus() + ' ' + document.hasFocus()", "boolean true", "document_has_focus");
+    // #125: diff.wikimedia.org's wpDiscuz (Quill) calls document.execCommand('enableObjectResizing', ...) at
+    // DOMContentLoaded. No editing commands are done here: every one answers false, as a browser
+    // does for a command it does not support.
+    EXPECT(tab, "[document.execCommand('enableObjectResizing', false, false), document.queryCommandSupported('bold'),"
+                " document.queryCommandEnabled('bold'), document.queryCommandState('bold'), JSON.stringify(document.queryCommandValue('bold'))].join()",
+           "false,false,false,false,\"\"", "document_exec_command_answers_false");
+    // #126: VitePress (fmhy.net) asks `a.href instanceof SVGAnimatedString` for every link it may prefetch;
+    // without the interface that line threw and the prefetcher stopped.
+    EXPECT(tab, "var made = 'none'; try { new SVGAnimatedString(); } catch (error) { made = error.name; }"
+                "[typeof SVGAnimatedString, document.createElement('a').href instanceof SVGAnimatedString, 'x' instanceof SVGAnimatedString, made,"
+                " Object.prototype.toString.call(SVGAnimatedString.prototype)].join()",
+           "function,false,false,TypeError,[object SVGAnimatedString]", "svg_animated_string_interface");
     EXPECT(tab, "var text = document.createRange(); text.setStart(hello, 0); text.setEnd(hello, 5); var rects = text.getClientRects(); var box = text.getBoundingClientRect();"
                 "[rects.length > 0, rects[0].height > 0, box.width > 0, box.width < p.getBoundingClientRect().width,"
                 " document.caretRangeFromPoint(5, 5) instanceof Range].join()",
@@ -1361,6 +1531,35 @@ static void test_shadow_styles(JsProcess *process)
     EXPECT(tab, "var page = new CSSStyleSheet(); page.replaceSync('#plain { color: rgb(1, 2, 3) } .app { color: rgb(9, 9, 9) }'); document.adoptedStyleSheets = [page];"
                 "[getComputedStyle(document.getElementById('plain')).color, getComputedStyle(inner).color !== 'rgb(9, 9, 9)'].join()",
            "rgb(1, 2, 3),true", "document_adopted_sheets");
+    js_tab_destroy(tab);
+    // #126: z-lib's <z-dropdown> writes its markup and a <style> into its shadow root with innerHTML;
+    // `.content-wrap { display: none }` never applied (a <style> only ever styled the document's tree),
+    // so every language link stood open over the header. A shadow tree's <style> styles that tree and,
+    // through :host, its host; it stays out of the document and out of other shadow trees.
+    tab = open(process, "<div id=outside class=wrap>o</div><div id=host></div><div id=other></div>", "https://example.com/");
+    EXPECT(tab, "var host = document.getElementById('host'); var root = host.attachShadow({ mode: 'open' });"
+                "root.innerHTML = '<style>:host { margin-left: 5px } .wrap { display: none }</style><span>shown</span><div class=wrap id=hidden>menu</div>';"
+                "var otherRoot = document.getElementById('other').attachShadow({ mode: 'open' }); otherRoot.innerHTML = '<div class=wrap id=foreign>f</div>';"
+                "[getComputedStyle(root.getElementById('hidden')).display, getComputedStyle(document.getElementById('outside')).display,"
+                " getComputedStyle(otherRoot.getElementById('foreign')).display, getComputedStyle(host).marginLeft].join()",
+           "none,block,block,5px", "shadow_style_element_scoped");
+    EXPECT(tab, "root.querySelector('style').textContent = '.wrap { display: inline }'; var after = getComputedStyle(root.getElementById('hidden')).display;"
+                "root.querySelector('style').remove(); [after, getComputedStyle(root.getElementById('hidden')).display, getComputedStyle(host).marginLeft].join()",
+           "inline,block,0px", "shadow_style_element_changes");
+    // The usual order on a real page: styles were computed before the component filled its shadow root
+    // (z-lib's scripts run after first layout), so the new <style> arrives through the mutation path.
+    EXPECT(tab, "getComputedStyle(document.getElementById('outside')).display; var late = document.createElement('div'); document.body.appendChild(late);"
+                "var lateRoot = late.attachShadow({ mode: 'open' }); lateRoot.innerHTML = '<style>.wrap { display: none }</style><div class=wrap id=lateHidden>x</div>';"
+                "getComputedStyle(lateRoot.getElementById('lateHidden')).display", "none", "shadow_style_element_after_first_style");
+    // #126: z-lib's <z-masonry> builds its shadow content from each child's outerHTML; there was no
+    // outerHTML at all, so every Most Popular card read "undefined".
+    EXPECT(tab, "var box = document.createElement('div'); box.innerHTML = '<a href=\"/b?x=1&amp;y=2\" class=c>A &lt; B</a><br><p>t</p>'; document.body.appendChild(box);"
+                "var link = box.firstChild; var before = [link.outerHTML, box.children[1].outerHTML];"
+                "box.lastChild.outerHTML = '<i>one</i><b>two</b>';"
+                "var detached = 'none'; try { document.createElement('span').outerHTML = '<u></u>'; } catch (error) { detached = error.name; }"
+                "before.concat([box.innerHTML, detached, 'outerHTML' in Element.prototype]).join(' | ')",
+           "<a href=\"/b?x=1&amp;y=2\" class=\"c\">A &lt; B</a> | <br> | <a href=\"/b?x=1&amp;y=2\" class=\"c\">A &lt; B</a><br><i>one</i><b>two</b> | NoModificationAllowedError | true",
+           "element_outer_html");
     js_tab_destroy(tab);
 }
 
@@ -2101,7 +2300,7 @@ static void test_performance_observer(JsProcess *process)
                 " seen.push(list.getEntries().map(function (e) { return e.entryType; }).join('+'), self === observer, list instanceof PerformanceObserverEntryList); });"
                 "observer.observe({ entryTypes: ['resource', 'navigation'] });"
                 "[typeof PerformanceObserver, PerformanceObserver.supportedEntryTypes.join(), observer.takeRecords().length, seen.length].join()",
-           "function,navigation,0,0", "performance_observer_observes");
+           "function,mark,measure,navigation,0,0", "performance_observer_observes");
     run_source(tab, "window.dispatchEvent(new Event('load'))");
     js_tab_run_timers(tab);
     EXPECT(tab, "seen.join()", "navigation,true,true", "performance_observer_gets_navigation_after_load");
@@ -2118,6 +2317,110 @@ static void test_performance_observer(JsProcess *process)
                 " function () { o.observe({ type: 'navigation' }); o.observe({ entryTypes: ['navigation'] }); }].forEach(function (f) {"
                 " try { f(); names.push('none'); } catch (e) { names.push(e.name); } }); o.disconnect(); names.join()",
            "TypeError,TypeError,TypeError,InvalidModificationError", "performance_observer_errors");
+    js_tab_destroy(tab);
+}
+
+// #100: the owner's m46 console on sahibinden.com's login page. Each EXPECT replays the line
+// of the site's own code that threw (the scripts are in tests/fixtures/sites/sahibinden-login.*).
+static void test_sahibinden_login(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div id=app ng:jq=''></div><p>x</p>", "https://secure.sahibinden.com/login");
+    // AngularJS 1.8.2 jq() (responsive.js:216:275): the third probe is [ng\:jq].
+    EXPECT(tab, "var found; ['ng-', 'data-ng-', 'ng:', 'x-ng-'].some(function (prefix) {"
+                " return found = document.querySelector('[' + prefix.replace(':', '\\\\:') + 'jq]'); });"
+                "[found && found.id, document.querySelectorAll('[ng\\\\:jq]').length, document.body.firstChild.matches('[ng\\\\:jq]'),"
+                " document.querySelector('p').closest(':is(body, [ng\\\\:jq])').tagName].join()",
+           "app,1,true,BODY", "angular_jq_probe_escaped_selector");
+    // OneTrust otBannerSdk.js:7:18983: an expando on navigator, read back at once.
+    EXPECT(tab, "navigator.sayswho = 'Chrome 141'; [navigator.sayswho.split(' ')[1], Object.isExtensible(navigator)].join()", "141,true",
+           "navigator_takes_expandos");
+    // WebIDL: attributes are getters on Navigator.prototype; the instance has no own properties.
+    EXPECT(tab, "var d = Object.getOwnPropertyDescriptor(Navigator.prototype, 'userAgent');"
+                "[Object.getOwnPropertyNames(navigator).filter(function (n) { return n !== 'sayswho'; }).length, navigator.hasOwnProperty('webdriver'),"
+                " typeof d.get, d.set, d.enumerable, d.configurable, 'userAgent' in navigator, navigator.webdriver].join()",
+           "0,false,function,,true,true,true,false", "navigator_attributes_on_prototype");
+    EXPECT(tab, "var before = navigator.userAgent; navigator.userAgent = 'x'; var strict = (function () { 'use strict';"
+                " try { navigator.platform = 'x'; return 'assigned'; } catch (e) { return e.name; } })();"
+                "[navigator.userAgent === before, strict, navigator.platform !== 'x'].join()",
+           "true,TypeError,true", "navigator_attributes_read_only");
+    EXPECT(tab, "screen.probe = 1; var w = screen.width; screen.width = 1;"
+                "[screen.probe, screen.width === w, Object.getOwnPropertyNames(screen).length, typeof Object.getOwnPropertyDescriptor(Screen.prototype, 'width').get].join()",
+           "1,true,1,function", "screen_takes_expandos_attributes_on_prototype");
+    // analytics:1.js:29:122: `var g = k.referrer ... 0 < g.length` with k = document. No request
+    // here carries a referrer, so the document has none: the empty string.
+    EXPECT(tab, "var g = document.referrer; [typeof g, 0 < g.length, document.hasOwnProperty('referrer'), 'referrer' in Document.prototype].join()",
+           "string,false,false,true", "document_referrer_is_a_string");
+    js_tab_destroy(tab);
+}
+
+// #100, found while reading element_matches (js_dom.c): it freed the selector's C string
+// right after parsing and matched afterwards, while the parsed names still pointed into it.
+// QuickJS hands out the string's own bytes only for plain ASCII strings; a non-ASCII or
+// concatenated selector gets a fresh copy, which the free released. Use after free; ASan sees it.
+static void test_matches_selector_lifetime(JsProcess *process)
+{
+    JsTab *tab = open(process, "<div title='caf\xc3\xa9'><p class=item>x</p></div>", "https://example.com/");
+    EXPECT(tab, "var p = document.querySelector('p'); var tail = 'f\\u00e9\"]';"
+                "[p.matches('div[title=\"ca' + tail + ' > .item'), p.closest('[title=\"ca' + tail).tagName,"
+                " p.matches({ toString: function () { return '.ite' + 'm'; } })].join()",
+           "true,DIV,true", "matches_and_closest_keep_selector_text");
+    js_tab_destroy(tab);
+}
+
+// #100 (2): User Timing (performance.mark/measure, PerformanceMark/PerformanceMeasure) and its
+// delivery to PerformanceObserver. Facebook's login page observes 'mark' and was told "no
+// supported entry type in [mark]".
+static void test_user_timing(JsProcess *process)
+{
+    JsTab *tab = open(process, "<p>x</p>", "https://m.facebook.com/unified/login_via/app/");
+    EXPECT(tab, "PerformanceObserver.supportedEntryTypes.join()", "mark,measure,navigation", "supported_entry_types_sorted");
+    EXPECT(tab, "var m = performance.mark('a'); [m instanceof PerformanceMark, m instanceof PerformanceEntry, m.name, m.entryType, m.duration,"
+                " m.detail, typeof m.startTime, m.startTime <= performance.now(), Object.prototype.toString.call(m),"
+                " JSON.stringify(Object.keys(m.toJSON()))].join('|')",
+           "true|true|a|mark|0||number|true|[object PerformanceMark]|[\"name\",\"entryType\",\"startTime\",\"duration\"]", "mark_returns_entry");
+    EXPECT(tab, "var detail = { x: 1 }; var c = new PerformanceMark('c', { startTime: 5, detail: detail });"
+                "[c.startTime, c.detail.x, c.detail !== detail, c.detail === c.detail, performance.getEntriesByName('c').length].join()",
+           "5,1,true,true,0", "mark_constructor_clones_detail_not_buffered");
+    EXPECT(tab, "var names = []; [function () { performance.mark('navigationStart'); }, function () { performance.mark('x', { startTime: -1 }); },"
+                " function () { performance.mark(); }, function () { new PerformanceMark('x', { detail: Symbol() }); },"
+                " function () { new PerformanceMeasure(); }].forEach(function (f) {"
+                " try { f(); names.push('none'); } catch (e) { names.push(e.name); } }); names.join()",
+           "SyntaxError,TypeError,TypeError,DataCloneError,TypeError", "mark_errors");
+    EXPECT(tab, "performance.clearMarks(); performance.mark('s', { startTime: 10 }); performance.mark('e', { startTime: 25 });"
+                "var a = performance.measure('a', 's', 'e'); var b = performance.measure('b', { start: 1, end: 4, detail: [7] });"
+                "var c = performance.measure('c', { start: 2, duration: 3 }); var d = performance.measure('d', { duration: 3, end: 10 });"
+                "var e = performance.measure('e', 's'); var f = performance.measure('f');"
+                "[a instanceof PerformanceMeasure, a.entryType, a.startTime, a.duration, b.startTime, b.duration, b.detail[0], c.duration,"
+                " d.startTime, e.startTime, f.startTime, a.detail].join()",
+           "true,measure,10,15,1,3,7,3,7,10,0,", "measure_forms");
+    EXPECT(tab, "var names = []; [function () { performance.measure('x', 'nope'); }, function () { performance.measure('x', { start: 1 }, 'e'); },"
+                " function () { performance.measure('x', { start: 1, end: 2, duration: 1 }); }, function () { performance.measure('x', { detail: 1 }); },"
+                " function () { performance.measure('x', { start: -1 }); }, function () { performance.measure('x', 's', -1); },"
+                " function () { performance.measure('x', 51.15, 's'); }, function () { performance.measure('x', 'loadEventEnd'); }].forEach(function (f) {"
+                " try { f(); names.push('none'); } catch (e) { names.push(e.name); } }); names.join()",
+           "SyntaxError,TypeError,TypeError,TypeError,TypeError,SyntaxError,SyntaxError,InvalidAccessError", "measure_errors");
+    EXPECT(tab, "[performance.measure('n', 'navigationStart').startTime, performance.getEntriesByType('mark').map(function (e) { return e.name; }).join('+'),"
+                " performance.getEntriesByName('a', 'measure').length, performance.getEntries().filter(function (e) { return e.entryType === 'measure'; }).length,"
+                " performance.getEntries()[0].entryType].join()",
+           "0,s+e,1,7,navigation", "timeline_queries_sorted");
+    EXPECT(tab, "performance.clearMarks('s'); var left = performance.getEntriesByType('mark').length; performance.clearMarks();"
+                "performance.clearMeasures('a'); var measures = performance.getEntriesByType('measure').length; performance.clearMeasures();"
+                "[left, performance.getEntriesByType('mark').length, measures, performance.getEntriesByType('measure').length].join()",
+           "1,0,6,0", "clear_marks_and_measures");
+    EXPECT(tab, "var seen = []; var o = new PerformanceObserver(function (list) { seen.push(list.getEntries().map(function (e) { return e.entryType + ':' + e.name; }).join('+')); });"
+                "o.observe({ entryTypes: ['mark', 'measure'] }); performance.mark('one'); performance.measure('two', 'one'); seen.length",
+           "0", "observer_mark_measure_is_a_task");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "seen.join()", "mark:one+measure:two", "observer_gets_mark_and_measure");
+    EXPECT(tab, "var late = []; new PerformanceObserver(function (list) { late.push(list.getEntries().map(function (e) { return e.name; }).join('+')); })"
+                ".observe({ type: 'mark', buffered: true }); var none = []; new PerformanceObserver(function (list) { none.push(1); })"
+                ".observe({ type: 'mark' }); late.length",
+           "0", "observer_buffered_mark_is_a_task");
+    js_tab_run_timers(tab);
+    EXPECT(tab, "[late.join(), none.length].join('|')", "one|0", "observer_buffered_mark_replay");
+    char *console = take_console(tab);
+    check(strstr(console, "no supported entry type") == NULL, "no_unsupported_mark_warning", console);
+    free(console);
     js_tab_destroy(tab);
 }
 
@@ -2171,6 +2474,7 @@ int main(int argc, char **argv)
     test_intl_and_timing(process);
     test_speedometer_gaps(process);
     test_messaging(process);
+    test_internal_tasks_ignore_page_timers(process);
     test_comments(process);
     test_element_ns(process);
     test_newssite_gaps(process);
@@ -2196,6 +2500,9 @@ int main(int argc, char **argv)
     test_sync_xhr(process);
     test_document_write(process);
     test_dom_exception(process);
+    test_sahibinden_login(process);
+    test_matches_selector_lifetime(process);
+    test_user_timing(process);
     test_custom_element_define_order(process);
     test_processing_instruction_and_cdata(process);
     test_image_events(process);
@@ -2209,6 +2516,9 @@ int main(int argc, char **argv)
     test_style_element_sheet(process);
     test_send_beacon(process);
     test_performance_observer(process);
+    test_toggle_attribute(process);
+    test_custom_element_form_fields(process);
+    test_copy_commands(process);
     js_process_destroy(process);
     return check_summary("web_globals");
 }

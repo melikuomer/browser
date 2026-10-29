@@ -1,0 +1,13 @@
+image 1100x800 shared memory
+ready files=/tmp/drive-126/profile/data/browser cache=/tmp/drive-126/profile/cache/browser core=up
+window 0x200001
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://wbsg8v.xyz title=
+paint 1 1100x800 tab=0 scroll=0,0
+paint 2 1100x800 tab=0 scroll=0,0
+http 65537 GET https://wbsg8v.xyz status=403 connection=new encoding=-
+present tab=1 bytes=176 items=1 height=35
+paint 3 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=176 items=1 height=35
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=wbsg8v.xyz url=https://wbsg8v.xyz title=
+paint 4 1100x800 tab=1 scroll=0,0
+paint 5 1100x800 tab=1 scroll=0,0

@@ -1,0 +1,18 @@
+Auto-merging NOTES.md
+CONFLICT (content): Merge conflict in NOTES.md
+Auto-merging PROGRESS.md
+CONFLICT (content): Merge conflict in PROGRESS.md
+Auto-merging scripts/build-linux.sh
+CONFLICT (content): Merge conflict in scripts/build-linux.sh
+Auto-merging scripts/build-windows.sh
+CONFLICT (content): Merge conflict in scripts/build-windows.sh
+Auto-merging src/c/browser_commands.c
+Auto-merging src/c/browser_tab.c
+CONFLICT (content): Merge conflict in src/c/browser_tab.c
+Auto-merging tests/run.sh
+CONFLICT (content): Merge conflict in tests/run.sh
+Auto-merging tests/suite.sh
+CONFLICT (content): Merge conflict in tests/suite.sh
+Auto-merging tests/test_browser.c
+CONFLICT (content): Merge conflict in tests/test_browser.c
+Automatic merge failed; fix conflicts and then commit the result.

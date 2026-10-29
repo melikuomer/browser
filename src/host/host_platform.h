@@ -19,6 +19,14 @@ typedef struct HostFixture {
     char *path;   // file
 } HostFixture;
 
+typedef struct HostPicture {
+    int64_t at_ms;
+    int64_t pts_ms;
+    int64_t audio_ms;
+    uint32_t width;
+    uint32_t height;
+} HostPicture;
+
 typedef struct HostCounters {
     uint64_t fetch_starts;
     uint64_t fetch_cancels;
@@ -33,7 +41,7 @@ typedef struct HostCounters {
     uint64_t commands;         // Platform.command calls: commands the skin carries out
     uint64_t images_ready;
     uint64_t images_dropped;
-    uint64_t posts;            // browser_post_* calls this platform made
+    uint64_t posts;            // browser_post_* calls this platform made (added to atomically: the HTTP threads post too)
     uint64_t video_frames;     // Platform.video_frame calls with pixels (#89)
     uint64_t surfaces_gone;    // ... and with none: a surface the core let go of
     uint64_t advance_calls;        // Platform.measure_advances calls (#94)
@@ -79,6 +87,15 @@ typedef struct HostPlatform {
     char field_value[1024];
     char download_name[256];
     size_t download_length;
+    // #134: downloads written as they arrive go to download_directory (a test sets it; "" refuses
+    // them), under the first free numbered name. The newest one's path, bytes and outcome.
+    char download_directory[1024];
+    char download_path[1400];
+    uint64_t download_written;
+    int download_failed;
+    uint32_t downloads_opened;
+    uint32_t downloads_closed;
+    char revealed[1400];           // the last download_reveal path
     // Skin commands the core handed over, "name argument\n" each, oldest first (cut when full);
     // an argument over 100 bytes is listed as "(N bytes)".
     char commands[2048];
@@ -99,6 +116,18 @@ typedef struct HostPlatform {
     uint32_t last_frame_width;
     uint32_t last_frame_height;
     uint32_t last_frame_pixel;
+    // #108: set before browser_create: the core runs media on its own thread (Platform.media_threaded).
+    int media_threaded;
+    // Every picture handed over (video_frame with pixels), under lock: when (host_now), its
+    // timestamp (media_fake writes it into the last pixel), its size, and the audio clock then
+    // (ms of the one open sink's played frames, -1 with no sink or several).
+    HostPicture *pictures;
+    uint32_t picture_count;
+    uint32_t picture_capacity;
+    // The longest browser_run of the run loop (host_now ms at its start and end): page script
+    // holding the core thread shows here.
+    int64_t longest_run_start;
+    int64_t longest_run_end;
 } HostPlatform;
 
 void host_platform_init(HostPlatform *host, int virtual_clock);

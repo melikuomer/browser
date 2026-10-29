@@ -36,7 +36,7 @@
     var schedule = function (port) {
         if (!port._started || port._scheduled || port._closed || port._queue.length === 0) return;
         port._scheduled = true;
-        global.setTimeout(deliver, 0, port);
+        shared.intrinsics.setTimeout(deliver, 0, port);
     };
     MessagePortConstructor.prototype = {
         constructor: MessagePortConstructor,

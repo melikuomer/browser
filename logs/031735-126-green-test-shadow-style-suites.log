@@ -1,0 +1,5 @@
+suite web_globals: passed 437 failed 0 skipped 0
+suite js_dom: passed 95 failed 0 skipped 0
+suite js_events: passed 45 failed 0 skipped 0
+suite style: passed 86 failed 0 skipped 0
+suite css: passed 34 failed 0 skipped 0

@@ -1,0 +1,35 @@
+image 1100x800 shared memory
+ready files=/tmp/drive-126/profile/data/browser cache=/tmp/drive-126/profile/cache/browser core=up
+window 0x200001
+paint 1 1100x800 tab=0 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://z-lib.gd title=
+paint 2 1100x800 tab=0 scroll=0,0
+http 65537 GET https://z-lib.gd status=503 connection=new encoding=-
+present tab=1 bytes=988 items=11 height=800
+paint 3 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=988 items=11 height=800
+paint 4 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Checking your bro… url=https://z-lib.gd title=Checking your browser ...
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://z-lib.gd title=Checking your browser ...
+present tab=1 bytes=988 items=11 height=726
+paint 5 1100x800 tab=1 scroll=0,0
+http 131073 GET https://z-lib.gd status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.30 back=0 forward=0 labels=Loading… url=https://z-lib.gd title=Checking your browser ...
+paint 6 1100x800 tab=1 scroll=0,0
+http 65538 GET https://z-lib.gd/components/zlibrary.js?0.944 status=200 connection=reused encoding=gzip
+http 65546 GET https://z-lib.gd/components/style.css?0.944 status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.45 back=0 forward=0 labels=Loading… url=https://z-lib.gd title=Checking your browser ...
+paint 7 1100x800 tab=1 scroll=0,0
+http 65545 GET https://z-lib.gd/resources/build/main.css?0.944 status=200 connection=reused encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.60 back=0 forward=0 labels=Loading… url=https://z-lib.gd title=Checking your browser ...
+paint 8 1100x800 tab=1 scroll=0,0
+http 65544 GET https://z-lib.gd/resources/css/theme.css?0.944 status=200 connection=reused encoding=gzip
+present tab=1 bytes=16644 items=344 height=1671
+chrome tabs=1 active=0 loading=0 progress=0.80 back=0 forward=0 labels=Z-Library – the w… url=https://z-lib.gd title=Z-Library – the world’s largest e-book library. Your gateway to knowledge and culture.
+present tab=1 bytes=16644 items=344 height=1671
+paint 9 1100x800 tab=1 scroll=0,0
+paint 10 1100x800 tab=1 scroll=0,0
+http 196609 GET https://z-lib.gd/img/logo.zlibrary.svg status=200 connection=reused encoding=-
+present tab=1 bytes=16644 items=344 height=1671
+paint 11 1100x800 tab=1 scroll=0,0
+paint 12 1100x800 tab=1 scroll=0,0

@@ -180,6 +180,12 @@ typedef struct Layout {
     // CSS propagates it); its own box then paints none. NODE_NONE when neither has one.
     uint32_t canvas_source;
     float content_width;
+    // The lowest bottom of content that ran past a box with a set height and is inside no
+    // overflow clip. html, body { height: 100% } (Wikipedia's Vector) ends both boxes at the
+    // viewport while the article goes on below; the page must still scroll to its end, so
+    // layout_run takes the larger of this and the flow's height as the page's.
+    float overflow_bottom;
+    uint32_t clip_nesting;  // overflow clips (not the root's) around what is being laid out
 
     // The containing block of the line being built.
     float line_left;
@@ -255,6 +261,13 @@ typedef struct Layout {
     float hit_y;
     uint32_t hit_item;
     uint32_t hit_block;
+    // Paint order for hits (#115): positioned boxes are laid out after the flow, lowest z-index
+    // first (layout_deferred), each in a layer numbered in that order; the flow is layer 0. A
+    // hit in a higher layer wins whatever its kind: an empty overlay over text takes the tap.
+    uint32_t hit_layer;        // the layer being laid out
+    uint32_t hit_layers;       // layers handed out so far
+    uint32_t hit_item_layer;
+    uint32_t hit_block_layer;
     // layout_find_box: the first line item of find_node, in the same hit-test pass.
     uint32_t find_node;
     int found;
@@ -294,11 +307,13 @@ typedef struct Layout {
     uint32_t positioned_count;
     uint32_t positioned_capacity;
     uint32_t containing;  // index into positioned for the current subtree, UINT32_MAX = viewport
+    uint32_t fixed_containing;  // the same for fixed boxes: the nearest transformed ancestor, else the viewport
     struct DeferredBox *deferred;
     uint32_t deferred_count;
     uint32_t deferred_capacity;
     int depth;  // nested layouts, bounded
     int measuring;  // inside a measure pass: blocks do not widen the content width
+    uint32_t subtree_root;  // the node subtree_layout started this Layout at; its caller adds its frame
     int min_content;  // measuring min-content: a word wider than the line is not split
     // The right edge of the innermost overflow clip around what is being laid out: content
     // past it cannot be scrolled to, so it does not widen the page (note_width).
@@ -358,6 +373,10 @@ typedef struct PaintSegment {
     // in its own ops (layout_deferred). It paints outside every other clip, as it did when
     // all of them came after the flow.
     uint8_t deferred;
+    // opacity: 0. The context composites to nothing: paint_reorder drops its drawing ops and
+    // keeps its links, clips and layers (#99: YouTube's touch feedback layers, always present,
+    // opacity 0 until a finger is down). Other opacities still paint opaque.
+    uint8_t transparent;
 } PaintSegment;
 
 typedef struct PositionedBox {
@@ -373,7 +392,7 @@ typedef struct PositionedBox {
 
 typedef struct DeferredBox {
     uint32_t node;
-    uint32_t containing;  // positioned index or UINT32_MAX (viewport; fixed always uses the viewport)
+    uint32_t containing;  // positioned index or UINT32_MAX (the viewport: a fixed box with no transformed ancestor)
     float static_x;
     float static_y;
     Style style;          // the parent's text style, for inheritance in the sublayout
@@ -456,6 +475,8 @@ static size_t op_size(const char *bytes, size_t at, size_t end)
         size = 48;
     } else if (kind == DISPLAY_BORDER) {
         size = 88;
+    } else if (kind == DISPLAY_VIDEO) {
+        size = 36;
     } else if (kind == DISPLAY_PATH) {
         if (at + 32 > end)
             return 0;
@@ -1234,6 +1255,17 @@ static void apply_ellipsis(Layout *layout)
     }
 }
 
+
+// A tap goes to a box only if it is visible and does not say pointer-events: none (#115). Both
+// inherit, so a descendant that says visibility: visible or pointer-events: auto takes taps
+// again (CSS 2.1 11.2, CSS UI 4). opacity is not looked at: an opacity-0 box is hit-tested, as
+// in browsers.
+static int takes_taps(const Document *document, uint32_t node)
+{
+    const ComputedStyle *computed = style_of(document, node);
+    return !computed || (computed->visible && !computed->pointer_events_none);
+}
+
 static void finish_line(Layout *layout)
 {
     layout->pending_space = 0;
@@ -1321,8 +1353,10 @@ static void finish_line(Layout *layout)
         if (item->link != NODE_NONE)
             emit_link(layout, x, top, item->width, height, item->link);
         if (layout->hit_testing && layout->hit_x >= x && layout->hit_x < x + item->width && layout->hit_y >= top &&
-            layout->hit_y < top + height)
+            layout->hit_y < top + height && takes_taps(layout->document, item->node)) {
             layout->hit_item = item->node;
+            layout->hit_item_layer = layout->hit_layer;
+        }
         if (layout->image_tops && (item->is_box == 1 || item->is_box == 3)) {
             const PageImage *image = image_for_node(layout->document, item->node);
             if (image) {
@@ -1947,7 +1981,9 @@ static void draw_control(Layout *layout, const LineItem *item, float x, float ba
                   TEXT_COLOR, "\xE2\x96\xBE", 3);
     }
     if (focused && item->caret_x >= 0) {
-        float caret_top = top + CONTROL_PADDING + item->caret_line * line_height;
+        // On the text's line, measured from the baseline the text is drawn on: add_control centers
+        // that line in a box the page made taller (a 44 px search box), so top + padding is not it.
+        float caret_top = baseline - item->font_size * ASCENT + item->caret_line * line_height;
         emit_rect(layout, text_x + item->caret_x, caret_top, 1.5f, line_height, TEXT_COLOR, RECT_FILL);
     }
     if (focused && item->composition_x1 > item->composition_x0) {
@@ -3020,8 +3056,13 @@ static void sublayout_end(Layout *parent, Layout *child, int measure)
     parent->svg_instances = child->svg_instances;
     if (child->content_width > parent->content_width)
         parent->content_width = child->content_width;
+    if (child->overflow_bottom > parent->overflow_bottom)
+        parent->overflow_bottom = child->overflow_bottom;
     parent->hit_item = child->hit_item;
     parent->hit_block = child->hit_block;
+    parent->hit_item_layer = child->hit_item_layer;
+    parent->hit_block_layer = child->hit_block_layer;
+    parent->hit_layers = child->hit_layers;
     parent->found = child->found;
     memcpy(parent->found_box, child->found_box, sizeof parent->found_box);
 }
@@ -3095,6 +3136,7 @@ static void subtree_layout(Layout *layout, uint32_t node, const Style *parent_st
     node_visits++;
     Layout child;
     sublayout_begin(&child, layout, x, y, width, measure);
+    child.subtree_root = node;
     child.forced_node = forced_content >= 0 ? node : NODE_NONE;
     child.forced_width = forced_content;
     Style style = style_from_computed(&child, node, tag, parent_style, computed);
@@ -3173,14 +3215,17 @@ static float horizontal_frame(const ComputedStyle *computed, float containing, f
 }
 
 // Content width a box takes: its width when set, else shrink-to-fit (max-content, at most
-// what is available).
-static float content_width_for(Layout *layout, uint32_t node, const Style *style, const ComputedStyle *computed, float available)
+// what is available). Percentages (width, max-width, margins, paddings) are of `containing`, the
+// containing block's width; `available` is the room shrink-to-fit may fill. They differ only for
+// an absolute or fixed box with a left inset: its room is what lies right of it (CSS 2.1 10.3.7),
+// its percentages are still of the whole block (YouTube's drawer, left:-100%; width:70%: #99).
+static float content_width_for(Layout *layout, uint32_t node, const Style *style, const ComputedStyle *computed, float containing, float available)
 {
     float left_part;
-    float frame = horizontal_frame(computed, available, &left_part);
-    float padding_border = frame - resolve_length(&computed->margin[SIDE_LEFT], available) - resolve_length(&computed->margin[SIDE_RIGHT], available);
-    if (definite_length(&computed->width, available)) {
-        float width = resolve_length(&computed->width, available);
+    float frame = horizontal_frame(computed, containing, &left_part);
+    float padding_border = frame - resolve_length(&computed->margin[SIDE_LEFT], containing) - resolve_length(&computed->margin[SIDE_RIGHT], containing);
+    if (definite_length(&computed->width, containing)) {
+        float width = resolve_length(&computed->width, containing);
         return computed->border_box ? width - padding_border : width;
     }
     float height;
@@ -3188,8 +3233,8 @@ static float content_width_for(Layout *layout, uint32_t node, const Style *style
     subtree_layout(layout, node, style, 0, 0, UNBOUNDED_WIDTH, -1, 1, &height, &right);
     float preferred = right - left_part;
     float limit = available - frame;
-    if (definite_length(&computed->max_width, available)) {
-        float maximum = resolve_length(&computed->max_width, available) - (computed->border_box ? padding_border : 0);
+    if (definite_length(&computed->max_width, containing)) {
+        float maximum = resolve_length(&computed->max_width, containing) - (computed->border_box ? padding_border : 0);
         if (limit > maximum)
             limit = maximum;
     }
@@ -3202,7 +3247,7 @@ static float content_width_for(Layout *layout, uint32_t node, const Style *style
 static void add_atom(Layout *layout, uint32_t node, const Style *parent_style, const ComputedStyle *computed)
 {
     float available = layout->line_width;
-    float content = content_width_for(layout, node, parent_style, computed, available);
+    float content = content_width_for(layout, node, parent_style, computed, available, available);
     float left_part;
     float frame = horizontal_frame(computed, available, &left_part);
     float outer = content + frame;
@@ -3247,7 +3292,7 @@ static void layout_float(Layout *layout, uint32_t node, const Style *parent_styl
 {
     float block_left = layout->line_shortened ? layout->line_block_left : layout->line_left;
     float block_width = layout->line_shortened ? layout->line_block_width : layout->line_width;
-    float content = content_width_for(layout, node, parent_style, computed, block_width);
+    float content = content_width_for(layout, node, parent_style, computed, block_width, block_width);
     float left_part;
     float frame = horizontal_frame(computed, block_width, &left_part);
     float outer = content + frame;
@@ -3432,7 +3477,7 @@ static void flex_item_layout(Layout *layout, const FlexItem *item, const Style *
 static float flex_item_max_content(Layout *layout, const FlexItem *item, const Style *style, float available)
 {
     if (!item->anonymous)
-        return content_width_for(layout, item->node, style, item->computed, available);
+        return content_width_for(layout, item->node, style, item->computed, available, available);
     float height;
     float right;
     flex_item_layout(layout, item, style, 0, 0, UNBOUNDED_WIDTH, -1, 1, &height, &right);
@@ -3579,7 +3624,7 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
                            resolve_length(&item->computed->margin[SIDE_RIGHT], available);
         } else if (definite_length(&item->computed->width, available)) {
             // flex-basis auto with a width: the width, a percentage of this container.
-            content = content_width_for(layout, item->node, style, item->computed, available);
+            content = content_width_for(layout, item->node, style, item->computed, available, available);
         } else {
             // Max-content; an overflowing nowrap line is shrunk below.
             content = flex_item_max_content(layout, item, style, UNBOUNDED_WIDTH);
@@ -3796,6 +3841,607 @@ static void layout_flex(Layout *layout, uint32_t node, const Style *style, const
     arena_release(layout->frame, items);
 }
 
+// ---- grid (#125) ------------------------------------------------------------------------------
+//
+// The subset style.h's GridStyle describes, in one pass: place the items (named areas, line
+// numbers, then the rest row by row), size the columns, lay each item out at its columns'
+// width to size the rows, then lay the items out in their areas. Columns: a fixed track takes
+// its size; auto and content tracks take their single-column items' max-content (between the
+// min-content and max-content of all of them when that does not fit); fr tracks share what is
+// left. Rows: fixed rows take their size, the rest their tallest single-row item; an item
+// spanning rows grows the last one it covers; fr rows share a definite height's leftover.
+// Items stretch to their area's height unless aligned otherwise; justify-self is not done
+// (an item with a width sits at its area's start). Implicit tracks are auto.
+
+#define GRID_ROW_LIMIT 1000u
+
+typedef struct GridItem {
+    FlexItem item;  // what flex_item_layout lays out (an element, or a run of text)
+    uint32_t row_start;
+    uint32_t row_end;
+    uint32_t column_start;
+    uint32_t column_end;
+    float height;   // outer height at its columns' width
+} GridItem;
+
+// A side's track range from its lines (style.h GridStyle.lines/spans) over count explicit
+// tracks: 1 if definite (*start set, *end exclusive), 0 if it has to be auto-placed (*span set).
+static int grid_axis(const GridStyle *grid, int start_side, uint32_t count, uint32_t *start, uint32_t *end, uint32_t *span)
+{
+    int16_t start_line = grid ? grid->lines[start_side] : 0;
+    int16_t end_line = grid ? grid->lines[start_side + 2] : 0;
+    uint32_t start_span = grid ? grid->spans[start_side] : 0;
+    uint32_t end_span = grid ? grid->spans[start_side + 2] : 0;
+    // A line as a track edge index: 1 is the first edge, -1 the last explicit one.
+    int64_t first = start_line > 0 ? start_line - 1 : start_line < 0 ? (int64_t)count + 1 + start_line : -1;
+    int64_t last = end_line > 0 ? end_line - 1 : end_line < 0 ? (int64_t)count + 1 + end_line : -1;
+    if (start_line != 0 && first < 0)
+        first = 0;
+    if (end_line != 0 && last < 0)
+        last = 0;
+    *span = start_span ? start_span : end_span ? end_span : 1;
+    if (first >= 0 && last >= 0) {
+        if (last < first) {
+            int64_t swap = first;
+            first = last;
+            last = swap;
+        }
+        if (last == first)
+            last = first + 1;
+    } else if (first >= 0) {
+        last = first + (end_span ? end_span : 1);
+    } else if (last >= 0) {
+        first = last - (start_span ? start_span : 1);
+        if (first < 0)
+            first = 0;
+        if (last <= first)
+            last = first + 1;
+    } else {
+        return 0;
+    }
+    *start = (uint32_t)first;
+    *end = (uint32_t)last;
+    return 1;
+}
+
+static int grid_free(const uint8_t *taken, uint32_t rows, uint32_t columns, uint32_t row, uint32_t column, uint32_t row_span, uint32_t column_span)
+{
+    if (column + column_span > columns || row + row_span > rows)
+        return 0;
+    for (uint32_t at_row = row; at_row < row + row_span; at_row++) {
+        for (uint32_t at_column = column; at_column < column + column_span; at_column++) {
+            if (taken[at_row * columns + at_column])
+                return 0;
+        }
+    }
+    return 1;
+}
+
+static void grid_take(uint8_t *taken, uint32_t rows, uint32_t columns, const GridItem *item)
+{
+    for (uint32_t row = item->row_start; row < item->row_end && row < rows; row++) {
+        for (uint32_t column = item->column_start; column < item->column_end && column < columns; column++)
+            taken[row * columns + column] = 1;
+    }
+}
+
+// An item's outer min-content (minimum 1) or max-content width, as layout_flex measures them.
+static float grid_contribution(Layout *layout, const FlexItem *item, const Style *style, float available, int minimum)
+{
+    float left_part;
+    float frame = horizontal_frame(item->computed, available, &left_part);
+    if (!minimum)
+        return flex_item_max_content(layout, item, style, UNBOUNDED_WIDTH) + frame;
+    if (!item->anonymous && definite_length(&item->computed->width, available))
+        return content_width_for(layout, item->node, style, item->computed, available, available) + frame;
+    float height;
+    float right;
+    int saved_min_content = layout->min_content;
+    layout->min_content = 1;
+    flex_item_layout(layout, item, style, 0, 0, 1 + frame, 1, 1, &height, &right);
+    layout->min_content = saved_min_content;
+    return (right > left_part ? right - left_part : 0) + frame;
+}
+
+// The explicit tracks of one axis into tracks[], auto-fill repeats expanded for `available`.
+static uint32_t grid_tracks(const GridTracks *list, float available, float gap, int unbounded, GridTrack *tracks)
+{
+    if (!list)
+        return 0;
+    uint32_t repetitions = 1;
+    if (list->repeat_count) {
+        float repeated = 0;
+        float others = 0;
+        for (uint32_t index = 0; index < list->count; index++) {
+            const GridTrack *track = &list->tracks[index];
+            const GridSize *size = track->maximum.kind == GRID_SIZE_FIXED ? &track->maximum : &track->minimum;
+            float px = size->kind == GRID_SIZE_FIXED ? size->px + size->percent / 100 * (unbounded ? 0 : available) : 0;
+            if (index >= list->repeat_start && index < (uint32_t)list->repeat_start + list->repeat_count)
+                repeated += px + gap;
+            else
+                others += px + gap;
+        }
+        if (!unbounded && repeated > 0) {
+            float room = available + gap - others;
+            repetitions = room > repeated ? (uint32_t)(room / repeated) : 1;
+        }
+        uint32_t limit = (GRID_TRACK_LIMIT - (list->count - list->repeat_count)) / list->repeat_count;
+        if (repetitions > limit)
+            repetitions = limit;
+        if (repetitions < 1)
+            repetitions = 1;
+    }
+    uint32_t count = 0;
+    for (uint32_t index = 0; index < list->count; index++) {
+        int repeated = list->repeat_count && index >= list->repeat_start && index < (uint32_t)list->repeat_start + list->repeat_count;
+        if (repeated && index == list->repeat_start) {
+            for (uint32_t repetition = 0; repetition < repetitions; repetition++) {
+                for (uint32_t inner = 0; inner < list->repeat_count && count < GRID_TRACK_LIMIT; inner++)
+                    tracks[count++] = list->tracks[list->repeat_start + inner];
+            }
+        }
+        if (!repeated && count < GRID_TRACK_LIMIT)
+            tracks[count++] = list->tracks[index];
+    }
+    return count;
+}
+
+static void layout_grid(Layout *layout, uint32_t node, const Style *style, const ComputedStyle *computed)
+{
+    const Document *document = layout->document;
+    const GridStyle *grid = computed->grid_style;
+    float left = layout->line_left;
+    float available = layout->line_width;
+    int unbounded = available >= UNBOUNDED_WIDTH / 2;
+    float top = layout->cursor_y + layout->pending_margin;
+    layout->pending_margin = 0;
+    layout->pending_negative = 0;
+    float column_gap = resolve_length(&computed->column_gap, unbounded ? 0 : available);
+    float row_gap = resolve_length(&computed->row_gap, unbounded ? 0 : available);
+    if (column_gap < 0)
+        column_gap = 0;
+    if (row_gap < 0)
+        row_gap = 0;
+    // Explicit tracks; the area map can add columns and rows (auto ones).
+    GridTrack columns[GRID_TRACK_LIMIT];
+    GridTrack explicit_rows[GRID_TRACK_LIMIT];
+    uint32_t column_count = grid_tracks(grid ? grid->columns : NULL, available, column_gap, unbounded, columns);
+    uint32_t explicit_row_count = grid_tracks(grid ? grid->rows : NULL, available, row_gap, 1, explicit_rows);
+    const GridAreas *areas = grid ? grid->areas : NULL;
+    static const GridTrack auto_track = {{GRID_SIZE_AUTO, 0, 0}, {GRID_SIZE_AUTO, 0, 0}};
+    while (areas && column_count < areas->columns && column_count < GRID_TRACK_LIMIT)
+        columns[column_count++] = auto_track;
+    while (areas && explicit_row_count < areas->rows && explicit_row_count < GRID_TRACK_LIMIT)
+        explicit_rows[explicit_row_count++] = auto_track;
+    uint32_t explicit_columns = column_count;
+    // The items, as layout_flex collects them (text runs are anonymous items).
+    uint32_t count = 0;
+    for (uint32_t child = document_composed_first_child(document, node); child != NODE_NONE; child = document->nodes[child].next_sibling)
+        count += document->nodes[child].kind == NODE_ELEMENT || document->nodes[child].kind == NODE_TEXT;
+    GridItem *items = count ? arena_alloc(layout->frame, count * sizeof *items) : NULL;
+    if (count && !items)
+        return;
+    ComputedStyle anonymous = *computed;
+    for (int side = 0; side < 4; side++) {
+        anonymous.margin[side] = (Length){0, 0, LENGTH_FIXED};
+        anonymous.padding[side] = (Length){0, 0, LENGTH_FIXED};
+        anonymous.border_width[side] = 0;
+    }
+    anonymous.width = (Length){0, 0, LENGTH_AUTO};
+    anonymous.height = (Length){0, 0, LENGTH_AUTO};
+    anonymous.grid_style = NULL;
+    anonymous.align_self = ALIGN_AUTO;
+    uint32_t used = 0;
+    for (uint32_t child = document_composed_first_child(document, node); child != NODE_NONE; child = document->nodes[child].next_sibling) {
+        if (document->nodes[child].kind == NODE_TEXT) {
+            uint32_t end = child;
+            int blank = 1;
+            while (end != NODE_NONE && document->nodes[end].kind != NODE_ELEMENT) {
+                if (document->nodes[end].kind == NODE_TEXT && !is_blank_text(document, end))
+                    blank = 0;
+                end = document->nodes[end].next_sibling;
+            }
+            if (!blank) {
+                GridItem *item = &items[used++];
+                memset(item, 0, sizeof *item);
+                item->item.node = child;
+                item->item.anonymous = 1;
+                item->item.end = end;
+                item->item.computed = &anonymous;
+            }
+            while (document->nodes[child].next_sibling != end)
+                child = document->nodes[child].next_sibling;
+            continue;
+        }
+        if (document->nodes[child].kind != NODE_ELEMENT)
+            continue;
+        const ComputedStyle *item_style = style_of(document, child);
+        if (!item_style || item_style->display == STYLE_DISPLAY_NONE)
+            continue;
+        if (item_style->position == POSITION_ABSOLUTE || item_style->position == POSITION_FIXED) {
+            layout_node(layout, child, style, NULL);  // deferred by layout_node
+            continue;
+        }
+        GridItem *item = &items[used++];
+        memset(item, 0, sizeof *item);
+        item->item.node = child;
+        item->item.end = NODE_NONE;
+        item->item.computed = item_style;
+        item->item.order = item_style->order;
+    }
+    // One column, auto rows, every item auto-placed (kagi's grids, most card stacks): item k is
+    // row k, each laid out once where it goes, as blocks would be but with the row gap. The
+    // column is the container's width (a fixed track: its size); content wider than that
+    // overflows instead of widening the column, as the block layout before grid did.
+    int single = column_count <= 1 && (!areas || areas->count == 0);
+    for (uint32_t row = 0; single && row < explicit_row_count; row++)
+        single = explicit_rows[row].minimum.kind == GRID_SIZE_AUTO && explicit_rows[row].maximum.kind == GRID_SIZE_AUTO;
+    for (uint32_t index = 0; single && index < used; index++) {
+        const GridStyle *placement = items[index].item.anonymous ? NULL : items[index].item.computed->grid_style;
+        single = !placement || (!placement->area_name && placement->lines[0] == 0 && placement->lines[1] == 0 && placement->lines[2] == 0 &&
+                                placement->lines[3] == 0 && placement->spans[0] <= 1 && placement->spans[1] <= 1 && placement->spans[2] <= 1 &&
+                                placement->spans[3] <= 1);
+    }
+    if (single && column_count == 1) {
+        const GridTrack *track = &columns[0];
+        single = track->maximum.kind == GRID_SIZE_FR || (track->maximum.kind == GRID_SIZE_AUTO && track->minimum.kind == GRID_SIZE_AUTO) ||
+                 (track->maximum.kind == GRID_SIZE_FIXED && track->minimum.kind == GRID_SIZE_FIXED);
+    }
+    if (single) {
+        float width = available;
+        if (column_count == 1 && columns[0].maximum.kind == GRID_SIZE_FIXED)
+            width = columns[0].maximum.px + columns[0].maximum.percent / 100 * (unbounded ? 0 : available);
+        float y = top;
+        for (uint32_t index = 0; index < used; index++) {
+            float height;
+            float right;
+            uint32_t saved_flex_item = layout->flex_item;
+            flex_item_layout(layout, &items[index].item, style, left, y, width, -1, 0, &height, &right);
+            layout->flex_item = saved_flex_item;
+            y += height + (index + 1 < used ? row_gap : 0);
+        }
+        layout->cursor_y = y;
+        arena_release(layout->frame, items);
+        return;
+    }
+    // Placement. Areas and definite lines first, then the rest row by row (order: document
+    // order; the order property is not applied to placement).
+    uint32_t row_count = explicit_row_count;
+    uint8_t *taken = NULL;
+    uint32_t taken_rows = 0;
+    uint8_t *placed = used ? arena_alloc(layout->frame, used) : NULL;
+    if (used && !placed) {
+        arena_release(layout->frame, items);
+        return;
+    }
+    for (int pass = 0; pass < 2; pass++) {
+        for (uint32_t index = 0; index < used; index++) {
+            GridItem *item = &items[index];
+            const GridStyle *placement = item->item.anonymous ? NULL : item->item.computed->grid_style;
+            if (pass == 0) {
+                placed[index] = 0;
+                const GridArea *area = NULL;
+                for (uint32_t at = 0; placement && placement->area_name && areas && at < areas->count && !area; at++) {
+                    if (areas->areas[at].name == placement->area_name || strcmp(areas->areas[at].name, placement->area_name) == 0)
+                        area = &areas->areas[at];
+                }
+                uint32_t row_span;
+                uint32_t column_span;
+                if (area) {
+                    item->row_start = area->row_start;
+                    item->row_end = area->row_end;
+                    item->column_start = area->column_start;
+                    item->column_end = area->column_end;
+                    placed[index] = 1;
+                } else if (grid_axis(placement, GRID_ROW_START, explicit_row_count, &item->row_start, &item->row_end, &row_span) &&
+                           grid_axis(placement, GRID_COLUMN_START, explicit_columns, &item->column_start, &item->column_end, &column_span)) {
+                    placed[index] = 1;
+                }
+                if (placed[index]) {
+                    if (item->column_end > GRID_TRACK_LIMIT) {
+                        item->column_end = GRID_TRACK_LIMIT;
+                        if (item->column_start >= item->column_end)
+                            item->column_start = item->column_end - 1;
+                    }
+                    if (item->row_end > GRID_ROW_LIMIT) {
+                        item->row_end = GRID_ROW_LIMIT;
+                        if (item->row_start >= item->row_end)
+                            item->row_start = item->row_end - 1;
+                    }
+                    while (column_count < item->column_end)
+                        columns[column_count++] = auto_track;
+                    if (row_count < item->row_end)
+                        row_count = item->row_end;
+                }
+                continue;
+            }
+            if (!taken) {
+                // The definite items are known: make the occupancy map.
+                if (column_count == 0)
+                    columns[column_count++] = auto_track;
+                for (uint32_t at = 0; at < used; at++) {
+                    if (!placed[at])
+                        continue;
+                    if (items[at].column_end > column_count)
+                        items[at].column_end = column_count;
+                }
+                // Rows the auto-placed items can reach: past every definite one, one row
+                // (or span) per item at most.
+                uint64_t reach = row_count;
+                for (uint32_t at = 0; at < used; at++) {
+                    if (placed[at])
+                        continue;
+                    uint32_t unused_start;
+                    uint32_t unused_end;
+                    uint32_t span;
+                    const GridStyle *other = items[at].item.anonymous ? NULL : items[at].item.computed->grid_style;
+                    reach += grid_axis(other, GRID_ROW_START, explicit_row_count, &unused_start, &unused_end, &span) ? unused_end : span;
+                }
+                taken_rows = reach < GRID_ROW_LIMIT ? (uint32_t)reach : GRID_ROW_LIMIT;
+                taken = arena_alloc(layout->frame, (size_t)taken_rows * column_count);
+                if (!taken) {
+                    // Out of memory: one row each, stacked below the rest, as blocks would.
+                    for (uint32_t at = 0; at < used; at++) {
+                        if (placed[at])
+                            continue;
+                        items[at].row_start = row_count < GRID_ROW_LIMIT ? row_count++ : GRID_ROW_LIMIT - 1;
+                        items[at].row_end = items[at].row_start + 1;
+                        items[at].column_start = 0;
+                        items[at].column_end = column_count;
+                        placed[at] = 1;
+                    }
+                    break;
+                }
+                memset(taken, 0, (size_t)taken_rows * column_count);
+                for (uint32_t at = 0; at < used; at++) {
+                    if (placed[at])
+                        grid_take(taken, taken_rows, column_count, &items[at]);
+                }
+            }
+            if (placed[index])
+                continue;
+            uint32_t row_start;
+            uint32_t row_end;
+            uint32_t row_span;
+            uint32_t column_start;
+            uint32_t column_end;
+            uint32_t column_span;
+            int row_definite = grid_axis(placement, GRID_ROW_START, explicit_row_count, &row_start, &row_end, &row_span);
+            int column_definite = grid_axis(placement, GRID_COLUMN_START, explicit_columns, &column_start, &column_end, &column_span);
+            if (row_definite)
+                row_span = row_end - row_start;
+            if (column_definite)
+                column_span = column_end - column_start;
+            if (column_span > column_count)
+                column_span = column_count;
+            if (row_span > taken_rows)
+                row_span = taken_rows;
+            int found = 0;
+            for (uint32_t row = row_definite ? row_start : 0; !found && row + row_span <= taken_rows; row++) {
+                for (uint32_t column = column_definite ? column_start : 0; !found && column + column_span <= column_count; column++) {
+                    if (grid_free(taken, taken_rows, column_count, row, column, row_span, column_span)) {
+                        item->row_start = row;
+                        item->column_start = column;
+                        found = 1;
+                    }
+                    if (column_definite)
+                        break;
+                }
+                if (row_definite)
+                    break;
+            }
+            if (!found) {
+                // No room inside the limit: over the last row (drawn on top of what is there).
+                item->row_start = row_definite ? row_start : taken_rows - row_span;
+                item->column_start = column_definite && column_start + column_span <= column_count ? column_start : 0;
+            }
+            item->row_end = item->row_start + row_span;
+            item->column_end = item->column_start + column_span;
+            placed[index] = 1;
+            grid_take(taken, taken_rows, column_count, item);
+            if (row_count < item->row_end)
+                row_count = item->row_end;
+        }
+    }
+    if (column_count == 0)
+        columns[column_count++] = auto_track;
+    for (uint32_t index = 0; index < used; index++) {
+        if (items[index].column_end > column_count)
+            items[index].column_end = column_count;
+        if (items[index].column_start >= items[index].column_end)
+            items[index].column_start = items[index].column_end - 1;
+    }
+    // Column sizes.
+    float column_size[GRID_TRACK_LIMIT];
+    float column_base[GRID_TRACK_LIMIT];
+    float column_limit[GRID_TRACK_LIMIT];
+    float fr_total = 0;
+    float base_total = 0;
+    float limit_total = 0;
+    for (uint32_t column = 0; column < column_count; column++) {
+        const GridTrack *track = &columns[column];
+        float minimum_content = 0;
+        float maximum_content = 0;
+        int needs_content = track->minimum.kind != GRID_SIZE_FIXED || (track->maximum.kind != GRID_SIZE_FIXED && track->maximum.kind != GRID_SIZE_FR) ||
+                            (track->maximum.kind == GRID_SIZE_FR && unbounded);
+        for (uint32_t index = 0; needs_content && index < used; index++) {
+            GridItem *item = &items[index];
+            if (item->column_start != column || item->column_end != column + 1)
+                continue;
+            float minimum = grid_contribution(layout, &item->item, style, unbounded ? 0 : available, 1);
+            // An fr track's max-content is never read (fr shares the space instead).
+            int flexible = track->maximum.kind == GRID_SIZE_FR && !unbounded && track->minimum.kind != GRID_SIZE_MAX_CONTENT;
+            float maximum = flexible ? minimum : grid_contribution(layout, &item->item, style, unbounded ? 0 : available, 0);
+            if (minimum > minimum_content)
+                minimum_content = minimum;
+            if (maximum > maximum_content)
+                maximum_content = maximum;
+        }
+        if (maximum_content < minimum_content)
+            maximum_content = minimum_content;
+        const GridSize *low = &track->minimum;
+        const GridSize *high = &track->maximum;
+        float base = low->kind == GRID_SIZE_FIXED ? low->px + low->percent / 100 * (unbounded ? 0 : available)
+                     : low->kind == GRID_SIZE_MAX_CONTENT ? maximum_content : minimum_content;
+        float limit = high->kind == GRID_SIZE_FIXED ? high->px + high->percent / 100 * (unbounded ? 0 : available)
+                      : high->kind == GRID_SIZE_MIN_CONTENT ? minimum_content : maximum_content;
+        if (base < 0)
+            base = 0;
+        if (limit < base)
+            limit = base;
+        column_base[column] = base;
+        column_limit[column] = limit;
+        if (high->kind == GRID_SIZE_FR && !unbounded) {
+            fr_total += high->px;
+            base_total += base;
+        } else {
+            base_total += base;
+            limit_total += limit - base;
+        }
+    }
+    float gaps = column_gap * (float)(column_count - 1);
+    float room = available - gaps - base_total;
+    float grow = limit_total > 0 ? (room >= limit_total ? 1 : room > 0 ? room / limit_total : 0) : 0;
+    if (unbounded)
+        grow = 1;
+    for (uint32_t column = 0; column < column_count; column++) {
+        int flexible = columns[column].maximum.kind == GRID_SIZE_FR && !unbounded;
+        column_size[column] = flexible ? column_base[column] : column_base[column] + (column_limit[column] - column_base[column]) * grow;
+    }
+    if (fr_total > 0) {
+        // fr shares what the other tracks left (their own minimums count as taken).
+        float free_space = available - gaps;
+        float fixed = 0;
+        for (uint32_t column = 0; column < column_count; column++) {
+            if (columns[column].maximum.kind != GRID_SIZE_FR)
+                fixed += column_size[column];
+        }
+        free_space -= fixed;
+        float unit = fr_total >= 1 ? free_space / fr_total : free_space;
+        for (uint32_t column = 0; column < column_count; column++) {
+            if (columns[column].maximum.kind != GRID_SIZE_FR)
+                continue;
+            float share = unit * columns[column].maximum.px;
+            column_size[column] = share > column_base[column] ? share : column_base[column];
+        }
+    }
+    // No fr track: auto tracks stretch over what is left (justify-content: normal), equally.
+    if (fr_total == 0 && !unbounded) {
+        float used_width = gaps;
+        uint32_t auto_count = 0;
+        for (uint32_t column = 0; column < column_count; column++) {
+            used_width += column_size[column];
+            auto_count += columns[column].maximum.kind == GRID_SIZE_AUTO;
+        }
+        float leftover = available - used_width;
+        for (uint32_t column = 0; leftover > 0 && auto_count > 0 && column < column_count; column++) {
+            if (columns[column].maximum.kind == GRID_SIZE_AUTO)
+                column_size[column] += leftover / (float)auto_count;
+        }
+    }
+    float column_offset[GRID_TRACK_LIMIT + 1];
+    column_offset[0] = 0;
+    for (uint32_t column = 0; column < column_count; column++)
+        column_offset[column + 1] = column_offset[column] + column_size[column] + (column + 1 < column_count ? column_gap : 0);
+    // Row sizes: each item's height at its columns' width.
+    if (row_count == 0)
+        row_count = 1;
+    float *row_size = arena_alloc(layout->frame, (size_t)row_count * 2 * sizeof *row_size);
+    if (!row_size) {
+        arena_release(layout->frame, items);
+        return;
+    }
+    float *row_offset = row_size + row_count;
+    float definite_height = layout->containing_height;
+    float row_fr_total = 0;
+    for (uint32_t row = 0; row < row_count; row++) {
+        const GridTrack *track = row < explicit_row_count ? &explicit_rows[row] : &auto_track;
+        row_size[row] = 0;
+        if (track->maximum.kind == GRID_SIZE_FIXED && track->minimum.kind == GRID_SIZE_FIXED)
+            row_size[row] = track->maximum.px + (definite_height >= 0 ? track->maximum.percent / 100 * definite_height : 0);
+        if (track->maximum.kind == GRID_SIZE_FR)
+            row_fr_total += track->maximum.px;
+    }
+    for (uint32_t index = 0; index < used; index++) {
+        GridItem *item = &items[index];
+        float width = column_offset[item->column_end] - column_offset[item->column_start] -
+                      (item->column_end < column_count ? column_gap : 0);
+        float right;
+        flex_item_layout(layout, &item->item, style, 0, 0, width, -1, 1, &item->height, &right);
+    }
+    for (int spanning = 0; spanning < 2; spanning++) {
+        for (uint32_t index = 0; index < used; index++) {
+            GridItem *item = &items[index];
+            uint32_t span = item->row_end - item->row_start;
+            if ((span == 1) == (spanning == 1) || item->row_start >= row_count)
+                continue;
+            float have = 0;
+            uint32_t grow_row = item->row_end - 1;
+            for (uint32_t row = item->row_start; row < item->row_end && row < row_count; row++) {
+                have += row_size[row] + (row + 1 < item->row_end ? row_gap : 0);
+                const GridTrack *track = row < explicit_row_count ? &explicit_rows[row] : &auto_track;
+                if (track->maximum.kind != GRID_SIZE_FIXED)
+                    grow_row = row;
+            }
+            const GridTrack *grown = grow_row < explicit_row_count ? &explicit_rows[grow_row] : &auto_track;
+            if (item->height > have && grow_row < row_count && grown->maximum.kind != GRID_SIZE_FIXED)
+                row_size[grow_row] += item->height - have;
+        }
+    }
+    if (row_fr_total > 0 && definite_height >= 0) {
+        float total = row_gap * (float)(row_count - 1);
+        for (uint32_t row = 0; row < row_count; row++)
+            total += row_size[row];
+        float leftover = definite_height - total;
+        for (uint32_t row = 0; leftover > 0 && row < row_count && row < explicit_row_count; row++) {
+            if (explicit_rows[row].maximum.kind == GRID_SIZE_FR)
+                row_size[row] += leftover * explicit_rows[row].maximum.px / (row_fr_total >= 1 ? row_fr_total : 1);
+        }
+    }
+    float y = top;
+    for (uint32_t row = 0; row < row_count; row++) {
+        row_offset[row] = y - top;
+        y += row_size[row] + (row + 1 < row_count ? row_gap : 0);
+    }
+    // The items in their areas.
+    for (uint32_t index = 0; index < used; index++) {
+        GridItem *item = &items[index];
+        if (item->row_start >= row_count)
+            continue;
+        uint32_t last_row = item->row_end <= row_count ? item->row_end - 1 : row_count - 1;
+        float area_top = top + row_offset[item->row_start];
+        float area_height = row_offset[last_row] + row_size[last_row] - row_offset[item->row_start];
+        float area_x = left + column_offset[item->column_start];
+        float area_width = column_offset[item->column_end] - column_offset[item->column_start] - (item->column_end < column_count ? column_gap : 0);
+        const ComputedStyle *item_style = item->item.computed;
+        uint8_t align = item_style->align_self != ALIGN_AUTO ? item_style->align_self : computed->align_items;
+        float item_y = area_top;
+        if (align == ALIGN_CENTER)
+            item_y += (area_height - item->height) / 2;
+        else if (align == ALIGN_FLEX_END)
+            item_y += area_height - item->height;
+        int stretch = (align == ALIGN_AUTO || align == ALIGN_STRETCH) && !layout->measuring && !item->item.anonymous &&
+                      item_style->height.kind == LENGTH_AUTO && item_style->margin[SIDE_TOP].kind != LENGTH_AUTO &&
+                      item_style->margin[SIDE_BOTTOM].kind != LENGTH_AUTO;
+        if (stretch) {
+            layout->stretch_node = item->item.node;
+            layout->stretch_height = area_height;
+            layout->stretch_definite = 0;
+        }
+        float height;
+        float right;
+        uint32_t saved_flex_item = layout->flex_item;
+        flex_item_layout(layout, &item->item, style, area_x, item_y, area_width, -1, 0, &height, &right);
+        layout->flex_item = saved_flex_item;
+        layout->stretch_node = NODE_NONE;
+    }
+    layout->cursor_y = y;
+    arena_release(layout->frame, row_size);
+    arena_release(layout->frame, taken);
+    arena_release(layout->frame, placed);
+    arena_release(layout->frame, items);
+}
+
 // ---- positioned boxes -----------------------------------------------------------------------
 
 static uint32_t push_positioned(Layout *layout, float x, float y, float width)
@@ -3858,6 +4504,7 @@ static uint32_t paint_segment_open(Layout *layout, uint32_t node, const Computed
     segment->context = stacked || computed->position == POSITION_FIXED || computed->position == POSITION_STICKY || computed->opacity < 1 ||
                        translated;
     segment->deferred = (uint8_t)always;
+    segment->transparent = computed->opacity <= 0 && !computed->animated;
     return layout->segment_count++;
 }
 
@@ -3873,7 +4520,7 @@ static void defer_box(Layout *layout, uint32_t node, const Style *parent_style, 
     }
     DeferredBox *box = &layout->deferred[layout->deferred_count++];
     box->node = node;
-    box->containing = computed->position == POSITION_FIXED ? UINT32_MAX : layout->containing;
+    box->containing = computed->position == POSITION_FIXED ? layout->fixed_containing : layout->containing;
     box->static_x = layout->line_left + (layout->line_item_count ? layout->line_x : 0);
     box->static_y = layout->cursor_y + layout->pending_margin;
     box->style = *parent_style;
@@ -3904,7 +4551,7 @@ static void shift_items(Layout *layout, size_t offset, size_t end, float dx, flo
             put_f32(layout->bytes + at + 20, tile_x + dx);
             put_f32(layout->bytes + at + 24, tile_y + dy);
         } else if (kind != DISPLAY_TEXT && kind != DISPLAY_LINK && kind != DISPLAY_RECT && kind != DISPLAY_IMAGE && kind != DISPLAY_CLIP_PUSH &&
-                   kind != DISPLAY_PATH) {
+                   kind != DISPLAY_PATH && kind != DISPLAY_VIDEO) {
             at += size;  // CLIP_POP, LAYER: nothing to move
             continue;
         }
@@ -4759,6 +5406,66 @@ static void svg_children(SvgWalk *walk, uint32_t parent, SvgMatrix matrix, float
 
 // One element of an svg subtree: a group recursed into, a shape emitted, anything else
 // skipped. viewport_width/height resolve percentages.
+// Whether node would draw anything at all (a shape, text or image not under display:none),
+// through groups and <use>. Bounded like the walk: each node looked at counts as an instance.
+static int svg_draws_something(SvgWalk *walk, uint32_t node, int depth)
+{
+    const Document *document = walk->document;
+    if (walk->layout->svg_instances >= SVG_INSTANCE_LIMIT || depth > SVG_DEPTH_LIMIT)
+        return 0;
+    walk->layout->svg_instances++;
+    const ComputedStyle *style = style_of(document, node);
+    if (!style || style->display == STYLE_DISPLAY_NONE)
+        return 0;
+    if (svg_name_is(document, node, "use")) {
+        uint32_t target = svg_href(walk->layout, node);
+        return target != NODE_NONE && !document_is_inclusive_ancestor(document, target, node) && svg_draws_something(walk, target, depth + 1);
+    }
+    if (svg_name_is(document, node, "g") || svg_name_is(document, node, "a") || svg_name_is(document, node, "switch") ||
+        svg_name_is(document, node, "svg") || svg_name_is(document, node, "symbol")) {
+        for (uint32_t child = document->nodes[node].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling)
+            if (document->nodes[child].kind == NODE_ELEMENT && svg_draws_something(walk, child, depth + 1))
+                return 1;
+        return 0;
+    }
+    return 1;
+}
+
+// mask="url(#id)" naming a <mask> whose content draws nothing: the element is fully transparent
+// (#99: Lottie animations park layers behind such masks, YouTube's pink Subscribe bar). Masks are
+// not composited otherwise: under a mask with content, the element is drawn unmasked.
+static int svg_mask_hides(SvgWalk *walk, uint32_t node, int depth)
+{
+    const Document *document = walk->document;
+    size_t length;
+    const char *value = document_attribute(document, node, "mask", &length);
+    if (!value || length < 6)
+        return 0;
+    size_t at = 0;
+    while (at + 4 <= length && memcmp(value + at, "url(", 4) != 0)
+        at++;
+    if (at + 4 > length)
+        return 0;
+    at += 4;
+    size_t end = at;
+    while (end < length && value[end] != ')')
+        end++;
+    const char *reference = value + at;
+    size_t reference_length = end - at;
+    if (reference_length >= 2 && (reference[0] == '"' || reference[0] == '\'') && reference[reference_length - 1] == reference[0]) {
+        reference++;
+        reference_length -= 2;
+    }
+    uint32_t mask = svg_reference(walk->layout, reference, reference_length);
+    if (mask == NODE_NONE || !svg_name_is(document, mask, "mask"))
+        return 0;
+    // The mask's own display does not matter (masks are never drawn themselves); its content's does.
+    for (uint32_t child = document->nodes[mask].first_child; child != NODE_NONE; child = document->nodes[child].next_sibling)
+        if (document->nodes[child].kind == NODE_ELEMENT && svg_draws_something(walk, child, depth + 1))
+            return 0;
+    return 1;
+}
+
 static void svg_element(SvgWalk *walk, uint32_t node, SvgMatrix matrix, float opacity, int depth, float viewport_width, float viewport_height)
 {
     const Document *document = walk->document;
@@ -4767,6 +5474,8 @@ static void svg_element(SvgWalk *walk, uint32_t node, SvgMatrix matrix, float op
     walk->layout->svg_instances++;
     const ComputedStyle *style = style_of(document, node);
     if (!style || style->display == STYLE_DISPLAY_NONE || depth > SVG_DEPTH_LIMIT)
+        return;
+    if (svg_mask_hides(walk, node, depth))
         return;
     matrix = svg_multiply(matrix, svg_transform(document, node, svg_identity));
     opacity *= style->opacity;
@@ -5150,7 +5859,7 @@ static void layout_deferred(Layout *layout, float viewport_width)
         if (computed->width.kind != LENGTH_FIXED && left_set && right_set)
             content = containing.width - inset_left - inset_right - frame;
         else
-            content = content_width_for(layout, box.node, &box.style, computed, containing.width - (left_set ? inset_left : 0));
+            content = content_width_for(layout, box.node, &box.style, computed, containing.width, containing.width - (left_set ? inset_left : 0));
         if (content < 0)
             content = 0;
         float outer = content + frame;
@@ -5163,7 +5872,9 @@ static void layout_deferred(Layout *layout, float viewport_width)
         layout->containing_height = containing.height;
         subtree_layout(layout, box.node, &box.style, 0, 0, outer, content, 1, &height, &right);
         float y = top_set ? containing.y + inset_top : bottom_set ? containing.y + containing.height - inset_bottom - height : box.static_y;
-        int fixed = computed->position == POSITION_FIXED;
+        // Fixed to the viewport, unless a transformed ancestor holds it (then it scrolls like an
+        // absolute box in that ancestor).
+        int fixed = computed->position == POSITION_FIXED && box.containing == UINT32_MAX;
         // The box's segment (made where it was deferred) covers its layer and clip wrappers;
         // positioned boxes inside it belong to it.
         uint32_t saved_segment = layout->open_segment;
@@ -5238,7 +5949,10 @@ static void layout_deferred(Layout *layout, float viewport_width)
             layout->stretch_height = containing.height - inset_top - inset_bottom;
             layout->stretch_definite = 1;
         }
+        uint32_t saved_layer = layout->hit_layer;
+        layout->hit_layer = ++layout->hit_layers;
         subtree_layout(layout, box.node, &box.style, x, y, outer, content, 0, &height, &right);
+        layout->hit_layer = saved_layer;
         layout->stretch_node = NODE_NONE;
         layout->containing_height = saved_containing_height;
         size_t inner_end = layout->length;
@@ -6185,7 +6899,7 @@ static int table_measure(Layout *layout, TableGrid *grid, const Style *table_sty
         } else {
             ComputedStyle unsized = *computed;
             unsized.width.kind = LENGTH_AUTO;  // a percentage width: measured as auto
-            cell->maximum = content_width_for(layout, cell->node, table_style, &unsized, UNBOUNDED_WIDTH) + frame;
+            cell->maximum = content_width_for(layout, cell->node, table_style, &unsized, UNBOUNDED_WIDTH, UNBOUNDED_WIDTH) + frame;
             if (cell->maximum < cell->minimum)
                 cell->maximum = cell->minimum;
         }
@@ -6725,6 +7439,19 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         content_width = MINIMUM_LINE_WIDTH;
     if (content_width < 0)
         content_width = 0;
+    // aspect-ratio with an auto height (#126: memoryoftheworld's 3/4 book covers): the ratio
+    // gives the height, as a floor, so content taller than it still grows the box (CSS Sizing
+    // 4's automatic minimum with overflow visible). The ratio is of the box box-sizing names.
+    // Not inside a measure, whose unbounded width would make a million-px height.
+    if (computed->aspect_ratio > 0 && own_height < 0 && stretched_height < 0 && content_width < UNBOUNDED_WIDTH / 2) {
+        float horizontal_frame_box = border[SIDE_LEFT] + border[SIDE_RIGHT] + padding[SIDE_LEFT] + padding[SIDE_RIGHT];
+        float ratio_width = computed->border_box ? content_width + horizontal_frame_box : content_width;
+        float ratio_height = ratio_width / computed->aspect_ratio - vertical_frame;
+        if (own_max_height >= 0 && ratio_height > own_max_height)
+            ratio_height = own_max_height;
+        if (ratio_height > own_min_height)
+            own_min_height = ratio_height;
+    }
     // Auto margins share what is left: both auto centers the box (margin: 0 auto).
     float leftover = containing - content_width - frame - (left_auto ? 0 : margin_left) - (right_auto ? 0 : margin_right);
     if (layout->measuring)
@@ -6829,11 +7556,15 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         }
     }
     uint32_t saved_containing = layout->containing;
+    uint32_t saved_fixed_containing = layout->fixed_containing;
     uint32_t positioned_index = UINT32_MAX;
-    if (computed->position != POSITION_STATIC) {
+    if (computed->position != POSITION_STATIC || computed->transformed) {
         positioned_index = push_positioned(layout, box_left, block_top, box_width);
-        if (positioned_index != UINT32_MAX)
+        if (positioned_index != UINT32_MAX) {
             layout->containing = positioned_index;
+            if (computed->transformed)
+                layout->fixed_containing = positioned_index;
+        }
     }
     // overflow other than visible clips to the padding box (not on the root: it scrolls).
     uint32_t parent = layout->document->nodes[node].parent;
@@ -6844,6 +7575,8 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     // Not while measuring: a measure wants the content's extent, clipped or not.
     if (clips && !layout->measuring && box_left + box_width - border[SIDE_RIGHT] < layout->clip_right)
         layout->clip_right = box_left + box_width - border[SIDE_RIGHT];
+    if (clips)
+        layout->clip_nesting++;
     if (clips && positioned_index != UINT32_MAX) {
         PositionedBox *positioned = &layout->positioned[positioned_index];
         positioned->clips = 1;
@@ -6871,6 +7604,14 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         layout->containing_height = own_max_height;
     if (own_height >= 0 && own_min_height > layout->containing_height)
         layout->containing_height = own_min_height;
+    // Inside a measure the extent is where content ends; a block nested in the measured box
+    // ends at its right padding, border and margin past that (libgen's navbar links, display:
+    // block with padding, wrapped their last letter when only the text counted, #126). The
+    // measured box's own frame is its caller's to add, so its root is left alone.
+    int measures_frame = layout->measuring && node != layout->subtree_root;
+    float extent_before = layout->content_width;
+    if (measures_frame)
+        layout->content_width = 0;
     layout->line_left = box_left + border[SIDE_LEFT] + padding[SIDE_LEFT];
     layout->line_width = content_width;
     layout->strut_size = style->font_size;
@@ -6905,7 +7646,11 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     }
     if (computed->display == STYLE_DISPLAY_LIST_ITEM && list && list->counter < INT32_MAX)
         list->counter++;
-    if (tag == TAG_UL || tag == TAG_OL || tag == TAG_MENU || tag == TAG_DIR) {
+    // A flex or grid container lays its children out as items whatever its tag: a list with
+    // display: flex is a menu (#125, Wikipedia's tabs and user links), not a list.
+    int item_container = computed->display == STYLE_DISPLAY_FLEX || computed->display == STYLE_DISPLAY_INLINE_FLEX ||
+                         (computed->grid && (computed->display == STYLE_DISPLAY_BLOCK || computed->display == STYLE_DISPLAY_INLINE_BLOCK));
+    if (!item_container && (tag == TAG_UL || tag == TAG_OL || tag == TAG_MENU || tag == TAG_DIR)) {
         ListState inner;
         inner.ordered = tag == TAG_OL;
         inner.counter = 1;
@@ -6927,6 +7672,8 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         layout->flex_min_height = own_min_height;
         layout->flex_max_height = own_max_height;
         layout_flex(layout, node, style, computed);
+    } else if (computed->grid && (computed->display == STYLE_DISPLAY_BLOCK || computed->display == STYLE_DISPLAY_INLINE_BLOCK)) {
+        layout_grid(layout, node, style, computed);
     } else if (is_table) {
         if (!fixed_table)
             table_distribute(&grid, content_width);
@@ -6968,6 +7715,10 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     if (padding[SIDE_BOTTOM] > 0 || border[SIDE_BOTTOM] > 0 || has_background)
         apply_pending_margin(layout);
     layout->containing_height = saved_containing_height;
+    // Before a set height cuts the box short: what runs past it still shows (overflow visible)
+    // and can be scrolled to, unless a clip (this box's own included) hides it.
+    if (layout->clip_nesting == 0 && !layout->measuring && content_bottom > layout->overflow_bottom)
+        layout->overflow_bottom = content_bottom;
     if (own_height >= 0) {
         float height = own_height;
         // A table cell's (or row's) height is a minimum: content taller than it grows it.
@@ -7040,7 +7791,10 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
         layout->positioned[positioned_index].clip[3] = block_bottom - block_top - border[SIDE_TOP] - border[SIDE_BOTTOM];
     }
     layout->containing = saved_containing;
+    layout->fixed_containing = saved_fixed_containing;
     layout->clip_right = saved_clip_right;
+    if (clips)
+        layout->clip_nesting--;
     if (has_border && !layout->hit_testing) {
         // Each side as a filled strip, in the order they were emitted above (SIDE_* order):
         // solid, dashed and dotted all draw solid for now.
@@ -7062,6 +7816,13 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     // while measuring: a box's own width is what the measure is trying to find).
     if ((has_background || has_border) && !layout->measuring)
         note_width(layout, box_left + box_width);
+    if (measures_frame) {
+        float content_left = box_left + border[SIDE_LEFT] + padding[SIDE_LEFT];
+        float inner = layout->content_width > content_left ? layout->content_width : content_left;
+        float extent = inner + padding[SIDE_RIGHT] + border[SIDE_RIGHT] + (right_auto ? 0 : margin_right);
+        layout->content_width = extent_before;
+        note_width(layout, extent);
+    }
 #ifdef LAYOUT_TRACE
     // Debugging aid for pages wider than the viewport (tests/probe.sh builds with it): every
     // box drawn past LAYOUT_TRACE px, with its tag, id and class.
@@ -7126,9 +7887,13 @@ static void layout_block(Layout *layout, uint32_t node, TagId tag, const Style *
     if (owns_segment)
         layout->segments[segment_index].end = layout->length;
     layout->open_segment = saved_segment;
-    if (layout->hit_testing && layout->hit_block == NODE_NONE && layout->hit_y >= block_top && layout->hit_y < block_bottom &&
-        layout->hit_x >= box_left && layout->hit_x < box_left + box_width)
+    // Children finish before their parents: within a layer the first block around the point is
+    // the deepest; a higher layer's first one is above it.
+    if (layout->hit_testing && (layout->hit_block == NODE_NONE || layout->hit_layer > layout->hit_block_layer) && layout->hit_y >= block_top &&
+        layout->hit_y < block_bottom && layout->hit_x >= box_left && layout->hit_x < box_left + box_width && takes_taps(layout->document, node)) {
         layout->hit_block = node;
+        layout->hit_block_layer = layout->hit_layer;
+    }
     if (layout->all_boxes && node < layout->document->node_count) {
         float *box = layout->all_boxes + (size_t)node * 4;
         layout->all_found[node] = 1;
@@ -7405,6 +8170,7 @@ static void layout_begin(Layout *layout, const Document *document, const FontMet
     layout->collapsed_node = NODE_NONE;
     layout->first_letter_block = NODE_NONE;
     layout->containing = UINT32_MAX;
+    layout->fixed_containing = UINT32_MAX;
     layout->open_segment = UINT32_MAX;
     layout->clip_top = UINT32_MAX;
     layout->flex_item = NODE_NONE;
@@ -7461,6 +8227,10 @@ typedef struct PaintWriter {
     uint32_t inserted;     // clip ops written again
     uint32_t folded;       // LAYER ops dropped (a fixed layer inside a fixed layer)
     uint32_t fixed_depth;  // fixed layers nested in this one: only the outermost writes its LAYER ops
+    // Inside a transparent context (PaintSegment.transparent): ops are copied one by one and the
+    // drawing ones dropped, counted for the list's item count.
+    uint32_t transparent;
+    uint32_t dropped;
     // The CLIP_PUSH ops still open, as offsets in the old list (every push written is one of
     // its ops), outermost first. Kept from the edges of contexts and the ops written again;
     // the regions copied whole are balanced.
@@ -7526,6 +8296,10 @@ static void paint_op(PaintWriter *writer, size_t source, size_t size)
 {
     uint32_t kind;
     memcpy(&kind, writer->source + source, 4);
+    if (writer->transparent && kind != DISPLAY_LINK && kind != DISPLAY_CLIP_PUSH && kind != DISPLAY_CLIP_POP && kind != DISPLAY_LAYER) {
+        writer->dropped++;
+        return;
+    }
     if (kind == DISPLAY_LAYER) {
         uint32_t mode;
         memcpy(&mode, writer->source + source + 4, 4);
@@ -7573,6 +8347,8 @@ static void paint_ops(PaintWriter *writer, const PaintOrder *order, size_t start
 // `edge`: the region holds unbalanced clip or layer ops and is copied op by op.
 static void paint_own(PaintWriter *writer, const PaintOrder *order, uint32_t owner, size_t from, size_t to, int edge)
 {
+    if (writer->transparent)
+        edge = 1;
     size_t cursor = from;
     for (uint32_t child = order->range_first[owner]; child != UINT32_MAX && cursor < to; child = order->range_next[child]) {
         const PaintSegment *inner = &order->segments[child];
@@ -7644,11 +8420,13 @@ static void paint_segment(PaintWriter *writer, PaintOrder *order, uint32_t index
         writer->inserted++;
         order->open[order->open_top++] = clip;
     }
+    writer->transparent += segment->transparent;
     if (!segment->deferred) {
         if (order->contexts[index])
             paint_context(writer, order, index);
         else
             paint_own(writer, order, index, segment->start, segment->end, 0);
+        writer->transparent -= segment->transparent;
         return;
     }
     // An absolute or fixed box: out of every clip still open (the context's own and its
@@ -7657,6 +8435,7 @@ static void paint_segment(PaintWriter *writer, PaintOrder *order, uint32_t index
     size_t *reopen = depth ? arena_alloc(writer->frame, (size_t)depth * sizeof *reopen) : NULL;
     if (depth && !reopen) {
         writer->failed = 1;
+        writer->transparent -= segment->transparent;
         return;
     }
     if (depth)
@@ -7667,6 +8446,7 @@ static void paint_segment(PaintWriter *writer, PaintOrder *order, uint32_t index
         paint_context(writer, order, index);
     else
         paint_own(writer, order, index, segment->start, segment->end, 0);
+    writer->transparent -= segment->transparent;
     for (uint32_t level = 0; level < depth && !writer->failed; level++) {
         paint_op(writer, reopen[level], 20);
         writer->inserted++;
@@ -7934,7 +8714,7 @@ static void paint_reorder(Layout *layout, size_t root_content)
     arena_release(layout->frame, scratch_bytes);
     arena_release(layout->frame, writer.pieces);
     layout->length = total;
-    layout->item_count = layout->item_count + writer.inserted - writer.folded;
+    layout->item_count = layout->item_count + writer.inserted - writer.folded - writer.dropped;
 }
 
 static void layout_pass(Layout *layout);
@@ -8047,11 +8827,19 @@ static void layout_pass(Layout *layout)
     float flow_height = layout->cursor_y;
     float flow_margin = layout->pending_margin;
     float flow_negative = layout->pending_negative;
+    // Taken before the positioned boxes are laid out: they do not lengthen the page.
+    float overflow_bottom = layout->overflow_bottom;
     layout_deferred(layout, layout->line_width);
-    // Positioned boxes do not lengthen the page.
     layout->cursor_y = flow_height;
     layout->pending_margin = flow_margin;
     layout->pending_negative = flow_negative;
+    if (overflow_bottom > flow_height + flow_margin) {
+        flow_height = overflow_bottom;
+        flow_margin = 0;
+        layout->cursor_y = overflow_bottom;
+        layout->pending_margin = 0;
+        layout->pending_negative = 0;
+    }
     // At least the viewport, and all of the page past it; sized after layout and never
     // counted in the page's extent.
     float canvas_width = layout->content_width > layout->line_width ? layout->content_width : layout->line_width;
@@ -8115,7 +8903,9 @@ uint32_t layout_hit_test(const Document *document, const FontMetrics *metrics, f
     layout_run(&layout);
     arena_release(frame, layout.items);
     arena_release(frame, layout.line_text);
-    return layout.hit_item != NODE_NONE ? layout.hit_item : layout.hit_block;
+    if (layout.hit_item != NODE_NONE && (layout.hit_block == NODE_NONE || layout.hit_item_layer >= layout.hit_block_layer))
+        return layout.hit_item;
+    return layout.hit_block != NODE_NONE ? layout.hit_block : layout.hit_item;
 }
 
 int layout_all_boxes(const Document *document, const FontMetrics *metrics, float width, Arena *frame, float *boxes, uint8_t *found)

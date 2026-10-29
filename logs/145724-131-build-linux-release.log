@@ -1,0 +1,5 @@
+== clang version 22.1.8, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser/out/browser-unnamed-linux
+-rwxrwxr-x 1 meliksah meliksah 2951704 Oct 28 14:58 /home/meliksah/projects/browser/out/browser-c3bd05013c59-linux
+5af64dec5e2a071b9038302123c0c4f4c02bc29dfebcba15686e42a06cfb2f5b  /home/meliksah/projects/browser/out/browser-c3bd05013c59-linux

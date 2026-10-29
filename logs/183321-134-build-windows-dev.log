@@ -1,0 +1,9 @@
+== zig 0.17.0, -O2
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/downloads/out/browser-dev.exe
+-rwxrwxr-x 1 meliksah meliksah 3495936 Oct 28 18:34 /home/meliksah/projects/browser-wt/downloads/out/browser-dev.exe
+e832542f81b31108d5034a46d94eb8df10f886f61d105a88ecc2ce6b43d9c47e  /home/meliksah/projects/browser-wt/downloads/out/browser-dev.exe

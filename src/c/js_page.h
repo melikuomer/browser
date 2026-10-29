@@ -211,6 +211,7 @@ typedef struct JsPage {
     // What this page may have (#86, from the tab's features when it was made; frames take
     // their parent's). No JavaScript shows as runtime == context == NULL.
     uint8_t workers_allowed;
+    uint8_t offscreen_video_pause;  // video.offscreen.pause for this page (frames take their top page's)
     uint8_t script_cache_allowed;
     const char *environment;    // navigator/screen JSON, page arena; NULL: the process's
 
@@ -369,6 +370,9 @@ struct JsProcess {
     const struct Platform *platform;
     uint32_t next_media_surface;
     uint8_t media_autoplay;  // tools only: no autoplay policy
+    // #108: the media lock, the media thread and the pages it ticks (media_player.c), made with
+    // the first page that has media, ended by js_process_destroy (media_process_end).
+    struct MediaRuntime *media_runtime;
 };
 
 struct JsTab {
@@ -408,6 +412,7 @@ struct JsTab {
     uint8_t page_javascript;
     uint8_t page_workers;
     uint8_t page_script_cache;
+    uint8_t page_offscreen_video_pause;
     char *page_environment;
 };
 
@@ -505,6 +510,9 @@ uint32_t js_dom_node_of(JsPage *page, JSValueConst value);
 // Dispatches an event of `type` at target along target, its ancestors, document, window.
 // Returns 1 when a listener called preventDefault on a cancelable event.
 int js_dom_dispatch(JsPage *page, uint32_t target, const char *type, int bubbles, int cancelable);
+int js_dom_dispatch_key(JsPage *page, uint32_t target, const char *type, const char *key, int key_code, int char_code);
+// js_web.c: node's layout box in page coordinates (x, y, width, height); 0 when it has none.
+int js_page_node_box(JsPage *page, uint32_t node, float box[4]);
 // Marks a script-made Event trusted (the browser's own: window messages, #87). -1: not an Event.
 int js_dom_mark_trusted(JSValueConst value);
 // Event handler content attributes: one (value NULL: removed) or every on* attribute in

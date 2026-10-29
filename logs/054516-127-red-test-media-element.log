@@ -1,0 +1,4 @@
+FAIL offscreen_muted_autoplay_pauses: var v = document.getElementById('v'), t = document.getElementById('top'); [t.paused, v.paused, /play,.*pause/.test(events())].join(' ') -> false false false (wanted false true true)
+FAIL offscreen_pause_frees_its_decoders: open decoders 4 (opened 4, closed 0)
+FAIL scrolled_into_view_resumes: [v.paused, events().split(',').slice(-3).indexOf('play') >= 0].join(' ') -> false false (wanted false true)
+suite media_element: passed 67 failed 3 skipped 0

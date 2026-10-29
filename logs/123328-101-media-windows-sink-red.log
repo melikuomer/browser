@@ -1,0 +1,55 @@
+PASS MFTEnumEx and the documented limits answer avc1.64001f
+PASS MFTEnumEx and the documented limits answer avc1.640033
+PASS MFTEnumEx and the documented limits answer avc1.640034
+PASS MFTEnumEx and the documented limits answer avc1.6e0028
+PASS MFTEnumEx and the documented limits answer avc1.58001e
+PASS MFTEnumEx and the documented limits answer avc1.42e01e
+PASS MFTEnumEx and the documented limits answer mp4a.40.2
+PASS MFTEnumEx and the documented limits answer mp4a.40.5
+PASS MFTEnumEx and the documented limits answer mp4a.40.1
+PASS MFTEnumEx and the documented limits answer opus
+PASS MFTEnumEx and the documented limits answer flac
+PASS MFTEnumEx and the documented limits answer mp3
+PASS MFTEnumEx and the documented limits answer vp09.00.10.08
+PASS MFTEnumEx and the documented limits answer vorbis
+PASS MFTEnumEx and the documented limits answer hvc1.1.6.L93.B0
+PASS MFTEnumEx and the documented limits answer avc1.64001F
+PASS MFTEnumEx and the documented limits answer vp09.02.10.10.01.09.16.09.01
+PASS the probe kept Opus's second layout, refused FLAC after three, and said so
+PASS probes release every MF object and are not counted as decoders
+PASS the Opus probe's second layout is the OpusHead after "OpusHead" (version 1, 2 channels) and decoded
+PASS MFShutdown at the end
+PASS no Media Foundation: nothing claimed, about:media says why
+PASS open: the input type has the container's size, mixed interlacing, and streaming began
+PASS Annex B: SPS and PPS with start codes in front of the keyframe only, NAL lengths become start codes
+PASS MF_E_NOTACCEPTING is the seam's 1 (full: take output, feed again)
+PASS drain: all twelve pictures in presentation order with their times in us, then 2 (drained) for good
+PASS pictures: the 64x48 crop of the padded 64x64 NV12 frame (no padding rows), grey 128 from Y 126 (BT.601 limited)
+PASS flush: the MFT is flushed and 'drained' is forgotten
+FAIL about:media names the MFT, its output and the open count: Media Foundation, software decoder MFTs, H.264 yes; decoders 1 open (1 opened, 0 closed); Microsoft H264 Video Decoder MFT (NV12 64x48; 12 in, 12 out); WASAPI sinks 0 open (0 opened, 0 closed); pictures converted 12; probes 0
+FAIL close: the transform, its activation object (shut down), every type, sample and buffer released: transforms 0, activates 0, shutdowns 1, types 0, samples 0, buffers 0
+PASS I420 in the MFT's own 2D buffers (pitch 128): red stays red
+PASS the MFT's own samples are released after each picture
+PASS H.264: the MFT is put in low-latency mode before streaming
+PASS an MFT that would hold 30 pictures still gives them back with 24 in flight
+PASS AAC: HEAACWAVEINFO's 12 bytes (raw, profile 0xFE) + the AudioSpecificConfig; rate and channels from the ASC
+PASS AAC: float PCM out, 1024 frames, the sample's time
+PASS AAC 5.1: the decoder folds down to stereo float
+PASS AV1: opens on an AV1 MFT
+PASS AV1: the sequence header goes in front of keyframes that lack one, after a temporal delimiter, never twice
+PASS AV1: a temporal delimiter longer than its sample is a decode error
+FAIL preload: the ring takes PCM, no device and no render thread yet: sink 1, taken 24000, clients 1, threads 1, position 0
+PASS play: the render thread opens the device (shared-mode float at the stream's rate, event driven, 100 ms), fills it and starts it
+PASS the clock: IAudioClock's position in ring frames, carried forward by QPC between wakes
+PASS the clock is carried at most as far as the ring frames queued in the device
+PASS a 400 ms stall of the writer: the device plays on from the ring and the clock moves
+PASS dry: silence is padded (one period at a time) and never counted as heard
+PASS refilled while the device plays silence: the clock still says 24000
+PASS refilled: the next real frame follows at most one period of silence; the clock counts it from 24000
+PASS flush: the client is stopped then Reset, nothing from before is heard after, the clock goes on from where it was heard
+PASS pause: the clock holds, the client stops, play starts it again
+PASS volume 0.5: the device hears half
+PASS device lost: the old client is released, a new one opened and started, the clock moves on
+PASS the position never went back
+FAIL about:media shows the sink, its ring and the device loss: Media Foundation, software decoder MFTs (not loaded yet); decoders 0 open (0 opened, 0 closed); WASAPI sinks 1 open (1 opened, 0 closed); 48000 Hz 2 ch: ring 280 of 4000 ms, ran short 3, devices lost 1, device error 0x88890004; pictures converted 0; probes 0
+FAIL close: the client released, the slot free: clients alive 0; Media Foundation, software decoder MFTs (not loaded yet); decoders 0 open (0 opened, 0 closed); WASAPI sinks 0 open (1 opened, 1 closed); pictures converted 0; probes 0

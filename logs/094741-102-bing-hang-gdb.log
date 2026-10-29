@@ -1,0 +1,18 @@
+[New LWP 549588]
+[New LWP 549587]
+[New LWP 549586]
+[New LWP 549585]
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+0x0000770a479b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+[Switching to thread 2 (Thread 0x770a3ea0c6c0 (LWP 549588))]
+#0  0x0000770a479b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#0  0x0000770a479b672e in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x0000770a479ab388 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#2  0x0000770a479ab9ac in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#3  0x0000770a479ade98 in pthread_cond_wait () from /lib/x86_64-linux-gnu/libc.so.6
+#4  0x00000000011c4f78 in ?? ()
+#5  0x0000770a479ae8bb in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#6  0x0000770a47a2c538 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+rip            0x770a479b672e      0x770a479b672e
+[Inferior 1 (process 549581) detached]

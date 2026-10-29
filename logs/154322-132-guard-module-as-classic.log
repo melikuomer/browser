@@ -1,0 +1,39 @@
+== suite js_scripts
+PASS scripts_found
+PASS nine_classic_scripts_and_a_module
+PASS blocking_in_document_order_then_deferred
+PASS nomodule_and_data_scripts_excluded
+PASS empty_src_and_blank_skipped
+PASS scripts_run_in_order_then_load_events
+PASS error_has_file_and_line
+PASS nomodule_not_run
+PASS syntax_error_reported
+PASS syntax_error_has_name_and_line
+PASS next_script_runs
+PASS module_file_as_classic_script_is_syntax_error
+PASS module_file_as_classic_script_page_goes_on
+PASS demo_scripts_ran_clean
+PASS demo_dom_content_loaded
+PASS demo_counter
+PASS demo_todo_added
+PASS demo_todo_done_and_removed
+PASS demo_remove_done_items
+PASS demo_box_hidden
+PASS demo_box_shown_again
+PASS demo_guarded_link_prevented_once
+PASS demo_interval_pending
+PASS demo_tree_consistent
+PASS modules_deferred_imports_in_order
+PASS module_evaluated_once_per_url
+PASS top_level_await
+PASS dynamic_import
+PASS module_error_has_file_and_line
+PASS failed_graph_not_evaluated
+PASS missing_import_named
+PASS bare_specifier_type_error
+PASS module_fetched_once
+PASS bare_specifier_not_fetched
+PASS module_cycle_failed_import_no_crash
+PASS module_cycle_failed_import_reported
+suite js_scripts: passed 36 failed 0 skipped 0
+suites failed 0

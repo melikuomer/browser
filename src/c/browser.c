@@ -882,8 +882,12 @@ static void apply_viewport(Browser *browser, const ViewportEvent *event)
     tab->view_top = event->scroll_y;
     tab->view_bottom = event->scroll_y + height;
     if (old_width != event->width && js_tab_document(tab->js)) {
-        // A new width is a new layout (rotation, a split screen).
-        browser_present(browser, tab, PLATFORM_KEEP_SCROLL);
+        // A new width is a new layout (rotation, a split screen, a drag-resize), done at the next
+        // frame: a drag posts a width per mouse move, and laying each out as it came queued
+        // full layouts of widths already gone (#128: 60 events, 60 layouts, desktop Wikipedia
+        // settling 347 ms after the last one). The newest width is the one laid out.
+        tab->relayout_pending = 1;
+        browser_request_frame(browser);
     } else if (event->scroll_y - tab->last_image_pump_top > height / 2 || tab->last_image_pump_top - event->scroll_y > height / 2) {
         // Lazy images: ask again once the viewport moved half a screen (each ask is one
         // image-box layout pass, too much for every scrolled frame).
@@ -1108,6 +1112,7 @@ int64_t browser_run(Browser *browser)
 {
     browser->counters.runs++;
     browser->in_run = 1;
+    int64_t run_started = system_monotonic_ms();
     Inbox *inbox = &browser->inbox;
     pthread_mutex_lock(&inbox->lock);
     ByteBuffer taken = inbox->back;
@@ -1130,11 +1135,13 @@ int64_t browser_run(Browser *browser)
         inbox->front = inbox->deferred;
         inbox->deferred = swap;
     }
-    // Timers that are due, in every tab.
+    // Timers that are due, in every tab; every tab when the media thread queued events for its
+    // pages (#108: its ticks are not the core's timers, so no due time says so).
     int64_t now = browser_now(browser);
+    int media_due = js_process_media_due(browser->js);
     for (uint32_t index = 0; index < browser->tab_count; index++) {
         BrowserTab *tab = browser->tabs[index];
-        if (tab->timer_due >= 0 && tab->timer_due <= now && tab->js)
+        if (((tab->timer_due >= 0 && tab->timer_due <= now) || media_due) && tab->js)
             tab_after_script(browser, tab);
     }
     send_console(browser);
@@ -1143,6 +1150,10 @@ int64_t browser_run(Browser *browser)
     if (browser->session_dirty)
         save_session(browser);
     browser->in_run = 0;
+    int64_t run_length = system_monotonic_ms() - run_started;
+    if (run_length > browser->counters.run_longest_ms)
+        browser->counters.run_longest_ms = run_length;
+    browser->counters.runs_over_100_ms += run_length > 100;
     // The core posted to itself (a navigation script asked for, a decoded image): run again
     // at once rather than at the next deadline.
     pthread_mutex_lock(&inbox->lock);
@@ -1361,6 +1372,13 @@ Browser *browser_create(const BrowserConfig *config)
         browser->metrics.measured = font_advance_cache_create(browser->arena, browser->platform.measure_advances, browser->platform.context);
     browser->user_agent = copy_string(browser->arena, config->user_agent ? config->user_agent : "Mozilla/5.0");
     browser->honest_user_agent = copy_string(browser->arena, config->honest_user_agent ? config->honest_user_agent : browser->user_agent);
+    // The build (about:about, #134): what the skin says, else the label in our own User-Agent
+    // token ("Browser/515612d1b25d"), which every skin puts there.
+    const char *label = config->build_label;
+    const char *token = !label && browser->honest_user_agent ? strstr(browser->honest_user_agent, "Browser/") : NULL;
+    snprintf(browser->build_label, sizeof browser->build_label, "%.*s", label ? 63 : token ? (int)strcspn(token + 8, " ;)") : 7,
+             label ? label : token ? token + 8 : "unknown");
+    snprintf(browser->build_platform, sizeof browser->build_platform, "%s", config->build_platform ? config->build_platform : "");
     browser->accept_language = copy_string(browser->arena, config->accept_language ? config->accept_language : "en-US,en;q=0.9");
     browser->view_width = config->viewport_width > 0 ? config->viewport_width : 412;
     browser->view_height = config->viewport_height > 0 ? config->viewport_height : 780;
@@ -1439,6 +1457,7 @@ void browser_destroy(Browser *browser)
     decode_worker_stop(browser);
     if (browser->writer_started)
         file_writer_stop(&browser->writer);
+    download_shutdown(browser);
     fetch_free_all(browser);
     config_tree_release(browser->config);
     if (browser->js)
@@ -1546,6 +1565,7 @@ void browser_decide_page(Browser *browser, const ConfigTree *tree, uint32_t tab,
     decision->images = (uint8_t)config_switch(tree, CONFIG_IMAGES, tab, site);
     decision->workers = (uint8_t)config_switch(tree, CONFIG_WORKERS, tab, site);
     decision->script_cache = (uint8_t)config_switch(tree, CONFIG_SCRIPT_CACHE, tab, site);
+    decision->offscreen_video_pause = (uint8_t)config_switch(tree, CONFIG_VIDEO_OFFSCREEN_PAUSE, tab, site);
     // about:config runs nothing (#103): with no engine in the page, only the user's own taps
     // and keys can submit its forms, and the console cannot evaluate there either.
     if (about_is_config(url)) {

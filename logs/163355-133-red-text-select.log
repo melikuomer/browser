@@ -1,0 +1,25 @@
+FAIL hit_past_glyph_middle_is_after_it: found 0 run 0 offset 0
+FAIL hit_before_glyph_middle_is_before_it: found 0 run 0 offset 0
+FAIL hit_right_of_line_is_its_end: found 0 run 0 offset 0
+FAIL hit_between_blocks_takes_nearest_line: found 0 run 0 offset 0
+PASS hit_without_text_finds_nothing
+PASS hit_on_garbage_finds_nothing
+FAIL drag_across_lines_copies_with_newline: ''
+FAIL backwards_drag_same_text: 
+PASS click_selects_nothing
+FAIL select_all_copies_everything: ''
+FAIL copy_reports_full_length: 
+FAIL double_click_selects_word: 
+FAIL double_click_on_space_selects_it: 
+FAIL double_click_at_run_end_takes_last_word: 
+FAIL triple_click_selects_paragraph: ''
+FAIL triple_click_stops_at_block_gap: 
+FAIL double_click_word_with_non_ascii_letters: 
+FAIL same_line_runs_joined_gap_is_space: 
+FAIL boxes_cover_selected_glyphs: count 0 box0 0.0 0.0 0.0 0.0 box1 0.0 0.0 0.0 0.0
+FAIL selection_holds_on_same_list: 
+PASS selection_dropped_when_text_changed
+FAIL fixed_layer_text_hit_in_viewport_coordinates: found 0 run 0 offset 0
+FAIL paint_blends_inside_box_only: pixel ffffffff wanted ff98c7ff, outside ffffffff
+PASS paint_survives_nan_and_huge_boxes
+suite text_select: passed 5 failed 19 skipped 0

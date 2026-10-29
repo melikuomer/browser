@@ -1,0 +1,8 @@
+url https://sci-hub.red
+load_seconds 6
+alive yes
+< {"title":"502 Bad Gateway","href":"https://sci-hub.red/","nodes":8,"text":37,"forms":0,"inputs":0}
+-- document/http lines
+http 65537 GET https://sci-hub.red status=502 connection=new encoding=gzip
+-- last chrome line
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=502 Bad Gateway url=https://sci-hub.red title=502 Bad Gateway

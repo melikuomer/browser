@@ -23,6 +23,7 @@
 #include "layout.h"
 #include "media_fake.h"
 #include "raster.h"
+#include "text_select.h"
 
 #include <pthread.h>
 #include <stdatomic.h>
@@ -90,6 +91,9 @@ typedef struct ShownField {
     size_t value_length;
     int32_t caret;         // UTF-16 units
     int32_t maximum_length;
+    // CSS px on the page. Unread for now (an IME candidate window would be placed by it). Never
+    // a caret: the core draws the field's caret with its text (layout.c draw_control); the one
+    // this skin drew from the box, at a guessed font size, was a second caret beside it (#102).
     float box[4];
     uint32_t serial;       // bumped per field() call, so the UI thread reloads its editor
 } ShownField;
@@ -392,6 +396,16 @@ typedef struct App {
     int paste_tried_string;     // UTF8_STRING was refused: asked again for STRING
     char window_title[600];
     uint64_t paints;
+    // Text selection on the page (#133, text_select.h): UI thread only, over the active tab's
+    // shown list. Kept across new lists while its runs still hold the same text.
+    TextSelection page_selection;
+    uint32_t selection_tab;     // the tab page_selection belongs to
+    int selecting;              // button 1 is down on the page: motion extends
+    int selection_dragged;      // the pointer moved since the press: the release is no click
+    int click_count;            // 1, 2 (word), 3 (paragraph) for the press in progress
+    Time last_press_time;
+    float last_press_x;         // window CSS px
+    float last_press_y;
 } App;
 
 // ---- linux_platform.c ----------------------------------------------------------------------------------

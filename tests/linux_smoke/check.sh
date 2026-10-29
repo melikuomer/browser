@@ -23,7 +23,9 @@
 #   webp            a lossless WebP with alpha through the platform's decode_image (libavcodec)
 #   no_shm          the page on an Xvfb without MIT-SHM: the XPutImage path draws it
 #   input_*         synthetic X events (tests/linux_input.c) into one running browser: typing into
-#                   a page's field, the wheel, a link click, Alt+Left, Ctrl+L + typing + Enter,
+#                   a page's field, one caret on the text's line in a 44 px search-sized field and
+#                   none left in the page once a click gives the URL field the keyboard (#102,
+#                   tests/linux_smoke/caret_stats.py), the wheel, a link click, Alt+Left, Ctrl+L + typing + Enter,
 #                   Ctrl+C to another client, Ctrl+V from another client, Ctrl+T, the palette,
 #                   and closing the window as a window manager does (WM_DELETE_WINDOW)
 #   LINUX_BINARY=path   test that binary instead of building out/browser-dev-linux
@@ -334,6 +336,51 @@ else
     send type abc
     if wait_for ' title=Typed abc'; then pass input_field "click on the <input>, typed abc, the page's input event set the title"; else fail input_field "no 'Typed abc' ($(last_seen))"; fi
     send key Escape
+    # #102: the core draws the field's caret; the skin used to draw a second one beside it (the
+    # Windows report: "double cursor dislocated"). #search is 400x44 at page 20,170, so 20,244 in
+    # the window under the 74 px chrome; the region is its inside (border and a px of room left out).
+    GRAB=$ROOT/out/linux/linux_grab
+    CARET_REGION="22 246 396 40"
+    mark
+    send click 220 266
+    sleep 0.3
+    send type weather
+    if wait_for ' title=Searched weather'; then
+        mark
+        wait_for '^paint ' 2
+        DISPLAY=$DISPLAY_NAME "$GRAB" "$WORK/caret.png" 0 0 1100 800 > /dev/null
+        read -r -a caret <<< "$(python3 "$HERE/caret_stats.py" "$WORK/caret.png" $CARET_REGION 14 2> /dev/null)"
+    else
+        caret=(carets "?" at "-" ink_right -1)
+    fi
+    if [ "${caret[1]}" = 1 ]; then pass input_caret_one "${caret[*]}"; else fail input_caret_one "want 1 caret in the field, got: ${caret[*]} ($(last_seen)); $WORK/caret.png"; fi
+    # The one caret on the text's line: that line (16 x 0.8333 x 1.2 = 16 px) is centered in the 44 px
+    # box, so its top is 14 px under the box's (244), give or take 2; its left edge 1..4 px past the ink.
+    caret_top=$(echo "${caret[3]:-}" | sed -n 's|^[0-9]*-[0-9]*/\([0-9]*\)-[0-9]*$|\1|p')
+    caret_left=$(echo "${caret[3]:-}" | sed -n 's|^\([0-9]*\)-.*|\1|p')
+    ink_right=${caret[5]:--1}
+    if [ "${caret[1]}" = 1 ] && [ -n "$caret_top" ] && [ "$caret_top" -ge 256 ] && [ "$caret_top" -le 260 ] &&
+        [ "$((caret_left - ink_right))" -ge 1 ] && [ "$((caret_left - ink_right))" -le 4 ]; then
+        pass input_caret_place "top $caret_top (box 244), left $caret_left after ink at $ink_right"
+    else
+        fail input_caret_place "want top 256..260 and 1..4 px after the ink: ${caret[*]}; $WORK/caret.png"
+    fi
+    # A click on the URL field takes the keyboard from the page: the field is blurred (its listener
+    # retitles the page) and no caret is left in it beside the URL field's.
+    mark
+    send click 300 54
+    if wait_for ' title=Blurred weather'; then
+        mark
+        wait_for '^paint ' 2
+        DISPLAY=$DISPLAY_NAME "$GRAB" "$WORK/caret-url.png" 0 0 1100 800 > /dev/null
+        read -r -a caret <<< "$(python3 "$HERE/caret_stats.py" "$WORK/caret-url.png" $CARET_REGION 14 2> /dev/null)"
+        if [ "${caret[1]}" = 0 ]; then pass input_caret_url_blur "blurred, ${caret[*]}"; else fail input_caret_url_blur "blurred but ${caret[*]}; $WORK/caret-url.png"; fi
+    else
+        DISPLAY=$DISPLAY_NAME "$GRAB" "$WORK/caret-url.png" 0 0 1100 800 > /dev/null
+        read -r -a caret <<< "$(python3 "$HERE/caret_stats.py" "$WORK/caret-url.png" $CARET_REGION 14 2> /dev/null)"
+        fail input_caret_url_blur "no blur after the URL click ($(last_seen)); field: ${caret[*]}; $WORK/caret-url.png"
+    fi
+    send key Escape
     mark
     send wheel down 2
     wait_for '^paint .* scroll=0,288$' && wheel_down=1 || wheel_down=0
@@ -351,6 +398,18 @@ else
     send type "http://127.0.0.1:$HTTP_PORT/second.html"
     send key Return
     if wait_for ' title=Second page'; then pass input_url "Ctrl+L, typed the address, Enter"; else fail input_url "no 'Second page' ($(last_seen))"; fi
+    # Page text selection (#133): Ctrl+A then Ctrl+C on the page, then a double click on a word.
+    sleep 0.3
+    send key a ctrl
+    send key c ctrl
+    sleep 0.3
+    copied=$(send clipboard-get 2>&1)
+    if [ "$copied" = "$(printf 'Second page\nThe other tab of the restore case.')" ]; then pass input_select_all_copy "Ctrl+A, Ctrl+C on the page: '$copied'"; else fail input_select_all_copy "CLIPBOARD gave '$copied'"; fi
+    send clicks 30 150 2
+    send key c ctrl
+    sleep 0.3
+    copied=$(send clipboard-get 2>&1)
+    if [ "$copied" = "The" ]; then pass input_select_word "a double click on 'The' copied it"; else fail input_select_word "CLIPBOARD gave '$copied'"; fi
     send key l ctrl
     send key c ctrl
     sleep 0.3

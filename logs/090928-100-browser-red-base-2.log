@@ -1,0 +1,213 @@
+PASS command_names_unique
+PASS command_rows_complete
+PASS command_find_by_name
+PASS command_find_rejects_other_names
+PASS command_table_has_every_action
+PASS command_rows_match_about_pages
+PASS palette_holds_every_command
+PASS palette_lists_every_command_in_table_order
+PASS palette_prefix_ranks_first
+PASS palette_word_starts_rank_first
+PASS palette_needs_no_space
+PASS palette_ignores_case
+PASS palette_subsequence_across_words
+PASS palette_ties_go_to_the_shorter_name
+PASS palette_no_match_lists_nothing
+PASS palette_argument_after_the_word
+PASS palette_trims_spaces
+PASS palette_lists_about_pages
+PASS palette_filters_about_pages
+PASS palette_unknown_page_is_an_address
+PASS palette_address_lists_nothing
+PASS win32_bindings_resolve
+PASS win32_names_only_from_bindings
+PASS android_bindings_resolve
+PASS android_names_only_from_constants
+PASS linux_bindings_resolve
+PASS linux_names_only_from_bindings
+PASS m24_profile_copied
+PASS m24_first_start_tabs
+PASS m24_first_start_history
+PASS m24_first_start_console
+PASS m24_first_start_stored_page_served
+PASS m24_first_start_cookies_sent
+PASS m24_first_start_search_engine_in_config
+PASS m24_config_written
+PASS m24_session_v4_without_settings
+PASS m24_second_start_tabs
+PASS m24_second_start_history
+PASS m24_second_start_console
+PASS m24_second_start_stored_page_served
+PASS m24_second_start_cookies_sent
+PASS m24_second_start_search_engine_in_config
+PASS m24_pages_and_cookies_untouched
+PASS fixture_example_loads
+PASS fixture_example_title
+PASS fixture_example_presented
+PASS fixture_example_chrome
+PASS typed_address_loads_hackernews
+PASS hackernews_sheet_applied
+PASS typed_url_in_chrome
+PASS back_returns
+PASS sahibinden_login_loads
+FAIL sahibinden_login_no_owner_errors: 
+  console: Uncaught SyntaxError: unsupported selector
+    at querySelector (native)
+    at gc (https://s0.shbdn.com/assets/responsive:4e4a0c78e20300e7216cf9c0688b45e6.js:216:275)
+    at C (https://s0.shbdn.com/assets/responsive:4e4a0c78e20300e7216cf9c0688b45e6.js:25:423)
+    at <anonymous> (https://s0.shbdn.com/assets/responsive:4e4a0c78e20300e7216cf9c0688b45e6.js:363:175)
+    at <eval> (https://s0.shbdn.com/assets/responsive:4e4a0c78e20300e7216cf9c0688b45e6.js:365:473)
+Uncaught TypeError: cannot read property 'controller' of undefined
+    at <eval> (https://s0.shbdn.com/assets/responsiveLogin:4e97c966dad38ae2cb4f740a93d104ed.js:1:1)
+Uncaught TypeError: cannot read property 'Domain' of undefined
+    at <anonymous> (https://cdn-ukwest.onetrust.com/scripttemplates/otSDKStub.js:1:43367)
+    at <anonymous> (https://cdn-ukwest.onetrust.com/scripttemplates/otSDKStub.js:1:43837)
+    at <anonymous> (https://cdn-ukwest.onetrust.com/scripttemplates/otSDKStub.js:1:46648)
+    at call (native)
+    at fire (net.js:965:37)
+    at fail (net.js:1014:23)
+    at finish (net.js:1038:17)
+    at done (net.js:1343:54)
+    at netDone (prelude.js:3170:65)
+Uncaught TypeError: cannot read property 'length' of undefined
+    at O (https://static.sahibinden.com/assets/analytics:1.js?t=996010:29:122)
+    at <anonymous> (https://static.sahibinden.com/assets/analytics:1.js?t=996010:36:223)
+    at h (https://static.sahibinden.com/assets/analytics:1.js?t=996010:18:316)
+    at <anonymous> (prelude.js:3248:30)
+    at forEach (native)
+    at frame (prelude.js:3246:25)
+
+FAIL sahibinden_login_angular_ran: undefined
+PASS text_width_cyrillic_regular
+PASS text_width_cyrillic_bold
+PASS text_width_cyrillic_accent_regular
+PASS text_width_cyrillic_accent_bold
+PASS text_width_greek_regular
+PASS text_width_greek_bold
+PASS text_width_armenian_regular
+PASS text_width_armenian_bold
+PASS text_width_hebrew_points_regular
+PASS text_width_hebrew_points_bold
+PASS text_width_thai_regular
+PASS text_width_thai_bold
+PASS text_each_letter_measured_once
+PASS text_relayout_measures_nothing
+PASS text_canvas_measure
+PASS background_title_starts
+PASS background_tab_title_updates_label
+PASS core_thread_scratch_freed
+PASS console_collapses_repeats_unit
+PASS console_collapses_across_appends
+PASS console_form_feed_clears
+PASS console_repeat_after_clear
+PASS console_partial_line_not_collapsed
+PASS console_capped_on_character_boundary
+PASS redirect_location_percent_encoded
+PASS status_429_keeps_page
+PASS navigation_sec_fetch_headers
+PASS script_sec_fetch_headers
+PASS inserted_script_fetched_like_m18
+PASS fetch_for_script
+PASS script_over_5_mb_runs_whole
+PASS fetch_body_over_5_mb_whole
+PASS request_url_percent_encoded
+PASS cookie_from_redirect_sent_on_next_hop
+PASS charset_from_header_windows_1254
+PASS charset_from_meta_iso_8859_9
+PASS first_paint_before_scripts
+PASS repeated_sheet_fetched_once
+PASS repeated_sheet_at_last_position
+PASS sheets_fetched_in_parallel
+PASS scripts_keep_document_order
+PASS scripts_fetched_in_parallel
+PASS script_navigation_lands
+PASS form_post_submission
+PASS console_collapses_repeats
+PASS event_source_pieces_arrive
+PASS synchronous_xhr_waits_for_its_fetch
+PASS send_beacon_posts_through_core
+PASS tap_focuses_field_for_the_platform
+PASS platform_edit_reaches_page
+PASS worker_script_over_http
+PASS import_scripts_in_order
+PASS import_scripts_missing_is_network_error
+PASS import_scripts_needs_javascript_type
+PASS fetch_in_worker_through_core
+PASS worker_fetch_sends_same_origin_cookies
+PASS sync_xhr_in_worker
+PASS module_worker_imports
+PASS event_source_in_worker
+PASS streamed_body_in_worker
+PASS data_url_worker
+PASS nested_worker_requests_go_through_parent
+PASS nested_worker_stream_through_parent
+PASS missing_worker_script_fires_error
+PASS html_worker_script_refused
+PASS load_failure_said_on_console
+PASS workers_after_navigation
+PASS command_navigate_address
+PASS command_navigate_words_search
+PASS command_back
+PASS command_forward
+PASS command_search_engine_custom
+PASS command_bad_argument_is_reported
+PASS command_search_engine_named
+PASS command_reload
+PASS command_stop_keeps_the_shown_page
+PASS command_tab_new
+PASS command_tab_new_with_address
+PASS command_tab_next_previous_wrap
+PASS command_tab_switch
+PASS command_tab_close_and_reopen
+PASS command_tab_close_by_id
+PASS command_tab_reopen_until_empty
+PASS command_find_first
+PASS command_find_next_scrolls
+PASS command_find_wraps
+PASS command_find_none
+PASS command_without_its_text_opens_the_palette
+PASS command_cookies_clear
+PASS command_cache_clear
+PASS command_about_page_in_new_tab
+PASS command_skin_rows_reach_the_skin
+PASS command_log_export_report_redacted
+PASS command_unknown_is_reported
+PASS features_on_baseline
+PASS javascript_off_no_context
+PASS javascript_off_script_never_requested
+PASS javascript_off_console_says_so
+PASS javascript_off_noscript_is_content
+PASS javascript_off_link_followed
+PASS javascript_off_form_submits
+PASS tab_entry_over_site_entry
+PASS images_off_never_requested
+PASS workers_off_no_worker
+PASS workers_off_no_thread
+PASS script_cache_off_untouched
+PASS script_cache_on_writes
+PASS ua_honest_everywhere
+PASS ua_honest_no_vendor_claim
+PASS ua_chrome_everywhere
+PASS site_javascript_toggles_and_reloads
+PASS site_javascript_toggles_back
+PASS config_set_refuses_unknown_key
+PASS config_file_has_site_entries
+PASS bad_config_kept_as_config_bad
+PASS push_state_entry
+PASS back_from_pushed_entry
+PASS switch_tab_shows_its_page
+PASS session_restores_tabs
+PASS restore_shows_stored_copy_first
+PASS network_copy_replaces_stored
+PASS restored_history_goes_back
+PASS close_tab
+PASS cancelled_requests_release_their_slots
+PASS second_round_reuses_slots
+  (slots made: 60 after round one, 60 after round two; the server saw 3 of 24 fetches and 1 of 24 EventSources cancelled in their own turn, 186 platform cancels in all)
+PASS page_made_at_most_four_slots
+PASS four_streams_fill_the_table
+  (full table, page side: {"fetch":"TypeError: Failed to fetch: out of memory","xhr":"error 0","script":"error","image":"error"})
+  (full table, navigation to /landing: tab url http://127.0.0.1:35843/landing, title "", loading 1; chrome url http://127.0.0.1:35843/landing, loading 1, progress 0.05)
+  (full table, console: )
+PASS navigation_after_the_table_frees
+suite browser: passed 180 failed 2 skipped 0

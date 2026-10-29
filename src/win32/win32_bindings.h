@@ -93,6 +93,7 @@ static const ButtonBinding button_bindings[] = {
 #define WIN32_SKIN_PALETTE_OPEN "palette.open"
 #define WIN32_SKIN_CONSOLE_TOGGLE "console.toggle"
 #define WIN32_SKIN_LOG_EXPORT "log.export"
-static const char *const skin_commands[] = {WIN32_SKIN_URL_FOCUS, WIN32_SKIN_PALETTE_OPEN, WIN32_SKIN_CONSOLE_TOGGLE, WIN32_SKIN_LOG_EXPORT};
+#define WIN32_SKIN_CLIPBOARD_WRITE "clipboard.write"  // #133: page text for the system clipboard
+static const char *const skin_commands[] = {WIN32_SKIN_URL_FOCUS, WIN32_SKIN_PALETTE_OPEN, WIN32_SKIN_CONSOLE_TOGGLE, WIN32_SKIN_LOG_EXPORT, WIN32_SKIN_CLIPBOARD_WRITE};
 
 #endif

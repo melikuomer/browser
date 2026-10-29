@@ -1,0 +1,14 @@
+url https://z-lib.gl
+load_seconds 18
+alive yes
+< {"title":"Z-Library - Official Electronic Library. Download Free Books","href":"https://z-lib.gl/","nodes":581,"text":1006,"forms":1,"inputs":8}
+-- document/http lines
+http 65537 GET https://z-lib.gl status=503 connection=new encoding=-
+http 131073 GET https://z-lib.gl status=200 connection=reused encoding=gzip
+http 65538 GET https://z-lib.gl/components/zlibrary.js?0.944 status=200 connection=reused encoding=gzip
+http 65546 GET https://z-lib.gl/components/style.css?0.944 status=200 connection=reused encoding=gzip
+http 65544 GET https://z-lib.gl/resources/css/theme.css?0.944 status=200 connection=reused encoding=gzip
+http 65545 GET https://z-lib.gl/resources/build/main.css?0.944 status=200 connection=reused encoding=gzip
+http 196609 GET https://z-lib.gl/img/logo.zlibrary.svg status=200 connection=reused encoding=-
+-- last chrome line
+chrome tabs=1 active=0 loading=0 progress=0.80 back=0 forward=0 labels=Z-Library - Offic… url=https://z-lib.gl title=Z-Library - Official Electronic Library. Download Free Books

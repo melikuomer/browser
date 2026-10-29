@@ -15,8 +15,10 @@
 
 #include "check.h"
 #include "dom.h"
+#include "selector.h"
 #include "form.h"
 #include "layout.h"
+#include "text_select.h"
 #include "style.h"
 
 typedef struct Item {
@@ -736,6 +738,30 @@ static void test_controls(void)
     check(!layout_find_box(document, &test_metrics, 400, test_frame, DOCUMENT_NODE_INDEX, box), "find_box_nothing_for_document", NULL);
     arena_reset(test_frame);
     document_destroy(document);
+
+    // #102: a field taller than its text line (a search box at height: 44px) centers the line
+    // in the box; the caret belongs on that line, beside the text, not at the box's top.
+    const char *tall_html = "<style>body{margin:0}</style><input id=t value=abc style='height:44px;font-size:16px'>";
+    Document *tall = html_parse(tall_html, strlen(tall_html));
+    form_focus(tall, find_id(tall, "t"));
+    parsed = layout_document_now(tall, 400);
+    const Item *tall_caret = NULL;
+    const Item *tall_text = NULL;
+    for (uint32_t position = 0; position < parsed.count; position++) {
+        if (parsed.items[position].kind == DISPLAY_RECT && near(parsed.items[position].size, 1.5f))
+            tall_caret = &parsed.items[position];
+        if (parsed.items[position].kind == DISPLAY_TEXT && strcmp(parsed.items[position].text, "abc") == 0)
+            tall_text = &parsed.items[position];
+    }
+    // The text's line: its baseline less the control font's ascent (16 x 0.8333 x 0.95), one
+    // line (x 1.2) tall.
+    float line_top = tall_text ? tall_text->y - 16 * 0.8333f * 0.95f : 0;
+    if (tall_caret && tall_text)
+        snprintf(detail, sizeof detail, "caret y %.2f height %.2f, text line top %.2f", tall_caret->y, tall_caret->height, line_top);
+    check(tall_caret && tall_text && near(tall_caret->y, line_top) && near(tall_caret->height, 16 * 0.8333f * 1.2f),
+          "control_caret_on_text_line_in_tall_box", detail);
+    free(parsed.items);
+    document_destroy(tall);
 }
 
 // Milestone 7: layout driven by computed style.
@@ -2224,6 +2250,347 @@ static void append_utf8(char *output, size_t *length, uint32_t code_point)
     }
 }
 
+static uint32_t count_rects_of_color(const Parsed *parsed, uint32_t color)
+{
+    uint32_t total = 0;
+    for (uint32_t position = 0; position < parsed->count; position++)
+        total += parsed->items[position].kind == DISPLAY_RECT && parsed->items[position].color == color;
+    return total;
+}
+
+// #99, m.youtube.com at 412 px on the phone: the left 40 % of every page was blank. YouTube's side
+// drawer, `.ytmDrawerLayoutContainerDrawerLayout{position:fixed;top:0;height:100%;width:70%;
+// left:-100%;background-color:<white>;z-index:2}`, is meant to sit entirely off screen (288 px wide
+// at x -412). A percentage width of an absolute or fixed box is of its containing block's width
+// (CSS 2.1 10.2), not of the room left after a negative left: ours came out 70 % of 824, 577 px,
+// and reached 165 px into the page, white over everything.
+// #115, the owner's phone (m49): on Kagi a tap meant for a result landed on the lens menu,
+// which is invisible there. A box that says pointer-events: none, or that is not visible
+// (visibility hidden or collapse), is never the target of a tap; its descendants that say
+// pointer-events: auto or visibility: visible still are (both properties inherit). opacity 0
+// does not count: browsers hit-test it (#99 kept it so).
+static uint32_t first_match(Document *document, const char *selector)
+{
+    static SelectorList list;
+    if (selector_parse(selector, strlen(selector), &list) != 0)
+        return NODE_NONE;
+    return selector_query_first(document, &list, DOCUMENT_NODE_INDEX);
+}
+
+static uint32_t hit_in(const char *html, float x, float y, const char *expected, uint32_t *wanted)
+{
+    Document *document = html_parse(html, strlen(html));
+    uint32_t hit = layout_hit_test(document, &test_metrics, 400, test_frame, x, y);
+    arena_reset(test_frame);
+    *wanted = first_match(document, expected);
+    document_destroy(document);
+    return hit;
+}
+
+static void test_hit_pointer_events(void)
+{
+    static const struct {
+        const char *name;
+        const char *html;
+        float x;
+        float y;
+        const char *expected;
+    } cases[] = {
+        {"hit_skips_pointer_events_none_menu_over_results",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>result text result text</p>"
+         "<div id=m style='position:absolute;top:0;left:0;width:400px;height:100px;opacity:0;pointer-events:none'><a href=/lens>Usenet</a> archive lens</div>",
+         10, 5, "#r"},
+        {"hit_skips_visibility_hidden_dropdown",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>result text result text</p>"
+         "<div id=m style='position:absolute;top:0;left:0;width:400px;height:100px;visibility:hidden'><a href=/lens>Usenet</a> archive lens</div>",
+         10, 5, "#r"},
+        {"hit_visible_child_of_hidden_parent_takes_taps",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>under under under</p>"
+         "<div style='position:absolute;top:0;left:0;width:400px;height:100px;visibility:hidden'><span id=v style='visibility:visible'>shown</span></div>",
+         5, 5, "#v"},
+        {"hit_pointer_events_auto_child_of_none_parent",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>under under under</p>"
+         "<div style='position:absolute;top:0;left:0;width:400px;height:100px;pointer-events:none'><a id=a href=/x style='pointer-events:auto'>link</a></div>",
+         5, 5, "#a"},
+        {"hit_svg_pointer_events_value_is_auto_for_a_box",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>under under under</p>"
+         "<div id=m style='position:absolute;top:0;left:0;width:400px;height:100px;pointer-events:visiblePainted'>menu</div>",
+         5, 5, "#m"},
+        {"hit_opacity_zero_still_takes_taps",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>under under under</p>"
+         "<div id=o style='position:absolute;top:0;left:0;width:400px;height:100px;opacity:0'>invisible but there</div>",
+         5, 5, "#o"},
+        {"hit_positioned_box_where_it_is_placed_not_above",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>result text result text</p>"
+         "<div id=m style='position:absolute;top:200px;left:0;width:400px;height:100px'>menu menu menu</div>",
+         5, 5, "#r"},
+        {"hit_positioned_box_at_its_place",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>result text result text</p>"
+         "<div id=m style='position:absolute;top:200px;left:0;width:400px;height:100px'>menu menu menu</div>",
+         5, 205, "#m"},
+        {"hit_higher_z_index_wins",
+         "<style>body{margin:0}</style><div id=a style='position:absolute;top:0;left:0;width:400px;height:50px;z-index:2'>above above</div>"
+         "<div id=b style='position:absolute;top:0;left:0;width:400px;height:50px;z-index:1'>below below</div>",
+         5, 5, "#a"},
+        {"hit_positioned_empty_overlay_over_flow_text",
+         "<style>body{margin:0} p{margin:0}</style><p id=r>result text result text</p>"
+         "<div id=m style='position:absolute;top:0;left:0;width:400px;height:100px'></div>",
+         5, 5, "#m"},
+        {"hit_pointer_events_none_block_passes_to_the_block_under",
+         "<style>body{margin:0}</style><div id=under style='height:100px'></div>"
+         "<div style='position:absolute;top:0;left:0;width:400px;height:100px;pointer-events:none'></div>",
+         5, 50, "#under"},
+    };
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        uint32_t wanted = NODE_NONE;
+        uint32_t hit = hit_in(cases[index].html, cases[index].x, cases[index].y, cases[index].expected, &wanted);
+        snprintf(detail, sizeof detail, "hit node %u, wanted %u (%s)", hit, wanted, cases[index].expected);
+        check(wanted != NODE_NONE && hit == wanted, cases[index].name, detail);
+    }
+}
+
+static void test_positioned_percent_width(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} .host{position:fixed;z-index:5} .drawer{top:0;height:100%;width:70%;position:fixed;"
+                                "background-color:#00ff00;z-index:2;left:-100%}</style><div class=host><div class=drawer>menu</div></div><p>page</p>",
+                                400);
+    const Item *drawer = nth(&parsed, DISPLAY_RECT, 0);
+    if (drawer)
+        snprintf(detail, sizeof detail, "drawer x %.2f width %.2f (right edge %.2f)", drawer->x, drawer->size, drawer->x + drawer->size);
+    check(drawer && drawer->color == 0xFF00FF00u && near(drawer->x, -400) && near(drawer->size, 280), "fixed_percent_width_of_viewport_with_negative_left",
+          detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;width:200px;height:50px'>"
+                         "<div style='position:absolute;left:-50px;top:0;width:50%;height:10px;background:#00ff00'></div></div>",
+                         400);
+    drawer = nth(&parsed, DISPLAY_RECT, 0);
+    if (drawer)
+        snprintf(detail, sizeof detail, "x %.2f width %.2f", drawer->x, drawer->size);
+    check(drawer && near(drawer->x, -50) && near(drawer->size, 100), "absolute_percent_width_of_containing_block_with_negative_left", detail);
+    free(parsed.items);
+    // Shrink-to-fit still gets the room right of a negative left (CSS 2.1 10.3.7: available
+    // width with right set to 0), so a long line does not wrap early.
+    parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;width:200px;height:50px'>"
+                         "<div style='position:absolute;left:-50px;top:0'>aaaa bbbb cccc dddd eeee ffff</div></div>",
+                         400);
+    const Item *line = text_item(&parsed, "aaaa bbbb cccc dddd eeee ffff");
+    check(line != NULL, "absolute_shrink_to_fit_room_right_of_negative_left", NULL);
+    free(parsed.items);
+}
+
+// #99, the same pages: black and white discs over YouTube's icon buttons. Its touch feedback
+// layers (`.ytSpecTouchFeedbackShapeFill{opacity:0;position:absolute;inset 0;background:#000}`
+// and a stroke with a 1 px border) only show while a finger is down; layout never emitted
+// opacity, so they painted solid. A box with opacity 0 composites to nothing: it and
+// everything in it, positioned descendants and children that say visibility: visible included.
+// It still takes taps (browsers hit-test it), so its links stay in the list.
+static void test_opacity_zero(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style><div style='position:relative;width:48px;height:48px'>"
+                                "<div style='position:absolute;top:0;left:0;right:0;bottom:0;opacity:0;background:#000000'></div>"
+                                "<div style='position:absolute;top:0;left:0;right:0;bottom:0;opacity:0;border:1px solid #000000'></div></div><p>after</p>",
+                                400);
+    snprintf(detail, sizeof detail, "black rects %u", count_rects_of_color(&parsed, 0xFF000000u));
+    check(count_rects_of_color(&parsed, 0xFF000000u) == 0 && text_item(&parsed, "after") != NULL, "opacity_zero_absolute_paints_nothing", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='opacity:0;background:#ff0000'>gone <b style='visibility:visible'>bold</b>"
+                         " <span style='position:absolute;top:0;left:0'>abs</span> <a href=/tap>link</a></div><p>shown</p>",
+                         400);
+    snprintf(detail, sizeof detail, "red %u, gone %d, bold %d, abs %d, link text %d, links %u, shown %d", count_rects_of_color(&parsed, 0xFFFF0000u),
+             text_item(&parsed, "gone") != NULL, text_item(&parsed, "bold") != NULL, text_item(&parsed, "abs") != NULL,
+             text_item(&parsed, "link") != NULL, count_kind(&parsed, DISPLAY_LINK), text_item(&parsed, "shown") != NULL);
+    check(parsed.valid && count_rects_of_color(&parsed, 0xFFFF0000u) == 0 && !text_item(&parsed, "gone") && !text_item(&parsed, "bold") &&
+              !text_item(&parsed, "abs") && !text_item(&parsed, "link") && text_item(&parsed, "shown") != NULL,
+          "opacity_zero_subtree_paints_nothing", detail);
+    check(count_kind(&parsed, DISPLAY_LINK) == 1, "opacity_zero_link_still_tappable", detail);
+    free(parsed.items);
+    // opacity:0 with a CSS animation is how pages fade content in; animations do not run here, so
+    // the box is painted as it would end up, not hidden for good.
+    parsed = layout_html("<style>body{margin:0} .in{opacity:0;animation:appear 1s ease forwards;background:#ff0000}"
+                         " @keyframes appear{to{opacity:1}}</style><div class=in>faded in</div>",
+                         400);
+    check(count_rects_of_color(&parsed, 0xFFFF0000u) == 1 && text_item(&parsed, "faded in") != NULL, "opacity_zero_with_animation_still_paints",
+          NULL);
+    free(parsed.items);
+    // Opacity between 0 and 1 still paints (drawn opaque until the painters learn OPACITY).
+    parsed = layout_html("<style>body{margin:0}</style><div style='opacity:0.5;background:#ff0000'>half</div>", 400);
+    check(count_rects_of_color(&parsed, 0xFFFF0000u) == 1 && text_item(&parsed, "half") != NULL, "opacity_half_still_paints", NULL);
+    free(parsed.items);
+}
+
+static int class_has(const Document *document, uint32_t node, const char *name)
+{
+    size_t length;
+    const char *value = document_attribute(document, node, "class", &length);
+    size_t name_length = strlen(name);
+    for (size_t at = 0; value && at + name_length <= length; at++) {
+        int starts = at == 0 || value[at - 1] == ' ';
+        int ends = at + name_length == length || value[at + name_length] == ' ';
+        if (starts && ends && memcmp(value + at, name, name_length) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+// #99 on the page itself: m.youtube.com's watch page as our engine held it after its scripts
+// ran (tests/fixtures/sites/youtube-watch-412.html: the DOM serialized, scripts removed, its two
+// stylesheets inlined), laid out at the phone's 412 px. The drawer must end left of the page,
+// and no touch feedback layer (opacity 0) may paint its box.
+static void test_youtube_watch_fixture(const char *fixtures)
+{
+    char path[1024];
+    size_t length;
+    snprintf(path, sizeof path, "%s/sites/youtube-watch-412.html", fixtures);
+    char *html = read_file(path, &length);
+    if (!html) {
+        check(0, "fixture_youtube_watch_readable", path);
+        return;
+    }
+    Document *document = html_parse(html, length);
+    uint32_t drawer = NODE_NONE;
+    uint32_t feedback_count = 0;
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        if (drawer == NODE_NONE && class_has(document, node, "ytmDrawerLayoutContainerDrawerLayout"))
+            drawer = node;
+        feedback_count += class_has(document, node, "ytSpecTouchFeedbackShapeFill") || class_has(document, node, "ytSpecTouchFeedbackShapeStroke");
+    }
+    float box[4] = {0, 0, 0, 0};
+    int drawn = drawer != NODE_NONE && layout_find_box(document, &test_metrics, 412, test_frame, drawer, box);
+    arena_reset(test_frame);
+    snprintf(detail, sizeof detail, "drawer node %u drawn %d at x %.1f width %.1f (right edge %.1f)", drawer, drawn, box[0], box[2], box[0] + box[2]);
+    check(drawer != NODE_NONE && drawn && box[0] + box[2] <= 0.5f, "youtube_watch_drawer_off_screen", detail);
+    size_t list_length;
+    char *bytes = layout_document(document, &test_metrics, 412, test_frame, &list_length);
+    Parsed parsed = parse_list(bytes, list_length);
+    arena_reset(test_frame);
+    uint32_t painted = 0;
+    for (uint32_t node = 0; node < document->node_count; node++) {
+        if (!class_has(document, node, "ytSpecTouchFeedbackShapeFill") && !class_has(document, node, "ytSpecTouchFeedbackShapeStroke"))
+            continue;
+        float feedback[4];
+        int found = layout_find_box(document, &test_metrics, 412, test_frame, node, feedback);
+        arena_reset(test_frame);
+        for (uint32_t index = 0; found && index < parsed.count; index++) {
+            const Item *item = &parsed.items[index];
+            painted += item->kind == DISPLAY_RECT && near(item->x, feedback[0]) && near(item->y, feedback[1]) && near(item->size, feedback[2]) &&
+                       near(item->height, feedback[3]);
+        }
+    }
+    snprintf(detail, sizeof detail, "%u touch feedback layers, %u rects painted over their boxes", feedback_count, painted);
+    check(parsed.valid && feedback_count >= 4 && painted == 0, "youtube_watch_touch_feedback_not_painted", detail);
+    free(parsed.items);
+    document_destroy(document);
+    free(html);
+}
+
+// #99, a small grey square at the top left of every m.youtube.com page once the drawer was off
+// screen: the drawer (transform: translateX(0px), set by its script) holds a 12 px button at
+// `position:fixed; top:0; left:0`. A transform makes its box the containing block of every
+// positioned descendant, fixed ones too (CSS Transforms 1, 2): the button sits in the drawer, off
+// screen, and scrolls with it rather than staying on the viewport.
+static void test_transform_containing_block(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style><div style='position:fixed;left:-400px;top:0;width:280px;height:100px;"
+                                "transform:translateX(0px)'><i style='position:fixed;top:5px;left:0;width:12px;height:12px;background:#00ff00'></i></div>"
+                                "<p>page</p>",
+                                400);
+    const Item *button = nth(&parsed, DISPLAY_RECT, 0);
+    snprintf(detail, sizeof detail, "button at %.1f,%.1f", button ? button->x : -1, button ? button->y : -1);
+    check(button && near(button->x, -400) && near(button->y, 5), "fixed_child_of_transformed_box_sits_in_it", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='margin:30px 0 0 50px;transform:translate(0,0)'>"
+                         "<i style='position:absolute;top:0;left:0;width:10px;height:10px;background:#00ff00'></i>text</div>",
+                         400);
+    button = nth(&parsed, DISPLAY_RECT, 0);
+    snprintf(detail, sizeof detail, "box at %.1f,%.1f", button ? button->x : -1, button ? button->y : -1);
+    check(button && near(button->x, 50) && near(button->y, 30), "absolute_child_of_transformed_box_sits_in_it", detail);
+    free(parsed.items);
+    // transform: none is no containing block.
+    parsed = layout_html("<style>body{margin:0}</style><div style='margin-left:50px;transform:none'>"
+                         "<i style='position:fixed;top:0;left:0;width:10px;height:10px;background:#00ff00'></i>text</div>",
+                         400);
+    button = nth(&parsed, DISPLAY_RECT, 0);
+    check(button && near(button->x, 0), "transform_none_is_no_containing_block", NULL);
+    free(parsed.items);
+}
+
+static uint32_t count_paths_of_color(const Parsed *parsed, uint32_t color)
+{
+    uint32_t total = 0;
+    for (uint32_t position = 0; position < parsed->count; position++)
+        total += parsed->items[position].kind == DISPLAY_PATH && parsed->items[position].color == color;
+    return total;
+}
+
+// #99, the solid pink bar over YouTube's Subscribe button: its Lottie animation keeps a pink
+// layer behind mask="url(#m)" where the mask's content is a group with display:none until the
+// animation runs. A mask that draws nothing hides what it masks (fully transparent). Masks are
+// not composited here otherwise: an element under a mask with content is drawn unmasked.
+static void test_svg_empty_mask(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style><svg width=100 height=100><defs><g id=m><g style='display:none'><rect width=100"
+                                " height=100 fill='#ffffff'/></g></g><mask id=k mask-type=alpha><use href='#m'/></mask></defs>"
+                                "<g mask='url(#k)'><path fill='rgb(255,39,145)' d='M0 0H100V100H0Z'/></g><rect width=10 height=10 fill='#00ff00'/></svg>",
+                                400);
+    snprintf(detail, sizeof detail, "pink paths %u, green %u", count_paths_of_color(&parsed, 0xFFFF2791u), count_paths_of_color(&parsed, 0xFF00FF00u));
+    check(count_paths_of_color(&parsed, 0xFFFF2791u) == 0 && count_paths_of_color(&parsed, 0xFF00FF00u) == 1, "svg_empty_mask_hides", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><svg width=100 height=100><defs><mask id=k><rect width=50 height=50 fill='#ffffff'/></mask>"
+                         "</defs><g mask='url(#k)'><path fill='rgb(255,39,145)' d='M0 0H100V100H0Z'/></g></svg>",
+                         400);
+    snprintf(detail, sizeof detail, "pink paths %u", count_paths_of_color(&parsed, 0xFFFF2791u));
+    check(count_paths_of_color(&parsed, 0xFFFF2791u) == 1, "svg_mask_with_content_still_draws", detail);
+    free(parsed.items);
+}
+
+// #99: walkers of the written list (shift_items for position: relative and shifted flex lines,
+// paint_reorder's op-by-op copies) sized a VIDEO op as an 8-byte marker, 28 bytes short, so the
+// picture stayed where it was first put and every op after it in the walk was read 4 bytes off.
+static void test_video_op_walked(void)
+{
+    const char *html = "<div style='position:relative;top:10px'><video id=v width=160 height=120></video><p>after</p></div>";
+    Document *document = html_parse(html, strlen(html));
+    uint32_t video = find_id(document, "v");
+    document->media = arena_alloc(document->arena, sizeof *document->media);
+    memset(document->media, 0, sizeof *document->media);
+    document->media[0].node = video;
+    document->media[0].surface = 7;
+    document->media[0].natural_width = 160;
+    document->media[0].natural_height = 120;
+    document->media[0].has_frame = 1;
+    document->media_count = 1;
+    document->media_capacity = 1;
+    Parsed parsed = layout_document_now(document, 412);
+    Parsed unshifted_parsed = {0};
+    document_destroy(document);
+    html = "<div><video id=v width=160 height=120></video><p>after</p></div>";
+    document = html_parse(html, strlen(html));
+    video = find_id(document, "v");
+    document->media = arena_alloc(document->arena, sizeof *document->media);
+    memset(document->media, 0, sizeof *document->media);
+    document->media[0].node = video;
+    document->media[0].surface = 7;
+    document->media[0].natural_width = 160;
+    document->media[0].natural_height = 120;
+    document->media[0].has_frame = 1;
+    document->media_count = 1;
+    document->media_capacity = 1;
+    unshifted_parsed = layout_document_now(document, 412);
+    document_destroy(document);
+    const Item *frame = nth(&parsed, 13, 0);
+    const Item *unshifted_frame = nth(&unshifted_parsed, 13, 0);
+    const Item *after = text_item(&parsed, "after");
+    const Item *unshifted_after = text_item(&unshifted_parsed, "after");
+    if (frame && unshifted_frame && after && unshifted_after)
+        snprintf(detail, sizeof detail, "video y %.2f (unshifted %.2f), after y %.2f (unshifted %.2f)", frame->y, unshifted_frame->y, after->y,
+                 unshifted_after->y);
+    check(parsed.valid && frame && unshifted_frame && after && unshifted_after && near(frame->y, unshifted_frame->y + 10) &&
+              near(after->y, unshifted_after->y + 10),
+          "video_moves_with_relative_offset", detail);
+    free(parsed.items);
+    free(unshifted_parsed.items);
+}
+
 static void test_advance_cache(void)
 {
     Arena *arena = arena_create(4096);
@@ -2331,6 +2698,216 @@ static void test_advance_cache(void)
     arena_destroy(arena);
 }
 
+// #125: display: grid. Wikipedia's Vector 2022 skin lays its header and its page out with
+// grid-template-areas (logo | search and links; table of contents | article); laid out as
+// blocks, the areas stacked and the article started below the whole contents list.
+// Wikipedia's Vector 2022 sets html, body { height: 100% }: the boxes end at the viewport and the
+// article overflows them. The page still scrolls to the article's end, because the scroll range
+// is the content's overflow, not the root box (owner 2026-10-28: "wikipedia scroll doesnt work").
+// Content clipped by an overflow:hidden box does not lengthen the page.
+static void test_root_height_overflow(void)
+{
+    layout_set_viewport(800, 1);
+    Parsed parsed = layout_html("<style>html,body{height:100%;margin:0}</style><div style='height:3000px'>x</div>", 400);
+    snprintf(detail, sizeof detail, "page height %.1f, wanted 3000", parsed.height);
+    check(near(parsed.height, 3000), "root_height_100_percent_page_scrolls_to_content_end", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='height:100px'><div style='height:3000px'>x</div></div>", 400);
+    snprintf(detail, sizeof detail, "page height %.1f, wanted 3000", parsed.height);
+    check(near(parsed.height, 3000), "fixed_height_box_overflow_lengthens_page", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>body{margin:0}</style><div style='height:100px;overflow:hidden'><div style='height:3000px'>x</div></div>", 400);
+    snprintf(detail, sizeof detail, "page height %.1f, wanted 100", parsed.height);
+    check(near(parsed.height, 100), "clipped_overflow_does_not_lengthen_page", detail);
+    free(parsed.items);
+    parsed = layout_html("<style>html,body{height:100%;margin:0}</style><div style='display:grid;grid-template-columns:50px 1fr'>"
+                         "<b style='display:block'>s</b><div style='height:2000px'>m</div></div>", 400);
+    snprintf(detail, sizeof detail, "page height %.1f, wanted 2000", parsed.height);
+    check(near(parsed.height, 2000), "root_height_100_percent_grid_page_scrolls", detail);
+    free(parsed.items);
+}
+
+// Text selection (#133) over what layout really emits: runs split at style changes and line
+// breaks, spaces where layout put them. The measure is the same table layout placed the text with.
+static float metrics_advance(void *context, uint32_t code_point, uint32_t flags, float size)
+{
+    const FontMetrics *metrics = context;
+    int face = (flags & TEXT_MONOSPACE ? FONT_FACE_MONOSPACE : FONT_FACE_REGULAR) + (flags & TEXT_BOLD ? 1 : 0);
+    float em = code_point < FONT_TABLE_SIZE ? metrics->advance[face][code_point] : metrics->fallback_advance[face];
+    return em * size;
+}
+
+static void test_text_selection_over_layout(void)
+{
+    const char *html = "<style>body{margin:0}</style><p>Hello <b>bold</b> world</p><p>Next <i>one</i></p>";
+    Document *document = html_parse(html, strlen(html));
+    size_t length;
+    char *bytes = layout_document(document, &test_metrics, 400, test_frame, &length);
+    TextMeasure measure = {metrics_advance, &test_metrics};
+    TextSelection selection;
+    text_select_all(bytes, length, &selection);
+    char out[256];
+    size_t written = text_selection_text(bytes, length, &measure, &selection, out, sizeof out - 1);
+    out[written < sizeof out - 1 ? written : sizeof out - 1] = 0;
+    snprintf(detail, sizeof detail, "'%s'", out);
+    check(strcmp(out, "Hello bold world\nNext one") == 0, "select_all_over_layout_runs", detail);
+    // A double click on "bold" takes the bold run's word.
+    TextPoint point;
+    Parsed parsed = parse_list(bytes, length);
+    const Item *bold = text_item(&parsed, "bold");
+    int found = bold && text_point_at(bytes, length, &measure, bold->x + 2, bold->y - 4, 0, 0, &point);
+    free(parsed.items);
+    if (found)
+        text_select_unit(bytes, length, point, TEXT_UNIT_WORD, &selection);
+    written = found ? text_selection_text(bytes, length, &measure, &selection, out, sizeof out - 1) : 0;
+    out[written] = 0;
+    snprintf(detail, sizeof detail, "found %d '%s'", found, out);
+    check(found && strcmp(out, "bold") == 0, "double_click_over_layout_word", detail);
+    arena_reset(test_frame);
+    document_destroy(document);
+}
+
+static void test_grid(void)
+{
+    const char *base = "<style>body{margin:0} b,i{display:block;font-style:normal;font-weight:normal}</style>";
+    char html[2048];
+    // Vector's header: a fixed column and minmax(0, 1fr) with a 24 px gap, the items in the
+    // other order in the source.
+    snprintf(html, sizeof html, "%s<div style=\"display:grid;column-gap:24px;grid-template:auto / 100px minmax(0,1fr);"
+                                "grid-template-areas:'start end'\"><i style='grid-area:end'>end</i><b style='grid-area:start'>start</b></div>"
+                                "<b>after</b>", base);
+    Parsed parsed = layout_html(html, 400);
+    const Item *start = text_item(&parsed, "start");
+    const Item *end = text_item(&parsed, "end");
+    const Item *after = text_item(&parsed, "after");
+    snprintf(detail, sizeof detail, "start %.1f,%.1f end %.1f,%.1f after %.1f", start ? start->x : -1, start ? start->y : -1, end ? end->x : -1,
+             end ? end->y : -1, after ? after->y : -1);
+    check(start && end && near(start->x, 0) && near(end->x, 124) && near(start->y, end->y), "grid_named_areas_side_by_side", detail);
+    check(start && after && near(after->y, start->y + 19.2f), "grid_container_is_one_row_tall", detail);
+    free(parsed.items);
+    // Vector's page: a notice across, contents beside the article, a footer across.
+    snprintf(html, sizeof html, "%s<div style=\"display:grid;grid-template-columns:50px 1fr;"
+                                "grid-template-areas:'notice notice' 'side main' 'foot foot'\"><b style='grid-area:notice'>n</b>"
+                                "<b style='grid-area:foot'>f</b><b style='grid-area:main'>m</b><b style='grid-area:side'>s</b></div>", base);
+    parsed = layout_html(html, 400);
+    const Item *notice = text_item(&parsed, "n");
+    const Item *side = text_item(&parsed, "s");
+    const Item *main_area = text_item(&parsed, "m");
+    const Item *foot = text_item(&parsed, "f");
+    snprintf(detail, sizeof detail, "n %.1f,%.1f s %.1f,%.1f m %.1f,%.1f f %.1f,%.1f", notice ? notice->x : -1, notice ? notice->y : -1,
+             side ? side->x : -1, side ? side->y : -1, main_area ? main_area->x : -1, main_area ? main_area->y : -1, foot ? foot->x : -1,
+             foot ? foot->y : -1);
+    check(notice && side && main_area && foot && near(side->x, 0) && near(main_area->x, 50) && near(side->y, main_area->y) &&
+              near(side->y, notice->y + 19.2f) && near(foot->y, side->y + 19.2f) && near(foot->x, 0),
+          "grid_areas_across_rows", detail);
+    free(parsed.items);
+    // Items without a place fill the grid row by row; repeat() and fr share the width.
+    snprintf(html, sizeof html, "%s<div style='display:grid;grid-template-columns:repeat(3, 1fr);width:300px'><b>a</b><b>b</b><b>c</b><b>d</b></div>",
+             base);
+    parsed = layout_html(html, 400);
+    const Item *a = text_item(&parsed, "a");
+    const Item *b = text_item(&parsed, "b");
+    const Item *c = text_item(&parsed, "c");
+    const Item *d = text_item(&parsed, "d");
+    snprintf(detail, sizeof detail, "a %.1f,%.1f b %.1f c %.1f d %.1f,%.1f", a ? a->x : -1, a ? a->y : -1, b ? b->x : -1, c ? c->x : -1,
+             d ? d->x : -1, d ? d->y : -1);
+    check(a && b && c && d && near(b->x, 100) && near(c->x, 200) && near(d->x, 0) && near(d->y, a->y + 19.2f) && near(b->y, a->y),
+          "grid_auto_placement_row_by_row", detail);
+    free(parsed.items);
+    // Line numbers: 1 / -1 spans every column; a numbered row and column place an item there.
+    snprintf(html, sizeof html, "%s<div style='display:grid;grid-template-columns:100px 100px;grid-template-rows:50px auto'>"
+                                "<b style='grid-column:1 / -1'>wide</b><b style='grid-row:2;grid-column:2'>x</b><b>y</b></div>", base);
+    parsed = layout_html(html, 400);
+    const Item *wide = text_item(&parsed, "wide");
+    const Item *x = text_item(&parsed, "x");
+    const Item *y = text_item(&parsed, "y");
+    snprintf(detail, sizeof detail, "wide %.1f,%.1f x %.1f,%.1f y %.1f,%.1f", wide ? wide->x : -1, wide ? wide->y : -1, x ? x->x : -1, x ? x->y : -1,
+             y ? y->x : -1, y ? y->y : -1);
+    check(wide && x && y && near(x->x, 100) && near(x->y, wide->y + 50) && near(y->x, 0) && near(y->y, x->y), "grid_line_numbers_and_fixed_rows",
+          detail);
+    free(parsed.items);
+    // An auto column is as wide as its content's max-content; 1fr takes the rest.
+    snprintf(html, sizeof html, "%s<div style='display:grid;grid-template-columns:auto 1fr'><b>abcd</b><b>rest</b></div>", base);
+    parsed = layout_html(html, 400);
+    const Item *rest = text_item(&parsed, "rest");
+    snprintf(detail, sizeof detail, "rest x %.1f", rest ? rest->x : -1);
+    check(rest && near(rest->x, 32), "grid_auto_column_fits_content", detail);
+    free(parsed.items);
+    // One column: items stack with the row gap between them (the single-column path).
+    snprintf(html, sizeof html, "%s<div style='display:grid;grid-template-columns:minmax(0,1fr);row-gap:10px'><b>p</b><b>q</b></div><b>r</b>", base);
+    parsed = layout_html(html, 400);
+    const Item *p = text_item(&parsed, "p");
+    const Item *q = text_item(&parsed, "q");
+    const Item *r = text_item(&parsed, "r");
+    snprintf(detail, sizeof detail, "p %.1f q %.1f r %.1f", p ? p->y : -1, q ? q->y : -1, r ? r->y : -1);
+    check(p && q && r && near(q->y, p->y + 29.2f) && near(r->y, q->y + 19.2f), "grid_single_column_row_gap", detail);
+    free(parsed.items);
+}
+
+// #125: a list that is a flex (or grid) container lays its items out as one. Wikipedia's
+// menus are <ul style=display:flex> (Article | Talk, Read | Edit | View history, the user
+// links); the list branch came first, so their items stacked one per line.
+static void test_list_as_flex(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} ul{list-style:none;margin:0;padding:0}</style>"
+                                "<ul style='display:flex'><li>Donate</li><li>Log in</li></ul>"
+                                "<ol style='display:grid;grid-template-columns:100px 100px'><li>one</li><li>two</li></ol>", 400);
+    const Item *donate = text_item(&parsed, "Donate");
+    const Item *log_in = text_item(&parsed, "Log in");
+    snprintf(detail, sizeof detail, "Donate %.1f,%.1f Log in %.1f,%.1f", donate ? donate->x : -1, donate ? donate->y : -1, log_in ? log_in->x : -1,
+             log_in ? log_in->y : -1);
+    check(donate && log_in && near(log_in->x, 48) && near(log_in->y, donate->y), "flex_list_items_side_by_side", detail);
+    const Item *one = text_item(&parsed, "one");
+    const Item *two = text_item(&parsed, "two");
+    snprintf(detail, sizeof detail, "one %.1f,%.1f two %.1f,%.1f", one ? one->x : -1, one ? one->y : -1, two ? two->x : -1, two ? two->y : -1);
+    check(one && two && near(two->x - one->x, 100) && near(two->y, one->y), "grid_list_items_side_by_side", detail);
+    free(parsed.items);
+}
+
+// #126: libgen's navbar (<li> flex items holding <a style="display:block;padding:0 8px">) drew "NEW/S", "FORU/M":
+// the item's max-content took a nested block's left padding but not its right padding, border or margin, so
+// the item came out 8 px narrow and its last letter wrapped. Text is 8 px a character here.
+static void test_flex_item_nested_block_right_frame(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0}</style>"
+                                "<div style='display:flex'><div><a style='display:block;padding:0 8px'>NEWS</a></div><div>NEXT</div></div>"
+                                "<div style='display:flex'><div><p style='margin:0 6px 0 0;border-right:2px solid'>ABOUT</p></div><div>AFTER</div></div>", 400);
+    const Item *news = text_item(&parsed, "NEWS");
+    const Item *next = text_item(&parsed, "NEXT");
+    snprintf(detail, sizeof detail, "NEWS %s at %.1f,%.1f NEXT %.1f,%.1f", news ? "whole" : "split", news ? news->x : -1, news ? news->y : -1,
+             next ? next->x : -1, next ? next->y : -1);
+    check(news && next && near(news->x, 8) && near(next->x, 48) && near(next->y, news->y), "flex_item_counts_nested_right_padding", detail);
+    const Item *about = text_item(&parsed, "ABOUT");
+    const Item *after = text_item(&parsed, "AFTER");
+    snprintf(detail, sizeof detail, "ABOUT %s at %.1f AFTER %.1f", about ? "whole" : "split", about ? about->x : -1, after ? after->x : -1);
+    check(about && after && near(after->x, 48), "flex_item_counts_nested_right_margin_and_border", detail);
+    free(parsed.items);
+}
+
+// #126: library.memoryoftheworld.org sizes each book cover with aspect-ratio: 3/4 (the cover image is absolute
+// inside it); with the property unknown every cover was 0 px tall and the grid collapsed onto one row.
+static void test_aspect_ratio(void)
+{
+    Parsed parsed = layout_html("<style>body{margin:0} p{margin:0}</style>"
+                                "<div style='width:120px;aspect-ratio:3/4'></div><p>one</p>"
+                                "<div style='width:100px;aspect-ratio:2'></div><p>two</p>"
+                                "<div style='width:40px;aspect-ratio:4 / 1'>tall content here wraps onto lines</div><p>three</p>"
+                                "<div style='width:100px;height:10px;aspect-ratio:1'></div><p>four</p>", 400);
+    const Item *one = text_item(&parsed, "one");
+    const Item *two = text_item(&parsed, "two");
+    const Item *three = text_item(&parsed, "three");
+    const Item *four = text_item(&parsed, "four");
+    snprintf(detail, sizeof detail, "one %.1f two %.1f three %.1f four %.1f", one ? one->y : -1, two ? two->y : -1, three ? three->y : -1,
+             four ? four->y : -1);
+    // Lines are 19.2 px with the baseline 15.2 px down. one: 160 px box (120 * 4/3); two: 50 px box (100 / 2);
+    // three: a 10 px ratio box whose 7 lines of content (134.4 px) win; four: height: 10px beats the ratio.
+    check(one && near(one->y, 175.2f), "aspect_ratio_sets_auto_height", detail);
+    check(two && near(two->y, 175.2f + 19.2f + 50), "aspect_ratio_single_number", detail);
+    check(three && near(three->y, 244.4f + 19.2f + 134.4f), "aspect_ratio_grows_to_content", detail);
+    check(four && near(four->y, 398.0f + 19.2f + 10), "aspect_ratio_ignored_with_height", detail);
+    free(parsed.items);
+}
+
 int main(int argument_count, char **arguments)
 {
     const char *fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
@@ -2353,6 +2930,8 @@ int main(int argument_count, char **arguments)
     test_styled();
     test_boxes();
     test_flex_stretch();
+    test_flex_item_nested_block_right_frame();
+    test_aspect_ratio();
     test_absolute_height_from_insets();
     test_tables();
     test_table_model();
@@ -2380,5 +2959,16 @@ int main(int argument_count, char **arguments)
     test_ellipsis_after_box();
     test_zero_width_code_points();
     test_advance_cache();
+    test_positioned_percent_width();
+    test_hit_pointer_events();
+    test_opacity_zero();
+    test_video_op_walked();
+    test_youtube_watch_fixture(fixtures);
+    test_svg_empty_mask();
+    test_transform_containing_block();
+    test_grid();
+    test_list_as_flex();
+    test_root_height_overflow();
+    test_text_selection_over_layout();
     return check_summary("layout");
 }

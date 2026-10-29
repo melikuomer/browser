@@ -1,0 +1,10 @@
+Auto-merging NOTES.md
+CONFLICT (content): Merge conflict in NOTES.md
+Auto-merging PROGRESS.md
+CONFLICT (content): Merge conflict in PROGRESS.md
+Auto-merging src/js/prelude.js
+Auto-merging tests/test_layout.c
+CONFLICT (content): Merge conflict in tests/test_layout.c
+Auto-merging tests/test_web_globals.c
+CONFLICT (content): Merge conflict in tests/test_web_globals.c
+Automatic merge failed; fix conflicts and then commit the result.

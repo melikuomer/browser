@@ -1,0 +1,41 @@
+image 1100x800 shared memory
+ready files=/tmp/drive-126/profile/data/browser cache=/tmp/drive-126/profile/cache/browser core=up
+window 0x200001
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://liber3.eth.limo/ title=
+paint 1 1100x800 tab=0 scroll=0,0
+paint 2 1100x800 tab=0 scroll=0,0
+http 65537 GET https://liber3.eth.limo/ status=200 connection=new encoding=gzip
+chrome tabs=1 active=0 loading=1 progress=0.30 back=0 forward=0 labels=Loading… url=https://liber3.eth.limo/ title=
+paint 3 1100x800 tab=0 scroll=0,0
+http 65538 GET https://liber3.eth.limo/main-es-a04f3513.js status=200 connection=reused encoding=gzip
+http 65539 GET https://liber3.eth.limo/index-7d398efc.css status=200 connection=new encoding=gzip
+present tab=1 bytes=368 items=14 height=726
+paint 4 1100x800 tab=1 scroll=0,0
+paint 5 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=100 items=3 height=726
+paint 6 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Liber3 url=https://liber3.eth.limo/ title=Liber3
+paint 7 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1180 items=42 height=726
+present tab=1 bytes=1196 items=43 height=726
+paint 8 1100x800 tab=1 scroll=0,0
+paint 9 1100x800 tab=1 scroll=0,0
+paint 10 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1196 items=43 height=726
+paint 11 1100x800 tab=1 scroll=0,0
+paint 12 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1244 items=44 height=726
+paint 13 1100x800 tab=1 scroll=0,0
+paint 14 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1300 items=46 height=726
+paint 15 1100x800 tab=1 scroll=0,0
+paint 16 1100x800 tab=1 scroll=0,0
+paint 17 1100x800 tab=1 scroll=0,0
+paint 18 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1300 items=46 height=726
+paint 19 1100x800 tab=1 scroll=0,0
+paint 20 1100x800 tab=1 scroll=0,0
+paint 21 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=1244 items=44 height=726
+paint 22 1100x800 tab=1 scroll=0,0
+paint 23 1100x800 tab=1 scroll=0,0

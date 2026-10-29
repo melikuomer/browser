@@ -1,0 +1,23 @@
+url https://libgen.me
+load_seconds 13
+alive yes
+/home/meliksah/projects/browser-wt/slum/scripts/drive-linux.sh: line 85: /tmp/drive-126/console.txt: No such file or directory
+< {"title":"Libgen","href":"https://libgen.me/","nodes":83,"text":171,"forms":0,"inputs":1}
+-- document/http lines
+http 65537 GET https://libgen.me status=200 connection=new encoding=-
+http 65539 GET https://libgen.me/_nuxt/entry.927f3f44.css status=200 connection=reused encoding=-
+http 65538 GET https://libgen.me/_nuxt/entry.922346a2.js status=200 connection=new encoding=-
+http 131073 GET https://libgen.me/_nuxt/index.62cd6974.css status=200 connection=reused encoding=-
+http 131074 GET https://libgen.me/_nuxt/index.ebf6f322.js status=200 connection=reused encoding=-
+http 196610 GET https://libgen.me/_nuxt/builds/meta/3ed64b0b-4e58-4873-b2ba-1814f31f67fb.json status=200 connection=reused encoding=-
+http 131075 GET https://libgen.me/_nuxt/default.071f5f55.css status=200 connection=reused encoding=-
+http 262146 GET https://libgen.me/_nuxt/default.23f94c9e.js status=200 connection=reused encoding=-
+http 327682 GET https://libgen.me/_nuxt/nuxt-link.e5c0cd6f.js status=200 connection=reused encoding=-
+http 196611 GET https://libgen.me/_nuxt/logotype.5d82c2bc.svg status=200 connection=reused encoding=-
+http 393218 GET https://libgen.me/api/statistics/topic-statistics?topics=l&topics=f&topics=s status=200 connection=reused encoding=-
+http 458754 GET https://libgen.me/_nuxt/donations.97265fd0.css status=200 connection=reused encoding=-
+http 65540 GET https://libgen.me/_nuxt/about.c62765e0.css status=200 connection=reused encoding=-
+http 65544 GET https://libgen.me/_nuxt/donations.bbdab2ed.js status=200 connection=reused encoding=-
+http 524290 GET https://libgen.me/_nuxt/about.08b1344c.js status=200 connection=reused encoding=-
+-- last chrome line
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Libgen url=https://libgen.me/ title=Libgen

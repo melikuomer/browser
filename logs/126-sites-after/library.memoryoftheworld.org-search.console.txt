@@ -1,0 +1,16 @@
+[accorder] dispatchHash: 
+[accorder] dispatchHash → fetchBooks url= books
+[accorder] fetchBooks ENTER url= /books mock= false backend= false
+[accorder] fetchBooks GOT data, _items= 48 _meta= {"total":179766,"page":1,"max_results":48}
+[accorder] fetchBooks DONE, books.length= 48
+> var e=document.querySelector('input'); e ? (e.focus(), 'focused '+e.tagName+' active='+(document.activeElement===e)) : 'NO FIELD'
+< focused INPUT active=true
+> var e=document.querySelector('input'); e ? 'value='+e.value : 'NO FIELD'
+< value=orwell
+[accorder] dispatchHash: #/search/authors/orwell
+[accorder] dispatchHash → fetchBooks url= search/authors/orwell
+[accorder] fetchBooks ENTER url= /search/authors/orwell mock= false backend= false
+[accorder] fetchBooks GOT data, _items= 24 _meta= {"total":24,"page":1,"max_results":48}
+[accorder] fetchBooks DONE, books.length= 24
+> JSON.stringify({title:document.title,href:location.href,nodes:document.getElementsByTagName("*").length,text:(document.body?document.body.innerText.length:-1)})
+< {"title":"Memory of the World Library","href":"https://library.memoryoftheworld.org/#/search/authors/orwell","nodes":340,"text":1469}

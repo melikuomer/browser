@@ -1,8 +1,10 @@
 // The platform half of the Linux skin (#90): the core thread, platform.h's callbacks, paths and
 // identity. Everything here except platform_wake/platform_tell_ui runs on the core thread (or
-// before it starts); what the core shows is copied into App's shared fields under app->lock and
-// the UI thread is told through its pipe. HTTP is linux_http.c, media linux_media.c.
+// before it starts), and platform_video_frame, which the core's media thread calls (#108); what
+// the core shows is copied into App's shared fields under app->lock and the UI thread is told
+// through its pipe. HTTP is linux_http.c, media linux_media.c.
 #include "browser.h"
+#include "download.h"
 #include "error_log.h"
 #include "linux_bindings.h"
 
@@ -13,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -326,51 +329,134 @@ static int make_directories(const char *path)
     return 0;
 }
 
-// A download goes to the download directory under its own name; an existing file of that name
-// is kept and the new one gets " (2)", " (3)"... before the extension.
-static void platform_download(void *context, uint32_t tab, const char *name, const char *type, const uint8_t *bytes, size_t length)
+// Downloads (#134) go to the download directory under the core's name, or the first free
+// "name (n).ext" (download_numbered_name): O_EXCL, so an existing file is never written over.
+// The core has made the name safe already; a '/' is still turned into '_' here, so no name can
+// leave the directory whatever the core sends. Returns the descriptor, -1 when none could be made.
+static int create_download_file(App *app, const char *name, char *path, size_t capacity)
 {
-    (void)tab;
-    (void)type;
-    App *app = context;
     if (make_directories(app->download_directory) != 0)
-        return;
+        return -1;
     char clean[256];
     copy_text(clean, sizeof clean, name && *name ? name : "download");
-    // Path separators and control characters a page may put in a name; a leading dot would hide it.
     for (char *character = clean; *character; character++) {
         if (*character == '/' || (unsigned char)*character < 32)
             *character = '_';
     }
     if (clean[0] == '.')
         clean[0] = '_';
-    const char *dot = strrchr(clean, '.');
-    int stem = dot && dot != clean ? (int)(dot - clean) : (int)strlen(clean);
-    int descriptor = -1;
-    char path[4096 + 300];
-    for (int attempt = 1; attempt < 100 && descriptor < 0; attempt++) {
-        if (attempt == 1)
-            snprintf(path, sizeof path, "%s/%s", app->download_directory, clean);
-        else
-            snprintf(path, sizeof path, "%s/%.*s (%d)%s", app->download_directory, stem, clean, attempt, dot && dot != clean ? dot : "");
-        descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-        if (descriptor < 0 && errno != EEXIST)
-            return;
+    for (uint32_t number = 0; number < 1000; number++) {
+        char candidate[300];
+        download_numbered_name(clean, number, candidate, sizeof candidate);
+        snprintf(path, capacity, "%s/%s", app->download_directory, candidate);
+        int descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (descriptor >= 0)
+            return descriptor;
+        if (errno != EEXIST)
+            return -1;
     }
-    if (descriptor < 0)
-        return;
+    return -1;
+}
+
+static int write_all(int descriptor, const uint8_t *bytes, size_t length)
+{
     size_t done = 0;
     while (done < length) {
         ssize_t count = write(descriptor, bytes + done, length - done);
         if (count < 0 && errno == EINTR)
             continue;
         if (count <= 0)
-            break;
+            return -1;
         done += (size_t)count;
     }
+    return 0;
+}
+
+// A whole download at once (the log export; the core sends page downloads through the calls below).
+static void platform_download(void *context, uint32_t tab, const char *name, const char *type, const uint8_t *bytes, size_t length)
+{
+    (void)tab;
+    (void)type;
+    App *app = context;
+    char path[4096 + 300];
+    int descriptor = create_download_file(app, name, path, sizeof path);
+    if (descriptor < 0)
+        return;
+    int failed = write_all(descriptor, bytes, length);
     close(descriptor);
     if (app->trace)
-        fprintf(stderr, "download %s bytes=%zu\n", path, done);
+        fprintf(stderr, "download %s bytes=%zu%s\n", path, length, failed ? " (write failed)" : "");
+}
+
+typedef struct LinuxDownload {
+    int descriptor;
+    uint64_t written;
+    char path[4096 + 300];
+} LinuxDownload;
+
+static uint64_t platform_download_open(void *context, uint32_t tab, const char *name, const char *type, char *path, size_t capacity)
+{
+    (void)tab;
+    (void)type;
+    App *app = context;
+    LinuxDownload *download = calloc(1, sizeof *download);
+    if (!download)
+        return 0;
+    download->descriptor = create_download_file(app, name, download->path, sizeof download->path);
+    if (download->descriptor < 0) {
+        free(download);
+        return 0;
+    }
+    copy_text(path, capacity, download->path);
+    if (app->trace)
+        fprintf(stderr, "download open %s\n", download->path);
+    return (uint64_t)(uintptr_t)download;
+}
+
+static int platform_download_write(void *context, uint64_t handle, const uint8_t *bytes, size_t length)
+{
+    (void)context;
+    LinuxDownload *download = (LinuxDownload *)(uintptr_t)handle;
+    if (write_all(download->descriptor, bytes, length) != 0)
+        return -1;
+    download->written += length;
+    return 0;
+}
+
+static void platform_download_close(void *context, uint64_t handle, int failed)
+{
+    App *app = context;
+    LinuxDownload *download = (LinuxDownload *)(uintptr_t)handle;
+    close(download->descriptor);
+    if (failed)
+        unlink(download->path);
+    if (app->trace)
+        fprintf(stderr, "download %s %s bytes=%llu\n", failed ? "failed" : "done", download->path, (unsigned long long)download->written);
+    free(download);
+}
+
+// The folder in the desktop's file manager (xdg-open), detached: the core thread does not wait.
+static void platform_download_reveal(void *context, const char *path)
+{
+    App *app = context;
+    char folder[4096 + 300];
+    copy_text(folder, sizeof folder, path);
+    char *slash = strrchr(folder, '/');
+    if (slash && slash != folder)
+        *slash = 0;
+    if (app->trace)
+        fprintf(stderr, "download reveal %s\n", folder);
+    pid_t child = fork();
+    if (child == 0) {
+        // A grandchild runs xdg-open, so nobody has to reap it.
+        if (fork() == 0) {
+            execlp("xdg-open", "xdg-open", folder, (char *)NULL);
+            _exit(127);
+        }
+        _exit(0);
+    }
+    if (child > 0)
+        waitpid(child, NULL, 0);
 }
 
 // log.export is done here, where the core's report (the argument) already is: it goes to the
@@ -580,6 +666,10 @@ static Platform platform_interface(App *app)
     platform.field = platform_field;
     platform.select = platform_select;
     platform.download = platform_download;
+    platform.download_open = platform_download_open;
+    platform.download_write = platform_download_write;
+    platform.download_close = platform_download_close;
+    platform.download_reveal = platform_download_reveal;
     platform.command = platform_command;
     platform.image_ready = platform_image_ready;
     platform.images_dropped = platform_images_dropped;
@@ -639,6 +729,8 @@ static void *core_main(void *argument)
     config.font_metrics = &app->metrics;
     config.user_agent = app->user_agent;
     config.honest_user_agent = app->honest_user_agent;
+    config.build_label = BROWSER_LABEL;
+    config.build_platform = "Linux x86_64";
     config.accept_language = app->accept_language;
     config.environment_json = app->environment;
     config.environment_length = strlen(app->environment);

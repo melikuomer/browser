@@ -1,0 +1,55 @@
+== libgen.pw
+front https://libgen.pw/ selector input query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 9
+alive yes
+< {"title":"Libgen","href":"https://libgen.pw/search?query=orwell&collection=libgen&view=list","nodes":1634,"text":42410}
+-- http
+http 65539 GET https://libgen.pw/_nuxt/entry.927f3f44.css status=200 connection=new encoding=-
+== libgen.me
+front https://libgen.me/ selector input query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 9
+alive yes
+< {"title":"Libgen","href":"https://libgen.me/search?query=orwell&collection=libgen&view=list","nodes":1634,"text":42410}
+-- http
+http 65539 GET https://libgen.me/_nuxt/entry.927f3f44.css status=200 connection=new encoding=-
+== libgen.xyz
+front https://libgen.xyz/ selector input query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 9
+alive yes
+< {"title":"Libgen","href":"https://libgen.xyz/search?query=orwell&collection=libgen&view=list","nodes":1634,"text":42413}
+-- http
+http 65539 GET https://libgen.xyz/_nuxt/entry.927f3f44.css status=200 connection=new encoding=-
+== randombook.org
+front https://Randombook.org/ selector input query orwell
+/home/meliksah/projects/browser-wt/slum/scripts/drive-linux.sh: line 85: /tmp/drive-126/console.txt: No such file or directory
+< focused INPUT active=true
+< value=orwell
+after_seconds 9
+alive yes
+< {"title":"Libgen","href":"https://randombook.org/search?query=orwell&collection=libgen&view=list","nodes":1635,"text":42425}
+-- http
+== liber3.eth.limo
+front https://liber3.eth.limo/ selector input query orwell
+< focused INPUT active=true
+< value=
+after_seconds 9
+alive yes
+< {"title":"Liber3","href":"https://liber3.eth.limo/","nodes":129,"text":73}
+-- http
+http 65537 GET https://liber3.eth.limo/ status=200 connection=new encoding=gzip
+== library.memoryoftheworld.org
+front https://library.memoryoftheworld.org/ selector input query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 9
+alive yes
+< {"title":"Memory of the World Library","href":"https://library.memoryoftheworld.org/#/search/authors/orwell","nodes":340,"text":1469}
+-- http
+http 65537 GET https://library.memoryoftheworld.org/ status=200 connection=new encoding=-
+ALL-DONE

@@ -1,0 +1,7 @@
+zip member browser-m58.apk 5109460 B sha256 ec1a9794d89ad0c0f91d833e62f4c498097dc7f73e02a356193140aab50cbf12
+NAME MISMATCH: its sha256 starts ec1a9794d89a, so it should be named browser-ec1a9794d89a.apk/.exe/-linux
+FILENAME MISMATCH: the page saves ['browser-m58.zip'], expected ['browser-ec1a9794d89a.zip']
+NOT OK
+exit 0
+out/browser-m58.apk: its sha256 starts ec1a9794d89a, so it should be named browser-ec1a9794d89a.apk/.exe/-linux
+exit 1

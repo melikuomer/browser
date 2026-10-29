@@ -1,0 +1,2 @@
+> JSON.stringify({title:document.title,href:location.href,nodes:document.getElementsByTagName("*").length,text:(document.body?document.body.innerText.length:-1),forms:document.forms.length,inputs:document.getElementsByTagName("input").length})
+< {"title":"Sci-Hub","href":"https://sci-hub.ist/","nodes":1101,"text":69928,"forms":1,"inputs":0}

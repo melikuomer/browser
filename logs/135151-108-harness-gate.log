@@ -1,0 +1,1561 @@
+== plain browser
+PASS command_names_unique
+PASS command_rows_complete
+PASS command_find_by_name
+PASS command_find_rejects_other_names
+PASS command_table_has_every_action
+PASS command_rows_match_about_pages
+PASS palette_holds_every_command
+PASS palette_lists_every_command_in_table_order
+PASS palette_prefix_ranks_first
+PASS palette_word_starts_rank_first
+PASS palette_needs_no_space
+PASS palette_ignores_case
+PASS palette_subsequence_across_words
+PASS palette_ties_go_to_the_shorter_name
+PASS palette_no_match_lists_nothing
+PASS palette_argument_after_the_word
+PASS palette_trims_spaces
+PASS palette_lists_about_pages
+PASS palette_filters_about_pages
+PASS palette_unknown_page_is_an_address
+PASS palette_address_lists_nothing
+PASS win32_bindings_resolve
+PASS win32_names_only_from_bindings
+PASS android_bindings_resolve
+PASS android_names_only_from_constants
+PASS linux_bindings_resolve
+PASS linux_names_only_from_bindings
+PASS m24_profile_copied
+PASS m24_first_start_tabs
+PASS m24_first_start_history
+PASS m24_first_start_console
+PASS m24_first_start_stored_page_served
+PASS m24_first_start_cookies_sent
+PASS m24_first_start_search_engine_in_config
+PASS m24_config_written
+PASS m24_session_v4_without_settings
+PASS m24_second_start_tabs
+PASS m24_second_start_history
+PASS m24_second_start_console
+PASS m24_second_start_stored_page_served
+PASS m24_second_start_cookies_sent
+PASS m24_second_start_search_engine_in_config
+PASS m24_pages_and_cookies_untouched
+PASS fixture_example_loads
+PASS fixture_example_title
+PASS fixture_example_presented
+PASS fixture_example_chrome
+PASS typed_address_loads_hackernews
+PASS hackernews_sheet_applied
+PASS typed_url_in_chrome
+PASS back_returns
+PASS text_width_cyrillic_regular
+PASS text_width_cyrillic_bold
+PASS text_width_cyrillic_accent_regular
+PASS text_width_cyrillic_accent_bold
+PASS text_width_greek_regular
+PASS text_width_greek_bold
+PASS text_width_armenian_regular
+PASS text_width_armenian_bold
+PASS text_width_hebrew_points_regular
+PASS text_width_hebrew_points_bold
+PASS text_width_thai_regular
+PASS text_width_thai_bold
+PASS text_each_letter_measured_once
+PASS text_relayout_measures_nothing
+PASS text_canvas_measure
+PASS background_title_starts
+PASS background_tab_title_updates_label
+PASS core_thread_scratch_freed
+PASS console_collapses_repeats_unit
+PASS console_collapses_across_appends
+PASS console_form_feed_clears
+PASS console_repeat_after_clear
+PASS console_partial_line_not_collapsed
+PASS console_capped_on_character_boundary
+PASS redirect_location_percent_encoded
+PASS status_429_keeps_page
+PASS navigation_sec_fetch_headers
+PASS script_sec_fetch_headers
+PASS inserted_script_fetched_like_m18
+PASS fetch_for_script
+PASS script_over_5_mb_runs_whole
+PASS fetch_body_over_5_mb_whole
+PASS request_url_percent_encoded
+PASS cookie_from_redirect_sent_on_next_hop
+PASS charset_from_header_windows_1254
+PASS charset_from_meta_iso_8859_9
+PASS first_paint_before_scripts
+PASS repeated_sheet_fetched_once
+PASS repeated_sheet_at_last_position
+PASS sheets_fetched_in_parallel
+PASS scripts_keep_document_order
+PASS scripts_fetched_in_parallel
+PASS script_navigation_lands
+PASS form_post_submission
+PASS console_collapses_repeats
+PASS event_source_pieces_arrive
+PASS synchronous_xhr_waits_for_its_fetch
+PASS send_beacon_posts_through_core
+PASS tap_focuses_field_for_the_platform
+PASS platform_edit_reaches_page
+PASS worker_script_over_http
+PASS import_scripts_in_order
+PASS import_scripts_missing_is_network_error
+PASS import_scripts_needs_javascript_type
+PASS fetch_in_worker_through_core
+PASS worker_fetch_sends_same_origin_cookies
+PASS sync_xhr_in_worker
+PASS module_worker_imports
+PASS event_source_in_worker
+PASS streamed_body_in_worker
+PASS data_url_worker
+PASS nested_worker_requests_go_through_parent
+PASS nested_worker_stream_through_parent
+PASS missing_worker_script_fires_error
+PASS html_worker_script_refused
+PASS load_failure_said_on_console
+PASS workers_after_navigation
+PASS command_navigate_address
+PASS command_navigate_words_search
+PASS command_back
+PASS command_forward
+PASS command_search_engine_custom
+PASS command_bad_argument_is_reported
+PASS command_search_engine_named
+PASS command_reload
+PASS command_stop_keeps_the_shown_page
+PASS command_tab_new
+PASS command_tab_new_with_address
+PASS command_tab_next_previous_wrap
+PASS command_tab_switch
+PASS command_tab_close_and_reopen
+PASS command_tab_close_by_id
+PASS command_tab_reopen_until_empty
+PASS command_find_first
+PASS command_find_next_scrolls
+PASS command_find_wraps
+PASS command_find_none
+PASS command_without_its_text_opens_the_palette
+PASS command_cookies_clear
+PASS command_cache_clear
+PASS command_about_page_in_new_tab
+PASS command_skin_rows_reach_the_skin
+PASS command_log_export_report_redacted
+PASS command_unknown_is_reported
+PASS features_on_baseline
+PASS javascript_off_no_context
+PASS javascript_off_script_never_requested
+PASS javascript_off_console_says_so
+PASS javascript_off_noscript_is_content
+PASS javascript_off_link_followed
+PASS javascript_off_form_submits
+PASS tab_entry_over_site_entry
+PASS images_off_never_requested
+PASS workers_off_no_worker
+PASS workers_off_no_thread
+PASS script_cache_off_untouched
+PASS script_cache_on_writes
+PASS ua_honest_everywhere
+PASS ua_honest_no_vendor_claim
+PASS ua_chrome_everywhere
+PASS site_javascript_toggles_and_reloads
+PASS site_javascript_toggles_back
+PASS config_set_refuses_unknown_key
+PASS config_file_has_site_entries
+PASS bad_config_kept_as_config_bad
+PASS push_state_entry
+PASS back_from_pushed_entry
+PASS switch_tab_shows_its_page
+PASS session_restores_tabs
+PASS restore_shows_stored_copy_first
+PASS network_copy_replaces_stored
+PASS restored_history_goes_back
+PASS close_tab
+PASS cancelled_requests_release_their_slots
+PASS second_round_reuses_slots
+  (slots made: 60 after round one, 60 after round two; the server saw 3 of 24 fetches and 3 of 24 EventSources cancelled in their own turn, 186 platform cancels in all)
+PASS page_made_at_most_four_slots
+PASS four_streams_fill_the_table
+  (full table, page side: {"fetch":"TypeError: Failed to fetch: out of memory","xhr":"error 0","script":"error","image":"error"})
+  (full table, navigation to /landing: tab url http://127.0.0.1:41579/landing, title "", loading 1; chrome url http://127.0.0.1:41579/landing, loading 1, progress 0.05)
+  (full table, console: )
+PASS navigation_after_the_table_frees
+suite browser: passed 179 failed 0 skipped 0
+exit 0
+== plain media_element
+PASS parsed_video_event_sequence
+PASS metadata_attributes
+PASS progress_seen
+PASS play_promise_resolves
+PASS plays_to_the_end
+PASS event_sequence_through_end
+PASS frames_reach_the_skin
+PASS video_decoder_knows_its_surface
+PASS playback_quality
+PASS audio_sink_drives_the_clock
+PASS seek_events
+PASS seek_position
+PASS loop_seeks_to_start
+PASS unmuted_play_without_gesture_rejects
+PASS can_play_type
+PASS errors_not_media_and_missing
+PASS about_media_lists_the_element
+PASS about_media_shows_the_pace
+PASS navigation_ends_media_resources
+PASS about_media_platform_counts
+PASS source_children_selection
+PASS mp3_audio_plays_to_its_end
+PASS audio_element_has_no_video_size
+PASS muted_audio_plays
+PASS sink_told_muted
+PASS sink_told_new_volume
+PASS sink_told_only_on_change
+PASS controls_video_ready
+PASS tap_on_controls_plays_unmuted
+PASS second_tap_pauses
+PASS no_decoders_can_play_type
+PASS no_decoders_element_errors
+PASS is_type_supported
+PASS mse_open_append_end
+PASS mse_element_ready
+PASS mse_plays_to_the_end
+PASS mse_add_source_buffer_unsupported
+PASS mse_not_supported_error
+  (stalled 1000 ms: inline (before #108) 0 pictures, longest gap 800 ms; media thread 20 pictures, longest gap 43 ms, worst A/V 1 ms over 20; inline stall 1000 ms)
+PASS stall_pictures_keep_coming
+PASS stall_longest_picture_gap
+PASS stall_av_sync_within_bound
+PASS threaded_seek_events
+PASS threaded_seek_shows_nothing_older
+PASS threaded_switch_plays
+PASS threaded_switch_old_pictures_stop
+PASS threaded_events_reach_the_page_on_time
+PASS threaded_pause_play
+PASS about_media_threaded
+PASS threaded_switch_mse_plays
+PASS threaded_switch_mse_appended
+PASS threaded_switch_mse_plays_on
+  (inline: across the switch: 50 pictures, pts 208..2583 ms, longest gap 376 ms, 0 backwards; decoders opened 1 -> 2)
+PASS inline_switch_mse_reopens_once
+PASS threaded_switch_mse_plays
+PASS threaded_switch_mse_appended
+PASS threaded_switch_mse_plays_on
+  (media thread: across the switch: 50 pictures, pts 208..2583 ms, longest gap 375 ms, 0 backwards; decoders opened 1 -> 2)
+PASS threaded_switch_mse_reopens_once
+PASS inline_mse_plays
+PASS inline_mse_huge_appended
+  (inline: 30001884 bytes appended in 80 ms (append task to updateend); pictures in that span 1, longest gap 80 ms; core holds of the media lock: append 6, longest 10.2 ms, p99 10.2 ms; other longest 0.3 ms)
+PASS threaded_mse_plays
+PASS threaded_mse_huge_appended
+  (media thread: 30001884 bytes appended in 76 ms (append task to updateend); pictures in that span 2, longest gap 42 ms; core holds of the media lock: append 6, longest 8.4 ms, p99 8.4 ms; other longest 0.1 ms)
+PASS threaded_huge_append_keeps_pictures
+suite media_element: passed 61 failed 0 skipped 0
+exit 0
+== plain about
+PASS inspected_page_loads
+PASS second_tab_opens
+PASS about_url_names_the_previous_tab
+PASS about_heading
+PASS about_links_every_page
+PASS about_names_inspected_tab
+PASS about_fits_412
+PASS about_no_uncaught
+PASS dom_url
+PASS dom_counts_every_element
+PASS dom_tree_is_collapsible
+PASS dom_rows_name_tags
+PASS dom_body_has_computed_style
+PASS dom_fits_412
+PASS dom_no_uncaught
+PASS dom_subtree_roots_at_node
+PASS layout_row_per_box
+PASS layout_at_inspected_width
+PASS layout_wireframe
+PASS layout_fits_412
+PASS layout_no_uncaught
+PASS displaylist_row_per_item
+PASS displaylist_kinds
+PASS displaylist_clip_column
+PASS displaylist_fits_412
+PASS displaylist_no_uncaught
+PASS memory_every_lifetime
+PASS memory_high_water
+PASS memory_inspected_page_arena
+PASS memory_fits_412
+PASS memory_no_uncaught
+PASS fetch_requests_started
+PASS fetch_bytes_received
+PASS fetch_none_in_flight
+PASS fetch_cancelled_row
+PASS fetch_fits_412
+PASS fetch_no_uncaught
+PASS scriptcache_none_without_directory
+PASS scriptcache_fits_412
+PASS workers_page
+PASS workers_fits_412
+PASS timing_layout_passes
+PASS timing_inspected_first_paint
+PASS timing_fits_412
+PASS timing_no_uncaught
+PASS log_shows_entries
+PASS log_fits_412
+PASS log_no_uncaught
+PASS about_link_followed_from_about_page
+PASS unknown_about_page
+PASS explicit_tab_wins
+PASS missing_tab_said
+PASS navigate_post_takes_about
+PASS about_blank_is_empty
+PASS inspected_display_list_unchanged
+PASS inspected_page_arena_untouched
+PASS inspected_dom_unchanged
+PASS web_page_link_to_about_refused
+PASS same_tab_url
+PASS same_tab_inspects_the_page_it_replaces
+PASS back_from_about_page
+PASS scriptcache_misses
+PASS scriptcache_entries_name_urls
+PASS scriptcache_writer_queue_row
+PASS scriptcache_entries_fits_412
+PASS scriptcache_no_uncaught
+PASS worker_page_runs
+PASS workers_lists_running_worker
+PASS workers_counts_threads
+PASS workers_list_fits_412
+PASS workers_no_uncaught
+PASS workers_terminated_let_go
+suite about: passed 72 failed 0 skipped 0
+exit 0
+== asan browser
+PASS command_names_unique
+PASS command_rows_complete
+PASS command_find_by_name
+PASS command_find_rejects_other_names
+PASS command_table_has_every_action
+PASS command_rows_match_about_pages
+PASS palette_holds_every_command
+PASS palette_lists_every_command_in_table_order
+PASS palette_prefix_ranks_first
+PASS palette_word_starts_rank_first
+PASS palette_needs_no_space
+PASS palette_ignores_case
+PASS palette_subsequence_across_words
+PASS palette_ties_go_to_the_shorter_name
+PASS palette_no_match_lists_nothing
+PASS palette_argument_after_the_word
+PASS palette_trims_spaces
+PASS palette_lists_about_pages
+PASS palette_filters_about_pages
+PASS palette_unknown_page_is_an_address
+PASS palette_address_lists_nothing
+PASS win32_bindings_resolve
+PASS win32_names_only_from_bindings
+PASS android_bindings_resolve
+PASS android_names_only_from_constants
+PASS linux_bindings_resolve
+PASS linux_names_only_from_bindings
+PASS m24_profile_copied
+PASS m24_first_start_tabs
+PASS m24_first_start_history
+PASS m24_first_start_console
+PASS m24_first_start_stored_page_served
+PASS m24_first_start_cookies_sent
+PASS m24_first_start_search_engine_in_config
+PASS m24_config_written
+PASS m24_session_v4_without_settings
+PASS m24_second_start_tabs
+PASS m24_second_start_history
+PASS m24_second_start_console
+PASS m24_second_start_stored_page_served
+PASS m24_second_start_cookies_sent
+PASS m24_second_start_search_engine_in_config
+PASS m24_pages_and_cookies_untouched
+PASS fixture_example_loads
+PASS fixture_example_title
+PASS fixture_example_presented
+PASS fixture_example_chrome
+PASS typed_address_loads_hackernews
+PASS hackernews_sheet_applied
+PASS typed_url_in_chrome
+PASS back_returns
+PASS text_width_cyrillic_regular
+PASS text_width_cyrillic_bold
+PASS text_width_cyrillic_accent_regular
+PASS text_width_cyrillic_accent_bold
+PASS text_width_greek_regular
+PASS text_width_greek_bold
+PASS text_width_armenian_regular
+PASS text_width_armenian_bold
+PASS text_width_hebrew_points_regular
+PASS text_width_hebrew_points_bold
+PASS text_width_thai_regular
+PASS text_width_thai_bold
+PASS text_each_letter_measured_once
+PASS text_relayout_measures_nothing
+PASS text_canvas_measure
+PASS background_title_starts
+PASS background_tab_title_updates_label
+PASS core_thread_scratch_freed
+PASS console_collapses_repeats_unit
+PASS console_collapses_across_appends
+PASS console_form_feed_clears
+PASS console_repeat_after_clear
+PASS console_partial_line_not_collapsed
+PASS console_capped_on_character_boundary
+PASS redirect_location_percent_encoded
+PASS status_429_keeps_page
+PASS navigation_sec_fetch_headers
+PASS script_sec_fetch_headers
+PASS inserted_script_fetched_like_m18
+PASS fetch_for_script
+PASS script_over_5_mb_runs_whole
+PASS fetch_body_over_5_mb_whole
+PASS request_url_percent_encoded
+PASS cookie_from_redirect_sent_on_next_hop
+PASS charset_from_header_windows_1254
+PASS charset_from_meta_iso_8859_9
+PASS first_paint_before_scripts
+PASS repeated_sheet_fetched_once
+PASS repeated_sheet_at_last_position
+PASS sheets_fetched_in_parallel
+PASS scripts_keep_document_order
+PASS scripts_fetched_in_parallel
+PASS script_navigation_lands
+PASS form_post_submission
+PASS console_collapses_repeats
+PASS event_source_pieces_arrive
+PASS synchronous_xhr_waits_for_its_fetch
+PASS send_beacon_posts_through_core
+PASS tap_focuses_field_for_the_platform
+PASS platform_edit_reaches_page
+PASS worker_script_over_http
+PASS import_scripts_in_order
+PASS import_scripts_missing_is_network_error
+PASS import_scripts_needs_javascript_type
+PASS fetch_in_worker_through_core
+PASS worker_fetch_sends_same_origin_cookies
+PASS sync_xhr_in_worker
+PASS module_worker_imports
+PASS event_source_in_worker
+PASS streamed_body_in_worker
+PASS data_url_worker
+PASS nested_worker_requests_go_through_parent
+PASS nested_worker_stream_through_parent
+PASS missing_worker_script_fires_error
+PASS html_worker_script_refused
+PASS load_failure_said_on_console
+PASS workers_after_navigation
+PASS command_navigate_address
+PASS command_navigate_words_search
+PASS command_back
+PASS command_forward
+PASS command_search_engine_custom
+PASS command_bad_argument_is_reported
+PASS command_search_engine_named
+PASS command_reload
+PASS command_stop_keeps_the_shown_page
+PASS command_tab_new
+PASS command_tab_new_with_address
+PASS command_tab_next_previous_wrap
+PASS command_tab_switch
+PASS command_tab_close_and_reopen
+PASS command_tab_close_by_id
+PASS command_tab_reopen_until_empty
+PASS command_find_first
+PASS command_find_next_scrolls
+PASS command_find_wraps
+PASS command_find_none
+PASS command_without_its_text_opens_the_palette
+PASS command_cookies_clear
+PASS command_cache_clear
+PASS command_about_page_in_new_tab
+PASS command_skin_rows_reach_the_skin
+PASS command_log_export_report_redacted
+PASS command_unknown_is_reported
+PASS features_on_baseline
+PASS javascript_off_no_context
+PASS javascript_off_script_never_requested
+PASS javascript_off_console_says_so
+PASS javascript_off_noscript_is_content
+PASS javascript_off_link_followed
+PASS javascript_off_form_submits
+PASS tab_entry_over_site_entry
+PASS images_off_never_requested
+PASS workers_off_no_worker
+PASS workers_off_no_thread
+PASS script_cache_off_untouched
+PASS script_cache_on_writes
+PASS ua_honest_everywhere
+PASS ua_honest_no_vendor_claim
+PASS ua_chrome_everywhere
+PASS site_javascript_toggles_and_reloads
+PASS site_javascript_toggles_back
+PASS config_set_refuses_unknown_key
+PASS config_file_has_site_entries
+PASS bad_config_kept_as_config_bad
+PASS push_state_entry
+PASS back_from_pushed_entry
+PASS switch_tab_shows_its_page
+PASS session_restores_tabs
+PASS restore_shows_stored_copy_first
+PASS network_copy_replaces_stored
+PASS restored_history_goes_back
+PASS close_tab
+PASS cancelled_requests_release_their_slots
+PASS second_round_reuses_slots
+  (slots made: 60 after round one, 60 after round two; the server saw 2 of 24 fetches and 2 of 24 EventSources cancelled in their own turn, 186 platform cancels in all)
+PASS page_made_at_most_four_slots
+PASS four_streams_fill_the_table
+  (full table, page side: {"fetch":"TypeError: Failed to fetch: out of memory","xhr":"error 0","script":"error","image":"error"})
+  (full table, navigation to /landing: tab url http://127.0.0.1:34355/landing, title "", loading 1; chrome url http://127.0.0.1:34355/landing, loading 1, progress 0.05)
+  (full table, console: )
+PASS navigation_after_the_table_frees
+suite browser: passed 179 failed 0 skipped 0
+exit 0
+== asan media_element
+PASS parsed_video_event_sequence
+PASS metadata_attributes
+PASS progress_seen
+PASS play_promise_resolves
+PASS plays_to_the_end
+PASS event_sequence_through_end
+PASS frames_reach_the_skin
+PASS video_decoder_knows_its_surface
+PASS playback_quality
+PASS audio_sink_drives_the_clock
+PASS seek_events
+PASS seek_position
+PASS loop_seeks_to_start
+PASS unmuted_play_without_gesture_rejects
+PASS can_play_type
+PASS errors_not_media_and_missing
+PASS about_media_lists_the_element
+PASS about_media_shows_the_pace
+PASS navigation_ends_media_resources
+PASS about_media_platform_counts
+PASS source_children_selection
+PASS mp3_audio_plays_to_its_end
+PASS audio_element_has_no_video_size
+PASS muted_audio_plays
+PASS sink_told_muted
+PASS sink_told_new_volume
+PASS sink_told_only_on_change
+PASS controls_video_ready
+PASS tap_on_controls_plays_unmuted
+PASS second_tap_pauses
+PASS no_decoders_can_play_type
+PASS no_decoders_element_errors
+PASS is_type_supported
+PASS mse_open_append_end
+PASS mse_element_ready
+PASS mse_plays_to_the_end
+PASS mse_add_source_buffer_unsupported
+PASS mse_not_supported_error
+  (stalled 999 ms: inline (before #108) 0 pictures, longest gap 801 ms; media thread 19 pictures, longest gap 43 ms, worst A/V 2 ms over 19; inline stall 1001 ms)
+PASS stall_pictures_keep_coming
+PASS stall_longest_picture_gap
+PASS stall_av_sync_within_bound
+PASS threaded_seek_events
+PASS threaded_seek_shows_nothing_older
+PASS threaded_switch_plays
+PASS threaded_switch_old_pictures_stop
+PASS threaded_events_reach_the_page_on_time
+PASS threaded_pause_play
+PASS about_media_threaded
+PASS threaded_switch_mse_plays
+PASS threaded_switch_mse_appended
+PASS threaded_switch_mse_plays_on
+  (inline: across the switch: 49 pictures, pts 250..2583 ms, longest gap 375 ms, 0 backwards; decoders opened 1 -> 2)
+PASS inline_switch_mse_reopens_once
+PASS threaded_switch_mse_plays
+PASS threaded_switch_mse_appended
+PASS threaded_switch_mse_plays_on
+  (media thread: across the switch: 49 pictures, pts 250..2583 ms, longest gap 375 ms, 0 backwards; decoders opened 1 -> 2)
+PASS threaded_switch_mse_reopens_once
+PASS inline_mse_plays
+PASS inline_mse_huge_appended
+  (inline: 30001884 bytes appended in 232 ms (append task to updateend); pictures in that span 1, longest gap 232 ms; core holds of the media lock: append 6, longest 35.9 ms, p99 35.9 ms; other longest 1.1 ms)
+PASS threaded_mse_plays
+PASS threaded_mse_huge_appended
+  (media thread: 30001884 bytes appended in 242 ms (append task to updateend); pictures in that span 6, longest gap 42 ms; core holds of the media lock: append 6, longest 20.6 ms, p99 20.6 ms; other longest 0.9 ms)
+suite media_element: passed 60 failed 0 skipped 0
+exit 0
+== asan about
+PASS inspected_page_loads
+PASS second_tab_opens
+PASS about_url_names_the_previous_tab
+PASS about_heading
+PASS about_links_every_page
+PASS about_names_inspected_tab
+PASS about_fits_412
+PASS about_no_uncaught
+PASS dom_url
+PASS dom_counts_every_element
+PASS dom_tree_is_collapsible
+PASS dom_rows_name_tags
+PASS dom_body_has_computed_style
+PASS dom_fits_412
+PASS dom_no_uncaught
+PASS dom_subtree_roots_at_node
+PASS layout_row_per_box
+PASS layout_at_inspected_width
+PASS layout_wireframe
+PASS layout_fits_412
+PASS layout_no_uncaught
+PASS displaylist_row_per_item
+PASS displaylist_kinds
+PASS displaylist_clip_column
+PASS displaylist_fits_412
+PASS displaylist_no_uncaught
+PASS memory_every_lifetime
+PASS memory_high_water
+PASS memory_inspected_page_arena
+PASS memory_fits_412
+PASS memory_no_uncaught
+PASS fetch_requests_started
+PASS fetch_bytes_received
+PASS fetch_none_in_flight
+PASS fetch_cancelled_row
+PASS fetch_fits_412
+PASS fetch_no_uncaught
+PASS scriptcache_none_without_directory
+PASS scriptcache_fits_412
+PASS workers_page
+PASS workers_fits_412
+PASS timing_layout_passes
+PASS timing_inspected_first_paint
+PASS timing_fits_412
+PASS timing_no_uncaught
+PASS log_shows_entries
+PASS log_fits_412
+PASS log_no_uncaught
+PASS about_link_followed_from_about_page
+PASS unknown_about_page
+PASS explicit_tab_wins
+PASS missing_tab_said
+PASS navigate_post_takes_about
+PASS about_blank_is_empty
+PASS inspected_display_list_unchanged
+PASS inspected_page_arena_untouched
+PASS inspected_dom_unchanged
+PASS web_page_link_to_about_refused
+PASS same_tab_url
+PASS same_tab_inspects_the_page_it_replaces
+PASS back_from_about_page
+PASS scriptcache_misses
+PASS scriptcache_entries_name_urls
+PASS scriptcache_writer_queue_row
+PASS scriptcache_entries_fits_412
+PASS scriptcache_no_uncaught
+PASS worker_page_runs
+PASS workers_lists_running_worker
+PASS workers_counts_threads
+PASS workers_list_fits_412
+PASS workers_no_uncaught
+PASS workers_terminated_let_go
+suite about: passed 72 failed 0 skipped 0
+exit 0
+== tsan browser
+/home/meliksah/projects/browser-wt/vthread/src/c/error_log.c: In function ‘format_into’:
+/home/meliksah/projects/browser-wt/vthread/src/c/error_log.c:229:13: warning: ‘atomic_thread_fence’ is not supported with ‘-fsanitize=thread’ [-Wtsan]
+  229 |             __atomic_thread_fence(__ATOMIC_ACQUIRE);
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+PASS command_names_unique
+PASS command_rows_complete
+PASS command_find_by_name
+PASS command_find_rejects_other_names
+PASS command_table_has_every_action
+PASS command_rows_match_about_pages
+PASS palette_holds_every_command
+PASS palette_lists_every_command_in_table_order
+PASS palette_prefix_ranks_first
+PASS palette_word_starts_rank_first
+PASS palette_needs_no_space
+PASS palette_ignores_case
+PASS palette_subsequence_across_words
+PASS palette_ties_go_to_the_shorter_name
+PASS palette_no_match_lists_nothing
+PASS palette_argument_after_the_word
+PASS palette_trims_spaces
+PASS palette_lists_about_pages
+PASS palette_filters_about_pages
+PASS palette_unknown_page_is_an_address
+PASS palette_address_lists_nothing
+PASS win32_bindings_resolve
+PASS win32_names_only_from_bindings
+PASS android_bindings_resolve
+PASS android_names_only_from_constants
+PASS linux_bindings_resolve
+PASS linux_names_only_from_bindings
+PASS m24_profile_copied
+PASS m24_first_start_tabs
+PASS m24_first_start_history
+PASS m24_first_start_console
+PASS m24_first_start_stored_page_served
+PASS m24_first_start_cookies_sent
+PASS m24_first_start_search_engine_in_config
+PASS m24_config_written
+PASS m24_session_v4_without_settings
+PASS m24_second_start_tabs
+PASS m24_second_start_history
+PASS m24_second_start_console
+PASS m24_second_start_stored_page_served
+PASS m24_second_start_cookies_sent
+PASS m24_second_start_search_engine_in_config
+PASS m24_pages_and_cookies_untouched
+PASS fixture_example_loads
+PASS fixture_example_title
+PASS fixture_example_presented
+PASS fixture_example_chrome
+PASS typed_address_loads_hackernews
+PASS hackernews_sheet_applied
+PASS typed_url_in_chrome
+PASS back_returns
+PASS text_width_cyrillic_regular
+PASS text_width_cyrillic_bold
+PASS text_width_cyrillic_accent_regular
+PASS text_width_cyrillic_accent_bold
+PASS text_width_greek_regular
+PASS text_width_greek_bold
+PASS text_width_armenian_regular
+PASS text_width_armenian_bold
+PASS text_width_hebrew_points_regular
+PASS text_width_hebrew_points_bold
+PASS text_width_thai_regular
+PASS text_width_thai_bold
+PASS text_each_letter_measured_once
+PASS text_relayout_measures_nothing
+PASS text_canvas_measure
+PASS background_title_starts
+PASS background_tab_title_updates_label
+PASS core_thread_scratch_freed
+PASS console_collapses_repeats_unit
+PASS console_collapses_across_appends
+PASS console_form_feed_clears
+PASS console_repeat_after_clear
+PASS console_partial_line_not_collapsed
+PASS console_capped_on_character_boundary
+PASS redirect_location_percent_encoded
+PASS status_429_keeps_page
+PASS navigation_sec_fetch_headers
+PASS script_sec_fetch_headers
+PASS inserted_script_fetched_like_m18
+==================
+WARNING: ThreadSanitizer: data race (pid=761174)
+  Read of size 8 at 0x7fffffffbf58 by thread T42:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:327 (test_browser+0x46b31) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Previous write of size 8 at 0x7fffffffbf58 by main thread:
+    #0 host_run_until /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1093 (test_browser+0x487db) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #1 host_run_for /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1137 (test_browser+0x48be5) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 network_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:605 (test_browser+0x42a0f) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2058 (test_browser+0x42a0f)
+
+  Location is stack of main thread.
+
+  Location is global '<null>' at 0x000000000000 ([stack]+0x1df58)
+
+  Thread T42 (tid=762126, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 network_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:603 (test_browser+0x42a02) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2058 (test_browser+0x42a02)
+
+SUMMARY: ThreadSanitizer: data race /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:327 in http_main
+==================
+PASS fetch_for_script
+PASS script_over_5_mb_runs_whole
+PASS fetch_body_over_5_mb_whole
+PASS request_url_percent_encoded
+PASS cookie_from_redirect_sent_on_next_hop
+PASS charset_from_header_windows_1254
+PASS charset_from_meta_iso_8859_9
+PASS first_paint_before_scripts
+PASS repeated_sheet_fetched_once
+PASS repeated_sheet_at_last_position
+PASS sheets_fetched_in_parallel
+PASS scripts_keep_document_order
+PASS scripts_fetched_in_parallel
+PASS script_navigation_lands
+PASS form_post_submission
+PASS console_collapses_repeats
+PASS event_source_pieces_arrive
+PASS synchronous_xhr_waits_for_its_fetch
+PASS send_beacon_posts_through_core
+PASS tap_focuses_field_for_the_platform
+PASS platform_edit_reaches_page
+PASS worker_script_over_http
+PASS import_scripts_in_order
+PASS import_scripts_missing_is_network_error
+PASS import_scripts_needs_javascript_type
+PASS fetch_in_worker_through_core
+PASS worker_fetch_sends_same_origin_cookies
+PASS sync_xhr_in_worker
+PASS module_worker_imports
+PASS event_source_in_worker
+PASS streamed_body_in_worker
+==================
+WARNING: ThreadSanitizer: data race (pid=761174)
+  Read of size 8 at 0x7fffffffbf58 by thread T152:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:358 (test_browser+0x47114) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Previous write of size 8 at 0x7fffffffbf58 by main thread:
+    #0 host_run_until /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1093 (test_browser+0x487db) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #1 host_run_for /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1137 (test_browser+0x48be5) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 until_value /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:907 (test_browser+0x3e135) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 worker_case /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:922 (test_browser+0x3e135)
+    #4 worker_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:942 (test_browser+0x4357d) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2060 (test_browser+0x4357d)
+
+  Location is stack of main thread.
+
+  Location is global '<null>' at 0x000000000000 ([stack]+0x1df58)
+
+  Thread T152 (tid=762465, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 handle_event /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1041 (test_browser+0x4d3ec) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 process_buffer /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1060 (test_browser+0x4d3ec)
+    #8 browser_run /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1127 (test_browser+0x4d3ec)
+    #9 host_run_until /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1077 (test_browser+0x48a77) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 host_run_for /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1137 (test_browser+0x48be5) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #11 until_value /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:907 (test_browser+0x3e135) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #12 worker_case /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:922 (test_browser+0x3e135)
+    #13 worker_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:941 (test_browser+0x43555) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #14 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2060 (test_browser+0x43555)
+
+SUMMARY: ThreadSanitizer: data race /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:358 in http_main
+==================
+PASS data_url_worker
+PASS nested_worker_requests_go_through_parent
+PASS nested_worker_stream_through_parent
+PASS missing_worker_script_fires_error
+PASS html_worker_script_refused
+PASS load_failure_said_on_console
+PASS workers_after_navigation
+PASS command_navigate_address
+PASS command_navigate_words_search
+PASS command_back
+PASS command_forward
+PASS command_search_engine_custom
+PASS command_bad_argument_is_reported
+PASS command_search_engine_named
+PASS command_reload
+PASS command_stop_keeps_the_shown_page
+PASS command_tab_new
+PASS command_tab_new_with_address
+PASS command_tab_next_previous_wrap
+PASS command_tab_switch
+PASS command_tab_close_and_reopen
+PASS command_tab_close_by_id
+PASS command_tab_reopen_until_empty
+PASS command_find_first
+PASS command_find_next_scrolls
+PASS command_find_wraps
+PASS command_find_none
+PASS command_without_its_text_opens_the_palette
+PASS command_cookies_clear
+PASS command_cache_clear
+PASS command_about_page_in_new_tab
+PASS command_skin_rows_reach_the_skin
+PASS command_log_export_report_redacted
+PASS command_unknown_is_reported
+PASS features_on_baseline
+PASS javascript_off_no_context
+PASS javascript_off_script_never_requested
+PASS javascript_off_console_says_so
+PASS javascript_off_noscript_is_content
+PASS javascript_off_link_followed
+PASS javascript_off_form_submits
+PASS tab_entry_over_site_entry
+PASS images_off_never_requested
+PASS workers_off_no_worker
+PASS workers_off_no_thread
+PASS script_cache_off_untouched
+PASS script_cache_on_writes
+PASS ua_honest_everywhere
+PASS ua_honest_no_vendor_claim
+PASS ua_chrome_everywhere
+PASS site_javascript_toggles_and_reloads
+PASS site_javascript_toggles_back
+PASS config_set_refuses_unknown_key
+PASS config_file_has_site_entries
+PASS bad_config_kept_as_config_bad
+PASS push_state_entry
+PASS back_from_pushed_entry
+PASS switch_tab_shows_its_page
+PASS session_restores_tabs
+PASS restore_shows_stored_copy_first
+PASS network_copy_replaces_stored
+PASS restored_history_goes_back
+PASS close_tab
+==================
+WARNING: ThreadSanitizer: data race (pid=761174)
+  Read of size 8 at 0x7fffffffbf58 by thread T342:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:327 (test_browser+0x46b31) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Previous write of size 8 at 0x7fffffffbf58 by thread T339:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:358 (test_browser+0x47133) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Location is stack of main thread.
+
+  Location is global '<null>' at 0x000000000000 ([stack]+0x1df58)
+
+  Thread T342 (tid=763282, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:872 (test_browser+0x3a94d) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+  Thread T339 (tid=763279, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:872 (test_browser+0x3a94d) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+SUMMARY: ThreadSanitizer: data race /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:327 in http_main
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=761174)
+  Write of size 8 at 0x7fffffffbf58 by thread T342:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:327 (test_browser+0x46b49) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Previous write of size 8 at 0x7fffffffbf58 by thread T344:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:358 (test_browser+0x47133) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Location is stack of main thread.
+
+  Location is global '<null>' at 0x000000000000 ([stack]+0x1df58)
+
+  Thread T342 (tid=763282, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:872 (test_browser+0x3a94d) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+  Thread T344 (tid=763284, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:872 (test_browser+0x3a94d) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+SUMMARY: ThreadSanitizer: data race /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:327 in http_main
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=761174)
+  Write of size 8 at 0x7fffffffbf58 by thread T338:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:358 (test_browser+0x47133) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Previous write of size 8 at 0x7fffffffbf58 by thread T339:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:358 (test_browser+0x47133) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Location is stack of main thread.
+
+  Location is global '<null>' at 0x000000000000 ([stack]+0x1df58)
+
+  Thread T338 (tid=763278, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:872 (test_browser+0x3a94d) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+  Thread T339 (tid=763279, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:872 (test_browser+0x3a94d) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+SUMMARY: ThreadSanitizer: data race /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:358 in http_main
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=761174)
+  Write of size 8 at 0x7fffffffbf58 by thread T345:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:398 (test_browser+0x47548) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Previous write of size 8 at 0x7fffffffbf58 by thread T347:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:358 (test_browser+0x47133) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Location is stack of main thread.
+
+  Location is global '<null>' at 0x000000000000 ([stack]+0x1df58)
+
+  Thread T345 (tid=763285, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:872 (test_browser+0x3a94d) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+  Thread T347 (tid=763287, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:872 (test_browser+0x3a94d) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+SUMMARY: ThreadSanitizer: data race /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:398 in http_main
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=761174)
+  Write of size 8 at 0x7fffffffbf58 by thread T398:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:327 (test_browser+0x46b49) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Previous write of size 8 at 0x7fffffffbf58 by thread T347:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:398 (test_browser+0x47548) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Location is stack of main thread.
+
+  Location is global '<null>' at 0x000000000000 ([stack]+0x1df58)
+
+  Thread T398 (tid=763340, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:872 (test_browser+0x3a94d) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+  Thread T347 (tid=763287, finished) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:872 (test_browser+0x3a94d) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+SUMMARY: ThreadSanitizer: data race /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:327 in http_main
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=761174)
+  Write of size 8 at 0x7fffffffbf58 by thread T400:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:327 (test_browser+0x46b49) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Previous write of size 8 at 0x7fffffffbf58 by thread T401:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:327 (test_browser+0x46b49) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Location is stack of main thread.
+
+  Location is global '<null>' at 0x000000000000 ([stack]+0x1df58)
+
+  Thread T400 (tid=763342, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:872 (test_browser+0x3a94d) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+  Thread T401 (tid=763343, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:872 (test_browser+0x3a94d) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+SUMMARY: ThreadSanitizer: data race /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:327 in http_main
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=761174)
+  Read of size 8 at 0x7fffffffbf58 by thread T416:
+    #0 post_complete /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:156 (test_browser+0x45347) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #1 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:466 (test_browser+0x46f9a) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Previous write of size 8 at 0x7fffffffbf58 by thread T413:
+    #0 post_complete /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:156 (test_browser+0x4535a) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #1 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:466 (test_browser+0x46f9a) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Location is stack of main thread.
+
+  Location is global '<null>' at 0x000000000000 ([stack]+0x1df58)
+
+  Thread T416 (tid=763358, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 start_sheets /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:209 (test_browser+0x54357) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 prepare_subresources /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:309 (test_browser+0x55333) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 document_answer /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:699 (test_browser+0x56443) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 load_answer /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:815 (test_browser+0x56a7c) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 deliver /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:436 (test_browser+0x511bd) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 fetch_handle_event /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:627 (test_browser+0x52673) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 handle_event /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:935 (test_browser+0x4caf6) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #11 process_buffer /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1060 (test_browser+0x4caf6)
+    #12 browser_run /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1127 (test_browser+0x4caf6)
+    #13 host_run_until /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1077 (test_browser+0x48a77) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #14 host_run_for /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1137 (test_browser+0x48be5) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #15 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:877 (test_browser+0x3a998) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #16 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #17 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+  Thread T413 (tid=763355, finished) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 start_sheets /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:209 (test_browser+0x54357) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 prepare_subresources /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:309 (test_browser+0x55333) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 document_answer /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:699 (test_browser+0x56443) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 load_answer /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:815 (test_browser+0x56a7c) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 deliver /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:436 (test_browser+0x511bd) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 fetch_handle_event /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:627 (test_browser+0x52673) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 handle_event /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:935 (test_browser+0x4caf6) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #11 process_buffer /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1060 (test_browser+0x4caf6)
+    #12 browser_run /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1127 (test_browser+0x4caf6)
+    #13 host_run_until /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1077 (test_browser+0x48a77) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #14 host_run_for /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1137 (test_browser+0x48be5) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #15 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:877 (test_browser+0x3a998) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #16 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #17 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+SUMMARY: ThreadSanitizer: data race /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:156 in post_complete
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=761174)
+  Write of size 8 at 0x7fffffffbf58 by thread T416:
+    #0 post_complete /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:156 (test_browser+0x4535a) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #1 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:466 (test_browser+0x46f9a) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Previous write of size 8 at 0x7fffffffbf58 by thread T418:
+    #0 post_complete /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:156 (test_browser+0x4535a) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #1 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:466 (test_browser+0x46f9a) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Location is stack of main thread.
+
+  Location is global '<null>' at 0x000000000000 ([stack]+0x1df58)
+
+  Thread T416 (tid=763358, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 start_sheets /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:209 (test_browser+0x54357) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 prepare_subresources /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:309 (test_browser+0x55333) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 document_answer /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:699 (test_browser+0x56443) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 load_answer /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:815 (test_browser+0x56a7c) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 deliver /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:436 (test_browser+0x511bd) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 fetch_handle_event /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:627 (test_browser+0x52673) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 handle_event /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:935 (test_browser+0x4caf6) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #11 process_buffer /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1060 (test_browser+0x4caf6)
+    #12 browser_run /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1127 (test_browser+0x4caf6)
+    #13 host_run_until /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1077 (test_browser+0x48a77) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #14 host_run_for /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1137 (test_browser+0x48be5) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #15 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:877 (test_browser+0x3a998) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #16 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #17 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+  Thread T418 (tid=763360, finished) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 start_sheets /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:209 (test_browser+0x54357) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 prepare_subresources /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:309 (test_browser+0x55333) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 document_answer /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:699 (test_browser+0x56443) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 load_answer /home/meliksah/projects/browser-wt/vthread/src/c/browser_load.c:815 (test_browser+0x56a7c) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 deliver /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:436 (test_browser+0x511bd) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 fetch_handle_event /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:627 (test_browser+0x52673) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 handle_event /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:935 (test_browser+0x4caf6) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #11 process_buffer /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1060 (test_browser+0x4caf6)
+    #12 browser_run /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1127 (test_browser+0x4caf6)
+    #13 host_run_until /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1077 (test_browser+0x48a77) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #14 host_run_for /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1137 (test_browser+0x48be5) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #15 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:877 (test_browser+0x3a998) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #16 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #17 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+SUMMARY: ThreadSanitizer: data race /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:156 in post_complete
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=761174)
+  Write of size 8 at 0x7fffffffbf58 by thread T443:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:398 (test_browser+0x47548) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Previous write of size 8 at 0x7fffffffbf58 by thread T444:
+    #0 post_complete /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:156 (test_browser+0x4535a) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #1 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:466 (test_browser+0x46f9a) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Location is stack of main thread.
+
+  Location is global '<null>' at 0x000000000000 ([stack]+0x1df58)
+
+  Thread T443 (tid=763385, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:892 (test_browser+0x3aa5e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+  Thread T444 (tid=763386, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:892 (test_browser+0x3aa5e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+SUMMARY: ThreadSanitizer: data race /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:398 in http_main
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=761174)
+  Write of size 8 at 0x72b80000aa58 by thread T453 (mutexes: write M0):
+    #0 post /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:103 (test_browser+0x48f4d) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #1 browser_post_fetch_complete /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:145 (test_browser+0x4a591) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 post_complete /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:157 (test_browser+0x4538a) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:466 (test_browser+0x46f9a) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Previous read of size 8 at 0x72b80000aa58 by main thread:
+    #0 browser_counters /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1618 (test_browser+0x4fc4c) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #1 counters_of /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:823 (test_browser+0x3c5dc) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 no_slot_in_use /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:830 (test_browser+0x3c659) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 host_run_until /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1083 (test_browser+0x48b08) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:898 (test_browser+0x3aaae) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+  Location is heap block of size 43704 at 0x72b800000000 allocated by main thread:
+    #0 calloc ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:685 (libtsan.so.2+0x5179e) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 browser_create /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1342 (test_browser+0x4e066) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 start /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:82 (test_browser+0x3a373) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:962 (test_browser+0x43b89) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b89)
+
+  Mutex M0 (0x72b8000031d8) created at:
+    #0 pthread_mutex_init ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1315 (libtsan.so.2+0x5545f) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 browser_create /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1354 (test_browser+0x4e18d) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 start /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:82 (test_browser+0x3a373) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:962 (test_browser+0x43b89) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b89)
+
+  Thread T453 (tid=763395, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 cancel_round /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:892 (test_browser+0x3aa5e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 cancel_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:964 (test_browser+0x43b94) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #10 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2064 (test_browser+0x43b94)
+
+SUMMARY: ThreadSanitizer: data race /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:103 in post
+==================
+PASS cancelled_requests_release_their_slots
+PASS second_round_reuses_slots
+  (slots made: 60 after round one, 60 after round two; the server saw 2 of 24 fetches and 7 of 24 EventSources cancelled in their own turn, 186 platform cancels in all)
+PASS page_made_at_most_four_slots
+==================
+WARNING: ThreadSanitizer: data race (pid=761174)
+  Read of size 8 at 0x7fffffffbf58 by main thread:
+    #0 host_run_until /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1093 (test_browser+0x487c8) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #1 slot_table_full_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:994 (test_browser+0x43d77) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2065 (test_browser+0x43d77)
+
+  Previous write of size 8 at 0x7fffffffbf58 by thread T675:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:327 (test_browser+0x46b49) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Location is stack of main thread.
+
+  Location is global '<null>' at 0x000000000000 ([stack]+0x1df58)
+
+  Thread T675 (tid=763629, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 slot_table_full_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:991 (test_browser+0x43d4b) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2065 (test_browser+0x43d4b)
+
+SUMMARY: ThreadSanitizer: data race /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1093 in host_run_until
+==================
+==================
+WARNING: ThreadSanitizer: data race (pid=761174)
+  Write of size 8 at 0x7fffffffbf58 by main thread:
+    #0 host_run_until /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1093 (test_browser+0x487db) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #1 slot_table_full_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:994 (test_browser+0x43d77) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2065 (test_browser+0x43d77)
+
+  Previous write of size 8 at 0x7fffffffbf58 by thread T681:
+    #0 http_main /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:358 (test_browser+0x47133) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+
+  Location is stack of main thread.
+
+  Location is global '<null>' at 0x000000000000 ([stack]+0x1df58)
+
+  Thread T681 (tid=763635, running) created by main thread at:
+    #0 pthread_create ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1022 (libtsan.so.2+0x568a6) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #1 host_fetch_start /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:570 (test_browser+0x45c09) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #2 send_hop /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:308 (test_browser+0x50a0e) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #3 fetch_start /home/meliksah/projects/browser-wt/vthread/src/c/browser_fetch.c:346 (test_browser+0x519a0) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #4 poll_net /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:603 (test_browser+0x581af) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #5 tab_after_script /home/meliksah/projects/browser-wt/vthread/src/c/browser_tab.c:625 (test_browser+0x5aa82) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #6 browser_evaluate /home/meliksah/projects/browser-wt/vthread/src/c/browser.c:1601 (test_browser+0x4faa9) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #7 evaluate /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:122 (test_browser+0x3a3de) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #8 slot_table_full_cases /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:991 (test_browser+0x43d4b) (BuildId: c092ccea362346484cc2e68b829eb88d06d1b920)
+    #9 main /home/meliksah/projects/browser-wt/vthread/tests/test_browser.c:2065 (test_browser+0x43d4b)
+
+SUMMARY: ThreadSanitizer: data race /home/meliksah/projects/browser-wt/vthread/src/host/host_platform.c:1093 in host_run_until
+==================
+PASS four_streams_fill_the_table
+  (full table, page side: {"fetch":"TypeError: Failed to fetch: out of memory","xhr":"error 0","script":"error","image":"error"})
+  (full table, navigation to /landing: tab url http://127.0.0.1:44833/landing, title "", loading 1; chrome url http://127.0.0.1:44833/landing, loading 1, progress 0.05)
+  (full table, console: )
+PASS navigation_after_the_table_frees
+ThreadSanitizer: reported 14 warnings
+suite browser: passed 179 failed 0 skipped 0
+exit 66
+== tsan media_element
+/home/meliksah/projects/browser-wt/vthread/src/c/error_log.c: In function ‘format_into’:
+/home/meliksah/projects/browser-wt/vthread/src/c/error_log.c:229:13: warning: ‘atomic_thread_fence’ is not supported with ‘-fsanitize=thread’ [-Wtsan]
+  229 |             __atomic_thread_fence(__ATOMIC_ACQUIRE);
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+PASS parsed_video_event_sequence
+PASS metadata_attributes
+PASS progress_seen
+PASS play_promise_resolves
+PASS plays_to_the_end
+PASS event_sequence_through_end
+PASS frames_reach_the_skin
+PASS video_decoder_knows_its_surface
+PASS playback_quality
+PASS audio_sink_drives_the_clock
+PASS seek_events
+PASS seek_position
+PASS loop_seeks_to_start
+PASS unmuted_play_without_gesture_rejects
+PASS can_play_type
+PASS errors_not_media_and_missing
+PASS about_media_lists_the_element
+PASS about_media_shows_the_pace
+PASS navigation_ends_media_resources
+PASS about_media_platform_counts
+PASS source_children_selection
+PASS mp3_audio_plays_to_its_end
+PASS audio_element_has_no_video_size
+PASS muted_audio_plays
+PASS sink_told_muted
+PASS sink_told_new_volume
+PASS sink_told_only_on_change
+PASS controls_video_ready
+PASS tap_on_controls_plays_unmuted
+PASS second_tap_pauses
+PASS no_decoders_can_play_type
+PASS no_decoders_element_errors
+PASS is_type_supported
+PASS mse_open_append_end
+PASS mse_element_ready
+PASS mse_plays_to_the_end
+PASS mse_add_source_buffer_unsupported
+PASS mse_not_supported_error
+  (stalled 1000 ms: inline (before #108) 0 pictures, longest gap 801 ms; media thread 19 pictures, longest gap 47 ms, worst A/V 8 ms over 19; inline stall 1001 ms)
+PASS stall_pictures_keep_coming
+PASS stall_longest_picture_gap
+PASS stall_av_sync_within_bound
+PASS threaded_seek_events
+PASS threaded_seek_shows_nothing_older
+PASS threaded_switch_plays
+PASS threaded_switch_old_pictures_stop
+PASS threaded_events_reach_the_page_on_time
+PASS threaded_pause_play
+PASS about_media_threaded
+PASS threaded_switch_mse_plays
+PASS threaded_switch_mse_appended
+PASS threaded_switch_mse_plays_on
+  (inline: across the switch: 49 pictures, pts 250..2583 ms, longest gap 375 ms, 0 backwards; decoders opened 1 -> 2)
+PASS inline_switch_mse_reopens_once
+PASS threaded_switch_mse_plays
+PASS threaded_switch_mse_appended
+PASS threaded_switch_mse_plays_on
+  (media thread: across the switch: 49 pictures, pts 250..2583 ms, longest gap 375 ms, 0 backwards; decoders opened 1 -> 2)
+PASS threaded_switch_mse_reopens_once
+PASS inline_mse_plays
+PASS inline_mse_huge_appended
+  (inline: 30001884 bytes appended in 867 ms (append task to updateend); pictures in that span 1, longest gap 867 ms; core holds of the media lock: append 6, longest 59.4 ms, p99 59.4 ms; other longest 2.7 ms)
+PASS threaded_mse_plays
+PASS threaded_mse_huge_appended
+  (media thread: 30001884 bytes appended in 912 ms (append task to updateend); pictures in that span 13, longest gap 451 ms; core holds of the media lock: append 6, longest 59.3 ms, p99 59.3 ms; other longest 1.4 ms)
+suite media_element: passed 60 failed 0 skipped 0
+exit 0
+== tsan about
+/home/meliksah/projects/browser-wt/vthread/src/c/error_log.c: In function ‘format_into’:
+/home/meliksah/projects/browser-wt/vthread/src/c/error_log.c:229:13: warning: ‘atomic_thread_fence’ is not supported with ‘-fsanitize=thread’ [-Wtsan]
+  229 |             __atomic_thread_fence(__ATOMIC_ACQUIRE);
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+PASS inspected_page_loads
+PASS second_tab_opens
+PASS about_url_names_the_previous_tab
+PASS about_heading
+PASS about_links_every_page
+PASS about_names_inspected_tab
+PASS about_fits_412
+PASS about_no_uncaught
+PASS dom_url
+PASS dom_counts_every_element
+PASS dom_tree_is_collapsible
+PASS dom_rows_name_tags
+PASS dom_body_has_computed_style
+PASS dom_fits_412
+PASS dom_no_uncaught
+PASS dom_subtree_roots_at_node
+PASS layout_row_per_box
+PASS layout_at_inspected_width
+PASS layout_wireframe
+PASS layout_fits_412
+PASS layout_no_uncaught
+PASS displaylist_row_per_item
+PASS displaylist_kinds
+PASS displaylist_clip_column
+PASS displaylist_fits_412
+PASS displaylist_no_uncaught
+PASS memory_every_lifetime
+PASS memory_high_water
+PASS memory_inspected_page_arena
+PASS memory_fits_412
+PASS memory_no_uncaught
+PASS fetch_requests_started
+PASS fetch_bytes_received
+PASS fetch_none_in_flight
+PASS fetch_cancelled_row
+PASS fetch_fits_412
+PASS fetch_no_uncaught
+PASS scriptcache_none_without_directory
+PASS scriptcache_fits_412
+PASS workers_page
+PASS workers_fits_412
+PASS timing_layout_passes
+PASS timing_inspected_first_paint
+PASS timing_fits_412
+PASS timing_no_uncaught
+PASS log_shows_entries
+PASS log_fits_412
+PASS log_no_uncaught
+PASS about_link_followed_from_about_page
+PASS unknown_about_page
+PASS explicit_tab_wins
+PASS missing_tab_said
+PASS navigate_post_takes_about
+PASS about_blank_is_empty
+PASS inspected_display_list_unchanged
+PASS inspected_page_arena_untouched
+PASS inspected_dom_unchanged
+PASS web_page_link_to_about_refused
+PASS same_tab_url
+PASS same_tab_inspects_the_page_it_replaces
+PASS back_from_about_page
+PASS scriptcache_misses
+PASS scriptcache_entries_name_urls
+PASS scriptcache_writer_queue_row
+PASS scriptcache_entries_fits_412
+PASS scriptcache_no_uncaught
+PASS worker_page_runs
+PASS workers_lists_running_worker
+PASS workers_counts_threads
+PASS workers_list_fits_412
+PASS workers_no_uncaught
+PASS workers_terminated_let_go
+suite about: passed 72 failed 0 skipped 0
+exit 0

@@ -1,0 +1,6 @@
+page hackernews.html binary d15fbbb09d88
+resize events sent 60 over 991 ms
+presents (relayouts) during and after the drag: 60
+paints: 120
+settled 0 ms after the last resize event
+last widths presented: paint 129 826x800 tab=1 scroll=0,0 paint 130 800x800 tab=1 scroll=0,0 paint 131 800x800 tab=1 scroll=0,0 

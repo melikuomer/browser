@@ -1,35 +1,44 @@
 #!/usr/bin/env bash
-# Builds out/browser-m46.apk without Gradle (a Gradle daemon does not fit next to the other
-# jobs on this 4 GB VM). The steps are the ones Gradle would run, in order:
+# Builds out/browser-<commit12>.apk without Gradle (a Gradle daemon does not fit next to the other
+# jobs on this 4 GB VM). <commit12> is `git rev-parse --short=12 HEAD`, the same name the exe and the
+# Linux binary of that release get (owner, 2026-10-28; it replaced the m<N> build-order numbers and,
+# the same day, a name taken from the APK's own sha256). A tree that differs from HEAD under src,
+# vendor or scripts is refused (scripts/release-name.sh); --dev builds such a tree as
+# out/browser-dev.apk, never handed over. The steps are the ones Gradle would run, in order:
 #   NDK clang  -> lib/<abi>/libbrowser.so  (QuickJS-ng + src/c), per ABI
 #   javac + d8 -> classes.dex
 #   aapt2 link -> manifest + resources table; zip adds dex and .so; zipalign; apksigner
 #
 #   scripts/build.sh           incremental (QuickJS objects are reused when unchanged)
 #   scripts/build.sh --clean   rm -rf out/ first
-#   scripts/build.sh --variant timing    out/browser-m46-timing.apk: -DBROWSER_TIMING, the exported
+#   scripts/build.sh --dev     out/browser-dev.apk from the working tree, committed or not
+#   scripts/build.sh --variant timing    out/browser-<commit12>-timing.apk: -DBROWSER_TIMING, the exported
 #                                        error log carries the js/bindings/style/layout split
-#   scripts/build.sh --variant pgo-gen   out/browser-m46-pgo-gen.apk: -fprofile-instr-generate; opens
+#   scripts/build.sh --variant pgo-gen   out/browser-<commit12>-pgo-gen.apk: -fprofile-instr-generate; opens
 #                                        scripts/pgo-training.txt as tabs on first start; the error
 #                                        log export shares browser-<source id>.profraw with the log
-#   scripts/build.sh --pgo-use out/pgo/<id>.profdata   out/browser-m46-pgo.apk, built with that
+#   scripts/build.sh --pgo-use out/pgo/<id>.profdata   out/browser-<commit12>-pgo.apk, built with that
 #                                        profile; refused unless <file>.source-id (scripts/pgo-merge.sh
 #                                        writes it) names these sources
 # The two measurement variants are debug-only builds for one owner run, never the app.
-# Release numbers follow build order (owner, 2026-10-21): the next APK built is the next
-# m<N>, whatever milestone produced it; a measurement variant keeps that number with a
-# suffix and the same versionCode, so either installs over the other.
+# versionName carries the commit too. Android refuses an install whose versionCode is lower than the
+# installed one: VERSION_CODE below goes up by one for every APK handed to the owner (it is the
+# only build counter left). A measurement variant keeps the same versionCode, so either installs
+# over the other.
 set -euo pipefail
 source "$HOME/tools/env.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=$ROOT/out
 VARIANT=
 PGO_USE=
+DEV=
+CLEAN=
 while [ $# -gt 0 ]; do
     case $1 in
-        --clean) rm -rf "$OUT" ;;
+        --clean) CLEAN=1 ;;
         --variant) VARIANT=$2; shift ;;
         --pgo-use) PGO_USE=$2; shift ;;
+        --dev) DEV=1 ;;
         *) echo "unknown argument $1" >&2; exit 2 ;;
     esac
     shift
@@ -49,9 +58,20 @@ NDK=$ANDROID_HOME/ndk/30.0.16248370
 LLVM=$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin
 MIN_SDK=26
 TARGET_SDK=36
-APK=$OUT/browser-m46.apk
-VERSION_CODE=43
-VERSION_NAME=0.46.0-m46
+# The last APK handed over was m58 with versionCode 46.
+VERSION_CODE=47
+source "$ROOT/scripts/release-name.sh"
+if [ -n "$DEV" ]; then
+    COMMIT=$(git -C "$ROOT" rev-parse --short=12 HEAD)$(git -C "$ROOT" diff --quiet HEAD -- src vendor scripts || echo -dirty)
+else
+    COMMIT=$(release_commit)
+fi
+# After the refusal above, so a refused build has deleted nothing.
+if [ -n "$CLEAN" ]; then
+    rm -rf "$OUT"
+fi
+VERSION_NAME=0.$VERSION_CODE.0-$COMMIT
+SUFFIX=
 QJS=$ROOT/vendor/quickjs-ng
 # Same defines as the host tests (tests/run.sh) so both build the same QuickJS.
 DEFINES="-DQUICKJS_NG_BUILD -D_GNU_SOURCE -funsigned-char"
@@ -69,9 +89,8 @@ CFLAGS="$CFLAGS -DBROWSER_ENGINE_ID=\"$SOURCE_ID\""
 OBJ=$OUT/obj
 EXTRA_ASSETS=
 if [ -n "$VARIANT" ]; then
-    APK=$OUT/browser-m46-$VARIANT.apk
-    VERSION_CODE=43
-    VERSION_NAME=0.46.0-m46-$VARIANT
+    SUFFIX=-$VARIANT
+    VERSION_NAME=$VERSION_NAME-$VARIANT
     OBJ=$OUT/obj-$VARIANT
 fi
 case $VARIANT in
@@ -89,9 +108,8 @@ if [ -n "$PGO_USE" ]; then
         echo "refusing $PGO_USE: it was gathered from sources $(cat "$PGO_USE.source-id" 2>/dev/null || echo '(unknown)'), these are $SOURCE_ID" >&2
         exit 3
     fi
-    APK=$OUT/browser-m46-pgo.apk
-    VERSION_CODE=43
-    VERSION_NAME=0.46.0-m46-pgo
+    SUFFIX=-pgo
+    VERSION_NAME=$VERSION_NAME-pgo
     OBJ=$OUT/obj-pgo
     rm -rf "$OBJ"  # the profile is an input the timestamps below cannot see
     CFLAGS="$CFLAGS -fprofile-instr-use=$PGO_USE -Werror=profile-instr-out-of-date -Wno-profile-instr-unprofiled"
@@ -119,7 +137,7 @@ for abi in arm64-v8a x86_64; do
     # media_android.c is the phone's decoders and sink (#91): libmediandk, libaaudio, libandroid
     # (ANativeWindow), all in the NDK's API 26 stubs; later APIs are found with dlsym.
     C_NAMES="arena error_log cookie script_cache media media_mp4 media_webm media_player media_fake mediacodec_config media_android js_seam js_dom js_web js_worker selector css style jni_bridge jni_browser html_tokenizer html_tree dom layout form image timing
-             browser browser_fetch browser_load browser_tab browser_about browser_commands config config_shipped url session page_store file_io text_decode"
+             browser browser_fetch browser_load browser_tab browser_about browser_commands config config_shipped url session page_store file_io text_decode download browser_download"
     C_OBJECTS=""
     for name in $C_NAMES; do
         timeout 600 "$LLVM/clang" --target="$triple" $CFLAGS -Wall -Wextra -Werror -I"$QJS" -I"$ROOT/src/c" \
@@ -163,6 +181,16 @@ step "zipalign (16 KB for .so) and sign with the debug key"
 timeout 120 "$BUILD_TOOLS/zipalign" -f -P 16 4 "$OUT/unaligned.apk" "$OUT/aligned.apk"
 timeout 120 "$BUILD_TOOLS/apksigner" sign \
     --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey \
-    --out "$APK" "$OUT/aligned.apk"
-rm -f "$OUT/unaligned.apk" "$OUT/aligned.apk" "$APK.idsig"
+    --out "$OUT/browser-unnamed.apk" "$OUT/aligned.apk"
+rm -f "$OUT/unaligned.apk" "$OUT/aligned.apk" "$OUT/browser-unnamed.apk.idsig"
+
+if [ -n "$DEV" ]; then
+    APK=$OUT/browser-dev$SUFFIX.apk
+    mv -f "$OUT/browser-unnamed.apk" "$APK"
+else
+    APK=$OUT/browser-$COMMIT$SUFFIX.apk
+    release_place "$OUT/browser-unnamed.apk" "$APK"
+fi
 ls -l "$APK"
+SHA256=$(sha256sum "$APK" | cut -d' ' -f1)
+echo "$SHA256  $APK  versionCode $VERSION_CODE  versionName $VERSION_NAME"

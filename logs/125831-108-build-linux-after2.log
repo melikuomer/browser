@@ -1,0 +1,5 @@
+== clang version 22.1.8, -O2
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser-wt/vthread/out/browser-vthread-after-linux
+-rwxrwxr-x 1 meliksah meliksah 2876104 Oct 24 12:59 /home/meliksah/projects/browser-wt/vthread/out/browser-vthread-after-linux
+8f4ba35b22f710c55d4e5eff1ec173be1b41cf339ec18e31768b6badd5255620  /home/meliksah/projects/browser-wt/vthread/out/browser-vthread-after-linux

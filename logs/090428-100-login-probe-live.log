@@ -1,0 +1,10 @@
+[request] GET https://secure.sahibinden.com/login
+[request] GET https://s0.shbdn.com/assets/responsive:4e4a0c78e20300e7216cf9c0688b45e6.js
+[request] GET https://s0.shbdn.com/assets/responsiveLogin:4e97c966dad38ae2cb4f740a93d104ed.js
+[request] GET https://cdn-ukwest.onetrust.com/scripttemplates/otSDKStub.js
+[request] GET https://static.sahibinden.com/assets/analytics:1.js?t=996010
+[request] GET https://www.googletagmanager.com/gtm.js?id=GTM-58T6ZP
+==== https://secure.sahibinden.com/login -> https://secure.sahibinden.com/login (sahibinden.com Log In, load 111 ms)
+[script not loaded: https://cdn-ukwest.onetrust.com/scripttemplates/otSDKStub.js: IOException: https is not available on the host platform (no TLS)]
+  [presents] 5, 6 fetches
+  [end] object,object,undefined,20

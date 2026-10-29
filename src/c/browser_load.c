@@ -80,6 +80,29 @@ static void note(BrowserTab *tab, const char *text)
         js_tab_note(tab->js, text, strlen(text));
 }
 
+// Stop: the load and its requests end, and when the tab still showed the page before it, the
+// history goes back to that page's entry (the URL bar with it). The stop command, and a
+// navigation whose answer turned out to be a download (#134).
+void load_stop(Browser *browser, BrowserTab *tab)
+{
+    if (!tab->loading && !tab->load && !tab->frame_loads)
+        return;
+    int shown_nothing = tab->loading;
+    load_cancel_all(browser, tab);
+    tab->loading = 0;
+    tab->progress = 0;
+    if (shown_nothing && tab->stop_index >= 0 && (uint32_t)tab->stop_index < tab->history_count) {
+        tab->history_index = tab->stop_index;
+        if (tab->stop_pushed)
+            tab_history_trim_forward(tab);
+        HistoryEntry *entry = tab_current(tab);
+        const char *title = entry && entry->title ? entry->title : "";
+        tab_set_text(tab, &tab->title, title, strlen(title));
+        browser_mark_session(browser);
+    }
+    browser_mark_chrome(browser);
+}
+
 void load_cancel_all(Browser *browser, BrowserTab *tab)
 {
     int mask = fetch_owner_mask(OWNER_DOCUMENT) | fetch_owner_mask(OWNER_SHEET) | fetch_owner_mask(OWNER_SCRIPT)
@@ -203,6 +226,7 @@ static void start_sheets(Browser *browser, PageLoad *load)
         spec.generation = load->generation;
         spec.index = ordinal;
         spec.frame = load->frame;
+        spec.version = load->frame_serial;
         spec.url = sheet->url;
         spec.site = load->final_url;
         spec.accept = "text/css,*/*;q=0.1";
@@ -232,6 +256,7 @@ static void start_scripts(Browser *browser, PageLoad *load)
         spec.generation = load->generation;
         spec.index = ordinal;
         spec.frame = load->frame;
+        spec.version = load->frame_serial;
         spec.url = script->name;
         // A frame's scripts went through Page.fetchScript(url) with no site in m18.
         spec.site = is_frame(load) ? NULL : load->final_url;
@@ -391,7 +416,7 @@ static void show(Browser *browser, BrowserTab *tab, PageLoad *load)
     tab->config = load->config;
     tab->images_enabled = decision.images;
     tab->user_agent = decision.user_agent;
-    JsPageFeatures features = {decision.javascript, decision.workers, decision.script_cache, decision.environment};
+    JsPageFeatures features = {decision.javascript, decision.workers, decision.script_cache, decision.environment, decision.offscreen_video_pause};
     js_tab_set_page_features(js, &features);
     Document *document = load->document;
     load->document = NULL;
@@ -528,10 +553,24 @@ void load_frame(Browser *browser, BrowserTab *tab, uint64_t frame, const char *u
         return;
     memcpy(copy, url, length);
     copy[length] = 0;
+    // A newer navigation of the same frame replaces a load still in flight, as the main
+    // document's does: its answers then find no load and are dropped (#124: YouTube's iframe
+    // API sets the embed's src a second time, with &playsinline=1, before the first answers).
+    PageLoad **link = &tab->frame_loads;
+    while (*link) {
+        PageLoad *older = *link;
+        if (older->frame == frame) {
+            *link = older->next;
+            load_destroy(older);
+        } else {
+            link = &older->next;
+        }
+    }
     PageLoad *load = load_create(browser, tab, LOAD_FRAME, copy);
     if (!load)
         return;
     load->frame = frame;
+    load->frame_serial = ++tab->frame_load_serial;
     load->next = tab->frame_loads;
     tab->frame_loads = load;
     FetchSpec spec;
@@ -542,6 +581,7 @@ void load_frame(Browser *browser, BrowserTab *tab, uint64_t frame, const char *u
     spec.tab = tab->id;
     spec.generation = load->generation;
     spec.frame = frame;
+    spec.version = load->frame_serial;
     spec.url = load->url;
     spec.accept = accept_document;
     if (fetch_start(browser, &spec) == 0) {
@@ -550,10 +590,10 @@ void load_frame(Browser *browser, BrowserTab *tab, uint64_t frame, const char *u
     }
 }
 
-static PageLoad *frame_load_of(BrowserTab *tab, uint64_t frame, uint32_t generation)
+static PageLoad *frame_load_of(BrowserTab *tab, uint64_t frame, uint32_t generation, uint32_t serial)
 {
     for (PageLoad *load = tab->frame_loads; load; load = load->next) {
-        if (load->frame == frame && load->generation == generation)
+        if (load->frame == frame && load->generation == generation && load->frame_serial == serial)
             return load;
     }
     return NULL;
@@ -796,7 +836,7 @@ void load_answer(Browser *browser, FetchSlot *slot, const FetchAnswer *answer)
     if (!tab || slot->generation != tab->load_generation)
         return;
     if (slot->owner == OWNER_FRAME_DOCUMENT || slot->owner == OWNER_FRAME_SHEET || slot->owner == OWNER_FRAME_SCRIPT) {
-        PageLoad *load = frame_load_of(tab, slot->frame, slot->generation);
+        PageLoad *load = frame_load_of(tab, slot->frame, slot->generation, slot->version);
         if (!load)
             return;
         if (slot->owner == OWNER_FRAME_DOCUMENT) {
@@ -852,6 +892,7 @@ static void start_network(Browser *browser, BrowserTab *tab, const char *url, in
     spec.owner = OWNER_DOCUMENT;
     spec.destination = DESTINATION_DOCUMENT;
     spec.send_cookies = 1;
+    spec.stream = 1;  // #134: a download is known at the head and goes to a file from there
     spec.tab = tab->id;
     spec.generation = load->generation;
     spec.url = load->url;

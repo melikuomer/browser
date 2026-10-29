@@ -1,0 +1,6 @@
+page kagi.html binary d15fbbb09d88
+resize events sent 60 over 286 ms
+presents (relayouts) during and after the drag: 60
+paints: 55
+settled 131 ms after the last resize event
+last widths presented: paint 63 800x800 tab=1 scroll=0,0 paint 64 800x800 tab=1 scroll=0,0 paint 65 800x800 tab=1 scroll=0,0 

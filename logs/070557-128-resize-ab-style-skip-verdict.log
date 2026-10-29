@@ -1,0 +1,25 @@
+hackernews         frame median base    3190.8 us  new    2611.3 us   -18.2 %  min  -19.3 %  (A/A +1.1 %, floor +-2.5 %, n 15/15/15): faster by 18.2 %
+hackernews         frame mean   base    3238.4 us  new    2659.8 us   -17.9 %  min  -18.1 %  (A/A -0.1 %, floor +-1.8 %, n 15/15/15): faster by 17.9 %
+hackernews         style mean   base     749.8 us  new     167.7 us   -77.6 %  min  -77.7 %  (A/A -0.2 %, floor +-1.7 %, n 15/15/15): faster by 77.6 %
+hackernews         layout mean  base    1294.7 us  new    1312.0 us    +1.3 %  min   +2.0 %  (A/A -0.6 %, floor +-2.3 %, n 15/15/15): within noise (floor +-2.3 %)
+hackernews         paint mean   base    1203.0 us  new    1185.2 us    -1.5 %  min   -2.0 %  (A/A -0.2 %, floor +-3.6 %, n 15/15/15): within noise (floor +-3.6 %)
+kagi               frame median base    3913.7 us  new    3899.9 us    -0.4 %  min   -0.7 %  (A/A -0.4 %, floor +-1.1 %, n 15/15/15): within noise (floor +-1.1 %)
+kagi               frame mean   base    3835.4 us  new    3842.4 us    +0.2 %  min   -0.2 %  (A/A +0.1 %, floor +-1.4 %, n 15/15/15): within noise (floor +-1.4 %)
+kagi               style mean   base    2026.8 us  new    2026.3 us    -0.0 %  min   +0.1 %  (A/A -0.1 %, floor +-1.5 %, n 15/15/15): within noise (floor +-1.5 %)
+kagi               layout mean  base    1069.4 us  new    1060.1 us    -0.9 %  min   -0.2 %  (A/A -1.4 %, floor +-3.3 %, n 15/15/15): within noise (floor +-3.3 %)
+kagi               paint mean   base     746.1 us  new     759.4 us    +1.8 %  min   +0.4 %  (A/A -0.3 %, floor +-4.1 %, n 15/15/15): within noise (floor +-4.1 %)
+marginalia         frame median base    5008.1 us  new    5002.5 us    -0.1 %  min   +0.3 %  (A/A +0.2 %, floor +-1.0 %, n 15/15/15): within noise (floor +-1.0 %)
+marginalia         frame mean   base    4946.9 us  new    4933.0 us    -0.3 %  min   +0.3 %  (A/A -0.3 %, floor +-1.2 %, n 15/15/15): within noise (floor +-1.2 %)
+marginalia         style mean   base    2670.3 us  new    2654.0 us    -0.6 %  min   -0.3 %  (A/A -0.2 %, floor +-0.8 %, n 15/15/15): within noise (floor +-0.8 %)
+marginalia         layout mean  base     915.1 us  new     916.0 us    +0.1 %  min   +0.5 %  (A/A -0.0 %, floor +-1.0 %, n 15/15/15): within noise (floor +-1.0 %)
+marginalia         paint mean   base    1372.3 us  new    1366.7 us    -0.4 %  min   +0.3 %  (A/A -0.7 %, floor +-2.6 %, n 15/15/15): within noise (floor +-2.6 %)
+wikipedia          frame median base    9173.8 us  new    2867.1 us   -68.7 %  min  -68.9 %  (A/A +0.2 %, floor +-1.2 %, n 15/15/15): faster by 68.7 %
+wikipedia          frame mean   base    9177.9 us  new    3254.9 us   -64.5 %  min  -64.8 %  (A/A +0.2 %, floor +-1.1 %, n 15/15/15): faster by 64.5 %
+wikipedia          style mean   base    6381.3 us  new     469.2 us   -92.6 %  min  -92.8 %  (A/A +0.0 %, floor +-1.2 %, n 15/15/15): faster by 92.6 %
+wikipedia          layout mean  base    1543.0 us  new    1580.2 us    +2.4 %  min   +1.7 %  (A/A -0.3 %, floor +-1.3 %, n 15/15/15): slower by 2.4 %
+wikipedia          paint mean   base    1266.8 us  new    1207.5 us    -4.7 %  min   -4.8 %  (A/A +0.6 %, floor +-2.9 %, n 15/15/15): faster by 4.7 %
+wikipedia-desktop  frame median base   15279.8 us  new   15266.7 us    -0.1 %  min   +0.5 %  (A/A -0.1 %, floor +-0.5 %, n 15/15/15): within noise (floor +-0.5 %)
+wikipedia-desktop  frame mean   base   14364.7 us  new   14338.5 us    -0.2 %  min   +0.2 %  (A/A -0.1 %, floor +-0.9 %, n 15/15/15): within noise (floor +-0.9 %)
+wikipedia-desktop  style mean   base    8672.5 us  new    8624.2 us    -0.6 %  min   -0.2 %  (A/A -0.5 %, floor +-0.9 %, n 15/15/15): within noise (floor +-0.9 %)
+wikipedia-desktop  layout mean  base    4204.3 us  new    4207.3 us    +0.1 %  min   +0.2 %  (A/A -0.1 %, floor +-0.8 %, n 15/15/15): within noise (floor +-0.8 %)
+wikipedia-desktop  paint mean   base    1519.9 us  new    1516.9 us    -0.2 %  min   +1.5 %  (A/A -0.5 %, floor +-1.4 %, n 15/15/15): within noise (floor +-1.4 %)

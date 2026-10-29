@@ -1,0 +1,5 @@
+FAIL aspect_ratio_sets_auto_height: one 15.2 two 34.4 three 188.0 four 217.2
+FAIL aspect_ratio_single_number: one 15.2 two 34.4 three 188.0 four 217.2
+FAIL aspect_ratio_grows_to_content: one 15.2 two 34.4 three 188.0 four 217.2
+FAIL aspect_ratio_ignored_with_height: one 15.2 two 34.4 three 188.0 four 217.2
+suite layout: passed 276 failed 4 skipped 0

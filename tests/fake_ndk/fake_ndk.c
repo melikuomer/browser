@@ -437,12 +437,16 @@ struct AAudioStreamBuilderStruct {
     int32_t capacity;
     AAudioStream_errorCallback callback;
     void *user;
+    AAudioStream_dataCallback data;
+    void *data_user;
 };
 
 struct AAudioStreamStruct {
     int32_t rate;
     int32_t channels;
     int32_t capacity;
+    int32_t buffer_size;
+    int32_t xruns;
     aaudio_stream_state_t state;
     int64_t written;
     int64_t read;
@@ -451,6 +455,12 @@ struct AAudioStreamStruct {
     int stamped;
     AAudioStream_errorCallback callback;
     void *user;
+    // Callback mode: the device pulls in bursts and keeps `ahead` frames pulled past what it
+    // has presented (its own buffer), as AAudio's mixer path does. written counts pulled frames.
+    AAudioStream_dataCallback data;
+    void *data_user;
+    int32_t ahead;
+    int64_t silent;                    // pulled frames that came back all zero, in whole bursts
 };
 
 aaudio_result_t AAudio_createStreamBuilder(AAudioStreamBuilder **builder)
@@ -509,6 +519,12 @@ void AAudioStreamBuilder_setErrorCallback(AAudioStreamBuilder *builder, AAudioSt
     builder->user = user_data;
 }
 
+void AAudioStreamBuilder_setDataCallback(AAudioStreamBuilder *builder, AAudioStream_dataCallback callback, void *user_data)
+{
+    builder->data = callback;
+    builder->data_user = user_data;
+}
+
 aaudio_result_t AAudioStreamBuilder_openStream(AAudioStreamBuilder *builder, AAudioStream **stream)
 {
     AAudioStream *made = calloc(1, sizeof *made);
@@ -518,6 +534,9 @@ aaudio_result_t AAudioStreamBuilder_openStream(AAudioStreamBuilder *builder, AAu
     made->state = AAUDIO_STREAM_STATE_OPEN;
     made->callback = builder->callback;
     made->user = builder->user;
+    made->data = builder->data;
+    made->data_user = builder->data_user;
+    made->ahead = FAKE_AUDIO_BURST * 2;
     *stream = made;
     streams_open++;
     return AAUDIO_OK;
@@ -552,6 +571,12 @@ aaudio_result_t AAudioStream_requestPause(AAudioStream *stream)
 
 // As AAudio documents: only a paused stream flushes, and the counters may move up; its legacy
 // path moves frames read up to frames written, which is what this does.
+aaudio_result_t AAudioStream_requestStop(AAudioStream *stream)
+{
+    stream->state = AAUDIO_STREAM_STATE_STOPPED;
+    return AAUDIO_OK;
+}
+
 aaudio_result_t AAudioStream_requestFlush(AAudioStream *stream)
 {
     if (stream->state != AAUDIO_STREAM_STATE_PAUSED)
@@ -573,6 +598,8 @@ aaudio_result_t AAudioStream_write(AAudioStream *stream, const void *buffer, int
 {
     (void)buffer;
     (void)timeout_ns;
+    if (stream->data)
+        return AAUDIO_ERROR_INVALID_STATE;  // AAudio: no writes to a stream with a data callback
     int64_t room = stream->capacity - (stream->written - stream->read);
     int64_t taken = frames < room ? frames : room;
     if (taken < 0)
@@ -598,8 +625,18 @@ int32_t AAudioStream_getBufferCapacityInFrames(AAudioStream *stream)
 
 aaudio_result_t AAudioStream_setBufferSizeInFrames(AAudioStream *stream, int32_t frames)
 {
-    (void)stream;
-    return frames;
+    stream->buffer_size = frames < stream->capacity ? frames : stream->capacity;
+    return stream->buffer_size;
+}
+
+int32_t AAudioStream_getBufferSizeInFrames(AAudioStream *stream)
+{
+    return stream->buffer_size;
+}
+
+int32_t AAudioStream_getXRunCount(AAudioStream *stream)
+{
+    return stream->xruns;
 }
 
 int64_t AAudioStream_getFramesWritten(AAudioStream *stream)
@@ -627,7 +664,21 @@ void fake_audio_play(void *opaque, int64_t frames)
     AAudioStream *stream = opaque;
     if (stream->state != AAUDIO_STREAM_STATE_STARTED)
         return;
+    if (stream->data) {
+        // Pull bursts until the device holds `ahead` past what it presents after this.
+        static float burst[FAKE_AUDIO_BURST * 8];
+        while (stream->written < stream->read + frames + stream->ahead) {
+            stream->data(stream, stream->data_user, burst, FAKE_AUDIO_BURST);
+            int silent = 1;
+            for (int index = 0; index < FAKE_AUDIO_BURST * stream->channels && silent; index++)
+                silent = burst[index] == 0.0f;
+            stream->silent += silent ? FAKE_AUDIO_BURST : 0;
+            stream->written += FAKE_AUDIO_BURST;
+        }
+    }
     int64_t held = stream->written - stream->read;
+    if (frames > held)
+        stream->xruns++;  // the device wanted more than was there: an underrun, as AAudio counts them
     stream->read += frames < held ? frames : held;
     stream->stamp_frame = stream->read;
     stream->stamp_time = fake_now_ns;
@@ -643,6 +694,16 @@ void fake_audio_disconnect(void *opaque)
 int fake_audio_streams_open(void)
 {
     return streams_open;
+}
+
+int64_t fake_audio_silent(void *opaque)
+{
+    return ((AAudioStream *)opaque)->silent;
+}
+
+void fake_audio_set_ahead(void *opaque, int32_t frames)
+{
+    ((AAudioStream *)opaque)->ahead = frames;
 }
 
 // ---- ANativeWindow over the skin's Surface ------------------------------------------------------------

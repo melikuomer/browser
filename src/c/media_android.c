@@ -598,6 +598,7 @@ int android_media_decoder_output(AndroidMedia *media, uint64_t handle, PlatformM
                 memmove(decoder->held_serial, decoder->held_serial + 1, (PLATFORM_MEDIA_HELD_FRAMES - 1) * sizeof decoder->held_serial[0]);
                 decoder->held_count--;
                 media->pictures_dropped++;
+                media->pictures_over_limit++;
             }
             uint32_t serial = ++decoder->serial & 0xFFFFFF;
             decoder->held[decoder->held_count] = (int32_t)index;
@@ -688,6 +689,7 @@ void android_media_decoder_flush(AndroidMedia *media, uint64_t handle)
     // A flush returns every buffer to the codec: held pictures die with it, unrendered.
     AMediaCodec_flush(decoder->codec);
     media->pictures_dropped += decoder->held_count;
+    media->pictures_flushed += decoder->held_count;
     decoder->held_count = 0;
     decoder->end_queued = 0;
     decoder->end_pending = 0;
@@ -702,6 +704,7 @@ void android_media_decoder_close(AndroidMedia *media, uint64_t handle)
     AMediaCodec_stop(decoder->codec);
     AMediaCodec_delete(decoder->codec);
     media->pictures_dropped += decoder->held_count;
+    media->pictures_flushed += decoder->held_count;
     AndroidSurface *surface = surface_of(media, decoder->surface);
     free(decoder->bgra);
     free(decoder->pcm);
@@ -745,6 +748,7 @@ void android_media_video_frame(AndroidMedia *media, uint32_t surface_id, const u
         for (uint32_t index = 0; index < position; index++)
             AMediaCodec_releaseOutputBuffer(decoder->codec, (size_t)decoder->held[index], false);
         media->pictures_dropped += position;
+        media->pictures_passed_over += position;
         AndroidSurface *slot = surface_of(media, surface_id);
         jboolean viewed = JNI_FALSE;
         if (env && media->video_shown) {
@@ -759,8 +763,10 @@ void android_media_video_frame(AndroidMedia *media, uint32_t surface_id, const u
         if (render && slot) {
             slot->pictures++;
             slot->waiting = !viewed;
+            media->pictures_rendered++;
         } else {
             media->pictures_dropped++;
+            media->pictures_no_view++;
         }
         memmove(decoder->held, decoder->held + position + 1, (decoder->held_count - position - 1) * sizeof decoder->held[0]);
         memmove(decoder->held_serial, decoder->held_serial + position + 1, (decoder->held_count - position - 1) * sizeof decoder->held_serial[0]);
@@ -799,10 +805,27 @@ void android_media_video_frame(AndroidMedia *media, uint32_t surface_id, const u
 }
 
 // ---- the audio sink ---------------------------------------------------------------------------------
+//
+// AAudio pulls (a data callback on its own thread) from a ring the core thread fills (#99). The
+// core thread also runs page script, layout and media ticks: with AAudio's own buffer as the only
+// store (blocking writes, half a second asked for, maybe less given), any core run longer than that
+// buffer starved the device, and with the audio clock the picture stopped with the sound (the owner:
+// "video and audio lag at the same time"; Linux: core runs up to 904 ms on YouTube). The ring holds
+// SINK_RING_SECONDS; the core tops it up whenever it runs. The callback only copies, counts and
+// applies the volume: no locks, no allocation, no JNI.
+//
+// Clock, in the core's numbering (frames it wrote): heard = written - in the ring - in the device,
+// where "in the device" is the ring frames handed to AAudio and not presented yet: from the
+// presented position (an AAudio timestamp carried to now, else frames read) to just past the last
+// ring frame handed over (silence a short callback filled in comes after it). Silence between two
+// stretches of ring frames reads as held until it is presented: the position waits there, never
+// going back.
+
+#define SINK_RING_SECONDS 4
 
 static AndroidSink *sink_of(AndroidMedia *media, uint64_t handle)
 {
-    if (handle == 0 || handle > ANDROID_MEDIA_SINKS || !media->sinks[handle - 1].stream)
+    if (handle == 0 || handle > ANDROID_MEDIA_SINKS || !media->sinks[handle - 1].ring)
         return NULL;
     return &media->sinks[handle - 1];
 }
@@ -814,6 +837,56 @@ static void sink_error(AAudioStream *stream, void *user, aaudio_result_t error)
     AndroidSink *sink = user;
     if (error == AAUDIO_ERROR_DISCONNECTED)
         atomic_store(&sink->disconnected, 1);
+}
+
+// AAudio's callback thread. Single consumer of the ring: ring_read is its own; ring_written and
+// ring_flush_to are the core's, read with acquire so the frames before them are there.
+static aaudio_data_callback_result_t sink_data(AAudioStream *stream, void *user, void *audio, int32_t frames)
+{
+    (void)stream;
+    AndroidSink *sink = user;
+    float *out = audio;
+    uint32_t channels = sink->channels;
+    int64_t read = atomic_load_explicit(&sink->ring_read, memory_order_relaxed);
+    int64_t flush_to = atomic_load_explicit(&sink->ring_flush_to, memory_order_acquire);
+    if (flush_to > read)
+        read = flush_to;
+    int64_t written = atomic_load_explicit(&sink->ring_written, memory_order_acquire);
+    int64_t available = written - read;
+    int64_t take = frames < available ? frames : available;
+    if (take < 0)
+        take = 0;
+    float gain;
+    uint32_t bits = atomic_load_explicit(&sink->gain_bits, memory_order_relaxed);
+    memcpy(&gain, &bits, sizeof gain);
+    int64_t done = 0;
+    while (done < take) {
+        uint32_t at = (uint32_t)((read + done) % sink->ring_frames);
+        int64_t run = sink->ring_frames - at;
+        if (run > take - done)
+            run = take - done;
+        const float *from = sink->ring + (size_t)at * channels;
+        float *to = out + (size_t)done * channels;
+        size_t count = (size_t)run * channels;
+        for (size_t index = 0; index < count; index++)
+            to[index] = from[index] * gain;
+        done += run;
+    }
+    if (take < frames) {
+        memset(out + (size_t)take * channels, 0, (size_t)(frames - take) * channels * sizeof *out);
+        // A run of short callbacks is one underrun (the end of the media is one too).
+        if (!sink->ran_short)
+            atomic_fetch_add_explicit(&sink->underruns, 1, memory_order_relaxed);
+        sink->ran_short = 1;
+    } else {
+        sink->ran_short = 0;
+    }
+    int64_t given = atomic_load_explicit(&sink->given, memory_order_relaxed);
+    if (take > 0)
+        atomic_store_explicit(&sink->ours_end, given + take, memory_order_relaxed);
+    atomic_store_explicit(&sink->ring_read, read + take, memory_order_release);
+    atomic_store_explicit(&sink->given, given + frames, memory_order_release);
+    return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 
 static AAudioStream *open_stream(AndroidSink *sink, char *why, size_t capacity)
@@ -829,10 +902,10 @@ static AAudioStream *open_stream(AndroidSink *sink, char *why, size_t capacity)
     AAudioStreamBuilder_setChannelCount(builder, (int32_t)sink->channels);
     AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_FLOAT);
     AAudioStreamBuilder_setSharingMode(builder, AAUDIO_SHARING_MODE_SHARED);
-    // The normal mixer path: steady 20 ms periods and regular timestamps, which the clock
-    // reads. Half a second of buffer rides out a core thread busy running page script.
+    // The normal mixer path: steady periods and regular timestamps, which the clock reads. The
+    // device's own buffer is AAudio's choice: the ring is what rides out a busy core thread.
     AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_NONE);
-    AAudioStreamBuilder_setBufferCapacityInFrames(builder, (int32_t)(sink->sample_rate / 2));
+    AAudioStreamBuilder_setDataCallback(builder, sink_data, sink);
     AAudioStreamBuilder_setErrorCallback(builder, sink_error, sink);
     AAudioStream *stream = NULL;
     result = AAudioStreamBuilder_openStream(builder, &stream);
@@ -847,23 +920,50 @@ static AAudioStream *open_stream(AndroidSink *sink, char *why, size_t capacity)
         AAudioStream_close(stream);
         return NULL;
     }
-    AAudioStream_setBufferSizeInFrames(stream, AAudioStream_getBufferCapacityInFrames(stream));
     return stream;
+}
+
+// Stops the callbacks before the stream goes: close must not race a callback still copying.
+static void close_stream(AAudioStream *stream)
+{
+    aaudio_stream_state_t next = AAUDIO_STREAM_STATE_UNINITIALIZED;
+    AAudioStream_requestStop(stream);
+    AAudioStream_waitForStateChange(stream, AAUDIO_STREAM_STATE_STOPPING, &next, 100000000);
+    AAudioStream_close(stream);
+}
+
+// The ring's frames after a flush are dropped: the callback skips to flush_to on its next turn,
+// and until then the core counts them as gone.
+static void ring_flush(AndroidSink *sink)
+{
+    sink->flush_to = sink->ring_written_own;
+    atomic_store_explicit(&sink->ring_flush_to, sink->flush_to, memory_order_release);
+}
+
+static int64_t ring_read_now(AndroidSink *sink)
+{
+    int64_t read = atomic_load_explicit(&sink->ring_read, memory_order_acquire);
+    return read > sink->flush_to ? read : sink->flush_to;
 }
 
 // A new stream for the same sink: the device went away (frames the old one held are lost, and
 // count as heard: the core numbered them written, and the clock moves past them, skipping that
-// bit of sound), or a flush before the first start, which AAudio does not allow (flushing: they
-// are dropped, as a flush drops them).
+// bit of sound), or a flush before the first start, which AAudio does not allow (flushing: the
+// ring and the device's frames are dropped, as a flush drops them).
 static void sink_reopen(AndroidMedia *media, AndroidSink *sink, int flushing)
 {
     char why[120];
-    AAudioStream_close((AAudioStream *)sink->stream);
+    if (sink->stream)
+        close_stream((AAudioStream *)sink->stream);
     atomic_store(&sink->disconnected, 0);
     sink->stream = (struct AAudioStreamStruct *)open_stream(sink, why, sizeof why);
-    sink->flush_mark = 0;
-    if (flushing)
+    // No callback runs now: what was handed over is all presented or gone.
+    sink->given_base = atomic_load(&sink->given);
+    sink->given_floor = sink->given_base;
+    if (flushing) {
+        ring_flush(sink);
         sink->written = sink->reported;
+    }
     if (!sink->stream) {
         set_error(media, why);
         sink->started = 0;
@@ -883,7 +983,7 @@ uint64_t android_media_audio_open(AndroidMedia *media, uint32_t sample_rate, uin
         return 0;
     AndroidSink *sink = NULL;
     for (uint32_t index = 0; index < ANDROID_MEDIA_SINKS && !sink; index++)
-        if (!media->sinks[index].stream)
+        if (!media->sinks[index].ring)
             sink = &media->sinks[index];
     if (!sink) {
         set_error(media, "every audio sink slot is in use");
@@ -893,10 +993,22 @@ uint64_t android_media_audio_open(AndroidMedia *media, uint32_t sample_rate, uin
     sink->sample_rate = sample_rate;
     sink->channels = channels;
     sink->paused = 1;
+    sink->ring_frames = sample_rate * SINK_RING_SECONDS;
+    sink->ring = malloc((size_t)sink->ring_frames * channels * sizeof *sink->ring);
+    if (!sink->ring) {
+        set_error(media, "no memory for the audio ring");
+        return 0;
+    }
+    float unity = 1.0f;
+    uint32_t bits;
+    memcpy(&bits, &unity, sizeof bits);
+    atomic_store(&sink->gain_bits, bits);
     char why[120];
     AAudioStream *stream = open_stream(sink, why, sizeof why);
     if (!stream) {
         set_error(media, why);
+        free(sink->ring);
+        sink->ring = NULL;
         return 0;
     }
     sink->stream = (struct AAudioStreamStruct *)stream;
@@ -904,6 +1016,7 @@ uint64_t android_media_audio_open(AndroidMedia *media, uint32_t sample_rate, uin
     return (uint64_t)(sink - media->sinks) + 1;
 }
 
+// Core thread, the ring's single producer: as much as fits, never over frames not yet read.
 uint32_t android_media_audio_write(AndroidMedia *media, uint64_t handle, const float *pcm, uint32_t frames)
 {
     AndroidSink *sink = sink_of(media, handle);
@@ -911,21 +1024,27 @@ uint32_t android_media_audio_write(AndroidMedia *media, uint64_t handle, const f
         return 0;
     if (atomic_load(&sink->disconnected))
         sink_reopen(media, sink, 0);
-    if (!sink->stream || frames == 0)
+    if (frames == 0)
         return 0;
-    aaudio_result_t taken = AAudioStream_write((AAudioStream *)sink->stream, pcm, (int32_t)frames, 0);
-    if (taken < 0) {
-        if (taken == AAUDIO_ERROR_DISCONNECTED)
-            atomic_store(&sink->disconnected, 1);
-        return 0;
+    int64_t written = sink->ring_written_own;
+    int64_t room = (int64_t)sink->ring_frames - (written - ring_read_now(sink));
+    uint32_t take = room <= 0 ? 0 : frames < room ? frames : (uint32_t)room;
+    uint32_t channels = sink->channels;
+    uint32_t done = 0;
+    while (done < take) {
+        uint32_t at = (uint32_t)((written + done) % sink->ring_frames);
+        uint32_t run = sink->ring_frames - at;
+        if (run > take - done)
+            run = take - done;
+        memcpy(sink->ring + (size_t)at * channels, pcm + (size_t)done * channels, (size_t)run * channels * sizeof *pcm);
+        done += run;
     }
-    sink->written += taken;
-    return (uint32_t)taken;
+    sink->ring_written_own = written + take;
+    atomic_store_explicit(&sink->ring_written, sink->ring_written_own, memory_order_release);
+    sink->written += take;
+    return take;
 }
 
-// Frames heard: what was written less what the stream still holds, where "holds" is the
-// stream's frames-written count less its presented position (an AAudio timestamp carried to
-// now, else its frames-read count). Frames written before a flush are never counted as held.
 int64_t android_media_audio_position(AndroidMedia *media, uint64_t handle)
 {
     AndroidSink *sink = sink_of(media, handle);
@@ -936,7 +1055,8 @@ int64_t android_media_audio_position(AndroidMedia *media, uint64_t handle)
     if (!sink->stream || !sink->started || sink->paused)
         return sink->reported;
     AAudioStream *stream = (AAudioStream *)sink->stream;
-    int64_t device_written = AAudioStream_getFramesWritten(stream);
+    int64_t given = atomic_load_explicit(&sink->given, memory_order_acquire);
+    int64_t in_ring = sink->ring_written_own - ring_read_now(sink);
     int64_t presented = -1;
     int64_t frame_position = 0;
     int64_t time_ns = 0;
@@ -950,11 +1070,15 @@ int64_t android_media_audio_position(AndroidMedia *media, uint64_t handle)
     }
     if (presented < 0)
         presented = AAudioStream_getFramesRead(stream);
-    if (presented > device_written)
-        presented = device_written;
-    if (presented < sink->flush_mark)
-        presented = sink->flush_mark;
-    int64_t position = sink->written - (device_written - presented);
+    presented += sink->given_base;  // this stream counts from its own start
+    if (presented > given)
+        presented = given;
+    if (presented < sink->given_floor)
+        presented = sink->given_floor;
+    int64_t in_device = atomic_load_explicit(&sink->ours_end, memory_order_relaxed) - presented;
+    if (in_device < 0)
+        in_device = 0;
+    int64_t position = sink->written - in_ring - in_device;
     if (position < sink->reported)
         position = sink->reported;
     if (position > sink->written)
@@ -991,11 +1115,11 @@ void android_media_audio_pause(AndroidMedia *media, uint64_t handle, int paused)
 void android_media_audio_flush(AndroidMedia *media, uint64_t handle)
 {
     AndroidSink *sink = sink_of(media, handle);
-    if (!sink || !sink->stream)
+    if (!sink)
         return;
-    if (!sink->started) {
+    if (!sink->stream || !sink->started) {
         // AAudio flushes only a paused stream, and one never started is not paused: a new
-        // stream drops what was written just as well.
+        // stream drops what was handed over just as well.
         sink_reopen(media, sink, 1);
         return;
     }
@@ -1009,7 +1133,8 @@ void android_media_audio_flush(AndroidMedia *media, uint64_t handle)
     }
     AAudioStream_requestFlush(stream);
     AAudioStream_waitForStateChange(stream, AAUDIO_STREAM_STATE_FLUSHING, &next, 100000000);
-    sink->flush_mark = AAudioStream_getFramesWritten(stream);
+    ring_flush(sink);
+    sink->given_floor = atomic_load(&sink->given);
     sink->written = sink->reported;
     if (playing) {
         AAudioStream_requestStart(stream);
@@ -1019,12 +1144,25 @@ void android_media_audio_flush(AndroidMedia *media, uint64_t handle)
     }
 }
 
+// The callback applies it, so a mute is heard after AAudio's own buffer, not after the ring.
+void android_media_audio_volume(AndroidMedia *media, uint64_t handle, float gain)
+{
+    AndroidSink *sink = sink_of(media, handle);
+    if (!sink)
+        return;
+    uint32_t bits;
+    memcpy(&bits, &gain, sizeof bits);
+    atomic_store_explicit(&sink->gain_bits, bits, memory_order_relaxed);
+}
+
 void android_media_audio_close(AndroidMedia *media, uint64_t handle)
 {
     AndroidSink *sink = sink_of(media, handle);
     if (!sink)
         return;
-    AAudioStream_close((AAudioStream *)sink->stream);
+    if (sink->stream)
+        close_stream((AAudioStream *)sink->stream);
+    free(sink->ring);
     memset(sink, 0, sizeof *sink);
     media->sinks_closed++;
 }
@@ -1042,7 +1180,7 @@ void android_media_status(AndroidMedia *media, char *text, size_t capacity)
         decoders += media->decoders[index].codec ? 1 : 0;
     uint32_t sinks = 0;
     for (uint32_t index = 0; index < ANDROID_MEDIA_SINKS; index++)
-        sinks += media->sinks[index].stream ? 1 : 0;
+        sinks += media->sinks[index].ring ? 1 : 0;
     uint32_t surfaces = 0;
     for (uint32_t index = 0; index < ANDROID_MEDIA_SURFACES; index++)
         surfaces += media->surfaces[index].id ? 1 : 0;
@@ -1059,12 +1197,36 @@ void android_media_status(AndroidMedia *media, char *text, size_t capacity)
         at += written > 0 ? (size_t)written : 0;
     }
     if (at < capacity) {
+        written = snprintf(text + at, capacity - at, "; AAudio sinks %u open (%llu opened, %llu closed)", sinks,
+                           (unsigned long long)media->sinks_opened, (unsigned long long)media->sinks_closed);
+        at += written > 0 ? (size_t)written : 0;
+    }
+    // Each open sink (#99): how much the ring holds now (what a busy core thread can be away for),
+    // the times the callback found it short (underruns: silence played), AAudio's own buffer and
+    // underruns.
+    for (uint32_t index = 0; index < ANDROID_MEDIA_SINKS && at < capacity; index++) {
+        AndroidSink *sink = &media->sinks[index];
+        if (!sink->ring)
+            continue;
+        AAudioStream *stream = (AAudioStream *)sink->stream;
+        int64_t in_ring = sink->ring_written_own - ring_read_now(sink);
+        int32_t buffer = stream ? AAudioStream_getBufferSizeInFrames(stream) : 0;
+        int32_t xruns = stream ? AAudioStream_getXRunCount(stream) : 0;
+        uint32_t rate = sink->sample_rate;
+        written = snprintf(text + at, capacity - at, " [%u Hz %u ch, %s; ring %lld of %u ms, ran short %u times; AAudio buffer %d ms, xruns %d]",
+                           rate, sink->channels, !stream ? "no stream" : !sink->started ? "not started" : sink->paused ? "paused" : "playing",
+                           (long long)(in_ring * 1000 / rate), SINK_RING_SECONDS * 1000, atomic_load(&sink->underruns),
+                           (int)((int64_t)buffer * 1000 / rate), xruns);
+        at += written > 0 ? (size_t)written : 0;
+    }
+    if (at < capacity) {
         written = snprintf(text + at, capacity - at,
-                           "; AAudio sinks %u open (%llu opened, %llu closed); surfaces %u held (%llu made, %llu released); "
-                           "pictures let go unrendered %llu",
-                           sinks, (unsigned long long)media->sinks_opened, (unsigned long long)media->sinks_closed, surfaces,
-                           (unsigned long long)media->surfaces_made, (unsigned long long)media->surfaces_released,
-                           (unsigned long long)media->pictures_dropped);
+                           "; surfaces %u held (%llu made, %llu released); pictures rendered %llu, let go unrendered %llu (no view %llu, "
+                           "passed over %llu, over the hold limit %llu, flushed %llu)",
+                           surfaces, (unsigned long long)media->surfaces_made, (unsigned long long)media->surfaces_released,
+                           (unsigned long long)media->pictures_rendered, (unsigned long long)media->pictures_dropped,
+                           (unsigned long long)media->pictures_no_view, (unsigned long long)media->pictures_passed_over,
+                           (unsigned long long)media->pictures_over_limit, (unsigned long long)media->pictures_flushed);
         at += written > 0 ? (size_t)written : 0;
     }
     if (at < capacity && media->last_error[0])
@@ -1077,7 +1239,7 @@ void android_media_free(AndroidMedia *media)
         if (media->decoders[index].codec)
             android_media_decoder_close(media, index + 1);
     for (uint32_t index = 0; index < ANDROID_MEDIA_SINKS; index++)
-        if (media->sinks[index].stream)
+        if (media->sinks[index].ring)
             android_media_audio_close(media, index + 1);
     for (uint32_t index = 0; index < ANDROID_MEDIA_SURFACES; index++) {
         AndroidSurface *slot = &media->surfaces[index];

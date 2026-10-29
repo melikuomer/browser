@@ -1,0 +1,4 @@
+example.com.html     navigate base   4049.3 us  new   4078.7 us  median   +0.7 %  min   +3.2 %  (A/A +0.0 %, n 15/15/15): within noise (floor +-6.8 %); arena 1114112 -> 1114112 B
+example.com.html     touched  base   4455.5 us  new   4565.2 us  median   +2.5 %  min   +0.6 %  (A/A -1.5 %, n 15/15/15): within noise (floor +-8.8 %); arena 1179648 -> 1245184 B
+google-home-tr.html  navigate base   4202.6 us  new   4169.4 us  median   -0.8 %  min   +0.2 %  (A/A +0.5 %, n 15/15/15): within noise (floor +-5.4 %); arena 1179648 -> 1179648 B
+google-home-tr.html  touched  base   4649.0 us  new   4688.5 us  median   +0.8 %  min   +2.2 %  (A/A +0.9 %, n 15/15/15): within noise (floor +-6.6 %); arena 1245184 -> 1245184 B

@@ -74,8 +74,15 @@ typedef struct MediaReport {
     uint64_t frames_decoded;
     uint64_t frames_shown;
     uint64_t frames_dropped;
+    uint64_t frames_superseded;  // of the dropped: passed over because a newer one was due by the tick
+    uint64_t frames_late;        // of the dropped: out of the decoder with the queue full (#108)
+    int64_t picture_gap_max_ms;  // the longest a picture stood while the clock ran (#108)
     int sink_open;
     int clock_audio;            // 1: the audio sink drives the clock
+    int clock_running;
+    int64_t clock_moved_ago_ms;  // since the clock last moved forward (-1: never)
+    int64_t tick_gap_max_ms;     // the longest gap between two ticks while it ran
+    uint32_t sink_dry;           // underruns the core saw: all audio written was heard, more was due
     size_t bytes_held;          // file bytes or SourceBuffer bytes
     size_t bytes_cap;
     uint32_t buffered_count;
@@ -87,5 +94,28 @@ typedef struct MediaReport {
 } MediaReport;
 
 uint32_t js_tab_media_reports(JsTab *tab, MediaReport *reports, uint32_t capacity);
+
+// The media thread and the media lock (#108): about:media's line on who ticks the players and
+// how long the core thread held the lock, per kind of work.
+typedef struct MediaHoldReport {
+    const char *kind;           // "append", "remove", "seek", "page end", "other"
+    uint64_t count;
+    int64_t longest_us;
+    int64_t p99_us;             // over the last 1024 holds of the kind
+} MediaHoldReport;
+
+typedef struct MediaRuntimeReport {
+    int exists;                 // 0: no media in this process yet
+    int threaded;               // 1: the media thread ticks the players; 0: the core thread does
+    uint64_t passes;
+    int64_t pass_longest_us;
+    MediaHoldReport holds[5];
+} MediaRuntimeReport;
+
+void js_tab_media_runtime(JsTab *tab, MediaRuntimeReport *report);
+// Platform.media_status under the media lock (the media thread changes what it counts).
+void js_process_media_status(JsProcess *process, char *text, size_t capacity);
+// js_process_destroy: stops the media thread (after every page is gone) and frees the lock.
+void media_process_end(JsProcess *process);
 
 #endif

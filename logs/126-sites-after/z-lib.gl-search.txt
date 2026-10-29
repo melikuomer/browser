@@ -1,0 +1,37 @@
+front https://z-lib.gl/ selector input[name=q] query orwell
+< focused INPUT active=true
+< value=orwell
+after_seconds 9
+alive yes
+< {"title":"orwell: search on Z-Library","href":"https://z-lib.gl/s/orwell","nodes":1738,"text":4633}
+-- http
+http 262150 GET https://z-lib.gl/resources/js/search_metrics.js?0.944 status=200 connection=reused encoding=gzip
+http 196615 GET https://z-lib.gl/components/zlibrary-startup-script.js status=200 connection=reused encoding=gzip
+http 196612 GET https://z-lib.gl/resources/build/bootstrap.js?0.944 status=200 connection=reused encoding=gzip
+http 393219 GET https://z-lib.gl/resources/build/global.js?0.944 status=200 connection=reused encoding=gzip
+http 589825 GET https://z-lib.gl/components/zlibrary.js?0.944 status=200 connection=reused encoding=gzip
+http 524290 GET https://z-lib.gl/resources/build/main.js?0.944 status=200 connection=reused encoding=gzip
+http 65547 GET https://z-lib.gl/components/style.css?0.944 status=200 connection=reused encoding=gzip
+http 262152 GET https://z-lib.gl/resources/css/theme.css?0.944 status=200 connection=reused encoding=gzip
+http 196617 GET https://z-lib.gl/resources/build/main.css?0.944 status=200 connection=reused encoding=gzip
+http 196618 GET https://z-lib.gl/resources/build/global.css?0.944 status=200 connection=reused encoding=gzip
+http 458757 GET https://s3proxy-alp2-covers.cdn-zlib.sk/covers150/collections/userbooks/db8b32887b0b8d39362cf9aa4fbba5d616cc5dea48103328edcc44dfdf06ecd5.jpg error=IOException: Canceled
+http 65549 GET https://s3proxy-alp2-covers.cdn-zlib.sk/covers150/collections/userbooks/713188b07171e580e9cdace3c5d23fb7ee0c014776a037b9070685e6c482b4f4.jpg error=IOException: Canceled
+http 65548 GET https://s3proxy-alp2-covers.cdn-zlib.sk/covers150/collections/userbooks/0c056b267f2009663d18a9b5067f73cdb870d6c42420a25e74fe003f51efe37e.jpg error=IOException: Canceled
+http 65550 GET https://s3proxy-alp2-covers.cdn-zlib.sk/covers150/collections/userbooks/41e1ca25da09e55794c8411cacccc9906ee13eb49e713689fa2f022707a88635.jpg error=IOException: Canceled
+http 65551 GET https://z-lib.gl/components/z-cover.js?0.944 status=200 connection=reused encoding=gzip
+http 327686 GET https://z-lib.gl/resources/build/global-d.js?0.944 status=200 connection=reused encoding=gzip
+http 655361 GET https://z-lib.gl/img/logo.zlibrary.svg status=200 connection=reused encoding=-
+http 589826 GET https://z-lib.gl/components/z-themes-browser.js?0.944 status=200 connection=reused encoding=gzip
+http 327688 GET https://z-lib.gl/components/z-recommended-search.js?0.944 status=200 connection=reused encoding=gzip
+http 262148 GET https://z-lib.gl/components/z-tabs.js?0.944 status=200 connection=reused encoding=gzip
+http 262151 GET https://z-lib.gl/components/z-promotion.js?0.944 status=200 connection=reused encoding=gzip
+http 524293 GET https://z-lib.gl/components/z-bookcard.js?0.944 status=200 connection=reused encoding=gzip
+http 458755 GET https://z-lib.gl/components/z-dropdown.js?0.944 status=200 connection=reused encoding=gzip
+http 393222 GET https://z-lib.gl/components/z-carousel.js?0.944 status=200 connection=reused encoding=gzip
+http 262154 GET https://z-lib.gl/langs/en.json?v=0.944 status=200 connection=reused encoding=gzip
+http 262153 POST https://z-lib.gl/papi/search/article/total status=200 connection=reused encoding=gzip
+http 327684 GET https://z-lib.gl/papi/promotion/get/text status=200 connection=reused encoding=gzip
+http 655362 GET https://z-lib.gl/papi/promotion/get/book status=200 connection=reused encoding=gzip
+http 327687 GET https://z-lib.gl/components/z-booklists-browser.js?0.944 status=200 connection=reused encoding=gzip
+http 720897 GET https://counter.yadro.ru/hit;bookzz?r;s1280*1024*24;uhttps%3A//z-lib.gl/s/orwell;0.7160879603467696 status=200 connection=new encoding=-

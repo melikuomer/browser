@@ -79,7 +79,7 @@
         var id = startable ? native.workerStart(url.href, bytes, type === 'module', name, withCredentials) : 0;
         if (id === 0) {
             var self = this;
-            global.setTimeout(function () { self.dispatchEvent(new global.Event('error')); }, 0);
+            shared.intrinsics.setTimeout(function () { self.dispatchEvent(new global.Event('error')); }, 0);
             return;
         }
         this._id = id;

@@ -1,0 +1,9 @@
+> var e=document.querySelector('textarea[name=request]'); e ? (e.focus(), 'focused '+e.tagName+' active='+(document.activeElement===e)) : 'NO FIELD'
+< focused TEXTAREA active=true
+> var e=document.querySelector('textarea[name=request]'); e ? 'value='+e.value : 'NO FIELD'
+< value=10.1038/nature12373
+> var f=document.querySelector('textarea[name=request]').form; f.requestSubmit ? f.requestSubmit() : f.submit(); 'submitted'
+< submitted
+---- navigated to https://sci-hub.ist/ ----
+> JSON.stringify({title:document.title,href:location.href,nodes:document.getElementsByTagName("*").length,text:(document.body?document.body.innerText.length:-1)})
+< {"title":"Sci-Hub: are you are robot?","href":"https://sci-hub.ist/","nodes":28,"text":19}

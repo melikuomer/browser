@@ -1,0 +1,19 @@
+url https://libgen.bz
+load_seconds 13
+alive yes
+< {"title":"Library Genesis","href":"https://libgen.bz/","nodes":350,"text":842,"forms":1,"inputs":27}
+-- document/http lines
+http 65537 GET https://libgen.bz status=200 connection=new encoding=gzip
+http 65540 GET https://libgen.bz/js/dark-mode-switch.js status=200 connection=reused encoding=-
+http 131073 GET https://libgen.bz/js/form-validation.js status=200 connection=reused encoding=-
+http 65544 GET https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/css/bootstrap.min.css status=200 connection=new encoding=gzip
+http 65541 GET https://cdn.jsdelivr.net/npm/popper.js@1.12.5/dist/popper.min.js status=200 connection=new encoding=gzip
+http 65538 GET https://code.jquery.com/jquery-3.6.0.min.js status=200 connection=new encoding=gzip
+http 65542 GET https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/js/bootstrap.min.js status=200 connection=new encoding=gzip
+http 65543 GET https://cdn.jsdelivr.net/npm/bootstrap@4.5.3/dist/js/bootstrap.bundle.min.js status=200 connection=new encoding=gzip
+http 65546 GET https://libgen.bz/css/dark-mode.css status=200 connection=new encoding=gzip
+http 65545 GET https://libgen.bz/css/font.min.css status=200 connection=new encoding=gzip
+http 65547 GET https://libgen.bz/css/paginator3000.css status=200 connection=new encoding=gzip
+http 65539 GET https://libgen.bz/js/paginator3000.js status=200 connection=new encoding=-
+-- last chrome line
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Library Genesis url=https://libgen.bz title=Library Genesis

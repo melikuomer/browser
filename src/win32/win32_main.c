@@ -8,6 +8,7 @@
 #include "error_log.h"
 #include "win32_bindings.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -535,8 +536,8 @@ static int link_at(const ShownTab *shown, float x, float y, float slop, char *ou
 
 // ---- painting ---------------------------------------------------------------------------------------
 
-// raster.h has one callback context for glyphs and images: the App for the one, the tab whose
-// images these are for the other.
+// raster.h has one callback context for glyphs, images and video: the App for glyphs and video
+// frames, the tab whose images these are for images.
 typedef struct PaintContext {
     App *app;
     const ShownTab *tab;
@@ -559,6 +560,24 @@ static int image_callback(void *context, uint32_t index, uint32_t generation, Ra
     image->height = shown->images[index].height;
     image->stride = shown->images[index].width * 4;
     return 1;
+}
+
+// Called under the read lock (paint holds it), as the shown copies are.
+static int video_callback(void *context, uint32_t surface, RasterImage *image)
+{
+    const App *app = ((const PaintContext *)context)->app;
+    for (uint32_t index = 0; index < app->video_count; index++) {
+        const ShownVideo *video = &app->videos[index];
+        if (video->surface != surface || !video->pixels)
+            continue;
+        image->pixels = video->pixels;
+        image->width = (int32_t)video->width;
+        image->height = (int32_t)video->height;
+        image->stride = (int32_t)video->width * 4;
+        image->bgra = 1;
+        return 1;
+    }
+    return 0;
 }
 
 static void draw_list(App *app, const char *list, size_t length, int32_t top, int32_t height, float scroll_x, float scroll_y, const ShownTab *images,
@@ -584,7 +603,7 @@ static void draw_list(App *app, const char *list, size_t length, int32_t top, in
     RasterPlatform platform;
     platform.glyph = glyph_callback;
     platform.image = image_callback;
-    platform.video = NULL;  // no decoder on this skin yet (#89): video boxes stay black
+    platform.video = video_callback;
     platform.context = &paint;
     RasterStats stats;
     arena_reset(app->frame);
@@ -772,26 +791,7 @@ static void build_palette(App *app, const BrowserPalette *palette)
     list_unclip(app);
 }
 
-// The caret of the page's focused field: the page draws the value, the skin the caret, at
-// the field's box (its text measured in the regular face at about the box's text size).
-static void build_field_caret(App *app, float page_top)
-{
-    const ShownField *field = &app->field;
-    if (app->focus != FOCUS_FIELD || !field->active || field->box[3] <= 0)
-        return;
-    float size = field->box[3] * 0.6f;
-    if (size > 20)
-        size = 20;
-    if (size < 10)
-        size = 10;
-    float x = field->box[0] + 3 + text_width(app, FONT_FACE_REGULAR, size, app->field_editor.text, app->field_editor.caret) - app->scroll_x;
-    float y = field->box[1] - app->scroll_y + page_top + field->box[3] * 0.2f;
-    if (field->hint == FIELD_HINT_PASSWORD)
-        x = field->box[0] + 3 + size * 0.6f * (float)app->field_editor.caret - app->scroll_x;
-    if (y + field->box[3] * 0.6f < page_top || y > page_top + page_height(app))
-        return;
-    list_rect(app, x, y, 1, field->box[3] * 0.6f, 0xFF202124u, RECT_FILL);
-}
+static void paint_selection(App *app, int32_t top, int32_t bottom);
 
 static void paint(App *app)
 {
@@ -802,12 +802,12 @@ static void paint(App *app)
     int32_t chrome_pixels = (int32_t)(CHROME_HEIGHT * app->density + 0.5f);
     int32_t console_pixels = (int32_t)(console_height(app) * app->density + 0.5f);
     int32_t page_pixels = app->height - chrome_pixels - console_pixels;
-    if (shown && shown->list)
+    if (shown && shown->list) {
         draw_list(app, shown->list, shown->length, chrome_pixels, page_pixels, app->scroll_x, app->scroll_y, shown, 0xFFFFFFFFu);
-    else
+        paint_selection(app, chrome_pixels, chrome_pixels + page_pixels);
+    } else
         draw_list(app, NULL, 0, chrome_pixels, page_pixels, 0, 0, NULL, 0xFFFFFFFFu);
     build_chrome(app);
-    build_field_caret(app, CHROME_HEIGHT);
     if (app->chrome.status[0]) {
         float width = text_width(app, FONT_FACE_REGULAR, 12, app->chrome.status, strlen(app->chrome.status)) + 16;
         float top = CHROME_HEIGHT + page_height(app) - 22;
@@ -918,8 +918,165 @@ static void run_skin_command(App *app, const SkinCommand *command)
         app->focus = FOCUS_URL;
     } else if (strcmp(command->name, WIN32_SKIN_CONSOLE_TOGGLE) == 0) {
         toggle_console(app);
+    } else if (strcmp(command->name, WIN32_SKIN_CLIPBOARD_WRITE) == 0) {
+        clipboard_copy(app, command->argument, command->length);
     }
     InvalidateRect(app->window, NULL, FALSE);
+}
+
+// ---- text selection (#133) -----------------------------------------------------------------------
+
+// What raster.c pens with: the glyph source's advance, back in CSS px.
+static float selection_advance(void *context, uint32_t code_point, uint32_t text_flags, float size)
+{
+    App *app = context;
+    RasterGlyph glyph;
+    glyph.advance = 0;
+    text_glyph(app, code_point, text_flags, size * app->density, 0, &glyph);
+    return glyph.advance / app->density;
+}
+
+// The selection's list, or NULL when it belongs to another tab or its text went away (a new
+// page, a re-layout that moved it). Called under the shared lock.
+static const ShownTab *selection_list(App *app)
+{
+    ShownTab *shown = active_shown(app);
+    if (!app->page_selection.active || !shown || !shown->list || shown->tab != app->selection_tab)
+        return NULL;
+    if (!text_selection_holds(shown->list, shown->length, &app->page_selection)) {
+        app->page_selection.active = 0;
+        return NULL;
+    }
+    return shown;
+}
+
+// The left button went down on the page at client CSS px (x, y). Double and triple clicks by
+// the system's double-click time and rectangle.
+static void selection_press(App *app, float x, float y, int shift)
+{
+    DWORD time = (DWORD)GetMessageTime();
+    float slop_x = (float)GetSystemMetrics(SM_CXDOUBLECLK) / 2 / app->density;
+    float slop_y = (float)GetSystemMetrics(SM_CYDOUBLECLK) / 2 / app->density;
+    int again = time - app->last_press_time <= GetDoubleClickTime() && fabsf(x - app->last_press_x) <= slop_x &&
+                fabsf(y - app->last_press_y) <= slop_y;
+    app->click_count = again && app->click_count < 3 ? app->click_count + 1 : 1;
+    app->last_press_time = time;
+    app->last_press_x = x;
+    app->last_press_y = y;
+    app->selecting = 1;
+    app->selection_dragged = 0;
+    SetCapture(app->window);  // the drag goes on outside the window
+    TextMeasure measure = {selection_advance, app};
+    AcquireSRWLockShared(&app->lock);
+    ShownTab *shown = active_shown(app);
+    TextPoint point;
+    if (shown && shown->list &&
+        text_point_at(shown->list, shown->length, &measure, x + app->scroll_x, y - CHROME_HEIGHT + app->scroll_y, app->scroll_x, app->scroll_y, &point)) {
+        if (shift && app->click_count == 1 && selection_list(app))
+            text_select_extend(shown->list, shown->length, point, &app->page_selection);
+        else
+            text_select_unit(shown->list, shown->length, point, app->click_count, &app->page_selection);
+        app->selection_tab = shown->tab;
+        if (shift || app->click_count > 1)
+            app->selection_dragged = 1;  // a word, a paragraph or an extension is no click
+    } else {
+        app->page_selection.active = 0;
+    }
+    ReleaseSRWLockShared(&app->lock);
+    InvalidateRect(app->window, NULL, FALSE);
+}
+
+static void selection_drag(App *app, float x, float y)
+{
+    float dx = x - app->last_press_x;
+    float dy = y - app->last_press_y;
+    if (!app->selection_dragged && dx * dx + dy * dy < 16)
+        return;  // a click's jitter
+    app->selection_dragged = 1;
+    TextMeasure measure = {selection_advance, app};
+    AcquireSRWLockShared(&app->lock);
+    const ShownTab *shown = selection_list(app);
+    TextPoint point;
+    if (shown &&
+        text_point_at(shown->list, shown->length, &measure, x + app->scroll_x, y - CHROME_HEIGHT + app->scroll_y, app->scroll_x, app->scroll_y, &point))
+        text_select_extend(shown->list, shown->length, point, &app->page_selection);
+    ReleaseSRWLockShared(&app->lock);
+    InvalidateRect(app->window, NULL, FALSE);
+}
+
+// The selected text, malloc'd and terminated, or NULL when nothing is selected.
+static char *selection_text(App *app, size_t *length)
+{
+    TextMeasure measure = {selection_advance, app};
+    AcquireSRWLockShared(&app->lock);
+    const ShownTab *shown = selection_list(app);
+    *length = shown ? text_selection_text(shown->list, shown->length, &measure, &app->page_selection, NULL, 0) : 0;
+    char *text = *length ? malloc(*length + 1) : NULL;
+    if (text) {
+        text_selection_text(shown->list, shown->length, &measure, &app->page_selection, text, *length);
+        text[*length] = 0;
+    }
+    ReleaseSRWLockShared(&app->lock);
+    return text;
+}
+
+static void selection_copy(App *app)
+{
+    size_t length;
+    char *text = selection_text(app, &length);
+    if (!text)
+        return;
+    clipboard_copy(app, text, length);
+    free(text);
+}
+
+static void selection_select_all(App *app)
+{
+    AcquireSRWLockShared(&app->lock);
+    ShownTab *shown = active_shown(app);
+    if (shown && shown->list) {
+        text_select_all(shown->list, shown->length, &app->page_selection);
+        app->selection_tab = shown->tab;
+    }
+    ReleaseSRWLockShared(&app->lock);
+    InvalidateRect(app->window, NULL, FALSE);
+}
+
+// The page's context menu: Copy (greyed with nothing selected) and Select all, at the pointer.
+static void selection_menu(App *app, int client_x, int client_y)
+{
+    enum { MENU_COPY = 1, MENU_SELECT_ALL = 2 };
+    size_t length;
+    char *text = selection_text(app, &length);
+    free(text);
+    HMENU menu = CreatePopupMenu();
+    if (!menu)
+        return;
+    AppendMenuW(menu, MF_STRING | (length ? 0 : MF_GRAYED), MENU_COPY, L"Copy\tCtrl+C");
+    AppendMenuW(menu, MF_STRING, MENU_SELECT_ALL, L"Select all\tCtrl+A");
+    POINT at = {client_x, client_y};
+    ClientToScreen(app->window, &at);
+    int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, at.x, at.y, 0, app->window, NULL);
+    DestroyMenu(menu);
+    if (chosen == MENU_COPY)
+        selection_copy(app);
+    else if (chosen == MENU_SELECT_ALL)
+        selection_select_all(app);
+}
+
+// The highlight over the page just drawn (rows top..bottom of the client area). Under the
+// shared lock.
+static void paint_selection(App *app, int32_t top, int32_t bottom)
+{
+    const ShownTab *shown = selection_list(app);
+    if (!shown)
+        return;
+    static float boxes[4 * 4096];  // UI thread only; a longer selection highlights its first 4096 runs
+    TextMeasure measure = {selection_advance, app};
+    uint32_t count = text_selection_boxes(shown->list, shown->length, &measure, &app->page_selection, app->scroll_x, app->scroll_y, boxes, 4096);
+    if (count > 4096)
+        count = 4096;
+    text_paint_boxes(app->pixels, app->width, bottom, app->width, app->density, app->scroll_x, app->scroll_y, top, boxes, count, 0x663390FFu);
 }
 
 static void on_click(App *app, float x, float y)
@@ -959,8 +1116,12 @@ static void on_click(App *app, float x, float y)
                 snprintf(argument, sizeof argument, "%u", hit->value);
             post_command(app, name, argument, strlen(argument));
         }
-        if (hit->kind == HIT_URL && app->focus != FOCUS_URL)
+        if (hit->kind == HIT_URL && app->focus != FOCUS_URL) {
+            // As Ctrl+L does: the page's field is blurred first, or its caret stays drawn (the core
+            // still has it focused) beside the URL field's, and two carets show (#102).
+            leave_field(app);
             focus_url(app);
+        }
         if (hit->kind == HIT_CONSOLE_INPUT) {
             leave_field(app);
             app->focus = FOCUS_CONSOLE;
@@ -1067,7 +1228,15 @@ static void on_key(App *app, WPARAM key)
         }
         return;
     }
-    // The page has the keyboard: scrolling.
+    // The page has the keyboard: its selection, then scrolling.
+    if (control && key == 'C') {
+        selection_copy(app);
+        return;
+    }
+    if (control && key == 'A') {
+        selection_select_all(app);
+        return;
+    }
     float line = SCROLL_LINE;
     float screen = page_height(app) - SCROLL_LINE;
     switch (key) {
@@ -1276,12 +1445,41 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wide,
         scroll_to(app, app->scroll_x + notches * SCROLL_LINE * 3, app->scroll_y);
         return 0;
     }
-    case WM_LBUTTONUP:
-        on_click(app, (float)(short)LOWORD(long_parameter) / app->density, (float)(short)HIWORD(long_parameter) / app->density);
+    case WM_LBUTTONDOWN: {
+        // On the page (not the chrome, the console or a popup): a selection starts.
+        float x = (float)(short)LOWORD(long_parameter) / app->density;
+        float y = (float)(short)HIWORD(long_parameter) / app->density;
+        if (!app->select.active && !hit_at(x, y) && y >= CHROME_HEIGHT && y < CHROME_HEIGHT + page_height(app))
+            selection_press(app, x, y, (wide & MK_SHIFT) != 0);
         return 0;
+    }
+    case WM_LBUTTONUP: {
+        // A drag, a double or triple click and a shift-click select; only a plain click reaches
+        // the page (links, fields). Its press left a collapsed selection there (no highlight,
+        // nothing to copy) that a shift-click extends from.
+        int selected = app->selecting && app->selection_dragged;
+        app->selecting = 0;
+        if (GetCapture() == window)
+            ReleaseCapture();
+        if (!selected)
+            on_click(app, (float)(short)LOWORD(long_parameter) / app->density, (float)(short)HIWORD(long_parameter) / app->density);
+        InvalidateRect(window, NULL, FALSE);
+        return 0;
+    }
+    case WM_CAPTURECHANGED:
+        app->selecting = 0;
+        return 0;
+    case WM_RBUTTONUP: {
+        float y = (float)(short)HIWORD(long_parameter) / app->density;
+        if (y >= CHROME_HEIGHT && y < CHROME_HEIGHT + page_height(app))
+            selection_menu(app, (short)LOWORD(long_parameter), (short)HIWORD(long_parameter));
+        return 0;
+    }
     case WM_MOUSEMOVE: {
         float x = (float)(short)LOWORD(long_parameter) / app->density;
         float y = (float)(short)HIWORD(long_parameter) / app->density;
+        if (app->selecting && (wide & MK_LBUTTON))
+            selection_drag(app, x, y);
         char href[4096];
         int over = 0;
         if (y >= CHROME_HEIGHT && y < CHROME_HEIGHT + page_height(app)) {

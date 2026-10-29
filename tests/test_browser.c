@@ -170,6 +170,31 @@ static void fixture_loads(void)
     stop(&host);
 }
 
+// #100: the owner's m46 console on sahibinden.com's login page, through the whole load path.
+// The fixture is a reconstruction around the four real scripts (sites/sahibinden-login.html
+// says why). Before the fix this printed the owner's three errors at the owner's positions:
+// "unsupported selector" (AngularJS's [ng\:jq] probe), 'controller' of undefined (the login
+// controller, after the bundle died) and 'length' of undefined (analytics reading
+// document.referrer from a requestAnimationFrame poll, hence the run after load).
+static void sahibinden_login_loads(void)
+{
+    HostPlatform host;
+    Browser *browser = start(&host, 1, NULL);
+    char map[1024];
+    snprintf(map, sizeof map, "%s/loads/sahibinden-login.map", fixtures);
+    host_platform_load_map(&host, map, fixtures);
+    host.fixtures_only = 1;
+    browser_post_navigate(browser, "https://secure.sahibinden.com/login", 35);
+    check(host_run_until_loaded(&host, 15000), "sahibinden_login_loads", NULL);
+    host_run_for(&host, 2000);
+    int clean = !console_has(browser, "unsupported selector") && !console_has(browser, "'controller'") && !console_has(browser, "'length'");
+    check(clean, "sahibinden_login_no_owner_errors", NULL);
+    if (!clean)
+        print_console(browser);
+    check(strcmp(evaluate(browser, "[typeof responsiveApp, typeof angular.element(document.body).injector].join()"), "object,function") == 0,
+          "sahibinden_login_angular_ran", evaluate(browser, "typeof responsiveApp"));
+    stop(&host);
+}
 
 // ---- a loopback HTTP server ----------------------------------------------------------------------------
 //
@@ -510,6 +535,41 @@ static void *serve_connection(void *argument)
         const char *page = "<title>images</title><img src='/slow?i1' width=20 height=20><img src='/slow?i2' width=20 height=20>"
                            "<img src='/slow?i3' width=20 height=20><img src='/slow?i4' width=20 height=20>";
         respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/frame-twice") == 0) {
+        // #124: deepmind.google's YouTube embed. The iframe API sets the frame's src, then sets it
+        // again (with &playsinline=1) in a later task, before the first document has answered.
+        const char *page = "<title>frame twice</title><iframe id=f></iframe><script>var f = document.getElementById('f');"
+                           " f.src = '/frame-doc?first'; setTimeout(function () { f.src = '/frame-doc?second'; }, 20);</script>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/frame-doc") == 0) {
+        // The first navigation answers first; the second arrives while the first's external
+        // script is still in flight. Three inline scripts each, so a document parsed twice into
+        // one load shows up as a doubled run count (or a crash: its script array overflows).
+        int first = strstr(target, "first") != NULL;
+        sleep_ms(first ? 50 : 300);
+        snprintf(answer, sizeof answer,
+                 "<title>%s</title><script>window.runs = (window.runs || 0) + 1</script><script>window.runs++</script>"
+                 "<script>window.runs++</script><script src='/slow?frame-%s'></script>",
+                 first ? "first" : "second", first ? "first" : "second");
+        respond(connection, 200, "Content-Type: text/html\r\n", answer, strlen(answer));
+    } else if (strcmp(path, "/dl-page") == 0) {
+        // #134: a page with a download link whose server would have it shown, and a failing one.
+        const char *page = "<title>downloads</title><p><a id=named href='/dl-html' download='chosen.bin'>save</a></p>"
+                           "<p><a id=missing href='/dl-missing' download>missing</a></p>";
+        respond(connection, 200, "Content-Type: text/html\r\n", page, strlen(page));
+    } else if (strcmp(path, "/dl-attachment") == 0) {
+        respond(connection, 200, "Content-Type: text/plain\r\nContent-Disposition: attachment; filename=\"report.txt\"\r\n", "report body", 11);
+    } else if (strcmp(path, "/dl-html") == 0) {
+        const char *html = "<p>shown, unless the link said download</p>";
+        respond(connection, 200, "Content-Type: text/html\r\n", html, strlen(html));
+    } else if (strcmp(path, "/dl-big.zip") == 0) {
+        // Past FETCH_MAXIMUM_BODY_BYTES (32 MB): a page's body would be cut there, a download is not.
+        size_t length = (size_t)40 * 1024 * 1024 + 7;
+        char *bytes = malloc(length);
+        for (size_t index = 0; index < length; index++)
+            bytes[index] = (char)(index * 31 + 7);
+        respond(connection, 200, "Content-Type: application/zip\r\n", bytes, length);
+        free(bytes);
     } else {
         respond(connection, 404, "Content-Type: text/html\r\n", "", 0);
     }
@@ -613,6 +673,17 @@ static void network_cases(void)
     host_run_for(&host, 3000);
     char *huge_length = evaluate(browser, "String(window.hugeLength)");
     check(strcmp(huge_length, "11534336") == 0, "fetch_body_over_5_mb_whole", huge_length);
+    // #124: a frame navigated again before its first document answered. Both answers used to
+    // find the newer load (same frame, same generation), so it parsed two documents into one
+    // script array sized for the first: out-of-bounds writes in the load arena, then a SIGSEGV in
+    // prepare_subresources on deepmind.google. The newer navigation must win, the older load
+    // must be gone, and each of the shown document's scripts must run once.
+    go(&host, "/frame-twice");
+    host_run_for(&host, 2500);
+    char *frame_state = evaluate(browser, "[f.contentDocument && f.contentDocument.title, f.contentWindow && f.contentWindow.runs].join()");
+    BrowserTab *frame_tab = browser_find_tab(browser, browser_active_tab(browser));
+    check(strcmp(frame_state, "second,3") == 0, "frame_renavigated_before_answer_newest_wins", frame_state);
+    check(frame_tab && frame_tab->frame_loads == NULL, "frame_renavigated_before_answer_no_stale_load", NULL);
     go(&host, "/typed path?q=a b");
     echo = evaluate(browser, "document.getElementById('echo').textContent");
     check(strcmp(echo, "/typed%20path?q=a%20b") == 0, "request_url_percent_encoded", echo);
@@ -1856,6 +1927,144 @@ static void open_fixture(HostPlatform *host, const char *url)
     host_run_until_loaded(host, 10000);
 }
 
+// #133: text a page puts on the clipboard (navigator.clipboard.writeText, execCommand('copy'))
+// reaches the skin as the clipboard.write row with the text as its argument.
+static void clipboard_case(void)
+{
+    char directory[] = "/tmp/browser-clipboard-XXXXXX";
+    if (!mkdtemp(directory)) {
+        check(0, "clipboard_directory", NULL);
+        return;
+    }
+    HostPlatform host;
+    start(&host, 0, directory);
+    fixture_page(&host, directory, "https://clipboard.test/",
+                 "<p id=p>Copied words</p><script>navigator.clipboard.writeText('from the page');"
+                 "var range = document.createRange(); range.selectNodeContents(document.getElementById('p'));"
+                 "getSelection().addRange(range); setTimeout(function () { document.execCommand('copy'); }, 10);</script>");
+    host.commands_length = 0;
+    host.commands[0] = 0;
+    uint64_t wanted = host.counters.commands + 2;
+    open_fixture(&host, "https://clipboard.test/");
+    host_run_until(&host, skin_commands_arrived, &wanted, 2000);
+    check(strstr(host.commands, "clipboard.write from the page\nclipboard.write Copied words\n") != NULL, "page_clipboard_text_reaches_the_skin",
+          host.commands);
+    stop(&host);
+    char command[256];
+    snprintf(command, sizeof command, "rm -rf '%s'", directory);
+    if (system(command) != 0)
+        printf("  (could not remove %s)\n", directory);
+}
+
+// #134: downloads end to end over the loopback server and the host platform's files.
+static int download_closed(HostPlatform *host, void *opaque)
+{
+    return host->downloads_closed >= *(uint32_t *)opaque;
+}
+
+static int64_t file_size(const char *path)
+{
+    FILE *file = fopen(path, "rb");
+    if (!file)
+        return -1;
+    fseek(file, 0, SEEK_END);
+    int64_t size = ftell(file);
+    fclose(file);
+    return size;
+}
+
+static void download_cases(void)
+{
+    char directory[] = "/tmp/browser-downloads-XXXXXX";
+    if (!mkdtemp(directory)) {
+        check(0, "downloads_directory", NULL);
+        return;
+    }
+    HostPlatform host;
+    Browser *browser = start(&host, 0, NULL);
+    snprintf(host.download_directory, sizeof host.download_directory, "%s", directory);
+    go(&host, "/dl-page");
+    check(strcmp(title_of(browser), "downloads") == 0, "download_page_loads", title_of(browser));
+    // An attachment, navigated to: saved under its Content-Disposition name, the page stays.
+    uint32_t wanted = host.downloads_closed + 1;
+    char url[512];
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/dl-attachment", server.port);
+    browser_post_navigate(browser, url, strlen(url));
+    host_run_until(&host, download_closed, &wanted, 5000);
+    host_run_for(&host, 50);
+    char expected[1200];
+    snprintf(expected, sizeof expected, "%s/report.txt", directory);
+    char detail[1600];
+    snprintf(detail, sizeof detail, "path %.600s, written %llu, failed %d, title %.80s, url %.300s", host.download_path,
+             (unsigned long long)host.download_written, host.download_failed, title_of(browser), host.url);
+    check(strcmp(host.download_path, expected) == 0 && host.download_written == 11 && !host.download_failed && file_size(expected) == 11,
+          "attachment_saved_under_its_name", detail);
+    check(strcmp(title_of(browser), "downloads") == 0 && strstr(host.url, "/dl-page") && !browser_tab_loading(browser, browser_active_tab(browser)),
+          "download_keeps_the_page_and_url", detail);
+    // The same again: never written over.
+    wanted = host.downloads_closed + 1;
+    browser_post_navigate(browser, url, strlen(url));
+    host_run_until(&host, download_closed, &wanted, 5000);
+    snprintf(expected, sizeof expected, "%s/report (1).txt", directory);
+    check(strcmp(host.download_path, expected) == 0 && file_size(expected) == 11, "second_download_gets_number_1", host.download_path);
+    // A type the browser cannot show, bigger than a page may be: streamed whole to the file.
+    wanted = host.downloads_closed + 1;
+    snprintf(url, sizeof url, "http://127.0.0.1:%d/dl-big.zip", server.port);
+    browser_post_navigate(browser, url, strlen(url));
+    host_run_until(&host, download_closed, &wanted, 30000);
+    snprintf(expected, sizeof expected, "%s/dl-big.zip", directory);
+    int64_t size = file_size(expected);
+    int pattern = 0;
+    FILE *file = fopen(expected, "rb");
+    if (file) {
+        unsigned char bytes[4];
+        fseek(file, 33 * 1024 * 1024, SEEK_SET);
+        size_t offset = (size_t)33 * 1024 * 1024;
+        pattern = fread(bytes, 1, 4, file) == 4;
+        for (int index = 0; pattern && index < 4; index++)
+            pattern = bytes[index] == (unsigned char)((offset + (size_t)index) * 31 + 7);
+        fclose(file);
+    }
+    snprintf(detail, sizeof detail, "size %lld, pattern %d, failed %d", (long long)size, pattern, host.download_failed);
+    check(size == 40LL * 1024 * 1024 + 7 && pattern && !host.download_failed, "large_download_streams_past_the_page_cap", detail);
+    // <a download='chosen.bin'> on an HTML answer: saved under the attribute's name, not shown.
+    float box[4];
+    int found = element_box(browser, TAG_A, box);
+    wanted = host.downloads_closed + 1;
+    if (found)
+        browser_post_tap(browser, box[0] + 5, box[1] + 5, NULL);
+    host_run_until(&host, download_closed, &wanted, 5000);
+    snprintf(expected, sizeof expected, "%s/chosen.bin", directory);
+    snprintf(detail, sizeof detail, "found %d, path %.600s, title %.80s", found, host.download_path, title_of(browser));
+    check(found && strcmp(host.download_path, expected) == 0 && file_size(expected) > 0 && strcmp(title_of(browser), "downloads") == 0,
+          "download_attribute_saves_html", detail);
+    // about:downloads lists them, newest last, with the paths and a failed one's reason.
+    post_command(browser, "navigate", "about:downloads");
+    host_run_until_loaded(&host, 5000);
+    char *page = evaluate(browser, "document.body.innerText");
+    snprintf(detail, sizeof detail, "%.600s", page);
+    check(strstr(page, "report.txt") && strstr(page, "report (1).txt") && strstr(page, "dl-big.zip") && strstr(page, "chosen.bin") &&
+              strstr(page, directory) && strstr(page, "show in folder"),
+          "about_downloads_lists_them", detail);
+    // "show in folder" asks the platform, once: the canonical URL drops the action.
+    post_command(browser, "navigate", "about:downloads?reveal=1");
+    host_run_until_loaded(&host, 5000);
+    snprintf(expected, sizeof expected, "%s/report.txt", directory);
+    check(strcmp(host.revealed, expected) == 0 && strstr(host.url, "reveal") == NULL, "show_in_folder_reveals_once", host.url);
+    // The about page carries the build.
+    post_command(browser, "navigate", "about:");
+    host_run_until_loaded(&host, 5000);
+    page = evaluate(browser, "document.body.innerText");
+    snprintf(detail, sizeof detail, "%.400s", page);
+    check(strstr(page, "This browser") && strstr(page, "build") && strstr(page, "QuickJS-ng") && strstr(page, "about:downloads"),
+          "about_index_has_build_and_downloads", detail);
+    stop(&host);
+    char command[256];
+    snprintf(command, sizeof command, "rm -rf '%s'", directory);
+    if (system(command) != 0)
+        printf("  (could not remove %s)\n", directory);
+}
+
 // ---- #90's core findings ------------------------------------------------------------------------------------
 
 // A background tab whose script changes its title shows the new title in its tab label without
@@ -2013,6 +2222,15 @@ static void text_width_cases(void)
     snprintf(detail, sizeof detail, "%llu more calls, %llu more presents", (unsigned long long)(host.counters.advance_calls - calls - first_calls),
              (unsigned long long)(host.counters.presents - presents));
     check(host.counters.advance_calls == calls + first_calls && host.counters.presents > presents, "text_relayout_measures_nothing", detail);
+    // #128: a drag-resize hands the core a burst of widths; only the newest is laid out, once, at the next
+    // frame, instead of one full layout per width queued behind each other.
+    presents = host.counters.presents;
+    for (int step = 1; step <= 10; step++)
+        browser_post_viewport(browser, 300.0f + (float)step * 10, 780, 0, 0, 2.625f);
+    host_run_for(&host, 200);
+    char *inner = evaluate(browser, "String(innerWidth)");
+    snprintf(detail, sizeof detail, "%llu presents for 10 widths, innerWidth %s", (unsigned long long)(host.counters.presents - presents), inner);
+    check(host.counters.presents - presents == 1 && strcmp(inner, "400") == 0, "resize_burst_lays_out_once", detail);
     // Canvas measureText measures as layout does (10px sans-serif: two 'ж').
     char *width = evaluate(browser, "document.createElement('canvas').getContext('2d').measureText('\xD0\xB6\xD0\xB6').width.toFixed(2)");
     char expected[32];
@@ -2053,6 +2271,7 @@ int main(int argument_count, char **arguments)
     skin_binding_cases();
     profile_migration_cases();
     fixture_loads();
+    sahibinden_login_loads();
     text_width_cases();
     background_title_cases();
     core_thread_scratch_cases();
@@ -2062,10 +2281,12 @@ int main(int argument_count, char **arguments)
         request_and_input_cases();
         worker_cases();
         command_cases();
+        clipboard_case();
         site_feature_cases();
         session_cases();
         cancel_cases();
         slot_table_full_cases();
+        download_cases();
     } else
         check(0, "loopback_server_starts", NULL);
     free(prelude);

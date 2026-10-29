@@ -1,0 +1,28 @@
+<p>The phone build after m49. Built and checked on Linux; nothing in it has run on a phone yet.</p>
+<h2>What changed since m49</h2>
+<ul>
+  <li><b>Video keeps moving while pages run script.</b> Video pictures now come from a media thread of their own instead of the thread that runs the page's scripts. YouTube's scripts working hard (scrolling the comments, opening the description) no longer freeze the picture and then make it jump. about:media's "media thread" row says "on".</li>
+  <li><b>Taps no longer land on invisible menus</b> (your Kagi lens report). Boxes hidden with visibility:hidden or pointer-events:none no longer take taps. A menu shown above the page now takes the tap even where it has no text. A box that is only fully transparent (opacity 0) still takes taps, as in other browsers. Your Kagi page needs your login, so I could not reproduce it exactly. The fix covers the kinds of box Kagi hides its menus with.</li>
+  <li><b>Pages that replace setTimeout no longer hang.</b> Some apps (React's scheduler, WhatsApp's start-up) swap the page's timer function for one of their own. The browser's own steps (messages between parts of a page, hash changes, form and selection events) used to go through that replacement and could wait on it forever. They now use the browser's own timer.</li>
+  <li><b>sahibinden and AngularJS sites.</b> The "unsupported selector" error from your m46 console is fixed: AngularJS asks for <code>[ng\:jq]</code>, a selector with an escaped colon. The "'controller' of undefined" that followed it is gone too. Also new: attribute selectors with the i and s flags; <code>document.referrer</code> (sahibinden's analytics read it); sites that add their own properties to <code>navigator</code> and <code>screen</code> (OneTrust's cookie banner does); and User Timing (<code>performance.mark</code> and <code>measure</code>).</li>
+  <li><b>about:config, a settings page.</b> Type about:config, or "settings" in the address bar's palette. It lists every setting with its description, the value in effect for the current site and where that value comes from. You can change a setting, reset it, and add or remove a site override. Pages already open keep their settings until you reload them; the page says so.</li>
+  <li>The text caret sits on the line of the text in tall search boxes.</li>
+</ul>
+<h2>Please check</h2>
+<ol>
+  <li>m.youtube.com: play a video for 30 s, scroll the comments, open and close the description. The picture should keep moving. Open about:media in another tab. Its "media thread" row should say "on", and under the video "longest gap between pictures" should be in tens of ms. Is the sound in sync with the lips?</li>
+  <li>The same video: seek a few times, then pause and play. No old picture should flash and nothing should stick. A quality change may blank the picture briefly, but it must not stick. Copy the "core holds of the media lock" line from about:media.</li>
+  <li>Kagi results: tap results near the lens selector. The result should open and the lens should not change. Open the lens dropdown, then tap outside it. If a tap still lands on something invisible, tell me the site and the spot (a screenshot and about:dom around it help most).</li>
+  <li>The sahibinden.com login page: there should be no "unsupported selector" in the console.</li>
+  <li>about:config: is it readable at phone width, and are the buttons big enough to tap? Turn a setting off, then reset it. Add a site override and remove it again. An invalid value should say "Not saved: ...".</li>
+  <li>Leave the video pages, then open about:media. It should say "decoders 0 open", "AAudio sinks 0 open" and "surfaces 0 held".</li>
+</ol>
+<p>Export the error log after each check, whatever happened.</p>
+<p><b>Known, not fixed here:</b></p>
+<ul>
+  <li>YouTube can stop a video after about a minute with "Something went wrong". This was seen on Windows and on the computer. YouTube stops sending video when its check of the browser does not pass; this is being looked at separately.</li>
+  <li>The items from your error-log report are queued; they are not in this build.</li>
+  <li>WhatsApp Web no longer hangs on its timers, but it still does not start. It needs WebSocket and crypto.subtle, which the browser does not have yet, so it sends you to its "browser not supported" page.</li>
+  <li>Since the selector fixes, styling is about 5-7 % slower on two of the four pages measured (Wikipedia and Marginalia), measured on the computer. Whether to chase that is your call.</li>
+  <li>Protected (DRM) video does not play.</li>
+</ul>

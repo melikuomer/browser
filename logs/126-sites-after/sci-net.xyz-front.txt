@@ -1,0 +1,9 @@
+url https://sci-net.xyz
+load_seconds 7
+alive yes
+< {"title":"Sci-Net","href":"https://sci-net.xyz/","nodes":91,"text":3005,"forms":1,"inputs":3}
+-- document/http lines
+http 65537 GET https://sci-net.xyz status=200 connection=new encoding=gzip
+http 65538 GET https://sci-net.xyz/images/figure1.svg status=200 connection=reused encoding=-
+-- last chrome line
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Sci-Net url=https://sci-net.xyz title=Sci-Net

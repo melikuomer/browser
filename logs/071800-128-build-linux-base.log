@@ -1,0 +1,9 @@
+== clang version 22.1.8, -O2
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /tmp/resize-base/out/browser-dev-linux
+-rwxrwxr-x 1 meliksah meliksah 2939896 Oct 28 07:19 /tmp/resize-base/out/browser-dev-linux
+d15fbbb09d88402e306b7f385f2f954a7f1d0d722fc1f3360d0442565cc99381  /tmp/resize-base/out/browser-dev-linux

@@ -45,6 +45,12 @@ static const char *const property_names[CSS_PROPERTY_COUNT] = {
     [CSS_FILL] = "fill", [CSS_STROKE] = "stroke", [CSS_STROKE_WIDTH] = "stroke-width", [CSS_STROKE_LINECAP] = "stroke-linecap",
     [CSS_STROKE_LINEJOIN] = "stroke-linejoin", [CSS_FILL_RULE] = "fill-rule", [CSS_FILL_OPACITY] = "fill-opacity",
     [CSS_STROKE_OPACITY] = "stroke-opacity", [CSS_TEXT_OVERFLOW] = "text-overflow", [CSS_CAPTION_SIDE] = "caption-side", [CSS_TABLE_LAYOUT] = "table-layout", [CSS_BORDER_COLLAPSE] = "border-collapse", [CSS_EMPTY_CELLS] = "empty-cells",
+    [CSS_POINTER_EVENTS] = "pointer-events", [CSS_GRID_TEMPLATE_COLUMNS] = "grid-template-columns",
+    [CSS_GRID_TEMPLATE_ROWS] = "grid-template-rows", [CSS_GRID_TEMPLATE_AREAS] = "grid-template-areas", [CSS_GRID_TEMPLATE] = "grid-template",
+    [CSS_GRID_AREA] = "grid-area", [CSS_GRID_ROW] = "grid-row", [CSS_GRID_COLUMN] = "grid-column", [CSS_GRID_ROW_START] = "grid-row-start",
+    [CSS_GRID_COLUMN_START] = "grid-column-start", [CSS_GRID_ROW_END] = "grid-row-end", [CSS_GRID_COLUMN_END] = "grid-column-end",
+    [CSS_ASPECT_RATIO] = "aspect-ratio",
+    [CSS_ANIMATION] = "animation", [CSS_ANIMATION_NAME] = "animation-name",
 };
 
 static char lower(char character)
@@ -57,14 +63,17 @@ static int is_space(char character)
     return character == ' ' || character == '\t' || character == '\n' || character == '\r' || character == '\f';
 }
 
-CssProperty css_property_lookup(const char *name, size_t length)
+// Names below `end`. The sheet parser knows every one; script (CSSStyleDeclaration, CSS.supports)
+// stops before CSS_ANIMATION: animation and animation-name are read only to know an element is
+// animated (#99), animations do not run, and script sees them as unknown as before.
+static CssProperty property_lookup(const char *name, size_t length, int end)
 {
     if (length >= 2 && name[0] == '-' && name[1] == '-')
         return CSS_CUSTOM;
     if (length == 0)
         return CSS_UNKNOWN;
     char first = lower(name[0]);
-    for (int property = CSS_DISPLAY; property < CSS_PROPERTY_COUNT; property++) {
+    for (int property = CSS_DISPLAY; property < end; property++) {
         const char *candidate = property_names[property];
         if (candidate[0] != first)
             continue;  // most candidates go here, before strlen
@@ -78,6 +87,11 @@ CssProperty css_property_lookup(const char *name, size_t length)
             return (CssProperty)property;
     }
     return CSS_UNKNOWN;
+}
+
+CssProperty css_property_lookup(const char *name, size_t length)
+{
+    return property_lookup(name, length, CSS_ANIMATION);
 }
 
 const char *css_property_name(CssProperty property)
@@ -226,11 +240,13 @@ enum {
     BYTE_COMMA = 32,
     BYTE_BRACE = 64,     // { }
     BYTE_SLASH = 128,
+    BYTE_ESCAPE = 256,   // \ : the byte after it is never structure (.font-\[Arial\,sans-serif\] is one selector)
 };
 
-static const uint8_t byte_class[256] = {
+static const uint16_t byte_class[256] = {
     ['"'] = BYTE_QUOTE, ['\''] = BYTE_QUOTE, ['('] = BYTE_OPEN, ['['] = BYTE_OPEN, [')'] = BYTE_CLOSE, [']'] = BYTE_CLOSE,
     [';'] = BYTE_SEMICOLON, [':'] = BYTE_COLON, [','] = BYTE_COMMA, ['{'] = BYTE_BRACE, ['}'] = BYTE_BRACE, ['/'] = BYTE_SLASH,
+    ['\\'] = BYTE_ESCAPE,
 };
 
 // Past the string whose quote is at position: the index after its closing quote (a newline
@@ -257,9 +273,13 @@ static char *copy_without_comments(Arena *arena, const char *text, size_t length
     size_t index = 0;
     size_t copied = 0;  // copy[0..copied) is written
     while (index < length) {
-        uint8_t kind = byte_class[(unsigned char)text[index]] & (BYTE_QUOTE | BYTE_SLASH);
+        unsigned kind = byte_class[(unsigned char)text[index]] & (BYTE_QUOTE | BYTE_SLASH | BYTE_ESCAPE);
         if (!kind) {
             index++;
+            continue;
+        }
+        if (kind == BYTE_ESCAPE) {
+            index += 2;
             continue;
         }
         if (kind == BYTE_QUOTE) {
@@ -291,17 +311,21 @@ static char *copy_without_comments(Arena *arena, const char *text, size_t length
 
 // The index of the first byte of class `stops` at depth 0 from position (strings, (), []
 // skipped), or end.
-static size_t find_at_depth_zero(const char *text, size_t position, size_t end, uint8_t stops)
+static size_t find_at_depth_zero(const char *text, size_t position, size_t end, unsigned stops)
 {
     int depth = 0;
     while (position < end) {
-        uint8_t kind = byte_class[(unsigned char)text[position]];
+        unsigned kind = byte_class[(unsigned char)text[position]];
         if (!kind) {
             position++;
             continue;
         }
         if (kind == BYTE_QUOTE) {
             position = skip_string(text, position, end);
+            continue;
+        }
+        if (kind == BYTE_ESCAPE) {
+            position += 2;
             continue;
         }
         if (kind == BYTE_OPEN)
@@ -321,9 +345,19 @@ static size_t matching_brace(const char *text, size_t open, size_t end)
     int depth = 0;
     size_t position = open;
     while (position < end) {
-        uint8_t kind = byte_class[(unsigned char)text[position]];
+        unsigned kind = byte_class[(unsigned char)text[position]];
+        // Most bytes of a block are none of these: one test for them, as the other scanners do
+        // (#100: a fourth compare per byte here cost wikipedia's style +4.5 %).
+        if (!kind) {
+            position++;
+            continue;
+        }
         if (kind == BYTE_QUOTE) {
             position = skip_string(text, position, end);
+            continue;
+        }
+        if (kind == BYTE_ESCAPE) {
+            position += 2;
             continue;
         }
         if (kind == BYTE_BRACE) {
@@ -826,7 +860,7 @@ static int parse_declarations(CssStyle *style, const char *text, size_t start, s
         trim(text, &value_start, &value_end);
         if (name_end == name_start)
             continue;
-        CssProperty property = css_property_lookup(text + name_start, name_end - name_start);
+        CssProperty property = property_lookup(text + name_start, name_end - name_start, CSS_PROPERTY_COUNT);
         if (property == CSS_UNKNOWN)
             continue;
         int important = 0;
@@ -879,6 +913,23 @@ static uint32_t append_complex(CssStyle *style, const SelectorList *list)
     // undefined (found by tests/fuzz_css.c under UBSan).
     if (list->part_count)
         memcpy(style->parts + part_base, list->parts, list->part_count * sizeof *list->parts);
+    // Escaped names and strings point into the list's own buffer, which dies with this call's
+    // caller: their bytes move to the arena (page lifetime, like the sheet text the other names
+    // point into).
+    if (list->unescaped_length) {
+        char *unescaped = arena_alloc(style->arena, list->unescaped_length);
+        if (!unescaped)
+            return UINT32_MAX;
+        memcpy(unescaped, list->unescaped, list->unescaped_length);
+        const char *buffer_end = list->unescaped + list->unescaped_length;
+        for (uint32_t index = 0; index < list->part_count; index++) {
+            SelectorPart *part = &style->parts[part_base + index];
+            if (part->name >= list->unescaped && part->name <= buffer_end)
+                part->name = unescaped + (part->name - list->unescaped);
+            if (part->value >= list->unescaped && part->value <= buffer_end)
+                part->value = unescaped + (part->value - list->unescaped);
+        }
+    }
     // Nested lists (:is, :not(list), :has) name their compound runs by absolute index.
     for (uint32_t index = 0; index < list->part_count; index++) {
         SelectorPart *part = &style->parts[part_base + index];
@@ -899,8 +950,141 @@ static uint32_t append_complex(CssStyle *style, const SelectorList *list)
 }
 
 // One qualified rule: prelude (selectors) and block (declarations).
+// ---- @scope ------------------------------------------------------------------------------------
+//
+// @scope (root) to (limit) { rules } is applied by rewriting each selector inside it:
+// `p` becomes `:where(root) p:not(:where(limit), :where(limit) *)`, and `:scope` becomes
+// `:where(root)`. :where keeps the root out of the specificity, as the spec says. The limit
+// test is a simplification: a limit element outside the root (an ancestor of it) also
+// excludes, and so does one between two roots; the spec only counts limits inside the root.
+// Proximity (the nearer root wins at equal specificity) is not modelled. A selector with a
+// pseudo-element gets the limit before it. An @scope with no root (scoped to the <style>'s
+// parent) applies unscoped. The rewritten text lives in the sheet's arena: selector parts point
+// into it, as they point into the sheet text otherwise.
+typedef struct CssScope {
+    const char *prefix;  // ":where(root)", or NULL when there is no root
+    uint32_t prefix_length;
+    const char *limit;   // ":not(...)" for every enclosing limit, or NULL
+    uint32_t limit_length;
+} CssScope;
+
+// The selector start..end as it applies inside scope, in the arena; NULL out of memory.
+static const char *scoped_selector(CssStyle *style, const char *text, size_t start, size_t end, const CssScope *scope, size_t *length)
+{
+    size_t piece_length = end - start;
+    size_t scope_uses = 0;
+    for (size_t index = start; index + 6 <= end; index++) {
+        if (text[index] == ':' && contains_ignoring_case(text + index, 6, ":scope"))
+            scope_uses++;
+    }
+    size_t capacity = piece_length + 1 + (scope_uses + 1) * scope->prefix_length + scope->limit_length + 1;
+    char *out = arena_alloc(style->arena, capacity);
+    if (!out)
+        return NULL;
+    size_t written = 0;
+    if (scope->prefix && !scope_uses) {
+        memcpy(out, scope->prefix, scope->prefix_length);
+        out[scope->prefix_length] = ' ';
+        written = scope->prefix_length + 1;
+    }
+    size_t subject_end = SIZE_MAX;  // where the limit goes: before a pseudo-element, else the end
+    for (size_t index = start; index < end;) {
+        if (scope->prefix && index + 6 <= end && text[index] == ':' && contains_ignoring_case(text + index, 6, ":scope")) {
+            memcpy(out + written, scope->prefix, scope->prefix_length);
+            written += scope->prefix_length;
+            index += 6;
+            continue;
+        }
+        if (subject_end == SIZE_MAX && index + 1 < end && text[index] == ':' && text[index + 1] == ':' &&
+            find_at_depth_zero(text, start, index, BYTE_OPEN) == index)
+            subject_end = written;
+        out[written++] = text[index++];
+    }
+    if (scope->limit) {
+        if (subject_end == SIZE_MAX)
+            subject_end = written;
+        memmove(out + subject_end + scope->limit_length, out + subject_end, written - subject_end);
+        memcpy(out + subject_end, scope->limit, scope->limit_length);
+        written += scope->limit_length;
+    }
+    out[written] = 0;
+    *length = written;
+    return out;
+}
+
+static size_t append_text(char *out, size_t written, const char *text, size_t length)
+{
+    memcpy(out + written, text, length);
+    return written + length;
+}
+
+// The scope inside `@scope prelude { }` within outer (NULL: none); 0, or -1 out of memory.
+static int nested_scope(CssStyle *style, const char *text, size_t start, size_t end, const CssScope *outer, CssScope *scope)
+{
+    *scope = outer ? *outer : (CssScope){NULL, 0, NULL, 0};
+    trim(text, &start, &end);
+    if (start >= end || text[start] != '(')
+        return 0;
+    size_t root_close = find_at_depth_zero(text, start + 1, end, BYTE_CLOSE);
+    size_t root_start = start + 1;
+    size_t root_end = root_close;
+    trim(text, &root_start, &root_end);
+    if (root_end > root_start) {
+        size_t outer_length = outer && outer->prefix ? outer->prefix_length + 1 : 0;
+        size_t length = 7 + outer_length + 7 + (root_end - root_start) + 2;
+        char *prefix = arena_alloc(style->arena, length + 1);
+        if (!prefix)
+            return -1;
+        size_t written = 0;
+        written = append_text(prefix, written, ":where(", 7);
+        if (outer_length) {
+            written = append_text(prefix, written, outer->prefix, outer->prefix_length);
+            written = append_text(prefix, written, " :where(", 8);
+        }
+        written = append_text(prefix, written, text + root_start, root_end - root_start);
+        written = append_text(prefix, written, "))", outer_length ? 2 : 1);
+        prefix[written] = 0;
+        scope->prefix = prefix;
+        scope->prefix_length = (uint32_t)written;
+    }
+    size_t position = root_close + 1;
+    while (position < end && is_space(text[position]))
+        position++;
+    if (position + 2 < end && lower(text[position]) == 't' && lower(text[position + 1]) == 'o') {
+        position += 2;
+        while (position < end && is_space(text[position]))
+            position++;
+        if (position < end && text[position] == '(') {
+            size_t limit_close = find_at_depth_zero(text, position + 1, end, BYTE_CLOSE);
+            size_t limit_start = position + 1;
+            size_t limit_end = limit_close;
+            trim(text, &limit_start, &limit_end);
+            if (limit_end > limit_start) {
+                int selector_length = (int)(limit_end - limit_start);
+                size_t outer_length = scope->limit ? scope->limit_length : 0;
+                size_t length = outer_length + 26 + 2 * (size_t)selector_length;
+                char *limit = arena_alloc(style->arena, length + 1);
+                if (!limit)
+                    return -1;
+                size_t written = 0;
+                if (outer_length)
+                    written = append_text(limit, written, scope->limit, outer_length);
+                written = append_text(limit, written, ":not(:where(", 12);
+                written = append_text(limit, written, text + limit_start, (size_t)selector_length);
+                written = append_text(limit, written, "), :where(", 10);
+                written = append_text(limit, written, text + limit_start, (size_t)selector_length);
+                written = append_text(limit, written, ") *)", 4);
+                limit[written] = 0;
+                scope->limit = limit;
+                scope->limit_length = (uint32_t)written;
+            }
+        }
+    }
+    return 0;
+}
+
 static int parse_rule(CssStyle *style, const char *text, size_t prelude_start, size_t prelude_end, size_t block_start,
-                      size_t block_end, uint32_t media, uint8_t origin)
+                      size_t block_end, uint32_t media, uint8_t origin, const CssScope *scope)
 {
     uint32_t first_declaration = style->declaration_count;
     if (parse_declarations(style, text, block_start, block_end) != 0)
@@ -919,7 +1103,14 @@ static int parse_rule(CssStyle *style, const char *text, size_t prelude_start, s
         size_t end = comma;
         trim(text, &start, &end);
         SelectorList list;
-        if (end == start || selector_parse(text + start, end - start, &list) != 0) {
+        const char *selector = text + start;
+        size_t selector_length = end - start;
+        if (scope && end > start) {
+            selector = scoped_selector(style, text, start, end, scope, &selector_length);
+            if (!selector)
+                return -1;
+        }
+        if (end == start || selector_parse(selector, selector_length, &list) != 0) {
             // One bad selector invalidates the whole rule (CSS Selectors 4, "invalid selector list").
             style->rule_count = first_rule;
             style->dropped_rules++;
@@ -946,7 +1137,75 @@ static int parse_rule(CssStyle *style, const char *text, size_t prelude_start, s
     return 0;
 }
 
-static int parse_rules(CssStyle *style, const char *text, size_t start, size_t end, uint32_t media, uint8_t origin, int depth)
+// ---- @supports (#125) -------------------------------------------------------------------------
+//
+// A declaration test is true when this engine knows the property, whatever the value (values
+// are mostly read at cascade time: see "value grammar"); selector() is true; anything else
+// (font-tech(), unknown functions) is false. Before, every condition but a leading "not" was
+// taken as true, so Codex's icons (@supports (mask-image: none) { background-color:
+// currentColor; mask-image: url(icon.svg) }) drew as solid squares: masks are not drawn here,
+// and the fallback branch (@supports not (...mask-image...)) never applied.
+
+static int supports_condition(const char *text, size_t start, size_t end, int depth);
+
+static int supports_in_parens(const char *text, size_t start, size_t end, int depth)
+{
+    trim(text, &start, &end);
+    if (end - start > 9 && contains_ignoring_case(text + start, 9, "selector("))
+        return 1;
+    if (end - start < 2 || text[start] != '(' || text[end - 1] != ')')
+        return 0;
+    size_t inner_start = start + 1;
+    size_t inner_end = end - 1;
+    trim(text, &inner_start, &inner_end);
+    if (inner_start >= inner_end)
+        return 0;
+    size_t colon = find_at_depth_zero(text, inner_start, inner_end, BYTE_COLON);
+    if (text[inner_start] == '(' || colon >= inner_end)
+        return supports_condition(text, inner_start, inner_end, depth + 1);
+    size_t name_end = colon;
+    size_t name_start = inner_start;
+    trim(text, &name_start, &name_end);
+    return property_lookup(text + name_start, name_end - name_start, CSS_PROPERTY_COUNT) != CSS_UNKNOWN;
+}
+
+// "not X", or terms joined by "and" / "or" (CSS allows one kind per level without parentheses).
+static int supports_condition(const char *text, size_t start, size_t end, int depth)
+{
+    trim(text, &start, &end);
+    if (depth > 16 || start >= end)
+        return 0;
+    if (end - start > 3 && contains_ignoring_case(text + start, 3, "not") && (is_space(text[start + 3]) || text[start + 3] == '('))
+        return !supports_in_parens(text, start + 3, end, depth + 1);
+    int result = -1;
+    int any = 0;
+    size_t position = start;
+    while (position < end) {
+        while (position < end && is_space(text[position]))
+            position++;
+        if (position >= end)
+            break;
+        size_t term_start = position;
+        while (position < end && !is_space(text[position]) && text[position] != '(')
+            position++;
+        if (position < end && text[position] == '(')
+            position = find_at_depth_zero(text, position + 1, end, BYTE_CLOSE) + 1;
+        if (position > end)
+            position = end;
+        size_t term_length = position - term_start;
+        if (term_length == 3 && contains_ignoring_case(text + term_start, 3, "and"))
+            continue;
+        if (term_length == 2 && contains_ignoring_case(text + term_start, 2, "or")) {
+            any = 1;
+            continue;
+        }
+        int value = supports_in_parens(text, term_start, position, depth + 1);
+        result = result < 0 ? value : any ? (result || value) : (result && value);
+    }
+    return result > 0;
+}
+
+static int parse_rules(CssStyle *style, const char *text, size_t start, size_t end, uint32_t media, uint8_t origin, int depth, const CssScope *scope)
 {
     size_t position = start;
     while (position < end) {
@@ -983,6 +1242,15 @@ static int parse_rules(CssStyle *style, const char *text, size_t start, size_t e
             int is_media = name_length == 5 && contains_ignoring_case(text + name_start, 5, "media");
             int is_supports = name_length == 8 && contains_ignoring_case(text + name_start, 8, "supports");
             int is_layer = name_length == 5 && contains_ignoring_case(text + name_start, 5, "layer");
+            int is_scope = name_length == 5 && contains_ignoring_case(text + name_start, 5, "scope");
+            if (is_scope && depth < 16) {
+                CssScope inner_scope;
+                if (nested_scope(style, text, name_end, stop, scope, &inner_scope) != 0)
+                    return -1;
+                int scoped = inner_scope.prefix || inner_scope.limit;
+                if (parse_rules(style, text, inner_start, close, media, origin, depth + 1, scoped ? &inner_scope : NULL) != 0)
+                    return -1;
+            }
             if ((is_media || is_supports || is_layer) && depth < 16) {
                 uint32_t inner_media = media;
                 size_t prelude_start = name_end;
@@ -997,11 +1265,10 @@ static int parse_rules(CssStyle *style, const char *text, size_t start, size_t e
                     entry->parent = media;
                     inner_media = style->media_count++;
                 }
-                // @supports: taken as true unless it is a "not (...)" condition; we cannot
-                // evaluate feature support well, and most @supports guard modern features we
-                // half-support anyway. @layer: contents apply, layer order is not modelled.
-                int skip = is_supports && prelude_end - prelude_start >= 3 && contains_ignoring_case(text + prelude_start, 3, "not");
-                if (!skip && parse_rules(style, text, inner_start, close, inner_media, origin, depth + 1) != 0)
+                // @supports: see supports_condition. @layer: contents apply, layer order is not
+                // modelled.
+                int skip = is_supports && !supports_condition(text, prelude_start, prelude_end, 0);
+                if (!skip && parse_rules(style, text, inner_start, close, inner_media, origin, depth + 1, scope) != 0)
                     return -1;
             }
             // @font-face, @keyframes, @page, @font-feature-values...: skipped whole.
@@ -1013,7 +1280,7 @@ static int parse_rules(CssStyle *style, const char *text, size_t start, size_t e
             continue;
         }
         size_t close = matching_brace(text, stop, end);
-        if (parse_rule(style, text, position, stop, stop + 1, close, media, origin) != 0)
+        if (parse_rule(style, text, position, stop, stop + 1, close, media, origin, scope) != 0)
             return -1;
         position = close + 1;
     }
@@ -1025,13 +1292,13 @@ int css_parse_sheet(CssStyle *style, const char *text, size_t length, uint8_t or
     char *copy = copy_without_comments(style->arena, text, length, NULL);
     if (!copy)
         return -1;
-    return parse_rules(style, copy, 0, length, 0, origin, 0);
+    return parse_rules(style, copy, 0, length, 0, origin, 0, NULL);
 }
 
 int css_parse_sheet_in_place(CssStyle *style, char *text, size_t length, uint8_t origin)
 {
     copy_without_comments(style->arena, text, length, text);
-    return parse_rules(style, text, 0, length, 0, origin, 0);
+    return parse_rules(style, text, 0, length, 0, origin, 0, NULL);
 }
 
 int css_parse_inline(CssStyle *style, const char *text, size_t length, uint32_t *first, uint32_t *count)

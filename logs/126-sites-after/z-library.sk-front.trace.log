@@ -1,0 +1,19 @@
+image 1100x800 shared memory
+ready files=/tmp/drive-126/profile/data/browser cache=/tmp/drive-126/profile/cache/browser core=up
+window 0x200001
+paint 1 1100x800 tab=0 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://z-library.sk title=
+paint 2 1100x800 tab=0 scroll=0,0
+http 65537 GET https://z-library.sk status=307 connection=new encoding=-
+http 131073 GET https://z-library.sk/ status=513 connection=reused encoding=-
+present tab=1 bytes=44 items=2 height=154
+paint 3 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=0.80 back=0 forward=0 labels=Verifying your br… url=https://z-library.sk/ title=Verifying your browser | DiamWall
+paint 4 1100x800 tab=1 scroll=0,0
+http 65538 GET https://z-library.sk/cdn-cgi/mitigation/v2/chl/chlb.lib?bdt=0&b12=0&brc=0 status=513 connection=reused encoding=-
+present tab=1 bytes=44 items=2 height=154
+paint 5 1100x800 tab=1 scroll=0,0
+paint 6 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Verifying your br… url=https://z-library.sk/ title=Verifying your browser | DiamWall
+paint 7 1100x800 tab=1 scroll=0,0
+paint 8 1100x800 tab=1 scroll=0,0

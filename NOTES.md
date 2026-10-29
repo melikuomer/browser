@@ -2080,6 +2080,478 @@ Android drawText draws the run with its real widths, so the run's end lands past
 - **Also.** tests/measure/layout_ab.py printed "gate PASS" for a log with no rows (a bench killed after its header by
   a SIGPIPE); a missing gate site now fails.
 
+## #99: YouTube on the phone (m46): the page drawn shifted, discs, a pink bar; the ad stuck, A/V lag (2026-10-24)
+
+Evidence: reports/phone/2026-10-24/ (the owner's screenshot, console and about:media), reproduced on the Linux build at
+the phone's 412x915 under a private Xvfb (m.youtube.com/?app=m&persist_app=1: YouTube's own switch to its mobile site;
+the Linux UA stays honest). PROGRESS.md "#99" has every log.
+
+**What was wrong in layout and paint (proved: a red test each, then fixed).**
+- *The blank left 40 %.* Not a shift: YouTube's side drawer, `position:fixed; left:-100%; width:70%`, white, z-index 2,
+  is meant to sit wholly off screen (288 px wide at x -412). layout.c layout_deferred handed content_width_for the
+  room right of the left inset (412 + 412) and content_width_for resolved the percentage against it: 70 % of 824 =
+  576.8 px, right edge at 164.8 px, white over everything (the phone's 165 px). Percentages of an absolute or fixed
+  box are of its containing block (CSS 2.1 10.2); only shrink-to-fit gets the room right of the inset (10.3.7).
+  content_width_for now takes both.
+- *Black and white discs and squares* over the topbar and every icon button: YouTube's touch-feedback layers
+  (opacity 0 until a finger is down). Layout never emitted opacity (layout.h: OPACITY waits for the phone's painter).
+  An opacity-0 box is now a stacking context whose drawing ops paint_reorder drops (with everything painted inside
+  it, positioned descendants and visibility:visible children included); its LINK, CLIP and LAYER ops stay, and hit
+  testing is a pass of its own, so it still takes taps as in browsers. Opacity strictly between 0 and 1 still paints
+  opaque: that needs OPACITY in both painters (a follow-up).
+  One exception: an opacity-0 box with a CSS animation (animation or animation-name not none) is painted. Pages fade
+  content in with "opacity:0; animation: appear forwards"; animations do not run here, and hiding such boxes would
+  hide that content for good, so they show as they would end. style.c reads those two properties for that alone
+  (ComputedStyle.animated); CSS.supports still answers no for them.
+- *A <video> under position:relative did not move* (found writing the above): op_size did not know VIDEO (36 bytes)
+  and shift_items did not move it; the walk then read every later op 28 bytes off.
+- *A grey square at the top left* (visible once the drawer was off screen): the drawer, which has
+  transform: translateX(0px), holds a 12 px button at position:fixed; top:0; left:0. A transform (anything but none)
+  makes the box the containing block of its positioned descendants, fixed ones included (CSS Transforms 1, 2): the
+  button belongs in the drawer, off screen. ComputedStyle.transformed; layout_block pushes a positioned box for a
+  transformed block and sets Layout.fixed_containing; a fixed box held by one is laid out and painted like an absolute
+  box in it (no fixed layer). Not done: a translate() still shifts only what the box drew in flow, not its deferred
+  (absolute, fixed) descendants, as before.
+- *The pink bar over Subscribe*: YouTube's Lottie SVG keeps a pink layer under a mask whose content is display:none
+  (an empty mask: nothing shows). We have no mask compositing; a mask that draws nothing now hides what it masks;
+  under a mask with content the element is still drawn unmasked.
+- Fixture: tests/fixtures/sites/youtube-watch-412.html (the watch page's DOM after its scripts, scripts removed, both
+  stylesheets inlined; fresh profile, no account); test_youtube_watch_fixture lays it out at 412 px.
+
+**The media half (the owner: the ad sticks on its first frame; "video and audio lag at the same time", 360p).**
+- *The core thread is the media thread.* Page script, layout, MSE appends and the player's ticks share it; nothing
+  else on it runs during one browser_run. Linux, YouTube watch page, ~1.5 min: longest run 904 ms, 25 runs over
+  100 ms (about:media's new core-thread line; a 2-vCPU VM with other work running; the phone: not measured, slower).
+  The phone's audio sink was AAudio's own buffer (blocking writes, 0.5 s asked for, the device may give less) filled
+  by that thread: a run longer than the buffer starves it, and with the audio clock the picture stops with the sound.
+- *Fix (proved on the fake NDK only):* the sink is an AAudio data callback pulling from a 4 s PCM ring the core fills
+  whenever it runs (single producer, single consumer, atomics; the callback copies, applies the volume, counts
+  underruns; no locks, no allocation, no JNI). The clock counts as held only ring frames handed to AAudio and not yet
+  presented, so silence a short callback filled in is not counted. The volume moved into the callback through a new
+  optional seam call, Platform.audio_volume (a 4 s ring would otherwise delay a mute 4 s); platforms without it keep
+  the core scaling the PCM. Red: a 1 s core stall heard 24000 of 48000 frames (the device ran dry halfway); green:
+  48000, no silence. Video during such a run still freezes (frames are shown by the core's ticks) and is caught up
+  by skipping frames ("superseded" in about:media); moving presentation off the core thread (release at a time,
+  MediaCodec's releaseOutputBufferAtTime, from a media thread) is the next step, not done.
+- *The ad stuck on its first frame: not reproduced, not proved.* Linux plays the same ad -> content switch in one
+  <video> (ASan build: a 6 s ad, then the content); once the ad sat at readyState 0 for 15 s because the page
+  aborted its four SABR media requests ("IOException: Canceled") and went on to the content. On the phone a first
+  picture was shown, so data came. The phone's numbers (744 pictures let go unrendered against 788 decoded, 582
+  "shown") fit pictures handed to the platform and let go with render=false (MainActivity's Video.viewed false: no
+  VIDEO item for that surface in the shown display list, or its TextureView not attached), but nothing here can tell
+  that apart from the audio clock not moving. about:media now tells them apart (below).
+- *about:media additions* (what to read while it is stuck): the platform line splits "let go unrendered" into no
+  view / passed over / over the hold limit / flushed and counts rendered pictures; each sink shows its ring fill (ms
+  of 4000), how often it ran short, AAudio's buffer and xruns; each element shows "clock running/stopped, moved N ms
+  ago", the longest gap between ticks, how often audio ran dry, and superseded frames; the summary shows the core
+  thread's longest run.
+- Also seen on Linux, not fixed: after ~60 s of content YouTube showed "Something went wrong. Refresh or try again
+  later." and emptied the element (buffered stopped at exactly 60.00 s, nothing in flight). The owner did not report
+  it on the phone.
+- **Measured.** Layout A/B (clang 22.1.8, base d50f47e vs 18ab2c6, 15 rounds x 21 first frames, base/new/base2; host
+  load 3.5-3.9 with other lanes; phone not measured; logs/120051-99-layout-ab.log and its verdict): layout hackernews
+  -1.7 % (floor +-2.0 %), wikipedia +2.4 % (+-3.8 %), kagi -1.5 % (+-1.0 %, not claimed as faster), totals within their
+  floors: within noise, gate PASS. The opacity-0 drop works op by op only inside such contexts, so pages without
+  opacity 0 pay one compare per segment. The page-load path gained two clock reads per browser_run; not measured.
+  Speedometer 20/20. The 4 s ring is 1.5 MB of PCM per open sink at 48 kHz stereo (malloc'd at open, freed at close).
+- **What the owner reads on the phone (about:media in another tab while it stutters or sticks).** The core thread line:
+  a longest run in the seconds says page script holds the thread. The platform line, per sink: "ring N of 4000 ms"
+  near 0 and "ran short" growing means the core could not keep up even with 4 s; "AAudio buffer" and "xruns" are the
+  device's own. Pictures: "no view" growing while a video plays = the picture is decoded but the skin has no view for
+  it (the TextureView/display-list path; the ad case if it is that); "passed over" = shown late and skipped. The
+  element row: "clock running, moved N ms ago" with N growing = the clock is stuck (audio side); "longest gap between
+  ticks" = how long the player waited for the core thread; "audio ran dry" = underruns the core saw.
+- **Not done, with reasons.** Video presentation off the core thread (frames still freeze for a long run and are then
+  skipped); a reproduction of the phone's 26 % drop ratio in the fake (it comes from the core's tick timing, not the
+  platform); partial opacity; the ad stall's cause (no device; the diagnostics above are the way in); YouTube's
+  "Something went wrong" after 60 s on Linux. Commits: 2150c36, 98b0f81, 7071ed7, 4b4531c, cda6274, ec0fddb, 18ab2c6;
+  release m49 (APK) and m52 (Linux); m50 reserved and never built; no exe (m51 is #101's).
+
+## #108: video pictures released off the core thread (owner 2026-10-24 "Queue", after #99; design written before code)
+
+The problem, as #99 measured it: the core thread is the media thread. Page script, layout and MSE appends run on it, and
+so do the player's ticks, which feed and drain the decoders, write the PCM and pick the picture (media_player.c tick:
+pipe_feed, pipe_drain, write_pcm, present). YouTube's watch page held it 904 ms in one run on Linux; for that long no
+picture changes, then frames are skipped to catch up ("superseded"). On the phone the 4 s AAudio ring (#99) keeps the
+sound going, so the picture freezes while the sound plays on; on Linux the ~100 ms ALSA buffer runs dry too.
+
+**Design: one media thread per process runs the pipeline; the media lock is the boundary.**
+- *What moves.* The whole tick (feed, drain, the PCM ring and the sink writes, the clock, presentation, the element's
+  ready-state ladder and timeupdate) runs on a media thread the core starts (JsProcess, process lifetime). It ticks every
+  player of every page that has media, sleeps until the earliest due tick (condition variable with a deadline), and is
+  woken by the core whenever the core changed something a tick depends on. Page script cannot block it: the core holds
+  the media lock only inside media code (natives, the media task drain, appends, net answers, DOM hooks, page end,
+  about:media), never while page script runs. Decoding moves with it, not only presentation: a picture released on time
+  for a whole second needs that second's pictures decoded during it, and 1 s of decoded BGRA is 28 MB at 360p and 250 MB at
+  1080p (or more output buffers than a hardware codec has), so decoding ahead cannot stand in for it.
+- *Owners.* MediaResource still owns its decoders and sink; the media lock serialises every call on them. Most platform
+  media calls come from the media thread (decoder_open/feed/output, audio_open/write, video_frame); a few still come
+  from the core thread with the lock held, at the moment the element's state demands them (decoder_flush and audio_flush
+  at a seek, audio_pause at pause, decoder_close/audio_close at a new load or the page's end, audio_position for
+  currentTime). So calls on one decoder or sink never overlap, but may come from two threads, one at a time. That is
+  the platform.h contract from now on, stated there; media_supports and media_status stay on the core thread.
+- *What the media thread must not touch* (core thread, no lock): the DOM, the document arena, layout state, the JS
+  context. So: (1) the media task queue (events, promise settlements) leaves the document arena for malloc'd memory
+  under the lock, and the media thread wakes the core (Platform.wake) instead of setting page->requests; (2) the
+  attributes a tick reads (loop, autoplay, controls) are mirrored into the player at creation and in
+  media_attribute_changed; user activation is mirrored into MediaPage; (3) what a tick changes for drawing (has_frame,
+  the natural size, the paused glyph) goes into the player and is copied into DocumentMedia, with the redraw, by the
+  core in media_page_run (directly when the change is made on the core thread).
+- *JS outside the lock.* The media task drain pops a task under the lock and dispatches events, promise settlements and
+  the MSE hooks with the lock released, so a listener that runs for a second does not stop the pictures either.
+- *Opt-in, and inline for the deterministic tests.* Platform.media_threaded = 1 makes the core start the thread (Linux,
+  Android and Win32 skins; the host platform when a test asks). With 0 the same pass runs inline from browser_run as
+  today: the virtual-clock media tests (test_media_element's 33, WPT on the JVM tools) stay deterministic. Optional
+  Platform.media_thread_begin/end run on the media thread at its start and end (Android attaches it to the JVM;
+  Windows could initialise COM there).
+- *Clock and A/V sync.* Unchanged rules (#89: audio is the master; a frame shows when the clock reaches it; frames passed
+  by the clock are dropped and counted); what changes is that the ticks keep running during page script. Stated bound:
+  a shown picture's timestamp within one frame duration + 10 ms of the audio clock at the moment it is handed to the
+  platform, page script running or not.
+- *about:media.* Dropped frames split into "late" (out of the decoder already passed by the clock, or over the queue)
+  and "superseded" (queued but a newer one was due by the tick); the longest gap between two pictures shown while
+  playing; the media thread's line (threaded or inline, passes, longest pass).
+
+**What each platform must do.**
+- Android (media_android.c): environment() gets the JNIEnv of the calling thread; the media thread is attached in
+  media_thread_begin and detached in media_thread_end (decoder_open calls the skin's videoSurface through JNI). The
+  AAudio ring keeps one producer: audio_write comes only from ticks, now the media thread. Nothing else changes.
+- Linux (linux_media.c, linux_platform.c video_frame): libavcodec and ALSA are used by one thread at a time; the ALSA
+  writes now come from the media thread, so a core stall no longer drains the 100 ms buffer. video_frame copies into
+  the skin's store under its lock from the media thread.
+- Windows (#101, wmedia branch): win32_media.h already allows "a media thread tomorrow"; com_on_this_thread must run
+  on every first arrival of a thread (the media thread opens decoders, the core thread may flush or close them), and
+  media_thread_end can CoUninitialize. The WASAPI render thread is unchanged.
+
+**Tests (red first, host, fake decoder and sink).** In threaded mode, real clock: a page plays a video and runs a 1 s
+busy loop; the pictures handed to the platform during that second (count, longest gap, each one's timestamp against the
+audio clock) against inline mode (today: none for the whole second). Seek during playback, a src change mid-play (the
+ad -> content switch in one element), an MSE quality switch (a new init segment), pause/play: no picture from before a
+seek or from the old source shown after it, events in spec order. about:media's new counts. TSan on the media suites.
+Measured on Linux under a scripted stall (the same busy loop, frames reaching the skin per stalled second), phone: not
+measured.
+
+### #108 status: what landed against the design above
+
+- **Files.** src/c/media_player.c (MediaRuntime: the lock, the media thread, its page list, the core's holds per kind;
+  media_enter/media_leave on every entry point; one trampoline locks every native; run_page lets the lock go around page
+  script; tick_players/media_pass; tick_busy; mirror_attributes; drawing_changed/drawing_sync; the malloc'd task queue),
+  media_player.h (reports), platform.h (media_threaded, media_thread_begin/end, the threads contract), js_seam.{c,h}
+  (media_process_end; js_process_media_due), browser.c (a tab's media runs when the media thread queued work for it),
+  browser_about.c (about:media), media.c/media.h (the staged-marking search), media_fake.c (timestamps in the last
+  pixel), host platform (media_threaded, the pictures record, the longest core run). Skins: jni_browser.c (phone:
+  threaded, the media thread attached to the JVM at its start), linux_media.c (threaded), win32_platform.c (threaded,
+  nothing decodes there until #101).
+- **Changes from the design, and why.**
+  - *The append's work runs with the lock let go.* The coordinator's case (a 30 MB append while a video plays) held the
+    lock 6.2 s at first. Two causes: (1) track_buffer_mark walked every staged frame for every frame appended, so an
+    append was quadratic in its frame count (90 000 frames: 7.1-7.5 s on the pre-#108 core too); staged frames in dts
+    order (almost always) are now searched like merged ones: 84-121 ms. (2) Even then the parse and copy held the lock
+    for that long. media_source_buffer_append and _remove now run with the lock let go (buffer_work_begin/end), and the
+    attached player's ticks keep off its track buffers meanwhile (tick_busy: drain, present, write PCM, the clock held
+    at the end of the range last seen; no feeding, no ready state). appendBuffer's copy of the bytes is outside it too.
+    Holds left for an append: the bookkeeping around it, mostly the buffered ranges (sorted by pts over 90 000 frames):
+    9-15 ms for 30 MB on the host, 6.2 ms longest on YouTube.
+  - *The core is told when the media thread queued events* (js_process_media_due): browser_run runs a tab's media
+    only when its timers are due, and the media thread's ticks are not the core's timers. Found on the Linux build
+    (YouTube's timeupdate listeners never ran), red on the host (threaded_events_reach_the_page_on_time).
+  - *Platform.media_status is called under the lock* (js_process_media_status): the media thread changes what a
+    platform counts.
+- **What #101 (branch wmedia, Windows) must change to merge** (mechanical): win32_media.h's "called by one thread at a
+  time (the core thread today; a media thread tomorrow is fine)" holds as written: the media lock gives one thread at a
+  time, but the thread varies (the media thread for open/feed/output/audio_open/audio_write/video_frame, the core thread
+  for flush/pause/close/audio_position). (1) com_on_this_thread must run on the first arrival of *each* thread in every
+  entry (not only at init): the media thread opens decoders, the core thread may flush or close them; MF and WASAPI
+  objects are agile in the MTA, so either thread may use them. (2) Optionally plug Platform.media_thread_begin /
+  media_thread_end: CoInitializeEx(NULL, COINIT_MULTITHREADED) at begin and CoUninitialize at end, so the media
+  thread's COM lifetime is its own instead of "kept until the thread ends". (3) win32_platform.c already sets
+  media_threaded = 1 (this branch); nothing else in the Win32 skin changes. The WASAPI render thread stays as it is.
+  **Done in the merge with main** (#101 reached main while this item ran): (1) was not needed as such, (2) is it:
+  win32_media_thread_begin initialises COM on the media thread through Platform.media_thread_begin. Without it the
+  media thread's decoder_open made MF objects on a thread with no COM, because canPlayType's answer was cached from
+  the core thread (red: test_media_windows media_thread_case "MF objects made without COM on that thread: 2", the fake
+  now tracks COM per thread; green 64/0/0).
+- **Measured.**
+  - Host, fake decoder, real clock (test_media_element, -O1 zig cc; logs/125714-108-media-element-new.log): a 1 s
+    busy loop in page script while a 24 fps video plays: pictures handed over in its middle 800 ms: inline (the pre-#108
+    path) 0, longest gap 799 ms; media thread 19-20, longest gap 42-43 ms, worst |timestamp - audio clock| 1-2 ms over
+    19-20 pictures (bound 52 ms). A 30 MB append while it plays: 83-98 ms, 2 pictures in its span, longest gap 42 ms,
+    longest append hold 9.4-11 ms; on the pre-#108 core 7131 ms with one picture (logs/124355-108-red-media-element.log).
+  - Linux, scripted stall A/B (ab-measure: A = m52, pre-#108; B = this branch; A, B, A2 x 5 rounds, 3 stalls each; host
+    load 2.3-2.9 with a gate compiling; logs/125949-108-linux-stall-ab.log and -verdict.log): paints per second over a
+    console line that holds the core thread 1 s (the call's window is ~1.25 s): A 9.6 (min 6.3), B 26.5 (min 25.2),
+    A2 9.6; A/A floor -0.0 [-2.6, 2.2]; B - A +16.8 [15.4, 18.5], outside the floor. Phone: not measured.
+  - YouTube on Linux (logs/131616-108-youtube-about-media.log): with the core thread's longest run at 836 ms and 16 runs
+    over 100 ms, the element showed 1466 of 1469 pictures, 0 dropped, longest gap between pictures 50 ms; the media
+    lock's core holds: append 624, longest 6.2 ms, p99 4.5 ms; other 54488, longest 4.7 ms; the media thread's longest
+    pass 23.9 ms.
+- **Found on the way, not fixed (pre-existing, same on the pre-#108 core).** (1) An MSE codec switch through changeType
+  from mp4 to WebM (h264-frag, then vp8.webm at timestampOffset 2.083) appends no frames: buffered stays 0.083-2.083.
+  (2) A representation switch reopens the decoder without draining the old one: the pictures it still held are lost
+  (375 ms of pictures at the fake's 8-frame reorder queue, inline and threaded alike); draining before the reopen would
+  keep them. (3) A buffered gap of 83 ms stalled playback for 1.2 s in the same test (the clock stops at a range's end;
+  readiness counts the next range as reachable). (4) The Linux UA gets desktop YouTube on www.youtube.com unless
+  app=m&persist_app=1 is passed. (5) TSan, test_browser: browser.c post() counts under the inbox lock while
+  browser_counters() reads the counters unlocked (browser.c:103 vs :1618; a test reads them). (6) The host harness's
+  HTTP client parsed a status line with no NUL after it (fixed in 9632d59, a harness bug TSan found).
+- **Not done, with reasons.** Android and Windows are compiled, not run (no device by rule, no Windows); the phone's
+  AAudio sink was already off the core thread (#99), its MediaCodec calls now come from the media thread. TSan covers
+  the host suites that drive the media thread (media_element, about, browser), not the skins.
+## #102: the double, misplaced caret in search boxes (owner's Windows m47 report, 2026-10-24)
+
+- **Causes, as facts.** (1) Both raster skins drew a caret of their own for the page's focused field on top of the
+  one the core draws with the text (layout.c draw_control): src/win32/win32_main.c build_field_caret (from #68, whose
+  comment said "the page draws the value, the skin the caret") and its copy in src/linux/linux_main.c (#90). The core
+  has drawn the caret since m5. The skin's was placed from the field's box with its own guesses: 3 px in instead of
+  CONTROL_PADDING's 5, the text measured at 0.6 x the box height (clamped 10..20 px) instead of the control font
+  (font-size x 0.8333), 0.2 x the height down. So it ran ahead of the text the longer the word: 7-10 px after
+  "weather" on DuckDuckGo and Google live, 25 px on a 44 px search-sized field, 31 / 37 device px at 125 / 150 %
+  scaling. Android never had it (its mirror EditText hides its cursor). (2) A click on the URL field did not blur the
+  page's field (Ctrl+L did): the core kept it focused and kept drawing its caret and focus ring next to the URL field's
+  caret. (3) The core's own caret sat at the box's top + CONTROL_PADDING, but add_control centers the text line in a
+  box the page made taller than the line (CSS height): 9 px above the text in a 44 px box.
+- **Fixes.** (1) The skins' function is deleted: one caret, the core's, drawn with the text it belongs to, scrolled,
+  clipped and scaled with the page. ShownField.box stays (an IME window would be placed by it) with a comment that
+  it is never a caret. (2) on_click's URL hit calls leave_field first, both skins. (3) The caret's top is the
+  baseline less the control font's ascent: the line the text is drawn on, equal to the old value whenever the box is
+  not taller than its line.
+- **Scaling (hypothesis b) and page CSS (c).** Not causes of their own. raster.c accumulates the pen in float and
+  places each glyph at the pen (Win32 drops only the quarter-pixel offset, under 1 px, no drift); the core's caret
+  rect goes through the same device_x. Measured on Linux at Xft.dpi 120 and 144: one caret at ink_right + 1 device px.
+  Page padding, text-indent and text-align move neither text nor caret (both start at CONTROL_PADDING): a fidelity gap
+  (Chrome draws the text at the page's padding), not a caret bug. (d) one focused node per document: not seen.
+- **Tests.** test_layout control_caret_on_text_line_in_tall_box; linux_smoke input_caret_one, input_caret_place,
+  input_caret_url_blur (a 400x44 field in site/input.html, caret bars counted by tests/linux_smoke/caret_stats.py).
+  Windows: compiled (windows_compile, build-windows.sh + check-windows.sh), not run: the Win32 change is the same
+  deletion and the same one-line leave_field as Linux's.
+- **Found on the way, not fixed here.** (a) Bing home on the Linux build: the textarea is laid out at page y 980 under
+  a page-sized SVG, and after a click and typing the core thread ran at 100 % for minutes, console and commands
+  unanswered, SIGTERM not enough (logs/094747-102-bing-hang-gdb.log, stripped stack). (b) Google's basic page: a
+  click in the middle of the search input hits DIV.ds, its wrapper (document.elementFromPoint gives DIV.ds), so the
+  field cannot be focused by clicking on Linux. (c) www.wikipedia.org answers 403 "Please respect our robot policy" to
+  the Linux build's User-Agent.
+
+## #101: video and audio on Windows: Media Foundation decoders, a WASAPI sink (2026-10-24, branch wmedia; design written before code)
+
+The YouTube goal's Windows half: platform.h's media calls (#89) on Win32, in C over plain Win32/COM (no C++, no
+WinRT). Nothing here can run (no Windows, no Wine on this VM); what is checked, and how, is at the end. #99 (main,
+running) moves Android's sink to a PCM ring the device pulls from and makes the core's volume a sink call; this sink is
+that model from the start, so the merge is a plug, not a redesign.
+
+**Files.** src/win32/win32_media.{h,c}: the Platform media functions (decoders, sink, about:media's line) over a table
+of the OS calls they make (WindowsMediaApi: mfplat's exports, CoCreateInstance, events, threads, the QPC clock) and the
+COM objects those return. win32_platform.c plugs them (one-line forwarders) and keeps the frame store; win32_main.c's
+paint draws VIDEO items from it. tests/fake_win32/ (headers declaring the few COM interfaces used, in mingw's C layout,
+and fakes of an H.264-like decoder MFT, an AAC-like one and a WASAPI endpoint with a clock the test moves) and
+tests/test_media_windows.c run win32_media.c on the host, as tests/fake_ndk does for media_android.c.
+
+**Loading.** mfplat.dll is loaded at the first media question (LoadLibraryExW, system32 only) and its five functions
+looked up, not imported: Windows N/KN editions ship without Media Foundation unless the Media Feature Pack is
+installed, and a static import would stop the whole browser from starting there, not only video. Without it every
+codec answers no and about:media says why. ole32 (COM) and avrt (MMCSS) are on every Windows and are imported.
+COM is initialised multithreaded, lazily, once per thread that reaches win32_media (the core thread today; a media
+thread #99 may add tomorrow), never by the skin elsewhere.
+
+**Decoders: MFTEnumEx, synchronous software MFTs.** media_supports parses the codec string with mediacodec_type (the
+same parser and refusals as Android: PQ/HLG are refused because this skin draws 8-bit SDR BGRA too), applies what the
+Windows decoders document (H.264 Baseline/Main/High up to level 5.1; HEVC Main and Main 10; VP9 profiles 0 and 2; AV1
+Main), maps the type to an MF subtype (H264, HEVC, VP90, VP80, AV01, AAC, MP3, Opus, FLAC; Vorbis has no Windows
+decoder) and asks MFTEnumEx(VIDEO/AUDIO_DECODER, SYNCMFT | LOCALMFT | SORTANDFILTER) for it. The answer is cached per
+subtype for the process. decoder_open activates the first MFT that takes the input type.
+- *Not hardware, and why.* The hardware MFTs are asynchronous (an event model: METransformNeedInput/HaveOutput) and
+  give D3D11 textures; drawing them here means a D3D11 device, a DXGI device manager and a staging copy back to memory
+  for raster.c, none of which can be exercised on this VM. Not cheap, so not now. The Microsoft H.264 MFT decodes in
+  software when no D3D manager is set (to 4096x2304 since Windows 8). Cost: CPU decode plus our conversion; not measured.
+- *Input, per MF's rules.* H.264 and HEVC: the MFTs want Annex B with the parameter sets in band ("the decoder skips
+  bytes until it finds a valid SPS and PPS"), so samples' length prefixes become start codes (mediacodec_annexb) and
+  the avcC/hvcC parameter sets (mediacodec_setup's csd, already Annex B) go in front of every keyframe, so a flush or
+  an MSE quality switch always lands on them. AV1: the av1C's configOBUs (the sequence header) in front of every
+  keyframe that does not start with one. VP8/VP9: frames as they are. AAC: MF_MT_USER_DATA = the 12 bytes of
+  HEAACWAVEINFO after its WAVEFORMATEX (payload 0 raw, profile 0xFE) + the AudioSpecificConfig, rate and channels from
+  the ASC (MF wants them before SBR/PS) — the AAC decoder page's own example. MP3: rate and channels.
+- *Opus, FLAC (and MP3's user data) are not documented.* MS documents the subtypes (Windows 10) but not what their
+  decoders want in MF_MT_USER_DATA. Guessing wrong would be worse than saying no: YouTube picks Opus whenever
+  isTypeSupported says yes, and a decoder that rejects every packet leaves the video silent or broken. So the first
+  support question for these three runs a probe: for each candidate layout in turn (Opus: the OpusHead; the OpusHead
+  without its magic; nothing. FLAC: "fLaC" and its blocks; the STREAMINFO body; nothing. MP3: nothing; the 12-byte
+  MPEGLAYER3WAVEFORMAT tail) open the MFT with a synthetic config, feed packets we build (Opus TOC-only packets, a
+  FLAC frame with a constant subframe and its CRCs, a silent MPEG-1 Layer III frame), drain, and keep the first
+  layout that gives PCM. No layout: "no". The layout is the process's for that codec.
+- *Output.* Video: the first available of NV12, I420/IYUV, YV12, P010; frame size, crop (MF_MT_MINIMUM_DISPLAY_APERTURE),
+  stride (IMF2DBuffer::Lock2D's pitch, else MF_MT_DEFAULT_STRIDE), matrix (MF_MT_YUV_MATRIX, else 709 from 720 lines
+  up) and range (MF_MT_VIDEO_NOMINAL_RANGE) read from the output type after every MF_E_TRANSFORM_STREAM_CHANGE, then
+  mediacodec_picture_to_bgra (our converter, the one Android's byte fallback uses) into the decoder's BGRA buffer.
+  Audio: float if offered, else 16-bit PCM; stereo if offered (AAC folds down 5.1), else mediacodec_pcm_to_float mixes
+  down (WAVEFORMATEXTENSIBLE order is Android's). Timestamps: 100 ns units in and out.
+- *Protocol.* feed: ProcessInput (a new IMFSample per sample: an MFT may keep a reference to its input) -> 0,
+  MF_E_NOTACCEPTING -> 1 full; end of stream: MFT_MESSAGE_COMMAND_DRAIN, then outputs until NEED_MORE_INPUT -> 2.
+  output: ProcessOutput into the decoder's own output sample (or the MFT's when it provides samples) -> 1; NEED_MORE_INPUT
+  -> 0; STREAM_CHANGE -> renegotiate and retry. flush: MFT_MESSAGE_COMMAND_FLUSH. close: Release, the activation
+  object's ShutdownObject.
+
+**Audio: WASAPI shared mode, a ring the device pulls from.** audio_open makes the default render endpoint's IAudioClient
+(shared, event driven, AUTOCONVERTPCM + SRC_DEFAULT_QUALITY so the engine converts our float rate/channels to its mix
+format; 100 ms device buffer), a 4 s float ring, and a render thread (MMCSS "Playback"). audio_write copies into the
+ring (single producer, single consumer, atomics, no lock); the render thread wakes on the device's event and moves
+ring frames into the device buffer, applying the volume; when the ring runs short it adds silence for one period only
+(a longer pad would delay the next real audio). So a core thread busy with page script for up to 4 s no longer stops
+the sound (Linux measured runs up to 904 ms on YouTube, #99).
+- *The clock* counts only ring frames, never silence: the render thread keeps the list of what it gave the device
+  (ring runs and silence runs, by device frame), reads IAudioClock::GetPosition with its QPC time on each wake, and
+  publishes {ring frames heard, their QPC time, ring frames queued right behind them} under a sequence counter. The
+  position the core reads is that, carried forward to now by QPC at most 200 ms and never past the queued ring frames;
+  it never goes back. Pause stops the client (the published clock stops with it); a flush bumps a generation the
+  render thread acts on (Stop, Reset, skip the ring to the flush point), and until it has, the core reports the last
+  position (frames dropped by a flush were never heard, as on Android).
+- *Volume* is applied by the render thread from an atomic gain (win32_media_audio_volume), plugged as
+  Platform.audio_volume after #99 landed (18ab2c6): the core writes unscaled PCM and tells the sink the gain. m51 was
+  built before that, so there a mute was heard up to ~4 s late.
+- *The device going away* (AUDCLNT_E_DEVICE_INVALIDATED: headphones out): the render thread reopens the default
+  endpoint; the frames the old buffer held count as heard (the clock moves past them, that bit of sound is skipped).
+  Switching the default device in Settings without unplugging is not followed (no IMMNotificationClient): a limit.
+
+**Lifetimes and owners.** WindowsMedia is the skin's (App, process lifetime): fixed slots (16 decoders, 8 sinks), the
+mfplat module, the support cache, counters, the last error; freed after the core thread ended (leftovers closed,
+MFShutdown, FreeLibrary). WindowsDecoder: decoder_open to decoder_close (the transform, its activation object, the
+output sample, the BGRA and PCM buffers). WindowsSink: audio_open to audio_close; its ring is malloc'd at open and freed
+at close after the render thread was joined; the WASAPI objects belong to the opening thread until the render thread
+starts, to the render thread while it runs (it replaces them after a device loss), and to the closing thread after the
+join. The frame store (ShownVideo, under App.lock, one BGRA buffer per surface) lives until the core says the surface
+is gone or the platform stops. about:media's platform line counts decoders, sinks and frames converted, opened and
+closed: after leaving a page with video it must read "decoders 0 open", "WASAPI sinks 0 open".
+
+**Verification here.** zig cross-compile with -Werror (windows_compile and the exe), the host suite media_windows on
+the fakes (plus gcc ASan+UBSan, and TSan on a case with a real render thread), check-windows.sh: ole32 and avrt
+imported, mfplat not imported but named for LoadLibrary. The owner's checklist is in the release notes and the result.
+
+### #101 status: what landed against the design above
+
+- **Files.** src/win32/win32_media.h (WindowsMedia, the decoder and sink records, WindowsMediaApi), win32_media.c (the
+  codec table and Windows' documented limits, input types, output negotiation, the converters' plumbing, the probe,
+  the sink's two sides, about:media, the real WindowsMediaApi under `#ifdef _WIN32`), the skin's forwarders, frame
+  store (ShownVideo under App.lock) and video callback; tests/fake_win32/ (include/ stand-ins for windows.h, mfapi.h,
+  mftransform.h, audioclient.h, mmdeviceapi.h... declaring only what win32_media.c calls, with the real GUID values;
+  fake_win32.c: media types, samples, buffers with a 2D face, MFTs, activation objects, an endpoint, a client with a
+  clock, events and threads as pthreads in threaded mode), tests/test_media_windows.c (suite media_windows).
+- **Changes from the design, and why.**
+  - *win32_media.h includes windows.h only.* The MF headers bring msxml.h, whose NODE_ELEMENT/NODE_TEXT enumerators
+    collide with dom.h's in every skin file that includes both (windows_compile failed three files). The COM types are
+    opaque struct tags there (mingw's tags), and only win32_media.c includes the MF and WASAPI headers.
+  - *The GUIDs are defined in win32_media.c* (initguid.h first; mingw's DEFINE_GUID is selectany), so nothing links
+    mfuuid or uuid: the brief's "mfuuid" import does not exist as a DLL, and mf.dll is not needed (no media session).
+  - *`ahead` counts the frames the same wake queued* (found by a mutant that survived: the extrapolation cap was
+    computed before the fill, so it was smaller than what the device held).
+- **After the owner's m51 run on Windows** (2026-10-24; about:media screenshot reports/windows/m51-owner-about-media-youtube.jpg):
+  YouTube played (Media Foundation and WASAPI work there) and stopped after ~40-60 s: reproduced on Linux with the same
+  codec answers, a YouTube attestation cut-off, not this platform (PROGRESS "#101", its own item now). Three changes here:
+  - *The H.264 MFT in low-latency mode* (CODECAPI_AVLowLatencyMode = 1, VT_UI4, Windows 8+): it otherwise may hold a
+    whole DPB (16 pictures at small sizes) plus its decode threads, and the core stops feeding at 24 samples without
+    output, so a picture could stay on its first frame ("25 in, 1 out" was seen; there it was a paused element, which is
+    normal, but the margin was too thin to leave).
+  - *A sink gets a device and a render thread at its first play*, not at open: the core opens a sink when an element's
+    first PCM is decoded, also while it only preloads (YouTube's four search sounds held four WASAPI streams and four
+    threads, never played). Until then only the ring exists.
+  - *No device: the ring drains silently on the QPC clock* (a device is looked for every 0.5 s): with no speakers at
+    play, or after the last device went away, the clock and the video go on instead of waiting for a device.
+  - about:media's counts are process-wide: "decoders N open in all tabs", "WASAPI sinks N open in all tabs (M on a
+    device ...)", each sink's state ("not played yet, no device", "on a device", "no device: playing silently"). The
+    owner's "decoders 8 open" after YouTube emptied its element were w3schools' two paused videos in another tab (H.264
+    320x176 + AAC 48 kHz each, the BBB clip) and YouTube's four preloaded sounds: no leak.
+- **Threads, for #99's media thread.** Every seam function may be called from any one thread at a time: COM is
+  initialised on the calling thread at first use, and video_frame takes App.lock and posts to the window. If #99 moves
+  decoder calls to a media thread while about:media's status stays on the core thread, win32_media_status reads the
+  decoder slots unsynchronised (display only): give it a copy under a lock then.
+- **Not done, with reasons.** Hardware decoding (D3D11, asynchronous MFTs): see the design; software only.
+  IMMNotificationClient (following a default-device change without an unplug). HDR (refused at canPlayType as on
+  Android). Encrypted media (no CDM). Video still paced by the core thread: audio plays on through 4 s of page script,
+  the picture waits for the next tick (#99's media thread would fix both skins). Every new picture repaints the whole
+  window (the skin's one-DIB design): a cost at 60 fps, not measured. The decoders' own threading and the conversion
+  (scalar C, ~2 Mpx per 1080p picture) are not measured: nothing here runs Windows.
+- **Checked here** (Linux, no Windows): media_windows on the fakes (also gcc ASan+UBSan and TSan; 13 mutants of
+  win32_media.c, each caught), windows_compile with -Werror, the exe linked by zig for x86_64-windows-gnu,
+  check-windows.sh: ole32 and AVRT imported, mfplat/mf not imported but mfplat.dll and its six functions named (the
+  same checks fail on m47, as they should).
+
+**Owner's checklist (Windows).** Copy about:media's platform line at each step.
+1. about:media before anything: "Media Foundation, software decoder MFTs (not loaded yet); decoders 0 open ...
+   WASAPI sinks 0 open". Windows N without the Media Feature Pack: "Media Foundation unavailable: mfplat.dll not
+   found ...".
+2. A plain mp4: https://www.w3schools.com/html/html5_video.asp (H.264 + AAC), or a local file served over http (the
+   core has no file:// scheme: `python -m http.server` beside a page with `<video src=clip.mp4 controls>`). Play:
+   picture moves, sound in sync; about:media lists "Microsoft H264 Video Decoder MFT (NV12 WxH; ...)", the AAC MFT,
+   pictures converted rising, "48000 Hz 2 ch: ring N of 4000 ms, ran short N".
+3. An MSE page: https://nickdesaulniers.github.io/netfix/demo/bufferAll.html.
+4. YouTube (www.youtube.com): load, play with sound, its controls over the picture, pause, seek; about:media's codec
+   answers (H.264/VP9/AV1/Opus yes or no, Opus's probe layout) and the error log export either way.
+5. Unplug headphones while playing: sound moves to the speakers, "devices lost 1".
+6. Leave the page: "decoders 0 open", "WASAPI sinks 0 open"; anything above 0 is a leak.
+
+## #100 notes: the owner's m46 console (sahibinden.com login, Facebook's PerformanceObserver), branch compat
+
+Inputs: ~/projects/browser/reports/phone/2026-10-24/console-m46.txt. Fixture tests/fixtures/sites/sahibinden-login.* is a
+RECONSTRUCTION around the four real scripts the log names: secure.sahibinden.com/login answers this host with Cloudflare's
+403 challenge, and the newest archived logged-out copy is the desktop page. It reproduces the owner's three sahibinden
+errors at the owner's exact positions on the pre-fix tree (PROGRESS.md "#100").
+
+- **The selector was `[ng\:jq]`** (responsive.js:216:275 is AngularJS 1.8.2's jq(): `querySelector("[" +
+  prefix.replace(":", "\\:") + "jq]")` for ng-, data-ng-, ng:, x-ng-). selector.c refused every backslash, so every page
+  that loads AngularJS 1.x died in its bootstrap. Not one of the Selectors 4 features the brief guessed: CSS escapes (CSS
+  Syntax 3 4.3.7). Now names and strings decode escapes into a 256-byte buffer in the SelectorList (only names that have
+  one; the rest still point into the text), css.c copies those bytes into the arena with the parts, and css.c's scanners
+  skip the byte after a backslash (`.font-\[Arial\,sans-serif\]` was split at the escaped comma). Same change: quoted and
+  escaped text inside :is/:not/:has arguments (was refused), the i flag on every operator (was = only) and the s flag.
+  Side effect worth knowing: Tailwind-style escaped rules in real sheets now apply (marginalia 209 `\:`, kagi-serp 152);
+  they were dropped before.
+- **'controller' of undefined (responsiveLogin 1:1): no browser change.** `responsiveApp` is assigned at responsive.js:537,
+  after angular's IIFE threw; it goes away with the selector fix.
+- **analytics:1.js 'length' of undefined: document.referrer did not exist.** `var g = document.referrer; ... 0 < g.length`.
+  It is now the empty string on every document: no request here carries a referrer (no Referer header is ever sent,
+  browser_fetch.c), and HTML says a document without one says "". Sending referrers (header and document.referrer per
+  referrer policy) is a separate decision, not taken here.
+- **OneTrust 'split' of undefined: navigator was frozen.** otBannerSdk.js:7:18983 writes `navigator.sayswho = ...` and
+  reads it back at once; prelude.js returned Object.freeze(navigator), so the sloppy-mode write was dropped. None of the
+  guessed properties. navigator and screen are now WebIDL-shaped: getters on Navigator.prototype / Screen.prototype over an
+  ordinary extensible object with no own properties (challenge scripts treat own properties on navigator as tampering).
+  Still frozen, same class, not touched: visualViewport, crypto, screen.orientation.
+- **User Timing.** performance.mark/measure/clearMarks/clearMeasures, PerformanceMark (constructible) and
+  PerformanceMeasure, getEntries* over the navigation entry plus marks and measures sorted by startTime, delivery to
+  PerformanceObserver as a task and buffered replay; supportedEntryTypes is now mark, measure, navigation. Entries keep
+  their fields in a WeakMap behind prototype getters; detail is structured-cloned once. The worker scope's own simpler
+  copy (workerscope.js, #83) is unchanged: two realms, two copies, a shared module would mean a new entry in every
+  module list (browser.c, Browser.java).
+- **Found on the way: matches()/closest() read freed memory.** element_matches (js_dom.c) freed the selector string
+  before matching while the parsed names pointed into it; QuickJS copies non-ASCII and concatenated strings, so the copy
+  was gone. ASan red, now freed after the match.
+- **Known, not fixed:** attribute names in selectors match ASCII-case-insensitively; HTML wants the selector name
+  lowercased and compared exactly (a setAttributeNS("", "FOO") attribute must not match [foo]). WPT
+  attribute-case/semantics.html shows it for i and, since the s flag parses, for s.
+- **Measured:** WPT css/selectors + user-timing + performance-timeline 229 -> 277 tests, 3511 -> 4278 subtests, no test
+  newly failing (the one subtest that went PASS -> FAIL is the vacuous [foo='bar' s] case above). Suites: PROGRESS.md
+  "#100".
+- **Facebook's "8H9JaCQIU3P.js:71:4234"** in the same console is #74's known site bug (MViewport never initialised), as
+  the owner's log already notes.
+- **Cost, measured (layout_ab, ab-measure; clang 22.1.8 -O2, base d50f47e vs this branch, 15 rounds x 21 first frames,
+  base/new/base2, one other lane building, load 1.2-2.2 on 2 vCPUs; phone: not measured).** style_bench's "style" is
+  layout_compute_styles, which parses the page's sheets on first use, so sheet parsing is inside it.
+  | run | hackernews style | wikipedia style | kagi style | marginalia style | log |
+  |---|---|---|---|---|---|
+  | as committed (6052da0 + PROGRESS) | +1.7 % (+-2.9) | +4.5 % (+-2.3) SLOWER | +5.5 % (+-1.1) SLOWER | +7.1 % (+-3.3) SLOWER | logs/134805-100-layout-ab.log |
+  | value test moved out of part_matches (noinline, cold) | +0.1 % (+-3.3) | +5.4 % (+-3.0) SLOWER | +5.5 % (+-3.5) SLOWER | +6.3 % (+-4.9) SLOWER | logs/135100-100-layout-ab-2.log |
+  | matching_brace fast path (kept) | +1.6 % (+-5.4) | +6.8 % (+-4.7) SLOWER | +2.7 % (+-4.8) within noise | +5.4 % (+-4.8) SLOWER | logs/135701-100-layout-ab-3.log |
+
+  Layout and hackernews stay within noise in all three. The sampler (pc_sampler, 300 wikipedia frames a side, one run
+  each, logs/*-100-profile-wikipedia.log) put the largest single change in css.c matching_brace (449 -> 597 us a frame):
+  the escape test made it four compares for every byte of every declaration block, the only scanner without the
+  "kind 0: next byte" fast path. With that path it is 363 us (under the base), and kagi's style cost falls within noise.
+  The noinline move of the i-flag value test changed nothing measurable: reverted, patch in
+  reports/selectors/patches/100-folded-value-test-noinline.patch. Left, not explained: wikipedia and marginalia style
+  +5-7 % (the sampler's next rows are the matching functions, compound_matches/part_matches/consider +50-60 us a frame
+  each in single runs; a quick file bisect, logs/*-100-bisect-selector.log, pointed at css.c rather than selector.c but
+  its spread is as wide as the effect). Neither page gained rules (same page arena and frame list sizes), so this is
+  not more work done for a correct reason. **Not decided here:** escapes are what the sahibinden login (and Tailwind
+  sites) need; whether the remaining 5-7 % on two pages is accepted or chased (as #97/#98 did for #94) is the owner's
+  call.
+
 ## #103: about:config, the settings page (owner 2026-10-24: "yes about config page pls"; design written before code)
 
 The desktop skins have no settings UI: the palette's site.* / config.set commands and config.txt itself are the way in.
@@ -2153,3 +2625,375 @@ page is made again in place (NAVIGATE_REPLACE of its own URL). Pages already ope
   other lane; phone and Windows: not measured [logs/144027-103-load-ab.log, .verdict.txt]: first paint geomean B/A
   0.977 [0.950, 1.011] against the A/A floor 0.994 [0.966, 1.020]; complete 0.985 [0.956, 1.006] against 1.005
   [0.966, 1.030]; all 24 per-site rows within noise (floors 4.1-13.4 %). No cost shown; none claimed below the floor.
+
+## #115: taps land on invisible things (owner's m49 on Kagi, 2026-10-24)
+
+- **Cause, as read.** layout_hit_test (layout.c) reran layout and kept the last line item under the point, else the
+  first block around it, with no regard to visibility or pointer-events (pointer-events was parsed nowhere). Positioned
+  boxes are laid out after the flow, lowest z-index first (layout_deferred), so a hidden positioned menu over results won
+  the tap. Kagi hides several menus with `visibility:hidden;opacity:0;pointer-events:none` (kagi-serp.2.css, the saved
+  copy); its lens list itself is display:none until opened. Which element took the owner's tap is not confirmed: the
+  logged-in results page is not ours to load, and in the saved copy no hidden box is laid out (a probe of every hidden or
+  pointer-events:none box with a size found none).
+- **Rules now** (CSS 2.1 11.2, CSS UI 4 pointer-events): a box that is not visible or says pointer-events: none is never a
+  tap's target; both inherit, so a descendant that says visibility: visible or pointer-events: auto is. SVG's values
+  (visiblePainted, fill, all...) act as auto for a box. opacity is not looked at: an opacity-0 box takes taps, as in
+  browsers (#99). Paint order: every hit carries its layer (0 the flow, then one per positioned box in the order
+  layout_deferred lays them out, which is z order); a higher layer wins whatever its kind, so an empty overlay above text
+  (a backdrop) takes the tap; within a layer the old rules stand (the last line item, else the deepest block).
+- **Not done.** Stacking inside a positioned box is still layout order (a z-index on a child of a positioned box orders it
+  only among the deferred boxes, as layout_deferred does). Transformed and relatively offset boxes are hit where layout
+  placed them before the shift is not checked here (the tests place absolute boxes only).
+- **Measured.** Layout A/B (clang 22.1.8, base 0fdf6c6 vs 5e7b4cb, 15 rounds x 21 first frames, load 2.0, one other lane;
+  phone not measured) [logs/163222-115-layout-ab.log + verdict]: every row within noise (hackernews layout +0.4 % +-6.6,
+  wikipedia +0.3 % +-4.8, kagi -0.7 % +-1.2). The hit-test path itself is not timed by that bench (it runs per tap).
+
+## #121: release m55 (APK), m56 (exe), m57 (Linux) after merging layout (#115) and wa (#114, #123)
+
+- **Measured cost, kept (layout_ab, ab-measure; base 7a10e11 = main before the merges, new 4a5e8cf; 15 rounds x 21 first
+  frames, base/new/base2; no other lane running, load 0.4-1.2 on 2 vCPUs; phone: not measured).**
+
+  | run | hackernews style | wikipedia style | kagi style | marginalia style | log |
+  |---|---|---|---|---|---|
+  | gcc 14.2 (layout_ab.sh's default compiler) | -1.4 % (+-2.6) | -0.3 % (+-1.1) | +0.5 % (+-1.4) | -0.4 % (+-2.2) | logs/183939-121-layout-ab.log |
+  | clang 22.1.8 | +0.7 % (+-1.4) | +0.4 % (+-0.7) | +1.1 % (+-1.2) | +1.5 % (+-1.1) SLOWER | logs/184255-121-layout-ab-clang.log |
+  | clang 22.1.8, again | +0.4 % (+-1.5) | +0.2 % (+-1.0) | +1.5 % (+-1.3) SLOWER | +0.6 % (+-1.8) | logs/*-121-layout-ab-clang-2.log |
+
+  Layout time is within noise on every page in every run, and the hackernews layout gate passes. Style on the two pages
+  with the largest sheets per node (kagi, marginalia) is about 1-1.5 % slower in the clang runs. In each clang run one of
+  the two pages crosses the floor, and the gcc run is within noise. My reading, not measured: #115 added pointer-events
+  as a new inherited property, so every element's cascade does a little more. Kept: it is a one-property cost, about 1 %,
+  on top of #100's 5-7 % on wikipedia and marginalia (NOTES "#100"), which is still undecided.
+- Prelude A/B (two runs, logs/*-121-prelude-ab*.log): navigate within noise on example.com and google-home-tr. No cost
+  from #123's timer intrinsics.
+
+## #124: deepmind.google/blog/genie-4 crashes (owner, Windows m56)
+
+- **Root cause: a frame navigated twice before its first document answered.** YouTube's iframe API sets the embed's src,
+  then sets it again with `&playsinline=1` in a later task. load_frame made a second PageLoad for the same frame;
+  frame_load_of matched an answer by frame and tab generation only, so both document answers reached the newer load. The
+  second parse() pushed a script array sized for its own document while script_count still held the first document's
+  count, wrote past the array into the load arena, and prepare_subresources then read a garbage script->text: SIGSEGV in
+  url_data_bytes (gdb, logs/234835-124-gdb-run1.log). The older load never heard its answer and stayed in
+  tab->frame_loads until the page died.
+- **Fix.** Each frame load gets a per-tab number (PageLoad.frame_serial, BrowserTab.frame_load_serial); its document,
+  sheet and script fetches carry it in FetchSpec.version (until now only images used that field), and frame_load_of
+  matches it. A newer navigation of a frame destroys the frame's load still in flight, as a newer main navigation does;
+  that load's answers then find nothing and are dropped. Test: tests/test_browser.c
+  frame_renavigated_before_answer_newest_wins / _no_stale_load (SIGSEGV before, pass after).
+- **Memory on that page (Linux -O2 build, 1100x800, no sound card, one run each; phone and Windows not measured).**
+  RSS climbs to 1.14 GB at 30 s and levels at about 1.57 GB from 60 s; scrolling 200 wheel steps over 2 min adds 7 MB.
+  No growth after the plateau within the 266 s watched (logs/235800-124-rss-fixed-sit-scroll.txt). about:memory at the
+  same points (logs/235800-124-heap-fixed-sit-scroll.txt): JS heap 33.6 MB live of 320 MB (peak 38.6 MB), all arenas
+  75.2 MB, decoded images 0. The rest is media: about:media (logs/000400-124-about-media-fixed.txt) shows 18 video
+  elements, 14 VP9 1920x1080 decoders open and 13 playing, 101.8 MB of webm downloaded. Of the 13 playing, only the
+  first is in the 726 px viewport; the other 12 sit 823-3339 px down and play anyway (the site's lazy
+  loader starts them; we never pause an offscreen muted autoplay video, which Chrome does). Measured per player with a
+  local page of N autoplay muted 1080p VP9 copies (2.7 MB file): N=1 127 MB, N=4 356 MB RSS at 45 s, so about 76 MB per
+  playing 1080p player (libavcodec's VP9 frame threads, 3 per decoder, plus our BGRA picture and the core's held frames)
+  (logs/000600-124-rss-{1,4}-videos.txt). 14 x 76 MB accounts for most of the 1.57 GB.
+- **Not done (needs a decision).** The crash is fixed; the 1.5 GB plateau is not. Candidates, not measured: pause
+  autoplay-muted videos while their box is offscreen and close their decoders (what Chrome does, and what bounds this page
+  at the visible players), and/or decode with fewer frame threads. This touches media semantics (play/pause events the
+  page sees), so it is left for its own item.
+
+## #125: Wikipedia (desktop Vector 2022) looked unstyled (owner, Windows m56)
+
+- **Finding: the CSS was never the failure.** Both `load.php?...&only=styles` sheets are fetched (200), parse to their
+  last rule and apply (first and last rules of each checked with tests/probe_page.c and the saved copies). The HTML and
+  its sheet links are byte-identical under the honest and the Chrome UA, so site.ua cannot change anything. The phone
+  never showed this because a mobile UA gets en.m.wikipedia.org (Minerva skin, our wikipedia fixture); a desktop gets
+  Vector 2022, which no fixture had.
+- **What broke was layout, four separate causes:**
+  1. `display: grid` was laid out as a block (style.c, "grid: block for now"). Vector's page is a grid with named areas
+     (contents | article), so the article started below the whole contents list. Fixed: a grid subset (style.h
+     GridStyle; layout.c layout_grid): explicit tracks with lengths, %, fr, auto, min-/max-content, minmax(),
+     repeat(N | auto-fill), grid-template-areas, grid-template, grid-area by name or lines, grid-row/-column with numbers,
+     negative numbers and span, auto-placement row by row, row and column gaps, align-self/align-items, stretch. Not
+     done: named lines, dense, grid-auto-rows/-columns/-flow, justify-self/justify-items, auto-fit's collapsing,
+     subgrid, baseline. A one-column grid of auto rows with auto-placed items takes a short path: each item laid out
+     once, in order.
+  2. A `<ul>`/`<ol>` with display:flex took the list branch in layout_block before the flex branch, so every Vector menu
+     (Article | Talk, Read | Edit | View history, the user links) stacked one item per line. The "accoun/t" in the
+     owner's screenshot is that column, too narrow for the word, plus our mid-word break of a word wider than its line
+     (place_word: browsers let the word overflow unless overflow-wrap says otherwise; not changed here).
+  3. The black box in the search field: Codex draws icons with `@supports (mask-image: none) { background-color:
+     currentColor; mask-image: url(...) }` and keeps a background-image fallback under `@supports not (...)`. Every
+     @supports but a leading "not" was taken as true, so the solid background drew without its mask. Now conditions
+     are evaluated (not/and/or; a declaration is supported when the property is in our table; selector() true;
+     anything else false).
+  4. diff.wikimedia.org: wpDiscuz's Quill calls document.execCommand at DOMContentLoaded. execCommand and the
+     queryCommand* methods now answer false (and "") as for unsupported commands; no editing commands are done.
+- **Not fixed, still visible on the page:** the logo and wordmark are `<img src=*.svg>` (no SVG images: their alt text
+  shows in a box); a `<button>` with element children is still one native box labelled with its whole text, so Codex's
+  visually hidden label shows ("Toggle Production subsection") (layout.c is_atomic: only svg/img inside make a
+  button lay out its content); the header still wraps under the logo because the search input is `width: 100%` and a
+  percentage width counts as the whole unbounded width in max-content measures (content_width_for).
+- **Linux only:** Wikimedia answers 403 ("respect our robot policy") to the Linux skin's TLS ClientHello (OpenSSL with
+  ALPN http/1.1 only; `openssl s_client -alpn http/1.1` gets 403 too, without ALPN 200, curl 200). Windows (WinHTTP) is
+  not affected. Not fixed.
+- **Measured cost, kept (layout_ab, clang 22.1.8, base f8d58f2, 15 rounds x 21 first frames at 412 px, no other lane,
+  load 0.5-1.1; phone not measured).**
+
+  | run | hackernews layout | wikipedia (Minerva) layout | kagi layout | marginalia layout | log |
+  |---|---|---|---|---|---|
+  | A+B, before the one-column path | -0.1 % (+-3.0) | +2.5 % (+-1.6) SLOWER | +45.5 % (+-4.7) SLOWER | -0.1 % (+-3.0) | logs/012732-125-layout-ab.log |
+  | A-D | +2.4 % (+-1.5) SLOWER | +4.8 % (+-1.8) SLOWER | +17.4 % (+-2.9) SLOWER | +2.3 % (+-3.5) | logs/013422-125-layout-ab-2.log |
+  | A-D, again | +1.5 % (+-3.0) | +3.0 % (+-2.5) SLOWER | +15.3 % (+-4.7) SLOWER | +1.9 % (+-0.9) SLOWER | logs/013640-125-layout-ab-3.log |
+
+  Style and total time are within noise everywhere in the last run. Hackernews's display list is byte-identical and its
+  gate passed in two of three runs; the second run's +2.4 % did not repeat. Kagi (514 -> 604-639 us, display list
+  identical) has four grids, one placed by line numbers (the general path measures each item's min- and max-content,
+  then its height, then lays it out, as flex does) and three one-column ones (each item a sublayout instead of block
+  flow). Wikipedia's mobile page now lays its flex lists out as flex. My reading: these are the price of laying grids
+  and flex lists out as such, so they are kept.
+- Prelude A/B for the execCommand stubs (logs/*-125-prelude-ab*.log): with six separate functions, "touched" read +4-6 %
+  twice (floor 5.7-8.8 %, load 4.5 from other jobs); with one shared function, every row within noise. Kept the shared one.
+
+## #126 open-slum.org's 32 sites on the Linux build (branch slum = main f8d58f2 + oom #124 + wiki #125)
+
+Per-site table before and after: SITES-slum.md. Fixed, one commit per cause, each red then green:
+
+| cause | sites hit | commit |
+|---|---|---|
+| no keydown/keypress/keyup ever reached a page (Enter in a field) | libgen.pw/.me/.xyz, randombook search; memoryoftheworld search | 1b70568 |
+| a measured box dropped its nested blocks' right padding/border/margin (NEW/S) | libgen.bz/.gl/.la/.vg/.li | b012b98 |
+| document.forms["id"] (named collection access) | libgen.bz/.gl/.la/.vg/.li | 18fbf87 |
+| shadow-tree `<style>` never parsed or scoped | z-lib.gl/.gd | 3bf81f3, cf3b606 |
+| no Element.outerHTML | z-lib.gl/.gd | c307991 |
+| URL host not lowercased (Randombook.org blank) | Randombook.org | 0fdf159 |
+| selector lists over 16 entries threw | software.annas-archive.gl | 4731448 |
+| SVGAnimatedString missing | fmhy.net | b71b7ee |
+| aspect-ratio unsupported | library.memoryoftheworld.org | a3e4dd3 |
+
+Follow-ups (not fixed here; each needs a design or more than a day, or an owner decision):
+- F1 WebSocket. DDoS-Guard's JS challenge (annas-archive search on all three mirrors) opens
+  wss://<host>/.well-known/ddos-guard/mark/ws and fails with "WebSocket is not defined". A WebSocket client over the C
+  network layer (framing, masking, close handshake, per-platform TLS) is a multi-day item.
+- F2 DiamWall (z-library.sk, z-lib.sk, 1lib.sk, go-to-library.sk): the document and its chlb.lib script come back as
+  HTTP 513 and the page stays blank. The worker did not dig into the challenge: curl probing of it was refused by the
+  session's permission classifier as bot-check circumvention. Needs the owner to look by hand (phone/Windows).
+- F3 Challenges that need a person's click: sci-hub's ALTCHA ("Are you a robot? No") after a DOI submit, Cloudflare
+  Turnstile on welib.org/search. Not driven by the worker, same reason. Owner check by hand.
+- F4 SVG as <img> (logos and icons on sci-hub, libgen.pw family, library-access.sk, welib): known since #125.
+- F5 Lazy images (`loading=lazy`, opacity-0 until load): covers on memoryoftheworld and z-lib show as boxes.
+- F6 software.annas-archive.gl's file tree stays empty with no console error after 4731448; cause not found.
+- F7 libgen's search button label (icon font) and Bootstrap custom switches not drawn.
+- F8 liber3.eth.limo: mnemonicToSeedSync -> pbkdf2 (main-es-a04f3513.js:211-212) runs during a React render and is
+  stopped by the 20 s timer budget, then the app unmounts. Why it takes > 20 s in QuickJS is not measured (2048
+  HMAC-SHA512 rounds should be well under that); measure the pbkdf2 call alone in a host bench first.
+- No row was "TLS-refused on Linux": every host answered `openssl s_client -alpn http/1.1` like curl
+  (logs/022258-126-curl-reference.log), so no Windows-only re-check is needed for that reason.
+
+Measured cost (layout_ab, gcc 14.2.0, base c27de7b, 15 rounds x 21 first frames, load 4.8-6.0 from other jobs, so floors
+are wide; phone not measured):
+
+| run | hackernews layout | wikipedia layout | kagi layout | marginalia style | log |
+|---|---|---|---|---|---|
+| 1 | +0.0 % (+-5.9) | +0.2 % (+-4.3) | +1.1 % (+-1.3) | +3.0 % (+-2.0) SLOWER | logs/*-126-layout-ab.log |
+| 2 | - | - | +2.2 % (+-3.1) | +1.3 % (+-4.4) | logs/*-126-layout-ab-2.log |
+
+Every total within noise in run 2; marginalia's style +3.0 % in run 1 did not repeat. Kept, no cost recorded.
+
+Prelude A/B for #126 (tests/measure/prelude_ab.sh c27de7b, clang 22.1.8, 15 rounds, load 3.3-3.8 from other jobs):
+
+| tree | example.com navigate | example.com touched | google navigate | google touched | log |
+|---|---|---|---|---|---|
+| outerHTML setter defined in the prelude (4fb3237) | +5.2 % SLOWER | within noise | within noise | within noise | logs/*-126-prelude-ab.log |
+| same, again | +6.6 % SLOWER | within noise | within noise | within noise | logs/*-126-prelude-ab-2.log |
+| same minus that block (9 rounds, measurement only) | within noise (+-9.4) | within noise | within noise | within noise | logs/*-126-prelude-ab-variant-no-outer.log |
+| setter native (51f58ed) | within noise (+-4.6) | within noise | within noise | +8.1 % SLOWER | logs/*-126-prelude-ab-3.log |
+| same, again | within noise (+-4.5) | +5.2 % SLOWER | within noise | +3.5 % SLOWER | logs/*-126-prelude-ab-4.log |
+
+Decision: the setter moved to C (51f58ed), which removed the repeatable navigate cost. "touched" (location.href + a new
+MutationObserver) read slower in two of the last four runs and within noise in the other two; 51f58ed changes no code
+on that path, so I read it as load drift, but it is not settled: re-measure on a quiet machine before release.
+example.com navigation takes one more 64 KB page-arena chunk (1114112 -> 1179648 B) in every run, with or without the
+outerHTML block: the prelude's additions crossed a chunk boundary on that page.
+
+## #127 video.offscreen.pause (owner: "offscreen video pause should be config")
+
+- **What it does.** about:config switch `video.offscreen.pause` (open it with ">settings"), default on, settable
+  globally, per site and per tab. A <video> that plays only because of the muted-autoplay allowance (the autoplay
+  attribute, or play() before any user gesture on the page) is paused while its layout box is outside the viewport;
+  its decoders are closed and its decoded frames freed, and the last picture stays on screen. When its box comes back
+  into view it plays again. src/c/media_player.c offscreen_check / offscreen_pause; the setting reaches the page via
+  PageDecision -> JsPageFeatures -> JsPage.offscreen_video_pause and applies from the next load.
+- **What the page sees.** Events it would not get with the setting off: `pause` (and its timeupdate) when the video
+  leaves the screen, `play` and `playing` when it returns; `paused` reads true meanwhile. A pause() or play() from the
+  page clears our mark, so its choice wins: a video the page paused stays paused when scrolled back.
+- **Limits.** Top page only: a video inside an iframe is never paused this way (its box would have to be mapped through
+  the iframe's). An element with no box (display: none) is left alone. Checked at most every 250 ms, on the core
+  thread, with the layout pass getBoundingClientRect uses (js_page_node_box); no pass at all while no player is a
+  candidate. The check's cost was not measured (hypothesis: one layout per layout change on pages with candidates, at
+  most four a second).
+- **Measured, genie-4 page, Linux -O2 dev build, 1100x800, no sound card, one run each, 150 s, load ~4 from other jobs
+  (phone and Windows not measured):**
+
+  | setting | RSS at 30 s | RSS plateau | videos playing at the end | log |
+  |---|---|---|---|---|
+  | on (default) | 848 MB | 850 MB | 1 of 16 | logs/055640-127-genie-rss-on.txt |
+  | off | 981 MB | 1541 MB | 13 of 16 | logs/055945-127-genie-rss-off.txt |
+
+  Off reproduces #124's ~1.57 GB. On, the plateau is 691 MB lower. It still stands at 850 MB, of which this measure
+  cannot say how much is the 14 webm downloads (101.8 MB in #124), heap the allocator kept after the decoders were
+  closed, and the page itself. Not split further.
+- **Not done:** a setting for the decoder thread count. It would have to be passed to each skin's decoder open (Linux
+  libavcodec, Windows Media Foundation, Android MediaCodec), so it is not cheap. Left out.
+
+## #128 window resize lagged (owner: "our layout engine is a bit too slow, it lags behind on window resizing")
+
+- **Bench.** tests/measure/resize_bench.c: a page parsed once and kept, 60 width steps 800 -> 1600 -> 800 px, each step
+  styles + layout_document + a software paint of the first 800 px (raster_draw, box glyphs). A/B with
+  tests/measure/resize_ab.{sh,py} (A, B, A2 rotation, bootstrap floor). RESIZE_BENCH_HASH=1 prints every step's display
+  list hash; base and every change were compared on 12 sites x 60 widths and drew byte-identical lists. New fixture:
+  tests/fixtures/sites/wikipedia-desktop (Vector 2022). Real skin: tests/linux_input.c `drag-resize` under Xvfb.
+- **What was wrong (measured).** (1) Every width step was a full restyle: style_compute treated any new
+  MediaEnvironment as "everything changed" (style 6.4 of 9.2 ms a step on mobile Wikipedia, 8.5 of 14.3 on desktop;
+  profile: style.c consider/consider_bucket/match_rules, selector.c compound_matches/part_matches on top,
+  logs/*-128-profile-wikipedia-desktop.log). (2) Nothing was coalesced: browser.c apply_viewport laid out every
+  EVENT_VIEWPORT as it came, so a drag queued a layout per mouse move (60 events -> 60 layouts; desktop Wikipedia
+  settled 347 ms after the last event at 16 ms spacing, 932 ms at 4 ms). (3) style_pseudo's binary search ran twice per
+  element per layout pass (7 % of a desktop Wikipedia step once style was gone). The window does not show stale
+  content or block on this host: the skin keeps painting the last list while the core works.
+- **Fixed, one commit each:**
+  - 810b3ee: same media results + no viewport unit read -> keep the styles;
+  - e026b71: viewport dependence is kept per side (vw / vh), so a width drag keeps styles that only read vh;
+  - 8d2b13f: a new width is laid out at the next frame, newest width only;
+  - b6a298f: per-node pseudo bits.
+- **Before/after, mean and median resize step** (tests/measure/resize_ab.sh a1f6662 vs b6a298f, clang 22.1.8 -O2,
+  15 rounds, quiet host, load 0.5-0.7; logs/*-128-resize-ab-final.log; phone and Windows not measured):
+
+  | page | median before -> after | mean before -> after | verdict (mean) |
+  |---|---|---|---|
+  | hackernews | 3280 -> 2612 us | 3267 -> 2638 us | faster by 19.2 % (floor 6.1) |
+  | kagi | 3933 -> 1962 us | 3856 -> 2391 us | faster by 38.0 % (floor 3.7) |
+  | marginalia | 5005 -> 2174 us | 4952 -> 2307 us | faster by 53.4 % (floor 0.7) |
+  | wikipedia (mobile) | 9212 -> 2775 us | 9233 -> 3170 us | faster by 65.7 % (floor 1.4) |
+  | wikipedia desktop | 15306 -> 6408 us | 14350 -> 6019 us | faster by 58.1 % (floor 0.8) |
+
+  The mean is higher than the median where a step crosses a media query and still restyles fully. First-frame cost is
+  unchanged (layout_ab vs a1f6662, every total within noise, gate PASS: logs/*-128-layout-ab-first-frame.log).
+- **Left.** Kagi's #125 grid cost was not won back: kagi's layout part of a resize step is within noise of a1f6662
+  (1076 -> 1040-1068 us; the 15-17 % first-frame grid cost from NOTES "#125" stands). Kagi's resize step is still 38 %
+  faster overall because its restyle is gone. Remaining time per step is layout (1-4 ms) and paint (0.7-1.5 ms;
+  raster.c blend_span fills on top). A partial restyle limited to the elements that read a viewport unit would help pages
+  that use vw (none of the five here, once the sides were split); not done. Layout read +2.4-2.9 % slower on
+  hackernews and mobile Wikipedia in the e026b71 A/B (floors 1.3-2.1) with no layout change. My reading is that style no
+  longer warms the caches just before layout, but that is not measured. Resize text shaping and line breaking are not
+  cached across widths (not a top cost in the profiles).
+
+## #129 release gates on the merged tree (slum #126 + vidpause #127 + resize #128 over a1f6662)
+
+- **Layout A/B** (tests/measure/layout_ab.sh, base a1f6662 vs 26e8ab3, clang 22.1.8 -O2, 15 rounds x 21 first frames,
+  load ~0.9 = this job only; logs/131405-129-layout-ab*.log and 131540-129-layout-ab-2*.log): gate hackernews PASS in
+  both runs. Layout is faster on three pages in both runs: wikipedia -8.2 / -9.0 % (floor 2.4 / 1.5 %), kagi -2.7 /
+  -3.8 %, marginalia -2.3 / -3.6 % (b6a298f's pseudo bits). Style is slower: wikipedia +1.0 / +0.7 % (floor 0.7 / 0.5 %),
+  kagi +2.0 / +1.7 % (floor 1.4 / 1.0 %) in both runs; marginalia +2.0 % (floor 1.5 %) once, +1.2 % within noise once.
+  Totals within noise except marginalia once (+1.7 %, floor 1.7 %). Which merged commit costs the style time is not
+  measured. Kept: the totals do not move and resize steps are 19-66 % faster (#128).
+- **Prelude A/B, the row #126 left open** (tests/measure/prelude_ab.sh a1f6662, 15 rounds, clang, load ~0.9;
+  logs/131617-129-prelude-ab*.log, 131724-129-prelude-ab-2*.log): navigate within noise on both pages in both runs
+  (-0.6 / -0.2 %, +0.9 / -0.6 %; floors 1.8-2.6 %). "touched" (location.href + new MutationObserver) is SLOWER in both
+  runs on both pages: example.com +4.3 / +4.2 %, google-home-tr +4.1 / +4.5 % (A/A -0.4 to +1.5 %), about 170 us per
+  touched navigation. Settled: a real cost on this host, not drift. Page arena unchanged on the touched rows.
+- Isolating it (variants of the merged prelude.js, same bench): without the SVGAnimatedString lazy getter, touched is still
+  +4.8 / +4.3 % (logs/131807-...-variant-no-svganimated*); with the document.forms/images/... getters back to plain
+  querySelectorAll (no addNamedEntries call), touched is within noise (-0.7 / +1.1 %) but example.com navigate reads
+  +4.5 % SLOWER (logs/131835-...-variant-no-named-entries*). The bench never reads document.forms, so neither change's
+  own work is on the measured path. My reading, not measured: the cost tracks the prelude's size or layout (a GC
+  threshold or allocation boundary crossed inside the bench), not any one feature. Shipped as is; whether to chase it
+  is the owner's call.
+
+## #132 owner reports 2026-10-28 (branch owner1028)
+- **Page height is the content's overflow, not the root box.** html, body { height: 100% } (Wikipedia Vector 2022)
+  ended the display list's page height at the viewport. layout_block now notes the content bottom before a set
+  height / max-height cuts a box (not inside an overflow clip) and layout_run takes max(flow, overflow), measured
+  before the positioned boxes, which still do not lengthen the page. Measured: layout/style A/B within noise on all
+  four sites, twice (logs/161929-132-layout-ab-1-verdict.log, logs/162050-132-layout-ab-2-verdict.log).
+- **@scope is applied by rewriting selectors**: `:where(root) sel:not(:where(limit), :where(limit) *)`. Sharp edges:
+  a limit outside the root also excludes; scope proximity is not modelled; an @scope without a root applies unscoped.
+  deepmind.google keeps its whole component CSS inside @scope (abc-bridge) to (abc-legacy).
+- **Form-control properties on custom elements**: the controls' getter-only form/elements/options/length live on the
+  one element prototype (js_dom.c); prelude.js gives them a setter that makes an own property on non-owners, so
+  `class X extends HTMLElement { ... this.form = f }` works as in browsers.
+- Not fixed: icon fonts (Google Symbols / Material ligatures) draw their ligature names as text ("spa" for spark);
+  Kagi's clipped logo and the box before "Turkey" (needs a logged-in results page); Linux skin still gets 403 from
+  Wikimedia (TLS/ALPN, #125).
+
+## #133 text selection and copy (branch select)
+- **Where the user's selection lives: the skin, over the display list** (src/c/text_select.c, shared by the Win32 and
+  Linux skins). A point is (TEXT item ordinal, byte offset); widths are the skin's glyph advances, the ones raster.c
+  pens with, so hit tests and the highlight land on the drawn glyphs. Copying takes what is drawn: collapsed
+  whitespace, '\n' between lines, ' ' for a gap between runs on one line. Chosen over a DOM-Range selection driven by
+  the core because the display list already carries exact text positions, and mapping a point to a DOM text offset
+  would need layout to keep source offsets through whitespace collapsing (it does not). Costs: list order is paint
+  order (a positioned box's text joins a drag where its layer paints); a selection survives a new list only while its
+  two end runs keep their text (text_selection_holds), so a page that re-lays out under the selection drops it.
+- **Gestures**: press/drag, shift-press extends, 2 presses = word (letters, digits, non-ASCII bytes, _ and '),
+  3 = paragraph (runs whose baselines step less than 1.8 em), Ctrl+A, Ctrl+C when the page has the keyboard. A release
+  after a selection gesture is not a click, so links and fields only see plain clicks. Win32 adds SetCapture during
+  the drag and a right-click menu (Copy, Select all). The highlight is #3390FF at 40 % blended over the drawn page.
+- **Script copy**: execCommand('copy') fires the 'copy' ClipboardEvent (setData + preventDefault wins), else copies the
+  focused field's selection or getSelection().toString(); navigator.clipboard.writeText resolves; reading is refused.
+  Text goes JS -> JsPageRequests.clipboard_text -> browser_tab.c -> Platform.command "clipboard.write" -> skin clipboard.
+  No permission prompt and no user-activation check (a page can write the clipboard whenever its script runs).
+- **Not done, listed for later**: (1) selection inside a focused input/textarea: the skins' LineEditor still has only
+  Ctrl+A (select all) and Ctrl+C copies the whole field; no shift+arrow or mouse selection inside a field. (2) Android:
+  no long-press handles or ClipboardManager; the core sends clipboard.write to the Android skin too, which ignores it.
+  (3) The user's selection is not the DOM's: getSelection() does not see it, selectionchange does not fire, and a user
+  Ctrl+C does not fire the page's 'copy' event. (4) Selection is not extended by word/paragraph while dragging after a
+  double/triple click (Chrome snaps to words). (5) Text in clipped boxes is selectable where it is clipped away. (6) The
+  Win32 skin is compiled only (zig cross build), never run: no Windows or Wine here; the Linux skin was checked by hand
+  and by linux_smoke.
+- **Measured (prelude_ab vs b39b81b, two runs each, logs/175041/175140/175418/175438-133-prelude-ab-*-verdict.log):**
+  example.com navigate +4.3 to +6.9 % slower (A/A within +-1.6 %), google navigate within noise or +1.8 %, "touched"
+  -2.7 to -4.1 % faster on both pages. Without the execCommand change, navigate is within noise and touched is still
+  about 4 % faster (logs/175242-133-prelude-ab-variant-no-execcommand-verdict.log). The slower number is only the
+  first page loop of each bench process. Hypothesis, not measured: QuickJS's GC threshold falls in a different loop.
+  Kept; whether to chase it is the owner's call.
+- **Manual checks for the owner (Windows exe built from this branch; nothing here ran on Windows):**
+  1. Drag across two paragraphs of a text page: blue highlight over exactly the dragged glyphs; Ctrl+C, paste into
+     Notepad: the text with a line break between the paragraphs.
+  2. Double click a word: only the word highlights; triple click: the whole paragraph. Ctrl+C after each.
+  3. Click once, then Shift+click further down: the span between highlights.
+  4. Ctrl+A on the page (no field focused), Ctrl+C: all visible page text in Notepad.
+  5. Right-click on the page: menu with Copy (greyed when nothing is selected) and Select all; Copy puts the text on
+     the clipboard.
+  6. A plain click on a link still follows it; a click into a search field still focuses it, and Ctrl+C / Ctrl+V in
+     the field work as before (whole field).
+  7. A site's "copy" button (for example a code block's copy icon on GitHub or a docs site) puts its text on the
+     clipboard.
+  8. Drag-select, then scroll: the highlight stays on the same text; reload: the selection goes away.
+
+## #134 downloads and the about page (branch downloads)
+- **Navigations stream.** A download must be known before its body is in memory, so the document request is now a
+  stream request (spec.stream = 1) and the core decides at the head (download.c download_reason: attachment, or a
+  2xx type this browser does not show). A page's HTML is gathered in the fetch slot (malloc'd, doubling) and delivered
+  whole at the end exactly as before; the core cuts it at FETCH_MAXIMUM_BODY_BYTES itself, where the platform used
+  to. The navigation keeps its 15 s timeout (now between pieces rather than for the whole read, which is the stream
+  semantics on every platform). A platform or fixture network that answers whole (browser_post_fetch_complete) still
+  works: the head check then runs on the complete answer.
+- **A download belongs to no tab** (OWNER_DOWNLOAD): closing the tab does not stop it; the browser closing does
+  (download_shutdown: active ones fail and their partial files are removed). The navigation that turned into one
+  stops like the stop command (load_stop): the page and URL on screen stay.
+- **Files are the platform's**: download_open picks the folder and the first free "name (n).ext" with an exclusive
+  create, so nothing is ever written over (the race between two downloads of one name is the file system's to
+  settle). Names come from download_file_name, cleaned for every file system, and the skins clean separators again.
+  Android has no download_open yet: the core buffers the body (up to 32 MB, else it fails with that reason) and calls
+  download() whole, which saves to cache/exports and opens the share sheet (the m8.3 path). Streaming on Android
+  (MediaStore or getExternalFilesDir) is a follow-up.
+- **about:downloads?reveal=<id>** is an action inside an about: URL; the canonical URL drops it, so reload, history and
+  a restored session never repeat it.
+- Not done: no progress outside about:downloads (no chrome badge or toast), no cancel or retry, no resume of a cut
+  connection (Range requests), downloads over 4 GB are cut by the uint32 body limit, Content-Length mismatches fail
+  the download with a reason instead of keeping the partial file, and the Win32 path was compiled only (no Windows).
+
+## #135 release gates on the merged tree (owner1028 + select + downloads on b39b81b)
+- Layout A/B vs b39b81b, twice: every site and metric within noise (logs/*-135-layout-ab-{1,2}-verdict.log).
+- Prelude A/B vs b39b81b, twice: navigate and example.com touched within noise; google touched 2.6-3.6 % faster; google's
+  page arena reserves one more 64 KiB block (1179648 -> 1245184 B navigate). #133's branch-only example.com navigate
+  +4.3-6.9 % did not reproduce on the merged tree (logs/*-135-prelude-ab-{1,2}-verdict.log). Measured on the 2-vCPU VM,
+  no other worker running, load ~1.0.
+- #122's script_cache flush flake under ASan: 2 of 3 reruns failed flush_returns_when_paused_mid_job on this tree;
+  accepted as known for this release (brief).

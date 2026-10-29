@@ -1,0 +1,7 @@
+== /home/meliksah/projects/browser-wt/compat/out/c100/base about, load 7.62 6.85 6.31
+FAIL scriptcache_entries_name_urls: 
+suite about: passed 71 failed 1 skipped 0
+== /home/meliksah/projects/browser-wt/compat/out/c100/base web_globals, load 7.26 6.81 6.31
+  (evaluated var box = document.createElement('div'); for (var i = 0; i < 1200; i++) box.appendChild(document.createElement(i % 2 ? 'span' : 'p')); document.body.appendChild(box); var started = Date.now(); for (var n = 0; n < 800; n++) customElements.define('many-' + n, class extends HTMLElement {}); var spent = Date.now() - started; spent < 1500 ? 'fast' : 'slow ' + spent -> slow 1982, wanted fast)
+FAIL define_many_into_a_big_document: 
+suite web_globals: passed 397 failed 1 skipped 0

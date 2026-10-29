@@ -1,0 +1,113 @@
+== sit30 t=33
+== sit90 t=103
+.1 MB	1008.9 KB	1.1 MB
+request	20 fetch slots: URLs, headers, bodies to send (peak: the largest one)	20	80.0 KB	0 B	12.0 KB
+JS heap (this tab)
+what	count	bytes
+live, against the limit		33.6 MB of 320.0 MB
+peak live since the page began (the allocator's count)		38.6 MB
+objects	68403	4.7 MB
+object properties		3.3 MB
+shapes		1.1 MB
+strings	6711	490.9 KB
+atoms	32386	1.7 MB
+functions	28727	10.5 MB
+bytecode		2.3 MB
+line tables		686.8 KB
+array buffers and typed arrays		559.4 KB
+
+Per lifetime
+lifetime	reserved	used
+process	432.0 KB	64.6 KB
+tab	112.0 KB	3.2 KB
+page	74.6 MB	71.7 MB
+page load	0 B	0 B
+request	80.0 KB	0 B
+all arenas	75.2 MB	
+Outside the arenas
+decoded image pixels (malloc, page lifetime: freed with the page)	0 B
+fetch slot records (20 × 200 B, malloc, process lifetime)	3.9 KB
+resident set of the whole process (/proc/self/statm, 4 KB pages assumed)	1535.1 MB
+
+Ma
+Outside the arenas
+decoded image pixels (malloc, page lifetime: freed with the page)	0 B
+fetch slot records (20 × 200 B, malloc, process lifetime)	3.9 KB
+resident set of the whole process (/proc/self/statm, 4 KB pages assumed)	1535.1 MB
+
+Made in 60 ms, 8.2 KB of HTML.
+== scrolled t=232
+.1 MB	1008.9 KB	1.1 MB
+request	20 fetch slots: URLs, headers, bodies to send (peak: the largest one)	20	80.0 KB	0 B	12.0 KB
+JS heap (this tab)
+what	count	bytes
+live, against the limit		33.6 MB of 320.0 MB
+peak live since the page began (the allocator's count)		38.6 MB
+objects	68538	4.7 MB
+object properties		3.3 MB
+shapes		1.1 MB
+strings	6763	494.2 KB
+atoms	32387	1.7 MB
+functions	28727	10.5 MB
+bytecode		2.3 MB
+line tables		686.8 KB
+array buffers and typed arrays		559.4 KB
+
+Per lifetime
+lifetime	reserved	used
+process	432.0 KB	64.6 KB
+tab	112.0 KB	3.2 KB
+page	74.6 MB	71.7 MB
+page load	0 B	0 B
+request	80.0 KB	0 B
+all arenas	75.2 MB	
+Outside the arenas
+decoded image pixels (malloc, page lifetime: freed with the page)	0 B
+fetch slot records (20 × 200 B, malloc, process lifetime)	3.9 KB
+resident set of the whole process (/proc/self/statm, 4 KB pages assumed)	1540.6 MB
+
+Ma
+Outside the arenas
+decoded image pixels (malloc, page lifetime: freed with the page)	0 B
+fetch slot records (20 × 200 B, malloc, process lifetime)	3.9 KB
+resident set of the whole process (/proc/self/statm, 4 KB pages assumed)	1540.6 MB
+
+Made in 65 ms, 8.2 KB of HTML.
+== after-scroll-30 t=266
+.1 MB	1008.9 KB	1.1 MB
+request	20 fetch slots: URLs, headers, bodies to send (peak: the largest one)	20	80.0 KB	0 B	12.0 KB
+JS heap (this tab)
+what	count	bytes
+live, against the limit		33.6 MB of 320.0 MB
+peak live since the page began (the allocator's count)		38.6 MB
+objects	68552	4.7 MB
+object properties		3.3 MB
+shapes		1.1 MB
+strings	6763	494.2 KB
+atoms	32387	1.7 MB
+functions	28727	10.5 MB
+bytecode		2.3 MB
+line tables		686.8 KB
+array buffers and typed arrays		559.4 KB
+
+Per lifetime
+lifetime	reserved	used
+process	432.0 KB	64.6 KB
+tab	112.0 KB	3.2 KB
+page	74.6 MB	71.7 MB
+page load	0 B	0 B
+request	80.0 KB	0 B
+all arenas	75.2 MB	
+Outside the arenas
+decoded image pixels (malloc, page lifetime: freed with the page)	0 B
+fetch slot records (20 × 200 B, malloc, process lifetime)	3.9 KB
+resident set of the whole process (/proc/self/statm, 4 KB pages assumed)	1542.4 MB
+
+Ma
+Outside the arenas
+decoded image pixels (malloc, page lifetime: freed with the page)	0 B
+fetch slot records (20 × 200 B, malloc, process lifetime)	3.9 KB
+resident set of the whole process (/proc/self/statm, 4 KB pages assumed)	1542.4 MB
+
+Made in 64 ms, 8.2 KB of HTML.
+alive at end

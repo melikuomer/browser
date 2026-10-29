@@ -230,6 +230,14 @@ struct StyleSet {
     uint32_t *url_lengths;
     uint32_t url_count;
     uint32_t url_capacity;
+    // Grid values (#125): parsed track lists and area maps keyed by their interned text and the
+    // font sizes em and rem took, and the interned GridStyles. Few per page, searched linearly.
+    struct GridParsed *grid_parsed;
+    uint32_t grid_parsed_count;
+    uint32_t grid_parsed_capacity;
+    const GridStyle **grid_styles;
+    uint32_t grid_style_count;
+    uint32_t grid_style_capacity;
     PseudoStyle *pseudos;
     uint32_t pseudo_count;
     uint32_t pseudo_capacity;
@@ -252,6 +260,12 @@ struct StyleSet {
     // document's), and its own shadow root when it is a host (for :host rules).
     uint32_t element_scope;
     uint32_t element_shadow_root;
+    // <style> elements inside shadow trees (#126): their sheet id and the shadow root whose tree
+    // they style. A <style> missing here styles the document's tree. Page arena, few per page
+    // (one per component instance at worst), searched linearly.
+    struct ShadowSheet *shadow_sheets;
+    uint32_t shadow_sheet_count;
+    uint32_t shadow_sheet_capacity;
     // Incremental restyle (style_invalidate_node): nodes changed since the last compute,
     // unless full_restyle says everything is stale anyway.
     uint32_t dirty_nodes[STYLE_DIRTY_LIMIT];
@@ -264,7 +278,17 @@ struct StyleSet {
     uint8_t has_sibling_rules;
     uint8_t has_has_rules;
     uint32_t last_restyled;     // elements the last compute styled (style_last_restyled)
+    // The viewport sides (VIEWPORT_WIDTH, VIEWPORT_HEIGHT) a value of the last full compute (or a
+    // partial one since) resolved against: a change of that side changes styles even when no media
+    // query result flips (#128). A width drag on a page with only vh keeps its styles.
+    uint8_t viewport_dependent;
+    // Per node, which pseudos it has (bit 1 << after: ::before, ::after, ::first-letter), so
+    // layout's two questions per element answer "none" without the binary search (#128: 7 % of a
+    // desktop Wikipedia resize step). Page arena, rebuilt with the pseudo list.
+    uint8_t *pseudo_bits;
+    uint32_t pseudo_bits_capacity;
 };
+
 
 #define ADOPTED_LIMIT 16
 
@@ -496,6 +520,73 @@ static int adopted_in(const StyleSet *set, uint32_t scope, uint32_t id)
     return 0;
 }
 
+typedef struct ShadowSheet {
+    uint32_t id;     // STYLE_ELEMENT_SHEET(owner)
+    uint32_t scope;  // the shadow root the owner sits in
+} ShadowSheet;
+
+// In the document, counting shadow trees whose hosts are (a <style> in a detached tree or a
+// shadow root nobody hosts styles nothing).
+static int shadow_including_connected(const Document *document, uint32_t node)
+{
+    while (node != NODE_NONE) {
+        if (node == DOCUMENT_NODE_INDEX)
+            return 1;
+        uint32_t parent = document->nodes[node].parent;
+        if (parent == NODE_NONE && (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT))
+            parent = document_shadow_host(document, node);
+        node = parent;
+    }
+    return 0;
+}
+
+// The shadow root a node's tree hangs from, NODE_NONE for the document's tree.
+static uint32_t owner_tree_scope(const Document *document, uint32_t node)
+{
+    while (node != NODE_NONE) {
+        uint32_t parent = document->nodes[node].parent;
+        if (parent == NODE_NONE)
+            return (document->nodes[node].flags & NODE_FLAG_SHADOW_ROOT) ? node : NODE_NONE;
+        node = parent;
+    }
+    return NODE_NONE;
+}
+
+// Records which tree the <style> owner styles before its rules are parsed. 0, or -1 when the
+// record could not grow (its rules then style nothing rather than the wrong tree).
+static int note_sheet_scope(Document *document, StyleSet *set, uint32_t owner)
+{
+    uint32_t id = STYLE_ELEMENT_SHEET(owner);
+    uint32_t scope = owner_tree_scope(document, owner);
+    for (uint32_t index = 0; index < set->shadow_sheet_count; index++) {
+        if (set->shadow_sheets[index].id == id) {
+            set->shadow_sheets[index].scope = scope;
+            return 0;
+        }
+    }
+    if (scope == NODE_NONE)
+        return 0;
+    if (set->shadow_sheet_count == set->shadow_sheet_capacity) {
+        uint32_t capacity = set->shadow_sheet_capacity ? set->shadow_sheet_capacity * 2 : 16;
+        ShadowSheet *grown = arena_resize(document->arena, set->shadow_sheets, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return -1;
+        set->shadow_sheets = grown;
+        set->shadow_sheet_capacity = capacity;
+    }
+    set->shadow_sheets[set->shadow_sheet_count++] = (ShadowSheet){id, scope};
+    return 0;
+}
+
+static uint32_t element_sheet_scope(const StyleSet *set, uint32_t id)
+{
+    for (uint32_t index = 0; index < set->shadow_sheet_count; index++) {
+        if (set->shadow_sheets[index].id == id)
+            return set->shadow_sheets[index].scope;
+    }
+    return NODE_NONE;
+}
+
 // Whether the rule's subject (its last compound) has a :host part: the only rules of a
 // shadow tree's sheets that can match its host.
 static int subject_has_host(const CssStyle *sheets, const CssRule *rule)
@@ -547,6 +638,27 @@ void style_collect_inline_sheets(Document *document)
         css_parse_sheet_in_place(&set->sheets, text, length, CSS_ORIGIN_AUTHOR);
         set->sheets.parse_sheet_id = 0;
     }
+    // <style> elements in shadow trees: the walk above stays in the document's tree. Each
+    // connected shadow root's tree, after the document's sheets (the scopes never compete).
+    for (uint32_t root = 0; root < document->node_count; root++) {
+        if (!(document->nodes[root].flags & NODE_FLAG_SHADOW_ROOT) || !shadow_including_connected(document, root))
+            continue;
+        for (uint32_t node = document_next_in_subtree(document, root, root); node != NODE_NONE; node = document_next_in_subtree(document, root, node)) {
+            if (document->nodes[node].kind != NODE_ELEMENT || document->nodes[node].tag != TAG_STYLE)
+                continue;
+            if (note_sheet_scope(document, set, node) != 0)
+                continue;
+            size_t length;
+            char *text = document_text_content(document, node, &length);
+            if (!text)
+                continue;
+            set->buckets_stale = 1;
+            set->styles_stale = 1;
+            set->sheets.parse_sheet_id = STYLE_ELEMENT_SHEET(node);
+            css_parse_sheet_in_place(&set->sheets, text, length, CSS_ORIGIN_AUTHOR);
+            set->sheets.parse_sheet_id = 0;
+        }
+    }
     if (batched)
         css_scratch_commit(&set->sheets);
 }
@@ -564,7 +676,7 @@ static void refresh_style_element(Document *document, uint32_t node)
         if (set->sheets.rules[index].sheet_id == id)
             set->sheets.rules[index].sheet_id = CSS_SHEET_DEAD;
     }
-    if (document_is_inclusive_ancestor(document, DOCUMENT_NODE_INDEX, node)) {
+    if (shadow_including_connected(document, node) && note_sheet_scope(document, set, node) == 0) {
         size_t length;
         char *text = document_text_content(document, node, &length);
         if (text) {
@@ -589,6 +701,8 @@ int style_set_element_sheet(Document *document, uint32_t node, const char *text,
         if (set->sheets.rules[index].sheet_id == id)
             set->sheets.rules[index].sheet_id = CSS_SHEET_DEAD;
     }
+    if (note_sheet_scope(document, set, node) != 0)
+        return -1;
     char *copy = arena_alloc(document->arena, length ? length : 1);
     if (!copy)
         return -1;
@@ -618,7 +732,8 @@ void style_note_subtree(Document *document, uint32_t root)
     uint32_t parent = document->nodes[root].parent;
     if (parent != NODE_NONE)
         style_note_element(document, parent);
-    if (document->nodes[root].kind != NODE_ELEMENT)
+    // A shadow root is walked too: innerHTML on it is how components bring their <style>.
+    if (document->nodes[root].kind != NODE_ELEMENT && !(document->nodes[root].flags & NODE_FLAG_SHADOW_ROOT))
         return;
     for (uint32_t node = root; node != NODE_NONE; node = document_next_in_subtree(document, root, node)) {
         if (document->nodes[node].kind == NODE_ELEMENT && document->nodes[node].tag == TAG_STYLE)
@@ -898,6 +1013,12 @@ int style_parse_color(const char *text, size_t length, uint32_t *argb)
 // ---- lengths and calc() ----------------------------------------------------------------------
 
 // What relative units resolve against for one element.
+// Which viewport sides lengths resolved against since compute_styles cleared it: VIEWPORT_WIDTH
+// (vw), VIEWPORT_HEIGHT (vh and its d/s/l forms), both (vmin, vmax). compute_styles keeps it in
+// StyleSet.viewport_dependent. Per thread, like the rest of the style scratch.
+enum { VIEWPORT_WIDTH = 1, VIEWPORT_HEIGHT = 2 };
+static _Thread_local int viewport_units_used;
+
 typedef struct UnitContext {
     float font_size;       // em
     float root_font_size;  // rem
@@ -945,13 +1066,17 @@ static CalcValue unit_value(float number, const char *unit, size_t unit_length, 
         value.px = number * units->root_font_size;
     } else if (keyword(unit, unit_length, "vw")) {
         value.px = number * units->viewport_width / 100;
+        viewport_units_used |= VIEWPORT_WIDTH;
     } else if (keyword(unit, unit_length, "vh") || keyword(unit, unit_length, "dvh") || keyword(unit, unit_length, "svh") ||
                keyword(unit, unit_length, "lvh")) {
         value.px = number * units->viewport_height / 100;
+        viewport_units_used |= VIEWPORT_HEIGHT;
     } else if (keyword(unit, unit_length, "vmin")) {
         value.px = number * fminf(units->viewport_width, units->viewport_height) / 100;
+        viewport_units_used |= VIEWPORT_WIDTH | VIEWPORT_HEIGHT;
     } else if (keyword(unit, unit_length, "vmax")) {
         value.px = number * fmaxf(units->viewport_width, units->viewport_height) / 100;
+        viewport_units_used |= VIEWPORT_WIDTH | VIEWPORT_HEIGHT;
     } else if (keyword(unit, unit_length, "pt")) {
         value.px = number * 4.0f / 3;
     } else if (keyword(unit, unit_length, "pc")) {
@@ -2141,6 +2266,496 @@ static const char *intern_url(struct StyleSet *set, const char *text, size_t len
     return copy;
 }
 
+// ---- grid (#125) -------------------------------------------------------------------------
+
+typedef struct GridParsed {
+    const char *text;  // interned (intern_url): the key, with the font sizes
+    float font_size;
+    float root_font_size;
+    uint8_t areas;     // a GridAreas, else a GridTracks
+    const void *value;
+} GridParsed;
+
+#define GRID_STYLE_SEARCH_LIMIT 1024u  // past this many distinct GridStyles, new ones are not shared
+
+static int grid_size(const char *text, size_t length, const UnitContext *units, GridSize *size)
+{
+    memset(size, 0, sizeof *size);
+    if (keyword(text, length, "auto")) {
+        size->kind = GRID_SIZE_AUTO;
+        return 1;
+    }
+    if (keyword(text, length, "min-content")) {
+        size->kind = GRID_SIZE_MIN_CONTENT;
+        return 1;
+    }
+    if (keyword(text, length, "max-content")) {
+        size->kind = GRID_SIZE_MAX_CONTENT;
+        return 1;
+    }
+    if (length > 2 && lower(text[length - 2]) == 'f' && lower(text[length - 1]) == 'r') {
+        size_t used;
+        float factor = parse_number_prefix(text, length - 2, &used);
+        if (used != length - 2 || factor < 0)
+            return 0;
+        size->kind = GRID_SIZE_FR;
+        size->px = factor;
+        return 1;
+    }
+    Length measured;
+    if (!parse_length(text, length, units, &measured, 0, 0) || measured.kind != LENGTH_FIXED)
+        return 0;
+    size->kind = GRID_SIZE_FIXED;
+    size->px = measured.px;
+    size->percent = measured.percent;
+    return 1;
+}
+
+// The text inside "name(...)" when token is that function, else NULL.
+static const char *grid_function(const char *token, size_t length, const char *name, size_t *inner_length)
+{
+    size_t name_length = strlen(name);
+    if (length < name_length + 2 || token[length - 1] != ')' || token[name_length] != '(' || !keyword(token, name_length, name))
+        return NULL;
+    *inner_length = length - name_length - 2;
+    return token + name_length + 1;
+}
+
+// One track: a size, minmax(min, max) or fit-content(limit) (taken as auto: the content up to
+// the space there is).
+static int grid_track(const char *token, size_t length, const UnitContext *units, GridTrack *track)
+{
+    size_t inner_length;
+    const char *inner = grid_function(token, length, "minmax", &inner_length);
+    if (inner) {
+        const char *parts[3];
+        size_t part_lengths[3];
+        if (split_tokens(inner, inner_length, parts, part_lengths, 3) != 2)
+            return 0;
+        if (!grid_size(parts[0], part_lengths[0], units, &track->minimum) || !grid_size(parts[1], part_lengths[1], units, &track->maximum))
+            return 0;
+        // A flexible minimum is invalid; auto stands in.
+        if (track->minimum.kind == GRID_SIZE_FR)
+            track->minimum.kind = GRID_SIZE_AUTO;
+        return 1;
+    }
+    if (grid_function(token, length, "fit-content", &inner_length)) {
+        track->minimum.kind = GRID_SIZE_AUTO;
+        track->maximum.kind = GRID_SIZE_MAX_CONTENT;
+        return 1;
+    }
+    if (!grid_size(token, length, units, &track->maximum))
+        return 0;
+    track->minimum = track->maximum;
+    if (track->maximum.kind == GRID_SIZE_FR) {
+        memset(&track->minimum, 0, sizeof track->minimum);
+        track->minimum.kind = GRID_SIZE_AUTO;
+    }
+    return 1;
+}
+
+// A track list: sizes, minmax(), repeat(N, ...), repeat(auto-fill | auto-fit, ...); line
+// names ([a b]) are skipped. 0 when invalid or over GRID_TRACK_LIMIT.
+static int grid_track_list(const char *text, size_t length, const UnitContext *units, GridTracks *tracks)
+{
+    memset(tracks, 0, sizeof *tracks);
+    const char *tokens[GRID_TRACK_LIMIT * 2];
+    size_t token_lengths[GRID_TRACK_LIMIT * 2];
+    int count = split_tokens(text, length, tokens, token_lengths, GRID_TRACK_LIMIT * 2);
+    for (int index = 0; index < count; index++) {
+        const char *token = tokens[index];
+        size_t token_length = token_lengths[index];
+        if (token_length > 0 && token[0] == '[') {
+            // A name list can hold spaces: skip tokens to its closing bracket.
+            while (index < count && tokens[index][token_lengths[index] - 1] != ']')
+                index++;
+            continue;
+        }
+        size_t inner_length;
+        const char *inner = grid_function(token, token_length, "repeat", &inner_length);
+        if (!inner) {
+            if (tracks->count == GRID_TRACK_LIMIT || !grid_track(token, token_length, units, &tracks->tracks[tracks->count]))
+                return 0;
+            tracks->count++;
+            continue;
+        }
+        size_t comma = 0;
+        int depth = 0;
+        while (comma < inner_length && !(inner[comma] == ',' && depth == 0)) {
+            depth += inner[comma] == '(';
+            depth -= inner[comma] == ')';
+            comma++;
+        }
+        if (comma == inner_length)
+            return 0;
+        const char *what = inner;
+        size_t what_length = comma;
+        while (what_length && is_space(what[0])) {
+            what++;
+            what_length--;
+        }
+        while (what_length && is_space(what[what_length - 1]))
+            what_length--;
+        int automatic = keyword(what, what_length, "auto-fill") || keyword(what, what_length, "auto-fit");
+        size_t used = 0;
+        float repetitions = automatic ? 1 : parse_number_prefix(what, what_length, &used);
+        if (!automatic && (used != what_length || repetitions < 1 || repetitions != (float)(int)repetitions))
+            return 0;
+        if (automatic && tracks->repeat_count)
+            return 0;  // one automatic repeat per list
+        GridTracks inner_tracks;
+        if (!grid_track_list(inner + comma + 1, inner_length - comma - 1, units, &inner_tracks) || inner_tracks.count == 0 || inner_tracks.repeat_count)
+            return 0;
+        if (automatic) {
+            tracks->repeat_start = (uint8_t)tracks->count;
+            tracks->repeat_count = (uint8_t)inner_tracks.count;
+        }
+        for (int repetition = 0; repetition < (int)repetitions; repetition++) {
+            if (tracks->count + inner_tracks.count > GRID_TRACK_LIMIT)
+                return 0;
+            memcpy(&tracks->tracks[tracks->count], inner_tracks.tracks, inner_tracks.count * sizeof inner_tracks.tracks[0]);
+            tracks->count += inner_tracks.count;
+        }
+    }
+    return 1;
+}
+
+// One row of grid-template-areas (the text inside the quotes) into cells: a name, or "" for a
+// run of dots. Returns the cell count, -1 past the limit.
+static int grid_area_row(const char *text, size_t length, const char **cells, size_t *cell_lengths)
+{
+    int count = 0;
+    size_t position = 0;
+    while (position < length) {
+        while (position < length && is_space(text[position]))
+            position++;
+        if (position >= length)
+            break;
+        size_t start = position;
+        while (position < length && !is_space(text[position]))
+            position++;
+        if (count == GRID_TRACK_LIMIT)
+            return -1;
+        int dots = 1;
+        for (size_t index = start; index < position; index++)
+            dots = dots && text[index] == '.';
+        cells[count] = text + start;
+        cell_lengths[count] = dots ? 0 : position - start;
+        count++;
+    }
+    return count;
+}
+
+// The strings of grid-template-areas (or of the grid-template shorthand, where a row size may
+// follow each string: those go to rows when it is not NULL). 0 when invalid.
+static int grid_area_map(StyleSet *set, const char *text, size_t length, const UnitContext *units, GridAreas *areas, GridTracks *rows)
+{
+    memset(areas, 0, sizeof *areas);
+    if (rows)
+        memset(rows, 0, sizeof *rows);
+    size_t position = 0;
+    while (position < length) {
+        while (position < length && is_space(text[position]))
+            position++;
+        if (position >= length)
+            break;
+        char quote = text[position];
+        if (quote != '"' && quote != '\'') {
+            // A row size after a string (grid-template only).
+            size_t start = position;
+            int depth = 0;
+            while (position < length && (depth > 0 || !is_space(text[position]))) {
+                depth += text[position] == '(';
+                depth -= text[position] == ')';
+                position++;
+            }
+            if (!rows || rows->count == 0 || !grid_track(text + start, position - start, units, &rows->tracks[rows->count - 1]))
+                return 0;
+            continue;
+        }
+        size_t start = ++position;
+        while (position < length && text[position] != quote)
+            position++;
+        if (position >= length || areas->rows == GRID_TRACK_LIMIT)
+            return 0;
+        const char *cells[GRID_TRACK_LIMIT];
+        size_t cell_lengths[GRID_TRACK_LIMIT];
+        int cell_count = grid_area_row(text + start, position - start, cells, cell_lengths);
+        position++;
+        if (cell_count <= 0 || (areas->rows > 0 && (uint32_t)cell_count != areas->columns))
+            return 0;
+        areas->columns = (uint32_t)cell_count;
+        uint32_t row = areas->rows++;
+        if (rows) {
+            rows->tracks[rows->count].minimum.kind = GRID_SIZE_AUTO;
+            rows->tracks[rows->count].maximum.kind = GRID_SIZE_AUTO;
+            rows->count++;
+        }
+        for (int column = 0; column < cell_count; column++) {
+            if (cell_lengths[column] == 0)
+                continue;
+            uint32_t index = 0;
+            while (index < areas->count && !(strlen(areas->areas[index].name) == cell_lengths[column] &&
+                                              memcmp(areas->areas[index].name, cells[column], cell_lengths[column]) == 0))
+                index++;
+            if (index == areas->count) {
+                if (areas->count == GRID_TRACK_LIMIT)
+                    return 0;
+                const char *name = intern_url(set, cells[column], cell_lengths[column]);
+                if (!name)
+                    return 0;
+                GridArea *area = &areas->areas[areas->count++];
+                area->name = name;
+                area->row_start = (uint8_t)row;
+                area->row_end = (uint8_t)(row + 1);
+                area->column_start = (uint8_t)column;
+                area->column_end = (uint8_t)(column + 1);
+                continue;
+            }
+            // Areas are rectangles: grow to cover this cell (a non-rectangle is not refused).
+            GridArea *area = &areas->areas[index];
+            if (row + 1 > area->row_end)
+                area->row_end = (uint8_t)(row + 1);
+            if ((uint32_t)column < area->column_start)
+                area->column_start = (uint8_t)column;
+            if ((uint32_t)column + 1 > area->column_end)
+                area->column_end = (uint8_t)(column + 1);
+        }
+    }
+    return areas->rows > 0;
+}
+
+// A parsed track list (areas 0) or area map (areas 1) for this text, from the page's cache.
+// NULL for none or an invalid value.
+static const void *grid_parsed(StyleSet *set, const char *text, size_t length, const UnitContext *units, int areas)
+{
+    if (keyword(text, length, "none") || length == 0)
+        return NULL;
+    const char *key = intern_url(set, text, length);
+    if (!key)
+        return NULL;
+    for (uint32_t index = 0; index < set->grid_parsed_count; index++) {
+        GridParsed *entry = &set->grid_parsed[index];
+        if (entry->text == key && entry->areas == areas && entry->font_size == units->font_size && entry->root_font_size == units->root_font_size)
+            return entry->value;
+    }
+    void *value = arena_alloc(arena_of(set), areas ? sizeof(GridAreas) : sizeof(GridTracks));
+    if (!value)
+        return NULL;
+    int valid = areas ? grid_area_map(set, text, length, units, value, NULL) : grid_track_list(text, length, units, value);
+    if (!valid) {
+        arena_release(arena_of(set), value);
+        value = NULL;
+    }
+    if (set->grid_parsed_count == set->grid_parsed_capacity) {
+        uint32_t capacity = set->grid_parsed_capacity ? set->grid_parsed_capacity * 2 : 8;
+        GridParsed *grown = arena_resize(arena_of(set), set->grid_parsed, capacity * sizeof *grown);
+        if (!grown)
+            return value;
+        set->grid_parsed = grown;
+        set->grid_parsed_capacity = capacity;
+    }
+    set->grid_parsed[set->grid_parsed_count++] = (GridParsed){key, units->font_size, units->root_font_size, (uint8_t)areas, value};
+    return value;
+}
+
+// The shared copy of a GridStyle (see GridStyle). NULL when it has nothing set.
+static const GridStyle *intern_grid(StyleSet *set, const GridStyle *grid)
+{
+    static const GridStyle empty;
+    if (memcmp(grid, &empty, sizeof empty) == 0)
+        return NULL;
+    uint32_t searched = set->grid_style_count < GRID_STYLE_SEARCH_LIMIT ? set->grid_style_count : GRID_STYLE_SEARCH_LIMIT;
+    for (uint32_t index = 0; index < searched; index++) {
+        if (memcmp(set->grid_styles[index], grid, sizeof *grid) == 0)
+            return set->grid_styles[index];
+    }
+    GridStyle *copy = arena_alloc(arena_of(set), sizeof *copy);
+    if (!copy)
+        return NULL;
+    memcpy(copy, grid, sizeof *copy);
+    if (set->grid_style_count < GRID_STYLE_SEARCH_LIMIT) {
+        if (set->grid_style_count == set->grid_style_capacity) {
+            uint32_t capacity = set->grid_style_capacity ? set->grid_style_capacity * 2 : 8;
+            const GridStyle **grown = arena_resize(arena_of(set), set->grid_styles, capacity * sizeof *grown);
+            if (!grown)
+                return copy;
+            set->grid_styles = grown;
+            set->grid_style_capacity = capacity;
+        }
+        set->grid_styles[set->grid_style_count++] = copy;
+    }
+    return copy;
+}
+
+// One grid line: auto, an integer (negative from the end), "span N" / "N span". 0 when it is
+// none of those (a named line: taken as auto).
+static int grid_line(const char *text, size_t length, int16_t *line, uint8_t *span)
+{
+    *line = 0;
+    *span = 0;
+    const char *tokens[2];
+    size_t token_lengths[2];
+    int count = split_tokens(text, length, tokens, token_lengths, 2);
+    if (count == 0 || (count == 1 && keyword(tokens[0], token_lengths[0], "auto")))
+        return 1;
+    int spanned = 0;
+    const char *number = NULL;
+    size_t number_length = 0;
+    for (int index = 0; index < count; index++) {
+        if (keyword(tokens[index], token_lengths[index], "span"))
+            spanned = 1;
+        else {
+            number = tokens[index];
+            number_length = token_lengths[index];
+        }
+    }
+    size_t used = 0;
+    float value = number ? parse_number_prefix(number, number_length, &used) : 1;
+    if ((number && used != number_length) || value != (float)(int)value || value == 0 || value > 1000 || value < -1000)
+        return 0;
+    if (spanned) {
+        if (value < 1)
+            return 0;
+        *span = (uint8_t)(value > 255 ? 255 : value);
+        return 1;
+    }
+    *line = (int16_t)value;
+    return 1;
+}
+
+// grid-template's "rows / columns", or its area form ("'a b' 40px 'c d' / 1fr 2fr").
+static void grid_template_shorthand(StyleSet *set, const char *value, size_t length, const UnitContext *units, GridStyle *grid)
+{
+    grid->columns = NULL;
+    grid->rows = NULL;
+    grid->areas = NULL;
+    if (keyword(value, length, "none"))
+        return;
+    size_t slash = 0;
+    int depth = 0;
+    char quote = 0;
+    while (slash < length) {
+        char character = value[slash];
+        if (quote)
+            quote = character == quote ? 0 : quote;
+        else if (character == '"' || character == '\'')
+            quote = character;
+        else if (character == '(')
+            depth++;
+        else if (character == ')')
+            depth--;
+        else if (character == '/' && depth == 0)
+            break;
+        slash++;
+    }
+    const char *after = slash < length ? value + slash + 1 : "";
+    size_t after_length = slash < length ? length - slash - 1 : 0;
+    grid->columns = grid_parsed(set, after, after_length, units, 0);
+    if (!memchr(value, '"', slash) && !memchr(value, '\'', slash)) {
+        grid->rows = grid_parsed(set, value, slash, units, 0);
+        return;
+    }
+    // The area form: the strings make the areas and the rows (a size after a string sizes its
+    // row). Not cached: grid-template with strings is rare.
+    GridAreas *areas = arena_alloc(arena_of(set), sizeof *areas);
+    GridTracks *rows = arena_alloc(arena_of(set), sizeof *rows);
+    if (!areas || !rows || !grid_area_map(set, value, slash, units, areas, rows)) {
+        arena_release(arena_of(set), rows);
+        arena_release(arena_of(set), areas);
+        return;
+    }
+    grid->areas = areas;
+    grid->rows = rows;
+}
+
+// A grid property's declaration into style->grid_style.
+static void apply_grid(ApplyContext *context, CssProperty property, const char *value, size_t length)
+{
+    ComputedStyle *style = context->style;
+    GridStyle grid;
+    if (style->grid_style)
+        grid = *style->grid_style;
+    else
+        memset(&grid, 0, sizeof grid);
+    const UnitContext *units = &context->units;
+    const char *parts[4] = {value, "", "", ""};
+    size_t part_lengths[4] = {length, 0, 0, 0};
+    int part_count = 1;
+    if (property == CSS_GRID_AREA || property == CSS_GRID_ROW || property == CSS_GRID_COLUMN) {
+        part_count = 0;
+        size_t start = 0;
+        for (size_t index = 0; index <= length && part_count < 4; index++) {
+            if (index == length || value[index] == '/') {
+                parts[part_count] = value + start;
+                part_lengths[part_count] = index - start;
+                part_count++;
+                start = index + 1;
+            }
+        }
+    }
+    switch (property) {
+    case CSS_GRID_TEMPLATE_COLUMNS:
+        grid.columns = grid_parsed(context->set, value, length, units, 0);
+        break;
+    case CSS_GRID_TEMPLATE_ROWS:
+        grid.rows = grid_parsed(context->set, value, length, units, 0);
+        break;
+    case CSS_GRID_TEMPLATE_AREAS:
+        grid.areas = grid_parsed(context->set, value, length, units, 1);
+        break;
+    case CSS_GRID_TEMPLATE:
+        grid_template_shorthand(context->set, value, length, units, &grid);
+        break;
+    case CSS_GRID_AREA: {
+        const char *first = parts[0];
+        size_t first_length = part_lengths[0];
+        while (first_length && is_space(first[0])) {
+            first++;
+            first_length--;
+        }
+        while (first_length && is_space(first[first_length - 1]))
+            first_length--;
+        int16_t line;
+        uint8_t span;
+        memset(grid.lines, 0, sizeof grid.lines);
+        memset(grid.spans, 0, sizeof grid.spans);
+        grid.area_name = NULL;
+        if (part_count == 1 && first_length > 0 && !grid_line(first, first_length, &line, &span)) {
+            grid.area_name = intern_url(context->set, first, first_length);
+            break;
+        }
+        for (int index = 0; index < part_count; index++)
+            grid_line(parts[index], part_lengths[index], &grid.lines[index], &grid.spans[index]);
+        break;
+    }
+    case CSS_GRID_ROW:
+    case CSS_GRID_COLUMN: {
+        int start_side = property == CSS_GRID_ROW ? GRID_ROW_START : GRID_COLUMN_START;
+        grid_line(parts[0], part_lengths[0], &grid.lines[start_side], &grid.spans[start_side]);
+        grid.lines[start_side + 2] = 0;
+        grid.spans[start_side + 2] = 0;
+        if (part_count > 1)
+            grid_line(parts[1], part_lengths[1], &grid.lines[start_side + 2], &grid.spans[start_side + 2]);
+        grid.area_name = NULL;
+        break;
+    }
+    case CSS_GRID_ROW_START:
+    case CSS_GRID_COLUMN_START:
+    case CSS_GRID_ROW_END:
+    case CSS_GRID_COLUMN_END: {
+        int side = property == CSS_GRID_ROW_START ? GRID_ROW_START : property == CSS_GRID_COLUMN_START ? GRID_COLUMN_START
+                 : property == CSS_GRID_ROW_END ? GRID_ROW_END : GRID_COLUMN_END;
+        grid_line(value, length, &grid.lines[side], &grid.spans[side]);
+        grid.area_name = NULL;
+        break;
+    }
+    default:
+        return;
+    }
+    style->grid_style = intern_grid(context->set, &grid);
+}
+
 // A url(...) token: the URL inside, spaces and quotes trimmed. 0 for anything else.
 static int url_value(const char *text, size_t length, const char **url, size_t *url_length)
 {
@@ -2283,6 +2898,7 @@ static void inherit_from(ComputedStyle *style, const ComputedStyle *parent)
 {
     initial_style(style);
     style->visible = parent->visible;
+    style->pointer_events_none = parent->pointer_events_none;
     style->text_align = parent->text_align;
     style->white_space = parent->white_space;
     style->text_transform = parent->text_transform;
@@ -2332,10 +2948,47 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
                                  property == CSS_LETTER_SPACING || property == CSS_VISIBILITY || property == CSS_LIST_STYLE ||
                                  property == CSS_LIST_STYLE_TYPE || property == CSS_BORDER_SPACING || property == CSS_WORD_BREAK ||
                                  property == CSS_LINE_BREAK || property == CSS_CAPTION_SIDE || property == CSS_BORDER_COLLAPSE ||
-                                 property == CSS_EMPTY_CELLS || (property >= CSS_FILL && property <= CSS_STROKE_OPACITY);
+                                 property == CSS_EMPTY_CELLS || property == CSS_POINTER_EVENTS || (property >= CSS_FILL && property <= CSS_STROKE_OPACITY);
         int inherit = keyword(value, length, "inherit") || (inherited_property && !keyword(value, length, "initial"));
         const ComputedStyle *source = inherit ? parent : &initial;
         switch (property) {
+        case CSS_GRID_TEMPLATE_COLUMNS:
+        case CSS_GRID_TEMPLATE_ROWS:
+        case CSS_GRID_TEMPLATE_AREAS:
+        case CSS_GRID_TEMPLATE:
+        case CSS_GRID_AREA:
+        case CSS_GRID_ROW:
+        case CSS_GRID_COLUMN:
+        case CSS_GRID_ROW_START:
+        case CSS_GRID_COLUMN_START:
+        case CSS_GRID_ROW_END:
+        case CSS_GRID_COLUMN_END: {
+            static const GridStyle none;
+            GridStyle grid = style->grid_style ? *style->grid_style : none;
+            const GridStyle *from = source->grid_style ? source->grid_style : &none;
+            if (property == CSS_GRID_TEMPLATE_COLUMNS || property == CSS_GRID_TEMPLATE)
+                grid.columns = from->columns;
+            if (property == CSS_GRID_TEMPLATE_ROWS || property == CSS_GRID_TEMPLATE)
+                grid.rows = from->rows;
+            if (property == CSS_GRID_TEMPLATE_AREAS || property == CSS_GRID_TEMPLATE)
+                grid.areas = from->areas;
+            for (int side = 0; side < 4; side++) {
+                int row_side = side == GRID_ROW_START || side == GRID_ROW_END;
+                int start_side = side == GRID_ROW_START || side == GRID_COLUMN_START;
+                int takes = property == CSS_GRID_AREA || (property == CSS_GRID_ROW && row_side) || (property == CSS_GRID_COLUMN && !row_side) ||
+                            (property == CSS_GRID_ROW_START && row_side && start_side) || (property == CSS_GRID_ROW_END && row_side && !start_side) ||
+                            (property == CSS_GRID_COLUMN_START && !row_side && start_side) ||
+                            (property == CSS_GRID_COLUMN_END && !row_side && !start_side);
+                if (takes) {
+                    grid.lines[side] = from->lines[side];
+                    grid.spans[side] = from->spans[side];
+                }
+            }
+            if (property == CSS_GRID_AREA)
+                grid.area_name = from->area_name;
+            style->grid_style = intern_grid(context->set, &grid);
+            return;
+        }
         case CSS_COLOR:
             style->color = source->color;
             return;
@@ -2358,6 +3011,13 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
             return;
         case CSS_EMPTY_CELLS:
             style->empty_cells_hide = source->empty_cells_hide;
+            return;
+        case CSS_ANIMATION:
+        case CSS_ANIMATION_NAME:
+            style->animated = source->animated;
+            return;
+        case CSS_ASPECT_RATIO:
+            style->aspect_ratio = source->aspect_ratio;
             return;
         case CSS_DISPLAY:
             style->display = source->display;
@@ -2585,6 +3245,7 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         case CSS_TRANSFORM:
             style->translate_x = source->translate_x;
             style->translate_y = source->translate_y;
+            style->transformed = source->transformed;
             break;
         case CSS_Z_INDEX:
             style->z_index = source->z_index;
@@ -2605,6 +3266,9 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         case CSS_VISIBILITY:
             style->visible = source->visible;
             break;
+        case CSS_POINTER_EVENTS:
+            style->pointer_events_none = source->pointer_events_none;
+            break;
         case CSS_LIST_STYLE:
         case CSS_LIST_STYLE_TYPE:
             style->list_style = source->list_style;
@@ -2621,6 +3285,19 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
     const char *starts[8];
     size_t token_lengths[8];
     switch (property) {
+    case CSS_GRID_TEMPLATE_COLUMNS:
+    case CSS_GRID_TEMPLATE_ROWS:
+    case CSS_GRID_TEMPLATE_AREAS:
+    case CSS_GRID_TEMPLATE:
+    case CSS_GRID_AREA:
+    case CSS_GRID_ROW:
+    case CSS_GRID_COLUMN:
+    case CSS_GRID_ROW_START:
+    case CSS_GRID_COLUMN_START:
+    case CSS_GRID_ROW_END:
+    case CSS_GRID_COLUMN_END:
+        apply_grid(context, property, value, length);
+        return;
     case CSS_DISPLAY: {
         // "block flex" two-value syntax: the inner value decides here.
         int count = split_tokens(value, length, starts, token_lengths, 2);
@@ -2629,11 +3306,12 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         int outer_inline = count == 2 && keyword(starts[0], token_lengths[0], "inline");
         // flow-root and grid (laid out as blocks) start formatting contexts of their own.
         style->display_root = keyword(word, word_length, "flow-root") || keyword(word, word_length, "grid");
+        style->grid = keyword(word, word_length, "grid") || keyword(word, word_length, "inline-grid");
         if (keyword(word, word_length, "none"))
             style->display = STYLE_DISPLAY_NONE;
         else if (keyword(word, word_length, "block") || keyword(word, word_length, "flow-root") || keyword(word, word_length, "grid") ||
                  keyword(word, word_length, "flow"))
-            style->display = outer_inline ? STYLE_DISPLAY_INLINE_BLOCK : STYLE_DISPLAY_BLOCK;  // grid: block for now
+            style->display = outer_inline ? STYLE_DISPLAY_INLINE_BLOCK : STYLE_DISPLAY_BLOCK;  // grid: a block whose children layout_grid places
         else if (keyword(word, word_length, "table"))
             style->display = outer_inline ? STYLE_DISPLAY_INLINE_TABLE : STYLE_DISPLAY_TABLE;
         else if (keyword(word, word_length, "inline"))
@@ -2671,6 +3349,23 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
     case CSS_VISIBILITY:
         style->visible = keyword(value, length, "visible") ? 1 : keyword(value, length, "hidden") || keyword(value, length, "collapse") ? 0 : style->visible;
         return;
+    case CSS_POINTER_EVENTS: {
+        // CSS UI 4 has auto and none; the SVG values (visiblePainted, fill, all...) choose which
+        // parts of a graphic take events, and for an HTML box they all behave as auto.
+        static const char *const svg_values[] = {"auto", "visiblepainted", "visiblefill", "visiblestroke", "visible", "painted", "fill", "stroke",
+                                                 "all", "bounding-box"};
+        if (keyword(value, length, "none")) {
+            style->pointer_events_none = 1;
+            return;
+        }
+        for (size_t index = 0; index < sizeof svg_values / sizeof svg_values[0]; index++) {
+            if (keyword(value, length, svg_values[index])) {
+                style->pointer_events_none = 0;
+                return;
+            }
+        }
+        return;
+    }
     case CSS_COLOR: {
         uint32_t color;
         if (keyword(value, length, "currentcolor"))
@@ -2962,6 +3657,51 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         if (keyword(value, length, "hide") || keyword(value, length, "show"))
             style->empty_cells_hide = keyword(value, length, "hide");
         return;
+    case CSS_ANIMATION:
+    case CSS_ANIMATION_NAME:
+        style->animated = length > 0 && !keyword(value, length, "none");
+        return;
+    case CSS_ASPECT_RATIO: {
+        // auto | <ratio> | auto && <ratio>, a ratio being "<number> [/ <number>]" (#126). The
+        // auto part only matters for replaced elements, which keep their natural ratio here
+        // anyway, so it is skipped. Anything else leaves the declaration out.
+        size_t position = 0;
+        float numbers[2] = {0, 1};
+        int count = 0;
+        int slash = 0;
+        while (position < length) {
+            while (position < length && (value[position] == ' ' || value[position] == '\t' || value[position] == '\n'))
+                position++;
+            if (position >= length)
+                break;
+            if (length - position >= 4 && keyword(value + position, 4, "auto")) {
+                position += 4;
+                continue;
+            }
+            if (value[position] == '/') {
+                if (count != 1 || slash)
+                    return;
+                slash = 1;
+                position++;
+                continue;
+            }
+            size_t used;
+            float number = parse_number_prefix(value + position, length - position, &used);
+            if (used == 0 || count == 2 || (count == 1 && !slash))
+                return;
+            numbers[count++] = number;
+            position += used;
+        }
+        if (count == 0) {
+            style->aspect_ratio = 0;  // auto
+            return;
+        }
+        if ((slash && count != 2) || numbers[0] < 0 || numbers[1] < 0)
+            return;
+        // A degenerate ratio (either side 0) behaves as auto.
+        style->aspect_ratio = numbers[0] > 0 && numbers[1] > 0 ? numbers[0] / numbers[1] : 0;
+        return;
+    }
     case CSS_CAPTION_SIDE:
         // block-start / block-end are top / bottom in horizontal writing (the only mode here).
         if (keyword(value, length, "top") || keyword(value, length, "block-start"))
@@ -3289,6 +4029,7 @@ static void apply(ApplyContext *context, CssProperty property, const char *value
         style->translate_x.kind = LENGTH_FIXED;
         style->translate_x.px = style->translate_x.percent = 0;
         style->translate_y = style->translate_x;
+        style->transformed = !keyword(value, length, "none");
         size_t position = 0;
         while (position < length) {
             size_t open = position;
@@ -3597,7 +4338,13 @@ static void consider(StyleSet *set, const CssStyle *sheets, int sheet, const Rul
         if (id == CSS_SHEET_DEAD)
             return;
         if (id == 0 || STYLE_IS_ELEMENT_SHEET(id)) {
-            if (scope != NODE_NONE)
+            // A <style>'s rules style its own tree, and from a shadow tree its host via :host.
+            uint32_t owner_scope = id == 0 || set->shadow_sheet_count == 0 ? NODE_NONE : element_sheet_scope(set, id);
+            if (owner_scope == scope)
+                shadow_host = scope == NODE_NONE ? NODE_NONE : document_shadow_host(set->document, scope);
+            else if (owner_scope != NODE_NONE && owner_scope == set->element_shadow_root && subject_has_host(sheets, rule))
+                shadow_host = element;
+            else
                 return;
         } else if (adopted_in(set, scope == NODE_NONE ? DOCUMENT_NODE_INDEX : scope, id)) {
             shadow_host = scope == NODE_NONE ? NODE_NONE : document_shadow_host(set->document, scope);
@@ -4372,6 +5119,7 @@ static uint32_t compute_element(StyleSet *set, uint32_t element, uint32_t parent
 }
 
 static void compute_styles(Document *document, StyleSet *set, const MediaEnvironment *environment, int partial);
+static int same_styles_at(StyleSet *set, const MediaEnvironment *environment);
 
 #ifdef BROWSER_TIMING
 PhaseTimes phase_times;
@@ -4384,6 +5132,11 @@ void style_compute(Document *document, const MediaEnvironment *environment)
         return;
     style_collect_inline_sheets(document);
     int environment_changed = memcmp(&set->environment, environment, sizeof *environment) != 0;
+    if (environment_changed && same_styles_at(set, environment)) {
+        environment_changed = 0;
+        if (!set->styles_stale)
+            set->last_restyled = 0;
+    }
     if (!set->styles_stale && !set->buckets_stale && !environment_changed)
         return;
     // Only what changed when that is safe: same rules, same environment, a previous result
@@ -4614,6 +5367,7 @@ static void compute_styles(Document *document, StyleSet *set, const MediaEnviron
     evaluate_media(set);
     if (grow_per_node(set, document->node_count) != 0)
         return;
+    viewport_units_used = 0;
     if (partial && plan_restyle(set, document) != 0)
         partial = 0;
     if (partial && set->custom_arena && set->custom_arena->pushed_bytes > 2 * set->custom_live_bytes + CUSTOM_GARBAGE_SLACK)
@@ -4838,9 +5592,57 @@ static void compute_styles(Document *document, StyleSet *set, const MediaEnviron
         set->pseudo_count = 0;
     set->pseudos = pseudos;
     set->pseudo_capacity = set->pseudo_count;
+    if (set->pseudo_bits_capacity < document->node_count) {
+        uint8_t *grown = arena_resize(arena_of(set), set->pseudo_bits, document->node_count);
+        set->pseudo_bits = grown;
+        set->pseudo_bits_capacity = grown ? document->node_count : 0;
+    }
+    if (set->pseudo_bits) {
+        memset(set->pseudo_bits, 0, set->pseudo_bits_capacity);
+        for (uint32_t index = 0; index < set->pseudo_count; index++) {
+            uint32_t element = set->pseudos[index].element;
+            if (element < set->pseudo_bits_capacity)
+                set->pseudo_bits[element] |= (uint8_t)(1u << set->pseudos[index].after);
+        }
+    }
     set->styles = unique;
     set->unique_style_count = next_slot;
     set->styles_stale = 0;
+    // A partial pass saw only part of the page: what it found joins what the full one did.
+    set->viewport_dependent = (uint8_t)(viewport_units_used | (partial ? set->viewport_dependent : 0));
+}
+
+// A new viewport (a window resize, a rotation) with the same media query results and no value
+// that read a viewport unit gives every element the style it has: only the environment moves.
+// Evaluates the queries at the new environment and keeps it when they all agree; otherwise
+// puts the old one back for the full compute that follows. A drag-resize was a full restyle per
+// step (#128: 6.4 of 9.2 ms a step on mobile Wikipedia, 8.5 of 14.3 on desktop).
+static int same_styles_at(StyleSet *set, const MediaEnvironment *environment)
+{
+    int sides = (environment->width != set->environment.width ? VIEWPORT_WIDTH : 0) | (environment->height != set->environment.height ? VIEWPORT_HEIGHT : 0);
+    if ((set->viewport_dependent & sides) || !set->styles || set->buckets_stale || !set->media_results[0] || !set->media_results[1])
+        return 0;
+    const CssStyle *sheet_sets[2] = {style_user_agent(), &set->sheets};
+    uint32_t counts[2] = {sheet_sets[0]->media_count, sheet_sets[1]->media_count};
+    uint8_t stack_copy[512];
+    size_t needed = (size_t)counts[0] + counts[1] + 2;
+    uint8_t *old = needed <= sizeof stack_copy ? stack_copy : malloc(needed);
+    if (!old)
+        return 0;
+    memcpy(old, set->media_results[0], counts[0] + 1);
+    memcpy(old + counts[0] + 1, set->media_results[1], counts[1] + 1);
+    MediaEnvironment previous = set->environment;
+    set->environment = *environment;
+    evaluate_media(set);
+    int same = memcmp(old, set->media_results[0], counts[0]) == 0 && memcmp(old + counts[0] + 1, set->media_results[1], counts[1]) == 0;
+    if (!same) {
+        set->environment = previous;
+        memcpy(set->media_results[0], old, counts[0] + 1);
+        memcpy(set->media_results[1], old + counts[0] + 1, counts[1] + 1);
+    }
+    if (old != stack_copy)
+        free(old);
+    return same;
 }
 
 uint32_t style_last_restyled(const Document *document)
@@ -4912,6 +5714,9 @@ const ComputedStyle *style_pseudo(const Document *document, uint32_t element, in
     const StyleSet *set = document->style;
     if (!set)
         return NULL;
+    // Nodes made after the last compute are past the bits: they take the search.
+    if (set->pseudo_bits && element < set->pseudo_bits_capacity && !(set->pseudo_bits[element] & (1u << after)))
+        return NULL;
     uint32_t low = 0;
     uint32_t high = set->pseudo_count;
     uint64_t wanted = (uint64_t)element << 2 | (uint64_t)after;
@@ -4970,6 +5775,9 @@ int style_value_text(const ComputedStyle *style, CssProperty property, char *out
         return 1;
     case CSS_VISIBILITY:
         snprintf(output, capacity, "%s", style->visible ? "visible" : "hidden");
+        return 1;
+    case CSS_POINTER_EVENTS:
+        snprintf(output, capacity, "%s", style->pointer_events_none ? "none" : "auto");
         return 1;
     case CSS_WHITE_SPACE: {
         static const char *const spaces[] = {"normal", "nowrap", "pre", "pre-wrap", "pre-line"};

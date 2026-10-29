@@ -1,0 +1,9 @@
+== clang version 22.1.8, -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
+== QuickJS quickjs
+== QuickJS libregexp
+== QuickJS libunicode
+== QuickJS dtoa
+== embedding src/js
+== core, skin, link -> /home/meliksah/projects/browser/out/browser-asan99-linux
+-rwxrwxr-x 1 meliksah meliksah 22589376 Oct 24 08:47 /home/meliksah/projects/browser/out/browser-asan99-linux
+683f9ef41abadf35b6f9ea8ff741dfe06782af32157538b6825328f1d9285c84  /home/meliksah/projects/browser/out/browser-asan99-linux

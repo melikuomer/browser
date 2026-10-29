@@ -73,6 +73,10 @@ typedef struct BrowserConfig {
     // Tools only (#89): unmuted play() needs no user gesture (WPT's media tests play unmuted, as
     // browsers' WPT runs allow by a flag). The app keeps the policy: muted, or after a tap.
     int autoplay_allowed;
+    // #134: what about:about says this build is. NULL label: the token after "Browser/" in
+    // honest_user_agent. platform: "Windows x86_64", "Linux x86_64", "Android"; NULL: not said.
+    const char *build_label;
+    const char *build_platform;
 } BrowserConfig;
 
 // Core thread. NULL when the JS process could not start.
@@ -219,6 +223,11 @@ typedef struct BrowserCounters {
     uint64_t fetch_slots_in_use;
     uint64_t fetch_bytes;      // body bytes the platform answered with (whole answers and stream pieces)
     uint64_t fetch_cancelled;  // requests whose owner died before the answer, counted when the answer came
+    // The core thread's longest browser_run, real time (#99): page script, layout and media all
+    // run inside one, so nothing else on the core thread (a video tick, an audio refill) can
+    // happen for that long. about:media shows it.
+    int64_t run_longest_ms;
+    uint64_t runs_over_100_ms;
 } BrowserCounters;
 void browser_counters(Browser *browser, BrowserCounters *counters);
 

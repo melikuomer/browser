@@ -1,0 +1,8 @@
+tests/test_media_android.c: In function ‘stall_cases’:
+tests/test_media_android.c:418:69: error: ‘%s’ directive output may be truncated writing up to 1599 bytes into a region of size between 251 and 270 [-Werror=format-truncation=]
+  418 |     snprintf(detail, sizeof detail, "position %lld of %lld written; %s", (long long)end, (long long)(48000 * 4), status);
+      |                                                                     ^~                                           ~~~~~~
+tests/test_media_android.c:418:5: note: ‘snprintf’ output between 31 and 1649 bytes into a destination of size 300
+  418 |     snprintf(detail, sizeof detail, "position %lld of %lld written; %s", (long long)end, (long long)(48000 * 4), status);
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+cc1: all warnings being treated as errors

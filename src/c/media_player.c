@@ -1,9 +1,11 @@
 // The media element and MSE objects in C (#89); media_player.h has the lifetimes, NOTES.md
 // "#89" the design (the clock, the A/V sync policy, the caps).
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "media_player.h"
 #include "platform.h"
@@ -156,11 +158,24 @@ typedef struct MediaResource {
     int64_t pcm_start_us;      // media time of pcm's first frame
     int64_t sink_written;      // frames written to the sink since it opened (flushes count as played)
     int64_t sink_end_us;       // media time just past the last frame written
+    float sink_gain;           // the volume last told a sink that applies it (platform audio_volume); -1 none yet
     // The clock.
     int clock_running;
     int clock_audio;
     int64_t anchor_media_us;
     int64_t anchor_ms;
+    // The pace the core thread kept, for about:media (#99): playback freezes when ticks stop
+    // coming (page script on the same thread). The worst of it is kept on the player, which
+    // outlives its resources (an ad, then the video, in one element).
+    int64_t last_tick_ms;      // the last tick with the clock running (0: none since it started)
+    int64_t clock_seen_us;     // the furthest the clock has been
+    int64_t clock_moved_ms;    // when it last moved forward (0: never)
+    uint8_t sink_was_dry;
+    // #108: an append or removal is running on the core thread with the media lock let go; the
+    // ticks stay off the track buffers meanwhile (tick_busy) and hold the clock at busy_limit_us,
+    // the end of the buffered range the last full tick saw.
+    uint32_t tracks_busy;
+    int64_t busy_limit_us;
 } MediaResource;
 
 typedef struct MediaPlayer {
@@ -202,8 +217,32 @@ typedef struct MediaPlayer {
     MediaResource *resource;
     uint64_t frames_decoded;
     uint64_t frames_shown;
-    uint64_t frames_dropped;
+    uint64_t frames_dropped;     // every decoded frame never shown (getVideoPlaybackQuality's)
+    uint64_t frames_superseded;  // of which: a newer frame was already due when a tick came
+    int64_t tick_gap_max_ms;     // the longest gap between two ticks while the clock ran
+    uint32_t sink_dry;           // times the sink had played everything written while more was due
     int64_t due_ms;            // when it wants to tick, -1 never
+    // #108: what a tick reads of the element's attributes, mirrored by the core thread (player_make,
+    // media_attribute_changed, every media run): the media thread never reads the DOM.
+    uint8_t attr_loop;
+    uint8_t attr_autoplay;
+    uint8_t attr_controls;
+    uint8_t attr_muted;
+    // What the element draws, kept here and copied into the document's DocumentMedia by the core
+    // thread (drawing_sync): the media thread never writes the document.
+    uint8_t draw_has_frame;
+    uint8_t draw_paused;
+    uint8_t draw_dirty;        // changed since the last copy (redraw when copied)
+    uint32_t natural_width;    // the video's size once known, 0 before
+    uint32_t natural_height;
+    uint64_t frames_late;        // of the dropped: out of the decoder already passed, or over the queue
+    int64_t picture_gap_max_ms;  // the longest gap between two pictures shown while the clock ran
+    int64_t last_picture_ms;     // when the last one was shown while it ran (0: none since it started)
+    // #127 (video.offscreen.pause): playing now only by the muted-autoplay allowance (autoplay
+    // attribute, or play() before any user gesture on the page), and paused by us for being off
+    // screen. A pause or play from the page clears offscreen_paused: its choice wins over ours.
+    uint8_t muted_autoplaying;
+    uint8_t offscreen_paused;
 } MediaPlayer;
 
 typedef struct SourceBufferSlot {
@@ -261,7 +300,277 @@ typedef struct MediaPage {
     MediaUrl *urls;
     uint32_t url_count;
     uint32_t url_capacity;
+    int64_t offscreen_checked_ms;  // the last off-screen check (#127), 0: none yet
 } MediaPage;
+
+// ---- the media thread and the media lock (#108, NOTES.md "#108") ----------------------------------
+//
+// One per process (JsProcess.media_runtime). The lock guards every record in this file (MediaPage,
+// MediaPlayer, MediaResource, MediaSource, SourceBuffer) and serialises every platform media call.
+// The core thread takes it inside media code only (media_enter/media_leave around each entry
+// point), never while page script runs: run_page lets go of it to dispatch events and settle
+// promises (script_begin/script_end). The media thread holds it for a pass over every player and
+// waits on `changed` with it released. Recursive, because an entry point can be reached from
+// inside another (a native called from a media hook would otherwise deadlock).
+//
+// Without Platform.media_threaded there is no media thread: run_page ticks the players itself,
+// on the core thread, exactly as before #108 (the virtual-clock tests depend on that).
+
+enum { HOLD_APPEND, HOLD_REMOVE, HOLD_SEEK, HOLD_PAGE_END, HOLD_OTHER, HOLD_KINDS };
+static const char *const hold_names[HOLD_KINDS] = {"append", "remove", "seek", "page end", "other"};
+#define HOLD_SAMPLES 1024          // the last this many core-thread holds per kind, for the p99
+
+typedef struct MediaHolds {
+    uint64_t count;
+    int64_t longest_us;
+    int64_t samples[HOLD_SAMPLES];
+} MediaHolds;
+
+typedef struct MediaRuntime {
+    pthread_mutex_t lock;
+    pthread_cond_t changed;    // the media thread sleeps on it; media_leave signals it
+    pthread_t thread;
+    int threaded;              // the media thread runs (the platform asked and pthread_create worked)
+    int stopping;
+    int kicked;                // the core changed something since the pass began: pass again
+    int core_wanted;           // the media thread queued tasks or drawing changes: wake the core
+    int core_due;              // ... and the core's next run must run the media of every tab (js_process_media_due)
+    const Platform *platform;
+    JsPage **pages;            // malloc'd: every page or frame with a MediaPage, in making order
+    uint32_t page_count;
+    uint32_t page_capacity;
+    // The core thread's holds of the lock (only the core thread writes these).
+    uint32_t depth;
+    int hold_kind;             // the most telling kind seen in the outermost hold
+    int64_t hold_start_us;
+    MediaHolds holds[HOLD_KINDS];
+    // The media thread's passes (written under the lock, read by about:media under it).
+    uint64_t passes;
+    int64_t pass_longest_us;
+} MediaRuntime;
+
+static int64_t clock_us(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
+}
+
+static MediaRuntime *runtime_of(const JsPage *page)
+{
+    return page && page->tab ? page->tab->process->media_runtime : NULL;
+}
+
+static int on_media_thread(const MediaRuntime *runtime)
+{
+    return runtime && runtime->threaded && pthread_equal(pthread_self(), runtime->thread);
+}
+
+static int64_t media_pass(MediaRuntime *runtime);
+
+static void *media_thread_main(void *argument)
+{
+    MediaRuntime *runtime = argument;
+    const Platform *platform = runtime->platform;
+    if (platform->media_thread_begin)
+        platform->media_thread_begin(platform->context);
+    pthread_mutex_lock(&runtime->lock);
+    while (!runtime->stopping) {
+        runtime->kicked = 0;
+        int64_t start = clock_us();
+        int64_t next = media_pass(runtime);
+        int64_t took = clock_us() - start;
+        runtime->passes++;
+        if (took > runtime->pass_longest_us)
+            runtime->pass_longest_us = took;
+        if (runtime->core_wanted && platform->wake) {
+            // Outside the lock: a skin's wake takes its own locks, and the core may be waiting for this one.
+            runtime->core_wanted = 0;
+            runtime->core_due = 1;
+            pthread_mutex_unlock(&runtime->lock);
+            platform->wake(platform->context);
+            pthread_mutex_lock(&runtime->lock);
+        }
+        if (runtime->kicked || runtime->stopping)
+            continue;
+        if (next < 0) {
+            pthread_cond_wait(&runtime->changed, &runtime->lock);
+        } else {
+            struct timespec until;
+            clock_gettime(CLOCK_REALTIME, &until);
+            until.tv_nsec += (long)(next % 1000) * 1000000;
+            until.tv_sec += next / 1000 + until.tv_nsec / 1000000000;
+            until.tv_nsec %= 1000000000;
+            pthread_cond_timedwait(&runtime->changed, &runtime->lock, &until);
+        }
+    }
+    pthread_mutex_unlock(&runtime->lock);
+    if (platform->media_thread_end)
+        platform->media_thread_end(platform->context);
+    return NULL;
+}
+
+// Made by the process's first media entry point, on the core thread.
+static MediaRuntime *runtime_make(JsProcess *process)
+{
+    if (process->media_runtime)
+        return process->media_runtime;
+    MediaRuntime *runtime = calloc(1, sizeof *runtime);
+    if (!runtime)
+        return NULL;
+    pthread_mutexattr_t attributes;
+    pthread_mutexattr_init(&attributes);
+    pthread_mutexattr_settype(&attributes, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&runtime->lock, &attributes);
+    pthread_mutexattr_destroy(&attributes);
+    pthread_cond_init(&runtime->changed, NULL);
+    runtime->platform = process->platform;
+    process->media_runtime = runtime;
+    if (runtime->platform && runtime->platform->media_threaded) {
+        // Set before the thread starts: on_media_thread reads it there.
+        runtime->threaded = 1;
+        pthread_mutex_lock(&runtime->lock);
+        if (pthread_create(&runtime->thread, NULL, media_thread_main, runtime) != 0)
+            runtime->threaded = 0;  // no thread: inline, as before #108
+        pthread_mutex_unlock(&runtime->lock);
+    }
+    return runtime;
+}
+
+void media_process_end(JsProcess *process)
+{
+    MediaRuntime *runtime = process->media_runtime;
+    if (!runtime)
+        return;
+    if (runtime->threaded) {
+        pthread_mutex_lock(&runtime->lock);
+        runtime->stopping = 1;
+        pthread_cond_signal(&runtime->changed);
+        pthread_mutex_unlock(&runtime->lock);
+        pthread_join(runtime->thread, NULL);
+    }
+    pthread_mutex_destroy(&runtime->lock);
+    pthread_cond_destroy(&runtime->changed);
+    free(runtime->pages);
+    free(runtime);
+    process->media_runtime = NULL;
+}
+
+// The core thread enters media code: the lock, and the clock on how long it is held.
+static MediaRuntime *media_enter(JsPage *page, int kind)
+{
+    MediaRuntime *runtime = page && page->tab ? runtime_make(page->tab->process) : NULL;
+    if (!runtime)
+        return NULL;
+    pthread_mutex_lock(&runtime->lock);
+    if (runtime->depth++ == 0) {
+        runtime->hold_kind = kind;
+        runtime->hold_start_us = clock_us();
+    } else if (kind < runtime->hold_kind) {
+        runtime->hold_kind = kind;
+    }
+    return runtime;
+}
+
+static void hold_record(MediaRuntime *runtime)
+{
+    int64_t held = clock_us() - runtime->hold_start_us;
+    MediaHolds *holds = &runtime->holds[runtime->hold_kind];
+    holds->samples[holds->count % HOLD_SAMPLES] = held;
+    holds->count++;
+    if (held > holds->longest_us)
+        holds->longest_us = held;
+}
+
+static void media_leave(MediaRuntime *runtime)
+{
+    if (!runtime)
+        return;
+    if (--runtime->depth == 0) {
+        hold_record(runtime);
+        if (runtime->threaded) {
+            // Whatever the core changed (play, a seek, an append) is looked at now, not at the
+            // next frame's tick.
+            runtime->kicked = 1;
+            pthread_cond_signal(&runtime->changed);
+        }
+    }
+    pthread_mutex_unlock(&runtime->lock);
+}
+
+// The hold under way ends here and a new one of `kind` begins (run_page: each append or removal
+// is a hold of its own, apart from the events around it).
+static void hold_split(MediaRuntime *runtime, int kind)
+{
+    if (!runtime || runtime->depth == 0)
+        return;
+    hold_record(runtime);
+    runtime->hold_kind = kind;
+    runtime->hold_start_us = clock_us();
+}
+
+// The hold under way does something heavier than "other" (an append, a seek...): it is counted so.
+static void hold_mark(JsPage *page, int kind)
+{
+    MediaRuntime *runtime = runtime_of(page);
+    if (runtime && !on_media_thread(runtime) && runtime->depth > 0 && kind < runtime->hold_kind)
+        runtime->hold_kind = kind;
+}
+
+// Page script is about to run (an event listener, a promise settlement, a media hook): the core
+// lets go of the lock entirely, so the media thread keeps ticking however long the script runs.
+static uint32_t script_begin(MediaRuntime *runtime)
+{
+    if (!runtime)
+        return 0;
+    uint32_t depth = runtime->depth;
+    hold_record(runtime);
+    runtime->depth = 0;
+    if (runtime->threaded)
+        pthread_cond_signal(&runtime->changed);
+    for (uint32_t index = 0; index < depth; index++)
+        pthread_mutex_unlock(&runtime->lock);
+    return depth;
+}
+
+static void script_end(MediaRuntime *runtime, uint32_t depth)
+{
+    if (!runtime)
+        return;
+    for (uint32_t index = 0; index < depth; index++)
+        pthread_mutex_lock(&runtime->lock);
+    runtime->depth = depth;
+    runtime->hold_kind = HOLD_OTHER;
+    runtime->hold_start_us = clock_us();
+}
+
+static void runtime_add_page(MediaRuntime *runtime, JsPage *page)
+{
+    if (!runtime)
+        return;
+    if (runtime->page_count == runtime->page_capacity) {
+        uint32_t capacity = runtime->page_capacity ? runtime->page_capacity * 2 : 8;
+        JsPage **grown = realloc(runtime->pages, (size_t)capacity * sizeof *grown);
+        if (!grown)
+            return;  // out of memory: the media thread never ticks this page, its media stays still
+        runtime->pages = grown;
+        runtime->page_capacity = capacity;
+    }
+    runtime->pages[runtime->page_count++] = page;
+}
+
+static void runtime_remove_page(MediaRuntime *runtime, JsPage *page)
+{
+    if (!runtime)
+        return;
+    for (uint32_t index = 0; index < runtime->page_count; index++) {
+        if (runtime->pages[index] != page)
+            continue;
+        memmove(runtime->pages + index, runtime->pages + index + 1, (runtime->page_count - index - 1) * sizeof *runtime->pages);
+        runtime->page_count--;
+        return;
+    }
+}
 
 // ---- small helpers -------------------------------------------------------------------------------
 
@@ -282,12 +591,15 @@ static int64_t now_ms(JsPage *page)
     return js_process_now(page->tab->process);
 }
 
+// Made on the core thread (inside an entry point), where the page joins the media thread's list.
 static MediaPage *media_page(JsPage *page, int make)
 {
-    if (!page->media && make) {
+    if (!page->media && make && !on_media_thread(runtime_of(page))) {
         page->media = arena_alloc(page->document->arena, sizeof *page->media);
-        if (page->media)
+        if (page->media) {
             memset(page->media, 0, sizeof *page->media);
+            runtime_add_page(runtime_of(page), page);
+        }
     }
     return page->media;
 }
@@ -354,7 +666,50 @@ static int player_muted(const MediaPlayer *player)
 {
     if (player->muted_latched)
         return player->muted;
-    return has_attribute(player->page->document, player->node, "muted");
+    return player->attr_muted;
+}
+
+// Core thread: the attributes a tick needs, read from the DOM into the player.
+static void mirror_attributes(MediaPlayer *player)
+{
+    const Document *document = player->page->document;
+    player->attr_loop = (uint8_t)has_attribute(document, player->node, "loop");
+    player->attr_autoplay = (uint8_t)has_attribute(document, player->node, "autoplay");
+    player->attr_controls = (uint8_t)has_attribute(document, player->node, "controls");
+    player->attr_muted = (uint8_t)has_attribute(document, player->node, "muted");
+}
+
+// Core thread: what the player draws, into the document's record for layout; a redraw when that
+// changed what is on screen.
+static void drawing_sync(MediaPlayer *player)
+{
+    if (!player->draw_dirty)
+        return;
+    player->draw_dirty = 0;
+    DocumentMedia *drawing = drawing_of(player);
+    if (!drawing)
+        return;
+    int changed = drawing->has_frame != player->draw_has_frame || drawing->natural_width != player->natural_width ||
+                  drawing->natural_height != player->natural_height || (drawing->paused != player->draw_paused && player->attr_controls);
+    drawing->has_frame = player->draw_has_frame;
+    drawing->natural_width = player->natural_width;
+    drawing->natural_height = player->natural_height;
+    drawing->paused = player->draw_paused;
+    if (changed)
+        redraw(player);
+}
+
+// What the element draws changed: into the document now on the core thread; from the media
+// thread, at the core's next media run, which it is woken for.
+static void drawing_changed(MediaPlayer *player)
+{
+    player->draw_dirty = 1;
+    MediaRuntime *runtime = runtime_of(player->page);
+    if (on_media_thread(runtime)) {
+        runtime->core_wanted = 1;
+        return;
+    }
+    drawing_sync(player);
 }
 
 static MediaPlayer *player_make(JsPage *page, uint32_t node)
@@ -394,12 +749,14 @@ static MediaPlayer *player_make(JsPage *page, uint32_t node)
     // muted follows the muted content attribute while its state is default, then the setter (HTML).
     JsProcess *process = page->tab->process;
     player->surface = ++process->next_media_surface;
+    player->draw_paused = 1;
     media->players[media->player_count++] = player;
     DocumentMedia *drawing = &document->media[document->media_count++];
     memset(drawing, 0, sizeof *drawing);
     drawing->node = node;
     drawing->surface = player->surface;
     drawing->paused = 1;
+    mirror_attributes(player);
     return player;
 }
 
@@ -411,8 +768,10 @@ static MediaTask *task_push(JsPage *page)
     if (!media)
         return NULL;
     if (media->task_count == media->task_capacity) {
+        // malloc'd, not the page arena: the media thread queues tasks too (#108), and the arena is
+        // the core thread's. Freed by media_page_gone.
         uint32_t capacity = media->task_capacity ? media->task_capacity * 2 : 32;
-        MediaTask *grown = arena_resize(page->document->arena, media->tasks, (size_t)capacity * sizeof *grown);
+        MediaTask *grown = realloc(media->tasks, (size_t)capacity * sizeof *grown);
         if (!grown)
             return NULL;
         media->tasks = grown;
@@ -420,7 +779,11 @@ static MediaTask *task_push(JsPage *page)
     }
     MediaTask *task = &media->tasks[media->task_count++];
     memset(task, 0, sizeof *task);
-    page->requests.wants_frame = 1;  // the shell runs the page soon
+    MediaRuntime *runtime = runtime_of(page);
+    if (on_media_thread(runtime))
+        runtime->core_wanted = 1;  // the core runs the page when the pass ends (Platform.wake)
+    else
+        page->requests.wants_frame = 1;  // the shell runs the page soon
     return task;
 }
 
@@ -594,12 +957,11 @@ static void resource_end(MediaPlayer *player)
         source_detach(resource->source);
     free(resource);
     player->resource = NULL;
-    DocumentMedia *drawing = drawing_of(player);
-    if (drawing && (drawing->has_frame || drawing->natural_width)) {
-        drawing->has_frame = 0;
-        drawing->natural_width = 0;
-        drawing->natural_height = 0;
-        redraw(player);
+    if (player->draw_has_frame || player->natural_width) {
+        player->draw_has_frame = 0;
+        player->natural_width = 0;
+        player->natural_height = 0;
+        drawing_changed(player);
     }
 }
 
@@ -608,11 +970,9 @@ static void resource_end(MediaPlayer *player)
 static void set_paused(MediaPlayer *player, int paused)
 {
     player->paused = (uint8_t)paused;
-    DocumentMedia *drawing = drawing_of(player);
-    if (drawing && drawing->paused != paused) {
-        drawing->paused = (uint8_t)paused;
-        if (has_attribute(player->page->document, player->node, "controls"))
-            redraw(player);
+    if (player->draw_paused != paused) {
+        player->draw_paused = (uint8_t)paused;
+        drawing_changed(player);  // redrawn when it has controls (drawing_sync)
     }
 }
 
@@ -1026,13 +1386,12 @@ static void establish_metadata(MediaPlayer *player, int64_t duration)
     resource->metadata = 1;
     pipes_select(player);
     set_duration(player, duration);
-    DocumentMedia *drawing = drawing_of(player);
     if (player->video && resource->video.track) {
         const MediaTrackConfig *config = &resource->video.track->configs[0];
-        if (drawing && config->width > 0 && config->height > 0) {
-            drawing->natural_width = config->width;
-            drawing->natural_height = config->height;
-            redraw(player);
+        if (config->width > 0 && config->height > 0) {
+            player->natural_width = config->width;
+            player->natural_height = config->height;
+            drawing_changed(player);
             queue_event(player, EV_RESIZE);
         }
     }
@@ -1136,6 +1495,8 @@ static void progressive_bytes(MediaPlayer *player, const char *body, size_t leng
     update_ready_state(player);
 }
 
+static int net_answer(JsPage *page, uint32_t id, int status, const char *body, size_t body_length, const char *error, int last);
+
 int media_net_answer(JsPage *page, uint32_t id, int status, const char *headers, size_t headers_length, const char *body, size_t body_length,
                      const char *error, int last)
 {
@@ -1144,6 +1505,15 @@ int media_net_answer(JsPage *page, uint32_t id, int status, const char *headers,
     MediaPage *media = page->media;
     if (!media)
         return 0;
+    MediaRuntime *runtime = media_enter(page, HOLD_OTHER);
+    int taken = net_answer(page, id, status, body, body_length, error, last);
+    media_leave(runtime);
+    return taken;
+}
+
+static int net_answer(JsPage *page, uint32_t id, int status, const char *body, size_t body_length, const char *error, int last)
+{
+    MediaPage *media = page->media;
     for (uint32_t index = 0; index < media->player_count; index++) {
         MediaPlayer *player = media->players[index];
         MediaResource *resource = player->resource;
@@ -1404,6 +1774,7 @@ static void ensure_sink(MediaPlayer *player, uint32_t rate, uint32_t channels)
         return;
     resource->sink_rate = rate;
     resource->sink_channels = channels;
+    resource->sink_gain = -1.0f;
     resource->sink_written = platform->audio_position ? platform->audio_position(platform->context, resource->sink) : 0;
     if (resource->sink_written < 0)
         resource->sink_written = 0;
@@ -1450,14 +1821,24 @@ static void take_pcm(MediaPlayer *player, const PlatformMediaOutput *output)
     resource->pcm_frames += frames;
 }
 
-// Volume and mute go in here, so every platform hears the same thing.
+// Volume and mute go in here, so every platform hears the same thing: scaled into the PCM, or
+// told to a sink that applies it as it plays (one that holds seconds: a mute must not wait them).
 static void write_pcm(MediaPlayer *player)
 {
     MediaResource *resource = player->resource;
     const Platform *platform = platform_of(player->page);
-    if (!resource->sink || resource->pcm_frames == 0 || !platform || !platform->audio_write)
+    if (!resource->sink || !platform || !platform->audio_write)
         return;
     float gain = player_muted(player) ? 0.0f : (float)player->volume;
+    if (platform->audio_volume) {
+        if (gain != resource->sink_gain) {
+            platform->audio_volume(platform->context, resource->sink, gain);
+            resource->sink_gain = gain;
+        }
+        gain = 1.0f;
+    }
+    if (resource->pcm_frames == 0)
+        return;
     uint32_t channels = resource->sink_channels;
     if (gain != 1.0f) {
         size_t count = (size_t)resource->pcm_frames * channels;
@@ -1490,6 +1871,7 @@ static void take_frame(MediaPlayer *player, const PlatformMediaOutput *output)
     if (resource->frame_count == DECODED_FRAMES) {
         // Full: the oldest goes unshown.
         player->frames_dropped++;
+        player->frames_late++;
         DecodedFrame dropped = resource->frames[0];
         memmove(resource->frames, resource->frames + 1, (DECODED_FRAMES - 1) * sizeof resource->frames[0]);
         resource->frames[DECODED_FRAMES - 1] = dropped;
@@ -1581,6 +1963,7 @@ static void present(MediaPlayer *player, int64_t time_us)
         chosen = 0;  // nothing shown yet: the first frame is the picture until playback
     }
     player->frames_dropped += chosen;
+    player->frames_superseded += chosen;
     DecodedFrame frame = resource->frames[chosen];
     const Platform *platform = platform_of(player->page);
     if (platform && platform->video_frame)
@@ -1588,13 +1971,20 @@ static void present(MediaPlayer *player, int64_t time_us)
                               frame.handle);
     player->frames_shown++;
     resource->shown_pts_us = frame.pts_us;
-    DocumentMedia *sized = drawing_of(player);
-    if (sized && frame.width > 0 && frame.height > 0 && sized->natural_width > 0 &&
-        (sized->natural_width != frame.width || sized->natural_height != frame.height)) {
+    if (resource->clock_running) {
+        // The longest the picture stood still while it should have moved (#108: page script on
+        // the core thread did that before the media thread).
+        int64_t now = now_ms(player->page);
+        if (player->last_picture_ms > 0 && now - player->last_picture_ms > player->picture_gap_max_ms)
+            player->picture_gap_max_ms = now - player->last_picture_ms;
+        player->last_picture_ms = now;
+    }
+    if (frame.width > 0 && frame.height > 0 && player->natural_width > 0 &&
+        (player->natural_width != frame.width || player->natural_height != frame.height)) {
         // The video's size changed mid-stream (a new init segment, a resolution switch).
-        sized->natural_width = frame.width;
-        sized->natural_height = frame.height;
-        redraw(player);
+        player->natural_width = frame.width;
+        player->natural_height = frame.height;
+        drawing_changed(player);
         queue_event(player, EV_RESIZE);
     }
     // The shown slot and the ones before it go back to the end for reuse.
@@ -1604,10 +1994,9 @@ static void present(MediaPlayer *player, int64_t time_us)
     memmove(resource->frames, resource->frames + used, (resource->frame_count - used) * sizeof resource->frames[0]);
     memcpy(resource->frames + (resource->frame_count - used), recycled, used * sizeof recycled[0]);
     resource->frame_count -= used;
-    DocumentMedia *drawing = drawing_of(player);
-    if (drawing && !drawing->has_frame) {
-        drawing->has_frame = 1;
-        redraw(player);
+    if (!player->draw_has_frame) {
+        player->draw_has_frame = 1;
+        drawing_changed(player);
     }
 }
 
@@ -1655,6 +2044,11 @@ static int64_t clock_now(MediaPlayer *player)
             int64_t queued = resource->sink_written - position;
             if (queued < 0)
                 queued = 0;
+            // Dry: everything written was heard while more was due (not the end of the audio).
+            int dry = queued == 0 && !(resource->audio.output_ended && resource->pcm_frames == 0);
+            if (dry && !resource->sink_was_dry)
+                player->sink_dry++;
+            resource->sink_was_dry = (uint8_t)dry;
             int64_t time = resource->sink_end_us - queued * 1000000 / resource->sink_rate;
             return time > resource->anchor_media_us ? time : resource->anchor_media_us;
         }
@@ -1735,6 +2129,8 @@ static void clock_start(MediaPlayer *player)
     resource->clock_running = 1;
     resource->anchor_media_us = player->position_us;
     resource->anchor_ms = now_ms(player->page);
+    resource->last_tick_ms = 0;
+    player->last_picture_ms = 0;
     // Audio drives the clock at rate 1 while there is audio to play; otherwise wall time.
     resource->clock_audio = resource->audio.track && !resource->audio.decoder_failed && player->playback_rate == 1.0 && platform &&
                             platform->audio_open && !(resource->audio.output_ended && resource->pcm_frames == 0);
@@ -1776,7 +2172,7 @@ static int potentially_playing(const MediaPlayer *player)
 static int has_ended(const MediaPlayer *player)
 {
     return player->ready_state >= HAVE_METADATA && player->duration_us != DURATION_NAN && player->duration_us != DURATION_INFINITE &&
-           player->position_us >= player->duration_us - END_SLACK_US && !has_attribute(player->page->document, player->node, "loop");
+           player->position_us >= player->duration_us - END_SLACK_US && !player->attr_loop;
 }
 
 static int autoplay_allowed(const MediaPlayer *player)
@@ -1786,6 +2182,15 @@ static int autoplay_allowed(const MediaPlayer *player)
         top = top->parent;
     return player_muted(player) || player->volume == 0 || top->user_activated || player->page->user_activated ||
            player->page->tab->process->media_autoplay;
+}
+
+// A user gesture reached this page or its top page: what lets unmuted media play.
+static int page_has_gesture(const MediaPlayer *player)
+{
+    const JsPage *top = player->page;
+    while (top->parent)
+        top = top->parent;
+    return top->user_activated || player->page->user_activated;
 }
 
 static void notify_playing(MediaPlayer *player)
@@ -1818,7 +2223,8 @@ static void set_ready_state(MediaPlayer *player, int ready)
         // canplaythrough, then autoplay's play and playing: the order browsers fire (WPT
         // ready-states/autoplay.html pins it).
         queue_event(player, EV_CANPLAYTHROUGH);
-        if (player->can_autoplay && player->paused && has_attribute(player->page->document, player->node, "autoplay") && autoplay_allowed(player)) {
+        if (player->can_autoplay && player->paused && player->attr_autoplay && autoplay_allowed(player)) {
+            player->muted_autoplaying = !page_has_gesture(player);
             set_paused(player, 0);
             queue_event(player, EV_PLAY);
             notify_playing(player);
@@ -1868,7 +2274,7 @@ static void seek_to(MediaPlayer *player, int64_t target);
 
 static void reached_end(MediaPlayer *player)
 {
-    if (has_attribute(player->page->document, player->node, "loop")) {
+    if (player->attr_loop) {
         seek_to(player, 0);
         return;
     }
@@ -1902,16 +2308,51 @@ static void seek_to(MediaPlayer *player, int64_t target)
     player->ended_handled = 0;
     player->position_us = target;
     queue_event(player, EV_SEEKING);
+    hold_mark(player->page, HOLD_SEEK);
     pipeline_reset(player);
     (void)running;
 }
 
 // ---- one tick --------------------------------------------------------------------------------------------
 
+// While an append or a removal runs with the lock let go (#108): no feeding, no ready state, no
+// end, nothing that reads the track buffers. What the decoders already hold keeps the picture
+// and the sound going, against the clock held at the end of the range the last full tick saw.
+static int64_t tick_busy(MediaPlayer *player, int64_t now)
+{
+    MediaResource *resource = player->resource;
+    pipe_drain(player, &resource->video, 1);
+    pipe_drain(player, &resource->audio, 0);
+    if (!resource->clock_running)
+        return 5;
+    if (resource->last_tick_ms > 0 && now - resource->last_tick_ms > player->tick_gap_max_ms)
+        player->tick_gap_max_ms = now - resource->last_tick_ms;
+    resource->last_tick_ms = now;
+    write_pcm(player);
+    int64_t time = clock_now(player);
+    if (time > resource->busy_limit_us)
+        time = resource->busy_limit_us;
+    if (time > player->position_us)
+        player->position_us = time;
+    present(player, player->position_us);
+    int64_t due = 5;
+    if (resource->frame_count > 0) {
+        int64_t until = (int64_t)((double)(resource->frames[0].pts_us - player->position_us) / 1000.0 / player->playback_rate);
+        due = until < 20 ? until : 20;
+    }
+    return due < 1 ? 1 : due;
+}
+
 static int64_t tick(MediaPlayer *player, int64_t now)
 {
     MediaResource *resource = player->resource;
     if (!resource || !resource->metadata || player->error_code == MEDIA_ERR_SRC_NOT_SUPPORTED)
+        return -1;
+    if (resource->tracks_busy)
+        return tick_busy(player, now);
+    // Parked off screen (#127): no decoder is fed, so none reopens, until it plays again. A paused
+    // element would otherwise decode the picture at its position, which is what we just let go.
+    if (player->offscreen_paused)
         return -1;
     // Feed and take output first: what the decoders hold decides what can be shown.
     pipe_feed(player, &resource->video, VIDEO_OUTSTANDING);
@@ -1939,8 +2380,15 @@ static int64_t tick(MediaPlayer *player, int64_t now)
             if (heard >= resource->sink_written || !resource->sink)
                 clock_to_wall(player);
         }
+        if (resource->last_tick_ms > 0 && now - resource->last_tick_ms > player->tick_gap_max_ms)
+            player->tick_gap_max_ms = now - resource->last_tick_ms;
+        resource->last_tick_ms = now;
         write_pcm(player);
         int64_t time = clock_now(player);
+        if (time > resource->clock_seen_us || resource->clock_moved_ms == 0) {
+            resource->clock_seen_us = time;
+            resource->clock_moved_ms = now;
+        }
         // The clock never passes buffered data: at its end it waits (or the media ended).
         MediaRange ranges[64];
         uint32_t count = element_buffered(player, ranges, 64);
@@ -1952,13 +2400,14 @@ static int64_t tick(MediaPlayer *player, int64_t now)
             }
         if (count == 0)
             limit = player->position_us;
+        resource->busy_limit_us = limit;
         if (time > limit)
             time = limit;
         player->position_us = time;
         if (has_ended(player) || (stream_complete(player) && limit != INT64_MAX && time >= limit && count > 0 && limit >= ranges[count - 1].end_us)) {
             if (player->duration_us != DURATION_NAN && player->duration_us != DURATION_INFINITE && time >= player->duration_us - 200000)
                 player->position_us = player->duration_us;
-            if (has_ended(player) || has_attribute(player->page->document, player->node, "loop")) {
+            if (has_ended(player) || player->attr_loop) {
                 present(player, player->position_us);
                 reached_end(player);
                 return 0;
@@ -2117,6 +2566,29 @@ static void source_monitor(MediaSourceObject *source)
     player->due_ms = 0;
 }
 
+// The SourceBuffer work of an append or a removal runs with the media lock let go (#108): a
+// 30 MB append parses for tens of ms, and the media thread must not wait for it. The attached
+// player's ticks keep off its track buffers meanwhile (tick_busy). Nothing else on the core
+// thread runs during it, so nothing else touches the SourceBuffer.
+static uint32_t buffer_work_begin(JsPage *page, MediaSourceObject *source)
+{
+    MediaPlayer *player = source->attached;
+    if (player && player->resource)
+        player->resource->tracks_busy++;
+    return script_begin(runtime_of(page));
+}
+
+static void buffer_work_end(JsPage *page, MediaSourceObject *source, MediaResource *resource, uint32_t depth, int kind)
+{
+    MediaRuntime *runtime = runtime_of(page);
+    script_end(runtime, depth);
+    if (runtime)
+        runtime->hold_kind = kind;  // what follows under the lock is still the append's (or removal's)
+    MediaPlayer *player = source->attached;
+    if (player && player->resource == resource && resource && resource->tracks_busy > 0)
+        resource->tracks_busy--;
+}
+
 static void run_append(JsPage *page, uint32_t buffer_id)
 {
     SourceBufferSlot *slot = slot_by_id(page, buffer_id);
@@ -2124,7 +2596,10 @@ static void run_append(JsPage *page, uint32_t buffer_id)
         return;
     MediaSourceObject *source = slot->source;
     MediaAppendResult result;
+    MediaResource *busy = source->attached ? source->attached->resource : NULL;
+    uint32_t depth = buffer_work_begin(page, source);
     int status = media_source_buffer_append(&slot->buffer, slot->pending, slot->pending_length, &result);
+    buffer_work_end(page, source, busy, depth, HOLD_APPEND);
     free(slot->pending);
     slot->pending = NULL;
     slot->pending_length = 0;
@@ -2172,7 +2647,10 @@ static void run_remove(JsPage *page, uint32_t buffer_id)
     SourceBufferSlot *slot = slot_by_id(page, buffer_id);
     if (!slot || slot->removed || !slot->updating || slot->pending_kind != TASK_REMOVE)
         return;
+    MediaResource *busy = slot->source->attached ? slot->source->attached->resource : NULL;
+    uint32_t depth = buffer_work_begin(page, slot->source);
     media_source_buffer_remove(&slot->buffer, slot->remove_start_us, slot->remove_end_us);
+    buffer_work_end(page, slot->source, busy, depth, HOLD_REMOVE);
     slot->updating = 0;
     queue_object_event(page, TASK_BUFFER, buffer_id, EV_UPDATE);
     queue_object_event(page, TASK_BUFFER, buffer_id, EV_UPDATEEND);
@@ -2246,12 +2724,134 @@ static void run_task(JsPage *page, MediaTask task)
     }
 }
 
-static int64_t run_page(JsPage *page)
+// Ticks the page's players that are due (or not waiting on a running clock); ms until the
+// earliest one wants the next tick, -1 none. The media thread's pass, or run_page inline.
+static int64_t tick_players(JsPage *page)
+{
+    MediaPage *media = page->media;
+    if (!media)
+        return -1;
+    int64_t now = now_ms(page);
+    int64_t next = -1;
+    for (uint32_t index = 0; index < media->player_count; index++) {
+        MediaPlayer *player = media->players[index];
+        if (!player->resource)
+            continue;
+        if (player->due_ms > now && player->resource->clock_running) {
+            int64_t wait = player->due_ms - now;
+            if (next < 0 || wait < next)
+                next = wait;
+            continue;
+        }
+        int64_t wait = tick(player, now);
+        player->due_ms = wait >= 0 ? now + wait : -1;
+        if (wait >= 0 && (next < 0 || wait < next))
+            next = wait;
+    }
+    return next;
+}
+
+// The media thread's pass over every page of the process (the lock held).
+static int64_t media_pass(MediaRuntime *runtime)
+{
+    int64_t next = -1;
+    for (uint32_t index = 0; index < runtime->page_count; index++) {
+        int64_t wait = tick_players(runtime->pages[index]);
+        if (wait >= 0 && (next < 0 || wait < next))
+            next = wait;
+    }
+    return next;
+}
+
+// Tasks that run page script: dispatched with the media lock let go (script_begin).
+static int task_runs_script(int kind)
+{
+    return kind == TASK_EVENT || kind == TASK_PROMISES || kind == TASK_SOURCE || kind == TASK_BUFFER || kind == TASK_LIST;
+}
+
+// ---- off-screen muted autoplay (#127, video.offscreen.pause) -------------------------------------------
+//
+// A muted video playing only by the muted-autoplay allowance is paused while its box is off
+// screen and its decoders are closed; it plays again when its box comes back into view.
+// That is what Chrome does, and it bounds a page of muted autoplay videos at the ones on
+// screen: deepmind.google's genie-4 blog played 13 1080p VP9 videos, 12 of them off screen,
+// at ~76 MB each (NOTES.md "#124"). The page sees it: pause, then play and playing, events it
+// would not get with the setting off. The top page only: a frame's box would have to be
+// mapped through its iframe's, which nothing here does yet. Checked at most every
+// OFFSCREEN_CHECK_MS, on the core thread, from the same layout pass getBoundingClientRect
+// uses (no pass at all while no player is a candidate).
+#define OFFSCREEN_CHECK_MS 250
+
+static const char *player_play(MediaPlayer *player, int with_promise);
+static void player_pause(MediaPlayer *player);
+
+static void offscreen_pause(MediaPlayer *player)
+{
+    player_pause(player);
+    player->offscreen_paused = 1;
+    MediaResource *resource = player->resource;
+    if (!resource)
+        return;
+    // The picture on the skin stays (shown_pts_us): the element keeps showing its last frame.
+    // pipeline_reset drops what was queued and makes feeding restart from the keyframe before
+    // the position, so the decoders reopen lazily in pipe_feed when it plays again.
+    pipeline_reset(player);
+    pipe_close(player->page, &resource->video);
+    pipe_close(player->page, &resource->audio);
+    for (uint32_t index = 0; index < DECODED_FRAMES; index++) {
+        free(resource->frames[index].pixels);
+        resource->frames[index].pixels = NULL;
+        resource->frames[index].capacity = 0;
+    }
+}
+
+static void offscreen_check(JsPage *page, MediaPage *media)
+{
+    if (!page->offscreen_video_pause || page->parent || !page->tab)
+        return;
+    int64_t now = now_ms(page);
+    if (media->offscreen_checked_ms && now - media->offscreen_checked_ms < OFFSCREEN_CHECK_MS)
+        return;
+    const float *viewport = page->tab->viewport;
+    if (viewport[1] <= 0)
+        return;  // no view yet: nothing can be said to be on screen
+    float top = viewport[3];
+    float bottom = top + viewport[1];
+    int checked = 0;
+    for (uint32_t index = 0; index < media->player_count; index++) {
+        MediaPlayer *player = media->players[index];
+        if (!player->video)
+            continue;
+        int playing_candidate = !player->paused && player->muted_autoplaying && player_muted(player);
+        if (!playing_candidate && !player->offscreen_paused)
+            continue;
+        checked = 1;
+        float box[4];
+        // No box (display: none, not in the tree) says nothing about the screen: left alone.
+        if (!js_page_node_box(page, player->node, box))
+            continue;
+        int on_screen = box[1] < bottom && box[1] + box[3] > top;
+        if (playing_candidate && !on_screen)
+            offscreen_pause(player);
+        else if (player->offscreen_paused && on_screen)
+            player_play(player, 0);
+    }
+    if (checked)
+        media->offscreen_checked_ms = now;
+}
+
+static int64_t run_page(JsPage *page, MediaRuntime *runtime)
 {
     collect(page);
     MediaPage *media = page->media;
     if (!media)
         return -1;
+    int threaded = runtime && runtime->threaded;
+    for (uint32_t index = 0; index < media->player_count; index++) {
+        mirror_attributes(media->players[index]);
+        drawing_sync(media->players[index]);
+    }
+    offscreen_check(page, media);
     int64_t next = -1;
     for (int round = 0; round < 8; round++) {
         // Tasks in order; tasks they queue run in the same drain (up to a bound per run).
@@ -2260,31 +2860,28 @@ static int64_t run_page(JsPage *page)
             MediaTask task = media->tasks[0];
             memmove(media->tasks, media->tasks + 1, (media->task_count - 1) * sizeof *media->tasks);
             media->task_count--;
-            run_task(page, task);
+            if (task_runs_script(task.kind)) {
+                uint32_t depth = script_begin(runtime);
+                run_task(page, task);
+                script_end(runtime, depth);
+            } else if (task.kind == TASK_APPEND || task.kind == TASK_REMOVE) {
+                hold_split(runtime, task.kind == TASK_APPEND ? HOLD_APPEND : HOLD_REMOVE);
+                run_task(page, task);
+                hold_split(runtime, HOLD_OTHER);
+            } else {
+                run_task(page, task);
+            }
             ran++;
             if (!page->media)
                 return -1;
         }
-        int64_t now = now_ms(page);
-        next = -1;
-        for (uint32_t index = 0; index < media->player_count; index++) {
-            MediaPlayer *player = media->players[index];
-            if (!player->resource)
-                continue;
-            if (player->due_ms > now && player->resource->clock_running) {
-                int64_t wait = player->due_ms - now;
-                if (next < 0 || wait < next)
-                    next = wait;
-                continue;
-            }
-            int64_t wait = tick(player, now);
-            player->due_ms = wait >= 0 ? now + wait : -1;
-            if (wait >= 0 && (next < 0 || wait < next))
-                next = wait;
-        }
+        // With a media thread the ticks are its; inline, they run here between task drains.
+        next = threaded ? -1 : tick_players(page);
         if (media->task_count == 0)
             break;
     }
+    for (uint32_t index = 0; index < media->player_count; index++)
+        drawing_sync(media->players[index]);
     if (media->task_count > 0)
         next = 0;
     return next;
@@ -2293,7 +2890,7 @@ static int64_t run_page(JsPage *page)
 // HTML "await a stable state": the resource selection algorithm's waiting part runs when the
 // script that started it has finished (js_run_pending_jobs, the microtask checkpoint), not at the
 // next run of the media core: the next <script> already sees networkState EMPTY or LOADING.
-void media_stable_state(JsPage *page)
+static void stable_state(JsPage *page)
 {
     MediaPage *media = page->media;
     for (uint32_t index = 0; media && index < media->task_count;) {
@@ -2324,19 +2921,49 @@ void media_stable_state(JsPage *page)
         media = page->media;
     }
     for (uint32_t index = 0; index < page->frame_count; index++)
-        media_stable_state(page->frames[index]);
+        stable_state(page->frames[index]);
+}
+
+// Media anywhere in this page or its frames (read on the core thread, which alone writes these).
+static int tree_has_media(const JsPage *page)
+{
+    if (page->media || (page->document && page->document->media_elements_made > 0))
+        return 1;
+    for (uint32_t index = 0; index < page->frame_count; index++)
+        if (tree_has_media(page->frames[index]))
+            return 1;
+    return 0;
+}
+
+void media_stable_state(JsPage *page)
+{
+    if (!tree_has_media(page))
+        return;
+    MediaRuntime *runtime = media_enter(page, HOLD_OTHER);
+    stable_state(page);
+    media_leave(runtime);
+}
+
+static int64_t page_run(JsPage *page, MediaRuntime *runtime)
+{
+    int64_t next = -1;
+    if (page->document && (page->media || page->document->media_elements_made > 0))
+        next = run_page(page, runtime);
+    for (uint32_t index = 0; index < page->frame_count; index++) {
+        int64_t frame_next = page_run(page->frames[index], runtime);
+        if (frame_next >= 0 && (next < 0 || frame_next < next))
+            next = frame_next;
+    }
+    return next;
 }
 
 int64_t media_page_run(JsPage *page)
 {
-    int64_t next = -1;
-    if (page->document && (page->media || page->document->media_elements_made > 0))
-        next = run_page(page);
-    for (uint32_t index = 0; index < page->frame_count; index++) {
-        int64_t frame_next = media_page_run(page->frames[index]);
-        if (frame_next >= 0 && (next < 0 || frame_next < next))
-            next = frame_next;
-    }
+    if (!tree_has_media(page))
+        return -1;
+    MediaRuntime *runtime = media_enter(page, HOLD_OTHER);
+    int64_t next = page_run(page, runtime);
+    media_leave(runtime);
     return next;
 }
 
@@ -2345,6 +2972,8 @@ void media_page_gone(JsPage *page)
     MediaPage *media = page->media;
     if (!media)
         return;
+    MediaRuntime *runtime = media_enter(page, HOLD_PAGE_END);
+    runtime_remove_page(runtime, page);
     for (uint32_t index = 0; index < media->player_count; index++) {
         MediaPlayer *player = media->players[index];
         resource_end(player);
@@ -2354,8 +2983,12 @@ void media_page_gone(JsPage *page)
     for (uint32_t index = 0; index < media->slot_count; index++)
         if (!media->slots[index]->removed)
             slot_release(media->slots[index]);
+    free(media->tasks);
+    media->tasks = NULL;
     media->task_count = 0;
+    media->task_capacity = 0;
     page->media = NULL;
+    media_leave(runtime);
 }
 
 void media_attribute_changed(JsPage *page, uint32_t node, const char *name, size_t name_length)
@@ -2368,16 +3001,22 @@ void media_attribute_changed(JsPage *page, uint32_t node, const char *name, size
         return;  // a <source>'s src changing does nothing until the next selection (HTML)
     if (tag != TAG_VIDEO && tag != TAG_AUDIO)
         return;
+    MediaRuntime *runtime = media_enter(page, HOLD_OTHER);
+    MediaPlayer *existing = player_for(page, node);
+    if (existing)
+        mirror_attributes(existing);  // loop, autoplay, controls, muted: what a tick reads
     if (name_length == 3 && memcmp(name, "src", 3) == 0) {
         MediaPlayer *player = player_make(page, node);
         if (player && has_attribute(document, node, "src"))
             load_algorithm(player);
+        media_leave(runtime);
         return;
     }
     if ((name_length == 8 && memcmp(name, "controls", 8) == 0) || (name_length == 6 && memcmp(name, "poster", 6) == 0)) {
         page->dirty = 1;
         document->layout_generation++;
     }
+    media_leave(runtime);
 }
 
 void media_node_inserted(JsPage *page, uint32_t parent, uint32_t node)
@@ -2387,13 +3026,13 @@ void media_node_inserted(JsPage *page, uint32_t parent, uint32_t node)
         return;
     if (!is_media_element(document, parent))
         return;
+    MediaRuntime *runtime = media_enter(page, HOLD_OTHER);
     MediaPlayer *player = player_make(page, parent);
-    if (!player)
-        return;
-    if (player->network_state == NETWORK_EMPTY && !has_attribute(document, parent, "src"))
+    if (player && player->network_state == NETWORK_EMPTY && !has_attribute(document, parent, "src"))
         load_algorithm(player);
-    else if (player->network_state == NETWORK_NO_SOURCE && player->selection_children && player->source_child == NODE_NONE)
+    else if (player && player->network_state == NETWORK_NO_SOURCE && player->selection_children && player->source_child == NODE_NONE)
         try_next_child(player);
+    media_leave(runtime);
 }
 
 void media_subtree_removed(JsPage *page, uint32_t root)
@@ -2401,6 +3040,7 @@ void media_subtree_removed(JsPage *page, uint32_t root)
     MediaPage *media = page->media;
     if (!media)
         return;
+    MediaRuntime *runtime = media_enter(page, HOLD_OTHER);
     const Document *document = page->document;
     for (uint32_t index = 0; index < media->player_count; index++) {
         MediaPlayer *player = media->players[index];
@@ -2415,11 +3055,18 @@ void media_subtree_removed(JsPage *page, uint32_t root)
             task->player = player->index;
         }
     }
+    media_leave(runtime);
 }
 
+// Written under the lock: the media thread reads it (autoplay_allowed, at HAVE_ENOUGH_DATA).
 void media_user_activation(JsPage *page)
 {
+    MediaRuntime *runtime = runtime_of(page);
+    if (runtime)
+        pthread_mutex_lock(&runtime->lock);
     page->user_activated = 1;
+    if (runtime)
+        pthread_mutex_unlock(&runtime->lock);
 }
 
 // ---- the element's natives (media.js) ------------------------------------------------------------------------
@@ -2488,10 +3135,9 @@ static JSValue native_get(JSContext *context, JSValueConst this_value, int argum
         return JS_NewString(context, player->error_message);
     case FIELD_VIDEO_WIDTH:
     case FIELD_VIDEO_HEIGHT: {
-        const DocumentMedia *drawing = drawing_of(player);
-        if (!drawing || player->ready_state == HAVE_NOTHING)
+        if (player->ready_state == HAVE_NOTHING)
             return JS_NewInt32(context, 0);
-        return JS_NewInt32(context, (int32_t)(field == FIELD_VIDEO_WIDTH ? drawing->natural_width : drawing->natural_height));
+        return JS_NewInt32(context, (int32_t)(field == FIELD_VIDEO_WIDTH ? player->natural_width : player->natural_height));
     }
     case FIELD_CURRENT_SRC:
         return JS_NewString(context, player->current_src ? player->current_src : "");
@@ -2595,7 +3241,9 @@ static const char *player_play(MediaPlayer *player, int with_promise)
     }
     if (has_ended(player))
         seek_to(player, 0);
+    player->offscreen_paused = 0;
     if (player->paused) {
+        player->muted_autoplaying = !page_has_gesture(player);
         set_paused(player, 0);
         queue_event(player, EV_PLAY);
         if (player->ready_state <= HAVE_CURRENT_DATA)
@@ -2616,6 +3264,7 @@ static void player_pause(MediaPlayer *player)
     if (player->network_state == NETWORK_EMPTY)
         load_algorithm(player);
     player->can_autoplay = 0;
+    player->offscreen_paused = 0;
     if (!player->paused) {
         clock_stop(player);
         set_paused(player, 1);
@@ -2658,14 +3307,14 @@ int media_controls_tap(JsPage *page, uint32_t node)
         node = document->nodes[node].parent;
     if (node == NODE_NONE || node >= document->node_count || !has_attribute(document, node, "controls"))
         return 0;
+    MediaRuntime *runtime = media_enter(page, HOLD_OTHER);
     MediaPlayer *player = player_make(page, node);
-    if (!player)
-        return 0;
-    if (player->paused)
+    if (player && player->paused)
         player_play(player, 0);
-    else
+    else if (player)
         player_pause(player);
-    return 1;
+    media_leave(runtime);
+    return player != NULL;
 }
 
 static JSValue native_load(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments)
@@ -3146,8 +3795,14 @@ static JSValue native_buffer_append(JSContext *context, JSValueConst this_value,
     uint8_t *copy = malloc(length > 0 ? length : 1);
     if (!copy)
         return JS_NewString(context, "QuotaExceededError");
-    if (length)
+    if (length) {
+        // Tens of MB copy for ms: not with the media thread waiting (#108). The bytes are the
+        // page's ArrayBuffer; only this thread runs script, so nothing changes them meanwhile.
+        MediaRuntime *runtime = runtime_of(page);
+        uint32_t depth = script_begin(runtime);
         memcpy(copy, bytes + offset, length);
+        script_end(runtime, depth);
+    }
     slot->pending = copy;
     slot->pending_length = length;
     slot->updating = 1;
@@ -3365,26 +4020,39 @@ static JSValue native_is_type_supported(JSContext *context, JSValueConst this_va
     return JS_NewBool(context, mse_supported(answer, format));
 }
 
+static const struct {
+    const char *name;
+    JSCFunction *function;
+    int length;
+} media_natives[] = {
+    {"get", native_get, 2}, {"set", native_set, 3}, {"play", native_play, 1}, {"pause", native_pause, 1}, {"load", native_load, 1},
+    {"ranges", native_ranges, 2}, {"canPlayType", native_can_play_type, 1}, {"isTypeSupported", native_is_type_supported, 1},
+    {"sourceCreate", native_source_create, 0}, {"sourceState", native_source_state, 1}, {"sourceSetDuration", native_source_set_duration, 2},
+    {"sourceAdd", native_source_add, 2}, {"sourceRemove", native_source_remove, 2}, {"sourceEnd", native_source_end, 2},
+    {"sourceLive", native_source_live, 3}, {"urlRegister", native_url_register, 2}, {"urlRevoke", native_url_revoke, 1},
+    {"bufferAppend", native_buffer_append, 2}, {"bufferAbort", native_buffer_abort, 1}, {"bufferRemove", native_buffer_remove, 3},
+    {"bufferGet", native_buffer_get, 1}, {"bufferSet", native_buffer_set, 3}, {"bufferRanges", native_buffer_ranges, 1},
+    {"bufferChangeType", native_buffer_change_type, 2},
+};
+
+// Every native runs with the media lock held (#108): one place takes it, so no native can
+// return early past an unlock.
+static JSValue native_locked(JSContext *context, JSValueConst this_value, int argument_count, JSValueConst *arguments, int which)
+{
+    JsPage *page = JS_GetContextOpaque(context);
+    MediaRuntime *runtime = page ? media_enter(page, HOLD_OTHER) : NULL;
+    JSValue result = media_natives[which].function(context, this_value, argument_count, arguments);
+    media_leave(runtime);
+    return result;
+}
+
 JSValue js_media_natives(JSContext *context)
 {
     JSValue natives = JS_NewObject(context);
-    static const struct {
-        const char *name;
-        JSCFunction *function;
-        int length;
-    } functions[] = {
-        {"get", native_get, 2}, {"set", native_set, 3}, {"play", native_play, 1}, {"pause", native_pause, 1}, {"load", native_load, 1},
-        {"ranges", native_ranges, 2}, {"canPlayType", native_can_play_type, 1}, {"isTypeSupported", native_is_type_supported, 1},
-        {"sourceCreate", native_source_create, 0}, {"sourceState", native_source_state, 1}, {"sourceSetDuration", native_source_set_duration, 2},
-        {"sourceAdd", native_source_add, 2}, {"sourceRemove", native_source_remove, 2}, {"sourceEnd", native_source_end, 2},
-        {"sourceLive", native_source_live, 3}, {"urlRegister", native_url_register, 2}, {"urlRevoke", native_url_revoke, 1},
-        {"bufferAppend", native_buffer_append, 2}, {"bufferAbort", native_buffer_abort, 1}, {"bufferRemove", native_buffer_remove, 3},
-        {"bufferGet", native_buffer_get, 1}, {"bufferSet", native_buffer_set, 3}, {"bufferRanges", native_buffer_ranges, 1},
-        {"bufferChangeType", native_buffer_change_type, 2},
-    };
-    for (size_t index = 0; index < sizeof functions / sizeof functions[0]; index++)
-        JS_SetPropertyStr(context, natives, functions[index].name,
-                          JS_NewCFunction(context, functions[index].function, functions[index].name, functions[index].length));
+    for (size_t index = 0; index < sizeof media_natives / sizeof media_natives[0]; index++)
+        JS_SetPropertyStr(context, natives, media_natives[index].name,
+                          JS_NewCFunctionMagic(context, native_locked, media_natives[index].name, media_natives[index].length, JS_CFUNC_generic_magic,
+                                               (int)index));
     return natives;
 }
 
@@ -3415,8 +4083,16 @@ static uint32_t reports_of(JsPage *page, MediaReport *reports, uint32_t at, uint
         report->frames_decoded = player->frames_decoded;
         report->frames_shown = player->frames_shown;
         report->frames_dropped = player->frames_dropped;
+        report->frames_superseded = player->frames_superseded;
+        report->frames_late = player->frames_late;
+        report->picture_gap_max_ms = player->picture_gap_max_ms;
+        report->tick_gap_max_ms = player->tick_gap_max_ms;
+        report->sink_dry = player->sink_dry;
+        report->clock_moved_ago_ms = -1;
         if (!resource)
             continue;
+        report->clock_running = resource->clock_running;
+        report->clock_moved_ago_ms = resource->clock_moved_ms > 0 ? now_ms(page) - resource->clock_moved_ms : -1;
         MediaPipe *pipes[2] = {&resource->video, &resource->audio};
         for (int kind = 0; kind < 2; kind++) {
             report->decoder_open[kind] = pipes[kind]->decoder != 0;
@@ -3453,9 +4129,75 @@ static uint32_t reports_of(JsPage *page, MediaReport *reports, uint32_t at, uint
     return at;
 }
 
+static int compare_int64(const void *a, const void *b)
+{
+    int64_t left = *(const int64_t *)a;
+    int64_t right = *(const int64_t *)b;
+    return left < right ? -1 : left > right;
+}
+
+int js_process_media_due(JsProcess *process)
+{
+    MediaRuntime *runtime = process ? process->media_runtime : NULL;
+    if (!runtime || !runtime->threaded)
+        return 0;
+    pthread_mutex_lock(&runtime->lock);
+    int due = runtime->core_due;
+    runtime->core_due = 0;
+    pthread_mutex_unlock(&runtime->lock);
+    return due;
+}
+
+void js_process_media_status(JsProcess *process, char *text, size_t capacity)
+{
+    const Platform *platform = process ? process->platform : NULL;
+    if (!platform || !platform->media_status)
+        return;
+    MediaRuntime *runtime = process->media_runtime;
+    if (runtime)
+        pthread_mutex_lock(&runtime->lock);
+    platform->media_status(platform->context, text, capacity);
+    if (runtime)
+        pthread_mutex_unlock(&runtime->lock);
+}
+
+void js_tab_media_runtime(JsTab *tab, MediaRuntimeReport *report)
+{
+    memset(report, 0, sizeof *report);
+    MediaRuntime *runtime = tab->process->media_runtime;
+    if (!runtime)
+        return;
+    pthread_mutex_lock(&runtime->lock);
+    report->exists = 1;
+    report->threaded = runtime->threaded;
+    report->passes = runtime->passes;
+    report->pass_longest_us = runtime->pass_longest_us;
+    for (int kind = 0; kind < HOLD_KINDS; kind++) {
+        const MediaHolds *holds = &runtime->holds[kind];
+        MediaHoldReport *out = &report->holds[kind];
+        out->kind = hold_names[kind];
+        out->count = holds->count;
+        out->longest_us = holds->longest_us;
+        uint32_t kept = holds->count < HOLD_SAMPLES ? (uint32_t)holds->count : HOLD_SAMPLES;
+        if (kept > 0) {
+            int64_t sorted[HOLD_SAMPLES];
+            memcpy(sorted, holds->samples, kept * sizeof sorted[0]);
+            qsort(sorted, kept, sizeof sorted[0], compare_int64);
+            out->p99_us = sorted[(kept * 99) / 100 < kept ? (kept * 99) / 100 : kept - 1];
+        }
+    }
+    pthread_mutex_unlock(&runtime->lock);
+}
+
 uint32_t js_tab_media_reports(JsTab *tab, MediaReport *reports, uint32_t capacity)
 {
     if (!tab->page)
         return 0;
-    return reports_of(tab->page, reports, 0, capacity);
+    MediaRuntime *runtime = tab->process->media_runtime;
+    if (runtime)
+        pthread_mutex_lock(&runtime->lock);
+    uint32_t count = reports_of(tab->page, reports, 0, capacity);
+    if (runtime)
+        pthread_mutex_unlock(&runtime->lock);
+    return count;
 }

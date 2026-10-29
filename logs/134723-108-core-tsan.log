@@ -1,0 +1,252 @@
+/home/meliksah/projects/browser-wt/vthread/out/tmp-w-e3bf35/frozen-core/src/c/error_log.c: In function ‘format_into’:
+/home/meliksah/projects/browser-wt/vthread/out/tmp-w-e3bf35/frozen-core/src/c/error_log.c:229:13: warning: ‘atomic_thread_fence’ is not supported with ‘-fsanitize=thread’ [-Wtsan]
+  229 |             __atomic_thread_fence(__ATOMIC_ACQUIRE);
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+== tsan media_element
+PASS parsed_video_event_sequence
+PASS metadata_attributes
+PASS progress_seen
+PASS play_promise_resolves
+PASS plays_to_the_end
+PASS event_sequence_through_end
+PASS frames_reach_the_skin
+PASS video_decoder_knows_its_surface
+PASS playback_quality
+PASS audio_sink_drives_the_clock
+PASS seek_events
+PASS seek_position
+PASS loop_seeks_to_start
+PASS unmuted_play_without_gesture_rejects
+PASS can_play_type
+PASS errors_not_media_and_missing
+PASS about_media_lists_the_element
+PASS about_media_shows_the_pace
+PASS navigation_ends_media_resources
+PASS about_media_platform_counts
+PASS source_children_selection
+PASS mp3_audio_plays_to_its_end
+PASS audio_element_has_no_video_size
+PASS muted_audio_plays
+PASS sink_told_muted
+PASS sink_told_new_volume
+PASS sink_told_only_on_change
+PASS controls_video_ready
+PASS tap_on_controls_plays_unmuted
+PASS second_tap_pauses
+PASS no_decoders_can_play_type
+PASS no_decoders_element_errors
+PASS is_type_supported
+PASS mse_open_append_end
+PASS mse_element_ready
+PASS mse_plays_to_the_end
+PASS mse_add_source_buffer_unsupported
+PASS mse_not_supported_error
+  (stalled 1000 ms: inline (before #108) 0 pictures, longest gap 802 ms; media thread 19 pictures, longest gap 46 ms, worst A/V 6 ms over 19; inline stall 1002 ms)
+PASS stall_pictures_keep_coming
+PASS stall_longest_picture_gap
+PASS stall_av_sync_within_bound
+PASS threaded_seek_events
+PASS threaded_seek_shows_nothing_older
+PASS threaded_switch_plays
+PASS threaded_switch_old_pictures_stop
+PASS threaded_events_reach_the_page_on_time
+PASS threaded_pause_play
+PASS about_media_threaded
+PASS threaded_switch_mse_plays
+PASS threaded_switch_mse_appended
+PASS threaded_switch_mse_plays_on
+  (inline: across the switch: 49 pictures, pts 250..2583 ms, longest gap 375 ms, 0 backwards; decoders opened 1 -> 2)
+PASS inline_switch_mse_reopens_once
+PASS threaded_switch_mse_plays
+PASS threaded_switch_mse_appended
+PASS threaded_switch_mse_plays_on
+  (media thread: across the switch: 49 pictures, pts 250..2583 ms, longest gap 375 ms, 0 backwards; decoders opened 1 -> 2)
+PASS threaded_switch_mse_reopens_once
+PASS inline_mse_plays
+PASS inline_mse_huge_appended
+  (inline: 30001884 bytes appended in 868 ms (append task to updateend); pictures in that span 0, longest gap 868 ms; core holds of the media lock: append 6, longest 61.8 ms, p99 61.8 ms; other longest 4.9 ms)
+PASS threaded_mse_plays
+PASS threaded_mse_huge_appended
+  (media thread: 30001884 bytes appended in 970 ms (append task to updateend); pictures in that span 13, longest gap 452 ms; core holds of the media lock: append 6, longest 81.2 ms, p99 81.2 ms; other longest 1.4 ms)
+suite media_element: passed 60 failed 0 skipped 0
+/home/meliksah/projects/browser-wt/vthread/out/tmp-w-e3bf35/frozen-core/src/c/error_log.c: In function ‘format_into’:
+/home/meliksah/projects/browser-wt/vthread/out/tmp-w-e3bf35/frozen-core/src/c/error_log.c:229:13: warning: ‘atomic_thread_fence’ is not supported with ‘-fsanitize=thread’ [-Wtsan]
+  229 |             __atomic_thread_fence(__ATOMIC_ACQUIRE);
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+== tsan about
+PASS inspected_page_loads
+PASS second_tab_opens
+PASS about_url_names_the_previous_tab
+PASS about_heading
+PASS about_links_every_page
+PASS about_names_inspected_tab
+PASS about_fits_412
+PASS about_no_uncaught
+PASS dom_url
+PASS dom_counts_every_element
+PASS dom_tree_is_collapsible
+PASS dom_rows_name_tags
+PASS dom_body_has_computed_style
+PASS dom_fits_412
+PASS dom_no_uncaught
+PASS dom_subtree_roots_at_node
+PASS layout_row_per_box
+PASS layout_at_inspected_width
+PASS layout_wireframe
+PASS layout_fits_412
+PASS layout_no_uncaught
+PASS displaylist_row_per_item
+PASS displaylist_kinds
+PASS displaylist_clip_column
+PASS displaylist_fits_412
+PASS displaylist_no_uncaught
+PASS memory_every_lifetime
+PASS memory_high_water
+PASS memory_inspected_page_arena
+PASS memory_fits_412
+PASS memory_no_uncaught
+PASS fetch_requests_started
+PASS fetch_bytes_received
+PASS fetch_none_in_flight
+PASS fetch_cancelled_row
+PASS fetch_fits_412
+PASS fetch_no_uncaught
+PASS scriptcache_none_without_directory
+PASS scriptcache_fits_412
+PASS workers_page
+PASS workers_fits_412
+PASS timing_layout_passes
+PASS timing_inspected_first_paint
+PASS timing_fits_412
+PASS timing_no_uncaught
+PASS log_shows_entries
+PASS log_fits_412
+PASS log_no_uncaught
+PASS about_link_followed_from_about_page
+PASS unknown_about_page
+PASS explicit_tab_wins
+PASS missing_tab_said
+PASS navigate_post_takes_about
+PASS about_blank_is_empty
+PASS inspected_display_list_unchanged
+PASS inspected_page_arena_untouched
+PASS inspected_dom_unchanged
+PASS web_page_link_to_about_refused
+PASS same_tab_url
+PASS same_tab_inspects_the_page_it_replaces
+PASS back_from_about_page
+PASS scriptcache_misses
+PASS scriptcache_entries_name_urls
+PASS scriptcache_writer_queue_row
+PASS scriptcache_entries_fits_412
+PASS scriptcache_no_uncaught
+PASS worker_page_runs
+PASS workers_lists_running_worker
+PASS workers_counts_threads
+PASS workers_list_fits_412
+PASS workers_no_uncaught
+PASS workers_terminated_let_go
+suite about: passed 72 failed 0 skipped 0
+/home/meliksah/projects/browser-wt/vthread/out/tmp-w-e3bf35/frozen-core/src/c/error_log.c: In function ‘format_into’:
+/home/meliksah/projects/browser-wt/vthread/out/tmp-w-e3bf35/frozen-core/src/c/error_log.c:229:13: warning: ‘atomic_thread_fence’ is not supported with ‘-fsanitize=thread’ [-Wtsan]
+  229 |             __atomic_thread_fence(__ATOMIC_ACQUIRE);
+      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+== tsan browser
+PASS command_names_unique
+PASS command_rows_complete
+PASS command_find_by_name
+PASS command_find_rejects_other_names
+PASS command_table_has_every_action
+PASS command_rows_match_about_pages
+PASS palette_holds_every_command
+PASS palette_lists_every_command_in_table_order
+PASS palette_prefix_ranks_first
+PASS palette_word_starts_rank_first
+PASS palette_needs_no_space
+PASS palette_ignores_case
+PASS palette_subsequence_across_words
+PASS palette_ties_go_to_the_shorter_name
+PASS palette_no_match_lists_nothing
+PASS palette_argument_after_the_word
+PASS palette_trims_spaces
+PASS palette_lists_about_pages
+PASS palette_filters_about_pages
+PASS palette_unknown_page_is_an_address
+PASS palette_address_lists_nothing
+PASS win32_bindings_resolve
+PASS win32_names_only_from_bindings
+PASS android_bindings_resolve
+PASS android_names_only_from_constants
+PASS linux_bindings_resolve
+PASS linux_names_only_from_bindings
+PASS m24_profile_copied
+PASS m24_first_start_tabs
+PASS m24_first_start_history
+PASS m24_first_start_console
+PASS m24_first_start_stored_page_served
+PASS m24_first_start_cookies_sent
+PASS m24_first_start_search_engine_in_config
+PASS m24_config_written
+PASS m24_session_v4_without_settings
+PASS m24_second_start_tabs
+PASS m24_second_start_history
+PASS m24_second_start_console
+PASS m24_second_start_stored_page_served
+PASS m24_second_start_cookies_sent
+PASS m24_second_start_search_engine_in_config
+PASS m24_pages_and_cookies_untouched
+PASS fixture_example_loads
+PASS fixture_example_title
+PASS fixture_example_presented
+PASS fixture_example_chrome
+PASS typed_address_loads_hackernews
+PASS hackernews_sheet_applied
+PASS typed_url_in_chrome
+PASS back_returns
+PASS text_width_cyrillic_regular
+PASS text_width_cyrillic_bold
+PASS text_width_cyrillic_accent_regular
+PASS text_width_cyrillic_accent_bold
+PASS text_width_greek_regular
+PASS text_width_greek_bold
+PASS text_width_armenian_regular
+PASS text_width_armenian_bold
+PASS text_width_hebrew_points_regular
+PASS text_width_hebrew_points_bold
+PASS text_width_thai_regular
+PASS text_width_thai_bold
+PASS text_each_letter_measured_once
+PASS text_relayout_measures_nothing
+PASS text_canvas_measure
+PASS background_title_starts
+PASS background_tab_title_updates_label
+PASS core_thread_scratch_freed
+PASS console_collapses_repeats_unit
+PASS console_collapses_across_appends
+PASS console_form_feed_clears
+PASS console_repeat_after_clear
+PASS console_partial_line_not_collapsed
+PASS console_capped_on_character_boundary
+PASS redirect_location_percent_encoded
+PASS status_429_keeps_page
+PASS navigation_sec_fetch_headers
+PASS script_sec_fetch_headers
+PASS inserted_script_fetched_like_m18
+PASS fetch_for_script
+PASS script_over_5_mb_runs_whole
+ThreadSanitizer:DEADLYSIGNAL
+==752165==ERROR: ThreadSanitizer: SEGV on unknown address 0x72c000040000 (pc 0x7ffff6cc0db4 bp 0x5555557791da sp 0x7ffff0babf68 T752314)
+==752165==The signal is caused by a READ memory access.
+    #0 <null> <null> (libc.so.6+0xb4db4) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+    #1 <null> <null> (libc.so.6+0x8e171) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+    #2 __isoc23_vsscanf <null> (libc.so.6+0x59487) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+    #3 __isoc23_vsscanf ../../../../src/libsanitizer/sanitizer_common/sanitizer_common_interceptors.inc:1503 (libtsan.so.2+0x5c6e1) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #4 __isoc23_sscanf ../../../../src/libsanitizer/sanitizer_common/sanitizer_common_interceptors.inc:1535 (libtsan.so.2+0x5d348) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #5 http_main /home/meliksah/projects/browser-wt/vthread/out/tmp-w-e3bf35/frozen-core/src/host/host_platform.c:296 (test_browser+0x4673d) (BuildId: f9e3df52b6b3715cc7c33ac0e526672ca8d63a32)
+    #6 __tsan_thread_start_func ../../../../src/libsanitizer/tsan/tsan_interceptors_posix.cpp:1012 (libtsan.so.2+0x4bf49) (BuildId: 99ef88596cb10a8ccf307fe1a9070f66a44b1624)
+    #7 <null> <null> (libc.so.6+0x928ba) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+    #8 <null> <null> (libc.so.6+0x110537) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+
+ThreadSanitizer can not provide additional info.
+SUMMARY: ThreadSanitizer: SEGV (/lib/x86_64-linux-gnu/libc.so.6+0xb4db4) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc) 
+==752165==ABORTING

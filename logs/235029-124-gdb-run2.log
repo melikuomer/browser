@@ -1,0 +1,116 @@
+Running as unit: oom124i.scope; invocation ID: 65bc02b021d74d24ad374c33a603378d
+Dprintf 1 at 0x12784a3: file /home/meliksah/projects/browser-wt/oom/src/c/browser_load.c, line 534.
+Dprintf 2 at 0x1278745: file /home/meliksah/projects/browser-wt/oom/src/c/browser_load.c, line 710.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+[New Thread 0x7fffed9b56c0 (LWP 657068)]
+[New Thread 0x7fffec9b46c0 (LWP 657069)]
+[New Thread 0x7fffe7fff6c0 (LWP 657070)]
+[New Thread 0x7fffe77fe6c0 (LWP 657071)]
+[New Thread 0x7fffec1b36c0 (LWP 657072)]
+[Thread 0x7fffec1b36c0 (LWP 657072) exited]
+[New Thread 0x7fffec1b36c0 (LWP 657075)]
+[New Thread 0x7fffe72fc6c0 (LWP 657076)]
+[New Thread 0x7fffe71fb6c0 (LWP 657077)]
+[New Thread 0x7fffe70fa6c0 (LWP 657078)]
+[Thread 0x7fffe70fa6c0 (LWP 657078) exited]
+[Thread 0x7fffe72fc6c0 (LWP 657076) exited]
+[Thread 0x7fffec1b36c0 (LWP 657075) exited]
+[Thread 0x7fffe71fb6c0 (LWP 657077) exited]
+[New Thread 0x7fffe71fb6c0 (LWP 657092)]
+[New Thread 0x7fffec1b36c0 (LWP 657093)]
+[New Thread 0x7fffe6c9a6c0 (LWP 657094)]
+LOAD_FRAME frame=8589936084 url=https://www.youtube.com/embed/sFfPkUJd_Jk?enablejsapi=1&rel=0&origin=https%3A%2F%2Fdeepmind.google
+[New Thread 0x7fffe72fc6c0 (LWP 657095)]
+[New Thread 0x7fffe70fa6c0 (LWP 657096)]
+[New Thread 0x7fffe6ff96c0 (LWP 657097)]
+[New Thread 0x7fffe64996c0 (LWP 657098)]
+[Thread 0x7fffe70fa6c0 (LWP 657096) exited]
+[Thread 0x7fffe6ff96c0 (LWP 657097) exited]
+LOAD_FRAME frame=8589936084 url=https://www.youtube.com/embed/sFfPkUJd_Jk?enablejsapi=1&rel=0&origin=https%3A%2F%2Fdeepmind.google&playsinline=1
+[New Thread 0x7fffe6ff96c0 (LWP 657099)]
+[New Thread 0x7fffe70fa6c0 (LWP 657100)]
+[New Thread 0x7fffe6df76c0 (LWP 657101)]
+[New Thread 0x7fffe61d76c0 (LWP 657102)]
+[New Thread 0x7fffe60d66c0 (LWP 657103)]
+[New Thread 0x7fffe5fd56c0 (LWP 657104)]
+[New Thread 0x7fffe5ed46c0 (LWP 657105)]
+[New Thread 0x7fffe5dd36c0 (LWP 657106)]
+[New Thread 0x7fffe5cd26c0 (LWP 657107)]
+[New Thread 0x7fffe5bd16c0 (LWP 657108)]
+[New Thread 0x7fffe5ad06c0 (LWP 657109)]
+[New Thread 0x7fffe59cf6c0 (LWP 657110)]
+[New Thread 0x7fffe58ce6c0 (LWP 657111)]
+[New Thread 0x7fffe57cd6c0 (LWP 657112)]
+[New Thread 0x7fffe56cc6c0 (LWP 657113)]
+[Thread 0x7fffe57cd6c0 (LWP 657112) exited]
+[New Thread 0x7fffe57cd6c0 (LWP 657114)]
+[Thread 0x7fffe71fb6c0 (LWP 657092) exited]
+[Thread 0x7fffec1b36c0 (LWP 657093) exited]
+[Thread 0x7fffe72fc6c0 (LWP 657095) exited]
+FRAME_ANSWER load=0x7fffe9372020 frame=8589936084 phase=0 scripts=0 url=https://www.youtube.com/embed/sFfPkUJd_Jk?enablejsapi=1&rel=0&origin=https%3A%2F%2Fdeepmind.google
+[New Thread 0x7fffe72fc6c0 (LWP 657117)]
+[New Thread 0x7fffec1b36c0 (LWP 657118)]
+[New Thread 0x7fffe71fb6c0 (LWP 657119)]
+[New Thread 0x7fffe55cb6c0 (LWP 657120)]
+[Thread 0x7fffe72fc6c0 (LWP 657117) exited]
+[New Thread 0x7fffe54ca6c0 (LWP 657121)]
+[New Thread 0x7fffe4cc96c0 (LWP 657122)]
+[New Thread 0x7fffaffff6c0 (LWP 657123)]
+[New Thread 0x7fffad2596c0 (LWP 657124)]
+[New Thread 0x7fffaca586c0 (LWP 657125)]
+[New Thread 0x7fffa7fff6c0 (LWP 657126)]
+[New Thread 0x7fff9ab176c0 (LWP 657127)]
+[New Thread 0x7fff9a3166c0 (LWP 657128)]
+[New Thread 0x7fff99b156c0 (LWP 657129)]
+[Thread 0x7fffe56cc6c0 (LWP 657113) exited]
+[Thread 0x7fffe64996c0 (LWP 657098) exited]
+[Thread 0x7fffe5fd56c0 (LWP 657104) exited]
+[Thread 0x7fffe60d66c0 (LWP 657103) exited]
+[Thread 0x7fffe5ed46c0 (LWP 657105) exited]
+[Thread 0x7fffe6ff96c0 (LWP 657099) exited]
+[Thread 0x7fffe5ad06c0 (LWP 657109) exited]
+[Thread 0x7fffe59cf6c0 (LWP 657110) exited]
+[New Thread 0x7fff8da786c0 (LWP 657131)]
+[New Thread 0x7fff8d2776c0 (LWP 657132)]
+[New Thread 0x7fff8ca766c0 (LWP 657133)]
+[Thread 0x7fffe5dd36c0 (LWP 657106) exited]
+[Thread 0x7fffe57cd6c0 (LWP 657114) exited]
+[New Thread 0x7fff84ee36c0 (LWP 657135)]
+[New Thread 0x7fff846e26c0 (LWP 657136)]
+[New Thread 0x7fff83ee16c0 (LWP 657137)]
+[Thread 0x7fffe5bd16c0 (LWP 657108) exited]
+[Thread 0x7fffe58ce6c0 (LWP 657111) exited]
+[Thread 0x7fffe5cd26c0 (LWP 657107) exited]
+[New Thread 0x7fff7b6df6c0 (LWP 657138)]
+[New Thread 0x7fff7aede6c0 (LWP 657139)]
+[New Thread 0x7fff7a6dd6c0 (LWP 657140)]
+[Thread 0x7fffe61d76c0 (LWP 657102) exited]
+[New Thread 0x7fff777386c0 (LWP 657141)]
+[New Thread 0x7fff76f376c0 (LWP 657142)]
+[New Thread 0x7fff767366c0 (LWP 657143)]
+[Thread 0x7fffe70fa6c0 (LWP 657100) exited]
+[Thread 0x7fffe6df76c0 (LWP 657101) exited]
+[Thread 0x7fffe55cb6c0 (LWP 657120) exited]
+[Thread 0x7fffe71fb6c0 (LWP 657119) exited]
+[Thread 0x7fffec1b36c0 (LWP 657118) exited]
+FRAME_ANSWER load=0x7fffe9372020 frame=8589936084 phase=1 scripts=15 url=https://www.youtube.com/embed/sFfPkUJd_Jk?enablejsapi=1&rel=0&origin=https%3A%2F%2Fdeepmind.google&playsinline=1
+
+Thread 2 "browser-dbg-lin" received signal SIGSEGV, Segmentation fault.
+[Switching to Thread 0x7fffed9b56c0 (LWP 657068)]
+0x00007ffff49d0cb6 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+
+==== CRASH ====
+#0  0x00007ffff49d0cb6 in ?? () from /lib/x86_64-linux-gnu/libc.so.6
+#1  0x000000000127a719 in prepare_subresources (browser=browser@entry=0x7fffe8000b70, load=load@entry=0x7fffe9372020) at /home/meliksah/projects/browser-wt/oom/src/c/browser_load.c:286
+#2  0x000000000127892f in frame_document_answer (browser=0x7fffe8000b70, tab=0x7fffe8162220, load=0x7fffe9372020, answer=0x7fffed9631f0) at /home/meliksah/projects/browser-wt/oom/src/c/browser_load.c:725
+#3  load_answer (browser=0x7fffe8000b70, slot=slot@entry=0x7fffe81a6080, answer=0x7fffed9631f0) at /home/meliksah/projects/browser-wt/oom/src/c/browser_load.c:803
+#4  0x0000000001277fc9 in deliver (browser=0x0, slot=slot@entry=0x7fffe81a6080, answer=0x7fffe98870a1) at /home/meliksah/projects/browser-wt/oom/src/c/browser_fetch.c:436
+#5  0x0000000001277b75 in fetch_handle_event (browser=<optimized out>, kind=2, payload=<optimized out>, length=<optimized out>) at /home/meliksah/projects/browser-wt/oom/src/c/browser_fetch.c:627
+#6  0x000000000127115e in handle_event (browser=0x7fffe8000b70, kind=3986040928, payload=0x7fffe98870a1 "gin=https%3A%2F%2Fdeepmind.google&playsinline=1 inline script 41", length=146685) at /home/meliksah/projects/browser-wt/oom/src/c/browser.c:935
+#7  process_buffer (browser=0x7fffe8000b70, buffer=0x7fffe8003db8) at /home/meliksah/projects/browser-wt/oom/src/c/browser.c:1060
+A debugging session is active.
+
+	Inferior 1 [process 657065] will be killed.
+
+Quit anyway? (y or n) [answered Y; input not from terminal]

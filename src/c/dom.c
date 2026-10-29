@@ -1073,30 +1073,48 @@ static void append_node_open(Buffer *buffer, const Document *document, uint32_t 
     }
 }
 
-char *document_serialize_children(const Document *document, uint32_t root, size_t *length)
+// root's children, serialized into buffer. Iterative: each end tag is written when the walk
+// leaves its element.
+static void append_children(Buffer *buffer, const Document *document, uint32_t root)
 {
-    Buffer buffer = { .arena = document->arena };
-    // Iterative walk that writes each end tag when the walk leaves the element.
     uint32_t node = document->nodes[root].first_child;
     while (node != NODE_NONE) {
-        append_node_open(&buffer, document, node);
+        append_node_open(buffer, document, node);
         const Node *current = &document->nodes[node];
         int descend = current->kind == NODE_ELEMENT && current->first_child != NODE_NONE && !is_void_element((TagId)current->tag);
         if (descend) {
             node = current->first_child;
             continue;
         }
-        append_end_tag(&buffer, document, node);
+        append_end_tag(buffer, document, node);
         while (node != NODE_NONE && document->nodes[node].next_sibling == NODE_NONE) {
             node = document->nodes[node].parent;
             if (node == root || node == NODE_NONE) {
                 node = NODE_NONE;
                 break;
             }
-            append_end_tag(&buffer, document, node);
+            append_end_tag(buffer, document, node);
         }
         if (node != NODE_NONE)
             node = document->nodes[node].next_sibling;
+    }
+}
+
+char *document_serialize_children(const Document *document, uint32_t root, size_t *length)
+{
+    Buffer buffer = { .arena = document->arena };
+    append_children(&buffer, document, root);
+    return buffer_finish(&buffer, length);
+}
+
+char *document_serialize_node(const Document *document, uint32_t node, size_t *length)
+{
+    Buffer buffer = { .arena = document->arena };
+    append_node_open(&buffer, document, node);
+    const Node *current = &document->nodes[node];
+    if (current->kind == NODE_ELEMENT && !is_void_element((TagId)current->tag)) {
+        append_children(&buffer, document, node);
+        append_end_tag(&buffer, document, node);
     }
     return buffer_finish(&buffer, length);
 }

@@ -1,0 +1,57 @@
+red run: tests from the #108 tree against the core at b872038 (pre-#108), plus a js_tab_media_runtime stub
+PASS parsed_video_event_sequence
+PASS metadata_attributes
+PASS progress_seen
+PASS play_promise_resolves
+PASS plays_to_the_end
+PASS event_sequence_through_end
+PASS frames_reach_the_skin
+PASS video_decoder_knows_its_surface
+PASS playback_quality
+PASS audio_sink_drives_the_clock
+PASS seek_events
+PASS seek_position
+PASS loop_seeks_to_start
+PASS unmuted_play_without_gesture_rejects
+PASS can_play_type
+PASS errors_not_media_and_missing
+PASS about_media_lists_the_element
+FAIL about_media_shows_the_pace: var t = document.body.textContent; [/longest run [0-9]+ ms; [0-9]+ runs over 100 ms/.test(t), /clock (running|stopped), moved [0-9]+ ms ago/.test(t), /longest gap between ticks [0-9]+ ms/.test(t), /audio ran dry [0-9]+ times/.test(t), /\([0-9]+ superseded, [0-9]+ late\)/.test(t), /longest gap between pictures [0-9]+ ms/.test(t), /off \(players tick on the core thread\); [0-9]+ passes/.test(t), /other: [0-9]+, longest [0-9.]+ ms, p99 [0-9.]+ ms/.test(t)].join(' ') -> true true true true false false false false (wanted true true true true true true true true)
+PASS navigation_ends_media_resources
+PASS about_media_platform_counts
+PASS source_children_selection
+PASS mp3_audio_plays_to_its_end
+PASS audio_element_has_no_video_size
+PASS muted_audio_plays
+PASS sink_told_muted
+PASS sink_told_new_volume
+PASS sink_told_only_on_change
+PASS controls_video_ready
+PASS tap_on_controls_plays_unmuted
+PASS second_tap_pauses
+PASS no_decoders_can_play_type
+PASS no_decoders_element_errors
+PASS is_type_supported
+PASS mse_open_append_end
+PASS mse_element_ready
+PASS mse_plays_to_the_end
+PASS mse_add_source_buffer_unsupported
+PASS mse_not_supported_error
+  (stalled 999 ms: inline (before #108) 0 pictures, longest gap 799 ms; media thread 0 pictures, longest gap 799 ms, worst A/V 0 ms over 0; inline stall 999 ms)
+FAIL stall_pictures_keep_coming: stalled 999 ms: inline (before #108) 0 pictures, longest gap 799 ms; media thread 0 pictures, longest gap 799 ms, worst A/V 0 ms over 0
+FAIL stall_longest_picture_gap: stalled 999 ms: inline (before #108) 0 pictures, longest gap 799 ms; media thread 0 pictures, longest gap 799 ms, worst A/V 0 ms over 0
+FAIL stall_av_sync_within_bound: stalled 999 ms: inline (before #108) 0 pictures, longest gap 799 ms; media thread 0 pictures, longest gap 799 ms, worst A/V 0 ms over 0
+PASS threaded_seek_events
+PASS threaded_seek_shows_nothing_older
+PASS threaded_switch_plays
+PASS threaded_switch_old_pictures_stop
+PASS threaded_pause_play
+FAIL about_media_threaded: /on \(players tick off the core thread\); [0-9]+ passes/.test(document.body.textContent) -> false (wanted true)
+PASS inline_mse_plays
+PASS inline_mse_huge_appended
+  (inline: 30001884 bytes appended in 7463 ms (append task to updateend); pictures in that span 1, longest gap 7463 ms; core holds of the media lock: append 0, longest 0.0 ms, p99 0.0 ms; other longest 0.0 ms)
+PASS threaded_mse_plays
+PASS threaded_mse_huge_appended
+  (media thread: 30001884 bytes appended in 7131 ms (append task to updateend); pictures in that span 1, longest gap 7130 ms; core holds of the media lock: append 0, longest 0.0 ms, p99 0.0 ms; other longest 0.0 ms)
+FAIL threaded_huge_append_keeps_pictures: media thread: 30001884 bytes appended in 7131 ms (append task to updateend); pictures in that span 1, longest gap 7130 ms; core holds of the media lock: append 0, longest 0.0 ms, p99 0.0 ms; other longest 0.0 ms
+suite media_element: passed 46 failed 6 skipped 0

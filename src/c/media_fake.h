@@ -78,6 +78,9 @@ int media_fake_supports(MediaFake *fake, const char *codec);
 uint64_t media_fake_decoder_open(MediaFake *fake, const PlatformMediaConfig *config);
 int media_fake_decoder_feed(MediaFake *fake, uint64_t decoder, const PlatformMediaSample *sample);
 int media_fake_decoder_output(MediaFake *fake, uint64_t decoder, PlatformMediaOutput *output);
+// ms played by the one open sink (frames played / rate), -1 when none or several are open: the
+// audio clock a test compares shown pictures with (#108).
+int64_t media_fake_single_sink_ms(MediaFake *fake);
 void media_fake_decoder_flush(MediaFake *fake, uint64_t decoder);
 void media_fake_decoder_close(MediaFake *fake, uint64_t decoder);
 uint64_t media_fake_audio_open(MediaFake *fake, uint32_t sample_rate, uint32_t channels);

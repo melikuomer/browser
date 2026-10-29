@@ -1,0 +1,3 @@
+Found 10 existing preview divs
+Attached listeners to preview div: {} (x10)
+Setting up MutationObserver for new preview divs

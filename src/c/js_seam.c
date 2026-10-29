@@ -112,6 +112,7 @@ void js_process_destroy(JsProcess *process)
     pthread_cond_destroy(&process->worker_ended);
     script_cache_close(process->script_cache);
     js_web_process_destroy(process);
+    media_process_end(process);  // #108: the media thread stops; every page with media is gone by now
     if (process->cookies_ready)
         cookie_jar_destroy(&process->cookies);
     free(process);
@@ -642,6 +643,7 @@ static JsPage *page_create(JsTab *tab, Document *document, const char *url, JsPa
     page->document = document;
     document->script_page = page;
     page->workers_allowed = parent ? parent->workers_allowed : tab->page_workers;
+    page->offscreen_video_pause = parent ? parent->offscreen_video_pause : tab->page_offscreen_video_pause;
     page->script_cache_allowed = parent ? parent->script_cache_allowed : tab->page_script_cache;
     const char *environment = parent ? parent->environment : tab->page_environment;
     if (environment) {
@@ -1137,6 +1139,7 @@ JsTab *js_tab_create(JsProcess *process)
     tab->page_javascript = 1;
     tab->page_workers = 1;
     tab->page_script_cache = 1;
+    tab->page_offscreen_video_pause = 1;
     tab->page = page_create(tab, html_parse("", 0), NULL, NULL);
     if (!tab->page) {
         free(tab);
@@ -1161,6 +1164,7 @@ void js_tab_set_page_features(JsTab *tab, const JsPageFeatures *features)
     tab->page_javascript = (uint8_t)(features->javascript != 0);
     tab->page_workers = (uint8_t)(features->workers != 0);
     tab->page_script_cache = (uint8_t)(features->script_cache != 0);
+    tab->page_offscreen_video_pause = (uint8_t)(features->offscreen_video_pause != 0);
     free(tab->page_environment);
     tab->page_environment = features->environment ? strdup(features->environment) : NULL;
 }
@@ -1902,6 +1906,19 @@ void js_tab_enter(JsTab *tab)
     if (kind != FORM_KIND_TEXT && kind != FORM_KIND_PASSWORD)
         return;
     js_budget_begin(page, tab->process->time_budget_ms);
+    // The key events come first, as in other browsers: a search box bound to keydown/keyup Enter
+    // (libgen.pw's Vue input has no form at all, #126) only ever hears about Enter this way, and a
+    // prevented keydown means the page handled it, so neither keypress nor the implicit submission
+    // happens. keyup goes out last either way.
+    int handled = js_dom_dispatch_key(page, field, "keydown", "Enter", 13, 0);
+    if (!handled)
+        handled = js_dom_dispatch_key(page, field, "keypress", "Enter", 13, 13);
+    if (handled || document->focused != field) {
+        js_dom_dispatch_key(page, field, "keyup", "Enter", 13, 0);
+        js_run_pending_jobs(page);
+        js_budget_end(page);
+        return;
+    }
     FormControl *control = form_control(document, field);
     if (control && control->changed_since_focus) {
         control->changed_since_focus = 0;
@@ -1916,6 +1933,7 @@ void js_tab_enter(JsTab *tab)
         else if (allowed)
             js_dom_submit(page, form, NODE_NONE, 1);
     }
+    js_dom_dispatch_key(page, field, "keyup", "Enter", 13, 0);
     js_run_pending_jobs(page);
     js_budget_end(page);
 }

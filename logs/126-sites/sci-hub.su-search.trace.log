@@ -1,0 +1,118 @@
+image 1100x800 shared memory
+ready files=/tmp/drive-126/profile/data/browser cache=/tmp/drive-126/profile/cache/browser core=up
+window 0x200001
+paint 1 1100x800 tab=0 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=0 forward=0 labels=Loading… url=https://sci-hub.su/ title=
+paint 2 1100x800 tab=0 scroll=0,0
+http 65537 GET https://sci-hub.su/ status=303 connection=new encoding=-
+http 131073 GET https://sci-hub.ist status=200 connection=new encoding=gzip
+present tab=1 bytes=252184 items=4724 height=22920
+paint 3 1100x800 tab=1 scroll=0,0
+paint 4 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=252184 items=4724 height=22920
+paint 5 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=0 forward=0 labels=Sci-Hub url=https://sci-hub.ist title=Sci-Hub
+paint 6 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=252184 items=4724 height=22920
+paint 7 1100x800 tab=1 scroll=0,0
+http 65538 GET https://sci-hub.ist/pictures/sci-hub%20red.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=252184 items=4724 height=22920
+paint 8 1100x800 tab=1 scroll=0,0
+http 196609 GET https://sci-hub.ist/pictures/bot_en.png status=200 connection=reused encoding=-
+paint 9 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=252148 items=4723 height=22920
+paint 10 1100x800 tab=1 scroll=0,0
+http 262145 GET https://sci-hub.ist/pictures/cat.jpg status=200 connection=reused encoding=-
+present tab=1 bytes=252116 items=4722 height=22920
+paint 11 1100x800 tab=1 scroll=0,0
+http 327681 GET https://sci-hub.ist/pictures/flags/us.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=252116 items=4722 height=22920
+paint 12 1100x800 tab=1 scroll=0,0
+paint 13 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=252004 items=4719 height=22920
+paint 14 1100x800 tab=1 scroll=0,0
+http 393217 GET https://sci-hub.ist/pictures/flags/cn.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=252004 items=4719 height=22920
+paint 15 1100x800 tab=1 scroll=0,0
+paint 16 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=251892 items=4716 height=22920
+paint 17 1100x800 tab=1 scroll=0,0
+http 458753 GET https://sci-hub.ist/pictures/flags/gr.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=251892 items=4716 height=22920
+paint 18 1100x800 tab=1 scroll=0,0
+paint 19 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=251768 items=4713 height=22920
+paint 20 1100x800 tab=1 scroll=0,0
+http 524289 GET https://sci-hub.ist/pictures/flags/gb.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=251768 items=4713 height=22920
+paint 21 1100x800 tab=1 scroll=0,0
+paint 22 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=251644 items=4710 height=22920
+paint 23 1100x800 tab=1 scroll=0,0
+http 589825 GET https://sci-hub.ist/pictures/flags/cn.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=251644 items=4710 height=22920
+paint 24 1100x800 tab=1 scroll=0,0
+paint 25 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=251520 items=4707 height=22920
+paint 26 1100x800 tab=1 scroll=0,0
+http 655361 GET https://sci-hub.ist/pictures/flags/br.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=251520 items=4707 height=22920
+paint 27 1100x800 tab=1 scroll=0,0
+paint 28 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=251404 items=4704 height=22920
+paint 29 1100x800 tab=1 scroll=0,0
+http 720897 GET https://sci-hub.ist/pictures/flags/kr.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=251404 items=4704 height=22920
+paint 30 1100x800 tab=1 scroll=0,0
+paint 31 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=251284 items=4701 height=22920
+paint 32 1100x800 tab=1 scroll=0,0
+http 786433 GET https://sci-hub.ist/pictures/flags/cl.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=251284 items=4701 height=22920
+paint 33 1100x800 tab=1 scroll=0,0
+paint 34 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=251168 items=4698 height=22920
+paint 35 1100x800 tab=1 scroll=0,0
+http 851969 GET https://sci-hub.ist/pictures/flags/co.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=251168 items=4698 height=22920
+paint 36 1100x800 tab=1 scroll=0,0
+paint 37 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=251052 items=4695 height=22920
+paint 38 1100x800 tab=1 scroll=0,0
+http 917505 GET https://sci-hub.ist/pictures/flags/cn.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=251052 items=4695 height=22920
+paint 39 1100x800 tab=1 scroll=0,0
+paint 40 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=250928 items=4692 height=22920
+paint 41 1100x800 tab=1 scroll=0,0
+paint 42 1100x800 tab=1 scroll=0,0
+paint 43 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=250956 items=4693 height=22920
+paint 44 1100x800 tab=1 scroll=0,0
+paint 45 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=250956 items=4693 height=22920
+paint 46 1100x800 tab=1 scroll=0,0
+http 65539 GET https://sci-hub.ist/pictures/key.svg status=200 connection=new encoding=gzip
+http 65541 GET https://sci-hub.ist/pictures/protest_red.svg status=200 connection=new encoding=gzip
+present tab=1 bytes=250956 items=4693 height=22920
+paint 47 1100x800 tab=1 scroll=0,0
+http 65540 GET https://sci-hub.ist/pictures/heart.svg status=200 connection=new encoding=gzip
+present tab=1 bytes=250956 items=4693 height=22920
+paint 48 1100x800 tab=1 scroll=0,0
+paint 49 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=1 progress=0.05 back=1 forward=0 labels=Loading… url=https://sci-hub.ist/ title=
+paint 50 1100x800 tab=1 scroll=0,0
+http 983041 POST https://sci-hub.ist/ status=200 connection=reused encoding=gzip
+present tab=1 bytes=324 items=11 height=726
+chrome tabs=1 active=0 loading=0 progress=0.80 back=1 forward=0 labels=Sci-Hub: are you … url=https://sci-hub.ist/ title=Sci-Hub: are you are robot?
+present tab=1 bytes=324 items=11 height=726
+paint 51 1100x800 tab=1 scroll=0,0
+http 131074 GET https://sci-hub.ist/scripts/altcha.min.js status=200 connection=reused encoding=gzip
+http 131075 GET https://sci-hub.ist/pictures/robot.svg status=200 connection=reused encoding=gzip
+present tab=1 bytes=324 items=11 height=726
+paint 52 1100x800 tab=1 scroll=0,0
+present tab=1 bytes=324 items=11 height=726
+paint 53 1100x800 tab=1 scroll=0,0
+chrome tabs=1 active=0 loading=0 progress=1.00 back=1 forward=0 labels=Sci-Hub: are you … url=https://sci-hub.ist/ title=Sci-Hub: are you are robot?
+paint 54 1100x800 tab=1 scroll=0,0
+paint 55 1100x800 tab=1 scroll=0,0

@@ -1,0 +1,17 @@
+> var e=document.querySelector('input'); e ? (e.focus(), 'focused '+e.tagName+' active='+(document.activeElement===e)) : 'NO FIELD'
+< focused INPUT active=true
+> var e=document.querySelector('input'); e ? 'value='+e.value : 'NO FIELD'
+< value=orwell
+Uncaught (in promise) Error: background-image URL not found
+    at Pk (https://libgen.me/_nuxt/entry.922346a2.js:48:1180)
+    at b (https://libgen.me/_nuxt/entry.922346a2.js:48:1725)
+    at <anonymous> (https://libgen.me/_nuxt/entry.922346a2.js:48:2040)
+    at Promise (native)
+    at a (https://libgen.me/_nuxt/entry.922346a2.js:48:1633)
+    at s (https://libgen.me/_nuxt/entry.922346a2.js:48:1528)
+    at <anonymous> (https://libgen.me/_nuxt/entry.922346a2.js:48:2289)
+    at Mn (https://libgen.me/_nuxt/entry.922346a2.js:1:13800)
+    at xt (https://libgen.me/_nuxt/entry.922346a2.js:1:13883)
+    at I (https://libgen.me/_nuxt/entry.922346a2.js:1:24041)
+> JSON.stringify({title:document.title,href:location.href,nodes:document.getElementsByTagName("*").length,text:(document.body?document.body.innerText.length:-1)})
+< {"title":"Libgen","href":"https://libgen.me/search?query=orwell&collection=libgen&view=list","nodes":1634,"text":42410}

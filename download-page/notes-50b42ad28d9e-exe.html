@@ -1,0 +1,31 @@
+<p>The Windows build after 515612d1b25d. Built and checked on Linux; it has not been run on Windows yet.</p>
+<h2>What changed since 515612d1b25d</h2>
+<ul>
+  <li><b>Select and copy text on the page.</b> Drag across text to highlight it; double click takes a word, triple click a paragraph, Shift+click extends, Ctrl+A selects the page and Ctrl+C copies what is highlighted. Right-click gives a menu with Copy and Select all. A plain click still follows links and focuses fields. What is copied is the text as drawn, with line breaks between lines.</li>
+  <li><b>Sites' "copy" buttons work.</b> Pages that copy with <code>document.execCommand('copy')</code> or <code>navigator.clipboard.writeText</code> now put their text on the Windows clipboard. Reading the clipboard from a page is refused.</li>
+  <li><b>Downloads.</b> A link that answers with a file (an attachment, a zip, a PDF, anything the browser does not show) is saved to your Downloads folder as it arrives instead of being opened as a page; the page you were on stays. Nothing is written over: a second copy becomes "name (1).ext". <code>&lt;a download&gt;</code> links save under the name the page chose. <b>about:downloads</b> lists every download with size, state and path, and "show in folder" opens Explorer on the file.</li>
+  <li><b>The about page shows the build</b> (the commit this exe was built from), the platform, user agent and engine version, and links to about:downloads.</li>
+  <li><b>Wikipedia scrolls to the end</b> (your "wikipedia scroll doesnt work"). Its <code>html, body { height: 100% }</code> stopped the page at one screen; the page is now as long as its content.</li>
+  <li><b>deepmind.google</b>: its components no longer stop with "no setter for property" or a missing <code>toggleAttribute</code>, and its <code>@scope</code> styles apply (the faint header navigation).</li>
+</ul>
+<h2>Please check</h2>
+<ol>
+  <li>Drag across two paragraphs of a text page, Ctrl+C, paste into Notepad: the text, with a line break between the paragraphs. The blue highlight should sit exactly on the dragged words.</li>
+  <li>Double click a word (only the word highlights), triple click (the whole paragraph), click then Shift+click further down (the span between). Ctrl+A on the page with no field focused, Ctrl+C: the visible page text.</li>
+  <li>Right-click on the page: Copy (greyed when nothing is selected) and Select all.</li>
+  <li>A plain click on a link still follows it; a click into a search field focuses it, and Ctrl+C / Ctrl+V in the field work as before.</li>
+  <li>A code block's copy icon on GitHub or a docs site: its text should land on the clipboard.</li>
+  <li>Download a file from a library mirror or any "download" link: it should appear in your Downloads folder while the page stays. Download it again: "name (1).ext". Open about:downloads: both rows with their paths; "show in folder" opens Explorer with the file selected.</li>
+  <li>Open about: and check the build shown is 50b42ad28d9e.</li>
+  <li>en.wikipedia.org, a long article: scroll to the bottom; it should reach the footer.</li>
+  <li>deepmind.google: the header navigation should be readable, and the error log should have no "no setter for property".</li>
+</ol>
+<p>Export the error log after each check, whatever happened.</p>
+<p><b>Known, not fixed here:</b></p>
+<ul>
+  <li>Selection inside a text field is still whole-field only (no Shift+arrow or mouse selection in a field). The page's own <code>getSelection()</code> does not see what you select, and your Ctrl+C does not fire the page's copy event.</li>
+  <li>Downloads have no cancel, retry or resume, no progress outside about:downloads, and stop at 4 GB.</li>
+  <li>A page can write to the clipboard whenever its script runs; there is no prompt.</li>
+  <li>Icon fonts (Material symbols) show their names as text. Wikipedia's logo (an SVG) is still missing.</li>
+  <li>YouTube can still stop after about a minute. WhatsApp Web still needs WebSocket and crypto.subtle. Protected (DRM) video does not play.</li>
+</ul>
