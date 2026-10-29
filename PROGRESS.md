@@ -6440,3 +6440,26 @@
     load_bench.sh's A side now also lists browser_download/download (and sources/table/panels) when the base has them.
   - Not measured: skin paint with no panel (no bench; same raster_draw call), Windows, phone.
 - INBOX read again at the gates: nothing newer than the 2026-10-28 #131 entry. Usage 54 % weekly at the ASan step.
+
+## #137 merge viz 571fd66 (#104 panels phase 1) into main (worker w-992f50, 2026-10-29)
+
+- 20:00 start. claude-usage weekly all-models 59 % (< 85 % guard). INBOX read: nothing newer than the 2026-10-28 #131
+  entry. Worktree ~/projects/browser-wt/merge137 (on disk, not /tmp), detached at main 052ab6d.
+- Merge commit 52da3c7 = 052ab6d + 571fd66 (only that commit and its viz ancestors). Conflicts: NOTES.md and
+  PROGRESS.md, append-only on both sides; kept both, main's #109/#136 sections first (diff vs either parent: 0 lines
+  removed). tests/run.sh auto-merged (adds sources.c/table.c/panels.c and test_panels). main not moved yet.
+- 20:2x Host suites on 52da3c7 (clang 22.1.8, openjdk 21.0.12.1) [logs/200601-137-suites.log]: "suites failed 0", exit 0.
+  panels "passed 65 failed 0 skipped 0" (new from #104); about 113/0/0 (114 on main: the wireframe check left with the
+  wireframe, as on viz); linux_media 13/0/0; web_globals 459/0/0; browser 196/0/0; media_element 71/0/0; wpt_fast
+  "passed 273 failed 265 skipped 0 (regressions 0, improved 15)"; linux_smoke 30/0/0; html5lib_tokenizer 6976/0/60
+  (the standing 60 known skips); every other suite 0 failed 0 skipped.
+- 21:1x ASan+UBSan gcc 14.2.0 on 52da3c7 [logs/203219-137-asan.log]: "suites failed 0", exit 0; panels 65/0/0,
+  about 113/0/0, browser 196/0/0, web_globals 459/0/0, linux_media 13/0/0, media_element 70/0/0 (timing check compiled
+  out under sanitizers); UBSan "runtime error" lines 0; the one AddressSanitizer SEGV is test_error_log.c:140
+  test_crash_child, the deliberate crash child. Skipped under SANITIZE as always: linux_smoke, DomTest, BrowserTest,
+  raster_diff (wpt_fast and kagi_stream do not run in sanitized mode, same as #136's log).
+- 21:3x Speedometer on 52da3c7 [logs/210413-137-speedometer.log]: 20 of 20 workloads "done true", 20 "no error"
+  (main's tests/fixtures/speedometer symlinked in for the run, untracked fixtures; removed after). The log's "exit 1"
+  is the script's final grep pipeline, as noted at #97, not a failure.
+- Gates green on 52da3c7; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
+  than the 2026-10-28 #131 entry. Usage 62 % weekly. No release build, nothing published. Panels phase 2 (#105) can go.
