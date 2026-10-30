@@ -6858,3 +6858,42 @@
   skips). clang 22.1.8, JDK 21.0.12.1. ASan+UBSan gcc 14.2.0 [logs/235902-113-gate3-asan.log]: "suites failed 0" (the
   SEGV line is test_error_log.c:140's deliberate crash child; linux_smoke, DomTest, BrowserTest, raster_diff skipped
   by design under SANITIZE). Committed as three commits ((1), (5), (6)); only the last tree ran the full gate.
+
+## #141 merge heap 999dd0a, viz 8ace9de, compat 67fb6d0 into main (worker w-b37877, 2026-10-30)
+
+- start: claude-usage weekly all-models 80 % (< 85 %). INBOX read: nothing newer than the 2026-10-28 #131 entry.
+  Worktree ~/projects/browser-wt/merge141 (on disk), detached at main 1d270a7.
+- Merges, in order, one gate on the final tree: 2d476d5 = 1d270a7 + heap 999dd0a (#122); b423639 = 2d476d5 + viz
+  8ace9de (#105); 8fa1be9 = b423639 + compat 67fb6d0 (#113 partial). Conflicts only in NOTES.md/PROGRESS.md
+  (append-only; both kept, main first; 0 lines removed vs either parent at each merge). No code conflicts.
+  tests/fixtures/speedometer symlinked from the main tree (gitignored). main not moved yet.
+- Host suites on 8fa1be9 (clang 22.1.8) [logs/020346-141-suites.log]: killed by my own `timeout 3000` (exit 124) at
+  kagi_stream, under loadavg 6-7 on 2 vCPUs (daily-learn Gradle unit tests + the #110 lane's suites running at the same
+  time); kagi_stream, raster_diff, linux_smoke not reached, to be run alone. Every suite that ran: failed 0 (web_globals
+  466/0/0, browser 202/0/0, panels 85/0/0, js_dom 105/0/0, script_cache 27/0/0, html5lib_tokenizer 6976/0/60 standing
+  skips, html5lib_tree 1792/0/0), except wpt_fast "passed 273 failed 265 skipped 0 (regressions 1, improved 15)":
+  REGRESSION /url/failure.html subtests_passed 249 -> 0, outcome HANG.
+- /url/failure.html alone (a META timeout=long test, limit 3 x 4000 ms): final tree HANG
+  [logs/025430-141-wpt-url-failure-final.log]; main 1d270a7's build (merge140 worktree, same source) also HANG/0
+  [logs/025827-141-wpt-url-failure-main.log]. With --timeout 20000: final 312 subtests passed in 68 s
+  [logs/025649-141-wpt-url-failure-final-t20s.log], main 312 in 70 s [logs/030050-141-wpt-url-failure-main-t20s.log].
+  Same result on main and on the merged tree: the hang is the machine load against the 12 s limit, not a merge.
+- ASan+UBSan gcc 14.2.0 on 8fa1be9 [logs/025346-141-asan.log]: "suites failed 0", exit 0; web_globals 466/0/0, browser
+  202/0/0, about 113/0/0, panels 85/0/0, chrome 41/0/0, media_element 70/0/0, script_cache 27/0/0, error_log 20/0/0;
+  UBSan "runtime error" lines 0; the one AddressSanitizer SEGV is test_error_log.c:140 test_crash_child (deliberate).
+  Skipped under SANITIZE as always: linux_smoke, DomTest, BrowserTest, raster_diff.
+- Speedometer on 8fa1be9 [logs/034558-141-speedometer.log]: 20/20 "done true", 20 "no error" (exit 1 is the script's
+  last error grep finding nothing).
+- Suites the timeout cut, plus wpt_fast again, alone on 8fa1be9 (loadavg 4.4-5.5) [logs/034641-141-suites-tail.log]:
+  kagi_stream 2/0/0, raster_diff 6/0/0, linux_smoke 30/0/0, wpt_fast "passed 273 failed 265 skipped 0 (regressions 0,
+  improved 16)" (/url/failure.html back within its limit). DomTest 17/0/0 and BrowserTest passed in the first run.
+  clang 22.1.8, gcc 14.2.0, openjdk 21.0.12.1.
+- Merge heap 999dd0a (#122) -> 2d476d5: gated on the final tree 8fa1be9 [logs/020346-141-suites.log,
+  logs/034641-141-suites-tail.log, logs/025346-141-asan.log, logs/034558-141-speedometer.log]; script_cache 27/0/0 in
+  both builds.
+- Merge viz 8ace9de (#105, panels phase 2) -> b423639: gated on 8fa1be9 [same logs]; panels 85/0/0, chrome 41/0/0,
+  browser 202/0/0, linux_smoke 30/0/0.
+- Merge compat 67fb6d0 (#113 partial; #113 stays needs-input on the MessagePort design) -> 8fa1be9: gated [same logs];
+  web_globals 466/0/0, js_dom 105/0/0, error_log 20/0/0.
+- Gates green on 8fa1be9; main fast-forwarded to the PROGRESS commit after this line. INBOX read again: nothing newer
+  than the 2026-10-28 #131 entry. No release build, nothing published, redroid not touched.
