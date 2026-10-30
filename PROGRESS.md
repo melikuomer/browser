@@ -6628,3 +6628,8 @@
   skips). clang 22.1.8, JDK 21.0.12.1. ASan+UBSan gcc 14.2.0 [logs/235902-113-gate3-asan.log]: "suites failed 0" (the
   SEGV line is test_error_log.c:140's deliberate crash child; linux_smoke, DomTest, BrowserTest, raster_diff skipped
   by design under SANITIZE). Committed as three commits ((1), (5), (6)); only the last tree ran the full gate.
+
+## #119 win back #100's style cost (worker w-b37877, 2026-10-30)
+
+- 03:52 not started: claude-usage weekly all-models 86 % (guard 85 %, JOB-RULES.md / INBOX 2026-10-23 21:40). Item blocked
+  until the weekly reset (in ~3d 18h). Nothing changed in this tree.
