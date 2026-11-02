@@ -6906,10 +6906,10 @@
 - Design (written before code; NOTES.md "#106" gets the final form):
   - Grammar: one new kind `stack` (`panel <id> layout <parent> stack <size> [<selected child id>]`): its children are
     views shown as stacked tabs, one at a time; the header lists them, a click selects (the line is rewritten).
-  - Commands (core, config edits like panel.add): panel.split-right / panel.split-down [<source>|page],
+  - Commands (core, config edits like panel.add): panel.split.right / panel.split.down [<source>|page],
     panel.close [id] (now also a second page; refuses the last page and the chrome pieces, says why),
-    panel.move-left/-right/-up/-down [id] (to that side of the window), panel.move-into <target> [id] (stacked tab),
-    panel.focus-left/-right/-up/-down and panel.focus <id> (core state Browser.panel_focus, sent to the skin),
+    panel.move.left/-right/-up/-down [id] (to that side of the window), panel.move.into <target> [id] (stacked tab),
+    panel.focus.left/-right/-up/-down and panel.focus <id> (core state Browser.panel_focus, sent to the skin),
     panel.reset (drops every user layout line). Key bindings: Ctrl+Alt+arrows focus, Ctrl+Alt+Shift+arrows move.
   - Resize: the core sends the seams between siblings (PlatformPanels.seams); a drag posts PANEL_INPUT_DRAG with the
     window position; each motion is an unsaved config edit, the release saves config.txt once.
@@ -6921,3 +6921,12 @@
     static) and is out of scope; recorded as a follow-up.
   - Hand-edit errors: a tree that falls back, a missing parent, a cycle, a child of a leaf, an unknown source: one
     about:log entry per config generation, the shipped tree used when unusable.
+- 23:1x Step A (core) written, not committed yet (one gate for A+B): config stack kind (config.c/h), panels.c tree
+  (stacks, pages up to 4 with a toolbar each, seams, problems text), edits (split/close/move/focus/reset/drag via a
+  flat Layout written as one config generation; no lines when it equals the shipped layout), refresh sends ids,
+  focus, other pages, seams (platform.h PlatformPage/PlatformSeam); browser_commands.c panel.split.right/.down,
+  panel.move.left/.right/.up/.down/.into, panel.focus[.left/.right/.up/.down], panel.reset; about:config "layout"
+  group (sources.c); BROWSER_PALETTE_LIMIT 48 -> 64 (56 commands). Diff saved: logs/231413-106-stepA.diff.
+  Quick suites [logs/*-106-quick6.log]: panels 131/0/0, browser 202/0/0, chrome 41/0/0. test_panels
+  config_leaves_layout_to_panels (#104) replaced by config_shows_the_layout_group: the brief asks for the layout in
+  about:config.

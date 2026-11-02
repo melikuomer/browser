@@ -1,0 +1,2877 @@
+diff --git a/PROGRESS.md b/PROGRESS.md
+index c362918..aa00f76 100644
+--- a/PROGRESS.md
++++ b/PROGRESS.md
+@@ -6906,10 +6906,10 @@
+ - Design (written before code; NOTES.md "#106" gets the final form):
+   - Grammar: one new kind `stack` (`panel <id> layout <parent> stack <size> [<selected child id>]`): its children are
+     views shown as stacked tabs, one at a time; the header lists them, a click selects (the line is rewritten).
+-  - Commands (core, config edits like panel.add): panel.split-right / panel.split-down [<source>|page],
++  - Commands (core, config edits like panel.add): panel.split.right / panel.split.down [<source>|page],
+     panel.close [id] (now also a second page; refuses the last page and the chrome pieces, says why),
+-    panel.move-left/-right/-up/-down [id] (to that side of the window), panel.move-into <target> [id] (stacked tab),
+-    panel.focus-left/-right/-up/-down and panel.focus <id> (core state Browser.panel_focus, sent to the skin),
++    panel.move.left/-right/-up/-down [id] (to that side of the window), panel.move.into <target> [id] (stacked tab),
++    panel.focus.left/-right/-up/-down and panel.focus <id> (core state Browser.panel_focus, sent to the skin),
+     panel.reset (drops every user layout line). Key bindings: Ctrl+Alt+arrows focus, Ctrl+Alt+Shift+arrows move.
+   - Resize: the core sends the seams between siblings (PlatformPanels.seams); a drag posts PANEL_INPUT_DRAG with the
+     window position; each motion is an unsaved config edit, the release saves config.txt once.
+diff --git a/src/c/browser.c b/src/c/browser.c
+index 7e72900..da4e72f 100644
+--- a/src/c/browser.c
++++ b/src/c/browser.c
+@@ -643,6 +643,18 @@ int browser_config_edit(Browser *browser, const ConfigEntry *entry, int remove)
+     return 0;
+ }
+ 
++void browser_config_install(Browser *browser, ConfigTree *tree, int save)
++{
++    config_use(browser, tree);
++    if (save)
++        config_save(browser);
++}
++
++void browser_config_save(Browser *browser)
++{
++    config_save(browser);
++}
++
+ // The shipped defaults under the user's config.txt. A file that does not parse is kept as
+ // config.bad (never overwritten by the next save) and the browser starts from the defaults.
+ static void config_load(Browser *browser)
+diff --git a/src/c/browser.h b/src/c/browser.h
+index fda6d0d..9c92490 100644
+--- a/src/c/browser.h
++++ b/src/c/browser.h
+@@ -166,7 +166,7 @@ enum {
+     PALETTE_COMMANDS = 1,
+     PALETTE_PAGES = 2,
+ };
+-#define BROWSER_PALETTE_LIMIT 48
++#define BROWSER_PALETTE_LIMIT 64  // every command fits (#106 brought the table to 56 rows)
+ 
+ typedef struct BrowserPaletteEntry {
+     uint32_t command;   // index into browser_commands
+diff --git a/src/c/browser_commands.c b/src/c/browser_commands.c
+index a24ddf2..479edfd 100644
+--- a/src/c/browser_commands.c
++++ b/src/c/browser_commands.c
+@@ -612,8 +612,96 @@ static void run_panel_close(Browser *browser, const BrowserCommand *command, con
+         report(browser, "[%s] wants a panel id; not %s\n", command->name, argument);
+         return;
+     }
+-    if (panels_close(browser, (uint32_t)id) != 0)
+-        report(browser, "[%s] %s\n", command->name, length ? "no such panel" : "no panel is open");
++    char error[200];
++    if (panels_close_checked(browser, (uint32_t)id, error, sizeof error) != 0)
++        report(browser, "[%s] %s\n", command->name, error);
++}
++
++// #106: up to two panel ids from the argument ("", "6", "6 9"); -1 when it is something else.
++static int panel_ids(const char *argument, size_t length, uint32_t *ids)
++{
++    uint32_t count = 0;
++    size_t at = 0;
++    while (at < length) {
++        while (at < length && argument[at] == ' ')
++            at++;
++        if (at == length)
++            break;
++        char *end = NULL;
++        unsigned long id = strtoul(argument + at, &end, 10);
++        if (count == 2 || end == argument + at || id == 0 || id > UINT32_MAX || (*end != 0 && *end != ' '))
++            return -1;
++        ids[count++] = (uint32_t)id;
++        at = (size_t)(end - argument);
++    }
++    return (int)count;
++}
++
++// The side a command's name ends in: panel.split.right, panel.move.up, panel.focus.left...
++static int panel_side(const char *name)
++{
++    const char *word = strrchr(name, '.');
++    if (!word)
++        return 0;
++    return strcmp(word, ".left") == 0 ? PANEL_SIDE_LEFT : strcmp(word, ".right") == 0 ? PANEL_SIDE_RIGHT : strcmp(word, ".up") == 0 ? PANEL_SIDE_UP
++           : strcmp(word, ".down") == 0 ? PANEL_SIDE_DOWN : strcmp(word, ".into") == 0 ? PANEL_SIDE_INTO : 0;
++}
++
++// panel.split.right / panel.split.down [<source>|page]: the focused panel split in two.
++static void run_panel_split(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
++{
++    (void)length;
++    char error[200];
++    if (panels_split(browser, 0, panel_side(command->name), argument, error, sizeof error) != 0)
++        report(browser, "[%s] %s\n", command->name, error);
++}
++
++// panel.move.left/-right/-up/-down [<id> [<beside id>]]: to that side of the window (or of the
++// second panel). panel.move.into <target> | <id> <target>: into target as a stacked tab.
++static void run_panel_move(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
++{
++    uint32_t ids[2] = {0, 0};
++    int count = panel_ids(argument, length, ids);
++    int side = panel_side(command->name);
++    if (count < 0 || (side == PANEL_SIDE_INTO && count == 0)) {
++        report(browser, "[%s] wants panel ids; not '%s'\n", command->name, argument);
++        return;
++    }
++    uint32_t id = ids[0];
++    uint32_t target = ids[1];
++    if (side == PANEL_SIDE_INTO && count == 1) {
++        id = 0;
++        target = ids[0];
++    }
++    char error[200];
++    if (panels_move(browser, id, side, target, error, sizeof error) != 0)
++        report(browser, "[%s] %s\n", command->name, error);
++}
++
++// panel.focus <id>, panel.focus.left/-right/-up/-down: where the keyboard goes.
++static void run_panel_focus(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
++{
++    int side = panel_side(command->name);
++    if (side) {
++        panels_focus_toward(browser, side);
++        return;
++    }
++    uint32_t ids[2] = {0, 0};
++    if (panel_ids(argument, length, ids) != 1) {
++        report(browser, "[%s] wants a panel id; not '%s'\n", command->name, argument);
++        return;
++    }
++    char error[200];
++    if (panels_focus(browser, ids[0], error, sizeof error) != 0)
++        report(browser, "[%s] %s\n", command->name, error);
++}
++
++static void run_panel_reset(Browser *browser, const BrowserCommand *command, const char *argument, size_t length)
++{
++    (void)command;
++    (void)argument;
++    (void)length;
++    panels_reset(browser);
+ }
+ 
+ #define ABOUT_ROW(page_name, what) {"about." page_name, what, COMMAND_ARGUMENT_NONE, "about:" page_name, run_about_page}
+@@ -647,7 +735,20 @@ const BrowserCommand browser_commands[] = {
+     {"config.set", "Set any setting: a line like 'site example.com images off'", COMMAND_ARGUMENT_TEXT, NULL, run_config_set},
+     {"settings", "Open the settings (about:config) for this tab's site", COMMAND_ARGUMENT_NONE, NULL, run_settings},
+     {"panel.add", "Show a source beside the page: browser.tabs, tab.media, tab.log, config...", COMMAND_ARGUMENT_TEXT, NULL, run_panel_add},
+-    {"panel.close", "Close a panel (its id; none: the newest)", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_close},
++    {"panel.close", "Close a panel (its id; none: the focused one, else the newest view)", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_close},
++    {"panel.split.right", "Split the focused panel; the new half on the right (a source, or page)", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_split},
++    {"panel.split.down", "Split the focused panel; the new half below (a source, or page)", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_split},
++    {"panel.move.left", "Move the focused panel (or an id) to the window's left (or beside a second id)", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_move},
++    {"panel.move.right", "Move the focused panel (or an id) to the window's right", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_move},
++    {"panel.move.up", "Move the focused panel (or an id) to the window's top", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_move},
++    {"panel.move.down", "Move the focused panel (or an id) to the window's bottom", COMMAND_ARGUMENT_OPTIONAL, NULL, run_panel_move},
++    {"panel.move.into", "Put the focused view into another panel as a stacked tab (its id)", COMMAND_ARGUMENT_TEXT, NULL, run_panel_move},
++    {"panel.focus", "Put the keyboard in a panel (its id)", COMMAND_ARGUMENT_TEXT, NULL, run_panel_focus},
++    {"panel.focus.left", "Put the keyboard in the panel to the left", COMMAND_ARGUMENT_NONE, NULL, run_panel_focus},
++    {"panel.focus.right", "Put the keyboard in the panel to the right", COMMAND_ARGUMENT_NONE, NULL, run_panel_focus},
++    {"panel.focus.up", "Put the keyboard in the panel above", COMMAND_ARGUMENT_NONE, NULL, run_panel_focus},
++    {"panel.focus.down", "Put the keyboard in the panel below", COMMAND_ARGUMENT_NONE, NULL, run_panel_focus},
++    {"panel.reset", "Put every panel back where the default layout has it", COMMAND_ARGUMENT_NONE, NULL, run_panel_reset},
+     ABOUT_ROW("dom", "Inspect: the document and computed styles"),
+     ABOUT_ROW("layout", "Inspect: where layout put each box"),
+     ABOUT_ROW("displaylist", "Inspect: what is drawn, in paint order"),
+diff --git a/src/c/browser_internal.h b/src/c/browser_internal.h
+index d3ff23c..9eac341 100644
+--- a/src/c/browser_internal.h
++++ b/src/c/browser_internal.h
+@@ -500,7 +500,16 @@ struct Browser {
+     uint32_t panel_sent_count;
+     uint32_t panel_sent_ids[PANEL_STATE_COUNT];
+     uint64_t panel_sent_hashes[PANEL_STATE_COUNT];  // of each list last sent: an identical list is not sent again
+-    float panel_sent_rects[16];    // the page's and the chrome pieces' rects last sent
++    uint64_t panel_sent_shape;     // hash of the rects, ids, focus, pages and seams last sent
++    // #106: the keyboard's panel (0: the live page) and which tab each page shows. Runtime only:
++    // tab ids do not survive a restart (#86), so a layout's second page takes whatever tab no
++    // other page shows when the browser starts, and the live page is always the active tab's.
++    uint32_t panel_focus;
++    uint32_t panel_live_page;      // the page showing the active tab
++    uint32_t page_panels[PANEL_PAGES];
++    uint32_t page_tabs[PANEL_PAGES];
++    uint32_t panel_reported_generation;  // the config generation whose layout problems went to the error log (+1)
++    uint8_t panel_dragging;        // a seam drag is under way: its edits are saved when it ends
+ };
+ 
+ // #104: a click or wheel in a panel, in CSS px from the panel's top left.
+@@ -508,6 +517,12 @@ enum {
+     PANEL_INPUT_CLICK = 1,
+     PANEL_INPUT_WHEEL = 2,   // delta: rows, positive down
+     PANEL_INPUT_CLOSE = 3,   // the header's close mark
++    // #106. FOCUS: the user clicked into panel (a page, the toolbar, the console); a page's tab
++    // becomes the active one. DRAG: panel is a split, delta the id of the child before the seam,
++    // x and y the pointer in window CSS px. DRAG_END: the same, and the layout is saved.
++    PANEL_INPUT_FOCUS = 4,
++    PANEL_INPUT_DRAG = 5,
++    PANEL_INPUT_DRAG_END = 6,
+ };
+ typedef struct PanelInput {
+     uint32_t panel;
+@@ -527,6 +542,22 @@ void panels_area(Browser *browser, float width, float height, int console_shown)
+ // error filled in. panel.close: id's view (0: the newest) goes; -1 when there is none.
+ uint32_t panels_add(Browser *browser, const char *source, uint32_t tab, char *error, size_t error_capacity);
+ int panels_close(Browser *browser, uint32_t id);
++// #106: the layout edits (NOTES.md "#106"). Each returns 0, or -1 with error filled in (a
++// sentence for the console); id 0 means the focused panel. side: PANEL_SIDE_*. split_with: a
++// source name, "page", or "" for the same as what is split. target 0: the window.
++enum {
++    PANEL_SIDE_LEFT = 1,
++    PANEL_SIDE_RIGHT = 2,
++    PANEL_SIDE_UP = 3,
++    PANEL_SIDE_DOWN = 4,
++    PANEL_SIDE_INTO = 5,  // into target as a stacked tab
++};
++int panels_split(Browser *browser, uint32_t id, int side, const char *split_with, char *error, size_t error_capacity);
++int panels_close_checked(Browser *browser, uint32_t id, char *error, size_t error_capacity);
++int panels_move(Browser *browser, uint32_t id, int side, uint32_t target, char *error, size_t error_capacity);
++int panels_focus_toward(Browser *browser, int side);
++int panels_focus(Browser *browser, uint32_t id, char *error, size_t error_capacity);
++void panels_reset(Browser *browser);
+ // The rows of source `index` for tab into a fresh sink (tests and about: pages): capacity rows
+ // from first, every row's children wanted (as an about: page).
+ void panels_rows(Browser *browser, int32_t index, uint32_t tab, uint32_t node, const char *filter, BrowserTab *viewer, Arena *arena, uint32_t first,
+@@ -573,6 +604,11 @@ void browser_save_cookies(Browser *browser);
+ // The next config generation: entry set (or, with remove, the user's entry for its slot
+ // dropped), written to config.txt. 0, or -1 when out of memory.
+ int browser_config_edit(Browser *browser, const ConfigEntry *entry, int remove);
++// #106: tree (the caller's hold passes to the Browser) becomes current, written to config.txt
++// when save is set: a layout edit made of several entries is one generation, and a seam drag
++// writes the file once, when it ends (browser_config_save).
++void browser_config_install(Browser *browser, ConfigTree *tree, int save);
++void browser_config_save(Browser *browser);
+ 
+ // browser_commands.c: an EVENT_COMMAND record, on the core thread.
+ void command_handle(Browser *browser, const uint8_t *payload, size_t length);
+diff --git a/src/c/config.c b/src/c/config.c
+index 1cdf272..2d63ae8 100644
+--- a/src/c/config.c
++++ b/src/c/config.c
+@@ -30,7 +30,7 @@ const ConfigKey config_keys[CONFIG_KEY_COUNT] = {
+                                       "Pause muted autoplay videos while off screen and free their decoders (they resume in view)"},
+     // #104: a node of the panel layout. Set by panel.add / panel.close or by hand; one line per node.
+     [CONFIG_LAYOUT] = {"layout", CONFIG_TEXT, "", NULL, CONFIG_SCOPE_PANEL,
+-                       "A panel's place: parent, split-x/split-y/page/view/tabs/toolbar/console, size, and a view's source and tab"},
++                       "A panel's place: parent, split-x/split-y/page/view/tabs/toolbar/console/stack, size, and a view's source and tab"},
+ };
+ 
+ int config_key_find(const char *name, size_t length)
+@@ -220,8 +220,10 @@ int config_panel_parse(const char *value, size_t length, ConfigPanelLine *line,
+         line->kind = CONFIG_PANEL_TOOLBAR;
+     else if (word_length == 7 && memcmp(word, "console", 7) == 0)
+         line->kind = CONFIG_PANEL_CONSOLE;
++    else if (word_length == 5 && memcmp(word, "stack", 5) == 0)
++        line->kind = CONFIG_PANEL_STACK;
+     else {
+-        snprintf(error, error_capacity, "layout: '%.*s' is not split-x, split-y, page, view, tabs, toolbar or console",
++        snprintf(error, error_capacity, "layout: '%.*s' is not split-x, split-y, page, view, tabs, toolbar, console or stack",
+                  (int)(word_length > 20 ? 20 : word_length), word);
+         return -1;
+     }
+@@ -259,6 +261,18 @@ int config_panel_parse(const char *value, size_t length, ConfigPanelLine *line,
+         return -1;
+     }
+     word_length = next_word(value, length, &at, &word);
++    if (line->kind == CONFIG_PANEL_STACK && word_length) {
++        // The shown child's id. Whether it is a child is the tree's business (the first one is
++        // shown otherwise), as with every other id here.
++        end = NULL;
++        unsigned long shown = word_length < 11 ? strtoul(word, &end, 10) : 0;
++        if (shown == 0 || shown > UINT32_MAX || end != word + word_length || next_word(value, length, &at, &word)) {
++            snprintf(error, error_capacity, "layout: a stack names only the panel id it shows");
++            return -1;
++        }
++        line->tab = (uint32_t)shown;
++        return 0;
++    }
+     if (line->kind != CONFIG_PANEL_VIEW) {
+         if (word_length) {
+             snprintf(error, error_capacity, "layout: only a view names a source");
+diff --git a/src/c/config.h b/src/c/config.h
+index 42b771c..6408889 100644
+--- a/src/c/config.h
++++ b/src/c/config.h
+@@ -139,6 +139,9 @@ int config_switch(const ConfigTree *tree, ConfigKeyId key, uint32_t tab, const c
+ // Why px at all: the tab strip and toolbar are fixed heights today, and a share of the window
+ // would make them grow with it. Why the floor: the console has always been 40 % of the window
+ // but at least 140 px, and the default layout has to reproduce today's chrome exactly.
++//
++// #106: `stack` holds views as stacked tabs, one shown at a time: "<parent> stack <size>
++// [<shown child's id>]" (none: its first child). Its children's sizes are not used.
+ enum {
+     CONFIG_PANEL_SPLIT_X = 1,
+     CONFIG_PANEL_SPLIT_Y = 2,
+@@ -147,6 +150,7 @@ enum {
+     CONFIG_PANEL_TABS = 5,
+     CONFIG_PANEL_TOOLBAR = 6,
+     CONFIG_PANEL_CONSOLE = 7,
++    CONFIG_PANEL_STACK = 8,
+ };
+ typedef struct ConfigPanelLine {
+     uint32_t parent;     // 0: the root's place
+@@ -155,7 +159,7 @@ typedef struct ConfigPanelLine {
+     float pixels;        // fixed px (fraction 0), or the share's floor (0: none)
+     const char *source;  // into the value; NULL unless a view
+     size_t source_length;
+-    uint32_t tab;        // 0: the active tab
++    uint32_t tab;        // a view's tab (0: the active tab); a stack's shown child (0: its first)
+ } ConfigPanelLine;
+ // 0, or -1 with error filled in.
+ int config_panel_parse(const char *value, size_t length, ConfigPanelLine *line, char *error, size_t error_capacity);
+diff --git a/src/c/panels.c b/src/c/panels.c
+index 3ddf340..9e42194 100644
+--- a/src/c/panels.c
++++ b/src/c/panels.c
+@@ -5,10 +5,15 @@
+ // PanelState slot (its scroll and expansion) found by its id; the tree, the rows and the lists
+ // live in Browser.panel_frame for one refresh. So a closed tab, a removed line or a source name a
+ // later build dropped are lookups that find nothing: a "gone" row, never a dangling read.
++#include <math.h>
++#include <stdarg.h>
++#include <stddef.h>
+ #include <stdio.h>
+ #include <string.h>
+ 
+ #include "browser_internal.h"
++#include "chrome.h"
++#include "error_log.h"
+ #include "panels.h"
+ 
+ // ---- per-panel state ---------------------------------------------------------------------------------
+@@ -62,6 +67,7 @@ void panel_state_toggle(PanelState *state, uint64_t key)
+     state->toggled[state->toggled_count++] = key;
+ }
+ 
++
+ // ---- the tree from config ----------------------------------------------------------------------------
+ 
+ static int is_layout(const ConfigEntry *entry)
+@@ -89,32 +95,82 @@ static int32_t node_index(const PanelTree *tree, uint32_t id)
+     return -1;
+ }
+ 
+-// Whether a node takes no room: a closed console, or a second page or chrome piece (its
+-// siblings get its extent).
++static const char *kind_word(uint8_t kind)
++{
++    static const char *const words[] = {"?", "split-x", "split-y", "page", "view", "tabs", "toolbar", "console", "stack"};
++    return kind < sizeof words / sizeof words[0] ? words[kind] : "?";
++}
++
++static int is_split(uint8_t kind)
++{
++    return kind == PANEL_SPLIT_X || kind == PANEL_SPLIT_Y;
++}
++
++// One sentence for about:log about a line the tree could not use. The tree is rebuilt every
++// refresh; panels_run sends these to the error log once per config generation.
++static void problem(PanelTree *tree, Arena *arena, const char *format, ...) __attribute__((format(printf, 3, 4)));
++static void problem(PanelTree *tree, Arena *arena, const char *format, ...)
++{
++    char line[200];
++    va_list arguments;
++    va_start(arguments, format);
++    int written = vsnprintf(line, sizeof line, format, arguments);
++    va_end(arguments);
++    if (written <= 0)
++        return;
++    size_t length = (size_t)written < sizeof line ? (size_t)written : sizeof line - 1;
++    if (tree->problems_length + length + 2 > 2048)
++        return;
++    char *grown = arena_push(arena, tree->problems_length + length + 2);
++    if (!grown)
++        return;
++    memcpy(grown, tree->problems, tree->problems_length);
++    memcpy(grown + tree->problems_length, line, length);
++    grown[tree->problems_length + length] = '\n';
++    tree->problems_length += length + 1;
++    grown[tree->problems_length] = 0;
++    tree->problems = grown;
++}
++
++// Whether a node takes no room: a closed console, a duplicate piece, a stacked tab not shown
++// (its siblings get its extent).
+ static int is_hidden(const PanelNode *node, int console_open)
+ {
+-    return node->duplicate || (node->kind == PANEL_CONSOLE && !console_open);
++    return node->duplicate || node->stacked || (node->kind == PANEL_CONSOLE && !console_open);
+ }
+ 
+-// Walks the tree from the root as place() will and names the page and each chrome piece: the
+-// first one met wins and any later one of the same kind is a duplicate that takes no room. One
+-// URL field, one page.
+-static void claim(PanelTree *tree, int32_t index, uint32_t depth)
++// Walks the tree from the root as place() will and names the pages and each chrome piece: the
++// first tab strip and console met win and later ones are duplicates that take no room. Pages
++// may come up to PANEL_PAGES times (#106: two pages side by side, each with the URL field of
++// its column).
++static void claim(PanelTree *tree, Arena *arena, int32_t index, uint32_t depth)
+ {
+     PanelNode *node = &tree->nodes[index];
+-    int32_t *first = node->kind == PANEL_PAGE      ? &tree->page
+-                     : node->kind == PANEL_TABS    ? &tree->tabs
+-                     : node->kind == PANEL_TOOLBAR ? &tree->toolbar
+-                     : node->kind == PANEL_CONSOLE ? &tree->console
+-                                                   : NULL;
+-    if (first && *first < 0)
+-        *first = index;
+-    else if (first)
+-        node->duplicate = 1;
++    node->placed = 1;  // reached; place() gives it its rect
++    if (node->kind == PANEL_PAGE) {
++        if (tree->page_count < PANEL_PAGES)
++            tree->pages[tree->page_count++] = index;
++        else
++            node->duplicate = 1;
++        if (tree->page < 0)
++            tree->page = index;
++    } else if (node->kind == PANEL_TOOLBAR) {
++        // A toolbar is a duplicate when another one already serves its page (build_tree, after this).
++        if (tree->toolbar < 0)
++            tree->toolbar = index;
++    } else if (node->kind == PANEL_TABS || node->kind == PANEL_CONSOLE) {
++        int32_t *first = node->kind == PANEL_TABS ? &tree->tabs : &tree->console;
++        if (*first < 0)
++            *first = index;
++        else
++            node->duplicate = 1;
++    }
++    if (node->duplicate)
++        problem(tree, arena, "panel %u: one %s is placed already; this one takes no room", node->id, kind_word(node->kind));
+     if (depth > 16)
+         return;
+     for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling)
+-        claim(tree, child, depth + 1);
++        claim(tree, arena, child, depth + 1);
+ }
+ 
+ // A split's children share its extent along its axis. Fixed (px) children take theirs first;
+@@ -122,7 +178,8 @@ static void claim(PanelTree *tree, int32_t index, uint32_t depth)
+ // do not sum to 1 still fills the area); a share below its floor gets the floor and the others
+ // divide the rest. The largest share takes whatever float rounding left over, so the children
+ // always meet the split's far edge exactly and the default layout's page ends where today's
+-// arithmetic ends it (window height minus the console).
++// arithmetic ends it (window height minus the console). A stack gives its whole rect to the
++// child it shows.
+ static void place(PanelTree *tree, int32_t index, float x, float y, float width, float height, int console_open, uint32_t depth)
+ {
+     PanelNode *node = &tree->nodes[index];
+@@ -131,10 +188,26 @@ static void place(PanelTree *tree, int32_t index, float x, float y, float width,
+     node->y = y;
+     node->width = width > 0 ? width : 0;
+     node->height = height > 0 ? height : 0;
+-    if (node->kind != PANEL_SPLIT_X && node->kind != PANEL_SPLIT_Y)
+-        return;
+     if (depth > 16)
+         return;
++    if (node->kind == PANEL_STACK) {
++        for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling) {
++            if (child == node->shown) {
++                place(tree, child, x, y, node->width, node->height, console_open, depth + 1);
++                continue;
++            }
++            PanelNode *hidden = &tree->nodes[child];
++            hidden->placed = 1;
++            hidden->stacked = 1;
++            hidden->x = x;
++            hidden->y = y;
++            hidden->width = 0;
++            hidden->height = 0;
++        }
++        return;
++    }
++    if (!is_split(node->kind))
++        return;
+     float extent = node->kind == PANEL_SPLIT_X ? node->width : node->height;
+     // Pass 1: fixed children, in order, while there is room.
+     float left = extent;
+@@ -215,26 +288,88 @@ static void place(PanelTree *tree, int32_t index, float x, float y, float width,
+     }
+ }
+ 
+-void panel_size_text(const PanelNode *node, char *text, size_t capacity)
++// #106: the edges a drag may move: between two shown siblings of a split, unless one of them
++// is a toolbar (its 40 px are its contents' height) or a tab strip across its own height.
++static void find_seams(PanelTree *tree, int console_open)
++{
++    for (uint32_t index = 0; index < tree->count; index++) {
++        const PanelNode *node = &tree->nodes[index];
++        if (!is_split(node->kind) || !node->placed || is_hidden(node, console_open) || node->width < 1 || node->height < 1)
++            continue;
++        int32_t before = -1;
++        for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling) {
++            const PanelNode *sibling = &tree->nodes[child];
++            float along = node->kind == PANEL_SPLIT_X ? sibling->width : sibling->height;
++            if (is_hidden(sibling, console_open) || along < 1)
++                continue;
++            if (before >= 0 && tree->seam_count < PANEL_SEAMS) {
++                const PanelNode *first = &tree->nodes[before];
++                int fixed = first->kind == PANEL_TOOLBAR || sibling->kind == PANEL_TOOLBAR ||
++                            (node->kind == PANEL_SPLIT_Y && (first->kind == PANEL_TABS || sibling->kind == PANEL_TABS));
++                if (!fixed) {
++                    PanelSeam *seam = &tree->seams[tree->seam_count++];
++                    seam->split = node->id;
++                    seam->before = first->id;
++                    seam->axis = node->kind;
++                    if (node->kind == PANEL_SPLIT_X) {
++                        seam->x = sibling->x - 3;
++                        seam->y = node->y;
++                        seam->width = 6;
++                        seam->height = node->height;
++                    } else {
++                        seam->x = node->x;
++                        seam->y = sibling->y - 3;
++                        seam->width = node->width;
++                        seam->height = 6;
++                    }
++                }
++            }
++            before = child;
++        }
++    }
++}
++
++static void size_text(float fraction, float pixels, char *text, size_t capacity)
+ {
+-    if (node->fraction <= 0)
+-        snprintf(text, capacity, "%gpx", (double)node->pixels);
+-    else if (node->pixels > 0)
+-        snprintf(text, capacity, "%g,%gpx", (double)node->fraction, (double)node->pixels);
++    if (fraction <= 0)
++        snprintf(text, capacity, "%gpx", (double)pixels);
++    else if (pixels > 0)
++        snprintf(text, capacity, "%g,%gpx", (double)fraction, (double)pixels);
+     else
+-        snprintf(text, capacity, "%g", (double)node->fraction);
++        snprintf(text, capacity, "%g", (double)fraction);
+ }
+ 
+-// The tree from the layout lines (shipped_only: the user's are skipped), placed. 0 when it has
+-// no root, no page or no toolbar.
+-static int build_tree(const ConfigTree *config, Arena *arena, float width, float height, int console_open, int shipped_only, PanelTree *tree)
++void panel_size_text(const PanelNode *node, char *text, size_t capacity)
+ {
++    size_text(node->fraction, node->pixels, text, capacity);
++}
++
++static void tree_clear(PanelTree *tree)
++{
++    const char *problems = tree->problems;
++    size_t problems_length = tree->problems_length;
+     memset(tree, 0, sizeof *tree);
+     tree->root = -1;
+     tree->page = -1;
+     tree->tabs = -1;
+     tree->toolbar = -1;
+     tree->console = -1;
++    tree->problems = problems;
++    tree->problems_length = problems_length;
++}
++
++enum {
++    LINES_LAYERED = 0,  // the shipped lines, a user line replacing the one with its id in place
++    LINES_SHIPPED = 1,
++    LINES_USER = 2,     // the user's lines alone (what the #106 edit commands write)
++};
++
++// The tree from the layout lines, placed. 0 when it has no root, no page or no toolbar.
++static int build_tree(const ConfigTree *config, Arena *arena, float width, float height, int console_open, int which, PanelTree *tree)
++{
++    tree->problems = "";
++    tree->problems_length = 0;
++    tree_clear(tree);
+     uint32_t count = 0;
+     for (uint32_t index = 0; config && index < config->count; index++)
+         count += is_layout(&config->entries[index]);
+@@ -245,20 +380,22 @@ static int build_tree(const ConfigTree *config, Arena *arena, float width, float
+         return 0;
+     for (uint32_t index = 0; index < config->count; index++) {
+         const ConfigEntry *entry = &config->entries[index];
+-        if (!is_layout(entry) || (shipped_only && !entry->shipped))
++        if (!is_layout(entry) || (which == LINES_SHIPPED && !entry->shipped) || (which == LINES_USER && entry->shipped))
+             continue;
+-        // A user line that replaces a shipped one (the same id) takes the shipped line's place among
+-        // its siblings, so resizing the tab strip does not move it under the page.
+-        const ConfigEntry *other = NULL;
+-        for (uint32_t at = 0; !shipped_only && at < config->count && !other; at++) {
+-            const ConfigEntry *candidate = &config->entries[at];
+-            if (candidate->shipped != entry->shipped && is_layout(candidate) && candidate->tab == entry->tab)
+-                other = candidate;
+-        }
+-        if (other && !entry->shipped)
+-            continue;  // placed where the shipped line it replaces was
+-        if (other)
+-            entry = other;
++        if (which == LINES_LAYERED) {
++            // A user line that replaces a shipped one (the same id) takes the shipped line's place
++            // among its siblings, so resizing the tab strip does not move it under the page.
++            const ConfigEntry *other = NULL;
++            for (uint32_t at = 0; at < config->count && !other; at++) {
++                const ConfigEntry *candidate = &config->entries[at];
++                if (candidate->shipped != entry->shipped && is_layout(candidate) && candidate->tab == entry->tab)
++                    other = candidate;
++            }
++            if (other && !entry->shipped)
++                continue;  // placed where the shipped line it replaces was
++            if (other)
++                entry = other;
++        }
+         ConfigPanelLine line;
+         char error[160];
+         // Checked when the file was read; a failure here would be a bug in that check, and the
+@@ -283,67 +420,158 @@ static int build_tree(const ConfigTree *config, Arena *arena, float width, float
+                 name[line.source_length] = 0;
+                 node->source_name = name;
+             }
++            if (node->source < 0)
++                problem(tree, arena, "panel %u: no source '%s' (about:about lists them); the panel says so", node->id, node->source_name);
+         }
+         node->first_child = -1;
+         node->next_sibling = -1;
++        node->shown = -1;
+     }
+     if (tree->count == 0)
+         return 0;
+     // Children in file order: each node is appended to its parent's list. A node whose parent is
+-    // missing, or is not a split, is left out (nil): it never gets a rect.
++    // missing, or is not a split or a stack, is left out (nil): it never gets a rect.
+     int32_t *last_child = arena_push(arena, tree->count * sizeof *last_child);
+     if (!last_child)
+         return 0;
+     for (uint32_t index = 0; index < tree->count; index++)
+         last_child[index] = -1;
++    uint8_t *explained = arena_push(arena, tree->count);
++    if (!explained)
++        return 0;
++    memset(explained, 0, tree->count);
+     for (uint32_t index = 0; index < tree->count; index++) {
+         PanelNode *node = &tree->nodes[index];
+         if (node->parent == 0) {
+             if (tree->root < 0)
+                 tree->root = (int32_t)index;
++            else {
++                problem(tree, arena, "panel %u: a second root (parent 0); panel %u is the root", node->id, tree->nodes[tree->root].id);
++                explained[index] = 1;
++            }
+             continue;
+         }
+         int32_t parent = node_index(tree, node->parent);
+-        if (parent < 0 || parent == (int32_t)index)
++        if (parent < 0 || parent == (int32_t)index) {
++            problem(tree, arena, "panel %u: its parent %u is not a panel", node->id, node->parent);
++            explained[index] = 1;
+             continue;
++        }
+         uint8_t kind = tree->nodes[parent].kind;
+-        if (kind != PANEL_SPLIT_X && kind != PANEL_SPLIT_Y)
++        if (kind == PANEL_STACK && node->kind != PANEL_VIEW) {
++            problem(tree, arena, "panel %u: a stack holds views, not a %s", node->id, kind_word(node->kind));
++            explained[index] = 1;
+             continue;
++        }
++        if (!is_split(kind) && kind != PANEL_STACK) {
++            problem(tree, arena, "panel %u: its parent %u is a %s, not a split or a stack", node->id, node->parent, kind_word(kind));
++            explained[index] = 1;
++            continue;
++        }
+         if (last_child[parent] < 0)
+             tree->nodes[parent].first_child = (int32_t)index;
+         else
+             tree->nodes[last_child[parent]].next_sibling = (int32_t)index;
+         last_child[parent] = (int32_t)index;
+     }
++    // A stack shows the child its line names, else its first.
++    for (uint32_t index = 0; index < tree->count; index++) {
++        PanelNode *node = &tree->nodes[index];
++        if (node->kind != PANEL_STACK)
++            continue;
++        node->shown = node->first_child;
++        for (int32_t child = node->first_child; child >= 0; child = tree->nodes[child].next_sibling) {
++            if (tree->nodes[child].id == node->tab)
++                node->shown = child;
++        }
++    }
+     if (tree->root < 0)
+         return 0;
+-    claim(tree, tree->root, 0);
++    claim(tree, arena, tree->root, 0);
++    // Each toolbar belongs to the first page in its parent's subtree, the nearest such parent
++    // up: in the shipped column that is the page under it; in a column a page split made, that
++    // column's page.
++    for (uint32_t index = 0; index < tree->count; index++) {
++        PanelNode *node = &tree->nodes[index];
++        if (node->kind != PANEL_TOOLBAR || !node->placed || node->duplicate)
++            continue;
++        int32_t ancestor = node_index(tree, node->parent);
++        for (uint32_t depth = 0; ancestor >= 0 && node->shown < 0 && depth < 17; depth++) {
++            // The first page under ancestor, in child order (a small explicit stack: depth <= 17).
++            int32_t pending[64];
++            uint32_t pending_count = 0;
++            pending[pending_count++] = ancestor;
++            while (pending_count > 0 && node->shown < 0) {
++                int32_t at = pending[--pending_count];
++                const PanelNode *candidate = &tree->nodes[at];
++                if (candidate->kind == PANEL_PAGE && !candidate->duplicate && candidate->placed) {
++                    node->shown = at;
++                    break;
++                }
++                // Children pushed last-first so the first child is looked at first.
++                int32_t children[64];
++                uint32_t child_count = 0;
++                for (int32_t child = candidate->first_child; child >= 0 && child_count < 64; child = tree->nodes[child].next_sibling)
++                    children[child_count++] = child;
++                while (child_count > 0 && pending_count < 64)
++                    pending[pending_count++] = children[--child_count];
++            }
++            ancestor = tree->nodes[ancestor].parent ? node_index(tree, tree->nodes[ancestor].parent) : -1;
++        }
++        // One URL field per page: a second toolbar over the same page takes no room.
++        for (uint32_t other = 0; node->shown >= 0 && other < index; other++) {
++            if (tree->nodes[other].kind == PANEL_TOOLBAR && tree->nodes[other].shown == node->shown && !tree->nodes[other].duplicate) {
++                node->duplicate = 1;
++                node->shown = -1;
++                problem(tree, arena, "panel %u: page %u has a toolbar already; this one takes no room", node->id, tree->nodes[tree->nodes[other].shown].id);
++                break;
++            }
++        }
++    }
+     // The root takes the whole area whatever its size says: there is nothing beside it.
+     place(tree, tree->root, 0, 0, width, height, console_open, 0);
+     for (uint32_t index = 0; index < tree->count; index++) {
+         const PanelNode *node = &tree->nodes[index];
++        if (!node->placed && !explained[index])
++            problem(tree, arena, "panel %u: not reached from the root (its parents make a cycle, or one of them is left out)", node->id);
+         if (node->kind == PANEL_VIEW && node->placed && node->width >= 1 && node->height >= 1)
+             tree->views++;
+     }
++    find_seams(tree, console_open);
+     return tree->page >= 0 && tree->toolbar >= 0;
+ }
+ 
+ void panel_tree_from_config(const ConfigTree *config, Arena *arena, float width, float height, int console_open, PanelTree *tree)
+ {
+-    if (build_tree(config, arena, width, height, console_open, 0, tree))
++    // The user's lines alone first: an edit command writes the whole layout, in the order the
++    // user's file gives it (a tab strip moved to the left must come before what is right of it,
++    // which a shipped line's place could not say).
++    int user_lines = 0;
++    for (uint32_t index = 0; config && index < config->count && !user_lines; index++)
++        user_lines = is_layout(&config->entries[index]) && !config->entries[index].shipped;
++    if (user_lines && build_tree(config, arena, width, height, console_open, LINES_USER, tree)) {
++        tree->user_only = 1;
++        return;
++    }
++    if (build_tree(config, arena, width, height, console_open, LINES_LAYERED, tree))
+         return;
+     // Not usable as written: the shipped layout alone. The user's lines stay in the file (the
+-    // shown tree says it fell back) for whoever fixes them.
+-    if (build_tree(config, arena, width, height, console_open, 1, tree)) {
++    // error log says why they were not used) for whoever fixes them.
++    const char *problems = tree->problems;
++    size_t problems_length = tree->problems_length;
++    int had_root = tree->root >= 0;
++    int had_page = tree->page >= 0;
++    if (build_tree(config, arena, width, height, console_open, LINES_SHIPPED, tree)) {
+         tree->fallback = 1;
++        tree->problems = problems;
++        tree->problems_length = problems_length;
++        problem(tree, arena, "the layout has %s: the shipped layout is used until config.txt is fixed (or panel.reset)",
++                !had_root ? "no root (a line with parent 0)" : !had_page ? "no page" : "no toolbar");
+         return;
+     }
+-    memset(tree, 0, sizeof *tree);
+-    tree->root = -1;
+-    tree->page = -1;
+-    tree->tabs = -1;
+-    tree->toolbar = -1;
+-    tree->console = -1;
++    tree->problems = "";
++    tree->problems_length = 0;
++    tree_clear(tree);
+ }
+ 
+ // ---- rows ------------------------------------------------------------------------------------------
+@@ -386,18 +614,156 @@ static uint32_t visible_rows(const PanelNode *node)
+     return body > PANEL_ROW_HEIGHT ? (uint32_t)(body / PANEL_ROW_HEIGHT) : 1;
+ }
+ 
++// ---- pages and focus ---------------------------------------------------------------------------------
++
++// The tree as the window has it now (the edits and the input use the same placement the skin
++// was sent). Tests without a window get a 1000 x 1000 one.
++static void current_tree(Browser *browser, PanelTree *tree)
++{
++    Arena *arena = browser->panel_frame;
++    arena_reset(arena);
++    float width = browser->panel_area_width > 0 ? browser->panel_area_width : 1000;
++    float height = browser->panel_area_height > 0 ? browser->panel_area_height : 1000;
++    int console_open = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
++    panel_tree_from_config(browser->config, arena, width, height, console_open, tree);
++}
++
++static int32_t page_slot(const Browser *browser, uint32_t page)
++{
++    for (uint32_t slot = 0; slot < PANEL_PAGES; slot++) {
++        if (browser->page_panels[slot] == page && page != 0)
++            return (int32_t)slot;
++    }
++    return -1;
++}
++
++static uint32_t page_tab(const Browser *browser, uint32_t page)
++{
++    int32_t slot = page_slot(browser, page);
++    return slot >= 0 ? browser->page_tabs[slot] : 0;
++}
++
++// Which tab each page shows: the live page is the active tab's (a page already showing it, else
++// the page that was live, else the first); a page whose tab closed, or a new one, takes the
++// first tab no page shows (none: 0, an empty page that opens a tab when focused). Returns the
++// live page's index in tree->pages.
++static uint32_t bind_pages(Browser *browser, const PanelTree *tree)
++{
++    uint32_t panels[PANEL_PAGES];
++    uint32_t tabs[PANEL_PAGES];
++    for (uint32_t index = 0; index < tree->page_count; index++) {
++        panels[index] = tree->nodes[tree->pages[index]].id;
++        uint32_t tab = page_tab(browser, panels[index]);
++        tabs[index] = tab && browser_find_tab(browser, tab) ? tab : 0;
++    }
++    BrowserTab *active = browser_active(browser);
++    uint32_t active_id = active ? active->id : 0;
++    int32_t live = -1;
++    for (uint32_t index = 0; index < tree->page_count && live < 0; index++) {
++        if (active_id && tabs[index] == active_id)
++            live = (int32_t)index;
++    }
++    for (uint32_t index = 0; index < tree->page_count && live < 0; index++) {
++        if (panels[index] == browser->panel_live_page)
++            live = (int32_t)index;
++    }
++    if (live < 0)
++        live = 0;
++    tabs[live] = active_id;
++    for (uint32_t index = 0; index < tree->page_count; index++) {
++        if (tabs[index] != 0)
++            continue;
++        for (uint32_t at = 0; at < browser->tab_count && tabs[index] == 0; at++) {
++            uint32_t candidate = browser->tabs[at]->id;
++            int shown = 0;
++            for (uint32_t other = 0; other < tree->page_count; other++)
++                shown |= tabs[other] == candidate;
++            if (!shown)
++                tabs[index] = candidate;
++        }
++    }
++    memset(browser->page_panels, 0, sizeof browser->page_panels);
++    memset(browser->page_tabs, 0, sizeof browser->page_tabs);
++    for (uint32_t index = 0; index < tree->page_count; index++) {
++        browser->page_panels[index] = panels[index];
++        browser->page_tabs[index] = tabs[index];
++    }
++    browser->panel_live_page = panels[live];
++    return (uint32_t)live;
++}
++
++// A leaf the keyboard can be in: a page, a shown view, the toolbar or an open console.
++static int focusable(const PanelNode *node, int console_open)
++{
++    if (!node->placed || is_hidden(node, console_open) || node->width < 1 || node->height < 1)
++        return 0;
++    return node->kind == PANEL_PAGE || node->kind == PANEL_VIEW || node->kind == PANEL_TOOLBAR || node->kind == PANEL_CONSOLE;
++}
++
++// The focused node, or the live page when the focus names nothing focusable any more.
++static int32_t focused_node(Browser *browser, const PanelTree *tree, int console_open)
++{
++    int32_t index = browser->panel_focus ? node_index(tree, browser->panel_focus) : -1;
++    if (index >= 0 && focusable(&tree->nodes[index], console_open))
++        return index;
++    int32_t live = browser->panel_live_page ? node_index(tree, browser->panel_live_page) : -1;
++    return live >= 0 ? live : tree->page;
++}
++
++// The page's tab becomes the active one (a click into a page that was not live). An empty
++// page opens a tab for itself.
++static void go_to_page(Browser *browser, uint32_t page)
++{
++    int32_t slot = page_slot(browser, page);
++    uint32_t tab = slot >= 0 ? browser->page_tabs[slot] : 0;
++    browser->panel_live_page = page;
++    if (!tab || !browser_find_tab(browser, tab)) {
++        browser_open_tab(browser);
++        BrowserTab *opened = browser_active(browser);
++        if (slot >= 0 && opened)
++            browser->page_tabs[slot] = opened->id;
++        browser_mark_chrome(browser);
++        browser->panels_layout_dirty = 1;
++        return;
++    }
++    for (uint32_t index = 0; index < browser->tab_count; index++) {
++        if (browser->tabs[index]->id == tab)
++            browser_switch_to(browser, index);
++    }
++    browser->panels_layout_dirty = 1;
++}
++
+ // ---- the refresh -------------------------------------------------------------------------------------
+ 
+-static uint64_t hash_bytes(const char *bytes, size_t length)
++static uint64_t hash_bytes(uint64_t hash, const void *bytes, size_t length)
+ {
+-    uint64_t hash = 0xcbf29ce484222325ull;
++    const unsigned char *at = bytes;
+     for (size_t index = 0; index < length; index++) {
+-        hash ^= (unsigned char)bytes[index];
++        hash ^= at[index];
+         hash *= 0x100000001b3ull;
+     }
+     return hash;
+ }
+ 
++static void copy_rect(PlatformRect *rect, const PanelNode *node)
++{
++    rect->x = node->x;
++    rect->y = node->y;
++    rect->width = node->width;
++    rect->height = node->height;
++}
++
++// The toolbar that belongs to page index (tree index), or -1.
++static int32_t toolbar_of(const PanelTree *tree, int32_t page)
++{
++    for (uint32_t index = 0; index < tree->count; index++) {
++        const PanelNode *node = &tree->nodes[index];
++        if (node->kind == PANEL_TOOLBAR && node->placed && !node->duplicate && node->shown == page)
++            return (int32_t)index;
++    }
++    return -1;
++}
++
+ static void refresh(Browser *browser)
+ {
+     Arena *arena = browser->panel_frame;
+@@ -405,22 +771,76 @@ static void refresh(Browser *browser)
+     browser->panel_refreshes++;
+     float width = browser->panel_area_width;
+     float height = browser->panel_area_height;
++    int console_open = browser->panel_console_shown;
+     PanelTree tree;
+-    panel_tree_from_config(browser->config, arena, width, height, browser->panel_console_shown, &tree);
+-    // page, tabs, toolbar, console: x, y, width, height each; all zero when there is no tree (no
+-    // config at all), which the skin reads as "use chrome_default_layout".
+-    float rects[16];
+-    memset(rects, 0, sizeof rects);
+-    int32_t pieces[4] = {tree.page, tree.tabs, tree.toolbar, tree.console};
+-    for (uint32_t piece = 0; tree.root >= 0 && piece < 4; piece++) {
+-        if (pieces[piece] < 0)
+-            continue;
+-        const PanelNode *node = &tree.nodes[pieces[piece]];
+-        rects[piece * 4 + 0] = node->x;
+-        rects[piece * 4 + 1] = node->y;
+-        rects[piece * 4 + 2] = node->width;
+-        rects[piece * 4 + 3] = node->height;
++    panel_tree_from_config(browser->config, arena, width, height, console_open, &tree);
++    // What the hand-written lines said that the tree could not use goes to about:log once per
++    // config generation (the tree is rebuilt every refresh; the log is not a stream).
++    uint32_t generation = browser->config ? browser->config->generation + 1 : 0;
++    if (tree.problems_length > 0 && browser->panel_reported_generation != generation) {
++        error_log_add(ERROR_CONFIG, 0, CONFIG_FILE_NAME, strlen(CONFIG_FILE_NAME), tree.problems, tree.problems_length, NULL, 0);
++        browser->panel_reported_generation = generation;
+     }
++    PlatformPanels message;
++    memset(&message, 0, sizeof message);
++    message.laid_out = tree.root >= 0;
++    PlatformPage others[PANEL_PAGES];
++    uint32_t other_count = 0;
++    PlatformSeam seams[PANEL_SEAMS];
++    if (tree.root >= 0) {
++        // No tree: every rect stays empty, which the skin reads as "use chrome_default_layout".
++        uint32_t live = bind_pages(browser, &tree);
++        int32_t live_page = tree.pages[live];
++        int32_t live_toolbar = toolbar_of(&tree, live_page);
++        if (live_toolbar < 0)
++            live_toolbar = tree.toolbar;
++        const PanelNode *page = &tree.nodes[live_page];
++        message.page_x = page->x;
++        message.page_y = page->y;
++        message.page_width = page->width;
++        message.page_height = page->height;
++        message.page_id = page->id;
++        if (tree.tabs >= 0) {
++            copy_rect(&message.tabs, &tree.nodes[tree.tabs]);
++            message.tabs_id = tree.nodes[tree.tabs].id;
++        }
++        copy_rect(&message.toolbar, &tree.nodes[live_toolbar]);
++        message.toolbar_id = tree.nodes[live_toolbar].id;
++        if (tree.console >= 0) {
++            copy_rect(&message.console, &tree.nodes[tree.console]);
++            message.console_id = tree.nodes[tree.console].id;
++        }
++        for (uint32_t index = 0; index < tree.page_count; index++) {
++            if (index == live)
++                continue;
++            const PanelNode *other = &tree.nodes[tree.pages[index]];
++            PlatformPage *shown = &others[other_count++];
++            memset(shown, 0, sizeof *shown);
++            copy_rect(&shown->page, other);
++            shown->page_id = other->id;
++            shown->tab = browser->page_tabs[index];
++            int32_t toolbar = toolbar_of(&tree, tree.pages[index]);
++            if (toolbar >= 0 && toolbar != live_toolbar) {
++                copy_rect(&shown->toolbar, &tree.nodes[toolbar]);
++                shown->toolbar_id = tree.nodes[toolbar].id;
++            }
++        }
++        message.focus = tree.nodes[focused_node(browser, &tree, console_open)].id;
++        for (uint32_t index = 0; index < tree.seam_count; index++) {
++            const PanelSeam *seam = &tree.seams[index];
++            seams[index].split = seam->split;
++            seams[index].before = seam->before;
++            seams[index].vertical = seam->axis == PANEL_SPLIT_X;
++            seams[index].x = seam->x;
++            seams[index].y = seam->y;
++            seams[index].width = seam->width;
++            seams[index].height = seam->height;
++        }
++        message.seam_count = tree.seam_count;
++    }
++    message.other_count = other_count;
++    message.others = others;
++    message.seams = seams;
+     PlatformPanel panels[PANEL_STATE_COUNT];
+     uint64_t hashes[PANEL_STATE_COUNT];
+     uint32_t count = 0;
+@@ -439,15 +859,35 @@ static void refresh(Browser *browser)
+             state->first_row = sink.total > capacity ? sink.total - capacity : 0;
+             view_rows(browser, node, state, state->first_row, capacity, &sink);
+         }
+-        char title[160];
+-        uint32_t tab = node->tab ? node->tab : active ? active->id : 0;
+-        int tab_bound = node->source >= 0 && source_table[node->source].target != SOURCE_BROWSER;
+-        if (tab_bound)
+-            snprintf(title, sizeof title, "%u  %s \xC2\xB7 tab %u%s", node->id, node->source_name, tab, node->tab ? "" : " (active)");
+-        else
+-            snprintf(title, sizeof title, "%u  %s", node->id, node->source_name);
++        // The header: the view's own title, or a stack's titles side by side.
++        const PanelNode *stack = NULL;
++        int32_t parent = node_index(&tree, node->parent);
++        if (parent >= 0 && tree.nodes[parent].kind == PANEL_STACK)
++            stack = &tree.nodes[parent];
++        const char *titles[16];
++        uint32_t title_count = 0;
++        uint32_t shown = 0;
++        for (int32_t child = stack ? stack->first_child : (int32_t)index; child >= 0 && title_count < 16;
++             child = stack ? tree.nodes[child].next_sibling : -1) {
++            const PanelNode *titled = &tree.nodes[child];
++            char *title = arena_push(arena, 160);
++            if (!title)
++                break;
++            uint32_t tab = titled->tab ? titled->tab : active ? active->id : 0;
++            int tab_bound = titled->source >= 0 && source_table[titled->source].target != SOURCE_BROWSER;
++            if (stack)
++                snprintf(title, 160, "%u %s", titled->id, titled->source_name);
++            else if (tab_bound)
++                snprintf(title, 160, "%u  %s \xC2\xB7 tab %u%s", titled->id, titled->source_name, tab, titled->tab ? "" : " (active)");
++            else
++                snprintf(title, 160, "%u  %s", titled->id, titled->source_name);
++            if (child == (int32_t)index)
++                shown = title_count;
++            titles[title_count++] = title;
++        }
++        int focused = message.focus == node->id && (tree.views > 1 || tree.page_count > 1);
+         size_t length = 0;
+-        const char *list = table_write_list(&sink, arena, node->width, node->height, title, &length);
++        const char *list = table_write_list(&sink, arena, node->width, node->height, titles, title_count, shown, focused, &length);
+         if (!list)
+             continue;
+         PlatformPanel *panel = &panels[count];
+@@ -460,15 +900,21 @@ static void refresh(Browser *browser)
+         panel->length = length;
+         panel->first_row = state->first_row;
+         panel->total_rows = sink.total;
+-        hashes[count] = hash_bytes(list, length) ^ ((uint64_t)node->id << 32) ^ (uint64_t)(node->x * 7 + node->y * 13);
++        hashes[count] = hash_bytes(0xcbf29ce484222325ull, list, length) ^ ((uint64_t)node->id << 32) ^ (uint64_t)(node->x * 7 + node->y * 13);
+         count++;
+     }
+     // Sent only when something differs from what the skin already has: a quiet panel costs a
+     // rebuild and a compare, never a repaint.
+-    int changed = count != browser->panel_sent_count || memcmp(rects, browser->panel_sent_rects, sizeof rects) != 0;
++    uint64_t shape = hash_bytes(0xcbf29ce484222325ull, &message, offsetof(PlatformPanels, panels));
++    shape = hash_bytes(shape, &message.page_id, offsetof(PlatformPanels, others) - offsetof(PlatformPanels, page_id));
++    shape = hash_bytes(shape, others, other_count * sizeof others[0]);
++    shape = hash_bytes(shape, seams, message.seam_count * sizeof seams[0]);
++    int changed = count != browser->panel_sent_count || shape != browser->panel_sent_shape;
+     for (uint32_t index = 0; !changed && index < count; index++)
+         changed = panels[index].id != browser->panel_sent_ids[index] || hashes[index] != browser->panel_sent_hashes[index];
+-    browser->panels_shown = count > 0;
++    // A second page refreshes like a view: its tab's address and title come with the chrome, but
++    // which tab it shows can change under it (a tab closed).
++    browser->panels_shown = count > 0 || other_count > 0;
+     if (!changed)
+         return;
+     for (uint32_t index = 0; index < count; index++) {
+@@ -476,21 +922,7 @@ static void refresh(Browser *browser)
+         browser->panel_sent_hashes[index] = hashes[index];
+     }
+     browser->panel_sent_count = count;
+-    memcpy(browser->panel_sent_rects, rects, sizeof rects);
+-    PlatformPanels message;
+-    memset(&message, 0, sizeof message);
+-    message.laid_out = tree.root >= 0;
+-    message.page_x = rects[0];
+-    message.page_y = rects[1];
+-    message.page_width = rects[2];
+-    message.page_height = rects[3];
+-    PlatformRect *chrome[3] = {&message.tabs, &message.toolbar, &message.console};
+-    for (uint32_t piece = 0; piece < 3; piece++) {
+-        chrome[piece]->x = rects[(piece + 1) * 4 + 0];
+-        chrome[piece]->y = rects[(piece + 1) * 4 + 1];
+-        chrome[piece]->width = rects[(piece + 1) * 4 + 2];
+-        chrome[piece]->height = rects[(piece + 1) * 4 + 3];
+-    }
++    browser->panel_sent_shape = shape;
+     message.count = count;
+     message.panels = panels;
+     browser->counters.platform_calls++;
+@@ -530,18 +962,816 @@ void panels_area(Browser *browser, float width, float height, int console_shown)
+     browser->panels_layout_dirty = 1;
+ }
+ 
++// ---- layout edits ------------------------------------------------------------------------------------
++//
++// Every #106 edit works on a flat copy of the layout as the tree has it (one line per node, in
++// the tree's order, which is sibling order), changes that copy, and writes it back as the
++// user's complete layout in one config generation. The user's lines alone then make the tree
++// (panel_tree_from_config tries them first), so the edit decides sibling order freely. A copy
++// that comes out the same as the shipped layout (ids aside) writes no lines at all: undoing
++// every edit leaves config.txt as it was.
++
++typedef struct LayoutLine {
++    uint32_t id;
++    uint32_t parent;
++    uint8_t kind;
++    float fraction;
++    float pixels;
++    const char *source;  // view: the source's name (the tree's arena)
++    uint32_t tab;        // view: its tab (0: active); stack: the shown child's id (0: the first)
++} LayoutLine;
++
++typedef struct Layout {
++    LayoutLine lines[PANEL_LINES];
++    uint32_t count;
++    uint32_t next_id;
++} Layout;
++
++static void layout_from_tree(const ConfigTree *config, const PanelTree *tree, Layout *layout)
++{
++    layout->count = 0;
++    for (uint32_t index = 0; index < tree->count && layout->count < PANEL_LINES; index++) {
++        const PanelNode *node = &tree->nodes[index];
++        // A line the tree could not reach is not carried over (about:log said why it was not
++        // used); a second tab strip and the like are, as written.
++        if (!node->placed)
++            continue;
++        LayoutLine *line = &layout->lines[layout->count++];
++        line->id = node->id;
++        line->parent = node->parent;
++        line->kind = node->kind;
++        line->fraction = node->fraction;
++        line->pixels = node->pixels;
++        line->source = node->source_name;
++        line->tab = node->kind == PANEL_STACK && node->shown >= 0 ? tree->nodes[node->shown].id : node->tab;
++    }
++    layout->next_id = panel_largest_id(config) + 1;
++}
++
++static int32_t line_find(const Layout *layout, uint32_t id)
++{
++    for (uint32_t index = 0; index < layout->count; index++) {
++        if (layout->lines[index].id == id)
++            return (int32_t)index;
++    }
++    return -1;
++}
++
++static uint32_t line_children(const Layout *layout, uint32_t id, int32_t *children, uint32_t capacity)
++{
++    uint32_t count = 0;
++    for (uint32_t index = 0; index < layout->count; index++) {
++        if (layout->lines[index].parent == id && id != 0 && count < capacity)
++            children[count++] = (int32_t)index;
++    }
++    return count;
++}
++
++static int line_insert(Layout *layout, uint32_t at, const LayoutLine *line)
++{
++    if (layout->count == PANEL_LINES)
++        return -1;
++    if (at > layout->count)
++        at = layout->count;
++    memmove(&layout->lines[at + 1], &layout->lines[at], (layout->count - at) * sizeof layout->lines[0]);
++    layout->lines[at] = *line;
++    layout->count++;
++    return 0;
++}
++
++static void line_remove(Layout *layout, uint32_t at)
++{
++    memmove(&layout->lines[at], &layout->lines[at + 1], (layout->count - at - 1) * sizeof layout->lines[0]);
++    layout->count--;
++}
++
++static int line_is_under(const Layout *layout, uint32_t id, uint32_t ancestor)
++{
++    for (uint32_t depth = 0; id != 0 && depth < PANEL_LINES; depth++) {
++        if (id == ancestor)
++            return 1;
++        int32_t at = line_find(layout, id);
++        if (at < 0)
++            return 0;
++        id = layout->lines[at].parent;
++    }
++    return 0;
++}
++
++// A split that ends up straight inside a split of its own axis (a column in a column, after a
++// collapse) gives its children to the parent in its place, when that is exact: its shares sum
++// to 1 and it has no floor, so each child's share times the split's is what it had. This is
++// what lets closing a second page give back the shipped column itself, not a column holding
++// a column.
++static void flatten(Layout *layout, uint32_t id)
++{
++    int32_t at = line_find(layout, id);
++    if (at < 0)
++        return;
++    LayoutLine split = layout->lines[at];
++    int32_t parent = line_find(layout, split.parent);
++    if (!is_split(split.kind) || parent < 0 || layout->lines[parent].kind != split.kind || split.fraction <= 0 || split.pixels > 0)
++        return;
++    int32_t children[PANEL_LINES];
++    uint32_t count = line_children(layout, id, children, PANEL_LINES);
++    float sum = 0;
++    for (uint32_t index = 0; index < count; index++)
++        sum += layout->lines[children[index]].fraction;
++    if (count == 0 || sum < 0.999f || sum > 1.001f)
++        return;
++    LayoutLine moved[PANEL_LINES];
++    for (uint32_t index = 0; index < count; index++) {
++        moved[index] = layout->lines[children[index]];
++        moved[index].parent = split.parent;
++        if (moved[index].fraction > 0)
++            moved[index].fraction *= split.fraction;
++    }
++    // Out from the end so the earlier indices stay right, then in at the split's place in order.
++    for (uint32_t index = count; index > 0; index--)
++        line_remove(layout, (uint32_t)children[index - 1]);
++    at = line_find(layout, id);
++    line_remove(layout, (uint32_t)at);
++    for (uint32_t index = 0; index < count; index++)
++        line_insert(layout, (uint32_t)at + index, &moved[index]);
++}
++
++// A split or stack with no children left goes; one with a single child gives that child its
++// place (parent, size, position in the file). The child keeps its own id, so a view keeps its
++// scroll and expansion. Climbs while it removes.
++static void collapse(Layout *layout, uint32_t id)
++{
++    for (uint32_t depth = 0; id != 0 && depth < PANEL_LINES; depth++) {
++        int32_t at = line_find(layout, id);
++        if (at < 0)
++            return;
++        LayoutLine split = layout->lines[at];
++        if (!is_split(split.kind) && split.kind != PANEL_STACK)
++            return;
++        int32_t children[PANEL_LINES];
++        uint32_t count = line_children(layout, id, children, PANEL_LINES);
++        if (count > 1)
++            return;
++        if (count == 1) {
++            LayoutLine child = layout->lines[children[0]];
++            line_remove(layout, (uint32_t)children[0]);
++            at = line_find(layout, id);
++            child.parent = split.parent;
++            child.fraction = split.fraction;
++            child.pixels = split.pixels;
++            layout->lines[at] = child;
++            flatten(layout, child.id);
++            return;
++        }
++        line_remove(layout, (uint32_t)at);
++        id = split.parent;
++    }
++}
++
++// Takes the node's line out of the layout (its descendants stay under it) and collapses what
++// that leaves behind. *line gets the line.
++static void detach(Layout *layout, uint32_t id, LayoutLine *line)
++{
++    int32_t at = line_find(layout, id);
++    *line = layout->lines[at];
++    line_remove(layout, (uint32_t)at);
++    collapse(layout, line->parent);
++}
++
++static uint32_t root_id(const Layout *layout)
++{
++    for (uint32_t index = 0; index < layout->count; index++) {
++        if (layout->lines[index].parent == 0)
++            return layout->lines[index].id;
++    }
++    return 0;
++}
++
++static void line_text(const LayoutLine *line, char *text, size_t capacity)
++{
++    char size[48];
++    size_text(line->fraction, line->pixels, size, sizeof size);
++    if (line->kind == PANEL_VIEW && line->tab)
++        snprintf(text, capacity, "%u view %s %s %u", line->parent, size, line->source, line->tab);
++    else if (line->kind == PANEL_VIEW)
++        snprintf(text, capacity, "%u view %s %s active", line->parent, size, line->source);
++    else if (line->kind == PANEL_STACK && line->tab)
++        snprintf(text, capacity, "%u stack %s %u", line->parent, size, line->tab);
++    else
++        snprintf(text, capacity, "%u %s %s", line->parent, kind_word(line->kind), size);
++}
++
++// Whether the subtrees at a (in layout) and b (a shipped node of tree) are the same layout:
++// kinds, sizes, sources and children in order; ids are not compared.
++static int same_as_shipped(const Layout *layout, uint32_t a, const PanelTree *tree, int32_t b, uint32_t depth)
++{
++    int32_t at = line_find(layout, a);
++    if (at < 0 || b < 0 || depth > 16)
++        return 0;
++    const LayoutLine *line = &layout->lines[at];
++    const PanelNode *node = &tree->nodes[b];
++    if (line->kind != node->kind || line->fraction != node->fraction || line->pixels != node->pixels || line->tab != node->tab ||
++        strcmp(line->source ? line->source : "", node->source_name) != 0)
++        return 0;
++    int32_t children[PANEL_LINES];
++    uint32_t count = line_children(layout, a, children, PANEL_LINES);
++    int32_t child = node->first_child;
++    for (uint32_t index = 0; index < count; index++) {
++        if (child < 0 || !same_as_shipped(layout, layout->lines[children[index]].id, tree, child, depth + 1))
++            return 0;
++        child = tree->nodes[child].next_sibling;
++    }
++    return child < 0;
++}
++
++// Writes layout as the user's whole layout (or no lines, when it is the shipped one): one
++// config generation, saved unless a drag is under way.
++static int layout_write(Browser *browser, const Layout *layout, int save)
++{
++    PanelTree shipped;
++    float width = browser->panel_area_width > 0 ? browser->panel_area_width : 1000;
++    float height = browser->panel_area_height > 0 ? browser->panel_area_height : 1000;
++    int is_shipped = build_tree(browser->config, browser->panel_frame, width, height, 1, LINES_SHIPPED, &shipped) &&
++                     same_as_shipped(layout, root_id(layout), &shipped, shipped.root, 0);
++    ConfigTree *tree = browser->config;
++    config_tree_hold(tree);
++    for (uint32_t index = 0; tree && index < tree->count; index++) {
++        const ConfigEntry *entry = &tree->entries[index];
++        if (!is_layout(entry) || entry->shipped)
++            continue;
++        ConfigTree *next = config_tree_edit(tree, entry, 1, browser->config_generation++);
++        config_tree_release(tree);
++        tree = next;
++        index = (uint32_t)-1;  // the entries moved: look again from the start
++    }
++    for (uint32_t index = 0; tree && !is_shipped && index < layout->count; index++) {
++        char value[200];
++        line_text(&layout->lines[index], value, sizeof value);
++        ConfigEntry entry;
++        memset(&entry, 0, sizeof entry);
++        entry.key = CONFIG_LAYOUT;
++        entry.scope = CONFIG_SCOPE_PANEL;
++        entry.tab = layout->lines[index].id;
++        entry.value = value;
++        ConfigTree *next = config_tree_edit(tree, &entry, 0, browser->config_generation++);
++        config_tree_release(tree);
++        tree = next;
++    }
++    if (!tree)
++        return -1;
++    browser_config_install(browser, tree, save);
++    browser->panels_dirty = 1;
++    return 0;
++}
++
++// The layout to edit: the tree as shown. A tree that fell back starts from the shipped lines
++// (the user's broken ones are replaced by the edit).
++static int edit_begin(Browser *browser, PanelTree *tree, Layout *layout, char *error, size_t error_capacity)
++{
++    current_tree(browser, tree);
++    if (tree->root < 0 || tree->page < 0) {
++        snprintf(error, error_capacity, "there is no layout to edit");
++        return -1;
++    }
++    layout_from_tree(browser->config, tree, layout);
++    return 0;
++}
++
++static const PanelNode *target_node(Browser *browser, const PanelTree *tree, uint32_t id, char *error, size_t error_capacity)
++{
++    int32_t index = id ? node_index(tree, id) : focused_node(browser, tree, browser->panel_area_width > 0 ? browser->panel_console_shown : 1);
++    if (index < 0 || !tree->nodes[index].placed) {
++        snprintf(error, error_capacity, "no such panel: %u", id);
++        return NULL;
++    }
++    return &tree->nodes[index];
++}
++
++static const char *piece_name(uint8_t kind)
++{
++    return kind == PANEL_TABS ? "the tab strip" : kind == PANEL_TOOLBAR ? "the toolbar" : kind == PANEL_CONSOLE ? "the console" : "a split";
++}
++
++// A page with the URL field of its own: a column (split-y) holding a toolbar and the page.
++// Returns the column's line (its children are inserted after position at).
++static int add_page_column(Layout *layout, uint32_t parent, float fraction, uint32_t at, uint32_t *page_id)
++{
++    LayoutLine column = {layout->next_id++, parent, PANEL_SPLIT_Y, fraction, 0, "", 0};
++    LayoutLine toolbar = {layout->next_id++, column.id, PANEL_TOOLBAR, 0, CHROME_TOOLBAR_HEIGHT, "", 0};
++    LayoutLine page = {layout->next_id++, column.id, PANEL_PAGE, 1, 0, "", 0};
++    *page_id = page.id;
++    if (line_insert(layout, at, &column) != 0 || line_insert(layout, at + 1, &toolbar) != 0 || line_insert(layout, at + 2, &page) != 0)
++        return -1;
++    return 0;
++}
++
++int panels_split(Browser *browser, uint32_t id, int side, const char *split_with, char *error, size_t error_capacity)
++{
++    PanelTree tree;
++    Layout layout;
++    if (edit_begin(browser, &tree, &layout, error, error_capacity) != 0)
++        return -1;
++    const PanelNode *node = target_node(browser, &tree, id, error, error_capacity);
++    if (!node)
++        return -1;
++    // A view in a stack splits the stack: the new panel goes beside the whole stack.
++    int32_t parent_index = node_index(&tree, node->parent);
++    if (node->kind == PANEL_VIEW && parent_index >= 0 && tree.nodes[parent_index].kind == PANEL_STACK)
++        node = &tree.nodes[parent_index];
++    if (node->kind != PANEL_PAGE && node->kind != PANEL_VIEW && node->kind != PANEL_STACK) {
++        snprintf(error, error_capacity, "panel %u is %s: split a page or a view", node->id, piece_name(node->kind));
++        return -1;
++    }
++    int across = side == PANEL_SIDE_RIGHT;  // the new panel to the right; else below
++    float extent = across ? node->width : node->height;
++    if (extent < 2 * PANEL_MINIMUM_SIZE) {
++        snprintf(error, error_capacity, "panel %u is %.0f px %s; a split needs %.0f", node->id, (double)extent, across ? "wide" : "tall",
++                 (double)(2 * PANEL_MINIMUM_SIZE));
++        return -1;
++    }
++    // What goes in the new half: a page when asked or when a page is split; else a view of the
++    // named source, or of the same source as the view split.
++    int new_page = strcmp(split_with, "page") == 0 || (split_with[0] == 0 && node->kind == PANEL_PAGE);
++    const char *source = split_with;
++    uint32_t source_tab = 0;
++    if (!new_page && source[0] == 0) {
++        const PanelNode *shown = node->kind == PANEL_STACK && node->shown >= 0 ? &tree.nodes[node->shown] : node;
++        source = shown->source_name;
++        source_tab = shown->tab;
++    }
++    if (!new_page && source_find(source, strlen(source)) < 0) {
++        snprintf(error, error_capacity, "no source '%.60s' (about:about lists them)", source);
++        return -1;
++    }
++    if (new_page && tree.page_count >= PANEL_PAGES) {
++        snprintf(error, error_capacity, "%u pages are open; that is the most a layout holds", PANEL_PAGES);
++        return -1;
++    }
++    uint8_t axis = across ? PANEL_SPLIT_X : PANEL_SPLIT_Y;
++    int32_t at = line_find(&layout, node->id);
++    if (new_page && node->kind == PANEL_PAGE && across) {
++        // A page beside a page: each keeps its URL field over it. The split page's toolbar, when it
++        // shares the page's column, goes with it into a column of their own, and that is what is split.
++        int32_t toolbar = toolbar_of(&tree, node_index(&tree, node->id));
++        int32_t column = line_find(&layout, node->parent);
++        int32_t toolbar_at = toolbar >= 0 ? line_find(&layout, tree.nodes[toolbar].id) : -1;
++        if (toolbar_at >= 0 && column >= 0 && layout.lines[column].kind == PANEL_SPLIT_Y && layout.lines[toolbar_at].parent == node->parent) {
++            LayoutLine group = {layout.next_id++, node->parent, PANEL_SPLIT_Y, layout.lines[at].fraction, layout.lines[at].pixels, "", 0};
++            uint32_t group_at = (uint32_t)(toolbar_at < at ? toolbar_at : at);
++            if (line_insert(&layout, group_at, &group) != 0) {
++                snprintf(error, error_capacity, "the layout is full (%u panels)", PANEL_LINES);
++                return -1;
++            }
++            at = line_find(&layout, node->id);
++            toolbar_at = line_find(&layout, tree.nodes[toolbar].id);
++            layout.lines[toolbar_at].parent = group.id;
++            layout.lines[at].parent = group.id;
++            layout.lines[at].fraction = 1;
++            layout.lines[at].pixels = 0;
++            at = line_find(&layout, group.id);
++        }
++    }
++    LayoutLine *target = &layout.lines[at];
++    int32_t parent = line_find(&layout, target->parent);
++    float half = target->fraction > 0 ? target->fraction / 2 : 0.5f;
++    uint32_t insert_at = (uint32_t)at + 1;
++    uint32_t new_parent = target->parent;
++    if (parent >= 0 && layout.lines[parent].kind == axis) {
++        // Already in a row (column) along that axis: one more sibling, the split one's share halved.
++        if (target->fraction > 0)
++            target->fraction = half;
++    } else {
++        LayoutLine split = {layout.next_id++, target->parent, axis, target->fraction, target->pixels, "", 0};
++        target->parent = split.id;
++        target->fraction = 0.5f;
++        target->pixels = 0;
++        half = 0.5f;
++        if (line_insert(&layout, (uint32_t)at, &split) != 0) {
++            snprintf(error, error_capacity, "the layout is full (%u panels)", PANEL_LINES);
++            return -1;
++        }
++        insert_at = (uint32_t)at + 2;
++        new_parent = split.id;
++    }
++    uint32_t focus = 0;
++    if (new_page) {
++        if (add_page_column(&layout, new_parent, half, insert_at, &focus) != 0) {
++            snprintf(error, error_capacity, "the layout is full (%u panels)", PANEL_LINES);
++            return -1;
++        }
++    } else {
++        LayoutLine view = {layout.next_id++, new_parent, PANEL_VIEW, half, 0, source, source_tab};
++        focus = view.id;
++        if (line_insert(&layout, insert_at, &view) != 0) {
++            snprintf(error, error_capacity, "the layout is full (%u panels)", PANEL_LINES);
++            return -1;
++        }
++    }
++    // The page split shows the same address in a tab of its own, and is where the keyboard goes.
++    BrowserTab *active = browser_active(browser);
++    HistoryEntry *entry = active ? tab_current(active) : NULL;
++    char *url = NULL;
++    if (new_page && entry && entry->url) {
++        size_t length = strlen(entry->url);
++        url = arena_push(browser->scratch, length + 1);
++        if (url)
++            memcpy(url, entry->url, length + 1);
++    }
++    if (layout_write(browser, &layout, 1) != 0) {
++        snprintf(error, error_capacity, "the layout could not be written");
++        return -1;
++    }
++    browser->panel_focus = focus;
++    if (new_page) {
++        browser_open_tab(browser);
++        BrowserTab *opened = browser_active(browser);
++        for (uint32_t slot = 0; slot < PANEL_PAGES && opened; slot++) {
++            if (browser->page_panels[slot] == 0) {
++                browser->page_panels[slot] = focus;
++                browser->page_tabs[slot] = opened->id;
++                break;
++            }
++        }
++        browser->panel_live_page = focus;
++        if (opened && url)
++            load_navigate(browser, opened, url, NAVIGATE_NEW, NULL, 0);
++        browser_mark_chrome(browser);
++    }
++    return 0;
++}
++
++// The newest view: the one with the largest id.
++static int32_t newest_view(const PanelTree *tree)
++{
++    int32_t newest = -1;
++    for (uint32_t index = 0; index < tree->count; index++) {
++        if (tree->nodes[index].kind == PANEL_VIEW && tree->nodes[index].placed && (newest < 0 || tree->nodes[index].id > tree->nodes[newest].id))
++            newest = (int32_t)index;
++    }
++    return newest;
++}
++
++int panels_close_checked(Browser *browser, uint32_t id, char *error, size_t error_capacity)
++{
++    PanelTree tree;
++    Layout layout;
++    if (edit_begin(browser, &tree, &layout, error, error_capacity) != 0)
++        return -1;
++    const PanelNode *node = NULL;
++    if (id) {
++        node = target_node(browser, &tree, id, error, error_capacity);
++        if (!node)
++            return -1;
++    } else {
++        // No id: the focused panel when it can close, else the newest view (panel.close's #104
++        // meaning).
++        int32_t focused = focused_node(browser, &tree, browser->panel_area_width > 0 ? browser->panel_console_shown : 1);
++        const PanelNode *candidate = focused >= 0 ? &tree.nodes[focused] : NULL;
++        if (candidate && (candidate->kind == PANEL_VIEW || (candidate->kind == PANEL_PAGE && tree.page_count > 1)))
++            node = candidate;
++        if (!node) {
++            int32_t newest = newest_view(&tree);
++            node = newest >= 0 ? &tree.nodes[newest] : NULL;
++        }
++        if (!node) {
++            snprintf(error, error_capacity, "no panel is open");
++            return -1;
++        }
++    }
++    if (node->kind == PANEL_PAGE && tree.page_count < 2) {
++        snprintf(error, error_capacity, "panel %u is the only page; it does not close (panel.reset brings the default layout back)", node->id);
++        return -1;
++    }
++    if (node->kind != PANEL_PAGE && node->kind != PANEL_VIEW) {
++        snprintf(error, error_capacity, "panel %u is %s: it moves (panel.move.*) but does not close; panel.reset brings the default back", node->id,
++                 node->kind == PANEL_STACK ? "a stack" : piece_name(node->kind));
++        return -1;
++    }
++    LayoutLine line;
++    // A page takes its own toolbar with it (one no other page uses).
++    int32_t toolbar = node->kind == PANEL_PAGE ? toolbar_of(&tree, node_index(&tree, node->id)) : -1;
++    uint32_t toolbar_id = toolbar >= 0 ? tree.nodes[toolbar].id : 0;
++    detach(&layout, node->id, &line);
++    if (toolbar_id && line_find(&layout, toolbar_id) >= 0) {
++        LayoutLine toolbar_line;
++        detach(&layout, toolbar_id, &toolbar_line);
++    }
++    if (layout_write(browser, &layout, 1) != 0) {
++        snprintf(error, error_capacity, "the layout could not be written");
++        return -1;
++    }
++    if (browser->panel_focus == node->id)
++        browser->panel_focus = 0;
++    return 0;
++}
++
++int panels_close(Browser *browser, uint32_t id)
++{
++    char error[200];
++    return panels_close_checked(browser, id, error, sizeof error);
++}
++
++// The size a node takes when it is moved to a side: what it is along the new axis.
++static void moved_size(LayoutLine *line, int across)
++{
++    line->pixels = 0;
++    line->fraction = 0;
++    switch (line->kind) {
++    case PANEL_TABS:
++        line->pixels = across ? CHROME_TAB_WIDTH : CHROME_TAB_STRIP_HEIGHT;
++        break;
++    case PANEL_TOOLBAR:
++        line->pixels = CHROME_TOOLBAR_HEIGHT;
++        break;
++    case PANEL_CONSOLE:
++        line->fraction = across ? 0.35f : 0.4f;
++        line->pixels = across ? 240 : 140;
++        break;
++    case PANEL_VIEW:
++    case PANEL_STACK:
++        line->fraction = 0.3f;
++        break;
++    default:
++        line->fraction = 0.5f;
++        break;
++    }
++}
++
++int panels_move(Browser *browser, uint32_t id, int side, uint32_t target, char *error, size_t error_capacity)
++{
++    PanelTree tree;
++    Layout layout;
++    if (edit_begin(browser, &tree, &layout, error, error_capacity) != 0)
++        return -1;
++    const PanelNode *node = target_node(browser, &tree, id, error, error_capacity);
++    if (!node)
++        return -1;
++    id = node->id;
++    if (node->parent == 0) {
++        snprintf(error, error_capacity, "panel %u is the root: there is nothing to move it beside", id);
++        return -1;
++    }
++    int across = side == PANEL_SIDE_LEFT || side == PANEL_SIDE_RIGHT;
++    if (node->kind == PANEL_TOOLBAR && across) {
++        snprintf(error, error_capacity, "the toolbar goes above or below (panel.move.up, panel.move.down), not beside");
++        return -1;
++    }
++    if (target && line_find(&layout, target) < 0) {
++        snprintf(error, error_capacity, "no panel %u", target);
++        return -1;
++    }
++    if (target && line_is_under(&layout, target, id)) {
++        snprintf(error, error_capacity, "panel %u is inside panel %u", target, id);
++        return -1;
++    }
++    if (side == PANEL_SIDE_INTO) {
++        if (node->kind != PANEL_VIEW) {
++            snprintf(error, error_capacity, "only a view goes into a stack; panel %u is a %s", id, kind_word(node->kind));
++            return -1;
++        }
++        int32_t at = line_find(&layout, target);
++        if (!target || at < 0 || (layout.lines[at].kind != PANEL_VIEW && layout.lines[at].kind != PANEL_STACK)) {
++            snprintf(error, error_capacity, "panel.move.into wants a view or a stack to go into");
++            return -1;
++        }
++        // Into a view that is itself stacked: into its stack.
++        int32_t stack_at = line_find(&layout, layout.lines[at].parent);
++        if (layout.lines[at].kind == PANEL_VIEW && stack_at >= 0 && layout.lines[stack_at].kind == PANEL_STACK)
++            target = layout.lines[stack_at].id;
++        if (node->parent == target) {
++            snprintf(error, error_capacity, "panel %u is in that stack already", id);
++            return -1;
++        }
++    }
++    LayoutLine line;
++    detach(&layout, id, &line);
++    int32_t anchor_at = target ? line_find(&layout, target) : line_find(&layout, root_id(&layout));
++    if (anchor_at < 0) {
++        snprintf(error, error_capacity, "panel %u went away when panel %u left its place", target, id);
++        return -1;
++    }
++    LayoutLine *anchor = &layout.lines[anchor_at];
++    if (side == PANEL_SIDE_INTO) {
++        line.fraction = 1;
++        line.pixels = 0;
++        if (anchor->kind == PANEL_VIEW) {
++            LayoutLine stack = {layout.next_id++, anchor->parent, PANEL_STACK, anchor->fraction, anchor->pixels, "", 0};
++            anchor->parent = stack.id;
++            anchor->fraction = 1;
++            anchor->pixels = 0;
++            if (line_insert(&layout, (uint32_t)anchor_at, &stack) != 0) {
++                snprintf(error, error_capacity, "the layout is full (%u panels)", PANEL_LINES);
++                return -1;
++            }
++            anchor_at = line_find(&layout, stack.id);
++            anchor = &layout.lines[anchor_at];
++        }
++        anchor->tab = id;
++        line.parent = anchor->id;
++        line_insert(&layout, layout.count, &line);
++    } else {
++        uint8_t axis = across ? PANEL_SPLIT_X : PANEL_SPLIT_Y;
++        int first = side == PANEL_SIDE_LEFT || side == PANEL_SIDE_UP;
++        moved_size(&line, across);
++        int32_t anchor_parent = line_find(&layout, anchor->parent);
++        if (anchor->parent == 0 && anchor->kind == axis) {
++            // The window's own row (column): first or last child of the root.
++            line.parent = anchor->id;
++            int32_t children[PANEL_LINES];
++            uint32_t count = line_children(&layout, anchor->id, children, PANEL_LINES);
++            uint32_t at = first && count > 0 ? (uint32_t)children[0] : layout.count;
++            line_insert(&layout, at, &line);
++        } else if (target && anchor_parent >= 0 && layout.lines[anchor_parent].kind == axis) {
++            // Beside a panel that is already in a row along that axis: a sibling next to it.
++            line.parent = anchor->parent;
++            line_insert(&layout, first ? (uint32_t)anchor_at : (uint32_t)anchor_at + 1, &line);
++        } else {
++            // A new split in the anchor's place holding the two.
++            LayoutLine split = {layout.next_id++, anchor->parent, axis, anchor->fraction, anchor->pixels, "", 0};
++            if (split.parent == 0) {
++                split.fraction = 1;
++                split.pixels = 0;
++            }
++            anchor->parent = split.id;
++            // What was there keeps the rest: a moved share is a share of the whole split.
++            anchor->fraction = line.fraction > 0 && line.fraction < 1 ? 1 - line.fraction : 1;
++            anchor->pixels = 0;
++            if (line_insert(&layout, (uint32_t)anchor_at, &split) != 0) {
++                snprintf(error, error_capacity, "the layout is full (%u panels)", PANEL_LINES);
++                return -1;
++            }
++            line.parent = split.id;
++            line_insert(&layout, first ? (uint32_t)anchor_at + 1 : layout.count, &line);
++        }
++    }
++    if (layout_write(browser, &layout, 1) != 0) {
++        snprintf(error, error_capacity, "the layout could not be written");
++        return -1;
++    }
++    return 0;
++}
++
++// The nearest focusable leaf on that side of the focused one: the smallest gap, panels that
++// overlap it across the axis first.
++int panels_focus_toward(Browser *browser, int side)
++{
++    PanelTree tree;
++    current_tree(browser, &tree);
++    if (tree.root < 0)
++        return -1;
++    int console_open = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
++    bind_pages(browser, &tree);
++    int32_t from = focused_node(browser, &tree, console_open);
++    if (from < 0)
++        return -1;
++    const PanelNode *focused = &tree.nodes[from];
++    int32_t best = -1;
++    float best_score = 0;
++    for (uint32_t index = 0; index < tree.count; index++) {
++        const PanelNode *node = &tree.nodes[index];
++        if ((int32_t)index == from || !focusable(node, console_open))
++            continue;
++        float gap;
++        float overlap;
++        if (side == PANEL_SIDE_LEFT || side == PANEL_SIDE_RIGHT) {
++            gap = side == PANEL_SIDE_RIGHT ? node->x - (focused->x + focused->width) : focused->x - (node->x + node->width);
++            float top = node->y > focused->y ? node->y : focused->y;
++            float bottom = node->y + node->height < focused->y + focused->height ? node->y + node->height : focused->y + focused->height;
++            overlap = bottom - top;
++        } else {
++            gap = side == PANEL_SIDE_DOWN ? node->y - (focused->y + focused->height) : focused->y - (node->y + node->height);
++            float left = node->x > focused->x ? node->x : focused->x;
++            float right = node->x + node->width < focused->x + focused->width ? node->x + node->width : focused->x + focused->width;
++            overlap = right - left;
++        }
++        if (gap < -1)
++            continue;  // not on that side
++        float score = gap + (overlap > 0 ? 0 : 100000) - (overlap > 0 ? overlap * 0.001f : 0);
++        if (best < 0 || score < best_score) {
++            best = (int32_t)index;
++            best_score = score;
++        }
++    }
++    if (best < 0)
++        return -1;
++    char error[160];
++    return panels_focus(browser, tree.nodes[best].id, error, sizeof error);
++}
++
++int panels_focus(Browser *browser, uint32_t id, char *error, size_t error_capacity)
++{
++    PanelTree tree;
++    current_tree(browser, &tree);
++    int32_t index = tree.root >= 0 ? node_index(&tree, id) : -1;
++    int console_open = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
++    if (index < 0 || !focusable(&tree.nodes[index], console_open)) {
++        snprintf(error, error_capacity, "panel %u cannot take the keyboard (a page, a view, the toolbar or an open console can)", id);
++        return -1;
++    }
++    bind_pages(browser, &tree);
++    browser->panel_focus = id;
++    browser->panels_dirty = 1;
++    browser->panels_layout_dirty = 1;
++    // A page's toolbar is that page's too: going into either makes the page live.
++    const PanelNode *node = &tree.nodes[index];
++    int32_t page = node->kind == PANEL_PAGE ? index : node->kind == PANEL_TOOLBAR ? node->shown : -1;
++    if (page >= 0 && tree.nodes[page].id != browser->panel_live_page)
++        go_to_page(browser, tree.nodes[page].id);
++    return 0;
++}
++
++void panels_reset(Browser *browser)
++{
++    ConfigTree *tree = browser->config;
++    config_tree_hold(tree);
++    for (uint32_t index = 0; tree && index < tree->count; index++) {
++        const ConfigEntry *entry = &tree->entries[index];
++        if (!is_layout(entry) || entry->shipped)
++            continue;
++        ConfigTree *next = config_tree_edit(tree, entry, 1, browser->config_generation++);
++        config_tree_release(tree);
++        tree = next;
++        index = (uint32_t)-1;
++    }
++    if (tree)
++        browser_config_install(browser, tree, 1);
++    browser->panel_focus = 0;
++    browser->panels_dirty = 1;
++}
++
++// A seam dragged to (x, y): the two children beside it get the extents the pointer gives them,
++// each at least PANEL_MINIMUM_SIZE (or its floor). A share pair keeps its sum (the other shares
++// do not move); a fixed child gets its new px.
++static void drag(Browser *browser, const PanelInput *input)
++{
++    PanelTree tree;
++    Layout layout;
++    char error[160];
++    if (edit_begin(browser, &tree, &layout, error, sizeof error) != 0)
++        return;
++    int32_t split = node_index(&tree, input->panel);
++    int32_t before = node_index(&tree, (uint32_t)input->delta);
++    if (split < 0 || before < 0 || tree.nodes[before].parent != input->panel || !is_split(tree.nodes[split].kind))
++        return;
++    int console_open = browser->panel_area_width > 0 ? browser->panel_console_shown : 1;
++    int32_t after = tree.nodes[before].next_sibling;
++    while (after >= 0 && (is_hidden(&tree.nodes[after], console_open)))
++        after = tree.nodes[after].next_sibling;
++    if (after < 0)
++        return;
++    const PanelNode *first = &tree.nodes[before];
++    const PanelNode *second = &tree.nodes[after];
++    int across = tree.nodes[split].kind == PANEL_SPLIT_X;
++    float start = across ? first->x : first->y;
++    float end = across ? second->x + second->width : second->y + second->height;
++    float at = across ? input->x : input->y;
++    float total = end - start;
++    float first_minimum = first->fraction > 0 && first->pixels > PANEL_MINIMUM_SIZE ? first->pixels : PANEL_MINIMUM_SIZE;
++    float second_minimum = second->fraction > 0 && second->pixels > PANEL_MINIMUM_SIZE ? second->pixels : PANEL_MINIMUM_SIZE;
++    if (total < first_minimum + second_minimum)
++        return;
++    float first_extent = at - start;
++    if (first_extent < first_minimum)
++        first_extent = first_minimum;
++    if (total - first_extent < second_minimum)
++        first_extent = total - second_minimum;
++    float second_extent = total - first_extent;
++    LayoutLine *a = &layout.lines[line_find(&layout, first->id)];
++    LayoutLine *b = &layout.lines[line_find(&layout, second->id)];
++    if (a->fraction > 0 && b->fraction > 0) {
++        float sum = a->fraction + b->fraction;
++        float share = roundf(sum * first_extent / total * 10000) / 10000;
++        float rest = roundf((sum - share) * 10000) / 10000;
++        a->fraction = share < 0.0001f ? 0.0001f : share > 1 ? 1 : share;
++        b->fraction = rest < 0.0001f ? 0.0001f : rest > 1 ? 1 : rest;
++    } else {
++        if (a->fraction <= 0)
++            a->pixels = roundf(first_extent);
++        if (b->fraction <= 0)
++            b->pixels = roundf(second_extent);
++    }
++    browser->panel_dragging = input->kind == PANEL_INPUT_DRAG;
++    layout_write(browser, &layout, !browser->panel_dragging);
++}
++
+ // ---- input -----------------------------------------------------------------------------------------
+ 
+ void panels_input(Browser *browser, const PanelInput *input)
+ {
++    char error[200];
+     if (input->kind == PANEL_INPUT_CLOSE) {
+-        panels_close(browser, input->panel);
++        panels_close_checked(browser, input->panel, error, sizeof error);
++        return;
++    }
++    if (input->kind == PANEL_INPUT_FOCUS) {
++        panels_focus(browser, input->panel, error, sizeof error);
++        return;
++    }
++    if (input->kind == PANEL_INPUT_DRAG || input->kind == PANEL_INPUT_DRAG_END) {
++        drag(browser, input);
+         return;
+     }
+-    Arena *arena = browser->panel_frame;
+-    arena_reset(arena);
+     PanelTree tree;
+-    panel_tree_from_config(browser->config, arena, browser->panel_area_width, browser->panel_area_height, browser->panel_console_shown, &tree);
++    current_tree(browser, &tree);
+     int32_t index = tree.root >= 0 ? node_index(&tree, input->panel) : -1;
+     if (index < 0 || tree.nodes[index].kind != PANEL_VIEW)
+         return;
+@@ -553,7 +1783,37 @@ void panels_input(Browser *browser, const PanelInput *input)
+         browser->panels_dirty = 1;
+         return;
+     }
+-    if (input->kind != PANEL_INPUT_CLICK || input->y < PANEL_HEADER_HEIGHT)
++    if (input->kind != PANEL_INPUT_CLICK)
++        return;
++    // A click puts the keyboard in the view.
++    if (browser->panel_focus != node->id) {
++        browser->panel_focus = node->id;
++        browser->panels_dirty = 1;
++    }
++    int32_t parent = node_index(&tree, node->parent);
++    if (input->y < PANEL_HEADER_HEIGHT && parent >= 0 && tree.nodes[parent].kind == PANEL_STACK) {
++        // A stack's header: the cell under the click is the tab to show (table_write_list's cells).
++        uint32_t count = 0;
++        for (int32_t child = tree.nodes[parent].first_child; child >= 0; child = tree.nodes[child].next_sibling)
++            count++;
++        float cell = count > 0 ? (node->width - 20) / (float)count : 0;
++        uint32_t chosen = cell > 0 && input->x >= 0 ? (uint32_t)(input->x / cell) : count;
++        int32_t child = tree.nodes[parent].first_child;
++        for (uint32_t position = 0; child >= 0 && position < chosen; position++)
++            child = tree.nodes[child].next_sibling;
++        if (child < 0 || child == index)
++            return;
++        Layout layout;
++        layout_from_tree(browser->config, &tree, &layout);
++        int32_t at = line_find(&layout, tree.nodes[parent].id);
++        if (at < 0)
++            return;
++        layout.lines[at].tab = tree.nodes[child].id;
++        browser->panel_focus = tree.nodes[child].id;
++        layout_write(browser, &layout, 1);
++        return;
++    }
++    if (input->y < PANEL_HEADER_HEIGHT)
+         return;
+     // The row under the click: the same walk with a window of one row there. Its key is what
+     // the toggle keeps, so the row stays open when the rows above it change.
+@@ -566,173 +1826,69 @@ void panels_input(Browser *browser, const PanelInput *input)
+     }
+ }
+ 
+-// ---- panel.add, panel.close --------------------------------------------------------------------------
+-
+-static int layout_edit(Browser *browser, uint32_t id, const char *value, int remove)
+-{
+-    ConfigEntry entry;
+-    memset(&entry, 0, sizeof entry);
+-    entry.key = CONFIG_LAYOUT;
+-    entry.scope = CONFIG_SCOPE_PANEL;
+-    entry.tab = id;
+-    entry.value = value ? value : "";
+-    return browser_config_edit(browser, &entry, remove);
+-}
+-
+-// The newest view: the one with the largest id.
+-static int32_t newest_view(const PanelTree *tree)
+-{
+-    int32_t newest = -1;
+-    for (uint32_t index = 0; index < tree->count; index++) {
+-        if (tree->nodes[index].kind == PANEL_VIEW && (newest < 0 || tree->nodes[index].id > tree->nodes[newest].id))
+-            newest = (int32_t)index;
+-    }
+-    return newest;
+-}
++// ---- panel.add ----------------------------------------------------------------------------------------
+ 
++// #104's panel.add, as an edit: the first view goes right of the live page (0.68 / 0.32); the
++// next ones stack under the newest view in a column.
+ uint32_t panels_add(Browser *browser, const char *source, uint32_t tab, char *error, size_t error_capacity)
+ {
+     if (source_find(source, strlen(source)) < 0) {
+         snprintf(error, error_capacity, "no source '%.60s' (about:about lists them)", source);
+         return 0;
+     }
+-    char tab_word[16];
+-    if (tab)
+-        snprintf(tab_word, sizeof tab_word, "%u", tab);
+-    else
+-        snprintf(tab_word, sizeof tab_word, "active");
+-    Arena *arena = browser->panel_frame;
+-    arena_reset(arena);
+     PanelTree tree;
+-    panel_tree_from_config(browser->config, arena, 1000, 1000, 1, &tree);
+-    char value[200];
+-    char size[48];
+-    int failed = 0;
+-    if (tree.fallback) {
+-        // The user's lines made no usable tree (a hand edit with no page or no toolbar): they are
+-        // replaced, and the panel goes into the shipped layout.
+-        for (uint32_t index = 0; browser->config && index < browser->config->count; index++) {
+-            const ConfigEntry *entry = &browser->config->entries[index];
+-            if (is_layout(entry) && !entry->shipped) {
+-                if (layout_edit(browser, entry->tab, NULL, 1) != 0) {
+-                    snprintf(error, error_capacity, "the layout could not be written");
+-                    return 0;
+-                }
+-                index = (uint32_t)-1;  // the edit made a new tree: start over on it
+-            }
+-        }
+-        arena_reset(arena);
+-        panel_tree_from_config(browser->config, arena, 1000, 1000, 1, &tree);
+-    }
+-    if (tree.root < 0 || tree.page < 0) {
+-        snprintf(error, error_capacity, "there is no layout to add a panel to");
++    Layout layout;
++    if (edit_begin(browser, &tree, &layout, error, error_capacity) != 0)
+         return 0;
+-    }
+-    uint32_t next = panel_largest_id(browser->config) + 1;
+     int32_t newest = newest_view(&tree);
++    uint32_t id = layout.next_id;
+     if (newest < 0) {
+-        // The first view: the page's place becomes a split, the page on the left and the panel
+-        // column on the right. The split keeps the page's id, parent and size, so closing the
+-        // last view can put the page line back as it was.
+-        const PanelNode *page = &tree.nodes[tree.page];
+-        uint32_t split = page->id;
+-        panel_size_text(page, size, sizeof size);
+-        snprintf(value, sizeof value, "%u split-x %s", page->parent, size);
+-        failed |= layout_edit(browser, split, value, 0) != 0;
+-        snprintf(value, sizeof value, "%u page 0.68", split);
+-        failed |= layout_edit(browser, next, value, 0) != 0;
+-        snprintf(value, sizeof value, "%u view 0.32 %s %s", split, source, tab_word);
+-        failed |= layout_edit(browser, next + 1, value, 0) != 0;
+-        if (failed) {
+-            snprintf(error, error_capacity, "the layout could not be written");
++        bind_pages(browser, &tree);
++        int32_t page = browser->panel_live_page ? node_index(&tree, browser->panel_live_page) : tree.page;
++        if (page < 0)
++            page = tree.page;
++        int32_t at = line_find(&layout, tree.nodes[page].id);
++        LayoutLine *line = &layout.lines[at];
++        LayoutLine split = {layout.next_id++, line->parent, PANEL_SPLIT_X, line->fraction, line->pixels, "", 0};
++        line->parent = split.id;
++        line->fraction = 0.68f;
++        line->pixels = 0;
++        LayoutLine view = {layout.next_id++, split.id, PANEL_VIEW, 0.32f, 0, source, tab};
++        id = view.id;
++        if (line_insert(&layout, (uint32_t)at, &split) != 0 || line_insert(&layout, (uint32_t)at + 2, &view) != 0) {
++            snprintf(error, error_capacity, "the layout is full (%u panels)", PANEL_LINES);
+             return 0;
+         }
+-        return next + 1;
+-    }
+-    int32_t parent = node_index(&tree, tree.nodes[newest].parent);
+-    if (parent < 0)
+-        parent = tree.root;
+-    const PanelNode *column = &tree.nodes[parent];
+-    uint32_t id = next;
+-    if (column->kind == PANEL_SPLIT_X) {
+-        // The view sits straight beside the page: put a column (split-y) in its place, holding
+-        // it and the new one.
+-        const PanelNode *old = &tree.nodes[newest];
+-        uint32_t split = next;
+-        panel_size_text(old, size, sizeof size);
+-        snprintf(value, sizeof value, "%u split-y %s", column->id, size);
+-        failed |= layout_edit(browser, split, value, 0) != 0;
+-        snprintf(value, sizeof value, "%u view 0.5 %s %s", split, old->source_name, old->tab ? "" : "active");
+-        if (old->tab)
+-            snprintf(value, sizeof value, "%u view 0.5 %s %u", split, old->source_name, old->tab);
+-        failed |= layout_edit(browser, old->id, value, 0) != 0;
+-        id = split + 1;
+-        snprintf(value, sizeof value, "%u view 0.5 %s %s", split, source, tab_word);
+     } else {
+-        // Another row in the column (or a split someone wrote by hand): the same size as the
+-        // newest sibling, so the column divides evenly.
+-        panel_size_text(&tree.nodes[newest], size, sizeof size);
+-        snprintf(value, sizeof value, "%u view %s %s %s", column->id, size, source, tab_word);
++        const PanelNode *old = &tree.nodes[newest];
++        int32_t at = line_find(&layout, old->id);
++        int32_t column = line_find(&layout, old->parent);
++        if (column >= 0 && layout.lines[column].kind == PANEL_SPLIT_Y) {
++            // Another row in the column: the same size as the newest, so the column divides evenly.
++            LayoutLine view = {layout.next_id++, old->parent, PANEL_VIEW, layout.lines[at].fraction, layout.lines[at].pixels, source, tab};
++            id = view.id;
++            if (line_insert(&layout, (uint32_t)at + 1, &view) != 0) {
++                snprintf(error, error_capacity, "the layout is full (%u panels)", PANEL_LINES);
++                return 0;
++            }
++        } else {
++            // The newest view sits straight beside something: a column in its place holds it and the new one.
++            LayoutLine *line = &layout.lines[at];
++            LayoutLine split = {layout.next_id++, line->parent, PANEL_SPLIT_Y, line->fraction, line->pixels, "", 0};
++            line->parent = split.id;
++            line->fraction = 0.5f;
++            line->pixels = 0;
++            LayoutLine view = {layout.next_id++, split.id, PANEL_VIEW, 0.5f, 0, source, tab};
++            id = view.id;
++            if (line_insert(&layout, (uint32_t)at, &split) != 0 || line_insert(&layout, (uint32_t)at + 2, &view) != 0) {
++                snprintf(error, error_capacity, "the layout is full (%u panels)", PANEL_LINES);
++                return 0;
++            }
++        }
+     }
+-    failed |= layout_edit(browser, id, value, 0) != 0;
+-    if (failed) {
++    if (layout_write(browser, &layout, 1) != 0) {
+         snprintf(error, error_capacity, "the layout could not be written");
+         return 0;
+     }
+     return id;
+ }
+-
+-int panels_close(Browser *browser, uint32_t id)
+-{
+-    Arena *arena = browser->panel_frame;
+-    arena_reset(arena);
+-    PanelTree tree;
+-    panel_tree_from_config(browser->config, arena, 1000, 1000, 1, &tree);
+-    int32_t index = id ? node_index(&tree, id) : newest_view(&tree);
+-    if (index < 0 || tree.nodes[index].kind != PANEL_VIEW)
+-        return -1;
+-    layout_edit(browser, tree.nodes[index].id, NULL, 1);
+-    // A split left with one child gives its place to that child: a column left with one view
+-    // becomes that view (which keeps its id, so its scroll and expansion stay), and the split
+-    // panel.add made around the page becomes the page again under the split's id, which puts
+-    // the shipped page line back when it was that.
+-    int32_t parent = node_index(&tree, tree.nodes[index].parent);
+-    if (parent < 0 || parent == tree.root)
+-        return 0;
+-    int32_t only = -1;
+-    uint32_t left = 0;
+-    for (int32_t child = tree.nodes[parent].first_child; child >= 0; child = tree.nodes[child].next_sibling) {
+-        if (child == index)
+-            continue;
+-        left++;
+-        only = child;
+-    }
+-    if (left != 1)
+-        return 0;
+-    const PanelNode *split = &tree.nodes[parent];
+-    const PanelNode *child = &tree.nodes[only];
+-    char size[48];
+-    char value[200];
+-    panel_size_text(split, size, sizeof size);
+-    if (child->kind == PANEL_VIEW) {
+-        if (child->tab)
+-            snprintf(value, sizeof value, "%u view %s %s %u", split->parent, size, child->source_name, child->tab);
+-        else
+-            snprintf(value, sizeof value, "%u view %s %s active", split->parent, size, child->source_name);
+-        layout_edit(browser, child->id, value, 0);
+-        layout_edit(browser, split->id, NULL, 1);
+-    } else if (child->kind == PANEL_PAGE) {
+-        snprintf(value, sizeof value, "%u page %s", split->parent, size);
+-        layout_edit(browser, child->id, NULL, 1);
+-        // When that is exactly the shipped line for the split's id, the user's line goes instead:
+-        // add + close leaves config.txt as it was, not holding a copy of a default.
+-        int shipped_same = 0;
+-        for (uint32_t at = 0; browser->config && at < browser->config->count; at++) {
+-            const ConfigEntry *entry = &browser->config->entries[at];
+-            if (entry->shipped && is_layout(entry) && entry->tab == split->id && strcmp(entry->value, value) == 0)
+-                shipped_same = 1;
+-        }
+-        layout_edit(browser, split->id, shipped_same ? NULL : value, shipped_same);
+-    }
+-    return 0;
+-}
+diff --git a/src/c/panels.h b/src/c/panels.h
+index f506136..5cc11ac 100644
+--- a/src/c/panels.h
++++ b/src/c/panels.h
+@@ -166,8 +166,11 @@ void table_write_html(const RowSink *sink, const HtmlOut *out);
+ #define PANEL_FONT_SIZE 12.0f
+ 
+ // The window's rows as a display list (layout.h's format) for a panel width x height CSS px,
+-// with a header naming the panel. In arena; NULL when out of memory.
+-const char *table_write_list(const RowSink *sink, Arena *arena, float width, float height, const char *title, size_t *length);
++// with a header naming the panel: one title, or (#106) a stack's titles side by side in equal
++// cells with titles[shown] raised. focused: the header is tinted (the keyboard's panel). In
++// arena; NULL when out of memory.
++const char *table_write_list(const RowSink *sink, Arena *arena, float width, float height, const char *const *titles, uint32_t title_count,
++                             uint32_t shown, int focused, size_t *length);
+ 
+ // ---- panels ----------------------------------------------------------------------------------------
+ 
+@@ -196,8 +199,20 @@ enum {
+     PANEL_TABS = 5,
+     PANEL_TOOLBAR = 6,
+     PANEL_CONSOLE = 7,
++    // #106: views as stacked tabs, one shown (PanelNode.shown) in the whole rect.
++    PANEL_STACK = 8,
+ };
+ 
++// #106: pages (each with the toolbar of its column) a layout may hold. One is live (the active
++// tab's); the others show their tab's last frame until they are focused.
++#define PANEL_PAGES 4
++// The smallest extent a drag or a split leaves a panel along the axis it changes.
++#define PANEL_MINIMUM_SIZE 48.0f
++// Seams sent to the skin (the edges between siblings that a drag can move).
++#define PANEL_SEAMS 32
++// Nodes a layout may hold; an edit refuses to grow past it.
++#define PANEL_LINES 64
++
+ // One node of the tree derived from config (panel arena, rebuilt each refresh).
+ typedef struct PanelNode {
+     uint32_t id;
+@@ -205,34 +220,55 @@ typedef struct PanelNode {
+     uint8_t kind;        // PANEL_*
+     uint8_t placed;      // reached from the root: it has a rect (a closed console's is empty)
+     uint8_t shipped;     // the line is the shipped default's, not the user's
+-    uint8_t duplicate;   // a second page or chrome piece of a kind already placed: no room, not drawn
++    uint8_t duplicate;   // a second tab strip or console, or a page past PANEL_PAGES: no room, not drawn
++    uint8_t stacked;     // a child of a stack that is not the one shown: placed, no room
+     float fraction;      // the share; 0: fixed px
+     float pixels;        // fixed px when fraction is 0, else the share's floor (0: none)
+     int32_t source;      // PANEL_VIEW: source_table index, -1: nil (unknown name)
+-    uint32_t tab;        // PANEL_VIEW: 0 for the active tab, else a tab id
++    uint32_t tab;        // PANEL_VIEW: 0 for the active tab, else a tab id; PANEL_STACK: the shown child's id as written
+     const char *source_name;
+     float x, y, width, height;  // CSS px in the area (since #105 the whole window)
+     int32_t first_child; // indices into the tree's nodes, -1: none
+     int32_t next_sibling;
++    int32_t shown;       // PANEL_STACK: the child shown; PANEL_TOOLBAR: the page it belongs to (-1: none)
+ } PanelNode;
+ 
++// #106: an edge between two siblings of a split, as a band the skin can grab.
++typedef struct PanelSeam {
++    uint32_t split;      // the split's id
++    uint32_t before;     // the child before the edge (its id); the next shown sibling is after it
++    uint8_t axis;        // PANEL_SPLIT_X: a vertical edge dragged sideways; PANEL_SPLIT_Y: across
++    float x, y, width, height;
++} PanelSeam;
++
+ typedef struct PanelTree {
+     PanelNode *nodes;
+     uint32_t count;
+     int32_t root;        // -1: no layout at all (no config): the skin's chrome_default_layout
+-    int32_t page;        // the page leaf, -1 when none
++    int32_t page;        // the first page leaf, -1 when none
+     int32_t tabs;        // the first placed piece of each kind, -1 when the layout has none
+     int32_t toolbar;
+     int32_t console;
++    int32_t pages[PANEL_PAGES];  // every page placed, tree order (pages[0] == page)
++    uint32_t page_count;
+     uint32_t views;      // placed views
+     uint8_t fallback;    // the user's lines made no usable tree: this is the shipped one
++    uint8_t user_only;   // #106: the user's lines alone made the tree (an edit command wrote them)
++    PanelSeam seams[PANEL_SEAMS];
++    uint32_t seam_count;
++    // #106: what the lines said that the tree could not use (a missing parent, a cycle, an
++    // unknown source...), one sentence per problem, for about:log. In the arena; "" for none.
++    const char *problems;
++    size_t problems_length;
+ } PanelTree;
+ 
+ // The tree for the layout lines of config (CONFIG_SCOPE_PANEL), laid out in width x height
+-// with the console open or closed (closed: its extent goes to its siblings). A user line
+-// replaces the shipped line with the same id. Never fails: what does not fit is left out, and
+-// a tree that places no page or no toolbar is replaced by the shipped one, so a bad hand edit
+-// can never hide the page or the URL field (the one way to fix the file from inside).
++// with the console open or closed (closed: its extent goes to its siblings). The user's lines
++// alone when they make a usable tree (what the edit commands write, #106); else a user line
++// replaces the shipped line with the same id, in its place. Never fails: what does not fit is
++// left out, and a tree that places no page or no toolbar is replaced by the shipped one, so a
++// bad hand edit can never hide the page or the URL field (the one way to fix the file from
++// inside).
+ void panel_tree_from_config(const struct ConfigTree *config, Arena *arena, float width, float height, int console_open, PanelTree *tree);
+ 
+ // A node's size as the config line writes it ("0.3", "40px", "0.4,140px"), for panel.add and
+diff --git a/src/c/platform.h b/src/c/platform.h
+index 4a1351f..a1285b9 100644
+--- a/src/c/platform.h
++++ b/src/c/platform.h
+@@ -60,17 +60,50 @@ typedef struct PlatformRect {
+     float x, y, width, height;
+ } PlatformRect;
+ 
++// #106: a page that is not the live one (a layout with two pages side by side): where it and its
++// toolbar are, and the tab it shows. The skin draws that tab's last frame there and a toolbar
++// with that tab's address; a click on either posts PANEL_INPUT_FOCUS with page_id, which makes
++// its tab the active one (the live page).
++typedef struct PlatformPage {
++    PlatformRect page;
++    PlatformRect toolbar;       // empty: the page has no toolbar of its own
++    uint32_t page_id;
++    uint32_t toolbar_id;
++    uint32_t tab;               // 0: no tab yet (focusing it opens one)
++} PlatformPage;
++
++// #106: an edge between two panels the user can drag (browser_post_panel_input kind 5 with
++// split as the panel and before as the delta; kind 6 when the drag ends).
++typedef struct PlatformSeam {
++    uint32_t split;
++    uint32_t before;
++    int vertical;               // 1: a vertical edge (dragged sideways); 0: horizontal
++    float x, y, width, height;  // the band to grab, CSS px of the window
++} PlatformSeam;
++
+ // #105: the area is the whole window and the chrome's pieces are panels too. laid_out 0 (no
+ // layout at all: no config) means "draw chrome_default_layout", which is what the shipped
+ // layout lines place anyway. A piece the layout leaves out has an empty rect: not drawn.
+ typedef struct PlatformPanels {
+     uint8_t laid_out;
+-    float page_x, page_y, page_width, page_height;  // the page's rect in the area
++    float page_x, page_y, page_width, page_height;  // the live page's rect in the area
+     PlatformRect tabs;
+-    PlatformRect toolbar;
++    PlatformRect toolbar;       // the live page's toolbar
+     PlatformRect console;
+     uint32_t count;
+     const PlatformPanel *panels;
++    // #106: ids of the pieces above (0: none), for PANEL_INPUT_FOCUS.
++    uint32_t page_id;
++    uint32_t tabs_id;
++    uint32_t toolbar_id;
++    uint32_t console_id;
++    // The panel the keyboard is in (the core's, moved by panel.focus-* and by clicks the skin
++    // reports): one of the ids above, a view's, or another page's.
++    uint32_t focus;
++    uint32_t other_count;
++    const PlatformPage *others;
++    uint32_t seam_count;
++    const PlatformSeam *seams;
+ } PlatformPanels;
+ 
+ typedef struct PlatformFrame {
+diff --git a/src/c/sources.c b/src/c/sources.c
+index 21bec0f..f0510d6 100644
+--- a/src/c/sources.c
++++ b/src/c/sources.c
+@@ -1366,7 +1366,7 @@ static void source_config(RowSink *sink, const SourceContext *context)
+         for (int key = 0; key < CONFIG_KEY_COUNT; key++) {
+             const ConfigKey *row = &config_keys[key];
+             if (!(row->scopes & (CONFIG_SCOPE_GLOBAL | CONFIG_SCOPE_SITE | CONFIG_SCOPE_TAB)))
+-                continue;  // layout lines are panels', listed by browser.panels' rows
++                continue;  // layout lines: the "layout" group below
+             if (!matches_filter(filter, row->name) && !matches_filter(filter, row->description))
+                 continue;
+             const ConfigEntry *entry = config_resolve(tree, (ConfigKeyId)key, tab_id, site);
+@@ -1412,6 +1412,47 @@ static void source_config(RowSink *sink, const SourceContext *context)
+     }
+     row_close(sink);
+ 
++    // #106: the panel layout in effect, a line per panel as config.txt writes it, and where each
++    // came from. Read only here: the panel.* commands edit it (and panel.reset puts it back).
++    if (matches_filter(filter, "layout") || matches_filter(filter, "panel")) {
++        PanelTree layout;
++        panel_tree_from_config(tree, context->scratch, 1000, 1000, 1, &layout);
++        const char *mode = layout.root < 0 ? "none (no layout lines)" : layout.user_only ? "yours (config.txt), whole"
++                           : layout.fallback                         ? "the default: config.txt's lines could not be used"
++                                                                     : "the default, with your lines in their places";
++        if (row_open(sink, ROW_TEXT, ROW_OPEN_BY_DEFAULT, "layout", "%s", mode)) {
++            for (uint32_t index = 0; index < tree->count; index++) {
++                const ConfigEntry *entry = &tree->entries[index];
++                if (entry->key != CONFIG_LAYOUT || entry->scope != CONFIG_SCOPE_PANEL)
++                    continue;
++                int shadowed = 0;
++                if (entry->shipped) {
++                    // A shipped line is in effect unless the user's lines are, whole, or one of them has its id.
++                    shadowed = layout.user_only && !layout.fallback;
++                    for (uint32_t other = 0; other < tree->count && !shadowed && !layout.fallback; other++) {
++                        const ConfigEntry *candidate = &tree->entries[other];
++                        shadowed = !candidate->shipped && candidate->key == CONFIG_LAYOUT && candidate->scope == CONFIG_SCOPE_PANEL &&
++                                   candidate->tab == entry->tab;
++                    }
++                } else {
++                    shadowed = layout.fallback;
++                }
++                row_leaf_named(sink, shadowed ? ROW_NOTE : ROW_CODE, 0, entry->value, "panel %u%s", entry->tab,
++                               entry->shipped ? (shadowed ? " (shipped, not in effect)" : " (shipped)") : shadowed ? " (yours, not used)" : " (yours)");
++            }
++            // What the lines say that the tree could not use (about:log has it too).
++            size_t at = 0;
++            while (at < layout.problems_length) {
++                const char *line = layout.problems + at;
++                const char *end = memchr(line, '\n', layout.problems_length - at);
++                size_t length = end ? (size_t)(end - line) : layout.problems_length - at;
++                row_leaf_named(sink, ROW_GONE, 0, NULL, "%.*s", (int)length, line);
++                at += length + 1;
++            }
++        }
++        row_close(sink);
++    }
++
+     // Every site and tab entry, grouped by site, then by tab. Site entries (user and shipped)
+     // by host, then the key table's order, the user's before the shipped: an insertion sort over
+     // indices (a profile holds dozens of entries, not thousands).
+diff --git a/src/c/table.c b/src/c/table.c
+index 160bc90..49beba2 100644
+--- a/src/c/table.c
++++ b/src/c/table.c
+@@ -500,7 +500,8 @@ static void list_unclip(ListOut *out)
+ #define PANEL_VALUE_COLUMN 0.42f
+ #define PANEL_INDENT 12.0f
+ 
+-const char *table_write_list(const RowSink *sink, Arena *arena, float width, float height, const char *title, size_t *length)
++const char *table_write_list(const RowSink *sink, Arena *arena, float width, float height, const char *const *titles, uint32_t title_count,
++                             uint32_t shown, int focused, size_t *length)
+ {
+     ListOut out = {arena, NULL, 0, 0, 0, 0};
+     list_u32(&out, DISPLAY_LIST_MAGIC);
+@@ -510,12 +511,21 @@ const char *table_write_list(const RowSink *sink, Arena *arena, float width, flo
+     // The panel's frame: a header with its name and a close mark, a light body, a left rule
+     // that parts it from what is beside it.
+     list_rect(&out, 0, 0, width, height, 0xFFFFFFFFu);
+-    list_rect(&out, 0, 0, width, PANEL_HEADER_HEIGHT, 0xFFF1F3F4u);
++    list_rect(&out, 0, 0, width, PANEL_HEADER_HEIGHT, focused ? 0xFFD3E3FDu : 0xFFF1F3F4u);
+     list_rect(&out, 0, PANEL_HEADER_HEIGHT - 1, width, 1, 0xFFDADCE0u);
+     list_rect(&out, 0, 0, 1, height, 0xFFDADCE0u);
+-    list_clip(&out, 0, 0, width - 20, PANEL_HEADER_HEIGHT);
+-    list_text(&out, 8, 15, TEXT_BOLD, 0xFF202124u, title, strlen(title));
+-    list_unclip(&out);
++    // A stack's tabs share the header in equal cells: panels.c maps a click's x to a cell with
++    // the same division, so what is drawn is what is hit.
++    float cell = title_count > 1 ? (width - 20) / (float)title_count : width - 20;
++    for (uint32_t index = 0; index < title_count; index++) {
++        float x = cell * (float)index;
++        if (title_count > 1 && index == shown)
++            list_rect(&out, x + 1, 2, cell - 2, PANEL_HEADER_HEIGHT - 3, 0xFFFFFFFFu);
++        list_clip(&out, x, 0, cell, PANEL_HEADER_HEIGHT);
++        uint32_t color = title_count > 1 && index != shown ? 0xFF5F6368u : 0xFF202124u;
++        list_text(&out, x + 8, 15, title_count > 1 && index != shown ? 0 : TEXT_BOLD, color, titles[index], strlen(titles[index]));
++        list_unclip(&out);
++    }
+     list_text(&out, width - 16, 16, 0, 0xFF5F6368u, "\xC3\x97", 2);  // ×
+     float value_x = width * PANEL_VALUE_COLUMN;
+     if (value_x < 90)
+diff --git a/src/host/host_platform.c b/src/host/host_platform.c
+index 4ecd7ee..93e56d8 100644
+--- a/src/host/host_platform.c
++++ b/src/host/host_platform.c
+@@ -684,6 +684,17 @@ static void host_panels(void *context, const PlatformPanels *panels)
+         rects[piece][2] = pieces[piece]->width;
+         rects[piece][3] = pieces[piece]->height;
+     }
++    host->page_id = panels->page_id;
++    host->toolbar_id = panels->toolbar_id;
++    host->tabs_id = panels->tabs_id;
++    host->console_id = panels->console_id;
++    host->focus = panels->focus;
++    host->other_count = panels->other_count < 4 ? panels->other_count : 4;
++    if (host->other_count)
++        memcpy(host->others, panels->others, host->other_count * sizeof host->others[0]);
++    host->seam_count = panels->seam_count < 32 ? panels->seam_count : 32;
++    if (host->seam_count)
++        memcpy(host->seams, panels->seams, host->seam_count * sizeof host->seams[0]);
+     for (uint32_t index = 0; index < host->panel_count; index++) {
+         free(host->panels[index].list);
+         host->panels[index].list = NULL;
+diff --git a/src/host/host_platform.h b/src/host/host_platform.h
+index 9e35839..3c5e9df 100644
+--- a/src/host/host_platform.h
++++ b/src/host/host_platform.h
+@@ -128,6 +128,16 @@ typedef struct HostPlatform {
+     float console_rect[4];
+     uint32_t panel_count;
+     HostPanel panels[HOST_PANEL_LIMIT];
++    // #106: the pieces' ids, the focused panel, the pages that are not live, the seams.
++    uint32_t page_id;
++    uint32_t toolbar_id;
++    uint32_t tabs_id;
++    uint32_t console_id;
++    uint32_t focus;
++    uint32_t other_count;
++    PlatformPage others[4];
++    uint32_t seam_count;
++    PlatformSeam seams[32];
+     // Media (#89): the codec-free decoder and sink (media_fake.h) on this platform's clock, and
+     // the last frame the core handed over (its surface, size and first pixel).
+     MediaFake media;
+diff --git a/tests/test_panels.c b/tests/test_panels.c
+index 6726a6c..6d8b344 100644
+--- a/tests/test_panels.c
++++ b/tests/test_panels.c
+@@ -9,6 +9,7 @@
+ #include "browser.h"
+ #include "browser_internal.h"
+ #include "check.h"
++#include "error_log.h"
+ #include "host_platform.h"
+ #include "layout.h"
+ #include "panels.h"
+@@ -218,7 +219,10 @@ static void source_cases(void)
+     for (uint32_t index = 0; index < sink.count; index++)
+         edits += sink.rows[index].kind == ROW_EDIT && sink.rows[index].edit != NULL;
+     check(edits >= CONFIG_KEY_COUNT, "config_edit_rows_carry_slots", NULL);
+-    check(find_row(&sink, "layout") == NULL, "config_leaves_layout_to_panels", NULL);
++    // #106 (the owner's brief: the layout "shows in about:config"): not a settings key with edit
++    // forms, its own group of the lines in effect, the panel.* commands being how it is edited.
++    row = find_row(&sink, "layout");
++    check(row && strncmp(row->value, "the default", 11) == 0 && row->edit == NULL, "config_shows_the_layout_group", row ? row->value : "(none)");
+ 
+     // The gone rules: a tab id that names nothing, and the nil source.
+     all_rows(browser, "tab.dom", 999, arena, &sink);
+@@ -441,6 +445,26 @@ static void tree_cases(void)
+         config_tree_release(config);
+     }
+ 
++    // #106: a stack shows the child its line names (else its first) in its whole rect; the
++    // others are placed with no room. A stack holding something else than views leaves it out.
++    config = tree_of("config 1\npanel 1 layout 0 split-y 1\npanel 2 layout 1 toolbar 40px\npanel 3 layout 1 split-x 1\npanel 4 layout 3 page 0.5\n"
++                     "panel 5 layout 3 stack 0.5 7\npanel 6 layout 5 view 1 tab.log\npanel 7 layout 5 view 1 tab.media\npanel 8 layout 5 page 1\n",
++                     error, sizeof error);
++    check(config != NULL, "stack_line_parses", error);
++    if (config) {
++        arena_reset(arena);
++        panel_tree_from_config(config, arena, 1000, 600, 0, &tree);
++        const PanelNode *log_view = &tree.nodes[node_index_for_test(&tree, 6)];
++        const PanelNode *media = &tree.nodes[node_index_for_test(&tree, 7)];
++        const PanelNode *page = &tree.nodes[node_index_for_test(&tree, 8)];
++        snprintf(detail, sizeof detail, "log %.0fx%.0f stacked %u; media %.0f,%.0f %.0fx%.0f; page in stack placed %u; problems: %s", log_view->width,
++                 log_view->height, log_view->stacked, media->x, media->y, media->width, media->height, page->placed, tree.problems);
++        check(log_view->stacked && log_view->width == 0 && media->x == 500 && media->y == 40 && media->width == 500 && media->height == 560 &&
++                  !page->placed && strstr(tree.problems, "panel 8: a stack holds views, not a page"),
++              "stack_shows_one_child", detail);
++        config_tree_release(config);
++    }
++
+     // Shape errors fail the read with the line number, as every other line does.
+     const char *bad[] = {"config 1\npanel 1 layout 0 grid 1\n", "config 1\npanel 1 layout 0 view 2 tab.log\n",
+                          "config 1\npanel 1 layout 0 page 0.5 tab.log\n", "config 1\npanel 0 layout 0 page 1\n",
+@@ -449,7 +473,8 @@ static void tree_cases(void)
+                          "config 1\npanel 1 layout 0 page 40pt\n", "config 1\npanel 1 layout 0 page 0.4,140\n",
+                          "config 1\npanel 1 layout 0 page 0px\n", "config 1\npanel 1 layout 0 page ,140px\n",
+                          "config 1\npanel 1 layout 0 toolbar 40 px\n", "config 1\npanel 1 layout 0 console 1.5,140px\n",
+-                         "config 1\npanel 1 layout 0 tab 40px\n"};
++                         "config 1\npanel 1 layout 0 tab 40px\n", "config 1\npanel 1 layout 0 stack 0.5 x\n",
++                         "config 1\npanel 1 layout 0 stack 0.5 3 4\n", "config 1\npanel 1 layout 0 stack 0.5 tab.log\n"};
+     for (size_t index = 0; index < sizeof bad / sizeof bad[0]; index++) {
+         error[0] = 0;
+         config = tree_of(bad[index], error, sizeof error);
+@@ -607,6 +632,284 @@ static void panel_cases(void)
+         printf("  (could not remove %s)\n", directory);
+ }
+ 
++// ---- #106: editing the layout --------------------------------------------------------------------------
++
++static char *config_file(Browser *browser, const char *directory)
++{
++    file_writer_flush(&browser->writer);
++    char path[1200];
++    snprintf(path, sizeof path, "%s/config.txt", directory);
++    size_t length = 0;
++    return read_file(path, &length);
++}
++
++static const char *console_text(Browser *browser)
++{
++    size_t length = 0;
++    const char *console = browser_tab_console(browser, browser_active_tab(browser), &length);
++    return console ? console : "";
++}
++
++static void edit_cases(void)
++{
++    char directory[] = "/tmp/test-panels-edit-XXXXXX";
++    if (!mkdtemp(directory)) {
++        check(0, "edit_directory", NULL);
++        return;
++    }
++    HostPlatform host;
++    Browser *browser = start(&host, directory, 1);
++    browser_post_panel_area(browser, 1000, 700, 0);
++    typed(&host, "example.com");
++    host_run_for(&host, 300);
++    char detail[600];
++    uint32_t page = host.page_id;
++    check(page != 0 && host.focus == page && host.toolbar_id != 0 && host.tabs_id != 0, "ids_and_focus_sent", NULL);
++    // The default layout's one seam: none while the console is closed (the column's bars do not drag).
++    check(host.seam_count == 0, "default_has_no_seam_while_console_closed", NULL);
++
++    // Split the page (focused) with a view: the page keeps its column's toolbar above it.
++    command(&host, "panel.split.right", "tab.log");
++    snprintf(detail, sizeof detail, "count %u page %.0f,%.0f %.0fx%.0f view %.0f,%.0f %.0fx%.0f focus %u seams %u", host.panel_count, host.page_rect[0],
++             host.page_rect[1], host.page_rect[2], host.page_rect[3], host.panel_count ? host.panels[0].x : -1, host.panel_count ? host.panels[0].y : -1,
++             host.panel_count ? host.panels[0].width : -1, host.panel_count ? host.panels[0].height : -1, host.focus, host.seam_count);
++    check(host.panel_count == 1 && host.page_rect[2] == 500 && host.panels[0].x == 500 && host.panels[0].width == 500 && host.panels[0].y == 74,
++          "split_right_halves_the_page", detail);
++    uint32_t log_view = host.panel_count ? host.panels[0].id : 0;
++    check(host.focus == log_view, "split_focuses_the_new_half", detail);
++    check(host.seam_count == 1 && host.seams[0].vertical && host.seams[0].x == 497, "split_makes_a_seam", detail);
++
++    // Keyboard focus moves by geometry.
++    command(&host, "panel.focus.left", "");
++    check(host.focus == page, "focus_left_reaches_the_page", NULL);
++    command(&host, "panel.focus.up", "");
++    check(host.focus == host.toolbar_id, "focus_up_reaches_the_toolbar", NULL);
++    command(&host, "panel.focus.up", "");
++    check(host.focus == host.toolbar_id, "focus_stops_at_the_edge", NULL);
++    command(&host, "panel.focus.down", "");
++    command(&host, "panel.focus.right", "");
++    check(host.focus == log_view, "focus_right_reaches_the_view", NULL);
++
++    // Split the view down: same source, a column of two.
++    command(&host, "panel.split.down", "");
++    snprintf(detail, sizeof detail, "count %u: %.0f,%.0f %.0fx%.0f / %.0f,%.0f %.0fx%.0f", host.panel_count, host.panels[0].x, host.panels[0].y,
++             host.panels[0].width, host.panels[0].height, host.panels[1].x, host.panels[1].y, host.panels[1].width, host.panels[1].height);
++    check(host.panel_count == 2 && host.panels[0].height == 313 && host.panels[1].y == 74 + 313 && host.panels[1].x == 500, "split_down_halves_the_view",
++          detail);
++    uint32_t second_view = host.focus;
++
++    // Into the first view as a stacked tab: one panel, both titles in its header.
++    char argument[64];
++    snprintf(argument, sizeof argument, "%u", log_view);
++    command(&host, "panel.move.into", argument);
++    char first_title[32];
++    char second_title[32];
++    snprintf(first_title, sizeof first_title, "%u tab.log", log_view);
++    snprintf(second_title, sizeof second_title, "%u tab.log", second_view);
++    snprintf(detail, sizeof detail, "count %u, %.0fx%.0f, id %u", host.panel_count, host.panel_count ? host.panels[0].width : -1,
++             host.panel_count ? host.panels[0].height : -1, host.panel_count ? host.panels[0].id : 0);
++    check(host.panel_count == 1 && host_panel_with(&host, first_title) && host_panel_with(&host, second_title) && host.panels[0].height == 626 &&
++              host.panels[0].id == second_view,
++          "move_into_stacks_tabs", detail);
++    char *file = config_file(browser, directory);
++    check(file && strstr(file, " stack ") && strstr(file, "tab.log"), "stack_written_to_config_txt", file);
++    free(file);
++    // A click on the first cell of the header shows that tab.
++    browser_post_panel_input(browser, second_view, 1, 10, 5, 0);
++    host_run_for(&host, 50);
++    check(host.panel_count == 1 && host.panels[0].id == log_view, "header_click_shows_that_tab", NULL);
++    // Closing a stacked tab leaves the other as a plain view.
++    snprintf(argument, sizeof argument, "%u", log_view);
++    command(&host, "panel.close", argument);
++    snprintf(detail, sizeof detail, "count %u id %u height %.0f", host.panel_count, host.panel_count ? host.panels[0].id : 0,
++             host.panel_count ? host.panels[0].height : -1);
++    check(host.panel_count == 1 && host.panels[0].id == second_view && host.panels[0].height == 626, "closing_a_stacked_tab_unstacks", detail);
++
++    // A drag on the seam: the config is written once, when it ends; the shares then follow the window.
++    char *before_drag = config_file(browser, directory);
++    browser_post_panel_input(browser, host.seams[0].split, 5, 700, 300, (int32_t)host.seams[0].before);
++    host_run_for(&host, 50);
++    char *during = config_file(browser, directory);
++    check(host.page_rect[2] == 700 && host.panels[0].x == 700, "drag_moves_the_seam", NULL);
++    check(before_drag && during && strcmp(before_drag, during) == 0, "drag_not_saved_until_it_ends", during);
++    browser_post_panel_input(browser, host.seams[0].split, 6, 700, 300, (int32_t)host.seams[0].before);
++    host_run_for(&host, 50);
++    char *after = config_file(browser, directory);
++    check(after && strstr(after, "page 0.7") && strstr(after, "view 0.3"), "drag_end_saves", after);
++    free(before_drag);
++    free(during);
++    free(after);
++    browser_post_panel_area(browser, 2000, 700, 0);
++    host_run_for(&host, 50);
++    check(host.page_rect[2] == 1400 && host.panels[0].x == 1400, "window_resize_keeps_fractions", NULL);
++    browser_post_panel_area(browser, 1000, 700, 0);
++    host_run_for(&host, 50);
++    // Minimum sizes: a drag past the edge stops PANEL_MINIMUM_SIZE short of it.
++    browser_post_panel_input(browser, host.seams[0].split, 6, 5, 300, (int32_t)host.seams[0].before);
++    host_run_for(&host, 50);
++    snprintf(detail, sizeof detail, "page %.1f", host.page_rect[2]);
++    check(host.page_rect[2] >= PANEL_MINIMUM_SIZE - 0.5f && host.page_rect[2] <= PANEL_MINIMUM_SIZE + 0.5f, "drag_keeps_the_minimum", detail);
++    command(&host, "panel.focus.left", "");
++    command(&host, "panel.split.right", "tab.log");
++    check(strstr(console_text(browser), "a split needs 96") != NULL, "too_small_to_split_said", console_text(browser));
++
++    // What does not close, and says so.
++    snprintf(argument, sizeof argument, "%u", page);
++    command(&host, "panel.close", argument);
++    check(strstr(console_text(browser), "is the only page") != NULL, "last_page_does_not_close", console_text(browser));
++    snprintf(argument, sizeof argument, "%u", host.toolbar_id);
++    command(&host, "panel.close", argument);
++    check(strstr(console_text(browser), "does not close") != NULL, "toolbar_does_not_close", console_text(browser));
++    snprintf(argument, sizeof argument, "%u", host.toolbar_id);
++    command(&host, "panel.move.left", argument);
++    check(strstr(console_text(browser), "not beside") != NULL, "toolbar_not_beside", console_text(browser));
++
++    // Closing the last view: the default layout, and no layout line left in config.txt.
++    snprintf(argument, sizeof argument, "%u", second_view);
++    command(&host, "panel.close", argument);
++    file = config_file(browser, directory);
++    check(host.panel_count == 0 && host.page_rect[2] == 1000 && host.page_rect[1] == 74 && file && !strstr(file, "panel "),
++          "closing_the_last_view_restores_the_default", file);
++    free(file);
++
++    // Moves: the tab strip to the left (a vertical list), the toolbar to the bottom, the console to the right.
++    snprintf(argument, sizeof argument, "%u", host.tabs_id);
++    command(&host, "panel.move.left", argument);
++    snprintf(detail, sizeof detail, "tabs %.0f,%.0f %.0fx%.0f page %.0f,%.0f %.0fx%.0f", host.tabs_rect[0], host.tabs_rect[1], host.tabs_rect[2],
++             host.tabs_rect[3], host.page_rect[0], host.page_rect[1], host.page_rect[2], host.page_rect[3]);
++    check(host.tabs_rect[0] == 0 && host.tabs_rect[2] == 200 && host.tabs_rect[3] == 700 && host.page_rect[0] == 200 && host.page_rect[1] == 40,
++          "tabs_to_the_left", detail);
++    snprintf(argument, sizeof argument, "%u", host.toolbar_id);
++    command(&host, "panel.move.down", argument);
++    snprintf(detail, sizeof detail, "toolbar %.0f,%.0f %.0fx%.0f page %.0f,%.0f %.0fx%.0f", host.toolbar_rect[0], host.toolbar_rect[1],
++             host.toolbar_rect[2], host.toolbar_rect[3], host.page_rect[0], host.page_rect[1], host.page_rect[2], host.page_rect[3]);
++    check(host.toolbar_rect[1] == 660 && host.toolbar_rect[3] == 40 && host.page_rect[1] == 0 && host.page_rect[3] == 660, "toolbar_to_the_bottom",
++          detail);
++    browser_post_panel_area(browser, 1000, 700, 1);
++    host_run_for(&host, 50);
++    snprintf(argument, sizeof argument, "%u", host.console_id);
++    command(&host, "panel.move.right", argument);
++    snprintf(detail, sizeof detail, "console %.0f,%.0f %.0fx%.0f page %.0f,%.0f %.0fx%.0f", host.console_rect[0], host.console_rect[1],
++             host.console_rect[2], host.console_rect[3], host.page_rect[0], host.page_rect[1], host.page_rect[2], host.page_rect[3]);
++    check(host.console_rect[0] == 650 && host.console_rect[2] == 350 && host.console_rect[3] == 700 && host.page_rect[2] == 450,
++          "console_to_the_right", detail);
++    file = config_file(browser, directory);
++    check(file && strstr(file, "tabs 200px") && strstr(file, "console 0.35,240px"), "moves_written_to_config_txt", file);
++    free(file);
++
++    // about:config shows the layout in effect, line by line, and whose it is.
++    Arena *arena = arena_create(256 * 1024);
++    RowSink sink;
++    all_rows(browser, "config", 0, arena, &sink);
++    const Row *layout_row = find_row(&sink, "layout");
++    snprintf(detail, sizeof detail, "%s", layout_row ? layout_row->value : "(no layout row)");
++    check(layout_row && strstr(layout_row->value, "yours") && find_row_prefix(&sink, "panel ") != NULL, "about_config_shows_the_layout", detail);
++
++    // The layout survives a restart (tab ids do not, and no line names one).
++    stop(&host);
++    browser = start(&host, directory, 1);
++    browser_post_panel_area(browser, 1000, 700, 1);
++    host_run_for(&host, 300);
++    check(host.tabs_rect[2] == 200 && host.toolbar_rect[1] == 660 && host.console_rect[0] == 650, "edited_layout_restored", NULL);
++    command(&host, "panel.reset", "");
++    file = config_file(browser, directory);
++    check(host.tabs_rect[2] == 1000 && host.toolbar_rect[1] == 34 && host.page_rect[1] == 74 && file && !strstr(file, "panel "),
++          "reset_restores_the_default", file);
++    free(file);
++
++    // Two pages side by side, each with its own URL field: the split page's toolbar goes with it.
++    browser_post_panel_area(browser, 1000, 700, 0);
++    typed(&host, "example.com");
++    uint32_t first_tab = browser_active_tab(browser);
++    uint32_t first_page = host.page_id;
++    command(&host, "panel.split.right", "page");
++    host_run_until_loaded(&host, 10000);
++    host_run_for(&host, 300);
++    uint32_t second_tab = browser_active_tab(browser);
++    snprintf(detail, sizeof detail,
++             "tabs %u/%u; live page %u %.0f,%.0f %.0fx%.0f toolbar %.0f,%.0f %.0fx%.0f; others %u: page %u tab %u %.0f,%.0f %.0fx%.0f toolbar %.0f,%.0f "
++             "%.0fx%.0f",
++             first_tab, second_tab, host.page_id, host.page_rect[0], host.page_rect[1], host.page_rect[2], host.page_rect[3], host.toolbar_rect[0],
++             host.toolbar_rect[1], host.toolbar_rect[2], host.toolbar_rect[3], host.other_count, host.others[0].page_id, host.others[0].tab,
++             host.others[0].page.x, host.others[0].page.y, host.others[0].page.width, host.others[0].page.height, host.others[0].toolbar.x,
++             host.others[0].toolbar.y, host.others[0].toolbar.width, host.others[0].toolbar.height);
++    check(second_tab != first_tab && host.page_id != first_page && host.page_rect[0] == 500 && host.page_rect[2] == 500 && host.toolbar_rect[0] == 500 &&
++              host.toolbar_rect[1] == 34 && host.toolbar_rect[2] == 500 && host.other_count == 1 && host.others[0].page_id == first_page &&
++              host.others[0].tab == first_tab && host.others[0].page.width == 500 && host.others[0].toolbar.width == 500 &&
++              host.others[0].toolbar.x == 0,
++          "split_page_makes_a_second_page", detail);
++    check(strstr(host.url, "example.com") != NULL, "second_page_opens_the_same_address", host.url);
++    // A click into the other page makes its tab the active one.
++    browser_post_panel_input(browser, first_page, 4, 0, 0, 0);
++    host_run_for(&host, 300);
++    snprintf(detail, sizeof detail, "active %u live %u (first %u)", browser_active_tab(browser), host.page_id, first_page);
++    check(browser_active_tab(browser) == first_tab && host.page_id == first_page && host.page_rect[0] == 0 && host.other_count == 1 &&
++              host.others[0].tab == second_tab,
++          "focusing_a_page_makes_it_live", detail);
++    // The tab strip's switch to the other page's tab moves the live page there too.
++    snprintf(argument, sizeof argument, "%u", second_tab);
++    command(&host, "tab.switch", argument);
++    host_run_for(&host, 300);
++    check(host.page_rect[0] == 500 && host.others[0].tab == first_tab, "tab_switch_follows_its_page", NULL);
++    // Closing the second page gives the shipped layout back exactly: no layout lines.
++    snprintf(argument, sizeof argument, "%u", host.page_id);
++    command(&host, "panel.close", argument);
++    file = config_file(browser, directory);
++    check(host.other_count == 0 && host.page_rect[0] == 0 && host.page_rect[2] == 1000 && host.toolbar_rect[2] == 1000 && file && !strstr(file, "panel "),
++          "closing_the_second_page_restores_the_default", file);
++    free(file);
++    arena_destroy(arena);
++    stop(&host);
++
++    // A hand-edited layout with errors: the shipped layout is used and about:log says why.
++    char path[1200];
++    snprintf(path, sizeof path, "%s/config.txt", directory);
++    FILE *hand = fopen(path, "w");
++    if (hand) {
++        fputs("config 1\npanel 1 layout 0 split-x 1\npanel 2 layout 7 view 0.5 tab.log\npanel 7 layout 2 split-y 0.5\n"
++              "panel 8 layout 1 view 0.5 no.such.source\npanel 9 layout 8 page 1\n",
++              hand);
++        fclose(hand);
++    }
++    error_log_clear();
++    browser = start(&host, directory, 1);
++    browser_post_panel_area(browser, 1000, 700, 0);
++    host_run_for(&host, 300);
++    static char log[16384];
++    error_log_format(log, sizeof log);
++    snprintf(detail, sizeof detail, "page %.0f,%.0f %.0fx%.0f", host.page_rect[0], host.page_rect[1], host.page_rect[2], host.page_rect[3]);
++    check(host.page_rect[1] == 74 && host.page_rect[2] == 1000 && host.panel_count == 0, "bad_hand_edit_uses_the_default", detail);
++    check(strstr(log, "the shipped layout is used") && strstr(log, "panel 2: not reached from the root") && strstr(log, "no source 'no.such.source'") &&
++              strstr(log, "panel 9: its parent 8 is a view"),
++          "bad_hand_edit_in_about_log", log);
++    uint32_t entries = error_log_count();
++    host_run_for(&host, 2000);
++    check(error_log_count() == entries, "reported_once_per_generation", NULL);
++    stop(&host);
++
++    // A layout naming a source that no longer exists: the panel says so, the rest works.
++    hand = fopen(path, "w");
++    if (hand) {
++        fputs("config 1\npanel 1 layout 0 split-y 1\npanel 2 layout 1 toolbar 40px\npanel 3 layout 1 split-x 1\npanel 4 layout 3 page 0.6\n"
++              "panel 5 layout 3 view 0.4 tab.gone-in-a-later-build\n",
++              hand);
++        fclose(hand);
++    }
++    error_log_clear();
++    browser = start(&host, directory, 1);
++    browser_post_panel_area(browser, 1000, 700, 0);
++    host_run_for(&host, 300);
++    error_log_format(log, sizeof log);
++    check(host.panel_count == 1 && host.page_rect[2] == 600 && host_panel_with(&host, "tab.gone-in-a-later-build") != NULL,
++          "unknown_source_panel_still_placed", NULL);
++    check(strstr(log, "no source 'tab.gone-in-a-later-build'") != NULL, "unknown_source_in_about_log", log);
++    stop(&host);
++    char remove_command[1100];
++    snprintf(remove_command, sizeof remove_command, "rm -rf '%s'", directory);
++    if (system(remove_command) != 0)
++        printf("  (could not remove %s)\n", directory);
++}
++
+ int main(int argument_count, char **arguments)
+ {
+     fixtures = argument_count > 1 ? arguments[1] : "tests/fixtures";
+@@ -632,6 +935,7 @@ int main(int argument_count, char **arguments)
+     source_cases();
+     tree_cases();
+     panel_cases();
++    edit_cases();
+     free(prelude);
+     for (uint32_t index = 0; index < module_count; index++)
+         free((char *)modules[index].source);
